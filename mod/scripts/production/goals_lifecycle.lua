@@ -14,7 +14,6 @@ function P.init(M, shared)
   local cells_of = shared.cells_of
   local finish = shared.finish
 
-  -- A goal stopped by the executor (e.g. nowhere to build), with a reason code.
   -- What an ACTIVE goal's decision waits for when it has no job (`why`, as the cells' decision words it): kept on the goal, with the tick it
   -- began, so its status says "waiting: <what>" and not nothing at all. Cleared when it has a job (or is no longer active), and for the
   -- one-minute measure of its output. A wait that can't end by itself (a material nothing here can make or reach any more) for
@@ -44,6 +43,15 @@ function P.init(M, shared)
     end
   end
 
+  -- What a goal stops for, its engineer's step for it (`id`: the engineer's) stops with: M.block, M.cancel and M.pause
+  -- end it here, and nobody who calls them does. (M.cancel_job: jobs.cancel, events_wiring.)
+  local function end_work(id, goal)
+    local rec = storage.engineers[id]
+    local auto = rec and rec.job and rec.job.auto
+    if auto and (auto.goal_id or auto.for_goal) == goal.id then M.cancel_job(rec) end
+  end
+
+  -- A goal stopped by the executor (e.g. nowhere to build), with a reason code.
   function M.block(rec, goal, code, text)
     -- (Short of materials while the fuel that would give more of them depends on itself (autopilot.machine_fuel): that is the reason too.)
     local c = rec.fuel_cycle
@@ -53,6 +61,7 @@ function P.init(M, shared)
     goal.trace[#goal.trace + 1] = "blocked: " .. code .. ": " .. text
     M.blocked(goal, {{code = code, text = text}})
     finish(rec, goal, "BLOCKED", goal.reason)
+    end_work(rec.id, goal)
   end
 
   ---------------------------------------------------------------------------
@@ -116,12 +125,14 @@ function P.init(M, shared)
     M.touch(goal, id)
     goal_kinds.release(goal)
     if M.parts_forget then M.parts_forget(goal) end
+    end_work(id, goal)
   end
 
   -- Paused (or `status`, PAUSED_BY_OWNER): taken up again where it was (M.take_up). A farm lets go of its tower.
-  function M.pause(goal, status)
+  function M.pause(id, goal, status)
     goal.paused_from, goal.status = goal.status, status or "PAUSED"
     goal_kinds.release(goal)
+    end_work(id, goal)
   end
 
   -- Keep-busy changed: its own goals pause when it's off and carry on when it's on again.
@@ -129,7 +140,7 @@ function P.init(M, shared)
     for _, goal in ipairs(ledger.book(rec.id).list) do
       if goal.origin == "AUTONOMOUS" then
         if not on and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
-          M.pause(goal)
+          M.pause(rec.id, goal)
         elseif on and goal.status == "PAUSED" and not goal.superseded then
           goal.status, goal.paused_from = goal.paused_from or "ACTIVE", nil
         end
@@ -141,7 +152,7 @@ function P.init(M, shared)
   function M.pause_all(rec)
     for _, goal in ipairs(ledger.book(rec.id).list) do
       if goal.status == "ACTIVE" or goal.status == "COMPLETE" then
-        M.pause(goal)
+        M.pause(rec.id, goal)
       end
     end
   end
