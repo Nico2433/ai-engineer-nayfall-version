@@ -214,6 +214,23 @@ function M.for_builds(gather)
   end
 end
 
+-- What the job in hand has still to put in or hand over, {[item] = n}: not spare from when it is carried or made until it is in.
+-- (An automatic craft that waited behind an insert's own gears took them the moment they were made.)
+local function on_the_way(rec)
+  local out, job = {}, rec.job
+  local function add(kind, item, n)
+    if (kind == "insert" or kind == "give") and type(item) == "string" and n and n > 0 then out[item] = (out[item] or 0) + n end
+  end
+  if job and job.kind == "steps" then
+    local now = job.current
+    if now then add(now.kind, now.item, (now.count or 0) - (now.done or 0)) end
+    for i = job.index + 1, #job.steps do add(job.steps[i].action, job.steps[i].item, job.steps[i].count) end
+  elseif job then
+    add(job.kind, job.item, (job.count or 0) - (job.done or 0))
+  end
+  return out
+end
+
 -- How many of `item` the engineer holds that no other task has reserved (`task`'s own reservation counts as free to it).
 function M.free(rec, item, task)
   local held = rec.entity.get_item_count(item)
@@ -221,12 +238,12 @@ function M.free(rec, item, task)
     if t ~= task then held = held - (v.items[item] or 0) end
   end
   local h = set_aside(rec)
-  return math.max(0, held - (h and h.items[item] or 0))
+  return math.max(0, held - (h and h.items[item] or 0) - (on_the_way(rec)[item] or 0))
 end
 
 -- Whether a part of `count` crafts of `recipe` that it carries is set aside for something else.
 local function spoken_for(rec, recipe, count)
-  if not (live(rec) or set_aside(rec)) then return false end
+  if not (live(rec) or set_aside(rec) or next(on_the_way(rec))) then return false end
   -- (Only what is carried but spoken for: a part it doesn't carry is made on the way, of what is free.)
   local e, parts = rec.entity, {}
   for _, i in ipairs(prototypes.recipe[recipe].ingredients) do

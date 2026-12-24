@@ -230,3 +230,52 @@ pub(super) async fn goal_parts(server: &Server, feed: &mut Feed) -> R<()> {
     server.lua("game.speed = 1 rcon.print(1)").await?;
     Ok(())
 }
+
+/// What an insert makes for itself isn't another craft's to take: an automatic craft that uses gears, waiting behind the insert's
+/// own gears, starts the moment they are made, before they are in.
+pub(super) async fn made_for_insert(server: &Server, feed: &mut Feed) -> R<()> {
+    feed.game.tool("stop", json!({"crafting": true})).await?;
+    server.lua(&flat(120, true)).await?;
+    server
+        .mod_lua("local _, rec = next(storage.engineers) local e = rec.entity e.teleport({0, 0}) e.clear_items_inside() e.insert{name = 'iron-plate', count = 70} e.force.recipes['transport-belt'].enabled = true e.surface.create_entity{name = 'wooden-chest', position = {20.5, 0.5}, force = e.force} game.speed = 1 rcon.print(1)")
+        .await?;
+    feed.game.tool("stop", json!({})).await?;
+    // (`stop crafting` held the automatic kinds: let go.)
+    server
+        .mod_lua(
+            "local _, rec = next(storage.engineers) mod('job/crafts').resume(rec) rcon.print(1)",
+        )
+        .await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let r = feed
+        .game
+        .tool(
+            "insert",
+            json!({"x": 20, "y": 0, "item": "iron-gear-wheel", "count": 30}),
+        )
+        .await?;
+    check!("tasks/made-starts", r.ok, "{}", r.error);
+    let queued = server
+        .mod_lua("local _, rec = next(storage.engineers) local _, n = mod('job/crafts').order(rec, {recipe = 'transport-belt', count = 10, by = 'autopilot'}) rcon.print(tostring(n) .. ' ' .. rec.entity.get_item_count('iron-gear-wheel'))")
+        .await?;
+    check_eq!(
+        "tasks/made-queued",
+        queued.trim(),
+        "10 0",
+        "the belts wait behind the gears"
+    );
+    feed.until(server, "the insert to end", 120.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    let got = server
+        .mod_lua("local _, rec = next(storage.engineers) local c = rec.entity.surface.find_entity('wooden-chest', {20.5, 0.5}) rcon.print(c.get_item_count('iron-gear-wheel'))")
+        .await?;
+    check!(
+        "tasks/made-in",
+        feed.count("job_failed") == failed && got.trim() == "30",
+        "all the gears it made are in the chest: {got}, failed {:?}",
+        feed.of("job_failed").last()
+    );
+    Ok(())
+}

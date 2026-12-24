@@ -9,6 +9,7 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: items the engineer was making or carrying for a machine or for you could be used up by an automatic craft before they got there.
     - Fix: on planets without wood, or with mods that take the wooden chest or small pole away, goals pick an inserter, chest and pole that can be had there, and say which part to bring when none can.
     - Fix: the engineer no longer waits for good for plates to smelt when nothing is making them any more.
     - Fix: a machine that waits for parts from one that has stopped making them gets them from the engineer after a few minutes.
