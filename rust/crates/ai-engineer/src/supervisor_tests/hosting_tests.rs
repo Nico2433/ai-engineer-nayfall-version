@@ -559,3 +559,32 @@ fn a_removed_engineers_cli_homes_go_with_its_conversation() {
         assert_eq!(homes.0.borrow().len(), 1);
     });
 }
+
+#[test]
+fn an_engineer_that_cant_be_made_is_tried_less_and_less_often_and_said_once() {
+    run(async {
+        let r = rig("unmakeable", &[(11, 1, "Ada")]);
+        // A file where the conversations' folder should be.
+        std::fs::remove_dir_all(&r.dir).unwrap();
+        std::fs::write(&r.dir, "").unwrap();
+        for _ in 0..6 {
+            r.sup.tick().await.unwrap();
+        }
+        let attempts = || r.modd.scopes.borrow().len();
+        let told = || {
+            (r.log.borrow().iter())
+                .filter(|l| l.contains("couldn't start"))
+                .count()
+        };
+        assert_eq!((attempts(), told()), (1, 1));
+        // Later it is tried again, and it isn't said again.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        r.sup.tick().await.unwrap();
+        assert_eq!((attempts(), told()), (2, 1));
+        // Once it can be made, it is.
+        std::fs::remove_file(&r.dir).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(2100));
+        r.sup.tick().await.unwrap();
+        assert_eq!(r.sup.ids(), vec![11]);
+    });
+}
