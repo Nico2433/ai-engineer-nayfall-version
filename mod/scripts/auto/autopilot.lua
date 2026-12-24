@@ -12,6 +12,7 @@
 -- the owner's requests come first. Every decision looks at the world again, so a step cut short is picked
 -- up again.
 local util = require("scripts.core.util")
+local gone = require("scripts.core.gone")
 local where = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
 require("scripts.job.triggers")
@@ -399,6 +400,21 @@ function M.finished(rec, job, ok, result)
   s.pause_until = game.tick + math.min(60 * 2 ^ s.streak, 3600)
 end
 jobs.on_auto_finished = M.finished
+
+-- After a change of mods: of what it remembers of a base (per planet), the parts that name something gone: found, planned or counted anew.
+function M.forget_missing()
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local states = {rec.auto}
+    for _, state in pairs(rec.auto_by_surface or {}) do states[#states + 1] = state end
+    for _, state in ipairs(states) do
+      gone.drop_naming(state)
+      gone.drop_keys(state.hand_mined)
+      gone.drop_keys(state.fetched and state.fetched.items)
+    end
+    rec.starved, rec.fuel_cycle, rec.farm_tried, rec.farm_why, rec.seed_tried, rec.supply_tried = nil, nil, nil, nil, nil, nil
+  end
+end
 
 -- Goals tell the owner when they're done or blocked; the owner's own goals also wake the AI to report.
 goals.on_change = function(rec, goal, text)

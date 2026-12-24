@@ -14,6 +14,8 @@
 //! An `OLD_REF` from before the mod's rename is made loadable as the current mod (`adopt_current_name`): info.json name and title,
 //! and `__ai-engineer__` paths in its Lua, are rewritten to the current ones, so the save loads under the same mod name.
 //!
+//! Before all that, a save whose mod was removed (`gone.rs`; `CASE=gone` runs only it).
+//!
 //! `UPDATE_FIXTURES=1` rewrites the fixture: an explicit act, never a parity step. `KEEP_SAVES=1` keeps the two saves under `.local/`.
 //! An `OLD_REF` of a later release (its saves have engineer ids, several per player) is built and checked by `migration_recent.rs`.
 //! The state is read through `snap()` below, which understands both storage shapes (an engineer's key is its `id` when it has one,
@@ -30,6 +32,7 @@ use std::path::{Path, PathBuf};
 
 mod built;
 mod compare;
+mod gone;
 mod loaded;
 mod old_mod;
 use built::build;
@@ -74,6 +77,10 @@ pub async fn run() -> R<()> {
     let built = std::cell::RefCell::new(None);
     let checked = std::cell::RefCell::new(None);
     with_session("migration", async |s: &Session| {
+        gone::run(s).await?;
+        if std::env::var("CASE").is_ok_and(|v| v == "gone") {
+            return Ok(());
+        }
         // (Everything that touches disk or git is under the shared lock: the old mod's cache, the saves.)
         let top = root();
         let old_mod = old_mod_dir(&top, &private_dir(&[".local", "old-mod"])?, &old_ref)?;

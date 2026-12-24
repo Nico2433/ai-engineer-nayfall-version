@@ -15,6 +15,7 @@
 local world = require("scripts.knowledge.world")
 local sorted = require("scripts.core.sorted")
 local util = require("scripts.core.util")
+local gone = require("scripts.core.gone")
 local M = {}
 
 -- Recycling research of at most this many units is fed by hand (salvage.lua); bigger ones are asked of the owner.
@@ -303,6 +304,21 @@ function M.forget(id, retry)
   local records = cache.records
   for _, r in pairs(records or {}) do r.requests, r.state, r.woken = {}, nil, nil end
   storage.milestones[id] = {records = records}
+end
+
+-- After a change of mods: the facts, the read of them under way and the choice made from them are made again; what the owner was asked to
+-- bring stays asked, but for what is gone.
+function M.forget_missing()
+  for _, cache in pairs(storage.milestones or {}) do
+    cache.job, cache.facts, cache.facts_key, cache.list, cache.intent, cache.key = nil, nil, nil, nil, nil, nil
+    for _, record in pairs(cache.records or {}) do
+      for key, asked in pairs(record.requests or {}) do
+        for _, item in ipairs(asked.items or {}) do
+          if gone.is(item) then record.requests[key] = nil break end
+        end
+      end
+    end
+  end
 end
 
 ---------------------------------------------------------------------------

@@ -236,6 +236,22 @@ local function check_place(rec, p)
   return true
 end
 
+-- After a change of mods: a place at an ore the game no longer has stays, without its link (nothing to look for), and says so.
+function M.forget_missing()
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local m = peek(rec)
+    for _, p in ipairs(m and m.places or {}) do
+      local ore = p.link and p.link.ore
+      if ore and not prototypes.entity[ore] then
+        p.link, p.gone = nil, "there is no " .. ore .. " in this game any more"
+        gui.log(id, rec.name or "Engineer", "The place \"" .. p.name .. "\" is no longer valid: " .. p.gone .. ".")
+        changed(rec)
+      end
+    end
+  end
+end
+
 -- Upkeep, a little at a time (control.lua): one engineer a call, a few of its places.
 function M.check(rec)
   local m = peek(rec)

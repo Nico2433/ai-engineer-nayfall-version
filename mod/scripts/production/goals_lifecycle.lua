@@ -3,6 +3,7 @@
 
 
 local util = require("scripts.core.util")
+local gone = require("scripts.core.gone")
 
 local P = {}
 
@@ -265,6 +266,39 @@ function P.init(M, shared)
   -- control.lua's on_research_finished: every blocked goal of this force is looked at again, a few a call (M.replan_tick).
   function M.research_changed(force)
     for _, book in pairs(storage.goals or {}) do book.replan_at = 0 end
+  end
+
+  -- What a goal names that the game no longer has (core/gone.lua), or nil.
+  local function gone_in(goal)
+    for _, t in ipairs(goal.tasks or {}) do
+      if t.kind == "RESEARCH" and not prototypes.technology[t.target] then return t.target end
+    end
+    return gone.named(goal)
+  end
+
+  -- After a change of mods: a goal that names something gone keeps nothing of its layout (what stands of it stays on the map) and is blocked
+  -- with the reason. When its own item is still there it is planned anew by the next pass (NOT_MADE), else it is over (`goal.gone`).
+  function M.forget_missing()
+    for _, id in ipairs(util.engineer_order()) do
+      local rec, book = storage.engineers[id], ledger(id)
+      for _, goal in ipairs(book.list) do
+        local name = not goal.gone and gone_in(goal)
+        if name then
+          local ended = goal.item ~= "mall" and gone.is(goal.item)
+          if goal.farm and M.farm_release then M.farm_release(goal) end
+          if M.parts_forget then M.parts_forget(goal) end
+          for _, key in ipairs({"block", "farm", "outpost", "line", "fluid", "kit", "recycle", "recipe", "add_recipe", "alternatives", "harvests", "awaits", "short_of", "outside",
+              "column_search", "fluid_search", "fluid_cache", "row_retries", "full", "parts", "parts_news", "waiting"}) do goal[key] = nil end
+          goal.tasks, goal.gone = {}, ended and goal.item or nil
+          if goal.status ~= "CANCELLED" then
+            M.block(rec, goal, ended and "GONE" or "NOT_MADE", name .. " isn't in this game any more: the mod it came from was removed or changed" ..
+              (ended and "" or ". The goal is planned again without it"))
+          end
+          M.touch(goal, id)
+          book.replan_at = 0
+        end
+      end
+    end
   end
 
   -- Cancelled goals that hold nothing are forgotten after PRUNE_TICKS (most passes walk the whole ledger): not one with a block, a farm,

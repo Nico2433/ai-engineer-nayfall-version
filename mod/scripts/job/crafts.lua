@@ -13,6 +13,8 @@
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local triggers = require("scripts.job.triggers")
+local gone = require("scripts.core.gone")
+local gui = require("scripts.ui.gui")
 local M = {}
 local HOLD = 3 * 60 * 60
 local GAP = 60 * 60
@@ -621,6 +623,33 @@ function M.cancel(rec, index)
   sync(rec)
   tidy(rec)
   return cancelled
+end
+
+-- After a change of mods: the orders for a recipe that is gone are dropped (the game emptied its own queue of them), the owner told once,
+-- and what was set aside of things that are gone.
+function M.forget_missing()
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local c, dropped = rec.crafts, {}
+    for i = #(c and c.list or {}), 1, -1 do
+      if not prototypes.recipe[c.list[i].recipe] then
+        if c.list[i].by == "request" then table.insert(dropped, 1, c.list[i].count .. " " .. c.list[i].recipe) end
+        table.remove(c.list, i)
+      end
+    end
+    if c then
+      for item in pairs(c.build and c.build.items or {}) do
+        if gone.is(item) then c.build = nil break end
+      end
+      for _, r in pairs(c.reserved or {}) do gone.drop_keys(r.items) end
+      sync(rec)
+      tidy(rec)
+    end
+    gone.drop_keys(rec.queued)
+    if dropped[1] then
+      gui.log(id, rec.name or "Engineer", "I can't craft " .. table.concat(dropped, ", ") .. " any more: the mod that made it possible was removed or changed.")
+    end
+  end
 end
 
 -- `stop crafting`: the queue emptied and automatic crafting held until resume. Returns how many entries were cancelled.

@@ -4,6 +4,7 @@
 local geometry = require("scripts.core.geometry")
 local sorted = require("scripts.core.sorted")
 local util = require("scripts.core.util")
+local gone = require("scripts.core.gone")
 local handcraft = require("scripts.core.handcraft")
 local reach = require("scripts.knowledge.reach")
 local piped = require("scripts.production.piped_column")
@@ -49,6 +50,14 @@ function M.landed(event)
       list.platform = platform
       while list[1] and now - list[1].tick > M.WINDOW do table.remove(list, 1) end
     end
+  end
+end
+
+-- After a change of mods: what landed or was handed over of things that are gone.
+function M.forget_missing()
+  local d = storage.outside or {}
+  for _, by_place in ipairs({d.arrivals or {}, d.handed or {}}) do
+    for _, items in pairs(by_place) do gone.drop_keys(items) end
   end
 end
 

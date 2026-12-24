@@ -11,6 +11,21 @@ local world = require("scripts.knowledge.world")
 local milestones = require("scripts.auto.milestones")
 local index = require("scripts.production.index")
 
+-- Who keeps names of items, ores, recipes, technologies or planets in the save. After a change of mods each says what becomes of its own that
+-- the game no longer has (core/gone.lua): the game raises on such a name wherever it is asked about, at every load. A module that starts
+-- keeping names gets a `forget_missing()` and a line here; the migration suite's `gone` case shows what was forgotten. In this order: a job
+-- ends before the goal it works for is blocked, and goals before what is chosen from them.
+local KEEP_NAMES = {
+  require("scripts.job.jobs"),
+  require("scripts.job.crafts"),
+  goals,
+  require("scripts.production.outside"),
+  memory,
+  milestones,
+  require("scripts.combat.kit_stock"),
+  require("scripts.auto.autopilot"),
+}
+
 local function init_storage()
   storage.seq = storage.seq or 0
   storage.events = storage.events or {}
@@ -64,8 +79,10 @@ script.on_configuration_changed(function()
   storage.fuel_items = {} -- (goals.fuel_item's per-surface default)
   storage.mined = nil -- (from before goals_supply.lua: nothing reads it)
   storage.find_index = nil -- (a reading under way had another shape)
+  storage.lab_chains, storage.slot_roles = nil, nil -- (read again)
   storage.readings = nil -- (one under way holds the recipes and machines of before: asked again, it starts over)
   index.list_ground()
+  for _, owner in ipairs(KEEP_NAMES) do owner.forget_missing() end
   -- Engineers from before they started with the kit and armed; labels redrawn in the current style.
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]

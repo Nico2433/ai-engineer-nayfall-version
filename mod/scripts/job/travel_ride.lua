@@ -14,6 +14,7 @@ local danger = require("scripts.combat.danger")
 local compat = require("scripts.compat.loader")
 local sources = require("scripts.knowledge.sources")
 local marks = require("scripts.crew.marks")
+local gui = require("scripts.ui.gui")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach, wait_for_robots = jobs_walking.approach, jobs_walking.wait_for_robots
 
@@ -272,7 +273,13 @@ function P.sweep()
           pod.set_passenger(nil)
           pod.destroy()
         end
-        local surface = game.planets[flight.planet].surface
+        -- (The planet gone with its mod: it comes down where it left.)
+        local planet = game.planets[flight.planet]
+        local surface = planet and planet.surface
+        if not surface then
+          surface = game.surfaces[flight.from] or game.surfaces[1]
+          gui.log(id, rec.name or "Engineer", flight.planet .. " isn't in this game any more: I came down on " .. surface.name .. " again.")
+        end
         local spawn = e.force.get_spawn_position(surface)
         if e.teleport(landing(rec, surface) or spawn, surface) then
           rec.ride, rec.travel = nil, nil

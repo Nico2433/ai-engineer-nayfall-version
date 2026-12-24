@@ -29,6 +29,7 @@ local M = shared.facade
 local kinds = shared.kinds
 local state = shared.state
 local util = require("scripts.core.util")
+local gone = require("scripts.core.gone")
 local shut_in = require("scripts.job.shut_in")
 local engineer = require("scripts.crew.engineer")
 
@@ -231,6 +232,29 @@ local function finish(rec, job, ok, result)
   if job.task and M.on_task_finished then return M.on_task_finished(rec, job, ok, result) end
   util.emit(rec.id, ok and "job_done" or "job_failed",
     {job = job.describe, result = ok and result or nil, reason = (not ok) and result or nil})
+end
+
+-- After a change of mods: a job that is about something gone ends with the reason, as one that failed; what it had set aside goes on.
+function M.forget_missing()
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local function why(name) return name .. " isn't in this game any more: the mod it came from was removed or changed" end
+    for _, key in ipairs({"held_order", "starter"}) do
+      local waiting = rec[key]
+      local name = waiting and gone.named(waiting)
+      if name then
+        rec[key] = nil
+        util.emit(id, "job_failed", {job = waiting.describe or "the order that waited", reason = why(name)})
+      end
+    end
+    while rec.job do
+      local job = rec.job
+      local name = gone.named(job)
+      if not name then break end
+      if rec.entity and rec.entity.valid then finish(rec, job, false, why(name)) end
+      if rec.job == job then rec.job = nil end
+    end
+  end
 end
 
 function M.tick()

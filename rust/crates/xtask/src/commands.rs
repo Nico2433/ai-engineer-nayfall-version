@@ -60,7 +60,7 @@ pub const SUITES: &[Suite] = &[
     s("search", ""),
     s(
         "migration",
-        "git (OLD_REF's mod/), MOD=old, KEEP_SAVES, UPDATE_FIXTURES=1 (never a parity step)",
+        "git (OLD_REF's mod/), CASE=gone (a removed mod; GONE=place,craft,...), MOD=old, KEEP_SAVES, UPDATE_FIXTURES=1 (never a parity step)",
     ),
     s("engineer-ids", ""),
     s("multi-engineer", ""),

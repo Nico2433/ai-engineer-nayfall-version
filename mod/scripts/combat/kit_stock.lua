@@ -1,6 +1,7 @@
 -- Kit stock: targets that grow with research, the kit chests, stowing and swapping, the fetch plan, summary and the tick.
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
 local util = require("scripts.core.util")
+local gone = require("scripts.core.gone")
 local crafts = require("scripts.job.crafts")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
@@ -661,6 +662,24 @@ function M.step_all()
     if d and d.kit_run and d.kit_run.tick < game.tick then
       step(storage.engineers[id])
       return
+    end
+  end
+end
+-- After a change of mods: the pass under way and what the last one lacked are made again, and what was taken or put away of things that
+-- are gone is forgotten.
+function M.forget_missing()
+  for _, id in ipairs(util.engineer_order()) do
+    local d = storage.engineers[id].defense
+    if d then
+      d.kit_run, d.kit_idle = nil, nil
+      gone.drop_keys(d.taken)
+      local swapped = d.swapped
+      if swapped then
+        gone.drop_keys(swapped.items)
+        for i = #(swapped.from or {}), 1, -1 do
+          if gone.is(swapped.from[i].item) then table.remove(swapped.from, i) end
+        end
+      end
     end
   end
 end
