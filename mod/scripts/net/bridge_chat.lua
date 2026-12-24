@@ -100,7 +100,7 @@ function M.help(player)
     s["ai-engineer-use-force-production"].value and {"ai-engineer.on"} or {"ai-engineer.off"}, tostring(roster.cap())}
   -- In the chat window when it's open (it stays readable there), else in the game's chat.
   local mine = util.owned_selected(player.index)
-  if mine then gui.log(mine, "AI Engineer", help)
+  if mine and gui.shown_engineer(player) == mine then gui.log(mine, "AI Engineer", help) -- (not behind a guest window)
   elseif not gui.show_here(player, "AI Engineer", help) then player.print(help) end
 end
 
@@ -146,7 +146,7 @@ function M.player_says(player, text, target, button)
     local center = rec and rec.entity == at and autopilot.search_center(rec) or at.position
     local p, status = world.get(player.force, at.surface, center, mine)
     local summary = world.brief(p) .. "\n" .. status
-    if mine then gui.log(mine, "AI Engineer", summary)
+    if mine and gui.shown_engineer(player) == mine then gui.log(mine, "AI Engineer", summary)
     elseif not gui.show_here(player, "AI Engineer", summary) then player.print(summary) end
     return nil
   end
