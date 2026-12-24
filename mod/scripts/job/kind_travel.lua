@@ -7,6 +7,7 @@
 -- changed. By script, and said so where it matters: leaving the hub (crew/ship.lua `leave_hub`) and a planet's surface made on first landing.
 local util = require("scripts.core.util")
 local memory = require("scripts.crew.memory")
+local left_pack = require("scripts.crew.left_pack")
 local ship = require("scripts.crew.ship")
 local crafts = require("scripts.job.crafts")
 local danger = require("scripts.combat.danger")
@@ -92,18 +93,8 @@ local function empty_pack(rec)
   return not crafts.busy(rec)
 end
 
--- Where what it emptied its pack of lies, in words ("on nauvis: 8 items in the kit chest at ..."); nil when it left nothing.
-local function where_chests(rec, job)
-  local parts, on = {}, nil
-  for _, c in ipairs(job.left_at or {}) do
-    if c.chest.valid then
-      on = c.chest.surface.name
-      local role = memory.role_of(rec, c.chest)
-      parts[#parts + 1] = c.count .. " items in the " .. (role and (role .. " ") or "") .. "chest at " .. serpent.line(util.pos(c.chest.position))
-    else parts[#parts + 1] = c.count .. " items in a chest that is gone" end
-  end
-  return #parts > 0 and ((on and ("on " .. on .. ": ") or "") .. table.concat(parts, "; ")) or nil
-end
+-- Where what it emptied its pack of on this trip lies, in words; nil when it left nothing.
+local function where_chests(rec, job) return left_pack.where(rec, job.left_at) end
 
 -- Walks to the chest of job.plan's next step and leaves that there; the plan is made again when the chest can't take it all.
 local function drop_off(rec, job)
@@ -111,7 +102,9 @@ local function drop_off(rec, job)
   local step = job.plan[1]
   if not (step.chest.valid and step.chest.surface == e.surface) then job.plan = nil return end
   if not approach(rec, job, step.chest.position, CHEST_REACH) then return end
+  local before = step.chest.get_item_count(step.item)
   local moved = move_into(e, step.chest, step.item, step.count)
+  left_pack.add(rec, step.chest, step.item, step.chest.get_item_count(step.item) - before)
   job.left_at = job.left_at or {}
   local entry
   for _, c in ipairs(job.left_at) do if c.chest == step.chest then entry = c end end

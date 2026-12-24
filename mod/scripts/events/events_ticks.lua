@@ -37,10 +37,11 @@ local M = {}
 -- The periodic jobs, each run by on_tick when (tick + offset) % period == 0. `script.on_nth_tick` fires every job at tick % period == 0,
 -- so the 30, 90, 120 and 150 jobs all landed on one tick every 1800 ticks; the offsets put them on different residues mod 30
 -- (0, 20, 10, 15, 5, 25), so no two ever share a tick. Each keeps its own period. Slots depend on the tick only (the same on every peer, after a load).
-local function keep_busy() -- (the corpse first, then the task queue, then keep-busy's build order)
+local function keep_busy() -- (the corpse first, then the task queue, then a pack left in chests here, then keep-busy's build order)
   chart.tick()
   corpse.tick()
   tasks.tick()
+  defense.kit.back()
   autopilot.tick()
   defense.sally.tick()
 end
