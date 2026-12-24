@@ -36,10 +36,11 @@ local stock = clear_walk.stock
 local walk = clear_walk.walk
 
 -- What the nearest plan lacks (`lacks`: clear_estimate's) is fetched and made first, the way `craft` does it, and the fight judged
--- again after; MAKES times a job at most, so it ends. Returns what is being made; or nil, and why it can't be where that was tried.
+-- again after; MAKES times a job at most, so it ends, and never with enemies on it (as `arm`: no trip with them behind). Returns what is being made; or nil, and why it can't be where that was tried.
 local MAKES = 3
 local function gather(rec, job, lacks)
-  if not lacks or (job.gathered or 0) >= MAKES or rec.starter or rec.held_order or not jobs.plan_gather then return nil end
+  if not lacks or (job.gathered or 0) >= MAKES or rec.starter or rec.held_order or not jobs.plan_gather
+    or defense.kit.chased(rec) then return nil end
   local steps, raw, scanning = jobs.plan_gather(rec, lacks)
   if not steps then
     if scanning then return nil, "I'm still looking through the base for what it takes: call clear again in a few seconds" end
