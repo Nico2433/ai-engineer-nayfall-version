@@ -186,8 +186,9 @@ pub(super) async fn acid(cx: &Cx<'_>) -> R<String> {
     println!("  guard: {}", cut(&guard.to_string(), 300));
     check!(
         &cx.id,
-        guard["placed"] == false
-            || (guard["ok"] == false && d(&guard["why"]).contains("connection")),
+        guard["placed"] == true
+            && guard["ok"] == false
+            && d(&guard["why"]).contains("another network stands at its connection"),
         "a foreign tank on a connection tile blocks the machine: {guard}"
     );
     Ok(format!(
