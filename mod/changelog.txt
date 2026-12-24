@@ -76,6 +76,9 @@ Version: 0.2.81
     - Fix: a reply given while the game was out of reach for a moment (a save, a reconnect) is said when it's back, instead of being lost.
     - Fix: when so much happened that the game dropped events, what you had written is still answered.
     - Fix: with some OpenAI-compatible servers, two actions asked for at once were mixed into one that failed.
+    - Fix: with a mod that removes the steel chest, removing a player could stop the game with an error.
+    - Fix: with a mod that removes the stone furnace, smelting by hand stopped with an error; it now builds the fuel-burning furnace there is, or says it can't get one.
+    - Fix: a big smelt with a single steel furnace in its pockets failed for want of a second one.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

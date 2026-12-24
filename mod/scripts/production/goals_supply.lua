@@ -47,8 +47,6 @@ function P.init(M, shared)
     end
   end
 
-  M.mined_from = mined_from
-
   -- Under half of what one basic drill gives (its slowest, a minute) a player wouldn't build for it: fetched by hand.
   local function by_hand_below(res, per_item)
     local slowest

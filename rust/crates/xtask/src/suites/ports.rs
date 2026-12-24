@@ -81,6 +81,7 @@ pub const EVAL: u16 = 34500;
 pub const PLANETS: u16 = 34500;
 pub const PLANET_GOALS: u16 = 34500;
 pub const ROSTER: u16 = 34500;
+pub const ROSTER_STRIPPED: u16 = 34504;
 pub const MODELS: u16 = 34510;
 pub const OUTPOSTS: u16 = 34600;
 pub const OUTPOSTS_2: u16 = 34620;
