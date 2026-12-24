@@ -496,3 +496,67 @@ pub(super) async fn gun_overkill(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// Better turret ammo waits while something else needs doing, its plates are set smelting and not stood at, and it comes first
+/// against what the loaded rounds can't hurt.
+pub(super) async fn upgrade_waits(server: &Server) -> R<()> {
+    let case = "defense/upgradewaits";
+    let _feed = world(server).await?;
+    // An unfuelled drill, weak turrets, everything for the better rounds but their steel.
+    modl(
+        server,
+        &format!(
+            "local r=storage.engineers[0] local e={E} local s=e.surface e.clear_items_inside() r.built=r.built or {{}} \
+             local function own(c) r.built[c.unit_number]=c return c end \
+             local c=own(s.create_entity{{name='steel-chest',position={{4.5,0.5}},force='player'}}) \
+             for _,n in ipairs({{'iron-plate','copper-plate','coal'}}) do c.insert{{name=n,count=400}} end c.insert{{name='stone-furnace',count=2}} \
+             e.insert{{name='iron-plate',count=400}} e.insert{{name='copper-plate',count=200}} e.insert{{name='coal',count=20}} \
+             storage.drill=own(s.create_entity{{name='burner-mining-drill',position={{-12,0}},force='player'}}) \
+             storage.weak={{}} for i,p in ipairs({{{{-4,3}},{{-4,-3}}}}) do local t=own(s.create_entity{{name='gun-turret',position=p,force='player'}}) t.insert{{name='firearm-magazine',count=11}} storage.weak[i]=t end rcon.print(1)"
+        ),
+    )
+    .await?;
+    let busy = "local r=storage.engineers[0] local d=mod('jobs').describe(r) local q=r.entity.crafting_queue_size>0 and r.entity.crafting_queue[1].recipe or '' rcon.print((r.job and tostring(r.job.describe):find('turret') and tostring(r.job.describe)..' / '..tostring(d and d.doing) or '')..(q=='piercing-rounds-magazine' and ' crafting' or ''))";
+    for _ in 0..10 {
+        let now = modl(server, busy).await?;
+        check!(
+            case,
+            now.trim().is_empty(),
+            "it waits while power or fuel is down: {now}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    }
+    // A behemoth at the turrets, which yellow rounds do nothing to: now, drill or not.
+    modl(
+        server,
+        "local u=game.surfaces[1].create_entity{name='behemoth-biter',position={-30,0},force='enemy'} u.disabled_by_script=true storage.foe=u rcon.print(1)",
+    )
+    .await?;
+    server
+        .until("it starts for the attack", 60.0, async || {
+            Ok((!modl(server, busy).await?.trim().is_empty()).then_some(()))
+        })
+        .await?;
+    modl(
+        server,
+        "storage.foe.destroy() storage.drill.destroy() rcon.print(1)",
+    )
+    .await?;
+    let mut stood = String::new();
+    server
+        .until("the better ammo in both turrets", 300.0, async || {
+            let now = modl(server, busy).await?;
+            if now.contains("from the stone-furnace") {
+                stood = now;
+            }
+            let loaded = modl(server, "local o={} for _,t in ipairs(storage.weak) do local s=t.get_inventory(defines.inventory.turret_ammo)[1] o[#o+1]=s.valid_for_read and s.name or 'none' end rcon.print(table.concat(o,','))").await?;
+            Ok((loaded.trim() == "piercing-rounds-magazine,piercing-rounds-magazine").then_some(()))
+        })
+        .await?;
+    check!(
+        case,
+        stood.is_empty(),
+        "it never stands at a furnace: {stood}"
+    );
+    Ok(())
+}

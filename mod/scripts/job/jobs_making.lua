@@ -277,7 +277,11 @@ local function furnace_steps(rec, smelts, steps, exclude)
     local due = s.count
     for _, f in ipairs(furnaces) do
       local n = math.min(due, (share[f] or 0) * each)
-      if n > 0 then steps[#steps + 1] = {action = "take", x = f.at.x, y = f.at.y, item = s.plate, count = n} end
+      -- (`smelted`: the ticks until it is out, for one that sets it going and collects it later: combat/ammo_upgrade.lua.)
+      if n > 0 then
+        steps[#steps + 1] = {action = "take", x = f.at.x, y = f.at.y, item = s.plate, count = n,
+          smelted = math.ceil((share[f] or 0) * s.recipe.energy / f.proto.get_crafting_speed() * 60)}
+      end
       due = due - n
     end
   end
