@@ -160,6 +160,7 @@ pub(super) async fn concrete(cx: &Cx<'_>) -> R<String> {
         "nothing is taken for the blocked chest"
     );
     cx.lua(l::CONCRETE_27).await?;
+    crate::suites::util::without_kits(cx.w.server, &cx.id).await?;
     Ok(format!(
         "concrete from water, iron ore and stone bricks carried from other goals' chests ({} crafts, {} in the chest); ITEM_STARVED named the missing item with the supply removed; production went on once restored ({before} -> {after})",
         d(&st["made"]),

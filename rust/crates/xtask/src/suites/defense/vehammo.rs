@@ -2,7 +2,7 @@ use super::*;
 
 mod from_vehicle;
 mod on_foot;
-use from_vehicle::fight;
+use from_vehicle::{Scene, fight};
 use on_foot::{SETUPS, foot_cost, foot_fight};
 
 /// The fights on foot the estimate refuses with the kit they give; every other one is fought.
@@ -79,13 +79,11 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
         let f = fight(
             server,
             &mut feed,
-            "spidertron",
-            &items,
-            false,
-            &[],
-            false,
-            false,
-            false,
+            Scene {
+                vehicle: "spidertron",
+                items: &items,
+                ..Scene::default()
+            },
         )
         .await?;
         check!(
@@ -115,13 +113,12 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
         let f = fight(
             server,
             &mut feed,
-            "spidertron",
-            &[("rocket", 5)],
-            false,
-            &[("explosive-rocket", 200)],
-            false,
-            false,
-            false,
+            Scene {
+                vehicle: "spidertron",
+                items: &[("rocket", 5)],
+                trunk: &[("explosive-rocket", 200)],
+                ..Scene::default()
+            },
         )
         .await?;
         check!(
@@ -146,13 +143,12 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             let f = fight(
                 server,
                 &mut feed,
-                vehicle,
-                &items,
-                false,
-                &[],
-                true,
-                false,
-                false,
+                Scene {
+                    vehicle,
+                    items: &items,
+                    wide: true,
+                    ..Scene::default()
+                },
             )
             .await?;
             check!(
@@ -212,13 +208,11 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
                 let f = fight(
                     server,
                     &mut feed,
-                    "spidertron",
-                    &[],
-                    false,
-                    &trunk,
-                    false,
-                    false,
-                    false,
+                    Scene {
+                        vehicle: "spidertron",
+                        trunk: &trunk,
+                        ..Scene::default()
+                    },
                 )
                 .await?;
                 let fired: f64 = trunk.iter().map(|(n, _)| f.used(n)).sum();
@@ -247,13 +241,12 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
         let f = fight(
             server,
             &mut feed,
-            "spidertron",
-            &[("rocket", 400)],
-            false,
-            &[],
-            false,
-            true,
-            false,
+            Scene {
+                vehicle: "spidertron",
+                items: &[("rocket", 400)],
+                huge: true,
+                ..Scene::default()
+            },
         )
         .await?;
         println!("huge: {} left, ended {}", f.left, f.ended);
@@ -263,13 +256,12 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
         let f = fight(
             server,
             &mut feed,
-            "spidertron",
-            &[("explosive-rocket", 60)],
-            true,
-            &[],
-            false,
-            false,
-            false,
+            Scene {
+                vehicle: "spidertron",
+                items: &[("explosive-rocket", 60)],
+                wall: true,
+                ..Scene::default()
+            },
         )
         .await?;
         check!(
@@ -328,13 +320,12 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             let f = fight(
                 server,
                 &mut feed,
-                "tank",
-                &[("cannon-shell", 10), ("explosive-cannon-shell", 80)],
-                false,
-                &[],
-                false,
-                false,
-                drain,
+                Scene {
+                    vehicle: "tank",
+                    items: &[("cannon-shell", 10), ("explosive-cannon-shell", 80)],
+                    drain,
+                    ..Scene::default()
+                },
             )
             .await?;
             check!(
@@ -357,13 +348,11 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
         let f = fight(
             server,
             &mut feed,
-            "tank",
-            &[("cannon-shell", 10), ("explosive-cannon-shell", 80)],
-            false,
-            &[],
-            false,
-            false,
-            false,
+            Scene {
+                vehicle: "tank",
+                items: &[("cannon-shell", 10), ("explosive-cannon-shell", 80)],
+                ..Scene::default()
+            },
         )
         .await?;
         check!(

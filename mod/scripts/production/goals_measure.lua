@@ -240,12 +240,32 @@ function P.init(M, shared)
 
   M.finish = finish
 
+  -- What a fluid line's diagnosis says, for a goal whose by-product has nowhere to go (`goal.held_back`): that it is this, when the machine
+  -- waits with its output full (not the chest or the tank) or for a fluid the plan makes itself.
+  function M.stopped_by(goal, code, why)
+    local full = code == "OUTPUT_FULL" and why:find("'s output is full$")
+    local starved = code == "FLUID_STARVED" and not why:find(" is short of " .. goal.fluid.fluid .. " (", 1, true)
+    return goal.held_back and (full or starved) and goal.held_back .. " (" .. why .. ")" or why
+  end
+
+  -- How often a finished goal with nothing to do is looked at. What is built, taken out or dies clears `evaluated`
+  -- (parts.lua), so this is for what says nothing: power lost, a machine gone without an event.
+  local DONE_TICKS = 300
+
+  local function every(goal)
+    if goal.status ~= "COMPLETE" then return EVAL_TICKS end
+    for _, t in ipairs(goal.tasks) do
+      if not done(t) then return EVAL_TICKS end
+    end
+    return DONE_TICKS
+  end
+
   -- Reads each task's status from the world.
   function M.evaluate(rec, goal)
     if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return end
     local measure = goal_kinds.of(goal).measure
     if measure then return measure(rec, goal, M) end
-    if goal.evaluated and game.tick - goal.evaluated < EVAL_TICKS then return end
+    if goal.evaluated and game.tick - goal.evaluated < every(goal) then return end
     goal.evaluated = game.tick
     local e = rec.entity
     local force, surface = e.force, e.surface
@@ -279,7 +299,7 @@ function P.init(M, shared)
           -- (Nothing before the layout is chosen: a stale "not laid out yet" must not be said once it is.)
           goal.fluid_diag = code ~= "NOT_PLACED" and {code = code, text = why, structural = structural, slot = slot, tick = game.tick} or nil
           local placed = goal.block and goal.block.placed
-          goal.fluid_problem = placed and code and (code .. ": " .. why) or nil
+          goal.fluid_problem = placed and code and (code .. ": " .. M.stopped_by(goal, code, why)) or nil
           t.built = ok and (goal.fluid.count or 1) or 0
           t.status = ok and "COMPLETE" or (waiting and "BLOCKED" or "AVAILABLE")
           -- (A code, and what's wrong in words beside it.)

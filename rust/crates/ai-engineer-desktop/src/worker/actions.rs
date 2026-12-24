@@ -164,13 +164,6 @@ impl Worker {
             // Handled by the window (it quits first, then starts the new file).
             Action::RestartIntoUpdate => {}
             Action::InstallUpdate => self.install_update().await,
-            Action::Rollback => {
-                let r = updating::layout(&opts).and_then(|l| updating::rollback(&l));
-                self.notice(r.map(|v| {
-                    format!("Going back to {v}: it is put in place when you quit the app.")
-                }));
-                self.push_self_update();
-            }
             Action::RefreshModels | Action::OpenCodeRefresh => self.refresh_models(),
             Action::OpenCodeLogin => self.opencode_terminal("login").await,
             Action::OpenCodeLoadProviders => {

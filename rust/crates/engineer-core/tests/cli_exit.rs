@@ -17,7 +17,7 @@ const FAKE: &str = env!("CARGO_BIN_EXE_aie-fake-cli");
 
 /// `kill_all` ends every CLI of the program, a neighbour's too: the tests that start one here take turns.
 #[cfg(unix)]
-static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 struct Quiet;
 #[async_trait(?Send)]
@@ -84,7 +84,7 @@ async fn until(check: impl Fn() -> bool, ms: u64) -> bool {
 #[cfg(unix)]
 #[tokio::test(flavor = "current_thread")]
 async fn the_app_exiting_kills_the_clis_whole_group_kill_all_as_the_exit_hooks_do() {
-    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = TURN.lock().await;
     local(async {
         let (dir, root) = (TempDir::new("exit"), TempDir::new("exit-root"));
         let file = dir.join("pids");
@@ -162,7 +162,7 @@ async fn the_app_being_killed_outright_no_handler_can_run_still_ends_the_cli_and
 #[cfg(unix)]
 #[tokio::test(flavor = "current_thread")]
 async fn a_descendant_holding_the_pipe_open_does_not_hold_the_turn_up() {
-    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = TURN.lock().await;
     local(async {
         let (dir, root) = (TempDir::new("pipe"), TempDir::new("pipe-root"));
         let file = dir.join("pids");

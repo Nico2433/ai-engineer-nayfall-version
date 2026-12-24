@@ -155,8 +155,7 @@ pub(super) fn farm_goal(g: &Got, seed: &str, more: fn(&Value) -> Option<String>)
     if p["powered"] == json!(false) {
         return Some("the tower has no power".into());
     }
-    if !(num(&p["growing"]) > 0.0) && !(num(&p["in_tower"]) > 0.0) && !(num(&p["harvested"]) > 0.0)
-    {
+    if !positive(&p["growing"]) && !positive(&p["in_tower"]) && !positive(&p["harvested"]) {
         return Some(format!("no {seed} in the tower or planted yet"));
     }
     if g.plants_lost > 0 {
@@ -172,7 +171,7 @@ pub(super) fn gleba_farm(p: &Value) -> Option<String> {
     if p["powered"] != json!(true) {
         return Some("the tower isn't powered".into());
     }
-    if !(num(&p["chest_max"]) > 0.0) {
+    if !positive(&p["chest_max"]) {
         return Some(format!(
             "no yumako harvested into the chest yet (harvested {}, growing {}, in tower {}, chest {})",
             s(&p["harvested"]),
@@ -195,7 +194,7 @@ pub(super) fn gleba_farm(p: &Value) -> Option<String> {
 }
 
 pub(super) fn obsidiax_farm(p: &Value) -> Option<String> {
-    if !(num(&p["chest_max"]) > 0.0) {
+    if !positive(&p["chest_max"]) {
         return Some(format!(
             "no iron-rock-bacteria harvested into the chest yet (harvested {}, growing {}, chest {})",
             s(&p["harvested"]),
@@ -203,13 +202,13 @@ pub(super) fn obsidiax_farm(p: &Value) -> Option<String> {
             s(&p["chest"])
         ));
     }
-    if !(num(&p["bonus"]) > 0.0) {
+    if !positive(&p["bonus"]) {
         return Some(format!(
             "the site has no frozen cells (bonus {}): the compat pack's preference wasn't used",
             s(&p["bonus"])
         ));
     }
-    if !(num(&p["chest"]["ice"]) > 0.0) {
+    if !positive(&p["chest"]["ice"]) {
         return Some(format!(
             "no ice in the chest from frozen cells yet (chest {})",
             s(&p["chest"])

@@ -502,6 +502,10 @@ async fn rebuilt(server: &Server) -> R<()> {
 /// a part that keeps failing is left while the others go up.
 async fn in_the_way(server: &Server) -> R<()> {
     const C: &str = "grow/in-the-way";
+    // The kit is off here: the case takes the engineer's turrets away, and a free engineer's kit then crafts spares, behind which
+    // "waiting for crafting" ends `work`. (That is right in a game. The kit stayed away only while the ammo upgrade held the engineer,
+    // which it no longer does while something destroyed is to be put back.)
+    m(server, &format!("{MODS}rec.defense = rec.defense or {{}} rec.defense.kit_on = false local e = rec.entity while e.crafting_queue_size > 0 do e.cancel_crafting{{index = 1, count = 1000}} end rec.crafts = nil rcon.print(1)")).await?;
     let turned = m(server, &format!("{MODS}local util, out = mod('util'), {{}} for _, dir in ipairs({{0, 4, 8, 12}}) do \
         local t = s.create_entity{{name = 'gun-turret', position = {{0, 100}}, direction = dir, force = 'player'}} \
         out[#out+1] = tostring(util.can_build(s, rec.entity.force, 'gun-turret', {{x = 0, y = 100}}, 0)) .. '/' .. tostring(util.can_build(s, rec.entity.force, 'gun-turret', {{x = 0, y = 100}}, 0, {{[t.unit_number] = true}})) t.destroy() end \

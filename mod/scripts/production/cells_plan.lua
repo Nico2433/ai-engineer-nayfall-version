@@ -8,6 +8,7 @@ local belt_line = require("scripts.production.belt_line")
 local fluid_line = require("scripts.production.fluid_line")
 local outpost = require("scripts.production.outpost")
 local farm = require("scripts.production.farm")
+local kits = require("scripts.production.goal_kit")
 
 local P = {}
 
@@ -68,7 +69,7 @@ function P.init(M, shared)
     end
     if not done then return nil, "planning the " .. O.resource .. " outpost" end
     h.tell(rec, string.format("Mining %s: %d %s%s%s (%.2f %s/s) onto a belt into a %s at (%d,%d), %s.", O.resource, O.n, O.drill.item, O.n == 1 and "" or "s",
-      O.rows == 2 and " in two shifted rows" or "", O.expect_s, O.product, O.kit.chest, math.floor(O.chest.x), math.floor(O.chest.y),
+      O.rows == 2 and " in two shifted rows" or "", O.expect_s, O.product, kits.of(O).chest, math.floor(O.chest.x), math.floor(O.chest.y),
       O.mode == "electric" and ("powered through " .. (O.field_poles + O.line_poles) .. " poles from the network")
         or ("each fed " .. O.fuel .. " off a lane by an inserter, the lane's chest filled by me")))
     goal.evaluated = nil

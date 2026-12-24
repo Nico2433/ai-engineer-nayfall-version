@@ -221,7 +221,7 @@ function P.init(M, shared)
         owners = {}
         for _, g in ipairs(goals.here(rec)) do
           local gb = g.block
-          if g ~= goal and g.origin == "PLAYER" and g.item ~= "mall" and gb and gb.kit then
+          if g ~= goal and g.origin == "PLAYER" and g.item ~= "mall" and gb then
             local spots = {gb.fluid and gb.fluid.chest}
             for _, u in ipairs(gb.direct and gb.direct.units or {}) do spots[#spots + 1] = u.chest end
             for _, o in ipairs(gb.outputs or {}) do if o.chest then spots[#spots + 1] = o.chest end end

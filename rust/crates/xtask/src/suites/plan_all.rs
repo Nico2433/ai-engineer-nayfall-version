@@ -125,7 +125,7 @@ async fn plan_all(server: &Server, planet: &str, researched: bool) -> R<()> {
                 Some(("off", x)) => unsettled.push(x.to_string()),
                 Some(("spare", x)) => drop(spare.insert(x.to_string())),
                 Some(("cut", x)) => cut.push(x.to_string()),
-                _ => return Err(format!("{planet}: plan {i}: {out}").into()),
+                _ => return Err(format!("{planet}: plan {i}: {out}")),
             }
         }
         // (A big pack takes many minutes.)

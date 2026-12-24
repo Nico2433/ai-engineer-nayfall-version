@@ -223,9 +223,9 @@ function P.init(shared)
     local share, piles = cut_short(cols)
     if share and share < 1e-6 then no_outlet(names[1]) return end
     if share then
-      ctx.short = {rate = goal_rate * share, text = "gives " .. util.rate_text_down(goal_rate * share) .. " of the " .. util.rate_text(goal_rate) ..
-        " asked: nothing takes all the " .. table.concat(names, " and ") .. " made beside it" ..
-        (piles[1] and (", and it stops once there is no room for more " .. table.concat(piles, " and ")) or "")}
+      local beside, piled = "nothing takes all the " .. table.concat(names, " and ") .. " made beside it", table.concat(piles, " and ")
+      ctx.short = {rate = goal_rate * share, stopped = beside .. (piles[1] and (", and there is no room for more " .. piled) or ""), text = "gives " .. util.rate_text_down(goal_rate * share) .. " of the " .. util.rate_text(goal_rate) ..
+        " asked: " .. beside .. (piles[1] and (", and it stops once there is no room for more " .. piled) or "")}
     else
       for c, e in ipairs(cols) do
         for _, i in ipairs(math.abs(change[c]) > 1e-9 * math.max(1, e.crafts) and e.ins or {}) do

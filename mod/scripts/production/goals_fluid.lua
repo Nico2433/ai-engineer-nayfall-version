@@ -5,6 +5,7 @@
 local util = require("scripts.core.util")
 local proto = require("scripts.core.proto")
 local block_facts = require("scripts.production.block_facts")
+local kits = require("scripts.production.goal_kit")
 
 local P = {}
 
@@ -205,7 +206,7 @@ function P.init(M, shared)
     end
     local raw_of = {}
     for _, r in ipairs(p.raw) do if r.fluid then raw_of[r.item] = r end end
-    local ins = goal and goal.kit and goal.kit.inserter and prototypes.item[goal.kit.inserter] and prototypes.item[goal.kit.inserter].place_result
+    local ins = goal and prototypes.item[kits.of(goal).inserter] and prototypes.item[kits.of(goal).inserter].place_result
     local ins_rate = ins and inserter_rate(ins.name, goal.force and game.forces[goal.force] or game.forces.player) or nil
     -- First pass, stage by stage: its fluids, its primary input, its sizing. A stage that needs N machines is N units (a row on one header: the
     -- first as any stage, the others branching from the net the first is fed by); the units are the machines, in order, and a unit's number is its slot.
@@ -477,7 +478,7 @@ function P.init(M, shared)
     -- the crafts.)
     local per_craft = entry.crafts and entry.crafts > 0 and entry.rate / entry.crafts or 1
     local out_items = entry.out_items and entry.out_items > 0 and entry.out_items or (#out_fluids == 0 and per_craft or nil)
-    local ins = goal and goal.kit and goal.kit.inserter and prototypes.item[goal.kit.inserter] and prototypes.item[goal.kit.inserter].place_result
+    local ins = goal and prototypes.item[kits.of(goal).inserter] and prototypes.item[kits.of(goal).inserter].place_result
     local crafts_s = entry.rate / 60 / per_craft -- crafts a second the rate takes
     -- The pump: the most fluid a second it moves (every line is asked, one machine or many) against what the crafts take.
     local pump = src.pump_entity and prototypes.entity[src.pump_entity]

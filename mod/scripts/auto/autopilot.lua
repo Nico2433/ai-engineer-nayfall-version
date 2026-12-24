@@ -16,6 +16,7 @@ local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
 local where = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
+local engineer = require("scripts.crew.engineer")
 require("scripts.job.triggers")
 require("scripts.ui.gui")
 local power = require("scripts.knowledge.power")
@@ -201,7 +202,7 @@ M.IDLE_MIN, M.IDLE_MAX, M.BUILT_WAIT = 30, 300, 120
 
 function M.idle_stamp(rec)
   local surface = rec.entity.surface.name
-  return (storage.stir or 0) .. "|" .. surface .. "|" .. goals.layout_rev(surface)
+  return (storage.stir or 0) .. "|" .. surface .. "|" .. goals.layout_rev(surface) .. (rec.entity.vehicle and "|seated" or "")
 end
 
 -- What a decision says while a search it asked for still goes on: these exact phrases, a new one is added here.
@@ -297,6 +298,12 @@ local function run(eid, rec, keep_busy)
     if why and not why:find("%d") then note(rec, why) end
     s.status = why
     M.back_off(rec, why)
+    return
+  end
+  -- (An order that waits for its drills is a player's words: that gets it out.)
+  if not rec.starter and not engineer.may_get_out(rec) then
+    s.status = "staying in the vehicle I sit in; to do once I'm out: " .. action.describe
+    M.back_off(rec, s.status)
     return
   end
   s.idle = nil
@@ -506,6 +513,10 @@ function M.tick()
     local order = rec.job and M.ORDER_KINDS[rec.job.kind] and not rec.job.auto
     if rec.entity and rec.entity.valid then goals.replan_tick(rec) end
     if keep_busy and rec.auto then again.again(rec.auto, MAX_FAILS, M.FUEL_DRILL_TRIES) end
+    if rec.entity and rec.entity.valid and game.tick >= (rec.auto and rec.auto.ammo_at or 0) then
+      local s = state(rec)
+      s.ammo_at, s.ammo_waits = game.tick + 300, P_upkeep.ammo_waits(rec)
+    end
     if not where.aboard(rec) and (keep_busy or rec.starter or order or rec.held_order or goals.any_player_goal(rec)) and rec.entity and rec.entity.valid
         and not M.looking(rec) then
       local ok, err = pcall(run, eid, rec, keep_busy)
@@ -530,7 +541,7 @@ function M.reset(rec, on)
   goals.keep_busy_changed(rec, on)
   if on then goals.retry_blocked(rec) end
   if on and s.works then M.parts.restore(s.works) end
-  if not on and rec.job and rec.job.auto and rec.job.auto.origin ~= "PLAYER" then jobs.cancel(rec) end
+  if not on then jobs.drop_where(rec, function(job) return job.auto ~= nil and job.auto.origin ~= "PLAYER" end) end
   -- Nothing restarts drills paused for pollution while it's off.
   if not on then pollution.release(rec, function(text) tell(rec, text) end) end
   -- (Off Nauvis the next milestone is chosen afresh, what was given up on and asked for tried again: an

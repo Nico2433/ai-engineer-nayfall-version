@@ -397,7 +397,7 @@ function P.init(M, shared)
     table.sort(harvests)
     goal.harvests = #harvests > 0 and harvests or nil
     -- (Its by-product has nowhere to go: held to what it can give.)
-    if p.short then goal.rate, goal.capped = p.short.rate, p.short.text end
+    if p.short then goal.rate, goal.capped, goal.held_back = p.short.rate, p.short.text, p.short.stopped end
     book.next = book.next + 1
     local tasks, more = tasks_for(goal, p)
     goal.tasks = tasks
