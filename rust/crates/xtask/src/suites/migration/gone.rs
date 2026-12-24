@@ -56,7 +56,7 @@ const WORLD: &str = concat!(
 
 /// What each case puts in the save, in the mod's own shapes: through its tools and functions where one can be had in a moment.
 /// Engineers 0 (memory, crafts, goals, kit), 3 (the flight), 5 (jobs), 7 (facts, an outpost) and 9 (kit) are the test owner's.
-const CASES: [(&str, &str); 9] = [
+const CASES: [(&str, &str); 10] = [
     (
         "place",
         "mod('memory').set_place(rec(0), 'gold field', {x = 21, y = -35}, 'nauvis')",
@@ -78,6 +78,18 @@ const CASES: [(&str, &str); 9] = [
     (
         "goal",
         "mod('goals').add(rec(0), 'gone-widget', 30, 'PLAYER') mod('goals').add(rec(0), 'copper-cable', 30, 'PLAYER')",
+    ),
+    (
+        // (Blocks: one for an item that goes, one for an item that stays and takes one that goes.)
+        "block",
+        concat!(
+            "local g = mod('goals').add_custom(rec(0), {kind = 'automate', item = 'pipe', rate = 0, origin = 'PLAYER', surface = 'nauvis', force = 'player', ",
+            "key = 'hung:pipe:nauvis', status = 'ACTIVE', trace = {}, created = game.tick, hung = {boxes = {}, block = 2}, ",
+            "tasks = {{kind = 'BUILD', target = 'pipe', item = 'pipe', executor = 'hung', rate = 0}}}) ",
+            "local function block(id, item, goal, takes) return {id = id, engineer = 0, goal = item, goal_id = goal, force = 'player', phase = 'blocked', from = 'build', ",
+            "takes = takes, tries = 0, started = 0, mark = {x = 0, y = 0}, names = {pole = 'small-electric-pole', chest = 'wooden-chest'}} end ",
+            "storage.blocks = {next = 3, list = {block(1, 'gone-widget', nil, {}), block(2, 'pipe', g.id, {['gone-bar'] = 1})}}",
+        ),
     ),
     (
         "kit",
@@ -198,7 +210,11 @@ const STATE: &str = concat!(
     "local e = storage.engineers ",
     "for _, book in pairs(storage.goals) do for _, g in ipairs(book.list) do ",
     "if g.item == 'gone-widget' or g.item == 'gone-ore' then want(g.status == 'BLOCKED' and g.reason:find('^GONE: '), g.item .. ': ' .. g.status .. ' ' .. tostring(g.reason)) ",
-    "else want(g.status ~= 'BLOCKED' or not g.reason:find('gone-'), g.item .. ': ' .. g.status .. ' ' .. tostring(g.reason)) end end end ",
+    "elseif not g.hung then want(g.status ~= 'BLOCKED' or not g.reason:find('gone-'), g.item .. ': ' .. g.status .. ' ' .. tostring(g.reason)) end end end ",
+    "local blocks = storage.blocks and storage.blocks.list or {} local b = blocks[2] ",
+    "if b then want(not blocks[1] and not b.takes and b.phase == 'blocked' and b.mark, 'the blocks: ' .. serpent.line(blocks)) end ",
+    "for _, book in pairs(storage.goals) do for _, g in ipairs(book.list) do if g.hung then ",
+    "want(b and g.status == 'BLOCKED' and g.reason:find('^NOT_MADE: gone%-bar'), 'the hung goal: ' .. g.status .. ' ' .. tostring(g.reason)) end end end ",
     "for _, p in ipairs(e[0].memory and e[0].memory.places or {}) do want(p.gone and not p.link, 'the place is not flagged') end ",
     "want(not e[3].ride and not e[3].travel and e[3].entity.valid and e[3].entity.surface.name == 'nauvis', 'the flight did not end on nauvis') ",
     "local t = (storage.tasks or {})[5] and storage.tasks[5].list[1] want(not t or t.status == 'failed' and tostring(t.reason):find('gone%-ore'), 'the task: ' .. serpent.line(t)) ",
