@@ -29,8 +29,8 @@ const HEAD: &str = r#"local G, A, S, B = mod('goals'), mod('autopilot'), mod('sh
 
 /// Every case's name: what `ONLY` takes.
 #[rustfmt::skip]
-const CASES: [&str; 15] = [
-    "home", "goal_left_behind", "pollution", "full_chest", "next_pack", "radar", "same_place", "remembered", "drills_restarted",
+const CASES: [&str; 16] = [
+    "home", "goal_left_behind", "goal_told", "pollution", "full_chest", "next_pack", "radar", "same_place", "remembered", "drills_restarted",
     "back", "older_index", "home_mended", "lists", "surface_gone", "cost",
 ];
 
@@ -176,6 +176,21 @@ async fn landed(c: &Cases<'_>) -> R<()> {
         )
         .await?;
     }
+
+    // Wherever goals are listed (observe, goal status, the tasks panel), one of the planet it left says where it is, and not what it
+    // does next as if that went on here; one of this planet needs no word.
+    c.run(
+        "goal_told",
+        r#"forget() local steps = {{id = "a", kind = "VERIFY", target = "iron-gear-wheel", rate = 30, status = "VERIFYING", measured = 8}}
+        goal("g1", old, {tasks = steps}) goal("g2", nauvis, {tasks = steps, item = "pipe"}) goal("g3", old, {status = "COMPLETE", item = "radar"}) go(nauvis)
+        local lines = G.summary(0) local all = table.concat(lines, " | ")
+        assert(lines[1]:find("on old", 1, true) and lines[1]:find("waits there until I'm back", 1, true) and not lines[1]:find("next", 1, true), "the one it left: " .. all)
+        assert(lines[2]:find("next [verifying]", 1, true) and not lines[2]:find(" on ", 1, true), "the one here: " .. all) assert(lines[3]:find("on old: complete", 1, true), "a finished one there: " .. all)
+        local v = mod("bridge_chat").tasks_view(0).goals assert(v[1].on == "old" and not v[1].next and not v[2].on and v[2].next and v[3].on == "old", "the panel: " .. serpent.line(v))
+        local one = mod("tools").run(0, "goal", {action = "status", id = "g1"}) assert(one.on == "old" and one.waiting and not one.next, "asked of one: " .. serpent.line(one))
+        go(old) assert(not G.summary(0)[1]:find("on old", 1, true) and G.summary(0)[2]:find("on nauvis", 1, true), "and back there the other way round")"#,
+    )
+    .await?;
 
     // The cloud nears a nest on this planet: the drills of the other are left on, and turrets go up by this planet's buildings.
     c.run(

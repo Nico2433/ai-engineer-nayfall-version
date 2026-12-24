@@ -92,12 +92,17 @@ local function empty_pack(rec)
   return not crafts.busy(rec)
 end
 
-local function where_chests(rec, left_at)
-  local parts = {}
-  for _, c in ipairs(left_at) do
-    parts[#parts + 1] = c.count .. " items in the " .. (memory.role_of(rec, c.chest) or "") .. " chest at " .. serpent.line(util.pos(c.chest.position))
+-- Where what it emptied its pack of lies, in words ("on nauvis: 8 items in the kit chest at ..."); nil when it left nothing.
+local function where_chests(rec, job)
+  local parts, on = {}, nil
+  for _, c in ipairs(job.left_at or {}) do
+    if c.chest.valid then
+      on = c.chest.surface.name
+      local role = memory.role_of(rec, c.chest)
+      parts[#parts + 1] = c.count .. " items in the " .. (role and (role .. " ") or "") .. "chest at " .. serpent.line(util.pos(c.chest.position))
+    else parts[#parts + 1] = c.count .. " items in a chest that is gone" end
   end
-  return table.concat(parts, "; ")
+  return #parts > 0 and ((on and ("on " .. on .. ": ") or "") .. table.concat(parts, "; ")) or nil
 end
 
 -- Walks to the chest of job.plan's next step and leaves that there; the plan is made again when the chest can't take it all.
@@ -120,7 +125,7 @@ local function drop_off(rec, job)
     job.plan = nil
   end
 end
-travel_ride.init(chest_tiers)
+travel_ride.init(chest_tiers, where_chests)
 
 local kind_travel = {
   start = function(rec, args)
@@ -301,7 +306,7 @@ local kind_travel = {
       ship.restore(t.token)
       t.token = nil
       if job.kind_of == "ship" then
-        local result = {aboard = carrier.name, where = ship.where(carrier), inside = "the hub", left_in_chests = job.left_at and where_chests(rec, job.left_at) or nil,
+        local result = {aboard = carrier.name, where = ship.where(carrier), inside = "the hub", left_in_chests = where_chests(rec, job),
           note = "I'm in the hub of the ship; travel to a planet when you want me down.", warnings = job.warnings}
         return result
       end
@@ -413,7 +418,7 @@ local kind_travel = {
         approach(rec, job, job.aside_to, 1.5)
         return nil
       end
-      local result = {arrived_on = e.surface.name, at = job.landing, position = util.pos(e.position), warnings = job.warnings,
+      local result = {arrived_on = e.surface.name, at = job.landing, position = util.pos(e.position), warnings = job.warnings, left_in_chests = where_chests(rec, job),
         note = "I'm on " .. e.surface.name .. " with my armor and guns only. What I built there earlier is still there; my goals of the planet I left wait for my return.",
         ship_cargo = "The ship's cargo stays aboard: I take nothing down from it."}
       util.by_script(result, "moved from the ship's hub into its pod (a character without a player has no action to leave a hub); the pod flew by itself")

@@ -19,6 +19,7 @@ local approach, wait_for_robots = jobs_walking.approach, jobs_walking.wait_for_r
 
 local P = {}
 local shared_tiers -- (rec) -> the chests it may leave things in (kind_travel's)
+local where_left -- (rec, job) -> where what didn't fit lies, in words (kind_travel's)
 local REACH = 8 -- how near the rocket it boards
 
 local function hold_of(rocket) return rocket.hold.get_inventory(defines.inventory.chest) end
@@ -185,7 +186,7 @@ end
 local function arrived(rec, job)
   local e = rec.entity
   if e.surface.name ~= job.planet then util.fail("The rocket didn't take me to " .. job.planet .. ": I'm on " .. e.surface.name) end
-  return util.by_script({arrived_on = job.planet, position = util.pos(e.position), warnings = job.warnings,
+  return util.by_script({arrived_on = job.planet, position = util.pos(e.position), warnings = job.warnings, left_in_chests = where_left(rec, job),
     cargo_in_my_pack = job.carried and #job.carried > 0 and few(job.carried, 8) or nil,
     note = "I'm on " .. job.planet .. " with what I carried and wear. This was one way: what I built on " .. job.from .. " stays there."},
     "the ready silo was swapped by script for one a character can launch, and I was taken from the pod to " .. job.planet ..
@@ -284,7 +285,7 @@ function P.sweep()
   end
 end
 
--- `tiers(rec)`: the chests kind_travel leaves things in.
-function P.init(tiers) shared_tiers = tiers end
+-- `tiers(rec)`: the chests kind_travel leaves things in; `left(rec, job)`: where it left them.
+function P.init(tiers, left) shared_tiers, where_left = tiers, left end
 
 return P

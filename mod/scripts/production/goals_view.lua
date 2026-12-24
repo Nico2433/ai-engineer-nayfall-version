@@ -50,17 +50,20 @@ function P.init(M, shared)
     return "[" .. t.status:lower() .. "] " .. what .. (t.reason and (" (" .. t.reason .. (t.detail and (": " .. t.detail) or "") .. ")") or "")
   end
 
-  function M.describe(goal, full)
-    local d = {id = goal.id, item = goal.item, status = goal.status, origin = goal.origin:lower(), reason = goal.reason,
+  -- `rec`: the engineer it is told of. A goal of a planet it isn't on says so (`on`): only what stands there goes on by itself.
+  function M.describe(goal, full, rec)
+    local e = rec and rec.entity
+    local away = e and e.valid and e.surface.name ~= goal.surface
+    local d = {id = goal.id, item = goal.item, status = goal.status, on = away and goal.surface or nil, origin = goal.origin:lower(), reason = goal.reason,
       from_outside = goal.outside and goal.outside.text,
       ask_owner = goal.status == "BLOCKED" and goal.ask_owner or nil}
     local nxt
     for _, t in ipairs(goal.tasks) do
       if t.status ~= "COMPLETE" and t.kind ~= "SUPPLY" then nxt = nxt or task_line(t) end
     end
-    d.next = goal.status == "ACTIVE" and nxt or nil
+    d.next = goal.status == "ACTIVE" and not away and nxt or nil
     -- (No job right now: what it waits for, and for how long.)
-    d.waiting = goal.status == "ACTIVE" and goal.waiting and ("waiting: " .. goal.waiting.text ..
+    d.waiting = goal.status == "ACTIVE" and away and "waits there until I'm back" or goal.status == "ACTIVE" and goal.waiting and ("waiting: " .. goal.waiting.text ..
       (game.tick - goal.waiting.since >= 600 and (" (for " .. math.floor((game.tick - goal.waiting.since) / 3600 * 10 + 0.5) / 10 .. " min)") or "")) or nil
     -- How its machines get their inputs: a line's drills, the main bus's belts, or the engineer carrying them.
     local b = goal.block
@@ -224,12 +227,12 @@ function P.init(M, shared)
     local out = {}
     for _, goal in ipairs(ledger(owner).list) do
       if goal.status ~= "CANCELLED" then
-        local d = M.describe(goal)
+        local d = M.describe(goal, nil, storage.engineers[owner])
         -- Observe is resent with every request: a long reason is cut short (goal status has all of it).
         local reason = goal.reason and goal.status ~= "COMPLETE" and goal.reason or nil
         if reason and #reason > 150 then reason = reason:sub(1, 150) .. "..." end
         local problem = d.problem and #d.problem > 150 and (d.problem:sub(1, 150) .. "...") or d.problem
-        out[#out + 1] = goal.id .. " " .. goal.item .. " " .. (d.per_second or per_s(goal.rate)) .. "/s: " .. goal.status:lower() ..
+        out[#out + 1] = goal.id .. " " .. goal.item .. " " .. (d.per_second or per_s(goal.rate)) .. "/s" .. (d.on and (" on " .. d.on) or "") .. ": " .. goal.status:lower() ..
           (d.next and (", next " .. d.next) or "") .. (d.waiting and (", " .. d.waiting) or "") .. (reason and (" (" .. reason .. ")") or "") ..
           (d.verified and (" (" .. d.verified .. ")") or "") ..
           (problem and (" [" .. problem .. "]") or "")

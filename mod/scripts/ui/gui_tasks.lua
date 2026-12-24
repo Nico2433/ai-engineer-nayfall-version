@@ -140,7 +140,9 @@ function M.show_tasks(player, v, readonly)
   if v.goals and #v.goals > 0 then
     section(pane, {"ai-engineer-gui.goals"})
     for _, g in ipairs(v.goals) do
+      local place = g.on and prototypes.space_location[g.on]
       local detail = {"", status_tag(g.status), " · ", tostring(g.per_second or g.target_per_second), "/s",
+        g.on and {"", " · ", {"ai-engineer-gui.goal-on", place and place.localised_name or g.on}} or "",
         g.measured_per_second and {"", " · ", {"ai-engineer-gui.goal-measured", tostring(g.measured_per_second)}} or "",
         g.fed and g.fed:find("^by hand") and {"", " · ", {"ai-engineer-gui.goal-fed-by-hand"}} or "",
         g.next and {"", " · ", {"ai-engineer-gui.goal-next", step_text(g.next)}} or "",
