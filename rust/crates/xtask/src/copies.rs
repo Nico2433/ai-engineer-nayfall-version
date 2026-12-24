@@ -103,7 +103,11 @@ const CRATES: [&str; 3] = ["engineer-core", "ai-engineer", "ai-engineer-desktop"
 
 /// What `text`, the source of `file`, says that only another file may.
 fn copies(file: &str, text: &str) -> Vec<String> {
-    if file.contains("/tests/") || file.ends_with("tests.rs") || file.ends_with("fixtures.rs") {
+    if file.contains("/tests/")
+        || file.contains("_tests/")
+        || file.ends_with("tests.rs")
+        || file.ends_with("fixtures.rs")
+    {
         return vec![];
     }
     // (A test module written inside the file ends what is looked at: they are last.)
@@ -173,5 +177,6 @@ mod tests {
         assert!(told[0].contains(":1:") && told[0].contains("auth_list_output"));
         assert!(copies("engineer-core/src/cli/auth.rs", code).is_empty());
         assert!(copies("ai-engineer/src/x_tests.rs", code).is_empty());
+        assert!(copies("ai-engineer/src/x_tests/part.rs", code).is_empty());
     }
 }

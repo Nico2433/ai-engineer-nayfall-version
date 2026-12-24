@@ -20,6 +20,7 @@ use std::rc::Rc;
 mod choices;
 mod look;
 mod names;
+mod spellings;
 use look::*;
 
 const APP2: &str = "app-1";

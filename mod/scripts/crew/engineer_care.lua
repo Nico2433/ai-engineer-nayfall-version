@@ -14,6 +14,7 @@ function M.init(facade) F = facade end
 local FISH_KEEP = 2
 local FISH_COOLDOWN = 30 -- ticks between fish, as for a player
 local ARMOR_AGAIN = 300
+local JUST_TOOK = 30 * 60 -- ticks what it was sent to take is left alone: it is about to be asked to use it
 function M.care(rec)
   kit.give_kit(rec) -- (only while it's still waiting for its land to be generated)
   local e = rec.entity
@@ -45,7 +46,8 @@ function M.care(rec)
         local player = locate.owner_player(rec)
         if player and player.connected then gui.note(rec.id, "Put on " .. pick .. ".") end
       end
-    elseif pick and not rec.job and not crafts.pending(rec, pick) and not (rec.defense and rec.defense.low) then
+    elseif pick and not rec.job and not crafts.pending(rec, pick) and not (rec.defense and rec.defense.low)
+        and not (rec.last_end and rec.last_end.kind == "take" and game.tick - rec.last_end.tick < JUST_TOOK) then
       -- (Not while its turrets are short of ammo: defense.lua's upkeep needs the same plates for magazines, ammo first.)
       -- Queued quietly: its end doesn't wake the AI.
       crafts.order(rec, {recipe = pick, count = 1, by = "care", quiet = true}) -- (survival: allowed while automatic crafting is stopped)

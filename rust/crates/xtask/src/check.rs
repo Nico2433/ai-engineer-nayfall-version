@@ -620,6 +620,7 @@ pub fn all() -> R<()> {
     mod_rules()?;
     crate::size::check()?;
     crate::copies::check()?;
+    crate::twice::check()?;
     crate::docs::check()?;
     run_step(
         "cargo fmt --all -- --check",
