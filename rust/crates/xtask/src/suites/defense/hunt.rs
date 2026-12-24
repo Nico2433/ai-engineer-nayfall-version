@@ -1,0 +1,77 @@
+//! The hunt after a shelling: what is biting on the way is shot at, and a swarm it can't meet isn't walked into. `CASE=hunt`.
+
+use super::*;
+
+/// The engineer at the middle, armed, hunting one biter that stands 200 tiles east; `swarm` small biters `from` tiles east of it.
+async fn hunting(server: &Server, swarm: u32, from: u32, extra: &str) -> R<()> {
+    ground::cleared(
+        server,
+        "{'heavy-armor',1},{'submachine-gun',1},{'piercing-rounds-magazine',200}",
+        [90, 90, 91, 91],
+    )
+    .await?;
+    server
+        .mod_lua(&format!(
+            "storage.goals={{}} local r=storage.engineers[0] local e=r.entity local s=e.surface \
+             s.request_to_generate_chunks({{150,0}},6) s.force_generate_chunk_requests() \
+             for _,x in pairs(s.find_entities_filtered{{area={{{{-20,-40}},{{260,40}}}}}}) do if x~=e and x.type~='character' then x.destroy() end end \
+             local t={{}} for x=-20,260 do for y=-40,40 do t[#t+1]={{name='grass-1',position={{x,y}}}} end end s.set_tiles(t) \
+             local far=s.create_entity{{name='small-biter',position={{200,0}},force='enemy'}} far.disabled_by_script=true \
+             for i=1,{swarm} do s.create_entity{{name='small-biter',position={{{from}+(i%6)*1.5,-12+math.floor(i/6)*1.5}},force='enemy'}} end {extra} \
+             mod('jobs').start(r,'clear',{{stage='hunt',hunt_from={{x=200,y=0}},since=game.tick,groups={{}},all={{}},total=0,spawners=0,methods={{}},placed=0,recovered=0,lost=0,ammo_used=0,flares=1,describe='hunting what is left'}}) rcon.print(1)"
+        ))
+        .await?;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    Ok(())
+}
+
+/// The engineer's health and the swarm left, after `ticks`.
+async fn after(server: &Server, ticks: u64) -> R<(f64, f64, f64)> {
+    let start = num_mod(server, "rcon.print(game.tick)").await?;
+    let mut said = String::new();
+    server
+        .until("the fight", 90.0, async || {
+            said = server
+                .mod_lua("local e=storage.engineers[0].entity local alive=e and e.valid \
+                          local n=game.surfaces[1].count_entities_filtered{force='enemy',type='unit',area={{-80,-80},{150,80}}} \
+                          rcon.print(game.tick..' '..(alive and e.health or 0)..' '..n..' '..(alive and e.position.x or 0))")
+                .await?;
+            let v: Vec<f64> = said.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+            Ok((v.len() == 4 && (v[0] >= start + ticks as f64 || v[1] == 0.0)).then(|| (v[1], v[2], v[3])))
+        })
+        .await
+        .map_err(|e| format!("{e}: {said}"))
+}
+
+pub(super) async fn hunt(server: &Server) -> R<()> {
+    let case = "defense/hunt";
+    // A few in the way: it shoots them as it goes, and is hardly touched.
+    hunting(server, 14, 12, "").await?;
+    let (health, left, x) = after(server, 900).await?;
+    check!(
+        case,
+        left == 0.0 && health > 150.0,
+        "14 small biters on the way to the hunted one: {left} left, health {health}, at x {x}"
+    );
+    // A swarm it can't meet on foot, out of the turrets' reach: it stays with its turrets and doesn't go out to them.
+    hunting(
+        server,
+        90,
+        34,
+        "for _,u in pairs(s.find_entities_filtered{force='enemy',type='unit'}) do u.disabled_by_script=true end \
+         for i=0,5 do local t=s.create_entity{name='gun-turret',position={-6,-10+i*4},force=e.force} t.insert{name='piercing-rounds-magazine',count=100} end",
+    )
+    .await?;
+    let (health, left, x) = after(server, 900).await?;
+    check!(
+        case,
+        health > 0.0 && x < 12.0,
+        "90 small biters on the way, turrets behind: health {health}, at x {x}, {left} left"
+    );
+    server
+        .mod_lua("mod('jobs').cancel(storage.engineers[0]) rcon.print(1)")
+        .await?;
+    ground::cleared(server, "", [90, 90, 91, 91]).await?;
+    server.mod_lua("storage.goals={} rcon.print(1)").await?;
+    Ok(())
+}

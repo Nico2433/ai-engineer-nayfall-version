@@ -29,6 +29,7 @@ mod combatfix;
 mod fights;
 mod fortify;
 mod ground;
+mod hunt;
 mod kit;
 mod kitchests;
 mod kitnext;
@@ -61,6 +62,7 @@ use combatfix::*;
 use fights::*;
 use fortify::*;
 use ground::*;
+use hunt::hunt;
 use kit::*;
 use kitchests::*;
 use kitnext::*;
@@ -487,7 +489,7 @@ const CASES: &[&str] = &[
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
     "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
     "acid", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
-    "gridoffer", "kitfuel", "turretammo", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue",
+    "gridoffer", "kitfuel", "turretammo", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
 ];
 
 static ASKED: OnceLock<Selection> = OnceLock::new();
@@ -540,6 +542,9 @@ async fn body(server: &Server) -> R<()> {
     }
     if wanted("powered") {
         powered(server, &mut feed).await?;
+    }
+    if wanted("hunt") {
+        hunt(server).await?;
     }
     if wanted("counters") {
         counters(server, &mut feed).await?;

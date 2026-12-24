@@ -305,16 +305,24 @@ function stages.hunt(rec, job)
     if not nd or d < nd then nearest, nd = u, d end
   end
   if game.tick % 5 == 0 then
-    local close = defense.hostile_near(e, 14)
-    local list = {}
-    for _, u in ipairs(close) do if u.type ~= "unit-spawner" and u.type ~= "turret" then list[#list + 1] = u end end
+    -- (What is shot at is the nearest that roams, whether or not it is one of the hunted: the survivors still on their way to the guns
+    -- are not, and biting they were never fired at.)
+    local list, biting, bd = {}, nil, nil
+    for _, u in ipairs(defense.hostile_near(e, math.max(range, 14))) do
+      if enemies.is_roaming(u.type) then
+        local d = util.distance(e.position, u.position)
+        if d <= 14 then list[#list + 1] = u end
+        if not bd or d < bd then biting, bd = u, d end
+      end
+    end
+    job.biting = biting
     rec.defense = rec.defense or {}
     if #list > 0 then job.move = defense.kite(rec, list)
-    elseif nd > range - 2 then job.move = H.step_toward(e, nearest.position.x - e.position.x, nearest.position.y - e.position.y)
+    elseif nd > range - 2 and not job.holding then job.move = H.step_toward(e, nearest.position.x - e.position.x, nearest.position.y - e.position.y)
     else job.move = nil end
   end
   if job.move then e.walking_state = {walking = true, direction = job.move} else e.walking_state = {walking = false} end
-  shoot(e, nearest, e.position, range)
+  shoot(e, job.biting and job.biting.valid and job.biting or nearest, e.position, range)
 end
 -- While it walks or waits: a roaming enemy coming (outside what the nests there send, which the plan counted) that it would not come
 -- through on foot ends the job at once and the engineer falls back from it (defense.lua), rather than walking on into it. Shelling from among
@@ -337,10 +345,14 @@ local function roamer_alarm(rec, job)
     end
     if not theirs then near[#near + 1] = u end
   end
+  job.holding = nil
   if #near == 0 then return nil end
-  if (job.stage == "artillery" or job.stage == "guard") and e.health > e.max_health * HURT
-    and defense.loaded_turrets_near(e, e.position) >= defense.turrets_to_hold(#near) then return nil end
+  local covered = (job.stage == "artillery" or job.stage == "guard" or job.stage == "hunt") and e.health > e.max_health * HURT
+    and defense.loaded_turrets_near(e, e.position) >= defense.turrets_to_hold(#near)
+  if covered and job.stage ~= "hunt" then return nil end
   local why = outmatched(rec, near)
+  -- (Hunting from among the turrets: they aren't walked away from toward more than it can meet on foot.)
+  if covered then job.holding = why and true or nil return nil end
   if why then return describe_units(near) .. " coming at " .. serpent.line(util.pos(near[1].position)) .. ", which I can't meet on foot (" .. why .. ")" end
 end
 -- A job in which nothing has fallen for this long is over, whatever it is doing (a fight that makes no progress, a walk that never
@@ -372,7 +384,7 @@ jobs.kinds.clear = {
     local done, result = stalled(rec, job)
     if done then return result end
     -- (With spidertrons sent ahead the engineer is not on its way there.)
-    if game.tick % 20 == 0 and job.stage ~= "hunt" and not job.fleet then
+    if game.tick % 20 == 0 and not job.fleet then
       local why = roamer_alarm(rec, job)
       if why then
         rec.fall_back = {tick = game.tick, why = why}
