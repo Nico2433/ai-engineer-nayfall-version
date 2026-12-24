@@ -98,9 +98,9 @@ pub fn paced(key: &str, ms: f64, samples: &[(f64, f64)]) -> Vec<f64> {
 type Places = BTreeMap<(String, usize), (f64, f64)>;
 static PLACES: Mutex<BTreeMap<String, Places>> = Mutex::new(BTreeMap::new());
 
-/// `paced` for a search stepped call by call, `at` each call's position in it. Runs need not make as many calls (the game's
-/// own ticks take a search's first slices until the harness's first call, more of them the slower the harness is), so a call
-/// is held against those that did the same: at its position, counted from the last there (the missing ones are the first).
+/// `paced` for a search stepped call by call, `at` each call's position in it. Should runs not make as many calls (the game's
+/// own ticks reaching a search before the harness holds it take its first slices), a call is still held against those that did
+/// the same: at its position, counted from the last there (the missing ones are the first).
 pub fn paced_at(key: &str, ms: f64, at: &[String], samples: &[(f64, f64)]) -> Vec<f64> {
     assert_eq!(at.len(), samples.len(), "{key}: a position a call");
     let mut all = PLACES.lock().unwrap_or_else(PoisonError::into_inner);
