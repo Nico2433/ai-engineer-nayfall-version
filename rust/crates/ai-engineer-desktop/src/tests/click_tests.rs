@@ -434,3 +434,21 @@ fn the_buttons_of_the_wizard() {
         "{asked:?}"
     );
 }
+
+#[test]
+fn whatever_plays_has_its_cheats_switch_once() {
+    let ids = engineer_core::config::CLI_KINDS.map(|k| k.as_str());
+    for id in ["claude", "openai", "local"].into_iter().chain(ids) {
+        let mut w = open("model");
+        w.view.overview.active_provider_id = id.into();
+        // (A local server's switch is in its own card.)
+        if id != "local" {
+            w.view.overview.server = None;
+        }
+        w.settle();
+        let shown = (w.texts.iter())
+            .filter(|(t, _)| t == "Offer cheats to this model")
+            .count();
+        assert_eq!(shown, 1, "{id}");
+    }
+}
