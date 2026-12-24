@@ -139,7 +139,7 @@ pub(super) async fn concrete(cx: &Cx<'_>) -> R<String> {
     check_match!(
         &cx.id,
         d(&blocked["problem"]),
-        r"input chest for stone-brick at \{x = [\d.-]+, y = [\d.-]+\}",
+        r"input chest for stone-brick at \([\d.-]+,[\d.-]+\)",
         "the chest's coordinates are said"
     );
     let brick = number(last_line(
