@@ -86,29 +86,42 @@ fn user_sddl() -> std::io::Result<String> {
     Ok(format!("D:P(A;OICI;FA;;;{sid})"))
 }
 
-/// Re-applies the protected owner-only ACL to an existing folder.
-pub fn apply_private_acl(path: &Path) -> std::io::Result<()> {
-    use windows::Win32::Security::Authorization::{SE_FILE_OBJECT, SetNamedSecurityInfoW};
-    use windows::Win32::Security::{
-        ACL, DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl,
-        PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
-    };
-    let io = |e: windows::core::Error| std::io::Error::other(e.to_string());
+/// Lends the owner-only security descriptor (`user_sddl`) to `use_it`, then frees it.
+fn with_user_descriptor<T>(
+    use_it: impl FnOnce(PSECURITY_DESCRIPTOR) -> std::io::Result<T>,
+) -> std::io::Result<T> {
     let sddl: Vec<u16> = user_sddl()?.encode_utf16().chain([0]).collect();
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let mut descriptor = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: the SDDL is NUL-terminated; the descriptor the call allocates is freed once, after its last use.
     unsafe {
-        let mut descriptor = PSECURITY_DESCRIPTOR::default();
         ConvertStringSecurityDescriptorToSecurityDescriptorW(
             PCWSTR(sddl.as_ptr()),
             SDDL_REVISION_1,
             &mut descriptor,
             None,
         )
-        .map_err(io)?;
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+        let result = use_it(descriptor);
+        let _ = LocalFree(Some(HLOCAL(descriptor.0)));
+        result
+    }
+}
+
+/// Re-applies the protected owner-only ACL to an existing folder.
+pub fn apply_private_acl(path: &Path) -> std::io::Result<()> {
+    use windows::Win32::Security::Authorization::{SE_FILE_OBJECT, SetNamedSecurityInfoW};
+    use windows::Win32::Security::{
+        ACL, DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl,
+        PROTECTED_DACL_SECURITY_INFORMATION,
+    };
+    let io = |e: windows::core::Error| std::io::Error::other(e.to_string());
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: the descriptor is valid while with_user_descriptor lends it; the path is NUL-terminated.
+    with_user_descriptor(|descriptor| unsafe {
         let (mut present, mut defaulted) = (windows::core::BOOL(0), windows::core::BOOL(0));
         let mut acl: *mut ACL = std::ptr::null_mut();
         let got = GetSecurityDescriptorDacl(descriptor, &mut present, &mut acl, &mut defaulted);
-        let set = match got {
+        match got {
             Ok(()) if present.as_bool() && !acl.is_null() => {
                 let r = SetNamedSecurityInfoW(
                     PCWSTR(wide.as_ptr()),
@@ -130,10 +143,8 @@ pub fn apply_private_acl(path: &Path) -> std::io::Result<()> {
             }
             Ok(()) => Err(std::io::Error::other("the owner-only ACL has no DACL")),
             Err(e) => Err(io(e)),
-        };
-        let _ = LocalFree(Some(HLOCAL(descriptor.0)));
-        set
-    }
+        }
+    })
 }
 
 /// Reads the folder's security back and requires: the owner is the current user, the DACL is protected (no inheritance), and
@@ -296,31 +307,20 @@ pub fn snapshot(path: &Path) -> Result<Snapshot, String> {
 }
 
 pub fn create_private_dir(path: &Path) -> std::io::Result<()> {
-    let io = |e: windows::core::Error| std::io::Error::other(e.to_string());
-    let sddl: Vec<u16> = user_sddl()?.encode_utf16().chain([0]).collect();
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-    unsafe {
-        let mut descriptor = PSECURITY_DESCRIPTOR::default();
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            PCWSTR(sddl.as_ptr()),
-            SDDL_REVISION_1,
-            &mut descriptor,
-            None,
-        )
-        .map_err(io)?;
+    // SAFETY: the descriptor is valid while with_user_descriptor lends it; the path is NUL-terminated.
+    with_user_descriptor(|descriptor| unsafe {
         let attributes = SECURITY_ATTRIBUTES {
             nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
             lpSecurityDescriptor: descriptor.0,
             bInheritHandle: false.into(),
         };
-        let made = CreateDirectoryW(PCWSTR(wide.as_ptr()), Some(&attributes));
-        let _ = LocalFree(Some(HLOCAL(descriptor.0)));
-        match made {
+        match CreateDirectoryW(PCWSTR(wide.as_ptr()), Some(&attributes)) {
             Ok(()) => Ok(()),
             Err(e) if e.code() == ERROR_ALREADY_EXISTS.to_hresult() => Ok(()),
-            Err(e) => Err(io(e)),
+            Err(e) => Err(std::io::Error::other(e.to_string())),
         }
-    }
+    })
 }
 
 #[cfg(test)]
