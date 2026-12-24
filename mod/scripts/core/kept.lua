@@ -64,7 +64,7 @@ M.KEYS = {
   find_index = {"production/index", "surface|force", mods = true},
   fuel_for = {"knowledge/reach", "surface|force|*", mods = true, research = true},
   fuel_items = {"production/goals_capabilities", "surface_name", mods = true},
-  goals = {"production/goals_index", "engineer"},
+  goals = {"production/goals_ledger", "engineer"},
   grants = {"crew/roster", "engineer", "player"},
   ground = {"production/index", "surface"},
   had_budget = {"knowledge/reach"},
