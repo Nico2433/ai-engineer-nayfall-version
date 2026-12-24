@@ -315,6 +315,10 @@ pub(super) async fn spacing(server: &Server) -> R<()> {
         "against biters that only bite the ring stays tight: {}",
         layouts[1]
     );
+    // The waves are a measurement (nothing is asserted of them): only when CASE names this case.
+    if !super::opt_in("spacing") {
+        return Ok(());
+    }
     // The waves: six turrets on a ring of radius `r`, twelve spitters from the east, the turrets' health left and how many stand.
     let spaced_r = layouts[0]["radius"].as_f64().unwrap_or(8.0);
     let wave = |r: f64| {
