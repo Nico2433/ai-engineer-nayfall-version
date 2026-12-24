@@ -37,8 +37,7 @@ function M.ride_hit(vehicle, event)
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     local e = rec.entity
-    local kind = rec.job and rec.job.kind
-    if e and e.valid and driver == e and not (kind == "evade" or kind == "drive" or kind == "clear") then
+    if e and e.valid and driver == e and jobs.may_break(rec, "vehicle_hit") then
       jobs.over(rec, "evade-vehicle", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick,
         describe = "the " .. route.name(vehicle) .. " is under attack: driving off"})
       local guns = containers.ammo_of(vehicle)
@@ -92,7 +91,7 @@ function M.engineer_hit(character, event)
         position = source and util.pos(source.position) or nil}
       -- (Driving, it keeps driving: the vehicle is its way out.)
       if rec.job and rec.job.kind == "clear" then return end
-      local breaks_off = not (rec.job and rec.job.kind == "evade") and not e.vehicle
+      local breaks_off = not e.vehicle and jobs.may_break(rec, "hit")
       -- (Several bites a tick in a swarm: it looks round only when a hit changes something - breaking off, or telling.)
       if not breaks_off and game.tick - (d.hit_told or -HIT_TOLD) < HIT_TOLD then return end
       local hostile = hostile_near(e, 32)

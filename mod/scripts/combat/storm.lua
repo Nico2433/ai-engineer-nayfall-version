@@ -196,7 +196,7 @@ local function shelter(rec, struck)
   local job = rec.job
   if job and job.kind == "shelter" then
     job.struck = struck or job.struck
-  elseif not (job and job.kind == "evade") then
+  elseif (job and job.kind == "clear") or jobs.may_break(rec, "storm") then
     jobs.over(rec, "shelter", {kind = "shelter", defense = "evade", started = game.tick, struck = struck,
       describe = struck and "struck by lightning: taking shelter" or "hurt, with lightning about: taking shelter until healed"})
   end

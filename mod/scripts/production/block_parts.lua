@@ -27,7 +27,7 @@ local item_of = P.item_of
 -- An order of the owner's or the AI's, running or queued, or an order waiting for its drills: the block waits. Autopilot's
 -- own jobs give way, as they do to a queued task.
 function P.ordered(rec)
-  if rec.starter or rec.held_order or (rec.job and not rec.job.auto) then return true end
+  if not jobs.may_break(rec, "block") then return true end
   local q = tasks.list(rec.id)
   if q.paused then return false end
   for _, t in ipairs(q.tasks or {}) do

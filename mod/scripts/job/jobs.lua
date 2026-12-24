@@ -43,6 +43,7 @@ require("scripts.job.jobs_ghost_rules")
 require("scripts.job.jobs_chests")
 require("scripts.job.jobs_group")
 require("scripts.job.jobs_making")
+require("scripts.job.jobs_break")
 
 -- The kinds, registered explicitly in the order they always had.
 kinds.walk = require("scripts.job.kind_walk").kind_walk

@@ -105,7 +105,7 @@ local function upkeep(rec, e)
   -- A turret that is under attack and nearly dry is topped up even in the middle of another job (as the evade reaction does): the job is
   -- set aside and goes on after. Not while it is fighting or clearing itself (those load their own).
   local job = rec.job
-  if job and not (job.kind == "evade" or job.kind == "clear" or job.defense == "upkeep" or job.defense == "arm" or job.aside_upkeep) then
+  if job and jobs.may_break(rec, "reload") then
     for _, l in ipairs(low) do
       if l.n < AMMO_LOW / 2 and any_hostile(l.t, 35) and game.tick >= (d.next_upkeep or 0) then
         local name, have = reload_ammo(e, l.t, 1, l.fill)
