@@ -2,6 +2,7 @@
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local threat = require("scripts.combat.threat")
 local util = require("scripts.core.util")
+local arms = require("scripts.combat.arms")
 local sorted = require("scripts.core.sorted")
 local jobs = require("scripts.job.jobs")
 local route = require("scripts.combat.vehicle_route")
@@ -399,7 +400,8 @@ function stages.fight(rec, job)
     end
     if job.close then
       gun = plan.alt
-      range = gunproto.attack(e.get_inventory(defines.inventory.character_guns)[gun].prototype).range
+      local loaded = e.get_inventory(defines.inventory.character_ammo)[gun]
+      range = arms.range_with(gunproto.attack(e.get_inventory(defines.inventory.character_guns)[gun].prototype), loaded.valid_for_read and loaded.name or nil)
     end
   end
   e.selected_gun_index = gun

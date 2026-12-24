@@ -102,8 +102,9 @@ local function reaches_me(e, en)
 end
 -- What the selected gun reaches.
 local function gun_reach(e)
-  local gun = e.get_inventory(defines.inventory.character_guns)[e.selected_gun_index or 1]
-  return gun and gun.valid_for_read and gunproto.attack(gun.prototype).range or 15
+  local i = e.selected_gun_index or 1
+  local gun, slot = e.get_inventory(defines.inventory.character_guns)[i], e.get_inventory(defines.inventory.character_ammo)[i]
+  return gun and gun.valid_for_read and arms.range_with(gunproto.attack(gun.prototype), slot.valid_for_read and slot.name or nil) or 15
 end
 local function stance(rec, hostile)
   local e = rec.entity
@@ -230,7 +231,7 @@ local function kite_vector(rec, hostile, fires)
   if not nearest then return nil end
   local i = e.selected_gun_index or 1
   local gun = e.get_inventory(defines.inventory.character_guns)[i]
-  local reach = gun and gun.valid_for_read and gunproto.attack(gun.prototype).range or 14
+  local reach = gun and gun.valid_for_read and gun_reach(e) or 14
   local want = math.max(math.min(reach * 0.85, 24), 6)
   -- A gun that reaches farther than what they spit: stay just past their reach, where nothing lands.
   local theirs = 0

@@ -91,7 +91,7 @@ local function turret_plan(rec, group)
   local reach_note
   local worm_reach = 0
   for _, t in ipairs(group) do worm_reach = math.max(worm_reach, worm_range(t)) end
-  local function range_of(a) return ap.range * (threat.ammo(a).range_mod or 1) end
+  local function range_of(a) return arms.range_with(ap, a) end
   if worm_reach > range_of(ammo) then
     local far, far_r
     -- (The held ammo, ten or more, with the longest reach that is no area ammo.)
@@ -165,7 +165,7 @@ local function foot_plan(rec, group, explicit)
     local gun, slot = guns[i], slots[i]
     local blast = (gun.valid_for_read and slot.valid_for_read) and threat.blast(slot.name) or 0
     local ap = gun.valid_for_read and gunproto.attack(gun.prototype)
-    local reach = (ap and slot.valid_for_read) and (ap.range or 0) * (threat.ammo(slot.name).range_mod or 1) or 0
+    local reach = (ap and slot.valid_for_read) and arms.range_with(ap, slot.name) or 0
     if gun.valid_for_read and slot.valid_for_read and blast > 8 then
       why = "on foot: " .. slot.name .. " blasts " .. math.floor(blast) .. " tiles: the atomic rocket's own plan fires it, not a fight on foot"
     elseif gun.valid_for_read and slot.valid_for_read and blast > 0 and reach - 3 < blast + arms.BLAST_MARGIN then
@@ -419,7 +419,7 @@ local function long_gun(e)
       local ap = gunproto.attack(gun.prototype)
       local ammo = slots[i].valid_for_read and slots[i].name or arms.pick{holder = e, cats = arms.categories(ap), least = 10}
       if ammo and threat.blast(ammo) == 0 then
-        local range = (ap.range or 0) * (threat.ammo(ammo).range_mod or 1)
+        local range = arms.range_with(ap, ammo)
         local stats = threat.shot_stats(e.force, ap, ammo)
         if not best or range > best.range then best = {gun = i, ammo = ammo, range = range, rate = stats.rate, mult = stats.mult, name = gun.name} end
       end
@@ -436,8 +436,9 @@ local function support_plan(e, reach, front)
     if ok and placed and placed.type == "ammo-turret" and placed.name ~= front then
       local ap = gunproto.attack(placed)
       local ammo = arms.pick{holder = e, cats = arms.categories(ap), least = 4}
-      if ap and ammo and (ap.range or 0) * (threat.ammo(ammo).range_mod or 1) >= reach * 0.8 and (not best or ap.range > best.range) then
-        best = {item = st.name, proto = placed.name, ammo = ammo, range = ap.range, n = math.min(st.count, 3),
+      local range = ap and ammo and arms.range_with(ap, ammo)
+      if range and range >= reach * 0.8 and (not best or range > best.range) then
+        best = {item = st.name, proto = placed.name, ammo = ammo, range = range, n = math.min(st.count, 3),
           each = math.max(math.min(math.floor(e.get_item_count(ammo) / math.min(st.count, 3)), 20), 1)}
       end
     end
@@ -487,7 +488,7 @@ local function siege_plan(rec, group)
       if n > TURRET_CAP then return nil, "siege: the waves would take " .. n .. " " .. turret .. " (over " .. TURRET_CAP .. ")" end
       local have_t, have_a = held(turret) + craftable(e, turret), held(ammo) + craftable(e, ammo)
       own = own .. lacking(e, short, turret, n, have_t) .. lacking(e, short, ammo, magazines, have_a)
-      front = {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range, choice = turret_why, gap = M.gap_for(expect)}
+      front = {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = arms.range_with(ap, ammo), choice = turret_why, gap = M.gap_for(expect)}
     end
   end
   if not front then return nil, "siege: no turret to hold the waves can be made yet" end

@@ -51,8 +51,9 @@ end
 -- Turrets of ours that can fire reach the place: they are given a while to deal with it.
 local function covered(s)
   for _, t in ipairs(arms.defenders(game.surfaces[s.surface], game.forces[s.force], s.position, TURRET_REACH)) do
-    local ap = gunproto.attack(t.prototype)
-    if ap and util.distance(t.position, s.position) <= (ap.range or 0) then return true end
+    local ap, inv = gunproto.attack(t.prototype), arms.ammo_inventory(t)
+    local ammo = inv and inv[1].valid_for_read and inv[1].name or nil
+    if ap and util.distance(t.position, s.position) <= arms.range_with(ap, ammo) then return true end
   end
   return false
 end
