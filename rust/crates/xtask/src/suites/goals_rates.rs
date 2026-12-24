@@ -259,6 +259,7 @@ async fn body(server: &Server) -> R<()> {
         later.trim() == "NO_INGREDIENT nil",
         "ore put into its furnace after the walk: {later}"
     );
+    plans_over_ticks(server).await?;
     // Keep-busy's science goal sized for one lab, then four are there before anything of it is built: one line at the whole
     // rate, not a second small one beside it. Once it is built, what more is needed is a line of its own.
     let sized = server
@@ -283,6 +284,57 @@ async fn body(server: &Server) -> R<()> {
         "goals-rates/science-one-line",
         sized.trim() == "42 | 168 | 168+84",
         "keep-busy's red science a minute, goal by goal: {sized}"
+    );
+    Ok(())
+}
+
+/// Goals' plans looked for over ticks (goals_planning): two engineers' at once take turns, nothing the game can take away is kept, what is
+/// researched meanwhile begins them again, and the goal is the one a plan made in one go gives. A blocked goal cancelled while it is planned
+/// again stays cancelled.
+async fn plans_over_ticks(server: &Server) -> R<()> {
+    let out = server
+        .mod_lua_json(
+            "local G, A = mod('goals'), mod('autopilot') local rec = storage.engineers[0] local f, out = rec.entity.force, {} \
+             for _, g in ipairs(G.list(rec.id)) do G.cancel(rec.id, g) end storage.goal_plans = nil \
+             local item = 'chemical-science-pack' \
+             local function told(g) return serpent.line({g.status, g.trace, g.tasks, g.reason}, {sortkeys = true, comment = false}):gsub(g.id, 'g') end \
+             local g = G.add(rec, item, 30, 'AUTONOMOUS') local once = told(g) G.cancel(rec.id, g) \
+             local other = {id = 77, owner = 77, entity = rec.entity, name = 'Other'} storage.engineers[77] = other storage.engineer_order = nil \
+             G.planned(rec, item, 30) G.planned(other, 'utility-science-pack', 30) \
+             local clock, took, most = 0, {}, 0 \
+             local function plain(t, seen) for k, v in pairs(t) do if type(v) == 'userdata' or type(v) == 'function' then return false end \
+               if type(v) == 'table' and not seen[v] then seen[v] = true if not plain(v, seen) then return false end end end return true end \
+             out.plain = true \
+             while clock < 20000 do clock = clock + 1 \
+               for _, r in ipairs({rec, other}) do local job = G.plan_wanted(r) if job then G.plan_step(r, job) \
+                 if clock % 7 == 0 then out.plain = out.plain and plain(storage.goal_plans, {}) end \
+                 if job.done and not took[r.id] then took[r.id] = clock end end end \
+               if took[rec.id] and took[77] then break end end \
+             out.took, out.other = took[rec.id], took[77] \
+             local h = G.add(rec, item, 30, 'AUTONOMOUS') out.same = told(h) == once G.cancel(rec.id, h) \
+             storage.engineers[77] = nil storage.engineer_order = nil \
+             G.planned(rec, 'production-science-pack', 30) G.plan_step(rec, G.plan_wanted(rec)) \
+             mod('kept').changed('research') out.begun_again = G.plan_wanted(rec) == nil \
+             local b = G.add(rec, 'steam-engine', 30, 'PLAYER') G.block(rec, b, 'NO_SOURCE', 'for the test') \
+             local book = storage.goals[rec.id] book.replan_at, book.replan_cursor = 0, nil storage.goal_plans = nil \
+             G.replan_tick(rec) out.waits = b.status == 'BLOCKED' and G.plan_wanted(rec) ~= nil G.cancel(rec.id, b) \
+             local job = G.plan_wanted(rec) while job do G.plan_step(rec, job) job = G.plan_wanted(rec) end \
+             for _ = 1, 3 do book.replan_at = 0 G.replan_tick(rec) end out.cancelled = b.status == 'CANCELLED' \
+             storage.goal_plans = nil rcon.print(helpers.table_to_json(out))",
+        )
+        .await?;
+    println!("  plans over ticks: {out}");
+    for what in ["plain", "same", "begun_again", "waits", "cancelled"] {
+        check!(
+            "goals-rates/plans-over-ticks",
+            out[what] == json!(true),
+            "{what}: {out}"
+        );
+    }
+    check!(
+        "goals-rates/plans-over-ticks",
+        out["took"].as_u64().is_some_and(|n| n > 3) && out["other"].is_u64(),
+        "each engineer's plan comes, over ticks: {out}"
     );
     Ok(())
 }

@@ -144,6 +144,7 @@ local function imported(ctx, item, depth, best)
     return {supplied = true, outside = there, brought = 1, research = {}, blockers = {}, size = 0, leaves = {[item] = true}, leaf_n = 1}
   end
   if planets then
+    planets = copies.shallow(planets) -- (as close's alternatives)
     return {source = {kind = "import", planets = planets, text = "brought by your owner (found on " .. table.concat(planets, ", ") .. ")"},
       research = {}, size = 0, import = planets, leaves = {[item] = true}, leaf_n = 1,
       blockers = {{code = "NEEDS_IMPORT", what = item, item = item, planets = planets, text = "needs " .. item}}}
@@ -330,7 +331,8 @@ local function close(m, f)
       or {research = {}, blockers = {{code = "NO_SOURCE", what = item, text = fluid and
       ("no recipe, resource or " .. item .. " tiles near home give " .. item) or ("no recipe or resource makes " .. item)}}, size = 0}
   end
-  best.alternatives = #f.candidates > 1 and f.candidates or nil
+  -- (A copy: the result may go into the save, the graph's own list is kept for the load.)
+  best.alternatives = #f.candidates > 1 and copies.shallow(f.candidates) or nil
   -- (Also after a cycle: whether an item is an import doesn't depend on the way it was reached. Never a fluid.)
   if not fluid then best = imported(ctx, item, f.depth, best) end
   m.stack[key] = nil

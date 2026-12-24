@@ -178,12 +178,10 @@ function P.init(M, shared)
     if st == defines.entity_status.full_output or chest_full or tank_full then
       F.starved_since = nil
       local ifuel = ins.get_fuel_inventory()
-      local unfuelled = ifuel and ifuel.is_empty() and ins.status == defines.entity_status.no_fuel
       return "OUTPUT_FULL", "the " .. F.machine.entity .. "'s output is full" ..
         (tank_full and (": the " .. tank.name .. " at " .. at(F.outlet.position) .. " is full of " .. F.outlet.fluid .. "; nothing empties it (a tank is never flushed), so the line stops until the owner uses or removes some")
           or chest_full and (": the " .. chest.name .. " at " .. at(F.chest) .. " is full")
-          or unfuelled and (": the " .. ins.name .. " has no fuel") or ""), nil,
-        {full = tank_full and "tank" or chest_full and "chest" or unfuelled and "inserter" or "machine"}
+          or (ifuel and ifuel.is_empty() and ins.status == defines.entity_status.no_fuel) and (": the " .. ins.name .. " has no fuel") or "")
     end
     -- The input side: a chest that can't take its item (full of another: nothing is brought until it's cleared), a burner
     -- input inserter out of fuel.
@@ -226,7 +224,7 @@ function P.init(M, shared)
             F.fluid .. " a second, and the line needs " .. math.floor(F.field.need * 100) / 100 .. ": the " .. F.machine.entity .. " runs at what the well gives"
         end
         return "FLUID_STARVED", "the " .. F.machine.entity .. " is short of " .. F.fluid .. " (for " ..
-          math.floor((game.tick - F.starved_since) / 60) .. " s) though the pipes reach it", nil, {short = F.fluid, made = F.feed ~= nil}
+          math.floor((game.tick - F.starved_since) / 60) .. " s) though the pipes reach it"
       end
     else
       F.starved_since = nil
@@ -266,8 +264,6 @@ function P.init(M, shared)
   -- at once, no budget. Pending is the fourth result (true, with no code). A part that is gone (or not ours) when the verdict
   -- looks it up again changed since its slice was read: that sweep is dropped (the last verdict stands, or a fresh call stays
   -- pending and starts over). The parts list is made only when the budget lets some work run.
-  local function said(v) return v.code, v.why, v.structural, nil, v.of end
-
   local function diagnose_one(rec, goal, mode, depth)
     local b = goal.block
     local F = b and b.fluid
@@ -285,14 +281,14 @@ function P.init(M, shared)
       local v = F.verdict
       if F.fresh_at and v and (v.tick or 0) >= F.fresh_at then
         F.fresh_at = nil
-        return said(v)
+        return v.code, v.why, v.structural
       end
       if not F.fresh_at then F.sweep, F.fresh_at = nil, game.tick end
     end
     local function wait()
       local v = F.verdict
       -- (The stored verdict stands for an ordinary sweep whatever a fresh one is doing: only a fresh sweep must wait for its own answer.)
-      if v and (mode ~= "fresh" or (F.fresh_at and (v.tick or 0) >= F.fresh_at) or not F.fresh_at) then return said(v) end
+      if v and (mode ~= "fresh" or (F.fresh_at and (v.tick or 0) >= F.fresh_at) or not F.fresh_at) then return v.code, v.why, v.structural end
       return nil, nil, nil, true
     end
     local D = F.sweep
@@ -340,29 +336,24 @@ function P.init(M, shared)
     if D.i <= #parts then return wait() end
     if not unbudgeted and limit > 0 and not util.afford(M.VERDICT_COST, M.clock) then return wait() end
     F.sweep = nil
-    local code, why, structural, of = verdict(rec, goal, F, b, D)
+    local code, why, structural = verdict(rec, goal, F, b, D)
     if code == false then
       if unbudgeted and (depth or 0) < 2 then return diagnose_one(rec, goal, true, (depth or 0) + 1) end
       local v = F.verdict
-      if v and (mode ~= "fresh" or (F.fresh_at and (v.tick or 0) >= F.fresh_at) or not F.fresh_at) then return said(v) end
+      if v and (mode ~= "fresh" or (F.fresh_at and (v.tick or 0) >= F.fresh_at) or not F.fresh_at) then return v.code, v.why, v.structural end
       return nil, nil, nil, true
     end
-    F.verdict = {code = code, why = why, structural = structural, of = of, tick = game.tick}
+    F.verdict = {code = code, why = why, structural = structural, tick = game.tick}
     if mode == "fresh" then F.fresh_at = nil end
-    return code, why, structural, nil, of
+    return code, why, structural
   end
 
   -- Every machine of the line looked at on its own (each slot keeps its own sweep and verdict): the first structural code of
   -- any slot, else pending while some slot's sweep goes on, else the first other code; a row's words name the machine they are
   -- about ("machine 2 of 3, the chemical-plant at {x = 1, y = 2}: ..."). A line of one machine is diagnose_one as it was.
-  -- After the code, the words, whether it is structural and whether it is pending: the slot, and what the words are of, to be decided
-  -- by: {full = "machine", "inserter", "chest" or "tank"} or {short = fluid, made = whether another stage of the line makes it}.
   function M.diagnose(rec, goal, mode, depth)
     local b = goal.block
-    if not (b and b.fluid and b.row and #b.row > 0) then
-      local code, why, structural, pending, of = diagnose_one(rec, goal, mode, depth)
-      return code, why, structural, pending, nil, of
-    end
+    if not (b and b.fluid and b.row and #b.row > 0) then return diagnose_one(rec, goal, mode, depth) end
     local slots = M.slots(goal, true)
     local n = #slots
     -- A fresh sweep of the whole line: each slot's own, begun by the first call and carried on by the following ones; a slot
@@ -390,12 +381,12 @@ function P.init(M, shared)
       local sg = slots[k]
       local r = kept and kept[k]
       if not r then
-        local code, why, st, wait, of = diagnose_one(rec, sg, mode, depth)
+        local code, why, st, wait = diagnose_one(rec, sg, mode, depth)
         if wait then pending = true
         else
           local F = sg.block.fluid
           r = {code = code, why = code and ((F.net_only and ("net " .. k .. " of " .. n .. " (" .. F.fluid .. " into the ") or ("machine " .. k .. " of " .. n .. ", the ")) .. F.machine.entity .. " at " ..
-            serpent.line(util.pos(F.machine.position)) .. (F.net_only and ")" or "") .. ": " .. tostring(why)) or nil, structural = st, of = of}
+            serpent.line(util.pos(F.machine.position)) .. (F.net_only and ")" or "") .. ": " .. tostring(why)) or nil, structural = st}
           if kept then kept[k] = r end
         end
       end
@@ -409,7 +400,7 @@ function P.init(M, shared)
       if r and r.code and not first_other then first_other, first_k = r, k end
     end
     if pending then return nil, nil, nil, true end
-    if first_other then return first_other.code, first_other.why, false, nil, first_k, first_other.of end
+    if first_other then return first_other.code, first_other.why, false, nil, first_k end
     return nil
   end
 
