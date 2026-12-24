@@ -300,6 +300,18 @@ row("a turret in reach is loaded from the seat", function(rec, e)
   local n = t.get_inventory(defines.inventory.turret_ammo).get_item_count()
   return e.vehicle ~= nil and rec.job == nil and n > 0, n .. " rounds, " .. at(rec)
 end)
+for _, how in ipairs({"alone", "told to stay"}) do
+  row("only its gun's rounds held, seated by an empty turret, " .. how .. ": it says it is short", function(rec, e)
+    seat(rec, e, how)
+    local t = put(rec, "gun-turret", 10, 6)
+    e.get_main_inventory().insert{name = "firearm-magazine", count = 3}
+    rec.defense = {kit_on = false}
+    A.upkeep_turn(rec)
+    local n = t.get_inventory(defines.inventory.turret_ammo).get_item_count()
+    local short = rec.defense.short
+    return n == 0 and rec.job == nil and e.vehicle ~= nil and short ~= nil, n .. " rounds, " .. at(rec) .. ", short " .. serpent.line(short)
+  end)
+end
 row("better ammo waits till it is out of the vehicle", function(rec, e)
   seat(rec, e, "alone") idle_turret(rec, 40, 10)
   e.get_main_inventory().insert{name = "piercing-rounds-magazine", count = 100}
