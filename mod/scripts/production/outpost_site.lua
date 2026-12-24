@@ -62,7 +62,7 @@ function P.init(M, shared)
     if S.bi > #S.boxes then S.stage = "flood" end
   end
 
-  local function stage_flood(S, O)
+  local function stage_flood(S)
     local budget = FLOOD
     local head = S.head
     local q = S.queue
@@ -497,7 +497,7 @@ function P.init(M, shared)
       return nil
     end
     if S.stage == "flood" then
-      stage_flood(S, O)
+      stage_flood(S)
       return nil
     end
     if S.stage == "order" then stage_order(S); return nil end
