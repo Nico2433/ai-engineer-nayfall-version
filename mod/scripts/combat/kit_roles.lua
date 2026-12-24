@@ -542,7 +542,7 @@ local function fill_ammo(rec, e, t)
       arms.unload_unsafe(e, slot, main, e.position)
       local name = arms.pick{holder = main, cats = cats, e = e, at = e.position, loaded = slot.valid_for_read and slot.name or nil,
         enemies = function()
-          seen = seen or threat.enemies(e.surface, e.force, defense.arm_target(rec), 150)
+          seen = seen or threat.enemies(e.surface, e.force, defense.arm_target(rec), threat.ARMING)
           return seen
         end}
       if name and slot.valid_for_read and slot.name ~= name then util.move_stack(slot, main) end

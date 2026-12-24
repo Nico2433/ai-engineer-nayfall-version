@@ -170,7 +170,7 @@ local function wanted_from_chests(rec, v)
     -- the enemies near the vehicle, never area ammo whose blast would reach something of ours there, never ammo of no damage.
     local near
     local function enemies()
-      near = near or threat.enemies(e.surface, e.force, v.position, 150)
+      near = near or threat.enemies(e.surface, e.force, v.position, threat.ARMING)
       return near
     end
     for i = 1, #inv do

@@ -327,7 +327,7 @@ end
 local function near_enemies(e, v)
   local near
   return function()
-    near = near or threat.enemies(e.surface, e.force, v.position, 150)
+    near = near or threat.enemies(e.surface, e.force, v.position, threat.ARMING)
     return near
   end
 end

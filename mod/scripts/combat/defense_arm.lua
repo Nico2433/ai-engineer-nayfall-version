@@ -204,7 +204,7 @@ function M.arm_target(rec, args)
   if d and d.clear_target and game.tick - d.clear_target.tick < 20 * 3600 then
     return {x = d.clear_target.x, y = d.clear_target.y}, "the nest I was sent to"
   end
-  if enemies.any_near(e.surface, e.force, e.position, 150, ARM_ENEMY_TYPES) then return e.position, "the enemies near me" end
+  if enemies.any_near(e.surface, e.force, e.position, threat.ARMING, ARM_ENEMY_TYPES) then return e.position, "the enemies near me" end
   local far = far_enemies(e)
   if far then return far, "the nearest enemies" end
   if d and d.last and game.tick - d.last.tick < defense_expect.RECALL_TICKS then return d.last.position, "where I was last attacked" end
@@ -224,7 +224,7 @@ function M.arm(rec, args)
   local armor = e.get_inventory(defines.inventory.character_armor)
   local missing, crafting, grids = {}, {}, {}
   local at, why_there = M.arm_target(rec, args)
-  local enemies = threat.enemies(e.surface, e.force, at, 150)
+  local enemies = threat.enemies(e.surface, e.force, at, threat.ARMING)
   local incoming = threat.incoming(enemies)
   if M.kit then M.kit.note_priority(e, enemies) end
 

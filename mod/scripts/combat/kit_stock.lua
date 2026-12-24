@@ -540,7 +540,7 @@ local function foes(rec, e, d)
   if not seen or game.tick - seen.tick >= FOES_TICKS or game.tick < seen.tick or seen.surface ~= e.surface.index then
     local parts = {}
     local at = defense.arm_target(rec, {})
-    for _, en in ipairs(threat.enemies(e.surface, e.force, at, 150)) do
+    for _, en in ipairs(threat.enemies(e.surface, e.force, at, threat.ARMING)) do
       local n, step = en.weight, 0
       while n >= 1 do n, step = n / 2, step + 1 end
       parts[#parts + 1] = en.name .. step
