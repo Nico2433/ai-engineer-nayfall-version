@@ -4,6 +4,7 @@
 
 local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
+local ledger = require("scripts.production.goals_ledger")
 
 local P = {}
 
@@ -11,7 +12,6 @@ function P.init(M, shared)
   local LADDER = shared.LADDER
   local cells_of = shared.cells_of
   local finish = shared.finish
-  local ledger = shared.ledger
 
   -- A goal stopped by the executor (e.g. nowhere to build), with a reason code.
   -- What an ACTIVE goal's decision waits for when it has no job (`why`, as the cells' decision words it): kept on the goal, with the tick it
@@ -125,7 +125,7 @@ function P.init(M, shared)
 
   -- Keep-busy changed: its own goals pause when it's off and carry on when it's on again.
   function M.keep_busy_changed(rec, on)
-    for _, goal in ipairs(ledger(rec.id).list) do
+    for _, goal in ipairs(ledger.book(rec.id).list) do
       if goal.origin == "AUTONOMOUS" then
         if not on and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
           M.pause(goal)
@@ -138,7 +138,7 @@ function P.init(M, shared)
 
   -- The owner said stop: their goals pause too (the goal tool resumes them).
   function M.pause_all(rec)
-    for _, goal in ipairs(ledger(rec.id).list) do
+    for _, goal in ipairs(ledger.book(rec.id).list) do
       if goal.status == "ACTIVE" or goal.status == "COMPLETE" then
         M.pause(goal)
       end
@@ -161,7 +161,7 @@ function P.init(M, shared)
 
   -- Planning a goal for `item` raised: keep-busy takes the ones after it for a while (next_autonomous), then tries again.
   function M.pass_over(rec, item)
-    local book = ledger(rec.id)
+    local book = ledger.book(rec.id)
     book.passed = book.passed or {}
     book.passed[item] = game.tick + util.RETRY_TICKS
   end
@@ -200,7 +200,7 @@ function P.init(M, shared)
           if goal.item == pack and goal.block and goal.status ~= "CANCELLED" then made = true end
         end
       else made = #cells_of(rec, pack) > 0 end
-      if (pack == "mall" or prototypes.item[pack]) and not made and game.tick >= ((ledger(rec.id).passed or {})[pack] or 0) then
+      if (pack == "mall" or prototypes.item[pack]) and not made and game.tick >= ((ledger.book(rec.id).passed or {})[pack] or 0) then
         local tried = false
         for _, goal in ipairs(here) do
           -- (A goal the owner cancelled here is never planned again, the way autopilot_routes' automate does.)
@@ -273,7 +273,7 @@ function P.init(M, shared)
 
   -- control.lua's on_research_finished: every blocked goal of this force is looked at again, a few a call (M.replan_tick).
   function M.research_changed(force)
-    for _, book in pairs(storage.goals or {}) do book.replan_at = 0 end
+    for _, id in ipairs(ledger.owners()) do ledger.book(id).replan_at = 0 end
   end
 
   -- What a goal names that the game no longer has (core/gone.lua), or nil.
@@ -297,7 +297,7 @@ function P.init(M, shared)
   -- with the reason. When its own item is still there it is planned anew by the next pass (NOT_MADE), else it is over (`goal.gone`).
   function M.forget_missing()
     for _, id in ipairs(util.engineer_order()) do
-      local rec, book = storage.engineers[id], ledger(id)
+      local rec, book = storage.engineers[id], ledger.book(id)
       for _, goal in ipairs(book.list) do
         local name = not goal.gone and gone_in(goal)
         if name then
@@ -318,7 +318,7 @@ function P.init(M, shared)
   -- A surface deleted or cleared: nothing of its goals stands any more. They end with the reason (auto/autopilot tells the owner).
   function M.forget_surface(_, name)
     for _, id in ipairs(util.engineer_order()) do
-      for _, goal in ipairs(ledger(id).list) do
+      for _, goal in ipairs(ledger.book(id).list) do
         if goal.surface == name then
           let_go(goal)
           if goal.status ~= "CANCELLED" then
@@ -360,7 +360,7 @@ function P.init(M, shared)
 
   -- Called every 30 ticks for each engineer: a pass over the ledger is due (`replan_at` reached), a few goals a call.
   function M.replan_tick(rec)
-    local book = (storage.goals or {})[rec.id]
+    local book = ledger.peek(rec.id)
     if not book or not (rec.entity and rec.entity.valid) then return end
     -- (Its team, as its goals name it: another one after its owner changed theirs and it came back to life in that.)
     local team = rec.entity.force.name
@@ -401,7 +401,7 @@ function P.init(M, shared)
 
   -- Forget keep-busy's blocked goals, so turning it on again tries them again.
   function M.retry_blocked(rec)
-    for _, goal in ipairs(ledger(rec.id).list) do
+    for _, goal in ipairs(ledger.book(rec.id).list) do
       if goal.origin == "AUTONOMOUS" and goal.status == "BLOCKED" then M.cancel(rec.id, goal) end
     end
   end

@@ -3,7 +3,6 @@
 
 local plan = require("scripts.knowledge.plan")
 local util = require("scripts.core.util")
-local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
@@ -12,6 +11,7 @@ local reach = require("scripts.knowledge.reach")
 local site = require("scripts.production.site")
 local salvage = require("scripts.production.salvage")
 local milestones = require("scripts.auto.milestones")
+local ledger = require("scripts.production.goals_ledger")
 
 local P = {}
 
@@ -20,7 +20,6 @@ function P.init(M, shared)
   local FARM_RETRY = shared.FARM_RETRY
   local FARM_RETRY_FAILED = shared.FARM_RETRY_FAILED
   local VANILLA_KIT = shared.VANILLA_KIT
-  local ledger = shared.ledger
   local obtainable = shared.obtainable
 
   ---------------------------------------------------------------------------
@@ -275,30 +274,27 @@ function P.init(M, shared)
     local seed, plant = best.seed, best.plant
     -- Claimed already: any owner's goal (not cancelled) farming this tower, by its unit number or its position
     -- (farm.at, or a farm's own site). The same owner's for the same seed is that goal; anything else is refused.
-    local book = ledger(rec.id)
+    local book = ledger.book(rec.id)
     local tp = util.pos(tower.position)
     local function same(p) return p and math.abs(p.x - tp.x) < 0.6 and math.abs(p.y - tp.y) < 0.6 end
-    local owners = sorted.keys(storage.goals or {})
-    for _, o in ipairs(owners) do
-      for _, goal in ipairs(storage.goals[o].list) do
-        local F = goal.farm
-        -- (A goal blocked because the tower it farmed was replaced doesn't hold this one: the caller's own is
-        -- cancelled, as a blocked goal asked for again is.)
-        local stale = F and F.unit and F.unit ~= tower.unit_number and goal.status == "BLOCKED"
-        if stale and o == rec.id then
-          M.cancel(o, goal)
+    for goal, o in ledger.each() do
+      local F = goal.farm
+      -- (A goal blocked because the tower it farmed was replaced doesn't hold this one: the caller's own is
+      -- cancelled, as a blocked goal asked for again is.)
+      local stale = F and F.unit and F.unit ~= tower.unit_number and goal.status == "BLOCKED"
+      if stale and o == rec.id then
+        M.cancel(o, goal)
+      end
+      if F and not stale and goal.surface == surface.name
+          and (F.unit == tower.unit_number or same(F.at) or same(F.site and F.site.tower)) then
+        if o ~= rec.id then
+          util.fail("The " .. tower.name .. " at " .. where .. " is already farmed by another player's engineer")
         end
-        if F and not stale and goal.surface == surface.name and goal.status ~= "CANCELLED"
-            and (F.unit == tower.unit_number or same(F.at) or same(F.site and F.site.tower)) then
-          if o ~= rec.id then
-            util.fail("The " .. tower.name .. " at " .. where .. " is already farmed by another player's engineer")
-          end
-          if F.seed ~= seed then
-            util.fail("The " .. tower.name .. " at " .. where .. " already farms " .. F.seed .. " (goal " .. goal.id .. "); cancel that goal first")
-          end
-          if origin == "PLAYER" then M.asked_again(rec.id, goal) end
-          return goal, true
+        if F.seed ~= seed then
+          util.fail("The " .. tower.name .. " at " .. where .. " already farms " .. F.seed .. " (goal " .. goal.id .. "); cancel that goal first")
         end
+        if origin == "PLAYER" then M.asked_again(rec.id, goal) end
+        return goal, true
       end
     end
     local home = locate.home(rec)
