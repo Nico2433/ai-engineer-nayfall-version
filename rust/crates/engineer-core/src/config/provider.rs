@@ -79,6 +79,10 @@ mod tests {
     #[test]
     fn each_row_is_found_by_what_names_it() {
         for row in &API_PROVIDERS {
+            // Nothing a surface shows of it is missing, and no two are named alike.
+            assert!(!row.menu.is_empty() && !row.label.is_empty() && !row.short.is_empty());
+            let named = |p: &&ApiProvider| p.name == row.name || p.id == row.id;
+            assert_eq!(API_PROVIDERS.iter().filter(named).count(), 1, "{}", row.id);
             assert_eq!(ProviderKind::of(Some(row.id)), row.kind);
             assert_eq!(row.kind.slot(), row.slot);
             assert_eq!(ApiProvider::by_slot(row.slot).map(|p| p.id), Some(row.id));

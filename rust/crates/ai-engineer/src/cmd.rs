@@ -517,6 +517,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn every_provider_has_its_key_name_in_the_usage_and_the_command_takes_it() {
+        let named = USAGE_HEAD
+            .split("Providers for keys: ")
+            .nth(1)
+            .expect("the line");
+        for row in &API_PROVIDERS {
+            assert!(named.contains(row.name), "{}: {named}", row.name);
+            assert_eq!(slot_of(row.name), Some(row.slot));
+            assert_eq!(slot_name(row.slot), row.name);
+        }
+    }
+
+    #[test]
     fn model_list_names_the_active_model_and_unknown_choices_fail() {
         let fx = Fx::new("model", Some(CLAUDE));
         let out = fx.run(&["model", "list"], None);
