@@ -148,6 +148,11 @@ pub async fn run() -> R<()> {
             o.space_age = true;
             session.server(o, arm_far).await?;
         }
+        if wanted("gunvalue") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, gun_overkill).await?;
+        }
         if wanted("threat") {
             let mut o = StartOptions::port(ports::DEFENSE_THREAT);
             o.space_age = true;

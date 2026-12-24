@@ -8,6 +8,7 @@ local gunproto = require("scripts.core.gun_proto")
 local threat = require("scripts.combat.threat")
 local arms = require("scripts.combat.arms")
 local jobs = require("scripts.job.jobs")
+local jobs_chests = require("scripts.job.jobs_chests")
 local base_supply = require("scripts.production.base_supply")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_arm = require("scripts.combat.defense_arm")
@@ -17,11 +18,13 @@ local M = require("scripts.combat.defense_shared")
 local STORES = {"container", "logistic-container", "assembling-machine", "furnace"}
 
 -- What the force's containers hold, one read of each: {[item] = {total = in all, n = in the nearest holding it, entity}}.
-local function stored(e)
+local function stored(rec, e)
+  local res = base_supply.reservations(e.surface)
   local out, near = {}, {}
   for _, x in ipairs(e.surface.find_entities_filtered{force = e.force, type = STORES}) do
     local chest = containers.is_chest(x.type)
-    local inv = not containers.hands_off(x) and (chest and x.get_inventory(defines.inventory.chest) or not chest and x.get_output_inventory())
+    -- (What may be named to the owner as a place to take from.)
+    local inv = jobs_chests.may_name(rec, x, res) and (chest and x.get_inventory(defines.inventory.chest) or not chest and x.get_output_inventory())
     if inv and not inv.is_empty() then
       local d
       for _, s in ipairs(inv.get_contents()) do
@@ -48,7 +51,7 @@ function M.better(rec, args)
   local main = e.get_main_inventory()
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   local worn = e.get_inventory(defines.inventory.character_armor)[1]
-  local base = stored(e)
+  local base = stored(rec, e)
   local open
   -- Whether only the owner's word opens `x`: a chest that is neither a role or pinged chest nor fed by the base's production.
   local function by_hand(x)
@@ -96,7 +99,8 @@ function M.better(rec, args)
     end
   end
 
-  local incoming = threat.incoming(threat.enemies(e.surface, e.force, M.arm_target(rec, args), 150))
+  local enemies = threat.enemies(e.surface, e.force, M.arm_target(rec, args), 150)
+  local incoming = threat.incoming(enemies)
   local function armor_score(name) return defense_arm.armor_value(name, incoming) end
   local armor = worn.valid_for_read and armor_score(worn.name) or -1
   local armors = defense_ammo.items_of_type("armor")
@@ -105,9 +109,10 @@ function M.better(rec, args)
   end
   best(armors, armor_score, armor)
 
+  local function worth(name) return arms.gun_value(e.force, name, enemies) end
   local rank = 0
-  for i = 1, #guns do if guns[i].valid_for_read then rank = math.max(rank, arms.gun_rank(guns[i].name)) end end
-  for _, g in ipairs(arms.hand_guns()) do if main.get_item_count(g) > 0 then rank = math.max(rank, arms.gun_rank(g)) end end
+  for i = 1, #guns do if guns[i].valid_for_read then rank = math.max(rank, worth(guns[i].name)) end end
+  for _, g in ipairs(arms.hand_guns()) do if main.get_item_count(g) > 0 then rank = math.max(rank, worth(g)) end end
   -- (A gun is named only with something to feed it, held or to be had.)
   local function fed(g)
     local cats = arms.categories(gunproto.attack(prototypes.item[g]))
@@ -116,7 +121,7 @@ function M.better(rec, args)
     end
     return false
   end
-  best(arms.hand_guns(), arms.gun_rank, rank, fed)
+  best(arms.hand_guns(), worth, rank, fed)
 
   if guns[1].valid_for_read then
     local cats = arms.categories(gunproto.attack(guns[1].prototype))

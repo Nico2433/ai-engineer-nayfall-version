@@ -390,3 +390,27 @@ pub(super) async fn arm_far(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// Which gun arm takes counts what a shot can do to who is there: a rocket is wasted on a small biter.
+pub(super) async fn gun_overkill(server: &Server) -> R<()> {
+    let case = "defense/gunvalue";
+    let feed = world(server).await?;
+    modl(
+        server,
+        &format!(
+            "local r=storage.engineers[0] local e={E} e.clear_items_inside() for i=1,3 do e.get_inventory(defines.inventory.character_guns)[i].clear() end \
+             e.insert{{name='rocket-launcher'}} e.insert{{name='rocket',count=30}} e.insert{{name='submachine-gun'}} e.insert{{name='piercing-rounds-magazine',count=30}} \
+             e.surface.create_entity{{name='small-biter',position={{60.5,0.5}},force='enemy'}}.active=false rcon.print(1)"
+        ),
+    )
+    .await?;
+    let r = tool(&feed, "defense", json!({"action": "arm"})).await?;
+    let first = modl(server, &format!("local g={E}.get_inventory(defines.inventory.character_guns)[1] rcon.print(g.valid_for_read and g.name or 'none')")).await?;
+    check_eq!(
+        case,
+        first.trim(),
+        "submachine-gun",
+        "the general gun against small biters: {r}"
+    );
+    Ok(())
+}

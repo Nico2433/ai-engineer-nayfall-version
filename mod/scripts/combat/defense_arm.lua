@@ -20,7 +20,6 @@ local ammo_names = defense_ammo.ammo_names
 local can_craft = defense_ammo.can_craft
 local categories_of = defense_ammo.categories_of
 local craft = defense_ammo.craft
-local gun_rank = defense_ammo.gun_rank
 local items_of_type = defense_ammo.items_of_type
 local surplus_ok = defense_ammo.surplus_ok
 local why_not = defense_ammo.why_not
@@ -249,15 +248,15 @@ function M.arm(rec, args)
   for _, g in ipairs(arms.hand_guns()) do
     if slot_of[g] or main.get_item_count(g) > 0 then
       local ap = gunproto.attack(prototypes.item[g])
-      local name, v, n = arms.pick{holder = e, cats = categories_of(ap), enemies = enemies, e = e, at = e.position}
-      local value = name and (v * (ap.damage_modifier or 1) * 60 / math.max(ap.cooldown or 1, 1)) or 0
+      local name, _, n = arms.pick{holder = e, cats = categories_of(ap), enemies = enemies, e = e, at = e.position}
+      local value = name and arms.gun_value(e.force, g, enemies, name) or 0
       -- (A gun is worth the rounds it has: a handful of bullets in a pistol don't beat a launcher with a stack of rockets: below 30 rounds
       -- its worth shrinks in proportion.)
       if name then
         local okm, mag = pcall(function() return prototypes.item[name].magazine_size end)
         value = value * math.min(((n or 0) * (okm and mag or 1)) / 30, 1)
       end
-      value = value + gun_rank(g) * 1e-6
+      value = value + arms.gun_value(e.force, g) * 1e-6
       weighed[#weighed + 1] = {gun = g, value = value, i = #weighed}
     end
   end
@@ -280,13 +279,18 @@ function M.arm(rec, args)
   e.selected_gun_index = 1
   -- A better gun that can be crafted now.
   -- (A gun already in any slot counts as had: the standing kit keeps three.)
-  local have_rank = held_gun and gun_rank(held_gun) or 0
+  local function worth(g) return arms.gun_value(e.force, g, enemies) end
+  local have = held_gun and worth(held_gun) or 0
   for i = 1, #guns do
-    if guns[i].valid_for_read then have_rank = math.max(have_rank, gun_rank(guns[i].name)) end
+    if guns[i].valid_for_read then have = math.max(have, worth(guns[i].name)) end
   end
-  local better
+  local better, best_worth
   for _, g in ipairs(arms.hand_guns()) do
-    if gun_rank(g) > have_rank and (not better or gun_rank(g) > gun_rank(better)) and can_craft(e, g) then better = g end
+    -- (Craftable asked first: a gun's worth takes every ammo there is.)
+    if can_craft(e, g) then
+      local v = worth(g)
+      if v > have and (not better or v > best_worth) then better, best_worth = g, v end
+    end
   end
   if better and make(better, 1) > 0 then crafting[#crafting + 1] = better end
   if read and not held_gun and not better then

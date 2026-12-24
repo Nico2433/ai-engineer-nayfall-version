@@ -158,11 +158,9 @@ local function gun_info(e, g, has, count)
     score = function(name) return arms.rank(name) * math.max(1, math.min(8, math.pi * area_radius(name) ^ 2 / 4)) end}
   if area_best then best = area_best end
   local best_rounds = best and rounds_of(best) or 0
-  local best_sum = best and arms.rank(best) or 0
-  local shot = best and threat.shot_stats(e.force, ap, best)
-  return {name = g, range = ap.range or 0, area = best and (threat.blast(best) > 0 or threat.ammo(best).chain ~= nil) or false, ammo = best,
+  return {name = g, range = arms.range_with(ap, best), area = best and (threat.blast(best) > 0 or threat.ammo(best).chain ~= nil) or false, ammo = best,
     line = best and threat.ammo(best).line or false, enough = best_rounds >= ENOUGH_ROUNDS,
-    dps = best_sum * (shot and shot.mult or 1) * (shot and shot.rate or 1)}
+    dps = best and arms.gun_value(e.force, g, nil, best) or 0}
 end
 
 ---------------------------------------------------------------------------
@@ -187,11 +185,7 @@ end
 -- What a gun firing `ammo` is worth against `proto`: a shot's damage after its resistances, capped at its health, times the shots a
 -- second, plus damage over time.
 local function value_vs(e, g, ammo, proto)
-  local ap = gunproto.attack(prototypes.item[g])
-  local st = threat.shot_stats(e.force, ap, ammo)
-  local info = threat.ammo(ammo)
-  local resist = threat.resistances(proto)
-  return math.min(threat.per_shot(info, resist, st.mult), proto.get_max_health()) * st.rate + threat.over_time(info, resist, st.mult)
+  return arms.gun_value(e.force, g, {threat.entry(proto, 1)}, ammo)
 end
 -- The keys of what `roles` chooses, in the order the slots and the fetch take them.
 M.ROLE_KEYS = {"general", "area", "priority", "backup", "spare"}
@@ -276,7 +270,7 @@ local function roles(e, has, count)
     end
     local have = value_vs(e, general.name, general.ammo, proto)
     if best and best.value > have * 1.5 then
-      local info = {name = best.gun, range = best.ap.range or 0, ammo = best.ammo, enough = true, dps = best.value,
+      local info = {name = best.gun, range = arms.range_with(best.ap, best.ammo), ammo = best.ammo, enough = true, dps = best.value,
         area = threat.blast(best.ammo) > 0 or threat.ammo(best.ammo).chain ~= nil, line = threat.ammo(best.ammo).line or false,
         priority = proto.name}
       if info.area then area = info elseif info.name ~= general.name then priority = info end
@@ -400,7 +394,7 @@ function slot_roles_of(e)
       local radius = a.valid_for_read and threat.blast(a.name) or 0
       local chained = a.valid_for_read and threat.ammo(a.name).chain ~= nil
       local info = gun_info(e, guns[i].name)
-      list[#list + 1] = {slot = i, gun = guns[i].name, range = ap.range or 0, area = radius > 0 or chained or (not a.valid_for_read and info.area),
+      list[#list + 1] = {slot = i, gun = guns[i].name, range = arms.range_with(ap, a.valid_for_read and a.name or nil), area = radius > 0 or chained or (not a.valid_for_read and info.area),
         ammo = a.valid_for_read and a.name or nil, count = a.valid_for_read and a.count or 0}
     end
   end
