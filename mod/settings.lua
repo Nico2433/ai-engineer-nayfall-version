@@ -9,7 +9,7 @@ data:extend({
     order = "a",
   },
   {
-    -- Who besides the owner may talk to an engineer, whatever model plays it (util.may_talk).
+    -- Who besides the owner may talk to an engineer, whatever model plays it (access.may_talk).
     type = "string-setting",
     name = "ai-engineer-access",
     setting_type = "runtime-global",

@@ -225,7 +225,6 @@ function P.init(M, shared)
     end, ug_proto(F.ground.entity), g)
   end
 
-  M.lane_foreign = lane_foreign
 
   -- A fluid entity standing on a tile where `name` at `p` (direction `dir`, 0-3) would connect (any box) that isn't a part of the
   -- line `root` (any slot's): the entity, or nil.
