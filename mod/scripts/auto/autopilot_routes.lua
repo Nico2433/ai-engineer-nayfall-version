@@ -86,7 +86,7 @@ local function unmade(rec, w, tech)
     local pack = i.name
     local goal = M.goal_making(rec, pack)
     local there = e.get_item_count(pack) > 0 or #cells.holding(rec, pack) > 0 or (goal and goal.status ~= "BLOCKED")
-      or (pack == "automation-science-pack" and w.count.science)
+      or (pack == "automation-science-pack" and next(w.red_labs or {}) ~= nil)
     for _, lab in ipairs(not there and e.surface.find_entities_filtered{type = "lab", force = e.force} or {}) do
       local inv = lab.get_inventory(defines.inventory.lab_input)
       if inv and inv.get_item_count(pack) > 0 then there = true break end

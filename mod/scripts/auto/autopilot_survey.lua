@@ -110,6 +110,26 @@ local function recycles(name)
   return v
 end
 
+local SUPPLY = 2 * 60 * 60 -- (a science assembler that made nothing for this long, and isn't at work, gives nobody packs)
+
+-- The labs the science assemblers `units` give packs now, by unit number: the one answer to "does this lab get its red science
+-- by itself". An assembler merely standing there, out of plates, supplies nobody.
+local function red_labs(rec, units)
+  local was, now, out = state(rec).red_made or {}, {}, {}
+  for _, unit in ipairs(units) do
+    local asm = unit.asm
+    local done, seen = asm.products_finished, was[asm.unit_number]
+    if not seen then seen = {done = done} elseif seen.done ~= done then seen = {done = done, tick = game.tick} end
+    now[asm.unit_number] = seen
+    if asm.status == defines.entity_status.working or asm.status == defines.entity_status.low_power
+        or seen.tick and game.tick - seen.tick < SUPPLY then
+      for _, lab in ipairs(unit.labs) do out[lab] = true end
+    end
+  end
+  state(rec).red_made = now
+  return out
+end
+
 local function survey(rec)
   local w = {count = {}, first = {}, burners = {}, loop_drills = {}, loop_pairs = {}, furnaces = {}, chests = {}, unfed = {}, orphans = {},
     labs = {}, broken = {}, poles = {}, inserters = {}, burner_pairs = {}, dry_pairs = {}, turrets = {}, packs = {}, science = {},
@@ -273,10 +293,14 @@ local function survey(rec)
     local from, drop = inserter.pickup_target, inserter.drop_target
     if from and from.type == "assembling-machine" and drop and drop.type == "lab" and from.is_connected_to_electric_network() then
       local recipe = from.get_recipe()
-      if recipe and recipe.name == PACK and not by_unit[from.unit_number] then
-        local unit = {asm = from}
-        by_unit[from.unit_number] = unit
-        w.science[#w.science + 1] = unit
+      if recipe and recipe.name == PACK then
+        local unit = by_unit[from.unit_number]
+        if not unit then
+          unit = {asm = from, labs = {}}
+          by_unit[from.unit_number] = unit
+          w.science[#w.science + 1] = unit
+        end
+        unit.labs[#unit.labs + 1] = drop.unit_number
       end
     end
   end
@@ -299,6 +323,7 @@ local function survey(rec)
   for _, unit in ipairs(w.science) do
     unit.gear_chest = unit.gear and gear_chests[unit.gear.unit_number]
   end
+  w.red_labs = red_labs(rec, w.science)
   local first = w.science[1]
   w.assembler = first and first.asm or w.packs[1]
   if first then w.count.science = 1 end
