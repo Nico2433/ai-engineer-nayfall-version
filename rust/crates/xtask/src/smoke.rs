@@ -208,13 +208,10 @@ fn need(ok: bool) -> R<()> {
     if ok { Ok(()) } else { Err("failed".into()) }
 }
 
-/// `smoke-app`'s exit code when nothing was tried: neither a pass (0) nor a failure (1).
-pub const SKIPPED: i32 = 3;
-
 fn skip(why: String) -> ! {
     println!("SMOKE TEST SKIPPED: {why}");
     // (No server or app has been started yet: there is nothing to clean up.)
-    std::process::exit(SKIPPED)
+    std::process::exit(crate::case::SKIPPED)
 }
 
 pub async fn run() -> R<()> {
@@ -256,6 +253,12 @@ pub async fn run() -> R<()> {
     outcome?;
     if failed {
         return Err("smoke test failed".into());
+    }
+    let left: Vec<&str> = (report.results.iter())
+        .filter_map(|l| l.strip_prefix("skipped: "))
+        .collect();
+    if !left.is_empty() {
+        println!("SMOKE TEST PASSED; skipped: {}", left.join("; "));
     }
     Ok(())
 }
@@ -704,6 +707,10 @@ async fn checks(
     if model.fake {
         settings_in_a_live_session(server, &config_path, home, &output, &app, &aie, report).await?;
         report.ok("a context saved while the app runs reached the session once, at a turn boundary, and a torn file changed nothing; an older save (the stamp the mod held) was found at the poll, its later turns weren't sent, and the newer save brought them back");
+    } else {
+        report
+            .results
+            .push("skipped: the live-settings step (needs SMOKE_FAKE_MODEL=1)".into());
     }
 
     // Credentials: config.json secret-free, the fallback file private.

@@ -473,6 +473,11 @@ pub(super) async fn loadout(server: &Server) -> R<()> {
             flown.ok,
             flown.error
         );
+    } else {
+        crate::case::skip(
+            "loadout: the flight over the lake",
+            "no flight armor in this game",
+        );
     }
     // The loadout is a set: general / area / priority. With a big enemy at the place armed for and a railgun at hand it is the SMG for the
     // bulk, the rocket launcher with explosive rockets for the clump, the railgun for the big one; with only small biters the long-range

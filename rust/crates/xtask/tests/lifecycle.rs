@@ -9,10 +9,23 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use xtask::cleanup::Cleanup;
 use xtask::harness::with_server_until;
-use xtask::server::{Server, StartOptions, root};
+use xtask::limits::{self, Lock};
+use xtask::server::{Server, StartOptions, free_ports, root};
 
-/// The tests share the scratch folder's listing and the process table, so they take turns.
+/// The tests share the scratch folder's listing and the process table, so they take turns: among themselves, and with another
+/// tree's run of them (a second `check` at once), by a lock file.
 static TURNS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+async fn turn() -> (tokio::sync::MutexGuard<'static, ()>, Lock) {
+    let own = TURNS.lock().await;
+    let path = std::env::temp_dir().join("xtask-lifecycle-tests.lock");
+    (own, limits::acquire_at(&path).expect("the tests' lock"))
+}
+
+/// A pair free now (what else holds ports on this machine isn't known): each test compares with what it got.
+fn port() -> u16 {
+    free_ports(22300).expect("a free port pair")
+}
 
 fn temp(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("xtask-lifecycle-{}-{name}", std::process::id()));
@@ -121,8 +134,9 @@ async fn start(o: StartOptions) -> (Cleanup, Result<Server, String>) {
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_failed_map_creation_is_an_error_with_the_log_and_leaves_nothing_behind() {
-    let _t = TURNS.lock().await;
-    let (cleanup, r) = start(options(stub("create-fail", "--create-fail", ""), 21300)).await;
+    let _t = turn().await;
+    let port = port();
+    let (cleanup, r) = start(options(stub("create-fail", "--create-fail", ""), port)).await;
     let e = r.err().expect("must fail");
     assert!(
         e.starts_with("Creating the test map failed:")
@@ -130,13 +144,14 @@ async fn a_failed_map_creation_is_an_error_with_the_log_and_leaves_nothing_behin
         "{e}"
     );
     cleanup.finish().await.unwrap();
-    nothing_left(&[21300]).await;
+    nothing_left(&[port]).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_map_creation_that_hangs_is_stopped_at_its_deadline() {
-    let _t = TURNS.lock().await;
-    let mut o = options(stub("create-hang", "--create-hang", ""), 21302);
+    let _t = turn().await;
+    let port = port();
+    let mut o = options(stub("create-hang", "--create-hang", ""), port);
     o.create_timeout = Some(Duration::from_secs(1));
     let started = Instant::now();
     let (cleanup, r) = start(o).await;
@@ -144,16 +159,17 @@ async fn a_map_creation_that_hangs_is_stopped_at_its_deadline() {
     assert!(e.starts_with("Creating the test map took over 1 s"), "{e}");
     assert!(started.elapsed() < Duration::from_secs(30));
     cleanup.finish().await.unwrap();
-    nothing_left(&[21302]).await;
+    nothing_left(&[port]).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_server_that_ends_before_rcon_answers_fails_at_once() {
-    let _t = TURNS.lock().await;
+    let _t = turn().await;
+    let port = port();
     // Makes the map, then the server run ends by itself.
     let before = r#"case "$*" in *--start-server*) echo server-died-early; exit 1;; esac"#;
     let started = Instant::now();
-    let (cleanup, r) = start(options(stub("dies", "", before), 21304)).await;
+    let (cleanup, r) = start(options(stub("dies", "", before), port)).await;
     let e = r.err().expect("must fail");
     assert!(
         e.starts_with("Factorio server didn't start:") && e.contains("server-died-early"),
@@ -164,14 +180,15 @@ async fn a_server_that_ends_before_rcon_answers_fails_at_once() {
         "waited for the deadline"
     );
     cleanup.finish().await.unwrap();
-    nothing_left(&[21304]).await;
+    nothing_left(&[port]).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_server_that_never_answers_is_stopped_at_the_readiness_deadline() {
-    let _t = TURNS.lock().await;
+    let _t = turn().await;
+    let port = port();
     let before = r#"case "$*" in *--start-server*) sleep 600;; esac"#;
-    let mut o = options(stub("silent", "", before), 21306);
+    let mut o = options(stub("silent", "", before), port);
     o.ready_timeout = Some(Duration::from_secs(2));
     let (cleanup, r) = start(o).await;
     assert!(
@@ -180,13 +197,14 @@ async fn a_server_that_never_answers_is_stopped_at_the_readiness_deadline() {
             .starts_with("Factorio server didn't start:")
     );
     cleanup.finish().await.unwrap();
-    nothing_left(&[21306]).await;
+    nothing_left(&[port]).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_startup_setting_the_running_game_reports_wrongly_is_an_error_and_cleans_up() {
-    let _t = TURNS.lock().await;
-    let mut o = options(stub("wrong", "--startup-value nauvis", ""), 21308);
+    let _t = turn().await;
+    let port = port();
+    let mut o = options(stub("wrong", "--startup-value nauvis", ""), port);
     o.startup
         .insert("aps-planet".into(), StartupValue::Text("fulgora".into()));
     let (cleanup, r) = start(o).await;
@@ -196,36 +214,44 @@ async fn a_startup_setting_the_running_game_reports_wrongly_is_an_error_and_clea
         "{e}"
     );
     cleanup.finish().await.unwrap();
-    nothing_left(&[21308]).await;
+    nothing_left(&[port]).await;
     // The right value is accepted.
-    let mut o = options(stub("right", "--startup-value fulgora", ""), 21308);
+    let mut o = options(stub("right", "--startup-value fulgora", ""), port);
     o.startup
         .insert("aps-planet".into(), StartupValue::Text("fulgora".into()));
     let (cleanup, r) = start(o).await;
     r.unwrap().stop().await.unwrap();
     cleanup.finish().await.unwrap();
-    nothing_left(&[21308]).await;
+    nothing_left(&[port]).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_taken_port_is_retried_on_the_next_pair() {
-    let _t = TURNS.lock().await;
+    let _t = turn().await;
     // The game fails to bind the first pair (as if something took it after it was looked at).
-    let before = r#"case "$*" in *127.0.0.1:21310*) echo "Network error has occurred: Address already in use"; exit 1;; esac"#;
-    let (cleanup, r) = start(options(stub("taken", "", before), 21310)).await;
+    let first = port();
+    let before = format!(
+        r#"case "$*" in *127.0.0.1:{first}*) echo "Network error has occurred: Address already in use"; exit 1;; esac"#
+    );
+    let (cleanup, r) = start(options(stub("taken", "", &before), first)).await;
     let server = r.unwrap();
-    assert_eq!(server.port, 21312);
+    let next = server.port;
+    assert!(
+        next > first,
+        "moved past the taken pair: {first} then {next}"
+    );
     server.stop().await.unwrap();
     cleanup.finish().await.unwrap();
-    nothing_left(&[21310, 21312]).await;
+    nothing_left(&[first, next]).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn repeated_start_and_stop_leave_nothing_and_a_descendant_does_not_outlive_its_leader() {
-    let _t = TURNS.lock().await;
+    let _t = turn().await;
+    let port = port();
     let binary = stub("repeat", "--leave-descendant", "");
     for round in 0..3 {
-        let (cleanup, r) = start(options(binary.clone(), 21314)).await;
+        let (cleanup, r) = start(options(binary.clone(), port)).await;
         let server = r.unwrap_or_else(|e| panic!("round {round}: {e}"));
         assert!(
             server
@@ -243,16 +269,17 @@ async fn repeated_start_and_stop_leave_nothing_and_a_descendant_does_not_outlive
             "round {round}: a member of group {group} is left"
         );
         cleanup.finish().await.unwrap();
-        nothing_left(&[21314]).await;
+        nothing_left(&[port]).await;
     }
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn the_source_save_is_never_touched_and_a_kept_save_is_complete_or_an_error() {
-    let _t = TURNS.lock().await;
+    let _t = turn().await;
+    let port = port();
     let source = temp("source").join("source.zip");
     std::fs::write(&source, b"SOURCE").unwrap();
-    let mut o = options(stub("saves", "", ""), 21316);
+    let mut o = options(stub("saves", "", ""), port);
     o.save = Some(source.clone());
     let (cleanup, r) = start(o).await;
     let server = r.unwrap();
@@ -275,7 +302,7 @@ async fn the_source_save_is_never_touched_and_a_kept_save_is_complete_or_an_erro
     server.stop().await.unwrap();
     cleanup.finish().await.unwrap();
     // A server that never writes the save: an error, and nothing published.
-    let mut o = options(stub("nosave", "--no-save", ""), 21316);
+    let mut o = options(stub("nosave", "--no-save", ""), port);
     o.save = Some(source.clone());
     let (cleanup, r) = start(o).await;
     let server = r.unwrap();
@@ -292,15 +319,16 @@ async fn the_source_save_is_never_touched_and_a_kept_save_is_complete_or_an_erro
     assert_eq!(std::fs::read(&source).unwrap(), b"SOURCE");
     server.stop().await.unwrap();
     cleanup.finish().await.unwrap();
-    nothing_left(&[21316]).await;
+    nothing_left(&[port]).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_save_still_being_written_is_waited_for_not_copied_half_done() {
-    let _t = TURNS.lock().await;
+    let _t = turn().await;
+    let port = port();
     let source = temp("slow-source").join("source.zip");
     std::fs::write(&source, b"SOURCE").unwrap();
-    let mut o = options(stub("slow", "--slow-save", ""), 21330);
+    let mut o = options(stub("slow", "--slow-save", ""), port);
     o.save = Some(source);
     let (cleanup, r) = start(o).await;
     let server = r.unwrap();
@@ -316,13 +344,14 @@ async fn a_save_still_being_written_is_waited_for_not_copied_half_done() {
     );
     server.stop().await.unwrap();
     cleanup.finish().await.unwrap();
-    nothing_left(&[21330]).await;
+    nothing_left(&[port]).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn the_rcon_password_never_shows_in_the_retained_output() {
-    let _t = TURNS.lock().await;
-    let (cleanup, r) = start(options(stub("secret", "--echo-password", ""), 21318)).await;
+    let _t = turn().await;
+    let port = port();
+    let (cleanup, r) = start(options(stub("secret", "--echo-password", ""), port)).await;
     let server = r.unwrap();
     // (The stand-in printed it; the arguments carried it.)
     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -330,7 +359,7 @@ async fn the_rcon_password_never_shows_in_the_retained_output() {
     assert!(log.contains("rcon password is <rcon-password>"), "{log}");
     server.stop().await.unwrap();
     cleanup.finish().await.unwrap();
-    nothing_left(&[21318]).await;
+    nothing_left(&[port]).await;
 }
 
 async fn interrupted_after(
@@ -365,11 +394,11 @@ async fn interrupted_after(
 
 #[tokio::test(flavor = "current_thread")]
 async fn interruption_during_map_creation_readiness_and_the_body_leaves_nothing() {
-    let _t = TURNS.lock().await;
+    let _t = turn().await;
     // Creation.
     interrupted_after(
         stub("int-create", "--create-hang", ""),
-        21320,
+        port(),
         Duration::from_millis(800),
         StartOptions::default(),
         false,
@@ -381,7 +410,7 @@ async fn interruption_during_map_creation_readiness_and_the_body_leaves_nothing(
     let before = r#"case "$*" in *--start-server*) sleep 600;; esac"#;
     interrupted_after(
         stub("int-ready", "", before),
-        21322,
+        port(),
         Duration::from_secs(2),
         o,
         false,
@@ -390,7 +419,7 @@ async fn interruption_during_map_creation_readiness_and_the_body_leaves_nothing(
     // The body (a long wait inside a suite).
     interrupted_after(
         stub("int-body", "", ""),
-        21324,
+        port(),
         Duration::from_secs(3),
         StartOptions::default(),
         true,
@@ -400,8 +429,9 @@ async fn interruption_during_map_creation_readiness_and_the_body_leaves_nothing(
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_panic_in_the_body_is_an_error_and_cleans_up_and_a_good_run_returns_ok() {
-    let _t = TURNS.lock().await;
-    let mut o = options(stub("panic", "", ""), 21326);
+    let _t = turn().await;
+    let port = port();
+    let mut o = options(stub("panic", "", ""), port);
     let r = with_server_until(
         "lifecycle",
         o.clone(),
@@ -411,7 +441,7 @@ async fn a_panic_in_the_body_is_an_error_and_cleans_up_and_a_good_run_returns_ok
     .await;
     let e = r.unwrap_err();
     assert!(e.contains("panicked: boom in the body"), "{e}");
-    nothing_left(&[21326]).await;
+    nothing_left(&[port]).await;
     o.binary = Some(stub("good", "", ""));
     let r = with_server_until(
         "lifecycle",
@@ -424,13 +454,13 @@ async fn a_panic_in_the_body_is_an_error_and_cleans_up_and_a_good_run_returns_ok
     )
     .await;
     assert_eq!(r, Ok(()));
-    nothing_left(&[21326]).await;
+    nothing_left(&[port]).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn sigterm_ends_the_run_and_an_app_started_in_its_own_group_does_not_outlive_it() {
     use xtask::harness::{shutdown_signal, with_session_until};
-    let _t = TURNS.lock().await;
+    let _t = turn().await;
     let marker = format!("xtask-sigterm-{}", std::process::id());
     let group = std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0));
     let g = group.clone();

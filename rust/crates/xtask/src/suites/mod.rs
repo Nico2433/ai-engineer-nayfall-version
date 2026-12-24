@@ -82,7 +82,8 @@ macro_rules! registry {
         /// The runner of a suite: one line per suite below, `"cli-name" => module`.
         pub fn ported(name: &str) -> Option<SuiteFn> {
             match name {
-                $($cli => Some(|| Box::pin($module::run())),)*
+                // (Judged here: a suite that returns `Ok` having tried nothing didn't pass.)
+                $($cli => Some(|| Box::pin(async { crate::case::conclude($cli, $module::run().await) })),)*
                 _ => None,
             }
         }

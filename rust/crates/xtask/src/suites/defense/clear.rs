@@ -151,7 +151,7 @@ pub(super) async fn clear(server: &Server) -> R<()> {
             "defense/clear-makes",
             server.lua(LEFT).await?.trim(),
             "0",
-            "{what}: the nest is taken"
+            "{what}: the nest is taken; the job answered {result}"
         );
         server.lua("game.speed=1 rcon.print(1)").await?;
     }

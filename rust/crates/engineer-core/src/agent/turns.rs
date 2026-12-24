@@ -23,6 +23,10 @@ impl Agent {
     /// appended to the conversation. The runner calls it, then notes that the conversation has the input.
     pub fn begin(&self, input: &str, record: TurnRecord) -> Result<TurnStart, String> {
         let turn_start = self.history_len();
+        let before = {
+            let s = self.st.borrow();
+            (s.rewound.clone(), s.spoken.len(), s.done.len())
+        };
         // (Each turn is stamped; one after an older save was found says so, once, before its input.)
         let first = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -33,6 +37,8 @@ impl Agent {
         };
         {
             let mut s = self.st.borrow_mut();
+            // (Saved with the input: an app that stops now still knows it.)
+            s.guest_open |= guests_words(input);
             for text in &record.spoken {
                 s.spoken.push(Spoken {
                     at: turn_start,
@@ -46,12 +52,24 @@ impl Agent {
                 });
             }
         }
-        self.append(json!({"role": "user", "content": [{"type": "text", "text": shown}]}))?;
+        self.append(json!({"role": "user", "content": [{"type": "text", "text": shown}]}))
+            .inspect_err(|_| {
+                let mut s = self.st.borrow_mut();
+                s.rewound = before.0;
+                s.spoken.truncate(before.1);
+                s.done.truncate(before.2);
+            })?;
         Ok(TurnStart {
             input: input.to_string(),
             shown,
             turn_start,
         })
+    }
+
+    /// The model declined this turn: it isn't sent again.
+    pub(super) fn leave_out(&self) {
+        self.st.borrow_mut().rewound.declined();
+        let _ = self.save();
     }
 
     /// The stamp of the turn the conversation's line of turns ends at, sent with every poll (rewound.rs).

@@ -54,6 +54,15 @@ fn main() -> ExitCode {
     }
 }
 
+/// Runs `work` to its end on this thread.
+fn block_on(work: impl std::future::Future<Output = R<()>>) -> R<()> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    runtime.block_on(work)
+}
+
 fn run_suite(name: &str) -> R<()> {
     let Some(run) = suites::ported(name) else {
         return commands::unknown(name);
@@ -61,48 +70,28 @@ fn run_suite(name: &str) -> R<()> {
     xtask::case::check_break_setting()?;
     // The harness itself runs bounded, not only the game it starts.
     limits::reexec_limited()?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| e.to_string())?;
-    runtime.block_on(run())
+    block_on(run())
 }
 
 fn run_mod_api(rest: &[&str]) -> R<()> {
     limits::reexec_limited()?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| e.to_string())?;
-    runtime.block_on(xtask::modapi::run(rest))
+    block_on(xtask::modapi::run(rest))
 }
 
 fn run_eval() -> R<()> {
     xtask::case::check_break_setting()?;
     limits::reexec_limited()?;
     let local = xtask::eval::load_local()?; // (before the runtime: the credential store blocks)
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| e.to_string())?;
-    runtime.block_on(xtask::eval::run(local))
+    block_on(xtask::eval::run(local))
 }
 
 fn run_smoke() -> R<()> {
     limits::reexec_limited()?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| e.to_string())?;
-    runtime.block_on(xtask::smoke::run())
+    block_on(xtask::smoke::run())
 }
 
 fn run_diag(which: &str, rest: &[&str]) -> R<()> {
     xtask::case::check_break_setting()?;
     limits::reexec_limited()?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| e.to_string())?;
-    runtime.block_on(xtask::diag::run(which, rest))
+    block_on(xtask::diag::run(which, rest))
 }

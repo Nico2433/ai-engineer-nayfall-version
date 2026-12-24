@@ -343,7 +343,9 @@ pub(super) async fn scrap(w: &World<'_>) -> R<String> {
     )
     .await?;
     if number(&has) == 0.0 {
-        return Ok("skipped: no scrap patch within 200 tiles of the spawn".into());
+        let why = "no scrap patch within 200 tiles of the spawn";
+        crate::case::skip("scrap", why);
+        return Ok(format!("skipped: {why}"));
     }
     // (The network a few tiles from the patch: cells.pole_line is the existing line-laying, and Fulgora's terrain breaks a 100-tile
     // straight run of poles; the patch is made near enough here.)

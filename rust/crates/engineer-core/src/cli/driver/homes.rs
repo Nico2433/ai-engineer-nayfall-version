@@ -81,12 +81,8 @@ pub async fn codex_catalog(
     Ok(text)
 }
 
-pub(super) static LOGIN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)log ?in|logged in|auth|credential|unauthori[sz]ed|(?-u:\b)401(?-u:\b)|api key")
-        .unwrap()
-});
-
-pub(super) fn login_hint(kind: CliKind) -> &'static str {
+/// The command that signs a CLI in.
+pub fn login_hint(kind: CliKind) -> &'static str {
     match kind {
         CliKind::ClaudeCode => "claude",
         CliKind::Codex => "codex login",

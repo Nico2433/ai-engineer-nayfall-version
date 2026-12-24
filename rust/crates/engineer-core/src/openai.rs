@@ -151,7 +151,7 @@ pub fn from_chat(reply: &Value) -> Result<Value, ApiError> {
             .as_str()
             .filter(|i| !i.is_empty())
             .map(String::from)
-            .unwrap_or_else(|| format!("call_{}", content.len()));
+            .unwrap_or_else(|| format!("call_{}", uuid::Uuid::new_v4().simple()));
         content.push(
             json!({"type": "tool_use", "id": id, "name": call["function"]["name"], "input": input}),
         );
@@ -188,14 +188,8 @@ impl ChatStream {
     }
 
     pub fn apply(&mut self, chunk: &Value) -> Result<(), ApiError> {
-        if let Some(e) = chunk.get("error").filter(|e| !e.is_null()) {
-            let message = e["message"]
-                .as_str()
-                .map(String::from)
-                .unwrap_or_else(|| wire::stringify(e));
-            return Err(ApiError::Other(format!(
-                "The model server stopped the reply: {message}"
-            )));
+        if chunk.get("error").is_some_and(|e| !e.is_null()) {
+            return Err(ApiError::answered(None, &wire::stringify(chunk), None));
         }
         if self.id.is_none() {
             self.id = chunk.get("id").filter(|v| !v.is_null()).cloned();
@@ -220,10 +214,18 @@ impl ChatStream {
             }
         }
         for call in delta["tool_calls"].as_array().into_iter().flatten() {
-            let slot = self
-                .calls
-                .entry(call["index"].as_u64().unwrap_or(0))
-                .or_default();
+            // Some servers leave `index` out: an id or a name of its own begins another call, a piece with neither goes on with the last.
+            let index = call["index"].as_u64().unwrap_or_else(|| {
+                let Some((last, (id, name, _))) = self.calls.last_key_value() else {
+                    return 0;
+                };
+                let another = match call["id"].as_str().filter(|i| !i.is_empty()) {
+                    Some(own) => own != id,
+                    None => !name.is_empty() && call["function"]["name"].is_string(),
+                };
+                last + u64::from(another)
+            });
+            let slot = self.calls.entry(index).or_default();
             if let Some(id) = call["id"].as_str().filter(|i| !i.is_empty()) {
                 slot.0 = id.into();
             }
@@ -242,8 +244,8 @@ impl ChatStream {
 
     pub fn finish(self) -> Result<Value, ApiError> {
         let Some(finish) = self.finish else {
-            return Err(ApiError::Connection(
-                "The model server's reply ended before it was complete.".into(),
+            return Err(ApiError::cut_off(
+                "The model server's reply ended before it was complete.",
             ));
         };
         let mut message = serde_json::Map::new();
@@ -270,13 +272,14 @@ impl ChatStream {
 }
 
 /// The agent's `MessagesApi` over `${url}/chat/completions`. `url` includes the API version (".../v1"). HTTP errors are
-/// `ApiError`s the agent reports instead of retrying.
+/// `ApiError::Failed`, which the agent reports.
 pub struct OpenAiApi {
     pub url: String,
     pub api_key: Option<String>,
     pub effort: Option<String>,
     /// How long the server may go without sending anything (not a limit on the whole reply).
     pub timeout: std::time::Duration,
+    pub retry: crate::http::Retry,
     local: bool,
 }
 
@@ -287,6 +290,7 @@ impl OpenAiApi {
             api_key: api_key.filter(|k| !k.is_empty()).map(String::from),
             effort: effort.map(String::from),
             timeout: crate::http::IDLE_LIMIT,
+            retry: Default::default(),
             local: false,
         }
     }
@@ -300,7 +304,8 @@ impl OpenAiApi {
         api
     }
 
-    async fn post(&self, request: &Value) -> Result<Value, ApiError> {
+    /// The request as this server is sent it.
+    fn chat(&self, request: &Value) -> String {
         let mut chat = to_chat(request, self.effort.as_deref());
         // Streamed, so a long reply isn't one idle connection; a server that ignores this answers with the whole reply,
         // which is read from the same response.
@@ -321,47 +326,40 @@ impl OpenAiApi {
                 };
             }
         }
+        wire::stringify(&chat)
+    }
+
+    async fn post(&self, chat: &str) -> Result<Value, ApiError> {
         // Our client follows no redirect: the key goes to this address and nowhere else.
         let mut req = crate::http::client_idle(self.timeout)
             .post(format!("{}/chat/completions", self.url))
             .header("content-type", "application/json")
-            .body(wire::stringify(&chat));
+            .body(chat.to_string());
         if let Some(k) = &self.api_key {
             req = req.header("authorization", format!("Bearer {k}"));
         }
-        // Unreachable server: the agent doesn't retry and the owner is told.
-        let response = req
-            .send()
-            .await
-            .map_err(|e| ApiError::Connection(e.without_url().to_string()))?;
-        let status = response.status();
-        if status.is_success() && crate::anthropic::is_event_stream(&response) {
+        let response = crate::anthropic::answer(req).await?;
+        if crate::anthropic::is_event_stream(&response) {
             let mut stream = ChatStream::new();
             crate::anthropic::read_sse(response, |chunk| stream.apply(&chunk)).await?;
             return stream.finish();
         }
-        let text = response
-            .text()
-            .await
-            .map_err(|e| ApiError::Connection(e.without_url().to_string()))?;
-        let json: Option<Value> = wire::parse(&text).ok();
-        if !status.is_success() {
-            let message = json
-                .as_ref()
-                .and_then(|j| j["error"]["message"].as_str())
-                .map(String::from)
-                .unwrap_or_else(|| wire::slice(&text, 0, Some(300)));
-            return Err(ApiError::from_status(status.as_u16(), &message));
+        let text = crate::anthropic::whole(response).await?;
+        let reply = wire::parse(&text).unwrap_or(Value::Null);
+        // (OpenRouter answers 200 with the error in the body once a provider took the request.)
+        if reply["error"].is_object() {
+            return Err(ApiError::answered(None, &text, None));
         }
-        from_chat(&json.unwrap_or(Value::Null))
+        from_chat(&reply)
     }
 }
 
 #[async_trait(?Send)]
 impl MessagesApi for OpenAiApi {
     async fn create(&self, request: &Value, signal: &Signal) -> Result<Value, ApiError> {
+        let chat = self.chat(request);
         tokio::select! {
-            r = self.post(request) => r,
+            r = crate::http::send_again(self.retry, || self.post(&chat)) => r,
             _ = signal.cancelled() => Err(ApiError::Other("aborted".into())),
         }
     }

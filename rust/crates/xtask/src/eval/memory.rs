@@ -354,18 +354,12 @@ fn named<'a>(calls: &'a [Call], name: &str) -> Vec<&'a Call> {
     calls.iter().filter(|c| c.name == name).collect()
 }
 
-/// Tools that only look: they change nothing, so a look after them sees what the last one saw.
-const LOOKS: [&str; 9] = [
-    "observe",
-    "find",
-    "marks",
-    "recipes",
-    "items",
-    "inventory",
-    "research",
-    "plan",
-    "remind_me",
-];
+/// The tools the mod marks as only reading (its catalog as `test game` snapshots it).
+fn reads() -> std::collections::HashSet<String> {
+    let defs: Vec<Value> = serde_json::from_str(include_str!("../suites/mod_catalog.json"))
+        .expect("the catalog snapshot");
+    engineer_core::tools::Catalog::new(&defs).reads
+}
 
 /// Looks around the model repeated with nothing changed since the last one: no call that does something (a walk, a job, a craft)
 /// and no wake-up by the game (a job finished) in between. The live input already holds a look, so the first `observe` of the
@@ -382,7 +376,7 @@ pub(super) fn repeated_observes(output: &str) -> usize {
             if &m[1] == "observe" {
                 repeats += usize::from(seen);
                 seen = true;
-            } else if !LOOKS.contains(&&m[1]) {
+            } else if !reads().contains(&m[1]) {
                 seen = false;
             }
         }

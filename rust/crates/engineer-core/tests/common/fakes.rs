@@ -40,6 +40,8 @@ pub fn reply(stop_reason: &str, content: Vec<Value>) -> Value {
 pub struct FakeApi {
     pub responses: RefCell<VecDeque<Value>>,
     pub requests: RefCell<Vec<Value>>,
+    /// While set, every request fails with it.
+    pub fail: RefCell<Option<ApiError>>,
 }
 
 impl FakeApi {
@@ -47,6 +49,7 @@ impl FakeApi {
         Rc::new(FakeApi {
             responses: RefCell::new(responses.into()),
             requests: RefCell::new(vec![]),
+            fail: RefCell::new(None),
         })
     }
     pub fn request_count(&self) -> usize {
@@ -61,6 +64,9 @@ impl FakeApi {
 impl MessagesApi for FakeApi {
     async fn create(&self, request: &Value, signal: &Signal) -> Result<Value, ApiError> {
         self.requests.borrow_mut().push(request.clone());
+        if let Some(e) = self.fail.borrow().clone() {
+            return Err(e);
+        }
         let response = self.responses.borrow_mut().pop_front();
         let n = self.requests.borrow().len();
         tokio::time::sleep(std::time::Duration::from_millis(1)).await;
@@ -176,6 +182,11 @@ pub struct GameState {
     pub keep_busy_state: Option<String>,
     /// Whether each poll said the AI was in a turn.
     pub thinking: Vec<bool>,
+    pub unanswered: Vec<bool>,
+    /// The next poll says events were dropped.
+    pub overflow: bool,
+    /// While set, nothing can be said in the game.
+    pub mute: bool,
     /// The turn stamp each poll sent, and what the save held for the next one (answered once).
     pub turns_sent: Vec<Option<i64>>,
     pub turn_held: Option<i64>,
@@ -325,6 +336,7 @@ impl Game for FakeGame {
             return Err(e.clone());
         }
         s.thinking.push(options.thinking);
+        s.unanswered.push(options.unanswered);
         s.turns_sent.push(options.turn);
         let mut turn = s.turn_held.take();
         if let Some(stored) = s.mod_stamps {
@@ -356,11 +368,15 @@ impl Game for FakeGame {
             cheats_allowed: s.cheats_allowed,
             memory: s.memory.clone(),
             pairing: Some(s.pairing),
+            overflow: std::mem::take(&mut s.overflow),
             turn,
             ..Default::default()
         })
     }
     async fn say(&self, text: &str, progress: bool) -> Result<(), String> {
+        if self.s.borrow().mute {
+            return Err("RCON connection closed".into());
+        }
         self.s.borrow_mut().said.push((text.to_string(), progress));
         Ok(())
     }

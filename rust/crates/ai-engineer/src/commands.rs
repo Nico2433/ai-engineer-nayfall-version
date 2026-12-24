@@ -7,6 +7,7 @@ use engineer_core::credentials::{Env, Slot};
 use engineer_core::detect::{Detection, DetectionSource};
 use engineer_core::profiles::{active_name, attach, detach, materialize};
 use engineer_core::settings::*;
+use engineer_core::setup::settings_from;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -617,48 +618,8 @@ pub fn wizard_finish(
         return Err("The game's address or port isn't usable.".into());
     }
     let mut changes: HashMap<Slot, Change> = HashMap::new();
-    let previous = saved.cloned();
-    let mut config = Config {
-        effort: previous
-            .as_ref()
-            .map(|p| p.effort.clone())
-            .filter(|e| !e.is_empty())
-            .unwrap_or("medium".into()),
-        humor: Some(input.humor),
-        model: previous
-            .as_ref()
-            .map(|p| p.model.clone())
-            .filter(|m| !m.is_empty())
-            .unwrap_or(DEFAULT_MODEL.into()),
-        app_id: previous
-            .as_ref()
-            .map(|p| p.app_id.clone())
-            .filter(|a| !a.is_empty())
-            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
-        credentials: previous.as_ref().and_then(|p| p.credentials.clone()),
-        profiles: previous
-            .as_ref()
-            .map(|p| {
-                let mut k = p.clone();
-                detach(&mut k);
-                k.profiles
-            })
-            .unwrap_or_default(),
-        cli_profiles: previous.as_ref().and_then(|p| p.cli_profiles.clone()),
-        profile_cheats: previous.as_ref().and_then(|p| p.profile_cheats.clone()),
-        provider: previous.as_ref().and_then(|p| p.provider.clone()),
-        local: previous.as_ref().and_then(|p| p.local.clone()),
-        openai: previous.as_ref().and_then(|p| p.openai.clone()),
-        api_key: previous
-            .as_ref()
-            .map(|p| p.api_key.clone())
-            .unwrap_or_default(),
-        extra: previous
-            .as_ref()
-            .map(|p| p.extra.clone())
-            .unwrap_or_default(),
-        ..Default::default()
-    };
+    let mut config = settings_from(saved);
+    config.humor = Some(input.humor);
     let mut cli_active: Option<String> = None;
     match &input.brain {
         Brain::Claude { key, model } => {
