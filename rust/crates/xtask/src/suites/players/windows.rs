@@ -284,6 +284,7 @@ async fn footer(server: &Server, ann: &mut Client, feed: &mut Feed, a: i64) -> R
     wait(server, "it follows", &job(a, "'follow'")).await?;
     does(server, ann, STOP, "Stop to stop it", &job(a, "nil")).await?;
     let lines = format!("#storage.chat_log[{a}]");
+    let had = number(server, &lines).await?;
     does(
         server,
         ann,
@@ -292,9 +293,10 @@ async fn footer(server: &Server, ann: &mut Client, feed: &mut Feed, a: i64) -> R
         &format!("(storage.clear_armed or {{}})[{i}] ~= nil"),
     )
     .await?;
+    // (A cleared chat still holds the line that says it is new: more than that one has to be left.)
     check!(
         C,
-        number(server, &lines).await? > 0,
+        had > 1 && number(server, &lines).await? >= had,
         "one click keeps the chat"
     );
     let resets = feed.count("reset");
