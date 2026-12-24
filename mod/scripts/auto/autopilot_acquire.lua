@@ -154,6 +154,7 @@ local function still_coming(rec, what, have, limit)
   w.asked = game.tick
   return game.tick - w.since <= (limit or STALL)
 end
+P.still_coming = still_coming
 
 -- The engineer's own outlets for `ore`: its drills (burner or electric) on this surface that drop into a chest of its own, with that chest. The one
 -- list both waiting for an outlet and collecting from it read.

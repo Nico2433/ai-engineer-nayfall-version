@@ -32,7 +32,7 @@ const CASES: &[&str] = &[
     "raises", "during", "pruned", "names", "logged", "kept", "why_no_farm",
     "args", "goals", "sources", "pollution", "prune", "idle", "column", "edge", "moved", "fed", "half", "part", "replan",
     "turns", "farm", "cancel", "stale", "emptied", "built_farm", "refuel", "drill_supply", "boiler_supply", "solar_load",
-    "claimed_drill", "hung_ground", "claimed_shore", "poles", "powered", "pair-line", "way", "build_list", "given_up", "fails_apart", "feed_eaten", "not_here", "held_plate", "long_wait", "not_yet", "part_taken", "part_died", "part_vital",
+    "claimed_drill", "hung_ground", "claimed_shore", "poles", "powered", "pair-line", "way", "build_list", "given_up", "fails_apart", "feed_eaten", "not_here", "held_plate", "long_wait", "not_yet", "starved_maker", "part_taken", "part_died", "part_vital",
     "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "had_here", "shut_cost",
     "lab_spot_cost", "gun_slot", "kit_look", "hand_once", "goals_cost", "spare_power", "kinds", "kinds_ground", "kinds_view", "plan_walks",
 ];
@@ -253,6 +253,7 @@ async fn body(server: &Server) -> R<()> {
     waits::held_plate(server).await?;
     waits::long_wait(server).await?;
     waits::not_yet(server).await?;
+    waits::starved_maker(server).await?;
     // A dense base: the nearest poles all stand in one built-up block, and the open ground is beside the outer ones. The
     // column is found there; with no room at all the answer says what the owner can do.
     case(
