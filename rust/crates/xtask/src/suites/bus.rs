@@ -5,15 +5,23 @@
 //! Then red and green science to the labs, and the mall. `SPEED` (10), `MAX_MINUTES` (25). About ten minutes.
 use super::util::{env_num, num, tool};
 use crate::game::Game;
-use crate::harness::with_server;
+use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
 use crate::{R, check, check_eq};
 use serde_json::{Value, json};
 use std::time::Duration;
 
+mod pack;
+
 pub async fn run() -> R<()> {
-    with_server("bus", StartOptions::port(ports::BUS), body).await
+    with_session("bus", async |s: &Session| {
+        let mut extra = StartOptions::port(ports::BUS_PACK);
+        extra.fixture_mods = vec![pack::fixture()];
+        s.server(extra, pack::run).await?;
+        s.server(StartOptions::port(ports::BUS), body).await
+    })
+    .await
 }
 
 // The smelting area's top left tile, and its rows' furnace counts (copper on top, iron below).
@@ -152,7 +160,8 @@ async fn body(server: &Server) -> R<()> {
     result
 }
 
-async fn main_flow(server: &Server) -> R<()> {
+/// The smelting area and its plate belts, the engineer beside them with plates and wood, the game running at `SPEED`.
+async fn lay_out(server: &Server) -> R<Run<'_>> {
     let speed = env_num("SPEED", 10.0);
     let mut run = Run {
         server,
@@ -226,6 +235,11 @@ async fn main_flow(server: &Server) -> R<()> {
     run.after = run.game.poll(0).await?["seq"].as_i64().unwrap_or(0);
     server.lua(&format!("game.speed={speed}")).await?;
 
+    Ok(run)
+}
+
+async fn main_flow(server: &Server) -> R<()> {
+    let mut run = lay_out(server).await?;
     // Built before the bus could be (no splitters yet), a goal's machines are fed by hand; once the bus can be built, they're picked up
     // and built again beside it.
     server

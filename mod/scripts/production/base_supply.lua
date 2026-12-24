@@ -23,7 +23,7 @@
 -- "scanning" and asks for the scan; nothing here waits on production.
 local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
-local sorted = require("scripts.core.sorted")
+local ledger = require("scripts.production.goals_ledger")
 
 local M = {}
 
@@ -268,7 +268,6 @@ function M.reservations(surface, fresh)
   local memo = d and d.res
   if not fresh and memo and memo.tick == game.tick and memo.surface == surface.index then return memo.value end
   local areas, spots = {}, {}
-  local owners = sorted.keys(storage.goals or {})
   local name = surface.name
   local function area(a, chests)
     if not a then return end
@@ -278,20 +277,18 @@ function M.reservations(surface, fresh)
   local function spot(p)
     if p then spots[#spots + 1] = {p.x or p[1], p.y or p[2]} end
   end
-  for _, owner in ipairs(owners) do
-    for _, goal in ipairs(storage.goals[owner].list or {}) do
-      if goal.status ~= "CANCELLED" and (not goal.surface or goal.surface == name) then
-        local block, farm = goal.block, goal.farm
-        if block then
-          area(block.area)
-          spot(block.belt and block.belt.fuel_chest)
-        end
-        if farm then
-          area(farm.area)
-          spot(farm.site and farm.site.chest)
-        end
-        for _, box in ipairs(goal.hung and goal.hung.boxes or {}) do area(box, true) end
+  for goal in ledger.each() do
+    if not goal.surface or goal.surface == name then
+      local block, farm = goal.block, goal.farm
+      if block then
+        area(block.area)
+        spot(block.belt and block.belt.fuel_chest)
       end
+      if farm then
+        area(farm.area)
+        spot(farm.site and farm.site.chest)
+      end
+      for _, box in ipairs(goal.hung and goal.hung.boxes or {}) do area(box, true) end
     end
   end
   -- (A number that changes with them: views made under other reservations are made again.)

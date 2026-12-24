@@ -128,8 +128,8 @@ tools.goal = function(rec, args)
   elseif action == "resume" and goal.status == "BLOCKED" and goal.hung then
     -- (Before the next: a block's own error is EXECUTOR_ERROR too, and marking its goal alone left the block where it was.)
     if block_build.resume(goal) then goals.take_up(rec.id, goal) end
-  elseif action == "resume" and goal.status == "BLOCKED" and goal.reason
-      and (goal.reason:find("^NO_PLACEMENT") or goal.reason:find("^EXECUTOR_ERROR")) then
+  elseif action == "resume" and goal.status == "BLOCKED"
+      and (goals.blocked_by(goal, "NO_PLACEMENT") or goals.blocked_by(goal, "EXECUTOR_ERROR")) then
     -- (No room for it, or its jobs kept failing: tried again, from the site x,y name if given. A column that stands moves
     -- there, cells_build's move_site.)
     local at = site_arg(args)

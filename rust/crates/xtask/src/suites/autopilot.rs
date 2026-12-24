@@ -145,6 +145,8 @@ async fn body(server: &Server) -> R<()> {
     // The build order's red science, as it was before the main bus's took over (and it was picked up).
     let (mut saw_science, mut saw_science_gears) = (false, false);
     let mut room: Option<Value> = None;
+    // Build order jobs that failed: a later try may put it right, but a failed step is a fault of the plan all the same.
+    let mut failed: Vec<String> = vec![];
     let mut order_done_at: Option<f64> = None;
     let mut doing: Option<String> = None;
     let mut doing_since = 0.0;
@@ -192,6 +194,13 @@ async fn body(server: &Server) -> R<()> {
             Value::Null
         };
         let order = engineer["build_order"].clone();
+        if let Some(said) = order["doing"]
+            .as_str()
+            .filter(|d| d.contains("steps failed: "))
+            && !failed.iter().any(|x| x == said)
+        {
+            failed.push(said.to_string());
+        }
         if let Some(r) = order["keep_clear"]
             .get("power_plant_room")
             .filter(|r| !r.is_null())
@@ -362,6 +371,12 @@ async fn body(server: &Server) -> R<()> {
     tokio::time::sleep(Duration::from_secs(8)).await;
     let c = counts(server).await?;
     println!("final: {c} most drills seen out of a loop at once (mid-build): {max_broken}");
+    check_eq!(
+        "autopilot/steps",
+        failed,
+        Vec::<String>::new(),
+        "no job of the build order failed a step"
+    );
     // (Burner pairs may have become electric ones by now.)
     check!(
         "autopilot/base",

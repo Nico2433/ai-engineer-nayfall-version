@@ -156,6 +156,7 @@ To add a job kind:
 | File | What it does |
 |---|---|
 | `knowledge/plan.lua` | The `plan` tool: what to research and how many machines, from the tech tree |
+| `knowledge/belts.lua` | Following standing belts: what is ahead of and behind one, and the walk along them |
 | `knowledge/tech.lua` | Which technology opens a recipe, the first to research on the way, how a trigger unlocks |
 | `knowledge/poles.lua` | Which electric pole for a use (powering machines, a long way), from prototype facts and what's at hand |
 | `knowledge/reach.lua` | What the force can really make where it stands |
@@ -262,6 +263,7 @@ To add a job kind:
 |---|---|
 | `auto/autopilot.lua` | Facade: the build order on Nauvis |
 | `auto/autopilot_core.lua` | Its constants, state and log |
+| `auto/autopilot_again.lua` | What it gave up on, tried again after a growing wait, one thing at a time |
 | `auto/autopilot_helpers.lua` | Its helpers, lent to cells, stash and salvage |
 | `auto/autopilot_steps.lua` | The build order as tables |
 | `auto/autopilot_build_order.lua` | The next step and the next research |

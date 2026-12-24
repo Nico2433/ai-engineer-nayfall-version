@@ -16,7 +16,9 @@ local base_supply = require("scripts.production.base_supply")
 local supply_given = require("scripts.production.supply_given")
 local supply = require("scripts.production.supply")
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
+local lines = require("scripts.production.lines")
 local ap_core = require("scripts.auto.autopilot_core")
+local ledger = require("scripts.production.goals_ledger")
 local M = {}
 
 M.WINDOW = 108000 -- ticks of arrivals a rate is measured over (30 minutes)
@@ -232,7 +234,7 @@ local function came(rec, item)
     if pad.get_item_count(item) > 0 then return true end
   end
   for _, id in ipairs(util.engineer_order()) do
-    for _, g in ipairs(((storage.goals or {})[id] or {list = {}}).list) do
+    for _, g in ipairs((ledger.peek(id) or {list = {}}).list) do
       if g.status ~= "CANCELLED" and g.surface == e.surface.name and g.force == e.force.name then
         if g.outside and g.outside.need[item] then return true end
         for _, waited in ipairs(g.awaits or {}) do
@@ -302,7 +304,7 @@ local function helper(g) return goals.is_supply(g) or g.for_farm == true end
 local function claimed(rec, goal, item)
   local pile, rate, who, first = 0, 0, {}, not helper(goal)
   for _, id in ipairs(util.engineer_order()) do
-    for _, g in ipairs((storage.goals[id] or {list = {}}).list) do
+    for _, g in ipairs((ledger.peek(id) or {list = {}}).list) do
       if g ~= goal and g.outside and g.outside.need[item] and g.surface == goal.surface and g.force == goal.force
           and not (first and helper(g)) then
         local held = holds(g, item)
@@ -403,7 +405,7 @@ function M.planned(rec, goal, p)
     local machine = entry.machine and prototypes.entity[entry.machine]
     local fuel = machine and machine.burner_prototype and M.brought_fuel(rec, machine)
     if fuel then
-      local a_minute = machine.get_max_energy_usage("normal") * 3600 / machine.burner_prototype.effectivity / prototypes.item[fuel].fuel_value
+      local a_minute = lines.burn_rate(machine, fuel)
       need[fuel] = (need[fuel] or 0) + a_minute * math.ceil(entry.count or 1)
     end
   end

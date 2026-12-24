@@ -4,12 +4,12 @@
 local handcraft = require("scripts.core.handcraft")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
-local sorted = require("scripts.core.sorted")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
 local site = require("scripts.production.site")
 local memory = require("scripts.crew.memory")
 local stash = require("scripts.auto.stash")
+local ledger = require("scripts.production.goals_ledger")
 
 local P = {}
 
@@ -402,15 +402,12 @@ function P.init(M, shared)
   -- Every farm goal bound to `tower`, by owner and goal order.
   local function each_farm_of(tower, fn)
     local p, name = tower.position, tower.surface.name
-    local owners = sorted.keys(storage.goals or {})
-    for _, owner in ipairs(owners) do
-      for _, goal in ipairs(storage.goals[owner].list or {}) do
-        local F = goal.farm
-        local at = F and F.site and F.site.tower
-        if at and goal.status ~= "CANCELLED" and goal.surface == name and math.abs(at.x - p.x) < 0.6 and math.abs(at.y - p.y) < 0.6
-          and F.unit == tower.unit_number and (not F.force or F.force == tower.force.name) then
-          fn(goal, F)
-        end
+    for goal in ledger.each(name) do
+      local F = goal.farm
+      local at = F and F.site and F.site.tower
+      if at and math.abs(at.x - p.x) < 0.6 and math.abs(at.y - p.y) < 0.6
+        and F.unit == tower.unit_number and (not F.force or F.force == tower.force.name) then
+        fn(goal, F)
       end
     end
   end

@@ -7,6 +7,8 @@ pub(super) struct Machine {
     pub(super) servers: HashMap<String, Value>,
     pub(super) keys: Box<dyn Fn(&StoredProfile) -> Result<Option<String>, ConfigError>>,
     pub(super) calls: RefCell<Vec<String>>,
+    /// How long a server takes to answer, by the URL asked.
+    pub(super) slow: HashMap<String, Duration>,
     pub(super) exists: bool,
     pub(super) gate: Option<Rc<tokio::sync::Notify>>,
     pub(super) looks: Cell<usize>,
@@ -33,6 +35,7 @@ impl Machine {
             servers: servers.iter().cloned().collect(),
             keys: Box::new(|_| Ok(None)),
             calls: RefCell::new(vec![]),
+            slow: HashMap::new(),
             exists: false,
             gate: None,
             looks: Cell::new(0),
@@ -69,6 +72,9 @@ impl DetectDeps for Machine {
             "GET {url}{}",
             if key.is_some() { " with key" } else { "" }
         ));
+        if let Some(d) = self.slow.get(url) {
+            tokio::time::sleep(*d).await;
+        }
         self.servers.get(url).cloned().ok_or(FetchError::NoAnswer)
     }
     async fn key(&self, _: &Config, p: &StoredProfile) -> Result<Option<String>, ConfigError> {

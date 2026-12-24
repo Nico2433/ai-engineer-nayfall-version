@@ -192,8 +192,7 @@ function M.fetch_plan(rec, more, named, from)
     -- (Fuel for a burner one with none; ammo for each gun that takes some.)
     local fuel = vehicle.get_fuel_inventory()
     if fuel and fuel.is_empty() then
-      local okb, burner = pcall(function() return vehicle.prototype.burner_prototype end)
-      local cats = okb and burner and burner.fuel_categories
+      local cats = defense_equipment.fuel_categories(vehicle)
       if cats then
         local f = can_burn(cats)
         if f and e.get_item_count(f) < 20 then need(f, 20 - e.get_item_count(f)) end

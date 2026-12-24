@@ -6,6 +6,7 @@ use std::pin::Pin;
 pub mod audit;
 pub mod autopilot;
 pub mod base_labs;
+pub mod belts;
 pub mod block_build;
 pub mod block_bus;
 pub mod block_check;
@@ -38,6 +39,7 @@ pub mod keep_fed;
 pub mod layout_dir;
 pub mod lines;
 pub mod lines_race;
+pub mod long_run;
 pub mod memory;
 pub mod migration;
 pub mod migration_recent;
@@ -113,6 +115,7 @@ registry! {
     "game-agent" => game_agent,
     "corpse" => corpse,
     "defense" => defense,
+    "belts" => belts,
     "lines" => lines,
     "order" => order,
     "planets" => planets,
@@ -125,6 +128,7 @@ registry! {
     "planet-goals" => planet_goals,
     "lines-race" => lines_race,
     "bus-turned" => bus_turned,
+    "long-run" => long_run,
     "soak" => soak,
     "bus-proof" => bus_proof,
     "bus-ask" => bus_ask,

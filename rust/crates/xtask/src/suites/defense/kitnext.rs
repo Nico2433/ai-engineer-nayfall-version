@@ -83,6 +83,34 @@ pub(super) async fn grid_offer(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// Fuel of a higher quality in the pack goes into an empty vehicle like any other.
+pub(super) async fn vehicle_fuel(server: &Server) -> R<()> {
+    let case = "defense/vehfuel";
+    let mut feed = world(server).await?;
+    modl(
+        server,
+        &format!(
+            "local e={E} e.clear_items_inside() e.insert{{name='coal',count=30,quality='uncommon'}} \
+             storage.car=e.surface.create_entity{{name='car',position={{3,0}},force='player'}} rcon.print(1)"
+        ),
+    )
+    .await?;
+    let answered = tool(&mut feed, "drive", json!({"x": 40, "y": 0})).await?;
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    feed.until(server, "the drive", 60.0, |f| {
+        f.count("job_done") + f.count("job_failed") > 0
+    })
+    .await?;
+    let left = modl(
+        server,
+        "rcon.print(storage.car.get_fuel_inventory().get_item_count{name='coal',quality='uncommon'}+storage.car.burner.remaining_burning_fuel)",
+    )
+    .await?;
+    check!(case, left.trim() != "0", "the car is fuelled: {answered}");
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    Ok(())
+}
+
 /// The kit fetches the fuel with the most energy, and a seed only when nothing else burns.
 pub(super) async fn kit_fuel(server: &Server) -> R<()> {
     let case = "defense/kitfuel";

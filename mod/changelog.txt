@@ -9,6 +9,11 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: fuel of a higher quality in its pack now goes into an empty vehicle or a burner in its armor; it was chosen and then not loaded.
+    - A gun with nothing in it: what it sees and a hunt it has to give up now both say which gun and why.
+    - In keep-busy mode, what the engineer gave up on is tried again after half an hour (later each time, up to two hours), one thing at a time, without telling you the same failure again.
+    - Fix: crafting for a build no longer uses up a part it still has to place (a pipe taken by the steam engine made after it).
+    - Fix: in keep-busy mode, a power pole on the way to a new electric drill is no longer put where the drill goes.
     - Fix: when you repeat a guest's standing order, it becomes yours and stays when the guest loses access.
     - Fix: when a surface is deleted or cleared, the goals and queued tasks there end with the reason and you are told once; when one is renamed, its goals, home and plans follow. When teams are merged or you change yours, the engineer's goals go with it.
     - Fix: right after arming it no longer empties a chest of gear it has no use for when that is one step of a list or a queued task. Tell it you want everything and it takes it.
@@ -16,6 +21,8 @@ Version: 0.2.81
     - Fix: science goals you cancelled in 0.2.79 or before stay cancelled after the update.
     - Fix: a queued task you stop, cancel or replace while the engineer is fighting, fetching its gear or refuelling really stops, and nothing stays marked as running. If the engineer dies, its task waits at the front of the paused queue and you are told what was left undone.
     - Fix: a save no longer stops with an error when a mod was removed whose items, ores or planet the engineer had to do with. It says what it can't do any more and goes on with the rest.
+    - Fix: a goal blocked by several things, one of them a trip to another planet, is planned again when the others are put right. It stayed blocked for good, even with everything brought or replanted.
+    - Fix: a science pack a mod adds for the lab now goes to the labs on the bus's science belt, as red does (it piled up in a chest).
     - Fix: when the ore under its drills runs out it says so once, shows no old rate, and asked for again it looks for another patch.
     - Fix: it also says so while the goal is paused or the engineer is away, and keep-busy plans its own line again once all its drills are dry.
     - Fix: asked to take things down, it leaves standing and names the chests it wouldn't pick up (yours, full ones, ones with a job) unless you name them or insist. You hear what a guest had marked.
@@ -23,6 +30,8 @@ Version: 0.2.81
     - Fix: power from a generator built as an electric energy interface (some mods') no longer reads as all in use, which stopped it adding electric drills and furnaces.
     - Fix: a solar base no longer reads as all in use while its accumulators charge.
     - What you take out of its work yourself now stays out: it says once what is gone and goes on with the rest, and pauses the goal only when nothing comes of it. Ask for it again or resume the goal to have it back. What enemies destroy is still rebuilt.
+    - Fix: in the window, a provider with a single model couldn't be chosen.
+    - Fix: help and world showed nothing in a window on another player's engineer when you had one of your own.
     - Fix: hurt while lightning strikes, the engineer goes under cover and stays there until it is healed, instead of walking back out into the storm. Where lightning strikes it carries a rod or two as soon as it can make them.
     - Fix: keep-busy says that nothing is left to do once, and again only when the reason changes or you turn it on anew.
     - Fix: a place you named is no longer shown as gone because a goal near it was cancelled, as long as something of yours stands there.
@@ -116,6 +125,8 @@ Version: 0.2.81
     - Fix: a big smelt with a single steel furnace in its pockets failed for want of a second one.
     - Fix: in keep-busy mode, when more labs turn up before its science line is built, it plans one line of the right size instead of adding a small second one.
     - Fix: a goal whose last wild plants are cut adds the farm instead of blocking for the missing ingredient.
+    - Fix: a refresh of the model list pressed while the app was still looking for models could show nothing new.
+    - The model list is there sooner, most of all on Windows: the servers are asked at the same time, not one after the other.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

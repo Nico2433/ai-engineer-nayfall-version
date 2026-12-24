@@ -10,6 +10,7 @@ pub use crate::openai::api_base;
 pub use crate::opencode_model::opencode_id;
 use crate::profiles::materialize;
 use async_trait::async_trait;
+use futures_util::future::join_all;
 use indexmap::IndexMap;
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
@@ -165,25 +166,34 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
             .or_default()
             .push(p);
     }
-    for (key, profiles) in &servers {
-        ask_server(config, deps, key, profiles, &mut found).await;
-    }
-    let done: Vec<String> = servers.keys().cloned().collect();
+    // All are asked at the same time, and taken in this order whoever answers first.
+    let keys = tokio::sync::Mutex::new(());
+    let saved = servers
+        .iter()
+        .map(|(key, profiles)| ask_server(config, deps, key, profiles, &keys));
 
     // No credentials or generation requests for unconfigured servers. Require the engine's
     // model-card signature: another service (for example vLLM) can use the same port.
-    for (url, owner, label) in LOCAL_ENGINES {
+    let engines = LOCAL_ENGINES.iter().map(async |(url, owner, label)| {
+        let mut found = Detection::default();
         let key = endpoint_key(Backend::Local, url);
-        if done.contains(&key) {
-            continue;
-        }
-        if let Ok(body) = deps.fetch_json(&models_url(url), None).await
+        if !servers.contains_key(&key)
+            && let Ok(body) = deps.fetch_json(&models_url(url), None).await
             && let Some(ids) = engine_models(&body, owner)
             && !ids.is_empty()
         {
-            found.local_engines.insert(key.clone(), label);
+            found.local_engines.insert(key.clone(), *label);
             found.endpoints.insert(key, ids);
         }
+        found
+    });
+    let (saved, engines) = tokio::join!(join_all(saved), join_all(engines));
+    for one in saved.into_iter().chain(engines) {
+        found.endpoints.extend(one.endpoints);
+        found.asked.extend(one.asked);
+        found.local_engines.extend(one.local_engines);
+        found.keyless.extend(one.keyless);
+        found.transient.extend(one.transient);
     }
 
     for kind in CLI_KINDS {
@@ -249,13 +259,15 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
 
 /// Lists the models of one server. Each saved address is asked with its own key and no other: the ones with a key first, in
 /// the order saved, then (a local server only) one that needs none; the first that answers stands for the server.
+/// `keys`: held while a key is read, so that a locked credential store shows one prompt at a time.
 async fn ask_server(
     config: &Config,
     deps: &dyn DetectDeps,
     key: &str,
     profiles: &[&StoredProfile],
-    found: &mut Detection,
-) {
+    keys: &tokio::sync::Mutex<()>,
+) -> Detection {
+    let mut found = Detection::default();
     let mut read: Vec<(String, &Option<Binding>)> = vec![];
     let mut ways: Vec<(&str, Option<String>)> = vec![];
     let mut keyless = false;
@@ -265,7 +277,11 @@ async fn ask_server(
             continue;
         }
         read.push(saved);
-        match deps.key(config, p).await {
+        let secret = {
+            let _turn = keys.lock().await;
+            deps.key(config, p).await
+        };
+        match secret {
             Ok(secret) if secret.is_some() || p.backend == Backend::Local => {
                 ways.push((&p.url, secret));
             }
@@ -308,13 +324,14 @@ async fn ask_server(
                 continue;
             }
         }
-        return;
+        return found;
     }
     if keyless {
         found.keyless.push(key.into());
     } else if transient {
         found.transient.push(Probe::Endpoint(key.into()));
     }
+    found
 }
 
 fn engine_models(body: &Value, owner: &str) -> Option<Vec<String>> {
@@ -442,7 +459,7 @@ pub fn merge_probes(
 /// due. A new look replaces the cache only when it ends, so a slow program or server never holds anything up.
 pub struct ModelCatalog {
     config: RefCell<Config>,
-    /// The servers or keys changed since the last look began.
+    /// The servers or keys changed, or the player asked, since the last look began.
     changed: Cell<bool>,
     deps: Rc<dyn DetectDeps>,
     now: Box<dyn Fn() -> u64>,
@@ -519,7 +536,13 @@ impl ModelCatalog {
         }
     }
 
-    /// Starts a look unless one is running about the same settings; resolves when it ends (never fails).
+    /// What is there may be new (the player says so, or saved a key): a look under way may have asked before that, so `refresh`
+    /// makes another after it.
+    pub fn look_again(&self) {
+        self.changed.set(true);
+    }
+
+    /// Starts a look unless one is running that nothing has outdated since; resolves when it ends (never fails).
     pub async fn refresh(&self) {
         while self.running.get() {
             while self.running.get() {
