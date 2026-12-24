@@ -12,6 +12,7 @@ local marks = require("scripts.crew.marks")
 local M = require("scripts.combat.defense_shared")
 local arms = require("scripts.combat.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
+local defense_expect = require("scripts.combat.defense_expect")
 local route = require("scripts.combat.vehicle_route")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local gunproto = require("scripts.core.gun_proto")
@@ -205,7 +206,7 @@ function M.arm_target(rec, args)
   if enemies.any_near(e.surface, e.force, e.position, 150, ARM_ENEMY_TYPES) then return e.position, "the enemies near me" end
   local far = far_enemies(e)
   if far then return far, "the nearest enemies" end
-  if d and d.last and game.tick - d.last.tick < 20 * 3600 then return d.last.position, "where I was last attacked" end
+  if d and d.last and game.tick - d.last.tick < defense_expect.RECALL_TICKS then return d.last.position, "where I was last attacked" end
   return e.position, "here"
 end
 -- (`args.unread`: the caller takes nothing back (the standing kit): everything is done as ever, and none of the report is worked out - with

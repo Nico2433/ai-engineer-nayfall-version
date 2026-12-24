@@ -258,7 +258,7 @@ function M.fortify_tool(rec, args)
   if args.artillery then return M.fortified_gun(rec, copy) end
   if args.urgent then
     copy.default_radius, copy.walls = 6, args.walls == true
-    local armed = M.arm(rec)
+    local armed = M.arm(rec, {x = x, y = y})
     local result = M.fortify(rec, copy)
     result.armed = armed.equipped
     result.arm_missing = armed.missing

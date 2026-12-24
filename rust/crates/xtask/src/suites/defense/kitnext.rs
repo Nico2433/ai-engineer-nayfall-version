@@ -388,6 +388,16 @@ pub(super) async fn arm_far(server: &Server) -> R<()> {
         near.contains("the enemies near me"),
         "what is near is read fresh: {near}"
     );
+    // An attack is remembered as long for arming as for fortifying: half an hour.
+    modl(server, "for _,n in pairs(game.surfaces[1].find_entities_filtered{force='enemy'}) do n.destroy() end storage.arm_far=nil \
+        storage.engineers[0].defense={last={position={x=5.5,y=5.5},tick=game.tick-25*3600}} rcon.print(1)").await?;
+    let attacked = modl(server, target).await?;
+    check_eq!(
+        case,
+        attacked.trim(),
+        "5 where I was last attacked",
+        "25 minutes ago"
+    );
     Ok(())
 }
 

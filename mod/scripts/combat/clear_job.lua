@@ -220,7 +220,7 @@ end
 -- A sally's arming, from what is held, a tick each (a few ms apiece, and apart from the weighing that sent it): the gun, its ammo
 -- and the armor, then the other gun slots.
 function stages.sally_arm(rec, job)
-  defense.arm(rec, {unread = true, quiet = true})
+  defense.arm(rec, {unread = true, quiet = true, x = job.hunt_from.x, y = job.hunt_from.y}) -- (against what bites there)
   next_stage(job, "sally_fill")
 end
 function stages.sally_fill(rec, job)
@@ -560,7 +560,7 @@ function M.tool(rec, args)
       util.fail("No enemy nests, worms or units " .. (args.polluted and "that your pollution reaches " or "") .. "within " .. radius .. " tiles of " ..
         geometry.short_text(center) .. "." .. other)
     end
-    defense.arm_up(rec, {held_only = true, unread = true})
+    defense.arm_up(rec, {held_only = true, unread = true, x = center.x, y = center.y})
     local job = clear_walk.hunt_job(center, #units)
     local started = jobs.start(rec, "clear", job)
     started.units = #units
