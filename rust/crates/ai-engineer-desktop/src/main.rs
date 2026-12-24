@@ -533,11 +533,9 @@ fn main() -> eframe::Result {
     result
 }
 
-/// What is done once the app has ended (also by the Quit watchdog, if the window never got to it): an update (or rollback)
-/// waiting is put in place by the staged copy once this process has ended, and an AppImage update the user chose to restart
-/// into is started once this process (and its single-instance guard) is gone.
+/// What is done once the app has ended (also by the Quit watchdog, if the window never got to it): an update the user chose to
+/// restart into is started once this process (and its single-instance guard) is gone.
 pub(crate) fn finish() {
-    engineer_core::updater::spawn_pending_switch(&ConfigOptions::default());
     if let Some(p) = RESTART_INTO.lock().unwrap().take() {
         let vars = engineer_core::paths::process_vars();
         let _ = engineer_core::updater_appimage::relaunch_command(&p, &vars).spawn();

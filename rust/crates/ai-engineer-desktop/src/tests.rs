@@ -611,7 +611,7 @@ fn every_fixture_shows_the_real_version_and_never_an_old_made_up_one() {
         }
     }
     let (view, _) = fixture("update").unwrap();
-    assert!(view.self_update.available.is_some() && view.self_update.previous.is_some());
+    assert!(view.self_update.available.is_some() && view.self_update.off.is_none());
 }
 
 #[test]

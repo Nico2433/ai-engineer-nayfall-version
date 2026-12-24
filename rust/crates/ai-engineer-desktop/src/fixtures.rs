@@ -381,18 +381,16 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
                 ui.log_filter = LogFilter::Engineer(2);
             }
         }
-        // A newer release is offered and this copy can install it; and the same once it is downloaded and checked.
+        // A newer release is offered and this copy can install it; and the same once it is saved and checked.
         "update" | "update-ready" => {
             ui.page = Page::Settings;
             let newer = shifted_version(1);
-            let older = shifted_version(-1);
             v.self_update = SelfUpdate {
                 off: None,
                 available: Some(newer.clone()),
-                staged: (name == "update-ready").then(|| format!("update {newer}")),
-                previous: Some(older),
-                restart: None,
-                interrupted: false,
+                restart: (name == "update-ready").then(|| {
+                    format!("/home/player/Apps/AI-Engineer-{newer}-x86_64.AppImage").into()
+                }),
             };
         }
         // The Factorio mod card: the installed mod is older than the app's (needs updating), or the same.

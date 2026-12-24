@@ -138,8 +138,6 @@ async fn what_cant_be_done_is_said() {
         .await;
     }
     rig.forget();
-    rig.act(Action::Rollback);
-    rig.told("nothing to go back to", refused).await;
     rig.act(Action::CheckUpdates);
     rig.told(
         "updates are off",

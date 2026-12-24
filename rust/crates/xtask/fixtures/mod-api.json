@@ -17,9 +17,7 @@
   },
   "ammo_upgrade": {
     "better_ammo": "function",
-    "tell": "function",
-    "upgrade": "function",
-    "waits": "function"
+    "upgrade": "function"
   },
   "arm_better": {
     "<module>": "boolean"
@@ -547,6 +545,7 @@
     "survey": "function"
   },
   "autopilot_upkeep": {
+    "ammo_waits": "function",
     "feeder_fuel": "function",
     "init": "function",
     "maintenance": "function",
@@ -1673,6 +1672,7 @@
     "id_of": "function",
     "ids": "function",
     "leave_vehicle": "function",
+    "may_get_out": "function",
     "migrate": "function",
     "owned": "function",
     "owner_of": "function",
@@ -1704,6 +1704,7 @@
     "ids": "function",
     "leave_vehicle": "function",
     "lost_job": "function",
+    "may_get_out": "function",
     "may_use": "function",
     "owned": "function",
     "owner_of": "function",
@@ -2373,12 +2374,16 @@
     "report": "function"
   },
   "inventory": {
+    "GUN_PART": "number",
     "contents": "function",
+    "feed_turret": "function",
+    "for_turrets": "function",
     "inventories": "function",
     "move_from": "function",
     "move_items": "function",
     "move_off_line": "function",
-    "move_stack": "function"
+    "move_stack": "function",
+    "turret_spare": "function"
   },
   "job_chain": {
     "find": "function",
@@ -2408,8 +2413,10 @@
     "direct_tick": "function",
     "drill_outlet_state": "function",
     "drill_resources": "function",
+    "drop_goal": "function",
     "drop_starter": "function",
     "drop_task": "function",
+    "drop_where": "function",
     "fail_waiting": "function",
     "far_note": "function",
     "feed_spot": "function",
@@ -2441,6 +2448,7 @@
     "lost": "function",
     "make_steps": "function",
     "marked_in": "function",
+    "may_break": "function",
     "named_hold": "function",
     "nearest": "function",
     "on_auto_finished": "function",
@@ -2452,6 +2460,7 @@
     "on_task_interrupted": "function",
     "order_pickup": "function",
     "over": "function",
+    "owe": "function",
     "path_finished": "function",
     "place_guard": "function",
     "plan_fetch": "function",
@@ -2479,6 +2488,7 @@
     "to_hand": "function",
     "wait_for_drills": "function"
   },
+  "jobs_break": {},
   "jobs_chests": {
     "container_at": "function",
     "kind_order_supply": "table",
@@ -3615,9 +3625,11 @@
     "engineer_order": "function",
     "facing": "function",
     "fail": "function",
+    "feed_turret": "function",
     "find_engineer": "function",
     "find_player": "function",
     "first_engineer": "function",
+    "for_turrets": "function",
     "gives_fluid": "function",
     "inventories": "function",
     "lab_takes": "function",
@@ -3648,6 +3660,7 @@
     "threat": "function",
     "tower_ok": "function",
     "turn": "function",
+    "turret_spare": "function",
     "unexpected": "function",
     "unlockers": "function",
     "warm_ok": "function",
@@ -3680,6 +3693,7 @@
   "vehicle_route": {
     "ARRIVE": "number",
     "brake": "function",
+    "companion": "function",
     "follow": "function",
     "free_for": "function",
     "is_kind": "function",

@@ -512,7 +512,7 @@ pub(super) async fn upgrade_waits(server: &Server) -> R<()> {
              for _,n in ipairs({{'iron-plate','copper-plate','coal'}}) do c.insert{{name=n,count=400}} end c.insert{{name='stone-furnace',count=2}} \
              e.insert{{name='iron-plate',count=400}} e.insert{{name='copper-plate',count=200}} e.insert{{name='coal',count=20}} \
              storage.drill=own(s.create_entity{{name='burner-mining-drill',position={{-12,0}},force='player'}}) \
-             storage.weak={{}} for i,p in ipairs({{{{-4,3}},{{-4,-3}}}}) do local t=own(s.create_entity{{name='gun-turret',position=p,force='player'}}) t.insert{{name='firearm-magazine',count=11}} storage.weak[i]=t end rcon.print(1)"
+             storage.weak={{}} for i,p in ipairs({{{{-4,3}},{{-4,-3}}}}) do local t=own(s.create_entity{{name='gun-turret',position=p,force='player'}}) t.insert{{name='firearm-magazine',count=11}} storage.weak[i]=t end r.auto=r.auto or {{}} r.auto.ammo_at=0 r.defense=r.defense or {{}} r.defense.next_better=game.tick+60 rcon.print(1)"
         ),
     )
     .await?;
@@ -641,6 +641,99 @@ pub(super) async fn upgrade_ahead(server: &Server) -> R<()> {
         case,
         made.contains("fetching piercing-rounds-magazine"),
         "rounds the base has are taken whenever: {made}"
+    );
+    Ok(())
+}
+
+/// Turrets put down and loaded from what the engineer carries leave its own gun its magazines, wherever they come from.
+pub(super) async fn gun_part(server: &Server) -> R<()> {
+    let case = "defense/gunpart";
+    let mut feed = world(server).await?;
+    // Every magazine it has is in the gun; an evade's turrets are loaded out of that, one drop after another.
+    let out = modl(
+        server,
+        &format!(
+            "local r=storage.engineers[0] local e={E} e.clear_items_inside() e.get_inventory(defines.inventory.character_armor).insert{{name='power-armor-mk2'}} \
+             e.insert{{name='submachine-gun'}} e.get_inventory(defines.inventory.character_ammo)[1].set_stack{{name='firearm-magazine',count=8}} e.insert{{name='gun-turret',count=4}} \
+             r.defense=r.defense or {{}} for _=1,4 do mod('defense').h.drop_turrets(r,{{x=20,y=0}},true) end \
+             local n,in_turrets=0,0 for _,t in ipairs(e.surface.find_entities_filtered{{name='gun-turret'}}) do n=n+1 in_turrets=in_turrets+t.get_item_count('firearm-magazine') end \
+             local slot=e.get_inventory(defines.inventory.character_ammo)[1] rcon.print((slot.valid_for_read and slot.count or 0)..' '..in_turrets..' '..n)"
+        ),
+    )
+    .await?;
+    check_eq!(
+        case,
+        out.trim(),
+        "5 3 1",
+        "the gun keeps its part, and no turret goes down empty (in the gun, in the turrets, turrets down)"
+    );
+
+    // The same inside a clear: an evade cuts it before its turrets are down, with 8 magazines left, all in the gun. The evade's
+    // turrets take what is over the gun's part; the clear then makes what it lacks and takes the nest.
+    modl(
+        server,
+        &format!(
+            "local r=storage.engineers[0] local e={E} local s=e.surface for _,x in pairs(s.find_entities_filtered{{name='gun-turret'}}) do x.destroy() end \
+             e.clear_items_inside() e.teleport({{0,0}}) e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} \
+             for _,i in ipairs({{{{'submachine-gun',1}},{{'gun-turret',12}},{{'firearm-magazine',200}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+             local c=s.create_entity{{name='steel-chest',position={{0.5,-5.5}},force='player'}} c.insert{{name='iron-plate',count=900}} c.insert{{name='copper-plate',count=300}} \
+             mod('memory').designate(r,c,'storage') r.own_view=nil \
+             storage.nest=s.create_entity{{name='biter-spawner',position={{60,0}},force='enemy'}} rcon.print(1)"
+        ),
+    )
+    .await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    server.lua("game.speed=0.5 rcon.print(1)").await?;
+    tool(&feed, "clear", json!({"x": 60, "y": 0})).await?;
+    let cut = format!(
+        "local r=storage.engineers[0] local e={E} local j=r.job if not (j and j.kind=='clear' and j.stage=='muster') then rcon.print(j and tostring(j.stage) or 'no job') return end \
+         local slot=e.get_inventory(defines.inventory.character_ammo)[1] e.get_main_inventory().remove{{name='firearm-magazine',count=100000}} slot.set_stack{{name='firearm-magazine',count=8}} \
+         local b=e.surface.create_entity{{name='small-biter',position={{e.position.x-30,e.position.y}},force='enemy'}} b.disabled_by_script=true storage.biter=b \
+         mod('jobs').over(r,'evade',{{kind='evade',defense='evade',started=game.tick,last_seen=game.tick,stance='to turrets',keep='to turrets'}}) rcon.print('cut')"
+    );
+    let mut at = String::new();
+    for _ in 0..400 {
+        at = modl(server, &cut).await?.trim().to_string();
+        if at == "cut" {
+            break;
+        }
+    }
+    check_eq!(case, at.as_str(), "cut", "the clear was cut on its way in");
+    let read = format!(
+        "local r=storage.engineers[0] local e={E} local j=r.job if not (j and j.kind=='evade' and j.dropped) then rcon.print('') return end \
+         local slot=e.get_inventory(defines.inventory.character_ammo)[1] local n=0 for _,t in ipairs(e.surface.find_entities_filtered{{name='gun-turret'}}) do n=n+t.get_item_count('firearm-magazine') end \
+         rcon.print((slot.valid_for_read and slot.count or 0)..' '..n) if storage.biter.valid then storage.biter.destroy() end"
+    );
+    let mut dropped = String::new();
+    for _ in 0..400 {
+        dropped = modl(server, &read).await?.trim().to_string();
+        if !dropped.is_empty() {
+            break;
+        }
+    }
+    let gun: u32 = dropped
+        .split(' ')
+        .next()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0);
+    check!(
+        case,
+        gun >= 4,
+        "after the evade's turrets the gun still has its part (in the gun, in the turrets): {dropped}"
+    );
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    feed.until(server, "the clear job", 400.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    let left = modl(server, "rcon.print(tostring(storage.nest.valid))").await?;
+    println!("gunpart: after the evade's drop, in the gun and in the turrets: {dropped}");
+    check_eq!(
+        case,
+        left.trim(),
+        "false",
+        "the nest is taken afterwards: {:?}",
+        feed.of("job_done").last().map(|e| e["data"].clone())
     );
     Ok(())
 }
