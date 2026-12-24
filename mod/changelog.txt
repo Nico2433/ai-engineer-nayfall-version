@@ -48,6 +48,7 @@ Version: 0.2.81
     - Fix: when biters take its coal drills, keep-busy puts new ones up before it refuels anything. It used to burn the coal it had dug for them, again and again.
     - Engineers in keep-busy mode at one base count their first iron and copper drills together, so two of them have power and a lab sooner than one.
     - With a nest near its pollution, keep-busy stops at four iron drills for power, a lab and two loaded gun turrets, then goes on growing. Without one its first steps stay the same.
+    - Fix: keep-busy's ore lines dwindled to a drill or two when the ore under them ran out, with most of the field left beside them. A side belt with drills now runs into the line, over the ore beside it.
     - Fix: an order that waited for a coal drill and chest put up drill after drill until there was no room left.
     - Keep-busy looks for a shore for the power plant while it builds the first drills, so power comes minutes sooner.
     - Fix: turrets no longer go up on the ground planned for the coal belt, which then was given up.
