@@ -248,7 +248,7 @@ local function power_parts(rec, s)
   return nil, why
 end
 
--- `limited`: pollution is near a nest, so only steam engines are added (a boiler's second engine), no
+-- `limited`: what pollutes is held back (pollution.hold), so only steam engines are added (a boiler's second engine), no
 -- boilers, which burn coal and pollute.
 local function more_power(rec, w, load, limited)
   local s, e = state(rec), rec.entity
@@ -432,7 +432,7 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
   end
 end
 
--- `limited`: pollution is near a nest, so no more drills (inserters still go in).
+-- `limited`: what pollutes is held back (pollution.hold), so no more drills (inserters still go in).
 local function feed_boilers(rec, w, limited)
   local s, e = state(rec), rec.entity
   if not (w.count.coal_belt and s.plant and s.plant.room and s.coal_line) or (s.fails.feed_boilers or 0) >= MAX_FAILS then return nil end

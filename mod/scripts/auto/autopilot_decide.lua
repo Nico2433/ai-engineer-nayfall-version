@@ -79,6 +79,12 @@ local function goal_work(rec, w, origin, keep_busy)
         goals.note_waiting(rec, goal, nil, waiting)
         action = nil
       end
+      -- (What stood once and is put back isn't growth.)
+      local held = action and origin == "AUTONOMOUS" and goal.status == "ACTIVE" and pollution.held(rec, action)
+      if held then
+        waiting, action = held, nil
+        goals.note_waiting(rec, goal, nil, waiting)
+      end
       if action then
         -- (Those behind aren't asked this time: one with nothing built yet, and nothing to say, says what it waits behind.)
         for j = i + 1, #list do
@@ -95,9 +101,14 @@ local function goal_work(rec, w, origin, keep_busy)
   return nil, why
 end
 
--- After the build order: keep-busy picks the next science pack to automate (nothing while one is under way).
-local function autonomous(rec, w)
+-- After the build order: keep-busy picks the next science pack to automate (nothing while one is under way, or what pollutes is held
+-- back: `hold`, why).
+local function autonomous(rec, w, hold)
   local s = state(rec)
+  if hold then
+    local action, why = goal_work(rec, w, "AUTONOMOUS", true)
+    return action, why or (pollution.HOLDING .. hold)
+  end
   local on_bus = bus.geometry(s.ore_plan) ~= nil and unlocked(rec.entity.force, bus.ITEMS)
   -- Hand-fed machines don't scale: past the first, goals wait for the bus while it's still to come (ore
   -- lines planned or still being retried, for half an hour at most).
@@ -179,11 +190,14 @@ local function choose(rec, w, keep_busy, held)
     action = open(rec, (cells.in_lab(rec, w, current, H, nil, true)))
     if action then return action end
   end
+  local vanilla = s.route == "vanilla"
+  local goal = vanilla and next_goal(rec, w) or nil
+  -- (Before it, pollution holds nothing back.)
+  s.opened = s.opened or (not goal and #w.labs > 0)
   -- Off Nauvis, keep-busy's general route: never the vanilla steps below.
-  if s.route ~= "vanilla" then return M.general(rec, w) end
-  -- While pollution is held back from nests: no new drills, boilers or production (the owner's goals still run).
-  local limited = pollution.limited(rec, s.home or e.position)
-  local goal = next_goal(rec, w, limited)
+  if not vanilla then return M.general(rec, w) end
+  -- While what pollutes is held back: no new drills, boilers or machines (the owner's goals still run).
+  local limited = pollution.hold(rec, s.home or e.position)
   local why, stuck, done
   if goal then
     action, why, stuck = build(rec, w, goal)
@@ -216,7 +230,7 @@ local function choose(rec, w, keep_busy, held)
       local power_action = load and more_power(rec, w, load, limited)
       if open(rec, power_action) then return power_action end
       -- Burner drills out of the ore fields early: ore lines for iron and copper, electric ones pollute less
-      -- and need no coal (the swap goes on while pollution holds new buildings back; new lines don't).
+      -- and need no coal (the swap goes on while new machines are held back; new lines don't).
       local lines_action, lines_why = ore_lines(rec, w, limited)
       if open(rec, lines_action) then return lines_action end
       local upgrade_action, upgrade_why = upgrade(rec, w)
@@ -225,13 +239,11 @@ local function choose(rec, w, keep_busy, held)
       local grow_action, grow_why = M.grow_smelting(rec, w, limited)
       if open(rec, grow_action) then return grow_action end
       upgrade_why = upgrade_why or grow_why
-      local radar_action = not limited and radar(rec, w)
+      local radar_action = radar(rec, w)
       if open(rec, radar_action) then return radar_action end
       local science_action = not limited and more_science(rec, w)
       if open(rec, science_action) then return science_action end
-      local next_action, next_why
-      if limited then next_why = "holding back on new buildings: pollution is near an enemy nest"
-      else next_action, next_why = autonomous(rec, w) end
+      local next_action, next_why = autonomous(rec, w, limited)
       if open(rec, next_action) then return next_action end
       -- Meanwhile the lab works through the tech tree with the science the base makes.
       local research_action, research_why = cells.keep_researching(rec, w, H)

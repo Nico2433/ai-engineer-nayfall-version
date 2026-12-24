@@ -46,7 +46,7 @@ local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
 local TURRET_TECH = "gun-turret"
-local TURRET_COVER, ATTACK_MEMORY = 15, 60 * 60 * 60
+local TURRET_COVER, ATTACK_MEMORY = pollution.COVER, 60 * 60 * 60
 -- New turrets go up as soon as they can, with this many magazines each; the upkeep fills them up afterwards.
 local AMMO_START, AMMO_BATCH = 2, 10
 -- Rounds carried for the engineer's own gun while pollution nears a nest.
@@ -62,6 +62,7 @@ function P.attacked(entity)
     if s and rec.entity and rec.entity.valid and entity.force == rec.entity.force and entity.surface == rec.entity.surface
       and util.distance(entity.position, s.home or rec.entity.position) < 200 then
       s.attacks = s.attacks or {}
+      if entity.type ~= "character" then s.lost_at = game.tick end
       -- (Each engineer's own record: an attack already noted for one never skips the others.)
       local known
       for _, a in ipairs(s.attacks) do
@@ -176,8 +177,7 @@ local function defend(rec, w)
   -- Turrets where we were attacked.
   for i = #(s.attacks or {}), 1, -1 do
     local a = s.attacks[i]
-    local covered = #arms.defenders(e.surface, force, a.position, TURRET_COVER, 1) > 0
-    if covered or game.tick - a.tick > ATTACK_MEMORY then
+    if pollution.guarded(rec, a.position) or game.tick - a.tick > ATTACK_MEMORY then
       table.remove(s.attacks, i)
     elseif not ap_core.sally_holds(e.surface.index, force.index, a.position) then
       -- (Not where somebody goes to kill what bites: turrets only if it bites on after that, or nobody can.)
@@ -193,7 +193,7 @@ local function defend(rec, w)
   -- Pollution nearing a nest: turrets by our buildings on that side, before any attack.
   for _, guard in ipairs(threatened and game.tick >= (s.guard_retry or 0) and p.guards or {}) do
     local a, b
-    if #arms.defenders(e.surface, force, guard, TURRET_COVER, 1) == 0 then
+    if not pollution.guarded(rec, guard) then
       a, b = turret_spot(e, proto, guard, M.planned_tiles(s), rec)
       if not a then no_room(rec, guard) end
     end

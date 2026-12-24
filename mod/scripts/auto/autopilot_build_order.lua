@@ -85,7 +85,7 @@ end
 
 ---------------------------------------------------------------------------
 
-local function next_goal(rec, w, limited)
+local function next_goal(rec, w)
   local s = state(rec)
   local base = true
   -- Burner coal drills are done with once the coal belt runs (repair picks them up).
@@ -107,8 +107,6 @@ local function next_goal(rec, w, limited)
     s.base_done = true
     tell(rec, "The base is up: no more hand mining, coal and stone come from the drills now.")
   end
-  -- No more drills while pollution is held back from the nests.
-  if limited then return nil end
   local best, best_r
   for _, goal in ipairs(GROWTH) do
     local r = met(goal) and 1 or (w.count[key(goal)] or 0) / goal.target

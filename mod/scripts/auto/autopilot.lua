@@ -502,7 +502,7 @@ function M.active(eid, rec)
   local st = M.keep_busy_state(eid, rec)
   if st then return st == "working" or st == "waiting" end
   -- Holding back for pollution is work too: the AI isn't woken to build more.
-  if rec.entity and rec.entity.valid and pollution.limited(rec, where.home(rec)) then return true end
+  if rec.entity and rec.entity.valid and pollution.hold(rec, where.home(rec)) then return true end
   return not (rec.auto and rec.auto.complete) or rec.auto.researching_more == true
 end
 

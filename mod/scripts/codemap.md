@@ -293,7 +293,7 @@ To add a job kind:
 | `auto/autopilot_defend.lua` | Turrets where it was attacked, radar, scouting |
 | `auto/milestones.lua` | What comes next on other planets; expiring skips and outstanding import requests |
 | `auto/unlock.lua` | Research done by doing something |
-| `auto/pollution.lua` | Keeps the cloud away from nests |
+| `auto/pollution.lua` | How near the cloud is to nests, where turrets go for it (`guards`), and `hold`: why nothing that pollutes is built now, asked by both routes (`held`: for one job) |
 | `auto/stash.lua` | Puts away what it doesn't use |
 | `auto/replace.lua` | The order to replace a destroyed vehicle |
 

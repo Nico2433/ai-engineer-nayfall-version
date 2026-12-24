@@ -1,8 +1,9 @@
--- Pollution and the enemy: nests that soak up pollution send attacks, so keep-busy keeps the pollution
--- cloud (what the map's pollution overlay shows) a few chunks away from them. As the cloud comes near a
--- nest it gets gun turrets and ammo ready on that side first; once it's too close it pauses the
--- engineer's drills (disabled_by_script: they stay built, just switched off) and builds nothing new that
--- pollutes, then starts them again one at a time after the cloud has pulled back.
+-- Pollution and the enemy: nests that soak up pollution send attacks, so keep-busy watches how near the pollution cloud (what the
+-- map's pollution overlay shows) is to them. As it comes near one, gun turrets with ammo go up on that side first. While they stand
+-- loaded and nothing is being lost, building goes on, cloud over the nest or not. What pollutes is held back (M.hold, asked by both
+-- routes) only while a side it is at has no loaded turret, or for a few minutes after buildings were lost: no new drills, boilers or
+-- machines, and some of the engineer's drills are paused (disabled_by_script: they stay built, just switched off) until it is over.
+-- The opening (ten iron furnaces, power, a lab) is never held back: without it there is nothing to guard with.
 --
 -- The cloud is measured, not predicted, so trees (and grass, water) soaking up pollution count by
 -- themselves: a forest map runs more drills before it's held back. Sparse land (desert) spreads it
@@ -14,31 +15,40 @@ local enemies = require("scripts.core.enemies")
 local by_type = require("scripts.core.built")
 local by_planet = require("scripts.crew.by_planet")
 local index = require("scripts.production.index")
+local arms = require("scripts.combat.arms")
+local home_of = require("scripts.core.where").home
+local on_nauvis = require("scripts.auto.autopilot_core").on_nauvis
 local ore_under = require("scripts.auto.autopilot_survey").ore_under
 local M = {}
+local where = geometry.text
 
 local CHUNK = 32
 -- A chunk counts as polluted, as on the overlay, above this.
 local POLLUTED = 1
 -- Nests watched, within this far of home.
 local NEST_RADIUS = 640
--- Chunks kept clear between the cloud and a nest (steps between chunks: pollution spreads to the four
+-- The cloud is at a nest from this many chunks off (steps between chunks: pollution spreads to the four
 -- neighbors). Turrets and ammo go up PREPARE chunks before that.
 local BUFFER, PREPARE = 2, 2
 -- Trees per tile around home below which the land counts as sparse (desert): one chunk more buffer.
 local TREE_RADIUS, SPARSE_TREES, TREE_RECOUNT = 160, 0.01, 10 * 3600
 local CHECK_TICKS = 30 * 60
--- Pollution takes minutes to settle: wait this long before pausing more (unless the cloud still comes
--- closer), stay clear this long before restarting, then restart one machine per RESUME_STEP.
-local PAUSE_WAIT, RESUME_WAIT, RESUME_STEP = 2 * 3600, 5 * 3600, 3 * 3600
+-- A hold lasts this long before drills are paused for it, and this long again before more are.
+local PAUSE_WAIT = 2 * 3600
+-- Buildings lost to enemies hold back what pollutes this long.
+local LOST_FOR = 5 * 3600
+-- How many drills one go pauses.
+local PAUSED_AT_ONCE = 3
 -- Drills kept running whatever the cloud does (the base can't do anything without plates).
 local KEEP = {["iron-ore"] = 2, ["copper-ore"] = 1}
 -- A coal mine drill whose chest holds this much is spare.
 local FULL_CHEST = 200
 local TURRET = "gun-turret"
+-- A turret that can fire this near a spot covers it.
+M.COVER = 15
 -- Turret spots go this far from our building toward the nest.
 local GUARD_AHEAD = 10
--- With no nest known: the cloud is kept this many chunks inside the revealed map (polluted chunks checked
+-- With no nest known: the revealed map's edge is scouted at once from this many chunks off (polluted chunks checked
 -- at most MAX_EDGE_CHUNKS a reading).
 local EDGE_BUFFER, MAX_EDGE_CHUNKS = 2, 400
 -- ...and at most MAX_WALK chunks of the surface looked at a reading: a bigger map is gone round over several (`p.walk`).
@@ -47,7 +57,7 @@ M.MAX_WALK = 2000
 local function chunk_of(p) return math.floor(p.x / CHUNK), math.floor(p.y / CHUNK) end
 local function chunk_center(cx, cy) return {x = cx * CHUNK + CHUNK / 2, y = cy * CHUNK + CHUNK / 2} end
 
--- How many chunks the cloud is kept from nests now: wider on sparse land and before turrets are researched.
+-- From how many chunks off the cloud is at a nest now: wider on sparse land and before turrets are researched.
 local function buffer(p, force)
   local recipe = handcraft.enabled_for(force, TURRET)
   return BUFFER + (p.sparse and 1 or 0) + ((recipe and recipe.enabled) and 0 or 1)
@@ -169,9 +179,8 @@ local function measure(rec, home, last)
     if a.cx ~= b.cx then return a.cx < b.cx end
     return a.cy < b.cy
   end)
-  -- No nest on the revealed map: unrevealed land may hide one, so the cloud stays inside what's revealed,
-  -- EDGE_BUFFER chunks from its edge. Before that (prepare_at chunks), the engineer scouts the edge nearest
-  -- the cloud (p.scout), revealing more and looking for nests again.
+  -- No nest on the revealed map: unrevealed land may hide one, so the engineer scouts the edge nearest the
+  -- cloud (p.scout) from prepare_at chunks off, revealing more and looking for nests again; within EDGE_BUFFER at once.
   if not p.nests then
     -- (Where the last reading stopped in the surface's regions, and what the round going on has found so far; `done`: the last
     -- whole round's.)
@@ -227,7 +236,8 @@ local function measure(rec, home, last)
       used[b.unit] = true
       local ahead = math.max(0, math.min(GUARD_AHEAD, d - util.NEST_CLEARANCE - 4))
       local dx, dy = (t.position.x - b.x) / d, (t.position.y - b.y) / d
-      p.guards[#p.guards + 1] = {x = b.x + dx * ahead, y = b.y + dy * ahead}
+      -- (`near`: the cloud is at that nest, not just on its way.)
+      p.guards[#p.guards + 1] = {x = b.x + dx * ahead, y = b.y + dy * ahead, near = (p.closing and t.gap - 1 or t.gap) <= p.reduce_at}
     end
   end
   return p
@@ -249,12 +259,50 @@ function M.threatened(rec, home)
   return not p.off and p.level ~= "clear", p
 end
 
--- Whether keep-busy holds back on new polluting buildings: the cloud is too close, or machines are still paused.
-function M.limited(rec, home)
-  local p = M.status(rec, home)
-  local c = rec.pollution_control
-  return (not p.off and (p.level == "reduce" or p.level == "reached" or p.edge_level == "reduce")) or (c ~= nil and next(c.paused) ~= nil)
+-- Whether a turret that can fire covers `at`.
+function M.guarded(rec, at)
+  return #arms.defenders(rec.entity.surface, rec.entity.force, at, M.COVER, 1) > 0
 end
+
+-- Why nothing that pollutes is built now, or nil when it may be (see the top). Looked at once a reading, a loss at once.
+function M.hold(rec, home)
+  local s = rec.auto
+  if not (s and s.opened) or not on_nauvis(rec) then return nil end
+  local p = M.status(rec, home)
+  if p.off or not (p.level == "reduce" or p.level == "reached") then return nil end
+  if s.lost_at and game.tick - s.lost_at < LOST_FOR then return "enemies destroyed buildings here minutes ago" end
+  if p.bare == nil then
+    p.bare = false
+    for _, guard in ipairs(p.guards or {}) do
+      if guard.near and not M.guarded(rec, guard) then
+        p.bare = "no loaded turret stands at " .. where(guard) .. ", toward the nest the pollution is at"
+        break
+      end
+    end
+  end
+  return p.bare or nil
+end
+
+-- Whether what `item` puts up pollutes this surface.
+local function pollutes(surface, item)
+  local proto, kind = prototypes.item[item].place_result, surface.pollutant_type
+  if not (proto and kind) then return false end
+  for _, source in ipairs({"electric_energy_source_prototype", "burner_prototype", "fluid_energy_source_prototype", "heat_energy_source_prototype",
+    "void_energy_source_prototype"}) do
+    local from = proto[source]
+    if from and (from.emissions_per_joule[kind.name] or 0) > 0 and (proto.get_max_energy_usage() or 0) > 0 then return true end
+  end
+  return (proto.emissions_per_second[kind.name] or 0) > 0
+end
+
+-- Why keep-busy's job `action` waits, or nil: it puts up something that pollutes while that is held back.
+function M.held(rec, action)
+  local why = M.hold(rec, home_of(rec))
+  for _, step in ipairs(why and action.args and (action.args.steps or {action.args}) or {}) do
+    if step.item and (step.action or action.kind) == "place" and pollutes(rec.entity.surface, step.item) then return M.HOLDING .. why end
+  end
+end
+M.HOLDING = "holding back new drills and machines: "
 
 -- Where to scout (the unrevealed chunk nearest the cloud) while the cloud nears the revealed map's edge
 -- with no nest known, or nil.
@@ -308,9 +356,8 @@ local function candidates(rec, toward)
   return out
 end
 
-local where = geometry.text
-
--- Each keep-busy decision: pause or restart drills by how close the cloud is. `tell` reports to the owner.
+-- Each keep-busy decision: says how the cloud stands, pauses drills while what pollutes is held back and starts them again
+-- once it isn't. `tell` reports to the owner.
 function M.manage(rec, home, tell)
   local p = M.status(rec, home)
   local c = rec.pollution_control or {paused = {}, changed = 0}
@@ -318,58 +365,39 @@ function M.manage(rec, home, tell)
   for unit, entity in pairs(c.paused) do
     if not entity.valid then c.paused[unit] = nil end
   end
-  if p.off then
+  local why = M.hold(rec, home)
+  if p.off or not why then
+    c.since = nil
     if next(c.paused) then M.release(rec, tell, true) end
-    return
   end
-  if p.level ~= c.told then
-    c.told = p.level
-    if p.level == "prepare" then
-      local recipe = rec.entity.force.recipes["gun-turret"]
+  if p.off then return end
+  -- (Once a nest: the cloud's edge comes and goes.)
+  c.said = c.said or {}
+  local news = p.nest and (p.level == "reached" and "reached " or "near ") .. where(p.nest)
+  if news and not c.said[news] then
+    c.said[news] = true
+    if p.level == "reached" then
+      tell("Pollution has reached the enemy nest at " .. where(p.nest) .. ": attacks will come from that side.")
+    else
+      local recipe = rec.entity.force.recipes[TURRET]
       tell("Pollution is spreading toward the enemy nest at " .. where(p.nest) .. " (" .. p.gap .. " chunks away)" ..
         ((recipe and recipe.enabled) and ": getting gun turrets and ammo ready on that side." or "."))
-    elseif p.level == "reached" then
-      tell("Pollution has reached the enemy nest at " .. where(p.nest) .. ": attacks will come. Pausing drills and putting up turrets.")
     end
   end
-  if p.level == "reduce" or p.level == "reached" then
-    c.clear_since = nil
-    -- After a pause, wait for the cloud to settle, unless it still comes closer.
-    if game.tick - c.changed < PAUSE_WAIT and not (c.gap and p.gap < c.gap) then return end
-    local n = p.level == "reached" and 6 or 3
-    local paused = {}
-    for _, cand in ipairs(candidates(rec, p.nest)) do
-      if #paused >= n then break end
-      pause(cand.entity, "Paused by the AI engineer: pollution is near an enemy nest")
-      c.paused[cand.entity.unit_number] = cand.entity
-      paused[#paused + 1] = cand.ore
-    end
-    c.changed, c.gap = game.tick, p.gap
-    if #paused > 0 then
-      tell("Pollution is " .. p.gap .. " chunk" .. (p.gap == 1 and "" or "s") .. " from the enemy nest at " .. where(p.nest)
-        .. ": paused " .. #paused .. " drill" .. (#paused == 1 and "" or "s") .. " (" .. table.concat(paused, ", ")
-        .. "). They stay built and start again once it pulls back.")
-    elseif not c.exhausted then
-      tell("Pollution is still close to the enemy nest at " .. where(p.nest) .. ", and none of my other drills can stop without"
-        .. " stopping the base: the rest of it comes from boilers, coal and your buildings.")
-    end
-    c.exhausted = #paused == 0
-  elseif p.level == "clear" and next(c.paused) then
-    c.clear_since = c.clear_since or game.tick
-    if game.tick - c.clear_since < RESUME_WAIT or game.tick - c.changed < RESUME_STEP then return end
-    -- The paused drill furthest from the nests starts first.
-    local best, best_d
-    for unit, entity in pairs(c.paused) do
-      local d = p.nearest and util.distance(entity.position, p.nearest) or 0
-      if not best_d or d > best_d or (d == best_d and unit < best) then best, best_d = unit, d end
-    end
-    unpause(c.paused[best])
-    c.paused[best] = nil
-    c.changed, c.gap, c.exhausted = game.tick, nil, nil
-    local left = table_size(c.paused)
-    tell("Pollution has pulled back from the nests: restarted a paused drill" .. (left > 0 and (", " .. left .. " still paused") or "") .. ".")
-  else
-    c.clear_since = nil
+  if not why then return end
+  c.since = c.since or game.tick
+  if game.tick - math.max(c.since, c.changed) < PAUSE_WAIT then return end
+  local paused = {}
+  for _, cand in ipairs(candidates(rec, p.nest)) do
+    if #paused >= PAUSED_AT_ONCE then break end
+    pause(cand.entity, "Paused by the AI engineer: pollution is at an enemy nest and that side isn't safe")
+    c.paused[cand.entity.unit_number] = cand.entity
+    paused[#paused + 1] = cand.ore
+  end
+  c.changed = game.tick
+  if #paused > 0 then
+    tell("Pollution is at the enemy nest at " .. where(p.nest) .. " and " .. why .. ": paused " .. #paused .. " drill" .. (#paused == 1 and "" or "s")
+      .. " (" .. table.concat(paused, ", ") .. "). They stay built and start again once that side is safe.")
   end
 end
 
@@ -379,7 +407,7 @@ function M.release(rec, tell, here)
   local n = 0
   for _, at in ipairs(here and {rec} or by_planet.everywhere(rec, "pollution_control")) do
     local paused = at.pollution_control and at.pollution_control.paused or {}
-    if next(paused) then at.pollution_control = nil end
+    if next(paused) then at.pollution_control.paused = {} end
     for _, entity in pairs(paused) do
       if entity.valid then unpause(entity); n = n + 1 end
     end
@@ -397,7 +425,7 @@ function M.summary(rec, home)
   if not p.nests then
     if not p.edge_gap then return nil end
     return {status = p.edge_level == "reduce"
-      and "no nest known, but the cloud is at the edge of the revealed map: holding back until more is scouted"
+      and "no nest known, but the cloud is at the edge of the revealed map: scouting beyond it"
       or "no nest known: scouting the edge of the revealed map the cloud is spreading toward", chunks_from_edge = p.edge_gap}
   end
   -- Before turrets are researched there's nothing to build yet: small models chased research in circles.
@@ -406,15 +434,19 @@ function M.summary(rec, home)
     clear = "clear: the cloud is more than " .. p.prepare_at .. " chunks from every nest",
     prepare = (recipe and recipe.enabled) and "spreading toward a nest: get gun turrets and ammo ready on that side"
       or "spreading toward a nest, but not close yet: nothing to do about it now (gun turrets come with the gun-turret research, once labs run)",
-    reduce = "too close: pause machines or attacks start",
+    reduce = "at a nest: attacks may come",
     reached = "reached a nest: attacks are coming",
   }
+  if p.level == "reduce" or p.level == "reached" then
+    local why = M.hold(rec, home)
+    words[p.level] = words[p.level] .. "; " .. (why and (M.HOLDING .. why) or "autopilot builds on")
+  end
   local c = rec.pollution_control
   local paused = c and next(c.paused) and table_size(c.paused) or nil
   -- (Observe results are resent with every request: the details only when they matter.)
   if p.level == "clear" then return {status = words.clear, paused_drills = paused} end
   return {status = words[p.level], chunks_from_nest = p.gap, nest = p.nest and util.pos(p.nest),
-    nests_watched = p.nests, kept_clear_chunks = p.reduce_at, land = p.sparse and "sparse trees: spreads fast" or nil,
+    nests_watched = p.nests, land = p.sparse and "sparse trees: spreads fast" or nil,
     paused_drills = paused}
 end
 

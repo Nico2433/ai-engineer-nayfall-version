@@ -514,7 +514,7 @@ local function ore_lines(rec, w, limited)
       .. serpent.line(plan.site) .. ". Gathering what they need first.")
   end
   if not plan.done then
-    if limited then return nil, "ore lines: holding back while pollution is near a nest" end
+    if limited then return nil, "ore lines wait: " .. limited end
     local action, waiting, steps = place_all(rec, w, plan.places, nil, "ore lines", s.works)
     if not steps then return action, waiting end
     -- What of the engineer's is in a part's way is moved right before that part goes in (M.clear_way).
