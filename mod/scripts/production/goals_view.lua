@@ -19,35 +19,17 @@ function P.init(M, shared)
   ---------------------------------------------------------------------------
   -- For the AI
 
-  local function task_line(t)
-    local what
-    if t.kind == "RESEARCH" then what = "research " .. t.target
+  local function task_line(goal, t)
+    local words = goal_kinds.of(goal).task
+    local what = words and words(t)
+    if what then -- (its kind's own)
+    elseif t.kind == "RESEARCH" then what = "research " .. t.target
     elseif t.kind == "POWER" then what = "power: an electric network"
     elseif t.kind == "SUPPLY" then what = "supply " .. util.rate_text(t.rate) .. " " .. t.target .. " (" .. tostring(t.text) .. ")"
-    elseif t.kind == "BUILD" and t.executor == "outpost" then
-      what = "build the " .. t.target .. " outpost: drills, a belt and a chest" .. (t.built and t.built > 0 and (", " .. t.built .. " drills built") or "")
-    elseif t.kind == "BUILD" and t.executor == "hung" then
-      what = "hang a block making " .. t.item .. " from the bus" .. (t.rate > 0 and (" (" .. util.rate_text(t.rate) .. ")") or "")
-    elseif t.kind == "VERIFY" and t.outpost then
-      what = "measure " .. t.target .. " delivered into the outpost's chest over a game minute" .. (t.measured and (", now " .. t.measured .. "/s") or "")
-    elseif t.kind == "BUILD" and t.executor == "recycle" then
-      what = "set up a " .. tostring(t.machine) .. " with its power and a chest, fed by hand" .. (t.status == "COMPLETE" and ", done" or "")
-    elseif t.kind == "BUILD" and t.executor == "sort" then
-      what = "set up a sorting cell (two " .. tostring(t.machine) .. "s, filtered inserters, chests, lightning power" ..
-        (t.sci and ", an assembler" or "") .. ")" .. (t.status == "COMPLETE" and ", done" or "")
-    elseif t.kind == "VERIFY" and t.recycle then
-      what = "collect " .. t.target .. " into the chest by hand-fed recycling" .. (t.measured and (", " .. t.measured .. " so far") or "")
-    elseif t.kind == "BUILD" and t.executor == "farm" then
-      what = "place a " .. tostring(t.machine) .. " planting " .. t.item .. ", an inserter and a chest for the harvest" ..
-        (t.built and t.built > 0 and ", placed" or "")
-    elseif t.kind == "VERIFY" and t.farm then
-      what = "check " .. t.target .. " reaches the farm's chest" .. (t.loop and " and a seed made from it returns to the tower" or "") ..
-        (t.measured and (", " .. t.measured .. " so far") or "")
     elseif t.kind == "BUILD" then
       what = "build " .. (t.count or "?") .. " " .. tostring(t.machine) .. " making " .. t.item .. " (" .. util.rate_text(t.rate) ..
         (t.drills and (", fed by " .. t.drills .. " drills on the ore") or (t.executor == "fluid_line" or t.executor == "fluid_stage") and ", fed by its own pump"
           or t.executor and ", fed by the engineer" or ", can't build these yet") .. ")" .. (t.built and t.built > 0 and (", " .. t.built .. " built") or "")
-    elseif t.target == "mall" then what = "check every mall item comes out" .. (t.measured and (", " .. t.measured .. " so far") or "")
     else what = "check " .. util.rate_text(t.rate) .. " of " .. t.target .. " for a minute" .. (t.measured and (", now " .. util.rate_text(t.measured)) or "") end
     return "[" .. t.status:lower() .. "] " .. what .. (t.reason and (" (" .. t.reason .. (t.detail and (": " .. t.detail) or "") .. ")") or "")
   end
@@ -61,7 +43,7 @@ function P.init(M, shared)
       ask_owner = goal.status == "BLOCKED" and goal.ask_owner or nil}
     local nxt
     for _, t in ipairs(goal.tasks) do
-      if t.status ~= "COMPLETE" and t.kind ~= "SUPPLY" then nxt = nxt or task_line(t) end
+      if t.status ~= "COMPLETE" and t.kind ~= "SUPPLY" then nxt = nxt or task_line(goal, t) end
     end
     d.next = goal.status == "ACTIVE" and not away and nxt or nil
     -- (No job right now: what it waits for, and for how long.)
@@ -78,13 +60,9 @@ function P.init(M, shared)
       L and "by its own drills" or
       (goal.fluid and ("by its own pump (" .. (goal.fluid.pump_entity:find("^[aeiou]") and "an " or "a ") .. goal.fluid.pump_entity .. " on " .. goal.fluid.fluid .. ", piped to the " .. goal.fluid.machine .. ((goal.fluid.count or 1) > 1 and (", " .. goal.fluid.count .. " of them in a row on one header") or "") .. M.nets_text(goal.fluid) .. ")")) or
       (b and b.bus and "by the main bus") or ((b or goal.no_line) and BY_HAND) or nil
-    if goal.hung then
-      d.fed = "from the bus's lines, by a block of machines hung beside it"
-      d.now = goal.status == "ACTIVE" and goal.hung.doing or nil
-      d.warning = goal.hung.warning
-      d.problem = goal.hung.short
-    end
     d.why_by_hand = not goal.line and goal.no_line or nil
+    local kind = goal_kinds.of(goal)
+    if kind.view then kind.view(goal, d) end
     -- Its raw input from a farm goal's chest: the farm is automated, the carrying to the machines is the engineer's (by hand).
     for item, id in pairs(goal.farm_fed or {}) do
       local product = M.farm_item(item)
@@ -117,60 +95,14 @@ function P.init(M, shared)
     d.rate_capped = goal.capped
     -- A goal asked for per second says the value it was asked, exactly (the minute rate is that times 60).
     if goal.asked_per_second then d.per_second = goal.asked_per_second end
-    -- An outpost: its rate is items a second (the panel shows it so), how it's fed said by outpost.lua.
-    if goal.outpost then
-      d.per_second = math.floor(goal.rate / 60 * 100 + 0.5) / 100
-      d.fed = M.describe_outpost and M.describe_outpost(goal) or nil
-      d.measured_per_second = goal.outpost.measured and math.floor(goal.outpost.measured * 100 + 0.5) / 100 or nil
-      d.operating = goal.outpost.operating
-    end
     d.operating, d.beside = goal.operating or d.operating, goal.beside
     -- The target in items a second, and for a plain goal what was measured over a minute against it (a finished goal says both,
     -- with how it is fed: `verified`). Outposts have their own measure (above); farms and the mall measure something else.
     d.target_per_second = d.per_second or per_s(goal.rate)
     local last = goal.tasks[#goal.tasks]
-    if goal.recycle then
-      -- Collected by hand, counted: never a measured rate.
-      local R = goal.recycle
-      local sorts = (R.sci and ("copper plates that an assembler makes " .. goal.item .. " from") or (goal.item .. " chests"))
-      d.fed = R.sort and (R.drilled
-          and ("by a sorting cell: a scrap drill drops into the input chest, recyclers and filtered inserters sort it into gears and " .. sorts ..
-            "; nothing is carried by hand (the engineer only empties the overflow chests), all of it on lightning power")
-          or ("by a sorting cell: the engineer brings scrap by hand into its chest, recyclers and filtered inserters sort it into gears and " .. sorts ..
-            "; the scrap is not an automated feed" .. (R.drill_wait and (" (" .. R.drill_wait .. ")") or
-              (R.expect_drill and "" or " (no scrap drill: electric-mining-drill isn't available here yet, or no scrap patch is near; a cell built after it is, on a patch's edge, gets one)"))))
-        or ("by hand-fed recycling (the engineer feeds " .. R.from .. " into its " .. R.machine .. " and carries the " .. goal.item ..
-        " to a " .. R.chest .. "); not an automated line")
-      d.gears = R.sort and (R.gears or 0) or nil
-      d.collected, d.target_count = R.collected, R.count
-      d.why_by_hand = nil
-    end
-    if last and last.kind == "VERIFY" and last.measured and not goal_kinds.of(goal).measures_itself then
+    if last and last.kind == "VERIFY" and last.measured and not kind.measures_itself then
       d.measured_per_second = per_s(last.measured)
       if goal.status == "COMPLETE" then d.verified = verified_text(goal, last.measured, d.fed) end
-    end
-    -- A farm: planted by its tower; its seeds either come back from the plant or run out.
-    local F = goal.farm
-    if F then
-      local at = F.site and F.site.tower
-      d.fed = "planted by a tower (" .. F.tower .. (at and (" at " .. serpent.line(util.pos(at))) or ", not placed yet") .. "); seeds: " ..
-        (F.self_seeding and "self-seeding" or (F.seed_goal and ("made by goal " .. F.seed_goal .. ", carried to the tower by hand") or ("finite (" .. (F.seeds_left or 0) .. " " .. F.seed .. " left, about as many harvests)")))
-      d.harvested = F.harvested > 0 and F.harvested or nil
-      d.chest = F.chest_full
-      -- (What the engineer carried from its chest to machines of other goals, by hand.)
-      d.carried = F.carried and F.carried > 0 and F.carried or nil
-      d.growing = F.growing and F.growing > 0 and F.growing or nil
-      d.seeds = F.out_of_seeds
-      -- A seed loop, stage by stage: only a returned seed closes it.
-      local L = F.loop
-      if L then
-        d.fed = d.fed:gsub("; seeds: .*$", "; seeds: made from its own " .. L.input .. (L.returned > 0 and "" or " (not proven yet)"))
-        d.seed_loop = {planned = true, built = L.built == true, harvested = F.harvested, seed_crafted = L.crafted,
-          seed_returned = L.returned, wood_exported = math.max(F.chest_max or 0, 0),
-          fuel = L.source and ("drill:" .. L.source.x .. "," .. L.source.y) or "hand"}
-      elseif F.no_loop then
-        d.seed_loop = {planned = false, why = F.no_loop}
-      end
     end
     -- (Plants: harvested, never planted; step E.)
     if goal.harvests then
@@ -182,7 +114,7 @@ function P.init(M, shared)
     end
     if full then
       d.tasks = {}
-      for _, t in ipairs(goal.tasks) do d.tasks[#d.tasks + 1] = task_line(t) end
+      for _, t in ipairs(goal.tasks) do d.tasks[#d.tasks + 1] = task_line(goal, t) end
       d.plan = goal.trace
       local force = goal.force and game.forces[goal.force]
       d.other_recipes = rank.offer(goal.alternatives, goal.recipe, function(name)

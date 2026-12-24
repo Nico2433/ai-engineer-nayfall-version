@@ -507,10 +507,10 @@ async fn body(server: &Server) -> R<()> {
           plant = "tree-01", site = {tower = {x = 20.5, y = -23.5}, chest = {x = 20.5, y = -20.5}, inserter = {x = 20.5, y = -21.5}}}
         local goal = {id = "g60", item = "iron-plate", status = "ACTIVE", surface = s.name, origin = "PLAYER", farm = F, tasks = {{id = "g60/v", kind = "VERIFY"}}}
         storage.goals = {[0] = {next = 61, list = {goal}}}
-        G.evaluate_farm(rec, goal)
+        mod('farm').evaluate(rec, goal)
         assert(chest.get_item_count("stone") == 800, "the owner's chest lost " .. (800 - chest.get_item_count("stone")))
         rec.built = rec.built or {} rec.built[chest.unit_number] = chest
-        goal.evaluated = nil G.evaluate_farm(rec, goal)
+        goal.evaluated = nil mod('farm').evaluate(rec, goal)
         assert(chest.get_item_count("stone") == 800, "items removed by script")
         storage.goals = {}"#,
     )
@@ -559,7 +559,7 @@ async fn stale(server: &Server) -> R<()> {
         local F = {chest = 'wooden-chest', inserter = 'burner-inserter', tower = 'wooden-chest', seed = 'wood', plant = 'tree-plant', force = f.name,
           chest_base = 3, chest_max = 5, harvested = 5, site = {chest = c.position, inserter = {x = 40.5, y = 45.5}, tower = {x = 45.5, y = 45.5}}}
         local g = {id = 'g1', item = 'wood', status = 'PAUSED', surface = s.name, farm = F, trace = {}, tasks = {{kind = 'BUILD'}, {kind = 'VERIFY'}}}
-        G.evaluate_farm(rec, g) assert(F.chest_max == 5, 'counted twice: ' .. F.chest_max)
+        mod('farm').evaluate(rec, g) assert(F.chest_max == 5, 'counted twice: ' .. F.chest_max)
         local L = mod('fluid_line') local old = game.tick - 10000
         local b = {fluid = {fresh_at = old, fresh_asked = old, swept = old, sweep = {i = 1, n = 1}, verdict = {code = 'OLD', tick = old + 10}}}
         assert(not L.sweeping(b), 'an abandoned check counts as under way')
@@ -597,7 +597,7 @@ async fn emptied(server: &Server) -> R<()> {
         .until_every("the emptied outpost measured", 60.0, std::time::Duration::from_millis(100), async || {
             let out = modl(
                 server,
-                &format!("{HEAD}local g = storage.goals[0].list[1] G.evaluate_outpost(rec, g) rcon.print(g.status == 'COMPLETE' and g.outpost.measured or -1)"),
+                &format!("{HEAD}local g = storage.goals[0].list[1] mod('outpost').evaluate(rec, g) rcon.print(g.status == 'COMPLETE' and g.outpost.measured or -1)"),
             )
             .await?;
             Ok(out.trim().parse::<f64>().ok().filter(|n| *n >= 0.0))
