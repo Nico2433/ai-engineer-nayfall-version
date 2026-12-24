@@ -66,15 +66,15 @@ impl Game {
         self.raw(op, &object(payload)).await
     }
 
-    async fn raw(&self, op: &str, payload: &Map<String, Value>) -> R<Value> {
+    /// One `/aie` command, naming this app: the mod's answer as it wrote it.
+    async fn aie(&self, op: &str, payload: &Map<String, Value>) -> R<String> {
         let mut body = Map::new();
         body.insert("op".into(), json!(op));
         body.insert("app".into(), json!(self.app));
         for (k, v) in payload {
             body.insert(k.clone(), v.clone());
         }
-        let text = self
-            .rcon
+        self.rcon
             .lock()
             .await
             .command(&format!(
@@ -82,7 +82,11 @@ impl Game {
                 engineer_core::wire::stringify(&Value::Object(body))
             ))
             .await
-            .map_err(|e| e.0)?;
+            .map_err(|e| e.0)
+    }
+
+    async fn raw(&self, op: &str, payload: &Map<String, Value>) -> R<Value> {
+        let text = self.aie(op, payload).await?;
         engineer_core::wire::parse(&text).map_err(|_| engineer_core::game::bad_reply(&text))
     }
 
@@ -252,23 +256,7 @@ impl Game {
             p.insert("surface".into(), json!(s));
         }
         let body = self.scoped("tips", &p).await?;
-        let mut m = Map::new();
-        m.insert("op".into(), json!("tips"));
-        m.insert("app".into(), json!(self.app));
-        for (k, v) in body {
-            m.insert(k, v);
-        }
-        let text = self
-            .rcon
-            .lock()
-            .await
-            .command(&format!(
-                "/aie {}",
-                engineer_core::wire::stringify(&Value::Object(m))
-            ))
-            .await
-            .map_err(|e| e.0)?;
-        engineer_core::tips::parse_tips(&text)
+        engineer_core::tips::parse_tips(&self.aie("tips", &body).await?)
     }
 
     /// The mod's tool by name. Tool failures are results for the AI, not errors.
