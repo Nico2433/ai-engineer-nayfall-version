@@ -39,6 +39,7 @@ Version: 0.2.81
     - In a save from before, what was already missing of them comes back only where its remains or its ghost still lie. The rest counts as taken out by you: it tells you once, and turning autopilot off and on brings it back. A line, power plant or lab with less than half left isn't rebuilt.
     - Fix: one part it can't put back no longer stops the repair of the others, and a turret of its own standing in the way is moved with a spare one made first.
     - Fix: it no longer picks a spot where the same building already stands facing another way, such as a gun turret that has turned to shoot.
+    - Fix: two engineers in keep-busy mode no longer set out to build on the same spot: each keeps off what the other is on its way to put up.
     - Fix: turrets no longer go up on the ground planned for the coal belt, which then was given up.
     - Fix: a lab, science or coal belt plan whose spot was taken meanwhile is planned again instead of tried three times and skipped.
     - Autopilot no longer stands still because pollution is near an enemy nest. Gun turrets go up on that side first, and while they stand loaded and nothing is being lost it builds on. New drills and machines wait only while that side has no loaded turret, or for five minutes after buildings were lost. The start of the base is never held back. (Setting "Keep pollution away from nests"; off, nothing changes.)

@@ -1,4 +1,4 @@
-local R = {at = -1, depth = 0, sums = {}, order = {}, keys = {}, state = {}, goals = {}, built = {}, techs = {}, failed = {}}
+local R = {at = -1, depth = 0, sums = {}, order = {}, keys = {}, state = {}, goals = {}, built = {}, techs = {}, failed = {}, health = {}}
 local DEPTH = 4
 local util, goals, jobs, engineer, gui, crafts = mod('core.util'), mod('production.goals'), mod('job.jobs'), mod('crew.engineer'), mod('ui.gui'), mod('job.crafts')
 local function plain(x) return type(x) == 'table' and serpent.line(x) or tostring(x) end
@@ -114,6 +114,16 @@ local function sample(tick)
     for _, id in ipairs(util.engineer_order()) do
       local rec = storage.engineers[id]
       local e, now = rec.entity, nil
+      if e and e.valid then
+        -- (Hurt: with what in its hands, at what, and who is near.)
+        if e.health < (R.health[id] or 0) then
+          local guns, rounds, near = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo), {}
+          for _, x in pairs(e.surface.find_enemy_units(e.position, 20, e.force)) do near[x.name] = (near[x.name] or 0) + 1 end
+          out('hurt', id, math.floor(R.health[id]) .. ' to ' .. math.floor(e.health) .. ' | ' .. tostring(rec.job and rec.job.kind) .. ' | ' .. tostring(rec.job and rec.job.describe or rec.auto and rec.auto.status) ..
+            ' | guns ' .. serpent.line(guns.get_contents()) .. ' rounds ' .. serpent.line(rounds.get_contents()) .. ' shooting ' .. tostring(e.shooting_state.state) .. ' | near ' .. serpent.line(near) .. ' @' .. pos(e.position))
+        end
+        R.health[id] = e.health
+      end
       if not (e and e.valid) then now = 'dead'
       elseif rec.job then
         local d = jobs.describe(rec)
