@@ -355,7 +355,7 @@ pub(super) async fn window(server: &Server, two: i64) -> R<()> {
         &format!(
             "local R = mod('roster') R._dest = R._dest or R.destination R._spill = R._spill or R.spill R._rescue = R._rescue or R.rescue_chest {give} \
              R.destination = function() return nil end R.spill = function() return false end R.rescue_chest = function() return nil end \
-             storage.engineers[90].entity.get_inventory(defines.inventory.character_main) rcon.print('ok')"
+             rcon.print('ok')"
         ),
     )
     .await?;
