@@ -354,6 +354,7 @@ pub async fn run() -> R<()> {
             "c79-tune",
             "c79-trunk",
             "c79-refusal",
+            "c79-line",
         ]
         .iter()
         .any(|c| wanted(c))

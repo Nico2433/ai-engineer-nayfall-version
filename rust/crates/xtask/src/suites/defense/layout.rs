@@ -156,7 +156,7 @@ pub(super) async fn choice(server: &Server) -> R<()> {
              local held=function(n) return e.get_item_count(n) end local mb=prototypes.entity['medium-biter'] \
              local function pick(en,bearing) local n,why=D.h.item_for(e.force,'ammo-turret',held,e,nil,{{enemies=en,bearing=bearing}}) return n..' ['..tostring(why):sub(1,260)..']' end \
              local plain={{T.entry(mb,6)}} \
-             local armoured={{{{name='armoured',resist={{physical={{decrease=30,percent=60}},explosion={{decrease=0,percent=0}}}},attack=T.attack(mb),weight=6,health=400,range=0}}}} \
+             local thick=T.entry(mb,6) thick.name,thick.health,thick.resist='armoured',400,{{physical={{decrease=30,percent=60}},explosion={{decrease=0,percent=0}}}} local armoured={{thick}} \
              local worms={{T.entry(prototypes.entity['medium-worm-turret'],4),T.entry(mb,2)}} \
              rcon.print(helpers.table_to_json({{plain=pick(plain,true),armoured=pick(armoured,true),worms=pick(worms,true),worms_blind=pick(worms,nil),armoured_blind=pick(armoured,nil)}}))"
         ),

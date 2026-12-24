@@ -8,10 +8,9 @@ pub fn local_output_tokens(context: i64, think: bool) -> i64 {
 
 /// The context a local or OpenAI-compatible profile declares (None for any other backend or when it isn't set).
 pub(super) fn context_of(config: &AgentConfig) -> Option<i64> {
-    match config.provider.as_deref() {
-        Some("local") => config.local.as_ref(),
-        Some("openai") => config.openai.as_ref(),
-        _ => None,
+    match ProviderKind::of(config.provider.as_deref()).server()? {
+        Backend::Local => config.local.as_ref(),
+        Backend::Openai => config.openai.as_ref(),
     }?
     .context
 }
@@ -31,12 +30,7 @@ pub(super) fn local_prefix(
     Prefix {
         model: local.model.clone().unwrap_or_default(),
         max_tokens: output,
-        system: format!(
-            "{}{world}{}{}",
-            SYSTEM_PROMPT.as_str(),
-            personality(humor),
-            local_options(cheats)
-        ),
+        system: system_prompt(world, humor, cheats),
         tools: catalog.local_tools(cheats),
         // budget_tokens is required by the format; Ollama ignores it.
         thinking: if think {
@@ -80,7 +74,7 @@ impl Agent {
         // The tools and system prompt never change, so they're cached for an hour.
         request.insert(
             "system".into(),
-            json!([{"type": "text", "text": format!("{}{world}{}{}", SYSTEM_PROMPT.as_str(), personality(config.humor), local_options(self.cheats())), "cache_control": {"type": "ephemeral", "ttl": "1h"}}]),
+            json!([{"type": "text", "text": system_prompt(&world, config.humor, self.cheats()), "cache_control": {"type": "ephemeral", "ttl": "1h"}}]),
         );
         request.insert(
             "tools".into(),

@@ -6,8 +6,13 @@ Version: 0.2.81
     - "Where is this made?" now answers with the machines and chests of the whole base, and a goal for something you already make says who makes it.
     - Ask what limits a line (red science, a mine, a row of furnaces) and what would lift it.
     - Drive or fight with several spidertrons at once.
+    - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
+    - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
     - What you take out of its work yourself now stays out: it says once what is gone and goes on with the rest, and pauses the goal only when nothing comes of it. Ask for it again or resume the goal to have it back. What enemies destroy is still rebuilt.
+    - Fix: on foot it counts shields properly, so it no longer backs away from groups it can get through.
+    - Fix: it brings enough turrets and magazines for a siege's front line.
+    - Fix: after a clear, a spidertron it left no longer keeps walking with nobody in it.
     - Fix: an order with a number out of range or an unexpected extra is now held to what the tool takes, and the AI is told what was changed.
     - "Deconstruct there" with no new ping no longer clears around the engineer: it says where your earlier ping was. A blueprint goes to your earlier ping.
     - Fix: positions the engineer tells you are the real ones, written one way.
@@ -21,6 +26,7 @@ Version: 0.2.81
     - Fix: when building, it no longer gives up on machines whose parts your base hands out a few at a time.
     - Fix: a finished block that lacks splitters or underground belts for the bus goes and gets them, and says so (it stood there unconnected, without a word).
     - Fix: with mods that give an item several recipes, it crafts the parts one by one when the game can't chain them (it stood still with everything in hand).
+    - Fix: with some mods' ammo it stood beside a biter without firing whenever a belt, an inserter or a robot of yours was near the line of fire.
     - Fix: outposts count what a bulk inserter really moves, and a full-size outpost takes no more drills than its belt carries.
     - Fix: goals now see the plates a drill-and-furnace goal keeps in its chests, instead of building more furnaces for them.
     - Fix: a blueprint needing items of a higher quality that sit in a chest you gave it now counts them and builds with them.
@@ -38,6 +44,13 @@ Version: 0.2.81
     - Fix: on solar power it no longer waits for ever for spare power before building electric drills and ore lines.
     - Fix: fusion and lightning power count as power for everything it builds, not only blocks.
     - Fix: an electric drill or inserter it adds by a power pole gets its own pole when the standing one doesn't really reach it.
+    - Claude Sonnet and Opus are now 5.6, at the same prices. Opus 5.6 needs 30-day data retention on your Anthropic account, unless it is cleared for zero data retention.
+    - Fix: Sonnet's cached reads were counted at twice their price, so a spend limit stopped the engineer too early.
+    - Fix: an engineer played by Claude Code, Codex or OpenCode could take everything from a chest without being asked.
+    - Fix: one model server written two ways (localhost, 127.0.0.1, /v1) is listed once, and engineers take turns at it.
+    - Fix: after a long talk was summed up, the app's own refusals were remembered as things the game refused.
+    - Setup says when the context length typed is too small, instead of quietly keeping the default.
+    - Setup only offers programs a run will accept, and opencode status lists only providers you are signed in to.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

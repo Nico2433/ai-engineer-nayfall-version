@@ -144,23 +144,12 @@ fn greets(port: u16) -> bool {
 
 /// Asks the running copy on `port` to stop. Ok(false): no copy of the app is running there.
 pub fn request_stop(port: u16, token: &str) -> Result<bool, String> {
-    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-    let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_secs(1)) else {
-        return Ok(false);
-    };
-    let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
-    let mut buf = [0u8; 64];
-    let n = s.read(&mut buf).unwrap_or(0);
-    if !String::from_utf8_lossy(&buf[..n]).starts_with(GREETING) {
-        return Ok(false);
-    }
-    s.write_all(format!("stop {token}\n").as_bytes())
-        .map_err(|e| e.to_string())?;
-    let n = s.read(&mut buf).unwrap_or(0);
-    if String::from_utf8_lossy(&buf[..n]).starts_with("stopping") {
-        Ok(true)
-    } else {
-        Err("The running copy didn't accept the request (it was started by another user).".into())
+    match ask(port, "stop", token)? {
+        None => Ok(false),
+        Some(answer) if answer.starts_with("stopping") => Ok(true),
+        Some(_) => Err(
+            "The running copy didn't accept the request (it was started by another user).".into(),
+        ),
     }
 }
 
@@ -172,18 +161,23 @@ pub fn running(port: u16) -> bool {
 /// Asks the running copy on `port` to show its window (a second start of the desktop app does this, then ends).
 /// Ok(false): no copy of the app is running there.
 pub fn request_show(port: u16, token: &str) -> Result<bool, String> {
+    Ok(ask(port, "show", token)?.is_some_and(|a| a.starts_with("showing")))
+}
+
+/// Sends `verb token` to the copy of the app on `port` and returns what it answers; None when no copy is there.
+fn ask(port: u16, verb: &str, token: &str) -> Result<Option<String>, String> {
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_secs(1)) else {
-        return Ok(false);
+        return Ok(None);
     };
     let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
     let mut buf = [0u8; 64];
     let n = s.read(&mut buf).unwrap_or(0);
     if !String::from_utf8_lossy(&buf[..n]).starts_with(GREETING) {
-        return Ok(false);
+        return Ok(None);
     }
-    s.write_all(format!("show {token}\n").as_bytes())
+    s.write_all(format!("{verb} {token}\n").as_bytes())
         .map_err(|e| e.to_string())?;
     let n = s.read(&mut buf).unwrap_or(0);
-    Ok(String::from_utf8_lossy(&buf[..n]).starts_with("showing"))
+    Ok(Some(String::from_utf8_lossy(&buf[..n]).into_owned()))
 }

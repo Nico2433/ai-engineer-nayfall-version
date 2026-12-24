@@ -40,7 +40,7 @@ impl Hooks for Heard<'_> {
         let outcome = self.hooks.tool(name, input).await;
         if let Ok(ToolResult::Ok(result)) = &outcome
             && (started_job(result)
-                || (name == "goal" && starts_goal(input) && result["status"] == "ACTIVE"))
+                || (name == "goal" && starts_goal(input) && goal_is_active(result)))
         {
             self.started.set(true);
         }

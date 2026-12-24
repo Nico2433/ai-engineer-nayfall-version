@@ -150,11 +150,25 @@ pub fn data_dir(create: bool) -> Result<PathBuf, String> {
 
 /// The file key of an engineer's conversation, under (save session, owner, engineer id).
 pub fn engineer_key(session: &str, owner: i64, id: i64) -> String {
-    let session: String = session
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-        .collect();
+    let session = file_safe(session);
     format!("{session}-o{owner}-e{id}")
+}
+
+/// An XDG base folder: the variable's value when it is an absolute path, else `default` under the home folder.
+pub fn xdg_home(home: &Path, xdg: Option<&str>, default: &str) -> PathBuf {
+    match xdg {
+        Some(x) if Path::new(x).is_absolute() => PathBuf::from(x),
+        _ => default
+            .split('/')
+            .fold(home.to_path_buf(), |p, part| p.join(part)),
+    }
+}
+
+/// `name` with only what is safe in a file name: letters, digits, `_` and `-`.
+pub fn file_safe(name: &str) -> String {
+    name.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .collect()
 }
 
 #[cfg(test)]

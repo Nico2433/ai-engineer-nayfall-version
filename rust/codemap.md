@@ -17,6 +17,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 |---|---|
 | `lib.rs` | The modules |
 | `runner.rs` | Polls the game and decides when to start a turn; switches models |
+| `runner/tick.rs` | One poll: what is new in the game and whether a turn starts |
 | `runner/turn.rs` | A turn: its input, what its hooks do, how it ends |
 | `runner/state.rs` | What is kept across restarts: queued, awaited and in-flight work |
 | `runner/models.rs` | The models as the app and the game know them: the switcher and what is published |
@@ -27,6 +28,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `agent/request.rs` | What goes to the model; a local model's window and warm-up |
 | `agent/history.rs` | The conversation on disk and across models: load, save, hand-off, switch, repair |
 | `agent/words.rs` | The nudges and guards read from what was said |
+| `agent/guards.rs` | The refusals both the API loop and a CLI turn give, and what they are decided on |
 | `agent/blocks.rs` | Message and content block helpers |
 | `agent/turns.rs` | How a turn begins (its stamp, the older save found at a poll) and the conversation the model is shown |
 | `compaction.rs` | Batches older messages for a summary and shortens superseded observations mid-turn |
@@ -44,12 +46,25 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `http.rs` | The HTTP client: no redirects |
 | `inference.rs` | One fair queue per local server |
 | `catalog.rs` | Model choices, switching, live settings reload and OpenCode's local limits |
+| `catalog/backend.rs` | A profile made into the backend that runs, and made active |
+| `catalog/list.rs` | The models the owner can choose, saved and detected, and picking one by words |
+| `catalog/live.rs` | The catalog of a running app: reload, looks, and switching |
 | `profiles.rs` | Saved model names, labels and key bindings in `config.json` |
 | `detect.rs` | What is installed and running on this computer |
 | `opencode_model.rs` | OpenCode's model names |
 | `config.rs` | `config.json` and its migrations |
+| `config/check.rs` | What a saved profile must look like to be taken |
+| `config/load.rs` | Loading, and moving an older version's keys out of the file |
+| `config/models.rs` | The Claude models and their prices |
+| `config/parse.rs` | `config.json` read into settings: defaults filled in and each key looked up |
+| `config/save.rs` | Saving: the file and the keys, all or nothing |
+| `config/slots.rs` | Addresses, and which key slot a setting uses |
 | `settings.rs` | The settings both programs change |
 | `setup.rs` | The console's questions |
+| `setup/cli.rs` | Setup's questions about the model, the provider and a coding CLI |
+| `setup/keys.rs` | Setup's questions about keys |
+| `setup/rcon.rs` | Factorio's RCON settings: found, asked and written |
+| `setup/server.rs` | Setup's questions about a local or OpenAI-compatible server |
 | `credentials.rs` | Where each key is kept |
 | `store.rs` | The system's credential store |
 | `memstore.rs` | One in memory, for tests |
@@ -66,14 +81,23 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `zipwrite.rs` | The mod's zip, always the same bytes |
 | `updates.rs` | Is there a newer release |
 | `updater.rs` | Signed updates of a bundle folder |
+| `updater/fetch.rs` | Downloading a release and staging it |
+| `updater/helper.rs` | The copy of the program that does the switch once the app has ended |
+| `updater/layout.rs` | Where a self-managed install keeps its bundle, its backup and its work |
+| `updater/manifest.rs` | The release manifest: what is signed and what it may hold |
+| `updater/switch.rs` | Putting a staged bundle in place, rollback and recovery |
 | `updater_appimage.rs` | Signed updates of the AppImage and the Windows file |
 | `updater_fs.rs` | What the updater trusts on disk |
 | `cli/mod.rs` | Coding CLIs as the engineer ([docs/coding-clis.md](../docs/coding-clis.md)) |
 | `cli/backends.rs` | Each CLI's flags and output |
 | `cli/driver.rs` | One turn through a CLI, silence warnings and timeouts, Codex's private model catalog with direct tools |
+| `cli/driver/activity.rs` | What a run is doing: the game's tools wrapped so silence can be told from work |
+| `cli/driver/homes.rs` | The private homes of the coding CLIs, their logins and Codex's model catalog |
+| `cli/driver/watch.rs` | Reading a CLI's output as it comes |
 | `cli/mcp.rs` | The game's tools, served to it |
 | `cli/proc.rs` | Its processes, ended with the app |
 | `cli/job_windows.rs` | The same on Windows |
+| `cli/auth.rs` | `opencode auth list`: the command and its one parser |
 | `cli/resolve.rs` | Which program, which version, which policies |
 | `cli/owner_keys.rs` | The keys saved in the owner's OpenCode, lent to ours |
 
@@ -89,6 +113,11 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `commands.rs` | What the window asks for |
 | `session.rs` | Connecting, pairing and polling |
 | `supervisor.rs` | One agent, conversation and model per engineer, over one connection |
+| `supervisor/host.rs` | One hosted engineer: its parts, its model file and its session key |
+| `supervisor/legacy.rs` | The one-engineer app's conversation, given to the engineer it belongs to |
+| `supervisor/models.rs` | Which model each engineer runs: requests, saved settings and switches |
+| `supervisor/publish.rs` | The model list the game shows and what a choice from it means |
+| `supervisor/roster.rs` | The engineers hosted as the mod's roster says: new, gone and shut down |
 | `events.rs` | What the running app says, to the console or the window |
 | `host.rs` | The terminal side of setup |
 | `opencode.rs` | OpenCode's private home |
@@ -105,12 +134,19 @@ Its design rules are in [docs/design.md](../docs/design.md).
 | `console_mode.rs` | `cli <args>`: the console inside the same file |
 | `model.rs` | What the window shows and asks for, as data |
 | `ui.rs` | The pages |
+| `ui/logs.rs` | The Logs page |
+| `ui/model.rs` | The Model & keys page |
+| `ui/settings.rs` | The Settings page |
+| `ui/status.rs` | The Status page, and the model pickers it shares with Model & keys |
 | `wizard.rs` | The first run |
 | `openai.rs` | The form for an OpenAI-compatible API |
 | `widgets.rs` | Cards, switches, buttons |
 | `theme.rs` | Colours |
 | `icon.rs` | The icon |
 | `worker.rs` | The app running in its own thread |
+| `worker/actions.rs` | What the window asks, done |
+| `worker/opencode.rs` | OpenCode as the window shows and signs in to it |
+| `worker/self_update.rs` | Looking for, downloading and describing updates |
 | `tray.rs` | The tray menu |
 | `quit.rs` | Ends the program even if something hangs |
 | `fixtures.rs` | Made-up states for tests and captures |
@@ -118,8 +154,8 @@ Its design rules are in [docs/design.md](../docs/design.md).
 ## xtask
 
 - `commands.rs` lists the suites (`tools/xtask.sh list`); `suites/` runs them, including `cold`, `travel` and `travel-flight`. `suites/mod_catalog.json` is the tool snapshot.
-- `check.rs` runs without Factorio. `docs.rs` checks codemap rows, local links and mentions of docs. `lua_fields.rs` is its rule for a read of a module field that nothing defines, in the mod and in the suites' Lua.
-- `server.rs` starts a throwaway headless server. `game.rs` speaks the protocol. `harness.rs`, `cleanup.rs` and `limits.rs` manage runs, processes, the lock and memory caps. `timing.rs` handles timing on a busy PC.
+- `check.rs` runs without Factorio. `copies.rs` refuses an app rule written again outside its owner (a table of texts and the one file that may hold each); `size.rs` is its 800-line limit; `file_sizes.txt` lists the files still over it, which may only shrink. `docs.rs` checks codemap rows, local links and mentions of docs. `lua_fields.rs` is its rule for a read of a module field that nothing defines, in the mod and in the suites' Lua.
+- `server.rs` starts a throwaway headless server (`server/` has its mods, its process and the launch). `game.rs` speaks the protocol. `harness.rs`, `cleanup.rs` and `limits.rs` manage runs, processes, the lock and memory caps. `timing.rs` handles timing on a busy PC.
 - `planets.rs` sets up planet starts. `diag.rs` looks into a copy of a save. `fixtures/` holds saves and recordings of older versions.
 - `smoke.rs` runs the real app against a test server. `smoke_settings.rs` sets up live settings changes and an older save.
 - `eval/` has a local model play. `REPEAT` sets runs per scenario. `TIER=memory` uses long conversations from `eval/memory.rs` and isn't part of `TIER=all`.
