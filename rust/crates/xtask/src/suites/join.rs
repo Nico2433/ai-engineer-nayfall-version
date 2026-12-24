@@ -152,7 +152,7 @@ async fn stands_at(server: &Server, to: i64) -> R<()> {
         .await
 }
 
-async fn dump(server: &Server, label: &str) -> R<String> {
+pub(super) async fn dump(server: &Server, label: &str) -> R<String> {
     let said = server
         .mod_lua(&format!(
             "{LUA_OBJ}{DUMP}helpers.write_file('join-{label}.txt', table.concat(out, '\\n')) rcon.print(#out)"
@@ -185,7 +185,7 @@ async fn dump(server: &Server, label: &str) -> R<String> {
 }
 
 /// The lines of `a` that `b` has otherwise or not at all, then what only `b` has.
-fn differences(a: &str, b: &str) -> Vec<String> {
+pub(super) fn differences(a: &str, b: &str) -> Vec<String> {
     let parse = |t: &str| -> Vec<(String, String)> {
         t.lines()
             .filter_map(|l| l.split_once('\t'))
