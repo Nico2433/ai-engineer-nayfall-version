@@ -17,7 +17,8 @@ local base_supply = require("scripts.production.base_supply")
 
 -- Buildings biters destroy (keep-busy puts turrets there), and the engineer dying.
 local ATTACKED_TYPES = {"character", "mining-drill", "furnace", "assembling-machine", "electric-pole", "boiler", "generator",
-  "offshore-pump", "lab", "inserter", "container", "transport-belt", "pipe", "ammo-turret", "electric-turret", "fluid-turret", "gate",
+  "offshore-pump", "lab", "inserter", "container", "transport-belt", "underground-belt", "splitter",
+  "pipe", "pipe-to-ground", "ammo-turret", "electric-turret", "fluid-turret", "gate",
   "radar", "roboport", "solar-panel", "accumulator"}
 local died_filters = {}
 for _, t in ipairs(ATTACKED_TYPES) do died_filters[#died_filters + 1] = {filter = "type", type = t} end

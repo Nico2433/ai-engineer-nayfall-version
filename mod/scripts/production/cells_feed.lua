@@ -258,6 +258,8 @@ function P.init(M, shared)
     -- what's carried is enough for it: waiting for the inserter could take as long as the cells upstream
     -- take to fill their chests. Never gathered.
     local crafting
+    local held = {}
+    for _, item in ipairs(order) do held[item] = crafts_queue.free(rec, item) end
     for _, item in ipairs(order) do
       if not gatherable[item] and available[item] < need[item] and not crafts_queue.busy(rec) then
         local raw, crafts = h.plan_crafts(e, {{item, need[item] - available[item] + e.get_item_count(item)}})
@@ -265,6 +267,10 @@ function P.init(M, shared)
           for _, c in ipairs(crafts) do h.craft(rec, c[1], c[2]); crafting = true end
         end
       end
+    end
+    -- (A craft takes its ingredients from the pack at once: what was counted for the machines may have gone into it.)
+    for _, item in ipairs(order) do
+      available[item] = available[item] - math.max(0, held[item] - crafts_queue.free(rec, item))
     end
     local inserts, brought, short_of = {}, {}, {}
     for _, sh in ipairs(short) do
@@ -298,12 +304,16 @@ function P.init(M, shared)
       -- Nothing on hand to bring: gather the base's materials, or wait for the cells upstream.
       if #gather > 0 then
         -- A trip's worth at a time: gathering waits until all of it is ready in the furnaces. Before the
-        -- goal's machines have made anything, only a few crafts' worth, so the first output comes early.
+        -- goal's machines have made anything, only a few crafts' worth, so the first output comes early. What lies
+        -- ready in the chests and the base's production is brought for the whole need at once.
+        local ready = h.to_hand(rec)
         for _, x in ipairs(gather) do
           -- (On top of what is carried but set aside: get_items counts that as held.)
-          x[2] = math.min(x[2], made_any and 50 or first[x[1]] or 50) + e.get_item_count(x[1]) - crafts_queue.free(rec, x[1])
+          x[2] = math.max(math.min(x[2], made_any and 50 or first[x[1]] or 50), math.min(x[2], ready(x[1]))) + e.get_item_count(x[1]) - crafts_queue.free(rec, x[1])
         end
         local action, waiting, busy = h.get_items(rec, w, gather, goal.item .. " machines", {counted = goal.counts_on})
+        -- (One round of the sources, not a walk there and back for the three plates each furnace holds.)
+        if action and action.kind == "supply" and action.args.all then action.args.count, action.args.trips = action.args.all, nil end
         if busy then return action, waiting end
       end
       return nil, "waiting for " .. table.concat(order, ", ") .. " for the " .. goal.item .. " machines"

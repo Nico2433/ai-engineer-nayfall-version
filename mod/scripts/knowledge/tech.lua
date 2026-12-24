@@ -37,7 +37,23 @@ local function open(tech)
   return path
 end
 
-function M.can_open(tech) return open(tech) ~= nil end
+-- Whether nothing on the way to technology `name`, itself too, is disabled.
+local function passable(name, state, known)
+  if known[name] ~= nil then return known[name] end
+  local s = state(name)
+  local ok = s == 1 or s == 2
+  if s == 2 then
+    for before in pairs(prototypes.technology[name].prerequisites) do ok = ok and passable(before, state, known) end -- (all of them: no order in it)
+  end
+  known[name] = ok
+  return ok
+end
+
+-- The same yes or no as `open`, for a plan, which asks it of thousands of recipes: `state(name)` says 1 researched, 2 to research, 3 disabled,
+-- and `known` keeps what was found for as long as those stand (a big pack's tree walked again for each recipe took seconds).
+function M.can_open(name, state, known)
+  return state(name) == 2 and not prototypes.technology[name].hidden and passable(name, state, known)
+end
 
 -- Of the technologies `names`, the one to research: the fewest to research on the way, then by name. And its path; nil: none
 -- of them can be.
