@@ -76,6 +76,8 @@ local function fed(surface, bus, point, dir, item)
   end
 end
 
+T.fed = fed -- (test belts)
+
 -- One step of a tap plan, done by the engineer. True when what it asked for stands (or is gone).
 local function apply(rec, s)
   local e = rec.entity

@@ -1,6 +1,6 @@
 //! What the belt walkers see on belts laid by script: a standing group read along them (production/group_read.lua: an
 //! underground pair, a side-loading branch, a splitter it never passes, a producer past its reach, a ring) and the line an
-//! ore field's drill feeds (autopilot_ore_growth's line_belts: underground, turns, the splitter it stops at, a ring, a line
+//! ore field's drill feeds, and what a block's branch walks back along (autopilot_ore_growth's line_belts: underground, turns, the splitter it stops at, a ring, a line
 //! longer than it follows). Compared whole, order included, so that a change of the walker shows.
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
@@ -15,7 +15,7 @@ pub async fn run() -> R<()> {
 const BUILD: &str = concat!(
     r#"local s = game.create_surface("aie-belts") s.request_to_generate_chunks({0, 0}, 6) s.force_generate_chunk_requests() "#,
     r#"for _, e in pairs(s.find_entities_filtered{}) do e.destroy() end local tiles = {} "#,
-    r#"for x = -40, 260 do for y = -20, 80 do tiles[#tiles + 1] = {name = "lab-dark-1", position = {x, y}} end end s.set_tiles(tiles) "#,
+    r#"for x = -40, 260 do for y = -20, 130 do tiles[#tiles + 1] = {name = "lab-dark-1", position = {x, y}} end end s.set_tiles(tiles) "#,
     r#"local N, E, S, W = defines.direction.north, defines.direction.east, defines.direction.south, defines.direction.west "#,
     r#"local function put(name, x, y, dir, more) local t = {name = name, position = {x, y}, direction = dir, force = "player"} for k, v in pairs(more or {}) do t[k] = v end return assert(s.create_entity(t), name .. " at " .. x .. "," .. y) end "#,
     r#"local function belt(x, y, dir) return put("transport-belt", x + 0.5, y + 0.5, dir) end "#,
@@ -39,6 +39,13 @@ const BUILD: &str = concat!(
     r#"for x = 0, 2 do belt(x, 49, E) end belt(3, 49, S) for x = 1, 3 do belt(x, 50, W) end belt(0, 50, N) "#,
     r#"for x = 0, 230 do belt(x, 59, E) end "#,
     r#"for _, y in ipairs({39, 49, 59}) do for dx = 0, 2 do for dy = 1, 3 do s.create_entity{name = "iron-ore", position = {dx + 0.5, y + dy + 0.5}, amount = 1000} end end put("electric-mining-drill", 1.5, y + 2.5, N) end "#,
+    // What a block's branch walks back along: through an underground, side-loaded at both its exit and a plain belt, to a line's row;
+    // through a splitter; and a way longer than it follows.
+    r#"for x = 0, 10 do if x == 2 then ground(x, 96, E, "input") elseif x == 4 then ground(x, 96, E, "output") elseif x ~= 3 and x > 0 then belt(x, 96, E) end end belt(0, 96, E) "#,
+    r#"for y = 90, 95 do belt(0, y, S) end belt(4, 97, N) belt(4, 98, N) belt(7, 94, S) belt(7, 95, S) "#,
+    r#"belt(10, 105, E) belt(9, 105, E) put("splitter", 8.5, 105, E) belt(7, 104, E) "#,
+    r#"for x = 0, 230 do belt(x, 115, E) end belt(0, 113, S) belt(0, 114, S) "#,
+    r#"assert(s.find_entity("transport-belt", {10.5, 96.5})).get_transport_line(1).insert_at_back({name = "iron-plate", count = 1}) "#,
     r#"rcon.print("built")"#,
 );
 
@@ -63,6 +70,18 @@ const LINE: &str = concat!(
     r#"rcon.print(table.concat(out, "\n"))"#,
 );
 
+const BRANCH: &str = concat!(
+    r#"local T = mod("block_taps") local s = game.surfaces["aie-belts"] local out = {} "#,
+    r#"local function ask(row, x, y, dir, item) local bus = {m = {1, 0, 0, 1}, o = {x = 0, y = 0}, lines = {{y = row, lanes = {left = "iron-plate"}}}} "#,
+    r#"local got = T.fed(s, bus, {x = x + 0.5, y = y + 0.5}, dir, item) "#,
+    r#"out[#out + 1] = not got and "nil" or (got.at.x .. "," .. got.at.y .. (got.x and (" line " .. got.x .. "," .. got.y) or "")) end "#,
+    r#"ask(90, 10, 96, 1, "iron-plate") ask(98, 10, 96, 1, "iron-plate") ask(200, 10, 96, 1, "iron-plate") ask(200, 10, 96, 1, "copper-plate") "#,
+    r#"ask(90, 10, 96, 2, "iron-plate") ask(104, 10, 105, 1, "iron-plate") ask(113, 230, 115, 1, "iron-plate") ask(115, 230, 115, 1, "iron-plate") "#,
+    r#"rcon.print(table.concat(out, "; "))"#,
+);
+
+const BRANCH_SEEN: &str = "9.5,96.5 line 0,90; 9.5,96.5 line 4,98; 9.5,96.5; nil; nil; 9.5,105.5 line 8,104; nil; 230.5,115.5 line 230,115";
+
 const GROUP_SEEN: &str = concat!(
     "steps 27; members 2.5,-2.5 12.5,-2.5 18.5,-2.5 21.5,-2.5 -2.5,4.5; belts -0.5,0.5 -1.5,0.5 -2.5,0.5 -3.5,0.5 -4.5,0.5 -5.5,0.5 0.5,0.5 0.5,1.5 0.5,2.5 0.5,3.5 0.5,4.5 1.5,0.5 10.5,0.5 11.5,0.5 12.5,0.5 13.5,0.5 14.5,0.5 15.5,0.5 16.5,0.5 17.5,0.5 18.5,0.5 19.5,0.5 2.5,0.5 20.5,0.5 21.5,0.5 22.5,0.5 23.5,0.5 3.5,0.5 4.5,0.5 5.5,0.5 6.5,0.5; sources -6,0/1 iron-plate 0,4/1 iron-plate 0,4/2 iron-plate\n",
     "steps 24; members 1.5,17.5 2.5,24.5; belts 0.5,20.5 0.5,21.5 1.5,20.5 1.5,21.5 2.5,20.5 2.5,21.5 3.5,20.5 3.5,21.5; sources",
@@ -84,6 +103,8 @@ async fn body(server: &Server) -> R<()> {
     println!("group:\n{group}");
     let line = server.mod_lua(LINE).await?;
     println!("line:\n{line}");
+    let branch = server.mod_lua(BRANCH).await?;
+    println!("branch: {branch}");
     check_eq!(
         "belts/group",
         group.trim(),
@@ -91,6 +112,12 @@ async fn body(server: &Server) -> R<()> {
         "what the group read sees"
     );
     check_eq!("belts/line", line.trim(), LINE_SEEN, "the drill's line");
+    check_eq!(
+        "belts/branch",
+        branch.trim(),
+        BRANCH_SEEN,
+        "where a branch is fed from"
+    );
     println!("Belts test passed.");
     Ok(())
 }
