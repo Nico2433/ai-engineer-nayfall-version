@@ -273,9 +273,7 @@ function stages.lay(s)
         if recipe and item then
           local w, h = e.prototype.tile_width, e.prototype.tile_height
           out = {kind = "machine", x = math.floor(e.position.x - w / 2 + 0.5) - s.o.x, y = math.floor(e.position.y - h / 2 + 0.5) - s.o.y,
-            dir = 0, w = w, h = h, item = item, step = F.step(item, recipe.name, e.name, e.force)}
-          -- (The entity's own speed, modules and beacons in.)
-          out.step.per_s = e.crafting_speed / recipe.prototype.energy
+            dir = 0, w = w, h = h, item = item, step = F.standing_step(e, item, recipe)}
         end
       else out = F.entity(e, s.o) end
       if out then

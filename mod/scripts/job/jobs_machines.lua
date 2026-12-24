@@ -1,4 +1,5 @@
 -- Job part, machine probes: what a furnace or assembler is making, blocked outputs, drills feeding it, keep_waiting, take_out.
+local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
 local containers = require("scripts.core.containers")
@@ -133,10 +134,8 @@ local function from_inside(machine, item, recipe)
     end
   end
   crafts = (crafts or 0) + (machine.is_crafting() and 1 or 0)
-  for _, p in ipairs(recipe.products) do
-    if p.name == item then return crafts * (p.amount or p.amount_max or 1) end
-  end
-  return 0
+  -- (Productivity's extra ones too; the float's last place isn't one short.)
+  return math.floor(crafts * rates.yield(recipe, item, rates.standing_bonus(machine, recipe)) + 0.001)
 end
 
 -- `inside` (take): wait only for what the machine can make of what was in it when the engineer got there. One an inserter

@@ -166,7 +166,7 @@ function P.init(M, shared)
     -- machine goes up now, and put in after it.
     home = F.home or home
     local proto = prototypes.entity[F.machine.entity]
-    local standing = util.standing(e.surface, e.force, F.machine.entity, F.machine.position)
+    local standing = fluid_line.part_at(e, F.machine.entity, F.machine.position, F)
     local extra, fuel
     if proto.burner_prototype and not standing then
       local made, chests
@@ -249,13 +249,17 @@ function P.init(M, shared)
       end
       return out, gone
     end
+    local known = {}
     if kept then
       local out, gone = chests_of(kept.list)
       if not gone and (#kept.list > 0 or game.tick < kept.retry) and game.tick - kept.at < SUPPLY_RECHECK then return out end
       if #kept.list == 0 and game.tick < kept.retry then return out end
+      known = out
     end
-    -- (A search: the owner's goals, a chest looked for each, paid from the budget; with none left, what is kept stands.)
-    if not util.afford(SUPPLY_SEARCH) then return kept and (chests_of(kept.list)) or {} end
+    -- (A search: the owner's goals, a chest looked for each, paid from the budget; with none left, the chests known stand. With
+    -- none known it searches all the same: the line's diagnosis has mostly used the budget by now, and no answer read as "no
+    -- supplier" sends the engineer mining by hand while the supplier's chest is full.)
+    if not util.afford(SUPPLY_SEARCH) and #known > 0 then return known end
     local list = {}
     for _, sup in ipairs(goals.suppliers(e.surface.name, rec.id)[item] or {}) do
       if not (sup.goal == goal.id and sup.engineer == rec.id) then
@@ -276,7 +280,7 @@ function P.init(M, shared)
     local F = b.fluid
     if not F.inputs then return nil end
     for _, inp in ipairs(F.inputs) do
-      local chest = inp.item and util.standing(e.surface, e.force, prototypes.item[kits.of(b).chest].place_result.name, inp.chest)
+      local chest = inp.item and fluid_line.part_at(e, prototypes.item[kits.of(b).chest].place_result.name, inp.chest, F)
       if chest then
         local amount = inp.amount or 1
         local inv = chest.get_inventory(defines.inventory.chest)
@@ -379,15 +383,15 @@ function P.init(M, shared)
           end
           return false
         end
-        local ins = util.standing(e.surface, e.force, prototypes.item[F.inserter.item].place_result.name, F.inserter.position)
+        local ins = fluid_line.part_at(e, prototypes.item[F.inserter.item].place_result.name, F.inserter.position, F)
         local ifuel = ins and ins.prototype.burner_prototype and ins.get_fuel_inventory()
         local out_of_fuel = ifuel and ifuel.is_empty() and ins.status == defines.entity_status.no_fuel
         if refuel(ins) then out_of_fuel = false end
         for _, inp in ipairs(F.inputs or {}) do
-          refuel(util.standing(e.surface, e.force, prototypes.item[inp.inserter.item].place_result.name, inp.inserter.position))
+          refuel(fluid_line.part_at(e, prototypes.item[inp.inserter.item].place_result.name, inp.inserter.position, F))
         end
         -- (The inserter out of fuel: what the machine made goes into the chest by hand, if the chest takes it.)
-        local chest = util.standing(e.surface, e.force, prototypes.item[kits.of(b).chest].place_result.name, F.chest)
+        local chest = fluid_line.part_at(e, prototypes.item[kits.of(b).chest].place_result.name, F.chest, F)
         local out = m and m.get_output_inventory()
         local made_n = prototypes.item[goal.item] and out and out.get_item_count(goal.item) or 0 -- (a fluid goal's product isn't an item)
         if out_of_fuel and chest and made_n >= FLUID_COLLECT and prototypes.item[goal.item] and chest.get_inventory(defines.inventory.chest).can_insert({name = goal.item, count = made_n}) then

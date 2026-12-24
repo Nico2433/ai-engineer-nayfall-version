@@ -76,12 +76,13 @@ function P.init(M, shared)
 
   -- Whether the raw of an item is on the surface of `rctx`, as goals ask it: what the map gives or is near, or an open recipe out of
   -- such things. (A map with no tree near by still has wood; Vulcanus has none.) Returns the test, its answers kept while it lives.
-  function M.had_here(force, rctx)
+  -- (`got`: what else is had, such as what a goal brings from elsewhere.)
+  function M.had_here(force, rctx, got)
     local chk, can = imports.checker(force, rctx.surface, rctx.center, rctx), {}
     local function from_here(item, depth)
       if can[item] ~= nil then return can[item] end
       can[item] = false -- (a ring of recipes gives nothing)
-      local yes = chk.native(item) or reach.makeable(rctx, item)
+      local yes = (got and got(item)) or chk.native(item) or reach.makeable(rctx, item)
       local r = not yes and depth < 6 and handcraft.enabled_for(force, item)
       if r then
         yes = true
@@ -93,16 +94,10 @@ function P.init(M, shared)
     return function(item) return from_here(item, 0) end
   end
 
-  -- The parts each cell of a goal is built from, chosen by what they do among what the force can have, never by name: of the
-  -- arms, long arms, chests and poles that fit a cell, what is held (`has`) or can be made here (`rctx`) first, then what research
-  -- would open, then what takes something this surface doesn't give; the cheapest of those, then by name. Goals with an electric
-  -- machine take electric inserters and a pole; goals whose machines all burn fuel take burner inserters and no pole, so they work
-  -- where electricity is out of reach (Lignumis), or the electric parts where there is no burner one.
-  -- `step` (a table the caller keeps in storage): the burner kit is made over several calls, nil until done.
-  -- (`by_hand`: for a recycler's site, built while that recycler isn't running: what it would give back isn't counted.)
-  function M.cell_kit(force, electric_machines, rctx, step, has, by_hand)
-    local tiers = step and step.tiers or {}
-    if step then step.tiers = tiers end
+  -- How an item can be had, the one test for a layout's parts: 0 held or stocked (`has`) or made here (`rctx`), 2 a recipe
+  -- for it but not from what is here, 1 or 2 once researched, 3 never. `tiers`: a table the caller may keep.
+  function M.part_tier(force, rctx, has, by_hand, tiers)
+    tiers = tiers or {}
     local here = rctx and (by_hand and function(item) return reach.makeable(rctx, item) end or M.had_here(force, rctx))
     -- (A recipe the force has and may use: goals plan with no hidden one.)
     local function open(item)
@@ -130,6 +125,20 @@ function P.init(M, shared)
       end
       return tiers[item]
     end
+    return tier
+  end
+
+  -- The parts each cell of a goal is built from, chosen by what they do among what the force can have, never by name: of the
+  -- arms, long arms, chests and poles that fit a cell, what is held (`has`) or can be made here (`rctx`) first, then what research
+  -- would open, then what takes something this surface doesn't give; the cheapest of those, then by name. Goals with an electric
+  -- machine take electric inserters and a pole; goals whose machines all burn fuel take burner inserters and no pole, so they work
+  -- where electricity is out of reach (Lignumis), or the electric parts where there is no burner one.
+  -- `step` (a table the caller keeps in storage): the burner kit is made over several calls, nil until done.
+  -- (`by_hand`: for a recycler's site, built while that recycler isn't running: what it would give back isn't counted.)
+  function M.cell_kit(force, electric_machines, rctx, step, has, by_hand)
+    local tiers = step and step.tiers or {}
+    if step then step.tiers = tiers end
+    local tier = M.part_tier(force, rctx, has, by_hand, tiers)
     -- The best of `items` (nil: none can ever be had).
     local function best(items)
       local found, at, price

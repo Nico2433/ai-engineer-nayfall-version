@@ -421,10 +421,25 @@ function P.init(M)
     end
   end
 
-  -- Whether the line still counts the part where `entity` stands as removed (what a player put there didn't pass
-  -- fluid_line.restored's safety test).
-  function M.part_refused(goal, entity)
+  -- `entity` was built on the spot of `part` (parts.lua). Another tier of it (the same fast-replace group) takes over the
+  -- record the line looks the part up by. True: the line still counts that spot as removed (what a player put there
+  -- didn't pass fluid_line.restored's safety test).
+  function M.part_built(goal, entity, part)
     local F = goal.block and goal.block.fluid
+    local group = prototypes.entity[part.name].fast_replaceable_group
+    if F and part.name ~= entity.name and group and group == entity.prototype.fast_replaceable_group then
+      local spot = "@" .. math.floor(part.x) .. "," .. math.floor(part.y)
+      for _, f in ipairs(fluid_line.fluids(goal.block)) do
+        for _, record in ipairs({f.removed or {}, f.units or {}}) do
+          for key in pairs(record) do
+            if key:sub(-#spot) == spot then
+              if f.removed then f.removed[key] = nil end
+              if f.units then f.units[key] = entity.unit_number end
+            end
+          end
+        end
+      end
+    end
     return F and F.removed and F.removed[fluid_line.part_key(entity.name, entity.position)] == true or false
   end
 

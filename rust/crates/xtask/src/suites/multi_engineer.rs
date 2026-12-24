@@ -314,7 +314,8 @@ async fn same_spot(server: &Server) -> R<()> {
     one_opening(server).await?;
     guard_first(server).await?;
     coal_first(server).await?;
-    dry_pair(server).await
+    dry_pair(server).await?;
+    own_lists(server).await
 }
 
 /// The plates for the ore lines are still to be smelted and one of two pairs has no ore left: it goes onto ore again, no pair more than before.
@@ -364,6 +365,56 @@ async fn dry_pair(server: &Server) -> R<()> {
         after,
         json!({"drills": 2, "on_ore": 2, "dry": 0, "gone": true}),
         "two pairs as before, both on ore"
+    );
+    Ok(())
+}
+
+/// What a plan stores is the goal's own. The list of an item's recipes comes from the loaded graph's cache: two goals holding that
+/// one table share it on the server that planned them and not on a joiner's, which planned neither from the same cache.
+async fn own_lists(server: &Server) -> R<()> {
+    let r = mj(
+        server,
+        "local a, b = run(11, 'goal', {item = 'solid-fuel', per_minute = 1}), run(12, 'goal', {item = 'solid-fuel', per_minute = 1}) \
+         local function of(id) for _, g in ipairs(storage.goals[id].list) do if g.item == 'solid-fuel' then return g.alternatives end end end \
+         local x, y = of(11), of(12) rcon.print(helpers.table_to_json({a = a, b = b, n = x and y and #x or 0, shared = x ~= nil and rawequal(x, y)}))",
+    )
+    .await?;
+    check!(
+        "multi/own-lists",
+        num(&r["n"]) > 1.0 && r["shared"] == false,
+        "two goals for one item each hold their own list of its recipes: {r}"
+    );
+    own_tables(server).await
+}
+
+/// The same for any memo that lives as long as the process: nothing in `storage` is a table one of them hands out, and the goals two
+/// engineers asked for alike hold no table in common (which catches a memo this list doesn't name).
+async fn own_tables(server: &Server) -> R<()> {
+    let r = mj(
+        server,
+        "for _, id in ipairs({11, 12}) do for _, item in ipairs({'iron-plate', 'iron-gear-wheel', 'electronic-circuit', 'plastic-bar', \
+           'automation-science-pack', 'petroleum-gas'}) do run(id, 'goal', {item = item, per_minute = 1}) end end \
+         local memo = {} local function note(t, what) if type(t) == 'table' and not memo[t] then memo[t] = what for _, v in pairs(t) do note(v, what) end end end \
+         local P, e = mod('core.proto'), storage.engineers[11].entity local g = mod('goals').game_graph(e.force, e.surface, e.position) \
+         for name in pairs(prototypes.item) do note(P.recipes_making(name), 'recipes_making') note(P.recipes_making_raw(name), 'recipes_making_raw') \
+           note(P.recipes_using(name), 'recipes_using') note(g.producers(name, 'item'), 'the graph, producers') end \
+         for name in pairs(prototypes.fluid) do note(g.producers(name, 'fluid'), 'the graph, producers') end \
+         for name in pairs(prototypes.recipe) do note(P.unlockers(name), 'unlockers') local f = g.recipe(name) note(f.ingredients, 'the graph, recipe facts') note(f.products, 'the graph, recipe facts') end \
+         note(mod('core.labs').ladder(), 'labs.ladder') note(mod('knowledge.reach').fuels(), 'reach.fuels') \
+         local held, seen = {}, {} local function walk(t, path) if type(t) ~= 'table' or seen[t] then return end seen[t] = true \
+           if memo[t] then held[#held + 1] = path .. ' (' .. memo[t] .. ')' return end for k, v in pairs(t) do walk(v, path .. '.' .. tostring(k)) end end \
+         walk(storage, 'storage') \
+         local first, shared, done = {}, {}, {} local function mark(t) if type(t) == 'table' and not first[t] then first[t] = true for _, v in pairs(t) do mark(v) end end end \
+         local function both(t, path) if type(t) ~= 'table' or done[t] then return end done[t] = true if first[t] then shared[#shared + 1] = path return end \
+           for k, v in pairs(t) do both(v, path .. '.' .. tostring(k)) end end \
+         mark(storage.goals[11]) both(storage.goals[12], 'storage.goals.12') \
+         rcon.print(helpers.table_to_json({goals = #storage.goals[12].list, held = table.concat(held, ', ', 1, math.min(#held, 8)), shared = table.concat(shared, ', ', 1, math.min(#shared, 8))}))",
+    )
+    .await?;
+    check!(
+        "multi/own-tables",
+        num(&r["goals"]) > 4.0 && r["held"] == "" && r["shared"] == "",
+        "storage holds a memo's table, or two engineers' goals share one: {r}"
     );
     Ok(())
 }
