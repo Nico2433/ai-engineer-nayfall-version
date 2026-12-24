@@ -464,7 +464,7 @@ tools.find = function(rec, args)
     if args.name == "water" then
       -- (The shore round that water, to its end at once: one near ring.)
       local holder, pumps = {}, nil
-      repeat pumps = fluid_line.pump_step(holder, "pumps", e.surface, e.force, {pump = "offshore-pump", fluid = "water", home = water, reach = 16}) until pumps
+      repeat pumps = fluid_line.pump_step(holder, "pumps", e.surface, e.force, {pump = "offshore-pump", fluid = "water", home = water, shore_reach = 16}) until pumps
       result = power_spot(e.surface, e.force, pumps, e.position) or result
     end
     result.name, result.position, result.distance = args.name, util.pos(water), math.floor(d)

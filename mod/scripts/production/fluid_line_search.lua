@@ -255,7 +255,7 @@ function P.init(M, shared)
     local hx, hy = math.floor(home.x), math.floor(home.y)
     while W > 0 and S.stage == "shore" do
       local r = SHORE_RADII[S.ri]
-      if not r or (o.reach and r > o.reach) then
+      if not r or (o.shore_reach and r > o.shore_reach) then
         fail(S, "NO_FLUID_SITE", "no shore of " .. o.fluid .. " near home where a " .. o.pump .. " can be placed" .. cold_text(surface, " and stays warm"))
         break
       end
@@ -737,8 +737,8 @@ function P.init(M, shared)
   end
 
   -- The pump spots alone, for what needs a pump and no line (steam power, a research trigger): the same shore search, a
-  -- slice a call, its state plain data in `holder[field]`. o: {pump, fluid, home, avoid = claimed boxes, reach = the widest
-  -- ring read}. Nil while it goes on; then the spots {position, direction 0-3, output, d}, nearest home first, empty when
+  -- slice a call, its state plain data in `holder[field]`. o: {pump, fluid, home, avoid = claimed boxes, shore_reach = the
+  -- widest ring read}. Nil while it goes on; then the spots {position, direction 0-3, output, d}, nearest home first, empty when
   -- there is none (placeable, out of `avoid`, warm).
   function M.pump_step(holder, field, surface, force, o, work)
     o.avoid = o.avoid or {}
