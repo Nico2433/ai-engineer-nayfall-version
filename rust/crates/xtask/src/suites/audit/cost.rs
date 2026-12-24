@@ -221,6 +221,30 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
 
+    // Whether a recipe is a hand's is worked out once (prototypes only); whether it is researched is read every time.
+    case(
+        server,
+        "hand_once",
+        r#"local H = mod('handcraft') local by_hand, asked = H.by_hand, 0
+        local function all()
+          local n = 0
+          for name, r in pairs(f.recipes) do
+            local want = r.enabled and by_hand(r, e.prototype.crafting_categories)
+            assert(H.can(e, r) == want, name .. " can be made: " .. tostring(want))
+            if want then n = n + 1 end
+          end
+          return n
+        end
+        local before = all()
+        H.by_hand = function(...) asked = asked + 1 return by_hand(...) end
+        local r = f.recipes["lab"] local was = r.enabled
+        r.enabled = not was local after = all() r.enabled = was
+        H.by_hand = by_hand
+        assert(asked == 0, "worked out again " .. asked .. " times")
+        assert(after == before + (was and -1 or 1), "a recipe turned on or off shows at once: " .. before .. " to " .. after)"#,
+    )
+    .await?;
+
     // Twenty goals looked at in one tick, with a hundred furnaces about. (5.6 ms here with a core to itself, 6.7 beside other
     // servers; the same work done twice over reads 12.9 and fails.)
     // Planning a late pack asks of every locked recipe whether its technology can be had: counted, not timed. The tree is walked once for the

@@ -1,4 +1,4 @@
-local R = {at = -1, depth = 0, sums = {}, order = {}, keys = {}, state = {}, goals = {}, built = {}, techs = {}, failed = {}, news = {}}
+local R = {at = -1, depth = 0, sums = {}, order = {}, keys = {}, state = {}, goals = {}, built = {}, techs = {}, failed = {}, health = {}}
 local DEPTH = 4
 local util, goals, jobs, engineer, gui, crafts = mod('core.util'), mod('production.goals'), mod('job.jobs'), mod('crew.engineer'), mod('ui.gui'), mod('job.crafts')
 local function plain(x) return type(x) == 'table' and serpent.line(x) or tostring(x) end
@@ -31,6 +31,15 @@ jobs.log = function(rec, tag, job)
   out('job', rec.id, tag .. ' | ' .. tostring(job and job.kind) .. ' | ' .. tostring(job and job.describe) .. ' | ' ..
     (type(a) == 'table' and ('goal ' .. tostring(a.goal_id or a.goal) .. ' ' .. tostring(a.label)) or job and job.defense and ('defense ' .. tostring(job.defense)) or '-') ..
     (rec.entity and rec.entity.valid and (' @' .. pos(rec.entity.position)) or ''))
+  if tag == 'start' and job then
+    -- (What it is aimed at, for jobs that two engineers took.)
+    local aims = {}
+    for _, step in ipairs(job.steps or {}) do if step.x then aims[#aims + 1] = step.action .. ':' .. tostring(step.item) .. ':' .. pos(step) end end
+    local at = job.position or job.target
+    if type(at) == 'userdata' then at = at.valid and at.position or nil end
+    if #aims == 0 and type(at) == 'table' and at.x then aims[1] = job.kind .. ':' .. tostring(job.item or job.name or job.entity) .. ':' .. pos(at) end
+    out('aim', rec.id, tostring(a and a.what or job.describe) .. ' | ' .. table.concat(aims, ' '))
+  end
   if tag == 'failed' then R.failed[#R.failed + 1] = {rec = rec, what = tostring(job and job.kind) .. ' | ' .. tostring(job and job.describe)} end
   return job_log(rec, tag, job)
 end
@@ -94,12 +103,27 @@ local function flush(tick, whole)
   R.sums, R.order = {}, {}
 end
 local function sample(tick)
+  -- (Every time something is told, the same words again too: nobody else reads `news` here.)
+  for _, id in ipairs(util.engineer_order()) do
+    local s = storage.engineers[id].auto
+    if s and s.news then out('told', id, s.news) s.news = nil end
+  end
   for _, f in ipairs(R.failed) do out('fail', f.rec.id, f.what .. ' | ' .. tostring(f.rec.last_end and f.rec.last_end.why)) end
   if R.failed[1] then R.failed = {} end
   if tick % 30 == 7 then
     for _, id in ipairs(util.engineer_order()) do
       local rec = storage.engineers[id]
       local e, now = rec.entity, nil
+      if e and e.valid then
+        -- (Hurt: with what in its hands, at what, and who is near.)
+        if e.health < (R.health[id] or 0) then
+          local guns, rounds, near = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo), {}
+          for _, x in pairs(e.surface.find_enemy_units(e.position, 20, e.force)) do near[x.name] = (near[x.name] or 0) + 1 end
+          out('hurt', id, math.floor(R.health[id]) .. ' to ' .. math.floor(e.health) .. ' | ' .. tostring(rec.job and rec.job.kind) .. ' | ' .. tostring(rec.job and rec.job.describe or rec.auto and rec.auto.status) ..
+            ' | guns ' .. serpent.line(guns.get_contents()) .. ' rounds ' .. serpent.line(rounds.get_contents()) .. ' shooting ' .. tostring(e.shooting_state.state) .. ' | near ' .. serpent.line(near) .. ' @' .. pos(e.position))
+        end
+        R.health[id] = e.health
+      end
       if not (e and e.valid) then now = 'dead'
       elseif rec.job then
         local d = jobs.describe(rec)
@@ -107,8 +131,6 @@ local function sample(tick)
       elseif rec.crafting or crafts.busy(rec) then now = 'craft | ' .. tostring(rec.auto and rec.auto.status)
       else now = 'idle | ' .. tostring(rec.auto and rec.auto.status) end
       local h = hash(now)
-      local news = rec.auto and rec.auto.news
-      if news and R.news[id] ~= news then R.news[id] = news out('told', id, news) end
       if R.state[id] ~= h then R.state[id] = h out('state', id, now .. (e and e.valid and (' @' .. pos(e.position)) or '')) end
     end
   end

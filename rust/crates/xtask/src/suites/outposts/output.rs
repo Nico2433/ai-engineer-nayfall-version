@@ -58,6 +58,26 @@ pub(super) async fn output(w: &World<'_>) -> R<String> {
     })
     .await?;
     println!("  problem: {}", show(&g1["problem"]));
+    // (The fuel chests emptied too: a trip to fill them is due, so only the full chest keeps the engineer from it.)
+    let emptied = in_goal(
+        w,
+        &id,
+        r#"local n = 0 for _, p in ipairs(O.fuel_chests or {}) do s.find_entities_filtered{name = O.kit.chest, position = p, radius = 0.6}[1].clear_items_inside() n = n + 1 end rcon.print(n)"#,
+        &[],
+    )
+    .await?;
+    check!(
+        c,
+        number(&emptied) >= 1.0,
+        "the outpost's fuel chests emptied ({emptied})"
+    );
+    let fuelled = async || -> R<usize> {
+        let st = state(w, &id).await?;
+        Ok(list(&st["fuel_chests"])
+            .iter()
+            .filter(|c| c.as_object().is_some_and(|c| !c.is_empty()))
+            .count())
+    };
     // Full: said once, no fuel trips, a part lost is put back (and the goal isn't complete: nothing was delivered).
     in_goal(
         w,
@@ -80,7 +100,12 @@ pub(super) async fn output(w: &World<'_>) -> R<String> {
         tokio::time::sleep(Duration::from_millis(300)).await;
     }
     w.lua("game.speed=1").await?;
-    check_eq!(c, trips, 0, "no fuel trips while the chest is full");
+    check_eq!(
+        c,
+        (trips, fuelled().await?),
+        (0, 0),
+        "no fuel trips while the chest is full"
+    );
     check_eq!(
         c,
         events("OUTPUT_FULL").await?,
@@ -110,6 +135,11 @@ pub(super) async fn output(w: &World<'_>) -> R<String> {
         Ok((g["status"] == "COMPLETE").then_some(g))
     })
     .await?;
+    check!(
+        c,
+        fuelled().await? > 0,
+        "the fuel chests filled once the drills could go on"
+    );
     // After COMPLETE: full again -> operating status says so, the goal stays COMPLETE (history), said again once.
     check_eq!(c, full(true).await?, "filled", "the chest filled again");
     let g3 = wait_for(

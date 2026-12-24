@@ -270,5 +270,46 @@ async fn two_owners(server: &Server) -> R<()> {
         json!({"a": 60, "b": 60, "left": 80, "least": true}),
         "each its own sixty still, one left in every furnace"
     );
+    same_spot(server).await
+}
+
+/// Keep-busy of both decides on the next iron drill and furnace in one tick, with the parts in the pack: each its own spot.
+async fn same_spot(server: &Server) -> R<()> {
+    const C: &str = "multi/same-spot";
+    let spots = mj(server, "local s, A = game.surfaces[1], mod('autopilot') for x = 100, 119 do for y = -110, -91 do s.create_entity{name = 'iron-ore', position = {x + 0.5, y + 0.5}, amount = 1000} end end \
+        local a, b = storage.engineers[11], storage.engineers[21] local out = {} \
+        for i, rec in ipairs({a, b}) do mod('jobs').cancel(rec) rec.entity.teleport({95, -100 + 3 * i}) mod('autopilot_core').state(rec).home = {x = 95, y = -100} \
+          for _, x in ipairs({{'burner-mining-drill', 1}, {'stone-furnace', 1}, {'coal', 20}}) do rec.entity.insert{name = x[1], count = x[2]} end end \
+        local function choose(rec) return mod('autopilot_build').build(rec, A.survey(rec), {kind = 'pair', ore = 'iron-ore', label = 'iron drill and furnace', target = 1}) end \
+        local function at(job) return job and job.spot and (job.spot.x .. ',' .. job.spot.y) or 'none' end \
+        local function start(rec, job) mod('jobs').start(rec, job.kind, job.args, {what = job.describe}) end \
+        local first = choose(a) out.a, out.b_alone = at(first), at(choose(b)) start(a, first) local second = choose(b) out.b = at(second) \
+        a.job = {kind = 'evade', aside = a.job} out.b_fighting = at(choose(b)) a.job = a.job.aside start(b, second) rcon.print(helpers.table_to_json(out))").await?;
+    check!(
+        C,
+        spots["a"] != "none" && spots["a"] == spots["b_alone"],
+        "with nobody on it, both like the same spot best: {spots}"
+    );
+    check!(
+        C,
+        spots["b"] != "none" && spots["b"] != spots["a"] && spots["b"] == spots["b_fighting"],
+        "once one is on its way there the other goes elsewhere, a fight in between too: {spots}"
+    );
+    let built = server
+        .until("both drills and furnaces", 120.0, async || {
+            let v = mj(server, "local s = game.surfaces[1] local function n(name) return s.count_entities_filtered{name = name, area = {{95, -115}, {125, -85}}} end local a, b = storage.engineers[11], storage.engineers[21] \
+                rcon.print(helpers.table_to_json({over = not a.job and not b.job, drills = n('burner-mining-drill'), furnaces = n('stone-furnace')}))").await?;
+            Ok((v["over"] == json!(true)).then_some(v))
+        })
+        .await?;
+    check_eq!(
+        C,
+        built,
+        json!({"over": true, "drills": 2, "furnaces": 2}),
+        "both build what they set out to"
+    );
+    // (A splitter lying across takes two tiles that way.)
+    let box_ = ml(server, "local o = {} for d = 0, 3 do local b = mod('claims').place_box({'splitter', {position = {x = 0, y = 0}, direction = d}}) o[#o+1] = (b.right_bottom.x - b.left_top.x) .. 'x' .. (b.right_bottom.y - b.left_top.y) end rcon.print(table.concat(o, ' '))").await?;
+    check_eq!(C, box_.trim(), "2x1 1x2 2x1 1x2", "a planned part's box");
     Ok(())
 }
