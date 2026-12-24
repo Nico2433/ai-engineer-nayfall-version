@@ -436,7 +436,7 @@ pub fn opencode_plan(
         .into_iter()
         .filter(|l| {
             let provider = l.split('/').next().unwrap_or("");
-            signed.iter().any(|(id, _)| id == provider) && !crate::catalog::opencode_free(l)
+            signed.iter().any(|(id, _)| id == provider) && !crate::opencode_model::opencode_free(l)
         })
         .collect();
     Some(OpenCodePlan { signed, models })
