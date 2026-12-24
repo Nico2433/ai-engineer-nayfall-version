@@ -26,6 +26,7 @@ local healing = clear_scan.healing
 local hostile = clear_scan.hostile
 local keeping_up = clear_scan.keeping_up
 local positions = clear_scan.positions
+local turret_need = require("scripts.combat.turret_need")
 local reach_of = clear_scan.reach_of
 local targets = clear_scan.targets
 local worm_range = clear_scan.worm_range
@@ -99,20 +100,9 @@ local function turret_plan(rec, group)
     return nil, turret .. " can't hit closer than " .. math.floor(ap.min_range) .. " tiles: no good against a nest it has to creep up on"
   end
   local stats = threat.shot_stats(e.force, ap, ammo, proto.name)
-  local mult, rate = stats.mult, stats.rate
-  local list = foes(e, group)
-  local seconds, incoming, blasts = fight(list, ammo, rate, mult, threat.resistances(proto))
-  if not seconds then return nil, incoming .. " resists " .. ammo .. ": better ammo is needed" end
-  local busy = keeping_up(e, group, ammo, rate, mult)
-  local n = math.max(math.ceil(math.sqrt(incoming * seconds / proto.get_max_health()) * MARGIN), math.ceil(busy * 2) + 1, 2)
-  -- (What bites them blows up against them: spread over the turrets, a row of them taking each blast.)
-  if blasts / n * 3 > proto.get_max_health() then
-    n = math.ceil(blasts * 3 / proto.get_max_health())
-  end
-  -- (The turrets busy with what spawns don't shoot the nests: the fight lasts longer and takes their rounds too.)
-  seconds = seconds * n / (n - busy)
-  -- (A spare half on the rounds, and no turret with less than 10 magazines.)
-  local magazines = math.max(math.ceil(seconds * rate * 1.5 / math.max(prototypes.item[ammo].magazine_size or 1, 1)), n * 10)
+  local need, resisted = turret_need.need(e, group, foes(e, group), proto, ammo, stats)
+  if not need then return nil, resisted .. " resists " .. ammo .. ": better ammo is needed" end
+  local n, magazines, seconds = need.n, need.magazines, need.seconds
   local _, stand, _, _, depth = positions(e, group, ap.range)
   local cost, health = dash(e, group, stand, depth)
   if cost > (health or 0) * 0.5 and depth > 0 then
@@ -480,14 +470,9 @@ local function siege_plan(rec, group)
       local stats = threat.shot_stats(e.force, ap, ammo, proto.name)
       local units = {}
       for _, f in ipairs(list) do if f.proto.type == "unit" then units[#units + 1] = f end end
-      local usec, incoming = fight(units, ammo, stats.rate, stats.mult, threat.resistances(proto))
-      local busy = keeping_up(e, group, ammo, stats.rate, stats.mult)
-      local n = 3
-      if usec then n = math.max(math.ceil(math.sqrt(incoming * usec / proto.get_max_health()) * MARGIN), math.ceil(busy * 2) + 1, 3) end
-      -- (The nests keep sending for the whole siege: a turret's rounds cover what arrives in it.)
-      local per_unit = 0
-      for _, f in ipairs(units) do per_unit = per_unit + f.proto.get_max_health() end
-      local magazines = math.max(math.ceil(math.max(busy, 0.3) * seconds * stats.rate * 1.5 / math.max(prototypes.item[ammo].magazine_size or 1, 1)), n * 10)
+      -- (The nests keep sending for the whole siege: a turret's rounds cover what arrives in it. Units it can't hurt: three, as a wall.)
+      local need = turret_need.need(e, group, units, proto, ammo, stats, seconds)
+      local n, magazines = need and need.n or turret_need.SIEGE_FRONT, need and need.magazines or turret_need.SIEGE_FRONT * 10
       if n > TURRET_CAP then return nil, "siege: the waves would take " .. n .. " " .. turret .. " (over " .. TURRET_CAP .. ")" end
       local have_t, have_a = held(turret) + craftable(e, turret), held(ammo) + craftable(e, ammo)
       if have_t < n or have_a < magazines then

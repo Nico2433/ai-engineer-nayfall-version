@@ -18,6 +18,7 @@ local engineer = require("scripts.crew.engineer")
 local clear_stages = require("scripts.combat.clear_stages")
 local clear_walk = require("scripts.combat.clear_walk")
 local volley = require("scripts.combat.defense_volley")
+local turret_need = require("scripts.combat.turret_need")
 local containers = require("scripts.core.containers")
 local gunproto = require("scripts.core.gun_proto")
 local remote = require("scripts.combat.vehicle_remote")
@@ -33,7 +34,6 @@ local standoff = clear_edge.standoff
 local BASE_RADIUS = clear_scan.BASE_RADIUS
 local CHEST_ROUNDS = clear_scan.CHEST_ROUNDS
 local GROUP_TICKS = clear_scan.GROUP_TICKS
-local MARGIN = clear_scan.MARGIN
 local POINT_RADIUS = clear_scan.POINT_RADIUS
 local SCAN = clear_scan.SCAN
 local SIGHT = clear_scan.SIGHT
@@ -45,7 +45,6 @@ local foes = clear_scan.foes
 local groups = clear_scan.groups
 local home = clear_scan.home
 local hostile = clear_scan.hostile
-local keeping_up = clear_scan.keeping_up
 local targets = clear_scan.targets
 local worm_range = clear_scan.worm_range
 local aim = clear_stages.aim
@@ -348,7 +347,6 @@ jobs.kinds.clear = {
 ---------------------------------------------------------------------------
 -- What the job needs fetched
 local GUN_MARGIN = 1.75    -- on the rounds the engineer's own gun needs for all the enemies' health, after their resistances
-local AMMO_MARGIN = 1.5    -- on the turrets' rounds
 local PACK_MARGIN = 1.5    -- on the damage the turrets are expected to take, in repair durability
 local PACKS_CAP, CAPSULES_CAP, ROBOTS_CAP = 30, 40, 20
 -- The sizes of the supplies an extermination of `list` (spawners and worms) takes, from what the enemies are (their health, what they
@@ -380,23 +378,19 @@ function M.sizer(rec, list)
     if not seconds then return nil end
     return math.ceil(seconds * st.rate * GUN_MARGIN / mag(ammo)), seconds
   end
-  -- Turrets: as turret_plan counts them, group by group (the most turrets any group takes, the rounds of all of them), so the ammo
-  -- is the job's, not a fixed floor.
+  -- Turrets: as the plan that judges the fight counts them (turret_need), group by group: the most turrets any group takes, the
+  -- magazines of all of them. Never fewer than a siege's front takes: which way a group is taken is only judged once it is armed.
   function sizer.turrets(proto, ammo)
     local stats = threat.shot_stats(e.force, gunproto.attack(proto), ammo, proto.name)
-    local n, rounds, damage = 2, 0, 0
+    local n, magazines, damage = turret_need.SIEGE_FRONT, 0, 0
     for _, g in ipairs(found) do
-      local seconds, incoming = fight(foes(e, g), ammo, stats.rate, stats.mult, threat.resistances(proto))
-      if not seconds then return nil end
-      local busy = keeping_up(e, g, ammo, stats.rate, stats.mult)
-      local k = math.max(math.ceil(math.sqrt(incoming * seconds / proto.get_max_health()) * MARGIN), math.ceil(busy * 2) + 1, 2)
-      k = math.min(k, TURRET_CAP)
-      seconds = seconds * k / math.max(k - busy, 0.5)
-      n = math.max(n, k)
-      rounds = rounds + seconds * stats.rate * AMMO_MARGIN
-      damage = damage + incoming * seconds / 2
+      local need = turret_need.need(e, g, foes(e, g), proto, ammo, stats)
+      if not need then return nil end
+      n = math.max(n, math.min(need.n, TURRET_CAP))
+      magazines = magazines + need.magazines
+      damage = damage + need.incoming * need.seconds / 2
     end
-    return {turrets = n, each = math.max(math.ceil(rounds / mag(ammo) / n), H.AMMO_START), damage = damage}
+    return {turrets = n, each = math.max(math.ceil(magazines / n), H.AMMO_START), damage = damage}
   end
   function sizer.packs(item, turrets, damage)
     -- (The documented accessor, LuaItemPrototype.get_durability; with none readable the damage doesn't count, only the turrets: never a

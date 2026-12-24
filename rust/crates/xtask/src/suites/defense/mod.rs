@@ -269,6 +269,14 @@ pub async fn run() -> R<()> {
                 skip("siegeshort", "set FACTORIO_MODS");
             }
         }
+        if wanted("turretsized") {
+            if std::env::var_os("FACTORIO_MODS").is_some() {
+                let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_SIEGE)?;
+                session.server(o, turrets_sized).await?;
+            } else {
+                skip("turretsized", "set FACTORIO_MODS");
+            }
+        }
         if wanted("layers") {
             if std::env::var_os("FACTORIO_MODS").is_some() {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_LAYERS)?;

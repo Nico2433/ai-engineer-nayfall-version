@@ -630,3 +630,40 @@ pub(super) async fn siege_short(server: &Server) -> R<()> {
     }
     Ok(())
 }
+
+/// Turrets and magazines fetched as the job's sizer says are enough for the plan that judges the fight: a small nest behind a worm is
+/// taken by siege, whose front wants more turrets than the nest itself does.
+pub(super) async fn turrets_sized(server: &Server) -> R<()> {
+    let feed = Feed::new(server.game("defense-siege"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(200, true)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    set_kit(server, false).await?;
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end game.forces.enemy.set_evolution_factor(0.3,s) \
+             for _,n in ipairs({{{{'medium-worm-turret',86,0}},{{'biter-spawner',96,2}}}}) do s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end rcon.print(1)"
+        ))
+        .await?;
+    let out = server
+        .mod_lua(
+            "local r=storage.engineers[0] local e=r.entity e.clear_items_inside() e.teleport({0,0}) \
+             local function gear() e.get_inventory(defines.inventory.character_armor).insert{name='heavy-armor'} e.insert{name='sniper-rifle'} e.insert{name='sniper-magazine-1',count=80} end \
+             gear() e.insert{name='gun-turret',count=1} e.insert{name='piercing-rounds-magazine',count=10} \
+             local group=e.surface.find_entities_filtered{type={'unit-spawner','turret'},force='enemy'} \
+             local st=mod('defense').job_sizer(r,{x=90,y=0}).turrets(prototypes.entity['gun-turret'],'piercing-rounds-magazine') \
+             e.clear_items_inside() gear() e.insert{name='gun-turret',count=st.turrets} e.insert{name='piercing-rounds-magazine',count=st.turrets*st.each} \
+             local plan,why=mod('clear_estimate').choose(r,{},group) \
+             rcon.print((plan and plan.method=='siege') and ('ok '..plan.n..' of '..st.turrets) or ('no: fetched '..st.turrets..' turrets x '..st.each..', then '..tostring(plan and plan.method or why))) e.clear_items_inside()",
+        )
+        .await?;
+    check!(
+        "defense/turrets-sized",
+        out.trim().starts_with("ok "),
+        "what the sizer fetches is enough for the siege the plan picks: {out}"
+    );
+    Ok(())
+}
