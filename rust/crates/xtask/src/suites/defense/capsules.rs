@@ -328,7 +328,7 @@ pub(super) async fn capsules(server: &Server) -> R<()> {
     );
     check!(
         "defense/capsules",
-        b("armoured") != "" && robots["armoured"]["worth"] != robots["flat"]["worth"],
+        !b("armoured").is_empty() && robots["armoured"]["worth"] != robots["flat"]["worth"],
         "enemies that resist change what the robots are worth: {}",
         robots["armoured"]
     );
@@ -653,7 +653,7 @@ pub(super) async fn grenades(server: &Server) -> R<()> {
         let (mut metric, mut low, mut thrown_at) = (0.0f64, 250.0f64, None);
         for step in 0..120 {
             tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-            let s = modj(server, &format!("local r=storage.engineers[0] local e=game.surfaces[1].find_entities_filtered{{type='character'}}[1] local n,left=0,0 for _,u in ipairs(storage.units) do if u.valid then left=left+1 if u.health<u.max_health then n=n+1 end end end rcon.print(helpers.table_to_json({{thrown=r.capsule_thrown or 0,n=n,left=left,health=e and e.health or 0}}))")).await?;
+            let s = modj(server, "local r=storage.engineers[0] local e=game.surfaces[1].find_entities_filtered{type='character'}[1] local n,left=0,0 for _,u in ipairs(storage.units) do if u.valid then left=left+1 if u.health<u.max_health then n=n+1 end end end rcon.print(helpers.table_to_json({thrown=r.capsule_thrown or 0,n=n,left=left,health=e and e.health or 0}))").await?;
             if s["thrown"].as_f64().unwrap_or(0.0) > 0.0 && thrown_at.is_none() {
                 thrown_at = Some(step);
             }

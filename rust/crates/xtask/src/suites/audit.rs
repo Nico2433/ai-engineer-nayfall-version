@@ -738,7 +738,7 @@ async fn refuel(server: &Server, game: &crate::game::Game) -> R<()> {
         .await?;
     check!(
         "audit",
-        asides >= 1 && asides <= 4,
+        (1..=4).contains(&asides),
         "refuel: set aside {asides} times"
     );
     println!("ok refuel (set aside {asides} times)");

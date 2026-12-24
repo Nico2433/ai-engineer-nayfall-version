@@ -132,10 +132,11 @@ impl Game {
         if let Some(p) = scope.pairing {
             out.insert("pairing".into(), json!(p));
         }
-        if ENGINEER_OPS.contains(&op) && !out.contains_key("engineer") {
-            if let Some(e) = scope.engineer {
-                out.insert("engineer".into(), json!(e));
-            }
+        if ENGINEER_OPS.contains(&op)
+            && !out.contains_key("engineer")
+            && let Some(e) = scope.engineer
+        {
+            out.insert("engineer".into(), json!(e));
         }
         Ok(out)
     }

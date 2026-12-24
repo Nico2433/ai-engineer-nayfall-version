@@ -139,7 +139,7 @@ pub(super) async fn vehicle_fuel(server: &Server) -> R<()> {
         ),
     )
     .await?;
-    let answered = tool(&mut feed, "drive", json!({"x": 40, "y": 0})).await?;
+    let answered = tool(&feed, "drive", json!({"x": 40, "y": 0})).await?;
     server.lua("game.speed=5 rcon.print(1)").await?;
     feed.until(server, "the drive", 60.0, |f| {
         f.count("job_done") + f.count("job_failed") > 0

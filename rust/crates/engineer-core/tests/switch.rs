@@ -92,7 +92,6 @@ fn setup(start_cfg: AgentConfig, first: Vec<Value>, saved: Option<Value>) -> S {
             store: Some(Box::new(SharedStore(store.clone()))),
             profiles: Some(switcher.clone()),
             on_status: None,
-            ..Default::default()
         },
     );
     S {

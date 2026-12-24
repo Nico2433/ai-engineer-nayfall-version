@@ -38,7 +38,7 @@ pub(super) async fn layers(server: &Server) -> R<()> {
         .await?;
     let placed = modj(
         server,
-        &format!("local o={{}} for _,t in ipairs(game.surfaces[1].find_entities_filtered{{type='ammo-turret',force='player'}}) do o[#o+1]={{n=t.name,x=t.position.x,y=t.position.y}} end rcon.print(helpers.table_to_json(o))"),
+        "local o={} for _,t in ipairs(game.surfaces[1].find_entities_filtered{type='ammo-turret',force='player'}) do o[#o+1]={n=t.name,x=t.position.x,y=t.position.y} end rcon.print(helpers.table_to_json(o))",
     )
     .await?;
     let list = placed.as_array().cloned().unwrap_or_default();
@@ -237,7 +237,7 @@ pub(super) async fn layers_gun(server: &Server) -> R<()> {
                u.commandable.set_command{{type=defines.command.attack_area,destination={{0,0}},radius=15,distraction=defines.distraction.by_enemy}} end rcon.print(#storage.fr)"
         )
     };
-    let mut sums = vec![[0.0f64; 3]; 2];
+    let mut sums = [[0.0f64; 3]; 2];
     for (k, swap) in [false, true].into_iter().enumerate() {
         for _ in 0..4 {
             server.lua(&wave(swap)).await?;
@@ -333,7 +333,7 @@ pub(super) async fn spacing(server: &Server) -> R<()> {
                u.commandable.set_command{{type=defines.command.attack_area,destination={{0,0}},radius=15,distraction=defines.distraction.by_enemy}} end rcon.print(#storage.ring)"
         )
     };
-    let mut sums = vec![[0.0f64; 2]; 3];
+    let mut sums = [[0.0f64; 2]; 3];
     for (k, r) in [3.5f64, 5.0, spaced_r].into_iter().enumerate() {
         for _ in 0..6 {
             server.lua(&wave(r)).await?;

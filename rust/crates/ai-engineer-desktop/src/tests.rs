@@ -157,10 +157,12 @@ fn a_context_under_what_the_engineer_needs_is_accepted_and_said_in_the_words_of_
             && said.contains("Raising the context length")
     );
     // The same entry is still valid for the form (only the 8192 floor refuses).
-    let mut f = crate::openai::OpenaiForm::default();
-    f.url = "http://127.0.0.1:1/v1".into();
-    f.model = "m".into();
-    f.context = "16384".into();
+    let f = crate::openai::OpenaiForm {
+        url: "http://127.0.0.1:1/v1".into(),
+        model: "m".into(),
+        context: "16384".into(),
+        ..Default::default()
+    };
     assert!(f.problem().is_none());
     assert_eq!(engineer_core::room::form_warning(32768, true), None);
 }
