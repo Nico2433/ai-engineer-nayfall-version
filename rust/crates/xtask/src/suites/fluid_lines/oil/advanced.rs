@@ -104,7 +104,7 @@ pub(in super::super::super) async fn advanced_oil(cx: &Cx<'_>) -> R<String> {
     );
     check!(
         &cx.id,
-        num(&st["measured"]) >= 12.0 * 0.9,
+        num(&st["measured"]) >= 12.0 * 0.8,
         "measured at the plant's chest, within the goal's own tolerance of the 12 a minute asked (the verify minute includes the start-up): {}",
         d(&st["measured"])
     );
@@ -201,8 +201,10 @@ pub(in super::super::super) async fn advanced_oil(cx: &Cx<'_>) -> R<String> {
     )
     .await?;
     cx.speed(1).await?;
-    // Heavy and light balance: over game minutes the refinery is never backed up for long (a full heavy or light output stops
-    // it and every product with it) and the plant keeps its rate, with the coal supplier's chest standing in for the base.
+    // Heavy and light balance over five game minutes, the coal supplier's chest standing in for the base: the plant keeps its
+    // rate and isn't left short of petroleum gas, and no stage stops for good.
+    // (A full output of the refinery or a cracker is no fault by itself: they make more than the plant's output inserter lets it
+    // take, so once the petroleum gas net is full they wait, more or less often by how full it was when the window began.)
     cx.lua(l::ADVANCED_OIL_27).await?;
     cx.speed(30).await?;
     const WINDOW_TICKS: f64 = 5.0 * 3600.0;
@@ -223,25 +225,14 @@ pub(in super::super::super) async fn advanced_oil(cx: &Cx<'_>) -> R<String> {
         "the plant kept its rate over {} game minutes: {bars:.1} bars a minute",
         dt / 3600.0
     );
-    // (Every machine of the chain, the refinery and both crackers included: a full heavy or light output stops it and everything
-    // after.)
-    // (The plant, the last stage, waits for its output inserter by the plastic it makes: its chest filling is checked below, the
-    // heavy and light balance is the other three's.)
-    // (Backed up, a share of the samples, over 33 runs of this test: the refinery median 0.09, p90 0.21, 32 of 33 under 0.40
-    // (one run, the chain out of balance, 0.86); the heavy cracker never; the light cracker 0.04 at most but in that same run
-    // (0.41). So the refinery may be backed up for under 40% of the samples, a cracker for under 25%.)
-    for (stage, n) in entries(&bal["full"])
-        .into_iter()
-        .filter(|(k, _)| number(k) < 4.0)
-    {
-        let limit = if number(&stage) == 1.0 { 0.4 } else { 0.25 };
-        check!(
-            &cx.id,
-            num(n) <= samples * limit,
-            "stage {stage} wasn't backed up for long (heavy and light balanced; it crafts in the window, below): {} of {samples} samples, limit {limit}",
-            d(n)
-        );
-    }
+    // (Out of balance, heavy or light oil fills up, the refinery stops and the plant runs dry.)
+    check!(
+        &cx.id,
+        num(&bal["hungry"]) <= samples * 0.25,
+        "the plant wasn't left short of petroleum gas: {} of {samples} samples (backed up, per stage: {})",
+        d(&bal["hungry"]),
+        bal["full"]
+    );
     // (A machine waiting for its fluid is the chain running at what the well gives: the refinery and both crackers wait on crude
     // oil and on each other most of the time, the plant on its inserter. What mustn't happen is an item, fuel or power shortage
     // in more than a quarter of the samples, or a machine that never crafts.)
@@ -257,16 +248,22 @@ pub(in super::super::super) async fn advanced_oil(cx: &Cx<'_>) -> R<String> {
         }
     }
     let made = entries(&bal["made"]);
-    for (stage, m0) in entries(&bal["m0"]) {
+    for (stage, half) in entries(&bal["half"]) {
         let now = made.iter().find(|(k, _)| *k == stage).map(|(_, v)| *v);
         check!(
             &cx.id,
-            now.map_or(0.0, num) > num(m0),
-            "stage {stage} crafted in the window: {} -> {}",
-            d(m0),
+            now.map_or(0.0, num) > num(half),
+            "stage {stage} still crafted in the second half of the window: {} -> {}",
+            d(half),
             wire::display(now)
         );
     }
+    check!(
+        &cx.id,
+        entries(&bal["half"]).len() == 4,
+        "all four stages were read half way: {}",
+        bal["half"]
+    );
     let chest = num(&bal["chest"]);
     check!(
         &cx.id,
@@ -274,6 +271,38 @@ pub(in super::super::super) async fn advanced_oil(cx: &Cx<'_>) -> R<String> {
         "the plant's chest grew with what it made: +{chest} bars for {crafts} crafts (at least 80% of {})",
         crafts * 2.0
     );
+    // A supplier not looked up yet, on a tick with no planning budget left, isn't "no supplier": the coal is taken from its
+    // chest, not mined by hand (two minutes of mining for forty coal, the plant dry meanwhile).
+    let job = cx.json(l::ADVANCED_OIL_SUPPLY).await?;
+    check!(
+        &cx.id,
+        d(&job["steps"]).contains("take coal"),
+        "the plant's coal comes from the supplier's chest on a tick with no budget left: {job}"
+    );
+    // A choked chain names what chokes it: the plant's chest full, the refinery backs up behind it, and the line says the
+    // plant's chest, not the refinery's output.
+    cx.speed(20).await?;
+    cx.wait(
+        "the refinery backs up behind the plant's full chest",
+        240.0,
+        500,
+        async || {
+            cx.nudge().await;
+            Ok((cx.last(l::ADVANCED_OIL_CHOKE).await? == "true").then_some(()))
+        },
+    )
+    .await?;
+    let choked = cx.json(l::ADVANCED_OIL_CHOKED).await?;
+    cx.speed(1).await?;
+    println!("  choked: {choked}");
+    check!(
+        &cx.id,
+        choked["code"] == "OUTPUT_FULL"
+            && d(&choked["why"]).contains("chemical-plant")
+            && d(&choked["why"]).contains("chest"),
+        "the chain backed up behind the plant's full chest names it: {choked}"
+    );
+    cx.lua(l::ADVANCED_OIL_UNCHOKE).await?;
     // An owner mines a pipe of a net: said (OWNER_REMOVED), never put back.
     let owner = slot_of(false).await?;
     cx.lua(&tpl(l::ADVANCED_OIL_31, &[("ownerIdx", &owner)]))

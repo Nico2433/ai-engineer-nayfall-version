@@ -249,13 +249,17 @@ function P.init(M, shared)
       end
       return out, gone
     end
+    local known = {}
     if kept then
       local out, gone = chests_of(kept.list)
       if not gone and (#kept.list > 0 or game.tick < kept.retry) and game.tick - kept.at < SUPPLY_RECHECK then return out end
       if #kept.list == 0 and game.tick < kept.retry then return out end
+      known = out
     end
-    -- (A search: the owner's goals, a chest looked for each, paid from the budget; with none left, what is kept stands.)
-    if not util.afford(SUPPLY_SEARCH) then return kept and (chests_of(kept.list)) or {} end
+    -- (A search: the owner's goals, a chest looked for each, paid from the budget; with none left, the chests known stand. With
+    -- none known it searches all the same: the line's diagnosis has mostly used the budget by now, and no answer read as "no
+    -- supplier" sends the engineer mining by hand while the supplier's chest is full.)
+    if not util.afford(SUPPLY_SEARCH) and #known > 0 then return known end
     local list = {}
     for _, sup in ipairs(goals.suppliers(e.surface.name, rec.id)[item] or {}) do
       if not (sup.goal == goal.id and sup.engineer == rec.id) then
