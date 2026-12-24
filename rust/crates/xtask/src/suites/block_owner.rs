@@ -1,10 +1,10 @@
 //! The block on the owner's own bus: a copy of their save with a copy of their mods, both from private copies. Red then
 //! green science asked for as `goal add` does, built and measured, with what the owner's machines got before and meanwhile. Skipped without OWNER_SAVE (the save) and OWNER_MODS (its mods folder).
 use super::util::modj;
-use crate::R;
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
+use crate::{R, check};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -123,9 +123,7 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
     ))
     .await?;
     println!("goal add: {added}");
-    if added["id"].is_null() {
-        return Ok(());
-    }
+    check!(T, !added["id"].is_null(), "the block is refused: {added}");
     let mut given = false;
     let mut last = String::new();
     let end = server
@@ -152,9 +150,11 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
             Ok(["measure", "done", "blocked", "cancelled"].iter().any(|p| s["phase"] == serde_json::json!(p)).then_some(s))
         })
         .await?;
-    if end["phase"] != serde_json::json!("measure") && end["phase"] != serde_json::json!("done") {
-        return Ok(());
-    }
+    check!(
+        T,
+        end["phase"] == serde_json::json!("measure") || end["phase"] == serde_json::json!("done"),
+        "the block ends blocked or cancelled: {end}"
+    );
     println!(
         "tapped {:.1} game minutes after the request",
         (end["tick"].as_f64().unwrap_or(0.0) - end["started"].as_f64().unwrap_or(0.0)) / 3600.0
@@ -170,8 +170,7 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
             })
             .await?;
         ticks(server, from);
-        println!("goal: {}", modj(server, "local g = mod('goals').get(storage.survey, storage.goal) rcon.print(helpers.table_to_json({status = g.status, reason = g.reason}))").await?);
-        return Ok(());
+        return complete(server).await;
     }
     takers(server, 10800).await?;
     let a = modj(server, chest).await?;
@@ -184,7 +183,18 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
     println!("in the block: {}", inside(server).await?);
     println!("the machines that stood before, crafts a minute: {during}");
     println!("on the lines: {}", meter(server).await?);
-    println!("goal: {}", modj(server, "local g = mod('goals').get(storage.survey, storage.goal) rcon.print(helpers.table_to_json({status = g.status, reason = g.reason, short = g.short}))").await?);
+    complete(server).await
+}
+
+/// The goal's end, which has to be a finished one.
+async fn complete(server: &Server) -> R<()> {
+    let got = modj(server, "local g = mod('goals').get(storage.survey, storage.goal) rcon.print(helpers.table_to_json({status = g.status, reason = g.reason, short = g.short}))").await?;
+    println!("goal: {got}");
+    check!(
+        T,
+        got["status"] == serde_json::json!("COMPLETE"),
+        "the goal isn't complete: {got}"
+    );
     Ok(())
 }
 
