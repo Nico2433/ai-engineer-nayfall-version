@@ -59,9 +59,9 @@ end
 local function free(rec, s)
   local e = rec.entity
   if not (e and e.valid and e.surface.index == s.surface and e.force.index == s.force) then return false end
-  -- (Never out of a vehicle somebody put it in; not hurt; not after "stop", until it is asked for something again.)
-  if e.vehicle or locate.aboard(rec) or e.health < e.max_health * 0.5 or rec.fall_back then return false end
-  if (rec.defense and rec.defense.kit_on == false) or crafts.held(rec) or rec.starter or rec.held_order then return false end
+  -- (Not hurt; not after "stop", until it is asked for something again.)
+  if locate.aboard(rec) or e.health < e.max_health * 0.5 or rec.fall_back then return false end
+  if (rec.defense and rec.defense.kit_on == false) or crafts.held(rec) then return false end
   local job = rec.job
   if not jobs.may_break(rec, "sally") then return false end
   if util.distance(e.position, s.position) > NEAR then return false end
@@ -81,7 +81,7 @@ local function pick(s)
     local rec = storage.engineers[id]
     if free(rec, s) then
       local own = s.user == nil or rec.owner == s.user
-      if own or rec.job == nil then
+      if own or not (rec.job or rec.starter or rec.held_order) then
         units = units or clear_estimate.roamers(rec.entity, s.position, RADIUS)
         if #units == 0 then return nil end
         local rank = util.distance(rec.entity.position, s.position) + (own and 0 or 10000)

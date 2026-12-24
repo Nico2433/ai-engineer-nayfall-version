@@ -309,7 +309,7 @@ end
 -- fall back to ("standing"), a clear job (it has its own movement), a vehicle (it drives), a reaction just ended.
 function M.engaged(rec, target)
   local e = rec.entity
-  if e.vehicle or rec.fall_back or not jobs.may_break(rec, "near") then return end
+  if rec.fall_back or not jobs.may_break(rec, "near") then return end
   local d = rec.defense or {}
   if game.tick < (d.calm_until or 0) then return end
   if target.type == "turret" or target.type == "unit-spawner" then return end

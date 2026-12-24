@@ -5,10 +5,6 @@ use crate::suites::util::{modj, modl};
 
 /// Rows that are wrong still: each goes with the change that puts it right.
 const KNOWN: &[&str] = &[
-    "struck by lightning in a fight, it fights on",
-    "a turret isn't reloaded out of a vehicle's seat",
-    "a turret isn't reloaded out of the shelter",
-    "a sally doesn't leave fortify",
     "'stop following me' while it evades",
     "keep-busy off while its job waits under an evade",
     "a goal cancelled while its job waits under an evade",
@@ -19,7 +15,6 @@ const KNOWN: &[&str] = &[
     "take all while it is arming",
     "a cut trip for what the kit put away is made later",
     "a cut repair is taken up later",
-    "a queued step over a hung block's job",
     CUT_PICKUP_ENDS,
 ];
 const CUT_PICKUP_ENDS: &str = "a pick-up cut by an attack is no failed one";
@@ -87,22 +82,25 @@ local JOBS = {
   {"a clear", {kind = "clear"}, "--------"},
   {"an evade", {kind = "evade", defense = "evade"}, "--------"},
   {"a sally", {kind = "clear", defense = "evade"}, "--------"},
-  {"the shelter", {kind = "shelter", defense = "evade"}, "kkk-k---"},
+  {"the shelter", {kind = "shelter", defense = "evade"}, "kkk-----"},
   {"a drive", {kind = "drive"}, "kk-kk---"},
   {"a trip", {kind = "travel"}, "kkkkk---"},
   {"a volley", {kind = "volley"}, "kkkkk---"},
   {"a gun going up", {kind = "steps", defense = "arty"}, "kkkkk---"},
-  {"turrets going up", {kind = "steps", defense = "fortify"}, "kkkkkk--"},
+  {"turrets going up", {kind = "steps", defense = "fortify"}, "kkkkk---"},
   {"the arming", {kind = "steps", defense = "arm"}, "kkkk----"},
   {"a reload", {kind = "steps", defense = "upkeep"}, "kkkk-k--"},
   {"the kit", {kind = "steps", defense = "kit"}, "kkkkkk--"},
   {"a repair", {kind = "repair", defense = "repair"}, "kkkkkk--"},
   {"a corpse trip", {kind = "recover", quiet = true}, "kkkkkk--"},
   {"a goal's job", {kind = "ghosts", auto = {origin = "PLAYER"}}, "kkkkkkdd"},
-  {"a hung block's job", {kind = "ghosts", block = 5}, "kkkkkk--"},
+  {"a hung block's job", {kind = "ghosts", block = 5}, "kkkkkkd-"},
+  {"an order in a seat", {kind = "walk"}, "--k-----", true},
+  {"nothing in a seat", nil, "--f---ff", true},
 }
 for _, x in ipairs(JOBS) do
   row("who cuts " .. x[1], function(rec)
+    if x[4] then put(nil, "tank", 2, 6).set_driver(rec.entity) end
     rec.job = x[2]
     local got = ""
     for _, why in ipairs(WHY) do
@@ -137,11 +135,14 @@ row("a turret isn't reloaded out of the shelter", function(rec, e)
   A.upkeep_turn(rec)
   return rec.job.kind == "shelter"
 end)
-for _, tag in ipairs({"none", "arty", "fortify"}) do
-  row(tag == "none" and "a sally leaves a walk" or "a sally doesn't leave " .. tag, function(rec, e)
+for _, tag in ipairs({"none", "arty", "fortify", "refuel", "drills"}) do
+  local leaves = tag ~= "arty" and tag ~= "fortify"
+  row((leaves and "a sally leaves a walk: " or "a sally doesn't leave ") .. tag, function(rec, e)
     local S, est = D.sally, mod("combat.clear_estimate")
     local job = walk(rec)
-    job.defense = tag ~= "none" and tag or nil
+    if not leaves then job.defense = tag end
+    if tag == "refuel" then J.hold_order(rec) walk(rec, {held_order = true, origin = "PLAYER", what = "a trip"}) end
+    if tag == "drills" then rec.job, rec.starter = nil, {ores = {}, order = {kind = "give", args = {item = "iron-plate", count = 5}}, since = game.tick} end
     rec.defense = {kit_on = true}
     storage.sally = nil
     local wall = put(nil, "stone-wall", 20, 6)
@@ -151,7 +152,13 @@ for _, tag in ipairs({"none", "arty", "fortify"}) do
     local ok, err = pcall(S.tick)
     est.roamers, est.outmatched = roamers, outmatched
     if not ok then error(err, 0) end
-    return (rec.job.sally ~= nil) == (tag == "none")
+    local went = rec.job ~= nil and rec.job.sally ~= nil
+    local what = at(rec)
+    if went then J.abandon(rec) end
+    -- (What it left goes on: the trip, the order behind it.)
+    if tag == "refuel" then return went and rec.held_order == job and rec.job.auto ~= nil, what end
+    if tag == "drills" then return went and rec.starter ~= nil and rec.job == nil, what end
+    return went == leaves and rec.job == job, what
   end)
 end
 row("'stop following me' while it evades", function(rec)
@@ -254,7 +261,7 @@ rcon.print(tostring(storage.cut_since))
 pub(super) async fn cuts(server: &Server) -> R<()> {
     let code = |lua: &str| {
         lua.lines()
-            .filter(|l| !l.starts_with("--"))
+            .filter(|l| !l.trim_start().starts_with("--"))
             .collect::<Vec<_>>()
             .join(" ")
     };

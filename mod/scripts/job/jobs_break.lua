@@ -11,18 +11,19 @@ local M = shared.facade
 
 -- What a job is, by its kind, else by its `defense` tag. One that is in neither may be cut by all of them.
 local KINDS = {clear = "fight", evade = "fight", shelter = "shelter", drive = "drive", travel = "trip", volley = "gun"}
-local TAGS = {arm = "arming", arty = "gun", upkeep = "reload"}
+local TAGS = {arm = "arming", arty = "gun", fortify = "gun", upkeep = "reload"}
 -- What doesn't cut each.
 local SPARED = {
   fight = {hit = true, near = true, vehicle_hit = true, storm = true, reload = true, sally = true},
-  shelter = {storm = true, sally = true},
+  shelter = {storm = true, reload = true, sally = true},
   drive = {vehicle_hit = true, sally = true},
   trip = {sally = true},
   gun = {sally = true},
   arming = {reload = true, sally = true},
   reload = {reload = true},
 }
--- These take the engineer's next free moment: only keep-busy's and the goals' own jobs give way, and those are decided again.
+-- These take the engineer's next free moment: only keep-busy's and the goals' own jobs give way, and those are decided again; a queued step
+-- is a player's words, so a block's job, which the block starts again, gives way to it too.
 local NEXT = {queue = true, block = true}
 
 -- Whether `why` may have the engineer now, and what becomes of the job it is at: "free" (it is at nothing), "keep" (the job is set aside and
@@ -32,8 +33,10 @@ function M.may_break(rec, why)
   if NEXT[why] then
     if rec.starter or rec.held_order then return nil end
     if not job then return "free" end
-    return job.auto and "drop" or nil
+    return (job.auto or (why == "queue" and job.block)) and "drop" or nil
   end
+  -- (In a vehicle's seat nothing is done on foot: only a hit on the vehicle itself has it drive off.)
+  if rec.entity.vehicle and why ~= "vehicle_hit" then return nil end
   if not job then return "free" end
   local spared = SPARED[KINDS[job.kind] or TAGS[job.defense]]
   if spared and spared[why] then return nil end
