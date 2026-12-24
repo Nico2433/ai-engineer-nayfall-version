@@ -130,6 +130,7 @@ pub(super) async fn state(server: &Server) -> R<()> {
         for _, x in ipairs({{status = "ACTIVE"}, {message = "no"}, "why"}) do assert(not util.words(x):find("table:", 1, true), util.words(x)) end"##,
     )
     .await?;
+    super::kinds::kinds(server).await?;
     logged(server).await?;
     kept(server).await?;
     // The goal there is for an item, running and no farm, is why no farm of it can be added: said in words.

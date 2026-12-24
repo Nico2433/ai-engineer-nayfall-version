@@ -2,6 +2,7 @@
 //! tool call is a raw Lua error, a goal counts its own machines only, a cached list drops what was destroyed, an idle engineer looks less
 //! often, one search that can't run doesn't hold the others. `ONLY=<name>,...` runs those of `CASES`.
 mod cost;
+mod kinds;
 mod parts;
 mod place;
 mod poles;
@@ -26,13 +27,12 @@ pub async fn run() -> R<()> {
 
 /// Every case's name: what `ONLY` takes.
 #[rustfmt::skip]
-const CASES: [&str; 46] = [
+const CASES: [&str; 47] = [
     "raises", "during", "pruned", "names", "logged", "kept", "why_no_farm",
     "args", "goals", "sources", "pollution", "prune", "idle", "column", "edge", "moved", "fed", "half", "part", "replan",
     "turns", "farm", "cancel", "stale", "emptied", "built_farm", "refuel", "drill_supply", "boiler_supply", "solar_load",
     "claimed_drill", "hung_ground", "claimed_shore", "poles", "powered", "way", "part_taken", "part_died", "part_vital",
-    "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "goals_cost",
-    "spare_power",
+    "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "goals_cost", "spare_power", "kinds",
 ];
 
 static ONLY: OnceLock<Selection> = OnceLock::new();

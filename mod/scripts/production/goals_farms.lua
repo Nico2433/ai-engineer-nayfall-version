@@ -436,15 +436,6 @@ function P.init(M, shared)
     end
   end
 
-  -- Whether `p` is in the planting area of a tower of the engineer's farm goals (the crops there are the farm's, never cleared for a building).
-  function M.in_farm_area(rec, p)
-    for _, goal in ipairs(M.here(rec)) do
-      local a = goal.farm and goal.status ~= "CANCELLED" and goal.farm.area
-      if a and geometry.inside(p, a) then return true end
-    end
-    return false
-  end
-
   -- Whether `from` is `item` or spoils into it, through up to three steps (Lignumis: gold-bacteria spoil into gold-ore in a minute).
   local function ends_as(from, item, depth)
     if from == item then return true end
