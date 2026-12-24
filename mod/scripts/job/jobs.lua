@@ -202,8 +202,9 @@ end
 -- A job asked for while `defense arm` is still fetching the loadout (a job of its own, from the chests) doesn't replace it: it waits and
 -- goes on once armed (defense_fortify's finish resumes `then_job`, as `clear` does). Anything else starts at once, as `start`.
 function M.start_after(rec, kind, args)
-  local arming = rec.job
-  if not (arming and arming.defense == "arm" and not arming.then_job) then return M.start(rec, kind, args) end
+  -- (Wherever the arming waits: under an evade too.)
+  local arming = chain.find(rec, function(job) return job.defense == "arm" and not job.then_job end)
+  if not arming then return M.start(rec, kind, args) end
   local ok, job = pcall(kinds[kind].start, rec, args)
   if not ok then error(job, 0) end
   job.kind = kind
@@ -241,24 +242,42 @@ function M.stop(rec)
   return had
 end
 
--- Queued task `id` was cancelled: the order that carries it is taken out from wherever it waits, and nothing else (an evade over it goes on,
--- with nothing to go back to).
-function M.drop_task(rec, id)
-  if rec.starter and rec.starter.task == id then rec.starter = nil end
+-- The first job `fn` says yes to is dropped from wherever it waits, and nothing else: an evade over it goes on, with nothing to go back to.
+-- Returns it.
+function M.drop_where(rec, fn)
   local function take_out(job, holder, key)
-    if key == "then_job" then -- (what is done first is done for it)
+    if key == "then_job" then
       holder.then_job = nil
-      return take_out(chain.find(rec, function(j) return j == holder end))
+      -- (A clear's arming is for the clear; the one before a follow or a come was asked for by itself.)
+      return job.kind == "clear" and take_out(chain.find(rec, function(j) return j == holder end))
     end
+    if key == "job" then return M.cancel(rec) end
     M.release(job)
     holder[key] = nil
     local trip = key == "held_order" and rec.job
-    if key == "job" or (trip and trip.auto and trip.auto.held_order) then M.cancel(rec) end
+    if trip and trip.auto and trip.auto.held_order then M.cancel(rec) end
   end
-  local job, holder, key = chain.find(rec, function(j) return j.task == id end)
-  if not job then return end
-  job.task = nil
-  take_out(job, holder, key)
+  local job, holder, key = chain.find(rec, fn)
+  if job then take_out(job, holder, key) end
+  return job
+end
+
+-- Queued task `id` was cancelled: the order that carries it goes.
+function M.drop_task(rec, id)
+  if rec.starter and rec.starter.task == id then rec.starter = nil end
+  M.drop_where(rec, function(job)
+    if job.task ~= id then return false end
+    job.task = nil
+    return true
+  end)
+end
+
+-- Goal `id` was cancelled, paused or changed: its own job goes, and (`steps`) one keep-busy does to get it going.
+function M.drop_goal(rec, id, steps)
+  return M.drop_where(rec, function(job)
+    local auto = job.auto
+    return auto ~= nil and (auto.goal_id == id or (steps == true and auto.for_goal == id))
+  end)
 end
 
 -- Whether something the engineer is at carries queued task `id`.

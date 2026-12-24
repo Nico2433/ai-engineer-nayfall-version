@@ -484,7 +484,7 @@ function M.reset(rec, on)
   goals.keep_busy_changed(rec, on)
   if on then goals.retry_blocked(rec) end
   if on and s.works then M.parts.restore(s.works) end
-  if not on and rec.job and rec.job.auto and rec.job.auto.origin ~= "PLAYER" then jobs.cancel(rec) end
+  if not on then jobs.drop_where(rec, function(job) return job.auto ~= nil and job.auto.origin ~= "PLAYER" end) end
   -- Nothing restarts drills paused for pollution while it's off.
   if not on then pollution.release(rec, function(text) tell(rec, text) end) end
   -- (Off Nauvis the next milestone is chosen afresh, what was given up on and asked for tried again: an

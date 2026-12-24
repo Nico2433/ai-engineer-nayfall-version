@@ -5,13 +5,6 @@ use crate::suites::util::{modj, modl};
 
 /// Rows that are wrong still: each goes with the change that puts it right.
 const KNOWN: &[&str] = &[
-    "'stop following me' while it evades",
-    "keep-busy off while its job waits under an evade",
-    "a goal cancelled while its job waits under an evade",
-    "craft over a job that tells nobody its end: kit",
-    "craft over a job that tells nobody its end: block",
-    "the same mine asked again while it evades",
-    "a come asked while the arming waits under an evade",
     "take all while it is arming",
     "a cut trip for what the kit put away is made later",
     "a cut repair is taken up later",
@@ -179,6 +172,21 @@ row("a goal cancelled while its job waits under an evade", function(rec)
   walk(rec, {goal_id = "g1", origin = "PLAYER", what = "a build", label = "gears"})
   under(rec)
   tools.run(rec.id, "goal", {action = "cancel", id = "g1"})
+  return not has(rec, function(j) return j.auto end) and has(rec, function(j) return j.kind == "evade" end)
+end)
+row("'stop following me' while it arms first", function(rec)
+  local arm = arming(rec)
+  J.start_after(rec, "walk", {x = 1, y = 1})
+  arm.then_job.kind = "follow"
+  pcall(chat.player_says, player(), "stop following me", rec.id)
+  return rec.job == arm and arm.then_job == nil
+end)
+row("a goal paused while the step for it waits under an evade", function(rec)
+  storage.goals[rec.id] = {next = 2, list = {{id = "g1", kind = "automate", item = "iron-gear-wheel", rate = 60, origin = "PLAYER", status = "ACTIVE",
+    surface = s.name, force = f.name, trace = {}, tasks = {}, made = 0, units = {}, samples = {}}}}
+  walk(rec, {for_goal = "g1", origin = "PLAYER", what = "gathering", label = "gears"})
+  under(rec)
+  tools.run(rec.id, "goal", {action = "pause", id = "g1"})
   return not has(rec, function(j) return j.auto end) and has(rec, function(j) return j.kind == "evade" end)
 end)
 for _, whose in ipairs({"kit", "block", "auto"}) do

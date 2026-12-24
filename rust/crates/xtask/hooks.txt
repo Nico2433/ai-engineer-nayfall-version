@@ -53,7 +53,7 @@ production/goals.on_unblocked auto/autopilot
 production/goals.parts_forget events/events_wiring
 production/goals.parts_removed events/events_wiring
 production/goals.parts_restore events/events_wiring
-production/parts.cancel_job events/events_wiring
+production/parts.drop_goal events/events_wiring
 production/parts.fluid_adopt events/events_wiring
 production/parts.fluid_refuses events/events_wiring
 production/parts.fluid_restore events/events_wiring

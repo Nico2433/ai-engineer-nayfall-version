@@ -251,8 +251,7 @@ local function pause(owner, goal, why)
   goal.reason = "PAUSED_BY_OWNER: " .. why .. "; nothing of it is built or fed until the goal is resumed"
   goal.evaluated = nil
   local rec = storage.engineers[owner]
-  local auto = rec and rec.job and rec.job.auto
-  if auto and (auto.goal_id or auto.for_goal) == goal.id then M.cancel_job(rec) end
+  if rec then M.drop_goal(rec, goal.id, true) end
   return by_name
 end
 

@@ -6,6 +6,7 @@ local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
 local copies = require("scripts.core.copy")
 local jobs = require("scripts.job.jobs")
+local chain = require("scripts.core.job_chain")
 local crafts = require("scripts.job.crafts")
 local autopilot = require("scripts.auto.autopilot")
 local goals = require("scripts.production.goals")
@@ -84,9 +85,10 @@ tools.mine = function(rec, args)
   hand_mining_check(rec, args.name, args.count)
   -- The same mine job, asked again while it runs (a crafting_done wake asking for what is already being mined): not
   -- started over, which would drop what it has mined and walked to; it is said to be running.
-  local running = rec.job
-  if running and running.kind == "mine" and not running.auto and not args.targets and not running.targets and running.arg == args.name
-      and running.wanted == (args.count or 10) then
+  local running = not args.targets and chain.find(rec, function(job)
+    return job.kind == "mine" and not job.auto and not job.targets and job.arg == args.name and job.wanted == (args.count or 10)
+  end)
+  if running then
     local item = running.item
     local got = item and (rec.entity.get_item_count(item) - (running.start_count or 0)) or running.mined
     return {already_running = true, started = running.describe, running = running.describe, mined_so_far = got, wanted = running.wanted,

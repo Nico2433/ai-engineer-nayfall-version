@@ -229,7 +229,7 @@ function T.cancel(b, rec)
   end
   b.ghosts = nil
   -- (The building job, not the walk back to the taps.)
-  if rec.job and rec.job.block == b.id and rec.job.kind == "ghosts" then jobs.cancel(rec) end
+  jobs.drop_where(rec, function(job) return job.block == b.id and job.kind == "ghosts" end)
   if not undo then b.phase = "cancelled" return end
   if ordered(rec) then return end
   local walking = approach(b, rec, undo)
