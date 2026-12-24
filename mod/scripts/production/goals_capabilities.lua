@@ -86,10 +86,25 @@ function P.init(M, shared)
   function M.cell_kit(force, electric_machines, rctx, step, has)
     local tiers = step and step.tiers or {}
     if step then step.tiers = tiers end
+    -- (The raw of it on this surface, as goals ask it: what the map gives or is near, or an open recipe out of such things. A map
+    -- with no tree near by still has wood; Vulcanus has none.)
+    local chk, can = rctx and imports.checker(force, rctx.surface, rctx.center, rctx), {}
+    local function from_here(item, depth)
+      if can[item] ~= nil then return can[item] end
+      can[item] = false -- (a ring of recipes gives nothing)
+      local yes = chk.native(item) or reach.makeable(rctx, item)
+      local r = not yes and depth < 6 and handcraft.enabled_for(force, item)
+      if r then
+        yes = true
+        for _, i in ipairs(r.ingredients) do yes = yes and i.type == "item" and from_here(i.name, depth + 1) end
+      end
+      can[item] = yes
+      return yes
+    end
     local function tier(item)
       if not tiers[item] then
         if has and has(item) then tiers[item] = 0
-        elseif handcraft.enabled_for(force, item) then tiers[item] = (not rctx or reach.makeable(rctx, item)) and 0 or 2
+        elseif handcraft.enabled_for(force, item) then tiers[item] = (not rctx or from_here(item, 0)) and 0 or 2
         else
           tiers[item] = 3 -- (no recipe of it that research could open)
           for _, name in ipairs(proto.recipes_making(item)) do
