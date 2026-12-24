@@ -73,7 +73,7 @@ tools.goal = function(rec, args)
     goals.evaluate(rec, goal)
     -- The next step and why it's blocked, not the whole plan (goal status has that): a small local model's
     -- context filled up with the plan and its repeat as tasks.
-    local d = goals.describe(goal)
+    local d = goals.describe(goal, nil, rec)
     local research = 0
     for _, t in ipairs(goal.tasks or {}) do if t.kind == "RESEARCH" and t.status ~= "COMPLETE" then research = research + 1 end end
     d.research_needed = research > 0 and research or nil
@@ -149,7 +149,7 @@ tools.goal = function(rec, args)
   end
   if action ~= "status" then util.stir() end
   if action ~= "status" and rec.job and rec.job.auto and rec.job.auto.goal_id == goal.id then jobs.cancel(rec) end
-  local d = goals.describe(goal, action == "status")
+  local d = goals.describe(goal, action == "status", rec)
   -- (What the engineer is at for this goal now, a wait on its crafting included.)
   if rec.job and rec.job.auto and rec.job.auto.goal_id == goal.id then d.engineer_now = jobs.describe(rec).doing end
   return d
@@ -168,7 +168,7 @@ tools.mine_patch = function(rec, args)
   local goal, existing = outpost.add(rec, {resource = args.resource, rate_s = rate_s, drills = args.drills, asked = true,
     whole = args.whole == true or nil, x = args.x and number_arg(args, "x") or nil, y = args.y and number_arg(args, "y") or nil})
   goals.evaluate(rec, goal)
-  local d = goals.describe(goal)
+  local d = goals.describe(goal, nil, rec)
   d.already_planned = existing or nil
   d.note = goal.status == "BLOCKED" and "It can't be done: tell your owner why, in a sentence."
     or "Started: the engineer plans the field (patch, drills, power or fuel), builds it between your jobs and measures the ore a second delivered; a goal_done event comes with what was built, or goal_blocked with the reason before anything is built. Don't build it yourself."

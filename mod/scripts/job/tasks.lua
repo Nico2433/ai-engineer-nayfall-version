@@ -40,16 +40,16 @@ local function trim(q)
   end
 end
 
--- What a task looks like to the AI and in the chat window.
-local function view(t)
-  return {id = t.id, title = t.title, status = t.status, tool = t.tool, by = t.by,
+-- What a task looks like to the AI and in the chat window. (`on`: one held for the planet it was asked for on, while the engineer isn't there.)
+local function view(t, here)
+  return {id = t.id, title = t.title, status = t.status, tool = t.tool, by = t.by, on = here and t.surface ~= here and t.status == "queued" and t.surface or nil,
     result = t.result, reason = t.reason}
 end
 
 function M.list(id)
-  local q = queue_of(id)
-  local out = {}
-  for _, t in ipairs(q.list) do out[#out + 1] = view(t) end
+  local q, e = queue_of(id), (storage.engineers[id] or {}).entity
+  local out, here = {}, e and e.valid and e.surface.name or nil
+  for _, t in ipairs(q.list) do out[#out + 1] = view(t, here) end
   return {paused = q.paused or nil, tasks = #out > 0 and out or nil}
 end
 
