@@ -46,22 +46,29 @@ fn problems(sizes: &BTreeMap<String, usize>, list: &BTreeMap<String, usize>) -> 
     bad
 }
 
-pub fn check() -> R<()> {
-    println!("==> file sizes");
-    let repo = root();
+/// The tree's Rust and Lua files: tracked, and new ones not ignored.
+pub(crate) fn sources(repo: &std::path::Path) -> R<Vec<String>> {
     let out = std::process::Command::new("git")
         .args(["ls-files", "-co", "--exclude-standard", "*.rs", "*.lua"])
-        .current_dir(&repo)
+        .current_dir(repo)
         .output()
         .map_err(|e| format!("git ls-files: {e}"))?;
     if !out.status.success() {
         return Err(format!("git ls-files failed ({})", out.status));
     }
+    let listed = String::from_utf8_lossy(&out.stdout);
+    Ok(listed.lines().map(String::from).collect())
+}
+
+pub fn check() -> R<()> {
+    println!("==> file sizes");
+    let repo = root();
+    let paths = sources(&repo)?;
     // (A file removed and not yet staged is still listed.)
-    let sizes: BTreeMap<String, usize> = String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|p| Some((p.to_string(), std::fs::read(repo.join(p)).ok()?)))
-        .map(|(p, bytes)| (p, bytes.iter().filter(|&&b| b == b'\n').count()))
+    let sizes: BTreeMap<String, usize> = paths
+        .into_iter()
+        .filter_map(|p| Some((std::fs::read(repo.join(&p)).ok()?, p)))
+        .map(|(bytes, p)| (p, bytes.iter().filter(|&&b| b == b'\n').count()))
         .collect();
     let text = std::fs::read_to_string(repo.join(LIST)).map_err(|e| format!("{LIST}: {e}"))?;
     let bad = problems(&sizes, &listed(&text)?);

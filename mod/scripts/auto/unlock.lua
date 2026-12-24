@@ -127,32 +127,16 @@ local function build_site(rec, name, helpers)
     return p and {x = p.x, y = p.y, dir = 0}
   end
   local center = helpers.search_center(rec)
-  local fluids, seen = {}, {}
-  for _, t in pairs(prototypes.tile) do
-    if t.fluid and not seen[t.fluid.name] then seen[t.fluid.name] = true; fluids[#fluids + 1] = t.fluid.name end
-  end
-  table.sort(fluids)
   local state = helpers.state(rec)
   local L = state.shore_search
   if not (L and L.name == name and L.surface == e.surface.name) then
-    L = {name = name, surface = e.surface.name, i = 1, spots = {}}
+    L = {name = name, surface = e.surface.name}
     state.shore_search = L
   end
-  while L.i <= #fluids do
-    local found = fluid_line.pump_step(L, "search", e.surface, e.force,
-      {pump = name, fluid = fluids[L.i], home = center, avoid = claims.keep_out(rec)})
-    if not found then return nil, true end
-    for _, sp in ipairs(found) do L.spots[#L.spots + 1] = sp end
-    L.i = L.i + 1
-  end
+  -- (What it keeps off is read once, as the search begins.)
+  local spots = fluid_line.pump_step(L, "search", e.surface, e.force, {pump = name, home = center, avoid = not L.search and claims.keep_out(rec) or nil})
+  if not spots then return nil, true end
   state.shore_search = nil
-  local spots = L.spots
-  table.sort(spots, function(a, b)
-    if a.d ~= b.d then return a.d < b.d end
-    if a.position.x ~= b.position.x then return a.position.x < b.position.x end
-    if a.position.y ~= b.position.y then return a.position.y < b.position.y end
-    return a.direction < b.direction
-  end)
   for _, sp in ipairs(spots) do
     local p = snapped(proto, sp.position, sp.direction)
     if util.can_build(e.surface, e.force, name, p, sp.direction) then return {x = p.x, y = p.y, dir = sp.direction} end

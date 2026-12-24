@@ -247,6 +247,9 @@ async fn two_owners(server: &Server) -> R<()> {
         }
     }
     check!("multi/two-take", done, "both takes end");
+    // (Two seconds more with neither at work: what they were sent for isn't spent on armor of their own.)
+    ml(server, "game.ticks_to_run = 120 rcon.print('ok')").await?;
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
     check_eq!(
         "multi/two-take",
         same,
@@ -258,7 +261,7 @@ async fn two_owners(server: &Server) -> R<()> {
         mj(server, "local n, least = 0, 99 for _, m in ipairs(game.surfaces[1].find_entities_filtered{name = 'stone-furnace', area = {{98, 118}, {121, 122}}}) do local c = m.get_output_inventory().get_item_count('iron-plate') n, least = n + c, math.min(least, c) end game.tick_paused = false \
             rcon.print(helpers.table_to_json({a = storage.engineers[11].entity.get_item_count('iron-plate'), b = storage.engineers[21].entity.get_item_count('iron-plate'), left = n, least = least >= 1}))").await?,
         json!({"a": 60, "b": 60, "left": 80, "least": true}),
-        "each its own sixty, one left in every furnace"
+        "each its own sixty still, one left in every furnace"
     );
     Ok(())
 }
