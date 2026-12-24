@@ -5,7 +5,7 @@
 use super::*;
 
 /// Nothing but the engineer, at the middle, with `gear`; then one goal holding `box` (`left, top, right, bottom`).
-async fn stage(server: &Server, gear: &str, claim: [i32; 4]) -> R<()> {
+pub(super) async fn cleared(server: &Server, gear: &str, claim: [i32; 4]) -> R<()> {
     let [l, t, r, b] = claim;
     let goal = "storage.goals={[0]={next=101,list={{id='g100',item='iron-gear-wheel',status='ACTIVE',surface=s.name,origin='PLAYER',trace={},tasks={}, \
                 hung={boxes={{left_top={x=L,y=T},right_bottom={x=R,y=B}}}}}}}} mod('goals').touch(storage.goals[0].list[1],0)"
@@ -61,7 +61,7 @@ async fn fortify_here(server: &Server, feed: &mut Feed) -> R<Value> {
 pub(super) async fn ground(server: &Server, feed: &mut Feed) -> R<()> {
     // The goal's ground is the east side of the ring.
     let east = [4, -20, 24, 20];
-    stage(server, RING, east).await?;
+    cleared(server, RING, east).await?;
     let started = fortify_here(server, feed).await?;
     let turrets = standing(server, "'ammo-turret'", east).await?;
     let walls = standing(server, "{'wall','gate'}", east).await?;
@@ -73,7 +73,7 @@ pub(super) async fn ground(server: &Server, feed: &mut Feed) -> R<()> {
 
     // The goal's ground is everything round: the turrets still go up, and it says where.
     let all = [-40, -40, 40, 40];
-    stage(server, RING, all).await?;
+    cleared(server, RING, all).await?;
     let started = fortify_here(server, feed).await?;
     let turrets = standing(server, "'ammo-turret'", all).await?;
     check!(
@@ -87,7 +87,7 @@ pub(super) async fn ground(server: &Server, feed: &mut Feed) -> R<()> {
 
     // Turrets dropped in a fight and left there: off the goal's ground; all claimed, dropped all the same.
     for (claim, want) in [([1, -20, 20, 20], 0), (all, 2)] {
-        stage(server, "{'gun-turret',2},{'firearm-magazine',40}", claim).await?;
+        cleared(server, "{'gun-turret',2},{'firearm-magazine',40}", claim).await?;
         server
             .mod_lua("local r=storage.engineers[0] rcon.print(mod('defense').h.drop_turrets(r,{x=10,y=0}))")
             .await?;
@@ -102,7 +102,7 @@ pub(super) async fn ground(server: &Server, feed: &mut Feed) -> R<()> {
 
     // A siege's walls stay after it: none on the goal's ground.
     let ahead = [3, -1, 7, 6];
-    stage(
+    cleared(
         server,
         "{'gun-turret',1},{'stone-wall',20},{'firearm-magazine',20}",
         ahead,
@@ -123,7 +123,7 @@ pub(super) async fn ground(server: &Server, feed: &mut Feed) -> R<()> {
     );
     // A fortified gun asked for where a goal is planned goes up beside it.
     let under = [8, -3, 14, 3];
-    stage(server, "{'artillery-turret',1}", under).await?;
+    cleared(server, "{'artillery-turret',1}", under).await?;
     let done = feed.count("job_done") + feed.count("job_failed");
     tool(feed, "fortify", json!({"x": 10, "y": 0, "artillery": true})).await?;
     feed.until(server, "the gun up", 240.0, |f| {
@@ -137,7 +137,7 @@ pub(super) async fn ground(server: &Server, feed: &mut Feed) -> R<()> {
         (0, 1),
         "the gun (on the goal's ground, in all)"
     );
-    stage(server, "", [0, 0, 0, 0]).await?;
+    cleared(server, "", [0, 0, 0, 0]).await?;
     server.mod_lua("storage.goals={} rcon.print(1)").await?;
     Ok(())
 }

@@ -34,6 +34,7 @@ mod kitchests;
 mod layout;
 mod natives;
 mod perf;
+mod powered;
 mod reach;
 mod remote;
 mod sally;
@@ -64,6 +65,7 @@ use kitchests::*;
 use layout::*;
 use natives::*;
 use perf::*;
+use powered::*;
 use reach::*;
 use remote::*;
 use sally::*;
@@ -507,6 +509,9 @@ async fn body(server: &Server) -> R<()> {
     }
     if wanted("fortify") || wanted("biters") || wanted("upkeep") {
         fortify(server, &mut feed).await?;
+    }
+    if wanted("powered") {
+        powered(server, &mut feed).await?;
     }
     if wanted("counters") {
         counters(server, &mut feed).await?;

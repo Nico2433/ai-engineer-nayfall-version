@@ -544,6 +544,12 @@ function M.available(force, entity_type, held_of)
   end
   return false
 end
+-- The entity an item places when fortify can put it up and have it fire (an ammo or electric turret; no fluid is piped to one), else nil.
+function M.fortify_turret(item)
+  local ip = prototypes.item[item]
+  local placed = ip and ip.place_result
+  if placed and (placed.type == "ammo-turret" or placed.type == "electric-turret") then return placed end
+end
 -- The electric turret items (lasers, tesla), sorted.
 function M.electric_turret_items()
   local out = {}
