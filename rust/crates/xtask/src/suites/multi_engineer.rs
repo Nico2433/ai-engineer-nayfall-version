@@ -313,7 +313,26 @@ async fn same_spot(server: &Server) -> R<()> {
     check_eq!(C, box_.trim(), "2x1 1x2 2x1 1x2", "a planned part's box");
     one_opening(server).await?;
     guard_first(server).await?;
-    coal_first(server).await
+    coal_first(server).await?;
+    own_lists(server).await
+}
+
+/// What a plan stores is the goal's own. The list of an item's recipes comes from the loaded graph's cache: two goals holding that
+/// one table share it on the server that planned them and not on a joiner's, which planned neither from the same cache.
+async fn own_lists(server: &Server) -> R<()> {
+    let r = mj(
+        server,
+        "local a, b = run(11, 'goal', {item = 'solid-fuel', per_minute = 1}), run(12, 'goal', {item = 'solid-fuel', per_minute = 1}) \
+         local function of(id) for _, g in ipairs(storage.goals[id].list) do if g.item == 'solid-fuel' then return g.alternatives end end end \
+         local x, y = of(11), of(12) rcon.print(helpers.table_to_json({a = a, b = b, n = x and y and #x or 0, shared = x ~= nil and rawequal(x, y)}))",
+    )
+    .await?;
+    check!(
+        "multi/own-lists",
+        num(&r["n"]) > 1.0 && r["shared"] == false,
+        "two goals for one item each hold their own list of its recipes: {r}"
+    );
+    Ok(())
 }
 
 /// The drill and furnace pairs of the opening are counted together by engineers in keep-busy mode at one base.
