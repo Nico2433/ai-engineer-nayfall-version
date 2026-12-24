@@ -49,6 +49,7 @@ goal_kinds.add("farm", {
   end,
   holds = function() return true end,
   decide = M.decide,
+  again = function(rec, goal, goals) return goals.blocked_by(goal, "NO_SEED") and not M.farm_dead(rec, goal) end,
   measure = M.evaluate,
   -- (Planted by its tower; its seeds either come back from the plant or run out.)
   view = function(goal, d)
