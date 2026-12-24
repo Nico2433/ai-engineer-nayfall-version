@@ -9,6 +9,8 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: the engineer no longer waits for good for plates to smelt when nothing is making them any more.
+    - Fix: a stone drill that couldn't be planned yet is planned later, not given up.
     - Fix: the engineer no longer goes out to fetch what only another planet's ruins give, such as copper cable; it makes it.
     - Fix: feeding machines no longer plans to put in parts that the crafting for another machine has just used up.
     - Fix: in keep-busy mode, a goal's job that keeps failing is left for a while, also when the goal's other jobs go through.

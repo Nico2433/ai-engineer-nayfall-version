@@ -225,14 +225,17 @@ function P.recurring_outlet(rec, w, item)
   -- (A patch the starter's drill mines: Lignumis's gold-patch is deep, minable only with a fluid, and `build` takes an ore's name for
   -- its resource, which "gold-ore" isn't: it failed every ten seconds, feeding never went on.)
   if due and not s.outlet_planning and M.ore_patch_near(rec, item) and jobs.from_patch(item, rec) and unlocked(e.force, {DRILL, CHEST}) then
-    local action = util.during(s, "outlet_planning", true, build, rec, w, {kind = "chest", ore = item, target = 1, label = item .. " drill and chest"})
+    local action, _, cannot = util.during(s, "outlet_planning", true, build, rec, w,
+      {kind = "chest", ore = item, target = 1, label = item .. " drill and chest"})
     if action then
       action.describe = "recurring " .. item .. " by hand: " .. action.describe
       return action
     end
-    -- (Nothing could be planned: not tried again until another hand-mine finished.)
-    s.outlet_fails = s.outlet_fails or {}
-    s.outlet_fails[item] = s.hand_mined[item]
+    -- (Can't be planned: not tried again until another hand-mine finished. "Not yet", still looking or gathering, is asked again.)
+    if cannot then
+      s.outlet_fails = s.outlet_fails or {}
+      s.outlet_fails[item] = s.hand_mined[item]
+    end
   end
   return nil
 end
