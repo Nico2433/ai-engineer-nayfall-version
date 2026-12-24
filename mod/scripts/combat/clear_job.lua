@@ -57,6 +57,7 @@ local away = clear_walk.away
 local finish = clear_walk.finish
 local loose = clear_walk.loose
 local next_stage = clear_walk.next_stage
+local walk = clear_walk.walk
 local stages = clear_walk.stages
 
 -- In a car or tank: driven (the drive job's own steering) until it is nearly in range, then it fights without stopping.
@@ -215,6 +216,20 @@ function stages.leave(rec, job)
   if v.get_driver() == e then engineer.leave_vehicle(rec) end
   if job.leave_why then return finish(job, job.leave_why, rec) end
   next_stage(job, "pick")
+end
+-- A sally's way there: walked (the hunt itself finds no path) until what bites is near, then hunted.
+function stages.sally_go(rec, job)
+  local units = loose(rec.entity, job.hunt_from, HUNT_RADIUS)
+  local near
+  for _, u in ipairs(units) do near = near or util.distance(rec.entity.position, u.position) <= 20 end
+  local there, why = false, nil
+  if not near and #units > 0 then there, why = walk(rec, job, job.hunt_from, false, false, 12, true) end
+  if why then return finish(job, why, rec) end
+  if near or there or #units == 0 then
+    job.current, job.since = nil, game.tick
+    engineer.halt(rec)
+    next_stage(job, "hunt")
+  end
 end
 -- After the last nest: what is left of it runs loose and would found a new one, so the job isn't done until the units are dead. A
 -- survivor that runs into another nest is followed there only when the same estimate says that nest can be beaten.
@@ -415,6 +430,9 @@ end
 -- gun, else nil. Not offered with a nest inside the hunt's radius: `clear` would go for the nest.)
 local HUNT_CALL_RADIUS = 30
 defense.hunt_note = function(rec, entity)
+  if defense.sally and defense.sally.coming(entity) then
+    return "I go and hunt them myself (job_done says how it went, then I go back to what I was doing). Fortify only if more keep coming."
+  end
   local e, at = rec.entity, entity.position
   if e.vehicle or enemies.any_near(e.surface, e.force, at, HUNT_CALL_RADIUS, enemies.BASE_TYPES) then return nil end
   local units = roamers(e, at, HUNT_CALL_RADIUS)
@@ -533,9 +551,7 @@ function M.tool(rec, args)
         geometry.short_text(center) .. "." .. other)
     end
     defense.arm_up(rec, {held_only = true})
-    local job = {groups = {}, all = {}, total = 0, spawners = 0, stage = "hunt", methods = {["on foot"] = true}, placed = 0, recovered = 0,
-      lost = 0, ammo_used = 0, flares = 0, since = game.tick, hunt_from = center,
-      describe = "hunting " .. #units .. " enemy units near " .. serpent.line(util.pos(center))}
+    local job = clear_walk.hunt_job(center, #units)
     local started = jobs.start(rec, "clear", job)
     started.units = #units
     started.automation = "I hunt them with my own gun, kiting; job_done says how many are left."

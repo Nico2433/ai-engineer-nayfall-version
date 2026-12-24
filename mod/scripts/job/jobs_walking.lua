@@ -162,7 +162,7 @@ local function step_walk(rec, walk, job)
   end
   if not walk.path then
     e.walking_state = {walking = false}
-    if not walk.request and game.tick >= (walk.retry_at or 0) and not (job and wait_for_robots(rec, job, walk.target)) then request_path(rec, walk) end
+    if not walk.request and game.tick >= (walk.retry_at or 0) and not (job and not job.urgent and wait_for_robots(rec, job, walk.target)) then request_path(rec, walk) end
     return nil
   end
   local waypoint = walk.path[walk.index]

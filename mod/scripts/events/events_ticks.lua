@@ -37,6 +37,7 @@ local function keep_busy() -- (the corpse first, then the task queue, then keep-
   corpse.tick()
   tasks.tick()
   autopilot.tick()
+  defense.sally.tick()
 end
 local function upkeep()
   defense.tick()

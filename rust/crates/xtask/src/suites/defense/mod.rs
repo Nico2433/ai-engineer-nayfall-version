@@ -33,6 +33,7 @@ mod layout;
 mod natives;
 mod perf;
 mod remote;
+mod sally;
 mod siege;
 mod targets;
 mod vehammo;
@@ -58,6 +59,7 @@ use layout::*;
 use natives::*;
 use perf::*;
 use remote::*;
+use sally::*;
 use siege::*;
 use targets::*;
 use vehammo::*;
@@ -513,6 +515,9 @@ async fn body(server: &Server) -> R<()> {
     }
     if wanted("spiderleft") {
         spider_left(server).await?;
+    }
+    if wanted("sally") {
+        sally(server, &mut feed).await?;
     }
     if wanted("loadedonce") {
         loaded_once(server).await?;
