@@ -109,6 +109,7 @@ pub const SUITES: &[Suite] = &[
     s("block-check", "the owner's Krastorio 2 mods"),
     s("improve", "the owner's Krastorio 2 mods"),
     s("travel", "Space Age"),
+    s("plan-all", "FACTORIO_MODS=<folder>, PLANET"),
     s("two-planets", "ONLY=a,b"),
     s("vehicle-seat", ""),
     s("spider-group", ""),
