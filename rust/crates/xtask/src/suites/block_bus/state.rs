@@ -10,7 +10,7 @@ use crate::suites::ports;
 use crate::{R, check};
 use serde_json::{Value, json};
 
-pub(super) const NAMES: [&str; 10] = [
+pub(super) const NAMES: [&str; 13] = [
     "another bus and a removed engineer",
     "a tap that fails",
     "a tap that raises",
@@ -21,6 +21,9 @@ pub(super) const NAMES: [&str; 10] = [
     "parts awaited",
     "stands in for a blocked one",
     "a finished block's parts",
+    "taps destroyed",
+    "a tap taken out",
+    "a part not to be had",
 ];
 
 /// Each of them in a world of its own, those `only` picks.
@@ -40,6 +43,9 @@ pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
                     "parts awaited" => awaited(server).await,
                     "stands in for a blocked one" => blocked_one(server).await,
                     "a finished block's parts" => finished_parts(server).await,
+                    "taps destroyed" => taps_died(server).await,
+                    "a tap taken out" => tap_taken(server).await,
+                    "a part not to be had" => not_to_be_had(server).await,
                     _ => forgotten(server).await,
                 },
             )
@@ -360,6 +366,110 @@ async fn finished_parts(server: &Server) -> R<()> {
             async || Ok((modj(server, state).await?["taken"] == json!(true)).then_some(())),
         )
         .await?;
+    Ok(())
+}
+
+/// A block built and done, with `storage.tap` naming what its taps left on the bus: the splitter and an underground.
+async fn tapped(server: &Server) -> R<()> {
+    stage(server).await?;
+    let (x, y) = mark(&CASES[0]);
+    let added = goal(server, json!({"item": CASES[0].goal, "x": x, "y": y})).await?;
+    remember(server, &added["id"]).await?;
+    wait(server, "done", |s| s["phase"] == json!("done")).await?;
+    modj(server, "local b = mod('block_build').get(storage.block) storage.tap = {} \
+        for _, s in ipairs(b.undo) do local x = s.op == 'replace' and s.old or s if s.op ~= 'place' then \
+          local e = game.surfaces[1].find_entity(x.name, x.position or s.position) \
+          if e and e.type == 'splitter' then storage.tap.splitter = storage.tap.splitter or {name = e.name, position = e.position, priority = e.splitter_output_priority} \
+          elseif e and e.type == 'underground-belt' then storage.tap.under = storage.tap.under or {name = e.name, position = e.position} end end end \
+        assert(storage.tap.splitter and storage.tap.under, 'the taps have a splitter and a dive') rcon.print('{}')").await?;
+    Ok(())
+}
+
+/// What stands where the taps' splitter and underground were.
+const TAP: &str = "local function at(t) return game.surfaces[1].find_entity(t.name, t.position) end local s, u = at(storage.tap.splitter), at(storage.tap.under) \
+    local g = mod('goals').get(storage.who, mod('block_build').get(storage.block).goal_id) \
+    rcon.print(helpers.table_to_json({splitter = s ~= nil, priority = s and s.splitter_output_priority == storage.tap.splitter.priority or false, \
+    under = u ~= nil and u.underground_belt_neighbour ~= nil, status = g and g.status, id = g and g.id}))";
+
+/// Taps that biters destroy are built again, before anything of the block: the player's line stands cut meanwhile.
+async fn taps_died(server: &Server) -> R<()> {
+    tapped(server).await?;
+    modj(server, "local jobs = mod('jobs') local start = jobs.start storage.built = {} jobs.start = function(rec, kind, args, ...) if kind == 'ghosts' then local n = {} \
+          for _, g in ipairs(args.only) do n[g.ghost_type] = true end storage.built[#storage.built + 1] = n end return start(rec, kind, args, ...) end \
+        local b = mod('block_build').get(storage.block) local function die(t) game.surfaces[1].find_entity(t.name, t.position).die() end die(storage.tap.splitter) die(storage.tap.under) \
+        for _, t in ipairs(b.todo) do if t.recipe then storage.machine = t die(t) break end end rcon.print('{}')").await?;
+    server
+        .until("the taps and the machine to be built again", 120.0, async || {
+            let got = modj(server, TAP).await?;
+            let machine = modj(server, "local t = storage.machine rcon.print(helpers.table_to_json({there = game.surfaces[1].find_entity(t.name, t.position) ~= nil}))").await?;
+            Ok((got["under"] == json!(true) && got["splitter"] == json!(true) && got["priority"] == json!(true) && machine["there"] == json!(true)).then_some(()))
+        })
+        .await?;
+    let first = modj(
+        server,
+        "rcon.print(helpers.table_to_json(storage.built[1]))",
+    )
+    .await?;
+    check!(
+        T,
+        first == json!({"splitter": true, "underground-belt": true}),
+        "the taps first: {first}"
+    );
+    Ok(())
+}
+
+/// Taps a player takes out stay out, the block says which line it lost, and cancelling it puts nothing in the player's hole.
+async fn tap_taken(server: &Server) -> R<()> {
+    tapped(server).await?;
+    modj(server, "storage.notes = {} local gui = mod('gui') local note = gui.note gui.note = function(id, text, ...) storage.notes[#storage.notes + 1] = text return note(id, text, ...) end \
+        local e = game.surfaces[1].find_entity(storage.tap.splitter.name, storage.tap.splitter.position) mod('parts').taken(e.unit_number) e.destroy() rcon.print('{}')").await?;
+    later(server, 3600).await?;
+    let got = modj(server, TAP).await?;
+    check!(
+        T,
+        got["splitter"] == json!(false) && got["status"] == json!("COMPLETE"),
+        "stays out, the goal goes on: {got}"
+    );
+    let told = modj(server, "local n = {} for _, t in ipairs(storage.notes) do if t:find('line no longer') then n[#n + 1] = t end end rcon.print(helpers.table_to_json({n = #n, text = n[1]}))").await?;
+    check!(T, told["n"] == json!(1), "which line, said once: {told}");
+    goal(server, json!({"action": "cancel", "id": got["id"]})).await?;
+    wait(server, "cancelled", |s| s["phase"] == json!("cancelled")).await?;
+    let hole = modj(server, "local p = storage.tap.splitter.position local n = game.surfaces[1].count_entities_filtered{area = {{p.x - 0.4, p.y - 0.9}, {p.x + 0.4, p.y + 0.9}}, type = {'transport-belt', 'splitter', 'underground-belt'}} \
+        rcon.print(helpers.table_to_json({n = n}))").await?;
+    check!(
+        T,
+        hole["n"] == json!(0),
+        "nothing put where they took it: {hole}"
+    );
+    Ok(())
+}
+
+/// A destroyed part that can't be had anywhere: after a few tries it is said, once, however long it goes on.
+async fn not_to_be_had(server: &Server) -> R<()> {
+    stage(server).await?;
+    let (x, y) = mark(&CASES[0]);
+    let added = goal(server, json!({"item": CASES[0].goal, "x": x, "y": y})).await?;
+    remember(server, &added["id"]).await?;
+    wait(server, "done", |s| s["phase"] == json!("done")).await?;
+    modj(server, "storage.notes = {} local gui = mod('gui') local note = gui.note gui.note = function(id, text, ...) storage.notes[#storage.notes + 1] = text return note(id, text, ...) end \
+        local b = mod('block_build').get(storage.block) for _, t in ipairs(b.todo) do if t.recipe then storage.machine = t break end end local t = storage.machine \
+        game.forces.player.recipes[t.name].enabled = false storage.engineers[storage.who].entity.remove_item{name = t.name, count = 1000} \
+        game.surfaces[1].find_entity(t.name, t.position).die() rcon.print('{}')").await?;
+    let said = "local n = {} for _, t in ipairs(storage.notes) do if t:find(\"aren't built again\") then n[#n + 1] = t end end local t = storage.machine \
+        rcon.print(helpers.table_to_json({n = #n, text = n[1], there = game.surfaces[1].find_entity(t.name, t.position) ~= nil}))";
+    server
+        .until("it to be said", 120.0, async || {
+            Ok((modj(server, said).await?["n"] == json!(1)).then_some(()))
+        })
+        .await?;
+    later(server, 45000).await?;
+    let got = modj(server, said).await?;
+    check!(
+        T,
+        got["n"] == json!(1) && got["there"] == json!(false),
+        "said once: {got}"
+    );
+    println!("  {}", got["text"]);
     Ok(())
 }
 
