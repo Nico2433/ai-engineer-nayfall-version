@@ -62,13 +62,24 @@ local function usable_rounds(list)
   return rounds
 end
 -- The loaded gun of a vehicle that takes the group soonest without wrecking it: {vehicle, range, ammo, gun}, or nil and why not.
--- `shared`: one of several (fleet_guns), which judges rounds and damage for all of them together.
+-- `shared`: one of several (fleet_guns), which judges rounds and damage for all of them together: a table for what the group comes
+-- to, worked out once for all of them.
 -- `fighting`: already in it (a vehicle with the group half dead is not judged for wrecking again, only for what it can still fire).
 local function vehicle_gun(rec, group, v, fighting, load, shared)
   local e = rec.entity
   local inv = containers.ammo_of(v)
   local guns = gunproto.guns(v.prototype)
   local best, why = nil, "the " .. route.name(v) .. " has no ammo"
+  local known = shared or {}
+  local function met()
+    known.all = known.all or foes(e, group)
+    return known.all
+  end
+  local function met_at_the_edge(range, min)
+    local key = range .. " " .. (min or 0)
+    known[key] = known[key] or foes(e, clear_edge.worst_edge(group, range, min))
+    return known[key]
+  end
   if not (guns and next(guns)) then return nil, "the " .. route.name(v) .. " has no weapons" end
   for i = 1, inv and guns and #inv or 0 do
     local gun, slot = guns[i], held_in(inv, i, load)
@@ -79,17 +90,17 @@ local function vehicle_gun(rec, group, v, fighting, load, shared)
       local range = arms.range_with(ap, slot.name)
       local stats = threat.shot_stats(e.force, ap, slot.name)
       local rate, mult = stats.rate, stats.mult
-      local seconds, incoming = fight(foes(e, group), slot.name, rate, mult, threat.resistances(v.prototype))
+      local seconds, incoming = fight(met(), slot.name, rate, mult, threat.resistances(v.prototype))
       if seconds then
         -- (It works the group from the outside in: only the spawners' units and the worms that cover the worst edge position reach it.)
-        local _, edge = fight(foes(e, clear_edge.worst_edge(group, range, ap.min_range)), slot.name, rate, mult, threat.resistances(v.prototype))
+        local _, edge = fight(met_at_the_edge(range, ap.min_range), slot.name, rate, mult, threat.resistances(v.prototype))
         incoming = edge or incoming
       end
       if not seconds then why = incoming .. " resists " .. slot.name
       elseif not fighting and incoming * seconds / 2 > v.health * TUNE.wreck_limit then
         -- (Who loses and why, with the numbers: read as "their rockets wreck it", the model changed the ammo and the vehicle and asked four times.)
         local units, worms, worm_name = 0, 0, "worms"
-        for _, f in ipairs(foes(e, group)) do
+        for _, f in ipairs(met()) do
           if f.proto.type == "turret" then worms = worms + f.n; worm_name = f.proto.name:gsub("%-turret$", "") .. "s"
           elseif f.proto.type ~= "unit-spawner" then units = units + f.n end
         end
@@ -129,7 +140,7 @@ end
 -- covers. (What it costs them is clear_fleet.lua's, from where they stand.)
 local function fleet_guns(rec, group, members)
   local e = rec.entity
-  local usable, dropped, ammo = {}, {}, {}
+  local usable, dropped, ammo, shared = {}, {}, {}, {}
   local speed, covered, range, min, rate, health = 0, 0, nil, 0, nil, nil
   for _, m in ipairs(members) do
     local v = m.vehicle
@@ -145,7 +156,7 @@ local function fleet_guns(rec, group, members)
       end
     end
     local plan
-    if not why then plan, why = vehicle_gun(rec, group, v, true, load, true) end
+    if not why then plan, why = vehicle_gun(rec, group, v, true, load, shared) end
     if plan then
       m.blast = blast
       usable[#usable + 1], ammo[#ammo + 1] = m, plan.ammo

@@ -197,7 +197,7 @@ async fn logged(server: &Server) -> R<()> {
         rec.auto, rec.job, storage.goals = nil, nil, {}
         -- The walk out of a storm.
         local storm = mod('combat.storm')
-        with(storm, "night", function() return true end, function()
+        with(storm, "strikes", function() return true end, function()
           with(storm, "covered", function() return false end, function()
             with(storm, "rod_items", function() return {} end, function()
               with(jobs.kinds.walk, "tick", boom("a storm"), function()
