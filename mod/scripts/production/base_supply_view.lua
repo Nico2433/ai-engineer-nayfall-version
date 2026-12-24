@@ -249,7 +249,7 @@ function M.find(rec, item, quality, need, skip)
   end
   local gone = {}
   for _ = 1, VERIFY do
-    -- (Per tier, 1 machines and chests, 2 belt tiles: index, what's past the floor, whether it covers the need.)
+    -- (Per tier, 1 machines, chests and drills in a ring, 2 belt tiles: index, what's past the floor, whether it covers the need.)
     local i1, a1, c1, i2, a2, c2
     for _, i in ipairs(list) do
       local entry = es[i]
@@ -260,7 +260,7 @@ function M.find(rec, item, quality, need, skip)
         local unit = entry.unit
         if avail > 0 and ds[i] <= r2 and not (skip and skip[unit]) and not gone[unit] then
           local covers = avail >= need
-          local belt = kind == "belt"
+          local belt = kind == "belt" or kind == "line"
           local j, ja, jc
           if belt then j, ja, jc = i2, a2, c2 else j, ja, jc = i1, a1, c1 end
           local better

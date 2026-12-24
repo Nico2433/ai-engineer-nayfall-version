@@ -533,7 +533,9 @@ function P.from_base(rec, list, raw)
       if scanning then return nil, "looking through the base for " .. order[1][1] end
       if src then
         -- (`all`: the whole of it, for one that goes round several sources in one errand.)
-        return {kind = "supply", args = {item = want[1], count = math.min(want[2], src.avail), trips = 1, all = want[2]},
+        -- (A line's few coal a stop: along the belt in one go.)
+        local along = src.kind == "line"
+        return {kind = "supply", args = {item = want[1], count = along and want[2] or math.min(want[2], src.avail), trips = not along and 1 or nil, all = want[2]},
           describe = "taking " .. want[1] .. " from the base"}
       end
     end

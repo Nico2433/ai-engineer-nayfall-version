@@ -1,5 +1,6 @@
 //! Before the engineer digs or fells anything by hand it asks the force's stock on the whole surface: a fed chest of wood a
 //! hundred tiles off is used instead of the trees beside it, a stock at a time; with the force's production off the trees are.
+mod coal;
 mod ingredients;
 mod named;
 mod ore;
@@ -328,6 +329,7 @@ async fn body(server: &Server) -> R<()> {
     named::cases(server).await?;
     walks::cases(server).await?;
     working::cases(server).await?;
+    coal::cases(server).await?;
     if space_age() {
         quality::cases(server).await?;
     } else {

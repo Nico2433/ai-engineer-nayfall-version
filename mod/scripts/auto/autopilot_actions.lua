@@ -49,7 +49,8 @@ local function from_stock(rec, name, count)
   if src == "scanning" then return nil, "looking through the base for " .. name end
   if told and base_supply.tell_due(rec, name) then tell(rec, told) end
   if not src then return nil end
-  return {kind = "supply", args = {item = name, count = math.min(src.avail, src.tier == 4 and src.avail or count), trips = 1,
+  local along = src.kind == "line" -- (a few at a stop: along the belt in one go)
+  return {kind = "supply", args = {item = name, count = along and count or math.min(src.avail, src.tier == 4 and src.avail or count), trips = not along and 1 or nil,
     from = src.tier == 4 and {x = src.x, y = src.y, unit = src.unit} or nil}, describe = "taking " .. name .. " from the base"}
 end
 
