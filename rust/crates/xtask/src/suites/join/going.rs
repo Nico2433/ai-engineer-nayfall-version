@@ -35,7 +35,7 @@ const SAMPLE: &str = concat!(
     "local car = s.find_entities_filtered{name = 'car', area = {{-40, 180}, {460, 220}}}[1] o.drive = {job = job(32), x = car and car.position.x or 0} ",
     "local function there(filter) filter.area = {{-40, -270}, {40, -160}} return s.count_entities_filtered(filter) end ",
     "o.clear = {job = job(33), nests = there{type = 'unit-spawner'}, turrets = there{name = 'gun-turret'}} ",
-    "o.replace = {pending = mod('memory').replacing(storage.engineers[34]) ~= nil, job = job(34), x = x(34)} ",
+    "o.replace = {pending = mod('memory').replacing(storage.engineers[34]) ~= nil, job = job(34), x = x(34), begun = (storage.engineers[34].job or {}).begun or 0} ",
     "for _, p in pairs(game.forces.player.platforms) do o.trip = {job = job(35), flying = p.space_connection ~= nil, way = p.distance or 0} end ",
     "return o end ",
 );
@@ -81,8 +81,9 @@ fn stopped(before: &Value, after: &Value) -> Vec<String> {
     );
     must(
         after["replace"]["pending"] == false
-            || n(&after["replace"]["x"]) < n(&before["replace"]["x"]) - 10.0,
-        "replacing: no car and no nearer the chest with its parts",
+            || (after["replace"]["begun"] == before["replace"]["begun"]
+                && n(&after["replace"]["x"]) < n(&before["replace"]["x"]) - 10.0),
+        "replacing: no car, and the job fetching its parts didn't go on",
     );
     if space_age() {
         must(
