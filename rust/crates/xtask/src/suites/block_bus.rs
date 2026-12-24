@@ -3,6 +3,8 @@
 //! lines, groups of four, and one bus with both. Each is a world of its own: lines fed by loaders, plates counted from
 //! furnaces far to one side, one engineer who builds the block by hand. Measured: the science that reaches the chests, the
 //! side it stands on, and every line still carrying to its end.
+mod taps;
+
 use super::block_build::{ITEMS, goal, remember, wait};
 use super::block_world::{drawing, spec_lua};
 use super::util::{list, modj};
@@ -261,52 +263,6 @@ async fn built(server: &Server, case: &Case) -> R<()> {
         "{}: every line still carries to its end: {got}",
         case.name
     );
-    Ok(())
-}
-
-/// The block stands and the pack holds nothing its taps are made of: it goes and gets them (here from its own chest), and says so.
-async fn bare(server: &Server) -> R<()> {
-    let case = &CASES[0];
-    server.lua("rcon.print(1)").await?;
-    modj(server, &world(case)).await?;
-    server
-        .game(APP)
-        .test_spawn(Some((-4.0, 24.0)), None, None)
-        .await?;
-    modj(
-        server,
-        "storage.who = mod('util').engineer_order()[1] rcon.print('{}')",
-    )
-    .await?;
-    modj(server, ITEMS).await?;
-    modj(server, "local rec = storage.engineers[storage.who] local s = game.surfaces[1] \
-        for _, n in ipairs{'splitter', 'underground-belt'} do rec.entity.remove_item{name = n, count = 100} end \
-        local c = s.create_entity{name = 'wooden-chest', position = {-8.5, 40.5}, force = game.forces.player} \
-        c.insert{name = 'electronic-circuit', count = 60} c.insert{name = 'iron-plate', count = 200} \
-        rec.built = rec.built or {} rec.built[c.unit_number] = c rcon.print('{}')").await?;
-    modj(server, "game.speed = 30 rcon.print('{}')").await?;
-    later(server, 3600).await?;
-    let (x, y) = mark(case);
-    let added = goal(server, json!({"item": case.goal, "x": x, "y": y})).await?;
-    remember(server, &added["id"]).await?;
-    let at = wait(server, "the taps' parts asked for", |s| {
-        s["waiting"]
-            .as_str()
-            .is_some_and(|w| w.contains("splitter"))
-            || s["phase"] == json!("measure")
-    })
-    .await?;
-    let said = goal(server, json!({"action": "status", "id": added["id"]})).await?;
-    println!("  waiting: {}, said: {said}", at["waiting"]);
-    check!(
-        T,
-        said.to_string().contains("to connect it to the bus"),
-        "the goal says what it is getting: {said}"
-    );
-    wait(server, "the taps in", |s| {
-        s["phase"] == json!("measure") || s["phase"] == json!("done")
-    })
-    .await?;
     Ok(())
 }
 
@@ -1073,9 +1029,19 @@ pub async fn run() -> R<()> {
             println!("nothing in hand for the taps");
             s.server(
                 StartOptions::port(ports::BLOCK_BUS),
-                async |server: &Server| bare(server).await,
+                async |server: &Server| taps::bare(server).await,
             )
             .await?;
+        }
+        for (name, all) in [("tapped by hand", true), ("half tapped by hand", false)] {
+            if only.as_deref().is_none_or(|o| name.contains(o)) {
+                println!("{name}");
+                s.server(
+                    StartOptions::port(ports::BLOCK_BUS),
+                    async |server: &Server| taps::by_hand(server, all).await,
+                )
+                .await?;
+            }
         }
         if only.as_deref().is_none_or(|o| "walled".contains(o)) {
             println!("south walled off");

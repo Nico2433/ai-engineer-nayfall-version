@@ -12,7 +12,6 @@ local frame = require("scripts.core.frame")
 local geometry = require("scripts.core.geometry")
 local bus_read = require("scripts.production.bus_read")
 local bus_find = require("scripts.production.bus_find")
-local bus_taps = require("scripts.production.bus_taps")
 local bus_budget = require("scripts.production.bus_budget")
 local block_plan = require("scripts.production.block_plan")
 local block_shape = require("scripts.production.block_shape")
@@ -23,11 +22,10 @@ local gui = require("scripts.ui.gui")
 local tasks = require("scripts.job.tasks")
 local rates = require("scripts.production.block_rates")
 local block_parts = require("scripts.production.block_parts")
-local jobs = require("scripts.job.jobs")
-local build_site = require("scripts.job.build_site")
+local block_taps = require("scripts.production.block_taps")
 
 local M = {}
-local TRIES, item_of, ordered, start_job = block_parts.TRIES, block_parts.item_of, block_parts.ordered, block_parts.start_job
+local item_of = block_parts.item_of
 
 local GHOSTS_AT_ONCE = 15
 local SETTLE, WINDOW = 3600, 7200 -- ticks before the tapped block is measured, and over which
@@ -154,9 +152,11 @@ local function our_taps(b)
     if o ~= b and o.site and o.site.taps and o.phase ~= "cancel" and o.phase ~= "cancelled"
         and o.bus.surface == b.bus.surface and o.bus.dir == b.bus.dir then
       for _, branch in ipairs(o.site.taps.branches) do
-        local i, j = bus_read.tile_of(b.bus, bus_read.center(o.bus, branch.splitter, branch.y))
-        for _, l in ipairs(b.bus.lines) do
-          if l.y == j then out[#out + 1] = {block = o, x = i, y = j} end
+        if branch.splitter then
+          local i, j = bus_read.tile_of(b.bus, bus_read.center(o.bus, branch.splitter, branch.y))
+          for _, l in ipairs(b.bus.lines) do
+            if l.y == j then out[#out + 1] = {block = o, x = i, y = j} end
+          end
         end
       end
     end
@@ -192,7 +192,8 @@ function M.next_bus(b)
 end
 
 block_parts.init({blocked = blocked, doing = doing})
-phases.build = block_parts.build
+block_taps.init({blocked = blocked, doing = doing, goal_of = goal_of})
+phases.build, phases.taps, phases.cancel = block_parts.build, block_taps.taps, block_taps.cancel
 
 -- No place was named: the only main bus near home, or which of them it is to be.
 function phases.find(b, rec)
@@ -521,82 +522,6 @@ function phases.ghosts(b, rec)
   if b.made >= #b.todo then b.phase = "build" end
 end
 
--- One step of a tap plan, done by the engineer. True when what it asked for stands (or is gone).
-local function apply(rec, s)
-  local e = rec.entity
-  local surface = e.surface
-  if s.op == "remove" then
-    local there = surface.find_entity(s.name, s.position)
-    return there ~= nil and e.mine_entity(there, true)
-  end
-  local spec = {name = s.name, position = s.position, direction = s.dir * 4, type = s.type}
-  if s.op == "place" then return build_site.place(rec, spec, {item = item_of(s.name)}) ~= nil end
-  local old = surface.find_entity(s.old.name, s.old.position or s.position)
-  if not old then return false end
-  -- (A splitter doesn't give its two tiles to a belt by fast replace: taken out, the belt laid.)
-  if old.type == "splitter" then
-    if not e.mine_entity(old, true) then return false end
-    return build_site.place(rec, spec, {item = item_of(s.name)}) ~= nil
-  end
-  local placed = build_site.place(rec, spec, {item = item_of(s.name), fast_replace = true})
-  if placed and s.priority then placed.splitter_output_priority = s.priority end
-  return placed ~= nil
-end
-
--- All the taps, now. Nil, or why they aren't there (and the lines are as they were).
-local function tap(b, rec, plan)
-  b.undo = {}
-  local why
-  for _, s in ipairs(plan.steps) do
-    b.undo[#b.undo + 1] = bus_taps.inverse(s)
-    if not apply(rec, s) then
-      why = "the " .. s.name .. " at " .. geometry.short_text(s.position) .. " couldn't be " .. s.op .. "d"
-      table.remove(b.undo)
-      break
-    end
-  end
-  if not why then
-    local surface = rec.entity.surface
-    for _, s in ipairs(plan.steps) do
-      if s.type == "input" then
-        local under = surface.find_entity(s.name, s.position)
-        if not (under and under.underground_belt_neighbour) then why = "a dive at " .. geometry.short_text(s.position) .. " didn't join" end
-      end
-    end
-  end
-  if why then
-    for i = #b.undo, 1, -1 do apply(rec, b.undo[i]) end
-  end
-  if why then b.undo = nil end
-  return why
-end
-
-function phases.taps(b, rec)
-  if ordered(rec) then return end
-  local e = rec.entity
-  -- Planned again against the ground as it is now.
-  local site = b.site
-  local plan, why = bus_taps.plan(b.bus, {lines = site.lines, at = site.at, side = site.side == 1 and "right" or "left", depth = 1},
-    bus_read.world(e.surface, e.force, b.bus))
-  if not plan then return blocked(b, "the block stands, the taps don't go in: " .. why) end
-  if block_parts.taps_parts(b, rec, plan) then return end
-  -- (The items first: one waiting for them doesn't walk to and fro, using up its tries.)
-  local x, y, n = 0, 0, 0
-  for _, s in ipairs(b.site.taps.steps) do x, y, n = x + s.position.x, y + s.position.y, n + 1 end
-  local middle = {x = x / n, y = y / n}
-  local far = 0
-  for _, s in ipairs(b.site.taps.steps) do far = math.max(far, util.distance(e.position, s.position)) end
-  if far > e.build_distance then
-    b.tries = b.tries + 1
-    if b.tries > TRIES then return blocked(b, "the taps at " .. geometry.short_text(middle) .. " can't be reached" .. (b.job_error and (": " .. b.job_error) or "")) end
-    return start_job(b, rec, "walk", {x = middle.x, y = middle.y})
-  end
-  why = tap(b, rec, plan)
-  if why then return blocked(b, "the block stands, the taps don't go in: " .. why) end
-  b.phase, b.waiting, b.finished = goal_of(b) and "measure" or "done", nil, game.tick
-  doing(b, "measuring what it gives")
-end
-
 -- The block's machines: what of its product they have made and what they have used of each bus item (b.takes); and, by item,
 -- whether its branches into the block stand unfilled now. A full one means the item arrives and something else holds the
 -- block; what the machines use can't say that, since a block that stops for one item stops using the others.
@@ -760,37 +685,6 @@ local function watch(b)
     w.given, goal.hung.short = nil, nil
     M.measured(rec, goal)
   end
-end
-
-function phases.cancel(b, rec)
-  local undo = b.undo
-  for _, g in ipairs(b.ghosts or {}) do
-    if g.valid then g.destroy{raise_destroy = true} end
-  end
-  b.ghosts = nil
-  -- (The building job, not the walk back to the taps.)
-  if rec.job and rec.job.block == b.id and rec.job.kind == "ghosts" then jobs.cancel(rec) end
-  if not undo then b.phase = "cancelled" return end
-  if ordered(rec) then return end
-  local e = rec.entity
-  local far, x, y = 0, 0, 0
-  for _, s in ipairs(undo) do
-    far = math.max(far, util.distance(e.position, s.position))
-    x, y = x + s.position.x, y + s.position.y
-  end
-  if far > e.build_distance then
-    local middle = {x = x / #undo, y = y / #undo}
-    b.tries = b.tries + 1
-    if b.tries > TRIES then b.phase, b.why = "cancelled", "the taps couldn't be reached to take them out" return end
-    return start_job(b, rec, "walk", {x = middle.x, y = middle.y})
-  end
-  local left = 0
-  for i = #undo, 1, -1 do
-    if not apply(rec, undo[i]) then left = left + 1 end
-  end
-  b.undo, b.phase = nil, "cancelled"
-  if left > 0 then b.why = left .. " of the taps' steps couldn't be taken back: look at the lines at the taps" end
-  gui.note(rec.id, b.goal .. ": the taps are out" .. (b.why and (", but " .. b.why) or ", the lines are whole again"))
 end
 
 -- A step of every block that is under way. Its engineer dead or away: it waits.
