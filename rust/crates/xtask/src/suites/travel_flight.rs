@@ -611,7 +611,7 @@ async fn body(server: &Server) -> R<()> {
     // ---- Two engineers of two owners aboard asking for different places: one claim a ship.
     up(server, 15).await?;
     // (The name over its head, and its marker, are drawn for the owner's colour: a made-up owner gets a stand-in.)
-    m(server, "local W = mod('where') storage.real_owner_player = storage.real_owner_player or W.owner_player W.owner_player = function() return {color = {1, 1, 1}} end rcon.print('{}')").await?;
+    m(server, "local W = mod('where') W.real_owner_player = W.real_owner_player or W.owner_player W.owner_player = function() return {color = {1, 1, 1}} end rcon.print('{}')").await?;
     // (#13, back at Vulcanus' spawn, stands where the pods come down: it steps aside, as a player would.)
     server
         .lua("local e = game.surfaces.vulcanus.find_entities_filtered{type='character'}[1] if e then e.teleport({25, 25}) end rcon.print(1)")
@@ -738,7 +738,7 @@ async fn body(server: &Server) -> R<()> {
     );
     m(
         server,
-        "local W = mod('where') W.owner_player = storage.real_owner_player rcon.print('{}')",
+        "local W = mod('where') W.owner_player = W.real_owner_player rcon.print('{}')",
     )
     .await?;
     Ok(())
