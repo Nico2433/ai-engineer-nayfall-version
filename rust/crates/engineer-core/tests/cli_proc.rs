@@ -9,8 +9,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-fn wait_until(check: impl Fn() -> bool, ms: u64) -> bool {
-    let end = Instant::now() + Duration::from_millis(ms);
+/// How long a loaded machine may take over what is nearly instant: waiting ends as soon as it is true.
+const PATIENCE: Duration = Duration::from_secs(30);
+
+fn wait_until(check: impl Fn() -> bool) -> bool {
+    let end = Instant::now() + PATIENCE;
     while !check() && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -58,7 +61,7 @@ async fn without_its_watchdog_the_cli_does_not_run() {
     // Whatever was started was killed at once (the file may be there still empty: killed before `echo` wrote the pid).
     let text = std::fs::read_to_string(&pids).unwrap_or_default();
     if let Ok(pid) = text.trim().parse::<u32>() {
-        assert!(wait_until(|| !alive(pid), 3000));
+        assert!(wait_until(|| !alive(pid)));
     }
     assert_eq!(running(), 0);
 }
@@ -70,8 +73,7 @@ async fn a_dropped_group_kills_its_processes_and_a_dropped_private_dir_is_remove
     let group = spawn_group("sh", &args, &opts(dir.path(), None)).unwrap();
     // The shell creates the file (redirection) before `echo` writes the pid: wait for the content, not for the file.
     assert!(wait_until(
-        || std::fs::read_to_string(&pids).is_ok_and(|t| !t.trim().is_empty()),
-        5000
+        || std::fs::read_to_string(&pids).is_ok_and(|t| !t.trim().is_empty())
     ));
     let pid: u32 = std::fs::read_to_string(&pids)
         .unwrap()
@@ -81,7 +83,7 @@ async fn a_dropped_group_kills_its_processes_and_a_dropped_private_dir_is_remove
     assert!(alive(pid));
     drop(group);
     // (Awaiting, so the runtime can reap the killed child: a zombie still answers `kill 0`.)
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + PATIENCE;
     while alive(pid) && Instant::now() < end {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
@@ -111,8 +113,7 @@ fn watchdog_under(shell: &str) {
             .unwrap()
     };
     assert!(wait_until(
-        || std::fs::read_to_string(&pids).is_ok_and(|t| t.trim().contains(' ')),
-        5000
+        || std::fs::read_to_string(&pids).is_ok_and(|t| t.trim().contains(' '))
     ));
     let leader = group.id();
     let helper: u32 = std::fs::read_to_string(&pids)
@@ -143,7 +144,7 @@ fn watchdog_under(shell: &str) {
     assert!(status.success());
     let _ = group.wait();
     assert!(
-        wait_until(|| !alive(helper), 5000),
+        wait_until(|| !alive(helper)),
         "{shell}: the helper outlived the watchdog"
     );
     assert!(!victim_dir.exists(), "{shell}: the directory stayed");
@@ -329,7 +330,7 @@ fn a_probe_that_times_out_ends_its_whole_group_and_a_pipe_held_open_cant_hold_it
         .collect();
     assert_eq!(ids.len(), 2);
     assert!(
-        wait_until(|| ids.iter().all(|p| !alive(*p) || is_zombie(*p)), 30000),
+        wait_until(|| ids.iter().all(|p| !alive(*p) || is_zombie(*p))),
         "a process outlived the probe"
     );
     assert!(

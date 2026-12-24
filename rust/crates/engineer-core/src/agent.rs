@@ -50,7 +50,8 @@ mod cli_turn;
 mod guards;
 use guards::*;
 pub(crate) use guards::{
-    CHEATS_NOT_THE_OWNERS, GREETING_ONLY, NOT_ASKED_TO_SAVE, calls_in, is_refusal, unknown_tool,
+    CHEATS_NOT_THE_OWNERS, CHEATS_WITH_A_GUEST, GREETING_ONLY, NOT_ASKED_TO_SAVE, calls_in,
+    is_refusal, unknown_tool,
 };
 mod run;
 pub use answer::ANSWER_NUDGE;

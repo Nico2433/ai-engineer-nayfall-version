@@ -1,6 +1,7 @@
 -- How a car or tank is taken along a path: the request for one made for its own collision box, the steering from `riding_state`,
 -- the stuck checks (back up and ask again). One code for the engineer in the seat and for the vehicle sent by remote with nobody in it
 -- (the engine moves an empty car by `riding_state` as well: tested, `CASE=remote-engine`). A part of vehicle.lua.
+local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
 local threat = require("scripts.combat.threat")
 local compat = require("scripts.compat.loader")
@@ -152,7 +153,7 @@ local function swap(t, old, new, seen)
 end
 remote.add_interface("ai-engineer-vehicles", {on_entity_replaced = function(data)
   local old, new = data.old_entity, data.new_entity
-  if not (old and old.valid and new and new.valid) or (new.type ~= "car" and new.type ~= "spider-vehicle") then return end
+  if not (old and old.valid and new and new.valid) or not containers.is_vehicle(new.type) then return end
   local seen = {}
   swap(storage.engineers, old, new, seen)
   if storage.pilots then swap(storage.pilots, old, new, seen) end

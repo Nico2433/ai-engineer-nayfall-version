@@ -86,16 +86,6 @@ impl Worker {
 
     pub(super) async fn stage(&self, release: &serde_json::Value) -> Result<String, String> {
         if let Some((running, kind)) = updater_appimage::running_single_file() {
-            // Already downloaded and saved for this very version: don't fetch it again.
-            let tag = release["tag_name"]
-                .as_str()
-                .map(|t| t.trim_start_matches('v'));
-            if let (Some(v), Some(saved)) = (tag, self.su.borrow().restart.clone())
-                && saved.is_file()
-                && saved.file_name().and_then(|n| n.to_str()) == Some(kind.asset(v).as_str())
-            {
-                return Ok(v.to_string());
-            }
             let (v, path) = updater_appimage::install_single(
                 kind,
                 &updater::HttpFetcher,

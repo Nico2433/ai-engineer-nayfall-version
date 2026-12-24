@@ -35,6 +35,7 @@ pub const SUITES: &[Suite] = &[
     s("route", ""),
     s("stash", ""),
     s("base-labs", ""),
+    s("keep-fed", ""),
     s("far-stock", ""),
     s("imports", ""),
     s(
@@ -100,6 +101,7 @@ pub const SUITES: &[Suite] = &[
     s("block-check", "the owner's Krastorio 2 mods"),
     s("improve", "the owner's Krastorio 2 mods"),
     s("travel", "Space Age"),
+    s("two-planets", "ONLY=a,b"),
     s("vehicle-seat", ""),
     s("spider-group", ""),
     s("spider-clear", ""),
@@ -121,7 +123,7 @@ pub const SUITES: &[Suite] = &[
     s("soak", "SOAK_MINUTES (30), SPEED (30); long"),
     s(
         "bus-proof",
-        "OWNER_SAVE, OWNER_MODS, PROOF_MINUTES (60), PROOF_OFF",
+        "OWNER_SAVE, OWNER_MODS, PROOF_MINUTES (60), PROOF_AS_IS, PROOF_WRAP, PROOF_LUA, PROOF_MOD, PROOF_KEEP, PROOF_OFF",
     ),
     s(
         "bus-ask",

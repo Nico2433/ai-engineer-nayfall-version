@@ -141,6 +141,17 @@ fn a_wrong_rcon_password_ends_the_run_and_says_so() {
 }
 
 #[test]
+fn a_saved_port_that_is_no_port_is_said_instead_of_another_being_tried() {
+    run(async {
+        let r = rig(FakeGame::start(), PASSWORD);
+        let set = |c: &mut Config| c.rcon.as_mut().unwrap().port = 65536 + 27015;
+        set(&mut r.shell.profiles.config.borrow_mut());
+        let why = r.start().await.unwrap().expect("a reason");
+        assert!(why.contains("92551"), "which port: {why}");
+    });
+}
+
+#[test]
 fn a_mod_of_another_protocol_ends_the_run_and_names_the_side_to_update() {
     run(async {
         for (theirs, side) in [(-1, "Update the mod"), (1, "Update the app")] {

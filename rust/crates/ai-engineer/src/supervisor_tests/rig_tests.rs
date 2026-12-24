@@ -1,5 +1,6 @@
 //! The fakes and the rig the supervisor's tests run in.
 use super::*;
+use engineer_core::agent::CliHandle;
 
 pub(super) const ENDPOINT: &str = "http://127.0.0.1:18080";
 
@@ -372,13 +373,33 @@ pub(super) fn rig(tag: &str, entries: &[(i64, i64, &str)]) -> Rig {
 }
 
 pub(super) fn rig_with(tag: &str, entries: &[(i64, i64, &str)], warm: bool) -> Rig {
+    rig_built(tag, entries, warm, None)
+}
+
+/// A rig whose first model is a CLI's: `cli` stands in for the program.
+pub(super) fn rig_cli(tag: &str, entries: &[(i64, i64, &str)], cli: Rc<dyn CliHandle>) -> Rig {
+    rig_built(tag, entries, false, Some(cli))
+}
+
+fn rig_built(
+    tag: &str,
+    entries: &[(i64, i64, &str)],
+    warm: bool,
+    cli: Option<Rc<dyn CliHandle>>,
+) -> Rig {
     let model = Rc::new(Model::default());
     let big = Rc::new(Model::default());
     let modd = FakeMod::new(entries);
     let dir = dir(tag);
     let profiles = Rc::new(Profiles {
         backends: HashMap::from([
-            ("small".to_string(), backend("small", model.clone())),
+            (
+                "small".to_string(),
+                Backend {
+                    cli,
+                    ..backend("small", model.clone())
+                },
+            ),
             ("big".to_string(), backend("big", big.clone())),
         ]),
         prepared: RefCell::new(vec![]),

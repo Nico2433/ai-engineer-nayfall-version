@@ -1,15 +1,14 @@
 -- World profile: what a surface offers and what the force can make from it (the decision walk over recipes and technologies), the
 -- research frontier as data for keep-busy, and the profile itself (static part + dynamic part around home).
 local util = require("scripts.core.util")
-local handcraft = require("scripts.core.handcraft")
 local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
 local staged = require("scripts.core.staged")
 local imports = require("scripts.knowledge.imports")
 local F = require("scripts.knowledge.world_facts")
-local NATURE_MAX, IMPORTS_MAX, MATERIALS_MAX, RESEARCH_MAX, KIND_MAX, PLANTING_MAX, WALK_DEPTH, NONE, KINDS, VANILLA, get, sorted_keys, cap, plain, names_of, protos, placed, static_facts, resources, fluids_near, nature, fuels, frontier =
-  F.NATURE_MAX, F.IMPORTS_MAX, F.MATERIALS_MAX, F.RESEARCH_MAX, F.KIND_MAX, F.PLANTING_MAX, F.WALK_DEPTH, F.NONE, F.KINDS, F.VANILLA, F.get, F.sorted_keys, F.cap, F.plain, F.names_of, F.protos, F.placed, F.static_facts, F.resources, F.fluids_near, F.nature, F.fuels, F.frontier
+local IMPORTS_MAX, MATERIALS_MAX, RESEARCH_MAX, KIND_MAX, PLANTING_MAX, WALK_DEPTH, NONE, KINDS, get, sorted_keys, cap, plain, names_of, protos, placed, static_facts, resources, fluids_near, nature, fuels, frontier =
+  F.IMPORTS_MAX, F.MATERIALS_MAX, F.RESEARCH_MAX, F.KIND_MAX, F.PLANTING_MAX, F.WALK_DEPTH, F.NONE, F.KINDS, F.get, F.sorted_keys, F.cap, F.plain, F.names_of, F.protos, F.placed, F.static_facts, F.resources, F.fluids_near, F.nature, F.fuels, F.frontier
 local M = {}
 
 local native, origins, fluid_origins = imports.native, imports.origins, imports.fluid_origins
@@ -117,17 +116,6 @@ local function machines(rctx, memo)
     end
   end
   return out
-end
-
--- Whether keep-busy's build order (written for vanilla) can run here, and if not, what's missing.
-local function vanilla_fits(pctx, raw)
-  local missing = {}
-  for _, r in ipairs(VANILLA.resources) do if not raw[r] then missing[#missing + 1] = r .. " near the start" end end
-  for _, item in ipairs(VANILLA.items) do
-    if not prototypes.item[item] then missing[#missing + 1] = item .. " (no such item)"
-    elseif not plan.have_recipe_for(pctx, item) then missing[#missing + 1] = item .. " (not craftable yet)" end
-  end
-  return #missing == 0, #missing > 0 and missing or nil
 end
 
 -- The frontier reader (shared by the status text and keep-busy's selector, milestones.lua): each ready
@@ -570,7 +558,7 @@ function M.profile(force, surface, center, static, engineer)
     for _, g in ipairs(s.gives) do obtained[g] = true end
   end
   local here = native_here(surface, raw, kinds, near_fluids)
-  local triggers, in_labs, packs, next_recipes = frontier(force)
+  local triggers, _, packs, next_recipes = frontier(force)
   local memo = {}
   local made = machines(rctx, memo)
 
@@ -633,14 +621,6 @@ function M.profile(force, surface, center, static, engineer)
     if reach.fluid_makeable(rctx, f.fluid) then pumpable[#pumpable + 1] = f.fluid end
   end
   made.materials = cap(sorted_keys(materials), MATERIALS_MAX)
-  local hand = {}
-  local character = prototypes.entity.character
-  local can_craft = character and character.crafting_categories or {}
-  for name, r in pairs(force.recipes) do
-    if r.enabled and not r.hidden and handcraft.by_hand(r, can_craft) then hand[#hand + 1] = name end
-  end
-  table.sort(hand)
-  local fits, missing = vanilla_fits(rctx.plan, raw)
   -- Planting (step E): for each plant static facts tie to this surface, seed -> plant -> products and whether
   -- it grows near home, the seed is at hand and a tower that takes it is usable now. Supplies: what the
   -- force's engineers here carry and starter chests near home (neutral containers within 64 tiles) hold.
@@ -665,20 +645,11 @@ function M.profile(force, surface, center, static, engineer)
   end
   local dynamic = {
     planting = #planting > 0 and planting or nil,
-    resources = next(raw) and raw or nil,
-    fluids = near_fluids,
-    nature = cap(kinds, NATURE_MAX),
     pumpable = pumpable,
     fuels = fuels(rctx),
     makeable = made,
     imports = import_list,
     research_by_doing = cap(by_doing, RESEARCH_MAX),
-    research_in_labs = #in_labs,
-    science_packs_needed = packs,
-    hand_craftable = #hand,
-    hand_craftable_examples = cap(hand, 25),
-    vanilla_build_order = fits,
-    vanilla_missing = missing,
   }
   return {surface = surface.name, planet = planet, center = center, static = static, dynamic = dynamic}
 end

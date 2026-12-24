@@ -429,6 +429,20 @@ fn machine_wide_settings_of_a_cli_are_reported_through_the_exists_check() {
 fn model_lists_are_read_from_v1_models_and_codexs_catalog_from_its_json() {
     assert_eq!(models_url("http://h:1/v1/"), "http://h:1/v1/models");
     assert_eq!(models_url("http://h:1"), "http://h:1/v1/models");
+    // `/v1` is added only to an address with no path, and the same way for a turn as for the list.
+    for (saved, base) in [
+        ("http://h:1", "http://h:1/v1"),
+        ("http://h:1/", "http://h:1/v1"),
+        ("http://h:1/v1/", "http://h:1/v1"),
+        ("https://h/api/v3", "https://h/api/v3"),
+    ] {
+        assert_eq!(models_url(saved), format!("{base}/models"), "{saved}");
+        assert_eq!(
+            engineer_core::openai::OpenAiApi::new(saved, None, None).url,
+            base,
+            "{saved}"
+        );
+    }
     assert_eq!(
         parse_model_list(&json!({"data": [{"id": "a"}, {"id": "b"}, {"id": "a"}, {"nope": 1}]})),
         vec!["a", "b"]
@@ -441,8 +455,6 @@ fn model_lists_are_read_from_v1_models_and_codexs_catalog_from_its_json() {
     );
     assert!(parse_codex_models("not json").is_empty());
     let many: Vec<Value> = (0..100).map(|i| json!({"id": format!("m{i}")})).collect();
-    assert_eq!(
-        parse_model_list(&json!({ "data": many })).len(),
-        MAX_PER_PROVIDER
-    );
+    // All of them: a list cut short would hide the model someone looks for.
+    assert_eq!(parse_model_list(&json!({ "data": many })).len(), 100);
 }

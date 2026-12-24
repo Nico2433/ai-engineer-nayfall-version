@@ -181,14 +181,24 @@ pub fn is_local_url(url: &str) -> bool {
         .unwrap_or(url)
         .split(['/', ':'])
         .next()
-        .unwrap_or("");
+        .unwrap_or("")
+        .to_ascii_lowercase();
     host == "localhost"
         || host == "127.0.0.1"
         // (An IPv6 address in brackets, split at its first colon; a name only the home network knows.)
         || host.starts_with('[')
         || !host.is_empty() && !host.contains('.')
-        || [".local", ".lan", ".home", ".home.arpa", ".internal"]
-            .iter()
+        || [
+            ".local",
+            ".localdomain",
+            ".localhost",
+            ".lan",
+            ".home",
+            ".home.arpa",
+            ".internal",
+            ".fritz.box",
+        ]
+        .iter()
             .any(|end| host.ends_with(end))
         || host.starts_with("10.")
         || host.starts_with("192.168.")
@@ -211,6 +221,10 @@ mod tests {
             "http://[::1]:8000/v1",
             "http://gamingpc:8000/v1",
             "http://gamingpc.local/v1",
+            // (Names a home router gives, however they are written.)
+            "http://nas.fritz.box:8080/v1",
+            "http://pc.localdomain/v1",
+            "http://GamingPC.LAN/v1",
         ] {
             assert!(is_local_url(home), "{home}");
         }

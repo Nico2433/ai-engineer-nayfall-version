@@ -122,17 +122,23 @@ pub fn is_current(data_home: &Path, exe: &Path) -> bool {
         && same(paths.last().unwrap(), SVG.as_bytes())
 }
 
+/// Starts a desktop tool with no output of its own and doesn't wait for it: the app's window doesn't either.
+fn run_quietly(prog: &str, args: &[&std::ffi::OsStr]) {
+    use std::process::{Command, Stdio};
+    let child = Command::new(prog)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    if let Ok(mut child) = child {
+        std::thread::spawn(move || child.wait());
+    }
+}
+
 /// Asks the desktop to notice the new files. Best effort: a missing tool or a failing one is not an error.
 pub fn refresh_caches(data_home: &Path) {
-    use std::process::{Command, Stdio};
-    let run = |prog: &str, args: &[&std::ffi::OsStr]| {
-        let _ = Command::new(prog)
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    };
+    let run = run_quietly;
     run(
         "update-desktop-database",
         &[data_home.join("applications").as_os_str()],
@@ -347,5 +353,12 @@ mod tests {
 
     fn integrate_off(opts: &ConfigOptions) {
         assert!(integrate(opts, false).unwrap().contains("Removed"));
+    }
+
+    #[test]
+    fn a_slow_desktop_tool_is_not_waited_for() {
+        let started = std::time::Instant::now();
+        super::run_quietly("sleep", &["20".as_ref()]);
+        assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
     }
 }

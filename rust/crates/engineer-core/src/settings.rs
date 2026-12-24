@@ -296,6 +296,63 @@ pub fn linux_autostart_set(config_home: &Path, exe: &Path, on: bool) -> Result<A
     Ok(Autostart::Enabled)
 }
 
+/// The program a login entry of ours starts.
+fn entry_program(entry: &str) -> Option<PathBuf> {
+    let quoted = (entry.lines()).find_map(|l| l.strip_prefix("Exec=\"")?.strip_suffix('"'))?;
+    let mut chars = quoted.chars();
+    let mut program = String::new();
+    while let Some(c) = chars.next() {
+        program.push(if c == '\\' { chars.next()? } else { c });
+    }
+    Some(program.into())
+}
+
+/// Whether a login start naming `named` should name `exe` instead: that file is gone, or it is an older release (an
+/// update saves the new one under its own name). An older copy run by hand doesn't take it back.
+fn outdated(named: &Path, exe: &Path) -> bool {
+    use crate::updater_appimage::release_version;
+    named != exe
+        && (!named.exists()
+            || matches!((release_version(named), release_version(exe)), (Some(a), Some(b)) if a < b))
+}
+
+/// Points an outdated login entry at `exe`; true when it was rewritten. No entry: none is made.
+pub fn renew_autostart(config_home: &Path, exe: &Path) -> bool {
+    let file = config_home
+        .join("autostart")
+        .join(format!("{AUTOSTART_NAME}.desktop"));
+    std::fs::read_to_string(file)
+        .ok()
+        .and_then(|t| entry_program(&t))
+        .is_some_and(|named| outdated(&named, exe))
+        && linux_autostart_set(config_home, exe, true).is_ok()
+}
+
+/// At a start of the app: the login start follows the version that is running.
+pub fn renew_start_with_os(options: &ConfigOptions) {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    #[cfg(target_os = "linux")]
+    {
+        let exe = crate::integration::launch_path(&exe, std::env::var("APPIMAGE").ok().as_deref());
+        if let Ok(home) = os_config_home(options) {
+            renew_autostart(&home, &exe);
+        }
+    }
+    #[cfg(windows)]
+    {
+        let _ = options;
+        if windows_run_key::named().is_some_and(|named| outdated(&named, &exe)) {
+            let _ = windows_run_key::set(&exe, true);
+        }
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        let _ = (options, exe);
+    }
+}
+
 pub fn linux_autostart_state(config_home: &Path) -> Autostart {
     if config_home
         .join("autostart")
@@ -432,6 +489,30 @@ mod windows_run_key {
             let _ = RegCloseKey(key);
         }
         result
+    }
+
+    /// The program the Run value starts, if there is one.
+    pub fn named() -> Option<std::path::PathBuf> {
+        let key = open(KEY_QUERY_VALUE).ok()?;
+        let mut text = [0u16; 1024];
+        let mut bytes = std::mem::size_of_val(&text) as u32;
+        let read = unsafe {
+            RegQueryValueExW(
+                key,
+                NAME,
+                None,
+                None,
+                Some(text.as_mut_ptr().cast()),
+                Some(&mut bytes),
+            )
+        };
+        unsafe {
+            let _ = RegCloseKey(key);
+        }
+        read.ok().ok()?;
+        let value = String::from_utf16_lossy(&text[..bytes as usize / 2]);
+        let quoted = value.trim_end_matches('\0').strip_prefix('"')?;
+        Some(quoted.strip_suffix('"')?.into())
     }
 
     pub fn state() -> Autostart {

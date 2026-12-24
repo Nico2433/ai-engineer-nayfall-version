@@ -40,7 +40,7 @@ A run started by hand on a branch only checks and builds: use it to try the pipe
 
 **Sign a CI draft locally:** `MINISIGN_KEY=~/.minisign/ai-engineer-update.key rust/tools/sign-release.sh vX.Y.Z` signs and publishes the draft from the owner's PC. It prints the sha256 of the draft's `SHA256SUMS.txt`: before typing the key's password, compare it with the one in the summary of the tag's `release` job.
 
-**Without CI:** set `MINISIGN_KEY` for both runs of `rust/tools/release.sh`: `--dry-run` first, then `--reuse-build` at the same commit. Without the key the script can publish unsigned files. `--no-portal` or `--no-github` skips one destination. The portal key comes from `~/.config/factorio-mod-portal.key`.
+**Without CI:** set `MINISIGN_KEY` for both runs of `rust/tools/release.sh`: `--dry-run` first, then `--reuse-build` at the same commit. It runs `cargo xtask check` and asks `cargo xtask suite-record` for every suite's last full run on that commit (`--without-suites` publishes anyway; run `suite-record` before pushing a tag, since CI runs no game suite). Without the key the script can publish unsigned files. `--no-portal` or `--no-github` skips one destination. The portal key comes from `~/.config/factorio-mod-portal.key`.
 
 ## Keys and settings (owner, once)
 

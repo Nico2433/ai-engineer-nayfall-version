@@ -13,7 +13,7 @@ use engineer_core::detect::DetectionSource;
 use engineer_core::failure::Front;
 use engineer_core::game::{Bridge, RconGame, is_not_paired, new_pairing_code, protocol_mismatch};
 use engineer_core::inference::{DEFAULT_SLOTS, QueueSet};
-use engineer_core::rcon::{Rcon, RconOptions, stale_listener, waiting_line};
+use engineer_core::rcon::{Rcon, stale_listener, waiting_line};
 use engineer_core::runner::{Backend, ProfileSwitcher};
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
@@ -338,11 +338,7 @@ async fn connect(r: &RconSettings, quiet: bool) -> Result<Rcon, Ended> {
     let mut told_stale = false;
     emit(Event::Connecting);
     loop {
-        let mut rcon = Rcon::new(RconOptions::new(
-            &r.host,
-            r.port as u16,
-            r.password.expose(),
-        ));
+        let mut rcon = Rcon::new(r.options().map_err(Ended::Fatal)?);
         match rcon.connect().await {
             Ok(()) => {
                 // (Said when the game had to be waited for too: a game that got the mod and was restarted is a new start.)

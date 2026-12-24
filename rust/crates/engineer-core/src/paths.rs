@@ -129,7 +129,8 @@ pub fn config_home() -> Result<PathBuf, String> {
     config_home_in(&process_var, cfg!(windows), cfg!(target_os = "macos"))
 }
 
-/// Factorio's own folder for this user (it holds `config/`, `mods/`, `saves/`).
+/// Factorio's own folder for this user (it holds `config/`, `mods/`, `saves/`). On Linux Steam's Flatpak keeps one
+/// of its own: of the two that exist, the one played last.
 pub fn factorio_dir_in(
     get: &dyn Fn(&str) -> Option<OsString>,
     windows: bool,
@@ -140,8 +141,28 @@ pub fn factorio_dir_in(
     } else if mac {
         config_home_in(get, windows, mac)?.join("factorio")
     } else {
-        home_in(get, windows)?.join(".factorio")
+        let home = home_in(get, windows)?;
+        let normal = home.join(".factorio");
+        let flatpak = home.join(".var/app/com.valvesoftware.Steam/.factorio");
+        // (The ordinary one last: it wins a tie, and it is the answer when neither is there.)
+        [flatpak, normal.clone()]
+            .into_iter()
+            .filter(|d| d.is_dir())
+            .max_by_key(|d| last_played(d))
+            .unwrap_or(normal)
     })
+}
+
+/// When the game last wrote in this folder of its own.
+fn last_played(dir: &Path) -> Option<std::time::SystemTime> {
+    [
+        "factorio-current.log",
+        "player-data.json",
+        "config/config.ini",
+    ]
+    .iter()
+    .filter_map(|f| dir.join(f).metadata().and_then(|m| m.modified()).ok())
+    .max()
 }
 
 pub fn factorio_dir() -> Result<PathBuf, String> {
@@ -365,6 +386,34 @@ mod tests {
             app_dir_in(&env(&[("USERPROFILE", "/u")]), true, false).unwrap(),
             PathBuf::from(abs("/u/AppData/Roaming/ai-engineer"))
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_factorio_folder_is_steam_flatpaks_when_that_is_the_one_there_or_played_last() {
+        let home = std::env::temp_dir().join(format!("aie-fdirs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let normal = home.join(".factorio");
+        let flatpak = home.join(".var/app/com.valvesoftware.Steam/.factorio");
+        let text = home.to_str().unwrap().to_string();
+        let get = move |k: &str| (k == "HOME").then(|| OsString::from(&text));
+        let chosen = || factorio_dir_in(&get, false, false).unwrap();
+        // The game writes its log at each start.
+        let played = |dir: &Path, secs: u64| {
+            std::fs::create_dir_all(dir).unwrap();
+            let log = std::fs::File::create(dir.join("factorio-current.log")).unwrap();
+            log.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs))
+                .unwrap();
+        };
+
+        assert_eq!(chosen(), normal, "none yet: the ordinary one");
+        played(&flatpak, 1_000);
+        assert_eq!(chosen(), flatpak, "only Steam's Flatpak");
+        played(&normal, 2_000);
+        assert_eq!(chosen(), normal, "both: the one played last");
+        played(&flatpak, 3_000);
+        assert_eq!(chosen(), flatpak, "both: the one played last");
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

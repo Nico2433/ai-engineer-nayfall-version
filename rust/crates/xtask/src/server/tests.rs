@@ -25,6 +25,31 @@ fn ports_skip_a_pair_something_holds() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn starts_at_the_same_moment_get_different_pairs() {
+    let together = std::sync::Barrier::new(24);
+    let pairs: Vec<PortPair> = std::thread::scope(|s| {
+        let starts: Vec<_> = (0..24)
+            .map(|_| {
+                s.spawn(|| {
+                    together.wait();
+                    claim_ports(36600).unwrap()
+                })
+            })
+            .collect();
+        starts.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    let ports: std::collections::BTreeSet<u16> = pairs.iter().map(|p| p.port).collect();
+    assert_eq!(ports.len(), 24, "{ports:?}");
+    // Dropped, a pair is given back: its lock can be taken again.
+    let port = pairs[0].port;
+    let name = format!("ports/{port}");
+    assert!(crate::limits::try_shared_lock(&name).unwrap().is_none());
+    drop(pairs);
+    assert!(crate::limits::try_shared_lock(&name).unwrap().is_some());
+}
+
 #[test]
 fn startup_values_are_compared_as_the_game_prints_them() {
     assert!(startup_matches(
@@ -192,6 +217,19 @@ fn a_reply_that_says_the_command_didnt_run_is_an_error() {
             "half\nCannot execute command. Error: nil\n".into()
         ),
         Err("Lua error: half\nCannot execute command. Error: nil (sent: /sc t())".into())
+    );
+}
+
+#[test]
+fn a_script_crash_is_told_with_why() {
+    let log = Log::default();
+    log.push("   1.000 Error Util.cpp:81: The mod x caused a non-recoverable error.\n");
+    log.push("Error while running event x::on_save()\n");
+    // (In a later chunk, as the game's output arrives.)
+    log.push("\nx: a function in storage\n   1.001 Info Main.cpp:1: Quitting.\nnot part of it\n");
+    assert_eq!(
+        log.take_faults().unwrap(),
+        "the game's log has errors:\n     1.000 Error Util.cpp:81: The mod x caused a non-recoverable error.\n  Error while running event x::on_save()\n    x: a function in storage"
     );
 }
 

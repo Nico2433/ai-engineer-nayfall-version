@@ -294,6 +294,9 @@ async fn a_conversations_private_home_is_kept_between_turns_so_the_clis_own_sess
         let live = driver(root.path(), &[("FAKE_REPORT", r.to_str().unwrap())], |_| {});
         let (game, signal) = (Game::new(), Signal::new());
         let home = root.join("conv/keep-1/claude-code/home");
+        // What a run leaves in its temporary folder goes when it ends.
+        std::fs::create_dir_all(home.join(".tmp/unpacked")).unwrap();
+        std::fs::write(home.join(".tmp/unpacked/lib.so"), "22 MB").unwrap();
         let first = live
             .run(CliRun {
                 conversation: "keep-1".into(),
@@ -301,6 +304,7 @@ async fn a_conversations_private_home_is_kept_between_turns_so_the_clis_own_sess
             })
             .await
             .unwrap();
+        assert!(!home.join(".tmp/unpacked").exists());
         let session = first.session.clone().unwrap();
         assert!(home.join(".claude/sessions").join(&session).exists());
         let second = live

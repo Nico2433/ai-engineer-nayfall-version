@@ -210,10 +210,7 @@ pub(super) fn ask_cli(host: &mut dyn Host, kind: CliKind, previous: Option<&Conf
                         .map(|m| format!(" [{m}]"))
                         .unwrap_or_default()
                 ),
-                &cur_model
-                    .as_ref()
-                    .map(|m| m.chars().skip(6).collect::<String>())
-                    .unwrap_or_default(),
+                &local_model.clone().unwrap_or_default(),
             );
             let m = format!("local/{id}");
             let l = OpencodeLocal {

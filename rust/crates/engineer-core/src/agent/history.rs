@@ -121,8 +121,23 @@ impl Agent {
         }
     }
 
+    /// The CLIs' own sessions, with their private homes, go with the conversation.
+    pub fn forget_cli_homes(&self) {
+        let s = self.st.borrow();
+        match &s.cli {
+            Some(cli) => cli.forget(&self.key),
+            None if !s.cli_sessions.is_empty() => {
+                if let Ok(root) = crate::cli::driver::cli_root() {
+                    crate::cli::driver::forget_conversation(&self.key, &root);
+                }
+            }
+            None => {}
+        }
+    }
+
     /// Start a new conversation (the owner cleared the chat). Only call between turns.
     pub fn reset(&self) -> Result<(), String> {
+        self.forget_cli_homes();
         {
             let mut s = self.st.borrow_mut();
             s.messages.clear();
@@ -136,16 +151,6 @@ impl Agent {
             s.guest_open = false;
             s.jobs = JobMemory::default();
             s.fresh_goals.clear();
-            // The CLIs' own sessions, with their private homes, go with the conversation.
-            match &s.cli {
-                Some(cli) => cli.forget(&self.key),
-                None if !s.cli_sessions.is_empty() => {
-                    if let Ok(root) = crate::cli::driver::cli_root() {
-                        crate::cli::driver::forget_conversation(&self.key, &root);
-                    }
-                }
-                None => {}
-            }
             s.cli_sessions.clear();
             s.format = Some(format_of(s.config.provider.as_deref()));
         }

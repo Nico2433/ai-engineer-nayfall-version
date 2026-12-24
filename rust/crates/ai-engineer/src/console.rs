@@ -6,7 +6,7 @@ use crate::{cmd, session};
 use engineer_core::catalog::Profiles;
 use engineer_core::config::*;
 use engineer_core::instance::{Claim, PORT};
-use engineer_core::rcon::{Rcon, RconOptions};
+use engineer_core::rcon::Rcon;
 use engineer_core::setup::{Host, run_setup};
 use std::io::IsTerminal;
 
@@ -180,11 +180,10 @@ pub async fn run(mut args: Vec<String>) {
     ));
     if check_rcon {
         let Some(r) = &config.rcon else { return };
-        let mut rcon = Rcon::new(RconOptions::new(
-            &r.host,
-            r.port as u16,
-            r.password.expose(),
-        ));
+        let mut rcon = match r.options() {
+            Ok(options) => Rcon::new(options),
+            Err(e) => return log(&e),
+        };
         match rcon.connect().await {
             Ok(()) => log(&format!("RCON connected to {}:{}", r.host, r.port)),
             Err(e) => {
