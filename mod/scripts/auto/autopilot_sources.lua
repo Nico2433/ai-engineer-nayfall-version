@@ -53,10 +53,10 @@ function P.ore_patch_near(rec, ore)
   return M.sources.present(rec.entity.surface, "patch:" .. ore, names, M.search_center(rec))
 end
 
--- Whether the build order's standard start fits here (world.lua's vanilla_build_order: iron, copper, coal
--- and stone patches near home): observe's base_progress previews its steps only then.
+-- Whether the build order's standard start fits here (a patch of each of its ores near home): observe's base_progress previews
+-- its steps only then.
 function P.vanilla_here(rec)
-  for _, ore in ipairs({"iron-ore", "copper-ore", "coal", "stone"}) do
+  for _, ore in ipairs(sources.START_ORES) do
     if not M.ore_patch_near(rec, ore) then return false end
   end
   return true

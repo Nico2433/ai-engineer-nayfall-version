@@ -39,7 +39,9 @@ The mod keeps the speaker index on each message event, not in the `poll` reply. 
 
 The app sends `unanswered: true` in the poll while a guest's words still wait for their answer: queued (a model switch or an unavailable model holds them), saved across a restart, or in a turn that failed or was stopped before its end, after its first calls too (the conversation's file keeps it: `guestOpen`). It ends with the first turn that gets to its end. An owner-only batch then leaves the guest bound, so the turn that holds both has the guest's rights; the binding lapses after 3 minutes as always and never turns into the owner's. It isn't `thinking`, which also holds the build order. Without the field (an older app) an owner-only batch clears the guest.
 
-**Open mismatch:** the app gives the owner's words priority in a mixed batch, so the request the model sees as current can differ from the one whose permissions the mod uses (the guest's, the narrower).
+**Open mismatch:** the app gives the owner's words priority in a mixed batch, so the request the model sees as current can differ from the one whose permissions the mod uses (the guest's, the narrower). The [plan](plans/whose-request.md) closes it.
+
+The app also holds cheats by itself, since the binding above has [holes](plans/whose-request.md): once a guest has written in a conversation (until it is cleared), a turn takes them only on the owner's own words with no guest's beside them, a guest's unfinished request included. Turns after a job and keep-busy turns take none. With no guest's words in it, nothing changes.
 
 Queued tasks keep their own asker. `util.asking` rechecks guest access. `marks.current` and `marks.recalled` use only that asker's points; the `marks` list can still show other players' pings.
 

@@ -8,7 +8,7 @@ use engineer_core::config::{Config, ConfigOptions, config_path_text, data_dir};
 use engineer_core::detect::{DetectionSource, ModelCatalog};
 use engineer_core::game::{Bridge, RconGame, is_not_paired, new_pairing_code, protocol_mismatch};
 use engineer_core::inference::{DEFAULT_SLOTS, QueueSet};
-use engineer_core::rcon::{Rcon, RconOptions, stale_listener, waiting_line};
+use engineer_core::rcon::{Rcon, stale_listener, waiting_line};
 use engineer_core::runner::{Backend, ProfileSwitcher};
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
@@ -258,11 +258,7 @@ async fn connect(config: &Config, quiet: bool) -> Result<Rcon, String> {
     let mut told_stale = false;
     emit(Event::Connecting);
     loop {
-        let mut rcon = Rcon::new(RconOptions::new(
-            &r.host,
-            r.port as u16,
-            r.password.expose(),
-        ));
+        let mut rcon = Rcon::new(r.options()?);
         match rcon.connect().await {
             Ok(()) => {
                 // (Said when the game had to be waited for too: a game that got the mod and was restarted is a new start.)
@@ -523,5 +519,26 @@ mod tests {
             );
         }
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(test)]
+mod port_tests {
+    use super::*;
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_saved_port_that_is_no_port_is_said_instead_of_another_being_tried() {
+        let settings = engineer_core::config::RconSettings {
+            host: "127.0.0.1".into(),
+            port: 65536 + 27015,
+            password: Default::default(),
+        };
+        let config = Config {
+            rcon: Some(settings),
+            ..Default::default()
+        };
+        let tried = tokio::time::timeout(std::time::Duration::from_secs(3), connect(&config, true));
+        let said = tried.await.expect("it didn't wait for a game").err();
+        assert!(said.is_some_and(|e| e.contains("92551")), "which port");
     }
 }

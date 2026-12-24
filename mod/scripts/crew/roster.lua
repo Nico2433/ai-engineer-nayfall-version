@@ -5,6 +5,7 @@
 local util = require("scripts.core.util")
 local kept = require("scripts.core.kept")
 local names = require("scripts.core.names")
+local proto = require("scripts.core.proto")
 local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
 local ship = require("scripts.crew.ship")
@@ -403,10 +404,26 @@ function M.gui_action(player, action, arg, id)
 end
 
 -- A chest of the body's force beside it, for what a removed player's engineer carries (made by script: whoever could build one is gone;
--- replaceable by tests). Nil when none fits.
+-- replaceable by tests): of the game's plain chests the one that holds most among those with room to stand. Nil when none has.
 function M.rescue_chest(e)
-  local pos = e.surface.find_non_colliding_position("steel-chest", e.position, 12, 0.5)
-  return pos and e.surface.create_entity{name = "steel-chest", position = pos, force = e.force} or nil
+  local chests = {}
+  for _, item in ipairs(proto.placing("container")) do chests[#chests + 1] = prototypes.item[item].place_result end
+  table.sort(chests, function(a, b)
+    local x, y = a.get_inventory_size(defines.inventory.chest) or 0, b.get_inventory_size(defines.inventory.chest) or 0
+    if x ~= y then return x > y end
+    return a.name < b.name
+  end)
+  for _, chest in ipairs(chests) do
+    local pos = e.surface.find_non_colliding_position(chest.name, e.position, 12, 0.5)
+    if pos then return e.surface.create_entity{name = chest.name, position = pos, force = e.force} end
+  end
+end
+
+-- Says that an engineer whose things could be put nowhere stays, and where (replaceable by tests).
+function M.stranded(rec)
+  local e = rec.entity
+  if not (e and e.valid) then return end
+  e.force.print(L("stranded", M.label(rec), "[gps=" .. math.floor(e.position.x) .. "," .. math.floor(e.position.y) .. "," .. e.surface.name .. "]"))
 end
 
 -- An engineer whose player is gone, removed for good. When nothing it carries can be put down, that goes into a chest of its force at the
@@ -422,8 +439,8 @@ local function remove_ownerless(id)
     ok = M.remove_engineer(id, chest.get_inventory(defines.inventory.chest))
   end
   if ok or rec.left_behind then return end
+  M.stranded(rec) -- (once, while its label still names the owner)
   rec.owner, rec.left_behind = 0, true
-  log("An engineer of a removed player couldn't be emptied anywhere: it stays, with its things, where it stands (id " .. id .. ").")
 end
 
 function M.sweep()

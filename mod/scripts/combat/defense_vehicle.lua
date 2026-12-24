@@ -169,7 +169,7 @@ local REPAIR_RANGE, REPAIR_LONGEST = 2.5, 5 * 3600
 -- An impact hurt something of ours: when a vehicle the engineer drives did it, the building is remembered for repair.
 function M.vehicle_hit(entity, event)
   local cause = (event.cause and event.cause.valid and event.cause) or (event.source and event.source.valid and event.source) or nil
-  if not (cause and (cause.type == "car" or cause.type == "spider-vehicle")) or cause == entity then return end
+  if not (cause and containers.is_vehicle(cause.type)) or cause == entity then return end
   local driver = cause.get_driver()
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
@@ -215,7 +215,7 @@ jobs.kinds.repair = {
       return util.by_script({repaired = job.fixed or 0, health_restored = math.floor(job.restored), durability_used = math.floor(job.used * 10) / 10},
         "health restored and pack durability drained at the pack's repair speed")
     end
-    if target.valid and (target.type == "car" or target.type == "spider-vehicle") and (route.occupant(target) or target.speed ~= 0) then
+    if target.valid and containers.is_vehicle(target.type) and (route.occupant(target) or target.speed ~= 0) then
       table.remove(job.queue, 1)
       job.current = nil
       return nil

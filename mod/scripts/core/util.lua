@@ -24,7 +24,6 @@ M.direction_index = geometry.direction_index
 M.PASSABLE = geometry.PASSABLE
 M.body_radius = geometry.body_radius
 
-M.category = proto.category
 M.unlockers = proto.unlockers
 M.categories = proto.categories
 M.crafted_by = proto.crafted_by
@@ -42,7 +41,6 @@ M.move_off_line = inventory.move_off_line
 M.inventories = inventory.inventories
 M.move_from = inventory.move_from
 
-M.EVENTS_PER_ENGINEER = event_queue.EVENTS_PER_ENGINEER
 M.emit = event_queue.emit
 M.first_engineer = event_queue.first_engineer
 M.engineer_order = event_queue.engineer_order
@@ -58,12 +56,10 @@ M.asking = access.asking
 M.asker_name = access.asker_name
 M.people_text = access.people_text
 
-M.suggest = names.suggest
 M.natural_name = names.natural_name
 M.did_you_mean = names.did_you_mean
 M.per_s = names.per_s
 M.rate_text = names.rate_text
-M.per_s_down = names.per_s_down
 M.rate_text_down = names.rate_text_down
 
 M.turn = budget.turn

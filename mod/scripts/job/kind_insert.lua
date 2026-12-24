@@ -219,7 +219,7 @@ function M.insert_tick(rec, job)
     -- (A gun item into a car or spidertron: its guns are built in, so it is refused with that said, not put in the trunk.)
     local proto = prototypes.item[job.item]
     if M.insert_equipment and ((job.target.grid and proto.place_as_equipment_result)
-        or (proto.type == "gun" and (job.target.type == "car" or job.target.type == "spider-vehicle"))) then
+        or (proto.type == "gun" and containers.is_vehicle(job.target.type))) then
       return M.insert_equipment(rec, job)
     end
     local done = job.done or 0

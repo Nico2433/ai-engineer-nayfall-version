@@ -5,7 +5,7 @@
 //! through test ops.
 use super::util::{PRELUDE, listy, modj, modl, num, tpl, und, undefined};
 use crate::case::filter;
-use crate::harness::with_server;
+use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
 use crate::{R, check, check_eq, check_match};
@@ -17,12 +17,19 @@ mod ownership;
 mod window;
 
 mod pairing;
+mod stripped;
 use pairing::pairing_rules;
 
 const APP: &str = "ro-app";
 
 pub async fn run() -> R<()> {
-    with_server("roster", StartOptions::port(ports::ROSTER), body).await
+    with_session("roster", async |s: &Session| {
+        s.server(StartOptions::port(ports::ROSTER), body).await?;
+        let mut pack = StartOptions::port(ports::ROSTER_STRIPPED);
+        pack.fixture_mods = vec![stripped::fixture()];
+        s.server(pack, stripped::run).await
+    })
+    .await
 }
 
 /// The mod's Lua whose output is JSON (an empty table, written `{}`, reads as a list).
