@@ -3,6 +3,7 @@ use super::{is_match, lua_json, modlua, or, s};
 use crate::case::number;
 use crate::planets::World;
 use crate::suites::util::{num, tpl};
+use crate::timing;
 use crate::{R, check, check_eq, check_match};
 use engineer_core::wire;
 use regex::Regex;
@@ -109,13 +110,16 @@ pub async fn belt_line(
     let read = async || lua_json(world, &state_lua).await;
     // The site search's worst case, run on a copy of the goal: every layout and (with fuel drills) every feeder checked in full,
     // none taken, call by call (belt_line.step, one call a tick in play), each call timed by the profiler.
-    let mut times: Vec<f64> = Vec::new();
+    // (`STICK` ms: about what a long call of it takes on a quiet host.)
+    const STICK: f64 = 5.0;
+    let mut replies = String::new();
     let mut steps = String::new();
     // (The same calls three times, each call's least: a busy machine or a collector pause isn't the search's cost.)
-    for pass in 0..3 {
+    for _ in 0..3 {
         steps = world
         .lua(
             &(modlua(r#"M.B = mod('belt_line')"#)
+                + &timing::yard(STICK)
                 + &tpl(
                     concat!(
                         r#"local rec = storage.engineers[0] local goal for _, x in pairs(storage.goals[0].list) do if x.id == "@id@" then goal = x end end "#,
@@ -127,19 +131,16 @@ pub async fn belt_line(
                 )),
         )
         .await?;
-        let these: Vec<f64> = Regex::new(r"Duration: ([\d.]+)ms")
-            .map_err(|e| e.to_string())?
-            .captures_iter(&steps)
-            .map(|m| number(&m[1]))
-            .collect();
-        if pass == 0 {
-            times = these;
-        } else {
-            for (t, n) in times.iter_mut().zip(these) {
-                *t = t.min(n);
-            }
-        }
+        replies.push_str(&steps);
+        replies.push('\n');
     }
+    let samples = timing::repeats(&timing::sections(&replies, "call "));
+    check!(
+        CASE,
+        !samples.is_empty(),
+        "the site search's calls were timed ({steps})"
+    );
+    let times = timing::paced("planet-goals site search", STICK, &samples);
     let most = times.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let tried = Regex::new("tried .*")
         .map_err(|e| e.to_string())?

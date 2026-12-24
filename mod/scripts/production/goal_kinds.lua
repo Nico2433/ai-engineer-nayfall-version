@@ -4,6 +4,10 @@
 -- `supply` is no kind but a tag beside it (goals.is_supply).
 --
 -- The answers, each left out where a plain goal's answer holds:
+--   decide(rec, w, goal, h, cells, goals)  its next job, or nil and what it waits for, in place of all a plain goal does (cells_upkeep)
+--   measure(rec, goal, goals)  its tasks' status read from the world, and its end (goals_measure)
+--   view(goal, d)              what it says of itself, into `d` (goals_view)
+--   task(t)                    the words of one of its tasks; nil: a plain goal's
 --   boxes(goal, out)           adds the ground it holds besides its block's to `out`
 --   fuel_at(goal, p, assembler) whether a chest (or the assembler) at p is its own fuel's, besides its belt's
 --   reserves(goal, area, spot) says what nobody takes from, besides its block's: area(box, chests_may_be_used), spot(position)

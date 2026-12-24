@@ -105,6 +105,65 @@ const GROUND: [(&str, &str, &str); 15] = [
     ),
 ];
 
+/// (Goal, its fields, its tasks, what it says of itself: goals_view.describe, without what every goal says.) The kinds with an engine of
+/// their own, whose words are theirs.
+const VIEW: [(&str, &str, &str, &str); 9] = [
+    (
+        "farm, no site yet",
+        "kind = 'farm', farm = {tower = 'agricultural-tower', seed = 'tree-seed', seeds_left = 3, harvested = 0}",
+        "{kind = 'BUILD', target = 'wood', item = 'wood', executor = 'farm', machine = 'agricultural-tower'}, {kind = 'VERIFY', target = 'wood', farm = true}",
+        r#"{fed = "planted by a tower (agricultural-tower, not placed yet); seeds: finite (3 tree-seed left, about as many harvests)", tasks = {"[available] place a agricultural-tower planting wood, an inserter and a chest for the harvest", "[available] check wood reaches the farm's chest"}}"#,
+    ),
+    (
+        "farm with its loop",
+        "kind = 'farm', farm = {tower = 'agricultural-tower', seed = 'tree-seed', harvested = 7, growing = 4, carried = 2, chest_max = 5, site = {tower = {x = 1.5, y = 2.5}}, loop = {input = 'wood', returned = 1, crafted = 2, built = true}}",
+        "{kind = 'BUILD', target = 'wood', item = 'wood', executor = 'farm', machine = 'agricultural-tower', built = 1}, {kind = 'VERIFY', target = 'wood', farm = true, loop = true, measured = 7}",
+        r#"{carried = 2, fed = "planted by a tower (agricultural-tower at {x = 1.5, y = 2.5}); seeds: made from its own wood", growing = 4, harvested = 7, seed_loop = {built = true, fuel = "hand", harvested = 7, planned = true, seed_crafted = 2, seed_returned = 1, wood_exported = 5}, tasks = {"[available] place a agricultural-tower planting wood, an inserter and a chest for the harvest, placed", "[available] check wood reaches the farm's chest and a seed made from it returns to the tower, 7 so far"}}"#,
+    ),
+    (
+        "outpost, planned",
+        "kind = 'outpost', outpost = {resource = 'iron-ore', product = 'iron-ore'}",
+        "{kind = 'BUILD', target = 'iron-ore', executor = 'outpost'}, {kind = 'VERIFY', target = 'iron-ore', outpost = true}",
+        r#"{fed = "an outpost on iron-ore (being planned)", per_second = 1, tasks = {"[available] build the iron-ore outpost: drills, a belt and a chest", "[available] measure iron-ore delivered into the outpost's chest over a game minute"}}"#,
+    ),
+    (
+        "outpost",
+        "kind = 'outpost', outpost = {resource = 'iron-ore', product = 'iron-ore', places = {}, drills_built = 2, n = 3, drill = {item = 'burner-mining-drill'}, expect_s = 0.75, kit = {chest = 'wooden-chest'}, chest = {x = 5.5, y = 6.5}, mode = 'burner', fuel = 'coal', rows = 1, measured = 0.7, operating = 'RUNNING'}",
+        "{kind = 'BUILD', target = 'iron-ore', executor = 'outpost', built = 2}, {kind = 'VERIFY', target = 'iron-ore', outpost = true, measured = 0.7}",
+        r#"{fed = "mined by its own 2 of 3 burner-mining-drills (0.75 iron-ore/s) onto a belt into a wooden-chest at {x = 5.5, y = 6.5}; burner drills fed coal off a lane, the lane's chest filled by the engineer", measured_per_second = 0.7, operating = "RUNNING", per_second = 1, tasks = {"[available] build the iron-ore outpost: drills, a belt and a chest, 2 drills built", "[available] measure iron-ore delivered into the outpost's chest over a game minute, now 0.7/s"}}"#,
+    ),
+    (
+        "hung",
+        "hung = {boxes = {}, doing = 'tapping the lines', short = 'coal ran short', warning = 'few plates to spare'}",
+        "{kind = 'BUILD', target = 'iron-plate', item = 'iron-plate', executor = 'hung', rate = 60}, {kind = 'VERIFY', target = 'iron-plate', rate = 60}",
+        r#"{fed = "from the bus's lines, by a block of machines hung beside it", now = "tapping the lines", problem = "coal ran short", tasks = {"[available] hang a block making iron-plate from the bus (1/s)", "[available] check 1/s of iron-plate for a minute"}, warning = "few plates to spare"}"#,
+    ),
+    (
+        "recycle",
+        "kind = 'recycle', recycle = {from = 'scrap', machine = 'recycler', chest = 'wooden-chest', collected = 2, count = 5, at = {x = 1, y = 1}}",
+        "{kind = 'BUILD', target = 'recycler', machine = 'recycler', executor = 'recycle'}, {kind = 'VERIFY', target = 'iron-plate', recycle = true, measured = 2}",
+        r#"{collected = 2, fed = "by hand-fed recycling (the engineer feeds scrap into its recycler and carries the iron-plate to a wooden-chest); not an automated line", target_count = 5, tasks = {"[available] set up a recycler with its power and a chest, fed by hand", "[available] collect iron-plate into the chest by hand-fed recycling, 2 so far"}}"#,
+    ),
+    (
+        "sorting cell",
+        "kind = 'recycle', recycle = {from = 'scrap', machine = 'recycler', chest = 'wooden-chest', collected = 0, count = 5, sort = {}, gears = 3, expect_drill = true}",
+        "{kind = 'BUILD', target = 'recycler', machine = 'recycler', executor = 'sort'}, {kind = 'VERIFY', target = 'iron-plate', recycle = true}",
+        r#"{collected = 0, fed = "by a sorting cell: the engineer brings scrap by hand into its chest, recyclers and filtered inserters sort it into gears and iron-plate chests; the scrap is not an automated feed", gears = 3, target_count = 5, tasks = {"[available] set up a sorting cell (two recyclers, filtered inserters, chests, lightning power)", "[available] collect iron-plate into the chest by hand-fed recycling"}}"#,
+    ),
+    (
+        "sorting cell, science",
+        "kind = 'recycle', recycle = {from = 'scrap', machine = 'recycler', chest = 'wooden-chest', collected = 0, count = 5, sort = {}, sci = {}, drilled = true}",
+        "{kind = 'BUILD', target = 'recycler', machine = 'recycler', executor = 'sort', sci = true, status = 'COMPLETE'}, {kind = 'VERIFY', target = 'iron-plate', recycle = true}",
+        r#"{collected = 0, fed = "by a sorting cell: a scrap drill drops into the input chest, recyclers and filtered inserters sort it into gears and copper plates that an assembler makes iron-plate from; nothing is carried by hand (the engineer only empties the overflow chests), all of it on lightning power", gears = 0, target_count = 5, tasks = {"[complete] set up a sorting cell (two recyclers, filtered inserters, chests, lightning power, an assembler), done", "[available] collect iron-plate into the chest by hand-fed recycling"}}"#,
+    ),
+    (
+        "mall",
+        "kind = 'mall', products = {'pipe'}",
+        "{kind = 'VERIFY', target = 'mall', measured = 0}",
+        r#"{tasks = {"[available] check every mall item comes out, 0 so far"}}"#,
+    ),
+];
+
 pub(super) async fn kinds(server: &Server) -> R<()> {
     let rows: String = ROWS
         .iter()
@@ -136,8 +195,33 @@ pub(super) async fn kinds(server: &Server) -> R<()> {
         "kinds_ground",
         &format!("{PLACES} local rows = {{{rows}}} {HOLDS}"),
     )
+    .await?;
+    let rows: String = VIEW
+        .iter()
+        .map(|(name, fields, tasks, says)| {
+            format!("{{'{name}', {{{fields}}}, {{{tasks}}}, [==[{says}]==]}}, ")
+        })
+        .collect();
+    case(
+        server,
+        "kinds_view",
+        &format!("local rows = {{{rows}}} {SAYS}"),
+    )
     .await
 }
+
+const SAYS: &str = r#"local bad = {}
+    for _, row in ipairs(rows) do
+      local g = {id = "g1", kind = "automate", item = "iron-plate", rate = 60, origin = "PLAYER", status = "ACTIVE", surface = s.name, force = f.name, trace = {}}
+      for k, v in pairs(row[2]) do g[k] = v end
+      g.tasks = row[3]
+      for _, t in ipairs(g.tasks) do t.status, t.rate = t.status or "AVAILABLE", t.rate or 60 end
+      local d = G.describe(g, true)
+      for _, k in ipairs({"id", "item", "status", "origin", "plan", "next", "target_per_second"}) do d[k] = nil end
+      local got = serpent.line(d, {comment = false, sortkeys = true})
+      if got ~= row[4] then bad[#bad + 1] = row[1] .. ": " .. got end
+    end
+    assert(#bad == 0, table.concat(bad, "\n@@"))"#;
 
 const PLACES: &str = r#"local names = {}
     local function box(name, x) names[x] = name return {left_top = {x = x, y = 0}, right_bottom = {x = x + 1, y = 1}} end

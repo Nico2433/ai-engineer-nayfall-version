@@ -55,6 +55,22 @@ goal_kinds.add("outpost", {
     end
   end,
   holds = function() return true end,
+  decide = M.decide,
+  measure = M.evaluate,
+  -- (Its rate is items a second: the panel shows it so.)
+  view = function(goal, d)
+    local O = goal.outpost
+    d.per_second = math.floor(goal.rate / 60 * 100 + 0.5) / 100
+    d.fed = M.describe(goal)
+    d.measured_per_second = O.measured and math.floor(O.measured * 100 + 0.5) / 100 or nil
+    d.operating = O.operating
+  end,
+  task = function(t)
+    if t.kind == "BUILD" then
+      return "build the " .. t.target .. " outpost: drills, a belt and a chest" .. (t.built and t.built > 0 and (", " .. t.built .. " drills built") or "")
+    end
+    return "measure " .. t.target .. " delivered into the outpost's chest over a game minute" .. (t.measured and (", now " .. t.measured .. "/s") or "")
+  end,
 })
 
 return M
