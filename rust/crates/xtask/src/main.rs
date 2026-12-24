@@ -23,6 +23,7 @@ fn main() -> ExitCode {
         ["check-version"] => check::version(),
         ["check-mod"] => check::mod_rules()
             .and_then(|()| xtask::size::check())
+            .and_then(|()| xtask::layers::check())
             .and_then(|()| xtask::docs::check()),
         ["prune"] => Ok(()),
         ["suite-record"] => suite_record::check(),

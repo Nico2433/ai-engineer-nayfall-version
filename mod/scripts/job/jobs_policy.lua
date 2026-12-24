@@ -76,7 +76,6 @@ M.from_patch = from_patch
 local function too_much_by_hand(rec, item, count)
   return count > HAND_MAX and not by_build_order(rec) and from_patch(item, rec)
 end
-M.too_much_by_hand = too_much_by_hand
 
 -- Big inserts ("fill the chest with wood") mine and deliver in batches, so they're one job.
 local INSERT_BATCH = 200
