@@ -370,20 +370,17 @@ local function fits_column(p) return p.tile_width <= 3 and p.tile_height <= 3 en
 M.fits_column = fits_column
 
 -- The machines of `category` whose boxes take the fluids of `asked` (asks; nil: any), in crafters' order: one table for each different list,
--- kept for the load. `column`: the plan is for a column of a goal's, so a bigger machine is passed over for a recipe without fluids (one
--- with fluids is built by fluid_line, which takes a machine of any size). (A pack has hundreds of sets of fluids and few lists: what a
--- plan finds out about a list serves them all.)
+-- kept for the load. (A pack has hundreds of sets of fluids and few lists: what a plan finds out about a list serves them all.)
 local takers_of, lists = {}, {}
 local function takers(category, asked, column)
   local fl = asked and asked.fluids
-  local key = fl and category .. "|" .. asked.boxes or column and category .. "|column" or category
+  local narrow = column and not fl -- (one with fluids is built by fluid_line, which takes a machine of any size)
+  local key = category .. (fl and "|" .. asked.boxes or narrow and "|column" or "")
   local cached = takers_of[key]
   if cached then return cached end
   local list, names = {}, {category}
   for _, p in ipairs(crafters(category)) do
-    if fl and boxes_fit(proto_boxes(p), fl) or not fl and (not column or fits_column(p)) then
-      list[#list + 1], names[#names + 1] = p, p.name
-    end
+    if (not fl or boxes_fit(proto_boxes(p), fl)) and (not narrow or fits_column(p)) then list[#list + 1], names[#names + 1] = p, p.name end
   end
   local id = table.concat(names, "|")
   lists[id] = lists[id] or list
@@ -418,6 +415,8 @@ local function needs_own(ctx, item, category)
   return false
 end
 
+-- `ctx.column`: the plan is for such a column, so a bigger machine is passed over for a recipe without fluids (one with fluids is built
+-- by fluid_line, which takes a machine of any size).
 local function machine_for(ctx, category, recipe)
   local machines = takers(category, recipe and asks(recipe), ctx.column)
   if ctx.machines[machines] == nil then
