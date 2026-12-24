@@ -53,6 +53,9 @@ impl Hooks for Heard<'_> {
         }
         taken
     }
+    fn give_back(&self, messages: Vec<String>) {
+        self.hooks.give_back(messages);
+    }
     fn cost(&self, dollars: f64) {
         self.hooks.cost(dollars);
     }

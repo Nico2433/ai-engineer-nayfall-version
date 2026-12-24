@@ -343,7 +343,9 @@ impl Agent {
         }
     }
 
+    /// One more message, in memory and in the file: in neither when the file can't be written.
     pub(super) fn append(&self, message: Value) -> Result<(), String> {
+        let format = self.st.borrow().format;
         {
             let mut s = self.st.borrow_mut();
             let assistant = message["role"] == "assistant";
@@ -352,7 +354,11 @@ impl Agent {
                 s.format = Some(format_of(s.config.provider.as_deref()));
             }
         }
-        self.save()
+        self.save().inspect_err(|_| {
+            let mut s = self.st.borrow_mut();
+            s.messages.pop();
+            s.format = format;
+        })
     }
 
     pub(super) fn save(&self) -> Result<(), String> {

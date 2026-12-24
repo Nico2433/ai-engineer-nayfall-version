@@ -664,8 +664,14 @@ impl Agent {
             if ignored > 0 {
                 results.push(json!({"type": "text", "text": format!("[App] {ignored} of your tool calls in that reply were ignored (repeats, or more than {MAX_TOOL_CALLS}): one job at a time, one call per step.")}));
             }
-            self.append(json!({"role": "user", "content": results}))
-                .map_err(other)?;
+            if let Err(e) = self.append(json!({"role": "user", "content": results})) {
+                let mut s = self.st.borrow_mut();
+                let heard = s.spoken.len() - news.len();
+                s.spoken.truncate(heard);
+                drop(s);
+                hooks.give_back(news);
+                return Err(other(e));
+            }
             // A started job ends the turn: the job's event wakes the AI.
             if job_started && news.is_empty() {
                 return Ok(End::Done);

@@ -1,8 +1,43 @@
 //! One poll: what is new in the game and whether a turn starts.
 use super::*;
 
+/// Why a round failed, by whose trouble it is.
+enum RoundError {
+    Connection(String),
+    /// This engineer's alone: a file that can't be written, a line the game refused.
+    Own(String),
+}
+
 impl Runner {
+    /// One poll of the game: without it nothing can go on.
+    async fn look(&self, after: i64, options: PollOptions) -> Result<Poll, RoundError> {
+        let poll = self.game.poll(after, options).await;
+        let poll = poll.map_err(RoundError::Connection)?;
+        if !poll.paired {
+            return Err(RoundError::Connection(
+                "This game isn't paired with the app anymore".into(),
+            ));
+        }
+        Ok(poll)
+    }
+
+    /// One round. Err: the game can't be reached or let the app go, which is every engineer's trouble; this one's own is logged
+    /// once and the next round goes on from it.
     pub async fn tick(self: &Rc<Self>) -> Result<(), String> {
+        match self.round().await {
+            Ok(()) => self.inner.borrow_mut().trouble.clear(),
+            Err(RoundError::Own(e)) => {
+                if self.inner.borrow().trouble != e {
+                    (self.log)(&format!("error: {e}"));
+                }
+                self.inner.borrow_mut().trouble = e;
+            }
+            Err(RoundError::Connection(e)) => return Err(e),
+        }
+        Ok(())
+    }
+
+    async fn round(self: &Rc<Self>) -> Result<(), RoundError> {
         self.flush_notes();
         if self.inner.borrow().closed {
             return Ok(());
@@ -26,20 +61,14 @@ impl Runner {
             turn,
         };
         let sent = self.agent.turn_stamp();
-        let mut poll = self.game.poll(after, ask(sent)).await?;
-        if !poll.paired {
-            return Err("This game isn't paired with the app anymore".into());
-        }
+        let mut poll = self.look(after, ask(sent)).await?;
         // The save says which turn of this conversation it is at (rewound.rs): an older one loaded is found out here, at once. The
         // turn running is of a line that didn't happen: it ends, and the save is told the corrected stamp before anything else.
         if let Some(line) = self.agent.turn_answered(sent, poll.turn) {
             self.note(&line);
             self.older_save_found();
             let corrected = self.agent.turn_stamp();
-            poll = self.game.poll(after, ask(corrected)).await?;
-            if !poll.paired {
-                return Err("This game isn't paired with the app anymore".into());
-            }
+            poll = self.look(after, ask(corrected)).await?;
             self.agent.turn_answered(corrected, poll.turn);
         }
         // The tools with nothing to do for this engineer now: taken between turns (a turn keeps the offer it started with).
@@ -82,8 +111,7 @@ impl Runner {
                 // First run for this save: don't replay anything from before the app started.
                 self.inner.borrow_mut().after = poll.seq.unwrap_or(0);
                 self.inner.borrow_mut().clear_gen = poll.clear_generation;
-                self.save_state()?;
-                return Ok(());
+                return self.save_state().map_err(RoundError::Own);
             }
             let saved = saved.unwrap();
             // Restarted: carry on from where the last run stopped, skipping anything stale.
@@ -95,6 +123,7 @@ impl Runner {
                 i.auto_turns = saved["autoTurns"].as_i64().unwrap_or(0);
                 i.spent = saved["spent"].as_f64().unwrap_or(0.0);
                 i.keep_busy = saved["keepBusy"] == true;
+                i.reset_pending = saved["clearing"] == true;
                 // (The generation the saved conversation was at: a clear made while the app was away shows in the poll.)
                 i.clear_gen = saved["clearGen"].as_i64().or(poll.clear_generation);
                 i.name = saved["name"].as_str().map(String::from);
@@ -301,16 +330,9 @@ impl Runner {
         };
         if apply_world {
             let w = self.inner.borrow_mut().pending_world.take().unwrap();
-            self.agent.set_world(w)?;
+            self.agent.set_world(w).map_err(RoundError::Own)?;
         }
-        let do_reset = {
-            let i = self.inner.borrow();
-            i.reset_pending && i.turn.is_none()
-        };
-        if do_reset {
-            self.inner.borrow_mut().reset_pending = false;
-            self.agent.reset()?;
-            (self.log)("chat cleared: new conversation");
+        if !self.busy() && self.clear_if_asked().map_err(RoundError::Own)? {
             // The new conversation hasn't heard about keep-busy; tell it on its first turn without starting one.
             let mut i = self.inner.borrow_mut();
             if i.keep_busy && i.busy_notice.is_none() {
@@ -319,7 +341,6 @@ impl Runner {
             if i.name.is_some() {
                 i.name_notice = true;
             }
-            i.world_told = None;
         }
         // Keep-busy: the game keeps progressing. While the mod's build order has work, it picks the jobs. After that,
         // nothing running for a while wakes the AI to pick the next job.
@@ -407,12 +428,16 @@ impl Runner {
                     } else {
                         "I've stopped here. Send me a message to keep going."
                     };
-                    self.game.say(text, false).await?;
+                    if let Err(e) = self.game.say(text, false).await {
+                        self.inner.borrow_mut().paused_notice = false;
+                        return Err(RoundError::Own(e));
+                    }
                 }
                 self.set_status(if poll.busy { "Working..." } else { "" })
-                    .await?;
+                    .await
+                    .map_err(RoundError::Own)?;
             }
         }
-        self.save_state()
+        self.save_state().map_err(RoundError::Own)
     }
 }

@@ -4,7 +4,7 @@
 use crate::agent::*;
 use crate::api::{ApiError, MessagesApi, Signal};
 use crate::config::redact_url;
-use crate::game::{Game, PollItem, PollOptions};
+use crate::game::{Game, Poll, PollItem, PollOptions};
 use crate::prompt::{WorldFacts, by_priority, world_facts, world_key};
 use crate::tips::{TIP_MAX, TIPS_MAX, fit_tips};
 use crate::tools::started_job;
@@ -140,6 +140,8 @@ struct Inner {
     idle_since: Option<i64>,
     idle_nudges: u32,
     saved_state: String,
+    /// This engineer's own trouble as last logged ("" once a round went well): said once, not twice a second.
+    trouble: String,
     next_play_hours: u64,
     build_seen: Option<i64>,
 }
@@ -224,6 +226,7 @@ impl Runner {
                 idle_since: None,
                 idle_nudges: 0,
                 saved_state: String::new(),
+                trouble: String::new(),
                 next_play_hours: PLAY_HOURS,
                 build_seen: None,
             }),
@@ -359,13 +362,21 @@ impl Runner {
         if !self.inner.borrow().started {
             return Ok(());
         }
-        let reset = std::mem::take(&mut self.inner.borrow_mut().reset_pending);
-        if reset {
-            self.agent.reset()?;
-            (self.log)("chat cleared: new conversation");
-            self.inner.borrow_mut().world_told = None;
+        let cleared = self.clear_if_asked();
+        self.save_state().and(cleared.map(|_| ()))
+    }
+
+    /// The clear the chat asked for (between turns): still asked for when it couldn't be written. Whether one was made.
+    fn clear_if_asked(&self) -> Result<bool, String> {
+        if !self.inner.borrow().reset_pending {
+            return Ok(false);
         }
-        self.save_state()
+        self.agent.reset()?;
+        let mut i = self.inner.borrow_mut();
+        i.reset_pending = false;
+        i.world_told = None;
+        (self.log)("chat cleared: new conversation");
+        Ok(true)
     }
 
     /// What main's connect-time world op found, so the first poll doesn't ask again: the engineer's surface, the revision

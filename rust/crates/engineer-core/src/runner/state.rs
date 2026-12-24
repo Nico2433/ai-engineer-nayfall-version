@@ -102,6 +102,10 @@ impl Runner {
         if let Some(g) = i.clear_gen {
             m.insert("clearGen".into(), json!(g));
         }
+        // (Asked for and not written yet: the next run makes it.)
+        if i.reset_pending {
+            m.insert("clearing".into(), json!(true));
+        }
         if let Some(n) = &i.name {
             m.insert("name".into(), json!(n));
         }
@@ -126,10 +130,10 @@ impl Runner {
         if text == self.inner.borrow().saved_state {
             return Ok(());
         }
-        self.inner.borrow_mut().saved_state = text;
-        match &self.store {
-            Some(s) => s.save(&state),
-            None => Ok(()),
+        if let Some(s) = &self.store {
+            s.save(&state)?;
         }
+        self.inner.borrow_mut().saved_state = text;
+        Ok(())
     }
 }

@@ -322,6 +322,12 @@ impl Hooks for RunnerHooks {
         taken
     }
 
+    fn give_back(&self, mut messages: Vec<String>) {
+        let queued = &mut self.runner.inner.borrow_mut().messages;
+        messages.append(queued);
+        *queued = messages;
+    }
+
     fn log(&self, line: &str) {
         (self.runner.log)(line);
     }
@@ -677,7 +683,11 @@ impl Runner {
         if let Some(f) = &self.on_status {
             f(base);
         }
-        self.game.status(&text).await
+        let sent = self.game.status(&text).await;
+        if sent.is_err() {
+            self.inner.borrow_mut().last_status = None;
+        }
+        sent
     }
 }
 

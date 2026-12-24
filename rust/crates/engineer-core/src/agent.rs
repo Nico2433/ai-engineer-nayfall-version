@@ -122,6 +122,8 @@ pub trait Hooks {
     async fn tool(&self, name: &str, input: &Value) -> ToolOutcome;
     /// Messages that arrived while the turn was running, labelled with who said them.
     fn take_messages(&self) -> Vec<String>;
+    /// Messages taken that couldn't be put in the conversation: still to be answered.
+    fn give_back(&self, _messages: Vec<String>) {}
     /// Estimated dollars spent on each response.
     fn cost(&self, _dollars: f64) {}
     /// How long each response took, and how many tokens it wrote.
