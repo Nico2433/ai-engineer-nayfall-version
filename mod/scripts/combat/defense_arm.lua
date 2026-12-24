@@ -256,11 +256,16 @@ function M.arm(rec, args)
         local okm, mag = pcall(function() return prototypes.item[name].magazine_size end)
         value = value * math.min(((n or 0) * (okm and mag or 1)) / 30, 1)
       end
-      value = value + arms.gun_value(e.force, g) * 1e-6
       weighed[#weighed + 1] = {gun = g, value = value, i = #weighed}
     end
   end
-  table.sort(weighed, function(a, b) if a.value ~= b.value then return a.value > b.value end return a.i < b.i end)
+  -- (Equal here, as guns with nothing to fire are: the one that does more with the best ammo there is. Asked only then.)
+  local function ideal(w) w.ideal = w.ideal or arms.gun_value(e.force, w.gun) return w.ideal end
+  table.sort(weighed, function(a, b)
+    if a.value ~= b.value then return a.value > b.value end
+    if ideal(a) ~= ideal(b) then return ideal(a) > ideal(b) end
+    return a.i < b.i
+  end)
   for _, w in ipairs(weighed) do
     if not keeps_place(w.gun) then held_gun = w.gun break end
   end
@@ -284,13 +289,11 @@ function M.arm(rec, args)
   for i = 1, #guns do
     if guns[i].valid_for_read then have = math.max(have, worth(guns[i].name)) end
   end
-  local better, best_worth
+  local better, best_worth = nil, have
   for _, g in ipairs(arms.hand_guns()) do
-    -- (Craftable asked first: a gun's worth takes every ammo there is.)
-    if can_craft(e, g) then
-      local v = worth(g)
-      if v > have and (not better or v > best_worth) then better, best_worth = g, v end
-    end
+    -- (Cheapest question first: unlocked, then what it is worth, then whether there is what it takes.)
+    local v = handcraft.can(e, g) and worth(g)
+    if v and v > best_worth and can_craft(e, g) then better, best_worth = g, v end
   end
   if better and make(better, 1) > 0 then crafting[#crafting + 1] = better end
   if read and not held_gun and not better then
