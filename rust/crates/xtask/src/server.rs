@@ -78,6 +78,23 @@ pub fn startup_matches(got: &str, want: &StartupValue) -> bool {
     }
 }
 
+/// The reply to `sent`, as an error when the game refused to run it (`Cannot execute command. Error: …`, on a line of its own
+/// after anything the command had already printed).
+fn lua_reply(sent: &str, reply: String) -> R<String> {
+    if !reply
+        .lines()
+        .any(|l| l.starts_with("Cannot execute command"))
+    {
+        return Ok(reply);
+    }
+    let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
+    Err(format!(
+        "Lua error: {} (sent: {})",
+        cut(reply.trim_end(), 600),
+        cut(sent.lines().next().unwrap_or_default(), 200)
+    ))
+}
+
 /// Polls `check` until it gives something, for up to `seconds` of waiting that doesn't count the time `watched` grew meanwhile.
 pub async fn poll_until<T>(
     what: &str,
@@ -195,8 +212,14 @@ impl Server {
         self.log.tail(n)
     }
 
-    /// A raw RCON command (what you'd type in the console, `/sc …` included): the printed text, untrimmed.
+    /// A raw RCON command (what you'd type in the console, `/sc …` included): the printed text, untrimmed. A Lua error in it
+    /// is an `Err`: a setup or probe that failed must not pass for one that ran.
     pub async fn command(&self, text: &str) -> R<String> {
+        lua_reply(text, self.command_raw(text).await?)
+    }
+
+    /// `command` with the reply handed back whatever it says (a case that reads an error's text).
+    pub async fn command_raw(&self, text: &str) -> R<String> {
         let text = warmed(with_mod_prelude(text));
         let text = text.as_str();
         self.rcon.lock().await.command(text).await.map_err(|e| e.0)

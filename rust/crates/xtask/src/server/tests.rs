@@ -167,3 +167,18 @@ fn a_scratch_folder_is_new_private_and_under_the_repository() {
     crate::cleanup::remove_scratch(&a).unwrap();
     assert!(!a.exists());
 }
+
+#[test]
+fn a_reply_that_says_the_command_didnt_run_is_an_error() {
+    assert_eq!(
+        lua_reply("/sc rcon.print(1)", "1\n".into()),
+        Ok("1\n".into())
+    );
+    assert_eq!(
+        lua_reply(
+            "/sc t()\nrcon.print(1)",
+            "half\nCannot execute command. Error: nil\n".into()
+        ),
+        Err("Lua error: half\nCannot execute command. Error: nil (sent: /sc t())".into())
+    );
+}

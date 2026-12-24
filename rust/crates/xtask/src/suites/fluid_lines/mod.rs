@@ -216,11 +216,7 @@ impl Cx<'_> {
 
     async fn lua(&self, code: &str) -> R<String> {
         let code = fill(code, &self.goal.borrow());
-        let out = self.w.lua(&code).await?;
-        if matches(r"(?m)Cannot execute command|^\s*\S*\.lua:\d+:", &out) {
-            return Err(format!("Lua error: {}", cut(&out, 600)));
-        }
-        Ok(out)
+        self.w.lua(&code).await
     }
 
     async fn last(&self, code: &str) -> R<String> {
