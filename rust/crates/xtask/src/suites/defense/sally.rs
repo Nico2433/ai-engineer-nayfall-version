@@ -310,32 +310,64 @@ pub(super) async fn sally_two(server: &Server, feed: &mut Feed) -> R<()> {
         }
     }
     server
-        .mod_lua("for _,id in ipairs({0,storage.two}) do mod('jobs').cancel(storage.engineers[id]) end storage.engineers[storage.two].entity.destroy() storage.engineers[storage.two]=nil storage.two=nil storage.sally=nil rcon.print(1)")
+        .mod_lua("for _,id in ipairs({0,storage.two}) do mod('jobs').cancel(storage.engineers[id]) end storage.engineers[storage.two].entity.destroy() storage.engineers[storage.two]=nil storage.two=nil storage.sally=nil for _,x in pairs(game.surfaces[1].find_entities_filtered{name='transport-belt',position={40.5,0.5},radius=0.4}) do x.destroy() end rcon.print(1)")
         .await?;
+    set_kit(server, false).await?;
     Ok(())
 }
 
-/// What a weighing costs: three places bitten at once in a base of 200 turrets (none loaded: every one in reach is looked at).
+/// What a weighing pass costs, in a base of 200 turrets (none loaded: every one in reach is looked at): three places bitten at once,
+/// then 200 biters round one place. Printed, not judged: a shared machine's noise is wider than the budget.
 pub(super) async fn sally_time(server: &Server) -> R<()> {
-    let out = server
+    let setup = "local r=storage.engineers[0] local e=r.entity local s=e.surface mod('jobs').cancel(r) storage.sally=nil \
+         for _,x in pairs(s.find_entities_filtered{force='enemy'}) do x.destroy() end \
+         for _,x in pairs(s.find_entities_filtered{area={{-90,-60},{100,70}},force='player'}) do if x.valid and x.type~='character' then x.destroy() end end \
+         e.teleport({0,0}) e.clear_items_inside() e.health=e.max_health r.defense={kit_on=true} \
+         for _,i in ipairs({{'heavy-armor',1},{'submachine-gun',1},{'firearm-magazine',100}}) do e.insert{name=i[1],count=i[2]} end \
+         for i=0,199 do s.create_entity{name='gun-turret',position={6+(i%20)*3,-20+math.floor(i/20)*4},force='player'} end ";
+    for (name, places, biters) in [
+        ("three places", "{16,48,80}", 8),
+        ("200 biters", "{48}", 200),
+    ] {
+        let said = server
+            .mod_lua(&format!(
+                "{setup} for _,x in ipairs({places}) do local b=s.create_entity{{name='transport-belt',position={{x+0.5,30.5}},force='player'}} \
+                  local first for i=0,{biters}-1 do local u=s.create_entity{{name='small-biter',position={{x-9+(i%20),33+math.floor(i/20)}},force='enemy'}} u.disabled_by_script=true first=first or u end \
+                  b.damage(1,game.forces.enemy,'physical',first) end rcon.print(1)"
+            ))
+            .await?;
+        check!(
+            "defense/sally-time",
+            said.trim() == "1",
+            "the ground: {said}"
+        );
+        let mut all = String::new();
+        for _ in 0..15 {
+            // Everything due again, in the pass's own command (the game's own slot can't weigh a place in between), and a first arming.
+            let out = server
+                .mod_lua(
+                    "for _,p in pairs(storage.sally or {}) do p.judged,p.weighed,p.went,p.job=nil,nil,nil,nil p.last,p.first=game.tick,game.tick-600 end \
+                     local r=storage.engineers[0] local t=helpers.create_profiler() mod('sally').tick() t.stop() rcon.print({'',t,r.job and ' went;' or ' held;'})",
+                )
+                .await?;
+            all.push_str(out.trim());
+            // (A moment of game: it arms, and the way there is asked for.)
+            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+            server
+                .mod_lua(
+                    "mod('jobs').cancel(storage.engineers[0]) local e=storage.engineers[0].entity e.teleport({0,0}) e.clear_items_inside() e.health=e.max_health \
+                     for _,i in ipairs({{'heavy-armor',1},{'submachine-gun',1},{'firearm-magazine',100}}) do e.insert{name=i[1],count=i[2]} end rcon.print(1)",
+                )
+                .await?;
+        }
+        println!("sally-time {name}: {all}");
+    }
+    server
         .mod_lua(
-            "local r=storage.engineers[0] local e=r.entity local s=e.surface mod('jobs').cancel(r) storage.sally=nil \
+            "mod('jobs').cancel(storage.engineers[0]) storage.sally=nil local s=storage.engineers[0].entity.surface \
              for _,x in pairs(s.find_entities_filtered{force='enemy'}) do x.destroy() end \
-             for _,x in pairs(s.find_entities_filtered{area={{-90,-60},{90,60}},force='player'}) do if x.valid and x.type~='character' then x.destroy() end end \
-             e.teleport({0,0}) e.clear_items_inside() e.health=e.max_health r.defense={kit_on=true} \
-             for _,i in ipairs({{'heavy-armor',1},{'submachine-gun',1},{'firearm-magazine',100}}) do e.insert{name=i[1],count=i[2]} end \
-             local turrets={} for i=0,199 do turrets[#turrets+1]=s.create_entity{name='gun-turret',position={6+(i%20)*3,-20+math.floor(i/20)*4},force='player'} end \
-             for _,x in ipairs({16,48,80}) do local b=s.create_entity{name='transport-belt',position={x+0.5,30.5},force='player'} \
-              for i=1,8 do local u=s.create_entity{name='small-biter',position={x+i%3,33+i/4},force='enemy'} u.disabled_by_script=true end \
-              b.damage(1,game.forces.enemy,'physical',s.find_entities_filtered{force='enemy',position={x+1,33.25},radius=4}[1]) end \
-             local out={} local n=0 for _ in pairs(storage.sally or {}) do n=n+1 end \
-             for _,loaded in ipairs({false,true}) do if loaded then for _,t in ipairs(turrets) do t.insert{name='firearm-magazine',count=1} end end \
-              for k=1,5 do mod('jobs').cancel(r) for _,p in pairs(storage.sally) do p.judged,p.went,p.job,p.last,p.first=nil,nil,nil,game.tick,game.tick-(loaded and 0 or 600) end \
-               local t=helpers.create_profiler() mod('sally').tick() t.stop() out[#out+1]={'',loaded and ' loaded ' or ' unloaded ',t,' ',r.job and 'went' or 'held'} end end \
-             mod('jobs').cancel(r) storage.sally=nil for _,t in ipairs(turrets) do t.destroy() end for _,x in pairs(s.find_entities_filtered{force='enemy'}) do x.destroy() end \
-             local msg={'',n..' places:'} for _,v in ipairs(out) do msg[#msg+1]=v end rcon.print(msg)",
+             for _,x in pairs(s.find_entities_filtered{area={{-90,-60},{100,70}},force='player'}) do if x.valid and x.type~='character' then x.destroy() end end rcon.print(1)",
         )
         .await?;
-    println!("sally-time: {out}");
     Ok(())
 }

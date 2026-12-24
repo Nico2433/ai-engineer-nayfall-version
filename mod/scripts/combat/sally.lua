@@ -16,7 +16,7 @@ local ap_core = require("scripts.auto.autopilot_core")
 local CELL = 32                  -- bites this close are one place
 local RECENT = 180               -- ticks: bites that stopped longer ago than this need nobody
 local COVERED_AFTER = 240        -- where loaded turrets reach: only if the bites go on this long (seen at the next weighing)
-local JUDGE_EVERY = 300          -- a place is weighed at most this often
+local JUDGE_EVERY = 300          -- a place is weighed at most this often (it costs a few ms: one a tick)
 local AGAIN = 2 * 3600           -- and not gone to again this soon, unless the last time killed something
 local NEAR = 100                 -- tiles: nobody comes from farther
 local RADIUS = 30                -- round the place: what is met, and no nest
@@ -84,13 +84,13 @@ local function free(rec, s)
 end
 
 -- The one who goes, or nil: nobody free, no win, a nest there. The player's own engineer first, another's only when idle.
-local function pick(s, taken)
+local function pick(s)
   local surface, force = game.surfaces[s.surface], game.forces[s.force]
   if not (surface and force) or enemies.any_near(surface, force, s.position, RADIUS, enemies.BASE_TYPES) then return nil end
   local best, best_rank, units
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
-    if not (taken and taken[id]) and free(rec, s) then
+    if free(rec, s) then
       local own = s.user == nil or rec.owner == s.user
       if own or rec.job == nil then
         units = units or clear_estimate.roamers(rec.entity, s.position, RADIUS)
@@ -115,6 +115,19 @@ local function spent(s)
   return s.went ~= nil and game.tick - s.went < AGAIN and (s.job.killed or 0) == 0
 end
 
+-- `pick`, remembered: whoever asks within JUDGE_EVERY is answered from it.
+local function weigh(s)
+  local rec, n = pick(s)
+  s.weighed, s.can, storage.sally_weighed = game.tick, rec ~= nil, game.tick
+  return rec, n
+end
+
+-- Whether somebody can go to `s`; nil when not known yet (another place was weighed this tick).
+local function can(s)
+  if (not s.weighed or game.tick - s.weighed >= JUDGE_EVERY) and storage.sally_weighed ~= game.tick then weigh(s) end
+  return s.can
+end
+
 local function announce(rec, job)
   if not job.aside then return end -- (idle: it just goes)
   local owner = locate.owner_player(rec)
@@ -124,11 +137,10 @@ end
 
 local function go(rec, s, n)
   local e = rec.entity
-  defense.arm_up(rec, {held_only = true})
   local aside = rec.job and jobs.set_aside(rec, "sally")
   local job = clear_walk.hunt_job(s.position, n)
   -- (`defense = "evade"`: when it ends, what was set aside goes on. `urgent`: its robots being out doesn't hold it.)
-  job.defense, job.aside, job.sally, job.sally_what, job.urgent, job.stage = "evade", aside, s.key, s.what, true, "sally_go"
+  job.defense, job.aside, job.sally, job.sally_what, job.urgent, job.stage = "evade", aside, s.key, s.what, true, "sally_arm"
   job.describe = "hunting " .. n .. " biters at the " .. s.what .. " " .. serpent.line(util.pos(s.position))
   job.kind = "clear"
   rec.job = job
@@ -145,45 +157,38 @@ function M.holds(surface, force, position)
   if not s then return false end
   if running(s) then return true end
   if s.done and s.last <= s.done then return true end
-  return not spent(s) and not s.done and pick(s) ~= nil
+  return not spent(s) and not s.done and can(s) ~= false -- (not known yet: the turrets wait)
 end
 
 -- Whether somebody goes to `entity` by itself (what the model is told of the bite).
 function M.coming(entity)
   local s = (storage.sally or {})[key_of(entity.surface.index, entity.force.index, entity.position)]
   if not s then return false end
-  return running(s) or (not spent(s) and wanted(s) and pick(s) ~= nil)
+  return running(s) or (not spent(s) and wanted(s) and can(s) == true)
 end
 
+-- One place a pass: the due one with most at stake; the others wait for the next.
 function M.tick()
   local all = storage.sally
   if not all then return end
-  local due = {}
+  local first
   for key, s in pairs(all) do
     if game.tick - s.last > AGAIN then
       all[key] = nil
     elseif game.tick - s.last <= RECENT and not running(s) and not spent(s) and (not s.judged or game.tick - s.judged >= JUDGE_EVERY) then
-      s.judged = game.tick
-      if wanted(s) then
-        -- (What is at stake there: what of ours stands round it.)
-        s.stake = game.surfaces[s.surface].count_entities_filtered{position = s.position, radius = 10, force = game.forces[s.force], limit = 50}
-        due[#due + 1] = s
-      end
+      -- (What is at stake there: what of ours stands round it.)
+      s.stake = game.surfaces[s.surface].count_entities_filtered{position = s.position, radius = 10, force = game.forces[s.force], limit = 50}
+      if not first or s.stake > first.stake or (s.stake == first.stake and s.key < first.key) then first = s end
     end
   end
-  table.sort(due, function(a, b)
-    if a.stake ~= b.stake then return a.stake > b.stake end
-    return a.key < b.key
-  end)
-  local taken = {}
-  for _, s in ipairs(due) do
-    local rec, n = pick(s, taken)
-    if rec then
-      taken[rec.id] = true
-      go(rec, s, n)
+  if first then
+    first.judged = game.tick
+    if wanted(first) then
+      local rec, n = weigh(first)
+      if rec then go(rec, first, n) end
     end
   end
-  if not next(all) then storage.sally = nil end
+  if not next(all) then storage.sally, storage.sally_weighed = nil, nil end
 end
 
 defense.sally = M

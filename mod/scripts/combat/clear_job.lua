@@ -217,6 +217,16 @@ function stages.leave(rec, job)
   if job.leave_why then return finish(job, job.leave_why, rec) end
   next_stage(job, "pick")
 end
+-- A sally's arming, from what is held, a tick each (a few ms apiece, and apart from the weighing that sent it): the gun, its ammo
+-- and the armor, then the other gun slots.
+function stages.sally_arm(rec, job)
+  defense.arm(rec, {unread = true, quiet = true})
+  next_stage(job, "sally_fill")
+end
+function stages.sally_fill(rec, job)
+  defense.kit.fill_guns(rec, rec.entity)
+  next_stage(job, "sally_go")
+end
 -- A sally's way there: walked (the hunt itself finds no path) until what bites is near, then hunted.
 function stages.sally_go(rec, job)
   local units = loose(rec.entity, job.hunt_from, HUNT_RADIUS)
@@ -550,7 +560,7 @@ function M.tool(rec, args)
       util.fail("No enemy nests, worms or units " .. (args.polluted and "that your pollution reaches " or "") .. "within " .. radius .. " tiles of " ..
         geometry.short_text(center) .. "." .. other)
     end
-    defense.arm_up(rec, {held_only = true})
+    defense.arm_up(rec, {held_only = true, unread = true})
     local job = clear_walk.hunt_job(center, #units)
     local started = jobs.start(rec, "clear", job)
     started.units = #units
@@ -602,7 +612,7 @@ function M.tool(rec, args)
   else
     -- (Nothing to fetch, or the estimate passes with what is carried: it equips from the pack at once - a fetch job started here would be
     -- replaced by the clear in this very tick and the gear never put on.)
-    defense.arm_up(rec, {held_only = true, vehicle = args.vehicle})
+    defense.arm_up(rec, {held_only = true, unread = true, vehicle = args.vehicle})
   end
   local plan, why = choose(rec, job, found[1])
   if not plan then
