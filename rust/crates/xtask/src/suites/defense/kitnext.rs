@@ -584,3 +584,63 @@ pub(super) async fn no_packs(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// With other work to do, better rounds are made only when the group the polluting nests send would beat the turrets on its side by
+/// the time they are ready; rounds the base already has are taken whenever.
+pub(super) async fn upgrade_ahead(server: &Server) -> R<()> {
+    let case = "defense/upgradeahead";
+    let _feed = world(server).await?;
+    modl(
+        server,
+        &format!(
+            "local r=storage.engineers[0] local e={E} local s=e.surface e.clear_items_inside() r.built=r.built or {{}} \
+             local function own(c) r.built[c.unit_number]=c return c end \
+             storage.stock=own(s.create_entity{{name='steel-chest',position={{4.5,0.5}},force='player'}}) \
+             e.get_inventory(defines.inventory.character_armor).insert{{name='power-armor-mk2'}} \
+             e.insert{{name='iron-plate',count=400}} e.insert{{name='copper-plate',count=200}} e.insert{{name='coal',count=20}} e.insert{{name='stone-furnace',count=2}} \
+             storage.weak={{}} for i,p in ipairs({{{{-4,3}},{{-4,-3}}}}) do local t=own(s.create_entity{{name='gun-turret',position=p,force='player'}}) t.insert{{name='firearm-magazine',count=11}} storage.weak[i]=t end \
+             local n=s.create_entity{{name='biter-spawner',position={{-70,0}},force='enemy'}} s.pollute(n.position,2000) e.force.set_ammo_damage_modifier('bullet',0) e.force.set_turret_attack_modifier('gun-turret',0) rcon.print(1)"
+        ),
+    )
+    .await?;
+    // One look of the upkeep's, with keep-busy at other work; what it started, undone again.
+    let look = async |evolution: f64| {
+        modl(
+            server,
+            &format!(
+                "local r=storage.engineers[0] local e=r.entity game.forces.enemy.set_evolution_factor({evolution},e.surface) \
+                 mod('jobs').cancel(r) storage.keep_busy=storage.keep_busy or {{}} storage.keep_busy[0]=true r.auto={{}} \
+                 local d=r.defense d.next_better=0 d.smelting_till=nil d.evo_mark=nil \
+                 mod('combat.ammo_upgrade').upgrade(r,e,storage.weak) \
+                 local out=r.job and tostring(r.job.describe) or (e.crafting_queue_size>0 and 'crafting') or 'nothing' \
+                 mod('jobs').cancel(r) while e.crafting_queue_size>0 do e.cancel_crafting{{index=1,count=1000}} end r.crafts=nil \
+                 storage.keep_busy[0]=nil r.auto=nil rcon.print(out)"
+            ),
+        )
+        .await
+    };
+    let small = look(0.05).await?;
+    check!(
+        case,
+        small.starts_with("nothing"),
+        "yellow rounds hold the small biters: other work goes first: {small}"
+    );
+    let medium = look(0.6).await?;
+    check!(
+        case,
+        !medium.starts_with("nothing"),
+        "they won't hold the medium ones: started ahead of the attack: {medium}"
+    );
+    modl(
+        server,
+        "storage.stock.insert{name='piercing-rounds-magazine',count=50} rcon.print(1)",
+    )
+    .await?;
+    let made = look(0.05).await?;
+    check!(
+        case,
+        made.contains("fetching piercing-rounds-magazine"),
+        "rounds the base has are taken whenever: {made}"
+    );
+    Ok(())
+}

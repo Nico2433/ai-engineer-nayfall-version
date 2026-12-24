@@ -299,7 +299,7 @@ ammo_upgrade.waits = function(rec)
       if guard.near and not pollution.guarded(rec, guard) then return "a guard turret is missing" end
     end
   end
-  if (storage.keep_busy or {})[rec.id] and not (s and s.idle) then return "there is other work" end
+  if (storage.keep_busy or {})[rec.id] and not (s and s.idle) then return "there is other work", true end
 end
 ammo_upgrade.tell = tell
 
