@@ -26,7 +26,7 @@ struct T {
 fn claude_config(model: &str) -> AgentConfig {
     AgentConfig {
         model: model.into(),
-        effort: "medium".into(),
+        manner: engineer_core::config::Manner::new("medium", None),
         ..Default::default()
     }
 }
@@ -45,7 +45,7 @@ fn local_config(model: &str, context: i64, think: bool) -> AgentConfig {
     AgentConfig {
         provider: Some("local".into()),
         model: "sonnet".into(),
-        effort: "medium".into(),
+        manner: engineer_core::config::Manner::new("medium", None),
         local: Some(local_model(model, context, think)),
         ..Default::default()
     }

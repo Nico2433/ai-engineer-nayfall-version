@@ -71,7 +71,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `store.rs` | The system's credential store |
 | `memstore.rs` | One in memory, for tests |
 | `secret.rs` | A key that can't be printed by accident |
-| `paths.rs` | Where everything is on each system |
+| `paths.rs` | Where everything is on each system. In a test build the home is an invented one, and asking for the real data folder, PATH or credential store ends the test |
 | `fsx.rs` | The only code that writes to disk: private, atomic, no links |
 | `winacl.rs` | Windows permissions |
 | `wire.rs` | The number and text formats of the saved conversations |
@@ -103,6 +103,8 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `cli/auth.rs` | `opencode auth list`: the command and its one parser |
 | `cli/resolve.rs` | Which program, which version, which policies |
 | `cli/owner_keys.rs` | The keys saved in the owner's OpenCode, lent to ours |
+
+`tests/common/fake_game.rs`: a small game over RCON and a model that answers when told, for the session's and the window's tests too.
 
 ## ai-engineer
 

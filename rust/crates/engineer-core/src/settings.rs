@@ -4,6 +4,7 @@
 use crate::catalog::{Profile, list_profiles};
 use crate::config::*;
 use crate::credentials::Env;
+use crate::instance::{Claim, claim_instance_with};
 use crate::profiles::{legacy_block, materialize, same_model};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -23,16 +24,16 @@ pub fn set_humor(config: &mut Config, level: i64) -> Result<(), String> {
     if !(0..=3).contains(&level) {
         return Err("Humor is a number from 0 (all business) to 3 (constant banter).".into());
     }
-    config.humor = Some(level);
+    config.manner.humor = Some(level);
     Ok(())
 }
 
-/// How much the Claude models and the coding CLIs reason by default.
+/// How much the Claude models, Claude Code and Codex reason (a coding CLI's profile may say its own).
 pub fn set_effort(config: &mut Config, value: &str) -> Result<(), String> {
     if !is_effort(value) {
         return Err("Effort is low, medium or high.".into());
     }
-    config.effort = value.into();
+    config.manner.effort = value.into();
     Ok(())
 }
 
@@ -110,13 +111,13 @@ pub fn set_profile_flag(
 
 /// What `settings show` prints: no secret, no address.
 pub fn behaviour_lines(config: &Config, env: &Env) -> Vec<String> {
-    let humor = config.humor.unwrap_or(DEFAULT_HUMOR).clamp(0, 3);
+    let humor = config.manner.level();
     let mut lines = vec![
         format!(
             "humor: {humor} ({})",
-            HUMOR_LABELS[humor as usize].split(':').next().unwrap_or("")
+            HUMOR_LABELS[humor].split(':').next().unwrap_or("")
         ),
-        format!("effort: {}", config.effort),
+        format!("effort: {}", config.manner.effort),
     ];
     let onoff = |b: Option<bool>| if b == Some(true) { "on" } else { "off" };
     for p in list_profiles(config, env) {
@@ -185,23 +186,30 @@ pub struct AppSettings {
     pub updates: UpdatePolicy,
     #[serde(default, rename = "startWithOs")]
     pub start_with_os: bool,
+    /// What another version keeps here.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 pub fn app_settings_path(options: &ConfigOptions) -> Result<PathBuf, String> {
     Ok(options.dir(false)?.join("app-settings.json"))
 }
 
-/// The app's settings (the defaults when there's no file or it can't be read).
+/// The app's settings (the defaults when there's no file; one that can't be read is set aside, and said).
 pub fn load_app_settings(options: &ConfigOptions) -> AppSettings {
-    std::fs::read_to_string(app_settings_path(options).unwrap_or_default())
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
+    let read = app_settings_path(options)
+        .and_then(|path| crate::fsx::read_or_set_aside(&path, |t| serde_json::from_str(t).ok()));
+    let (settings, said) = read.unwrap_or_else(|e| (None, Some(e)));
+    if let Some(said) = said {
+        options.warn(&format!("{said}. The app's own settings (updates, start with the computer) are the usual ones until you set them again."));
+    }
+    settings.unwrap_or_default()
 }
 
 pub fn save_app_settings(options: &ConfigOptions, settings: &AppSettings) -> Result<(), String> {
     let path = app_settings_path(options)?;
     options.dir(true)?;
+    crate::fsx::read_kept(&path)?;
     let text = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())? + "\n";
     crate::fsx::write_atomic(&path, text.as_bytes(), crate::fsx::Mode::Private)
 }
@@ -364,7 +372,9 @@ fn os_config_home(options: &ConfigOptions) -> Result<PathBuf, String> {
         Some(h) => Ok(h.join(".config")),
         None => Ok(xdg_config_home(
             &crate::paths::home_dir()?,
-            std::env::var("XDG_CONFIG_HOME").ok().as_deref(),
+            crate::paths::process_var("XDG_CONFIG_HOME")
+                .and_then(|v| v.into_string().ok())
+                .as_deref(),
         )),
     }
 }
@@ -528,17 +538,24 @@ pub fn stop_token_path(options: &ConfigOptions) -> Result<PathBuf, String> {
     Ok(options.dir(false)?.join("stop-token"))
 }
 
-/// Makes a new token for this run and keeps it where only this user can read it.
-pub fn make_stop_token(options: &ConfigOptions) -> Result<String, String> {
+/// Claims to be the one copy of the app on this computer, with a new token that a later `ai-engineer stop` (or a second start of
+/// the window) must show. The token is kept only by the copy that holds the claim, where only this user can read it: a
+/// second start that finds the app running leaves the running one's token alone.
+pub fn claim_app(options: &ConfigOptions, port: u16) -> Claim {
     let token = format!(
         "{}{}",
         uuid::Uuid::new_v4().simple(),
         uuid::Uuid::new_v4().simple()
     );
-    let dir = options.dir(true)?;
-    crate::fsx::create_private_dir(&dir).map_err(|e| e.to_string())?;
-    crate::fsx::write_private(&stop_token_path(options)?, &token).map_err(|e| e.to_string())?;
-    Ok(token)
+    let claim = claim_instance_with(port, Some(token.clone()));
+    if matches!(claim, Claim::Held(_))
+        && let (Ok(dir), Ok(path)) = (options.dir(true), stop_token_path(options))
+        && crate::fsx::create_private_dir(&dir).is_ok()
+    {
+        // (Without the file this copy only can't be asked: `stop` then says to close it by hand.)
+        let _ = crate::fsx::write_private(&path, &token);
+    }
+    claim
 }
 
 pub fn read_stop_token(options: &ConfigOptions) -> Option<String> {

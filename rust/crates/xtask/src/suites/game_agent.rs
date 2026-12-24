@@ -152,7 +152,7 @@ async fn body(server: &Server) -> R<()> {
     let _remove = RemoveDir(dir.clone());
     let config = AgentConfig {
         model: "opus".into(),
-        effort: "medium".into(),
+        manner: engineer_core::config::Manner::new("medium", None),
         ..Default::default()
     };
     let agent = Rc::new(Agent::new(

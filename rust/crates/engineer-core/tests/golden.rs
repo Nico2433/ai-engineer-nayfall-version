@@ -95,7 +95,7 @@ fn claude_agent(server: &Server, dir: &TempDir, model: &str) -> Agent {
         api,
         AgentConfig {
             model: model.into(),
-            effort: "high".into(),
+            manner: engineer_core::config::Manner::new("high", None),
             ..Default::default()
         },
         dir.path(),
@@ -304,7 +304,7 @@ fn a_local_messages_server_never_gets_claude_only_extensions() {
         AgentConfig {
             provider: Some("local".into()),
             model: "sonnet".into(),
-            effort: "high".into(),
+            manner: engineer_core::config::Manner::new("high", None),
             local: Some(LocalModel {
                 url: Some("http://localhost:11434".into()),
                 model: Some("qwen".into()),

@@ -12,8 +12,75 @@ fn var(get: &dyn Fn(&str) -> Option<OsString>, key: &str) -> Option<PathBuf> {
         .filter(|p| p.is_absolute())
 }
 
-fn process_var(key: &str) -> Option<OsString> {
+/// Whether this is a build for tests, which must never reach the owner's own folders, programs or keys.
+const TESTED: bool = cfg!(any(test, feature = "testing"));
+
+/// What a test would find of the owner's own: it names its own instead. The test program ends here (a panic could be
+/// swallowed by the thread that asked), with who asked.
+pub(crate) fn never_in_a_test(what: &str, instead: &str) {
+    if TESTED {
+        // (Not `eprintln!`: the test harness keeps that to itself, and is gone with the program.)
+        let said = format!(
+            "A test asked for the owner's real {what}: give it {instead}.\n{}\n",
+            std::backtrace::Backtrace::force_capture()
+        );
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), said.as_bytes());
+        std::process::abort();
+    }
+}
+
+/// The variables that name folders of the owner's (and every `XDG_` one). A test has none of them, and a home that isn't there.
+const OWN_FOLDERS: [&str; 8] = [
+    "HOME",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "AI_ENGINEER_HOME",
+    "FACTORIO_MODS",
+    "CLAUDE_CONFIG_DIR",
+    "CODEX_HOME",
+];
+
+/// What of the environment the programs a test starts are given (never a key of the owner's).
+fn harmless(key: &str) -> bool {
+    [
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "TMPDIR",
+        "TEMP",
+        "TMP",
+        "HOME",
+        "USERPROFILE",
+    ]
+    .contains(&key.to_uppercase().as_str())
+}
+
+fn invented_home() -> PathBuf {
+    std::env::temp_dir().join(format!("aie-no-home-{}", std::process::id()))
+}
+
+/// A variable of this process that names a folder: every question about the owner's folders goes through here.
+pub fn process_var(key: &str) -> Option<OsString> {
+    if TESTED && (OWN_FOLDERS.contains(&key) || key.starts_with("XDG_")) {
+        return matches!(key, "HOME" | "USERPROFILE").then(|| invented_home().into());
+    }
     std::env::var_os(key)
+}
+
+/// The PATH programs are looked for on ("" without one).
+pub fn process_path() -> String {
+    never_in_a_test("PATH", "a `cli_path` of its own");
+    std::env::var("PATH").unwrap_or_default()
+}
+
+/// The whole environment of this process (what a program it starts is given a part of).
+pub fn process_vars() -> Vec<(String, String)> {
+    std::env::vars()
+        .filter(|(k, _)| !TESTED || harmless(k))
+        .filter_map(|(k, _)| Some((process_var(&k)?.into_string().ok()?, k)))
+        .map(|(v, k)| (k, v))
+        .collect()
 }
 
 /// The home folder from an environment: Windows asks `USERPROFILE` first (`HOME` is set by Git Bash and MSYS to another
@@ -156,7 +223,8 @@ pub fn app_dir_in(
 
 /// The app's data folder, made private when `create` is set. `AI_ENGINEER_HOME` is checked before it is used.
 pub fn data_dir(create: bool) -> Result<PathBuf, String> {
-    let overridden = std::env::var_os("AI_ENGINEER_HOME").is_some_and(|v| !v.is_empty());
+    never_in_a_test("data folder", "a `data_dir` of its own");
+    let overridden = process_var("AI_ENGINEER_HOME").is_some_and(|v| !v.is_empty());
     let dir = app_dir_in(&process_var, cfg!(windows), cfg!(target_os = "macos"))?;
     if overridden {
         checked_home_override(&dir, create)?;
@@ -196,6 +264,48 @@ pub fn file_safe(name: &str) -> String {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    /// Run by the test below as a program of its own, which these end.
+    fn asks(what: &str) {
+        let what = what.to_string();
+        // (On a thread whose end nobody looks at: a panic there would let the test pass.)
+        let _ = std::thread::spawn(move || match what.as_str() {
+            "data folder" => drop(crate::config::ConfigOptions::default().dir(true)),
+            "PATH" => drop(process_path()),
+            _ => drop(crate::store::os_store("aie-test-nothing")),
+        })
+        .join();
+    }
+
+    #[test]
+    fn a_test_that_asks_for_the_owners_own_folder_path_or_keys_fails() {
+        if let Ok(what) = std::env::var("AIE_TEST_ASKS") {
+            return asks(&what);
+        }
+        for what in ["data folder", "PATH", "credential store"] {
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "--nocapture"])
+                .arg("paths::tests::a_test_that_asks_for_the_owners_own_folder_path_or_keys_fails")
+                .env("AIE_TEST_ASKS", what)
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success(), "{what}: the test that asked passed");
+            assert!(said.contains(&format!("the owner's real {what}")), "{said}");
+        }
+        // The home a test sees isn't the owner's, nor there at all.
+        let real = std::env::var_os("HOME").map(PathBuf::from);
+        let home = home_dir().unwrap();
+        assert!(Some(&home) != real.as_ref() && !home.exists(), "{home:?}");
+        assert!(config_home().unwrap().starts_with(&home));
+        assert!(crate::modinstall::mods_dir().unwrap().starts_with(&home));
+        let vars = process_vars();
+        assert!(
+            vars.iter()
+                .any(|(k, v)| k == "HOME" && Path::new(v) == home)
+        );
+        assert!(vars.iter().all(|(k, _)| harmless(k)));
+    }
 
     /// A full path on every platform: Windows needs a drive for "/x" to count as absolute.
     fn abs(p: &str) -> String {

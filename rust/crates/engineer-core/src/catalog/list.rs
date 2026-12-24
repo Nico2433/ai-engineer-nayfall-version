@@ -94,10 +94,7 @@ pub fn list_profiles(config: &Config, env: &Env) -> Vec<Profile> {
         .filter(|m| claude_keyed(config, env) || (is_claude(config) && config.model == m.key))
         .map(|m| {
             let name = claude_name(m.key);
-            let label = regex::Regex::new(r" \(.*\)$")
-                .unwrap()
-                .replace(m.label, "")
-                .into_owned();
+            let label = m.label.split(" (").next().unwrap_or(m.label).to_string();
             Profile::Claude {
                 cheats: config
                     .profile_cheats

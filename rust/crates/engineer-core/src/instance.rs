@@ -40,9 +40,18 @@ impl InstanceGuard {
         self.show.clone()
     }
 
-    /// The flag itself, for a task that watches it while the guard stays where it is.
-    pub fn requested_flag(&self) -> Arc<AtomicBool> {
-        self.requested.clone()
+    /// Runs `then` once another copy has asked this one to stop. Both front ends end themselves with it.
+    pub fn on_stop(&self, then: impl FnOnce() + Send + 'static) {
+        let (asked, let_go) = (self.requested.clone(), self.stop.clone());
+        std::thread::spawn(move || {
+            while !asked.load(Ordering::SeqCst) {
+                if let_go.load(Ordering::SeqCst) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            then();
+        });
     }
 }
 

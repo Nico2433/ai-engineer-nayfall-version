@@ -84,6 +84,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tray-icon",
+ "uuid",
  "windows",
  "zbus",
 ]
