@@ -214,21 +214,24 @@ function M.arm(rec, args)
   if M.kit then M.kit.note_priority(e, enemies) end
 
   -- Gun: the most damage a second with what it can be fed (the pack's ammo and what is loaded), whatever slot or the pack it is in.
-  local held_gun, best_value
+  local held_gun
   local current = guns[1].valid_for_read and guns[1].name or nil
   local slot_of = {}
   for i = #guns, 1, -1 do if guns[i].valid_for_read then slot_of[guns[i].name] = i end end
   -- (A gun in slot 2 or 3 keeps its place only for what the general gun can't do: the kit's area gun, its reach gun, or one with ammo
   -- loaded that the general one doesn't take. Its being a backup or spare by the same ammo is no reason.)
-  local role = M.kit and M.kit.roles(e) or {}
+  -- (The roles cost about a millisecond: worked out only when a gun in slot 2 or 3 would win the general slot.)
+  local role
   local function keeps_place(g)
     local i = slot_of[g] or 1
     if i == 1 then return false end
+    role = role or M.kit and M.kit.roles(e) or {}
     if (role.area and role.area.name == g) or (role.priority and role.priority.name == g) then return true end
     local loaded = ammo[i]
     if not (role.general and role.general.name ~= g and loaded.valid_for_read) then return false end
     return not categories_of(gunproto.attack(prototypes.item[role.general.name]))[loaded.prototype.ammo_category.name]
   end
+  local weighed = {}
   for _, g in ipairs(arms.hand_guns()) do
     if slot_of[g] or main.get_item_count(g) > 0 then
       local ap = gunproto.attack(prototypes.item[g])
@@ -241,8 +244,12 @@ function M.arm(rec, args)
         value = value * math.min(((n or 0) * (okm and mag or 1)) / 30, 1)
       end
       value = value + gun_rank(g) * 1e-6
-      if not keeps_place(g) and (not best_value or value > best_value) then held_gun, best_value = g, value end
+      weighed[#weighed + 1] = {gun = g, value = value, i = #weighed}
     end
+  end
+  table.sort(weighed, function(a, b) if a.value ~= b.value then return a.value > b.value end return a.i < b.i end)
+  for _, w in ipairs(weighed) do
+    if not keeps_place(w.gun) then held_gun = w.gun break end
   end
   if held_gun and held_gun ~= current then
     local from = slot_of[held_gun]

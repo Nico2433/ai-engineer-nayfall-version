@@ -649,7 +649,8 @@ local function fill_guns(rec, e, t)
     end
   end
   M.fill_ammo(rec, e, t)
-  return crafted
+  -- (Second: the roles it went by, for a caller that reports on them - not after a craft, which changes what the pack can make.)
+  return crafted, not crafted and r or nil
 end
 M.fill_guns = fill_guns
 -- The prototype memos a pass reads, built ahead a slice a call after a load (knowledge/warm.lua): the first pass would otherwise build

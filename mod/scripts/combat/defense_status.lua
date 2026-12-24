@@ -50,7 +50,7 @@ end
 local function equip_all(rec, args)
   local result = M.arm(rec, args)
   local e = rec.entity
-  M.kit.fill_guns(rec, e)
+  local _, by = M.kit.fill_guns(rec, e)
   local roles = {}
   for _, s in ipairs(M.kit.slot_roles(e)) do
     roles[#roles + 1] = {role = s.role, gun = s.gun, ammo = s.ammo and (s.ammo .. " x" .. s.count) or unloaded_text(e, s.gun)}
@@ -60,7 +60,7 @@ local function equip_all(rec, args)
   end
   result.equipped.weapons, result.equipped.roles = weapons_text(e), roles
   -- (Every gun held weighed, what it came to and why: a gun left out says so here.)
-  result.guns_considered = M.kit.roles(e).considered
+  result.guns_considered = (by or M.kit.roles(e)).considered
   -- Vehicles that are only items in the pack or in a chest I may take from: said, with how they are used.
   local items = M.kit.vehicle_items_at_hand and M.kit.vehicle_items_at_hand(rec) or {}
   result.vehicle_items = #items > 0 and items or nil
