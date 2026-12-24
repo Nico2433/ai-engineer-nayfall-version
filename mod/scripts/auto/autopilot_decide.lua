@@ -50,6 +50,7 @@ local power_load = ap_electric.power_load
 local ore_lines = ap_ore_lines.ore_lines
 local defend = ap_defend.defend
 local turret_ammo = ap_defend.turret_ammo
+local gun_ammo = ap_defend.gun_ammo
 local radar = ap_defend.radar
 local scout = ap_defend.scout
 local rebuild = require("scripts.auto.autopilot_rebuild").rebuild
@@ -59,6 +60,9 @@ local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
 -- Science packs keep-busy automates by itself once the build order is done, per minute.
 local AUTO_RATE = 10
+
+-- Ticks between looks for a technology while there is none to research.
+local PICK_EVERY = 600
 
 -- The next job for goals from `origin`, or nil and what the first of them waits for.
 local function goal_work(rec, w, origin, keep_busy)
@@ -159,7 +163,7 @@ local function choose(rec, w, keep_busy, held)
     action = open(rec, maintenance(rec, w))
     if action then action.info = action.info or {upkeep = game.tick} end
   end
-  action = action or (nauvis and (open(rec, turret_ammo(rec, w)) or open(rec, defend(rec, w)) or essential(rebuild(rec, w)) or open(rec, scout(rec)) or open(rec, repair(rec, w))) or nil)
+  action = action or (nauvis and (open(rec, turret_ammo(rec, w)) or open(rec, defend(rec, w)) or essential(rebuild(rec, w)) or open(rec, gun_ammo(rec, w)) or open(rec, scout(rec)) or open(rec, repair(rec, w))) or nil)
   if action then return action end
   -- A nearly full inventory can't take what jobs pick up or craft: what isn't needed goes into storage,
   -- kept out of the room planned for other things.
@@ -272,6 +276,13 @@ local function decide(rec, w, keep_busy)
   local held = game.tick < (state(rec).upkeep_after or 0)
   local action, why = choose(rec, w, keep_busy, held)
   if not action and held then action = open(rec, maintenance(rec, w)) end
+  -- The labs never stand without a technology once the base is up, whatever the engineer is on: it takes no trip. (The last thing `choose`
+  -- comes to, it wasn't reached for half an hour while the machines always wanted something. After it: a goal that needs one asked first.)
+  local s = state(rec)
+  if keep_busy and s.complete and s.route == "vanilla" and not rec.entity.force.current_research and game.tick >= (s.pick_at or 0) then
+    s.pick_at = game.tick + PICK_EVERY
+    cells.pick_research(rec, w, H)
+  end
   return action, why
 end
 

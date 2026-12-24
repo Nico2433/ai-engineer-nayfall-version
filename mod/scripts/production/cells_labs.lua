@@ -683,6 +683,13 @@ function P.init(M, shared)
     return best
   end
 
+  -- With nothing being researched, the next technology the base's science pays for is queued. Returns it, or nil (none, or no lab).
+  function M.pick_research(rec, w, h)
+    local tech = hand_lab(rec, w, h) and next_tech(rec.entity.force, made_by_machines(rec))
+    if tech and research_own.queue(rec, tech) then h.tell(rec, "Researching " .. tech.name .. ".") end
+    return tech or nil
+  end
+
   -- Keeps the lab researching the next technology the base's science can pay for, and keeps it stocked
   -- (red science comes by inserter from the build order's science assembler, other packs from the chests
   -- the goals fill). Returns a job, or nil and what it's doing; nil, nil when there's nothing to research.
@@ -691,12 +698,8 @@ function P.init(M, shared)
     local force = e.force
     local lab, belted = hand_lab(rec, w, h, force.current_research)
     if not lab then return nil end
-    local tech = force.current_research
-    if not tech then
-      tech = next_tech(force, made_by_machines(rec))
-      if not tech then return nil end
-      if research_own.queue(rec, tech) then h.tell(rec, "Researching " .. tech.name .. ".") end
-    end
+    local tech = force.current_research or M.pick_research(rec, w, h)
+    if not tech then return nil end
     local takes, inserts = {}, {}
     local inv = lab.get_inventory(defines.inventory.lab_input)
     for _, i in ipairs(tech.research_unit_ingredients) do
