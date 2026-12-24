@@ -3,10 +3,11 @@
 //! from a bus of iron and copper (S2: three made parts), drawn, built, fed and measured; and the same plan whether it is
 //! made in one call or a step a tick with the search held in the save's storage.
 use super::block_world::{shaped, spec_lua};
-use super::util::modj;
+use super::util::{modj, modl};
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
+use crate::timing;
 use crate::{R, check, check_eq};
 use serde_json::json;
 
@@ -63,10 +64,27 @@ async fn sliced(server: &Server) -> R<()> {
         ),
     )
     .await?;
-    let mut done = false;
+    // (About what one step takes on a quiet host: the yardstick each step is set against, in the same command.)
+    const STICK: f64 = 3.0;
+    let step = timing::yard(STICK)
+        + "local w = storage.search.work local stage = not w and 'draw' or w.poles and ('poles' .. w.poles.counted) or ('check' .. w.check.stage) local prof = helpers.create_profiler() local done = mod('block_shape').step(storage.search) prof.stop() storage.steps = storage.steps + 1 rcon.print({'', 'SLICE ', stage, ' ', prof}) rcon.print(helpers.table_to_json({done = done}))";
+    let (mut done, mut stages, mut samples) = (false, vec![], vec![]);
     for _ in 0..4000 {
         // (One command a step: the search lives in storage between ticks.)
-        let got = modj(server, "local w = storage.search.work local stage = not w and 'draw' or w.poles and ('poles' .. w.poles.counted) or ('check' .. w.check.stage) local prof = helpers.create_profiler() local done = mod('block_shape').step(storage.search) prof.stop() storage.steps = storage.steps + 1 log({'', 'SLICE ', stage, ' ', prof}) rcon.print(helpers.table_to_json({done = done}))").await?;
+        let out = modl(server, &step).await?;
+        // (The step's time comes back with it: a line of the server's log didn't always make it.)
+        let stage = out
+            .lines()
+            .find_map(|l| l.strip_prefix("SLICE ")?.split_once(" Duration: "))
+            .map(|x| x.0.to_string());
+        let timed = timing::sections(&out, "SLICE ").concat();
+        let (Some(stage), [sample]) = (stage, timed.as_slice()) else {
+            return Err(format!("{T}: the step was not timed: {out}"));
+        };
+        stages.push(stage);
+        samples.push(*sample);
+        let got: serde_json::Value = serde_json::from_str(out.lines().last().unwrap_or(""))
+            .map_err(|e| format!("{e}: {out}"))?;
         if got["done"] == json!(true) {
             done = true;
             break;
@@ -74,19 +92,15 @@ async fn sliced(server: &Server) -> R<()> {
     }
     check!(T, done, "the stepped search ends");
     let got = modj(server, "local a, b = storage.whole, storage.search.block local function text(x) local out = {} for _, e in ipairs(x.entities) do out[#out + 1] = e.kind .. ',' .. e.x .. ',' .. e.y .. ',' .. (e.dir or '') .. ',' .. (e.fact and e.fact.name or e.item or '') end return table.concat(out, ';') end rcon.print(helpers.table_to_json({steps = storage.steps, same = text(a) == text(b), rate = b.rate}))").await?;
-    let parts = super::util::modl(server, "local C = mod('block_check') local b = storage.whole local prof = helpers.create_profiler() for _ = 1, 10 do C.check(b) end prof.stop() prof.divide(10) rcon.print({'', 'check ', prof, '; ', tostring(#b.entities), ' entities'})").await?;
+    let parts = modl(server, "local C = mod('block_check') local b = storage.whole local prof = helpers.create_profiler() for _ = 1, 10 do C.check(b) end prof.stop() prof.divide(10) rcon.print({'', 'check ', prof, '; ', tostring(#b.entities), ' entities'})").await?;
     println!("{}", parts.trim());
-    let log = server.log();
-    let slices: Vec<(&str, f64)> = log
-        .lines()
-        // (The command's own text, which names the line too, comes first in it: the last one is ours.)
-        .filter_map(|l| l.rsplit_once("SLICE ").map(|x| x.1))
-        .filter_map(|x| {
-            let (stage, time) = x.split_once(" Duration: ")?;
-            Some((stage, time.trim().trim_end_matches("ms").parse().ok()?))
-        })
+    // (Each step's least over the runs: a busy host's share goes, the step's own cost stays.)
+    let costs = timing::paced(T, STICK, &samples);
+    let slices: Vec<(&str, f64)> = stages
+        .iter()
+        .zip(&costs)
+        .map(|(stage, ms)| (stage.as_str(), *ms))
         .collect();
-    let costs: Vec<f64> = slices.iter().map(|x| x.1).collect();
     let worst = costs.iter().copied().fold(0.0, f64::max);
     // (Each with the stage the search was in and which step it was.)
     let mut by_cost: Vec<(usize, &(&str, f64))> = slices.iter().enumerate().collect();
@@ -104,11 +118,12 @@ async fn sliced(server: &Server) -> R<()> {
         "stepped: {got}; {} steps timed, worst {worst:.1} ms",
         costs.len()
     );
-    check!(
+    timing::check(
+        T,
         T,
         !costs.is_empty() && worst <= WORST_MS,
-        "the worst planner step is {worst:.2} ms (limit {WORST_MS})"
-    );
+        format!("the worst planner step is {worst:.2} ms (limit {WORST_MS})"),
+    )?;
     check_eq!(
         T,
         got["same"],
@@ -120,6 +135,8 @@ async fn sliced(server: &Server) -> R<()> {
 
 pub async fn run() -> R<()> {
     with_session(T, async |s: &Session| {
+        // (Over the step's limit, the whole run again on a fresh server.)
+        timing::retrying(async || {
         let mut o = StartOptions::port(ports::BLOCK_GREEN);
         o.fixture_mods = vec![fixture()];
         s.server(o, async |server: &Server| {
@@ -135,6 +152,8 @@ pub async fn run() -> R<()> {
             sliced(server).await?;
             println!("Block green test passed.");
             Ok(())
+        })
+        .await
         })
         .await
     })

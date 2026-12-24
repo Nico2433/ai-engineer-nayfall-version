@@ -435,11 +435,12 @@ local function restock_from_chests(rec, e, k)
   jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "kit", describe = "restocking my kit from my chests"})
   return true
 end
--- Whether enemies are on the engineer (roaming units within 40 tiles; a quiet nest or worm doesn't count): a fetch or a restock toward the
+-- Whether enemies are on the engineer (roaming units within CHASE_RADIUS; a quiet nest or worm doesn't count): a fetch or a restock toward the
 -- chests then leads them to the chests, so none starts. The one test the arm/kit fetch and the vehicle lane's top-ups share.
+M.CHASE_RADIUS = 40
 function M.chased(rec)
   local e = rec.entity
-  return e and e.valid and enemies.any_near(e.surface, e.force, e.position, 40, enemies.ROAMING_TYPES) or false
+  return e and e.valid and enemies.any_near(e.surface, e.force, e.position, M.CHASE_RADIUS, enemies.ROAMING_TYPES) or false
 end
 
 -- Items the owner's standing orders name (any order text with the item's name in it): gear kept whatever the loadout says.

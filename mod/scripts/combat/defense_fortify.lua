@@ -529,13 +529,14 @@ function M.fortify(rec, args)
   end
 
   local spots, spot_kind, spot_band = {}, {}, {}
-  -- (Whose ground: turrets and walls stay, so they keep off what is planned or reserved. With no spot outside it for any turret and
-  -- none standing, it defends all the same and says so.)
+  -- (Whose ground: turrets and walls stay, so they keep off what is planned or reserved. With spots outside it for less than half of
+  -- the turrets, standing ones counted, that wouldn't hold: the ones without a spot stand on it, and it says so.)
   local claimed = claims.claimed_in(rec, geometry.box_around(center, RADIUS_MAX + 24))
   local function needs_power(kind) return arms.needs_power(prototypes.entity[kind.entity]) end
   local unpowered = false
-  local function place_slots(avoid)
-    for _, sl in ipairs(slots) do
+  local function place_slots(list, avoid)
+    local left = {}
+    for _, sl in ipairs(list) do
       local p = find_spot(e, sl.kind.entity, sl.ideal, sl.dev, planned, RING_SLACK, avoid)
       -- (Where no pole with power reaches, a spare turret that needs none stands instead.)
       if not p and needs_power(sl.kind) then
@@ -553,23 +554,29 @@ function M.fortify(rec, args)
         spot_kind[#spots] = sl.kind
         spot_band[#spots] = sl.band
       else
+        left[#left + 1] = sl
         unpowered = unpowered or needs_power(sl.kind)
         skipped_plan[#skipped_plan + 1] = {tag = "turret", near = util.pos(sl.ideal),
           why = "no free spot within " .. RING_SLACK .. " tiles of the " .. shape_name .. (avoid and ", off planned ground" or "") ..
             (needs_power(sl.kind) and (" where a pole with power reaches (" .. sl.kind.item .. " needs power)") or "")}
       end
     end
+    return left
   end
-  place_slots(claimed)
-  if #spots == 0 and #existing == 0 then
+  local left = place_slots(slots, claimed)
+  if (#spots + #existing) * 2 < #slots + #existing then
     skipped_plan = {}
-    place_slots(nil)
-    for si, p in ipairs(spots) do
-      if claimed(prototypes.entity[spot_kind[si].entity], p) then
-        notes[#notes + 1] = "there was no room outside planned ground: turrets stand on it"
-        claims.say_taken(rec, spot_kind[si].entity, p)
-        break
+    local before = #spots
+    place_slots(left, nil)
+    local taken = 0
+    for si = before + 1, #spots do
+      if claimed(prototypes.entity[spot_kind[si].entity], spots[si]) then
+        if taken == 0 then claims.say_taken(rec, spot_kind[si].entity, spots[si]) end
+        taken = taken + 1
       end
+    end
+    if taken > 0 then
+      notes[#notes + 1] = "there was no room to hold outside planned ground: " .. taken .. " of the turrets stand on it"
     end
   end
   local blocked_ammo = {}

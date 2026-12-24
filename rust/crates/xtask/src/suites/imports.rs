@@ -438,9 +438,13 @@ async fn one_pile(w: &World<'_>) -> R<()> {
         tokio::time::sleep(Duration::from_secs(1)).await;
         all = every(w).await?;
     }
+    // (Planned again: under way or done. A goal that is gone, or cancelled, has no status here.)
     check!(
         "imports/more",
-        pick(&all, 0, "iron-stick")["status"] != "BLOCKED",
+        matches!(
+            pick(&all, 0, "iron-stick")["status"].as_str(),
+            Some("ACTIVE" | "COMPLETE")
+        ),
         "{all}"
     );
     Ok(())
@@ -477,17 +481,22 @@ async fn helper_yields(w: &World<'_>) -> R<()> {
         "the helper planned first gives way and says whose it is: {v}"
     );
     println!("helper: {}", early["reason"].as_str().unwrap_or(""));
-    w.lua(&add("iron-stick", "'supply:late'")).await?;
-    let v = every(w).await?;
+    // One added after the goal it feeds: only once the early one is gone (asked for again, the same goal stands).
+    let id = early["id"].as_str().ok_or("the early helper has no id")?;
+    w.game
+        .tool_ok("goal", json!({"action": "cancel", "id": id}))
+        .await?;
+    let late = w
+        .lua(&format!(
+            "{PRE}local g=mod('goals').add(rec,'iron-stick',10,'PLAYER',nil,'supply:late') rcon.print(g.id..' '..g.status..' '..tostring(g.reason))"
+        ))
+        .await?;
     check!(
         "imports/helper-late",
-        v["list"]
-            .as_array()
-            .is_some_and(|a| a.iter().filter(|g| g["item"] == "iron-stick").all(|g| {
-                g["status"] == "BLOCKED"
-                    && mentions(g, "reason", "kept for the iron-gear-wheel goal")
-            })),
-        "one added later is refused at once: {v}"
+        !late.starts_with(&format!("{id} "))
+            && late.contains(" BLOCKED ")
+            && late.contains("kept for the iron-gear-wheel goal"),
+        "a new one added later is refused at once: {late}"
     );
     Ok(())
 }

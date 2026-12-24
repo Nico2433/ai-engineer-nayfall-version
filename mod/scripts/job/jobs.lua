@@ -147,7 +147,7 @@ local OWN = {evade = true, upkeep = true, kit = true, repair = true}
 
 -- The order the engineer is at, wherever it waits: not what it does for itself over it, nor the arming before it. Nil: nothing asked.
 function M.asked(rec)
-  return (chain.find(rec, function(job) return not (job.auto or job.quiet or OWN[job.defense] or job.then_job) end))
+  return (chain.find(rec, function(job) return not (job.auto or job.quiet or job.block or OWN[job.defense] or job.then_job) end))
 end
 
 -- The one way everything the engineer is at ends (the job, what waits under or behind it, the held order unless `keep_held`): what each set
@@ -157,6 +157,8 @@ local function end_all(rec, stopped, keep_held)
   if held then rec.held_order = nil end
   for _, job in ipairs(chain.jobs(rec)) do
     M.release(job)
+    -- (A hung block's job that didn't run to its end: the block reads it, and doesn't count the try.)
+    if job.block then rec.last_end = {tick = game.tick, kind = job.kind, ok = false, block = job.block, cut = true} end
     if job.task and M.on_task_interrupted then M.on_task_interrupted(rec, job, stopped) end
   end
   rec.job, rec.held_order = nil, held
@@ -172,8 +174,11 @@ end
 local engineer_body = require("scripts.crew.engineer_body")
 engineer_body.lost_job = M.lost
 
--- `waiting`: a job that needs this one done first (it goes on after it).
-function M.start(rec, kind, args, auto, waiting)
+-- `whose`: a build order's own info, or {block = id}: a hung block's job, told to nobody but that block. `waiting`: a job
+-- that needs this one done first (it goes on after it).
+function M.start(rec, kind, args, whose, waiting)
+  local block = whose and whose.block
+  local auto = not block and whose or nil
   local job = util.during(state, "starting_auto", auto ~= nil, kinds[kind].start, rec, args)
   -- Every job but the drive job is done on foot (vehicle.lua).
   if kind ~= "drive" then engineer.leave_vehicle(rec) end
@@ -183,7 +188,7 @@ function M.start(rec, kind, args, auto, waiting)
   end_all(rec, false, auto ~= nil)
   engineer.halt(rec)
   job.then_job = waiting
-  job.kind = kind
+  job.kind, job.block = kind, block
   if auto then
     job.auto = auto
     job.describe = "build order: " .. job.describe
@@ -320,7 +325,7 @@ local function finish(rec, job, ok, result)
   M.release(job)
   rec.job = nil
   -- (How the last job ended, for a status or a post-mortem: kind, whether it worked, why not.)
-  rec.last_end = {tick = game.tick, kind = job.kind, ok = ok, why = (not ok) and tostring(type(result) == "table" and result.message or result):sub(1, 200) or nil}
+  rec.last_end = {tick = game.tick, kind = job.kind, ok = ok, block = job.block, why = (not ok) and tostring(type(result) == "table" and result.message or result):sub(1, 200) or nil}
   engineer.halt(rec)
   if ok and job.freed and type(result) == "table" then result.freed = job.freed end
   if ok and job.teleported and type(result) == "table" then
@@ -330,6 +335,8 @@ local function finish(rec, job, ok, result)
     if M.on_auto_finished then M.on_auto_finished(rec, job, ok, result) end
     return
   end
+  -- (A hung block's: no word to the model, its goal speaks for it; the block reads `last_end` at its next step.)
+  if job.block then return end
   -- defense.lua's jobs (upkeep: no word to the AI; fortify: its own record and the result it built): true when it said it all.
   if job.defense and M.on_defense_finished and M.on_defense_finished(rec, job, ok, result) then
     -- (A queued one: its task goes on with what it started next (the turrets round a gun), else ends with it.)

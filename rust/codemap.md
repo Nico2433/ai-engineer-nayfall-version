@@ -59,6 +59,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `config/load.rs` | Loading, and moving an older version's keys out of the file |
 | `config/models.rs` | The Claude models and their prices |
 | `config/parse.rs` | `config.json` read into settings: defaults filled in and each key looked up |
+| `config/provider.rs` | The API providers, one row each: what every surface says of them |
 | `config/save.rs` | Saving: the file and the keys, all or nothing |
 | `config/slots.rs` | Addresses, and which key slot a setting uses |
 | `settings.rs` | The settings both programs change |

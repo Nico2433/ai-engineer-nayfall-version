@@ -41,7 +41,10 @@ fn what_is_typed_in_a_form_stays_until_the_settings_that_form_shows_change() {
 
 #[test]
 fn nothing_of_a_session_is_shown_once_it_is_over() {
-    let lost = Event::Disconnected("broken pipe".into());
+    let lost = Event::Disconnected {
+        why: "broken pipe".into(),
+        no_mod: false,
+    };
     let ends: [(&str, &dyn Fn(&mut ViewState)); 4] = [
         ("Stop", &|v| v.stopped()),
         ("a lost connection", &|v| v.apply(&lost, "t")),

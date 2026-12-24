@@ -16,6 +16,9 @@ use std::time::Duration;
 
 const FAKE: &str = env!("CARGO_BIN_EXE_aie-fake-cli");
 
+/// `kill_all` ends every CLI of the program, a neighbour's too: the tests that start one here take turns.
+static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 struct Quiet;
 #[async_trait(?Send)]
 impl Tools for Quiet {
@@ -80,6 +83,7 @@ async fn until(check: impl Fn() -> bool, ms: u64) -> bool {
 
 #[tokio::test(flavor = "current_thread")]
 async fn the_app_exiting_kills_the_clis_whole_group_kill_all_as_the_exit_hooks_do() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     local(async {
         let (dir, root) = (TempDir::new("exit"), TempDir::new("exit-root"));
         let file = dir.join("pids");
@@ -137,14 +141,21 @@ async fn the_app_being_killed_outright_no_handler_can_run_still_ends_the_cli_the
     let (cli, helper, run_dir) = pids(&file).unwrap();
     assert!(Path::new(&run_dir).exists());
     app.kill().unwrap();
-    let _ = app.wait();
-    assert!(until(|| !alive(cli) && !alive(helper), 15000).await);
+    // (Not waited for yet: whoever started the app may never do it, and a process nobody waited for still answers `kill 0`.)
+    let ended = until(|| !alive(cli) && !alive(helper), 15000).await;
     // The watchdog also removes the run's directory.
-    assert!(until(|| !Path::new(&run_dir).exists(), 15000).await);
+    let removed = until(|| !Path::new(&run_dir).exists(), 15000).await;
+    let _ = app.wait();
+    if !ended {
+        kill_group(cli, true);
+    }
+    assert!(ended, "the CLI goes on after its app was killed");
+    assert!(removed);
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_descendant_holding_the_pipe_open_does_not_hold_the_turn_up() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     local(async {
         let (dir, root) = (TempDir::new("pipe"), TempDir::new("pipe-root"));
         let file = dir.join("pids");

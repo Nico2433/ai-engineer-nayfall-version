@@ -4,27 +4,25 @@ use crate::server::Server;
 use crate::suites::util::modl;
 use crate::{R, timing};
 
-/// `code` leaves a function `go`: called five times in a row, the least of them under `limit` ms.
-async fn timed(server: &Server, name: &str, limit: f64, code: &str) -> R<()> {
+/// `code` leaves a function `go`: called over and over beside the yardstick (`work` ms, about what one call takes on a quiet
+/// host), the best of them under `limit` ms as a quiet host would take it.
+async fn timed(server: &Server, name: &str, limit: f64, work: f64, code: &str) -> R<()> {
     if !wanted(name) {
         return Ok(());
     }
     timing::retrying(async || {
+        let yard = timing::yard(work);
         let out = modl(
             server,
             &format!(
                 "local go, clean local ok, err = pcall(function() {HEAD}{code} end) if not ok then rcon.print(tostring(err)) return end \
-                 for _ = 1, 5 do local p = helpers.create_profiler() go() p.stop() rcon.print({{'', p}}) end if clean then clean() end"
+                 for _ = 1, 12 do {yard}local p = helpers.create_profiler() go() p.stop() rcon.print({{'', p}}) end if clean then clean() end"
             ),
         )
         .await?;
-        let times: Vec<f64> = out
-            .lines()
-            .filter_map(|l| l.trim().strip_prefix("Duration: "))
-            .filter_map(|l| l.trim_end_matches("ms").parse().ok())
-            .collect();
-        crate::check!("audit", times.len() == 5, "{name}: {out}");
-        let least = timing::best(name, &times).into_iter().fold(f64::MAX, f64::min);
+        let samples = timing::sections(&out, "Duration: ");
+        crate::check!("audit", samples.iter().map(Vec::len).eq([1; 12]), "{name}: {out}");
+        let least = timing::paced(name, work, &timing::repeats(&samples))[0];
         println!("  {name}: {least:.2} ms (limit {limit})");
         timing::check("audit", name, least < limit, format!("{name}: {least:.2} ms, limit {limit}"))
     })
@@ -52,11 +50,13 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
 
-    // Twenty goals looked at in one tick, with a hundred furnaces about.
+    // Twenty goals looked at in one tick, with a hundred furnaces about. (5.6 ms here with a core to itself, 6.7 beside other
+    // servers; the same work done twice over reads 12.9 and fails.)
     timed(
         server,
         "goals_cost",
-        8.0,
+        10.0,
+        6.0,
         r#"local list, made, was = {}, {}, rec.built
         rec.built = {}
         local function add(n, x, y) local m = put(n, x, y) made[#made + 1] = m rec.built[m.unit_number] = m return m end

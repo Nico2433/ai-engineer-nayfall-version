@@ -148,9 +148,10 @@ pub async fn run(mut args: Vec<String>) {
         .split(':')
         .next()
         .unwrap_or("");
-    let model_label = match (cli_active(&config), config.provider.as_deref()) {
+    let kind = ProviderKind::of(config.provider.as_deref());
+    let model_label = match (cli_active(&config), kind) {
         (Some(c), _) => format!("{} as a coding CLI", c.backend.label()),
-        (None, Some("local")) => {
+        (None, ProviderKind::Local) => {
             let l = config.local.clone().unwrap_or_default();
             format!(
                 "local model {} ({} tokens of context)",
@@ -158,7 +159,7 @@ pub async fn run(mut args: Vec<String>) {
                 l.context.unwrap_or(0)
             )
         }
-        (None, Some("openai")) => {
+        (None, ProviderKind::Openai) => {
             let o = config.openai.clone().unwrap_or_default();
             format!(
                 "{} at {} ({} tokens of context)",
@@ -167,7 +168,9 @@ pub async fn run(mut args: Vec<String>) {
                 o.context.unwrap_or(0)
             )
         }
-        _ => model_info(&config.model).label.to_string(),
+        (None, ProviderKind::Anthropic | ProviderKind::Cli) => {
+            model_info(&config.model).label.to_string()
+        }
     };
     log(&format!(
         "AI Engineer {} (Rust) · {model_label} · humor: {humor} · settings in {} (edit it, or start with --setup)",
