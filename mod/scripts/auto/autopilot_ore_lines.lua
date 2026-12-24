@@ -19,7 +19,6 @@ local ap_steps = require("scripts.auto.autopilot_steps")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
-local ap_acquire = require("scripts.auto.autopilot_acquire")
 local ap_place = require("scripts.auto.autopilot_place")
 local ap_claims = require("scripts.auto.autopilot_claims")
 local ap_electric = require("scripts.auto.autopilot_electric")
@@ -39,7 +38,6 @@ local key_of = ap_survey.key_of
 local xy = ap_actions.xy
 local PASSABLE = ap_layout.PASSABLE
 local can_place = ap_layout.can_place
-local get_items = ap_acquire.get_items
 local unlocked = ap_place.unlocked
 local place_all = ap_place.place_all
 local overlaps = ap_claims.overlaps
@@ -517,17 +515,7 @@ local function ore_lines(rec, w, limited)
     if not steps then return action, waiting end
     -- What of the engineer's is in a part's way is moved right before that part goes in (M.clear_way).
     steps = M.clear_way(rec, steps, plan.places)
-    -- (Bypass poles and moved turrets are gathered too, or placing them would craft them on the spot.)
-    local counts, order = {}, {}
-    for _, step in ipairs(steps) do
-      if step.action == "place" then
-        if not counts[step.item] then counts[step.item] = 0; order[#order + 1] = step.item end
-        counts[step.item] = counts[step.item] + 1
-      end
-    end
-    local list = {}
-    for _, item in ipairs(order) do list[#list + 1] = {item, counts[item]} end
-    local got, got_why, busy = get_items(rec, w, list, "ore lines")
+    local got, got_why, busy = ap_place.gather(rec, w, steps, "ore lines")
     if busy then return got, got_why end
     if #steps > 0 then
       local partial = #steps > 20

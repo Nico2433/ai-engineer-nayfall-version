@@ -87,6 +87,7 @@ local function goal_work(rec, w, origin, keep_busy)
         goals.note_waiting(rec, goal, nil, waiting)
       end
       if action then
+        action.for_goal = goal.id -- (cancelling or pausing the goal ends the job too)
         -- (Those behind aren't asked this time: one with nothing built yet, and nothing to say, says what it waits behind.)
         for j = i + 1, #list do
           local other = list[j]

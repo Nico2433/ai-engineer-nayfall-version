@@ -129,7 +129,7 @@ pub(super) async fn foreignchest(w: &World<'_>) -> R<String> {
         &id,
         concat!(
             r#"local J = mod('jobs') "#,
-            r#"local e = rec.entity e.insert{name = "coal", count = 20} J.start(rec, "steps", {steps = {{action = "insert", item = "coal", count = 10, x = @x@, y = @y@, expect_unit = @unit@}}}) rcon.print("started")"#,
+            r#"local e = rec.entity e.insert{name = "coal", count = 20} J.start(rec, "steps", {steps = {{action = "insert", item = "coal", count = 10, x = @x@, y = @y@, expect_unit = @unit@}}}) storage.t_step = rec.job rcon.print("started")"#,
         ),
         &[
             ("x", &show(&swapped["x"])),
@@ -140,7 +140,24 @@ pub(super) async fn foreignchest(w: &World<'_>) -> R<String> {
     .await?;
     check_eq!(c, started, "started", "the step was started");
     w.lua("game.speed=20").await?;
-    tokio::time::sleep(Duration::from_secs(8)).await;
+    // (Looked at once the step is over, whichever way it ended (a job still walking has put nothing in either), and the goal
+    // has said what it found.)
+    w.server
+        .until(
+            "the step to be over and the goal to report",
+            90.0,
+            async || {
+                let over = in_goal(
+                    w,
+                    &id,
+                    "rcon.print(tostring(rec.job ~= storage.t_step))",
+                    &[],
+                );
+                let over = over.await? == "true";
+                Ok((over && !text(&status(w, &id).await?["problem"]).is_empty()).then_some(()))
+            },
+        )
+        .await?;
     w.lua("game.speed=1").await?;
     let chest = in_goal(
         w,

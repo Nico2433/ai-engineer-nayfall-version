@@ -22,7 +22,6 @@ enum Cloud {
     Nothing,
     /// Chunks 0..k along y=0 (centers at 16 + 32i), below the 15 at which pollution spreads further.
     Chunks(u32),
-    Clear,
 }
 
 struct Watch<'a> {
@@ -45,11 +44,6 @@ impl Watch<'_> {
         match self.cloud.get() {
             Cloud::Nothing => Ok(()),
             Cloud::Chunks(k) => self.set_cloud(k).await,
-            Cloud::Clear => self
-                .server
-                .lua("game.surfaces[1].clear_pollution()")
-                .await
-                .map(|_| ()),
         }
     }
 

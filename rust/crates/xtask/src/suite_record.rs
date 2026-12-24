@@ -1,9 +1,46 @@
 //! The record of suite runs. `xtask test` writes a line when a suite ends (suite, commit, exit code, and whether selectors
 //! narrowed the run) to `suite-runs.log` in git's common folder: every worktree shares it and it is never committed.
 //! `xtask suite-record`, which `release.sh` runs, asks it about HEAD.
+//! A run with an env switch that changes how the game is played is written down with it in its name (`autopilot USE_BASE=1`): it
+//! doesn't count as the plain run, and the release asks for those of `VARIANTS` too.
 use crate::{R, server::root};
 use std::io::Write;
 use std::process::Command;
+
+const SWITCHES: &[&str] = &[
+    "USE_BASE",
+    "TEST_SPACE_AGE",
+    "JOIN_BUS",
+    "BUS_DIR",
+    "BUS_MIRROR",
+    "ENGINEERS",
+    "RESPECT_POLLUTION",
+    "RECIPE_FURNACES",
+    "OLD_REF",
+];
+
+/// The runs with a switch a release asks for beside every plain one (docs/release.md, Final tests). Not `OLD_REF`'s: which
+/// releases' saves those are changes with each release.
+#[rustfmt::skip]
+const VARIANTS: &[&str] = &[
+    "autopilot USE_BASE=1",
+    "game TEST_SPACE_AGE=1", "game-agent TEST_SPACE_AGE=1", "goals TEST_SPACE_AGE=1", "far-stock TEST_SPACE_AGE=1",
+    "opening TEST_SPACE_AGE=1", "join TEST_SPACE_AGE=1", "audit TEST_SPACE_AGE=1", "long-run TEST_SPACE_AGE=1",
+    "join JOIN_BUS=1",
+    "bus-turned BUS_DIR=0", "bus-turned BUS_DIR=1", "bus-turned BUS_DIR=3", "bus-turned BUS_MIRROR=1",
+    "long-run ENGINEERS=2", "long-run RESPECT_POLLUTION=0",
+    "goals RECIPE_FURNACES=1", "lines RECIPE_FURNACES=1",
+];
+
+/// `suite` with the switches `value` has set, in `SWITCHES`' order.
+fn named(suite: &str, value: impl Fn(&str) -> Option<String>) -> String {
+    SWITCHES.iter().fold(suite.to_string(), |name, key| {
+        match value(key).filter(|v| !v.is_empty()) {
+            Some(v) => format!("{name} {key}={v}"),
+            None => name,
+        }
+    })
+}
 
 fn git(args: &[&str]) -> R<String> {
     let out = Command::new("git")
@@ -38,6 +75,7 @@ pub fn commit() -> String {
 
 /// Writes down that `suite` ended with `code` on `commit`; `part`: selectors left some of it unasked.
 pub fn add(suite: &str, commit: &str, code: i32, part: bool) {
+    let suite = named(suite, |key| std::env::var(key).ok());
     let line = format!(
         "{suite}\t{commit}\t{code}\t{}\n",
         if part { "part" } else { "full" }
@@ -73,12 +111,12 @@ fn judge<'a>(text: &str, head: &str, names: &[&'a str]) -> [Vec<&'a str>; 3] {
     out
 }
 
-/// `Err` unless every suite's last full run on HEAD passed or left itself out.
+/// `Err` unless the last full run on HEAD of every suite, and of each of `VARIANTS`, passed or left itself out.
 pub fn check() -> R<()> {
     let head = git(&["rev-parse", "HEAD"])?;
     let text = std::fs::read_to_string(log()?).unwrap_or_default();
-    let names = crate::suites::NAMES;
-    let [failed, left_out, missing] = judge(&text, &head, names);
+    let names = [crate::suites::NAMES, VARIANTS].concat();
+    let [failed, left_out, missing] = judge(&text, &head, &names);
     println!(
         "suites on {head}: {} passed",
         names.len() - failed.len() - left_out.len() - missing.len()
@@ -96,7 +134,7 @@ pub fn check() -> R<()> {
         Ok(())
     } else {
         Err(format!(
-            "{} suite(s) failed and {} weren't run on this commit (cargo xtask test <suite>)",
+            "{} suite(s) failed and {} weren't run on this commit (cargo xtask test <suite>, with the switches its name has)",
             failed.len(),
             missing.len()
         ))
@@ -105,7 +143,20 @@ pub fn check() -> R<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::judge;
+    use super::{VARIANTS, judge, named};
+
+    #[test]
+    fn a_run_with_a_switch_is_not_the_plain_one_and_each_variant_asked_for_can_be_written_down() {
+        assert_eq!(named("autopilot", |_| None), "autopilot");
+        assert_eq!(named("autopilot", |_| Some(String::new())), "autopilot");
+        for variant in VARIANTS {
+            let (suite, switch) = variant.split_once(' ').unwrap();
+            let (key, value) = switch.split_once('=').unwrap();
+            assert!(crate::suites::NAMES.contains(&suite), "{variant}");
+            let written = named(suite, |k| (k == key).then(|| value.to_string()));
+            assert_eq!(&written, variant);
+        }
+    }
 
     #[test]
     fn the_last_full_run_on_the_commit_counts() {

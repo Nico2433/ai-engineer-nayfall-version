@@ -280,7 +280,7 @@ function M.next_bus(b)
   return true
 end
 
-block_parts.init({blocked = blocked, doing = doing})
+block_parts.init({blocked = blocked, doing = doing, goal_of = goal_of})
 block_taps.init({blocked = blocked, doing = doing, goal_of = goal_of})
 phases.build, phases.taps, phases.cancel = block_parts.build, block_taps.taps, block_taps.cancel
 
@@ -725,6 +725,17 @@ function M.tick()
   end
   for _, id in ipairs(sorted.keys(all.list)) do
     local b = all.list[id]
+    if b.phase == "done" and b.todo and game.tick % 60 == 0 then
+      local rec, goal = storage.engineers[b.engineer], goal_of(b)
+      if goal and goal.lost and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and rec and rec.entity
+          and rec.entity.valid and rec.entity.surface.name == goal.surface then
+        local ok, err = pcall(block_parts.mend, b, rec, goal)
+        if not ok then
+          goal.lost = nil
+          util.unexpected("building the " .. b.goal .. " block's parts again", err)
+        end
+      end
+    end
     -- (How a job of the block's ended, read once: why it failed, or nil; or it was cut off, which isn't a try.)
     local worker = storage.engineers[b.engineer]
     local last = worker and worker.last_end

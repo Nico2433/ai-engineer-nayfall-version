@@ -406,6 +406,45 @@ pub(super) async fn lines(c: &Ctx<'_>) -> R<()> {
         "a ring of recipes is refused ({})",
         ring["blockers"]
     );
+    // No water to pump, only ice to melt: the water all three take is made in the plan, as much as they take, whether the refinery
+    // asked for it already (its rate follows the balance) or only a cracker does (it raised an error).
+    for (takes, water) in [
+        (
+            json!([["crude", 100, "fluid"], ["water", 50, "fluid"]]),
+            27.18,
+        ),
+        (json!([["crude", 100, "fluid"]]), 16.92),
+    ] {
+        let melted = oil_plan(
+            json!({"recipes": [
+                {"name": "adv", "ingredients": takes, "products": [["heavy", 25, "fluid"], ["light", 45, "fluid"], ["gas", 55, "fluid"]], "category": "oilc", "energy": 5, "enabled": true},
+                {"name": "hcrack", "ingredients": [["water", 30, "fluid"], ["heavy", 40, "fluid"]], "products": [["light", 30, "fluid"]], "category": "chem", "energy": 2, "enabled": true},
+                {"name": "lcrack", "ingredients": [["water", 30, "fluid"], ["light", 30, "fluid"]], "products": [["gas", 20, "fluid"]], "category": "chem", "energy": 2, "enabled": true},
+                {"name": "plast", "ingredients": [["gas", 20, "fluid"], ["coal", 1]], "products": [["plastic", 2]], "category": "chem", "energy": 1, "enabled": true},
+                {"name": "melt", "ingredients": [["ice", 1]], "products": [["water", 20, "fluid"]], "category": "chem", "energy": 1, "enabled": true},
+            ], "tiles": [], "sources": ["coal", "ice"]}),
+            true,
+            120.0,
+        )
+        .await?;
+        let flow = list(&melted["flows"])
+            .into_iter()
+            .find(|f| f["fluid"] == "water")
+            .unwrap_or(Value::Null);
+        let ice = list(&melted["raw"])
+            .into_iter()
+            .find(|r| r["item"] == "ice")
+            .unwrap_or(Value::Null);
+        check!(
+            "game/oil",
+            codes(&melted).is_empty()
+                && near(&json!(num(&flow["made"]) / 60.0), water, 0.05)
+                && near(&json!(num(&flow["used"]) / 60.0), water, 0.05)
+                && near(&json!(num(&ice["rate"]) / 60.0), water / 20.0, 0.01),
+            "the water that is itself made: as much as is taken ({flow}, {ice}, {})",
+            melted["blockers"]
+        );
+    }
     // One recipe taking a well's fluid and a pumped one (a second fluid input is a net of its own): planned by the graph path, no refusal.
     let duo = game
         .test_plan(
