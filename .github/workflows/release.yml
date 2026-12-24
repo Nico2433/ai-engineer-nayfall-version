@@ -3,12 +3,15 @@
 # MINISIGN_PASSWORD), signs the update files with rust/tools/sign-release.sh and publishes the release; `portal` uploads the mod to the
 # Factorio mod portal. The signing key exists only in that environment's secrets. See docs/release.md.
 #
-# workflow_dispatch (a branch run from the Actions tab) runs check/linux/windows only: it never creates a release.
+# workflow_dispatch (a branch run from the Actions tab) runs check/linux/windows only, and a pull request into main runs check
+# only: neither creates a release.
 name: release
 
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions: {}
@@ -98,6 +101,7 @@ jobs:
 
   linux:
     needs: check
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -171,6 +175,7 @@ jobs:
 
   windows:
     needs: check
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 90
     permissions:
