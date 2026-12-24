@@ -5,11 +5,12 @@ mod named;
 mod ore;
 mod quality;
 
+use crate::game::Game;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
-use crate::suites::util::space_age;
-use crate::{R, check};
+use crate::suites::util::{space_age, wait_ticks};
+use crate::{R, check, check_eq};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -57,6 +58,62 @@ async fn until(server: &Server, seconds: u64, done: impl Fn(&Value) -> bool) -> 
         v = look(server).await?;
     }
     Ok(v)
+}
+
+/// The name of the job a `craft` short of materials takes while the base round the engineer isn't looked through.
+const LOOKING: &str = "looking through the base for what wooden-chest lacks";
+
+/// Asks for 30 chests at a spot whose base isn't looked through, with the game paused so the look can't end first.
+async fn ask_unread(server: &Server, game: &Game, ready: &str, setup: &str) -> R<()> {
+    game.tool("stop", json!({})).await?;
+    server
+        .lua(&format!("{ready}{setup} storage.base_supply=nil storage.events={{}} game.tick_paused=true rcon.print(1)"))
+        .await?;
+    let asked = game
+        .tool_ok("craft", json!({"recipe":"wooden-chest","count":30}))
+        .await?;
+    check_eq!(
+        "far-stock/craft",
+        asked["started"],
+        json!(LOOKING),
+        "the base is unread"
+    );
+    Ok(())
+}
+
+/// The two ways such a look ends besides its answer: `stop`, and its time running out.
+async fn craft_while_looking(server: &Server, game: &Game, ready: &str) -> R<()> {
+    let left = "__ai-engineer-nayfall__ local r=storage.engineers[0] rcon.print(tostring(r.job and r.job.describe)..' '..r.entity.get_item_count('wooden-chest')..' '..game.surfaces[1].find_entity('steel-chest',{100.5,0.5}).get_item_count('wood'))";
+    ask_unread(server, game, ready, "game.surfaces[1].find_entity('steel-chest',{100.5,0.5}).insert{name='wood',count=500} rec.entity.teleport({30,25})").await?;
+    game.tool_ok("stop", json!({})).await?;
+    server.lua("game.tick_paused=false rcon.print(1)").await?;
+    // (Past the look's 600 ticks.)
+    wait_ticks(server, 900).await?;
+    check_eq!(
+        "far-stock/craft",
+        server.lua(left).await?.trim(),
+        "nil 0 500",
+        "stopped during the look: no job, nothing made, the chest's wood where it was"
+    );
+
+    ask_unread(server, game, ready, "game.surfaces[1].find_entity('steel-chest',{100.5,0.5}).clear_items_inside() rec.entity.teleport({30,-25})").await?;
+    // (As if its 600 ticks had passed with the base still unread.)
+    server
+        .lua("__ai-engineer-nayfall__ storage.engineers[0].job.started=game.tick-601 game.tick_paused=false rcon.print(1)")
+        .await?;
+    wait_ticks(server, 600).await?;
+    let said = server
+        .lua("__ai-engineer-nayfall__ local r=storage.engineers[0] rcon.print(tostring(r.job==nil)..' '..serpent.line(storage.events))")
+        .await?;
+    check!(
+        "far-stock/craft",
+        said.starts_with("true")
+            && said.contains(
+                "Crafted 4 of 30, short 52 wood: the base was still being looked through"
+            ),
+        "out of time: it makes what it can and says the base was still unread: {said}"
+    );
+    Ok(())
 }
 
 async fn body(server: &Server) -> R<()> {
@@ -121,6 +178,12 @@ async fn body(server: &Server) -> R<()> {
             asked.result,
             asked.error
         );
+        check_eq!(
+            "far-stock/craft",
+            asked.result["started"],
+            json!(LOOKING),
+            "{label}: it was asked before the base was looked through"
+        );
         let mut chests = server.lua(made).await?;
         for _ in 0..60 {
             if chests.trim() == "30" {
@@ -179,6 +242,7 @@ async fn body(server: &Server) -> R<()> {
             "short of more than the base has ({label}), expected \"{said_so}\": {said}"
         );
     }
+    craft_while_looking(server, &game, ready).await?;
     // A job of somebody's running: it is told so, as when what to fetch is known, and nothing is made.
     game.tool("stop", json!({})).await?;
     server.lua(&format!("{ready}game.surfaces[1].find_entity('steel-chest',{{100.5,0.5}}).insert{{name='wood',count=500}} rcon.print(1)")).await?;
