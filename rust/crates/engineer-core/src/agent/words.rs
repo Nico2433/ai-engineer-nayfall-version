@@ -93,7 +93,7 @@ pub(super) fn goal_is_active(result: &Value) -> bool {
     result["status"] == "ACTIVE"
 }
 
-pub(super) fn starts_goal(input: &Value) -> bool {
+pub(crate) fn starts_goal(input: &Value) -> bool {
     let action = input.get("action").filter(|a| !a.is_null());
     let resolved = match action {
         Some(a) => a.as_str().map(String::from),
@@ -380,7 +380,6 @@ pub(super) const MAX_HAND_REFUSALS: usize = 3;
 /// How often hand placing (a machine away from where it works) or hand steps are refused before the goal exists.
 pub(super) const MAX_PLACE_REFUSALS: usize = 3;
 
-/// A `steps` call that crafts, mines or places by hand.
 /// The owner asked to defend, fortify or protect a place (or said it is about to be attacked).
 pub(super) fn asks_to_defend(input: &str) -> bool {
     rx!(r"\b(defend|fortify|protect|about to be attacked|under attack)\b")
@@ -389,18 +388,21 @@ pub(super) fn asks_to_defend(input: &str) -> bool {
 
 /// Placing a turret or a wall by hand.
 pub(super) fn defence_by_hand(name: &str, input: &Value) -> bool {
-    name == "place"
-        && input["item"]
-            .as_str()
-            .is_some_and(|i| i.contains("turret") || i.contains("wall"))
+    calls_in(name, input).iter().any(|(name, input)| {
+        *name == "place"
+            && input["item"]
+                .as_str()
+                .is_some_and(|i| i.contains("turret") || i.contains("wall"))
+    })
 }
 
-pub(super) fn steps_by_hand(input: &Value) -> bool {
-    input["steps"].as_array().is_some_and(|steps| {
-        steps
+/// Building by hand: a `place`, or a chain or a queued task that crafts, mines or places.
+pub(super) fn builds_by_hand(name: &str, input: &Value) -> bool {
+    let inside = &calls_in(name, input)[1..];
+    name == "place"
+        || inside
             .iter()
-            .any(|s| matches!(s["action"].as_str(), Some("craft" | "mine" | "place")))
-    })
+            .any(|(name, _)| matches!(*name, "craft" | "mine" | "place"))
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

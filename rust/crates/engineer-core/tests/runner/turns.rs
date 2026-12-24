@@ -397,3 +397,33 @@ async fn cheat_tools_are_offered_only_while_both_the_apps_settings_and_the_maps_
     })
     .await;
 }
+
+/// "hello" is no reason to work: not through the queue either, nor with a goal.
+#[tokio::test(flavor = "current_thread")]
+async fn a_greeting_starts_no_work_in_the_queue_or_as_a_goal() {
+    local(async {
+        let queued = json!({"tool": "mine", "args": {"name": "coal", "count": 5}});
+        let goal = json!({"action": "add", "item": "iron-plate", "rate": 30});
+        let t = setup_with(
+            vec![
+                reply(
+                    "tool_use",
+                    vec![
+                        call("a", "queue", queued),
+                        call("b", "goal", goal),
+                        call("c", "queue", json!({"action": "list"})),
+                        call("d", "goal", json!({"action": "status"})),
+                    ],
+                ),
+                end("Hello!"),
+            ],
+            local_cfg("qwen3:4b", 16384, false, false),
+        );
+        t.tick().await;
+        t.say("hello").await;
+        // (Looking is no work.)
+        assert_eq!(t.game.called("queue"), 1);
+        assert_eq!(t.game.called("goal"), 1);
+    })
+    .await;
+}

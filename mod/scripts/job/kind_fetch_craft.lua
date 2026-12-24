@@ -15,23 +15,22 @@ local P = {}
 
 local kind_fetch_craft = {
   start = function(_, args)
-    return {recipe = args.recipe, wanted = args.count, started = game.tick,
+    return {recipe = args.recipe, wanted = args.count, ordered = args.ordered, started = game.tick,
       describe = "looking through the base for what " .. args.recipe .. " lacks"}
   end,
   tick = function(rec, job)
     engineer.halt(rec)
     if not base_ready(rec, job.started) then return nil end
     local recipe = rec.entity.force.recipes[job.recipe]
-    local steps, short, scanning = shared.facade.plan_fetch(rec, recipe, job.wanted)
-    local count, note = job.wanted, nil
+    local steps, short, scanning, told = shared.facade.plan_fetch(rec, recipe, job.wanted, nil, job.ordered)
+    local count, note = job.wanted, told
     if short then
       local missing = {}
       for _, item in ipairs(sorted.keys(short)) do missing[#missing + 1] = short[item] .. " " .. item end
       local why = "short " .. table.concat(missing, ", ") .. ": " ..
         (next(scanning) and "the base was still being looked through"
-          -- (A far chest counts only when it alone holds enough: base_supply.far.)
-          or base_supply.on() and "nothing near has more, and no single chest farther off has that much"
-          or "neither the pack nor the chests I may use have more")
+          or base_supply.on() and "nothing near has more, nor do a few chests farther off"
+          or "neither the pack nor the chests I may use have more") .. (told and (". " .. told) or "")
       count = math.min(count, handcraft.count(rec.entity, job.recipe))
       if count == 0 then util.fail("Can't craft " .. job.recipe .. ", " .. why) end
       note = "Crafted " .. count .. " of " .. job.wanted .. ", " .. why

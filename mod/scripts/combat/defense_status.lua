@@ -51,7 +51,7 @@ end
 local function equip_all(rec, args)
   local result = M.arm(rec, args)
   local e = rec.entity
-  M.kit.fill_guns(rec, e)
+  local _, by = M.kit.fill_guns(rec, e)
   -- (`args.unread`: the caller takes nothing back, so none of the report is worked out.)
   if args.unread then return {} end
   local roles = {}
@@ -63,7 +63,7 @@ local function equip_all(rec, args)
   end
   result.equipped.weapons, result.equipped.roles = weapons_text(e), roles
   -- (Every gun held weighed, what it came to and why: a gun left out says so here.)
-  result.guns_considered = M.kit.roles(e).considered
+  result.guns_considered = (by or M.kit.roles(e)).considered
   -- Vehicles that are only items in the pack or in a chest I may take from: said, with how they are used.
   local items = M.kit.vehicle_items_at_hand and M.kit.vehicle_items_at_hand(rec) or {}
   result.vehicle_items = #items > 0 and items or nil
@@ -259,7 +259,7 @@ function M.fortify_tool(rec, args)
   if args.artillery then return M.fortified_gun(rec, copy) end
   if args.urgent then
     copy.default_radius, copy.walls = 6, args.walls == true
-    local armed = M.arm(rec)
+    local armed = M.arm(rec, {x = x, y = y})
     local result = M.fortify(rec, copy)
     result.armed = armed.equipped
     result.arm_missing = armed.missing
