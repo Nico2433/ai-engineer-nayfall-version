@@ -416,7 +416,7 @@ function M.goal_step(rec, w, goal, h, goals)
     local acc = e.force.recipes.accumulator
     if acc and acc.enabled then step.accumulator = "accumulator" end
     -- (The chest was chosen when the goal was added, maybe before what it takes was researched: chosen again until the cell stands.)
-    if not R.at then R.chest = goals.cell_kit(e.force, false, c.ctx).chest end
+    if not R.at then R.chest = goals.cell_kit(e.force, false, c.ctx, nil, function(n) return e.get_item_count(n) > 0 end, true).chest end
     step.chest = R.chest
   end
   local action, why, code

@@ -29,7 +29,6 @@ function P.init(M, shared)
   local FARM_HORIZON = shared.FARM_HORIZON
   local IMPORT_MINUTES = shared.IMPORT_MINUTES
   local MALL_RATE = shared.MALL_RATE
-  local VANILLA_KIT = shared.VANILLA_KIT
   local add_farm = shared.add_farm
   local add_recycle = shared.add_recycle
   local append_unique = shared.append_unique
@@ -341,16 +340,17 @@ function P.init(M, shared)
       local machine = "assembling-machine-1"
       local function on(name) return handcraft.enabled_for(e.force, name) ~= nil end
       -- (Not unlocked yet: the goal first runs keep-busy's recycle steps for the research that unlocks them, salvage.prerequisite.)
-      local ready = on(item) and on(machine) and on(VANILLA_KIT.inserter) and on("recycler")
+      local sorter = M.cell_kit(e.force, true, rctx, nil, has).sorter
+      local ready = sorter and on(item) and on(machine) and on(sorter) and on("recycler")
       -- (Only where the cell can work: scrap to mine and lightning to power it.)
       local lightning = prototypes.entity[route and route.power or "lightning-rod"]
-      if salvage.sort_route(route, true) and reach.makeable(rctx, "scrap") and lightning and reach.surface_ok(lightning, e.surface) then
+      if sorter and salvage.sort_route(route, true) and reach.makeable(rctx, "scrap") and lightning and reach.surface_ok(lightning, e.surface) then
         for _, goal in ipairs(book.list) do
           if goal.recycle and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == item then
             M.cancel(rec.id, goal)
           end
         end
-        return M.add_sorting(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx), item, {machine = machine, recipe = item}, not ready and salvage.MAX_ACC or nil)
+        return M.add_sorting(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx, nil, has, true), item, {machine = machine, recipe = item}, not ready and salvage.MAX_ACC or nil)
       end
     end
     -- What only a recycler gives (and one can be run here now): a recycle goal; else the plan as it is (its blocker names the step).
@@ -362,9 +362,10 @@ function P.init(M, shared)
             M.cancel(rec.id, goal)
           end
         end
-        local sort = salvage.sort_route(route) and e.force.recipes[VANILLA_KIT.inserter] and e.force.recipes[VANILLA_KIT.inserter].enabled
-        if sort then return M.add_sorting(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx), item) end
-        return add_recycle(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx))
+        local sorter = salvage.sort_route(route) and M.cell_kit(e.force, true, g.rctx, nil, has).sorter
+        local sort = sorter and e.force.recipes[sorter] and e.force.recipes[sorter].enabled
+        if sort then return M.add_sorting(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx, nil, has, true), item) end
+        return add_recycle(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx, nil, has, true))
       end
     end
     -- (The line was planned on the first resolve's recipe: kept only while the parts didn't change it.)

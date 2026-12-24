@@ -19,7 +19,6 @@ function P.init(M, shared)
   local DEFAULT_RATE = shared.DEFAULT_RATE
   local FARM_RETRY = shared.FARM_RETRY
   local FARM_RETRY_FAILED = shared.FARM_RETRY_FAILED
-  local VANILLA_KIT = shared.VANILLA_KIT
   local obtainable = shared.obtainable
 
   ---------------------------------------------------------------------------
@@ -125,8 +124,9 @@ function P.init(M, shared)
     for k in pairs(supplies.chest) do have.chest[k] = true end
     local powered = M.has_power(e.surface, e.force, home)
     -- (Not from what is in hand: a few bacteria would pass a chest and an inserter that are then never built.)
+    local here = M.had_here(e.force, rctx)
     local function obtainable_part(name)
-      return have.held[name] or have.chest[name] or (obtainable(e.force, name) and reach.makeable(rctx, name))
+      return have.held[name] or have.chest[name] or (obtainable(e.force, name) and here(name))
     end
     local function how(name)
       local text = M.how_to_get and M.how_to_get(rec, name)
@@ -152,9 +152,10 @@ function P.init(M, shared)
             missing[#missing + 1] = t.burner and ("nothing here fuels the " .. t.item) or "no power network near home for the " .. t.item
           end
         end
-        local kit = M.cell_kit(e.force, false, rctx)
-        local parts = {kit.inserter, kit.chest}
-        if electric then parts[#parts + 1] = VANILLA_KIT.pole end
+        local function has(name) return have.held[name] or have.chest[name] end
+        local kit = M.cell_kit(e.force, false, rctx, nil, has)
+        local pole = electric and M.cell_kit(e.force, true, rctx, nil, has).pole or nil
+        local parts = {kit.inserter, kit.chest, pole}
         for _, part in ipairs(parts) do
           if not obtainable_part(part) then missing[#missing + 1] = "no " .. part .. how(part) end
         end
@@ -172,7 +173,7 @@ function P.init(M, shared)
           return {plant = plant, seed = p.seed, product = product, products = products, self_seeding = self_seeding,
             seed_from = p.seed_from, tower = t.item, entity = proto.name, electric = electric,
             fuel = (not electric) and t.energy or nil, inserter = kit.inserter, chest = kit.chest,
-            pole = electric and VANILLA_KIT.pole or nil, inserter_fuel = inserter_fuel, harvested = 0, seen = 0,
+            pole = pole, inserter_fuel = inserter_fuel, harvested = 0, seen = 0,
             -- (bind: its tower is bound to this farm when the engineer builds it, farm.placed.)
             home = {x = home.x, y = home.y}, bind = true}
         end
@@ -308,12 +309,14 @@ function P.init(M, shared)
       product = products[1] or item
       for _, x in ipairs(products) do if x ~= seed then product = x; break end end
     end
-    local kit = M.cell_kit(e.force, false, reach.context(e.force, surface, home))
     local supplies = M.farm_supplies(e, home)
+    local function has(name) return supplies.held[name] or supplies.chest[name] end
+    local ctx = reach.context(e.force, surface, home)
+    local kit = M.cell_kit(e.force, false, ctx, nil, has)
     local farm = {plant = plant, seed = seed, product = product, products = products, self_seeding = self_seeding,
       seed_from = (supplies.held[seed] and "held") or (supplies.chest[seed] and "a starter chest") or "none at hand yet",
       tower = proto.items_to_place_this[1].name, entity = tower.name, electric = electric, fuel = fuel,
-      inserter = kit.inserter, chest = kit.chest, pole = electric and VANILLA_KIT.pole or nil,
+      inserter = kit.inserter, chest = kit.chest, pole = electric and M.cell_kit(e.force, true, ctx, nil, has).pole or nil,
       inserter_fuel = M.burner_fuel(prototypes.entity[kit.inserter], surface, e.force, home), harvested = 0, seen = 0,
       home = {x = home.x, y = home.y}, at = tp, unit = tower.unit_number, force = tower.force.name}
     return add_farm(rec, book, "farm:" .. product .. ":" .. surface.name .. ":" .. tp.x .. "," .. tp.y, rate or DEFAULT_RATE, origin, farm)
@@ -342,7 +345,9 @@ function P.init(M, shared)
         " at most): collected by hand-fed recycling, not an automated line"}}
     if sort then
       -- A sorting cell: two recyclers and filtered inserters sort scrap into gears and copper plates, the scrap still brought by hand.
-      goal.recycle.sort = {inserter = VANILLA_KIT.inserter}
+      local function has(name) return M.outside.have(rec, name) > 0 end
+      local ctx = reach.context(e.force, e.surface, locate.home(rec))
+      goal.recycle.sort = {inserter = M.cell_kit(e.force, true, ctx, nil, has).sorter}
       goal.recycle.sci = sci
       goal.trace = {"sorting cell: " .. route.item .. " only comes out of recycling " .. route.from .. ", which scrap gives; the engineer brings scrap " ..
         "by hand into a chest (not an automated feed), a " .. route.machine .. " recycles it and filtered inserters sort the products: gears " ..

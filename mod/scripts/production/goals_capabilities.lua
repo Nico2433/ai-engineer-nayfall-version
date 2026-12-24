@@ -102,10 +102,11 @@ function P.init(M, shared)
   -- machine take electric inserters and a pole; goals whose machines all burn fuel take burner inserters and no pole, so they work
   -- where electricity is out of reach (Lignumis), or the electric parts where there is no burner one.
   -- `step` (a table the caller keeps in storage): the burner kit is made over several calls, nil until done.
-  function M.cell_kit(force, electric_machines, rctx, step, has)
+  -- (`by_hand`: for a recycler's site, built while that recycler isn't running: what it would give back isn't counted.)
+  function M.cell_kit(force, electric_machines, rctx, step, has, by_hand)
     local tiers = step and step.tiers or {}
     if step then step.tiers = tiers end
-    local here = rctx and M.had_here(force, rctx)
+    local here = rctx and (by_hand and function(item) return reach.makeable(rctx, item) end or M.had_here(force, rctx))
     -- (A recipe the force has and may use: goals plan with no hidden one.)
     local function open(item)
       local r = handcraft.enabled_for(force, item)
@@ -117,9 +118,16 @@ function P.init(M, shared)
         elseif open(item) then tiers[item] = (not here or here(item)) and 0 or 2
         else
           tiers[item] = 3 -- (no recipe of it that research could open)
+          -- (Locked, and of what isn't here either: no better than an open one of what isn't here.)
           for _, name in ipairs(proto.recipes_making(item)) do
             local r = force.recipes[name]
-            if r and not r.hidden then tiers[item] = 1 end
+            if r and not r.hidden then
+              local of = 1
+              for _, i in ipairs(here and r.ingredients or {}) do
+                if i.type == "item" and not here(i.name) then of = 2 end
+              end
+              tiers[item] = math.min(tiers[item], of)
+            end
           end
         end
       end
@@ -137,13 +145,14 @@ function P.init(M, shared)
       end
       return found
     end
-    local function arms(burner, far)
+    -- (`filters`: how many it must have, for a sorting cell.)
+    local function arms(burner, far, filters)
       local out = {}
       for _, item in ipairs(proto.placing("inserter")) do
         local e = prototypes.item[item].place_result
         local fed
         if burner then fed = e.burner_prototype else fed = e.electric_energy_source_prototype end
-        if e.type == "inserter" and not e.hidden and one_tile(e) and fed
+        if e.type == "inserter" and not e.hidden and one_tile(e) and fed and (not filters or (e.filter_count or 0) >= filters)
             and (block_facts.inserter(e.name, force).reach > 1) == far then
           out[#out + 1] = item
         end
@@ -170,7 +179,7 @@ function P.init(M, shared)
     end
     local function electric_kit()
       return {inserter = best(arms(false, false)) or VANILLA_KIT.inserter, pole = best(poles_of()) or VANILLA_KIT.pole,
-        chest = best(chests()) or VANILLA_KIT.chest, long = best(arms(false, true))}
+        chest = best(chests()) or VANILLA_KIT.chest, long = best(arms(false, true)), sorter = best(arms(false, false, 2))}
     end
     if electric_machines then return electric_kit() end
     local function burner_kit()

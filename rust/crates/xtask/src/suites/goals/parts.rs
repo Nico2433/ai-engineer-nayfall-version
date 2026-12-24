@@ -113,3 +113,42 @@ pub(super) async fn lacking(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// A mod that takes the plain inserter away, on Fulgora: the sorting cell is built of another one that filters.
+pub(super) fn no_inserter_mod() -> (String, Vec<(String, String)>) {
+    let info = r#"{"name":"no-inserter-fixture","version":"0.0.1","title":"no inserter","author":"test","factorio_version":"2.1","dependencies":["base","space-age"]}"#;
+    let data = r#"data.raw.recipe["inserter"].enabled = false
+data.raw.recipe["inserter"].hidden = true
+"#;
+    (
+        "no-inserter-fixture".to_string(),
+        vec![
+            ("info.json".to_string(), info.to_string()),
+            ("data-final-fixes.lua".to_string(), data.to_string()),
+        ],
+    )
+}
+
+pub(super) async fn sorter(server: &Server) -> R<()> {
+    let case = "goals/parts-sorter";
+    ready(server).await?;
+    server
+        .lua(
+            "__ai-engineer-nayfall__ local s=game.planets['fulgora'].create_surface() s.request_to_generate_chunks({0,0},3) s.force_generate_chunk_requests() \
+             local r=storage.engineers[0] local e=r.entity e.clear_items_inside() e.teleport(s.find_non_colliding_position('character',{0,0},40,1),s) \
+             for x=8,14 do for y=8,14 do s.create_entity{name='scrap',position={e.position.x+x,e.position.y+y},amount=1000} end end rcon.print(1)",
+        )
+        .await?;
+    let said = server
+        .lua(
+            "__ai-engineer-nayfall__ local g=mod('goals').add(storage.engineers[0],'copper-plate',5,'PLAYER') \
+             rcon.print(g.kind..' '..g.status..' '..tostring(g.recycle and g.recycle.sort and g.recycle.sort.inserter)..' | '..tostring(g.reason))",
+        )
+        .await?;
+    check!(
+        case,
+        said.contains("fast-inserter"),
+        "the cell sorts with an inserter that can be had: {said}"
+    );
+    Ok(())
+}

@@ -123,6 +123,17 @@ pub async fn run() -> R<()> {
             parts::lacking,
         )
         .await?;
+        with_server(
+            "goals-parts-sorter",
+            StartOptions {
+                space_age: true,
+                port: Some(ports::GOALS),
+                fixture_mods: vec![parts::no_inserter_mod()],
+                ..Default::default()
+            },
+            parts::sorter,
+        )
+        .await?;
     }
     Ok(())
 }
