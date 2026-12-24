@@ -285,14 +285,11 @@ function P.init(M, shared)
     -- A part the mall's maker of it holds too little of (a cable machine stops with eight) is made up by hand first, so
     -- that one trip brings the lot, not eight at a time: only one made straight from what's carried (cable, gears),
     -- which is quick. Meanwhile none of it is carried.
-    local coming = {}
-    for _, q in ipairs(e.crafting_queue or {}) do coming[q.recipe] = true end
     for _, item in ipairs(order) do
       if mall and makes[item] and available[item] < need[item] and not crafts_queue.busy(rec) then
         local raw, crafts = h.plan_crafts(e, {{item, need[item] - available[item] + e.get_item_count(item)}})
         if not next(raw) and #crafts == 1 then
           h.craft(rec, crafts[1][1], crafts[1][2])
-          coming[item] = true
         end
       end
     end
@@ -321,7 +318,7 @@ function P.init(M, shared)
     local inserts, served, given, short_of = {}, {}, {}, {}
     for _, sh in ipairs(short) do
       short_of[sh.machine.unit_number .. ":" .. sh.item] = true
-      local waits = mall and makes[sh.item] and coming[sh.item] and available[sh.item] < need[sh.item]
+      local waits = mall and makes[sh.item] and crafts_queue.pending(rec, sh.item) and available[sh.item] < need[sh.item]
       crafting = crafting or waits and #gather == 0
       local n = waits and 0 or math.min(sh.want, available[sh.item])
       -- Worth a trip: a fair share of what it wants, or all that's left.
@@ -341,7 +338,7 @@ function P.init(M, shared)
       end
     end
     for _, t in ipairs(topup) do
-      if not short_of[t.machine.unit_number .. ":" .. t.item] and not (mall and makes[t.item] and coming[t.item])
+      if not short_of[t.machine.unit_number .. ":" .. t.item] and not (mall and makes[t.item] and crafts_queue.pending(rec, t.item))
           and (given[t.machine.unit_number] and (mall or not t.idle) or not t.idle and passed(t.machine)) then
         available[t.item] = available[t.item] or crafts_queue.free(rec, t.item)
         local k = math.min(t.want, available[t.item])
