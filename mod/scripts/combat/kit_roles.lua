@@ -119,18 +119,16 @@ end
 -- shoot: ammo with fewer than ENOUGH_ROUNDS behind it is passed over for one that has them, and a gun with none enough ranks after
 -- the guns that do (`enough`).
 local ENOUGH_ROUNDS = 30
--- `made`: how many of an ammo can be made now (handcraft.counter), shared by the guns of one look.
-local function gun_info(e, g, has, count, made)
-  made = made or handcraft.counter(e)
+local function gun_info(e, g, has, count)
   local ap = gunproto.attack(prototypes.item[g])
   local cats = arms.categories(ap)
   -- (Whether an ammo can be had at all, and how many rounds there are of it.)
   local function can_have(name)
     if has then return has(name) end
-    return e.get_item_count(name) > 0 or made(name) > 0
+    return e.get_item_count(name) > 0 or handcraft.count(e, name) > 0
   end
   local function rounds_of(name)
-    local n = count and count(name) or math.max(e.get_item_count(name), made(name))
+    local n = count and count(name) or math.max(e.get_item_count(name), handcraft.count(e, name))
     local okm, mag = pcall(function() return prototypes.item[name].magazine_size end)
     return n * (okm and mag or 1)
   end
@@ -192,15 +190,15 @@ end
 -- The keys of what `roles` chooses, in the order the slots and the fetch take them.
 M.ROLE_KEYS = {"general", "area", "priority", "backup", "spare"}
 -- The roles over the guns it has or could make (with `has(item)`: over what can be fetched): a gun_info or nil for each of M.ROLE_KEYS.
-local function roles(e, has, count)
-  local names, made = {}, handcraft.counter(e)
+local function choose_roles(e, has, count)
+  local names = {}
   local seen = {}
   local function add(g) if g and not seen[g] then seen[g] = true; names[#names + 1] = g end end
   local guns = e.get_inventory(defines.inventory.character_guns)
   for i = 1, #guns do if guns[i].valid_for_read and not guns[i].prototype.hidden then add(guns[i].name) end end
   for _, g in ipairs(arms.hand_guns()) do
     local ok
-    if has then ok = has(g) else ok = e.get_main_inventory().get_item_count(g) > 0 or made(g) > 0 end
+    if has then ok = has(g) else ok = e.get_main_inventory().get_item_count(g) > 0 or handcraft.count(e, g) > 0 end
     if ok then add(g) end
   end
   -- The loadout is the best SET of up to three guns for the threat, not three fixed ranges:
@@ -213,7 +211,7 @@ local function roles(e, has, count)
   --   spare    - a slot still empty: the best other gun at hand, of another kind.
   local plains, area = {}, nil
   for _, g in ipairs(names) do
-    local info = gun_info(e, g, has, count, made)
+    local info = gun_info(e, g, has, count)
     if info.ammo then
       local st = threat.shot_stats(e.force, gunproto.attack(prototypes.item[g]), info.ammo)
       info.alpha, info.rate = threat.per_shot(threat.ammo(info.ammo), {}, st.mult), st.rate
@@ -258,7 +256,7 @@ local function roles(e, has, count)
       -- (Plain ammo: the area gun has its own slot. At least ENOUGH_ROUNDS behind it.)
       local function rounds(name)
         local ok
-        if has then ok = has(name) else ok = e.get_item_count(name) > 0 or made(name) > 0 end
+        if has then ok = has(name) else ok = e.get_item_count(name) > 0 or handcraft.count(e, name) > 0 end
         if not ok then return 0 end
         local n = count and count(name) or e.get_item_count(name)
         local okm, mag = pcall(function() return prototypes.item[name].magazine_size end)
@@ -334,6 +332,7 @@ local function roles(e, has, count)
   return {general = general, area = area, priority = priority, backup = backup, spare = spare, notes = notes, considered = considered,
     short = general, long = priority or general}
 end
+local function roles(e, has, count) return handcraft.look(e, choose_roles, e, has, count) end
 -- One line for arm's reasoning: the toughest enemy where it is arming for and the gun in hand that hurts it most.
 function M.priority_line(e, enemies, why_there)
   local top, hp
@@ -372,9 +371,11 @@ end
 -- The same with the role of each.
 local function slot_roles(e)
   local list = slots(e)
-  for _, s in ipairs(list) do
-    if not s.ammo then s.area = gun_info(e, s.gun).area end
-  end
+  handcraft.look(e, function()
+    for _, s in ipairs(list) do
+      if not s.ammo then s.area = gun_info(e, s.gun).area end
+    end
+  end)
   local plain = {}
   local widest = 0
   for _, s in ipairs(list) do

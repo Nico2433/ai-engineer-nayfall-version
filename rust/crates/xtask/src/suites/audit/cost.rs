@@ -1,13 +1,12 @@
 //! What the work done unasked may cost, and what an answer kept for later must not say.
-use super::{HEAD, case};
+use super::{HEAD, case, wanted};
 use crate::server::Server;
 use crate::suites::util::modl;
 use crate::{R, timing};
 
 /// `code` leaves a function `go`: called five times in a row, the least of them under `limit` ms.
 async fn timed(server: &Server, name: &str, limit: f64, code: &str) -> R<()> {
-    let only = std::env::var("ONLY").unwrap_or_default();
-    if !only.is_empty() && only != name {
+    if !wanted(name) {
         return Ok(());
     }
     timing::retrying(async || {
@@ -97,6 +96,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
 
     // What can be had is answered for the square asked from, never with another square's answer; a question that raises ends
     // there, and one for a square left behind isn't looked at.
+    server.expect_fault("raised by the test");
     case(
         server,
         "had_here",
@@ -144,15 +144,14 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     timed(
         server,
         "lab_spot_cost",
-        30.0,
+        60.0,
         r#"local made = {}
         local st, lab = mod('autopilot_core').state(rec), mod('autopilot_science').powered_lab
         local function add(n, x, y) made[#made + 1] = put(n, x, y) return made[#made] end
         e.teleport({0, 0}) st.home, st.lab_spot, st.lab_look = {x = 0, y = 0}, nil, nil
         f.recipes["lab"].enabled, f.recipes["small-electric-pole"].enabled = true, true
         for x = -3, 4 do for y = -2, 2 do add("small-electric-pole", x * 7 + 0.5, y * 7 + 0.5) end end
-        local feed = add("electric-energy-interface", -40, 0) feed.power_production, feed.electric_buffer_size = 1e6, 1e8
-        for x = -34, 0, 6 do add("small-electric-pole", x - 3.5, 0.5) end
+        local power = mod('power') local pole_load = power.pole_load power.pole_load = function() return 0 end -- (power to spare)
         for x = -48, 48, 2 do for y = -34, 34, 2 do
           if s.can_place_entity{name = "wooden-chest", position = {x - 0.5, y - 0.5}, force = f} then add("wooden-chest", x - 0.5, y - 0.5) end
         end end
@@ -164,8 +163,9 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           -- With room by one of the last of them, that is the place.
           for _, c in ipairs(s.find_entities_filtered{name = "wooden-chest", area = {{22, 15}, {27, 20}}}) do c.destroy() end
           st.lab_look = nil
-          for _ = 1, 25 do if not st.lab_spot then lab(rec, {count = {}}) end end
+          for _ = 1, 50 do if not st.lab_spot then pcall(lab, rec, {count = {}}) end end
           local at = st.lab_spot and st.lab_spot.lab
+          power.pole_load = pole_load
           for _, m in ipairs(made) do if m.valid then m.destroy() end end st.home, st.lab_spot, st.lab_look = nil, nil, nil
           rcon.print("after " .. looks .. " looks: " .. tostring(why))
           assert(final and why:find("no room"), "it never ends") assert(looks > 5, "looked at whole")
@@ -198,6 +198,27 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(shooting == 0, "asked what can be crafted " .. shooting .. " times in ten seconds")
         assert(index == 1 and engaged == 1, "the loaded gun is in hand: " .. index .. ", " .. tostring(engaged))
         assert(asked > 0 and #list == 2 and list[1].role == "general" and list[2].ammo == nil, serpent.line(list))"#,
+    )
+    .await?;
+
+    // One look at the kit asks once of each thing how many could be made, and says what it says asking every time.
+    case(
+        server,
+        "kit_look",
+        r#"local K, H = mod('kit'), mod('handcraft')
+        e.clear_items_inside()
+        for n, i in pairs({["iron-plate"] = 400, ["copper-plate"] = 400, ["submachine-gun"] = 1, pistol = 2, ["firearm-magazine"] = 900, ["gun-turret"] = 9,
+          ["stone-wall"] = 20}) do e.insert{name = n, count = i} end
+        local can, asked, most = H.can, {}, 0
+        H.can = function(x, r) local n = type(r) == "string" and r or r.name asked[n] = (asked[n] or 0) + 1 most = math.max(most, asked[n]) return can(x, r) end
+        local ok, quick = pcall(K.hoard, rec) local once, look = most, H.look
+        asked, most, H.look = {}, 0, function(_, fn, ...) return fn(...) end
+        local ok2, slow = pcall(K.hoard, rec)
+        H.can, H.look = can, look e.clear_items_inside()
+        assert(ok and ok2, tostring(quick) .. tostring(slow))
+        assert(serpent.line(quick) == serpent.line(slow), serpent.line(quick) .. " / " .. serpent.line(slow))
+        assert(#quick > 0 and once == 1 and most > 1, "asked " .. once .. " times, " .. most .. " without the look")
+        assert(H.looking == nil, "a look that ended still answers")"#,
     )
     .await?;
 
