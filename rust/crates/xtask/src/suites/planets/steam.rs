@@ -149,7 +149,7 @@ pub(super) async fn check_pipe_join(w: &World<'_>) -> R<String> {
     }
     // A plan's pipes come out of a brought pile like its other parts: a gap for its one piped machine and the longest run.
     let held = w
-        .lua(r#"__ai-engineer-nayfall__ local rec = storage.engineers[0] local pipe = mod('piped_column').pipe_item(rec.entity.force)
+        .lua(r#"__ai-engineer-nayfall__ local rec = storage.engineers[0] local pipe = mod('handcraft').part(rec.entity.force, 'pipe')
 local g = {kit = {inserter = "burner-inserter", chest = "wooden-chest"}, trace = {}, rate = 6, made = 0, item = "steam-science-pack", surface = "lignumis", force = "player", status = "ACTIVE"}
 mod('outside').planned(rec, g, {raw = {{item = pipe, rate = 1, outside = true}}, recipes = {{machine = "steam-assembling-machine", count = 1}}})
 rcon.print(g.outside.parts[pipe] or 0)"#)

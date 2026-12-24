@@ -1,5 +1,6 @@
 //! Non-interactive subcommands (console parity): `status`, `model`, `key`, `rcon`, `config`.
 //! Each returns an exit code and its output; no secret value is ever printed.
+use crate::commands::load_plain;
 use engineer_core::catalog::{Picked, Profiles, listing, pick};
 use engineer_core::config::*;
 use engineer_core::credentials::Slot;
@@ -64,16 +65,6 @@ fn slot_name(s: Slot) -> &'static str {
 }
 
 /// Settings read without touching any credential.
-fn load_plain(opts: &ConfigOptions) -> Result<Option<Config>, String> {
-    load_config(&ConfigOptions {
-        read_only: true,
-        slots: Some(vec![]),
-        lenient: true,
-        ..opts.clone()
-    })
-    .map_err(|e| e.to_string())
-}
-
 pub(crate) fn need_config(opts: &ConfigOptions) -> Result<Config, String> {
     load_plain(opts)?.ok_or_else(|| {
         format!(

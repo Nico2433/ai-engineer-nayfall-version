@@ -37,6 +37,7 @@ const CORE_MODULES: &[&str] = &["util", "mod-gui", "silo-script"];
 /// Rust files that may say how modules are found: the finder itself, the snapshot that lists them, and this check.
 const FINDER_FILES: &[&str] = &[
     "xtask/src/server.rs",
+    "xtask/src/server/mods.rs",
     "xtask/src/modapi.rs",
     "xtask/src/check.rs",
 ];
@@ -601,6 +602,8 @@ pub fn mod_rules() -> R<()> {
 pub fn all() -> R<()> {
     version()?;
     mod_rules()?;
+    crate::size::check()?;
+    crate::copies::check()?;
     crate::docs::check()?;
     run_step(
         "cargo fmt --all -- --check",

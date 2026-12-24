@@ -14,16 +14,6 @@ M.REACH, M.RUN = 160, 8
 -- (How often a joined column's net is read again.)
 local DRY_EVERY = 3600
 
--- The item of a pipe `force` can make now (the first by name), or nil.
-function M.pipe_item(force)
-  local best
-  for name, item in pairs(prototypes.get_item_filtered{{filter = "place-result", elem_filters = {{filter = "type", type = "pipe"}}}}) do
-    local r = force.recipes[name]
-    if not item.hidden and r and r.enabled and (not best or name < best) then best = name end
-  end
-  return best
-end
-
 -- The fluid that powers machine `name`, or nil.
 function M.fluid(name)
   local p = name and prototypes.entity[name]

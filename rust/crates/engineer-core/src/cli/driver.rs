@@ -21,6 +21,13 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::AsyncReadExt;
 
+mod activity;
+mod homes;
+mod watch;
+pub use activity::*;
+pub use homes::*;
+use watch::*;
+
 /// A turn gives up after this long (a stuck CLI never holds the engineer for good).
 pub const TURN: Duration = Duration::from_secs(10 * 60);
 
@@ -59,48 +66,7 @@ pub fn failure_hint(kind: CliKind, limited: bool, failure: &str) -> String {
 }
 
 #[cfg(test)]
-mod hint_tests {
-    use super::*;
-
-    #[test]
-    fn the_whole_diagnostic_hint_included_is_redacted_and_bounded() {
-        let token = concat!("sk", "-abcdefghijklmnopqrstuvwxyz0123456789ABCD");
-        let hint = format!(
-            " You are signed in to X: these models use that plan: {token}, Bearer abc.def {}",
-            "z".repeat(2000)
-        );
-        let d = diagnostic(
-            "OpenCode",
-            "Free usage limit reached",
-            &hint,
-            &["hunter2".to_string()],
-        );
-        assert!(d.starts_with("OpenCode failed: Free usage limit reached"));
-        assert!(!d.contains(token) && !d.contains("abc.def"), "{d}");
-        assert!(d.chars().count() <= 900, "{}", d.chars().count());
-        let d = diagnostic(
-            "OpenCode",
-            "key hunter2 refused",
-            "",
-            &["hunter2".to_string()],
-        );
-        assert!(!d.contains("hunter2"), "{d}");
-    }
-
-    #[test]
-    fn opencodes_used_up_free_quota_gets_the_way_out_and_other_failures_keep_theirs() {
-        let h = failure_hint(CliKind::OpenCode, true, "Free usage limit reached");
-        assert!(
-            h.contains("Model & keys")
-                && h.contains("opencode login")
-                && h.contains("local server"),
-            "{h}"
-        );
-        assert!(!h.contains("sk-"));
-        assert_eq!(failure_hint(CliKind::OpenCode, false, "boom"), "");
-        assert!(failure_hint(CliKind::Codex, true, "please log in").contains("Log in with"));
-    }
-}
+mod hint_tests;
 
 /// What went wrong with a CLI run. Its message is for the app's log only (redacted and bounded: `redact`); the game's chat
 /// gets `chat` or `CHAT_FAILURE`, never what the CLI printed.
@@ -185,86 +151,6 @@ pub fn redact(text: &str, max: usize) -> String {
     wire::slice(t.trim(), 0, Some(max as isize))
 }
 
-/// What a run needs of the game: the tools it offers and runs, and the engineer's words.
-#[async_trait(?Send)]
-pub trait CliGame: Tools {
-    /// A block of the engineer's words: progress while a tool call follows it, else the reply.
-    async fn say(&self, text: &str, progress: bool);
-    /// The first output arrived, this many seconds after the start.
-    fn started(&self, _seconds: f64) {}
-    /// The run ended without a word of the CLI's: it was waiting for the model this long (game tool calls not counted).
-    fn waited(&self, _seconds: f64) {}
-    /// A line for the app's log (never the game's chat).
-    fn log(&self, _line: &str) {}
-}
-
-/// When a run last showed life, and whether a game tool call of ours is running (time spent there is the game's, not silence).
-struct Activity {
-    last: Cell<Instant>,
-    busy: Cell<u32>,
-    busy_since: Cell<Instant>,
-    busy_total: Cell<Duration>,
-}
-
-impl Activity {
-    fn new() -> Activity {
-        Activity {
-            last: Cell::new(Instant::now()),
-            busy: Cell::new(0),
-            busy_since: Cell::new(Instant::now()),
-            busy_total: Cell::new(Duration::ZERO),
-        }
-    }
-    fn mark(&self) {
-        self.last.set(Instant::now());
-    }
-    /// How long nothing has come, zero while a game tool call runs.
-    fn silent_for(&self) -> Duration {
-        if self.busy.get() > 0 {
-            Duration::ZERO
-        } else {
-            self.last.get().elapsed()
-        }
-    }
-    fn begin_call(&self) {
-        if self.busy.get() == 0 {
-            self.busy_since.set(Instant::now());
-        }
-        self.busy.set(self.busy.get() + 1);
-    }
-    fn end_call(&self) {
-        self.busy.set(self.busy.get() - 1);
-        if self.busy.get() == 0 {
-            self.busy_total
-                .set(self.busy_total.get() + self.busy_since.get().elapsed());
-        }
-        self.mark();
-    }
-}
-
-/// The run's game tools, with their calls counted as the game's time.
-struct Tracked<'a> {
-    game: &'a dyn CliGame,
-    activity: Rc<Activity>,
-}
-
-#[async_trait(?Send)]
-impl Tools for Tracked<'_> {
-    fn tools(&self) -> Vec<serde_json::Value> {
-        self.game.tools()
-    }
-    async fn call(
-        &self,
-        name: &str,
-        args: &serde_json::Value,
-    ) -> Result<super::mcp::McpResult, String> {
-        self.activity.begin_call();
-        let result = self.game.call(name, args).await;
-        self.activity.end_call();
-        result
-    }
-}
-
 #[derive(Clone)]
 pub struct CliRun<'a> {
     pub system: String,
@@ -318,180 +204,6 @@ pub struct CliOptions {
     pub owner_opencode_db: Option<PathBuf>,
 }
 
-static CATALOG: Mutex<Option<String>> = Mutex::new(None);
-
-/// Codex's model catalog with the tools that come with a model (its file-patch tool, experimental tools, search) removed:
-/// they aren't switches in its config, so the run is given this copy instead (`model_catalog_json`). Read once from
-/// `codex debug models` (run in the run's own private home) and kept for the app's lifetime.
-pub async fn codex_catalog(
-    env: &BTreeMap<String, String>,
-    cwd: &Path,
-    command: &str,
-) -> Result<String, CliError> {
-    if let Some(c) = CATALOG.lock().unwrap().clone() {
-        return Ok(c);
-    }
-    let mut run = match spawn_group(
-        command,
-        &["debug".to_string(), "models".to_string()],
-        &SpawnOptions {
-            cwd: cwd.into(),
-            env: env.clone(),
-            stdin: None,
-            directory: None,
-            watchdog: None,
-        },
-    ) {
-        Ok(r) => r,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Err(CliError::new(
-                "Codex isn't installed, or codex isn't on the PATH.",
-            ));
-        }
-        Err(e) => return Err(CliError::new(format!("Codex couldn't be started: {e}"))),
-    };
-    let mut stdout = run.child.stdout.take().unwrap();
-    let mut stderr = run.child.stderr.take().unwrap();
-    let mut out = String::new();
-    let pid = run.pid;
-    let code = match tokio::time::timeout(Duration::from_secs(30), async {
-        let mut sink = vec![];
-        let (a, b, code) = tokio::join!(
-            stdout.read_to_string(&mut out),
-            stderr.read_to_end(&mut sink),
-            run.exited()
-        );
-        let _ = (a, b);
-        code
-    })
-    .await
-    {
-        Ok(code) => code,
-        Err(_) => {
-            kill_group(pid, true);
-            None
-        }
-    };
-    let mut catalog: serde_json::Value =
-        match out.find('{').and_then(|i| wire::parse(&out[i..]).ok()) {
-            Some(c) => c,
-            None => {
-                return Err(CliError::new(format!(
-                    "Codex's model list couldn't be read (exit code {}).",
-                    code.map(|c| c.to_string()).unwrap_or("null".into())
-                )));
-            }
-        };
-    let Some(models) = catalog["models"].as_array_mut().filter(|m| !m.is_empty()) else {
-        return Err(CliError::new("Codex's model list was empty."));
-    };
-    for model in models {
-        model["apply_patch_tool_type"] = serde_json::Value::Null;
-        model["experimental_supported_tools"] = serde_json::json!([]);
-        model["supports_search_tool"] = serde_json::json!(false);
-        // 0.179 catalogs say `code_mode_only` for the gpt-6 models, which offers the model one `exec` tool (JavaScript that
-        // calls the others) whatever features.code_mode says. `direct` is the plain tool list.
-        model["tool_mode"] = serde_json::json!("direct");
-    }
-    let text = wire::stringify(&catalog);
-    *CATALOG.lock().unwrap() = Some(text.clone());
-    Ok(text)
-}
-
-static LOGIN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)log ?in|logged in|auth|credential|unauthori[sz]ed|(?-u:\b)401(?-u:\b)|api key")
-        .unwrap()
-});
-
-fn login_hint(kind: CliKind) -> &'static str {
-    match kind {
-        CliKind::ClaudeCode => "claude",
-        CliKind::Codex => "codex login",
-        CliKind::OpenCode => "opencode auth login",
-    }
-}
-
-/// The app's folder for the coding CLIs: conversation homes (`conv/<key>/<cli>/`) and OpenCode's own login (`login/opencode/`).
-pub fn cli_root() -> Result<PathBuf, String> {
-    Ok(data_dir(false)?.join("cli"))
-}
-
-fn key_of(conversation: &str) -> String {
-    let k: String = conversation
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-        .collect();
-    if k.is_empty() { "chat".into() } else { k }
-}
-
-/// OpenCode's own home and database: the app-owned login, made once in setup, shared by every conversation.
-pub fn opencode_login(root: &Path) -> (PathBuf, PathBuf) {
-    let base = root.join("login").join("opencode");
-    (base.join("home"), base.join("opencode.db"))
-}
-
-/// OpenCode's app-owned home as a process environment: made private to this user and checked, absolute, with the same restrictions as
-/// the engineer's own runs (no project config, no Claude config discovery, no self-update) and its own database. Err: why it can't be
-/// used (nothing is then run in it). The second value is the home, which is also the folder to run in.
-pub fn opencode_isolated(root: &Path) -> Result<(BTreeMap<String, String>, PathBuf), String> {
-    let (home, db) = opencode_login(root);
-    ensure_private_dir(&home, root)
-        .map_err(|e| format!("OpenCode's login folder isn't private to this user: {e}"))?;
-    let home = home
-        .canonicalize()
-        .map_err(|e| format!("OpenCode's login folder isn't usable: {e}"))?;
-    if !home.is_absolute() {
-        return Err("OpenCode's login folder has no absolute path.".into());
-    }
-    let db = home
-        .parent()
-        .map(|p| p.join(db.file_name().unwrap_or_default()))
-        .unwrap_or(db);
-    let config = home.join("oc");
-    std::fs::create_dir_all(&config)
-        .map_err(|e| format!("OpenCode's config folder couldn't be made: {e}"))?;
-    let extra = [
-        ("OPENCODE_DB".to_string(), db.to_string_lossy().into_owned()),
-        (
-            "OPENCODE_CONFIG_DIR".to_string(),
-            config.to_string_lossy().into_owned(),
-        ),
-        (
-            "OPENCODE_DISABLE_PROJECT_CONFIG".to_string(),
-            "1".to_string(),
-        ),
-        ("OPENCODE_DISABLE_CLAUDE_CODE".to_string(), "1".to_string()),
-        ("OPENCODE_DISABLE_AUTOUPDATE".to_string(), "1".to_string()),
-    ]
-    .into();
-    let env = child_env(&process_env(), &home.to_string_lossy(), false, &extra);
-    Ok((env, home))
-}
-
-/// Removes a conversation's homes (every CLI's): the owner cleared the chat.
-pub fn forget_conversation(conversation: &str, root: &Path) {
-    let _ = std::fs::remove_dir_all(root.join("conv").join(key_of(conversation)));
-}
-
-/// Makes a folder private (0700), with the folders above it up to `root`.
-fn private_tree(root: &Path, path: &Path) -> std::io::Result<()> {
-    create_private_dir(path)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut at = path;
-        while at.starts_with(root) && at != root {
-            std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o700))?;
-            match at.parent() {
-                Some(p) => at = p,
-                None => break,
-            }
-        }
-    }
-    let _ = root;
-    Ok(())
-}
-
 pub struct CliDriver {
     pub kind: CliKind,
     pub options: CliOptions,
@@ -536,13 +248,7 @@ impl CliDriver {
             super::owner_keys::lend(&owner, &db, &side, || {
                 // OpenCode makes its tables on first start: ask it something small in its own home.
                 if let Ok((env, cwd)) = opencode_isolated(&root) {
-                    let _ = super::resolve::run_stdout(
-                        Path::new(&command),
-                        &["auth", "list", "--format", "json", "--standalone"],
-                        &env,
-                        &cwd,
-                        Duration::from_secs(30),
-                    );
+                    let _ = super::auth::auth_list_output(Path::new(&command), &env, &cwd);
                 }
             })
         })
@@ -1032,124 +738,6 @@ impl CliDriver {
             ));
         }
         Ok(outcome)
-    }
-}
-
-/// "2 minutes 5 seconds" for the log.
-fn since(d: Duration) -> String {
-    let s = d.as_secs();
-    if s >= 60 {
-        format!("{} min {} s", s / 60, s % 60)
-    } else {
-        format!("{s} s")
-    }
-}
-
-/// What the reading of one run has seen so far.
-struct Watch<'a, 'b> {
-    driver: &'a CliDriver,
-    run: &'a CliRun<'b>,
-    texts: Vec<String>,
-    calls: usize,
-    session_id: Option<String>,
-    finished: Option<(Option<String>, Option<bool>)>,
-    violation: Option<String>,
-    any: bool,
-    /// The last block of words waits until the next event says whether a tool call follows it.
-    held: Option<String>,
-    started: Instant,
-    pid: u32,
-    activity: Rc<Activity>,
-    /// Why the CLI's provider last failed, while it retries.
-    retrying: Option<String>,
-}
-
-impl Watch<'_, '_> {
-    async fn line(&mut self, line: &str) {
-        if let Some(inspect) = &self.driver.options.inspect {
-            inspect(line);
-        }
-        for event in parse_line(self.driver.kind, line) {
-            self.handle(event).await;
-        }
-    }
-
-    async fn handle(&mut self, event: CliEvent) {
-        let inspecting = self.driver.options.inspect.is_some();
-        let seen_output = matches!(event, CliEvent::Text(_) | CliEvent::Tool(_));
-        // (A session id rides on every line of some CLIs, a retry's too: not life either.)
-        if matches!(
-            event,
-            CliEvent::Text(_)
-                | CliEvent::Tool(_)
-                | CliEvent::Inventory { .. }
-                | CliEvent::Done { .. }
-        ) {
-            self.activity.mark();
-            self.retrying = None;
-        }
-        // A retry is the CLI waiting for its provider: not life, but its reason.
-        match event {
-            CliEvent::Retry(why) => self.retrying = Some(why),
-            CliEvent::Session(id) => self.session_id = Some(id),
-            CliEvent::Text(text) => {
-                if let Some(held) = self.held.take() {
-                    self.run.game.say(&held, true).await;
-                    self.texts.push(held);
-                }
-                self.held = Some(text.trim().to_string());
-            }
-            CliEvent::Tool(_) => {
-                self.calls += 1;
-                if let Some(held) = self.held.take() {
-                    self.run.game.say(&held, true).await;
-                    self.texts.push(held);
-                }
-            }
-            CliEvent::Inventory { names, servers } => {
-                // The CLI's own account of its tools: a tool or server that isn't the game's is an alarm.
-                if let Some(f) = &self.driver.options.on_inventory {
-                    f(&names, &servers);
-                }
-                let kind = self.driver.kind;
-                let strange: Vec<String> = names
-                    .iter()
-                    .filter(|n| game_tool(kind, n, None).is_none())
-                    .cloned()
-                    .chain(servers.iter().filter(|n| n.as_str() != SERVER).cloned())
-                    .collect();
-                if !strange.is_empty() && !inspecting {
-                    self.violation.get_or_insert_with(|| {
-                        format!(
-                            "{} offers tools of its own ({})",
-                            self.driver.label(),
-                            strange
-                                .iter()
-                                .take(5)
-                                .cloned()
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        )
-                    });
-                    stop_pid(self.pid, Duration::ZERO);
-                }
-            }
-            CliEvent::Violation(what) => {
-                if !inspecting {
-                    self.violation.get_or_insert(what);
-                    stop_pid(self.pid, Duration::ZERO);
-                }
-            }
-            CliEvent::Done { error, limited } => {
-                self.finished.get_or_insert((error, limited));
-            }
-        }
-        if seen_output {
-            if !self.any {
-                self.run.game.started(self.started.elapsed().as_secs_f64());
-            }
-            self.any = true;
-        }
     }
 }
 

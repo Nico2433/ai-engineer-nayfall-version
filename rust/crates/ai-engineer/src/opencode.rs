@@ -2,11 +2,13 @@
 //! OpenCode login, database or settings), the providers signed in to there, and the sign-in itself, which is interactive:
 //! the console runs it on its own terminal, the window opens a terminal emulator for it. Nothing here prints or keeps a
 //! secret; the sign-in is typed into OpenCode itself.
-use engineer_core::cli::resolve::{run_stdout, which};
+use engineer_core::cli::auth::{self, auth_list_output};
+use engineer_core::cli::resolve::which;
 use engineer_core::detect::RealDeps;
+#[cfg(unix)]
+use engineer_core::fsx::{self, Mode};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 /// OpenCode's app-owned home: the variables and folder to run it with.
 #[derive(Clone, Debug)]
@@ -41,57 +43,21 @@ pub fn find(path: Option<&str>) -> Option<String> {
     which("opencode", &p).map(|p| p.to_string_lossy().into_owned())
 }
 
-/// The names in `opencode auth list --format json`. Anything that isn't that JSON is no list at all (fail closed): a
-/// message or an error is never read as a provider's name.
-pub fn parse_providers(out: &str) -> Vec<String> {
-    let Ok(serde_json::Value::Array(items)) = serde_json::from_str::<serde_json::Value>(out.trim())
-    else {
-        return vec![];
-    };
-    let mut names: Vec<String> = items
-        .iter()
-        .filter(|i| i["connections"].as_array().is_none_or(|c| !c.is_empty()))
-        .filter_map(|i| {
-            ["name", "id"]
-                .iter()
-                .find_map(|k| i.get(k).and_then(|x| x.as_str()))
-                .map(String::from)
-        })
-        .collect();
-    names.dedup();
-    names
-}
-
 /// The providers signed in to in OpenCode's app-owned home, as (id, name) (empty when none, or when it can't be asked).
 pub fn signed_in(path: &str, h: &Home) -> Vec<(String, String)> {
-    match run_stdout(
-        Path::new(path),
-        &["auth", "list", "--format", "json", "--standalone"],
-        &h.env,
-        &h.cwd,
-        Duration::from_secs(30),
-    ) {
-        Some((0, out)) => crate::opencode_api::credentials_of(&out)
-            .into_iter()
-            .filter(|(_, _, creds)| !creds.is_empty())
-            .map(|(id, name, _)| (id, name))
-            .collect(),
-        _ => vec![],
-    }
+    auth_list_output(Path::new(path), &h.env, &h.cwd)
+        .and_then(|out| auth::signed_in(&out))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|p| (p.id, p.name))
+        .collect()
 }
 
 /// The providers signed in to (names only).
 pub fn providers(path: &str, h: &Home) -> Vec<String> {
-    match run_stdout(
-        Path::new(path),
-        &["auth", "list", "--format", "json", "--standalone"],
-        &h.env,
-        &h.cwd,
-        Duration::from_secs(30),
-    ) {
-        Some((0, out)) => parse_providers(&out),
-        _ => vec![],
-    }
+    let mut names: Vec<String> = signed_in(path, h).into_iter().map(|(_, n)| n).collect();
+    names.dedup();
+    names
 }
 
 /// What OpenCode is run with for the model list: its app-owned home, or None when that couldn't be made private (then
@@ -241,12 +207,13 @@ pub fn open_terminal(opencode: &str, h: &Home, args: &[&str]) -> Result<String, 
     }
     #[cfg(not(windows))]
     {
-        use std::os::unix::fs::PermissionsExt;
         let script = h.home.join("sign-in.sh");
-        std::fs::write(&script, script_text(opencode, h, args))
-            .map_err(|e| format!("Couldn't prepare the sign-in: {e}"))?;
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700))
-            .map_err(|e| e.to_string())?;
+        fsx::write_atomic(
+            &script,
+            script_text(opencode, h, args).as_bytes(),
+            Mode::PrivateExec,
+        )
+        .map_err(|e| format!("Couldn't prepare the sign-in: {e}"))?;
         let path = std::env::var("PATH").unwrap_or_default();
         let preferred = std::env::var("TERMINAL").ok();
         let Some(cmd) = terminal_command(&path, preferred.as_deref(), &script) else {
@@ -317,29 +284,6 @@ mod tests {
         let e = touch_signin(Some(&blocked)).unwrap_err();
         assert!(e.contains("couldn't be recorded"), "{e}");
         let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn the_provider_list_is_json_only_and_anything_else_is_no_list() {
-        assert_eq!(
-            parse_providers(
-                r#"[{"name":"OpenRouter","id":"x","connections":[{"id":"c"}]},{"id":"anthropic"}]"#
-            ),
-            ["OpenRouter", "anthropic"]
-        );
-        // (A provider with no saved credential isn't signed in to.)
-        assert!(parse_providers(r#"[{"name":"A","connections":[]}]"#).is_empty());
-        assert!(parse_providers("[]").is_empty());
-        // Text, an error message or a half answer: never a provider's name.
-        for not_json in [
-            "No authenticated integrations",
-            "OpenCode Go\nOpenRouter\n",
-            "Error: boom",
-            "[{\"name\":",
-            "{\"name\":\"x\"}",
-        ] {
-            assert!(parse_providers(not_json).is_empty(), "{not_json}");
-        }
     }
 
     #[cfg(unix)]

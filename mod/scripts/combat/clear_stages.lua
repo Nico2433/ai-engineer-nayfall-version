@@ -2,6 +2,8 @@
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local threat = require("scripts.combat.threat")
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
+local jobs = require("scripts.job.jobs")
 local route = require("scripts.combat.vehicle_route")
 local crafts = require("scripts.job.crafts")
 local engineer = require("scripts.crew.engineer")
@@ -33,6 +35,29 @@ local standing = clear_walk.standing
 local stock = clear_walk.stock
 local walk = clear_walk.walk
 
+-- What the nearest plan lacks (`lacks`: clear_estimate's) is fetched and made first, the way `craft` does it, and the fight judged
+-- again after; MAKES times a job at most, so it ends, and never with enemies on it (as `arm`: no trip with them behind). Returns what is being made; or nil, and why it can't be where that was tried.
+local MAKES = 3
+local function gather(rec, job, lacks)
+  if not lacks or (job.gathered or 0) >= MAKES or rec.starter or rec.held_order or not jobs.plan_gather
+    or defense.kit.chased(rec) then return nil end
+  local steps, raw, scanning = jobs.plan_gather(rec, lacks)
+  if not steps then
+    if scanning then return nil, "I'm still looking through the base for what it takes: call clear again in a few seconds" end
+    local none = {}
+    for _, item in ipairs(sorted.keys(raw)) do none[#none + 1] = raw[item] .. " " .. item end
+    return nil, "I can't make it either: no source I may use has " .. table.concat(none, ", ")
+  end
+  local wanted = {}
+  for _, w in ipairs(lacks) do wanted[#wanted + 1] = (w[2] - rec.entity.get_item_count(w[1])) .. " " .. w[1] end
+  local making = table.concat(wanted, ", ")
+  job.gathered, job.kind = (job.gathered or 0) + 1, "clear"
+  if rec.job == job then rec.job = nil end -- (it waits for the making, its queued task with it: not replaced)
+  jobs.start(rec, "steps", {steps = steps, describe = "making " .. making .. " for the clear"})
+  rec.job.defense, rec.job.then_job = "arm", job
+  return making
+end
+
 function stages.pick(rec, job)
   settle(rec, job)
   local group
@@ -45,8 +70,13 @@ function stages.pick(rec, job)
     job.since, job.current, job.hunt_from = game.tick, nil, job.site or rec.entity.position
     return
   end
-  local plan, why = choose(rec, job, group)
-  if not plan then return finish(job, why) end
+  local plan, why, lacks = choose(rec, job, group)
+  if not plan then
+    -- (Between two rounds too: a fight is not given up for a few magazines the plates are there for.)
+    local making, no = gather(rec, job, lacks)
+    if making then return end
+    return finish(job, no and (why .. " - " .. no) or why)
+  end
   -- (Still in the seat of the last group's vehicle: another way of taking this one gets out first.)
   local seat = rec.entity.vehicle
   if seat and seat.valid and plan.vehicle ~= seat then engineer.leave_vehicle(rec) end
@@ -399,4 +429,4 @@ end
 ---------------------------------------------------------------------------
 -- Siege stages
 
-return {aim = aim, cease = cease, hurt = hurt, shoot = shoot}
+return {aim = aim, cease = cease, gather = gather, hurt = hurt, shoot = shoot}

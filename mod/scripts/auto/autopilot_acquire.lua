@@ -442,28 +442,6 @@ local function get_items(rec, w, list, label, opts)
   local raw, crafts, unknown = plan_crafts(rec.entity, list)
   -- (Which recipe isn't known for a few ticks: neither gathered nor crafted by a guess.)
   if unknown then return nil, label .. ": seeing what can be had here", true end
-  -- What it's made of, from the same chests: nothing else takes a given chest's plates to craft with.
-  if next(raw) then
-    local parts = {}
-    for _, mid in ipairs(handcraft.expand(e, list, {depth = 9}).mid) do parts[#parts + 1] = mid end
-    for _, name in ipairs(sorted.keys(raw)) do parts[#parts + 1] = {name, raw[name]} end
-    local taking = {}
-    for _, chest in ipairs(sources) do
-      for _, part in ipairs(parts) do
-        local n = math.min(chest.get_item_count(part[1]), math.ceil(part[2]) - (taking[part[1]] or 0))
-        if n > 0 then
-          todo[#todo + 1] = take(chest, part[1], n)
-          taking[part[1]] = (taking[part[1]] or 0) + n
-        end
-      end
-    end
-    if #todo > 0 then
-      local job = route(rec, todo, "taking what it's made of from the mall and storage")
-      job.describe = label .. ": " .. job.describe
-      fetching(rec, taking)
-      return job, nil, true
-    end
-  end
   -- Then the force's production (base_supply, its map setting on): the items themselves, then what they're
   -- crafted from, before crafting and gathering.
   if M.base.on() then

@@ -614,8 +614,14 @@ function M.tool(rec, args)
     -- replaced by the clear in this very tick and the gear never put on.)
     defense.arm_up(rec, {held_only = true, unread = true, vehicle = args.vehicle})
   end
-  local plan, why = choose(rec, job, found[1])
+  local plan, why, lacks = choose(rec, job, found[1])
   if not plan then
+    local making, no = clear_stages.gather(rec, job, lacks)
+    if making then
+      return {started = job.describe .. " (making " .. making .. " first)", spawners = spawners, worms = worms, groups = #found,
+        note = "I fetch and craft what the fight lacks, then judge it again; job_done says what was cleared, job_failed what is missing."}
+    end
+    if no then why = why .. " - " .. no end
     rec.defense = rec.defense or {}
     rec.defense.clear_refused = {key = gear_key(rec, may_fetch and defense.kit.fetch_plan(rec, arm_args.more, arm_args.vehicle) or {}), tick = game.tick, x = found[1][1].position.x, y = found[1][1].position.y}
     if same_refusal then why = why .. ". The same gear is on me and in your chests as at the last refusal of this fight: it needs other gear, not another trip" end

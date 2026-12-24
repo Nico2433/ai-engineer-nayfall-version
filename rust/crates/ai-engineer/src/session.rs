@@ -1,7 +1,7 @@
 //! The running app: connect to Factorio over RCON, pair, and keep a runner polling. Terminal commands: `model` lists the models (the default's and each engineer's), `model <provider> <model>`
 //! makes one the default (engineers without a model of their own follow it), `model set --engineer <id|#n> <provider> <model>`
 //! and `model set --all <provider> <model>` give engineers a model of their own.
-use crate::supervisor::{Env, SharedSwitcher, Supervisor, Who};
+use crate::supervisor::{Env, SharedSwitcher, Supervisor, Who, choice_holds};
 use engineer_core::agent::Agent;
 use engineer_core::catalog::{Picked, ProfileSwitch, Profiles, listing, pick};
 use engineer_core::config::{Config, ConfigOptions, config_path_text, data_dir};
@@ -370,11 +370,13 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
     // A switch asked for while disconnected, or not applied before the connection dropped. An in-game choice only under
     // the pairing it was made in; the terminal's always.
     if let Some((name, pairing, save)) = shell.queued_model.borrow_mut().take() {
-        // (A choice made in game belongs to the pairing and the save it was made in.)
-        let other_save = save
-            .as_deref()
-            .is_some_and(|s| hello["session"].as_str() != Some(s));
-        if (pairing.is_some() && pairing != hello["pairing"].as_i64()) || other_save {
+        let holds = choice_holds(
+            pairing,
+            save.as_deref(),
+            hello["pairing"].as_i64(),
+            hello["session"].as_str(),
+        );
+        if !holds {
             log(&format!(
                 "model: dropped {name}, chosen in game before the app was paired again or another save was loaded"
             ));
