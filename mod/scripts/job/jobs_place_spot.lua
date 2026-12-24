@@ -139,7 +139,7 @@ end
 local function check_drill_spot(e, proto, center, direction)
   local counts = drill_resources(e.surface, proto, center)
   local names = {}
-  for name, n in pairs(counts) do names[#names + 1] = name end
+  for name in pairs(counts) do names[#names + 1] = name end
   table.sort(names)
   local size = math.floor(proto.mining_drill_radius * 2 + 0.5)
   if #names == 0 then

@@ -63,6 +63,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `crew/marks.lua` | Pings, map tags and message links; what stands at a charted point; the asker's current and recalled pings |
 | `crew/deaths.lua` | Its corpses in the world; repeated deaths told once |
 | `crew/corpse.lua` | Going back for them when the way is safe |
+| `crew/left_pack.lua` | Its pack left in chests before a trip: which chests, and how much in them is its own |
 | `crew/chart.lua` | Reveals the map around it, as a player does |
 | `crew/pins.lua` | Players' pins on an engineer, put back after a trip or a death |
 | `crew/by_planet.lua` | What of an engineer's record stays with the planet it leaves and what goes along: every field of `rec` and `rec.defense` is on one of its lists |
@@ -185,8 +186,9 @@ To add a job kind:
 | `production/goals_capabilities.lua` | What can be built: power, machines, the cell kit, fuel |
 | `production/goals_fluid.lua` | Fluid rows, chains and graphs of machines: their shapes, tank and refusals |
 | `production/goals_farms.lua` | Farm, seed, recycling and sorting plans; at a tower, seeds that fit its cells, preferring those at hand |
+| `production/goal_kinds.lua` | What kind a goal is (the field its engine keeps its state in) and what each kind answers: its ground, its fuel chests, what it reserves, whether it is kept once cancelled. Each engine adds its own; requires nothing |
 | `production/goals_index.lua` | The ground goals have reserved, by chunk: boxes, fluid claims, pairs' lanes, outlets |
-| `production/goals_ledger.lua` | The ledger of goals, the one reader of `storage.goals` (`list`: all of an engineer's; `here`: those of the surface it stands on, what a decision reads; `each`: every engineer's), the ground each holds and its fuel chests. Requires `core/` alone |
+| `production/goals_ledger.lua` | The ledger of goals, the one reader of `storage.goals` (`list`: all of an engineer's; `here`: those of the surface it stands on, what a decision reads; `each`: every engineer's), the ground each holds and its fuel chests. Requires `core/` and `goal_kinds` alone |
 | `production/claims.lua` | Whose ground is this: every plan on a surface, for every search that looks for room |
 | `production/parts.lua` | The parts of goals: bound, taken out by a player, lost, and what a build leaves out |
 | `production/mined_out.lua` | A goal's drills with no ore left: one rule, told once |
@@ -217,6 +219,7 @@ To add a job kind:
 | `production/block_site.lua` | Where a block stands beside its bus, stepped |
 | `production/block_build.lua` | The request to the last tap: a phase a tick, in the save |
 | `production/block_parts.lua` | What a block's build gets and places: its ghosts' retries and its taps' parts |
+| `production/research_own.lua` | The research the engineer queues by itself: the one writer of the queue for it |
 | `production/block_watch.lua` | What a block's machines make and take, and the watch over one that stands in for hand-fed machines |
 | `production/block_taps.lua` | A block's taps into its bus: laid, left where a player laid them, taken out on cancel |
 | `production/block_goal.lua` | `goal add` hung from a bus: whether it is, its goal record, falling back to the column |
@@ -262,6 +265,7 @@ To add a job kind:
 |---|---|
 | `auto/autopilot.lua` | Facade: the build order on Nauvis |
 | `auto/autopilot_core.lua` | Its constants, state and log |
+| `auto/autopilot_again.lua` | What it gave up on, tried again after a growing wait, one thing at a time |
 | `auto/autopilot_helpers.lua` | Its helpers, lent to cells, stash and salvage |
 | `auto/autopilot_steps.lua` | The build order as tables |
 | `auto/autopilot_build_order.lua` | The next step and the next research |

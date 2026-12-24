@@ -230,7 +230,7 @@ function stages.sally_fill(rec, job)
 end
 -- A sally's way there: walked (the hunt itself finds no path) until what bites is near, then hunted.
 function stages.sally_go(rec, job)
-  local units = loose(rec.entity, job.hunt_from, HUNT_RADIUS)
+  local units = loose(rec.entity, job.hunt_from, job.hunt_radius or HUNT_RADIUS)
   local near
   for _, u in ipairs(units) do near = near or util.distance(rec.entity.position, u.position) <= 20 end
   local there, why = false, nil
@@ -252,7 +252,7 @@ function stages.hunt(rec, job)
   local units = {}
   for _, u in ipairs(game.tick % 5 ~= 0 and job.hunt_seen or {}) do if u.valid then units[#units + 1] = u end end
   if #units == 0 then
-    if job.after_hunt then units = loose(e, e.position, defense.kit.CHASE_RADIUS) else units = loose(e, from, HUNT_RADIUS) end
+    if job.after_hunt then units = loose(e, e.position, defense.kit.CHASE_RADIUS) else units = loose(e, from, job.hunt_radius or HUNT_RADIUS) end
   end
   job.hunt_seen = units
   if job.after_hunt and #units == 0 then

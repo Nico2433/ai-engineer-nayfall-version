@@ -34,6 +34,7 @@ M.unlock = require("scripts.auto.unlock")
 M.salvage = require("scripts.production.salvage")
 M.base = require("scripts.production.base_supply")
 local P_core = require("scripts.auto.autopilot_core")
+local again = require("scripts.auto.autopilot_again")
 local DRILL = P_core.DRILL
 local FURNACE = P_core.FURNACE
 local id = P_core.id
@@ -390,13 +391,13 @@ function M.finished(rec, job, ok, result)
   if info.spot then s.skip[info.spot.x .. "," .. info.spot.y] = true end
   if info.fix then
     s.fails[info.fix] = (s.fails[info.fix] or 0) + 1
-    if s.fails[info.fix] == MAX_FAILS then tell(rec, "Giving up on " .. job.describe .. " after " .. MAX_FAILS .. " failed tries: " .. reason) end
+    if s.fails[info.fix] == MAX_FAILS then P_core.tell_once(rec, info.fix, "Giving up on " .. job.describe .. " after " .. MAX_FAILS .. " failed tries: " .. reason) end
   end
   if info.goal then
     s.fails[info.goal] = (s.fails[info.goal] or 0) + 1
     if s.fails[info.goal] >= MAX_FAILS then
       s.skipped[info.goal] = true
-      tell(rec, "Skipping the " .. info.label .. " after " .. MAX_FAILS .. " failed tries: " .. reason)
+      P_core.tell_once(rec, info.goal, "Skipping the " .. info.label .. " after " .. MAX_FAILS .. " failed tries: " .. reason)
     end
   end
   -- Failures in a row wait longer each time (up to a minute), so something impossible doesn't spin.
@@ -453,6 +454,7 @@ function M.tick()
     if work and game.tick - work.tick >= M.COAL_STALE then rec.auto.coal_work = nil end
     local order = rec.job and M.ORDER_KINDS[rec.job.kind] and not rec.job.auto
     if rec.entity and rec.entity.valid then goals.replan_tick(rec) end
+    if keep_busy and rec.auto then again.again(rec.auto, MAX_FAILS, M.FUEL_DRILL_TRIES) end
     if not where.aboard(rec) and (keep_busy or rec.starter or order or rec.held_order or goals.any_player_goal(rec)) and rec.entity and rec.entity.valid
         and not M.looking(rec) then
       local ok, err = pcall(run, eid, rec, keep_busy)
@@ -472,6 +474,7 @@ function M.reset(rec, on)
   local s = state(rec)
   s.tries, s.aside = nil, nil
   s.fails, s.skip, s.skipped, s.pause_until, s.complete, s.streak, s.status = {}, {}, {}, nil, nil, 0, nil
+  s.again, s.said, s.again_at, s.again_check = nil, nil, nil, nil
   s.idle = nil
   goals.keep_busy_changed(rec, on)
   if on then goals.retry_blocked(rec) end

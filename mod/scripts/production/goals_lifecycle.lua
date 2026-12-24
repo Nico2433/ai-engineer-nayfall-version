@@ -5,6 +5,7 @@
 local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
 local ledger = require("scripts.production.goals_ledger")
+local goal_kinds = require("scripts.production.goal_kinds")
 
 local P = {}
 
@@ -345,8 +346,9 @@ function P.init(M, shared)
     end
     for i = #book.list, 1, -1 do
       local goal = book.list[i]
-      if goal.status == "CANCELLED" and not (goal.owner_cancelled or goal.replaced or goal.tag or goal.add_tag or goal.block or goal.farm or goal.outpost or goal.hung
-          or (goal.recycle and goal.recycle.at) or named[goal.id]) then
+      local holds = goal_kinds.of(goal).holds
+      if goal.status == "CANCELLED" and not (goal.owner_cancelled or goal.replaced or goal.tag or goal.add_tag or goal.block or named[goal.id]
+          or (holds and holds(goal))) then
         goal.cancelled_at = goal.cancelled_at or game.tick
         if game.tick - goal.cancelled_at >= M.PRUNE_TICKS then
           M.touch(goal, rec.id)

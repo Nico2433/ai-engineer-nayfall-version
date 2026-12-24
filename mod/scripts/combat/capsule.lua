@@ -135,7 +135,7 @@ local function flight_ticks(cap, d)
 end
 
 -- Velocity (tiles a tick) from the oldest sample at least MIN_SAMPLE ticks back (else the oldest there is), nil when too short.
-local function velocity_of(history, now)
+local function velocity_of(history)
   local newest = history and history[#history]
   if not newest then return nil end
   local from

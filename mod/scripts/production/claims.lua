@@ -60,9 +60,9 @@ end
 
 -- What the other engineers on `rec`'s surface have reserved but not built: their power plant's room and what keep-busy
 -- planned, in engineer id order. A claim belongs to the surface it was made on and stays while the plan does: a dead
--- engineer's plan (no body: the surface it died on) still reserves, and `without_bus` (this engineer's own column going on its
--- own bus) never takes away another engineer's bus.
-function M.others(rec, without_bus)
+-- engineer's plan (no body: the surface it died on) still reserves. Another engineer's bus is always among them: `keep_out`'s
+-- `without_bus` (this engineer's own column going on its own bus) is about its own only.
+function M.others(rec)
   local out, name = {}, rec.entity.surface.name
   for _, id in ipairs(util.engineer_order()) do
     local other = storage.engineers[id]
@@ -93,7 +93,7 @@ function M.keep_out(rec, opts)
   if not opts.without_plant and s.plant and s.plant.room then add({power.growth_area(s.plant)}) end
   add(near and goals.areas_near(surface.name, near) or goals.areas_on(surface.name))
   if not opts.without_plan then add(M.planned(s, opts.without_bus)) end
-  add(M.others(rec, opts.without_bus))
+  add(M.others(rec))
   if near then
     -- (Towers round the area only: a tower's planting area reaches a few tiles past it.)
     local cx, cy = (near.left_top.x + near.right_bottom.x) / 2, (near.left_top.y + near.right_bottom.y) / 2

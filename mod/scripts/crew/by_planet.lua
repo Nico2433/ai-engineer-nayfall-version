@@ -6,7 +6,7 @@
 local M = {}
 
 -- Of the planet.
-local REC_STAYS = [[base_look bus_offered farm_tried farm_why fuel_cycle fuel_loops fuel_wait no_fuel_mine own_view pollution
+local REC_STAYS = [[base_look bus_offered farm_tried farm_why fuel_cycle fuel_loops fuel_wait no_fuel_mine own_view pack_left pollution
   pollution_control seed_tried starved supply_tried]]
 local DEFENSE_STAYS = [[better_at clear_refused clear_target fortify hoard_looked hoard_next hoard_told kit_foes kit_idle last last_craft last_repair low
   next_better next_repair next_upkeep on_planned refuge repairs repairs_n shelled short short_told skips slot_probe swapped told worst]]
@@ -14,7 +14,7 @@ local DEFENSE_STAYS = [[better_at clear_refused clear_target fortify hoard_looke
 local REC_ALONG = [[adopted aim aimed ammo_swap armor_again ate_at blueprint_view built built_index built_info capsule_clouds
   capsule_last capsule_next capsule_sent capsule_thrown chart chat_gen color corpse corpse_forgotten corpses craft_mark crafting crafting_quiet
   crafts deaths deciding_goal died_on discharge_next discharged dying engage entity escape fall_back given_view healed held_order held_stock history id
-  job keep_at keep_held kit_given kit_told label last_end left_behind legacy machine_waits marker marker_name memory model name number outside_chests
+  job keep_at keep_held kit_given kit_told label last_end left_behind legacy machine_waits marker marker_name memory model name number outside_chests own_research
   owner owner_wrote paused_told pins place_told queued recall_token remind respawn_note ride shooting speaker speaker_next starter storm task_asker
   travel turn_stamp unlocked velocity world_surface]]
 local DEFENSE_ALONG = [[aim arm_done busy_at calm_until had_turn hit hit_by_vehicle hit_told kit kit_next kit_on kit_run kite taken]]

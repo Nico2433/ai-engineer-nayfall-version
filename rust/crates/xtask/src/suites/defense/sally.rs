@@ -101,6 +101,30 @@ pub(super) async fn sally(server: &Server, feed: &mut Feed) -> R<()> {
         left.trim() == "0",
         "idle: they are dead ({left} left)"
     );
+    // A nest 75 tiles past the place that it can't take on, with a biter of its own beside it: that one is no survivor of the bite, so it isn't what ends the hunt.
+    ground("local n=s.create_entity{name='biter-spawner',position={115,0},force='enemy'} n.disabled_by_script=true \
+        for i=1,6 do s.create_entity{name='behemoth-worm-turret',position={118,-12+4*i},force='enemy'}.disabled_by_script=true end \
+        local u=s.create_entity{name='small-biter',position={105,0},force='enemy'} u.disabled_by_script=true").await?;
+    feed.poll().await?;
+    let before = sallied(feed);
+    bite(40.0, "small-biter", 3).await?;
+    feed.until(
+        server,
+        "it goes to a place with a nest far behind",
+        30.0,
+        |f| sallied(f) > before,
+    )
+    .await?;
+    let note = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
+    check!(
+        "defense/sally",
+        note["units_killed"] == json!(3) && note["stopped"].is_null(),
+        "it kills what bites, and the nest's own biter is left alone: {note}"
+    );
     // On a job, crafting by hand: the job goes on afterwards, the crafting never stopped.
     ground("e.begin_crafting{recipe='iron-gear-wheel',count=150}").await?;
     tool(feed, "walk_to", json!({"x": -50, "y": 0})).await?;
