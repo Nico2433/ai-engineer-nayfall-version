@@ -31,7 +31,10 @@ function M.grab_corpse(rec)
   if not best then return nil end
   local before = e.get_main_inventory().get_item_count()
   if not e.mine_entity(best.entity, true) then return nil end
-  if M.corpse_grabbed then pcall(M.corpse_grabbed, rec) end
+  if M.corpse_grabbed then
+    local ok, err = pcall(M.corpse_grabbed, rec)
+    if not ok then util.unexpected("arming from the corpse", err) end
+  end
   return {recovered = e.get_main_inventory().get_item_count() - before, inventory = util.contents(e.get_main_inventory()), grabbed_at_once = true}
 end
 
