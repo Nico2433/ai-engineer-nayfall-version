@@ -70,14 +70,6 @@ function P.footprint_clash(rec, places)
   return nil
 end
 
--- Every goal's ground and the other engineers' plans. For block_site (another lane's file), which calls it: everything else
--- asks production/claims.lua.
-function P.claims(rec)
-  local out = goals.areas_on(rec.entity.surface.name)
-  for _, box in ipairs(claims.others(rec)) do out[#out + 1] = box end
-  return out
-end
-
 function P.init(facade) M = facade end
 P.overlaps = overlaps
 P.box_at = box_at

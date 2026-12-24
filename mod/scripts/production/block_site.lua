@@ -12,7 +12,7 @@ local bus_taps = require("scripts.production.bus_taps")
 local bus_planned = require("scripts.production.bus")
 local goals = require("scripts.production.goals")
 local site = require("scripts.production.site")
-local autopilot = require("scripts.auto.autopilot")
+local claims = require("scripts.production.claims")
 
 local M = {}
 
@@ -96,7 +96,7 @@ end
 
 -- Whether `bus` is the engineer's own planned one (keep-busy's: a line of it runs through the ground that bus holds). Its
 -- area is where the columns on it go, so it isn't kept from a block hung from it; the plans and goals in there still are.
--- Another engineer's planned bus stays kept out, this one or not (cells.keep_out).
+-- Another engineer's planned bus stays kept out, this one or not (claims.keep_out).
 local function own_bus(rec, bus)
   local plan = rec.auto and rec.auto.ore_plan
   local g = plan and bus_planned.geometry(plan, true)
@@ -121,8 +121,8 @@ local function rectangle(search, rec, at)
   -- (Two free tiles to a neighbour: a walking player and a pole line.)
   local apart = frame.box(at.m, at.o, -2, 1, block.w + 2, block.h + 2)
   -- (What every goal's search keeps out of, this engineer's own plant room and plans too: only what reaches `apart`.)
-  for _, claim in ipairs(autopilot.keep_out(rec, own_bus(rec, search.bus), apart)) do
-    if site.overlaps(apart, claim) then return "ground another plan or goal holds" end
+  if not claims.free(claims.keep_out(rec, {without_bus = own_bus(rec, search.bus), near = apart}), apart) then
+    return "ground another plan or goal holds"
   end
 end
 

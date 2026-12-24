@@ -30,7 +30,11 @@ end
 
 -- Whether a pole at `at` supplying `supply` tiles each way powers what takes `box`: its square has to overlap it (touching
 -- is not enough). The one test of "does this pole supply that".
-function M.supplies(at, supply, box) return overlaps(geometry.box_around(at, supply), box) end
+-- (No table is made: a block's pole search asks this for every tile.)
+function M.supplies(at, supply, box)
+  local lt, rb = box.left_top, box.right_bottom
+  return lt.x < at.x + supply and rb.x > at.x - supply and lt.y < at.y + supply and rb.y > at.y - supply
+end
 
 -- The widest supply any pole has at any quality (from prototypes only): how far round a box to look for its supplier.
 local WIDEST

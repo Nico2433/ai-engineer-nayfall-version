@@ -1,12 +1,19 @@
--- Electric poles over a block already drawn (block_shape.lua), pure. The pole is the caller's: {name, w, h, supply (half the
+-- Electric poles over a block already drawn (block_shape.lua), on its own grid: nothing of the game is read. The pole is the caller's: {name, w, h, supply (half the
 -- side of the square covered), wire}.
+local poles = require("scripts.knowledge.poles")
+
 local M = {}
 
 local AT_ONCE = 4 -- poles placed a step
 
+-- (Filled again for each question: no table a tile.)
+local AT, LT, RB = {}, {}, {}
+local BOX = {left_top = LT, right_bottom = RB}
+
 local function covers(p, x, y, e)
-  local cx, cy = x + p.w / 2, y + p.h / 2
-  return e.x < cx + p.supply and e.x + (e.w or 1) > cx - p.supply and e.y < cy + p.supply and e.y + (e.h or 1) > cy - p.supply
+  AT.x, AT.y = x + p.w / 2, y + p.h / 2
+  LT.x, LT.y, RB.x, RB.y = e.x, e.y, e.x + (e.w or 1), e.y + (e.h or 1)
+  return poles.supplies(AT, p.supply, BOX)
 end
 
 local function free(at, x, y)
