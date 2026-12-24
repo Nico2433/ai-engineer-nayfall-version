@@ -81,6 +81,11 @@ function P.build(b, rec)
   b.phase = "taps"
 end
 
+-- Whether the taps' parts were short and aren't to be looked for again yet: nothing of the taps is planned until then.
+function P.awaiting(b)
+  return b.waiting ~= nil and b.tried ~= nil and game.tick - b.tried < PARTS_RETRY
+end
+
 -- What the taps are made of, got as a ghost's part is: held, crafted, from the given chests or the base. True while some is missing.
 function P.taps_parts(b, rec, plan)
   local need, missing, short = {}, {}, 0

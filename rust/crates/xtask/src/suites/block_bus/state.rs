@@ -10,13 +10,16 @@ use crate::suites::ports;
 use crate::{R, check};
 use serde_json::{Value, json};
 
-pub(super) const NAMES: [&str; 6] = [
+pub(super) const NAMES: [&str; 9] = [
     "another bus and a removed engineer",
     "a tap that fails",
     "a tap that raises",
     "quiet jobs",
     "a goal that stood",
     "own research",
+    "one graph, one answer",
+    "parts awaited",
+    "stands in for a blocked one",
 ];
 
 /// Each of them in a world of its own, those `only` picks.
@@ -32,6 +35,9 @@ pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
                     "quiet jobs" => quiet(server).await,
                     "a goal that stood" => stood(server).await,
                     "own research" => research(server).await,
+                    "one graph, one answer" => pinned(server).await,
+                    "parts awaited" => awaited(server).await,
+                    "stands in for a blocked one" => blocked_one(server).await,
                     _ => forgotten(server).await,
                 },
             )
@@ -246,6 +252,70 @@ async fn research(server: &Server) -> R<()> {
         T,
         jumps == json!({"over": "gun-turret", "alone": "solar-energy"}),
         "turrets: {jumps}"
+    );
+    Ok(())
+}
+
+/// A search's graph built again from its pins (a player who joins in the middle) answers about the pipe nets as the first
+/// one did, whatever they carry by then.
+async fn pinned(server: &Server) -> R<()> {
+    server.lua("rcon.print(1)").await?;
+    let got = modj(server, "local pipes, plan, goals = mod('pipe_net'), mod('plan'), mod('goals') local nets, demand, fluid = pipes.nets, pipes.demand, plan.power_fluid \
+        local made = 10 pipes.nets = function() return {{made = made, taken = 0, temperature = 100}} end pipes.demand = function() return 1 end plan.power_fluid = function() return 'steam' end \
+        local s, f, pins = game.surfaces[1], game.forces.player, goals.new_pins() local function ask() return goals.game_graph(f, s, {x = 0, y = 0}, nil, pins).joinable('assembling-machine-1') end \
+        local first = ask() made = 0 local again = ask() pipes.nets, pipes.demand, plan.power_fluid = nets, demand, fluid rcon.print(helpers.table_to_json({first = first, again = again}))").await?;
+    check!(
+        T,
+        got == json!({"first": true, "again": true}),
+        "the same pins, the same answer: {got}"
+    );
+    Ok(())
+}
+
+/// While the taps' parts are short, they are planned when the parts are looked for (every two seconds), not every tick.
+async fn awaited(server: &Server) -> R<()> {
+    stage(server).await?;
+    modj(server, "mod('jobs').get_items = function() return nil end local T = mod('bus_taps') local plan = T.plan storage.plans = 0 T.plan = function(...) storage.plans = storage.plans + 1 return plan(...) end rcon.print('{}')").await?;
+    let (x, y) = mark(&CASES[0]);
+    let added = goal(server, json!({"item": CASES[0].goal, "x": x, "y": y})).await?;
+    remember(server, &added["id"]).await?;
+    wait(server, "building", |s| s["phase"] == json!("build")).await?;
+    modj(server, "local e = storage.engineers[storage.who].entity e.remove_item{name = 'splitter', count = 100} e.remove_item{name = 'underground-belt', count = 100} rcon.print('{}')").await?;
+    wait(server, "the taps short of parts", |s| {
+        s["phase"] == json!("taps") && !s["waiting"].is_null()
+    })
+    .await?;
+    modj(
+        server,
+        "storage.plans, storage.from = 0, game.tick rcon.print('{}')",
+    )
+    .await?;
+    later(server, 1200).await?;
+    let got = modj(server, "local b = mod('block_build').get(storage.block) rcon.print(helpers.table_to_json({plans = storage.plans, ticks = game.tick - storage.from, phase = b.phase, waiting = b.waiting}))").await?;
+    // (The wait runs over at this speed: the bound is by the ticks that passed, one look every 120.)
+    let plans = got["plans"].as_i64().unwrap_or(-1);
+    let looks = got["ticks"].as_i64().unwrap_or(0) / 120 + 1;
+    check!(
+        T,
+        got["phase"] == json!("taps") && (1..=looks).contains(&plans),
+        "planned as often as the parts are looked for: {got}"
+    );
+    Ok(())
+}
+
+/// A block that gets going again while keep-busy's own goal for its item is blocked (the dry bus starved that too)
+/// stands in for it all the same, and gives it back blocked: left out, it was fed beside the block for good.
+async fn blocked_one(server: &Server) -> R<()> {
+    stage(server).await?;
+    let got = modj(server, "local rec = storage.engineers[storage.who] local goals, B = mod('goals'), mod('block_goal') \
+        local g = goals.add(rec, 'automation-science-pack', 60, 'AUTONOMOUS') goals.blocked(g, {{code = 'NO_MATERIAL', text = 'no plates'}}) \
+        local hung = {id = 'gx', item = g.item, surface = g.surface} local n = B.measured(rec, hung) local under = g.status \
+        storage.keep_busy = {[storage.who] = true} B.released(rec, hung.id) \
+        rcon.print(helpers.table_to_json({n = n, under = under, back = g.status}))").await?;
+    check!(
+        T,
+        got == json!({"n": 1, "under": "PAUSED", "back": "BLOCKED"}),
+        "a blocked goal stood in for: {got}"
     );
     Ok(())
 }
