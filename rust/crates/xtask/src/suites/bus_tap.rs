@@ -383,7 +383,7 @@ async fn reading(server: &Server) -> R<()> {
     let text = std::fs::read_to_string(root().join(BLUEPRINT))
         .or_else(|_| std::fs::read_to_string(root().join("../..").join(BLUEPRINT)));
     let Ok(text) = text else {
-        println!("(the owner's blueprint isn't here: skipped)");
+        crate::case::skip("bus-tap: the owner's blueprint", "it isn't here");
         return Ok(());
     };
     let owner = lua(

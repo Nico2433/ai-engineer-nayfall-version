@@ -3,21 +3,24 @@
 use super::super::block_build::{ITEMS, goal, remember, wait};
 use super::super::util::modj;
 use super::{APP, CASES, T, later, mark, world};
+use crate::case::Selection;
 use crate::harness::Session;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
 use crate::{R, check};
 use serde_json::{Value, json};
 
-/// Each of them in a world of its own, those `only` names (all when None).
-pub(super) async fn cases(s: &Session, only: Option<&str>) -> R<()> {
-    for name in [
-        "another bus and a removed engineer",
-        "a tap that fails",
-        "a tap that raises",
-        "quiet jobs",
-    ] {
-        if only.is_none_or(|o| name.contains(o)) {
+pub(super) const NAMES: [&str; 4] = [
+    "another bus and a removed engineer",
+    "a tap that fails",
+    "a tap that raises",
+    "quiet jobs",
+];
+
+/// Each of them in a world of its own, those `only` picks.
+pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
+    for name in NAMES {
+        if only.take(name) {
             println!("{name}");
             s.server(
                 StartOptions::port(ports::BLOCK_BUS),
@@ -158,6 +161,9 @@ async fn tap(server: &Server, raises: bool) -> R<()> {
     } else {
         "if n >= 3 then return nil end"
     };
+    if raises {
+        server.expect_fault("a step that raises");
+    }
     modj(server, &format!("local S = mod('build_site') S.real = S.place local n = 0 \
         S.place = function(...) n = n + 1 {fails} return S.real(...) end \
         storage.engineers[storage.who].entity.insert{{name = 'splitter', count = 2}} rcon.print('{{}}')")).await?;
