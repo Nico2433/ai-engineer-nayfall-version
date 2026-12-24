@@ -913,9 +913,9 @@ async fn keep_busy(server: &Server) -> R<()> {
     );
     // Cancelled with keep-busy on: what it stood in for is fed again.
     modj(server, "for _, g in ipairs(mod('goals').list(storage.who)) do if g.hung and g.status == 'COMPLETE' then mod('block_build').cancel(g) end end rcon.print('{}')").await?;
-    // (A goal built and verified comes back COMPLETE, which is fed like an ACTIVE one.)
-    let back = of(&modj(server, LEDGER).await?, &hand(0))["status"].clone();
-    let fed = back == json!("ACTIVE") || back == json!("COMPLETE");
+    // (It comes back as it was stood in for: fed, or blocked and planned again in its turn.)
+    let back = of(&modj(server, LEDGER).await?, &hand(0)).clone();
+    let fed = back["superseded"].is_null() && back["status"] != json!("PAUSED");
     check!(T, fed, "the block cancelled: fed again: {back}");
     Ok(())
 }

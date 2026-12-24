@@ -10,7 +10,7 @@ use crate::suites::ports;
 use crate::{R, check};
 use serde_json::{Value, json};
 
-pub(super) const NAMES: [&str; 8] = [
+pub(super) const NAMES: [&str; 9] = [
     "another bus and a removed engineer",
     "a tap that fails",
     "a tap that raises",
@@ -19,6 +19,7 @@ pub(super) const NAMES: [&str; 8] = [
     "own research",
     "one graph, one answer",
     "parts awaited",
+    "stands in for a blocked one",
 ];
 
 /// Each of them in a world of its own, those `only` picks.
@@ -36,6 +37,7 @@ pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
                     "own research" => research(server).await,
                     "one graph, one answer" => pinned(server).await,
                     "parts awaited" => awaited(server).await,
+                    "stands in for a blocked one" => blocked_one(server).await,
                     _ => forgotten(server).await,
                 },
             )
@@ -291,6 +293,23 @@ async fn awaited(server: &Server) -> R<()> {
         T,
         got["phase"] == json!("taps") && (1..=12).contains(&plans),
         "planned as often as the parts are looked for: {got}"
+    );
+    Ok(())
+}
+
+/// A block that gets going again while keep-busy's own goal for its item is blocked (the dry bus starved that too)
+/// stands in for it all the same, and gives it back blocked: left out, it was fed beside the block for good.
+async fn blocked_one(server: &Server) -> R<()> {
+    stage(server).await?;
+    let got = modj(server, "local rec = storage.engineers[storage.who] local goals, B = mod('goals'), mod('block_goal') \
+        local g = goals.add(rec, 'automation-science-pack', 60, 'AUTONOMOUS') goals.blocked(g, {{code = 'NO_MATERIAL', text = 'no plates'}}) \
+        local hung = {id = 'gx', item = g.item, surface = g.surface} local n = B.measured(rec, hung) local under = g.status \
+        storage.keep_busy = {[storage.who] = true} B.released(rec, hung.id) \
+        rcon.print(helpers.table_to_json({n = n, under = under, back = g.status}))").await?;
+    check!(
+        T,
+        got == json!({"n": 1, "under": "PAUSED", "back": "BLOCKED"}),
+        "a blocked goal stood in for: {got}"
     );
     Ok(())
 }
