@@ -91,6 +91,7 @@ fn our_processes() -> Vec<String> {
 }
 
 /// Nothing of ours is left: no scratch folder, no process, and the ports can be bound again.
+/// (The tests' ports are below the range the system gives to outgoing connections, 32768 and up: another suite's client could hold one.)
 async fn nothing_left(ports: &[u16]) {
     let end = Instant::now() + Duration::from_secs(10);
     while Instant::now() < end && (!scratch_dirs().is_empty() || !our_processes().is_empty()) {
@@ -121,7 +122,7 @@ async fn start(o: StartOptions) -> (Cleanup, Result<Server, String>) {
 #[tokio::test(flavor = "current_thread")]
 async fn a_failed_map_creation_is_an_error_with_the_log_and_leaves_nothing_behind() {
     let _t = TURNS.lock().await;
-    let (cleanup, r) = start(options(stub("create-fail", "--create-fail", ""), 36300)).await;
+    let (cleanup, r) = start(options(stub("create-fail", "--create-fail", ""), 21300)).await;
     let e = r.err().expect("must fail");
     assert!(
         e.starts_with("Creating the test map failed:")
@@ -129,13 +130,13 @@ async fn a_failed_map_creation_is_an_error_with_the_log_and_leaves_nothing_behin
         "{e}"
     );
     cleanup.finish().await.unwrap();
-    nothing_left(&[36300]).await;
+    nothing_left(&[21300]).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_map_creation_that_hangs_is_stopped_at_its_deadline() {
     let _t = TURNS.lock().await;
-    let mut o = options(stub("create-hang", "--create-hang", ""), 36302);
+    let mut o = options(stub("create-hang", "--create-hang", ""), 21302);
     o.create_timeout = Some(Duration::from_secs(1));
     let started = Instant::now();
     let (cleanup, r) = start(o).await;
@@ -143,7 +144,7 @@ async fn a_map_creation_that_hangs_is_stopped_at_its_deadline() {
     assert!(e.starts_with("Creating the test map took over 1 s"), "{e}");
     assert!(started.elapsed() < Duration::from_secs(30));
     cleanup.finish().await.unwrap();
-    nothing_left(&[36302]).await;
+    nothing_left(&[21302]).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -152,7 +153,7 @@ async fn a_server_that_ends_before_rcon_answers_fails_at_once() {
     // Makes the map, then the server run ends by itself.
     let before = r#"case "$*" in *--start-server*) echo server-died-early; exit 1;; esac"#;
     let started = Instant::now();
-    let (cleanup, r) = start(options(stub("dies", "", before), 36304)).await;
+    let (cleanup, r) = start(options(stub("dies", "", before), 21304)).await;
     let e = r.err().expect("must fail");
     assert!(
         e.starts_with("Factorio server didn't start:") && e.contains("server-died-early"),
@@ -163,14 +164,14 @@ async fn a_server_that_ends_before_rcon_answers_fails_at_once() {
         "waited for the deadline"
     );
     cleanup.finish().await.unwrap();
-    nothing_left(&[36304]).await;
+    nothing_left(&[21304]).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_server_that_never_answers_is_stopped_at_the_readiness_deadline() {
     let _t = TURNS.lock().await;
     let before = r#"case "$*" in *--start-server*) sleep 600;; esac"#;
-    let mut o = options(stub("silent", "", before), 36306);
+    let mut o = options(stub("silent", "", before), 21306);
     o.ready_timeout = Some(Duration::from_secs(2));
     let (cleanup, r) = start(o).await;
     assert!(
@@ -179,13 +180,13 @@ async fn a_server_that_never_answers_is_stopped_at_the_readiness_deadline() {
             .starts_with("Factorio server didn't start:")
     );
     cleanup.finish().await.unwrap();
-    nothing_left(&[36306]).await;
+    nothing_left(&[21306]).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_startup_setting_the_running_game_reports_wrongly_is_an_error_and_cleans_up() {
     let _t = TURNS.lock().await;
-    let mut o = options(stub("wrong", "--startup-value nauvis", ""), 36308);
+    let mut o = options(stub("wrong", "--startup-value nauvis", ""), 21308);
     o.startup
         .insert("aps-planet".into(), StartupValue::Text("fulgora".into()));
     let (cleanup, r) = start(o).await;
@@ -195,28 +196,28 @@ async fn a_startup_setting_the_running_game_reports_wrongly_is_an_error_and_clea
         "{e}"
     );
     cleanup.finish().await.unwrap();
-    nothing_left(&[36308]).await;
+    nothing_left(&[21308]).await;
     // The right value is accepted.
-    let mut o = options(stub("right", "--startup-value fulgora", ""), 36308);
+    let mut o = options(stub("right", "--startup-value fulgora", ""), 21308);
     o.startup
         .insert("aps-planet".into(), StartupValue::Text("fulgora".into()));
     let (cleanup, r) = start(o).await;
     r.unwrap().stop().await.unwrap();
     cleanup.finish().await.unwrap();
-    nothing_left(&[36308]).await;
+    nothing_left(&[21308]).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_taken_port_is_retried_on_the_next_pair() {
     let _t = TURNS.lock().await;
     // The game fails to bind the first pair (as if something took it after it was looked at).
-    let before = r#"case "$*" in *127.0.0.1:36310*) echo "Network error has occurred: Address already in use"; exit 1;; esac"#;
-    let (cleanup, r) = start(options(stub("taken", "", before), 36310)).await;
+    let before = r#"case "$*" in *127.0.0.1:21310*) echo "Network error has occurred: Address already in use"; exit 1;; esac"#;
+    let (cleanup, r) = start(options(stub("taken", "", before), 21310)).await;
     let server = r.unwrap();
-    assert_eq!(server.port, 36312);
+    assert_eq!(server.port, 21312);
     server.stop().await.unwrap();
     cleanup.finish().await.unwrap();
-    nothing_left(&[36310, 36312]).await;
+    nothing_left(&[21310, 21312]).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -224,7 +225,7 @@ async fn repeated_start_and_stop_leave_nothing_and_a_descendant_does_not_outlive
     let _t = TURNS.lock().await;
     let binary = stub("repeat", "--leave-descendant", "");
     for round in 0..3 {
-        let (cleanup, r) = start(options(binary.clone(), 36314)).await;
+        let (cleanup, r) = start(options(binary.clone(), 21314)).await;
         let server = r.unwrap_or_else(|e| panic!("round {round}: {e}"));
         assert!(
             server
@@ -242,7 +243,7 @@ async fn repeated_start_and_stop_leave_nothing_and_a_descendant_does_not_outlive
             "round {round}: a member of group {group} is left"
         );
         cleanup.finish().await.unwrap();
-        nothing_left(&[36314]).await;
+        nothing_left(&[21314]).await;
     }
 }
 
@@ -251,7 +252,7 @@ async fn the_source_save_is_never_touched_and_a_kept_save_is_complete_or_an_erro
     let _t = TURNS.lock().await;
     let source = temp("source").join("source.zip");
     std::fs::write(&source, b"SOURCE").unwrap();
-    let mut o = options(stub("saves", "", ""), 36316);
+    let mut o = options(stub("saves", "", ""), 21316);
     o.save = Some(source.clone());
     let (cleanup, r) = start(o).await;
     let server = r.unwrap();
@@ -274,7 +275,7 @@ async fn the_source_save_is_never_touched_and_a_kept_save_is_complete_or_an_erro
     server.stop().await.unwrap();
     cleanup.finish().await.unwrap();
     // A server that never writes the save: an error, and nothing published.
-    let mut o = options(stub("nosave", "--no-save", ""), 36316);
+    let mut o = options(stub("nosave", "--no-save", ""), 21316);
     o.save = Some(source.clone());
     let (cleanup, r) = start(o).await;
     let server = r.unwrap();
@@ -291,7 +292,7 @@ async fn the_source_save_is_never_touched_and_a_kept_save_is_complete_or_an_erro
     assert_eq!(std::fs::read(&source).unwrap(), b"SOURCE");
     server.stop().await.unwrap();
     cleanup.finish().await.unwrap();
-    nothing_left(&[36316]).await;
+    nothing_left(&[21316]).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -299,7 +300,7 @@ async fn a_save_still_being_written_is_waited_for_not_copied_half_done() {
     let _t = TURNS.lock().await;
     let source = temp("slow-source").join("source.zip");
     std::fs::write(&source, b"SOURCE").unwrap();
-    let mut o = options(stub("slow", "--slow-save", ""), 36330);
+    let mut o = options(stub("slow", "--slow-save", ""), 21330);
     o.save = Some(source);
     let (cleanup, r) = start(o).await;
     let server = r.unwrap();
@@ -315,13 +316,13 @@ async fn a_save_still_being_written_is_waited_for_not_copied_half_done() {
     );
     server.stop().await.unwrap();
     cleanup.finish().await.unwrap();
-    nothing_left(&[36330]).await;
+    nothing_left(&[21330]).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn the_rcon_password_never_shows_in_the_retained_output() {
     let _t = TURNS.lock().await;
-    let (cleanup, r) = start(options(stub("secret", "--echo-password", ""), 36318)).await;
+    let (cleanup, r) = start(options(stub("secret", "--echo-password", ""), 21318)).await;
     let server = r.unwrap();
     // (The stand-in printed it; the arguments carried it.)
     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -329,7 +330,7 @@ async fn the_rcon_password_never_shows_in_the_retained_output() {
     assert!(log.contains("rcon password is <rcon-password>"), "{log}");
     server.stop().await.unwrap();
     cleanup.finish().await.unwrap();
-    nothing_left(&[36318]).await;
+    nothing_left(&[21318]).await;
 }
 
 async fn interrupted_after(
@@ -368,7 +369,7 @@ async fn interruption_during_map_creation_readiness_and_the_body_leaves_nothing(
     // Creation.
     interrupted_after(
         stub("int-create", "--create-hang", ""),
-        36320,
+        21320,
         Duration::from_millis(800),
         StartOptions::default(),
         false,
@@ -380,7 +381,7 @@ async fn interruption_during_map_creation_readiness_and_the_body_leaves_nothing(
     let before = r#"case "$*" in *--start-server*) sleep 600;; esac"#;
     interrupted_after(
         stub("int-ready", "", before),
-        36322,
+        21322,
         Duration::from_secs(2),
         o,
         false,
@@ -389,7 +390,7 @@ async fn interruption_during_map_creation_readiness_and_the_body_leaves_nothing(
     // The body (a long wait inside a suite).
     interrupted_after(
         stub("int-body", "", ""),
-        36324,
+        21324,
         Duration::from_secs(3),
         StartOptions::default(),
         true,
@@ -400,7 +401,7 @@ async fn interruption_during_map_creation_readiness_and_the_body_leaves_nothing(
 #[tokio::test(flavor = "current_thread")]
 async fn a_panic_in_the_body_is_an_error_and_cleans_up_and_a_good_run_returns_ok() {
     let _t = TURNS.lock().await;
-    let mut o = options(stub("panic", "", ""), 36326);
+    let mut o = options(stub("panic", "", ""), 21326);
     let r = with_server_until(
         "lifecycle",
         o.clone(),
@@ -410,7 +411,7 @@ async fn a_panic_in_the_body_is_an_error_and_cleans_up_and_a_good_run_returns_ok
     .await;
     let e = r.unwrap_err();
     assert!(e.contains("panicked: boom in the body"), "{e}");
-    nothing_left(&[36326]).await;
+    nothing_left(&[21326]).await;
     o.binary = Some(stub("good", "", ""));
     let r = with_server_until(
         "lifecycle",
@@ -423,7 +424,7 @@ async fn a_panic_in_the_body_is_an_error_and_cleans_up_and_a_good_run_returns_ok
     )
     .await;
     assert_eq!(r, Ok(()));
-    nothing_left(&[36326]).await;
+    nothing_left(&[21326]).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
