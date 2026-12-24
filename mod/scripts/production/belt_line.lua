@@ -416,6 +416,14 @@ function M.step(rec, goal, home, avoid, all)
     return true
   end
   local fl, cheap, fitted = frame.all(), 0, 0
+  -- A row that passed the cheap tests, checked in full: what the step returns with (the block, or nil when the call's
+  -- share is used up), after "found" or "spent"; nothing when the search goes on in this call.
+  local function try_row(L)
+    S.tries, fitted = S.tries + 1, fitted + 1
+    local r, b = check(L)
+    if r == "found" then goal.belt_search = nil end
+    return r, b
+  end
   while not S.fit and S.i <= #S.list and S.tries < TRIES and S.feedless < FEED_LAYOUTS do
     local c = S.list[S.i]
     -- (A copy: the layout keeps it in storage.)
@@ -432,10 +440,8 @@ function M.step(rec, goal, home, avoid, all)
     end
     local L = on and fueled(o, m) and belt_layout(line, kit, o, m)
     if L and clear_of(L) then
-      S.tries, fitted = S.tries + 1, fitted + 1
-      local r, b = check(L)
-      if r == "found" then goal.belt_search = nil; return b end
-      if r == "spent" then return nil end
+      local r, b = try_row(L)
+      if r then return b end
     end
     if cheap >= STEP_CHEAP or fitted >= STEP_FITS then return nil end
   end
@@ -527,10 +533,8 @@ function M.step(rec, goal, home, avoid, all)
       local o, m = {x = cand.x, y = cand.y}, {f[1], f[2], f[3], f[4]}
       local L = fueled(o, m) and belt_layout(line, kit, o, m, cand.slots)
       if L and clear_of(L) then
-        S.tries, fitted = S.tries + 1, fitted + 1
-        local r, b = check(L)
-        if r == "found" then goal.belt_search = nil; return b end
-        if r == "spent" then return nil end
+        local r, b = try_row(L)
+        if r then return b end
       end
       if fitted >= STEP_FITS then return nil end
     end
