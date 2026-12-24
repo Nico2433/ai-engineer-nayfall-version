@@ -39,7 +39,7 @@ pub const SUITES: &[Suite] = &[
     s("imports", ""),
     s(
         "audit",
-        "ONLY=goals,sources,pollution,prune,idle,column,poles,way,edge,moved,half,fed,part,replan,turns,farm,cancel,emptied,stale,built_farm,refuel; TEST_SPACE_AGE=1 for built_farm",
+        "ONLY=raises,during,goals,sources,pollution,prune,idle,column,poles,way,edge,moved,half,fed,part,replan,turns,farm,cancel,emptied,stale,built_farm,refuel; TEST_SPACE_AGE=1 for built_farm",
     ),
     s("memory", ""),
     s("order", ""),

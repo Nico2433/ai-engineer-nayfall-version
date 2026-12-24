@@ -65,7 +65,13 @@ local function goal_work(rec, w, origin, keep_busy)
   local list = goals.runnable(rec, keep_busy)
   for i, goal in ipairs(list) do
     if goal.origin == origin then
-      local action, waiting = cells.decide(rec, w, goal, H)
+      -- (An error in one goal is that goal's: it is blocked, looked at again later, and those behind get their turn.)
+      local ok, action, waiting = pcall(cells.decide, rec, w, goal, H)
+      if not ok then
+        util.unexpected("goal " .. goal.item, action)
+        goals.block(rec, goal, "EXECUTOR_ERROR", type(action) == "table" and tostring(action.message) or tostring(action))
+        action = nil
+      end
       -- (A job that keeps failing is set aside, see tally: the goals behind this one get their turn, and it says why.)
       if action and not open(rec, action) then
         waiting = "'" .. action.describe .. "' keeps failing (" .. ap_core.why_aside(rec, action) .. "): left a while"
@@ -110,7 +116,10 @@ local function autonomous(rec, w)
       ok, goal = true, hung
       if not hung then ok, goal = pcall(goals.add, rec, item, AUTO_RATE, "AUTONOMOUS") end
     end
-    if not ok then util.unexpected("goal " .. item, goal) end
+    if not ok then
+      util.unexpected("goal " .. item, goal)
+      goals.pass_over(rec, item)
+    end
     if ok and goal.status == "ACTIVE" then tell(rec, "Next: automating " .. item .. " (" .. util.rate_text(AUTO_RATE) .. ").")
     elseif ok then tell(rec, "Can't automate " .. item .. " yet: " .. tostring(goal.reason) .. ".") end
   end

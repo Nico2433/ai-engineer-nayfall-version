@@ -4,11 +4,12 @@
 //! idle engineer looks less often until something changes, a column's search gives the same spot in slices, one replan a tick.
 //! an order waiting on refueling trips gets done, one search that can't run doesn't
 //! hold the others, a farm takes nothing by script, and cancelling frees what a goal held.
-//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, poles, way, drill_supply, boiler_supply, solar_load, sources (TEST_SPACE_AGE=1), claimed_drill, hung_ground, claimed_shore, part_taken, part_died, part_vital, part_stops_all, part_upgraded, part_marked, part_adopted, edge, moved, half, fed, part, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
+//! `ONLY=<name>` runs one (args, raises, during, goals, sources, pollution, prune, idle, column, poles, way, drill_supply, boiler_supply, solar_load, sources (TEST_SPACE_AGE=1), claimed_drill, hung_ground, claimed_shore, part_taken, part_died, part_vital, part_stops_all, part_upgraded, part_marked, part_adopted, edge, moved, half, fed, part, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
 //! built_farm needs TEST_SPACE_AGE=1).
 mod parts;
 mod place;
 mod poles;
+mod state;
 
 use super::util::{flat, modl};
 use crate::harness::with_server;
@@ -109,6 +110,8 @@ async fn body(server: &Server) -> R<()> {
 
     // No call of any tool ends in a raw Lua error: nothing given, each argument with a wrong type or alone, each action.
     case(server, "args", ARGUMENTS).await?;
+
+    state::state(server).await?;
 
     // A second goal of the same recipe doesn't count the first one's machine.
     case(

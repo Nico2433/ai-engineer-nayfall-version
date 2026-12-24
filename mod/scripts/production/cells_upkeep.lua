@@ -242,8 +242,9 @@ function P.init(M, shared)
   -- blocks the goal.
   function M.watch_piped(rec, keep_busy, h)
     for _, goal in ipairs(goals.runnable(rec, keep_busy)) do
-      local cut = piped.watch(rec, goal, h.tell)
-      if cut then goals.block(rec, goal, "NO_FLUID", cut) end
+      local ok, cut = pcall(piped.watch, rec, goal, h.tell)
+      if not ok then util.unexpected("watching the pipes of " .. goal.item, cut) end
+      if ok and cut then goals.block(rec, goal, "NO_FLUID", cut) end
     end
   end
 

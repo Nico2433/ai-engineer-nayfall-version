@@ -158,6 +158,13 @@ function P.init(M, shared)
     return true
   end
 
+  -- Planning a goal for `item` raised: keep-busy takes the ones after it for a while (next_autonomous), then tries again.
+  function M.pass_over(rec, item)
+    local book = ledger(rec.id)
+    book.passed = book.passed or {}
+    book.passed[item] = game.tick + util.RETRY_TICKS
+  end
+
   -- Keep-busy's next goal: the first science pack in LADDER it has no machine making yet. Nil when there's
   -- nothing left it can plan (a blocked goal isn't tried again until keep-busy is turned on again, except
   -- one blocked by failing jobs, which carries on after a while).
@@ -192,7 +199,7 @@ function P.init(M, shared)
           if goal.item == pack and goal.block and goal.status ~= "CANCELLED" then made = true end
         end
       else made = #cells_of(rec, pack) > 0 end
-      if (pack == "mall" or prototypes.item[pack]) and not made then
+      if (pack == "mall" or prototypes.item[pack]) and not made and game.tick >= ((book.passed or {})[pack] or 0) then
         local tried = false
         for _, goal in ipairs(book.list) do
           -- (A goal the owner cancelled here is never planned again, the way autopilot_routes' automate does.)
