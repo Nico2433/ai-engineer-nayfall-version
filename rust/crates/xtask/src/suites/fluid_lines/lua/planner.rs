@@ -241,3 +241,9 @@ pub const COMBINED_10: &str = r#"game.tick_paused = false rcon.print(1)"#;
 
 /// TS line 742.
 pub const COMBINED_11: &str = r#"@FL@local n, fails = 0, {} for _, g in ipairs(storage.combo) do if g.block then n = n + 1 elseif g.failed then fails[#fails + 1] = g.failed end end local og for _, x in ipairs(storage.goals[0].list) do if x.id == "@outpost@" then og = x end end rcon.print(helpers.table_to_json({planned = n, failed = fails, outpost = og and (og.outpost.places and "planned" or og.status) or "none", sweeps = (storage.goals[0].list[1].block.fluid.sweeps_checked or 0)}))"#;
+
+/// The line built and bound, then diagnosed.
+pub const UPGRADED_1: &str = r#"@FL@local parts = mod('parts') @BUILD_ALL@for _, x in ipairs(s.find_entities_filtered{force = f, area = {{o.x + 10, o.y - 40}, {o.x + 90, o.y + 40}}}) do if x.type ~= "character" then parts.bind(rec.id, g, x) end end local code, why = FL.diagnose(rec, g, true) rcon.print(helpers.table_to_json({code = code, why = why}))"#;
+
+/// The output inserter and chest each mined and another tier built at its spot, as a fast replace does it, then diagnosed.
+pub const UPGRADED_2: &str = r#"@FL@local parts = mod('parts') local g = storage.test_goals[1] local F = g.block.fluid local function swap(old_name, name, at) local old = s.find_entities_filtered{name = old_name, position = at, radius = 0.4}[1] local p, d = old.position, old.direction parts.taken(old.unit_number) old.destroy() parts.built(s.create_entity{name = name, position = p, direction = d, force = f}) end swap("inserter", "fast-inserter", F.inserter.position) swap("wooden-chest", "iron-chest", F.chest) F.verdict = nil F.sweep = nil local code, why = FL.diagnose(rec, g, true) rcon.print(helpers.table_to_json({code = code, why = why, status = g.status, news = g.parts_news ~= nil}))"#;

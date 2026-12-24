@@ -30,6 +30,8 @@ pub struct BeltOpts {
     pub partial: bool,
     pub low: Option<(i64, i64)>,
     pub built: bool,
+    /// Then a drill is taken out as a player would, and asked for again (taken.rs).
+    pub taken: bool,
 }
 
 /// The line's state: its output chests' sum, each lane's contents along its belt, drills dropping onto it, the fuel chest.

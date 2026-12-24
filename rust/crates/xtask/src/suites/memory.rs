@@ -1,6 +1,7 @@
 //! Real-game test of the engineer's memory (mod/scripts/crew/memory.lua, replace.lua): designated chests, named places, orders and notes,
 //! its vehicles (`memory/vehicles.rs`), keep-fed orders (`memory/fed.rs`), the upkeep that drops or flags what's gone, and all of it through a save and a load.
 mod fed;
+mod groups;
 mod replace_one;
 mod vehicles;
 
@@ -141,6 +142,7 @@ async fn first(server: &Server) -> R<String> {
         "memory.chest finds each role"
     );
 
+    groups::group_and_area(server, &app).await?;
     several_chests(server, &app).await?;
 
     // Places, orders, notes.

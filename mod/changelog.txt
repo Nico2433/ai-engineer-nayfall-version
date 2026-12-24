@@ -9,6 +9,8 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: resuming a goal with a part you had taken out of a finished column or belt line now rebuilds it at once, not up to ten minutes later.
+    - Fix: upgrading a chest, inserter or machine of a fluid line yourself no longer stops the line as if you had taken the part away.
     - Fix: productivity from research and modules is counted when the engineer reads or watches a block of machines.
     - Fix: taking from a furnace with productivity no longer leaves the extra plates behind.
     - Fix: the engineer no longer says to research a technology that can't be researched.

@@ -220,7 +220,7 @@ pub fn runs() -> Vec<Run> {
         run("nauvis", "iron-plate", 30, "COMPLETE", complete),
         run("nauvis", "stone-brick", 10, "COMPLETE", complete),
         run("nauvis", "stone-brick", 30, "COMPLETE", complete),
-        belt_run("nauvis", "iron-plate", 60, BeltOpts::default()),
+        belt_run("nauvis", "iron-plate", 60, BeltOpts { taken: true, ..Default::default() }),
         // A belt line fitted to an irregular patch: every iron tile within 230 of home removed
         // and a crescent made by script (tiles 9 to 11 from (30, 10), its upper half), two tiles thick and curved, so no compact
         // row of 4 drills fits fully on it; the fitted row (drills touching the ore, slots skipped) delivers.

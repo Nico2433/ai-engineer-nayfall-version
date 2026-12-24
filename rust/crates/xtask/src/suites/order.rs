@@ -9,7 +9,15 @@ use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
+mod directed;
+
 pub async fn run() -> R<()> {
+    with_server(
+        "order-directed",
+        StartOptions::port(ports::ORDER),
+        directed::directed,
+    )
+    .await?;
     with_server("order", StartOptions::port(ports::ORDER), body).await
 }
 
