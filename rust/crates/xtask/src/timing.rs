@@ -13,24 +13,33 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 const ATTEMPTS: u32 = 3;
 const AGAIN: &str = " [timing: measuring again]";
 
-/// Per key: each call's minimum so far, and how often its check failed.
+/// Per key: each call's minimum so far (under `shape`), and how often its check failed.
 static SEEN: Mutex<BTreeMap<String, (Vec<f64>, u32)>> = Mutex::new(BTreeMap::new());
 
 fn seen() -> MutexGuard<'static, BTreeMap<String, (Vec<f64>, u32)>> {
     SEEN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// `times` (in call order) with each call's minimum over the earlier runs under `key`. A run with another number of calls did
-/// other work and is judged by itself.
+/// Runs of a key are held against each other when they made as many calls: another number is other work. (A search of 175,000
+/// calls ends one sooner or later from run to run: a run between two alike must not make them forget each other.)
+fn shape(key: &str, calls: usize) -> String {
+    format!("{key} [{calls} calls]")
+}
+
+/// `times` (in call order) with each call's minimum over the earlier runs of as many calls under `key`.
 pub fn best(key: &str, times: &[f64]) -> Vec<f64> {
     let mut seen = seen();
-    let kept = &mut seen.entry(key.to_string()).or_default().0;
-    if kept.len() == times.len() {
-        for (k, t) in kept.iter_mut().zip(times) {
-            *k = k.min(*t);
-        }
-    } else {
+    let kept = seen.entry(shape(key, times.len())).or_default();
+    lower(&mut kept.0, times)
+}
+
+/// Each of `kept` lowered to the time beside it; the first run's are taken as they are.
+fn lower(kept: &mut Vec<f64>, times: &[f64]) -> Vec<f64> {
+    if kept.is_empty() {
         *kept = times.to_vec();
+    }
+    for (k, t) in kept.iter_mut().zip(times) {
+        *k = k.min(*t);
     }
     kept.clone()
 }
@@ -81,14 +90,7 @@ pub fn paced(key: &str, ms: f64, samples: &[(f64, f64)]) -> Vec<f64> {
     let stick: Vec<f64> = samples.iter().map(|x| x.1).collect();
     let work = best(key, &work);
     let mut yards = YARDS.lock().unwrap_or_else(PoisonError::into_inner);
-    let kept = yards.entry(key.to_string()).or_default();
-    if kept.len() == stick.len() {
-        for (k, t) in kept.iter_mut().zip(&stick) {
-            *k = k.min(*t);
-        }
-    } else {
-        *kept = stick;
-    }
+    let kept = lower(yards.entry(shape(key, stick.len())).or_default(), &stick);
     let out: Vec<f64> = work
         .iter()
         .zip(kept.iter())
@@ -191,6 +193,8 @@ mod tests {
         assert_eq!(best("t/min", &[1.0, 9.0, 2.0]), [1.0, 9.0, 2.0]);
         assert_eq!(best("t/min", &[8.0, 1.0, 3.0]), [1.0, 1.0, 2.0]);
         assert_eq!(best("t/min", &[7.0]), [7.0]);
+        // (And doesn't make the runs before and after it forget each other.)
+        assert_eq!(best("t/min", &[9.0, 9.0, 1.0]), [1.0, 1.0, 1.0]);
     }
 
     #[tokio::test]
