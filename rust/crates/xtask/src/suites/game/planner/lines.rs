@@ -445,6 +445,28 @@ pub(super) async fn lines(c: &Ctx<'_>) -> R<()> {
             melted["blockers"]
         );
     }
+    // A step that gives some of the crude the refinery takes, beside its own item: the wells are asked for the rest.
+    let beside = game.test_plan(
+        oily(json!({"recipes": [
+            {"name": "basic", "ingredients": [["crude", 100, "fluid"]], "products": [["gas", 40, "fluid"]], "category": "oilc", "energy": 5, "enabled": true},
+            {"name": "plast", "ingredients": [["gas", 20, "fluid"], ["coal", 1]], "products": [["plastic", 2]], "category": "chem", "energy": 1, "enabled": true},
+            {"name": "chip", "ingredients": [["coal", 1]], "products": [["chip", 1], ["crude", 10, "fluid"]], "category": "chem", "energy": 1, "enabled": true},
+            {"name": "kit", "ingredients": [["plastic", 2], ["chip", 1]], "products": [["kit", 1]], "category": "chem", "energy": 1, "enabled": true},
+        ], "tiles": [], "sources": ["coal"]}), true),
+        "kit",
+        json!({"rate": 60, "supplied": ["coal"]}),
+    )
+    .await?;
+    let crude = list(&beside["raw"])
+        .into_iter()
+        .find(|r| r["item"] == "crude")
+        .unwrap_or(Value::Null);
+    check!(
+        "game/oil",
+        near(&crude["rate"], 60.0 * (50.0 - 10.0), 1.0),
+        "crude a step gives beside its item isn't asked for ({crude}, {})",
+        beside["blockers"]
+    );
     // One recipe taking a well's fluid and a pumped one (a second fluid input is a net of its own): planned by the graph path, no refusal.
     let duo = game
         .test_plan(

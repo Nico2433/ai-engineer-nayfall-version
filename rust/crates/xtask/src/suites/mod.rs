@@ -49,6 +49,7 @@ pub mod opening;
 pub mod order;
 pub mod outposts;
 pub mod parts_column;
+pub mod plan_all;
 pub mod planet_goals;
 pub mod planets;
 pub mod players;
@@ -125,6 +126,7 @@ registry! {
     "layout-dir" => layout_dir,
     "goals" => goals,
     "pollution" => pollution,
+    "plan-all" => plan_all,
     "planet-goals" => planet_goals,
     "lines-race" => lines_race,
     "bus-turned" => bus_turned,
