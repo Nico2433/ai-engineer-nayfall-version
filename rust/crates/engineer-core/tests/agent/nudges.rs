@@ -505,17 +505,10 @@ async fn a_local_model_claiming_to_be_fortifying_with_no_tool_called_is_nudged_o
 async fn take_all_is_refused_unless_the_owner_asked_for_everything() {
     // Live Qwen3.5-9B emptied a chest of armors, capsules and ammo with take all=true after being told to arm.
     // (The frozen catalog has no `all`: what is checked is whether the app's refusal is the answer.)
-    async fn refused(owner: &str) -> bool {
+    async fn refused(owner: &str, name: &str, input: Value) -> bool {
         let t = local(
             vec![
-                reply(
-                    "tool_use",
-                    vec![call(
-                        "t1",
-                        "take",
-                        json!({"x": -2.5, "y": 7.5, "all": true}),
-                    )],
-                ),
+                reply("tool_use", vec![call("t1", name, input)]),
                 reply("end_turn", vec![text("Done.")]),
             ],
             "qwen3:4b-instruct",
@@ -526,8 +519,22 @@ async fn take_all_is_refused_unless_the_owner_asked_for_everything() {
             .unwrap()
             .contains("didn't ask you to take everything")
     }
-    assert!(refused("[Your owner says] equip yourself and clear the nests").await);
-    assert!(!refused("[Your owner says] take everything from that chest").await);
+    // The same inside a chain of steps, in the queue, and in steps in the queue.
+    let steps = json!({"steps": [{"action": "walk_to", "x": 1, "y": 1}, {"action": "take", "x": 1, "y": 2, "all": true}]});
+    for (name, input) in [
+        ("take", json!({"x": -2.5, "y": 7.5, "all": true})),
+        ("steps", steps.clone()),
+        (
+            "queue",
+            json!({"action": "add", "tool": "take", "args": {"x": 1, "y": 2, "all": true}}),
+        ),
+        ("queue", json!({"tool": "steps", "args": steps})),
+    ] {
+        let equip = "[Your owner says] equip yourself and clear the nests";
+        assert!(refused(equip, name, input.clone()).await, "{name} {input}");
+        let all = "[Your owner says] take everything from that chest";
+        assert!(!refused(all, name, input.clone()).await, "{name} {input}");
+    }
 }
 
 #[tokio::test(flavor = "current_thread")]

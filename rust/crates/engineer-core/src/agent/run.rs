@@ -374,7 +374,7 @@ impl Agent {
                 }
                 // Qwen3.5-9B hand-placed a foundry away from the lava, then crafted boilers, never adding the goal.
                 // Refused a few times while no goal for the request exists.
-                if small && (name == "place" || (name == "steps" && steps_by_hand(&tool_input))) {
+                if small && builds_by_hand(name, &tool_input) {
                     let refusal = match &mut self.st.borrow_mut().asked.automate {
                         Some(a) if !a.goal_tried && a.place_refusals < MAX_PLACE_REFUSALS => {
                             a.place_refusals += 1;
@@ -615,9 +615,12 @@ impl Agent {
                 if started {
                     job_started = true;
                 }
-                let input_text = stringify_input(&tool_input);
-                let gives = name == "give"
-                    || (name == "steps" && input_text.contains("\"action\":\"give\""));
+                // (What is only queued hasn't happened.)
+                let runs = |wanted: &str| {
+                    let calls = calls_in(name, &tool_input);
+                    name != "queue" && calls.iter().any(|(n, _)| *n == wanted)
+                };
+                let gives = runs("give");
                 if gives && !is_error {
                     gave = true;
                 }
@@ -630,9 +633,7 @@ impl Agent {
                 if name == "memory" && !is_error {
                     self.st.borrow_mut().asked.yours = false;
                 }
-                let inserts = name == "insert"
-                    || (name == "steps" && input_text.contains("\"action\":\"insert\""));
-                if inserts && !is_error {
+                if runs("insert") && !is_error {
                     inserted = true;
                 }
                 if let Some(text) = result["content"].as_str() {

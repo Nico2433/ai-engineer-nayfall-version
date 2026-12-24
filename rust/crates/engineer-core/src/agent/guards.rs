@@ -29,6 +29,21 @@ pub(crate) fn is_refusal(text: &str) -> bool {
     OPENINGS.iter().any(|o| text.starts_with(o))
 }
 
+/// The calls a call really runs, itself first: the steps of a chain, a queued task, a chain in the queue. Every refusal of a call
+/// goes over it.
+pub(crate) fn calls_in<'a>(name: &'a str, input: &'a Value) -> Vec<(&'a str, &'a Value)> {
+    let mut calls = vec![(name, input)];
+    if name == "steps" {
+        let steps = input["steps"].as_array().into_iter().flatten();
+        calls.extend(steps.filter_map(|s| Some((s["action"].as_str()?, s))));
+    } else if name == "queue"
+        && let Some(tool) = input["tool"].as_str()
+    {
+        calls.extend(calls_in(tool, &input["args"]));
+    }
+    calls
+}
+
 const TAKE_ALL: &str = "Your owner didn't ask you to take everything: name the items you need with item and count. To equip yourself, call defense arm: it takes what the plan uses by itself.";
 pub(crate) const STOPPED: &str = "Stopped by your owner before this ran.";
 pub(crate) const CUT_OFF: &str = "Your tool call was cut off; try again with less text.";
@@ -159,7 +174,8 @@ impl State {
     /// `take` with all=true empties a chest: its own text says only when the owner explicitly asked. Qwen3.5-9B emptied a
     /// chest of armors, capsules and ammo it had no use for. Refused unless the owner's latest words ask for everything.
     pub(super) fn refused_take_all(&self, name: &str, input: &Value) -> Option<&'static str> {
-        (name == "take" && input["all"] == true && !self.asked.owner_takes_all).then_some(TAKE_ALL)
+        let all = |(name, input): &(&str, &Value)| *name == "take" && input["all"] == true;
+        (calls_in(name, input).iter().any(all) && !self.asked.owner_takes_all).then_some(TAKE_ALL)
     }
 }
 

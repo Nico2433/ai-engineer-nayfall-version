@@ -1,5 +1,6 @@
 //! A turn: what the model is told, what its hooks do and how it ends.
 use super::*;
+use crate::agent::{calls_in, starts_goal};
 
 /// A turn's player messages, put after everything else in its input, other players' before the owner's: with anything
 /// before them, the last is marked as the current request.
@@ -241,11 +242,13 @@ impl Hooks for RunnerHooks {
             wire::stringify_opt(Some(input))
         ));
         let catalog = &r.agent.catalog;
-        if self.turn.greeted_only.get()
-            && (catalog.is_job(name, input)
-                || name == "craft"
-                || catalog.cheat_names.contains(name))
-        {
+        let works = |(name, input): &(&str, &Value)| {
+            catalog.is_job(name, input)
+                || matches!(*name, "craft" | "mine_patch")
+                || catalog.cheat_names.contains(*name)
+                || (*name == "goal" && starts_goal(input))
+        };
+        if self.turn.greeted_only.get() && calls_in(name, input).iter().any(works) {
             return Ok(ToolResult::Err(crate::agent::GREETING_ONLY.into()));
         }
         if catalog.cheat_names.contains(name) && !r.inner.borrow().owner_asked_last {

@@ -29,12 +29,12 @@ use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 mod words;
-pub(crate) use words::guests_words;
 use words::*;
 pub use words::{
     CUT_NUDGE, GIVE_NUDGE, HAND_OVER_NUDGE, INSERT_NUDGE, NUDGE, REQUEST_NUDGE, SILENT_NUDGE,
     YOURS_NUDGE, asks_owner, give_count_nudge, is_greeting, lets_job_finish,
 };
+pub(crate) use words::{guests_words, starts_goal};
 mod blocks;
 pub use blocks::{
     accepts, blocks_of, error_class, failure_guard, limit_tool_calls, text_tool_call, tokens,
@@ -50,7 +50,7 @@ mod cli_turn;
 mod guards;
 use guards::*;
 pub(crate) use guards::{
-    CHEATS_NOT_THE_OWNERS, GREETING_ONLY, NOT_ASKED_TO_SAVE, is_refusal, unknown_tool,
+    CHEATS_NOT_THE_OWNERS, GREETING_ONLY, NOT_ASKED_TO_SAVE, calls_in, is_refusal, unknown_tool,
 };
 mod run;
 pub use answer::ANSWER_NUDGE;
