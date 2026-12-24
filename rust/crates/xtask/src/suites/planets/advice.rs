@@ -135,9 +135,9 @@ pub(super) async fn check_advice(name: &str, w: &World<'_>) -> R<String> {
         let task = tasks.last().cloned().unwrap_or(Value::Null);
         check!(
             case,
-            !falsy(&task)
-                && task["status"] != "queued"
-                && !re(r"Not more than|drill")?.is_match(task["reason"].as_str().unwrap_or("")),
+            task["status"] == "done"
+                || task["status"] == "failed"
+                    && re("grow")?.is_match(task["reason"].as_str().unwrap_or("")),
             "the queued mine of 11 stone ran ({task})"
         );
         tool(w, "stop", json!({})).await?;
@@ -614,6 +614,11 @@ pub(super) async fn check_liquids(name: &str, w: &World<'_>) -> R<String> {
             water["result"]["found"][0]["distance"]
         ));
     } else {
+        check!(
+            case,
+            !["nauvis", "gleba", "gleba-reborn", "lignumis"].contains(&name),
+            "{name}: find water finds its water ({water})"
+        );
         out.push("no water".into());
     }
     let other = w

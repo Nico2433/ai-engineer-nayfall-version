@@ -325,12 +325,22 @@ async fn main_flow(server: &Server) -> R<()> {
         "the assemblers stand beside the bus, past the smelting area"
     );
     let mixed_lane = regex::Regex::new(r"[1-9]\d*i/[1-9]").map_err(|e| e.to_string())?;
+    let (iron, copper) = (
+        regex::Regex::new(r":[1-9]\d*i/").map_err(|e| e.to_string())?,
+        regex::Regex::new(r"/[1-9]\d*c").map_err(|e| e.to_string())?,
+    );
+    let lanes: Vec<&str> = built["lanes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x.as_str())
+        .collect();
     check!(
         "bus/built",
-        built["lanes"].as_array().is_some_and(|l| !l.is_empty()
-            && l.iter()
-                .all(|x| !mixed_lane.is_match(x.as_str().unwrap_or("")))),
-        "the feeder carries iron and copper on separate lanes"
+        lanes.iter().any(|x| iron.is_match(x))
+            && lanes.iter().any(|x| copper.is_match(x))
+            && !lanes.iter().any(|x| mixed_lane.is_match(x)),
+        "the feeder carries iron and copper on separate lanes ({lanes:?})"
     );
     check_eq!(
         "bus/built",

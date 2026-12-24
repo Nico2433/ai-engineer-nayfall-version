@@ -321,8 +321,8 @@ pub(super) async fn check_no_fuel(name: &str, w: &World<'_>) -> R<String> {
     } else {
         check!(
             case,
-            !re("NO_FUEL")?.is_match(&text),
-            "a stone-brick goal on Fulgora Extended isn't blocked for fuel ({text})"
+            goal["status"] == "ACTIVE" && !re("NO_FUEL")?.is_match(&text),
+            "a stone-brick goal on Fulgora Extended is taken up, not blocked for fuel ({text})"
         );
     }
     if !falsy(&goal["id"]) {
@@ -351,6 +351,11 @@ pub(super) async fn check_oil(name: &str, w: &World<'_>) -> R<String> {
     let trace: String = w
         .lua(r##"__ai-engineer-nayfall__ local g for _, x in ipairs(storage.goals[0] and storage.goals[0].list or {}) do if x.item == "plastic-bar" then g = x end end rcon.print(g and serpent.line(g.trace, {comment = false}):sub(1, 3000) or "none")"##)
         .await?;
+    check!(
+        case,
+        !falsy(&goal["id"]) && trace.trim() != "none",
+        "a plastic goal was taken on, with its trace ({text})"
+    );
     check!(
         case,
         !re(r"crude-oil: [\d.]+/s mined from crude-oil")?.is_match(&trace)
@@ -461,9 +466,19 @@ pub(super) async fn check_imports(name: &str, w: &World<'_>) -> R<String> {
             "ask_owner has a count and nauvis ({text})"
         );
     } else {
+        // (Where gears are only collected from ruins the goal is blocked, truthfully; elsewhere it is taken up.)
+        let as_expected = if name.starts_with("fulgora") {
+            goal["status"] == "BLOCKED"
+                && goal["reason"]
+                    .as_str()
+                    .is_some_and(|r| r.contains("NOT_MADE"))
+        } else {
+            goal["status"] == "ACTIVE"
+        };
         check!(
             case,
-            !re("NEEDS_IMPORT: needs iron-plate")?.is_match(&text)
+            as_expected
+                && !re("NEEDS_IMPORT: needs iron-plate")?.is_match(&text)
                 && goal["ask_owner"]["item"] != "iron-plate",
             "a gear goal on {name} doesn't ask for iron plates ({text})"
         );

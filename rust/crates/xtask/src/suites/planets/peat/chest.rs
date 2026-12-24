@@ -1,5 +1,6 @@
 //! The peat ring and the chest it fills.
 use super::*;
+use crate::suites::util::wait_ticks;
 
 // Drills feed each other only where what they dig is all fuel (sources.feeds_drills): peat brings wood, which finds the next
 // drill's one fuel slot holding peat. Said by the prototype, and shown: a ring of four on peat stops for good.
@@ -33,27 +34,39 @@ pub(in super::super::super) async fn check_peat_ring(w: &World<'_>) -> R<String>
         &[("S", &s), ("R", &res)],
     ))
     .await?;
-    let look = "local o={} for i,d in ipairs(storage.ring) do o[i]={fuel=d.get_fuel_inventory().get_item_count(),status=d.status,mined=math.floor(d.mining_progress*1000)} end o.tick=game.tick rcon.print(helpers.table_to_json(o))";
-    // Twenty game minutes, then whether anything still moves over two more.
-    let from = number(&w.lua("rcon.print(game.tick)").await?);
-    while number(&w.lua("rcon.print(game.tick)").await?) < from + 72000.0 {
-        sleep(Duration::from_secs(2)).await;
+    let look = "local o={} for i,d in ipairs(storage.ring) do o[i]={fuel=d.get_fuel_inventory().get_item_count(),mined=math.floor(d.mining_progress*1000),working=d.status==defines.entity_status.working} end o.tick=game.tick rcon.print(helpers.table_to_json(o))";
+    const DRILLS: [&str; 4] = ["1", "2", "3", "4"];
+    let still = |a: &Value, b: &Value| {
+        DRILLS.iter().all(|i| {
+            a[i]["fuel"].is_number()
+                && a[i]["fuel"] == b[i]["fuel"]
+                && a[i]["mined"] == b[i]["mined"]
+                && b[i]["working"] == false
+        })
+    };
+    // Looked at every two game minutes (and a few ticks: not a multiple of a mining cycle) until nothing moves, 22 at most.
+    let (mut first, mut second) = (Value::Null, parse(&w.lua(look).await?)?);
+    for _ in 0..11 {
+        wait_ticks(w.server, 7207).await?;
+        first = second;
+        second = parse(&w.lua(look).await?)?;
+        if still(&first, &second) {
+            break;
+        }
     }
-    let first = parse(&w.lua(look).await?)?;
-    while number(&w.lua("rcon.print(game.tick)").await?) < from + 79200.0 {
-        sleep(Duration::from_secs(1)).await;
-    }
-    let second = parse(&w.lua(look).await?)?;
     w.lua("game.speed=1 for _,d in ipairs(storage.ring) do d.destroy() end storage.ring=nil rcon.print(1)")
         .await?;
-    let stuck = ["1", "2", "3", "4"].iter().all(|i| {
-        first[i]["fuel"].is_number()
-            && first[i]["fuel"] == second[i]["fuel"]
-            && first[i]["mined"] == second[i]["mined"]
-    });
+    // (The ring ran at all: a drill that started with nothing was handed fuel by the one before it.)
     check!(
         case,
-        stuck,
+        DRILLS[1..]
+            .iter()
+            .any(|i| num(&second[i]["fuel"]) > 0.0 || num(&second[i]["mined"]) > 0.0),
+        "the peat ring ran: a drill fed the next one ({second})"
+    );
+    check!(
+        case,
+        still(&first, &second),
         "the peat ring has stopped ({first} then {second})"
     );
     Ok(format!("peat ring stops for good: {second}"))
