@@ -416,7 +416,7 @@ pub(super) async fn inside(server: &Server, feed: &mut Feed) -> R<()> {
     }
     check!(CASE, past.is_empty(), "got past: {past:#?}");
     let after = server
-        .mod_lua("local _, rec = next(storage.engineers) rcon.print(storage.test_inside.get_item_count('heavy-armor') .. ' ' .. tostring(rec.job) .. ' ' .. #(mod('tasks').list(rec.id).tasks or {})) rec.defense.arm_done = nil")
+        .mod_lua("local _, rec = next(storage.engineers) local open = 0 for _, t in ipairs(mod('tasks').list(rec.id).tasks or {}) do if t.status == 'queued' or t.status == 'running' then open = open + 1 end end rcon.print(storage.test_inside.get_item_count('heavy-armor') .. ' ' .. tostring(rec.job) .. ' ' .. open) rec.defense.arm_done = nil")
         .await?;
     check!(
         CASE,
