@@ -66,7 +66,7 @@ local function free(rec, s)
   if e.vehicle or locate.aboard(rec) or e.health < e.max_health * 0.5 or rec.fall_back then return false end
   if (rec.defense and rec.defense.kit_on == false) or crafts.held(rec) or rec.starter or rec.held_order then return false end
   local job = rec.job
-  if job and (BUSY[job.kind] or job.defense == "arm" or job.defense == "artillery" or job.defense == "evade") then return false end
+  if job and (BUSY[job.kind] or job.defense == "arm" or job.defense == "arty" or job.defense == "evade") then return false end
   if util.distance(e.position, s.position) > NEAR then return false end
   if job and job.kind == "follow" then
     local them = jobs_policy.person(rec, job.player)

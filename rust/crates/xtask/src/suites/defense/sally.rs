@@ -163,8 +163,22 @@ pub(super) async fn sally(server: &Server, feed: &mut Feed) -> R<()> {
             3,
         ),
         ("stopped", "", "small-biter", 3),
+        (
+            "setting up a gun",
+            "e.insert{name='artillery-turret',count=1}",
+            "small-biter",
+            3,
+        ),
     ] {
         ground(extra).await?;
+        if why == "setting up a gun" {
+            tool(
+                feed,
+                "fortify",
+                json!({"x": -40, "y": 0, "artillery": true}),
+            )
+            .await?;
+        }
         if why == "stopped" {
             server
                 .mod_lua("mod('crafts').stop(storage.engineers[0]) rcon.print(1)")
