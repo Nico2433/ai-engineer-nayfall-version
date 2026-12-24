@@ -2,8 +2,11 @@
 //! Anthropic's format, so the requests and the conversation file keep the bytes earlier versions wrote. Lengths use
 //! UTF-16 units (`wire::len`), as those files do.
 use crate::api::{ApiError, MessagesApi, Signal};
+pub use crate::backend::Format;
+pub use crate::cli::driver::CliHandle;
 use crate::compaction::{self, Compaction};
 pub use crate::compaction::{local_history, recent_turns};
+pub use crate::config::AgentConfig;
 use crate::config::*;
 use crate::failure::FailureKind;
 use crate::handoff::HANDOFF_ENTRIES;
@@ -16,6 +19,8 @@ use crate::rewound::Rewound;
 use crate::room;
 use crate::tips::Tip;
 use crate::tools::{Catalog, started_job};
+pub(crate) use crate::tools::{NO_ANSWER, no_answer};
+pub use crate::tools::{ToolOutcome, ToolResult};
 use crate::wire;
 use async_trait::async_trait;
 use indexmap::IndexMap;
@@ -43,7 +48,7 @@ pub use blocks::{
 pub(crate) use blocks::{is_user, message_tokens, text_of};
 mod history;
 mod request;
-pub use request::local_output_tokens;
+pub use crate::room::local_output_tokens;
 use request::*;
 mod answer;
 mod cli_turn;
@@ -51,7 +56,7 @@ mod guards;
 use guards::*;
 pub(crate) use guards::{
     CHEATS_NOT_THE_OWNERS, CHEATS_WITH_A_GUEST, GREETING_ONLY, NOT_ASKED_TO_SAVE, calls_in,
-    is_refusal, unknown_tool,
+    is_refusal,
 };
 mod run;
 pub use answer::ANSWER_NUDGE;
@@ -81,41 +86,6 @@ macro_rules! rx {
     }};
 }
 pub(crate) use rx;
-
-/// What the agent reads of the settings: `provider` is "cli" for a coding CLI (never in config.json).
-#[derive(Clone, Debug, Default)]
-pub struct AgentConfig {
-    pub provider: Option<String>,
-    pub model: String,
-    pub manner: Manner,
-    pub local: Option<LocalModel>,
-    pub openai: Option<LocalModel>,
-    /// The profile's own cheats setting (any backend); a local or OpenAI-compatible one's block says the same.
-    pub cheats: Option<bool>,
-}
-
-/// A coding CLI that plays the engineer instead of the API (cli/driver.rs).
-#[async_trait(?Send)]
-pub trait CliHandle {
-    fn kind(&self) -> &str;
-    /// Runs one turn; Err when the CLI failed.
-    async fn run(
-        &self,
-        run: crate::cli::driver::CliRun<'_>,
-    ) -> Result<crate::cli::driver::CliOutcome, crate::cli::driver::CliError>;
-    /// Removes the CLI's private homes of a conversation (the owner cleared the chat).
-    fn forget(&self, conversation: &str);
-    /// The concrete driver (tests look at how it was configured).
-    fn as_any(&self) -> &dyn std::any::Any;
-}
-
-pub type ToolOutcome = Result<ToolResult, String>;
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum ToolResult {
-    Ok(Value),
-    Err(String),
-}
 
 #[async_trait(?Send)]
 pub trait Hooks {
@@ -171,21 +141,6 @@ impl AgentError {
         match self {
             AgentError::Api(ApiError::Failed(f)) => f.wait,
             _ => None,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Format {
-    Claude,
-    Plain,
-}
-
-impl Format {
-    fn as_str(self) -> &'static str {
-        match self {
-            Format::Claude => "claude",
-            Format::Plain => "plain",
         }
     }
 }
@@ -369,15 +324,6 @@ pub struct Agent {
 
 mod turns;
 
-/// How the result of a tool call the game never answered begins.
-const NO_ANSWER: &str = "The game didn't respond";
-
-/// What a model is told when a tool call got no answer: the game may have run it.
-pub(crate) fn no_answer(why: &str) -> String {
-    format!(
-        "{NO_ANSWER}: {why}. It may have run: check with observe or goal status before repeating it."
-    )
-}
 pub use turns::TurnStart;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

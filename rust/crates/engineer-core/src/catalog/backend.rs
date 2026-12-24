@@ -4,40 +4,6 @@ use super::*;
 // ---------------------------------------------------------------------------------------------------------------------
 // Keys, backends, activation
 
-pub(super) fn binding_of(config: &Config, p: &StoredProfile) -> Option<Binding> {
-    if Some(trim_url(&p.url)) == endpoint_of(config, p.backend.slot()) {
-        config
-            .credentials
-            .as_ref()
-            .and_then(|c| c.get(&p.backend.slot()))
-            .cloned()
-    } else {
-        p.credential.clone()
-    }
-}
-
-/// The settings with `p` as its backend's block and binding: what the credentials module resolves a key from.
-pub(super) fn as_active(config: &Config, p: &StoredProfile, api_key: Option<&str>) -> Config {
-    let block = p.block(api_key);
-    let mut next = config.clone();
-    let mut credentials = next.credentials.take().unwrap_or_default();
-    match binding_of(config, p) {
-        Some(b) => {
-            credentials.insert(p.backend.slot(), b);
-        }
-        None => {
-            credentials.shift_remove(&p.backend.slot());
-        }
-    }
-    next.credentials = Some(credentials);
-    next.provider = Some(p.backend.as_str().into());
-    match p.backend {
-        Backend::Local => next.local = Some(block),
-        Backend::Openai => next.openai = Some(block),
-    }
-    next
-}
-
 /// Whether `url` is the server of the local model the config describes.
 pub(super) fn same_server(config: &Config, url: &str) -> bool {
     endpoint_of(config, Slot::Local).is_some_and(|e| server_identity(&e) == server_identity(url))
@@ -57,15 +23,6 @@ pub(super) fn keep_key(next: &mut Option<LocalModel>, held: &Option<LocalModel>)
     {
         n.api_key = h.api_key.clone();
     }
-}
-
-/// What taking the saved settings changed: the active profile's name now, the names of the profiles whose settings differ, and the
-/// humor and effort as they are now.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SavedChange {
-    pub active: String,
-    pub changed: Vec<String>,
-    pub manner: Manner,
 }
 
 /// The context and reply size of the local model `model` (its id on the server) at `url`, only when the config states
@@ -133,19 +90,7 @@ pub fn profile_key(
             key.map(|k| Some(k.expose().to_string()))
                 .ok_or_else(|| ConfigError::credential(Slot::Anthropic, "none was given"))
         }
-        Profile::Stored { profile, .. } => {
-            let slot = profile.backend.slot();
-            if endpoint_of(config, slot).as_deref() == Some(trim_url(&profile.url).as_str())
-                && let Some(k) = secret_of(config, slot)
-            {
-                return Ok(Some(k.expose().to_string()));
-            }
-            let found = resolve_credential(&as_active(config, profile, None), slot, options);
-            match found.missing {
-                Some(m) => Err(ConfigError::credential(slot, &m)),
-                None => Ok(found.value.map(|v| v.expose().to_string())),
-            }
-        }
+        Profile::Stored { profile, .. } => stored_key(config, profile, options),
     }
 }
 
