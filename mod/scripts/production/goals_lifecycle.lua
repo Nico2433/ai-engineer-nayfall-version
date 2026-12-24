@@ -215,6 +215,8 @@ function P.init(M, shared)
   -- NO_INGREDIENT, which a farm goal for the plant product it ran out of can answer: planning adds one, see wild_short) is planned again: when
   -- the force finishes research (M.research_changed) and every util.RETRY_TICKS. Paused and cancelled goals are left alone. A goal that
   -- plans now keeps its id and goes ACTIVE (`M.on_unblocked`); one still blocked just takes the new reason.
+  -- One such reason is enough, a trip to another planet listed beside it or not; only the trip alone, with nothing the owner could bring
+  -- instead, is final. The reasons are `goal.blockers` (M.blocked).
 
   -- One blocked goal is planned again a call, and it takes its turn (util.turn) and a share of the tick's planning budget: after research
   -- every engineer asks at once.
