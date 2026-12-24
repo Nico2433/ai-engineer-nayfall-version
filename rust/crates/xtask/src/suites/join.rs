@@ -1,8 +1,9 @@
 //! A player who joins halfway: server A plays a world (its module locals warm), and at each save point one command pauses the game,
-//! sets `ticks_to_run` and saves. A runs those ticks; server B loads the save (module locals cold, as a joiner's are) and runs the
-//! same ticks. Paused at the same tick, both dump the mod's whole `storage` and the game around it (engineers, entities of every
-//! force, production statistics, research), and any line that differs is a desync in a real game. Nothing is typed into either
-//! console between the save and the stop.
+//! sets `ticks_to_run` and saves. A runs those ticks; server B loads the save (module locals cold, as a joiner's are) and runs as
+//! many from the tick the save holds, which on a busy machine is later than the command's; A goes on to the same tick. Paused
+//! there, both dump the mod's whole `storage` and the game around it (engineers, entities of every force, production statistics,
+//! research), and any line that differs is a desync in a real game. Nothing is typed into A's console between the save and its
+//! first stop, nor into either while they run to the tick compared.
 //!
 //! Each save point waits (in the save's own command) until the work it names is really going on, and prints it. `POINTS=a,b` picks
 //! points by name (the world's state builds up in their order, so one left out changes what the later ones see). `TICKS` (900) is how
@@ -143,16 +144,30 @@ async fn tick_of(server: &Server) -> R<i64> {
     t.trim().parse().map_err(|_| format!("no tick: {t}"))
 }
 
-/// Waits without asking the server anything for as long as the ticks should take, then until it stands at `to`.
+/// How long the tick may stand still short of where the game has to get: however long the ticks take on a busy machine.
+const STILL: Duration = Duration::from_secs(120);
+
+/// Waits without asking the server anything for as long as the ticks should take, then until it stands at `to`. It fails when the
+/// tick stops moving short of it, not by how long it has been.
 async fn stands_at(server: &Server, to: i64) -> R<()> {
     tokio::time::sleep(Duration::from_secs_f64(ticks() as f64 / 60.0 + 3.0)).await;
-    server
-        .until(&format!("tick {to}"), 600.0, async || {
-            let t = tick_of(server).await?;
-            check!("join/ticks", t <= to, "the game ran past tick {to}, to {t}");
-            Ok((t == to).then_some(()))
-        })
-        .await
+    let (mut last, mut since) = (0, Instant::now());
+    loop {
+        let t = tick_of(server).await?;
+        check!("join/ticks", t <= to, "the game ran past tick {to}, to {t}");
+        if t == to {
+            return Ok(());
+        }
+        if t != last {
+            (last, since) = (t, Instant::now());
+        }
+        check!(
+            "join/ticks",
+            since.elapsed() < STILL,
+            "the game stands at tick {t}, short of {to}"
+        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
 }
 
 pub(super) async fn dump(server: &Server, label: &str) -> R<String> {
@@ -279,7 +294,7 @@ impl Run<'_> {
         let save = self.dir.join(format!("{file}.zip"));
         take(&a.folder().join("saves").join(format!("{file}.zip")), &save).await?;
         stands_at(a, tick + n).await?;
-        let warm = dump(a, name).await?;
+        let warm = RefCell::new(String::new());
         let mut options = self.cold.clone();
         options.save = Some(save.clone());
         let cold = RefCell::new(String::new());
@@ -287,7 +302,20 @@ impl Run<'_> {
         let result = self
             .session
             .server(options, async |b: &Server| {
-                stands_at(b, tick + n).await?;
+                // Counted from the tick the loaded save has, not the one the save's command answered with: on a busy machine the save is
+                // written ticks later, and its own count of ticks left to run may not end where the warm server's did. The joiner runs
+                // `n` ticks from where it is, and the warm server goes on to the same tick.
+                let end = b
+                    .lua(&format!(
+                        "game.tick_paused = true game.ticks_to_run = {n} rcon.print(game.tick + {n})"
+                    ))
+                    .await?;
+                let end: i64 = end.trim().parse().map_err(|_| format!("no tick: {end}"))?;
+                a.lua(&format!("game.ticks_to_run = {end} - game.tick rcon.print(1)"))
+                    .await?;
+                stands_at(a, end).await?;
+                *warm.borrow_mut() = dump(a, name).await?;
+                stands_at(b, end).await?;
                 *cold.borrow_mut() = dump(b, name).await?;
                 if !sample.is_empty() {
                     let now = b
@@ -314,6 +342,7 @@ impl Run<'_> {
             errors.is_empty(),
             "the warm server's log: {errors:?}"
         );
+        let warm = warm.into_inner();
         let differ = differences(&warm, &cold.borrow());
         if differ.is_empty() {
             println!(
