@@ -1,6 +1,8 @@
 -- Defense fortify: the turret and wall ring (spots, turret choice) and the result hooks of the tolerant jobs.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local claims = require("scripts.production.claims")
+local geometry = require("scripts.core.geometry")
 local handcraft = require("scripts.core.handcraft")
 local jobs = require("scripts.job.jobs")
 local jobs_chests = require("scripts.job.jobs_chests")
@@ -18,6 +20,7 @@ local cover = require("scripts.combat.defense_cover")
 local enemies_of = require("scripts.core.enemies")
 local sorted = require("scripts.core.sorted")
 local gunproto = require("scripts.core.gun_proto")
+require("scripts.combat.defense_result")
 local AMMO_START = defense_ammo.AMMO_START
 local RADIUS_MAX = defense_ammo.RADIUS_MAX
 local RING_SLACK = defense_ammo.RING_SLACK
@@ -58,12 +61,12 @@ local function overlaps(p, proto, planned)
   return false
 end
 -- A spot for `name` near `ideal`, within `slack` of the shape's curve (`dev(p)`: how far a point is from it), clear of what is already
--- planned; nil when none.
-local function find_spot(e, name, ideal, dev, planned, slack)
+-- planned; nil when none. `claimed` (claims.claimed_in), optional: off claimed ground.
+local function find_spot(e, name, ideal, dev, planned, slack, claimed)
   local proto = prototypes.entity[name]
   for _, o in ipairs(OFFSETS) do
     local p = snap(proto, {x = ideal.x + o[1], y = ideal.y + o[2]})
-    if dev(p) <= slack and not overlaps(p, proto, planned)
+    if dev(p) <= slack and not overlaps(p, proto, planned) and not (claimed and claimed(proto, p))
       and util.can_build(e.surface, e.force, name, p, 0) and (not arms.needs_power(proto) or arms.powered(e, p, proto))
       and burning(hazards_at(e.surface, p, 6), p, 2) == 0 then
       return p
@@ -219,7 +222,8 @@ local function wall_steps(c, size)
     -- (A unit the enemy here really sends: the biggest of the wave, else what the nearest nest sends, else the first unit prototype by name.)
     local unit_name = expected.biggest and expected.biggest.name or expected.sends
     if not unit_name then unit_name = sorted.keys(prototypes.get_entity_filtered{{filter = "type", type = "unit"}})[1] end
-    local ctx = {surface = e.surface, force = e.force, wall = wall_entity, unit = prototypes.entity[unit_name]}
+    local ctx = {surface = e.surface, force = e.force, wall = wall_entity, unit = prototypes.entity[unit_name],
+      claimed = function(p) return c.claimed(wall_proto, p) end}
     local wp = walls.plan(ctx, shape, rw, layers, gate_tile)
     wall_needed = wp.need
     local n = math.min(afford, WALL_MAX)
@@ -239,7 +243,8 @@ local function wall_steps(c, size)
       end
       if gate_tile and gate_item then
         local gate_entity = prototypes.item[gate_item].place_result.name
-        if not overlaps(gate_tile, prototypes.entity[gate_entity], planned) and util.can_build(e.surface, e.force, gate_entity, gate_tile, 0) then
+        if not overlaps(gate_tile, prototypes.entity[gate_entity], planned) and not c.claimed(prototypes.entity[gate_entity], gate_tile)
+          and util.can_build(e.surface, e.force, gate_entity, gate_tile, 0) then
           local ang = math.atan2(gate_tile.y - center.y, gate_tile.x - center.x)
           local horizontal = math.abs(math.sin(ang)) > 0.7 or (shape_name == "square" and math.abs(gate_tile.y - center.y) > math.abs(gate_tile.x - center.x))
           steps[#steps + 1] = {action = "place", item = gate_item, x = gate_tile.x, y = gate_tile.y, direction = horizontal and "east" or "north", tag = "gate", bundle = #steps + 1}
@@ -391,8 +396,8 @@ function M.fortify(rec, args)
   local function toughness(proto) return threat.toughness(proto.get_max_health(), threat.resistances(proto), enemies) end
   local kinds = {}
   local function add_kind(item, count, role)
-    local ok, placed = pcall(function() return prototypes.item[item].place_result end)
-    if not (ok and placed and placed.type == "ammo-turret") then return end
+    local placed = arms.fortify_turret(item)
+    if not placed then return end
     for _, k in ipairs(kinds) do if k.item == item then k.role = k.role or role return end end
     local okp, ap = pcall(function() return gunproto.attack(placed) end)
     kinds[#kinds + 1] = {item = item, entity = placed.name, count = count, tough = toughness(placed), range = okp and ap and ap.range or 0,
@@ -413,8 +418,9 @@ function M.fortify(rec, args)
   end
   table.sort(kinds, function(a, b) if a.tough ~= b.tough then return a.tough > b.tough end return a.item < b.item end)
   local existing = {}
-  for _, t in ipairs(e.surface.find_entities_filtered{type = "ammo-turret", force = e.force, position = center, radius = shape_reach(shape_name, radius)}) do
-    existing[#existing + 1] = t
+  -- (Standing already: ammo turrets, loaded here or not yet, and any other turret that can fire.)
+  for _, t in ipairs(e.surface.find_entities_filtered{type = arms.DEFENDER_TYPES, force = e.force, position = center, radius = shape_reach(shape_name, radius)}) do
+    if t.type == "ammo-turret" or arms.can_fire(t) then existing[#existing + 1] = t end
   end
   table.sort(existing, function(a, b) return a.unit_number < b.unit_number end)
   local can = 0
@@ -428,7 +434,7 @@ function M.fortify(rec, args)
   shape, radius, want = size.shape, size.radius, size.want
 
   local planned, steps, skipped_plan = {}, {}, {}
-  for _, t in ipairs(existing) do planned[#planned + 1] = {x = t.position.x, y = t.position.y, w = 2, h = 2} end
+  for _, t in ipairs(existing) do planned[#planned + 1] = {x = t.position.x, y = t.position.y, w = t.prototype.tile_width, h = t.prototype.tile_height} end
   -- Which kind stands where: a turret with a minimum range stands behind (when one without it stands in front: its dead zone is then
   -- covered), the rest in front, the toughest first from the threat round to the one farthest from it.
   local front_kinds, back_kinds = {}, {}
@@ -523,16 +529,47 @@ function M.fortify(rec, args)
   end
 
   local spots, spot_kind, spot_band = {}, {}, {}
-  for _, sl in ipairs(slots) do
-    local p = find_spot(e, sl.kind.entity, sl.ideal, sl.dev, planned, RING_SLACK)
-    if p then
-      local box = prototypes.entity[sl.kind.entity]
-      planned[#planned + 1] = {x = p.x, y = p.y, w = box.tile_width, h = box.tile_height}
-      spots[#spots + 1] = p
-      spot_kind[#spots] = sl.kind
-      spot_band[#spots] = sl.band
-    else
-      skipped_plan[#skipped_plan + 1] = {tag = "turret", near = util.pos(sl.ideal), why = "no free spot within " .. RING_SLACK .. " tiles of the " .. shape_name}
+  -- (Whose ground: turrets and walls stay, so they keep off what is planned or reserved. With no spot outside it for any turret and
+  -- none standing, it defends all the same and says so.)
+  local claimed = claims.claimed_in(rec, geometry.box_around(center, RADIUS_MAX + 24))
+  local function needs_power(kind) return arms.needs_power(prototypes.entity[kind.entity]) end
+  local unpowered = false
+  local function place_slots(avoid)
+    for _, sl in ipairs(slots) do
+      local p = find_spot(e, sl.kind.entity, sl.ideal, sl.dev, planned, RING_SLACK, avoid)
+      -- (Where no pole with power reaches, a spare turret that needs none stands instead.)
+      if not p and needs_power(sl.kind) then
+        for _, k in ipairs(kinds) do
+          if not needs_power(k) and counts[k.item] > 0 then
+            p = find_spot(e, k.entity, sl.ideal, sl.dev, planned, RING_SLACK, avoid)
+            if p then counts[k.item], sl.kind = counts[k.item] - 1, k break end
+          end
+        end
+      end
+      if p then
+        local box = prototypes.entity[sl.kind.entity]
+        planned[#planned + 1] = {x = p.x, y = p.y, w = box.tile_width, h = box.tile_height}
+        spots[#spots + 1] = p
+        spot_kind[#spots] = sl.kind
+        spot_band[#spots] = sl.band
+      else
+        unpowered = unpowered or needs_power(sl.kind)
+        skipped_plan[#skipped_plan + 1] = {tag = "turret", near = util.pos(sl.ideal),
+          why = "no free spot within " .. RING_SLACK .. " tiles of the " .. shape_name .. (avoid and ", off planned ground" or "") ..
+            (needs_power(sl.kind) and (" where a pole with power reaches (" .. sl.kind.item .. " needs power)") or "")}
+      end
+    end
+  end
+  place_slots(claimed)
+  if #spots == 0 and #existing == 0 then
+    skipped_plan = {}
+    place_slots(nil)
+    for si, p in ipairs(spots) do
+      if claimed(prototypes.entity[spot_kind[si].entity], p) then
+        notes[#notes + 1] = "there was no room outside planned ground: turrets stand on it"
+        claims.say_taken(rec, spot_kind[si].entity, p)
+        break
+      end
     end
   end
   local blocked_ammo = {}
@@ -552,8 +589,9 @@ function M.fortify(rec, args)
     steps[#steps + 1] = {action = "place", item = kind.item, x = p.x, y = p.y, direction = facing, tag = "turret", bundle = #steps + 1}
     need_items[kind.item] = (need_items[kind.item] or 0) + 1
     local kind_ammo, kind_each = ammo, each
+    if prototypes.entity[kind.entity].type ~= "ammo-turret" then kind_ammo = nil end
     if premium and kind.item == turret and premium_used < premium_n then kind_ammo, kind_each, premium_used = premium, premium_each, premium_used + 1 end
-    if kind.item ~= turret then
+    if kind.item ~= turret and prototypes.entity[kind.entity].type == "ammo-turret" then
       local kctx = arms.turret_ctx(e.force, prototypes.entity[kind.entity], {enemies = enemies, room = room_of(kind)})
       kctx.holder, kctx.e, kctx.least = {get_item_count = held}, e, AMMO_START
       local name, _, _, off = arms.pick(kctx)
@@ -571,19 +609,24 @@ function M.fortify(rec, args)
     notes[#notes + 1] = "no ammo for the " .. item .. " is safe where it stands: " .. off.ammo .. " would reach " .. off.hits
   end
   -- Turrets already standing are topped up (with ammo whose blast fits where each stands).
-  if ammo then
-    for _, t in ipairs(existing) do
-      local n = ammo_count(t)
+  for _, t in ipairs(existing) do
+    if t.type == "ammo-turret" then
       local standing = arms.turret_ctx(e.force, t.prototype, {surface = e.surface, at = t.position, self = t, enemies = {}})
-      local fits = standing and not arms.too_wide(ammo, standing.room)
-      if n < each and fits then
-        steps[#steps + 1] = {action = "insert", item = ammo, count = each - n, x = t.position.x, y = t.position.y, tag = "ammo", bundle = #steps + 1}
-        need_items[ammo] = (need_items[ammo] or 0) + (each - n)
+      local name = ammo
+      -- (The turret chosen takes none - it is electric: what suits this one.)
+      if not name and standing then
+        standing.holder, standing.e, standing.least = {get_item_count = held}, e, 1
+        name = arms.pick(standing)
+      end
+      local n = ammo_count(t)
+      if name and standing and n < each and not arms.too_wide(name, standing.room) then
+        steps[#steps + 1] = {action = "insert", item = name, count = each - n, x = t.position.x, y = t.position.y, tag = "ammo", bundle = #steps + 1}
+        need_items[name] = (need_items[name] or 0) + (each - n)
       end
     end
   end
 
-  ctx.steps, ctx.planned = steps, planned
+  ctx.steps, ctx.planned, ctx.claimed = steps, planned, claimed
   local wall_item = size.wall_item
   local wall_count, gates, gate_item, wall_report = wall_steps(ctx, size)
   local thickness = wall_thickness(expected, size)
@@ -601,7 +644,7 @@ function M.fortify(rec, args)
   if #steps == 0 then
     util.fail("Nothing to build at " .. serpent.line(util.pos(center)) .. ": " ..
       (#existing >= want and (#existing .. " turret(s) are already within " .. radius .. " tiles and loaded") or
-        (#skipped_plan > 0 and ("no free spot on the " .. shape_name) or "no turret can be afforded")) ..
+        (#skipped_plan > 0 and ("no free spot on the " .. shape_name .. (unpowered and " where a pole with power reaches (" .. turret .. " needs power)" or "")) or "no turret can be afforded")) ..
       (#notes > 0 and ("; " .. table.concat(notes, "; ")) or ""))
   end
   local describe = "fortifying " .. serpent.line(util.pos(center)) .. " (" .. shape_name .. ") size " .. radius .. ": " .. #spots .. " " .. turret ..
@@ -644,51 +687,6 @@ function M.fortify(rec, args)
   started.automation = "Placed and loaded by hand by me; I top the turrets up from my inventory, chests or crafted magazines while idle. Nothing feeds them by belt."
   return started
 end
-local function short(text)
-  text = tostring(text)
-  return #text > 160 and (text:sub(1, 157) .. "...") or text
-end
--- The result of a finished tolerant job: what stands and what was skipped (set as jobs.defense_result).
-jobs.defense_result = function(rec, job)
-  if job.defense == "arm" then
-    local out = job.arm_report or {}
-    local skipped = {}
-    for i, s in ipairs(job.skipped or {}) do
-      if i <= 6 then skipped[#skipped + 1] = (s.item or s.action) .. ": " .. tostring(s.why):sub(1, 160) end
-    end
-    out.skipped = #skipped > 0 and skipped or nil
-    return out
-  end
-  local placed, loaded, magazines = {}, 0, 0
-  for _, d in ipairs(job.done_steps or {}) do
-    local step = job.steps[d.step]
-    if step and step.action == "place" then placed[step.item] = (placed[step.item] or 0) + 1 end
-    if step and step.action == "insert" then loaded = loaded + 1; magazines = magazines + (d.result.inserted or 0) end
-  end
-  local skipped = {}
-  for i, s in ipairs(job.skipped or {}) do
-    if i <= 6 then skipped[#skipped + 1] = {what = s.tag or s.action, at = s.x and {x = s.x, y = s.y} or nil, why = short(s.why)} end
-  end
-  local out = {placed = placed, turrets_loaded = loaded, ammo_put_in = magazines,
-    skipped = #skipped > 0 and skipped or nil, skipped_total = #(job.skipped or {}) > 0 and #job.skipped or nil}
-  -- Read back: the turrets of this force near the fortified spot and their ammo.
-  local f = rec.defense and rec.defense.fortify
-  if f and job.defense == "fortify" then
-    local list = {}
-    for _, t in ipairs(rec.entity.surface.find_entities_filtered{type = "ammo-turret", force = rec.entity.force,
-      position = {x = f.x, y = f.y}, radius = f.reach or (f.radius + RING_SLACK + 1)}) do
-      list[#list + 1] = {at = util.pos(t.position), ammo = ammo_count(t)}
-    end
-    table.sort(list, function(a, b) if a.at.x ~= b.at.x then return a.at.x < b.at.x end return a.at.y < b.at.y end)
-    out.turrets_standing = list
-    for _, g in ipairs(M.artillery_of(rec.entity)) do
-      if util.distance(g.position, f) <= f.radius and not out.artillery then
-        out.artillery = {name = g.name, at = util.pos(g.position), shells = ammo_count(g)}
-      end
-    end
-  end
-  return out
-end
 jobs.on_defense_finished = function(rec, job, ok, result)
   local d = rec.defense or {}
   rec.defense = d
@@ -716,7 +714,7 @@ jobs.on_defense_finished = function(rec, job, ok, result)
     if ok and job.then_fortify then
       local round, why = job.then_fortify, nil
       for _, s in ipairs(job.skipped or {}) do
-        if s.tag == "artillery" then why = "the artillery couldn't be placed, so nothing was fortified: " .. short(s.why) end
+        if s.tag == "artillery" then why = "the artillery couldn't be placed, so nothing was fortified: " .. M.short(s.why) end
       end
       if not why then
         local started, res = pcall(M.fortify_tool, rec, round)
@@ -739,7 +737,7 @@ jobs.on_defense_finished = function(rec, job, ok, result)
     -- (A step that can't be done waits longer each time in a row, up to a minute: never the same walk every few seconds for ever.)
     d.skips = job.skipped and #job.skipped > 0 and (d.skips or 0) + 1 or nil
     if d.skips then d.next_upkeep = game.tick + math.min(600 * 2 ^ (d.skips - 1), 3600) end
-    if job.aside_upkeep and rec.job == nil then jobs.resume(rec, job.aside_upkeep) end
+    jobs.go_on(rec, job.aside_upkeep)
     return true
   end
   -- The kit's restocking from chests: quiet; a failure waits a while.
@@ -750,17 +748,17 @@ jobs.on_defense_finished = function(rec, job, ok, result)
   -- A job that armed first (`clear`) goes on once the loadout is fetched.
   if job.defense == "arm" and job.then_job and ok then
     job.then_job.armed = job.arm_report and job.arm_report.equipped
-    if rec.job == nil then jobs.resume(rec, job.then_job) end
+    jobs.go_on(rec, job.then_job)
     -- (A clear says it all itself; a follow or a come would lose the arm's result - the gear it missed - so that is told.)
     return job.then_job.kind == "clear"
   end
   -- An arm that failed while another job waited for it: that job is named as lost, not left to vanish.
   if job.defense == "arm" and job.then_job and not ok then
-    util.emit(rec.id, "job_failed", {job = job.then_job.describe or "the job that waited for the arming", reason = "arming failed first: " .. tostring(type(result) == "table" and result.message or result)})
+    jobs.fail_waiting(rec, job.then_job, "arming failed first: " .. tostring(type(result) == "table" and result.message or result))
   end
   -- Fended off (or given up on): what it was doing goes on from where it was.
   if job.defense == "evade" then
-    if job.aside and rec.job == nil then jobs.resume(rec, job.aside) end
+    jobs.go_on(rec, job.aside)
     return true
   end
   -- Repairs are quiet; what was done is in the status.

@@ -73,7 +73,7 @@ fn an_owners_correction_keeps_the_last_reply_the_owner_saw_and_only_that_one() {
         assistant("I'll count."),
         user("[Your owner says] no, I meant iron"),
     ];
-    let sent = local_history(&m, 100_000);
+    let sent = local_history(&m, 100_000, &latest());
     assert_eq!(
         sent.iter().map(content_text).collect::<Vec<_>>(),
         vec![
@@ -136,7 +136,7 @@ fn the_last_reply_is_sent_again_as_a_bounded_excerpt_even_when_the_budget_cut_it
         json!({"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "{}"}]}),
         user("[Your owner says] no, stone"),
     ];
-    let sent = local_history(&m, 100_000);
+    let sent = local_history(&m, 100_000, &latest());
     let replies: Vec<&Value> = sent
         .iter()
         .filter(|m| m["role"] == "assistant" && m["content"][0]["type"] == "text")
@@ -145,7 +145,7 @@ fn the_last_reply_is_sent_again_as_a_bounded_excerpt_even_when_the_budget_cut_it
     assert!(engineer_core::wire::len(replies[0]["content"][0]["text"].as_str().unwrap()) <= 600);
     assert_eq!(sent.last().unwrap()["role"], "user");
     // A budget so small that only the current turn fits: the excerpt is still there, tool calls and results aren't.
-    let tiny = local_history(&m, 1);
+    let tiny = local_history(&m, 1, &latest());
     assert!(!engineer_core::wire::stringify(&Value::Array(tiny)).contains("tool_use"));
 }
 

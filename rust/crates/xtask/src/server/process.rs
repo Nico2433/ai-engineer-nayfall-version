@@ -17,12 +17,60 @@ pub(super) const LOG_KEEP: usize = 40_000;
 
 pub(super) const SECRET_SHOWN: &str = "<rcon-password>";
 
+/// What a log line says when a script died, a mod didn't load or the mod caught a bug of its own (`util.unexpected`).
+const FAULTS: [&str; 6] = [
+    "raised an unexpected error",
+    "Error while running event",
+    "stack traceback",
+    "non-recoverable error",
+    "Failed to load mod",
+    "Error when running interface function",
+];
+/// After one of these the game says why on lines of their own, without its timestamp.
+const SAYS_WHY: [&str; 3] = [
+    "Error while running event",
+    "non-recoverable error",
+    "stack traceback",
+];
+/// Fault lines kept (the rest are only counted), and how many lines of why go with one.
+const FAULTS_KEEP: usize = 20;
+const WHY_KEEP: usize = 12;
+
+/// Whether a line is the game's own next message (`  127.205 Error …`), which ends the why of the one before.
+fn timestamped(line: &str) -> bool {
+    let first = line.trim_start().split_once(' ');
+    first.is_some_and(|(t, _)| t.parse::<f64>().is_ok())
+}
+
+pub fn errors_in(log: &str) -> Vec<String> {
+    log.lines()
+        .filter(|l| FAULTS.iter().any(|e| l.contains(e)))
+        .map(str::to_string)
+        .collect()
+}
+
+/// What the watch of the log has seen and not yet reported.
+#[derive(Default)]
+pub(super) struct Faults {
+    lines: Vec<String>,
+    more: usize,
+    /// Lines of why still to be kept with the last fault.
+    why: usize,
+    /// Texts a case provokes on purpose: a line holding one is no fault.
+    expected: Vec<String>,
+}
+
 /// What the game printed, bounded, with the RCON password redacted wherever it is read (also when it was split across chunks).
+/// Every line is also looked at as it arrives (the kept text is only a tail), and the faults among them are kept until a run
+/// asks for them.
 #[derive(Default)]
 pub struct Log {
     pub(super) text: StdMutex<String>,
     pub(super) secret: StdMutex<Option<String>>,
     pub(super) saves_finished: std::sync::atomic::AtomicU64,
+    faults: StdMutex<Faults>,
+    /// Output streams still being read.
+    pub(super) open: std::sync::atomic::AtomicUsize,
 }
 
 impl Log {
@@ -30,7 +78,73 @@ impl Log {
         *self.secret.lock().unwrap() = Some(secret.to_string());
     }
 
+    /// A case provokes this fault on purpose: lines holding `text` don't fail the run (those only).
+    pub fn expect_fault(&self, text: &str) {
+        self.faults.lock().unwrap().expected.push(text.to_string());
+    }
+
+    /// What has gone wrong in the log since the last call, as one message; `None` when nothing has.
+    pub fn take_faults(&self) -> Option<String> {
+        let mut f = self.faults.lock().unwrap();
+        let (mut lines, more) = (std::mem::take(&mut f.lines), std::mem::take(&mut f.more));
+        f.why = 0;
+        lines.retain(|l| !f.expected.iter().any(|t| l.contains(t.as_str())));
+        if lines.is_empty() {
+            return None;
+        }
+        if more > 0 {
+            lines.push(format!("({more} more)"));
+        }
+        let said = format!("the game's log has errors:\n  {}", lines.join("\n  "));
+        Some(self.redacted(said))
+    }
+
+    /// Waits until the game's output has been read to its end (it has, once its processes are gone), at most `wait`.
+    pub(super) async fn drained(&self, wait: Duration) {
+        let end = Instant::now() + wait;
+        while self.open.load(Ordering::SeqCst) > 0 && Instant::now() < end {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    fn redacted(&self, text: String) -> String {
+        match self.secret.lock().unwrap().as_deref() {
+            Some(s) if !s.is_empty() => text.replace(s, SECRET_SHOWN),
+            _ => text,
+        }
+    }
+
+    fn watch(&self, lines: &str) {
+        let mut f = self.faults.lock().unwrap();
+        for line in lines.lines() {
+            if FAULTS.iter().any(|e| line.contains(e)) {
+                f.why = 0;
+                if f.expected.iter().any(|t| line.contains(t.as_str())) {
+                    continue;
+                }
+                if f.lines.len() < FAULTS_KEEP {
+                    f.lines.push(line.to_string());
+                    if SAYS_WHY.iter().any(|e| line.contains(e)) {
+                        f.why = WHY_KEEP;
+                    }
+                } else {
+                    f.more += 1;
+                }
+            } else if f.why > 0 && !line.trim().is_empty() {
+                f.why = if timestamped(line) { 0 } else { f.why - 1 };
+                if !timestamped(line)
+                    && let Some(last) = f.lines.last_mut()
+                {
+                    last.push_str("\n    ");
+                    last.push_str(line);
+                }
+            }
+        }
+    }
+
+    /// Output of the game, in whole lines.
     pub fn push(&self, chunk: &str) {
+        self.watch(chunk);
         let mut l = self.text.lock().unwrap();
         const FINISHED: &[u8] = b"Saving finished";
         let start = l.len().saturating_sub(FINISHED.len() - 1);
@@ -53,10 +167,7 @@ impl Log {
 
     pub fn get(&self) -> String {
         let text = self.text.lock().unwrap().clone();
-        match self.secret.lock().unwrap().as_deref() {
-            Some(s) if !s.is_empty() => text.replace(s, SECRET_SHOWN),
-            _ => text,
-        }
+        self.redacted(text)
     }
 
     pub fn tail(&self, n: usize) -> String {
@@ -65,14 +176,28 @@ impl Log {
 }
 
 pub(super) fn pump<T: tokio::io::AsyncRead + Unpin + Send + 'static>(mut from: T, log: Arc<Log>) {
+    log.open.fetch_add(1, Ordering::SeqCst);
     tokio::spawn(async move {
         let mut buf = vec![0u8; 8192];
+        // Whole lines only: the watch reads them, and a phrase cut between two reads would slip past it.
+        let mut held: Vec<u8> = vec![];
         loop {
-            match from.read(&mut buf).await {
+            let n = match from.read(&mut buf).await {
                 Ok(0) | Err(_) => break,
-                Ok(n) => log.push(&String::from_utf8_lossy(&buf[..n])),
+                Ok(n) => n,
+            };
+            held.extend_from_slice(&buf[..n]);
+            let end = held.iter().rposition(|b| *b == b'\n').map(|i| i + 1);
+            // (A line longer than what is kept goes as it is.)
+            if let Some(end) = end.or_else(|| (held.len() > LOG_KEEP).then_some(held.len())) {
+                log.push(&String::from_utf8_lossy(&held[..end]));
+                held.drain(..end);
             }
         }
+        if !held.is_empty() {
+            log.push(&String::from_utf8_lossy(&held));
+        }
+        log.open.fetch_sub(1, Ordering::SeqCst);
     });
 }
 
@@ -97,6 +222,15 @@ pub(super) fn spawn_factorio(
         .kill_on_drop(true);
     #[cfg(unix)]
     cmd.process_group(0);
+    // (Also when xtask is killed outright, which runs no cleanup: the kernel ends the game with it. Every runtime here is
+    // current-thread, so the thread that spawns lives as long as xtask.)
+    #[cfg(target_os = "linux")]
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+            Ok(())
+        });
+    }
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("{}: {e}", binary.display()))?;

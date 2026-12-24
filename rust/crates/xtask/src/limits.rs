@@ -16,11 +16,41 @@ pub fn lock_path() -> PathBuf {
     if let Some(p) = std::env::var_os("FACTORIO_TESTS_LOCK").filter(|p| !p.is_empty()) {
         return PathBuf::from(p);
     }
+    shared_dir().join("factorio-tests.lock")
+}
+
+/// The folder every worktree of this user shares.
+fn shared_dir() -> PathBuf {
     #[cfg(unix)]
     let uid = unsafe { libc::getuid() };
     #[cfg(not(unix))]
     let uid = 0;
-    PathBuf::from(format!("/tmp/claude-{uid}/factorio-tests.lock"))
+    PathBuf::from(format!("/tmp/claude-{uid}"))
+}
+
+fn open_lock(path: &std::path::Path) -> R<std::fs::File> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The lock on `name` among the shared ones if nothing holds it now, else `None`. It goes when the file is dropped or its
+/// process ends.
+pub fn try_shared_lock(name: &str) -> R<Option<std::fs::File>> {
+    let file = open_lock(&shared_dir().join(name))?;
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            return Ok(None);
+        }
+    }
+    Ok(Some(file))
 }
 
 /// The held lock; released when dropped (after the servers and watcher are gone). Take it here, never around `cargo xtask` with an
@@ -38,14 +68,7 @@ pub fn acquire() -> R<Lock> {
 #[cfg(unix)]
 pub fn acquire_at(path: &std::path::Path) -> R<Lock> {
     use std::os::fd::AsRawFd;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    }
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let file = open_lock(path)?;
     let fd = file.as_raw_fd();
     if unsafe { libc::flock(fd, libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         println!("  (waiting for the Factorio test lock {})", path.display());

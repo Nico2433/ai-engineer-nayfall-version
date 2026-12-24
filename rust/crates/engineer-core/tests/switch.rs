@@ -160,7 +160,7 @@ async fn a_switch_that_cant_be_prepared_or_saved_keeps_the_old_model() {
             t.switcher.fail_commit.set(!fail_prepare);
             t.tick().await;
             assert!(switch(&t.runner, &t.switcher, name).await.is_err());
-            assert!(t.agent.local().is_none());
+            assert!(t.agent.plain_model().is_none());
             assert!(t.switcher.committed().is_empty());
             t.game.push("message", json!({"text": "hi"}));
             t.tick().await;
@@ -409,7 +409,7 @@ async fn a_handoff_that_cant_be_written_keeps_the_old_model_history_and_settings
         t.tick().await;
         assert!(switch(&t.runner, &t.switcher, "local").await.is_err());
         assert!(t.switcher.committed().is_empty());
-        assert!(t.agent.local().is_none());
+        assert!(t.agent.plain_model().is_none());
         assert_eq!(Value::Array(t.agent.history()), signed_history());
         assert_eq!(t.file()["messages"], signed_history());
     })
@@ -428,7 +428,7 @@ async fn a_profile_that_cant_be_saved_after_the_handoff_the_agent_and_its_histor
         t.switcher.fail_commit.set(true);
         t.tick().await;
         assert!(switch(&t.runner, &t.switcher, "local").await.is_err());
-        assert!(t.agent.local().is_none());
+        assert!(t.agent.plain_model().is_none());
         assert_eq!(Value::Array(t.agent.history()), signed_history());
         assert_eq!(t.agent.handoff_summary(), "");
         let file = t.file();

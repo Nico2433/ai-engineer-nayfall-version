@@ -4,6 +4,7 @@ mod common;
 use common::*;
 use engineer_core::config::*;
 use engineer_core::credentials::Slot;
+use engineer_core::secret::Secret;
 use engineer_core::setup::*;
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -39,6 +40,7 @@ impl Host for Scripted {
     fn read_secret(&mut self, q: &str) -> String {
         let mut s = self.0.lock().unwrap();
         s.secret_questions.push(q.to_string());
+        assert!(s.secret_questions.len() < 200, "asked over and over: {q}");
         s.answers.pop_front().unwrap_or_default()
     }
     fn say(&mut self, line: &str) {
@@ -472,4 +474,97 @@ fn a_context_below_the_minimum_is_refused_aloud_and_the_default_kept() {
     assert_eq!(config.local.unwrap().context, Some(LOCAL_CONTEXT));
     let said = script.lock().unwrap().said.join("\n");
     assert!(said.contains("at least 8192 tokens"), "{said}");
+}
+
+#[test]
+fn a_saved_server_that_differs_from_factorios_own_settings_is_replaced_only_when_asked() {
+    let fx = Fx::new();
+    let ini = fx.dir.join("config.ini");
+    std::fs::write(
+        &ini,
+        "[other]\nlocal-rcon-socket=127.0.0.1:34000\nlocal-rcon-password=from-ini\n",
+    )
+    .unwrap();
+    let server = RconSettings {
+        host: "192.168.1.9".into(),
+        port: 27015,
+        password: Secret::new("the-servers".to_string()),
+    };
+    let saved = Config {
+        rcon: Some(server),
+        ..Default::default()
+    };
+    let run = |answers: &[&str]| {
+        let (mut h, script) = host(answers);
+        script.lock().unwrap().ini = Some(ini.clone());
+        let config = run_setup(&mut h, Some(&saved), &save_options(&fx)).unwrap();
+        let asked = script.lock().unwrap().questions.clone();
+        let rcon = config.rcon.unwrap();
+        (
+            rcon.host,
+            rcon.port,
+            rcon.password.expose().to_string(),
+            asked,
+        )
+    };
+    let (at, port, password, asked) = run(&["5"]);
+    assert_eq!(
+        (at.as_str(), port, password.as_str()),
+        ("192.168.1.9", 27015, "the-servers")
+    );
+    // Said no to keeping it: Factorio's own.
+    let question = asked
+        .iter()
+        .position(|q| q.starts_with("Keep the saved server"));
+    let mut answers = vec![""; question.expect("asked")];
+    answers[0] = "5";
+    answers.push("n");
+    let (at, port, password, _) = run(&answers);
+    assert_eq!(
+        (at.as_str(), port, password.as_str()),
+        ("127.0.0.1", 34000, "from-ini")
+    );
+}
+
+#[test]
+fn another_providers_model_name_is_not_offered_cut_as_the_local_servers() {
+    let fx = Fx::new();
+    let free = check_cli_profile(&serde_json::json!(
+        {"name": "opencode", "backend": "opencode", "model": "xai/grok-4"}
+    ))
+    .unwrap();
+    let saved = Config {
+        active_profile: Some(free.name.clone()),
+        cli_profiles: Some(vec![free]),
+        ..Default::default()
+    };
+    // OpenCode, on a local server; Enter through the rest (Factorio's own RCON settings are there).
+    let ini = fx.dir.join("config.ini");
+    std::fs::write(
+        &ini,
+        "[other]\nlocal-rcon-socket=127.0.0.1:34000\nlocal-rcon-password=from-ini\n",
+    )
+    .unwrap();
+    let (mut h, script) = host(&["6", "2"]);
+    script.lock().unwrap().ini = Some(ini);
+    let config = run_setup(&mut h, Some(&saved), &save_options(&fx)).unwrap();
+    let models: Vec<_> = config
+        .cli_profiles
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p.model)
+        .collect();
+    assert!(
+        models.iter().all(|m| !m.starts_with("local/")),
+        "{models:?}"
+    );
+}
+
+#[test]
+fn a_port_that_is_no_port_is_not_taken() {
+    let fx = Fx::new();
+    // Codex (no key), Enter up to the RCON details: host, then a port above 65535 and the password.
+    let (mut h, _) = host(&["5", "", "", "", "", "", "92551", "pw"]);
+    let config = run_setup(&mut h, None, &save_options(&fx)).unwrap();
+    assert_eq!(config.rcon.unwrap().port, i64::from(RCON_PORT));
 }

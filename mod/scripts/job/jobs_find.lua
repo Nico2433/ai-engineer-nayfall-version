@@ -4,6 +4,7 @@ local M = shared.facade
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local smelter = require("scripts.core.smelter")
+local handcraft = require("scripts.core.handcraft")
 local sources = require("scripts.knowledge.sources")
 
 local P = {}
@@ -18,6 +19,22 @@ local SMELTING = {smelting = true} -- (any of a recipe's categories: util.crafte
 -- fish and plants (sources.lua). Read only.
 local function sources_of(item)
   return sources.hand(item)
+end
+
+-- Whether `e`, which can hand-craft `recipe`, can have one now: true, and what has to be mined for it first ({item, count}; nil:
+-- nothing); else false and the ingredients it lacks, worded.
+local function can_have(e, recipe)
+  if handcraft.count(e, recipe) > 0 then return true end
+  local missing, raw = {}, {}
+  for _, i in ipairs(recipe.ingredients) do
+    local have = e.get_item_count(i.name)
+    if have < i.amount then
+      missing[#missing + 1] = i.name .. " (have " .. have .. ", need " .. i.amount .. ")"
+      if i.type == "item" and #sources_of(i.name) > 0 then raw[#raw + 1] = {item = i.name, count = i.amount} end
+    end
+  end
+  if #raw < #missing then return false, missing end
+  return true, raw
 end
 
 -- What a player would call it: "trees" gives wood, "rocks" gives stone. Without these the AI is told
@@ -162,5 +179,6 @@ P.SMELTING = SMELTING
 P.entity_at = entity_at
 P.smelts_into = smelts_into
 P.sources_of = sources_of
+P.can_have = can_have
 
 return P

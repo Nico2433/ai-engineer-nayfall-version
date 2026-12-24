@@ -31,12 +31,15 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/names.lua` | Natural item names, how a name is compared, and guesses for wrong ones |
 | `core/handcraft.lua` | The pure rules of hand-crafting: can it, how many now, what a craft makes, which recipe, what a recipe tree takes, the ore for what is smelted |
 | `core/proto.lua` | Recipe categories, machine status names, drill targets, fuel categories, item lists by prototype, which recipes make or take an item, which technologies unlock a recipe |
+| `core/gone.lua` | Whether a saved name is still in the game, and where a saved table holds one that isn't |
+| `core/kept.lua` | Every key of `storage`: who writes it and what it is kept by; empties it when an engineer, a player, a surface or a team goes, and moves it when a surface is renamed |
+| `core/job_chain.lua` | The job an engineer does and the ones waiting on it, in one walk |
 | `core/status.lua` | What a machine's status means, for sums over machines (`kind`) |
 | `core/spider_aim.lua` | A spidertron's targeting while engineers switch it: the owner's setting, put back by the last holder |
 | `core/gun_proto.lua` | A prototype's attack_parameters and vehicle guns, read once per load (the game builds them anew at every read) |
 | `core/smelter.lua` | Recognizes furnaces, indexes what they smelt, sets recipes for those that need one, and is the one rule for whether a furnace or recycler can be fed now (`ready`, `holding`) |
 | `core/staged.lua` | Once-per-load prototype tables built a slice a call |
-| `core/built.lua` | The engineer's own buildings (`rec.built`) and their by-type groups (`rec.built_index`): the one place that writes both |
+| `core/built.lua` | The engineer's own buildings (`rec.built`, every planet's) and their groups by surface and type (`rec.built_index`): the one place that writes both. Readers get those of the surface the engineer stands on; `everywhere` gives all |
 | `core/sorted.lua` | Tables in a fixed order |
 | `core/where.lua` | Where an engineer is based, and who owns it |
 
@@ -48,7 +51,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `crew/engineer_body.lua` | Identity, spawn, respawn, saved body color, labels, leaving a vehicle |
 | `crew/engineer_care.lua` | When unarmored, chooses held armor before hand-craftable armor from the prototypes; fish and healing |
 | `crew/engineer_kit.lua` | The starting kit, by planet |
-| `crew/engineer_migrate.lua` | Old saves moved to engineers with ids |
+| `crew/engineer_migrate.lua` | Old saves: engineers get ids, and a home that is another planet's becomes one of its own planet |
 | `crew/engineer_reflex.lua` | Shooting back at the nearest enemy |
 | `crew/roster.lua` | Selection, creation, removal, naming, assignment and `/ai color` for the selected engineer's owner |
 | `crew/memory.lua` | Chests by role, vehicles, places with a radius, ship, orders, notes; `followed` checks a guest's access |
@@ -61,13 +64,24 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `crew/corpse.lua` | Going back for them when the way is safe |
 | `crew/chart.lua` | Reveals the map around it, as a player does |
 | `crew/pins.lua` | Players' pins on an engineer, put back after a trip or a death |
-| `crew/ship.lua` | Space travel: platforms, silo, state per planet, a ship lost with it aboard |
+| `crew/by_planet.lua` | What of an engineer's record stays with the planet it leaves and what goes along: every field of `rec` and `rec.defense` is on one of its lists |
+| `crew/ship.lua` | Space travel: platforms, silo, a change of surface, a ship lost with it aboard |
 
 ## job: what it does with its hands
 
+**One job at a time, and what waits on it.** `rec.job` is what the engineer does now. An order it can't go on with yet waits in one place: `job.aside` (under an evade, a shelter, a sally), `job.aside_upkeep` (under the reload of a turret), `job.then_job` (behind the arming or making it needs), `rec.held_order` (while a refuelling trip for it runs). `core/job_chain.lua` walks them all; `rec.starter` is an order waiting for its drills. Only `job/jobs.lua` writes `rec.job` and `rec.held_order`.
+
+To add a job kind:
+
+1. A file with `start(rec, args)`, which returns the job's table with a `describe`, and `tick(rec, job)`: nil while it goes on, a result table when done, `util.fail` when it can't. Register it in `jobs.lua` (`kinds.<name>`). `release(job)` if it leaves something moving.
+2. Start it with `jobs.start`. Do something first: `jobs.start(rec, kind, args, nil, waiting)`; `waiting` goes on after it, or fails with it. Do something over what it is at: `jobs.over(rec, tag, job)`; end that job with `defense = "evade"` and `jobs.go_on` brings back what was under it.
+3. Something set on the world (a filter, a schedule stop) goes back in `jobs.release`, or in the owner's own sweep.
+4. A queued task's id is on the order itself (`job.task`), never on the arming or the evade before it. `jobs.give_task` puts it there. Every end takes care of it: done or failed (`finish`), replaced, cancelled, stopped (`jobs.stop`), the task alone cancelled (`jobs.drop_task`), the body gone (`jobs.lost`). The `tasks` suite's `chain` case tries every end on every place; add yours there when it can wait in a new way.
+5. Names of items, entities or recipes it keeps go under the usual field names (`item`, `entity`, `recipe`: `core/gone.lua`), so that a job about something gone ends when its mod is removed.
+
 | File | What it does |
 |---|---|
-| `job/jobs.lua` | Facade: start, cancel, set aside, resume, finish; the registry of kinds |
+| `job/jobs.lua` | Facade, the only writer of `rec.job`: start, set aside, resume, finish, and every way a job ends; the registry of kinds |
 | `job/jobs_shared.lua` | The tables the parts share |
 | `job/jobs_policy.lua` | The hand-mining limit, notes on fuel and home |
 | `job/jobs_walking.lua` | Paths, getting stuck, approaching, unsafe targets |
@@ -118,7 +132,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `tool/tools_action.lua` | Walking, mining, placing, moving items, `travel`, `queue`, `steps`, `stop`, `remind_me` |
 | `tool/tools_combat.lua` | `defense`, `fortify`, `clear`, `drive`, `recover_corpse` |
 | `tool/tools_blueprint.lua` | `blueprint` |
-| `tool/tools_deconstruct.lua` | `deconstruct` (mark or cancel deconstruction for the force's robots; clear starts the `unmark` job) |
+| `tool/tools_deconstruct.lua` | `deconstruct` (mark or cancel deconstruction for the force's robots, leaving the chests `pick_up` would refuse; clear starts the `unmark` job) |
 | `job/kind_deconstruct.lua` | job kind `unmark`: takes down what is marked for deconstruction by hand (`jobs.marked_in`) |
 | `tool/tools_cheat.lua` | `cheat_items`, `run_lua` |
 | `tool/tools_advice.lua` | Advice on how to get what is missing |
@@ -168,8 +182,10 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/goals_capabilities.lua` | What can be built: power, machines, the cell kit, fuel |
 | `production/goals_fluid.lua` | Fluid rows, chains and graphs of machines: their shapes, tank and refusals |
 | `production/goals_farms.lua` | Farm, seed, recycling and sorting plans; at a tower, seeds that fit its cells, preferring those at hand |
-| `production/goals_index.lua` | The ground goals have reserved |
+| `production/goals_index.lua` | The ledger of goals (`list`: all of an engineer's; `here`: those of the surface it stands on, what a decision reads) and the ground they have reserved |
 | `production/claims.lua` | Whose ground is this: every plan on a surface, for every search that looks for room |
+| `production/parts.lua` | The parts of goals: bound, taken out by a player, lost, and what a build leaves out |
+| `production/mined_out.lua` | A goal's drills with no ore left: one rule, told once |
 | `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again |
 | `production/goals_measure.lua` | Measuring the rate |
 | `production/goals_supply.lua` | What the base makes without the engineer's hands, shared between goals; what a goal is short of |
@@ -195,8 +211,9 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/block_poles.lua` | Pure: poles over a drawn block |
 | `production/bus_budget.lua` | What a bus's lines have left: made less taken, stepped |
 | `production/block_site.lua` | Where a block stands beside its bus, stepped |
-| `production/block_build.lua` | The request to the last tap: a phase a tick, in the save; taps all in one tick |
+| `production/block_build.lua` | The request to the last tap: a phase a tick, in the save |
 | `production/block_parts.lua` | What a block's build gets and places: its ghosts' retries and its taps' parts |
+| `production/block_taps.lua` | A block's taps into its bus: laid, left where a player laid them, taken out on cancel |
 | `production/block_goal.lua` | `goal add` hung from a bus: whether it is, its goal record, falling back to the column |
 | `production/block_plan.lua` | What the shape is given: the planner's recipes with the bus's lines supplied |
 | `production/bus_find.lua` | The main buses near home, for a request that names no place, stepped |
@@ -300,6 +317,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `combat/defense_cover.lua` | Where the turrets go, so that every stretch of wall is covered |
 | `combat/defense_walls.lua` | Walls that really close, round what is in the way |
 | `combat/defense_fortify.lua` | Building it |
+| `combat/defense_result.lua` | What a finished fortify or arm job reports |
 | `combat/defense_artillery.lua` | Places and loads artillery, checks the guard and orders fire |
 | `combat/defense_volley.lua` | Group fire for artillery and `clear`: aim, shells in flight, reload walks and mode restoration |
 | `combat/defense_attack.lua` | Records base attacks, marks repairs and checks trips away from the fight |
@@ -357,7 +375,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `engineers[id]` | The engineer (`rec`): owner, number, entity, color, job, buildings, memory, trip, `turn_stamp` and current `auto` and `defense` state |
 | `engineers[id].speaker`, `speaker_next` | Guest asking now and the next batch's speaker, if a poll took messages mid-turn |
 | `engineers[id].crafts`, `keep_held` | Waiting and running craft orders, automatic craft hold and reservations; a separate hold on keep-fed orders |
-| `engineers[id].auto_by_surface`, `engineers[id].defense_by_surface` | Build order and defense sites on other surfaces |
+| `engineers[id].auto_by_surface`, `defense_by_surface`, `left_by_surface` | By surface name, for the planets it left: its build order, what it remembers of fights there, and the rest of what `crew/by_planet.lua` lists as staying |
 | `ship_claims` | Who has a temporary stop on each ship |
 | `goals`, `tasks`, `chat_log`, `status`, `keep_busy`, `ai_turn` | By engineer id |
 | `apps`, `pairing`, `app_pairing`, `models`, `options` | App owners, waiting codes, pairing generations, models and owner options |
@@ -376,5 +394,5 @@ A production goal can have `RESEARCH`, `POWER`, `SUPPLY`, `BUILD` and `VERIFY` t
 - **A tool:** its schema in `net/catalog.lua` (the mod checks arguments against it), its handler in `tool/`, and the snapshot (`UPDATE_FIXTURES=1 rust/tools/xtask.sh test game`). What takes time is a job, never a wait inside the handler.
 - **A new thing to automate:** knowing the recipe (`goals_graph`) and being able to build it (`goals_capabilities`, then cells, lines or fluid lines) are two different steps.
 - **A layout:** keep frames, reserved ground and the layouts of old saves.
-- **New state:** old saves don't have it; read it with a default.
+- **New state:** old saves don't have it; read it with a default. A new field of `rec` or `rec.defense` goes on a list in `crew/by_planet.lua`: does it stay with the planet the engineer leaves (a place, a reading, a thing tried there), or go along? `check` refuses one that is on neither. `rec.auto` stays as a whole.
 - **Crafting:** order through `crafts.order` and ask `busy`, `pending`, `waiting`, `queued` or `free_hands`; never read the game's queue elsewhere. `job/crafts.lua` credits research triggers around every change of it, so cancelled crafts earn nothing.

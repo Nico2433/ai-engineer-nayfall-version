@@ -33,11 +33,15 @@ impl Server {
                     std::fs::copy(&src, mods.join(&name)).map_err(|e| io(&src, e))?;
                 }
             }
-            std::fs::write(
-                mods.join(engineer_core::modinstall::zip_name()),
-                engineer_core::modinstall::MOD_ZIP,
-            )
-            .map_err(|e| io(&mods, e))?;
+            if let Some(ours) = &options.mod_dir {
+                copy_dir(ours, &mods.join("ai-engineer-nayfall"))?;
+            } else {
+                std::fs::write(
+                    mods.join(engineer_core::modinstall::zip_name()),
+                    engineer_core::modinstall::MOD_ZIP,
+                )
+                .map_err(|e| io(&mods, e))?;
+            }
         } else if options.mod_dir.is_some() || options.mod_version.is_some() {
             let from = options.mod_dir.clone().unwrap_or_else(tree_mod);
             copy_dir(&from, &mods.join("ai-engineer-nayfall"))?;
@@ -183,7 +187,8 @@ impl Server {
         let mut from = options.port.unwrap_or(34398);
         let mut started = None;
         for _ in 0..6 {
-            let port = free_ports(from)?;
+            let pair = claim_ports(from)?;
+            let port = pair.port;
             // (A fresh log for each launch: a collision is told from this launch's own output, never from an earlier one's.)
             attempt_log = Arc::new(Log::default());
             attempt_log.set_secret(&password);
@@ -218,7 +223,7 @@ impl Server {
             .await
             {
                 Boot::Ready(rcon) => {
-                    started = Some((port, rcon, child));
+                    started = Some((pair, rcon, child));
                     break;
                 }
                 Boot::PortTaken => {
@@ -231,15 +236,17 @@ impl Server {
                 }
             }
         }
-        let (port, mut rcon, child) = started.ok_or_else(|| {
+        let (pair, mut rcon, child) = started.ok_or_else(|| {
             format!(
                 "Factorio kept finding its ports taken:\n{}",
                 attempt_log.get()
             )
         })?;
+        let port = pair.port;
         let server = Server {
             root: root.to_path_buf(),
             port,
+            _ports: pair,
             rcon: Arc::new(Mutex::new(Rcon::new(RconOptions::new(
                 "127.0.0.1",
                 port,
@@ -252,6 +259,7 @@ impl Server {
                 ..Default::default()
             })),
             stopped: Arc::new(AtomicBool::new(false)),
+            ended: AtomicBool::new(false),
             cleanup: cleanup.clone(),
             password: password.clone(),
         };
@@ -300,6 +308,7 @@ impl Server {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(1.0);
+        self.watch.lock().unwrap().on = true;
         println!(
             "  (to watch this test: Multiplayer > Connect to address 127.0.0.1:{}; same mods as the test)",
             self.port - 1

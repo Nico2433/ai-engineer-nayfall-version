@@ -19,10 +19,7 @@ local function step(d, key, scan, cells, units)
   local cache = d.cells[key]
   while units > 0 do
     if not scan.cur then
-      if #scan.queue == 0 then
-        scan.round_end = scan.round_end or game.tick
-        break
-      end
+      if #scan.queue == 0 then break end
       if cells <= 0 then break end
       local ch = scan.queue[1]
       local c = M.CELL

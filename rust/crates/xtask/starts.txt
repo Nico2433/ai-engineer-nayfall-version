@@ -1,0 +1,9 @@
+# Files outside tool/ and job/ whose jobs.start doesn't say whose job it is (layers.rs): <how many> <file>. It may only shrink.
+# The owner's orders, told to the model when they end:
+1 auto/autopilot
+1 combat/clear_fleet
+2 combat/clear_job
+1 combat/defense_artillery
+2 combat/vehicle
+# Started by the engineer itself: the model is woken for nothing.
+1 production/block_parts

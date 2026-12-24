@@ -86,6 +86,19 @@ pub(super) fn ask_rcon(
     let ini = path.as_ref().and_then(|p| std::fs::read_to_string(p).ok());
     let existing = ini.as_deref().and_then(read_rcon);
     if let Some(existing) = existing {
+        // A saved server elsewhere isn't replaced by this computer's own without asking.
+        if let Some(saved) = previous
+            && (saved.host.as_str(), saved.port) != (existing.host.as_str(), existing.port)
+        {
+            host.say(&format!(
+                "Factorio's own settings here say {}:{}; the saved server is {}:{}.",
+                existing.host, existing.port, saved.host, saved.port
+            ));
+            let keep = ask(host, "Keep the saved server? [Y/n] ", "y");
+            if !keep.to_lowercase().starts_with('n') {
+                return saved.clone();
+            }
+        }
         host.say(&format!(
             "Found RCON settings in {} ({}:{}).",
             path.as_ref().unwrap().display(),
@@ -142,7 +155,7 @@ pub(super) fn ask_rcon(
         &start.port.to_string(),
     ));
     let port = match port {
-        Some(p) if p.fract() == 0.0 => p as i64,
+        Some(p) if p.fract() == 0.0 && (1.0..=65535.0).contains(&p) => p as i64,
         _ => start.port,
     };
     let mut rcon = RconSettings {

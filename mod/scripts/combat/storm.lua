@@ -4,6 +4,8 @@
 --   * struck with no rod to be had, it sets its job aside, walks under the nearest lightning attractor, heals and goes on.
 -- Coverage is the attractor's own range (prototype); which planets have lightning is copied from the data stage.
 local util = require("scripts.core.util")
+local claims = require("scripts.production.claims")
+local geometry = require("scripts.core.geometry")
 local build_site = require("scripts.job.build_site")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
@@ -61,15 +63,20 @@ function M.put_rod(rec)
   local item = held_rod(e)
   if not item then return false end
   local proto = prototypes.item[item].place_result
-  for _, r in ipairs({2, 3, 4, 5}) do
-    for _, o in ipairs({{1, 0}, {0, 1}, {-1, 0}, {0, -1}, {1, 1}, {-1, 1}, {-1, -1}, {1, -1}}) do
-      local p = {x = math.floor(e.position.x + o[1] * r) + 0.5, y = math.floor(e.position.y + o[2] * r) + 0.5}
-      if util.can_build(e.surface, e.force, proto.name, p, 0) then
-        local rod = build_site.place(rec, {name = proto.name, position = p, force = e.force}, {item = item})
-        if rod then
-          rec.storm = rec.storm or {}
-          rec.storm.rods = (rec.storm.rods or 0) + 1
-          return true
+  -- (The rod stays: off claimed ground, unless there is no room for it anywhere else.)
+  local claimed = claims.claimed_in(rec, geometry.box_around(e.position, 8))
+  for _, avoid in ipairs({claimed, false}) do
+    for _, r in ipairs({2, 3, 4, 5}) do
+      for _, o in ipairs({{1, 0}, {0, 1}, {-1, 0}, {0, -1}, {1, 1}, {-1, 1}, {-1, -1}, {1, -1}}) do
+        local p = {x = math.floor(e.position.x + o[1] * r) + 0.5, y = math.floor(e.position.y + o[2] * r) + 0.5}
+        if not (avoid and avoid(proto, p)) and util.can_build(e.surface, e.force, proto.name, p, 0) then
+          local rod = build_site.place(rec, {name = proto.name, position = p, force = e.force}, {item = item})
+          if rod then
+            if not avoid and claimed(proto, p) then claims.say_taken(rec, proto.name, p) end
+            rec.storm = rec.storm or {}
+            rec.storm.rods = (rec.storm.rods or 0) + 1
+            return true
+          end
         end
       end
     end
@@ -120,12 +127,18 @@ jobs.kinds.shelter = {
           return nil
         end
         local ok, walk = pcall(jobs.kinds.walk.start, rec, {x = a.position.x, y = a.position.y})
-        if not ok then return {sheltered = false, note = tostring(walk.message or walk)} end
+        if not ok then
+          util.unexpected("walking out of a storm", walk)
+          return {sheltered = false, note = util.words(walk)}
+        end
         job.current = walk
         job.describe = "sheltering from lightning under the " .. a.name .. " at " .. serpent.line(util.pos(a.position))
       end
       local ok, done = pcall(jobs.kinds.walk.tick, rec, job.current)
-      if not ok then return {sheltered = false, note = tostring(done.message or done)} end
+      if not ok then
+        util.unexpected("walking out of a storm", done)
+        return {sheltered = false, note = util.words(done)}
+      end
       if done then job.current = nil end
       return nil
     end
@@ -151,10 +164,8 @@ function M.struck(character)
       if rec.job and rec.job.kind == "shelter" then
         rec.job.struck = game.tick
       elseif not (rec.job and rec.job.kind == "evade") then
-        local aside = jobs.set_aside(rec, "shelter")
-        rec.job = {kind = "shelter", defense = "evade", started = game.tick, struck = game.tick, aside = aside,
-          describe = "struck by lightning: taking shelter"}
-        engineer.halt(rec)
+        jobs.over(rec, "shelter", {kind = "shelter", defense = "evade", started = game.tick, struck = game.tick,
+          describe = "struck by lightning: taking shelter"})
       end
       if game.tick - (rec.storm.told or -3600) >= 3600 then
         rec.storm.told = game.tick

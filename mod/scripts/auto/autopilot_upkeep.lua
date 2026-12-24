@@ -44,8 +44,8 @@ local function top_at(b) return math.floor(fill_to(b) * 3 / 4) end
 function P.feeder_fuel(rec, fuel, want)
   local e = rec.entity
   local s = e.surface
-  for _, goal in ipairs(goals.list(rec.id)) do
-    local B = goal.status ~= "CANCELLED" and goal.surface == s.name and goal.line and goal.line.fuel == fuel
+  for _, goal in ipairs(goals.here(rec)) do
+    local B = goal.status ~= "CANCELLED" and goal.line and goal.line.fuel == fuel
       and goal.block and goal.block.belt
     local F = B and B.feeder
     if F then

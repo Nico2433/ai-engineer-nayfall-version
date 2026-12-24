@@ -64,29 +64,50 @@ pub(super) async fn part_two(server: &Server) -> R<()> {
                 .is_some_and(|s| s.starts_with("platform")),
         "still in the hub: {still}"
     );
-    if reason.contains("risky") {
-        let n = count_ends(server).await?;
-        tool_ok(server, "travel", json!({"to": "nauvis", "force": true})).await?;
-        server.lua("for _,w in pairs(game.surfaces[1].find_entities_filtered{type='turret',force='enemy'}) do w.destroy() end rcon.print(1)").await?;
-        let _ = n;
-    } else {
-        // (A deadly place is never gone to, force or not.)
-        let n = count_ends(server).await?;
-        tool_ok(server, "travel", json!({"to": "nauvis", "force": true})).await?;
-        let ends = job_ends(server, "the forced answer", n).await?;
-        let again = ends["failed"]
-            .as_array()
-            .and_then(|f| f.last())
-            .and_then(|f| f["reason"].as_str())
-            .unwrap_or("")
-            .to_string();
-        check!(
-            T,
-            again.contains("deadly"),
-            "deadly stays refused with force: {again}"
-        );
-        server.lua("for _,w in pairs(game.surfaces[1].find_entities_filtered{type='turret',force='enemy'}) do w.destroy() end rcon.print(1)").await?;
-    }
+    // (A deadly place is never gone to, force or not.)
+    check!(
+        T,
+        reason.contains("deadly"),
+        "the worm by the spawn is deadly: {reason}"
+    );
+    let again = refused(
+        server,
+        json!({"to": "nauvis", "force": true}),
+        "the forced answer",
+    )
+    .await?;
+    check!(
+        T,
+        again.contains("deadly"),
+        "deadly stays refused with force: {again}"
+    );
+
+    // A worm farther off, out of its reach but close enough to be risky: refused too, until `force`.
+    let level = m(server, "for _,w in pairs(game.surfaces[1].find_entities_filtered{type='turret',force='enemy'}) do w.destroy() end \
+        local s = game.surfaces[1] local at = game.forces.player.get_spawn_position(s) \
+        local w = s.create_entity{name='medium-worm-turret', position={at.x + 200, at.y}, force='enemy'} \
+        local d = 1.25 * mod('enemies').reach(w, 8) w.destroy() \
+        w = s.create_entity{name='medium-worm-turret', position={at.x + d, at.y}, force='enemy'} w.disabled_by_script = true \
+        local a = mod('danger').assess(s, at, game.forces.player) rcon.print(helpers.table_to_json({level = a.level, d = d, why = a.reasons}))").await?;
+    check_eq!(
+        T,
+        level["level"].clone(),
+        json!("risky"),
+        "the farther worm makes the spawn risky: {level}"
+    );
+    let why = refused(server, json!({"to": "nauvis"}), "the risky answer").await?;
+    check!(
+        T,
+        why.contains("Not going down") && why.contains("risky") && why.contains("force true"),
+        "a risky place is refused and says how to insist: {why}"
+    );
+    check_eq!(
+        T,
+        state(server).await?["hub"].clone(),
+        json!(true),
+        "and it is still in the hub"
+    );
+
     // Busy hatches: every free hatch of the hub holds a pod; it waits in the hub for one, and goes when one frees.
     let busy = server
         .lua("local hub for _,p in pairs(game.forces.player.platforms) do hub=p.hub end storage.busy={} while true do local q=hub.create_cargo_pod() if not q then break end storage.busy[#storage.busy+1]=q end rcon.print(#storage.busy)")
@@ -96,8 +117,9 @@ pub(super) async fn part_two(server: &Server) -> R<()> {
         busy.trim().parse::<i32>().unwrap_or(0) > 0,
         "hatches taken: {busy}"
     );
+    // With `force` it goes to the risky spawn.
     let n = count_ends(server).await?;
-    tool_ok(server, "travel", json!({"to": "nauvis"})).await?;
+    tool_ok(server, "travel", json!({"to": "nauvis", "force": true})).await?;
     server
         .until("it waits for a hatch", 60.0, async || {
             let v = m(server, &format!("rcon.print(helpers.table_to_json({{w = {REC}.job and {REC}.job.hatch ~= nil}}))")).await?;
@@ -132,6 +154,7 @@ pub(super) async fn part_two(server: &Server) -> R<()> {
         .cloned()
         .unwrap_or_default();
     println!("trip down: {down}");
+    server.lua("for _,w in pairs(game.surfaces[1].find_entities_filtered{type='turret',force='enemy'}) do w.destroy() end rcon.print(1)").await?;
     check!(
         T,
         down["result"]["arrived_on"] == json!("nauvis")
@@ -624,5 +647,43 @@ pub(super) async fn part_two(server: &Server) -> R<()> {
         json!(true),
         "back on nauvis, its attack spot is there again"
     );
+
+    // An attack on this planet and the eighty damaged buildings it left say nothing of the next one: no wave is expected there by them, and
+    // what is damaged there is marked for repair.
+    let war = m(
+        server,
+        &format!(
+            r#"local r, D, W = {REC}, mod('defense'), mod('defense_expect') local e, aux = r.entity, game.surfaces.aux
+            local kept = r.defense r.defense = {{worst = {{attackers = 40, tick = game.tick, kinds = {{}}}}, shelled = {{x = 0, y = 0, tick = game.tick, units = 30, unit = 'small-biter'}}, repairs = {{[1] = e}}, repairs_n = 80}}
+            local out = {{here = W.wave(r, {{x = 0, y = 0}}).n}} e.teleport({{0, 0}}, aux) mod('ship').sweep()
+            local box = aux.create_entity{{name = 'iron-chest', position = {{6.5, 6.5}}, force = e.force}} box.health = 10 D.mark_damaged(box)
+            out.there, out.marked = W.wave(r, {{x = 0, y = 0}}).n, r.defense.repairs ~= nil and r.defense.repairs[box.unit_number] == box
+            box.destroy() e.teleport({{0, 0}}, game.surfaces[1]) mod('ship').sweep()
+            out.back, out.count = W.wave(r, {{x = 0, y = 0}}).n, r.defense.repairs_n r.defense = kept rcon.print(helpers.table_to_json(out))"#
+        ),
+    )
+    .await?;
+    check!(
+        T,
+        war["here"].as_f64().is_some_and(|n| n >= 40.0)
+            && war["there"] == json!(0)
+            && war["marked"] == json!(true)
+            && war["back"] == war["here"]
+            && war["count"] == json!(80),
+        "what it remembers of attacks stays with the planet: {war}"
+    );
     Ok(())
+}
+
+/// The reason a trip that must be refused failed with.
+async fn refused(server: &Server, args: Value, what: &str) -> R<String> {
+    let n = count_ends(server).await?;
+    tool_ok(server, "travel", args).await?;
+    let ends = job_ends(server, what, n).await?;
+    let reason = ends["failed"]
+        .as_array()
+        .and_then(|f| f.last())
+        .and_then(|f| f["reason"].as_str())
+        .ok_or_else(|| format!("{what}: it wasn't refused: {ends}"))?;
+    Ok(reason.to_string())
 }

@@ -30,6 +30,13 @@ pub(super) fn spoken_lines(input: &str) -> Vec<&str> {
     input.split('\n').filter(|l| is_speaker_line(l)).collect()
 }
 
+/// Whether the input holds a line a guest said.
+pub(crate) fn guests_words(input: &str) -> bool {
+    spoken_lines(input)
+        .iter()
+        .any(|l| l.starts_with("[Player "))
+}
+
 pub(super) fn strip_label(line: &str) -> String {
     straight(&rx!(r"^\[[^\]]+\]").replace(line, ""))
 }
@@ -86,7 +93,7 @@ pub(super) fn goal_is_active(result: &Value) -> bool {
     result["status"] == "ACTIVE"
 }
 
-pub(super) fn starts_goal(input: &Value) -> bool {
+pub(crate) fn starts_goal(input: &Value) -> bool {
     let action = input.get("action").filter(|a| !a.is_null());
     let resolved = match action {
         Some(a) => a.as_str().map(String::from),
@@ -109,30 +116,30 @@ pub(super) const FRESH_GOAL: Duration = Duration::from_secs(120);
 
 /// Whether the owner's latest words in `input` ask to cancel or stop (None: the owner said nothing).
 pub(super) fn owner_cancels(input: &str) -> Option<bool> {
-    let owner: Vec<&str> = spoken_lines(input)
-        .into_iter()
-        .filter(|l| l.starts_with("[Your owner says]"))
-        .collect();
-    (!owner.is_empty()).then(|| {
-        owner.iter().any(|l| {
-            rx!(r"\b(cancel\w*|stop\w*|abort|remove|delete|drop|scrap)\b", i)
-                .is_match(&strip_label(l))
-        })
-    })
+    owner_asks(
+        input,
+        rx!(r"\b(cancel\w*|stop\w*|abort|remove|delete|drop|scrap)\b", i),
+    )
 }
 
 /// Whether the owner's latest words in `input` ask to take everything from somewhere (None: the owner said nothing).
 pub(super) fn owner_takes_all(input: &str) -> Option<bool> {
+    owner_asks(
+        input,
+        rx!(
+            r"\b(everything|all (of )?(it|the|its|that|those|them|items|stuff)|the whole|empty (it|the)|todo)\b",
+            i
+        ),
+    )
+}
+
+/// Whether any of the owner's lines in `input` says what `asked` matches (None: the owner said nothing).
+fn owner_asks(input: &str, asked: &regex::Regex) -> Option<bool> {
     let owner: Vec<&str> = spoken_lines(input)
         .into_iter()
         .filter(|l| l.starts_with("[Your owner says]"))
         .collect();
-    (!owner.is_empty()).then(|| {
-        owner.iter().any(|l| {
-            rx!(r"\b(everything|all (of )?(it|the|its|that|those|them|items|stuff)|the whole|empty (it|the)|todo)\b", i)
-                .is_match(&strip_label(l))
-        })
-    })
+    (!owner.is_empty()).then(|| owner.iter().any(|l| asked.is_match(&strip_label(l))))
 }
 
 pub(super) fn gives_ownership(text: &str) -> bool {
@@ -373,7 +380,6 @@ pub(super) const MAX_HAND_REFUSALS: usize = 3;
 /// How often hand placing (a machine away from where it works) or hand steps are refused before the goal exists.
 pub(super) const MAX_PLACE_REFUSALS: usize = 3;
 
-/// A `steps` call that crafts, mines or places by hand.
 /// The owner asked to defend, fortify or protect a place (or said it is about to be attacked).
 pub(super) fn asks_to_defend(input: &str) -> bool {
     rx!(r"\b(defend|fortify|protect|about to be attacked|under attack)\b")
@@ -382,18 +388,21 @@ pub(super) fn asks_to_defend(input: &str) -> bool {
 
 /// Placing a turret or a wall by hand.
 pub(super) fn defence_by_hand(name: &str, input: &Value) -> bool {
-    name == "place"
-        && input["item"]
-            .as_str()
-            .is_some_and(|i| i.contains("turret") || i.contains("wall"))
+    calls_in(name, input).iter().any(|(name, input)| {
+        *name == "place"
+            && input["item"]
+                .as_str()
+                .is_some_and(|i| i.contains("turret") || i.contains("wall"))
+    })
 }
 
-pub(super) fn steps_by_hand(input: &Value) -> bool {
-    input["steps"].as_array().is_some_and(|steps| {
-        steps
+/// Building by hand: a `place`, or a chain or a queued task that crafts, mines or places.
+pub(super) fn builds_by_hand(name: &str, input: &Value) -> bool {
+    let inside = &calls_in(name, input)[1..];
+    name == "place"
+        || inside
             .iter()
-            .any(|s| matches!(s["action"].as_str(), Some("craft" | "mine" | "place")))
-    })
+            .any(|(name, _)| matches!(*name, "craft" | "mine" | "place"))
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

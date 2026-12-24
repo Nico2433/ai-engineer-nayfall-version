@@ -254,6 +254,9 @@ function M.ammo_inventory(entity)
 end
 -- The turrets that defend where they stand (artillery fires at the far side of the map, not at what comes).
 M.DEFENDER_TYPES = {"ammo-turret", "electric-turret", "fluid-turret"}
+-- (The same as a set, for the lists kept by type.)
+M.DEFENDER_SET = {}
+for _, t in ipairs(M.DEFENDER_TYPES) do M.DEFENDER_SET[t] = true end
 -- Whether the turret `t` of DEFENDER_TYPES can fire now: ammo in it, or charge, or fluid.
 function M.can_fire(t)
   if t.type == "ammo-turret" then
@@ -540,6 +543,12 @@ function M.available(force, entity_type, held_of)
     if not it.power and (held_of(it.name) > 0 or (recipe and recipe.enabled)) then return true end
   end
   return false
+end
+-- The entity an item places when fortify can put it up and have it fire (an ammo or electric turret; no fluid is piped to one), else nil.
+function M.fortify_turret(item)
+  local ip = prototypes.item[item]
+  local placed = ip and ip.place_result
+  if placed and (placed.type == "ammo-turret" or placed.type == "electric-turret") then return placed end
 end
 -- The electric turret items (lasers, tesla), sorted.
 function M.electric_turret_items()

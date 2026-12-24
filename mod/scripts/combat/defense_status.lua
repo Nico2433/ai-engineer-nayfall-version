@@ -7,12 +7,12 @@ local marks = require("scripts.crew.marks")
 local memory = require("scripts.crew.memory")
 local M = require("scripts.combat.defense_shared")
 local route = require("scripts.combat.vehicle_route")
+local arms = require("scripts.combat.arms")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_arm = require("scripts.combat.defense_arm")
 local defense_artillery = require("scripts.combat.defense_artillery")
 local AMMO_LOW = defense_ammo.AMMO_LOW
-local TURRET_TYPES = defense_ammo.TURRET_TYPES
 local ammo_count = defense_ammo.ammo_count
 local owned = defense_ammo.owned
 local unloaded_text = defense_arm.unloaded_text
@@ -21,13 +21,14 @@ local artillery_of = defense_artillery.artillery_of
 
 function M.status(rec)
   local e = rec.entity
-  local turrets = owned(rec, TURRET_TYPES)
+  local turrets = owned(rec, arms.DEFENDER_SET)
+  -- (`loaded`: it can fire now - ammo, charge or fluid. Ammo and `low` are the ammo turrets' alone.)
   local loaded, low, total = 0, 0, 0
   for _, t in ipairs(turrets) do
     local n = ammo_count(t)
     total = total + n
-    if n > 0 then loaded = loaded + 1 end
-    if n < AMMO_LOW then low = low + 1 end
+    if arms.can_fire(t) then loaded = loaded + 1 end
+    if t.type == "ammo-turret" and n < AMMO_LOW then low = low + 1 end
   end
   local d = rec.defense or {}
   local arty = artillery_of(e)
@@ -41,6 +42,7 @@ function M.status(rec)
     last_attack = d.last and {position = d.last.position, seconds_ago = math.floor((game.tick - d.last.tick) / 60), what = d.last.what} or nil,
     under_attack = M.attack_state(rec),
     kit = M.kit and M.kit.summary(rec) or nil,
+    on_planned_ground = d.on_planned,
     repairs = (d.repairs and next(d.repairs)) and "buildings of yours are damaged and waiting for repair" or (d.last_repair and d.last_repair.ok and d.last_repair.result) or nil,
     ammo_shortage = d.short and {turrets_low = d.short.turrets_low, why = d.short.why} or nil,
     automation = "Turret ammo is carried by hand by me while idle; walls and turrets are hand-placed.",
@@ -185,6 +187,7 @@ local function beside_vehicle(rec, sub)
     return jobs.kinds.walk.tick(rec, sub.current)
   end)
   if not ok and type(done) == "table" and done.pending then error(done, 0) end
+  if not ok then util.unexpected("walking to the vehicle to equip it", done) end
   sub.beside = not ok or done ~= nil
   return sub.beside
 end

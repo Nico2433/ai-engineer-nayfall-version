@@ -1,6 +1,7 @@
 -- Defense reactions of the engineer under attack: hostile_near, stance, kiting, dropping turrets, the evade job.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local claims = require("scripts.production.claims")
 local build_site = require("scripts.job.build_site")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
@@ -14,11 +15,8 @@ local geometry = require("scripts.core.geometry")
 local route = require("scripts.combat.vehicle_route")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local gunproto = require("scripts.core.gun_proto")
-local TURRET_TYPES = defense_ammo.TURRET_TYPES
-local ammo_count = defense_ammo.ammo_count
 local ammo_for = defense_ammo.ammo_for
 local ammo_inventory = defense_ammo.ammo_inventory
-local owned = defense_ammo.owned
 
 local HIT_TOLD = 600       -- ticks between engineer_attacked events
 local REACT_QUIET = 180    -- no hostile within range this long: it is over
@@ -36,17 +34,20 @@ local function armed(e)
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   return guns[i] and guns[i].valid_for_read and ammo[i] and ammo[i].valid_for_read or false
 end
--- Where it falls back to: its nearest loaded turret within 60 tiles, else home.
-local function refuge(rec)
+-- The nearest turret of ours that can fire (whoever built it) within `within` of the engineer: it and how far.
+local function loaded_turret(rec, within)
   local e = rec.entity
   local best, best_d
-  for _, t in ipairs(owned(rec, TURRET_TYPES)) do
-    if ammo_count(t) > 0 then
-      local d = util.distance(e.position, t.position)
-      if d < 60 and (not best_d or d < best_d) then best, best_d = t.position, d end
-    end
+  for _, t in ipairs(arms.defenders(e.surface, e.force, e.position, within)) do
+    local d = util.distance(e.position, t.position)
+    if d < within and (not best_d or d < best_d) then best, best_d = t, d end
   end
-  if best then return best, "its loaded turrets" end
+  return best, best_d
+end
+-- Where it falls back to: the nearest such turret within 60 tiles, else home.
+local function refuge(rec)
+  local turret = loaded_turret(rec, 60)
+  if turret then return turret.position, "its loaded turrets" end
   return locate.home_or_spawn(rec), "home"
 end
 local RANGED = 4
@@ -76,22 +77,12 @@ local function attackers(hostile)
   for _, en in ipairs(hostile) do if en.type ~= "unit-spawner" then out[#out + 1] = en end end
   return out
 end
+-- A carried turret that can be put down in a fight and has ammo held. None with a minimum range: what is on the engineer is inside it.
 local function carried_turret(e)
   for _, stack in ipairs(e.get_main_inventory().get_contents()) do
     local placed = prototypes.item[stack.name].place_result
-    if placed and placed.type == "ammo-turret" and arms.pick{holder = e, cats = arms.proto_categories(placed)} then return stack.name, placed end
+    if placed and placed.type == "ammo-turret" and (gunproto.attack(placed).min_range or 0) == 0 and arms.pick{holder = e, cats = arms.proto_categories(placed)} then return stack.name, placed end
   end
-end
-local function loaded_turret(rec, within)
-  local e = rec.entity
-  local best, best_d
-  for _, t in ipairs(owned(rec, TURRET_TYPES)) do
-    if ammo_count(t) > 0 then
-      local d = util.distance(e.position, t.position)
-      if d < within and (not best_d or d < best_d) then best, best_d = t, d end
-    end
-  end
-  return best, best_d
 end
 -- What to do about these attackers: "retreating" (unarmed, badly hurt or swamped), "to turrets" (melee enemies faster than it,
 -- and turrets to fight by: standing loaded ones, or ones it carries), "standing" (the same with no turret to be had), else
@@ -102,8 +93,9 @@ local function reaches_me(e, en)
 end
 -- What the selected gun reaches.
 local function gun_reach(e)
-  local gun = e.get_inventory(defines.inventory.character_guns)[e.selected_gun_index or 1]
-  return gun and gun.valid_for_read and gunproto.attack(gun.prototype).range or 15
+  local i = e.selected_gun_index or 1
+  local gun, slot = e.get_inventory(defines.inventory.character_guns)[i], e.get_inventory(defines.inventory.character_ammo)[i]
+  return gun and gun.valid_for_read and arms.range_with(gunproto.attack(gun.prototype), slot.valid_for_read and slot.name or nil) or 15
 end
 local function stance(rec, hostile)
   local e = rec.entity
@@ -230,7 +222,7 @@ local function kite_vector(rec, hostile, fires)
   if not nearest then return nil end
   local i = e.selected_gun_index or 1
   local gun = e.get_inventory(defines.inventory.character_guns)[i]
-  local reach = gun and gun.valid_for_read and gunproto.attack(gun.prototype).range or 14
+  local reach = gun and gun.valid_for_read and gun_reach(e) or 14
   local want = math.max(math.min(reach * 0.85, 24), 6)
   -- A gun that reaches farther than what they spit: stay just past their reach, where nothing lands.
   local theirs = 0
@@ -272,28 +264,38 @@ function M.kite(rec, hostile)
 end
 -- Places up to two of the turrets it carries beside itself, on the enemy's side, each loaded: what a player does from the cursor
 -- (the item is used up, the spot is checked like any placement).
-local function drop_turrets(rec, toward)
+-- `taken_back`: whoever drops them picks them up again when the fight is over.
+local function drop_turrets(rec, toward, taken_back)
   local e = rec.entity
+  -- (Whose ground: one that stays keeps off claimed ground while there is room elsewhere. One taken back may stand on it: seconds matter.)
+  local claimed = not taken_back and claims.claimed_in(rec, geometry.box_around(e.position, 8))
   local placed = 0
   while placed < 2 do
     local item, proto = carried_turret(e)
     if not item then break end
-    local ammo = arms.pick{holder = e, cats = arms.proto_categories(proto), force = e.force, ap = gunproto.attack(proto), turret = proto.name,
-      enemies = function() return threat.enemies(e.surface, e.force, e.position, 60) end}
     local base = toward and math.atan2(toward.y - e.position.y, toward.x - e.position.x) or 0
-    local spot
-    for _, r in ipairs({2.5, 3.5, 4.5}) do
-      for k = 0, 7 do
-        local a = base + (k % 2 == 0 and 1 or -1) * math.ceil(k / 2) * math.pi / 4
-        local p = {x = math.floor(e.position.x + r * math.cos(a) + 0.5), y = math.floor(e.position.y + r * math.sin(a) + 0.5)}
-        if util.can_build(e.surface, e.force, proto.name, p, 0) and burning(hazards_at(e.surface, p, 6), p, 2) == 0 then spot = p break end
+    local function search(avoid)
+      for _, r in ipairs({2.5, 3.5, 4.5}) do
+        for k = 0, 7 do
+          local a = base + (k % 2 == 0 and 1 or -1) * math.ceil(k / 2) * math.pi / 4
+          local p = {x = math.floor(e.position.x + r * math.cos(a) + 0.5), y = math.floor(e.position.y + r * math.sin(a) + 0.5)}
+          if not (avoid and avoid(proto, p)) and util.can_build(e.surface, e.force, proto.name, p, 0) and burning(hazards_at(e.surface, p, 6), p, 2) == 0 then
+            return p
+          end
+        end
       end
-      if spot then break end
     end
+    local spot = search(claimed)
+    local on_claims = false
+    if not spot and claimed then spot = search(); on_claims = spot ~= nil end
     if not spot then break end
+    local ctx = arms.turret_ctx(e.force, proto, {surface = e.surface, at = spot})
+    local ammo
+    if ctx then ctx.holder = e; ammo = arms.pick(ctx) end
     local turret = build_site.place(rec, {name = proto.name, position = spot, force = e.force,
       direction = toward and util.facing(proto, toward.x - spot.x, toward.y - spot.y) or nil}, {item = item})
     if not turret then break end
+    if on_claims then claims.say_taken(rec, proto.name, spot) end
     local inv = ammo_inventory(turret)
     -- (From the pack first, else out of its own gun's slot: a character keeps inserted magazines there.)
     if inv then util.move_from(e, inv, ammo, nil, (ammo_for(e, ammo, turret.name, e.position, 2))) end
@@ -317,10 +319,8 @@ function M.engaged(rec, target)
   if now == "standing" then return end
   rec.defense = d
   if d.kit_on == nil then d.kit_on = true end
-  local aside = jobs.set_aside(rec, "evade")
-  rec.job = {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, aside = aside, stance = now, early = true,
-    describe = target.name .. " in reach: keeping the distance (" .. now .. ")"}
-  engineer.halt(rec)
+  jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = now, early = true,
+    describe = target.name .. " in reach: keeping the distance (" .. now .. ")"})
 end
 engineer.engaged = M.engaged
 jobs.kinds.evade = {

@@ -2,6 +2,8 @@
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local threat = require("scripts.combat.threat")
 local util = require("scripts.core.util")
+local built = require("scripts.core.built")
+local arms = require("scripts.combat.arms")
 local sorted = require("scripts.core.sorted")
 local jobs = require("scripts.job.jobs")
 local route = require("scripts.combat.vehicle_route")
@@ -55,9 +57,7 @@ local function gather(rec, job, lacks)
   for _, w in ipairs(lacks) do wanted[#wanted + 1] = (w[2] - rec.entity.get_item_count(w[1])) .. " " .. w[1] end
   local making = table.concat(wanted, ", ")
   job.gathered, job.made_left, job.kind = (job.gathered or 0) + 1, standing_now, "clear"
-  if rec.job == job then rec.job = nil end -- (it waits for the making, its queued task with it: not replaced)
-  jobs.start(rec, "steps", {steps = steps, describe = "making " .. making .. " for the clear"})
-  rec.job.defense, rec.job.then_job = "arm", job
+  jobs.start(rec, "steps", {steps = steps, defense = "arm", describe = "making " .. making .. " for the clear"}, nil, job)
   return making
 end
 
@@ -81,7 +81,9 @@ function stages.pick(rec, job)
     -- (What keeps it from going for them is often what is left of the round just fought: shot first, then judged again.)
     if lacks and not no and (job.swept or 0) < MAKES and defense.kit.chased(rec) then
       job.swept = (job.swept or 0) + 1
-      job.stage, job.since, job.current, job.hunt_from, job.after_hunt = "hunt", game.tick, nil, rec.entity.position, "pick"
+      -- (No turret is left standing loaded behind it: picked up first, and this is judged again.)
+      if #standing(job) > 0 then next_stage(job, "recover") return end
+      job.stage, job.since, job.current, job.hunt_from, job.after_hunt, job.hunt_seen = "hunt", game.tick, nil, rec.entity.position, "pick", nil
       return
     end
     return finish(job, no and (why .. " - " .. no) or why)
@@ -122,10 +124,10 @@ function stages.guard(rec, job)
     job.survivors = job.survivors or {turrets_put_down = 0}
     if nd < 30 and not job.guard_turrets then
       local had = {}
-      for unit in pairs(rec.built or {}) do had[unit] = true end
-      for _ = 1, 2 do H.drop_turrets(rec, nearest.position) end
+      for unit in pairs(built.here(rec)) do had[unit] = true end
+      for _ = 1, 2 do H.drop_turrets(rec, nearest.position, true) end
       job.guard_turrets = {}
-      for unit, t in pairs(rec.built or {}) do if not had[unit] then job.guard_turrets[#job.guard_turrets + 1] = t end end
+      for unit, t in pairs(built.here(rec)) do if not had[unit] then job.guard_turrets[#job.guard_turrets + 1] = t end end
       table.sort(job.guard_turrets, function(a, b) return a.unit_number < b.unit_number end)
       job.survivors.turrets_put_down = #job.guard_turrets
     end
@@ -278,7 +280,6 @@ function stages.reload(rec, job)
   if not there then return end
   local inv = target.get_inventory(defines.inventory.turret_ammo)
   local put = util.move_from(e, inv, plan.ammo, nil, plan.each - inv.get_item_count())
-  job.loaded = job.loaded + put
   job.reloaded = (job.reloaded or 0) + put
 end
 function stages.recover(rec, job)
@@ -288,13 +289,11 @@ function stages.recover(rec, job)
   if why then return finish(job, why) end
   if not there then return end
   local e, plan = rec.entity, job.plan
-  local left = 0
+  clear_walk.tally(job)
+  job.seen = nil -- (what comes back to the pack with a turret wasn't fired; one that can't be picked up is watched again)
   for _, t in ipairs(standing(job)) do
-    left = left + t.get_inventory(defines.inventory.turret_ammo).get_item_count()
-    if e.mine_entity(t) then job.recovered = job.recovered + 1
-    else left = left - t.get_inventory(defines.inventory.turret_ammo).get_item_count() end
+    if e.mine_entity(t) then job.recovered = job.recovered + 1 end
   end
-  job.ammo_used = job.ammo_used + job.loaded - left
   standing(job) -- (the ones picked up are gone from the list)
   job.lost = job.placed - job.recovered - #job.turrets
   if (job.stalled or 0) >= 2 then return finish(job, "the turrets stopped making headway with " .. plan.ammo) end
@@ -408,7 +407,8 @@ function stages.fight(rec, job)
     end
     if job.close then
       gun = plan.alt
-      range = gunproto.attack(e.get_inventory(defines.inventory.character_guns)[gun].prototype).range
+      local loaded = e.get_inventory(defines.inventory.character_ammo)[gun]
+      range = arms.range_with(gunproto.attack(e.get_inventory(defines.inventory.character_guns)[gun].prototype), loaded.valid_for_read and loaded.name or nil)
     end
   end
   e.selected_gun_index = gun

@@ -552,3 +552,78 @@ fn choosing_a_model_edits_behaviour_and_the_overview_follows() {
     );
     assert_eq!(overview(&fx.opts(), &found).unwrap().humor, 3);
 }
+
+/// Settings with something in every field, one the app doesn't know among them.
+fn everything() -> Config {
+    serde_json::from_value(json!({
+        "provider": "local",
+        "local": {"url": "http://127.0.0.1:9999", "model": "qwen3:4b", "context": 32768, "think": true},
+        "openai": {"url": "https://api.openai.com/v1", "model": "gpt-9", "context": 65536, "think": true},
+        "cliProfiles": [{"name": "codex", "backend": "codex"}],
+        "profileCheats": {"claude-haiku": true},
+        "apiKey": "", "model": "haiku", "effort": "high", "humor": 3,
+        "rcon": {"host": "127.0.0.1", "port": 27015, "password": "pw"},
+        "appId": "app-before",
+        "futureSetting": {"kept": [1, 2]}
+    }))
+    .unwrap()
+}
+
+/// Every setting of `everything` that neither path was asked to change is still in the saved file.
+fn nothing_is_lost(saved: &Value) {
+    for field in ["provider", "apiKey", "model", "effort", "appId"] {
+        let before = serde_json::to_value(everything()).unwrap();
+        if field != "apiKey" {
+            assert_eq!(saved[field], before[field], "{field}: {saved}");
+        }
+    }
+    assert_eq!(saved["futureSetting"], json!({"kept": [1, 2]}), "{saved}");
+    assert_eq!(saved["local"]["url"], "http://127.0.0.1:9999", "{saved}");
+    assert_eq!(saved["local"]["model"], "qwen3:4b", "{saved}");
+    assert_eq!(saved["openai"]["model"], "gpt-9", "{saved}");
+    assert_eq!(saved["cliProfiles"][0]["name"], "codex", "{saved}");
+    assert_eq!(saved["profileCheats"]["claude-haiku"], true, "{saved}");
+    let profiles = saved["profiles"].to_string();
+    assert!(
+        profiles.contains("qwen3:4b") && profiles.contains("gpt-9"),
+        "{saved}"
+    );
+}
+
+#[test]
+fn neither_the_window_nor_the_console_setup_loses_a_setting_it_wasnt_asked_to_change() {
+    let fx = Fx::new("keeps-window");
+    wizard_finish(
+        &fx.opts(),
+        &WizardInput {
+            brain: Brain::Cli {
+                kind: CliKind::Codex,
+                model: None,
+            },
+            host: "127.0.0.1".into(),
+            port: 27015,
+            password: "pw".into(),
+            humor: 3,
+        },
+        Some(&everything()),
+        false,
+    )
+    .unwrap();
+    nothing_is_lost(&fx.disk());
+
+    let fx = Fx::new("keeps-console");
+    // (Enter through every question keeps what was there.)
+    let mut host = Scripted {
+        answers: VecDeque::new(),
+    };
+    run_setup(
+        &mut host,
+        Some(&everything()),
+        &SaveOptions {
+            config: fx.opts(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    nothing_is_lost(&fx.disk());
+}

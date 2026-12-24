@@ -58,7 +58,7 @@ function P.route(rec)
   if not ap_core.on_nauvis(rec) then return "general" end
   local s, e = state(rec), rec.entity
   if s.past_opening then return "general" end
-  local stamp = e.surface.index .. "|" .. M.milestones.research_rev(e.force)
+  local stamp = e.surface.index .. "|" .. M.milestones.research_rev(e.force) -- (no key of the save)
   local opening = s.opening
   if not opening or opening.stamp ~= stamp then
     if not (s.ore_plan or s.lines_work) and past_start(e.force) then
@@ -97,14 +97,13 @@ end
 -- Keep-busy's own goals off Nauvis start at this rate (per minute).
 P.GENERAL_RATE = 5
 
--- A goal of the owner's ledger on this surface making `item` (not cancelled): the active or complete one
+-- A goal of the engineer's on this surface making `item` (not cancelled): the active or complete one
 -- first, the owner's before keep-busy's.
 function P.goal_making(rec, item)
   local best, best_rank
-  local surface = rec.entity.surface.name
-  for _, g in ipairs(goals.list(rec.id)) do
+  for _, g in ipairs(goals.here(rec)) do
     -- (Scale goals (reconcile_science) are extras: never the goal that makes the pack.)
-    if g.item == item and g.surface == surface and g.status ~= "CANCELLED" and not M.is_scale(g) then
+    if g.item == item and g.status ~= "CANCELLED" and not M.is_scale(g) then
       local rank = ((g.status == "ACTIVE" or g.status == "COMPLETE") and 0 or 2) + (g.origin == "PLAYER" and 0 or 1)
       if not best_rank or rank < best_rank then best, best_rank = g, rank end
     end
@@ -120,9 +119,9 @@ end
 
 -- The rate per minute of the goals keep-busy added for `item` on this surface (not cancelled or blocked).
 function P.autonomous_total(rec, item, without_scale)
-  local total, surface = 0, rec.entity.surface.name
-  for _, g in ipairs(goals.list(rec.id)) do
-    if g.item == item and g.surface == surface and g.origin ~= "PLAYER" and g.status ~= "CANCELLED" and g.status ~= "BLOCKED"
+  local total = 0
+  for _, g in ipairs(goals.here(rec)) do
+    if g.item == item and g.origin ~= "PLAYER" and g.status ~= "CANCELLED" and g.status ~= "BLOCKED"
         and not (g.superseded and g.status == "PAUSED")
         and not (without_scale and M.is_scale(g)) then total = total + g.rate end
   end
@@ -131,9 +130,8 @@ end
 
 -- Whether the owner has a goal of their own for `item` here (not cancelled): keep-busy never sizes or adds anything for that item.
 function P.player_goal_for(rec, item)
-  local surface = rec.entity.surface.name
-  for _, g in ipairs(goals.list(rec.id)) do
-    if g.item == item and g.surface == surface and g.origin == "PLAYER" and g.status ~= "CANCELLED" then return true end
+  for _, g in ipairs(goals.here(rec)) do
+    if g.item == item and g.origin == "PLAYER" and g.status ~= "CANCELLED" then return true end
   end
   return false
 end
@@ -155,8 +153,8 @@ function P.reconcile_science(rec, w, tech)
     if base and base.origin ~= "PLAYER" and (base.status == "ACTIVE" or base.status == "COMPLETE") and not M.player_goal_for(rec, pack) then
       -- The scale goals for the pack here: one the owner paused or cancelled (ours are marked `replaced` when we replace them) is final.
       local scales, pending, final, n = {}, nil, false, 0
-      for _, g in ipairs(goals.list(rec.id)) do
-        if M.is_scale(g) and g.item == pack and g.surface == surface then
+      for _, g in ipairs(goals.here(rec)) do
+        if M.is_scale(g) and g.item == pack then
           n = n + 1
           if g.status == "PAUSED" or (g.status == "CANCELLED" and not g.replaced) then final = true end
           if g.status ~= "CANCELLED" then
@@ -211,8 +209,8 @@ function P.carry_out(rec, w, intent)
   elseif intent.kind == "automate" then
     -- (A goal for it the owner or the model cancelled here (keep-busy's own too): never added again. Only the
     -- cancel tool marks that: a goal the planner dropped itself (replanned, blocked and replaced) is not a refusal.)
-    for _, g in ipairs(goals.list(rec.id)) do
-      if g.item == intent.pack and g.surface == rec.entity.surface.name and g.owner_cancelled and g.status == "CANCELLED"
+    for _, g in ipairs(goals.here(rec)) do
+      if g.item == intent.pack and g.owner_cancelled and g.status == "CANCELLED"
           and not M.goal_making(rec, intent.pack) then
         return nil, nil, "you cancelled your goal for " .. intent.pack .. " here; left alone", "CANCELLED"
       end
@@ -321,7 +319,7 @@ end
 function P.held(rec, item)
   local n = rec.entity.get_item_count(item)
   for _, entity in pairs(by_type.of(rec, "container")) do
-    if entity.valid and entity.surface == rec.entity.surface then n = n + entity.get_item_count(item) end
+    if entity.valid then n = n + entity.get_item_count(item) end
   end
   return n
 end
@@ -391,7 +389,7 @@ function P.general(rec, w)
   -- (One goal planned a call: that is the costly part, and a skipped one is kept in storage, so the next call takes the next. Four in
   -- one tick froze the game for seconds after a research finished.)
   do
-    local intent = M.milestones.current(rec, M.search_center(rec), goals.list(rec.id))
+    local intent = M.milestones.current(rec, M.search_center(rec), goals.here(rec))
     if not intent then
       r.tech, r.input, r.progress, r.next_check = nil, nil, nil, nil
       return M.settle(rec, r, "waiting", "looking over what can be done here")
@@ -485,7 +483,7 @@ end
 function P.pursue(rec, w, r, intent, goal_why)
   local e = rec.entity
   r.tech, r.input = intent.tech, intent.pack or intent.target or (intent.needs and table.concat(intent.needs, ", "))
-  r.ordinal = M.milestones.ordinal(goals.list(rec.id), e.surface.name)
+  r.ordinal = M.milestones.ordinal(goals.here(rec), e.surface.name)
   r.next_check = intent.ready_at
   local act, why, give_up, code, ask = M.carry_out(rec, w, intent)
   r.progress = M.progress_of(rec, intent)

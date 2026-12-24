@@ -11,6 +11,7 @@ local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
 local salvage = require("scripts.production.salvage")
 
+local mined_out = require("scripts.production.mined_out")
 local P = {}
 
 function P.init(M, shared)
@@ -108,7 +109,29 @@ function P.init(M, shared)
   -- Whether a goal of engineer `id`'s was planned this tick: the costly part of a decision, so keep-busy leaves the rest for its next one.
   function M.planned_now(id) return ((storage.goals or {})[id] or {}).planned_at == game.tick end
 
-  function M.add(rec, item, rate, origin, recipe, tag)
+  -- Whether `goal` is what an asking for `rate` gets: not when it is blocked or all its drills are dry (cancelled, to
+  -- be planned again: the world may have changed), nor when a player asked (`asked`) and its drills with ore are too
+  -- few (mined_out.again: it stays, and `beside[1]` says what it still gives to the answer of the one planned beside it).
+  local function stands(rec, goal, asked, rate, beside)
+    if goal.succeeded then return false end
+    local again = goal.status == "BLOCKED" or mined_out.again(goal, asked, rate)
+    if again == true then M.cancel(rec.id, goal)
+    elseif again then goal.succeeded, beside[1] = true, again end
+    return not again
+  end
+
+  -- The goal of `book` with `key` that stands, asked for again (the owner's asking makes it theirs).
+  local function standing(rec, book, key, origin, asked, rate, beside)
+    for _, goal in ipairs(book.list) do
+      if goal.key == key and goal.status ~= "CANCELLED" and stands(rec, goal, asked, rate, beside) then
+        if origin == "PLAYER" then M.asked_again(rec.id, goal); goal.origin = "PLAYER" end
+        return goal
+      end
+    end
+  end
+
+  -- (`asked`: a player asked for it just now, not one of the engineer's own needs.)
+  function M.add(rec, item, rate, origin, recipe, tag, asked)
     local e = rec.entity
     rate = rate or DEFAULT_RATE
     -- (`tag`: a stable identity of keep-busy's own extra goals for the same item and rate, so they never collapse into another goal with that rate.)
@@ -130,20 +153,14 @@ function P.init(M, shared)
     for _, goal in ipairs(book.list) do
       if goal.farm and goal.surface == e.surface.name and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED"
           and (goal.item == item or (seed_of and not (recipe or seed_made) and goal.farm.plant == seed_of.name)) then
-        if goal.status == "PAUSED" and origin == "PLAYER" then M.take_up(rec.id, goal) end
+        if origin == "PLAYER" then M.asked_again(rec.id, goal) end
         if origin == "PLAYER" then goal.origin = "PLAYER" end
         return goal, true
       end
     end
-    for _, goal in ipairs(book.list) do
-      -- A blocked goal is planned again: the world may have changed since.
-      if goal.key == key and goal.status == "BLOCKED" then M.cancel(rec.id, goal) end
-      if goal.key == key and goal.status ~= "CANCELLED" then
-        if goal.status == "PAUSED" and origin == "PLAYER" then M.take_up(rec.id, goal) end
-        if origin == "PLAYER" then goal.origin = "PLAYER" end
-        return goal, true
-      end
-    end
+    local beside = {}
+    local had = standing(rec, book, key, origin, asked, rate, beside)
+    if had then return had, true end
     -- Asked for again at another rate (or naming the recipe it already uses) while it's still being worked on: that goal,
     -- never a second one. A blocked one is planned again; keep-busy's own adds are left alone.
     -- (Naming a recipe it doesn't use changes it: planned anew, as long as none of its machines stands.)
@@ -158,9 +175,8 @@ function P.init(M, shared)
             end
           end
           replaced[#replaced + 1] = goal
-        elseif goal.status == "BLOCKED" then M.cancel(rec.id, goal)
-        else
-          if goal.status == "PAUSED" then M.take_up(rec.id, goal) end
+        elseif stands(rec, goal, asked, rate, beside) then
+          M.asked_again(rec.id, goal)
           goal.origin = "PLAYER"
           return goal, true
         end
@@ -417,6 +433,7 @@ function P.init(M, shared)
       goal.reason = table.concat(texts, "; ")
       goal.trace[#goal.trace + 1] = "blocked: " .. goal.reason
     end
+    goal.beside = beside[1]
     book.list[#book.list + 1] = goal
     M.touch(goal, rec.id)
     return goal, false
@@ -428,14 +445,8 @@ function P.init(M, shared)
     local e = rec.entity
     local key = "mall:" .. e.surface.name
     local book = ledger(rec.id)
-    for _, goal in ipairs(book.list) do
-      if goal.key == key and goal.status == "BLOCKED" then M.cancel(rec.id, goal) end
-      if goal.key == key and goal.status ~= "CANCELLED" then
-        if goal.status == "PAUSED" and origin == "PLAYER" then M.take_up(rec.id, goal) end
-        if origin == "PLAYER" then goal.origin = "PLAYER" end
-        return goal, true
-      end
-    end
+    local had = standing(rec, book, key, origin, false, 0, {})
+    if had then return had, true end
     local g = M.game_graph(e.force, e.surface, locate.home(rec))
     if M.outside then M.outside.on_graph(rec, g) end
     local supplied = M.supplied_here(g)

@@ -1,6 +1,7 @@
 -- Clear job: the last stages (drive, combat, leave, hunt), the `clear` job kind, the sizer and the tool.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
+local arms = require("scripts.combat.arms")
 local geometry = require("scripts.core.geometry")
 local marks = require("scripts.crew.marks")
 local enemies = require("scripts.core.enemies")
@@ -53,7 +54,6 @@ local hurt = clear_stages.hurt
 local shoot = clear_stages.shoot
 local HUNT_RADIUS = clear_walk.HUNT_RADIUS
 local HUNT_TICKS = clear_walk.HUNT_TICKS
-local SWEEP_RADIUS = 40 -- as far as defense.kit.chased looks
 local away = clear_walk.away
 local finish = clear_walk.finish
 local loose = clear_walk.loose
@@ -247,11 +247,18 @@ end
 function stages.hunt(rec, job)
   local e = rec.entity
   local from = job.hunt_from
-  -- (`after_hunt`: only what is on the engineer, then back to that stage.)
-  local units = loose(e, from, job.after_hunt and SWEEP_RADIUS or HUNT_RADIUS)
+  -- (Looked for every fifth tick; between, the ones seen that still live. `after_hunt`: a sweep, only what keeps the engineer from
+  -- going for things (as far round it as kit.chased looks), then back to that stage.)
+  local units = {}
+  for _, u in ipairs(game.tick % 5 ~= 0 and job.hunt_seen or {}) do if u.valid then units[#units + 1] = u end end
+  if #units == 0 then
+    if job.after_hunt then units = loose(e, e.position, defense.kit.CHASE_RADIUS) else units = loose(e, from, HUNT_RADIUS) end
+  end
+  job.hunt_seen = units
   if job.after_hunt and #units == 0 then
     cease(e)
-    job.stage, job.after_hunt, job.units_start, job.units_left, job.killed, job.move = job.after_hunt, nil, nil, nil, nil, nil
+    job.stage, job.after_hunt, job.units_start, job.units_left, job.killed, job.move, job.biting, job.hunt_seen =
+      job.after_hunt, nil, nil, nil, nil, nil, nil, nil
     return
   end
   job.units_left = #units
@@ -263,13 +270,16 @@ function stages.hunt(rec, job)
   end
   -- A survivor beside a nest we haven't taken on: evaluate it.
   if game.tick % 60 == 0 and not job.after_hunt then
-    for _, u in ipairs(units) do
-      local near = targets(e, u.position, 40, false)
-      local fresh = {}
-      for _, t in ipairs(near) do
-        local known = false
-        for _, g in ipairs(job.groups) do for _, m in ipairs(g) do if m == t then known = true end end end
-        if not known then fresh[#fresh + 1] = t end
+    -- (One search for all of them: the nests not taken on, each read once; then who is within 40 tiles of one.)
+    local known, strange = {}, {}
+    for _, g in ipairs(job.groups) do for _, m in ipairs(g) do if m.valid then known[m.unit_number] = true end end end
+    for _, t in ipairs(targets(e, from, HUNT_RADIUS + 40, false)) do
+      if not known[t.unit_number] then strange[#strange + 1] = {entity = t, position = t.position, reach = 40 + util.body_radius(t.prototype)} end
+    end
+    for _, u in ipairs(#strange > 0 and units or {}) do
+      local at, fresh = u.position, {}
+      for _, t in ipairs(strange) do
+        if util.distance(at, t.position) <= t.reach then fresh[#fresh + 1] = t.entity end
       end
       if #fresh > 0 then
         local group = groups(fresh, u.position)[1]
@@ -296,23 +306,32 @@ function stages.hunt(rec, job)
   if hurt(rec, job) then return end
   local gun = e.selected_gun_index or 1
   local ap = e.get_inventory(defines.inventory.character_guns)[gun]
-  local range = ap.valid_for_read and gunproto.attack(ap.prototype).range or 15
+  local loaded = e.get_inventory(defines.inventory.character_ammo)[gun]
+  local range = ap.valid_for_read and arms.range_with(gunproto.attack(ap.prototype), loaded.valid_for_read and loaded.name or nil) or 15
   local nearest, nd
   for _, u in ipairs(units) do
     local d = util.distance(e.position, u.position)
     if not nd or d < nd then nearest, nd = u, d end
   end
   if game.tick % 5 == 0 then
-    local close = defense.hostile_near(e, 14)
-    local list = {}
-    for _, u in ipairs(close) do if u.type ~= "unit-spawner" and u.type ~= "turret" then list[#list + 1] = u end end
+    -- (What is shot at is the nearest that roams, whether or not it is one of the hunted: the survivors still on their way to the guns
+    -- are not, and biting they were never fired at.)
+    local list, biting, bd = {}, nil, nil
+    for _, u in ipairs(defense.hostile_near(e, math.max(range, 14))) do
+      if enemies.is_roaming(u.type) then
+        local d = util.distance(e.position, u.position)
+        if d <= 14 then list[#list + 1] = u end
+        if not bd or d < bd then biting, bd = u, d end
+      end
+    end
+    job.biting = biting
     rec.defense = rec.defense or {}
     if #list > 0 then job.move = defense.kite(rec, list)
-    elseif nd > range - 2 then job.move = H.step_toward(e, nearest.position.x - e.position.x, nearest.position.y - e.position.y)
+    elseif nd > range - 2 and not job.holding then job.move = H.step_toward(e, nearest.position.x - e.position.x, nearest.position.y - e.position.y)
     else job.move = nil end
   end
   if job.move then e.walking_state = {walking = true, direction = job.move} else e.walking_state = {walking = false} end
-  shoot(e, nearest, e.position, range)
+  shoot(e, job.biting and job.biting.valid and job.biting or nearest, e.position, range)
 end
 -- While it walks or waits: a roaming enemy coming (outside what the nests there send, which the plan counted) that it would not come
 -- through on foot ends the job at once and the engineer falls back from it (defense.lua), rather than walking on into it. Shelling from among
@@ -322,18 +341,27 @@ local HURT = 0.6
 local function roamer_alarm(rec, job)
   local e = rec.entity
   if e.vehicle then return nil end
-  local near = {}
+  local near, nests = {}, nil
   for _, u in ipairs(roamers(e, e.position, ROAMER_SEEN)) do
-    local theirs = job.first ~= nil and util.distance(job.first, u.position) < 60
-    for _, t in ipairs(job.all or {}) do
-      if t.valid and util.distance(t.position, u.position) < 40 then theirs = true break end
+    if not nests then
+      nests = {}
+      for _, t in ipairs(job.all or {}) do if t.valid then nests[#nests + 1] = t.position end end
+    end
+    local at = u.position
+    local theirs = job.first ~= nil and util.distance(job.first, at) < 60
+    for _, p in ipairs(nests) do
+      if theirs or util.distance(p, at) < 40 then theirs = true break end
     end
     if not theirs then near[#near + 1] = u end
   end
+  job.holding = nil
   if #near == 0 then return nil end
-  if (job.stage == "artillery" or job.stage == "guard") and e.health > e.max_health * HURT
-    and defense.loaded_turrets_near(e, e.position) >= defense.turrets_to_hold(#near) then return nil end
+  local covered = (job.stage == "artillery" or job.stage == "guard" or job.stage == "hunt") and e.health > e.max_health * HURT
+    and defense.loaded_turrets_near(e, e.position) >= defense.turrets_to_hold(#near)
+  if covered and job.stage ~= "hunt" then return nil end
   local why = outmatched(rec, near)
+  -- (Hunting from among the turrets: they aren't walked away from toward more than it can meet on foot.)
+  if covered then job.holding = why and true or nil return nil end
   if why then return describe_units(near) .. " coming at " .. serpent.line(util.pos(near[1].position)) .. ", which I can't meet on foot (" .. why .. ")" end
 end
 -- A job in which nothing has fallen for this long is over, whatever it is doing (a fight that makes no progress, a walk that never
@@ -365,13 +393,14 @@ jobs.kinds.clear = {
     local done, result = stalled(rec, job)
     if done then return result end
     -- (With spidertrons sent ahead the engineer is not on its way there.)
-    if game.tick % 20 == 0 and job.stage ~= "hunt" and not job.fleet then
+    if game.tick % 20 == 0 and not job.fleet then
       local why = roamer_alarm(rec, job)
       if why then
         rec.fall_back = {tick = game.tick, why = why}
         return finish(job, "falling back: " .. why, rec)
       end
     end
+    if job.turrets then clear_walk.tally(job) end
     return stages[job.stage](rec, job)
   end,
 }
@@ -486,7 +515,7 @@ function M.adopt(rec, job, t)
   local group = groups(fresh, e.position)[1]
   local ok, plan, why = pcall(choose, rec, job, group)
   if not ok then util.unexpected("clear plan", plan) end
-  if not (ok and plan) then job.blocker_why = ok and why or tostring(plan) return false end
+  if not (ok and plan) then job.blocker_why = ok and why or util.words(plan) return false end
   table.insert(job.groups, 1, group)
   for _, m in ipairs(group) do job.all[#job.all + 1] = m end
   local spawners = counts(group)

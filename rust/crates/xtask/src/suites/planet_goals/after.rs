@@ -343,12 +343,12 @@ async fn fluid_upkeep(world: &World<'_>) -> R<String> {
     world
         .lua(&on(r#"local c = s.find_entities_filtered{name = "wooden-chest", position = F.chest, radius = 0.6}[1] c.get_inventory(defines.inventory.chest).set_bar() rcon.print(1)"#))
         .await?;
-    // A pipe the owner mined (control.lua's mined handler: goals.part_removed, called here as a player's mining would) isn't put
+    // A pipe the owner mined (control.lua's mined handler: parts.taken, called here as a player's mining would) isn't put
     // back: said once, the line down until it's back.
     let removed = world
         .lua(&on(concat!(
             r#"local p = F.pipes[#F.pipes] local x = s.find_entities_filtered{name = "pipe", position = p, radius = 0.6}[1] "#,
-            r#"mod('goals').part_removed(x) x.destroy() rcon.print(serpent.line(p))"#,
+            r#"mod('parts').taken(x.unit_number) x.destroy() rcon.print(serpent.line(p))"#,
         )))
         .await?;
     let owner = Regex::new("^OWNER_REMOVED: the owner removed the pipe at .*; the line is down until it's back or the goal is cancelled")
@@ -726,14 +726,14 @@ async fn peat_drill_and_science_rate(world: &World<'_>) -> R<String> {
     // From one lab whatever the run reached: the others and the inserters feeding labs are taken away, so the growth below starts
     // from one lab.
     world
-        .lua(&on(concat!(
+        .lua(&(modlua("") + &on(concat!(
             r#"local s=game.surfaces[@S@] for _,i in pairs(s.find_entities_filtered{type="inserter",force="player"}) do local p,d=i.pickup_target,i.drop_target "#,
             r#"if (p and p.type=="lab") or (d and d.type=="lab") then i.destroy() end end "#,
             r#"local labs=s.find_entities_filtered{type="lab",force="player"} for k=2,#labs do labs[k].destroy() end "#,
             // (And the scale goals the earlier labs asked for: the ledger is the one-lab ledger, only the goals sized for the
             // first lab left.)
             r#"local list=storage.goals[0].list for k=#list,1,-1 do if list[k].tag and list[k].tag:find("^scale") then table.remove(list,k) end end rcon.print(#labs)"#,
-        )))
+        ))))
         .await?;
     one = read().await?;
     check_eq!(CASE, num(&one["labs"]), 1.0, "set up from one lab");

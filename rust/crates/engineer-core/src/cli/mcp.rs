@@ -232,8 +232,10 @@ impl McpServer {
         loop {
             tokio::select! {
                 accepted = self.listener.accept(), if connections.len() < self.max_connections => {
-                    if let Ok((stream, _)) = accepted {
-                        connections.push(self.connection(stream, tools));
+                    match accepted {
+                        Ok((stream, _)) => connections.push(self.connection(stream, tools)),
+                        // (Out of file handles, say: asked again at once it would only spin.)
+                        Err(_) => tokio::time::sleep(std::time::Duration::from_millis(100)).await,
                     }
                 }
                 Some(()) = connections.next(), if !connections.is_empty() => {}

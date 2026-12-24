@@ -1,6 +1,7 @@
 -- Kit stock: targets that grow with research, the kit chests, stowing and swapping, the fetch plan, summary and the tick.
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
 local util = require("scripts.core.util")
+local gone = require("scripts.core.gone")
 local crafts = require("scripts.job.crafts")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
@@ -434,11 +435,12 @@ local function restock_from_chests(rec, e, k)
   jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "kit", describe = "restocking my kit from my chests"})
   return true
 end
--- Whether enemies are on the engineer (roaming units within 40 tiles; a quiet nest or worm doesn't count): a fetch or a restock toward the
+-- Whether enemies are on the engineer (roaming units within CHASE_RADIUS; a quiet nest or worm doesn't count): a fetch or a restock toward the
 -- chests then leads them to the chests, so none starts. The one test the arm/kit fetch and the vehicle lane's top-ups share.
+M.CHASE_RADIUS = 40
 function M.chased(rec)
   local e = rec.entity
-  return e and e.valid and enemies.any_near(e.surface, e.force, e.position, 40, enemies.ROAMING_TYPES) or false
+  return e and e.valid and enemies.any_near(e.surface, e.force, e.position, M.CHASE_RADIUS, enemies.ROAMING_TYPES) or false
 end
 
 -- Items the owner's standing orders name (any order text with the item's name in it): gear kept whatever the loadout says.
@@ -662,6 +664,24 @@ function M.step_all()
     if d and d.kit_run and d.kit_run.tick < game.tick then
       step(storage.engineers[id])
       return
+    end
+  end
+end
+-- After a change of mods: the pass under way and what the last one lacked are made again, and what was taken or put away of things that
+-- are gone is forgotten.
+function M.forget_missing()
+  for _, id in ipairs(util.engineer_order()) do
+    local d = storage.engineers[id].defense
+    if d then
+      d.kit_run, d.kit_idle = nil, nil
+      gone.drop_keys(d.taken)
+      local swapped = d.swapped
+      if swapped then
+        gone.drop_keys(swapped.items)
+        for i = #(swapped.from or {}), 1, -1 do
+          if gone.is(swapped.from[i].item) then table.remove(swapped.from, i) end
+        end
+      end
     end
   end
 end

@@ -22,10 +22,13 @@ local memory = require("scripts.crew.memory")
 local replace = require("scripts.auto.replace")
 local keep_fed = require("scripts.auto.autopilot_keep")
 local ship = require("scripts.crew.ship")
+local roster = require("scripts.crew.roster")
 local pins = require("scripts.crew.pins")
 local warm = require("scripts.knowledge.warm")
 local travel_ride = require("scripts.job.travel_ride")
 local block_build = require("scripts.production.block_build")
+
+local parts = require("scripts.production.parts")
 
 local M = {}
 
@@ -53,12 +56,14 @@ local function respawn()
   ship.sweep() -- (a trip with nobody running it; a platform deleted with the engineer aboard, before it respawns)
   pins.sweep() -- (players' pins on an engineer, after a trip or a death)
   engineer.respawn_dead(game.get_player)
+  roster.sweep()
   deaths.tick()
 end
 M.SLOTS = {
   {period = 30, offset = 0, run = keep_busy},
   {period = 90, offset = 10, run = function() memory.tick() replace.tick() keep_fed.tick(replace.busy) end},
   {period = 120, offset = 20, run = respawn},
+  {period = 60, offset = 15, run = parts.tick},
   {period = defense.UPKEEP_TICKS, offset = 5, run = upkeep},
 }
 

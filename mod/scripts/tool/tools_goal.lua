@@ -51,8 +51,8 @@ tools.goal = function(rec, args)
     local goal, existing, not_hung
     -- (A pack whose goal here is COMPLETE already: asking again is more of it, not the next pack.)
     local done_before
-    for _, g in ipairs(goals.list(rec.id)) do
-      if g.item == args.item and g.status == "COMPLETE" and g.surface == rec.entity.surface.name then done_before = g.id end
+    for _, g in ipairs(goals.here(rec)) do
+      if g.item == args.item and g.status == "COMPLETE" then done_before = g.id end
     end
     if args.item == "mall" then goal, existing = goals.add_mall(rec, "PLAYER")
     else
@@ -65,7 +65,7 @@ tools.goal = function(rec, args)
       else
         -- (Hung from a bus when one stands at the place named, or under the asker's ping.)
         if not args.recipe then goal, existing, not_hung = block_goal.try(rec, args.item, at, rate) end
-        if not goal then goal, existing = goals.add(rec, args.item, rate, "PLAYER", args.recipe) end
+        if not goal then goal, existing = goals.add(rec, args.item, rate, "PLAYER", args.recipe, nil, true) end
       end
       if at and not goal.farm and not goal.hung then goal.site = at end
     end
@@ -121,8 +121,10 @@ tools.goal = function(rec, args)
   if action == "pause" and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
     goals.pause(goal)
   elseif action == "resume" and (goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER") then
-    -- (PAUSED_BY_OWNER, an outpost whose part the owner took away: only an explicit resume puts it back.)
-    goals.take_up(rec.id, goal)
+    -- (PAUSED_BY_OWNER, a goal a part was taken out of: only an explicit resume, or asking again, puts it back.)
+    goals.asked_again(rec.id, goal)
+  elseif action == "resume" and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and goals.parts_removed(goal) > 0 then
+    goals.asked_again(rec.id, goal)
   elseif action == "resume" and goal.status == "BLOCKED" and goal.hung then
     -- (Before the next: a block's own error is EXECUTOR_ERROR too, and marking its goal alone left the block where it was.)
     if block_build.resume(goal) then goals.take_up(rec.id, goal) end
@@ -163,7 +165,7 @@ tools.mine_patch = function(rec, args)
   if args.per_second then rate_s = args.per_second
   elseif args.per_minute then rate_s = args.per_minute / 60
   elseif not (args.drills or args.whole) then rate_s = 1 end
-  local goal, existing = outpost.add(rec, {resource = args.resource, rate_s = rate_s, drills = args.drills,
+  local goal, existing = outpost.add(rec, {resource = args.resource, rate_s = rate_s, drills = args.drills, asked = true,
     whole = args.whole == true or nil, x = args.x and number_arg(args, "x") or nil, y = args.y and number_arg(args, "y") or nil})
   goals.evaluate(rec, goal)
   local d = goals.describe(goal)

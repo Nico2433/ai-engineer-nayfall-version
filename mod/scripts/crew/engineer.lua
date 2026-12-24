@@ -2,8 +2,6 @@
 require("scripts.core.util")
 require("scripts.core.where")
 require("scripts.core.enemies")
-require("scripts.combat.threat")
-require("scripts.job.triggers")
 require("scripts.ui.gui")
 require("scripts.knowledge.plan")
 require("scripts.knowledge.reach")
@@ -22,8 +20,6 @@ M.owned = body.owned
 M.id_of = body.id_of
 M.first_of = body.first_of
 M.owner_of = body.owner_of
-M.may_use = body.may_use
-M.talk_target = body.talk_target
 M.selected = body.selected
 M.ids = body.ids
 M.require = body.require
@@ -39,7 +35,6 @@ M.respawn = body.respawn
 M.respawn_dead = body.respawn_dead
 M.halt = body.halt
 M.leave_vehicle = body.leave_vehicle
-M.kit = kit.kit
 M.give_kit = kit.give_kit
 M.vehicle_range = reflex.vehicle_range
 M.defend = reflex.defend

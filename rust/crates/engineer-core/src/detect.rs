@@ -45,34 +45,35 @@ pub struct Detection {
     pub transient: Vec<String>,
 }
 
-/// The longest model list taken from one provider.
-pub const MAX_PER_PROVIDER: usize = 60;
-
 /// What Claude Code's `--model` accepts as an alias.
 pub const CLAUDE_CODE_MODELS: [&str; 3] = [MODEL_KEYS[0], MODEL_KEYS[2], MODEL_KEYS[1]];
 
-/// The address a server's model list is asked at: `<base>/v1/models` (a base that already ends in /v1 isn't doubled).
-pub fn models_url(url: &str) -> String {
+/// The base of an OpenAI-compatible server's API: the address, with `/v1` added when it names no path of its own.
+pub fn api_base(url: &str) -> String {
     let base = trim_url(url);
-    if base.ends_with("/v1") {
-        format!("{base}/models")
+    if url::Url::parse(&base).is_ok_and(|u| u.has_host() && u.path() == "/") {
+        format!("{base}/v1")
     } else {
-        format!("{base}/v1/models")
+        base
     }
 }
 
-fn dedup_cut(ids: impl Iterator<Item = String>) -> Vec<String> {
+/// The address a server's model list is asked at.
+pub fn models_url(url: &str) -> String {
+    format!("{}/models", api_base(url))
+}
+
+fn dedup(ids: impl Iterator<Item = String>) -> Vec<String> {
     let mut out: Vec<String> = vec![];
     for id in ids {
         if !out.contains(&id) {
             out.push(id);
         }
     }
-    out.truncate(MAX_PER_PROVIDER);
     out
 }
 
-/// The ids in a `/v1/models` answer, in its order, de-duplicated and cut. Anything else is no list.
+/// The ids in a `/v1/models` answer, in its order, de-duplicated. Anything else is no list.
 pub fn parse_model_list(body: &Value) -> Vec<String> {
     parse_model_list_checked(body).unwrap_or_default()
 }
@@ -90,7 +91,7 @@ pub fn parse_model_list_checked(body: &Value) -> Option<Vec<String>> {
 }
 
 fn model_ids<'a>(rows: impl Iterator<Item = &'a Value>) -> Vec<String> {
-    dedup_cut(
+    dedup(
         rows.filter_map(|m| m.get("id").and_then(Value::as_str))
             .filter(|id| !id.trim().is_empty() && id.encode_utf16().count() <= 200)
             .map(String::from),
@@ -131,7 +132,7 @@ pub fn parse_codex_models(text: &str) -> Vec<String> {
             .collect()
     };
     let picked = slugs(true);
-    dedup_cut(
+    dedup(
         if picked.is_empty() {
             slugs(false)
         } else {
@@ -240,7 +241,7 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
                     found.transient.push(format!("cli {}", kind.as_str()));
                 }
                 let text = listed.unwrap_or_default();
-                let mut ids: Vec<String> = crate::opencode_model::parse_models(&text);
+                let ids: Vec<String> = crate::opencode_model::parse_models(&text);
                 // Text that holds no model at all is an empty list only when it is empty; a message in its place is a failure.
                 if ids.is_empty()
                     && !text.trim().is_empty()
@@ -248,7 +249,6 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
                 {
                     found.transient.push(format!("cli {}", kind.as_str()));
                 }
-                ids.truncate(MAX_PER_PROVIDER);
                 ids
             }
         };

@@ -65,11 +65,20 @@ function M.followed(rec, e)
   return p ~= nil and util.may_use(rec, p)
 end
 
--- The orders of guests that count now (the cheats are refused while one stands), each {id, by}.
+-- A removed player's orders stay hidden: whoever gets their index next hasn't given them.
+function M.forget_player(index)
+  for _, rec in pairs(storage.engineers) do
+    for _, e in ipairs(peek(rec) and rec.memory.entries or {}) do
+      if e.by_index == index then e.by_index = nil end
+    end
+  end
+end
+
+-- The orders and notes of guests that count now (the cheats are refused while one stands), each {id, kind, by}.
 function M.guest_orders(rec)
   local out = {}
   for _, e in ipairs(peek(rec) and rec.memory.entries or {}) do
-    if e.kind == "order" and e.by and M.followed(rec, e) then out[#out + 1] = {id = e.id, by = e.by, text = e.text} end
+    if e.by and M.followed(rec, e) then out[#out + 1] = {id = e.id, kind = e.kind, by = e.by} end
   end
   return out
 end
@@ -96,7 +105,14 @@ local function add_entry(rec, kind, text, key, by)
   local n, oldest, from_guests = 0, nil, 0
   for i, e in ipairs(m.entries) do
     if e.kind == kind then
-      if e.text == text then return e end
+      if e.text == text then
+        -- (Repeated by the owner, a guest's becomes the owner's: it stays when the guest may not talk to it any more.)
+        if e.by and not by then
+          e.by, e.by_index = nil, nil
+          changed(rec)
+        end
+        return e
+      end
       n, oldest = n + 1, oldest or i
       if e.by then from_guests = from_guests + 1 end
     end
@@ -234,6 +250,22 @@ local function check_place(rec, p)
   p.gone = why
   if why then gui.log(rec.id, rec.name or "Engineer", "The place \"" .. p.name .. "\" is no longer valid: " .. why .. ".") end
   return true
+end
+
+-- After a change of mods: a place at an ore the game no longer has stays, without its link (nothing to look for), and says so.
+function M.forget_missing()
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local m = peek(rec)
+    for _, p in ipairs(m and m.places or {}) do
+      local ore = p.link and p.link.ore
+      if ore and not prototypes.entity[ore] then
+        p.link, p.gone = nil, "there is no " .. ore .. " in this game any more"
+        gui.log(id, rec.name or "Engineer", "The place \"" .. p.name .. "\" is no longer valid: " .. p.gone .. ".")
+        changed(rec)
+      end
+    end
+  end
 end
 
 -- Upkeep, a little at a time (control.lua): one engineer a call, a few of its places.
@@ -434,7 +466,7 @@ function M.resolve_place(rec, name)
   return {x = found.x, y = found.y}
 end
 
--- An order of the owner's or a note of the engineer's. A note about `subject` (or the spot its text names)
+-- An order or a note (`by`: the guest who asked, nil for the owner and the engineer itself). A note about `subject` (or the spot its text names)
 -- replaces the earlier one about it.
 -- `keep` {what = "labs" | "fuel" | "both", x, y, r}: a standing order to keep the machines round the point fed (auto/autopilot_keep.lua).
 function M.add(rec, kind, text, subject, replace, by, keep)
