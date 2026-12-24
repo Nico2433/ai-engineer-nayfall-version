@@ -85,14 +85,14 @@ pub(in super::super::super) async fn advanced_oil(cx: &Cx<'_>) -> R<String> {
     );
     // (Right after the line completes, only the start-up's own words are allowed: a machine still filling its fluid. Over the
     // five minutes below, starvation is counted.)
-    // (OUTPUT_FULL only as the last stage's: the plant waiting on its output inserter; a refinery or cracker with a full output
-    // is the chain out of balance.)
+    // (A full output is no fault by itself, the plant's on its inserter or a stage's while the next takes less than it makes:
+    // whether the chain is in balance is the five minutes' to say, below.)
     check!(
         &cx.id,
         !truthy(&st["structural"])
             && (st["code"] == "none"
                 || st["code"] == "FLUID_STARVED"
-                || (st["code"] == "OUTPUT_FULL" && truthy(&st["dfinal"]))),
+                || st["code"] == "OUTPUT_FULL"),
         "the whole graph is whole and its nets reach their ports ({}: {})",
         d(&st["code"]),
         d(&st["why"])
@@ -158,13 +158,35 @@ pub(in super::super::super) async fn advanced_oil(cx: &Cx<'_>) -> R<String> {
         tokio::time::sleep(Duration::from_millis(1500)).await;
         cx.speed(1).await
     };
+    // A pipe laid while a sweep is under way, beside a part it has passed, is seen by the next sweep: the one that missed it
+    // isn't the last word.
+    let idx = slot_of(true).await?;
+    let swept = cx
+        .json(&tpl(
+            &[l::ADVANCED_OIL_14, l::ADVANCED_OIL_14_SWEPT].concat(),
+            &[("idx", &idx)],
+        ))
+        .await?;
+    check!(
+        &cx.id,
+        truthy(&swept["made"])
+            && swept["under_way"] != "EDGE_SHARED"
+            && swept["after"] == "EDGE_SHARED",
+        "the sweep under way misses the pipe, the next one names it: {swept}"
+    );
     for join in [false, true] {
         let what = if join { "merge" } else { "pumped net" };
         let idx = slot_of(join).await?;
         check!(&cx.id, idx > 4.0, "a {what} slot exists ({idx})");
-        cx.lua(&tpl(l::ADVANCED_OIL_14, &[("idx", &idx)])).await?;
-        settle().await?;
-        let probe = cx.json(l::ADVANCED_OIL_17).await?;
+        // (Laid with a sweep under way: what is asked for is a fresh answer, not the end of that one.)
+        let laid = [l::ADVANCED_OIL_14, l::ADVANCED_OIL_14_LAID].concat();
+        cx.lua(&tpl(&laid, &[("idx", &idx)])).await?;
+        let probe = cx
+            .wait("a fresh answer about the line", 120.0, 200, async || {
+                let v = cx.json(l::ADVANCED_OIL_17).await?;
+                Ok((!truthy(&v["pending"])).then_some(v))
+            })
+            .await?;
         println!(
             "  a pipe beside the {what}: {}",
             cut(&probe.to_string(), 300)
