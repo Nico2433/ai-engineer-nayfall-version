@@ -39,6 +39,9 @@ local walk = clear_walk.walk
 -- again after; MAKES times a job at most, so it ends, and never with enemies on it (as `arm`: no trip with them behind). Returns what is being made; or nil, and why it can't be where that was tried.
 local MAKES = 3
 local function gather(rec, job, lacks)
+  -- (The MAKES, and the sweeps, are of those that brought nothing: a nest or worm down since the last make, and they count anew.)
+  local standing_now = #alive(job.all or {})
+  if job.made_left and standing_now < job.made_left then job.gathered, job.swept, job.made_left = nil, nil, nil end
   if not lacks or (job.gathered or 0) >= MAKES or rec.starter or rec.held_order or not jobs.plan_gather
     or defense.kit.chased(rec) then return nil end
   local steps, raw, scanning = jobs.plan_gather(rec, lacks)
@@ -51,7 +54,7 @@ local function gather(rec, job, lacks)
   local wanted = {}
   for _, w in ipairs(lacks) do wanted[#wanted + 1] = (w[2] - rec.entity.get_item_count(w[1])) .. " " .. w[1] end
   local making = table.concat(wanted, ", ")
-  job.gathered, job.kind = (job.gathered or 0) + 1, "clear"
+  job.gathered, job.made_left, job.kind = (job.gathered or 0) + 1, standing_now, "clear"
   if rec.job == job then rec.job = nil end -- (it waits for the making, its queued task with it: not replaced)
   jobs.start(rec, "steps", {steps = steps, describe = "making " .. making .. " for the clear"})
   rec.job.defense, rec.job.then_job = "arm", job

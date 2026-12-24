@@ -133,7 +133,22 @@ pub(super) async fn clear(server: &Server) -> R<()> {
              s.create_entity{{name='small-biter',position={{e.position.x-30,e.position.y}},force='enemy'}}.disabled_by_script=true end end) rcon.print(1)"
         ))
         .await?;
-    let answered = run_at(server, &mut feed, json!({"x": 60, "y": 0})).await?;
+    // (And the job has made things three times already: rounds that brought something down don't count against it.)
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    tool(&feed, "clear", json!({"x": 60, "y": 0})).await?;
+    server
+        .mod_lua("storage.engineers[0].job.then_job.gathered=3 rcon.print(1)")
+        .await?;
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    feed.until(server, "the clear job", 400.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    let answered = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
     server
         .lua("script.on_nth_tick(1,nil) rcon.print(1)")
         .await?;
