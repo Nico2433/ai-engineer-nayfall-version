@@ -530,13 +530,13 @@ pub async fn run_until_fatal(
             }
             Err(Ended::Lost(e)) => {
                 let again = no_mod;
-                no_mod = e.contains(engineer_core::game::NO_MOD);
+                no_mod = engineer_core::game::is_no_mod(&e);
                 if no_mod && !again {
                     log(&format!("Connected, but {e}."));
                 } else if !no_mod {
                     log(&format!("Lost the game connection: {e}"));
                 }
-                emit(Event::Disconnected(e));
+                emit(Event::Disconnected { why: e, no_mod });
                 let pause = tokio::time::sleep(Duration::from_secs(if no_mod { 5 } else { 2 }));
                 tokio::select! { () = pause => {} () = shell.stop_asked.cancelled() => {} }
             }

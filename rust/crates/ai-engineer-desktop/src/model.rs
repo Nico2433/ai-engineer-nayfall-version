@@ -87,6 +87,8 @@ pub enum GameLink {
 pub struct Banner {
     pub time: String,
     pub text: String,
+    /// It says the game has no mod: it stays while the app connects again and again, until a game has one.
+    pub no_mod: bool,
 }
 
 /// One answer to something the owner did.
@@ -195,13 +197,6 @@ impl std::fmt::Debug for FactorioFound {
     }
 }
 
-/// The start of the banner for a game that has no mod.
-const NO_MOD_BANNER: &str = "Connected to Factorio, but ";
-
-fn is_no_mod_banner(b: &Banner) -> bool {
-    b.text.starts_with(NO_MOD_BANNER)
-}
-
 pub const ACTIVITY_SHOWN: usize = 5;
 const ACTIVITY_KEPT: usize = 50;
 
@@ -256,6 +251,7 @@ impl ViewState {
                     self.error = Some(Banner {
                         time: now.into(),
                         text: rest.trim().to_string(),
+                        no_mod: false,
                     });
                 }
             }
@@ -276,32 +272,33 @@ impl ViewState {
                     port: *port,
                 };
                 // (A game without the mod is connected to again every few seconds: its banner stays until the app is paired.)
-                if !self.error.as_ref().is_some_and(is_no_mod_banner) {
+                if !self.error.as_ref().is_some_and(|b| b.no_mod) {
                     self.error = None;
                 }
             }
-            Event::Disconnected(why) => {
+            Event::Disconnected { why, no_mod } => {
                 self.game = GameLink::Waiting;
                 self.nobody();
                 self.error = Some(Banner {
                     time: now.into(),
-                    text: if why.contains(engineer_core::game::NO_MOD) {
-                        format!("{NO_MOD_BANNER}{why}.")
+                    text: if *no_mod {
+                        format!("Connected to Factorio, but {why}.")
                     } else {
                         format!("Lost the game connection: {why}. Trying again.")
                     },
+                    no_mod: *no_mod,
                 });
             }
             Event::PairingCode(code) => {
                 // (A code is only given by a game that has the mod.)
-                if self.error.as_ref().is_some_and(is_no_mod_banner) {
+                if self.error.as_ref().is_some_and(|b| b.no_mod) {
                     self.error = None;
                 }
                 self.pairing_code = Some(code.clone());
             }
             Event::Unpaired => self.nobody(),
             Event::Paired { owner, .. } => {
-                if self.error.as_ref().is_some_and(is_no_mod_banner) {
+                if self.error.as_ref().is_some_and(|b| b.no_mod) {
                     self.error = None;
                 }
                 self.paired = Some(owner.clone());
@@ -314,6 +311,7 @@ impl ViewState {
                 self.error = Some(Banner {
                     time: now.into(),
                     text: why.clone(),
+                    no_mod: false,
                 });
                 self.stopped();
             }
@@ -343,7 +341,8 @@ impl ViewState {
         self.error = Some(Banner {
             time: "now".into(),
             text: "The app had an internal error and does nothing more: quit it and start it again. The log has the details.".into(),
-        });
+ no_mod: false,
+});
     }
 
     /// The sentence under the state: the next thing to do, in words.

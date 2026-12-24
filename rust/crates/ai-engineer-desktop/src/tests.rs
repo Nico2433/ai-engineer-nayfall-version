@@ -98,7 +98,11 @@ fn the_banner_about_a_game_without_the_mod_stays_through_the_retries_and_goes_wh
         host: "127.0.0.1".into(),
         port: 27015,
     };
-    let no_mod = Event::Disconnected(format!("{} here", engineer_core::game::NO_MOD));
+    // (Told by what it is, whatever its words are.)
+    let no_mod = Event::Disconnected {
+        why: "no mod here".into(),
+        no_mod: true,
+    };
     // The app connects, finds no mod, and does it again every few seconds: the banner never flickers off.
     for _ in 0..3 {
         v.apply(&connected, "10:00");
@@ -115,7 +119,13 @@ fn the_banner_about_a_game_without_the_mod_stays_through_the_retries_and_goes_wh
         );
     }
     // Another kind of error is still cleared by a connection, and a pairing clears the banner.
-    v.apply(&Event::Disconnected("the socket closed".into()), "10:01");
+    v.apply(
+        &Event::Disconnected {
+            why: "the socket closed".into(),
+            no_mod: false,
+        },
+        "10:01",
+    );
     v.apply(&connected, "10:01");
     assert!(v.error.is_none());
     v.apply(&no_mod, "10:02");
@@ -204,7 +214,13 @@ fn events_move_the_state_and_the_status_says_what_to_do_next() {
         "10:02",
     );
     // A lost connection says so, un-pairs and waits; a fatal one stops the run with its reason.
-    v.apply(&Event::Disconnected("broken pipe".into()), "10:03");
+    v.apply(
+        &Event::Disconnected {
+            why: "broken pipe".into(),
+            no_mod: false,
+        },
+        "10:03",
+    );
     assert!(
         v.error.as_ref().unwrap().text.contains("broken pipe")
             && v.paired.is_none()
@@ -548,7 +564,13 @@ fn several_engineers_show_their_own_state_and_their_labelled_lines_are_read_like
         Some("the model server didn't answer")
     );
     // A lost connection ends the list.
-    v.apply(&Event::Disconnected("gone".into()), "t");
+    v.apply(
+        &Event::Disconnected {
+            why: "gone".into(),
+            no_mod: false,
+        },
+        "t",
+    );
     assert!(v.engineers.is_empty());
 }
 
