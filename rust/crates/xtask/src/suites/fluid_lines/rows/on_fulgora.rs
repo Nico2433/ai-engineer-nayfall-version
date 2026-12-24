@@ -93,6 +93,11 @@ pub(in super::super::super) async fn fulgora_repair(cx: &Cx<'_>) -> R<String> {
             truthy(&after["back"]),
             "put back once the foreign pipe is gone"
         );
+    } else {
+        crate::case::skip(
+            "fluid-lines/fulgora-repair: a pipe beside another network's",
+            "no tile for it here",
+        );
     }
     // (d) The check made right before the entity is created: the engineer's own decisions held off, a place job for the pair's
     // missing end queued (it passed the check then), a foreign endpoint added in the lane before the job runs: not built.
