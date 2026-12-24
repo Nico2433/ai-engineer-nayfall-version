@@ -17,6 +17,11 @@ pub(super) async fn cases(s: &Session, only: Option<&str>) -> R<()> {
         s.server(at(), async |server: &Server| bare(server).await)
             .await?;
     }
+    if wanted("no wood here") {
+        println!("no wood here");
+        s.server(at(), async |server: &Server| no_wood(server).await)
+            .await?;
+    }
     for (name, all, turns) in [
         ("tapped by hand", true, false),
         ("half tapped by hand", false, false),
@@ -30,6 +35,39 @@ pub(super) async fn cases(s: &Session, only: Option<&str>) -> R<()> {
             .await?;
         }
     }
+    Ok(())
+}
+
+/// Nothing here gives the wood of the block's chest: said when the building starts, not after it.
+async fn no_wood(server: &Server) -> R<()> {
+    let case = &CASES[0];
+    server.lua("rcon.print(1)").await?;
+    modj(server, &world(case)).await?;
+    server
+        .game(APP)
+        .test_spawn(Some((-4.0, 24.0)), None, None)
+        .await?;
+    modj(
+        server,
+        "storage.who = mod('util').engineer_order()[1] rcon.print('{}')",
+    )
+    .await?;
+    modj(server, ITEMS).await?;
+    modj(server, "storage.engineers[storage.who].entity.remove_item{name = 'wooden-chest', count = 100} for _, t in ipairs(game.surfaces[1].find_entities_filtered{type = 'tree'}) do t.destroy() end game.speed = 30 rcon.print('{}')").await?;
+    later(server, 3600).await?;
+    let (x, y) = mark(case);
+    let added = goal(server, json!({"item": case.goal, "x": x, "y": y})).await?;
+    remember(server, &added["id"]).await?;
+    wait(server, "the building begun", |s| {
+        s["phase"] == json!("ghosts") || s["phase"] == json!("build")
+    })
+    .await?;
+    let said = goal(server, json!({"action": "status", "id": added["id"]})).await?;
+    check!(
+        T,
+        said.to_string().contains("nothing here gives me") && said.to_string().contains("wood"),
+        "what can't be had is said as the building starts: {said}"
+    );
     Ok(())
 }
 

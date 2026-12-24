@@ -23,6 +23,7 @@ local tasks = require("scripts.job.tasks")
 local rates = require("scripts.production.block_rates")
 local block_parts = require("scripts.production.block_parts")
 local block_taps = require("scripts.production.block_taps")
+local jobs = require("scripts.job.jobs")
 
 local M = {}
 local item_of = block_parts.item_of
@@ -485,7 +486,12 @@ function phases.site(b, rec)
   end
   b.todo, b.bill, b.to_craft, b.ghosts, b.made = todo, bill, craft, {}, 0
   b.phase = "ghosts"
-  doing(b, "building it by hand")
+  -- (What nothing here gives is said now, all at once, not when the building stops for it.)
+  local lack = jobs.bill_lacks(rec, bill)
+  if lack then
+    gui.note(rec.id, b.goal .. " block: nothing here gives me " .. lack .. ". Bring it to a chest you give me; I build what I can meanwhile")
+  end
+  doing(b, "building it by hand" .. (lack and (" (nothing here gives me " .. lack .. ")") or ""))
 end
 
 function phases.ghosts(b, rec)
