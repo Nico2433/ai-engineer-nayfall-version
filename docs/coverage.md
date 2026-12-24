@@ -202,11 +202,11 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Remembers several named chests per role | `memory chest` | `crew/memory.lua` | `memory/several`: lookup by name and role | tested |
 | Keeps chest and vehicle references across a reload | `memory` | `crew/memory.lua` | `memory/save` | tested |
 | Updates a remembered place when its production line moves | `memory place` | `crew/memory.lua` | `memory/follow`: changed outpost coordinates | tested |
-| Assigns a role to a chest group or finds chests in a saved area | `memory chest`, `memory place` | `crew/memory_chests.lua` | Group and radius paths, not the individual chest case | not proven |
+| Assigns a role to a chest group or finds chests in a saved area | `memory chest`, `memory place` | `crew/memory_chests.lua` | `memory/group` (every chest round the point, a place's own radius), `far-stock/place` (a build takes from a place's chest) | tested |
 | Keeps eight recent notes; old notes expire but orders stay | `memory note`, `order` | `crew/memory.lua` | `memory/cap`, `memory/expire` | tested |
 | Limits guests to three orders and hides revoked orders without deleting them | `memory order` | `crew/memory.lua` | `travel/part_two`: fourth order and blacklist | tested |
 | Replaces a destroyed car when supplied and keeps its name | `memory order` with `replace` | `auto/replace.lua` | `memory/replace-missing`, `memory/replace` | tested |
-| Tops up low labs for current research or hand-fed burners, even with autopilot off | `memory order` with `keep` | `auto/autopilot_keep.lua` | No standing-order delivery case found | not proven |
+| Tops up low labs for current research or hand-fed burners, even with autopilot off | `memory order` with `keep` | `auto/autopilot_keep.lua` | suite `keep-fed`: coal to drills and furnaces, packs to labs, with autopilot off; taken back, waiting for materials, a guest's order | tested |
 | Runs queued work in order and pauses on failure | `queue` | `job/tasks.lua` | `tasks/order`, `tasks/failure-pauses` | tested |
 | Reports which step failed and how far it got | `steps` | `job/kind_steps.lua` | `game/steps`: second placement fails | tested |
 | Pauses queued work and holds automatic crafts while dead | `/ai stop` | `net/bridge_chat.lua` | `game/stop-dead`, chat and tool | tested |
