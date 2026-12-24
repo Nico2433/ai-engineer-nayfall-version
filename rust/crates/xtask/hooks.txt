@@ -17,7 +17,7 @@ core/kept.owners events/events_boot # (core can't require who has more to do whe
 crew/engineer_body.lost_job job/jobs # (took release_job's place: a body that is gone ends its job, and jobs requires the body)
 crew/marks.chests_at job/jobs_chests
 job/jobs.corpse_grabbed events/events_wiring
-job/jobs.defense_result combat/defense_fortify
+job/jobs.defense_result combat/defense_result
 job/jobs.far_note tool/tools_advice
 job/jobs.get_items tool/tools_action
 job/jobs.import_note tool/tools_advice
