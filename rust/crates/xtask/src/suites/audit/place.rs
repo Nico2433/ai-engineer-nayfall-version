@@ -523,6 +523,52 @@ pub(super) async fn feed_lot(server: &Server) -> R<()> {
     .await
 }
 
+/// A lab's opening science assembler gives it packs only while packs come from it: one standing empty counted as their
+/// supplier, and 600 red packs lay in a goal's chests while three labs stood ten minutes. Once a goal makes the pack and
+/// has some to carry, that assembler is filled no more.
+pub(super) async fn lab_packs(server: &Server) -> R<()> {
+    case(
+        server,
+        "lab_packs",
+        r#"local cells, h = mod('cells'), mod('autopilot_helpers').H
+        for _, x in pairs(s.find_entities_filtered{area = {{-40, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end
+        mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()
+        rec.built, rec.auto, storage.goals = {}, nil, {} e.teleport({-6, 0})
+        local function own(m) rec.built[m.unit_number] = m return m end
+        own(put("electric-energy-interface", 9, -3)) own(put("substation", 9, 1))
+        local lab = own(put("lab", 4.5, 4.5))
+        local asm = own(put("assembling-machine-1", 4.5, 0.5)) asm.set_recipe("automation-science-pack")
+        own(s.create_entity{name = "inserter", position = {4.5, 2.5}, direction = defines.direction.north, force = f})
+        local chest = own(put("iron-chest", 0.5, 6.5)) chest.insert{name = "automation-science-pack", count = 100}
+        lab.get_inventory(defines.inventory.lab_input).insert{name = "logistic-science-pack", count = 20}
+        local t = f.technologies["engine"] t.researched = false f.research_queue = {"engine"}
+        e.insert{name = "iron-plate", count = 100} e.insert{name = "copper-plate", count = 100} e.insert{name = "iron-gear-wheel", count = 50}"#,
+    )
+    .await?;
+    // (A tick on: the inserter knows what it stands between.)
+    case(
+        server,
+        "lab_packs",
+        r#"local cells, h = mod('cells'), mod('autopilot_helpers').H
+        local t, lab = f.technologies["engine"], s.find_entities_filtered{name = "lab"}[1]
+        local w = mod('autopilot').survey(rec)
+        assert(#w.science == 1, "no science assembler seen: " .. #w.science)
+        local a = cells.keep_researching(rec, w, h)
+        local red = 0
+        for _, st in ipairs(a and a.args and a.args.steps or {}) do
+          if st.action == "insert" and st.item == "automation-science-pack" then red = red + st.count end
+        end
+        assert(red > 0, "no red carried to the lab: " .. serpent.line(a and a.args))
+        local fed = h.feed_science(rec, w)
+        assert(fed, "the assembler isn't filled with no goal making red")
+        local goal = G.add(rec, "automation-science-pack", 10, "PLAYER") goal.status = "COMPLETE"
+        fed = h.feed_science(rec, w)
+        assert(not fed, "still filled though a goal makes red and holds some: " .. serpent.line(fed and fed.args))
+        storage.goals = {} t.researched = true f.research_queue = {}"#,
+    )
+    .await
+}
+
 /// Something another planet's ruins give (copper cable, with Space Age) isn't gone to fetch where there are none: it is
 /// made. Without Space Age nothing gives it by hand and the case only crafts.
 pub(super) async fn not_here(server: &Server) -> R<()> {

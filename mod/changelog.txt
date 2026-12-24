@@ -9,6 +9,7 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: labs no longer stand without red science while chests hold it, because the first science assembler had run out.
     - Fix: the mall keeps about as many of each building as are in use, not two full stacks, and leaves the plates for science.
     - Fix: feeding the mall, the engineer makes up a full load of cable or gears before the trip instead of carrying a few at a time, and fills the other machines it passes.
     - Fix: resuming a goal with a part you had taken out of a finished column or belt line now rebuilds it at once, not up to ten minutes later.
