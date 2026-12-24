@@ -4,7 +4,7 @@
 //! secret; the sign-in is typed into OpenCode itself.
 use engineer_core::cli::auth::{self, auth_list_output};
 use engineer_core::cli::resolve::which;
-use engineer_core::detect::RealDeps;
+use engineer_core::detect::{ModelCatalog, RealDeps};
 #[cfg(unix)]
 use engineer_core::fsx::{self, Mode};
 use std::collections::BTreeMap;
@@ -39,7 +39,7 @@ pub fn home(root: Option<&Path>) -> Result<Home, String> {
 pub fn find(path: Option<&str>) -> Option<String> {
     let p = path
         .map(String::from)
-        .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default());
+        .unwrap_or_else(engineer_core::paths::process_path);
     which("opencode", &p).map(|p| p.to_string_lossy().into_owned())
 }
 
@@ -74,6 +74,18 @@ pub fn real_deps(options: engineer_core::config::ConfigOptions) -> RealDeps {
         options,
         opencode_env: Some(Box::new(move || detection_env(root.as_deref()))),
     }
+}
+
+/// What this machine offers, for the settings `config`: one for the program, which looks again when they change (`follow`), when
+/// its time is up and when a sign-in to OpenCode was made by any program of the app.
+pub fn detection(
+    config: engineer_core::config::Config,
+    options: &engineer_core::config::ConfigOptions,
+) -> std::rc::Rc<ModelCatalog> {
+    let catalog = ModelCatalog::with_clock(config, std::rc::Rc::new(real_deps(options.clone())));
+    let root = root_of(options);
+    catalog.set_trigger(Box::new(move || signin_stamp(root.as_deref())));
+    catalog
 }
 
 /// OpenCode's folder root under the settings' data folder when one is named (tests), else the app's own.
@@ -214,7 +226,7 @@ pub fn open_terminal(opencode: &str, h: &Home, args: &[&str]) -> Result<String, 
             Mode::PrivateExec,
         )
         .map_err(|e| format!("Couldn't prepare the sign-in: {e}"))?;
-        let path = std::env::var("PATH").unwrap_or_default();
+        let path = engineer_core::paths::process_path();
         let preferred = std::env::var("TERMINAL").ok();
         let Some(cmd) = terminal_command(&path, preferred.as_deref(), &script) else {
             return Err(
@@ -239,7 +251,7 @@ pub fn has_terminal() -> bool {
     if cfg!(windows) {
         return true;
     }
-    let path = std::env::var("PATH").unwrap_or_default();
+    let path = engineer_core::paths::process_path();
     terminal_command(
         &path,
         std::env::var("TERMINAL").ok().as_deref(),

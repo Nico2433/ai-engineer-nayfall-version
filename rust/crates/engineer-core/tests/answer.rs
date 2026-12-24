@@ -30,7 +30,7 @@ fn setup(responses: Vec<Value>, cli: Option<Rc<dyn CliHandle>>) -> T {
     let config = AgentConfig {
         provider: cli.is_some().then(|| "cli".into()),
         model: "opus".into(),
-        effort: "medium".into(),
+        manner: engineer_core::config::Manner::new("medium", None),
         ..Default::default()
     };
     let agent =

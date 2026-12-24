@@ -183,8 +183,7 @@ fn the_public_projection_is_the_name_and_label_only() {
 #[test]
 fn each_backend_gets_its_adapter_with_paid_free_context_effort_and_cheats() {
     let base = Config {
-        effort: "high".into(),
-        humor: Some(1),
+        manner: engineer_core::config::Manner::new("high", Some(1)),
         model: "sonnet".into(),
         ..Default::default()
     };
@@ -204,8 +203,8 @@ fn each_backend_gets_its_adapter_with_paid_free_context_effort_and_cheats() {
         (
             claude.settings.provider.as_deref(),
             claude.settings.model.as_str(),
-            claude.settings.effort.as_str(),
-            claude.settings.humor
+            claude.settings.manner.effort.as_str(),
+            claude.settings.manner.humor
         ),
         (Some("anthropic"), "opus", "high", Some(1))
     );

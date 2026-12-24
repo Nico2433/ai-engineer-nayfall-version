@@ -104,7 +104,7 @@ impl Wizard {
                 .unwrap_or_default(),
             cli_kind: 0,
             cli_model: String::new(),
-            humor: o.humor.clamp(0, 3) as usize,
+            humor: o.manner.level(),
             error: None,
         }
     }

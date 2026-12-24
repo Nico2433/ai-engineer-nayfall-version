@@ -128,8 +128,8 @@ fn status(opts: &ConfigOptions, json_out: bool, port: u16) -> Out {
             "provider": config.provider,
             "model": config.model,
             "activeProfile": active,
-            "effort": config.effort,
-            "humor": config.humor.unwrap_or(DEFAULT_HUMOR),
+            "effort": config.manner.effort,
+            "humor": config.manner.level(),
             "rcon": rcon,
             "keys": k,
         })
@@ -156,9 +156,7 @@ async fn detected(
     config: &Config,
     opts: &ConfigOptions,
 ) -> std::rc::Rc<dyn engineer_core::detect::DetectionSource> {
-    let deps = crate::opencode::real_deps(opts.clone());
-    let catalog =
-        engineer_core::detect::ModelCatalog::with_clock(config.clone(), std::rc::Rc::new(deps));
+    let catalog = crate::opencode::detection(config.clone(), opts);
     catalog.refresh().await;
     std::rc::Rc::new(catalog)
 }

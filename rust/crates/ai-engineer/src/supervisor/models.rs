@@ -43,6 +43,9 @@ impl Supervisor {
         let Some(change) = self.switcher.reload() else {
             return;
         };
+        if self.switcher.take_manner(&change.manner) {
+            self.say("humor and effort: changed; each engineer takes them as its turn ends");
+        }
         let default = self.switcher.default_name();
         // Another model chosen as the active one becomes the default the usual way (its followers switch with it).
         let default_moves = change.active != default;
@@ -101,7 +104,11 @@ impl Supervisor {
             self.pending_pairing.set(None);
             *self.pending_session.borrow_mut() = None;
         };
-        let backend = match self.switcher.prepare(&name).await {
+        let made = self.switcher.prepare(&name).await;
+        if self.pending_model.borrow().as_ref() != Some(&name) {
+            return; // (another was asked for meanwhile: it is made in the next round)
+        }
+        let backend = match made {
             Ok(b) => b,
             Err(e) => {
                 clear();
@@ -157,7 +164,11 @@ impl Supervisor {
     /// history and settings, and says why. The game's request is acknowledged only now.
     pub(super) async fn drive_hosts(&self) {
         let hosts: Vec<Rc<Host>> = self.hosts.borrow().values().cloned().collect();
+        let manner = self.switcher.current.borrow().settings.manner.clone();
         for h in hosts {
+            if !h.runner.busy() {
+                h.agent.take_manner(&manner);
+            }
             let Some(mut sw) = h.switch.borrow().clone() else {
                 continue;
             };
@@ -190,7 +201,11 @@ impl Supervisor {
                 }
                 continue;
             }
-            let staged = match self.switcher.prepare(&sw.name).await {
+            let made = self.switcher.prepare(&sw.name).await;
+            if h.switch.borrow().as_ref() != Some(&sw) {
+                continue; // (asked for another meanwhile: made in the next round)
+            }
+            let staged = match made {
                 Ok(backend) => h
                     .runner
                     .begin_switch(&backend)

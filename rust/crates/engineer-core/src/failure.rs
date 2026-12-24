@@ -188,6 +188,14 @@ impl Front {
         }
     }
 
+    /// Where the game's address and password are.
+    pub fn game_settings(self) -> &'static str {
+        match self {
+            Front::Console => self.settings(),
+            Front::Window => "in Settings, under Game connection",
+        }
+    }
+
     /// The same as an instruction of its own.
     fn open_settings(self) -> &'static str {
         match self {

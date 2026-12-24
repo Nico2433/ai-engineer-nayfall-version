@@ -77,11 +77,16 @@ pub fn running() -> usize {
     with_groups(|g| g.len())
 }
 
-/// Makes a panic anywhere end the CLIs too (the app's other exits call `kill_all` themselves).
+/// Makes a panic anywhere end the CLIs too (the app's other exits call `kill_all` themselves) and leaves it in the log: the
+/// window has no terminal to print it to.
 pub fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         kill_all();
+        crate::applog::append(
+            &crate::config::ConfigOptions::default(),
+            &format!("internal error: {info}"),
+        );
         previous(info);
     }));
 }
