@@ -115,7 +115,9 @@ local function stance(rec, hostile)
       if (range_of(en) or 0) > gun_reach(e) then hurt_at = 0.6 end
     end
   end
-  if not armed(e) or e.health < e.max_health * hurt_at or #list > 8 then return "retreating" end
+  -- (More than eight at once is a crowd to run from, unless the on-foot estimate says it comes through them.)
+  local crowd = #list > 8 and not (M.comes_through and M.comes_through(rec, list))
+  if not armed(e) or e.health < e.max_health * hurt_at or crowd then return "retreating" end
   for _, en in ipairs(list) do
     if outruns(e, en) then
       if loaded_turret(rec, 60) or carried_turret(e) then return "to turrets" end

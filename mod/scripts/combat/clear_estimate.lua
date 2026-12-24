@@ -26,6 +26,7 @@ local healing = clear_scan.healing
 local hostile = clear_scan.hostile
 local keeping_up = clear_scan.keeping_up
 local positions = clear_scan.positions
+local foot_cost, shield_of = clear_scan.foot_cost, clear_scan.shield_of
 local turret_need = require("scripts.combat.turret_need")
 local reach_of = clear_scan.reach_of
 local targets = clear_scan.targets
@@ -142,9 +143,7 @@ local function foot_plan(rec, group, explicit)
   local list = alive(group)
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
   local resist = armor.valid_for_read and threat.resistances(armor.prototype) or {}
-  -- (The grid of the character, not the armor stack's: the stack's reads no shield. A shield takes the damage before the armor's
-  -- resistances do, so what it absorbs is counted unresisted.)
-  local shield = e.grid and e.grid.max_shield or 0 -- (its full charge: it recharges between fights, and may have been spent a moment ago)
+  local shield = shield_of(e)
   local guns, slots = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   local speed = math.max(e.character_running_speed, 0.05)
   local best, why = nil, "on foot: no loaded gun"
@@ -185,7 +184,7 @@ local function foot_plan(rec, group, explicit)
         end
         return f
       end
-      local ceiling = (e.health + shield + healing(e, 1e6)) * (explicit and 1 or 0.6 / MARGIN)
+      local ceiling = (e.health + healing(e, 1e6)) * (explicit and 1 or 0.6 / MARGIN)
       local stopped
       while #left > 0 and not bad and not stopped do
         local k, kd = 1, nil
@@ -219,7 +218,8 @@ local function foot_plan(rec, group, explicit)
           local exposed = secs + math.max(depth, 0) / (speed * 60)
           worms_cost, worms_raw = worms_cost + dps * exposed, worms_raw + dps_raw * exposed
           total = total + secs
-          if worms_cost * TUNE.foot_fudge > ceiling then stopped = true end
+          local so_far, taken = foot_cost(shield, worms_cost * TUNE.foot_fudge, worms_raw * TUNE.foot_fudge)
+          if so_far - taken > ceiling then stopped = true end
         end
         pos = {x = t.position.x, y = t.position.y}
       end
@@ -237,15 +237,15 @@ local function foot_plan(rec, group, explicit)
         -- (On foot it shoots what comes before it bites: half their deaths happen by it.)
         local resisted = worms_cost + (uincoming or 0) * seconds / 2 + (ublasts or 0) / 2
         local raw = worms_raw + uraw * seconds / 2 + (ublasts or 0) / 2
-        local absorbed = math.min(shield, raw)
-        local cost = (absorbed + resisted * (raw > 0 and (raw - absorbed) / raw or 0)) * TUNE.foot_fudge
+        local cost, absorbed = foot_cost(shield, resisted * TUNE.foot_fudge, raw * TUNE.foot_fudge)
         local healed = healing(e, seconds)
         local budget = e.health + shield + healed
         local rounds = e.get_item_count(slot.name) * math.max(prototypes.item[slot.name].magazine_size or 1, 1)
         local numbers = string.format("about %d damage over %.0f s (%d worm reaches over the spot, units %.0f a second) against %d health, %d shield and %d healing",
           math.floor(cost), seconds, covered, uincoming or 0, math.floor(e.health), math.floor(shield), math.floor(healed))
         if stopped then numbers = numbers .. string.format(" (counted only %d of %d targets: already over)", #list - #left, #list) end
-        local limit = explicit and budget or budget * 0.6 / MARGIN
+        local health = e.health + healed
+        local limit = absorbed + (explicit and health or health * 0.6 / MARGIN)
         if busy >= 0.7 then why = "on foot: the nests spawn faster than " .. gun.name .. " kills"
         elseif cost > limit then
           why = "on foot: " .. numbers .. (explicit and ": more than it can take. " or " (not asked for on foot, so under 60% of what it can take): ") ..
@@ -320,7 +320,7 @@ local function outmatched(rec, units)
   end
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
   local resist = armor.valid_for_read and threat.resistances(armor.prototype) or {}
-  local shield = armor.valid_for_read and armor.grid and armor.grid.shield or 0
+  local shield = shield_of(e)
   local guns, slots = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   local why = "no loaded gun against them"
   for i = 1, #guns do
@@ -331,16 +331,20 @@ local function outmatched(rec, units)
       local rate, mult = stats.rate, stats.mult
       local seconds, incoming, blasts = fight(list, slot.name, rate, mult, resist, true)
       if seconds then
-        local cost = incoming * seconds / 2 + blasts / 2
+        local _, raw = fight(list, slot.name, rate, mult, {}, true)
+        -- (No factor here: the 2.5 is the worms'. Measured on groups hunted in the open, this already overstates about threefold.)
+        local cost, absorbed = foot_cost(shield, incoming * seconds / 2 + blasts / 2, raw * seconds / 2 + blasts / 2)
         local budget = e.health + shield + healing(e, seconds)
         local rounds = e.get_item_count(slot.name) * math.max(prototypes.item[slot.name].magazine_size or 1, 1)
-        if cost * MARGIN <= budget * 0.6 and rounds >= seconds * rate * 1.5 then return nil end
+        if (cost - absorbed) * MARGIN <= (budget - shield) * 0.6 and rounds >= seconds * rate * 1.5 then return nil end
         why = "about " .. math.floor(cost) .. " damage against " .. math.floor(budget) .. " health, shield and healing with " .. gun.name
       else why = incoming .. " resists " .. slot.name end
     end
   end
   return why
 end
+-- (defense's stance: whether a crowd is one it comes through, on its feet.)
+defense.comes_through = function(rec, units) return not rec.entity.vehicle and outmatched(rec, units) == nil end
 local function describe_units(units)
   local by, names = {}, {}
   for _, u in ipairs(units) do

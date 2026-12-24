@@ -132,6 +132,16 @@ local function healing(e, seconds)
   end
   return total
 end
+-- The shield it wears: its full charge (it recharges between fights, and may have been spent a moment ago), of the character's grid (the
+-- armor stack's reads no shield).
+local function shield_of(e) return e.grid and e.grid.max_shield or 0 end
+-- What a fight on foot costs, of `resisted` damage (after the armor) and `raw` (before it): a shield takes the damage before the armor's
+-- resistances do, so what it absorbs counts unresisted. The total, and the shield's part of it: only the rest is judged against health
+-- (a shield is there to be spent; wearing one never makes a fight look worse).
+local function foot_cost(shield, resisted, raw)
+  local absorbed = math.min(shield, raw)
+  return absorbed + resisted * (raw > 0 and (raw - absorbed) / raw or 0), absorbed
+end
 local function damage_per_second(proto, resist, moving)
   local ok, ap = pcall(function() return gunproto.attack(proto) end)
   if not (ok and ap) then return 0 end
@@ -184,8 +194,7 @@ local function dash(e, group, stand, depth)
   for _, t in ipairs(group) do
     if worm_range(t) > util.distance(stand, t.position) then damage = damage + damage_per_second(t.prototype, resist, true) * seconds end
   end
-  local shield = armor.valid_for_read and armor.grid and armor.grid.shield or 0
-  return damage, e.health + shield + healing(e, seconds)
+  return damage, e.health + shield_of(e) + healing(e, seconds)
 end
 -- Seconds one gun takes for all of `list` (ammo's damage after resistances, at `per_second` shots, damage times `mult`), the
 -- damage a second they deal to a body with `resist` and what their deaths do to one right by them; or nil and the enemy the
@@ -213,4 +222,4 @@ local function craftable(e, name)
   return handcraft.count(e, name)
 end
 
-return {BASE_RADIUS = BASE_RADIUS, CALM = CALM, CHEST_ROUNDS = CHEST_ROUNDS, GROUP_TICKS = GROUP_TICKS, LINK = LINK, MARGIN = MARGIN, NO_PROGRESS = NO_PROGRESS, POINT_RADIUS = POINT_RADIUS, SCAN = SCAN, SIGHT = SIGHT, TURRET_CAP = TURRET_CAP, alive = alive, counts = counts, craftable = craftable, dash = dash, fight = fight, foes = foes, groups = groups, healing = healing, home = home, hostile = hostile, keeping_up = keeping_up, positions = positions, reach_of = reach_of, targets = targets, worm_range = worm_range}
+return {BASE_RADIUS = BASE_RADIUS, CALM = CALM, CHEST_ROUNDS = CHEST_ROUNDS, GROUP_TICKS = GROUP_TICKS, LINK = LINK, MARGIN = MARGIN, NO_PROGRESS = NO_PROGRESS, POINT_RADIUS = POINT_RADIUS, SCAN = SCAN, SIGHT = SIGHT, TURRET_CAP = TURRET_CAP, alive = alive, counts = counts, craftable = craftable, dash = dash, fight = fight, foes = foes, foot_cost = foot_cost, shield_of = shield_of, groups = groups, healing = healing, home = home, hostile = hostile, keeping_up = keeping_up, positions = positions, reach_of = reach_of, targets = targets, worm_range = worm_range}

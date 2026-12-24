@@ -439,6 +439,42 @@ pub(super) async fn loaded_once(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// One answer to "do I come through this on foot": it doesn't run from nine small biters it would shrug off (and still runs from a
+/// swarm it can't meet), and worn shields count even while their charge is down.
+pub(super) async fn comes_through(server: &Server) -> R<()> {
+    server
+        .lua(&format!(
+            "game.speed=1 local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end \
+             local e={E} e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health rcon.print(1)"
+        ))
+        .await?;
+    let out = server
+        .mod_lua(
+            "local r=storage.engineers[0] local e=r.entity local s=e.surface r.job=nil r.fall_back=nil \
+             local function stance(name,n) for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end \
+              e.clear_items_inside() e.insert{name='heavy-armor'} e.insert{name='submachine-gun'} e.insert{name='firearm-magazine',count=100} e.health=e.max_health \
+              local first for i=1,n do local u=s.create_entity{name=name,position={9+i%5,-4+i/5},force='enemy'} u.disabled_by_script=true first=first or u end \
+              r.defense.calm_until=nil mod('defense').engaged(r,first) local got=r.job and r.job.stance or 'holds' r.job=nil return got end \
+             r.defense=r.defense or {} local few=stance('small-biter',9) local swarm=stance('big-biter',20) \
+             for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end \
+             local out=mod('clear_estimate').outmatched local shielded \
+             e.clear_items_inside() e.insert{name='modular-armor'} e.insert{name='submachine-gun'} e.insert{name='piercing-rounds-magazine',count=200} e.health=e.max_health \
+             local units={} for n=1,40 do units[n]=s.create_entity{name='medium-biter',position={20+n%8,-4+n/8},force='enemy'} units[n].disabled_by_script=true \
+              local grid=e.grid grid.clear() local bare=out(r,units)==nil grid.put{name='energy-shield-equipment'} grid.put{name='energy-shield-equipment'} \
+              if not bare and out(r,units)==nil then shielded=n end grid.clear() if shielded then break end end \
+             for _,u in pairs(units) do u.destroy() end e.clear_items_inside() rcon.print(few..' '..swarm..' '..tostring(shielded~=nil))",
+        )
+        .await?;
+    check!(
+        "defense/comes-through",
+        out.trim() != "retreating retreating false"
+            && !out.trim().starts_with("retreating")
+            && out.trim().ends_with("retreating true"),
+        "nine small biters don't scare it, a swarm does, and empty shields still count (nine small, a swarm, shields matter): {out}"
+    );
+    Ok(())
+}
+
 /// `on_entity_damaged` leaves at once for a thing of a force no engineer belongs to (a tree a car runs over, a biter under fire): no
 /// `defense.vehicle_hit`, `real_attack` or `note_attack` call for it; hits on our own things still reach them: a vehicle the engineer
 /// drives hitting a wall remembers it for repair, and a biter biting a wall is noted (`CASE=damagescope`).
