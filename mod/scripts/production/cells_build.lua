@@ -504,8 +504,7 @@ function P.init(M, shared)
       local t, asked = goal.tasks[i], full.tasks[i].rate
       local r, proto = prototypes.recipe[t.target], prototypes.entity[t.machine]
       if not (r and proto and asked and asked > 0) then return 1 end
-      local bonus = rates.bonus(goal.force and game.forces[goal.force] or game.forces.player, t.target, proto)
-      return count * plan.crafting_speed(proto) * 60 / r.energy * rates.yield(r, t.item, bonus) / asked
+      return count * plan.crafting_speed(proto) * 60 / r.energy * rates.yield(r, t.item, rates.bonus(goal.force, t.target, proto)) / asked
     end
     local drop, best
     for i, t in ipairs(goal.tasks) do

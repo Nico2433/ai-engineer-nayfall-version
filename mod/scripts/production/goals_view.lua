@@ -95,8 +95,7 @@ function P.init(M, shared)
     if goal.fluid then
       local r = prototypes.recipe[goal.fluid.recipe]
       local proto = prototypes.entity[goal.fluid.machine]
-      local force = goal.force and game.forces[goal.force] or game.forces.player
-      local per_craft = r and rates.yield(r, goal.item, rates.bonus(force, goal.fluid.recipe, proto)) or 1
+      local per_craft = r and rates.yield(r, goal.item, rates.bonus(goal.force, goal.fluid.recipe, proto)) or 1
       local amount
       for _, i in ipairs(r and r.ingredients or {}) do
         if i.type == "fluid" and i.name == goal.fluid.fluid then amount = i.amount end

@@ -18,7 +18,9 @@ end
 
 -- The productivity a machine prototype `machine` (nil: any without one of its own) has on recipe `name` for `force` before any
 -- module or beacon, as one that is still to be built: the recipe's research and the machine's own, at most the recipe's maximum.
+-- `force`: a LuaForce, or the name a goal keeps (nil: the player force).
 function M.bonus(force, name, machine)
+  if force == nil or type(force) == "string" then force = force and game.forces[force] or game.forces.player end
   local recipe = force.recipes[name]
   if not recipe then return 0 end
   local effect = machine and machine.effect_receiver
