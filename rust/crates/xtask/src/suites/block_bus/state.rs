@@ -10,13 +10,14 @@ use crate::suites::ports;
 use crate::{R, check};
 use serde_json::{Value, json};
 
-pub(super) const NAMES: [&str; 6] = [
+pub(super) const NAMES: [&str; 7] = [
     "another bus and a removed engineer",
     "a tap that fails",
     "a tap that raises",
     "quiet jobs",
     "a goal that stood",
     "own research",
+    "one graph, one answer",
 ];
 
 /// Each of them in a world of its own, those `only` picks.
@@ -32,6 +33,7 @@ pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
                     "quiet jobs" => quiet(server).await,
                     "a goal that stood" => stood(server).await,
                     "own research" => research(server).await,
+                    "one graph, one answer" => pinned(server).await,
                     _ => forgotten(server).await,
                 },
             )
@@ -246,6 +248,22 @@ async fn research(server: &Server) -> R<()> {
         T,
         jumps == json!({"over": "gun-turret", "alone": "solar-energy"}),
         "turrets: {jumps}"
+    );
+    Ok(())
+}
+
+/// A search's graph built again from its pins (a player who joins in the middle) answers about the pipe nets as the first
+/// one did, whatever they carry by then.
+async fn pinned(server: &Server) -> R<()> {
+    server.lua("rcon.print(1)").await?;
+    let got = modj(server, "local pipes, plan, goals = mod('pipe_net'), mod('plan'), mod('goals') local nets, demand, fluid = pipes.nets, pipes.demand, plan.power_fluid \
+        local made = 10 pipes.nets = function() return {{made = made, taken = 0, temperature = 100}} end pipes.demand = function() return 1 end plan.power_fluid = function() return 'steam' end \
+        local s, f, pins = game.surfaces[1], game.forces.player, goals.new_pins() local function ask() return goals.game_graph(f, s, {x = 0, y = 0}, nil, pins).joinable('assembling-machine-1') end \
+        local first = ask() made = 0 local again = ask() pipes.nets, pipes.demand, plan.power_fluid = nets, demand, fluid rcon.print(helpers.table_to_json({first = first, again = again}))").await?;
+    check!(
+        T,
+        got == json!({"first": true, "again": true}),
+        "the same pins, the same answer: {got}"
     );
     Ok(())
 }

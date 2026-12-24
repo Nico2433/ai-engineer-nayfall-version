@@ -28,7 +28,7 @@ function P.init(M, shared)
   -- What a job's graph reads of the world, each kept at its first read (plain data, for storage): presence and counts on the map
   -- (sources.pinned), recipes enabled, technology states, its reach contexts' answers, fuels and power.
   function M.new_pins()
-    return {seen = {}, count = {}, recipe = {}, tech = {}, reach = {}, reach_fuel = {}, reach_hand = {}, fuel = {}, one = {}}
+    return {seen = {}, count = {}, recipe = {}, tech = {}, reach = {}, reach_fuel = {}, reach_hand = {}, fuel = {}, nets = {}, one = {}}
   end
 
   -- `pins` (a job's, with sources.pinned set to them while the graph is used): the graph answers from them, so one built again from the
@@ -58,10 +58,23 @@ function P.init(M, shared)
     -- A piped machine counts where a net of the force near here has one's worth of its fluid to spare.
     local nets, short = {}, {}
     local supply_of -- (below, once the graph is there)
+    -- (What a net of `fluid` carries, as `pins` first read it: plain numbers, no entities.)
+    local function nets_of(fluid)
+      if not pins then return pipe_net.nets(surface, force, fluid, center, piped.REACH) end
+      pins.nets = pins.nets or {} -- (a job saved by an older version)
+      if not pins.nets[fluid] then
+        local out = {}
+        for i, net in ipairs(pipe_net.nets(surface, force, fluid, center, piped.REACH)) do
+          out[i] = {temperature = net.temperature, made = net.made, taken = net.taken, unknown = net.unknown}
+        end
+        pins.nets[fluid] = out
+      end
+      return pins.nets[fluid]
+    end
     local function joinable(p)
       local fluid = plan.power_fluid(p)
       if not fluid then return false end
-      nets[fluid] = nets[fluid] or pipe_net.nets(surface, force, fluid, center, piped.REACH)
+      nets[fluid] = nets[fluid] or nets_of(fluid)
       for _, net in ipairs(nets[fluid]) do
         local d = pipe_net.demand(p, fluid, net.temperature)
         if d and pipe_net.spares(net, d) then return true end
