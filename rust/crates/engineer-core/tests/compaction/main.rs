@@ -43,7 +43,7 @@ fn local_cfg(context: i64) -> AgentConfig {
             ..Default::default()
         }),
         model: "opus".into(),
-        effort: "medium".into(),
+        manner: engineer_core::config::Manner::new("medium", None),
         ..Default::default()
     }
 }
@@ -51,7 +51,7 @@ fn local_cfg(context: i64) -> AgentConfig {
 fn claude_cfg() -> AgentConfig {
     AgentConfig {
         model: "opus".into(),
-        effort: "medium".into(),
+        manner: engineer_core::config::Manner::new("medium", None),
         ..Default::default()
     }
 }

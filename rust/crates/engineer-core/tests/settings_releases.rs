@@ -43,7 +43,7 @@ fn an_earlier_releases_settings_load_and_save_with_nothing_lost() {
 #[test]
 fn an_earlier_releases_app_settings_keep_the_chosen_update_policy() {
     let fx = Fx::new();
-    // (It also holds `startWithOs`, which is no longer kept here.)
+    // (It also holds `startWithOs`, which nothing reads any more.)
     std::fs::write(app_settings_path(&fx.opts()).unwrap(), APP).unwrap();
     assert_eq!(load_app_settings(&fx.opts()).updates, UpdatePolicy::Auto);
 }

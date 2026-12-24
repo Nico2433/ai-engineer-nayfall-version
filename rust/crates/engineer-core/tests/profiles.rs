@@ -29,7 +29,7 @@ fn settings() -> Config {
             ..Default::default()
         }),
         model: "sonnet".into(),
-        effort: "medium".into(),
+        manner: engineer_core::config::Manner::new("medium", None),
         rcon: Some(RconSettings {
             host: "127.0.0.1".into(),
             port: 27015,
@@ -246,7 +246,9 @@ fn valid_profiles_are_saved_field_by_field_one_invalid_in_memory_fails_the_save(
     )
     .unwrap();
     let disk = fx.on_disk();
-    assert!(!disk.contains("SENTINEL") && !disk.contains("extra") && !disk.contains("junk"));
+    // (A field this version doesn't know stays, for the version that made it; a key typed here never does.)
+    assert!(!disk.contains("SENTINEL") && !disk.contains("junk"));
+    assert_eq!(fx.disk_json()["profiles"][0]["extra"], json!({"x": 1}));
     assert_eq!(
         fx.disk_json()["profiles"][0]["credential"],
         json!({"endpoint": OTHER, "source": "saved", "id": "g1"})

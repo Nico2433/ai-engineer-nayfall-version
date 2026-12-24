@@ -412,7 +412,7 @@ fn login_of(kind: CliKind, spec: &RunSpec) -> Login {
     let mut links = vec![];
     let mut env = BTreeMap::new();
     let mut found = false;
-    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let var = |k: &str| crate::paths::process_var(k).filter(|v| !v.is_empty());
     let mut link = |to: &str, from: Option<PathBuf>| {
         if let Some(from) = from.filter(|f| f.exists()) {
             links.push((to.to_string(), from));
@@ -491,7 +491,7 @@ pub fn child_env(
 
 /// The owner's own environment as pairs (what `child_env` filters).
 pub fn process_env() -> Vec<(String, String)> {
-    std::env::vars().collect()
+    crate::paths::process_vars()
 }
 
 /// Directories to make in a private home (what the CLIs expect in it).

@@ -1,5 +1,5 @@
 //! What the running app tells whoever is watching: the console prints it, the desktop window shows it. One sink for
-//! the process (set once by the front end); without one, the console's: print the line and keep it in the log file.
+//! the process (set once by the front end); without one a line is only printed: the log file is the front end's to write.
 use engineer_core::config::ConfigOptions;
 use std::sync::{Arc, RwLock};
 
@@ -126,7 +126,7 @@ pub fn emit(event: Event) {
     let sink = SINK.read().unwrap().clone();
     match sink {
         Some(s) => s(&event),
-        None => console_sink(&event),
+        None => print(&event),
     }
 }
 
@@ -141,12 +141,15 @@ pub fn stamped(line: &str) -> String {
 
 /// The console's way: print, and keep the line in the log file (it holds nothing the owner doesn't see here).
 pub fn console_sink(event: &Event) {
+    if let Event::Log(line) = event {
+        engineer_core::applog::append(&ConfigOptions::default(), &stamped(line));
+    }
+    print(event);
+}
+
+fn print(event: &Event) {
     match event {
-        Event::Log(line) => {
-            let text = stamped(line);
-            println!("{text}");
-            engineer_core::applog::append(&ConfigOptions::default(), &text);
-        }
+        Event::Log(line) => println!("{}", stamped(line)),
         Event::PairingCode(code) => println!(
             "\n  In Factorio, type:   /ai-pair {code}   (the host can type just /ai-pair while alone in the game)\n"
         ),

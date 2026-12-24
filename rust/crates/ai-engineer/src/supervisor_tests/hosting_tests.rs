@@ -495,6 +495,28 @@ fn a_model_chosen_in_game_is_dropped_when_another_save_is_loaded_even_under_the_
     });
 }
 
+#[test]
+fn a_conversation_or_state_that_cant_be_read_is_kept_aside_and_the_owner_is_told() {
+    run(async {
+        let r = rig("unreadable", &[(11, 1, "Alpha")]);
+        let key = engineer_key("save1", 7, 11);
+        for end in ["json", "state"] {
+            std::fs::write(r.dir.join(format!("{key}.{end}")), format!("{{ torn {end}")).unwrap();
+        }
+        r.start().await;
+        let kept: Vec<String> = std::fs::read_dir(&r.dir)
+            .unwrap()
+            .filter_map(|e| std::fs::read_to_string(e.unwrap().path()).ok())
+            .collect();
+        for end in ["json", "state"] {
+            assert!(kept.contains(&format!("{{ torn {end}")), "{end} is lost");
+            let file = format!("{key}.{end}");
+            let said = |l: &String| l.contains(&file) && l.contains("can't be read");
+            assert_eq!(r.log.borrow().iter().filter(|l| said(l)).count(), 1);
+        }
+    });
+}
+
 /// One engineer's files can't be written (its disk is full): it is said once, and the others go on, the connection with them.
 #[test]
 fn an_engineer_whose_state_cannot_be_written_does_not_end_the_round_of_the_others() {

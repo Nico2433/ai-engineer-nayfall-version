@@ -42,10 +42,12 @@ fn agent_config(v: &Value) -> AgentConfig {
     AgentConfig {
         provider: v["provider"].as_str().map(String::from),
         model: v["model"].as_str().unwrap_or("sonnet").into(),
-        effort: v["effort"].as_str().unwrap_or("medium").into(),
+        manner: engineer_core::config::Manner::new(
+            v["effort"].as_str().unwrap_or("medium"),
+            v["humor"].as_i64(),
+        ),
         local: v.get("local").filter(|l| l.is_object()).map(local_model),
         openai: v.get("openai").filter(|l| l.is_object()).map(local_model),
-        humor: v["humor"].as_i64(),
         cheats: v["cheats"].as_bool(),
     }
 }

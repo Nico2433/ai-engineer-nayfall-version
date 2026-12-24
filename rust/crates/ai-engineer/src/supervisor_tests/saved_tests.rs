@@ -7,6 +7,7 @@ pub(super) fn saved(active: &str, changed: &[&str]) -> engineer_core::catalog::S
     engineer_core::catalog::SavedChange {
         active: active.into(),
         changed: changed.iter().map(|c| c.to_string()).collect(),
+        manner: engineer_core::config::Manner::new("medium", None),
     }
 }
 

@@ -32,6 +32,7 @@ pub async fn run(mut args: Vec<String>) {
         let out = engineer_core::updater::run_switch(bundle, work, pid, repair);
         std::process::exit(if out.is_ok() { 0 } else { 1 });
     }
+    crate::events::set_sink(Some(std::sync::Arc::new(crate::events::console_sink)));
     if cmd::is_command(&args) {
         let mut secret = |prompt: &str| -> Option<String> {
             if std::io::stdin().is_terminal() {
@@ -75,9 +76,7 @@ pub async fn run(mut args: Vec<String>) {
     let setup = args.iter().any(|a| a == "--setup");
     let check_rcon = args.iter().any(|a| a == "--check-rcon");
     let mut host = ConsoleHost::new();
-    // The token a later `ai-engineer stop` needs to ask this copy to stop (a file only this user can read).
-    let stop_token = engineer_core::settings::make_stop_token(&ConfigOptions::default()).ok();
-    let _guard = match engineer_core::instance::claim_instance_with(PORT, stop_token) {
+    let _guard = match engineer_core::settings::claim_app(&ConfigOptions::default(), PORT) {
         Claim::Other => {
             println!(
                 "AI Engineer is already running in another window. Use that one, or close it first."
@@ -86,11 +85,7 @@ pub async fn run(mut args: Vec<String>) {
             std::process::exit(1);
         }
         Claim::Held(g) => {
-            let asked = g.requested_flag();
-            tokio::spawn(async move {
-                while !asked.load(std::sync::atomic::Ordering::SeqCst) {
-                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-                }
+            g.on_stop(|| {
                 log("Stopped by `ai-engineer stop`.");
                 engineer_core::cli::proc::kill_all();
                 std::process::exit(0);
@@ -149,7 +144,7 @@ pub async fn run(mut args: Vec<String>) {
             config
         }
     };
-    let humor = HUMOR_LABELS[config.humor.unwrap_or(DEFAULT_HUMOR).clamp(0, 3) as usize]
+    let humor = HUMOR_LABELS[config.manner.level()]
         .split(':')
         .next()
         .unwrap_or("");
