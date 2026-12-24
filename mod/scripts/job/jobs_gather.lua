@@ -2,7 +2,6 @@
 local shared = require("scripts.job.jobs_shared")
 local kinds = shared.kinds
 local util = require("scripts.core.util")
-local jobs_find = require("scripts.job.jobs_find")
 local sources = require("scripts.knowledge.sources")
 local jobs_policy = require("scripts.job.jobs_policy")
 local too_much_by_hand = jobs_policy.too_much_by_hand
