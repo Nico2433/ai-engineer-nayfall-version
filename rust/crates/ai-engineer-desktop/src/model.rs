@@ -163,18 +163,12 @@ impl std::fmt::Debug for Secret {
 /// What the updater knows (Settings > App & updates).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SelfUpdate {
-    /// Why this copy can't update itself (a package-managed install, a development build, no update key yet).
+    /// Why this copy can't update itself (not a one-file install, or no update key yet).
     pub off: Option<String>,
     /// The newer version GitHub offers.
     pub available: Option<String>,
-    /// Downloaded and checked, installed when the app is quit.
-    pub staged: Option<String>,
     /// An AppImage update was saved here (the new file's path): offer to restart into it.
     pub restart: Option<std::path::PathBuf>,
-    /// The previous bundle kept for a rollback.
-    pub previous: Option<String>,
-    /// An update was interrupted and not repaired yet (`ai-engineer update repair`).
-    pub interrupted: bool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -535,7 +529,6 @@ pub enum Action {
     InstallUpdate,
     /// Start the AppImage that was just saved and quit this one.
     RestartIntoUpdate,
-    Rollback,
     RefreshModels,
     /// OpenCode's own sign-in / sign-out, in a terminal; and a fresh look at what is signed in.
     OpenCodeLogin,
