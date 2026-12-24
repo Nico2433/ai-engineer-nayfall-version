@@ -1,6 +1,7 @@
 -- Labs and research: lab chains, science rate, growing and filling labs.
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local research_own = require("scripts.production.research_own")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local smelter = require("scripts.core.smelter")
@@ -557,7 +558,7 @@ function P.init(M, shared)
       if stuck then why = why .. " (" .. no_base_lab() .. ")" end
       return action, why, stuck
     end
-    if not force.current_research then force.add_research(tech) end
+    research_own.queue(rec, tech)
     -- Another technology under way (the owner's, or an earlier goal's) is never reordered, so this one waits its turn: and the lab is
     -- filled for the one under way, which nothing else feeds (the goals that wait on a tech are the only ones working a lab here).
     local current = force.current_research
@@ -694,8 +695,7 @@ function P.init(M, shared)
     if not tech then
       tech = next_tech(force, made_by_machines(rec))
       if not tech then return nil end
-      force.add_research(tech)
-      h.tell(rec, "Researching " .. tech.name .. ".")
+      if research_own.queue(rec, tech) then h.tell(rec, "Researching " .. tech.name .. ".") end
     end
     local takes, inserts = {}, {}
     local inv = lab.get_inventory(defines.inventory.lab_input)

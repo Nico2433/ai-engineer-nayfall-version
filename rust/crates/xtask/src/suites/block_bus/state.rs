@@ -10,12 +10,13 @@ use crate::suites::ports;
 use crate::{R, check};
 use serde_json::{Value, json};
 
-pub(super) const NAMES: [&str; 5] = [
+pub(super) const NAMES: [&str; 6] = [
     "another bus and a removed engineer",
     "a tap that fails",
     "a tap that raises",
     "quiet jobs",
     "a goal that stood",
+    "own research",
 ];
 
 /// Each of them in a world of its own, those `only` picks.
@@ -30,6 +31,7 @@ pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
                     "a tap that raises" => tap(server, true).await,
                     "quiet jobs" => quiet(server).await,
                     "a goal that stood" => stood(server).await,
+                    "own research" => research(server).await,
                     _ => forgotten(server).await,
                 },
             )
@@ -196,6 +198,45 @@ async fn stood(server: &Server) -> R<()> {
                 .to_string()
                 .contains(&format!("goal {name} ")),
         "the goal that stood stays and is named: {first}, {still}, then {second}"
+    );
+    Ok(())
+}
+
+/// What the engineer queues by itself is a research whose packs are all there; the player's is never moved; its own is
+/// taken out again once a pack is nowhere any more.
+async fn research(server: &Server) -> R<()> {
+    stage(server).await?;
+    modj(server, "local s, f = game.surfaces[1], game.forces.player local rec = storage.engineers[storage.who] \
+        s.create_entity{name = 'electric-energy-interface', position = {8, -34}, force = f} s.create_entity{name = 'small-electric-pole', position = {5.5, -34.5}, force = f} \
+        storage.lab = s.create_entity{name = 'lab', position = {3.5, -34.5}, force = f} mod('built').add(rec, storage.lab) \
+        local function done(t) for _, p in pairs(t.prerequisites) do done(p) p.researched = true end end done(f.technologies['solar-energy']) \
+        rec.entity.insert{name = 'automation-science-pack', count = 30} rcon.print('{}')").await?;
+    let pursue = "local f = game.forces.player local rec = storage.engineers[storage.who] \
+        mod('cells').in_lab(rec, mod('autopilot_survey').survey(rec), f.technologies['solar-energy'], mod('autopilot_helpers').H, '(keep-busy)') \
+        local q = {} for i, t in ipairs(f.research_queue) do q[i] = t.name end rcon.print(helpers.table_to_json({queue = table.concat(q, ',')}))";
+    let without = modj(server, pursue).await?;
+    check!(
+        T,
+        without == json!({"queue": ""}),
+        "no green anywhere: its green research isn't queued, so a player's goes first: {without}"
+    );
+    modj(server, "storage.engineers[storage.who].entity.insert{name = 'logistic-science-pack', count = 5} rcon.print('{}')").await?;
+    let with = modj(server, pursue).await?;
+    check!(
+        T,
+        with == json!({"queue": "solar-energy"}),
+        "every pack there: queued: {with}"
+    );
+    // Green gone, a player's research behind it: its own comes out, theirs stays.
+    modj(server, "local rec = storage.engineers[storage.who] rec.entity.remove_item{name = 'logistic-science-pack', count = 100} \
+        storage.lab.get_inventory(defines.inventory.lab_input).clear() game.forces.player.add_research('gun-turret') mod('research_own').sweep(rec) rcon.print('{}')").await?;
+    later(server, 7300).await?;
+    let gone = modj(server, "mod('research_own').sweep(storage.engineers[storage.who]) local q = {} for i, t in ipairs(game.forces.player.research_queue) do q[i] = t.name end \
+        rcon.print(helpers.table_to_json({queue = table.concat(q, ',')}))").await?;
+    check!(
+        T,
+        gone == json!({"queue": "gun-turret"}),
+        "its own is taken back, the player's stays: {gone}"
     );
     Ok(())
 }

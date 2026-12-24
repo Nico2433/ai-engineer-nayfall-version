@@ -566,6 +566,7 @@ pub fn mod_rules() -> R<()> {
     // (f) the hand-crafting queue has one owner: job/crafts.lua.
     let mut mod_lua = vec![];
     files_under(&repo.join("mod"), "lua", &mut mod_lua);
+    let mod_lua_files = mod_lua.clone();
     for f in mod_lua {
         let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
         let text = crate::disk::text(&f).map_err(|e| format!("{shown}: {e}"))?;
@@ -610,6 +611,24 @@ pub fn mod_rules() -> R<()> {
             if crafting_outside_owner(&shown, line) {
                 bad.push(format!(
                     "{shown}:{}: the hand-crafting queue belongs to job/crafts.lua (order / busy / pending), its rules to core/handcraft.lua",
+                    i + 1
+                ));
+            }
+        }
+    }
+    // (The research queue has two writers: what the engineer queues by itself, and what a player or the AI asks for.)
+    for f in &mod_lua_files {
+        let shown = f.strip_prefix(&repo).unwrap_or(f).display().to_string();
+        if shown.ends_with("production/research_own.lua")
+            || shown.ends_with("tool/tools_research.lua")
+        {
+            continue;
+        }
+        let text = crate::disk::text(f).map_err(|e| format!("{shown}: {e}"))?;
+        for (i, line) in crate::text_views::lua_lines(&text).iter().enumerate() {
+            if line.contains("add_research(") || line.contains("research_queue =") {
+                bad.push(format!(
+                    "{shown}:{}: only production/research_own.lua queues research by itself",
                     i + 1
                 ));
             }

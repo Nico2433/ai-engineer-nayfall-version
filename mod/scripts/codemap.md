@@ -216,6 +216,7 @@ To add a job kind:
 | `production/block_site.lua` | Where a block stands beside its bus, stepped |
 | `production/block_build.lua` | The request to the last tap: a phase a tick, in the save |
 | `production/block_parts.lua` | What a block's build gets and places: its ghosts' retries and its taps' parts |
+| `production/research_own.lua` | The research the engineer queues by itself: the one writer of the queue for it |
 | `production/block_watch.lua` | What a block's machines make and take, and the watch over one that stands in for hand-fed machines |
 | `production/block_taps.lua` | A block's taps into its bus: laid, left where a player laid them, taken out on cancel |
 | `production/block_goal.lua` | `goal add` hung from a bus: whether it is, its goal record, falling back to the column |
