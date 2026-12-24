@@ -2,6 +2,7 @@
 -- Part of fluid_line (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local kits = require("scripts.production.goal_kit")
 
 local P = {}
 
@@ -182,16 +183,16 @@ function P.init(M, shared)
     end
     if F.net_only then return parts end
     if F.outlet then parts[#parts + 1] = {F.outlet.entity, F.outlet.position, false, "outlet "} end
-    parts[#parts + 1] = {entity_of(b.kit.chest), F.chest, false, "output "}
+    parts[#parts + 1] = {entity_of(kits.of(b).chest), F.chest, false, "output "}
     parts[#parts + 1] = {entity_of(F.inserter.item), F.inserter.position, false, "output "}
     for _, inp in ipairs(F.inputs or {}) do
-      parts[#parts + 1] = {entity_of(b.kit.chest), inp.chest, false, "input "}
+      parts[#parts + 1] = {entity_of(kits.of(b).chest), inp.chest, false, "input "}
       parts[#parts + 1] = {entity_of(inp.inserter.item), inp.inserter.position, false, "input "}
     end
-    if F.pole then parts[#parts + 1] = {entity_of(b.kit.pole), F.pole} end
-    if F.pump_pole then parts[#parts + 1] = {entity_of(b.kit.pole), F.pump_pole} end
-    for _, p in ipairs(F.pump_line or {}) do parts[#parts + 1] = {entity_of(p.item or b.kit.pole), p} end
-    for _, p in ipairs(F.line or {}) do parts[#parts + 1] = {entity_of(p.item or b.kit.pole), p} end
+    if F.pole then parts[#parts + 1] = {entity_of(kits.of(b).pole), F.pole} end
+    if F.pump_pole then parts[#parts + 1] = {entity_of(kits.of(b).pole), F.pump_pole} end
+    for _, p in ipairs(F.pump_line or {}) do parts[#parts + 1] = {entity_of(p.item or kits.of(b).pole), p} end
+    for _, p in ipairs(F.line or {}) do parts[#parts + 1] = {entity_of(p.item or kits.of(b).pole), p} end
     return parts
   end
 
@@ -234,7 +235,7 @@ function P.init(M, shared)
         -- (The connection's tile as an area: an entity whose body covers it, a tank's, has its center elsewhere.)
         for _, ent in ipairs(surface.find_entities_filtered{area = {{c.target.x - 0.45, c.target.y - 0.45}, {c.target.x + 0.45, c.target.y + 0.45}}, type = FLUID_TYPES}) do
           local mine = false
-          for _, sb in ipairs(M.slot_blocks(root)) do if is_ours(sb.fluid, sb.kit, ent) then mine = true end end
+          for _, sb in ipairs(M.slot_blocks(root)) do if is_ours(sb.fluid, kits.of(sb), ent) then mine = true end end
           if not mine then return ent end
         end
       end
@@ -287,7 +288,7 @@ function P.init(M, shared)
     elseif kind == "pipe" then
       for _, ent in ipairs(surface.find_entities_filtered{area = {{p.x - 1.4, p.y - 1.4}, {p.x + 1.4, p.y + 1.4}}, type = FLUID_TYPES}) do
         local mine = false
-        for _, sb in ipairs(M.slot_blocks(root)) do if is_ours(sb.fluid, sb.kit, ent) then mine = true end end
+        for _, sb in ipairs(M.slot_blocks(root)) do if is_ours(sb.fluid, kits.of(sb), ent) then mine = true end end
         if not mine then return false, "a " .. ent.name .. " of another network stands beside it at " .. serpent.line(util.pos(ent.position)) end
       end
     else
@@ -314,7 +315,7 @@ function P.init(M, shared)
       for _, c in ipairs(conns or {}) do
         if c.target and c.target.valid then
           local mine = false
-          for _, sb in ipairs(M.slot_blocks(b)) do if is_ours(sb.fluid, sb.kit, c.target) then mine = true end end
+          for _, sb in ipairs(M.slot_blocks(b)) do if is_ours(sb.fluid, kits.of(sb), c.target) then mine = true end end
           if not mine then return c.target end
         end
       end
@@ -331,7 +332,7 @@ function P.init(M, shared)
     local surface = entity.surface
     local all = M.fluids(b)
     for _, sb in ipairs(M.slot_blocks(b)) do
-      local F, kit = sb.fluid, sb.kit
+      local F, kit = sb.fluid, kits.of(sb)
       local q = F.units and part_spot(F, kit, entity)
       if q then
         local k = M.part_key(entity.name, q)
@@ -354,7 +355,7 @@ function P.init(M, shared)
             -- (A neighbour must be the line's own, bound by unit number, as the engineer's own repair asks: the owner builds outward
             -- from what is bound, one part at a time, and each is bound as it is built. Another's entity at a spot of the line isn't.)
             local mine = ent == entity
-            for _, sb2 in ipairs(M.slot_blocks(b)) do if not mine and is_ours(sb2.fluid, sb2.kit, ent) then mine = true end end
+            for _, sb2 in ipairs(M.slot_blocks(b)) do if not mine and is_ours(sb2.fluid, kits.of(sb2), ent) then mine = true end end
             if not mine then safe = false end
           end
         elseif safe and F.ground and entity.name == F.ground.entity then

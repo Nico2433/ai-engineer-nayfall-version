@@ -361,6 +361,7 @@ async fn electric_run(w: &World<'_>, c: &str, big: bool) -> R<String> {
         show(&g["status"]),
         show(&g["reason"])
     );
+    crate::suites::util::without_kits(w.server, c).await?;
     let st = state(w, &id).await?;
     println!("  state: {}", stringify(&st));
     check_eq!(c, st["mode"], json!("electric"), "mode");

@@ -17,7 +17,9 @@
   },
   "ammo_upgrade": {
     "better_ammo": "function",
-    "upgrade": "function"
+    "tell": "function",
+    "upgrade": "function",
+    "waits": "function"
   },
   "arm_better": {
     "<module>": "boolean"
@@ -111,6 +113,7 @@
     "burner_lab": "function",
     "carry_out": "function",
     "clear_way": "function",
+    "coal_first": "function",
     "cut_for_fuel": "function",
     "describe": "function",
     "feeder_fuel": "function",
@@ -131,6 +134,7 @@
     "get_items": "function",
     "goal_making": "function",
     "grow_smelting": "function",
+    "guard_first": "function",
     "hand_machine": "function",
     "hand_made": "function",
     "hand_made_static": "function",
@@ -188,6 +192,7 @@
     "search_center": "function",
     "seed_pending": "function",
     "settle": "function",
+    "shore": "function",
     "site": "table",
     "smelt_recipe": "function",
     "smelter_layout": "function",
@@ -196,6 +201,7 @@
     "sources": "table",
     "start_order": "function",
     "starter": "function",
+    "step_searches": "function",
     "survey": "function",
     "tick": "function",
     "to_hand": "function",
@@ -217,6 +223,7 @@
     "plan_crafts": "function",
     "producing": "function",
     "queue": "function",
+    "still_coming": "function",
     "supplied": "function",
     "to_hand": "function"
   },
@@ -249,6 +256,7 @@
     "repair": "function"
   },
   "autopilot_build_order": {
+    "coal_first": "function",
     "gears": "function",
     "init": "function",
     "later_steps": "function",
@@ -335,6 +343,7 @@
   "autopilot_defend": {
     "attacked": "function",
     "defend": "function",
+    "guard_first": "function",
     "init": "function",
     "planned_tiles": "function",
     "radar": "function",
@@ -346,6 +355,7 @@
     "FULL_LOAD": "number",
     "GROW_LOAD": "number",
     "MAX_LOAD": "number",
+    "epair_build": "function",
     "epair_spot": "function",
     "init": "function",
     "power_load": "function"
@@ -433,11 +443,13 @@
     "survey": "function"
   },
   "autopilot_place": {
+    "gather": "function",
     "place_all": "function",
     "unlock_hint": "function",
     "unlocked": "function"
   },
   "autopilot_rebuild": {
+    "finished": "function",
     "news": "function",
     "rebuild": "function"
   },
@@ -506,6 +518,7 @@
     "first_places": "function",
     "init": "function",
     "more_power": "function",
+    "shore": "function",
     "steam": "function",
     "upgrade": "function"
   },
@@ -663,11 +676,17 @@
   },
   "block_parts": {
     "TRIES": "number",
+    "awaiting": "function",
+    "bind_taps": "function",
     "build": "function",
+    "in_hole": "function",
     "init": "function",
     "item_of": "function",
+    "keep_holes": "function",
+    "mend": "function",
     "ordered": "function",
     "start_job": "function",
+    "taps_news": "function",
     "taps_parts": "function"
   },
   "block_plan": {
@@ -902,6 +921,7 @@
     "anchors_step": "function",
     "chain_spot": "function",
     "decide": "function",
+    "feed": "function",
     "find_column": "function",
     "fluid_claims": "function",
     "fluid_lanes": "function",
@@ -922,6 +942,7 @@
     "network_poles": "function",
     "pick_lab": "function",
     "placed_labs": "function",
+    "plan_site": "function",
     "pole_line": "function",
     "proto_speed": "function",
     "science_rate": "function",
@@ -939,6 +960,9 @@
     "init": "function"
   },
   "cells_labs": {
+    "init": "function"
+  },
+  "cells_plan": {
     "init": "function"
   },
   "cells_search": {
@@ -1750,11 +1774,13 @@
     "decide": "function",
     "evaluate": "function",
     "existing_site": "function",
+    "farm_dead": "function",
     "find_site": "function",
     "inserted": "function",
     "placed": "function",
     "release": "function",
     "research_changed": "function",
+    "site_step": "function",
     "tower_mined": "function",
     "tower_of": "function",
     "tower_planted": "function"
@@ -1893,6 +1919,15 @@
     "tiles_text": "function",
     "toward": "function"
   },
+  "goal_kinds": {
+    "add": "function",
+    "of": "function",
+    "release": "function"
+  },
+  "goal_kit": {
+    "VANILLA": "table",
+    "of": "function"
+  },
   "goals": {
     "MALL": "table",
     "MAX_STAGES": "number",
@@ -1901,7 +1936,6 @@
     "REPLAN_UNITS": "number",
     "STARTER_RADIUS": "number",
     "SUPPLIED": "table",
-    "VANILLA_KIT": "table",
     "WAIT_BLOCK_TICKS": "number",
     "WILD_LOW": "number",
     "add": "function",
@@ -1922,6 +1956,7 @@
     "bump": "function",
     "burner_fuel": "function",
     "bus_release": "function",
+    "can_have": "function",
     "cancel": "function",
     "cell_kit": "function",
     "cell_lookup": "function",
@@ -1959,6 +1994,7 @@
     "get": "function",
     "graph_summary": "function",
     "graph_text": "function",
+    "had_here": "function",
     "hands_off": "function",
     "has_loops": "function",
     "has_power": "function",
@@ -2032,6 +2068,7 @@
     "suppliers": "function",
     "supply_chests": "function",
     "supply_short": "function",
+    "take_again": "function",
     "take_out": "function",
     "take_up": "function",
     "takes_supply": "function",
@@ -2088,6 +2125,7 @@
   },
   "goals_rank": {
     "better": "function",
+    "far": "function",
     "join": "function",
     "leaf": "function",
     "offer": "function",
@@ -2285,6 +2323,7 @@
     "named": "function",
     "ore_for": "function",
     "part": "function",
+    "pick": "function",
     "recipe_for": "function",
     "seconds": "function",
     "speed": "function",
@@ -2988,6 +3027,7 @@
     "forget_engineer": "function",
     "forget_surface": "function",
     "goals": "table",
+    "key": "function",
     "lost": "function",
     "marked": "function",
     "moved": "function",
@@ -3031,6 +3071,7 @@
     "context": "function",
     "crafting_speed": "function",
     "enabled": "function",
+    "fits_column": "function",
     "fuel_ok_for": "function",
     "have_recipe_for": "function",
     "live_order": "function",
@@ -3113,6 +3154,7 @@
     "chance": "function",
     "crafted_by": "function",
     "drill_target": "function",
+    "drop_belt": "function",
     "energy_kind": "function",
     "field": "function",
     "fluid_tiles": "function",
@@ -3165,6 +3207,12 @@
     "busy": "function",
     "placed": "function",
     "tick": "function"
+  },
+  "research_own": {
+    "queue": "function",
+    "sweep": "function",
+    "theirs": "function",
+    "turrets_first": "function"
   },
   "rings": {
     "step": "function"
@@ -3558,6 +3606,7 @@
     "direction_to": "function",
     "distance": "function",
     "drill_target": "function",
+    "drop_belt": "function",
     "during": "function",
     "emit": "function",
     "enemy_bases": "function",
