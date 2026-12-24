@@ -10,6 +10,7 @@ pub const BUS: u16 = 34430;
 pub const AUDIT: u16 = 34428;
 pub const POLLUTION: u16 = 34430;
 pub const BUS_TURNED: u16 = 34432;
+pub const BUS_PACK: u16 = 34542;
 pub const SMELTER: u16 = 34434;
 pub const LAYOUT_DIR: u16 = 34436;
 pub const GROW: u16 = 34438;
