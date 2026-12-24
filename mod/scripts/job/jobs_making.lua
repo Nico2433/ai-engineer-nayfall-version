@@ -5,6 +5,7 @@ local sorted = require("scripts.core.sorted")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
+local rates = require("scripts.core.rates")
 local smelter = require("scripts.core.smelter")
 local sources = require("scripts.knowledge.sources")
 local goals = require("scripts.production.goals")
@@ -254,8 +255,7 @@ local function furnace_steps(rec, smelts, steps, exclude)
       end
       local energy = 0
       for _, s in ipairs(smelts) do energy = energy + s.runs * s.recipe.energy / #furnaces end
-      local per_tick = f.proto.energy_usage or f.proto.get_max_energy_usage()
-      local needed = energy / f.proto.get_crafting_speed() * 60 * per_tick / (burner.effectivity or 1)
+      local needed = energy / f.proto.get_crafting_speed() * rates.burner_watts(f.proto)
       local n = math.ceil((needed - f.stored) / prototypes.item[fuel].fuel_value)
       if n > 0 then steps[#steps + 1] = {action = "insert", x = f.at.x, y = f.at.y, item = fuel, count = n} end
     end

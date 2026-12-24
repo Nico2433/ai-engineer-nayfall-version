@@ -566,8 +566,11 @@ end
 -- Returns the action (or nil and the status).
 function P.settle(rec, r, st, reason, action)
   M.milestones.set_state(r, st, reason, game.tick)
+  -- (Nothing left for the same reason as the last time isn't news, whatever was researched meanwhile.)
+  if st == "nothing_left" and r.said_left == reason then r.woken = st end
   if (st == "needs_owner" or st == "nothing_left") and r.woken ~= st then
     r.woken = st
+    if st == "nothing_left" then r.said_left = reason end
     -- (A request was told in the chat window already: the AI is told so, not to say it again.)
     util.emit(rec.id, st == "needs_owner" and "keep_busy_needs_owner" or "keep_busy_done",
       {surface = rec.entity.surface.name, reason = reason, told_owner = st == "needs_owner" or nil})

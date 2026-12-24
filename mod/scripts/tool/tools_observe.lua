@@ -31,7 +31,6 @@ local common = require("scripts.tool.tools_common")
 local tools = common.tools
 local number_arg = common.number_arg
 local waiting_output = common.waiting_output
-local weapons = common.weapons
 local FURTHER_RADIUS = common.FURTHER_RADIUS
 local FURTHER_TYPES = common.FURTHER_TYPES
 local off_world = common.off_world
@@ -211,7 +210,7 @@ tools.observe = function(rec, args)
   local radius = args.radius or 24
   local result = {
     engineer = {position = util.pos(e.position), health = math.floor(e.health), surface = e.surface.name,
-      weapons = weapons(e), equipment = defense.equipment(rec), under_attack = defense.attack_state(rec), kit = kit.line(rec),
+      weapons = defense.h.weapons_text(e), equipment = defense.equipment(rec), under_attack = defense.attack_state(rec), kit = kit.line(rec),
       driving = e.vehicle and e.vehicle.valid and route.name(e.vehicle) or nil,
       start_kit = start_kit_note(rec),
       inventory = util.contents(e.get_main_inventory()), free_slots = e.get_main_inventory().count_empty_stacks(),
@@ -589,6 +588,6 @@ tools.inventory = function(rec)
   local on = base_supply.on()
   local surplus = on and base_supply.surplus(rec, 8) or nil
   return {inventory = util.contents(main), free_slots = main.count_empty_stacks(), total_slots = #main,
-    weapons = weapons(e), crafting_queue = crafts.size(rec),
+    weapons = defense.h.weapons_text(e), crafting_queue = crafts.size(rec),
     base_surplus = (on and surplus == nil) and "still being looked through: ask again in a moment" or (surplus and #surplus > 0 and surplus or nil)}
 end

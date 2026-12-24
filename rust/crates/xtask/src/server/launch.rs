@@ -152,7 +152,7 @@ impl Server {
                     "--create".into(),
                     save.to_string_lossy().into_owned(),
                     "--map-gen-seed".into(),
-                    "424242".into(),
+                    std::env::var("MAP_SEED").unwrap_or_else(|_| "424242".into()),
                 ],
                 &log,
                 cleanup,

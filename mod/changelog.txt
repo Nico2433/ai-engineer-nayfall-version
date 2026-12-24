@@ -9,6 +9,8 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: fuel of a higher quality in its pack now goes into an empty vehicle or a burner in its armor; it was chosen and then not loaded.
+    - A gun with nothing in it: what it sees and a hunt it has to give up now both say which gun and why.
     - Fix: when you repeat a guest's standing order, it becomes yours and stays when the guest loses access.
     - Fix: when a surface is deleted or cleared, the goals and queued tasks there end with the reason and you are told once; when one is renamed, its goals, home and plans follow. When teams are merged or you change yours, the engineer's goals go with it.
     - Fix: right after arming it no longer empties a chest of gear it has no use for when that is one step of a list or a queued task. Tell it you want everything and it takes it.
@@ -25,6 +27,11 @@ Version: 0.2.81
     - Fix: power from a generator built as an electric energy interface (some mods') no longer reads as all in use, which stopped it adding electric drills and furnaces.
     - Fix: a solar base no longer reads as all in use while its accumulators charge.
     - What you take out of its work yourself now stays out: it says once what is gone and goes on with the rest, and pauses the goal only when nothing comes of it. Ask for it again or resume the goal to have it back. What enemies destroy is still rebuilt.
+    - Fix: in the window, a provider with a single model couldn't be chosen.
+    - Fix: help and world showed nothing in a window on another player's engineer when you had one of your own.
+    - Fix: hurt while lightning strikes, the engineer goes under cover and stays there until it is healed, instead of walking back out into the storm. Where lightning strikes it carries a rod or two as soon as it can make them.
+    - Fix: keep-busy says that nothing is left to do once, and again only when the reason changes or you turn it on anew.
+    - Fix: a place you named is no longer shown as gone because a goal near it was cancelled, as long as something of yours stands there.
     - Fix: Ctrl+Shift+E opens or closes the window only; it no longer opens the game's prototype explorer too.
     - Fix: a note it takes on a guest's request is marked as theirs, keeps the cheats shut like their standing order, and is set aside when they may no longer talk to it.
     - Fix: it reads the words of a map tag only from itself and from players who may talk to it. Others' tags are just an icon and a place to it.
@@ -115,6 +122,7 @@ Version: 0.2.81
     - Fix: in keep-busy mode, when more labs turn up before its science line is built, it plans one line of the right size instead of adding a small second one.
     - Fix: a goal whose last wild plants are cut adds the farm instead of blocking for the missing ingredient.
     - Fix: a refresh of the model list pressed while the app was still looking for models could show nothing new.
+    - The model list is there sooner, most of all on Windows: the servers are asked at the same time, not one after the other.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

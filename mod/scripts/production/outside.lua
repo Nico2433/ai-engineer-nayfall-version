@@ -16,6 +16,7 @@ local base_supply = require("scripts.production.base_supply")
 local supply_given = require("scripts.production.supply_given")
 local supply = require("scripts.production.supply")
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
+local lines = require("scripts.production.lines")
 local ap_core = require("scripts.auto.autopilot_core")
 local ledger = require("scripts.production.goals_ledger")
 local M = {}
@@ -404,7 +405,7 @@ function M.planned(rec, goal, p)
     local machine = entry.machine and prototypes.entity[entry.machine]
     local fuel = machine and machine.burner_prototype and M.brought_fuel(rec, machine)
     if fuel then
-      local a_minute = machine.get_max_energy_usage("normal") * 3600 / machine.burner_prototype.effectivity / prototypes.item[fuel].fuel_value
+      local a_minute = lines.burn_rate(machine, fuel)
       need[fuel] = (need[fuel] or 0) + a_minute * math.ceil(entry.count or 1)
     end
   end
