@@ -503,6 +503,60 @@ end
 goal_kinds.add("recycle", {
   unsupplied = true, tells_fed = true, keeps_output = true, measures_itself = true,
   holds = function(goal) return goal.recycle.at end,
+  -- (The hand-fed recycler and the goal's chest.)
+  decide = function(rec, w, goal, h, _, goals)
+    goals.evaluate(rec, goal)
+    if goal.status ~= "ACTIVE" then return nil end
+    local action, why = M.goal_step(rec, w, goal, h, goals)
+    if action then action.info = {goal_id = goal.id, origin = goal.origin, label = "recycling"} end
+    return action, why
+  end,
+  measure = function(rec, goal, goals)
+    -- What its chest holds (never less than it held before: someone taking from it doesn't undo the collecting).
+    local R = goal.recycle
+    local surface = game.surfaces[goal.surface]
+    local chest = R.at and surface and surface.valid and surface.find_entities_filtered{name = prototypes.item[R.chest].place_result.name, position = R.at, radius = 0.3}[1]
+    if chest then
+      R.reach = R.reach or {total = R.collected, last = R.collected}
+      R.collected = goals.arrived(R.reach, chest.get_item_count(goal.item))
+    end
+    local build, verify = goal.tasks[1], goal.tasks[2]
+    build.status = R.at and "COMPLETE" or "AVAILABLE"
+    verify.measured = R.collected
+    verify.status = R.collected >= R.count and "COMPLETE" or (R.at and "VERIFYING" or "BLOCKED")
+    if goal.status == "ACTIVE" and verify.status == "COMPLETE" and R.sort then
+      local minutes = math.max((game.tick - (R.t0 or goal.created)) / 3600, 1 / 60)
+      goals.finish(rec, goal, "COMPLETE", goal.item .. ": " .. R.collected .. (R.sci and " made from scrap-sorted copper plates and gears into a " or " sorted out of scrap into a ") ..
+        R.chest .. " in " .. string.format("%.1f", minutes) .. " game minutes (" .. string.format("%.2f", R.collected / minutes) .. "/min while it ran, " ..
+        (R.gears or 0) .. " gears " .. (R.sci and "in the buffer" or "sorted into their chest too") .. "); " .. (R.drilled and ("a scrap drill on the cell's own lightning filled its input chest (" .. (R.hand_fed or 0) .. " scrap carried by hand), and the cell's ")
+        or "the engineer brought the scrap by hand, the cell's ") ..
+        (R.sci and "recyclers, assembler " or "recyclers ") .. "and filtered inserters did the rest, powered by lightning, which runs the machines only part of the day")
+    elseif goal.status == "ACTIVE" and verify.status == "COMPLETE" then
+      goals.finish(rec, goal, "COMPLETE", goal.item .. ": " .. R.collected .. " collected by hand-fed recycling into a " .. R.chest ..
+        " (the engineer fed " .. R.from .. " into its " .. R.machine .. " and carried the products; not an automated line, no rate measured)")
+    end
+  end,
+  view = function(goal, d)
+    -- Collected by hand, counted: never a measured rate.
+    local R = goal.recycle
+    local sorts = (R.sci and ("copper plates that an assembler makes " .. goal.item .. " from") or (goal.item .. " chests"))
+    d.fed = R.sort and (R.drilled
+        and ("by a sorting cell: a scrap drill drops into the input chest, recyclers and filtered inserters sort it into gears and " .. sorts ..
+          "; nothing is carried by hand (the engineer only empties the overflow chests), all of it on lightning power")
+        or ("by a sorting cell: the engineer brings scrap by hand into its chest, recyclers and filtered inserters sort it into gears and " .. sorts ..
+          "; the scrap is not an automated feed" .. (R.drill_wait and (" (" .. R.drill_wait .. ")") or
+            (R.expect_drill and "" or " (no scrap drill: electric-mining-drill isn't available here yet, or no scrap patch is near; a cell built after it is, on a patch's edge, gets one)"))))
+      or ("by hand-fed recycling (the engineer feeds " .. R.from .. " into its " .. R.machine .. " and carries the " .. goal.item ..
+      " to a " .. R.chest .. "); not an automated line")
+    d.gears = R.sort and (R.gears or 0) or nil
+    d.collected, d.target_count = R.collected, R.count
+  end,
+  task = function(t)
+    if t.kind == "VERIFY" then return "collect " .. t.target .. " into the chest by hand-fed recycling" .. (t.measured and (", " .. t.measured .. " so far") or "") end
+    local done = t.status == "COMPLETE" and ", done" or ""
+    if t.executor == "recycle" then return "set up a " .. tostring(t.machine) .. " with its power and a chest, fed by hand" .. done end
+    return "set up a sorting cell (two " .. tostring(t.machine) .. "s, filtered inserters, chests, lightning power" .. (t.sci and ", an assembler" or "") .. ")" .. done
+  end,
 })
 
 return M
