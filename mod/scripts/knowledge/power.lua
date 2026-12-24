@@ -22,7 +22,8 @@ end
 
 -- How much of what `nets` can produce is drawn (0 to 1), by their own statistics of the last tick: 1 when what draws from
 -- them goes short, nil when nothing produces and nothing draws (a bare line, or solar at night). `interfaces`: the electric
--- energy interfaces that may be on them. Accumulators are never spare: only what they delivered is counted.
+-- energy interfaces that may be on them. Accumulators are never spare, only what they delivered is counted, nor a need: what
+-- charged them (and interfaces' buffers: the tertiary demand, served last) isn't drawn, or a solar base read full every morning.
 local function load_of(nets, interfaces)
   local made, drawn, short = 0, 0, false
   for _, net in ipairs(nets) do
@@ -34,7 +35,7 @@ local function load_of(nets, interfaces)
     end
     local known = flow.maximum_production
     made = made + math.max(known, known - flow.tertiary_output * flow.tertiary_output_usage + can)
-    drawn = drawn + flow.maximum_consumption
+    drawn = drawn + math.max(0, flow.maximum_consumption - flow.tertiary_demand * flow.tertiary_demand_usage)
     short = short or flow.maximum_consumption > 0 and flow.consumption_satisfaction < 0.99
   end
   if short then return 1 end
