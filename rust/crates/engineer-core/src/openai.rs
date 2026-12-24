@@ -286,7 +286,7 @@ pub struct OpenAiApi {
 impl OpenAiApi {
     pub fn new(url: &str, api_key: Option<&str>, effort: Option<&str>) -> OpenAiApi {
         OpenAiApi {
-            url: url.trim_end_matches('/').to_string(),
+            url: crate::detect::api_base(url),
             api_key: api_key.filter(|k| !k.is_empty()).map(String::from),
             effort: effort.map(String::from),
             timeout: crate::http::IDLE_LIMIT,
@@ -297,9 +297,6 @@ impl OpenAiApi {
 
     pub fn local(url: &str, api_key: Option<&str>) -> Self {
         let mut api = Self::new(url, api_key, None);
-        if !api.url.ends_with("/v1") {
-            api.url.push_str("/v1");
-        }
         api.local = true;
         api
     }
@@ -307,6 +304,7 @@ impl OpenAiApi {
     /// The request as this server is sent it.
     fn chat(&self, request: &Value) -> String {
         let mut chat = to_chat(request, self.effort.as_deref());
+        for_server(&self.url, &mut chat);
         // Streamed, so a long reply isn't one idle connection; a server that ignores this answers with the whole reply,
         // which is read from the same response.
         if let Some(o) = chat.as_object_mut() {
@@ -361,6 +359,81 @@ impl MessagesApi for OpenAiApi {
         tokio::select! {
             r = crate::http::send_again(self.retry, || self.post(&chat)) => r,
             _ = signal.cancelled() => Err(ApiError::Other("aborted".into())),
+        }
+    }
+}
+
+/// Whether this is OpenAI's own API (other servers only speak its Chat Completions).
+fn openais(url: &str) -> bool {
+    reqwest::Url::parse(url).is_ok_and(|u| {
+        u.host_str()
+            .is_some_and(|h| h == "api.openai.com" || h.ends_with(".api.openai.com"))
+    })
+}
+
+/// Whether tool calls to this model run without reasoning, whatever effort is chosen: OpenAI's gpt-5.x and gpt-6 take
+/// function calls over Chat Completions only so (developers.openai.com/api/docs/models/gpt-6-luna; `gpt-6.1-*` and
+/// `gpt-6-astra` not at all, which their error says).
+pub fn runs_without_reasoning(url: &str, model: &str) -> bool {
+    openais(url) && (model.starts_with("gpt-5.") || model.starts_with("gpt-6"))
+}
+
+/// What OpenAI's own API wants differently; other servers are sent the request as it is.
+fn for_server(url: &str, chat: &mut Value) {
+    let Some(chat) = chat.as_object_mut().filter(|_| openais(url)) else {
+        return;
+    };
+    if let Some(limit) = chat.remove("max_tokens") {
+        chat.insert("max_completion_tokens".into(), limit);
+    }
+    let model = chat["model"].as_str().unwrap_or("");
+    if chat.contains_key("tools") && runs_without_reasoning(url, model) {
+        chat.insert("reasoning_effort".into(), json!("none"));
+    }
+}
+
+#[cfg(test)]
+mod server_tests {
+    use super::*;
+
+    fn asked(url: &str, model: &str, tools: bool) -> Value {
+        let mut request = json!({"model": model, "max_tokens": 900,
+            "messages": [{"role": "user", "content": "hi"}]});
+        if tools {
+            request["tools"] = json!([{"name": "observe", "description": "Look.",
+                "input_schema": {"type": "object"}}]);
+        }
+        let mut chat = to_chat(&request, Some("high"));
+        for_server(url, &mut chat);
+        chat
+    }
+
+    #[test]
+    fn openais_own_api_gets_the_fields_its_models_take() {
+        let ours = asked("https://api.openai.com/v1", "gpt-6-luna", true);
+        assert_eq!(ours["max_completion_tokens"], 900);
+        assert!(ours.get("max_tokens").is_none());
+        // Function calls over Chat Completions: only with no reasoning.
+        assert_eq!(ours["reasoning_effort"], "none");
+        // Without tools, and for models of no such rule, the chosen effort stands.
+        let plain = asked("https://api.openai.com/v1", "gpt-6-luna", false);
+        assert_eq!(plain["reasoning_effort"], "high");
+        let older = asked("https://eu.api.openai.com/v1", "o4-mini", true);
+        assert_eq!(older["reasoning_effort"], "high");
+        assert_eq!(older["max_completion_tokens"], 900);
+        // Every other server is sent what it was.
+        for url in [
+            "https://openrouter.ai/api/v1",
+            "http://127.0.0.1:8080/v1",
+            "https://api.openai.com.example.org/v1",
+        ] {
+            let other = asked(url, "gpt-6-luna", true);
+            assert_eq!(
+                (&other["max_tokens"], &other["reasoning_effort"]),
+                (&json!(900), &json!("high")),
+                "{url}"
+            );
+            assert!(other.get("max_completion_tokens").is_none(), "{url}");
         }
     }
 }

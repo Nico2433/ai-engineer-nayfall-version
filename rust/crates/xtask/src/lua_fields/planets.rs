@@ -1,5 +1,6 @@
-//! What of an engineer's record stays with a planet it leaves: every field the mod gives the record is on a list (crew/by_planet.lua).
-use super::*;
+//! Which fields of an engineer's record stay with a planet it leaves: every one is on a list of the mod's crew/by_planet.lua.
+use super::{Kind, Token, assigned, is, name, starts, tokens};
+use std::collections::BTreeSet;
 
 /// The file with the lists of an engineer's fields: what stays with a planet it leaves, what goes along (crew/by_planet.lua).
 const PLANET_LISTS: &str = "scripts.crew.by_planet";
@@ -103,14 +104,6 @@ pub fn unlisted(mod_files: &[(String, String)]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::unlisted;
-
-    fn files(list: &[(&str, &str)]) -> Vec<(String, String)> {
-        list.iter()
-            .map(|(a, b)| (a.to_string(), b.to_string()))
-            .collect()
-    }
-
     #[test]
     fn a_field_nobody_said_stays_or_goes_is_found() {
         let lists = "local REC_STAYS = [[pollution\n  farm_tried]]\nlocal REC_ALONG = [[job]]\nlocal DEFENSE_STAYS = [[last]]\n";
@@ -118,10 +111,10 @@ mod tests {
             local d = rec.defense or {}\nd.last = 1\nd.count = (d.count or 0) + 1\nrec.defense.seen = true\nx.rec.free = 1\n\
             local own = storage.engineers[id]\nown.turned = 1\nlocal e = storage.engineers[ids[1]].entity\ne.health = 1\n\
             for _, other in pairs(storage.engineers) do other.met = 1 end\nlocal kept = engineer.rec(id)\nif kept then kept.stamp = 1 end\n";
-        let found = unlisted(&files(&[
-            ("scripts.crew.by_planet", lists),
-            ("scripts.a", code),
-        ]));
+        let found = super::unlisted(&[
+            ("scripts.crew.by_planet".to_string(), lists.to_string()),
+            ("scripts.a".to_string(), code.to_string()),
+        ]);
         let fields: Vec<&str> = found.iter().filter_map(|f| f.split('`').nth(1)).collect();
         assert_eq!(
             fields,

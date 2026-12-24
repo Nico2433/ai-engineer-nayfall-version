@@ -362,6 +362,7 @@ fn shore_outside_owner(shown: &str, line: &str) -> bool {
 /// for those of the surface it stands on.
 fn buildings_outside_owner(shown: &str, line: &str) -> bool {
     shown != "mod/scripts/core/built.lua"
+        && !line.trim_start().starts_with("--")
         && crate::js_regex!(r"\b(pairs|next)\(\(?(rec|other)\.built\b").is_match(line)
 }
 
@@ -638,9 +639,8 @@ pub fn mod_rules() -> R<()> {
             .replace('/', ".")
     })?;
     let mut suites = source("rust/crates/xtask/src", "rs", &|p| p)?;
-    suites.retain(|(p, _)| !p.contains("src/lua_fields"));
+    suites.retain(|(p, _)| !p.ends_with("lua_fields.rs"));
     bad.extend(crate::lua_fields::missing(&modules, &suites));
-    bad.extend(crate::lua_fields::unlisted(&modules));
     // (The recorded surface: a key that is meant to go leaves the record with `cargo xtask mod-api --write`.)
     let recorded = std::fs::read_to_string(repo.join("rust/crates/xtask/fixtures/mod-api.json"))
         .map_err(|e| format!("mod-api.json: {e}"))?;
@@ -650,6 +650,7 @@ pub fn mod_rules() -> R<()> {
             .into_iter()
             .map(|gone| format!("{gone} (meant to go? cargo xtask mod-api --write)")),
     );
+    bad.extend(crate::lua_fields::unlisted(&modules));
     // (i) no name that hides a required module the file then uses through it.
     for (module, text) in &modules {
         for (line, name, used) in hidden_modules(text, &modules) {
@@ -684,6 +685,7 @@ pub fn all() -> R<()> {
     version()?;
     mod_rules()?;
     crate::size::check()?;
+    crate::kept::check()?;
     crate::copies::check()?;
     crate::twice::check()?;
     crate::layers::check()?;

@@ -31,6 +31,9 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/names.lua` | Natural item names, how a name is compared, and guesses for wrong ones |
 | `core/handcraft.lua` | The pure rules of hand-crafting: can it, how many now, what a craft makes, which recipe, what a recipe tree takes, the ore for what is smelted |
 | `core/proto.lua` | Recipe categories, machine status names, drill targets, fuel categories, item lists by prototype, which recipes make or take an item, which technologies unlock a recipe |
+| `core/gone.lua` | Whether a saved name is still in the game, and where a saved table holds one that isn't |
+| `core/kept.lua` | Every key of `storage`: who writes it and what it is kept by; empties it when an engineer, a player, a surface or a team goes, and moves it when a surface is renamed |
+| `core/job_chain.lua` | The job an engineer does and the ones waiting on it, in one walk |
 | `core/status.lua` | What a machine's status means, for sums over machines (`kind`) |
 | `core/spider_aim.lua` | A spidertron's targeting while engineers switch it: the owner's setting, put back by the last holder |
 | `core/gun_proto.lua` | A prototype's attack_parameters and vehicle guns, read once per load (the game builds them anew at every read) |
@@ -66,9 +69,19 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 
 ## job: what it does with its hands
 
+**One job at a time, and what waits on it.** `rec.job` is what the engineer does now. An order it can't go on with yet waits in one place: `job.aside` (under an evade, a shelter, a sally), `job.aside_upkeep` (under the reload of a turret), `job.then_job` (behind the arming or making it needs), `rec.held_order` (while a refuelling trip for it runs). `core/job_chain.lua` walks them all; `rec.starter` is an order waiting for its drills. Only `job/jobs.lua` writes `rec.job` and `rec.held_order`.
+
+To add a job kind:
+
+1. A file with `start(rec, args)`, which returns the job's table with a `describe`, and `tick(rec, job)`: nil while it goes on, a result table when done, `util.fail` when it can't. Register it in `jobs.lua` (`kinds.<name>`). `release(job)` if it leaves something moving.
+2. Start it with `jobs.start`. Do something first: `jobs.start(rec, kind, args, nil, waiting)`; `waiting` goes on after it, or fails with it. Do something over what it is at: `jobs.over(rec, tag, job)`; end that job with `defense = "evade"` and `jobs.go_on` brings back what was under it.
+3. Something set on the world (a filter, a schedule stop) goes back in `jobs.release`, or in the owner's own sweep.
+4. A queued task's id is on the order itself (`job.task`), never on the arming or the evade before it. `jobs.give_task` puts it there. Every end takes care of it: done or failed (`finish`), replaced, cancelled, stopped (`jobs.stop`), the task alone cancelled (`jobs.drop_task`), the body gone (`jobs.lost`). The `tasks` suite's `chain` case tries every end on every place; add yours there when it can wait in a new way.
+5. Names of items, entities or recipes it keeps go under the usual field names (`item`, `entity`, `recipe`: `core/gone.lua`), so that a job about something gone ends when its mod is removed.
+
 | File | What it does |
 |---|---|
-| `job/jobs.lua` | Facade: start, cancel, set aside, resume, finish; the registry of kinds |
+| `job/jobs.lua` | Facade, the only writer of `rec.job`: start, set aside, resume, finish, and every way a job ends; the registry of kinds |
 | `job/jobs_shared.lua` | The tables the parts share |
 | `job/jobs_policy.lua` | The hand-mining limit, notes on fuel and home |
 | `job/jobs_walking.lua` | Paths, getting stuck, approaching, unsafe targets |

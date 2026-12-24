@@ -184,9 +184,16 @@ function M.tick(event)
   end
 end
 
--- Engineer `id` is being removed: whoever films it gets their character back (a viewer in spectator mode would be stranded
+-- A player removed while filming: the parked character is as it was.
+function M.forget_player(index)
+  local cam = (storage.cams or {})[index]
+  if cam then park(cam) end
+end
+
+-- An engineer is being removed: whoever films it gets their character back (a viewer in spectator mode would be stranded
 -- there), and its timelapses end.
-function M.engineer_removed(id)
+function M.forget_engineer(rec)
+  local id = rec.id
   ensure()
   for index, cam in pairs(storage.cams) do
     if cam.engineer == id then

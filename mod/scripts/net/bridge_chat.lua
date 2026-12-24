@@ -108,7 +108,7 @@ end
 -- may stop it (owner's decision, 2026-12-19: a friend can halt it when it does harm); the owner is told when it wasn't them.
 local function stop_all(id, player, how)
   local rec = storage.engineers[id] -- (also one waiting to respawn: nothing of this may start when it is back)
-  if rec then jobs.cancel(rec); rec.remind, rec.held_order = nil, nil; jobs.drop_starter(rec, true); goals.pause_all(rec); crafts.stop(rec); rec.keep_held = true end -- (the hand-crafting queue too, like the stop tool)
+  if rec then jobs.stop(rec); rec.remind = nil; goals.pause_all(rec); crafts.stop(rec); rec.keep_held = true end -- (the hand-crafting queue too, like the stop tool)
   tasks.act(id, "pause")
   if rec and not (rec.entity and rec.entity.valid) then tasks.stopped_while_dead(id) end
   if M.keep_busy(id) then M.switch_busy(id, false) end
@@ -229,7 +229,7 @@ function M.clear(player, id)
   local owned = id and storage.engineers[id]
   if not (owned and owned.owner == player.index) then return end -- (owners only, rechecked here, right before it changes)
   local rec = engineer.get(id)
-  if rec then jobs.cancel(rec); rec.remind = nil; jobs.drop_starter(rec, false) end
+  if rec then jobs.stop(rec); rec.remind = nil end
   -- (Counted: the app sees a clear in the poll even when the event is lost.)
   local own = storage.engineers[id]
   own.chat_gen = (own.chat_gen or 0) + 1

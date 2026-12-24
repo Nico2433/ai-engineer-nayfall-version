@@ -298,9 +298,15 @@ pub(super) async fn check_modded(name: &str, w: &World<'_>) -> R<String> {
     // (A modded start may not have generated Nauvis's land yet.)
     w.lua(r#"game.surfaces["nauvis"].request_to_generate_chunks({0,0},6) game.surfaces["nauvis"].force_generate_chunk_requests() rcon.print(1)"#).await?;
     let nauvis = w.game.world(json!({"surface": "nauvis"})).await?;
-    check!(
+    let c = &nauvis["world"]["center"];
+    check_eq!(
         case,
-        !falsy(&nauvis["world"]["dynamic"]["resources"]["iron-ore"]),
+        w.lua(&tpl(
+            r#"__ai-engineer-nayfall__ rcon.print(tostring(mod('world_facts').resources(game.surfaces["nauvis"], {x = @X@, y = @Y@})["iron-ore"] ~= nil))"#,
+            &[("X", &c["x"]), ("Y", &c["y"])],
+        ))
+        .await?,
+        "true",
         "nauvis has iron near the start"
     );
     let short = nauvis["brief"].as_str().unwrap_or("");
@@ -310,12 +316,6 @@ pub(super) async fn check_modded(name: &str, w: &World<'_>) -> R<String> {
         "a short brief for a vanilla start: {short}"
     );
     let moon = w.game.world(json!({"surface": w.surface})).await?;
-    check_eq!(
-        case,
-        moon["world"]["dynamic"]["vanilla_build_order"],
-        json!(false),
-        "the vanilla build order doesn't fit Lignumis"
-    );
     let mb = moon["brief"].as_str().unwrap_or("");
     check!(
         case,
@@ -330,8 +330,8 @@ pub(super) async fn check_modded(name: &str, w: &World<'_>) -> R<String> {
         "no iron ore in Lignumis's map generation"
     );
     Ok(format!(
-        "hello protocol {}, tool catalog unchanged; surfaces {surfaces}; planets {planets}; nauvis: iron, vanilla {}, brief \"{short}\"",
-        hello["protocol"], nauvis["world"]["dynamic"]["vanilla_build_order"]
+        "hello protocol {}, tool catalog unchanged; surfaces {surfaces}; planets {planets}; nauvis: iron, brief \"{short}\"",
+        hello["protocol"]
     ))
 }
 

@@ -116,10 +116,8 @@ local function upkeep(rec, e)
           local give = math.min(l.fill - (swap and 0 or l.n), have)
           local started = jobs.kinds.steps.start(rec, {steps = {{action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, swap = swap or nil, tag = "ammo"}},
             tolerant = true, defense = "upkeep", describe = "reloading a turret under attack"})
-          started.kind, started.aside_upkeep = "steps", job
-          jobs.set_aside(rec, "aside-for-reload")
-          engineer.halt(rec)
-          rec.job = started
+          started.kind = "steps"
+          jobs.over(rec, "aside-for-reload", started, "aside_upkeep")
           d.next_upkeep = game.tick + 300
           return
         end

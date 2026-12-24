@@ -222,6 +222,15 @@ pub(super) fn spawn_factorio(
         .kill_on_drop(true);
     #[cfg(unix)]
     cmd.process_group(0);
+    // (Also when xtask is killed outright, which runs no cleanup: the kernel ends the game with it. Every runtime here is
+    // current-thread, so the thread that spawns lives as long as xtask.)
+    #[cfg(target_os = "linux")]
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+            Ok(())
+        });
+    }
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("{}: {e}", binary.display()))?;

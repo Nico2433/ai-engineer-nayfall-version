@@ -15,11 +15,8 @@ crew/engineer_reflex combat/threat
 crew/memory combat/vehicle_route
 crew/memory production/goals
 crew/memory_vehicles combat/vehicle_route
-crew/roster auto/autopilot
-crew/roster auto/pollution
 crew/roster job/crafts
 crew/roster job/jobs
-crew/roster production/goals
 crew/ship job/crafts
 job/craft_gather auto/autopilot_acquire
 job/craft_gather production/supply

@@ -33,6 +33,7 @@ pub mod grow;
 pub mod imports;
 pub mod improve;
 pub mod join;
+pub mod keep_fed;
 pub mod layout_dir;
 pub mod lines;
 pub mod lines_race;
@@ -47,6 +48,7 @@ pub mod outposts;
 pub mod parts_column;
 pub mod planet_goals;
 pub mod planets;
+pub mod players;
 pub mod pollution;
 pub mod ports;
 pub mod reload;
@@ -138,11 +140,13 @@ registry! {
     "multi-engineer" => multi_engineer,
     "opening" => opening,
     "parts-column" => parts_column,
+    "players" => players,
     "roster" => roster,
     "route" => route,
     "stash" => stash,
     "reload" => reload,
     "join" => join,
+    "keep-fed" => keep_fed,
     "memory" => memory,
     "search" => search,
     "tasks" => tasks,

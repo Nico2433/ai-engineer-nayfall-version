@@ -387,6 +387,9 @@ function M.release(rec, tell, here)
   if n > 0 and tell then tell("Restarted the " .. n .. " drill" .. (n == 1 and "" or "s") .. " paused for pollution.") end
 end
 
+-- An engineer removed: the drills it paused start again.
+function M.forget_engineer(rec) M.release(rec) end
+
 -- For observe: how close the cloud is to nests, in words; nil with no nests near or pollution off.
 function M.summary(rec, home)
   local p = M.status(rec, home)

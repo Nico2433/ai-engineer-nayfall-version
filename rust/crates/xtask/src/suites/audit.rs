@@ -1,15 +1,11 @@
-//! Cases from the audit of auto/ and production/, each a few calls of the mod's own functions on flat grass: no tool call is a raw
-//! Lua error, a goal counts its own
-//! machines only, a cached list drops what was destroyed, no pollution watch on a map with no nests, cancelled goals are pruned, an
-//! idle engineer looks less often until something changes, a column's search gives the same spot in slices, one replan a tick.
-//! an order waiting on refueling trips gets done, one search that can't run doesn't
-//! hold the others, a farm takes nothing by script, and cancelling frees what a goal held.
-//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, poles, way, drill_supply, boiler_supply, solar_load, sources (TEST_SPACE_AGE=1), claimed_drill, hung_ground, claimed_shore, part_taken, part_died, part_vital, part_stops_all, part_upgraded, part_marked, part_adopted, edge, moved, half, fed, part, replan, turns, farm, cancel, emptied, stale, built_farm, refuel, pollution_surface, goals_cost;
-//! built_farm needs TEST_SPACE_AGE=1).
+//! Cases from the audit of auto/ and production/, each a few calls of the mod's own functions on flat grass, said at each. Among them: no
+//! tool call is a raw Lua error, a goal counts its own machines only, a cached list drops what was destroyed, an idle engineer looks less
+//! often, one search that can't run doesn't hold the others. `ONLY=<name>,...` runs those of `CASES`.
 mod cost;
 mod parts;
 mod place;
 mod poles;
+mod state;
 
 use super::util::{flat, modl};
 use crate::case::{Selection, select, skip};
@@ -30,11 +26,13 @@ pub async fn run() -> R<()> {
 
 /// Every case's name: what `ONLY` takes.
 #[rustfmt::skip]
-const CASES: [&str; 38] = [
+const CASES: [&str; 43] = [
+    "raises", "during", "pruned", "names",
     "args", "goals", "sources", "pollution", "prune", "idle", "column", "edge", "moved", "fed", "half", "part", "replan",
     "turns", "farm", "cancel", "stale", "emptied", "built_farm", "refuel", "drill_supply", "boiler_supply", "solar_load",
     "claimed_drill", "hung_ground", "claimed_shore", "poles", "powered", "way", "part_taken", "part_died", "part_vital",
     "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "goals_cost",
+    "spare_power",
 ];
 
 static ONLY: OnceLock<Selection> = OnceLock::new();
@@ -129,6 +127,8 @@ async fn body(server: &Server) -> R<()> {
 
     // No call of any tool ends in a raw Lua error: nothing given, each argument with a wrong type or alone, each action.
     case(server, "args", ARGUMENTS).await?;
+
+    state::state(server).await?;
 
     // A second goal of the same recipe doesn't count the first one's machine.
     case(
@@ -612,7 +612,7 @@ async fn emptied(server: &Server) -> R<()> {
           i.get_fuel_inventory().insert{name = 'coal', count = 50} put('wooden-chest', at.x, at.y - 2)
           local O = {places = {{'burner-mining-drill', {position = d.position}}, {'wooden-chest', {position = c.position}}}, units = {d.unit_number, c.unit_number},
             chest_idx = 2, chest = c.position, drills = {d.position}, drill = {entity = d.name, item = d.name}, kit = {chest = 'wooden-chest', inserter = 'burner-inserter'},
-            mode = 'burner', fuel = 'coal', product = 'iron-ore', resource = 'iron-ore', expect_s = 0.25, n = 1, placed = true, tiles_used = 4}
+            mode = 'burner', fuel = 'coal', fuel_chests = {}, product = 'iron-ore', resource = 'iron-ore', expect_s = 0.25, n = 1, placed = true, tiles_used = 4}
           storage.goals = {[0] = {next = 81, list = {{id = 'g80', item = 'iron-ore', status = 'ACTIVE', surface = s.name, origin = 'PLAYER', outpost = O, trace = {},
             tasks = {{id = 'g80/build', kind = 'BUILD', target = 'iron-ore'}, {id = 'g80/verify', kind = 'VERIFY', target = 'iron-ore'}}}}}}
           game.speed = 20 rcon.print(1)"#]
