@@ -10,6 +10,7 @@ local frame = require("scripts.core.frame")
 local layout = require("scripts.core.layout")
 local reach = require("scripts.knowledge.reach")
 local piped = require("scripts.production.piped_column")
+local kits = require("scripts.production.goal_kit")
 
 local P = {}
 
@@ -18,7 +19,7 @@ function P.init(M, shared)
 
   -- The parts of a goal's column (goals.cell_kit): its own when it has a kit (burner goals use this world's
   -- burner inserter and no poles), else the vanilla ones above.
-  local function kit(b) return (b and b.kit) or goals.VANILLA_KIT end
+  local function kit(b) return kits.of(b) end
 
   local CELL_STEP = 4 -- tiles between cells in a column
 

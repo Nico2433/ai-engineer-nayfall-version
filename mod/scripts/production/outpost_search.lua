@@ -20,6 +20,7 @@ local imports = require("scripts.knowledge.imports")
 local rings = require("scripts.core.rings")
 
 local mined_out = require("scripts.production.mined_out")
+local kits = require("scripts.production.goal_kit")
 local P = {}
 
 function P.init(M, shared)
@@ -346,7 +347,7 @@ function P.init(M, shared)
       O.kit_ins = ins
       return "more"
     elseif mode == "electric" then
-      kit = {inserter = O.kit_ins, chest = kitb.chest, pole = goals.VANILLA_KIT.pole}
+      kit = {inserter = O.kit_ins, chest = kitb.chest, pole = goals.cell_kit(force, true, ctx).pole}
       O.kit_ins = nil
     else
       if kitb.pole or not prototypes.entity[kitb.inserter].burner_prototype then
@@ -432,7 +433,7 @@ function P.init(M, shared)
     local w = O.w
     local function at(lx, ly) return {x = o.x + m[1] * lx + m[2] * ly, y = o.y + m[3] * lx + m[4] * ly} end
     local function dir(d) return frame.dir(m, d) end
-    local ins = O.kit.inserter
+    local ins = kits.of(O).inserter
     local L = {parts = {}, taken = {}, drills = {}, fuel_chests = {}, core = nil}
     local function add(entity, p, d) L.parts[#L.parts + 1] = {entity, p, d}; layout.tiles_of(entity, p, d, key, L.taken) end
     local tx0, tx1
@@ -469,7 +470,7 @@ function P.init(M, shared)
       L.outlets = {{at(tx1 + 1.5, w + 0.5), inserter_toward(ins, frame.vec(m, 1, 0))}}
     end
     L.chest = chest
-    add(entity_of(O.kit.chest), chest, 0)
+    add(entity_of(kits.of(O).chest), chest, 0)
     -- Burner drills: a fuel lane a side, an inserter a drill, a chest and an inserter at the lane's head.
     if O.mode == "burner" then
       for side = 1, 2 do
@@ -484,7 +485,7 @@ function P.init(M, shared)
         for _, k in ipairs(ks) do L.feeds = L.feeds or {}; L.feeds[#L.feeds + 1] = {at(w * k + 0.5, yi), toward} end
         local head = at(fx0 - 1.5, yb)
         L.fuel_chests[#L.fuel_chests + 1] = head
-        add(entity_of(O.kit.chest), head, 0)
+        add(entity_of(kits.of(O).chest), head, 0)
         L.heads = L.heads or {}
         L.heads[#L.heads + 1] = {at(fx0 - 0.5, yb), inserter_toward(ins, frame.vec(m, 1, 0))}
        end
@@ -699,10 +700,10 @@ function P.init(M, shared)
     for i = 1, math.min(#tried, 3) do
       local t = tried[i]
       if t.d <= wire then return extra end
-      local line, item = poles.way(e, usable, O.kit.pole, t.from, nil, t.near, boxes)
+      local line, item = poles.way(e, usable, kits.of(O).pole, t.from, nil, t.near, boxes)
       if line then
         for _, p in ipairs(line) do
-          if item ~= O.kit.pole then p.item, p.half = item, prototypes.item[item].place_result.tile_width / 2 end
+          if item ~= kits.of(O).pole then p.item, p.half = item, prototypes.item[item].place_result.tile_width / 2 end
           extra[#extra + 1] = p
         end
         return extra

@@ -66,6 +66,7 @@ local function unlock_research(g, recipe)
       best = {research = out, blockers = blockers, tech = tech}
     end
   end
+  if best then rank.far(best) end
   g.unlocked[recipe] = best or false
   return best
 end
@@ -246,7 +247,7 @@ local function weigh(ctx, name, f)
     plain = rank.plain(item, r.products)}
   local unlock = not g.enabled(name) and unlock_research(g, name)
   -- (What it surely costs, its own research: one already no better than the best is passed over before anything is merged.)
-  local least = unlock and {blockers = unlock.blockers, research = unlock.research, renamed = o.renamed, size = 1}
+  local least = unlock and {blockers = unlock.blockers, research = unlock.research, far = unlock.far, far_at = unlock.far_at, renamed = o.renamed, size = 1}
     or {blockers = g.enabled(name) and {} or {false}, research = {}, renamed = o.renamed, size = 1}
   least.plain = o.plain
   if not wins(f, least) then return nil end

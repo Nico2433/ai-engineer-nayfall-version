@@ -176,13 +176,12 @@ async fn lay_out(server: &Server) -> R<Run<'_>> {
     // Flat grass with no ore or biters; the smelting area's belts with plates coming from infinity chests by fast inserters, powered by
     // an energy interface.
     server
-        .lua(&format!(
-            "{}{}",
+        .lua(&[
             concat!(
                 "local s=game.surfaces[1] s.peaceful_mode=true for _,e in pairs(s.find_entities_filtered{area={{-100,-100},{100,100}}}) do e.destroy() end ",
                 "local t={} for x=-100,100 do for y=-100,100 do t[#t+1]={name=\"grass-1\",position={x,y}} end end s.set_tiles(t) ",
             ),
-            format!(
+            &format!(
                 concat!(
                     "local x0,y0={x0},{y0} local function at(tx,ty) return {{x0+tx+0.5,y0+ty+0.5}} end ",
                     "local function put(name,tx,ty,dir) return s.create_entity{{name=name,position=at(tx,ty),direction=dir,force=\"player\"}} end ",
@@ -208,7 +207,8 @@ async fn lay_out(server: &Server) -> R<Run<'_>> {
                 bot3 = 3 * BOTTOM,
                 bot3p = 3 * BOTTOM + 1,
             )
-        ))
+        ]
+        .concat())
         .await?;
     run.game
         .test_spawn(Some(((X0 + 20) as f64, (Y0 + 20) as f64)), None, None)

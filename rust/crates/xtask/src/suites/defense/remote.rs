@@ -1,9 +1,8 @@
+//! Remote driving (0.2.80): the vehicles a player could drive from the map (`allow_remote_driving`) are sent to a point by the engineer
+//! without getting in. `CASE=remote-engine` shows what the engine does for an empty car or tank driven by script (the facts the design
+//! stands on), `CASE=remote` the tool on flat ground with a fixture mod (a flagged car, an unflagged tank and spidertron), and
+//! `CASE=remote-mods` the owner's modded vehicles (needs FACTORIO_MODS).
 use super::*;
-
-/// Remote driving (0.2.80): the vehicles a player could drive from the map (`allow_remote_driving`) are sent to a point by the engineer
-/// without getting in. `CASE=remote-engine` shows what the engine does for an empty car or tank driven by script (the facts the design
-/// stands on), `CASE=remote` the tool on flat ground with a fixture mod (a flagged car, an unflagged tank and spidertron), and
-/// `CASE=remote-mods` the owner's modded vehicles (needs FACTORIO_MODS).
 
 /// What the engine does for a car or tank nobody sits in, driven by script. Found by the first version of `CASE=remote-engine`, kept as the
 /// regression for the design: `riding_state` written once on an empty car stays and moves it like a driven one (no hidden driver),
@@ -183,10 +182,8 @@ pub(super) async fn remote(server: &Server) -> R<()> {
     // 1. A tank 134 tiles away with a lake between: called to the engineer by remote, round the lake; nobody gets in, the engineer stays put.
     server.lua(SCRUB).await?;
     server
-        .lua(&format!(
-            "local s=game.surfaces[1] local t={{}} for x=-80,-70 do for y=-70,70 do t[#t+1]={{name='water',position={{x,y}}}} end end s.set_tiles(t) \
-             local k=s.create_entity{{name='tank',position={{-130,0}},force='player'}} k.insert{{name='coal',count=30}} storage.rt=k rcon.print(k.valid)"
-        ))
+        .lua("local s=game.surfaces[1] local t={} for x=-80,-70 do for y=-70,70 do t[#t+1]={name='water',position={x,y}} end end s.set_tiles(t) \
+             local k=s.create_entity{name='tank',position={-130,0},force='player'} k.insert{name='coal',count=30} storage.rt=k rcon.print(k.valid)")
         .await?;
     let before = jobs_so_far(&feed);
     let started = tool(&feed, "drive", json!({"here": true, "vehicle": "tank"})).await?;

@@ -47,11 +47,10 @@ function P.init(M, shared)
   end
 
   -- What a goal stops for, its engineer's step for it (`id`: the engineer's) stops with: M.block, M.cancel and M.pause
-  -- end it here, and nobody who calls them does. (M.cancel_job: jobs.cancel, events_wiring.)
+  -- end it here, and nobody who calls them does. (M.drop_job: jobs.drop_goal, which finds it wherever it waits; events_wiring.)
   local function end_work(id, goal)
     local rec = storage.engineers[id]
-    local auto = rec and rec.job and rec.job.auto
-    if auto and (auto.goal_id or auto.for_goal) == goal.id then M.cancel_job(rec) end
+    if rec then M.drop_job(rec, goal.id, true) end
   end
 
   -- A goal stopped by the executor (e.g. nowhere to build), with a reason code.

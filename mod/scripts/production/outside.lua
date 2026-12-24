@@ -19,6 +19,7 @@ local jobs_own_stock = require("scripts.job.jobs_own_stock")
 local lines = require("scripts.production.lines")
 local ap_core = require("scripts.auto.autopilot_core")
 local ledger = require("scripts.production.goals_ledger")
+local kits = require("scripts.production.goal_kit")
 local M = {}
 
 M.WINDOW = 108000 -- ticks of arrivals a rate is measured over (30 minutes)
@@ -323,7 +324,7 @@ local function parts_of(rec, goal, p, need)
   local function add(item, n)
     if item and prototypes.item[item] and n > 0 then list[#list + 1] = {item, n} end
   end
-  local kit, piped_machines = goal.kit or {}, 0
+  local kit, piped_machines = kits.of(goal), 0
   for _, entry in ipairs(p.recipes) do
     local machine = entry.machine and prototypes.entity[entry.machine]
     if machine then

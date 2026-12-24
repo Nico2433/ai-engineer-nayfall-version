@@ -383,6 +383,7 @@ async fn check_loaded(server: &Server, before: &Value, save: &Path) -> R<Value> 
             Ok((goal_status(server, 0, "electronic-circuit").await? == "COMPLETE").then_some(()))
         })
         .await?;
+    crate::suites::util::without_kits(server, CASE).await?;
     // Ten game minutes of keep-busy.
     let tick = async || -> R<u64> {
         let t = lua(server, "rcon.print(game.tick)").await?;

@@ -77,6 +77,7 @@ async fn body(server: &Server) -> R<()> {
                 Ok((s["status"] == "COMPLETE").then_some(()))
             })
             .await?;
+        crate::suites::util::without_kits(server, "lines/no-kit").await?;
         let mut after = game.poll(0).await?["seq"].as_i64().unwrap_or(0);
         let paused = server
             .mod_lua("local d = game.surfaces[1].find_entities_filtered{name='burner-mining-drill'}[1] d.disabled_by_script = true local g = mod('goals').runnable(storage.engineers[0], false) local n = 0 for _, x in ipairs(g) do if x.line then n = (mod('mined_out').look(game.surfaces[1], x)) end end d.disabled_by_script = false rcon.print(n)")

@@ -275,7 +275,7 @@ async fn hurt_in_the_open(server: &Server) -> R<()> {
         .iter()
         .filter(|s| health(s) < 0.8 && s["covered"] == json!(false) && far(s) > 45.0)
         .count();
-    if open > 0 || !(far(&last(&seen)) > 85.0) {
+    if open > 0 || far(&last(&seen)) <= 85.0 {
         wrong.push(format!(
             "hurt, it walks on past a rod in the open (seen {open} times), or never gets there: {}",
             last(&seen)
@@ -289,7 +289,7 @@ async fn hurt_in_the_open(server: &Server) -> R<()> {
         .iter()
         .filter(|s| health(s) < 0.9 && s["covered"] == json!(false) && s["making"] != json!(0))
         .count();
-    if open > 0 || !(far(&last(&seen)) > 85.0) {
+    if open > 0 || far(&last(&seen)) <= 85.0 {
         wrong.push(format!(
             "with cover in reach it stands in the open making a rod (seen {open} times): {}",
             last(&seen)
@@ -299,7 +299,7 @@ async fn hurt_in_the_open(server: &Server) -> R<()> {
     lua(&format!("fresh(e.max_health*0.5, {{['copper-cable']=12,['steel-plate']=8,['stone-brick']=4}}) {walk} rcon.print(1)")).await?;
     let seen = watch(9000.0).await?;
     let end = last(&seen);
-    if end["up"] != json!(1) || !(far(&end) > 85.0) {
+    if end["up"] != json!(1) || far(&end) <= 85.0 {
         wrong.push(format!(
             "with nothing in reach and the parts in hand it makes no rod: {end}"
         ));
@@ -312,7 +312,7 @@ async fn hurt_in_the_open(server: &Server) -> R<()> {
         .filter(|s| health(s) < 0.8 && s["covered"] == json!(false))
         .count();
     let end = last(&seen);
-    if open > 1 || end["up"] != json!(1) || !(far(&end) > 85.0) {
+    if open > 1 || end["up"] != json!(1) || far(&end) <= 85.0 {
         wrong.push(format!(
             "struck with a rod in hand, it puts it up and walks away from it hurt (seen {open} times): {end}"
         ));
@@ -324,7 +324,7 @@ async fn hurt_in_the_open(server: &Server) -> R<()> {
         .iter()
         .filter(|s| health(s) < 0.8 && far(s) > 45.0)
         .count();
-    if open > 0 || !(far(&last(&seen)) > 85.0) {
+    if open > 0 || far(&last(&seen)) <= 85.0 {
         wrong.push(format!(
             "hurt with no cover in reach it walks on (seen {open} times): {}",
             last(&seen)
@@ -333,7 +333,7 @@ async fn hurt_in_the_open(server: &Server) -> R<()> {
     // Healthy, it works on all night.
     lua(&format!("fresh(e.max_health) {walk} rcon.print(1)")).await?;
     let seen = watch(3000.0).await?;
-    if seen.iter().any(|s| s["job"] == json!("shelter")) || !(far(&last(&seen)) > 85.0) {
+    if seen.iter().any(|s| s["job"] == json!("shelter")) || far(&last(&seen)) <= 85.0 {
         wrong.push(format!("healthy, it stops for the night: {}", last(&seen)));
     }
     // The kit has its rods as soon as they can be made, also before any turret can and with the collector (a machine's work) researched.

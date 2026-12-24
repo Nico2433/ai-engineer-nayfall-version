@@ -181,20 +181,6 @@ local function read_fluids(recipe)
   return {inputs = ins, outputs = outs, in_list = in_list, out_list = out_list}
 end
 
--- (A prototype's are kept for the load, false for none: a plan asks each time it looks a machine up, and callers only read them.
--- A force's or a fixture's recipe is read afresh.)
-local fluids_of = {}
-local function recipe_fluids(recipe)
-  if recipe.object_name ~= "LuaRecipePrototype" then return read_fluids(recipe) end
-  local name = recipe.name
-  local cached = fluids_of[name]
-  if cached == nil then
-    cached = read_fluids(recipe) or false
-    fluids_of[name] = cached
-  end
-  return cached or nil
-end
-
 -- The names of `fl`'s fluids with the box each asks for, in the recipe's order: all that bind_boxes looks at.
 local function fluid_key(fl)
   local out = {}
@@ -204,6 +190,21 @@ local function fluid_key(fl)
   end
   return table.concat(out, ",")
 end
+
+-- What a machine for `recipe` is asked by: {categories, fluids (read_fluids, or nil), boxes (fluid_key)}. A prototype's is kept for the load (a plan asks for each of thousands of recipes, again and again) and only read; a
+-- force's or a fixture's recipe is read afresh.
+local asks_of = {}
+local function asks(recipe)
+  local name = recipe.object_name == "LuaRecipePrototype" and recipe.name
+  local cached = name and asks_of[name]
+  if cached then return cached end
+  local fl = read_fluids(recipe)
+  local out = {categories = util.categories(recipe), fluids = fl, boxes = fl and fluid_key(fl)}
+  if name then asks_of[name] = out end
+  return out
+end
+
+local function recipe_fluids(recipe) return asks(recipe).fluids end
 
 -- Which fluid box (its `index`, else its place in the list) takes each fluid of `fl` (recipe_fluids): {inputs =
 -- {fluid = box}, outputs = {fluid = box}}, or nil when the machine's boxes (`{kind = production_type, filter =
@@ -360,18 +361,27 @@ local function crafters(category)
   return crafters_of[category] or {}
 end
 
--- Whether machine prototype `p`'s boxes take the fluids `fl`, whose names and boxes are `key` (kept for the load: every plan asks
--- it for each machine of a category and each set of fluids).
-local fits_of = {}
-local function takes(p, fl, key)
-  local of = fits_of[key]
-  if not of then of = {} fits_of[key] = of end
-  local cached = of[p.name]
-  if cached == nil then
-    cached = boxes_fit(proto_boxes(p), fl)
-    of[p.name] = cached
+-- Whether a column of a goal's can hold machine `p`: up to 3x3 (cells_geometry's cells, the bus's labs).
+local function fits_column(p) return p.tile_width <= 3 and p.tile_height <= 3 end
+M.fits_column = fits_column
+
+-- The machines of `category` whose boxes take the fluids of `asked` (asks; nil: any), in crafters' order: one table for each different list,
+-- kept for the load. (A pack has hundreds of sets of fluids and few lists: what a plan finds out about a list serves them all.)
+local takers_of, lists = {}, {}
+local function takers(category, asked, column)
+  local fl = asked and asked.fluids
+  local narrow = column and not fl -- (one with fluids is built by fluid_line, which takes a machine of any size)
+  local key = category .. (fl and "|" .. asked.boxes or narrow and "|column" or "")
+  local cached = takers_of[key]
+  if cached then return cached end
+  local list, names = {}, {category}
+  for _, p in ipairs(crafters(category)) do
+    if (not fl or boxes_fit(proto_boxes(p), fl)) and (not narrow or fits_column(p)) then list[#list + 1], names[#names + 1] = p, p.name end
   end
-  return cached
+  local id = table.concat(names, "|")
+  lists[id] = lists[id] or list
+  takers_of[key] = lists[id]
+  return lists[id]
 end
 
 -- The one category every recipe making `item` is of; false when there are several, or no recipe (from the index: kept for the load).
@@ -401,23 +411,17 @@ local function needs_own(ctx, item, category)
   return false
 end
 
--- Whether a column of a goal's can hold machine `p`: up to 3x3 (cells_geometry's cells, the bus's labs).
-local function fits_column(p) return p.tile_width <= 3 and p.tile_height <= 3 end
-M.fits_column = fits_column
-
 -- `ctx.column`: the plan is for such a column, so a bigger machine is passed over for a recipe without fluids (one with fluids is built
 -- by fluid_line, which takes a machine of any size).
 local function machine_for(ctx, category, recipe)
-  local fl = recipe and recipe_fluids(recipe)
-  local key = fl and (category .. "|" .. table.concat(fl.inputs, ",") .. ">" .. table.concat(fl.outputs, ",")) or category
-  if ctx.machines[key] == nil then
+  local machines = takers(category, recipe and asks(recipe), ctx.column)
+  if ctx.machines[machines] == nil then
     local all, burners = {}, {}
-    local boxes = fl and fluid_key(fl)
-    for _, p in ipairs(crafters(category)) do
+    for _, p in ipairs(machines) do
       -- (A machine that runs on piped steam, Lignumis's steam assembler: nothing builds the boiler and pipes to it, so a plan
       -- with it would stand idle with "no input fluid" for good.)
-      if (not M.steam_piped(p) or ctx.piped and ctx.piped(p)) and (fl or not ctx.column or fits_column(p))
-          and not (fl and not takes(p, fl, boxes)) and not (ctx.surface and not core_proto.surface_ok(p, ctx.surface)) then
+      if (not M.steam_piped(p) or ctx.piped and ctx.piped(p))
+          and not (ctx.surface and not core_proto.surface_ok(p, ctx.surface)) then
         all[#all + 1] = p
         if p.burner_prototype then burners[#burners + 1] = p end
       end
@@ -433,7 +437,7 @@ local function machine_for(ctx, category, recipe)
     -- (What the engineer can craft by hand doesn't count: gears for an assembler.)
     local hand = prototypes.entity["character"]
     local by_hand = hand and hand.crafting_categories and hand.crafting_categories[category]
-    -- (The same few machines are weighed for every set of fluids of a category: each one's answer is kept with ctx.machines.)
+    -- (The same few machines are in many of a category's lists: each one's answer is kept with ctx.machines.)
     local own = ctx.own[category] or {}
     ctx.own[category] = own
     local function bootstrap(item)
@@ -443,9 +447,9 @@ local function machine_for(ctx, category, recipe)
     end
     local machine, built = pick(ctx, list, crafting_speed, bootstrap)
     if not built then machine, built = pick(ctx, list, crafting_speed) end
-    ctx.machines[key] = machine and {proto = machine, built = built} or false
+    ctx.machines[machines] = machine and {proto = machine, built = built} or false
   end
-  return ctx.machines[key] or nil
+  return ctx.machines[machines] or nil
 end
 
 -- The machine for a recipe of several categories (Gleba Reborn's `organic`): in the recipe's own order,
@@ -453,7 +457,7 @@ end
 -- machine and that category (nil and the first category when none has one). A recipe with fluids only
 -- gets a machine with fluid boxes for them (machine_for).
 local function recipe_machine(ctx, recipe)
-  local list = util.categories(recipe)
+  local list = asks(recipe).categories
   local first, first_category
   for _, c in ipairs(list) do
     local m = machine_for(ctx, c, recipe)

@@ -43,10 +43,9 @@ fn records(t: &[Token]) -> BTreeSet<&str> {
             && is(t, i - 1, "=")
             && is(t, i + 1, ".")
             && is(t, i + 3, "(")
+            && (is(t, i + 2, "rec") || is(t, i + 2, "get"))
         {
-            if is(t, i + 2, "rec") || is(t, i + 2, "get") {
-                out.extend(name(t, i - 2));
-            }
+            out.extend(name(t, i - 2));
         }
     }
     out

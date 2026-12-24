@@ -19,6 +19,7 @@ local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
 local block_facts = require("scripts.production.block_facts")
 local goal_kinds = require("scripts.production.goal_kinds")
+local kits = require("scripts.production.goal_kit")
 
 local M = {}
 
@@ -337,7 +338,7 @@ end
 
 -- The block for a goal with a `line` (goals.add), at the nearest place on the resource with room, or nil and why.
 function M.place(rec, goal, home, avoid)
-  local e, line, kit = rec.entity, goal.line, goal.kit
+  local e, line, kit = rec.entity, goal.line, kits.of(goal)
   local tiles = e.surface.find_entities_filtered{name = line.resource, position = home, radius = SEARCH}
   if #tiles == 0 then return nil, "there's no " .. line.resource .. " within " .. SEARCH .. " tiles" end
   table.sort(tiles, function(a, b) return util.distance(a.position, home) < util.distance(b.position, home) end)
@@ -371,8 +372,8 @@ function M.places(b)
   local item_for = layout.item_for
   for _, u in ipairs(d.units) do out[#out + 1] = {item_for(d.drill), {position = u.drill, direction = 2}} end
   for i, u in ipairs(d.units) do out[#out + 1] = {item_for(b.machines[i]), {position = u.furnace, recipe = smelter.placed_with(b.machines[i], b.recipes[i])}} end
-  for _, u in ipairs(d.units) do out[#out + 1] = {b.kit.chest, {position = u.chest}} end
-  for _, u in ipairs(d.units) do out[#out + 1] = {b.kit.inserter, {position = u.inserter, direction = d.dir}} end
+  for _, u in ipairs(d.units) do out[#out + 1] = {kits.of(b).chest, {position = u.chest}} end
+  for _, u in ipairs(d.units) do out[#out + 1] = {kits.of(b).inserter, {position = u.inserter, direction = d.dir}} end
   return out
 end
 

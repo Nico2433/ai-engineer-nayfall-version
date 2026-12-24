@@ -24,7 +24,8 @@ pub(super) async fn turnqueue(session: &Session) -> R<String> {
             )
             .await?;
             check!(c, a.ok && b.ok, "{} {}", a.error, b.error);
-            // (The engineer's own decisions held off, so the queue only changes by what this test does.)
+            // (The engineer's own decisions held off and, below, the searches' steps between them, so the queue only changes by
+            // what this test does.)
             in_mod(
                 w,
                 r#"storage.engineers[0].auto = storage.engineers[0].auto or {fails = {}, skip = {}, skipped = {}} storage.engineers[0].auto.pause_until = game.tick + 10000000 rcon.print(1)"#,
@@ -37,7 +38,7 @@ pub(super) async fn turnqueue(session: &Session) -> R<String> {
                     lua_mod(r#"M.A = mod('autopilot') M.C = mod('cells') M.G = mod('goals')"#),
                     concat!(
                         r#"storage.outpost_turn = nil local rec = storage.engineers[0] local w = M.A.survey(rec) local list = M.G.runnable(rec, false) "#,
-                        r#"M.C.decide(rec, w, list[1], M.A.H) M.C.decide(rec, w, list[2], M.A.H) M.C.decide(rec, w, list[1], M.A.H) "#,
+                        r#"M.C.decide(rec, w, list[1], M.A.H) M.C.decide(rec, w, list[2], M.A.H) M.C.decide(rec, w, list[1], M.A.H) list[1].planning, list[2].planning = nil, nil "#,
                         r#"local q = {} for _, x in ipairs(storage.outpost_turn.q) do q[#q + 1] = x[1] end rcon.print(#q .. " " .. table.concat(q, ","))"#,
                     )
                 ))

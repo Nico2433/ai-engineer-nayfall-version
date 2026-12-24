@@ -299,7 +299,7 @@ local function place(rec, job, plan)
         job.turrets[#job.turrets + 1] = t
         job.placed = job.placed + 1
         local inv = t.get_inventory(defines.inventory.turret_ammo)
-        util.move_from(e, inv, plan.ammo, nil, plan.each)
+        util.feed_turret(e, inv, plan.ammo, plan.each)
       end
     end
   end

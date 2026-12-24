@@ -646,6 +646,6 @@ async fn ghosts_for_robots(c: &Ctx<'_>) -> R<()> {
         "the recharged roboport takes the rest: {r}"
     );
     setup(c, r###"e.get_inventory(defines.inventory.character_armor).clear() e.remove_item{name="construction-robot",count=100}"###).await?;
-    setup(c, &format!("{SITE}")).await?;
+    setup(c, SITE).await?;
     Ok(())
 }

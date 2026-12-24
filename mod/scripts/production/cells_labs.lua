@@ -372,7 +372,7 @@ function P.init(M, shared)
     for _, edge in ipairs(chain.edges) do
       if not edge.inserter and not edge.blocked then
         local powered = edge.from.is_connected_to_electric_network() and edge.to.is_connected_to_electric_network()
-        local K = goals.cell_kit(e.force, powered)
+        local K = goals.cell_kit(e.force, powered, reach.context(e.force, e.surface, e.position))
         local mid = edge.mid
         local dir = inserter_toward(edge.v[1], edge.v[2])
         local pole_at
@@ -420,7 +420,7 @@ function P.init(M, shared)
       local at = {x = tail.position.x + d * v[1], y = tail.position.y + d * v[2]}
       local mid = {x = tail.position.x + d / 2 * v[1], y = tail.position.y + d / 2 * v[2]}
       local perp = {v[2] ~= 0 and 1 or 0, v[1] ~= 0 and 1 or 0}
-      local K = goals.cell_kit(force, powered)
+      local K = goals.cell_kit(force, powered, reach.context(force, surface, at))
       local pole_at = powered and K and K.pole and {x = mid.x + perp[1], y = mid.y + perp[2]} or nil
       if K and K.inserter and util.can_build(surface, force, tail.name, at, defines.direction.north)
           and util.can_build(surface, force, K.inserter, mid, inserter_toward(v[1], v[2]))
@@ -549,7 +549,7 @@ function P.init(M, shared)
     local lab, belted = choose()
     -- A lab without power at the chain's head (or its own only lab): connected, when one pole will do.
     local dark = dark_lab(own, tech, lab)
-    local K = dark and goals.cell_kit(force, true)
+    local K = dark and goals.cell_kit(force, true, reach.context(force, e.surface, e.position))
     local spot = K and K.pole and pole_spot(e, dark, K.pole)
     if spot then
       local action, waiting, steps = h.place_all(rec, own, {{K.pole, {position = spot}}}, nil, "lab power")

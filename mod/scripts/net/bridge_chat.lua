@@ -214,7 +214,7 @@ function M.player_says(player, text, target, button)
   if new_name then return M.rename(player, new_name) end
   -- "stop following me", "stay here": small models often just say they stopped, so stop following here.
   local rec = engineer.get(mine)
-  if rec and rec.job and rec.job.kind == "follow" and stops_following(text:lower()) then jobs.cancel(rec) end
+  if rec and stops_following(text:lower()) then jobs.drop_where(rec, function(job) return job.kind == "follow" end) end
   ai_turn(mine)
   gui.said(mine, player, text)
   echo(player, mine, text)
