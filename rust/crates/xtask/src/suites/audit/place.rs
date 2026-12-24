@@ -424,6 +424,77 @@ pub(super) async fn feed_eaten(server: &Server) -> R<()> {
     .await
 }
 
+/// One trip brings a part by the lot and serves the machines on its way: the cable machine stops with eight in its
+/// output, and feeding carried just those, trip after trip.
+pub(super) async fn feed_lot(server: &Server) -> R<()> {
+    case(
+        server,
+        "feed_lot",
+        r#"local cells, h = mod('cells'), mod('autopilot_helpers').H
+        for _, x in pairs(s.find_entities_filtered{area = {{-90, -90}, {90, 90}}}) do if x ~= e then x.destroy() end end
+        mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()
+        rec.built, rec.auto, storage.goals = {}, nil, {} e.teleport({-12, 0})
+        put("small-electric-pole", 6.5, 0.5) put("electric-energy-interface", 5, -2)
+        local goal = G.add_mall(rec)
+        local function job()
+          for _ = 1, 600 do
+            local a, why = cells.decide(rec, {}, goal, h)
+            if a then return a end
+            assert(goal.status == "ACTIVE" or goal.status == "COMPLETE", goal.status .. " " .. tostring(goal.reason or why))
+          end
+        end
+        for _ = 1, 80 do
+          for _, n in ipairs({"assembling-machine-1", "assembling-machine-2", "assembling-machine-3", "inserter", "long-handed-inserter",
+            "small-electric-pole", "wooden-chest", "iron-chest", "steel-chest", "transport-belt", "stone-furnace"}) do e.insert{name = n, count = 60} end
+          local a = job()
+          local placing = false
+          for _, st in ipairs(a and a.args and a.args.steps or {}) do
+            if st.action == "place" then
+              placing = true
+              local proto = prototypes.item[st.item].place_result
+              local m = s.create_entity{name = proto.name, position = {st.x, st.y}, direction = st.direction, force = f, recipe = st.recipe, type = st.belt_type}
+              if m then rec.built[m.unit_number] = m end
+            end
+          end
+          if not placing then break end
+        end
+        local machine = {}
+        for _, m in ipairs(s.find_entities_filtered{type = "assembling-machine", force = f}) do
+          local r = m.get_recipe()
+          if r then
+            machine[r.name] = m
+            for _, i in ipairs(r.ingredients) do m.insert{name = i.name, count = i.amount * 30} end
+          end
+        end
+        local maker, user = machine["copper-cable"], machine["electronic-circuit"]
+        assert(maker and user, "no cable or circuit machine: " .. serpent.line(goal.products))
+        user.remove_item{name = "copper-cable", count = 1000}
+        user.remove_item{name = "iron-plate", count = 15}
+        maker.get_output_inventory().insert{name = "copper-cable", count = 8}
+        mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()
+        e.insert{name = "copper-plate", count = 200} e.insert{name = "iron-plate", count = 100}
+        local a, why = cells.decide(rec, {}, goal, h)
+        local carried = 0
+        for _, st in ipairs(a and a.args and a.args.steps or {}) do
+          if st.action == "insert" and st.item == "copper-cable" then carried = carried + st.count end
+        end
+        local coming = 0
+        for _, q in ipairs(e.crafting_queue or {}) do if q.recipe == "copper-cable" then coming = coming + q.count * 2 end end
+        assert(carried == 0 and coming >= 60, "a trip with " .. carried .. " cable, " .. coming .. " being made: " .. tostring(why) .. " " .. serpent.line(a and a.args))
+        -- Made: one trip brings the lot, and the plates the same machine is getting low on.
+        mod('crafts').stop(rec, 'request') rec.crafts = nil while e.crafting_queue_size > 0 do e.cancel_crafting{index = 1, count = 1000} end e.clear_items_inside()
+        e.insert{name = "copper-cable", count = 100} e.insert{name = "iron-plate", count = 100}
+        a = cells.decide(rec, {}, goal, h)
+        local got = {}
+        for _, st in ipairs(a and a.args and a.args.steps or {}) do
+          if st.action == "insert" then got[st.item] = (got[st.item] or 0) + st.count end
+        end
+        assert((got["copper-cable"] or 0) >= 60 and (got["iron-plate"] or 0) >= 15, serpent.line(a and a.args))
+        storage.goals = {}"#,
+    )
+    .await
+}
+
 /// Something another planet's ruins give (copper cable, with Space Age) isn't gone to fetch where there are none: it is
 /// made. Without Space Age nothing gives it by hand and the case only crafts.
 pub(super) async fn not_here(server: &Server) -> R<()> {

@@ -137,6 +137,7 @@ function P.init(M, shared)
     local stocked, topup = {}, {}
     -- (Hand-fed items a machine has stood without for a while, though another cell makes them.)
     local waited = {}
+    local mall = goal.item == "mall"
     -- What the goal's cells use of `item` for FEED_CRAFTS crafts each, and whether the engineer carries that much already: then a cell making it
     -- (a brick furnace) isn't refilled with its raw input (stone is not mined for bricks held), and the cells using it are given it by hand.
     local ample_cache = {}
@@ -168,8 +169,8 @@ function P.init(M, shared)
         -- input still enough for two crafts.)
         local idle = st == defines.entity_status.full_output or (have >= i.amount * 2 and st ~= defines.entity_status.working
           and st ~= defines.entity_status.low_power) or stocked_up
-        if not idle and not by_belt and have < full then
-          topup[#topup + 1] = {machine = m, item = i.name, want = full - have}
+        if not by_belt and have < full and st ~= defines.entity_status.full_output and not stocked_up then
+          topup[#topup + 1] = {machine = m, item = i.name, want = full - have, idle = idle}
         end
         if idle then
           -- (nothing to bring)
@@ -281,6 +282,20 @@ function P.init(M, shared)
     -- take to fill their chests. Never gathered. So is what a machine has stood waiting for while its maker here holds only a few at a time
     -- (a gear machine stops at three): as much as what's carried gives.
     local crafting
+    -- A part the mall's maker of it holds too little of (a cable machine stops with eight) is made up by hand first, so
+    -- that one trip brings the lot, not eight at a time: only one made straight from what's carried (cable, gears),
+    -- which is quick. Meanwhile none of it is carried.
+    local coming = {}
+    for _, q in ipairs(e.crafting_queue or {}) do coming[q.recipe] = true end
+    for _, item in ipairs(order) do
+      if mall and makes[item] and available[item] < need[item] and not crafts_queue.busy(rec) then
+        local raw, crafts = h.plan_crafts(e, {{item, need[item] - available[item] + e.get_item_count(item)}})
+        if not next(raw) and #crafts == 1 then
+          h.craft(rec, crafts[1][1], crafts[1][2])
+          coming[item] = true
+        end
+      end
+    end
     local held = {}
     for _, item in ipairs(order) do held[item] = crafts_queue.free(rec, item) end
     for _, item in ipairs(order) do
@@ -303,21 +318,31 @@ function P.init(M, shared)
     for _, item in ipairs(order) do
       available[item] = available[item] - math.max(0, held[item] - crafts_queue.free(rec, item))
     end
-    local inserts, brought, short_of = {}, {}, {}
+    local inserts, served, given, short_of = {}, {}, {}, {}
     for _, sh in ipairs(short) do
       short_of[sh.machine.unit_number .. ":" .. sh.item] = true
-      local n = math.min(sh.want, available[sh.item])
+      local waits = mall and makes[sh.item] and coming[sh.item] and available[sh.item] < need[sh.item]
+      crafting = crafting or waits and #gather == 0
+      local n = waits and 0 or math.min(sh.want, available[sh.item])
       -- Worth a trip: a fair share of what it wants, or all that's left.
       if n > 0 and (n >= math.min(sh.want, 5) or not makes[sh.item] or stopped[sh.item]) then
         inserts[#inserts + 1] = h.insert(sh.machine, sh.item, n)
         available[sh.item] = available[sh.item] - n
-        if stocked[sh.machine.unit_number] then brought[sh.machine.unit_number] = true end
+        if mall or stocked[sh.machine.unit_number] then given[sh.machine.unit_number] = true end
+        if mall then served[#served + 1] = sh.machine.position end
       end
     end
-    -- (A machine given an input from stock gets its other hand-fed inputs topped up on the same trip, from
-    -- what the engineer has left.)
+    -- (A machine given an input from stock gets its other hand-fed inputs topped up on the same trip, from what
+    -- the engineer has left. The mall's trip does that for every machine it brings something, and tops up every
+    -- working one it passes within reach.)
+    local function passed(m)
+      for _, p in ipairs(served) do
+        if math.abs(m.position.x - p.x) + math.abs(m.position.y - p.y) <= e.reach_distance then return true end
+      end
+    end
     for _, t in ipairs(topup) do
-      if brought[t.machine.unit_number] and not short_of[t.machine.unit_number .. ":" .. t.item] then
+      if not short_of[t.machine.unit_number .. ":" .. t.item] and not (mall and makes[t.item] and coming[t.item])
+          and (given[t.machine.unit_number] and (mall or not t.idle) or not t.idle and passed(t.machine)) then
         available[t.item] = available[t.item] or crafts_queue.free(rec, t.item)
         local k = math.min(t.want, available[t.item])
         if k > 0 then
