@@ -190,6 +190,28 @@ pub(super) async fn c79_pickup(server: &Server, feed: &mut Feed) -> R<()> {
         text.contains("(-3.5,4.5)") && text.contains("holds 1"),
         "a take of what the chest lacks names the chest that holds it: {text}"
     );
+    // The confirmation: force true mines the chest itself, and what it held comes along.
+    let stood = format!(
+        "rcon.print(game.surfaces[1].count_entities_filtered{{name='steel-chest',position={{-3.5,4.5}},radius=0.4}} .. ' ' .. {E}.get_item_count('spidertron'))"
+    );
+    check_eq!(
+        "defense/c79-pickup",
+        server.mod_lua(&stood).await?.trim(),
+        "1 0",
+        "neither the refusal nor the take touched it"
+    );
+    let done = feed.count("job_done");
+    tool(feed, "pick_up", json!({"x": -3.5, "y": 4.5, "force": true})).await?;
+    feed.until(server, "the forced pickup", 60.0, |f| {
+        f.count("job_done") > done
+    })
+    .await?;
+    check_eq!(
+        "defense/c79-pickup",
+        server.mod_lua(&stood).await?.trim(),
+        "0 1",
+        "confirmed with force, the chest is mined"
+    );
     Ok(())
 }
 

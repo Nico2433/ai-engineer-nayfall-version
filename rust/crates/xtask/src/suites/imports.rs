@@ -62,6 +62,9 @@ async fn told(w: &World<'_>, what: &str) -> R<Vec<String>> {
         .unwrap_or_default())
 }
 
+/// The timed round that plans blocked goals again (every five game minutes) put far off: what goes on now was woken by what arrived.
+const NO_ROUND: &str = "storage.goals[0].replan_at=game.tick+10000000 ";
+
 async fn ask_gears(w: &World<'_>) -> R<()> {
     w.game
         .tool_ok("goal", json!({"item": "iron-gear-wheel", "per_minute": 10}))
@@ -119,7 +122,8 @@ async fn body(server: &Server) -> R<()> {
     );
 
     // Allowed: the goal goes on by itself, and the plates come out of the pad.
-    w.lua(&format!("{PRE}{SET}true}} rcon.print(1)")).await?;
+    w.lua(&format!("{PRE}{NO_ROUND}{SET}true}} rcon.print(1)"))
+        .await?;
     let v = until(&w, 30, |v| goal(v)["status"] != "BLOCKED").await?;
     let said = |v: &Value, what: &str| goal(v)["from"].as_str().is_some_and(|t| t.contains(what));
     check!(
@@ -427,7 +431,7 @@ async fn one_pile(w: &World<'_>) -> R<()> {
     );
     // More arrives: the second goal is planned again on what's free.
     w.lua(&format!(
-        "{PRE}{PADS}pad.insert{{name='iron-plate',count=80}} rcon.print(1)"
+        "{PRE}{NO_ROUND}{PADS}pad.insert{{name='iron-plate',count=80}} rcon.print(1)"
     ))
     .await?;
     let mut all = every(w).await?;

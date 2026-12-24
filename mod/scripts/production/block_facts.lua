@@ -1,5 +1,6 @@
 -- What the prototypes and a force's research say, as plain tables for the pure planners (block_rates.lua and the check).
 -- The one owner of an inserter's rate and of what a belt's lane carries. No names: by type and prototype field.
+local rates = require("scripts.core.rates")
 local poles = require("scripts.knowledge.poles")
 local sorted = require("scripts.core.sorted")
 local proto = require("scripts.core.proto")
@@ -82,14 +83,12 @@ end
 -- A crafting machine as planned: normal quality, no modules or beacons.
 function M.machine(name)
   local proto = prototypes.entity[name]
-  local effect = proto.effect_receiver and proto.effect_receiver.base_effect
   return {name = name, item = item_of(proto), w = proto.tile_width, h = proto.tile_height,
-    speed = proto.get_crafting_speed("normal"), productivity = effect and effect.productivity or 0,
+    speed = proto.get_crafting_speed("normal"),
     ingredients = proto.ingredient_count}
 end
 
--- A recipe as `force` has it: {name, energy, ins = {{name, amount, fluid}}, outs = {...}, bonus (researched productivity),
--- max_bonus}. An amount that varies is its average.
+-- A recipe as `force` has it: {name, energy, ins = {{name, amount, fluid}}, outs = {...}}. An amount that varies is its average.
 function M.recipe(name, force)
   local r = force.recipes[name]
   local function list(xs)
@@ -99,19 +98,23 @@ function M.recipe(name, force)
     end
     return out
   end
-  return {name = name, energy = r.energy, ins = list(r.ingredients), outs = list(r.products), bonus = r.productivity_bonus,
-    max_bonus = r.prototype.maximum_productivity}
+  return {name = name, energy = r.energy, ins = list(r.ingredients), outs = list(r.products)}
 end
 
 -- One step of a block_rates plan: `item` made by recipe `name` in `machine` (a prototype name).
 function M.step(item, name, machine, force)
   local r, m = M.recipe(name, force), M.machine(machine)
-  local yield = 0
-  for _, p in ipairs(r.outs) do
-    if p.name == item then yield = yield + p.amount end
-  end
-  return {recipe = name, machine = machine, yield = yield * (1 + math.min(r.bonus + m.productivity, r.max_bonus)),
-    per_s = m.speed / r.energy, ins = r.ins}
+  local yield = rates.yield(force.recipes[name], item, rates.bonus(force, name, prototypes.entity[machine]))
+  return {recipe = name, machine = machine, yield = yield, per_s = m.speed / r.energy, ins = r.ins}
+end
+
+-- The step a standing machine `e` makes `item` with (`recipe`, a LuaRecipe): its own speed and productivity, modules and
+-- beacons in.
+function M.standing_step(e, item, recipe)
+  local step = M.step(item, recipe.name, e.name, e.force)
+  step.yield = rates.yield(recipe, item, rates.standing_bonus(e, recipe))
+  step.per_s = e.crafting_speed / recipe.energy
+  return step
 end
 
 -- A standing entity as block_check.lua reads one, x and y counted from the tile `o`. Nil: nothing of a block's.
@@ -125,9 +128,7 @@ function M.entity(e, o)
     if not recipe then return nil end
     local item = recipe.products[1].name
     out.kind, out.w, out.h, out.item = "machine", box, proto.tile_height, item
-    out.step = M.step(item, recipe.name, e.name, e.force)
-    -- (The entity's own speed and productivity, modules and beacons in.)
-    out.step.per_s = e.crafting_speed / recipe.energy
+    out.step = M.standing_step(e, item, recipe)
   elseif e.type == "inserter" then
     out.kind, out.fact = "inserter", M.inserter(e.name, e.force, e.inserter_stack_size_override)
   elseif e.type == "transport-belt" or e.type == "underground-belt" then

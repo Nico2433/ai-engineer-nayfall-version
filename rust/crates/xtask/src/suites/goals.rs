@@ -15,12 +15,14 @@ use std::time::Duration;
 
 mod green;
 mod parts;
+mod site;
 mod stop;
 use green::green;
+use site::site;
 use stop::goal_job_stops;
 
 pub async fn run() -> R<()> {
-    // Its own ports, so it can run alongside test:autopilot. `ONLY=<name>` runs one of them (goals, goals-rates, goals-fresh, goals-steamed, goals-green).
+    // Its own ports, so it can run alongside test:autopilot. `ONLY=<name>` runs one of them (goals, goals-rates, goals-fresh, goals-steamed, goals-supply, goals-green, goals-site, goals-parts).
     let names = [
         "goals",
         "goals-rates",
@@ -28,6 +30,7 @@ pub async fn run() -> R<()> {
         "goals-steamed",
         "goals-supply",
         "goals-green",
+        "goals-site",
         "goals-parts",
     ];
     let only = select("ONLY", &names)?;
@@ -90,6 +93,18 @@ pub async fn run() -> R<()> {
                 ..Default::default()
             },
             green,
+        )
+        .await?;
+    }
+    if want("goals-site") {
+        with_server(
+            "goals-site",
+            StartOptions {
+                space_age: space_age(),
+                port: Some(ports::GOALS),
+                ..Default::default()
+            },
+            site,
         )
         .await?;
     }

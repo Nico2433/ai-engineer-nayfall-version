@@ -82,7 +82,7 @@ pub(super) fn describe_event(item: &PollItem) -> String {
             after(" -> ", "reason")
         ),
         "crafting_done" => format!(
-            "crafting_done: inventory now {}{}",
+            "crafting_done: inventory now {}{}{}",
             wire::stringify(has("inventory").unwrap_or(&json!([]))),
             match data.get("unlocked").and_then(Value::as_array) {
                 Some(a) => format!(
@@ -93,7 +93,8 @@ pub(super) fn describe_event(item: &PollItem) -> String {
                         .join(", ")
                 ),
                 None => String::new(),
-            }
+            },
+            after(". ", "note")
         ),
         "engineer_died" => format!("engineer_died{at}{}.", word_in_brackets(by("killed by "))),
         "reminder" => {

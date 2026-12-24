@@ -102,8 +102,17 @@ async fn ship_state(server: &Server) -> R<Value> {
         .await
 }
 
+/// The ship: a thruster at the southern edge, the hub and the thruster unbreakable (`p` the platform, `th` its thruster; `f` is the force).
+pub(super) const SHIP: &str = concat!(
+    "local p=f.create_space_platform{name='Flyer', planet='nauvis', starter_pack='space-platform-starter-pack'} p.apply_starter_pack() local ps=p.surface ",
+    "local tt={} for x=-9,9 do for y=-12,10 do tt[#tt+1]={name='space-platform-foundation',position={x,y}} end end ps.set_tiles(tt) ",
+    "local th=ps.create_entity{name='thruster',position={0,8},direction=defines.direction.north,force=f} th.destructible=false p.hub.destructible=false storage.th=th ",
+);
+/// Its own schedule: at Nauvis for an hour.
+pub(super) const SCHEDULE: &str = "local sch=p.get_schedule() sch.add_record{station='nauvis', wait_conditions={{type='time', ticks=216000}}} sch.set_stopped(false) ";
+
 fn setup() -> String {
-    concat!(
+    [
         "local s=game.surfaces[1] s.peaceful_mode=true local f=game.forces.player f.research_all_technologies() game.speed=10 ",
         "for _,e in pairs(s.find_entities_filtered{area={{-80,-80},{80,80}}}) do e.destroy() end ",
         "local t={} for x=-80,80 do for y=-80,80 do t[#t+1]={name='grass-1',position={x,y}} end end s.set_tiles(t) ",
@@ -111,22 +120,18 @@ fn setup() -> String {
         "local eei=s.create_entity{name='electric-energy-interface',position={20,5},force=f} eei.power_production=100000000/60 eei.electric_buffer_size=1000000000 ",
         "s.create_entity{name='substation',position={20,0},force=f} s.create_entity{name='substation',position={24,-10},force=f} ",
         "s.create_entity{name='rocket-silo',position={32,0},force=f} ",
-        // The ship: a thruster at the southern edge, the hub and the thruster unbreakable, asteroid chunks cleared and the thruster fed by script
-        // (a real ship has tanks, asteroid collectors and defences: this one only has to fly).
-        "local p=f.create_space_platform{name='Flyer', planet='nauvis', starter_pack='space-platform-starter-pack'} p.apply_starter_pack() local ps=p.surface ",
-        "local tt={} for x=-9,9 do for y=-12,10 do tt[#tt+1]={name='space-platform-foundation',position={x,y}} end end ps.set_tiles(tt) ",
-        "local th=ps.create_entity{name='thruster',position={0,8},direction=defines.direction.north,force=f} th.destructible=false p.hub.destructible=false storage.th=th ",
+        SHIP,
+        // (Fed by script, the chunks in its way cleared: a real ship has tanks, asteroid collectors and defences; this one only has to fly.)
         "script.on_nth_tick(5, function() local th=storage.th if th and th.valid then th.insert_fluid{name='thruster-fuel',amount=50} th.insert_fluid{name='thruster-oxidizer',amount=50} local pl=th.surface.platform if pl then pl.destroy_asteroid_chunks{} end end end) ",
-        // Its own schedule: at Nauvis for an hour.
-        "local sch=p.get_schedule() sch.add_record{station='nauvis', wait_conditions={{type='time', ticks=216000}}} sch.set_stopped(false) ",
+        SCHEDULE,
         "rcon.print(th.valid and p.hub.valid and 'ok' or 'no ship')",
-    )
-    .to_string()
+    ]
+    .concat()
 }
 
 const READY_SILO: &str = "local silo=game.surfaces[1].find_entities_filtered{type='rocket-silo'}[1] silo.rocket_parts=silo.prototype.rocket_parts_required rcon.print(1)";
 
-async fn silo_ready(server: &Server) -> R<()> {
+pub(super) async fn silo_ready(server: &Server) -> R<()> {
     server.lua(READY_SILO).await?;
     server
         .until("the silo to have a rocket ready", 180.0, async || {

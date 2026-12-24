@@ -294,6 +294,7 @@ function P.init(M, shared)
         trace[#trace + 1] = fl.fluid .. ": " .. util.per_s(fl.made) .. " units/s made, " .. util.per_s(fl.used) .. " used"
       end
     end
+    if ctx.short then trace[#trace + 1] = ctx.short.text end
     for _, part in ipairs(opts.parts or {}) do
       local o = unlock_item(ctx, part)
       append_unique(research, seen, o.research)
@@ -402,7 +403,7 @@ function P.init(M, shared)
     end
     for _, b in ipairs(blockers) do trace[#trace + 1] = "blocked: " .. b.text end
     return {item = item, rate = rate, recipe = top.recipe, fuel_made = fuel_made, plant_notes = plant_notes, alternatives = top.alternatives, recipes = recipes, raw = raw,
-      research = research, blockers = blockers, trace = trace, ask_owner = ask_owner, flows = ctx.flows}
+      research = research, blockers = blockers, trace = trace, ask_owner = ask_owner, flows = ctx.flows, short = ctx.short}
   end
 
   -- Test only: `count` of the items some recipe makes on `surface` (from the `from`-th by `stride`), each planned as `add` asks for a
