@@ -34,6 +34,8 @@ pub struct Detection {
     pub unavailable: IndexMap<String, String>,
     /// Models of each configured server: "<backend> <address>" -> ids; absent when it couldn't be asked.
     pub endpoints: IndexMap<String, Vec<String>>,
+    /// The saved address that answered for a server in `endpoints` (one server may be saved under several spellings).
+    pub asked: IndexMap<String, String>,
     /// Engine labels confirmed by the model list, keyed like `endpoints`.
     pub local_engines: IndexMap<String, &'static str>,
     /// Servers whose key is missing: "<backend> <address>".
@@ -162,59 +164,18 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
     materialize(&mut copy);
     let stored: Vec<StoredProfile> = copy.profiles.clone().unwrap_or_default();
 
-    // Servers first (OpenCode's list adds the local ones).
-    let mut done: Vec<String> = vec![];
+    // Servers first (OpenCode's list adds the local ones). One saved under several spellings is one server.
+    let mut servers: IndexMap<String, Vec<&StoredProfile>> = IndexMap::new();
     for p in &stored {
-        let key = endpoint_key(p.backend, &p.url);
-        if done.contains(&key) {
-            continue;
-        }
-        done.push(key.clone());
-        let secret = match deps.key(config, p).await {
-            Ok(s) => s,
-            Err(ConfigError::Credential { .. }) => {
-                found.keyless.push(key);
-                continue;
-            }
-            Err(_) => continue,
-        };
-        if p.backend == Backend::Openai && secret.is_none() {
-            found.keyless.push(key);
-            continue;
-        }
-        match deps
-            .fetch_json(&models_url(&p.url), secret.as_deref())
-            .await
-        {
-            Ok(body) => {
-                let engine = LOCAL_ENGINES
-                    .iter()
-                    .find(|(url, _, _)| key == endpoint_key(Backend::Local, url))
-                    .and_then(|(_, owner, label)| {
-                        engine_models(&body, owner).map(|ids| (ids, *label))
-                    });
-                let models = match engine {
-                    Some((ids, label)) => {
-                        found.local_engines.insert(key.clone(), label);
-                        Some(ids)
-                    }
-                    None => parse_model_list_checked(&body),
-                };
-                // (An empty list is an answer: nothing is offered there now.)
-                match models {
-                    Some(ids) if !ids.is_empty() => {
-                        found.endpoints.insert(key, ids);
-                    }
-                    Some(_) => {}
-                    // A 200 that isn't a model list (an error page, another API): says nothing about what is there.
-                    None => found.transient.push(format!("endpoint {key}")),
-                }
-            }
-            // A refusal (401, 403, 404…) is an answer too; a timeout, a connection that failed or a server error says nothing.
-            Err(e) if transient_failure(&e) => found.transient.push(format!("endpoint {key}")),
-            Err(_) => {}
-        }
+        servers
+            .entry(endpoint_key(p.backend, &p.url))
+            .or_default()
+            .push(p);
     }
+    for (key, profiles) in &servers {
+        ask_server(config, deps, key, profiles, &mut found).await;
+    }
+    let done: Vec<String> = servers.keys().cloned().collect();
 
     // No credentials or generation requests for unconfigured servers. Require the engine's
     // model-card signature: another service (for example vLLM) can use the same port.
@@ -294,6 +255,76 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
         found.cli.insert(kind.as_str().into(), ids);
     }
     Ok(found)
+}
+
+/// Lists the models of one server. Each saved address is asked with its own key and no other: the ones with a key first, in
+/// the order saved, then (a local server only) one that needs none; the first that answers stands for the server.
+async fn ask_server(
+    config: &Config,
+    deps: &dyn DetectDeps,
+    key: &str,
+    profiles: &[&StoredProfile],
+    found: &mut Detection,
+) {
+    let mut read: Vec<(String, &Option<Binding>)> = vec![];
+    let mut ways: Vec<(&str, Option<String>)> = vec![];
+    let mut keyless = false;
+    for &p in profiles {
+        let saved = (trim_url(&p.url), &p.credential);
+        if read.contains(&saved) {
+            continue;
+        }
+        read.push(saved);
+        match deps.key(config, p).await {
+            Ok(secret) if secret.is_some() || p.backend == Backend::Local => {
+                ways.push((&p.url, secret));
+            }
+            Ok(_) | Err(ConfigError::Credential { .. }) => keyless = true,
+            Err(_) => {}
+        }
+    }
+    ways.sort_by_key(|(_, secret)| secret.is_none());
+    let mut transient = false;
+    for (url, secret) in ways {
+        let body = match deps.fetch_json(&models_url(url), secret.as_deref()).await {
+            Ok(body) => body,
+            // A refusal (401, 403, 404…) is an answer too; a timeout, a connection that failed or a server error says nothing.
+            Err(e) => {
+                transient |= transient_failure(&e);
+                continue;
+            }
+        };
+        let engine = LOCAL_ENGINES
+            .iter()
+            .find(|(url, _, _)| key == endpoint_key(Backend::Local, url))
+            .and_then(|(_, owner, label)| engine_models(&body, owner).map(|ids| (ids, *label)));
+        let models = match engine {
+            Some((ids, label)) => {
+                found.local_engines.insert(key.into(), label);
+                Some(ids)
+            }
+            None => parse_model_list_checked(&body),
+        };
+        match models {
+            // (An empty list is an answer: nothing is offered there now.)
+            Some(ids) if ids.is_empty() => {}
+            Some(ids) => {
+                found.endpoints.insert(key.into(), ids);
+                found.asked.insert(key.into(), trim_url(url));
+            }
+            // A 200 that isn't a model list (an error page, another API): says nothing about what is there.
+            None => {
+                transient = true;
+                continue;
+            }
+        }
+        return;
+    }
+    if keyless {
+        found.keyless.push(key.into());
+    } else if transient {
+        found.transient.push(format!("endpoint {key}"));
+    }
 }
 
 fn engine_models(body: &Value, owner: &str) -> Option<Vec<String>> {
@@ -394,6 +425,9 @@ pub fn merge_probes(
         if let Some(k) = key.strip_prefix("endpoint ") {
             if let Some(models) = before.endpoints.get(k) {
                 now.endpoints.insert(k.to_string(), models.clone());
+                if let Some(address) = before.asked.get(k) {
+                    now.asked.insert(k.to_string(), address.clone());
+                }
                 if let Some(label) = before.local_engines.get(k) {
                     now.local_engines.insert(k.to_string(), label);
                 }

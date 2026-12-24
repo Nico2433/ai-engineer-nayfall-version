@@ -196,7 +196,7 @@ function M.idle_stamp(rec)
 end
 
 -- What a decision says while a search it asked for still goes on: these exact phrases, a new one is added here.
-local SEARCHING = {"planning the ", "looking for a clear spot", "looking through the base for "}
+local SEARCHING = {"planning the ", "looking for a clear spot", "looking for a shore", "looking through the base for "}
 
 local function searching(rec, why)
   for _, phrase in ipairs(why and SEARCHING or {}) do

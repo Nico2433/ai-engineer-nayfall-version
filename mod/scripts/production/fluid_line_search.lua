@@ -89,16 +89,18 @@ function P.init(M, shared)
   -- prototypes are read once per fluid).
   local TILES = {}
 
+  -- (No `fluid`: the tiles of every fluid.)
   local function tile_names(fluid)
-    if not TILES[fluid] then
+    local at = fluid or "*"
+    if not TILES[at] then
       local out = {}
       for name, t in pairs(prototypes.tile) do
-        if t.fluid and t.fluid.name == fluid then out[#out + 1] = name end
+        if t.fluid and (not fluid or t.fluid.name == fluid) then out[#out + 1] = name end
       end
       table.sort(out)
-      TILES[fluid] = out
+      TILES[at] = out
     end
-    return TILES[fluid]
+    return TILES[at]
   end
 
   local function bound_box(machine, fluid, recipe)
@@ -248,7 +250,7 @@ function P.init(M, shared)
     end
     local H = R.shore
     if #H.names == 0 then
-      fail(S, "NO_FLUID_SITE", "no shore of " .. o.fluid .. " near home where a " .. o.pump .. " can be placed" .. cold_text(surface, " and stays warm"))
+      fail(S, "NO_FLUID_SITE", "no shore of " .. (o.fluid or "any fluid") .. " near home where a " .. o.pump .. " can be placed" .. cold_text(surface, " and stays warm"))
       return W
     end
     local home = o.home
@@ -256,7 +258,7 @@ function P.init(M, shared)
     while W > 0 and S.stage == "shore" do
       local r = SHORE_RADII[S.ri]
       if not r or (o.shore_reach and r > o.shore_reach) then
-        fail(S, "NO_FLUID_SITE", "no shore of " .. o.fluid .. " near home where a " .. o.pump .. " can be placed" .. cold_text(surface, " and stays warm"))
+        fail(S, "NO_FLUID_SITE", "no shore of " .. (o.fluid or "any fluid") .. " near home where a " .. o.pump .. " can be placed" .. cold_text(surface, " and stays warm"))
         break
       end
       local prev = SHORE_RADII[S.ri - 1] or 0
@@ -737,7 +739,7 @@ function P.init(M, shared)
   end
 
   -- The pump spots alone, for what needs a pump and no line (steam power, a research trigger): the same shore search, a
-  -- slice a call, its state plain data in `holder[field]`. o: {pump, fluid, home, avoid = claimed boxes, shore_reach = the
+  -- slice a call, its state plain data in `holder[field]`. o: {pump, fluid (nil: any), home, avoid = claimed boxes, shore_reach = the
   -- widest ring read}. Nil while it goes on; then the spots {position, direction 0-3, output, d}, nearest home first, empty when
   -- there is none (placeable, out of `avoid`, warm).
   function M.pump_step(holder, field, surface, force, o, work)

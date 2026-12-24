@@ -209,6 +209,7 @@ async fn body(server: &Server) -> R<()> {
         assert(table.concat(waits, ",") == "30,60,120,240,300,300", table.concat(waits, ","))
         A.back_off(rec, "something else") assert(st.idle.wait == 30, "a new reason starts over")
         A.back_off(rec, "planning the iron-plate belt line") assert(st.idle == nil, "a search never waits")
+        A.back_off(rec, "steam power: looking for a shore for the offshore pump") assert(st.idle == nil, "the pump's search never waits")
         local function woken(what, change)
           local was = A.idle_stamp(rec) change() assert(A.idle_stamp(rec) ~= was, what .. " doesn't wake it")
         end

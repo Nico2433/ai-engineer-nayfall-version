@@ -70,8 +70,9 @@ function P.init(M, shared)
       local fix = "move:" .. goal.id
       -- (Moved once at most: one the bus has no room for is built off it again, and stays there.)
       s.moved = s.moved or {}
-      -- (Not a fluid line: it stands by its shore; nor a belt line, which feeds itself on its resource.)
-      if goal.status == "COMPLETE" and goal.block and not goal.block.bus and not goal.fluid and not goal.block.belt and not s.moved[goal.id] and (s.fails[fix] or 0) < 3 then
+      -- (Not a fluid line: it stands by its shore; nor a line, on a belt or not: its own drills feed it. Its furnaces picked up,
+      -- the build order gave the drills new ones, and so on for ever.)
+      if goal.status == "COMPLETE" and goal.block and not goal.block.bus and not goal.fluid and not goal.line and not s.moved[goal.id] and (s.fails[fix] or 0) < 3 then
         local entities = {}
         for _, pl in ipairs(block_places(goal.block, cell_tasks(goal))) do
           if prototypes.item[pl[1]].place_result.type ~= "electric-pole" then

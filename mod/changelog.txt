@@ -9,6 +9,7 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: iron plates you sent it to take were spent on light armor of its own before you could use them.
     - Fix: on foot it counts shields properly, so it no longer backs away from groups it can get through.
     - Fix: it brings enough turrets and magazines for a siege's front line.
     - Fix: after a clear, a spidertron it left no longer keeps walking with nobody in it.
@@ -46,7 +47,7 @@ Version: 0.2.81
     - Claude Sonnet and Opus are now 5.6, at the same prices. Opus 5.6 needs 30-day data retention on your Anthropic account, unless it is cleared for zero data retention.
     - Fix: Sonnet's cached reads were counted at twice their price, so a spend limit stopped the engineer too early.
     - Fix: an engineer played by Claude Code, Codex or OpenCode could take everything from a chest without being asked.
-    - Fix: one model server written two ways (localhost, 127.0.0.1, /v1) is listed once, and engineers take turns at it.
+    - Fix: one model server written two ways (localhost, 127.0.0.1, /v1) is listed once, asked with the key you saved for it, and engineers take turns at it.
     - Fix: after a long talk was summed up, the app's own refusals were remembered as things the game refused.
     - Setup says when the context length typed is too small, instead of quietly keeping the default.
     - Setup only offers programs a run will accept, and opencode status lists only providers you are signed in to.
