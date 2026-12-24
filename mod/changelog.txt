@@ -9,6 +9,7 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: it reads the words of a map tag only from itself and from players who may talk to it. Others' tags are just an icon and a place to it.
     - Fix: a guest's request still waiting for its answer (while the model was switching or not answering) could run with your rights once you wrote too. It now keeps the guest's.
     - Fix: iron plates you sent it to take were spent on light armor of its own before you could use them.
     - Fix: on foot it counts shields properly, so it no longer backs away from groups it can get through.

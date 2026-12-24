@@ -40,6 +40,25 @@ pub(super) async fn marks(c: &Ctx<'_>) -> R<()> {
         vec![json!(["Owner", -65.5, -17.5])],
         "only the owner's ping is kept"
     );
+    // A tag's words are read only from a player who may talk to the engineer (the pings' rule), and are named.
+    let read = server
+        .mod_lua(concat!(
+            "local K = mod('marks') local f = game.forces.player ",
+            "local function tag(n, x, user) return {tag_number = n, position = {x = x, y = 0}, text = '[color=red]words ' .. n, last_user = user} end ",
+            "local tags = {tag(1, 1, {index = 0, name = 'Owner', force = f}), tag(2, 2, {index = 99, name = 'Stranger', force = f}), tag(3, 3, nil)} ",
+            "local rec = {id = 7, owner = 0, entity = {valid = true, position = {x = 0, y = 0}, surface = game.surfaces[1], ",
+            "force = {name = 'player', find_chart_tags = function() return tags end}}} ",
+            "local out = {} for _, t in ipairs(K.list(rec).tags) do out[#out + 1] = {t.text or false, t.by or false} end ",
+            "if storage.own_tags then storage.own_tags[7] = nil end rcon.print(helpers.table_to_json(out))",
+        ))
+        .await
+        .and_then(|t| serde_json::from_str::<Value>(&t).map_err(|e| format!("not JSON ({e}): {t}")))?;
+    check_eq!(
+        "game/marks-tags",
+        read,
+        json!([["words 1", "Owner"], [false, false], [false, false]]),
+        "the owner's words with their name; a stranger's and an unsigned tag's aren't read"
+    );
     check_eq!(
         "game/pings",
         vec![
@@ -47,8 +66,8 @@ pub(super) async fn marks(c: &Ctx<'_>) -> R<()> {
             marked["tags"][0]["icon"].clone(),
             marked["tags"][0]["position"]["x"].clone()
         ],
-        vec![json!("iron"), json!("iron-plate"), json!(10)],
-        "the force's map tag"
+        vec![json!(null), json!("iron-plate"), json!(10)],
+        "the force's map tag: with no author, its words aren't read"
     );
     // Strict links: malformed ones stay as typed, another surface's keeps its name.
     game.test_message("a [gps=.,2] b [gps=1,2,gleba] c [gps=3,4] d [gps=5,6,]")
@@ -145,6 +164,14 @@ pub(super) async fn marks(c: &Ctx<'_>) -> R<()> {
         has(30).await?.trim(),
         "1",
         "the tag is on the map"
+    );
+    let listed = c.tool("marks", json!({})).await?;
+    check!(
+        "game/marks-put",
+        list(&listed["tags"])
+            .iter()
+            .any(|t| t["text"] == json!("nest") && t["by"] == json!("you")),
+        "its own tag keeps its words: {listed}"
     );
     let foreign = game
         .tool("marks", json!({"action": "untag", "x": 10, "y": 10}))
