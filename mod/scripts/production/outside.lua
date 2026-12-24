@@ -137,7 +137,8 @@ end
 
 -- What the engineer has in hand, for reach's `ctx.held`: carried, or in a chest, furnace or crafting machine of its own (ore
 -- being smelted). What it carries is read every time; the rest is a walk over its machines (ms in a big base), so it is made
--- only when asked and kept as long as a "can't be had" answer stands (the goals' retry: 5 minutes).
+-- only when asked, and kept until something is put into a machine or chest (core/inventory) or, as long as a "can't be had"
+-- answer stands, the goals' retry: 5 minutes.
 local HELD_TICKS = 5 * 60 * 60
 local CRAFTER = {defines.inventory.crafter_input, defines.inventory.crafter_output}
 local HOLDERS = {furnace = CRAFTER, ["assembling-machine"] = CRAFTER, container = {defines.inventory.chest},
@@ -148,6 +149,9 @@ local function held_now(rec, surface)
   for type, inventories in pairs(HOLDERS) do
     for _, m in pairs(by_type.of(rec, type)) do
       if m.valid and m.surface == surface then
+        -- (A craft under way has taken its ore out of the slot: what it makes is what is in hand.)
+        local recipe = inventories == CRAFTER and m.is_crafting() and m.get_recipe()
+        for _, p in ipairs(recipe and recipe.products or {}) do set[p.name] = true end
         for _, id in ipairs(inventories) do
           local inv = m.get_inventory(id)
           if inv and not inv.is_empty() then
@@ -164,10 +168,10 @@ function M.holdings(rec)
   return function(item)
     local e = rec.entity
     if e.get_item_count(item) > 0 then return true end
-    local kept = rec.held
-    if not (kept and kept.surface == e.surface.index and game.tick - kept.tick < HELD_TICKS) then
+    local kept = rec.held_stock
+    if not (kept and kept.surface == e.surface.index and game.tick - kept.tick < HELD_TICKS and kept.tick > (storage.put_at or -1)) then
       kept = held_now(rec, e.surface)
-      rec.held = kept
+      rec.held_stock = kept
     end
     return kept.set[item] == true
   end

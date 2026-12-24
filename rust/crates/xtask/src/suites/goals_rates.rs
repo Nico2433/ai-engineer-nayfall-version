@@ -213,7 +213,7 @@ async fn body(server: &Server) -> R<()> {
     );
     let own = server
         .mod_lua(
-            "local rec = storage.engineers[0] local e = rec.entity e.clear_items_inside() rec.held = nil \
+            "local rec = storage.engineers[0] local e = rec.entity e.clear_items_inside() rec.held_stock = nil \
              local m = e.surface.create_entity{name = 'wooden-chest', position = {0.5, 20.5}, force = e.force} mod('built').add(rec, m) m.insert{name = 'uranium-ore', count = 1} \
              local held = mod('outside').holdings(rec) rcon.print(tostring(held('uranium-ore')) .. ' ' .. tostring(held('uranium-235')))",
         )
@@ -222,6 +222,26 @@ async fn body(server: &Server) -> R<()> {
         "goals-rates/held-in-own-chest",
         own.trim() == "true false",
         "ore in a chest of its own: {own}"
+    );
+    // The kept answer is dropped when the engineer puts something into a machine of its own: walked while there was no ore
+    // anywhere, then the ore mined and put into its furnace.
+    let later = server
+        .mod_lua(
+            "local rec = storage.engineers[0] local e = rec.entity e.clear_items_inside() rec.held_stock = nil \
+             for _, n in ipairs({'copper-ore', 'stone', 'coal', 'wood'}) do e.insert{name = n, count = 50} end \
+             local h = {smelt_recipe = function() return nil end, search_center = function() return {x = 200000, y = 200000} end, \
+               get_items = function() return nil, 'getting', true end, craft = function() end} \
+             local t = e.force.technologies['automation-science-pack'] \
+             local _, _, before = mod('unlock').advance(rec, {}, t, h) \
+             local f = e.surface.create_entity{name = 'stone-furnace', position = {4, 22}, force = e.force} mod('built').add(rec, f) \
+             e.insert{name = 'iron-ore', count = 50} mod('util').move_items(e.get_main_inventory(), f.get_inventory(defines.inventory.crafter_input), 'iron-ore') \
+             local _, _, after = mod('unlock').advance(rec, {}, t, h) rcon.print(tostring(before) .. ' ' .. tostring(after))",
+        )
+        .await?;
+    check!(
+        "goals-rates/held-after-a-put",
+        later.trim() == "NO_INGREDIENT nil",
+        "ore put into its furnace after the walk: {later}"
     );
     Ok(())
 }
