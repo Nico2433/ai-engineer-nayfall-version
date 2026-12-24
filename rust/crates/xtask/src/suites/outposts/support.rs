@@ -279,11 +279,16 @@ pub(super) async fn places_of(w: &World<'_>, id: &str) -> R<Value> {
 }
 
 pub(super) async fn planned(w: &World<'_>, what: &str, id: &str) -> R<()> {
-    w.server
+    // (The planner works a little each tick: at speed 1 a plan on this patch is a minute and a half of waiting.)
+    w.lua(&format!("game.speed={}", speed())).await?;
+    let planned = w
+        .server
         .until_every(what, 120.0, Duration::from_millis(100), async || {
             Ok((!list(&places_of(w, id).await?["parts"]).is_empty()).then_some(()))
         })
-        .await
+        .await;
+    w.lua("game.speed=1").await?;
+    planned
 }
 
 /// A part's spot as a key.
