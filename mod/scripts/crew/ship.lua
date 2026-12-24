@@ -170,7 +170,7 @@ function M.switch_surface(rec, from, to)
   rec.defense_by_surface = rec.defense_by_surface or {}
   local keep, d = {}, rec.defense
   if d then for _, k in ipairs(POSITIONAL) do keep[k], d[k] = d[k], nil end end
-  rec.defense_by_surface[from] = keep
+  if game.surfaces[from] then rec.defense_by_surface[from] = keep end
   local back = rec.defense_by_surface[to]
   if back then
     rec.defense = rec.defense or {}
@@ -182,12 +182,16 @@ function M.switch_surface(rec, from, to)
   engineer.decorate(rec)
 end
 
--- A surface that was deleted: what was kept for it goes.
-function M.forget_surface(name)
+-- The surface the engineer is on, or was last, is deleted or cleared: its home and plans there with it. (Those of the other surfaces it
+-- was on: core/kept.lua.)
+function M.forget_surface(_, name)
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
-    if rec.auto_by_surface then rec.auto_by_surface[name] = nil end
-    if rec.defense_by_surface then rec.defense_by_surface[name] = nil end
+    local e = rec.entity
+    if (rec.auto_at or e and e.valid and e.surface.name or rec.died_on) == name then
+      rec.auto = nil
+      for _, k in ipairs(rec.defense and POSITIONAL or {}) do rec.defense[k] = nil end
+    end
   end
 end
 

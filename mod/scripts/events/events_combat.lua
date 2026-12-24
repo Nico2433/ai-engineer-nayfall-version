@@ -1,4 +1,5 @@
 -- Deaths and damage: our buildings, the engineer, vehicles, storms (split out of control.lua; one registration per event, in one file only: a later one replaces the earlier).
+local kept = require("scripts.core.kept")
 local parts = require("scripts.production.parts")
 local util = require("scripts.core.util")
 local crafts = require("scripts.job.crafts")
@@ -51,7 +52,7 @@ script.on_event(defines.events.on_entity_died, function(event)
       local dropped = jobs.lost(rec)
       rec.died_on = entity.surface.name
       crafts.reset(rec)
-      if storage.slot_roles then storage.slot_roles[entity.unit_number] = nil end -- (kit_roles' list for this body)
+      kept.forget_body(entity.unit_number)
       -- (On a trip: the schedule stop it asked for goes, and `rec.travel` with it: the sweep must not report a second death.)
       ship.died(rec)
       local cause = event.cause and event.cause.valid and event.cause.name or nil

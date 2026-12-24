@@ -172,9 +172,18 @@ async fn build(server: &Server, save: &Path) -> R<Value> {
     // Two science goals of Beta's that its owner cancelled: keep-busy leaves those packs alone (`left_alone`).
     for pack in CANCELLED {
         let goal = tool(&a, 3, "goal", json!({"item": pack, "per_minute": 5})).await?;
-        let id = if goal["id"].is_null() { &goal["goal"] } else { &goal["id"] };
+        let id = if goal["id"].is_null() {
+            &goal["goal"]
+        } else {
+            &goal["id"]
+        };
         tool(&a, 3, "goal", json!({"action": "cancel", "id": id})).await?;
-        check_eq!(CASE, goal_status(server, 3, pack).await?, "CANCELLED", "{pack}: {goal}");
+        check_eq!(
+            CASE,
+            goal_status(server, 3, pack).await?,
+            "CANCELLED",
+            "{pack}: {goal}"
+        );
     }
 
     // Alpha's memory: chests by role, a vehicle, a place, an order.
@@ -305,7 +314,11 @@ async fn left_alone(server: &Server) -> R<()> {
         "rcon.print(tostring((mod('goals').next_autonomous(storage.engineers[3], false, false))))",
     )
     .await?;
-    check!(CASE, !CANCELLED.contains(&next.as_str()), "keep-busy would plan the cancelled {next} again");
+    check!(
+        CASE,
+        !CANCELLED.contains(&next.as_str()),
+        "keep-busy would plan the cancelled {next} again"
+    );
     Ok(())
 }
 

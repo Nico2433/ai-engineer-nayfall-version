@@ -203,6 +203,33 @@ function M.migrate()
   end
 end
 
+-- A surface deleted or cleared: what was asked for there can't be done any more. (The queue goes on with the rest.)
+function M.forget_surface(_, name)
+  for _, id in ipairs(util.engineer_order()) do
+    local q, ended = (storage.tasks or {})[id], false
+    for _, t in ipairs(q and q.list or {}) do
+      if t.surface == name and open(t) then
+        jobs.drop_task(storage.engineers[id], t.id)
+        t.status, t.reason, ended = "failed", name .. ", where it was to be done, isn't there any more", true
+        util.emit(id, "task_failed", {id = t.id, title = t.title, reason = t.reason})
+      end
+    end
+    if ended then
+      trim(q)
+      M.changed(id)
+    end
+  end
+end
+
+-- A removed player's queued tasks: whoever gets their index next hasn't asked for them.
+function M.forget_player(index)
+  for _, q in pairs(storage.tasks or {}) do
+    for _, t in ipairs(q.list) do
+      if t.asker == index then t.asker = -1 end
+    end
+  end
+end
+
 -- The task's job ended (jobs.lua's finish).
 jobs.on_task_finished = function(rec, job, ok, result)
   local q = queue_of(rec.id)

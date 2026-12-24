@@ -34,7 +34,7 @@ pub(super) async fn state(server: &Server) -> R<()> {
     case(
         server,
         "during",
-        r#"local util, cells, A = mod('core.util'), mod('production.cells'), mod('auto.autopilot')
+        r##"local util, cells, A = mod('core.util'), mod('production.cells'), mod('auto.autopilot')
         local t = {k = 1}
         local ok, err = pcall(util.during, t, "k", 2, function(x) assert(t.k == 2 and x == 3) error({message = "no"}) end, 3)
         assert(not ok and err.message == "no" and t.k == 1, "put back, and the same error: " .. serpent.line(err))
@@ -49,7 +49,7 @@ pub(super) async fn state(server: &Server) -> R<()> {
         assert(ok2, tostring(err2))
         assert(rec.auto.status and rec.auto.status:find("boom"), "it didn't raise in the decision: " .. tostring(rec.auto.status))
         assert(A.deciding == nil, "left behind by the error")
-        rec.auto, storage.goals = nil, {}"#,
+        rec.auto, storage.goals = nil, {}"##,
     )
     .await
 }

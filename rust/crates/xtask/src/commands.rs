@@ -56,7 +56,10 @@ pub const SUITES: &[Suite] = &[
         "defense",
         "CASE=arm,fortify,biters,upkeep,artillery,vehicle (later ones need fortify)",
     ),
-    s("tasks", "CASE=chain (a queued task and its order, however it ends)"),
+    s(
+        "tasks",
+        "CASE=chain (a queued task and its order, however it ends)",
+    ),
     s("search", ""),
     s(
         "migration",
@@ -64,7 +67,10 @@ pub const SUITES: &[Suite] = &[
     ),
     s("engineer-ids", ""),
     s("multi-engineer", ""),
-    s("roster", ""),
+    s(
+        "roster",
+        "CASE=gone (nothing kept of an engineer, a player, a surface or a team that is gone)",
+    ),
     s("models", ""),
     s("lines", "SPEED"),
     s("lines-race", ""),

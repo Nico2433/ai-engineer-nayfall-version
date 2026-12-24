@@ -283,6 +283,15 @@ function P.init(M, shared)
     return gone.named(goal)
   end
 
+  -- Nothing of the goal's layout is kept: what stands of it, if anything, stays on the map.
+  local function let_go(goal)
+    if goal.farm and M.farm_release then M.farm_release(goal) end
+    if M.parts_forget then M.parts_forget(goal) end
+    for _, key in ipairs({"block", "farm", "outpost", "line", "fluid", "kit", "recycle", "recipe", "add_recipe", "alternatives", "harvests", "awaits", "short_of", "outside",
+        "column_search", "fluid_search", "fluid_cache", "row_retries", "full", "parts", "parts_news", "waiting"}) do goal[key] = nil end
+    goal.tasks = {}
+  end
+
   -- After a change of mods: a goal that names something gone keeps nothing of its layout (what stands of it stays on the map) and is blocked
   -- with the reason. When its own item is still there it is planned anew by the next pass (NOT_MADE), else it is over (`goal.gone`).
   function M.forget_missing()
@@ -292,11 +301,8 @@ function P.init(M, shared)
         local name = not goal.gone and gone_in(goal)
         if name then
           local ended = goal.item ~= "mall" and gone.is(goal.item)
-          if goal.farm and M.farm_release then M.farm_release(goal) end
-          if M.parts_forget then M.parts_forget(goal) end
-          for _, key in ipairs({"block", "farm", "outpost", "line", "fluid", "kit", "recycle", "recipe", "add_recipe", "alternatives", "harvests", "awaits", "short_of", "outside",
-              "column_search", "fluid_search", "fluid_cache", "row_retries", "full", "parts", "parts_news", "waiting"}) do goal[key] = nil end
-          goal.tasks, goal.gone = {}, ended and goal.item or nil
+          let_go(goal)
+          goal.gone = ended and goal.item or nil
           if goal.status ~= "CANCELLED" then
             M.block(rec, goal, ended and "GONE" or "NOT_MADE", name .. " isn't in this game any more: the mod it came from was removed or changed" ..
               (ended and "" or ". The goal is planned again without it"))
@@ -305,6 +311,26 @@ function P.init(M, shared)
           book.replan_at = 0
         end
       end
+    end
+  end
+
+  -- A surface deleted or cleared: nothing of its goals stands any more. They end with the reason, told once for each engineer.
+  function M.forget_surface(_, name)
+    for _, id in ipairs(util.engineer_order()) do
+      local rec, items = storage.engineers[id], {}
+      for _, goal in ipairs(ledger(id).list) do
+        if goal.surface == name then
+          let_go(goal)
+          if goal.status ~= "CANCELLED" then
+            goal.reason = "SURFACE_GONE: " .. name .. " was removed, with everything on it"
+            goal.trace[#goal.trace + 1] = "ended: " .. goal.reason
+            goal.status = "CANCELLED"
+            items[#items + 1] = goal.item .. " (" .. goal.id .. ")"
+          end
+          M.touch(goal, id)
+        end
+      end
+      if #items > 0 and M.on_surface_gone then M.on_surface_gone(rec, name, items) end
     end
   end
 
@@ -338,6 +364,12 @@ function P.init(M, shared)
   function M.replan_tick(rec)
     local book = (storage.goals or {})[rec.id]
     if not book or not (rec.entity and rec.entity.valid) then return end
+    -- (Its team, as its goals name it: another one after its owner changed theirs and it came back to life in that.)
+    local team = rec.entity.force.name
+    if book.team ~= team then
+      for _, goal in ipairs(book.list) do goal.force = goal.force and team end
+      book.team = team
+    end
     if M.outside then M.outside.watch(rec, book) end
     -- (Not during a pass: its cursor counts places in the list.)
     if not book.replan_cursor and game.tick >= (book.prune_at or 0) then
@@ -353,7 +385,7 @@ function P.init(M, shared)
       -- (The owner's and the model's: keep-busy's own are taken up by next_autonomous.)
       if goal.origin ~= "AUTONOMOUS" and revive(goal) then M.touch(goal, rec.id) end
       -- (Only the goals of the surface it stands on: planning again from another planet would move the goal there.)
-      if replannable(goal) and goal.surface == rec.entity.surface.name and (not goal.force or goal.force == rec.entity.force.name) then
+      if replannable(goal) and goal.surface == rec.entity.surface.name and (not goal.force or goal.force == team) then
         if not util.turn(rec.id .. ":replan", nil, util.budget_left() >= M.REPLAN_UNITS) then return end
         util.take(M.REPLAN_UNITS)
         book.replan_cursor = book.replan_cursor + 1

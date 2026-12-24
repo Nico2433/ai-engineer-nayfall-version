@@ -65,6 +65,15 @@ function M.followed(rec, e)
   return p ~= nil and util.may_use(rec, p)
 end
 
+-- A removed player's orders stay hidden: whoever gets their index next hasn't given them.
+function M.forget_player(index)
+  for _, rec in pairs(storage.engineers) do
+    for _, e in ipairs(peek(rec) and rec.memory.entries or {}) do
+      if e.by_index == index then e.by_index = nil end
+    end
+  end
+end
+
 -- The orders of guests that count now (the cheats are refused while one stands), each {id, by}.
 function M.guest_orders(rec)
   local out = {}

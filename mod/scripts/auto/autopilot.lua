@@ -416,6 +416,10 @@ goals.on_change = function(rec, goal, text)
   goals.news(rec.id, goal, text, goal.status == "COMPLETE")
 end
 
+goals.on_surface_gone = function(rec, name, items)
+  tell(rec, name .. " isn't there any more, with everything on it. My goals there ended: " .. table.concat(items, ", ") .. ".")
+end
+
 goals.on_unblocked = function(rec, goal)
   tell(rec, "The " .. goal.item .. " goal (" .. goal.id .. ") isn't blocked any more: it can be planned now, and goes ahead.")
 end

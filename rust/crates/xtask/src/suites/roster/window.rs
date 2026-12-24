@@ -35,7 +35,7 @@ pub(super) async fn window(server: &Server, two: i64) -> R<()> {
                 "local D = mod('director') storage.cams = storage.cams or {} storage.timelapses = storage.timelapses or {} ",
                 "storage.cams[9] = {engineer = @zed@, x = 0, y = 0} storage.cams[3] = {engineer = @first@, x = 0, y = 0} ",
                 "storage.timelapses[11] = {engineer = @zed@, follows = 0, wides = 0, folder = 'f', next = 1e9, interval = 60} storage.timelapses[3] = {engineer = @first@, follows = 0, wides = 0, folder = 'f', next = 1e9, interval = 60} ",
-                "D.engineer_removed(@zed@) rcon.print(helpers.table_to_json({cam = storage.cams[9] ~= nil, tl = storage.timelapses[11] ~= nil, other_cam = storage.cams[3] ~= nil, other_tl = storage.timelapses[3] ~= nil}))",
+                "D.forget_engineer({id = @zed@}) rcon.print(helpers.table_to_json({cam = storage.cams[9] ~= nil, tl = storage.timelapses[11] ~= nil, other_cam = storage.cams[3] ~= nil, other_tl = storage.timelapses[3] ~= nil}))",
             ),
             &[("zed", &zed), ("first", &first)],
         ),

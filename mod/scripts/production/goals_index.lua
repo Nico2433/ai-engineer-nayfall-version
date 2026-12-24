@@ -312,7 +312,7 @@ function P.init(M, shared)
   -- `owner`: the ledger's owner when the caller knows it (else looked up).
   -- A cancelled goal holds no search (their cursors can be big) and, with nothing of it standing, no slot of the bus (cells).
   local function drop_work(goal, owner)
-    goal.column_search, goal.fluid_search, goal.fluid_cache, goal.row_retries = nil, nil, nil, nil
+    goal.column_search, goal.fluid_search, goal.fluid_cache, goal.row_retries, goal.belt_search = nil, nil, nil, nil, nil
     local O = goal.outpost
     if O then O.search, O.slist, O.sj, O.sbest, O.sd = nil, nil, nil, nil, nil end
     if goal.farm then goal.farm.search = nil end
@@ -633,6 +633,28 @@ function P.init(M, shared)
             end
           end
         end
+      end
+    end
+  end
+
+  -- An engineer removed: its farms' wood arms, which stay in the world, are switched back on, and what its goals reserved is free: the
+  -- index is made again and every surface's revision moves, so no cached box of its plans is believed.
+  function M.forget_engineer(rec)
+    for _, goal in ipairs(ledger(rec.id).list) do
+      if goal.farm and M.farm_release then M.farm_release(goal) end
+    end
+    storage.layout_index = nil
+    for _, surface in pairs(game.surfaces) do M.bump(surface.name) end
+  end
+
+  -- A surface called otherwise: the goals' keys have its name in them.
+  function M.rename_surface(old, new)
+    for _, book in pairs(storage.goals or {}) do
+      for _, goal in ipairs(book.list) do
+        goal.key = goal.key and goal.key:gsub("[^:]+", function(part)
+          local name, tag = part:match("^([^#]*)(.*)$")
+          return name == old and new .. tag or part
+        end)
       end
     end
   end

@@ -179,10 +179,18 @@ pub(super) async fn chain(server: &Server) -> R<()> {
     want("old save", "paused", json!(true));
     for (name, o) in r.as_object().into_iter().flatten() {
         if !list(&o["lost"]).is_empty() || !o["err"].is_null() {
-            bad.push(format!("{name}: a task runs with no job, or it raised: {o}"));
+            bad.push(format!(
+                "{name}: a task runs with no job, or it raised: {o}"
+            ));
         }
     }
-    check!("tasks/chain", bad.is_empty(), "{}\n{}", bad.len(), bad.join("\n"));
+    check!(
+        "tasks/chain",
+        bad.is_empty(),
+        "{}\n{}",
+        bad.len(),
+        bad.join("\n")
+    );
     println!("  no task and its order lose each other");
     Ok(())
 }

@@ -169,7 +169,5 @@ end)
 script.on_event({defines.events.on_player_display_resolution_changed, defines.events.on_player_display_scale_changed},
   function(event) gui.refit(game.get_player(event.player_index)) end)
 script.on_event(defines.events.on_player_removed, function(event)
-  gui.player_removed(event.player_index)
-  marks.player_removed(event.player_index)
   bridge.player_removed(event.player_index)
 end)
