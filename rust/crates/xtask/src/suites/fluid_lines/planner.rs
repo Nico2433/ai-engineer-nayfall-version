@@ -83,6 +83,38 @@ pub(super) async fn planner(cx: &Cx<'_>) -> R<String> {
     ))
 }
 
+/// A player upgrades a built line's output inserter and chest (a fast replace: the old one mined, the new one built at its spot):
+/// the line takes the new ones for its own, says nothing is wrong and stays running.
+pub(super) async fn upgraded(cx: &Cx<'_>) -> R<String> {
+    cx.lua(l::WRONGBOX_1).await?;
+    cx.plan(HOLDER, "layout", 60, "nil").await?;
+    let built = cx.json(l::UPGRADED_1).await?;
+    // (No power here: a verdict that only comes once nothing is wrong with the line's parts.)
+    check_eq!(
+        &cx.id,
+        built["code"],
+        json!("NO_POWER"),
+        "the built line is whole: {built}"
+    );
+    let after = cx.json(l::UPGRADED_2).await?;
+    println!("  upgraded: {after}");
+    check!(
+        &cx.id,
+        after["code"] == built["code"] && after["status"] == "ACTIVE",
+        "an upgraded inserter and chest are the line's own: {after}"
+    );
+    check_eq!(
+        &cx.id,
+        after["news"],
+        json!(false),
+        "nothing is said as taken out"
+    );
+    Ok(
+        "an output inserter and chest upgraded on a built line: the line's own, nothing wrong"
+            .into(),
+    )
+}
+
 pub(super) async fn wrongbox(cx: &Cx<'_>) -> R<String> {
     cx.lua(l::WRONGBOX_1).await?;
     cx.plan(HOLDER, "layout", 60, "nil").await?;

@@ -57,7 +57,7 @@ production/goals.parts_forget events/events_wiring
 production/goals.parts_removed events/events_wiring
 production/goals.parts_restore events/events_wiring
 production/parts.fluid_adopt events/events_wiring
-production/parts.fluid_refuses events/events_wiring
+production/parts.fluid_built events/events_wiring
 production/parts.fluid_restore events/events_wiring
 production/parts.fluid_taken events/events_wiring
 production/parts.goals events/events_wiring
