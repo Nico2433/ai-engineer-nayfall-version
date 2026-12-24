@@ -340,6 +340,7 @@ pub(in super::super::super) async fn advanced_oil(cx: &Cx<'_>) -> R<String> {
 
 pub(in super::super::super) async fn advanced_oil_row(cx: &Cx<'_>) -> R<String> {
     cx.lua(l::ADVANCED_OIL_ROW_1).await?;
+    cx.lua(l::HOLD_SEARCH).await?;
     let r = cx
         .start_goal(json!({"item": "plastic-bar", "per_second": 2}))
         .await?;
