@@ -142,7 +142,8 @@ local function maintenance(rec, w, refuel_only)
   if urgent then
     -- Each machine burns what fits its burner: the world's fuel where it does, else reach.fuel_for (a
     -- biolab: nutrients; Obsidiax's foundry: obsidian cubes), from what the engineer holds of it.
-    local spare = {[fuel_item] = coal}
+    -- (One coal stays for the loop that is to go up: P.coal_first.)
+    local spare = {[fuel_item] = math.max(0, coal - (M.coal_first(rec, w) and 1 or 0))}
     local function fuel_of(b)
       local burner = M.reach.burner(b.prototype)
       -- (Nothing here fuels it, but what has come from elsewhere does.)
