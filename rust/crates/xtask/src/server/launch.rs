@@ -161,14 +161,15 @@ impl Server {
             // (Whatever the creator leaves running in its group is ended with it, before its id is let go.)
             let Some(status) = created.wait_exit(limit).await? else {
                 created.terminate(Duration::from_secs(5)).await?;
+                let said = log.of_ended().await;
                 return Err(format!(
-                    "Creating the test map took over {} s and was stopped:\n{}",
-                    limit.as_secs(),
-                    log.get()
+                    "Creating the test map took over {} s and was stopped:\n{said}",
+                    limit.as_secs()
                 ));
             };
             if !status.success() {
-                return Err(format!("Creating the test map failed:\n{}", log.get()));
+                let said = log.of_ended().await;
+                return Err(format!("Creating the test map failed:\n{said}"));
             }
         }
         let password = uuid::Uuid::new_v4().to_string();
@@ -236,12 +237,10 @@ impl Server {
                 }
             }
         }
-        let (pair, mut rcon, child) = started.ok_or_else(|| {
-            format!(
-                "Factorio kept finding its ports taken:\n{}",
-                attempt_log.get()
-            )
-        })?;
+        let Some((pair, mut rcon, child)) = started else {
+            let said = attempt_log.of_ended().await;
+            return Err(format!("Factorio kept finding its ports taken:\n{said}"));
+        };
         let port = pair.port;
         let server = Server {
             root: root.to_path_buf(),

@@ -5,6 +5,7 @@
 -- minute; only one that waited with its output full, was never short of anything and whose line is backed up counts at full
 -- speed, so made is then "at least". What the takers could ask for at full speed is only told. The block's size comes from
 -- this; its taps can't slow anyone whatever it says (bus_taps.lua). Stepped: a base has thousands of machines.
+local rates = require("scripts.core.rates")
 local sorted = require("scripts.core.sorted")
 local proto = require("scripts.core.proto")
 local group = require("scripts.core.group")
@@ -79,11 +80,11 @@ local function second(search, w)
   if not (recipe and recipe.name == w.recipe) then return end
   local done = (e.products_finished - w.at) * 60 / math.max(1, game.tick - w.tick) -- (productivity's extra crafts in)
   for _, i in ipairs(recipe.ingredients) do
-    if search.on[i.name] then search.taken[i.name] = (search.taken[i.name] or 0) + done / (1 + e.productivity_bonus) * i.amount end
+    if search.on[i.name] then search.taken[i.name] = (search.taken[i.name] or 0) + done / (1 + rates.standing_bonus(e, recipe)) * i.amount end
   end
   local could = done
   if (w.held or held(e)) and not (w.starved or starved(e)) then
-    could = math.max(done, e.crafting_speed / recipe.energy * (1 + e.productivity_bonus))
+    could = math.max(done, e.crafting_speed / recipe.energy * (1 + rates.standing_bonus(e, recipe)))
   end
   for _, p in ipairs(recipe.products) do
     if search.on[p.name] then

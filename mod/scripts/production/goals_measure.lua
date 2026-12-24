@@ -240,10 +240,10 @@ function P.init(M, shared)
 
   M.finish = finish
 
-  -- What a fluid line's diagnosis (`why`, and `of`, what it is of) says for a goal whose by-product has nowhere to go (`goal.held_back`):
-  -- that it is this, when the machine itself is full or waits for a fluid the line makes.
-  function M.stopped_by(goal, why, of)
-    if not (goal.held_back and of and (of.full == "machine" or of.made)) then return why end
+  -- What a fluid line's diagnosis (`code`, `why`; `F`: the stage it is of) says for a goal whose by-product has nowhere to go
+  -- (`goal.held_back`): that it is this, when a machine is full with nothing of its own to explain it or waits for a fluid the line makes.
+  function M.stopped_by(goal, code, why, F)
+    if not (goal.held_back and (code == "OUTPUT_FULL" and F.held_up or code == "FLUID_STARVED" and F.feed)) then return why end
     return goal.held_back .. " (" .. why .. ")"
   end
 
@@ -291,14 +291,14 @@ function P.init(M, shared)
         for _, d in ipairs(t.depends or {}) do if by_id[d] and not done(by_id[d]) then waiting = true end end
         -- What's wrong with the line (fluid_line.diagnose), once per evaluation: kept on the goal (`fluid_diag`,
         -- which cells.keep_fluid acts on), its structural half deciding BUILD, the rest said while it's placed.
-        local code, why, structural, pending, slot, of = fluid_line.diagnose(rec, goal)
+        local code, why, structural, pending, slot = fluid_line.diagnose(rec, goal)
         -- (Pending: no sweep has been made yet and the tick's budget had none to give: nothing is said, nothing changes.)
         if not pending then
           local ok = not (code and structural)
           -- (Nothing before the layout is chosen: a stale "not laid out yet" must not be said once it is.)
           goal.fluid_diag = code ~= "NOT_PLACED" and {code = code, text = why, structural = structural, slot = slot, tick = game.tick} or nil
           local placed = goal.block and goal.block.placed
-          goal.fluid_problem = placed and code and (code .. ": " .. M.stopped_by(goal, why, of)) or nil
+          goal.fluid_problem = placed and code and (code .. ": " .. M.stopped_by(goal, code, why, fluid_line.slots(goal, true)[slot or 1].block.fluid)) or nil
           t.built = ok and (goal.fluid.count or 1) or 0
           t.status = ok and "COMPLETE" or (waiting and "BLOCKED" or "AVAILABLE")
           -- (A code, and what's wrong in words beside it.)

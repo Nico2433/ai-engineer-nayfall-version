@@ -354,9 +354,8 @@ function M.built(entity)
   for _, x in ipairs(live(tiles and tiles[tile_key(entity.position)])) do
     local ref, part = x[1], x[2]
     local goal = ref.goal
-    local refused = goal.fluid and M.fluid_refuses(goal, entity)
-    if part.unit ~= entity.unit_number and part.type == entity.type and not refused
-        and (entity.type ~= "inserter" or part.dir == entity.direction) then
+    if part.unit ~= entity.unit_number and part.type == entity.type and (entity.type ~= "inserter" or part.dir == entity.direction)
+        and not (goal.fluid and M.fluid_built(goal, entity, part)) then
       local was = part.removed
       M.bind(ref.owner, goal, entity)
       adopt(goal, entity)
@@ -387,7 +386,7 @@ function M.restore(goal)
       if goal.farm and part.type == "agricultural-tower" then goal.farm.unit, goal.farm.at = nil, nil end
     end
   end
-  goal.parts_paused, goal.parts_news, goal.parts_out = nil, nil, nil
+  goal.parts_paused, goal.parts_news, goal.parts_out, goal.parts_checked = nil, nil, nil, nil -- (A column or line is looked at now.)
   if M.fluid_restore then M.fluid_restore(goal) end
 end
 

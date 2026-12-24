@@ -2,7 +2,9 @@
 //! through the real agent and runner, the job runs in the game over real RCON, and its job_done event wakes the AI again. Only the
 //! model is fake (a scripted `MessagesApi`); the agent, the runner, the protocol client (`RconGame`/`ScopedGame`) and the tool
 //! catalog (read from the running mod, not a copy) are `engineer-core`'s. A part of the old `game` suite: the rest of that suite
-//! (the mod's tools one by one) is not ported yet.
+//! (the mod's tools one by one) is not ported yet. What a chat does after its first turn is in `turns`.
+mod turns;
+
 use super::util::space_age;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
@@ -14,7 +16,7 @@ use engineer_core::game::RconGame;
 use engineer_core::runner::{Runner, RunnerOptions};
 use engineer_core::tools::Catalog;
 use serde_json::{Value, json};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -35,6 +37,26 @@ pub async fn run() -> R<()> {
 struct ScriptedApi {
     responses: RefCell<VecDeque<Value>>,
     requests: RefCell<Vec<Value>>,
+    /// A held request (`{"hold": true}`) was dropped by the app.
+    aborted: Cell<bool>,
+}
+
+impl ScriptedApi {
+    fn new(responses: Vec<Value>) -> ScriptedApi {
+        ScriptedApi {
+            responses: RefCell::new(responses.into()),
+            requests: RefCell::new(vec![]),
+            aborted: Cell::new(false),
+        }
+    }
+}
+
+/// Sets the flag if the request it stands in was told to stop, however its future ended (the app may just drop it).
+struct Dropped<'a>(&'a Signal, &'a Cell<bool>);
+impl Drop for Dropped<'_> {
+    fn drop(&mut self) {
+        self.1.set(self.0.aborted());
+    }
 }
 
 #[async_trait(?Send)]
@@ -44,6 +66,15 @@ impl MessagesApi for ScriptedApi {
         let n = self.requests.borrow().len();
         let response = self.responses.borrow_mut().pop_front();
         tokio::time::sleep(Duration::from_millis(1)).await;
+        if response.as_ref().is_some_and(|r| r["hold"] == true) {
+            // (As a slow model: until the app drops the request, half a minute at most.)
+            let _dropped = Dropped(signal, &self.aborted);
+            let until = Instant::now() + Duration::from_secs(30);
+            while !signal.aborted() && Instant::now() < until {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            return Err(ApiError::Other("aborted".into()));
+        }
         if signal.aborted() {
             return Err(ApiError::Other("aborted".into()));
         }
@@ -129,17 +160,11 @@ async fn body(server: &Server) -> R<()> {
 
     // End to end: an owner message runs a (scripted) Claude turn through the real runner, the job runs in the game, and its
     // job_done event wakes the AI again.
-    let api = Rc::new(ScriptedApi {
-        responses: RefCell::new(
-            vec![
-                // Starting the job ends the turn; the next request is the job_done wake-up.
-                json!({"stop_reason": "tool_use", "content": [text("Mining 5 iron ore."), call("t1", "mine", json!({"name": "iron-ore", "count": 5}))]}),
-                json!({"stop_reason": "end_turn", "content": [text("Done, I have the iron.")]}),
-            ]
-            .into(),
-        ),
-        requests: RefCell::new(vec![]),
-    });
+    let api = Rc::new(ScriptedApi::new(vec![
+        // Starting the job ends the turn; the next request is the job_done wake-up.
+        json!({"stop_reason": "tool_use", "content": [text("Mining 5 iron ore."), call("t1", "mine", json!({"name": "iron-ore", "count": 5}))]}),
+        json!({"stop_reason": "end_turn", "content": [text("Done, I have the iron.")]}),
+    ]));
     let dir = std::env::temp_dir().join(format!(
         "aie-e2e-{}-{}",
         std::process::id(),
@@ -160,7 +185,7 @@ async fn body(server: &Server) -> R<()> {
         config,
         &dir,
         "e2e",
-        catalog,
+        catalog.clone(),
         None,
         None,
     )?);
@@ -248,6 +273,16 @@ async fn body(server: &Server) -> R<()> {
         "the 5 iron ore it was asked for are in its inventory: {}",
         inventory.result["inventory"]
     );
+    let chat = turns::Chat {
+        server,
+        setup: &setup,
+        api,
+        runner,
+        lines,
+    };
+    turns::run(&chat).await?;
+    chat.runner.shutdown().await?;
+    turns::local(server, &setup, game, catalog, &dir).await?;
     println!("GAME AGENT TEST PASSED");
     Ok(())
 }

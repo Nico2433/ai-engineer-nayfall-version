@@ -4,6 +4,7 @@
 --
 -- Module state: `DRILL` and `AROUND`, from prototypes and fixed offsets only.
 local util = require("scripts.core.util")
+local core_proto = require("scripts.core.proto")
 local handcraft = require("scripts.core.handcraft")
 local geometry = require("scripts.core.geometry")
 local layout = require("scripts.core.layout")
@@ -42,9 +43,14 @@ function P.init(M, shared)
   local CELL_CHESTS = {"s", "b", "g", "o", "b2", "c2", "o2"}
   local CELL_INSERTERS = {"i_s", "i_g", "i_o", "i_l", "i_c", "i_o2"}
   local GEAR = "iron-gear-wheel"
-  -- The chance one scrap gives each item (scrap-recycling's shared probabilities, 2.1.25 data: space-age/prototypes/recipe.lua;
-  -- scripts can't read them off the recipe).
-  local SCRAP_CHANCE = {["low-density-structure"] = 0.01}
+  -- How many of item `name` one scrap gives on average, off the scrap recipe; nil when it gives none.
+  local function scrap_chance(recipe, name)
+    local n = 0
+    for _, p in ipairs(recipe.products) do
+      if p.name == name then n = n + core_proto.average(p) end
+    end
+    return n > 0 and n / recipe.ingredients[1].amount or nil
+  end
   M.UPTIME = {[0] = 0.06, [1] = 0.22, [2] = 0.34} -- share of the day a recycler runs off one rod and 0, 1, 2 accumulators (measured)
   M.MAX_ACC = 2
   M.SCRAP_LOW = 30  -- scrap left in the input chest below which more is brought
@@ -142,7 +148,7 @@ function P.init(M, shared)
     local recipe = name and prototypes.recipe[name]
     local proto = prototypes.entity[route.machine]
     if not (recipe and proto) then return nil end
-    local chance = SCRAP_CHANCE[route.from]
+    local chance = scrap_chance(recipe, route.from)
     if not chance then return nil end
     local per_minute = 60 * proto.get_crafting_speed() / recipe.energy
     acc = math.min(acc, M.MAX_ACC)

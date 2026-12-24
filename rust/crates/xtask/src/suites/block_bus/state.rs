@@ -2,6 +2,7 @@
 //! that couldn't be taken back.
 use super::super::block_build::{ITEMS, goal, remember, wait};
 use super::super::util::modj;
+use super::short;
 use super::{APP, CASES, T, later, mark, world};
 use crate::case::Selection;
 use crate::harness::Session;
@@ -10,7 +11,7 @@ use crate::suites::ports;
 use crate::{R, check};
 use serde_json::{Value, json};
 
-pub(super) const NAMES: [&str; 13] = [
+pub(super) const NAMES: [&str; 16] = [
     "another bus and a removed engineer",
     "a tap that fails",
     "a tap that raises",
@@ -24,6 +25,9 @@ pub(super) const NAMES: [&str; 13] = [
     "taps destroyed",
     "a tap taken out",
     "a part not to be had",
+    "no steel",
+    "steel in a chest",
+    "steel runs out",
 ];
 
 /// Each of them in a world of its own, those `only` picks.
@@ -46,6 +50,9 @@ pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
                     "taps destroyed" => taps_died(server).await,
                     "a tap taken out" => tap_taken(server).await,
                     "a part not to be had" => not_to_be_had(server).await,
+                    "no steel" => short::none(server).await,
+                    "steel in a chest" => short::stocked(server).await,
+                    "steel runs out" => short::runs_out(server).await,
                     _ => forgotten(server).await,
                 },
             )
@@ -56,7 +63,7 @@ pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
 }
 
 /// The first case's bus and its engineer, the plates on their way.
-async fn stage(server: &Server) -> R<()> {
+pub(super) async fn stage(server: &Server) -> R<()> {
     server.lua("rcon.print(1)").await?;
     modj(server, &world(&CASES[0])).await?;
     server
