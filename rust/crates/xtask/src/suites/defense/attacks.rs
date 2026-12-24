@@ -324,7 +324,7 @@ pub(super) async fn attack_note(server: &Server, feed: &mut Feed) -> R<()> {
     server
         .lua(&format!(
             "game.speed=1 local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end \
-             for _,x in pairs(s.find_entities_filtered{{area={{{{-60,-60}},{{60,60}}}},force='player'}}) do if x.type~='character' then x.destroy() end end \
+             for _,x in pairs(s.find_entities_filtered{{area={{{{-60,-60}},{{60,60}}}},force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
              local e={E} e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
              for _,i in ipairs({{{{'submachine-gun',1}},{{'firearm-magazine',100}},{{'light-armor',1}},{{'iron-plate',400}}}}) do e.insert{{name=i[1],count=i[2]}} end \
              s.create_entity{{name='transport-belt',position={{40.5,0.5}},force='player'}} s.create_entity{{name='biter-spawner',position={{150,0}},force='enemy'}} \
