@@ -5,6 +5,3 @@
 1 60e8d897a7432716 mod/scripts/production/goals_create.lua mod/scripts/production/goals_create.lua
 1 c53b30cf54a35871 mod/scripts/production/goals_farms.lua mod/scripts/production/goals_farms.lua
 1 e710df618f464e1b mod/scripts/production/goals_index.lua mod/scripts/production/goals_index.lua
-1 15697e0be08cc0bf rust/crates/engineer-core/src/agent.rs rust/crates/xtask/src/eval/memory.rs
-1 6e9094c9bbc762e3 rust/crates/engineer-core/src/winacl.rs rust/crates/engineer-core/src/winacl.rs
-1 ed02922c0493c468 rust/crates/engineer-core/src/winacl.rs rust/crates/engineer-core/src/winacl.rs
