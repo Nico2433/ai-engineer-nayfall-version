@@ -373,10 +373,20 @@ struct Prefix {
     thinking: Value,
 }
 
+/// The part of the system prompt every backend shares; what follows it differs between them.
+fn prompt_head(world: &str, humor: Option<i64>) -> String {
+    format!("{}{world}{}", SYSTEM_PROMPT.as_str(), personality(humor))
+}
+
+/// The system prompt of an API or CLI backend (a CLI adds its notes).
+fn system_prompt(world: &str, humor: Option<i64>, cheats: bool) -> String {
+    format!("{}{}", prompt_head(world, humor), local_options(cheats))
+}
+
 /// Identifies the system prompt (with the chosen personality) and tools. Thinking blocks are bound to the exact prompt
 /// and tools they were made with.
 pub fn prompt_fingerprint(humor: Option<i64>, catalog: &Catalog, world: &str) -> String {
-    let head = format!("{}{world}{}", SYSTEM_PROMPT.as_str(), personality(humor));
+    let head = prompt_head(world, humor);
     wire::digest16(&[
         &head,
         &wire::stringify(&Value::Array(catalog.claude_tools(false))),
@@ -470,14 +480,7 @@ impl Agent {
     /// Only a small local model gets the filtered offer; Claude, the coding CLIs and OpenAI-compatible models always get it whole, so
     /// their prompt prefix never moves with the planet or a corpse.
     fn offered(&self) -> Catalog {
-        if self.provider().as_deref() == Some("local") {
-            self.catalog.hiding(&hidden_tools_now(
-                self.facts().as_ref(),
-                &self.st.borrow().unavailable_now,
-            ))
-        } else {
-            self.catalog.clone()
-        }
+        self.offered_for(&self.st.borrow())
     }
 
     /// The world notes as sent in the system prompt (for warming up a local model).

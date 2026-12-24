@@ -31,12 +31,7 @@ pub(super) fn local_prefix(
     Prefix {
         model: local.model.clone().unwrap_or_default(),
         max_tokens: output,
-        system: format!(
-            "{}{world}{}{}",
-            SYSTEM_PROMPT.as_str(),
-            personality(humor),
-            local_options(cheats)
-        ),
+        system: system_prompt(world, humor, cheats),
         tools: catalog.local_tools(cheats),
         // budget_tokens is required by the format; Ollama ignores it.
         thinking: if think {
@@ -80,7 +75,7 @@ impl Agent {
         // The tools and system prompt never change, so they're cached for an hour.
         request.insert(
             "system".into(),
-            json!([{"type": "text", "text": format!("{}{world}{}{}", SYSTEM_PROMPT.as_str(), personality(config.humor), local_options(self.cheats())), "cache_control": {"type": "ephemeral", "ttl": "1h"}}]),
+            json!([{"type": "text", "text": system_prompt(&world, config.humor, self.cheats()), "cache_control": {"type": "ephemeral", "ttl": "1h"}}]),
         );
         request.insert(
             "tools".into(),

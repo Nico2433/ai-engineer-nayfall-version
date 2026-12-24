@@ -195,20 +195,13 @@ impl Agent {
         if cheats_now {
             tools.extend(self.catalog.cheats.iter().cloned());
         }
-        let (system, humor) = {
+        let system = {
             let s = self.st.borrow();
-            (
-                format!(
-                    "{}{}{}{}{CLI_NOTES}",
-                    SYSTEM_PROMPT.as_str(),
-                    s.world,
-                    personality(s.config.humor),
-                    local_options(cheats_now)
-                ),
-                s.config.humor,
+            format!(
+                "{}{CLI_NOTES}",
+                system_prompt(&s.world, s.config.humor, cheats_now)
             )
         };
-        let _ = humor;
         let game = CliTurn {
             agent: self,
             hooks,

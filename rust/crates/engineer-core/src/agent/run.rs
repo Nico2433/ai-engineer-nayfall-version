@@ -397,11 +397,7 @@ impl Agent {
                 }
                 // Small local models automate "make me 10 bricks" instead of making them. Refused once, and kept out of
                 // `failed` so that insisting goes through.
-                if is_local
-                    && name == "goal"
-                    && matches!(tool_input["action"].as_str(), None | Some("add"))
-                    && let Some(item) = tool_input["item"].as_str()
-                {
+                if is_local && let Some(item) = goal_add_item(name, &tool_input) {
                     let refused = self
                         .st
                         .borrow_mut()
@@ -546,10 +542,7 @@ impl Agent {
                         s.jobs.changed();
                     }
                 }
-                if name == "goal"
-                    && matches!(tool_input["action"].as_str(), None | Some("add"))
-                    && let Some(item) = tool_input["item"].as_str()
-                {
+                if let Some(item) = goal_add_item(name, &tool_input) {
                     let goal: Value = result["content"]
                         .as_str()
                         .and_then(|t| serde_json::from_str(t).ok())
@@ -588,10 +581,9 @@ impl Agent {
                     && let Some(goal_id) = goal["id"].as_str()
                 {
                     let mut s = self.st.borrow_mut();
-                    if goal["status"] != "ACTIVE" {
+                    if !goal_is_active(&goal) {
                         s.fresh_goals.remove(goal_id);
-                    } else if matches!(tool_input["action"].as_str(), None | Some("add"))
-                        && tool_input["item"].is_string()
+                    } else if goal_add_item(name, &tool_input).is_some()
                         && goal["already_planned"] != true
                     {
                         s.fresh_goals.insert(goal_id.to_string(), Instant::now());
@@ -635,11 +627,10 @@ impl Agent {
                     waking = true;
                 }
                 // A goal that was started or resumed runs on its own and reports with goal_done or goal_blocked.
-                let active = rx!(r#""status":"ACTIVE""#).is_match(&match &result["content"] {
-                    Value::String(s) => s.clone(),
-                    Value::Null => "undefined".into(),
-                    other => wire::stringify(other),
-                });
+                let active = result["content"]
+                    .as_str()
+                    .and_then(|t| serde_json::from_str(t).ok())
+                    .is_some_and(|r: Value| goal_is_active(&r));
                 if ((name == "goal" && starts_goal(&tool_input)) || name == "mine_patch")
                     && !is_error
                     && active
