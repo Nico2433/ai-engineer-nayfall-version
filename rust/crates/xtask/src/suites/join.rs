@@ -1,8 +1,9 @@
 //! A player who joins halfway: server A plays a world (its module locals warm), and at each save point one command pauses the game,
-//! sets `ticks_to_run` and saves. A runs those ticks; server B loads the save (module locals cold, as a joiner's are) and runs the
-//! same ticks. Paused at the same tick, both dump the mod's whole `storage` and the game around it (engineers, entities of every
-//! force, production statistics, research), and any line that differs is a desync in a real game. Nothing is typed into either
-//! console between the save and the stop.
+//! sets `ticks_to_run` and saves. A runs those ticks; server B loads the save (module locals cold, as a joiner's are) and runs as
+//! many from the tick the save holds, which on a busy machine is later than the command's; A goes on to the same tick. Paused
+//! there, both dump the mod's whole `storage` and the game around it (engineers, entities of every force, production statistics,
+//! research), and any line that differs is a desync in a real game. Nothing is typed into A's console between the save and its
+//! first stop, nor into either while they run to the tick compared.
 //!
 //! Each save point waits (in the save's own command) until the work it names is really going on, and prints it. `POINTS=a,b` picks
 //! points by name (the world's state builds up in their order, so one left out changes what the later ones see). `TICKS` (900) is how
@@ -15,6 +16,8 @@
 //! A real save, run by hand and not part of any suite list: `JOIN_SAVE=<save.zip> JOIN_MODS=<a private copy of its mods folder>
 //! cargo xtask test join`. Both servers get a copy of that folder with this tree's mod in it, keep-busy is switched on for every
 //! engineer, and the save points are taken after the load and twice later. Never point it at the game's own folders.
+mod going;
+
 use super::block_build::ITEMS;
 use super::block_bus;
 use super::util::{LUA_OBJ, PRELUDE, errors_in, modj, space_age};
@@ -23,7 +26,7 @@ use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions, private_dir};
 use crate::suites::ports;
 use crate::{R, check};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -141,16 +144,30 @@ async fn tick_of(server: &Server) -> R<i64> {
     t.trim().parse().map_err(|_| format!("no tick: {t}"))
 }
 
-/// Waits without asking the server anything for as long as the ticks should take, then until it stands at `to`.
+/// How long the tick may stand still short of where the game has to get: however long the ticks take on a busy machine.
+const STILL: Duration = Duration::from_secs(120);
+
+/// Waits without asking the server anything for as long as the ticks should take, then until it stands at `to`. It fails when the
+/// tick stops moving short of it, not by how long it has been.
 async fn stands_at(server: &Server, to: i64) -> R<()> {
     tokio::time::sleep(Duration::from_secs_f64(ticks() as f64 / 60.0 + 3.0)).await;
-    server
-        .until(&format!("tick {to}"), 600.0, async || {
-            let t = tick_of(server).await?;
-            check!("join/ticks", t <= to, "the game ran past tick {to}, to {t}");
-            Ok((t == to).then_some(()))
-        })
-        .await
+    let (mut last, mut since) = (0, Instant::now());
+    loop {
+        let t = tick_of(server).await?;
+        check!("join/ticks", t <= to, "the game ran past tick {to}, to {t}");
+        if t == to {
+            return Ok(());
+        }
+        if t != last {
+            (last, since) = (t, Instant::now());
+        }
+        check!(
+            "join/ticks",
+            since.elapsed() < STILL,
+            "the game stands at tick {t}, short of {to}"
+        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
 }
 
 pub(super) async fn dump(server: &Server, label: &str) -> R<String> {
@@ -230,22 +247,39 @@ struct Run<'a> {
 impl Run<'_> {
     /// One save point on A: waits for `when` (Lua, with the helpers), saves in the same command, runs both and compares.
     async fn point(&self, a: &Server, name: &str, when: &str) -> R<()> {
+        self.sampled(a, name, when, "").await.map(|_| ())
+    }
+
+    /// `point`, and what `sample` (Lua that defines `sample()`) gives at the save and on the joiner after its last tick; None
+    /// when the point is left out.
+    async fn sampled(
+        &self,
+        a: &Server,
+        name: &str,
+        when: &str,
+        sample: &str,
+    ) -> R<Option<(Value, Value)>> {
         if !self.only.take(name) {
-            return Ok(());
+            return Ok(None);
         }
         let n = self.ticks.get();
         let file = format!("join-{name}");
         std::fs::create_dir_all(a.folder().join("saves")).map_err(|e| e.to_string())?;
+        let now = if sample.is_empty() { "{}" } else { "sample()" };
         let command = format!(
-            "{HELPERS} if not ({when}) then rcon.print('no') return end local b = busy() game.tick_paused = true game.ticks_to_run = {n} game.server_save('{file}') rcon.print(game.tick .. '\\n' .. b)"
+            "{HELPERS} {sample} if not ({when}) then rcon.print('no') return end local b = busy() local now = helpers.table_to_json({now}) game.tick_paused = true game.ticks_to_run = {n} game.server_save('{file}') rcon.print(game.tick .. '\\n' .. now .. '\\n' .. b)"
         );
+        let parsed = |t: &str| -> R<Value> {
+            serde_json::from_str(t.trim()).map_err(|e| format!("{name}: not JSON ({e}): {t}"))
+        };
         let started = Instant::now();
-        let (tick, busy) = loop {
+        let (tick, before, busy) = loop {
             let said = a.mod_lua(&command).await?;
-            if let Some((t, busy)) = said.trim_end().split_once('\n')
+            if let Some((t, rest)) = said.trim_end().split_once('\n')
                 && let Ok(t) = t.trim().parse::<i64>()
+                && let Some((now, busy)) = rest.split_once('\n')
             {
-                break (t, busy.to_string());
+                break (t, parsed(now)?, busy.to_string());
             }
             check!("join/point", said.trim() == "no", "{name}: {said}");
             if started.elapsed() > Duration::from_secs(180) {
@@ -260,15 +294,37 @@ impl Run<'_> {
         let save = self.dir.join(format!("{file}.zip"));
         take(&a.folder().join("saves").join(format!("{file}.zip")), &save).await?;
         stands_at(a, tick + n).await?;
-        let warm = dump(a, name).await?;
+        let warm = RefCell::new(String::new());
         let mut options = self.cold.clone();
         options.save = Some(save.clone());
         let cold = RefCell::new(String::new());
+        let after = RefCell::new(json!({}));
         let result = self
             .session
             .server(options, async |b: &Server| {
-                stands_at(b, tick + n).await?;
+                // Counted from the tick the loaded save has, not the one the save's command answered with: on a busy machine the save is
+                // written ticks later, and its own count of ticks left to run may not end where the warm server's did. The joiner runs
+                // `n` ticks from where it is, and the warm server goes on to the same tick.
+                let end = b
+                    .lua(&format!(
+                        "game.tick_paused = true game.ticks_to_run = {n} rcon.print(game.tick + {n})"
+                    ))
+                    .await?;
+                let end: i64 = end.trim().parse().map_err(|_| format!("no tick: {end}"))?;
+                a.lua(&format!("game.ticks_to_run = {end} - game.tick rcon.print(1)"))
+                    .await?;
+                stands_at(a, end).await?;
+                *warm.borrow_mut() = dump(a, name).await?;
+                stands_at(b, end).await?;
                 *cold.borrow_mut() = dump(b, name).await?;
+                if !sample.is_empty() {
+                    let now = b
+                        .mod_lua(&format!(
+                            "{sample} rcon.print(helpers.table_to_json(sample()))"
+                        ))
+                        .await?;
+                    *after.borrow_mut() = parsed(&now)?;
+                }
                 let errors = errors_in(&b.log());
                 check!(
                     "join/log",
@@ -286,6 +342,7 @@ impl Run<'_> {
             errors.is_empty(),
             "the warm server's log: {errors:?}"
         );
+        let warm = warm.into_inner();
         let differ = differences(&warm, &cold.borrow());
         if differ.is_empty() {
             println!(
@@ -312,7 +369,7 @@ impl Run<'_> {
             ));
         }
         a.lua("game.tick_paused = false rcon.print(1)").await?;
-        Ok(())
+        Ok(Some((before, after.into_inner())))
     }
 }
 
@@ -507,7 +564,9 @@ async fn made(run: &Run<'_>, a: &Server) -> R<()> {
         json!({"action": "artillery", "mode": "fire", "x": 160, "y": 12, "hold": false, "spot": true}),
     )
     .await?;
-    run.point(a, "fight", "units() > 0 and shells() > 0").await
+    run.point(a, "fight", "units() > 0 and shells() > 0")
+        .await?;
+    going::point(run, a).await
 }
 
 /// A bus, an engineer beside it with what the block takes, and the plates on the lines.
@@ -600,8 +659,8 @@ async fn real(run: &Run<'_>, a: &Server) -> R<()> {
 
 /// Every save point's name (made world, bus, real save): what `POINTS` takes.
 #[rustfmt::skip]
-const POINTS: [&str; 20] = [
-    "after-load", "build-order", "two-owners-planning", "outpost-search", "fluid-search", "research-finished", "fight",
+const POINTS: [&str; 21] = [
+    "after-load", "build-order", "two-owners-planning", "outpost-search", "fluid-search", "research-finished", "fight", "on-the-way",
     "bus-find", "bus-sorting", "bus-reading", "bus-recipes", "bus-budget", "bus-shape", "bus-site", "bus-ghosts",
     "bus-building", "bus-taps", "bus-measure", "later", "much-later",
 ];

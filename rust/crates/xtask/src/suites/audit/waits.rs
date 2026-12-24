@@ -191,6 +191,33 @@ pub(super) async fn starved_maker(server: &Server) -> R<()> {
         end
         assert(brought and brought > 0, "the cable never reaches the circuit machine: " .. serpent.line({a, why, e.get_item_count("copper-cable")}))
         if looks > 0 then log("starved_maker: " .. looks .. " looks before what can be had was known") end
+        mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()
+        -- (For the next part: gears that no inserter passes on, for a machine that has its plates by belt and its circuits.)
+        s.find_entities_filtered{name = "inserter", position = {0.5, 2.5}, radius = 0.4}[1].destroy()
+        cable.set_recipe("iron-gear-wheel") circuit.set_recipe("inserter") circuit.insert{name = "electronic-circuit", count = 20}
+        goal.item, goal.recipe, goal.block.recipes = "inserter", "inserter", {"iron-gear-wheel", "inserter"}"#,
+    )
+    .await?;
+    wait_ticks(server, 30).await?;
+    case(
+        server,
+        NAME,
+        r#"local goal = storage.t_goal
+        local gears = s.find_entities_filtered{name = "assembling-machine-1", position = {0.5, 0.5}, radius = 0.5}[1]
+        local arms = s.find_entities_filtered{name = "assembling-machine-1", position = {0.5, 4.5}, radius = 0.5}[1]
+        gears.get_output_inventory().insert{name = "iron-gear-wheel", count = 3} e.insert{name = "iron-plate", count = 50}
+        local function ask(since)
+          goal.starved = {[arms.unit_number] = {tick = game.tick - since, finished = arms.products_finished}}
+          local a = mod('cells').feed(rec, mod('autopilot_survey').survey(rec), goal, mod('autopilot_helpers').H)
+          local put_in, made = 0, 0
+          for _, st in ipairs(a and a.args.steps or {}) do if st.action == "insert" and st.item == "iron-gear-wheel" then put_in = put_in + st.count end end
+          for _, c in ipairs(e.crafting_queue or {}) do if c.recipe == "iron-gear-wheel" then made = made + c.count end end
+          return put_in, made
+        end
+        local put_in, made = ask(60)
+        assert(put_in == 3 and made == 0, "a machine only just short is given what its maker holds: " .. put_in .. ", " .. made)
+        put_in, made = ask(3600)
+        assert(put_in == 3 and made >= 10, "one short for a while, its maker full at three gears: the rest is made from the plates carried: " .. put_in .. ", " .. made)
         rec.auto, rec.built, storage.goals, storage.t_goal = storage.t_was, storage.t_built, {}, nil
         mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()"#,
     )

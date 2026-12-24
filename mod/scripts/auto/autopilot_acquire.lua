@@ -64,6 +64,7 @@ local function queue(rec, crafts)
 end
 
 local ORE_OF = {["iron-plate"] = "iron-ore", ["copper-plate"] = "copper-ore"}
+P.ORE_OF = ORE_OF
 
 -- The ore lines given up on (MAX_FAILS failed builds) before they were done.
 function P.lines_given_up(s)

@@ -247,6 +247,10 @@ impl Server {
             let look = self.command_raw("/sc rcon.print(game.tick)");
             let _ = tokio::time::timeout(Duration::from_secs(5), look).await;
         }
+        // (What it said last may still be in the pipe, and whoever called this shows the log next.)
+        if self.owned.has_exited() {
+            self.log.drained(READ_OUT).await;
+        }
         let ended = self.owned.has_exited() && !self.ended.swap(true, Ordering::SeqCst);
         let mut found: Vec<String> = ended
             .then(|| "the game had ended by itself before the run did".to_string())
@@ -452,7 +456,7 @@ impl Server {
             errors.push(e);
         }
         // (The pipes close with the group: read to their end, for what the game said last.)
-        self.log.drained(Duration::from_secs(2)).await;
+        self.log.drained(READ_OUT).await;
         errors.extend(self.log.take_faults());
         if let Err(e) = self.cleanup.finish().await {
             errors.push(e);

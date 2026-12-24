@@ -76,12 +76,13 @@ function P.init(M, shared)
 
   -- Whether the raw of an item is on the surface of `rctx`, as goals ask it: what the map gives or is near, or an open recipe out of
   -- such things. (A map with no tree near by still has wood; Vulcanus has none.) Returns the test, its answers kept while it lives.
-  function M.had_here(force, rctx)
+  -- (`got`: what else is had, such as what a goal brings from elsewhere.)
+  function M.had_here(force, rctx, got)
     local chk, can = imports.checker(force, rctx.surface, rctx.center, rctx), {}
     local function from_here(item, depth)
       if can[item] ~= nil then return can[item] end
       can[item] = false -- (a ring of recipes gives nothing)
-      local yes = chk.native(item) or reach.makeable(rctx, item)
+      local yes = (got and got(item)) or chk.native(item) or reach.makeable(rctx, item)
       local r = not yes and depth < 6 and handcraft.enabled_for(force, item)
       if r then
         yes = true
