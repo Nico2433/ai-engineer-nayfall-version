@@ -1,6 +1,7 @@
 -- What is there from outside on an engineer's surface, the one owner of it: what of an item stands where it may be taken (carried,
 -- its own and given chests, the force's production and landing pads), and what keeps coming to a pad from a platform, measured from
 -- the pods that landed, never promised. Nothing here starts a shipment.
+local by_type = require("scripts.core.built")
 local core_proto = require("scripts.core.proto")
 local geometry = require("scripts.core.geometry")
 local sorted = require("scripts.core.sorted")
@@ -134,26 +135,41 @@ function M.have(rec, item)
   return n, locked
 end
 
--- What the engineer has in hand: carried, in the chests it takes from, or in a machine of its own (ore being smelted). A
--- function of an item name, looked up once, for reach's `ctx.held`.
-function M.holdings(rec)
-  local set
-  return function(item)
-    if not set then
-      set = {}
-      local e = rec.entity
-      local function add(holder)
-        if not (holder.valid and holder.surface == e.surface) then return end
-        for i = 1, holder.get_max_inventory_index() do
-          local inv = holder.get_inventory(i)
-          for _, stack in ipairs(inv and inv.get_contents() or {}) do set[stack.name] = true end
+-- What the engineer has in hand, for reach's `ctx.held`: carried, or in a chest, furnace or crafting machine of its own (ore
+-- being smelted). What it carries is read every time; the rest is a walk over its machines (ms in a big base), so it is made
+-- only when asked and kept as long as a "can't be had" answer stands (the goals' retry: 5 minutes).
+local HELD_TICKS = 5 * 60 * 60
+local CRAFTER = {defines.inventory.crafter_input, defines.inventory.crafter_output}
+local HOLDERS = {furnace = CRAFTER, ["assembling-machine"] = CRAFTER, container = {defines.inventory.chest},
+  ["logistic-container"] = {defines.inventory.chest}}
+
+local function held_now(rec, surface)
+  local set = {}
+  for type, inventories in pairs(HOLDERS) do
+    for _, m in pairs(by_type.of(rec, type)) do
+      if m.valid and m.surface == surface then
+        for _, id in ipairs(inventories) do
+          local inv = m.get_inventory(id)
+          if inv and not inv.is_empty() then
+            for _, stack in ipairs(inv.get_contents()) do set[stack.name] = true end
+          end
         end
       end
-      add(e)
-      for _, c in ipairs(stock_chests(rec).list) do add(c) end
-      for _, m in pairs(rec.built or {}) do add(m) end -- (a set: the order doesn't matter)
     end
-    return set[item] == true
+  end
+  return {set = set, surface = surface.index, tick = game.tick}
+end
+
+function M.holdings(rec)
+  return function(item)
+    local e = rec.entity
+    if e.get_item_count(item) > 0 then return true end
+    local kept = rec.held
+    if not (kept and kept.surface == e.surface.index and game.tick - kept.tick < HELD_TICKS) then
+      kept = held_now(rec, e.surface)
+      rec.held = kept
+    end
+    return kept.set[item] == true
   end
 end
 

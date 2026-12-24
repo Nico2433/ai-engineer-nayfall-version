@@ -211,5 +211,17 @@ async fn body(server: &Server) -> R<()> {
         held.trim().starts_with("nil true"),
         "a craft whose raw is only in hand: {held}"
     );
+    let own = server
+        .mod_lua(
+            "local rec = storage.engineers[0] local e = rec.entity e.clear_items_inside() rec.held = nil \
+             local m = e.surface.create_entity{name = 'wooden-chest', position = {0.5, 20.5}, force = e.force} mod('built').add(rec, m) m.insert{name = 'uranium-ore', count = 1} \
+             local held = mod('outside').holdings(rec) rcon.print(tostring(held('uranium-ore')) .. ' ' .. tostring(held('uranium-235')))",
+        )
+        .await?;
+    check!(
+        "goals-rates/held-in-own-chest",
+        own.trim() == "true false",
+        "ore in a chest of its own: {own}"
+    );
     Ok(())
 }
