@@ -53,6 +53,7 @@ local hurt = clear_stages.hurt
 local shoot = clear_stages.shoot
 local HUNT_RADIUS = clear_walk.HUNT_RADIUS
 local HUNT_TICKS = clear_walk.HUNT_TICKS
+local SWEEP_RADIUS = 40 -- as far as defense.kit.chased looks
 local away = clear_walk.away
 local finish = clear_walk.finish
 local loose = clear_walk.loose
@@ -246,7 +247,13 @@ end
 function stages.hunt(rec, job)
   local e = rec.entity
   local from = job.hunt_from
-  local units = loose(e, from, HUNT_RADIUS)
+  -- (`after_hunt`: only what is on the engineer, then back to that stage.)
+  local units = loose(e, from, job.after_hunt and SWEEP_RADIUS or HUNT_RADIUS)
+  if job.after_hunt and #units == 0 then
+    cease(e)
+    job.stage, job.after_hunt, job.units_start, job.units_left, job.killed, job.move = job.after_hunt, nil, nil, nil, nil, nil
+    return
+  end
   job.units_left = #units
   job.units_start = math.max(job.units_start or 0, #units)
   job.killed = job.units_start - #units
@@ -255,7 +262,7 @@ function stages.hunt(rec, job)
     return finish(job, nil, rec)
   end
   -- A survivor beside a nest we haven't taken on: evaluate it.
-  if game.tick % 60 == 0 then
+  if game.tick % 60 == 0 and not job.after_hunt then
     for _, u in ipairs(units) do
       local near = targets(e, u.position, 40, false)
       local fresh = {}

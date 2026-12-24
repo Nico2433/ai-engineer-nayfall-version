@@ -115,6 +115,36 @@ pub(super) async fn clear(server: &Server) -> R<()> {
         dirty.error
     );
 
+    // Biters left over from a round, on it when the next round is judged short: shot first, then the magazines are made and the nest
+    // taken. (Made to happen: once the first turrets are picked up, the magazines are cut to 20 and a biter stands 30 tiles off.)
+    server
+        .lua(&stage(
+            "{'submachine-gun',1},{'gun-turret',1},{'firearm-magazine',8}",
+        ))
+        .await?;
+    server
+        .mod_lua("local c=game.surfaces[1].create_entity{name='steel-chest',position={0.5,-5.5},force='player'} c.insert{name='iron-plate',count=900} c.insert{name='copper-plate',count=300} mod('memory').designate(storage.engineers[0],c,'storage') storage.engineers[0].own_view=nil rcon.print(1)")
+        .await?;
+    server
+        .lua(&format!(
+            "storage.left_over={{}} script.on_nth_tick(1,function() local s,a=game.surfaces[1],storage.left_over local n=s.count_entities_filtered{{type='ammo-turret'}} \
+             if n>0 then a.had=true elseif a.had and not a.done then a.done=true local e={E} local m=e.get_item_count('firearm-magazine') \
+             if m>20 then e.remove_item{{name='firearm-magazine',count=m-20}} end \
+             s.create_entity{{name='small-biter',position={{e.position.x-30,e.position.y}},force='enemy'}}.disabled_by_script=true end end) rcon.print(1)"
+        ))
+        .await?;
+    let answered = run_at(server, &mut feed, json!({"x": 60, "y": 0})).await?;
+    server
+        .lua("script.on_nth_tick(1,nil) rcon.print(1)")
+        .await?;
+    check_eq!(
+        "defense/clear-leftover",
+        server.lua(LEFT).await?.trim(),
+        "0",
+        "the nest is taken; the job answered {answered}"
+    );
+    server.lua("game.speed=1 rcon.print(1)").await?;
+
     // Short of turrets and magazines, but the plates for them are in a chest of ours: fetched, crafted, and the nest taken. Then
     // with some finished magazines in a second chest: it arms from the chest first, and what is still short is made when the fight is judged.
     for (finished, what) in [(0, "plates only"), (10, "finished magazines too")] {

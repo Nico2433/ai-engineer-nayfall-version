@@ -75,6 +75,12 @@ function stages.pick(rec, job)
     -- (Between two rounds too: a fight is not given up for a few magazines the plates are there for.)
     local making, no = gather(rec, job, lacks)
     if making then return end
+    -- (What keeps it from going for them is often what is left of the round just fought: shot first, then judged again.)
+    if lacks and not no and (job.swept or 0) < MAKES and defense.kit.chased(rec) then
+      job.swept = (job.swept or 0) + 1
+      job.stage, job.since, job.current, job.hunt_from, job.after_hunt = "hunt", game.tick, nil, rec.entity.position, "pick"
+      return
+    end
     return finish(job, no and (why .. " - " .. no) or why)
   end
   -- (Still in the seat of the last group's vehicle: another way of taking this one gets out first.)
