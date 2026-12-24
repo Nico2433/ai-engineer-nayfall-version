@@ -1,6 +1,7 @@
 -- Part of tools: `deconstruct` (mark things for the force's construction robots to take down, or cancel those marks; `clear` takes down by
 -- hand what is marked, a job: job/kind_deconstruct.lua, unless robots cover it all). Mark and cancel are instant: they only mark;
--- the robots do the work. The engineer's force's own buildings, and trees and rocks only when asked for.
+-- the robots do the work. The engineer's force's own buildings, and trees and rocks only when asked for. A chest `pick_up` would refuse is not
+-- marked either (kind_pickup.kept_chests), unless it is named or `force` says so.
 local containers = require("scripts.core.containers")
 local common = require("scripts.tool.tools_common")
 local util = require("scripts.core.util")
@@ -8,10 +9,13 @@ local sorted = require("scripts.core.sorted")
 local marks = require("scripts.crew.marks")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
+local memory = require("scripts.crew.memory")
+local kept_chests = require("scripts.job.kind_pickup").kept_chests
 local tools, number_arg = common.tools, common.number_arg
 
 local MAX_SIDE = 200 -- tiles: the widest area one call marks
 local DEFAULT_RADIUS = 16
+local LEFT_LISTED = 10 -- how many of the chests left standing are listed (all are counted)
 
 -- The area asked for ({{x1,y1},{x2,y2}}): `area`, or x, y (else the asker's ping on this surface, else where the engineer stands) and radius.
 local function area_of(rec, args)
@@ -48,6 +52,10 @@ tools.deconstruct = function(rec, args)
     util.fail("The area is wider than " .. MAX_SIDE .. " tiles: mark it in parts")
   end
   local e = rec.entity
+  -- The owner hears what a guest had marked or taken down: it isn't undone.
+  local guest = state == "guest" and who.name or nil
+  local middle = geometry.short_text({x = math.floor((area[1][1] + area[2][1]) / 2), y = math.floor((area[1][2] + area[2][2]) / 2)})
+  local function count(n, word) return n .. " " .. word .. (n == 1 and "" or "s") end
   if action == "clear" then
     if rec.starter or rec.held_order then util.fail("You're still working on an order: wait, or call stop first") end
     local found, n = jobs.marked_in(rec, area)
@@ -58,6 +66,7 @@ tools.deconstruct = function(rec, args)
         note = "All " .. n .. " marked things are under construction robots (the force's or the personal roboport's): they take them down, the engineer doesn't walk. by_hand true does it by hand."}
     end
     local started = jobs.start(rec, "unmark", {area = area})
+    memory.told(rec, guest, "had me take down " .. count(n, "marked thing") .. " round " .. middle)
     started.at = used
     return started
   end
@@ -66,7 +75,11 @@ tools.deconstruct = function(rec, args)
   -- (The engine raises on a name it has no prototype for.)
   if want_name and not prototypes.entity[want_name] then util.fail("No entity called " .. want_name .. "." .. util.did_you_mean(want_name)) end
   local counts, total, already = {}, 0, 0
-  for _, t in ipairs(surface.find_entities_filtered{area = area, force = {force, "neutral"}, name = want_name, type = want_type}) do
+  local kept = action == "mark" and not args.force and not want_name and kept_chests(rec)
+  local left, left_total = {}, 0
+  -- (Neutral things - every ore tile and tree of the area - are looked at only when something of theirs is asked for.)
+  local neutral = (want_name or want_type or args.trees == true or args.rocks == true) and "neutral" or nil
+  for _, t in ipairs(surface.find_entities_filtered{area = area, force = {force, neutral}, name = want_name, type = want_type}) do
     local kind = t.type
     local tree, rock = kind == "tree", kind == "simple-entity" and t.prototype.count_as_rock_for_filtered_deconstruction
     local nature = tree or rock
@@ -79,8 +92,12 @@ tools.deconstruct = function(rec, args)
     end
     if ok then
       if action == "mark" then
+        local why = kept and containers.is_chest(kind) and not t.to_be_deconstructed() and kept(t)
         if t.to_be_deconstructed() then
           already = already + 1
+        elseif why then
+          left_total = left_total + 1
+          if #left < LEFT_LISTED then left[#left + 1] = {name = t.name, position = util.pos(t.position), why = why} end
         elseif t.order_deconstruction(force, player) then
           counts[t.name] = (counts[t.name] or 0) + 1
           total = total + 1
@@ -94,7 +111,13 @@ tools.deconstruct = function(rec, args)
   end
   local list = {}
   for _, name in ipairs(sorted.keys(counts)) do list[#list + 1] = {name = name, count = counts[name]} end
+  if action == "mark" and total > 0 then
+    memory.told(rec, guest, "had me mark " .. count(total, "thing") .. " for deconstruction round " .. middle ..
+      (left_total > 0 and (" (" .. count(left_total, "chest") .. " left standing)") or ""))
+  end
   return {action = action, total = total, by_name = list, already_marked = already > 0 and already or nil, at = used,
-    note = action == "mark" and total > 0 and "marked for the construction robots: they do the work, not me" or nil,
-    hint = total == 0 and "nothing matched: trees and rocks only with trees true / rocks true (or their name or type)" or nil}
+    left_standing = left_total > 0 and left_total or nil, left_out = left_total > 0 and left or nil,
+    note = left_total > 0 and "the chests left out aren't yours to take down unasked: force true (or name them) marks them too"
+      or action == "mark" and total > 0 and "marked for the construction robots: they do the work, not me" or nil,
+    hint = total == 0 and left_total == 0 and "nothing matched: trees and rocks only with trees true / rocks true (or their name or type)" or nil}
 end
