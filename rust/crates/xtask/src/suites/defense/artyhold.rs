@@ -681,7 +681,7 @@ pub(super) async fn cost(server: &Server) -> R<()> {
     feed.poll().await?;
     set_kit(server, false).await?;
     server
-        .lua(&format!(
+        .mod_lua(&format!(
             "local s=game.surfaces[1] local e={E} e.teleport({{0,0}}) e.clear_items_inside() \
              for _,i in ipairs({{{{'gun-turret',40}},{{'firearm-magazine',800}},{{'stone-wall',900}},{{'submachine-gun',1}}}}) do e.insert{{name=i[1],count=i[2]}} end \
              for i=1,400 do local a=i*2.399 local r=8+(i%33) s.create_entity{{name=(i%3==0) and 'rock-big' or 'tree-01',position={{math.cos(a)*r*1.3,math.sin(a)*r*1.3}}}} end \

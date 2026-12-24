@@ -47,8 +47,6 @@ function P.init(M, shared)
     end
   end
 
-  M.mined_from = mined_from
-
   -- Under half of what one basic drill gives (its slowest, a minute) a player wouldn't build for it: fetched by hand.
   local function by_hand_below(res, per_item)
     local slowest
@@ -66,7 +64,7 @@ function P.init(M, shared)
     local out = {}
     for _, t in ipairs(TYPES) do
       for _, x in pairs(built.of(rec, t)) do
-        if x.valid and x.surface == e.surface then out[#out + 1] = x end
+        if x.valid then out[#out + 1] = x end
       end
     end
     return out
@@ -155,8 +153,8 @@ function P.init(M, shared)
     local c = storage.hands_off[rec.id]
     if c and c.surface == surface and game.tick - c.tick < SCAN_TICKS then return c.made end
     local skip, lines = {}, {}
-    for _, g in ipairs(ledger(rec.id).list) do
-      if g.line and g.block and g.block.placed and g.surface == surface and (g.status == "ACTIVE" or g.status == "COMPLETE") then
+    for _, g in ipairs(M.here(rec)) do
+      if g.line and g.block and g.block.placed and (g.status == "ACTIVE" or g.status == "COMPLETE") then
         for _, m in ipairs(M.cells_of(rec, g.recipe, g)) do skip[m.unit_number] = true end
         lines[#lines + 1] = g
       end
@@ -218,8 +216,8 @@ function P.init(M, shared)
     local res = plan.resource_for(fuel)
     if not res then return 0 end
     local demand = 0
-    for _, g in ipairs(ledger(rec.id).list) do
-      if g.line and g.surface == rec.entity.surface.name and (g.status == "ACTIVE" or g.status == "COMPLETE") then
+    for _, g in ipairs(M.here(rec)) do
+      if g.line and (g.status == "ACTIVE" or g.status == "COMPLETE") then
         demand = demand + lines.burn(g.line, fuel)
       end
     end
@@ -240,9 +238,9 @@ function P.init(M, shared)
   function M.supply_chests(rec, item)
     local e = rec.entity
     local out, coming = {}, false
-    for _, g in ipairs(ledger(rec.id).list) do
+    for _, g in ipairs(M.here(rec)) do
       local b = g.block
-      if M.is_supply(g) and (not item or g.item == item) and g.surface == e.surface.name
+      if M.is_supply(g) and (not item or g.item == item)
           and (g.status == "ACTIVE" or g.status == "COMPLETE") and ((b and b.placed) or g.outpost) then
         for _, chest in ipairs(chests_of(rec, g)) do
           out[#out + 1] = chest

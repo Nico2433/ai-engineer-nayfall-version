@@ -12,7 +12,6 @@ local site = require("scripts.production.site")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_find = require("scripts.job.jobs_find")
-local sources_of = jobs_find.sources_of
 local shut_in = require("scripts.job.shut_in")
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
 local CONTAINERS, check_drill_spot, chest_item, clear_nature, clear_spot, container_at_drill, drill_output_note, furnace_input_note, in_the_way, own_drill, snapped, tile_of = jobs_place_spot.CONTAINERS, jobs_place_spot.check_drill_spot, jobs_place_spot.chest_item, jobs_place_spot.clear_nature, jobs_place_spot.clear_spot, jobs_place_spot.container_at_drill, jobs_place_spot.drill_output_note, jobs_place_spot.furnace_input_note, jobs_place_spot.in_the_way, jobs_place_spot.own_drill, jobs_place_spot.snapped, jobs_place_spot.tile_of
@@ -74,20 +73,11 @@ local kind_place = {
           (#labs > 0 and ("; the lab this planet can make is " .. table.concat(labs, ", ")) or ""))
       end
       craft_first = true
-      if handcraft.count(e, args.item) == 0 then
-        local missing, raw = {}, {}
-        for _, i in ipairs(recipe.ingredients) do
-          local have = e.get_item_count(i.name)
-          if have < i.amount then
-            missing[#missing + 1] = i.name .. " (have " .. have .. ", need " .. i.amount .. ")"
-            if i.type == "item" and #sources_of(i.name) > 0 then raw[#raw + 1] = {item = i.name, count = i.amount} end
-          end
-        end
-        if #raw < #missing then
-          util.fail("No " .. args.item .. " in inventory, and crafting one needs " .. table.concat(missing, ", ") .. " (see recipes)")
-        end
-        to_gather = raw
+      local ok, rest = jobs_find.can_have(e, recipe)
+      if not ok then
+        util.fail("No " .. args.item .. " in inventory, and crafting one needs " .. table.concat(rest, ", ") .. " (see recipes)")
       end
+      to_gather = rest
     end
     if args.recipe ~= nil then
       local recipe = rec.entity.force.recipes[args.recipe]

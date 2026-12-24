@@ -22,7 +22,24 @@ function P.init(M, shared)
     return storage.goals[id]
   end
 
+  -- An engineer's goals on every planet: for telling of them, and for what is asked of one by its id.
   function M.list(id) return ledger(id).list end
+
+  -- Those of the surface the engineer stands on, in ledger order (none without a body): what any decision here reads, since what a goal
+  -- has built, makes or takes is places of its own planet. Read, never written: the ledger's own list while all of it is of this surface.
+  function M.here(rec)
+    local e, list, out = rec.entity, ledger(rec.id).list, nil
+    if not (e and e.valid) then return {} end
+    local surface = e.surface.name
+    for i, goal in ipairs(list) do
+      if goal.surface ~= surface then
+        out = out or {table.unpack(list, 1, i - 1)}
+      elseif out then
+        out[#out + 1] = goal
+      end
+    end
+    return out or list
+  end
 
   -- A goal another module made (outposts: goal.outpost): given its id here, its tasks' ids, and put in the ledger.
   function M.add_custom(rec, goal)
@@ -131,17 +148,16 @@ function P.init(M, shared)
   -- The unit number of the tower whose seed loop (farm.lua) has a part, or the tower itself, named `name` at p, among
   -- this engineer's farms: those parts may stand in that tower's planting area, and are fed by their own arms.
   function M.has_loops(rec)
-    for _, goal in ipairs(M.list(rec.id)) do
+    for _, goal in ipairs(M.here(rec)) do
       if goal.farm and goal.farm.loop then return true end
     end
     return false
   end
   function M.loop_tower(rec, name, p)
-    local surface = rec.entity.surface.name
     local function at(q) return math.abs(q.x - p.x) < 0.1 and math.abs(q.y - p.y) < 0.1 end
-    for _, goal in ipairs(M.list(rec.id)) do
+    for _, goal in ipairs(M.here(rec)) do
       local F = goal.farm
-      if F and F.loop and F.site and goal.status ~= "CANCELLED" and goal.surface == surface then
+      if F and F.loop and F.site and goal.status ~= "CANCELLED" then
         if name == F.entity and at(F.site.tower) then return F.unit end
         for _, part in ipairs(F.loop.parts) do
           if at(part.position) and prototypes.item[part.item].place_result.name == name then return F.unit end
@@ -312,7 +328,7 @@ function P.init(M, shared)
   -- `owner`: the ledger's owner when the caller knows it (else looked up).
   -- A cancelled goal holds no search (their cursors can be big) and, with nothing of it standing, no slot of the bus (cells).
   local function drop_work(goal, owner)
-    goal.column_search, goal.fluid_search, goal.fluid_cache, goal.row_retries = nil, nil, nil, nil
+    goal.column_search, goal.fluid_search, goal.fluid_cache, goal.row_retries, goal.belt_search = nil, nil, nil, nil, nil
     local O = goal.outpost
     if O then O.search, O.slist, O.sj, O.sbest, O.sd = nil, nil, nil, nil, nil end
     if goal.farm then goal.farm.search = nil end
@@ -392,6 +408,14 @@ function P.init(M, shared)
       end
     end
     return false
+  end
+
+  -- Takes goal number `i` out of `owner`'s list. (An index being made counts places in that list: those after it have moved up.)
+  function M.take_out(owner, i)
+    table.remove(ledger(owner).list, i)
+    for _, idx in pairs(storage.layout_index or {}) do
+      if idx.owners and idx.owners[idx.oi] == owner and idx.gi > i then idx.gi = idx.gi - 1 end
+    end
   end
 
   -- The index, whole: one built in steps (layout_ready) by the planner before it asks; any other caller that finds it unfinished
@@ -637,12 +661,37 @@ function P.init(M, shared)
     end
   end
 
-  -- A save from before this version: the index is dropped (made again, stepped), and a baseline of the old shape (a number) is dropped
-  -- with the tanks marked as needing a new one.
-  function M.migrate()
+  -- An engineer removed: its farms' wood arms, which stay in the world, are switched back on, and what its goals reserved is free: the
+  -- index is made again and every surface's revision moves, so no cached box of its plans is believed.
+  function M.forget_engineer(rec)
+    for _, goal in ipairs(ledger(rec.id).list) do
+      if goal.farm and M.farm_release then M.farm_release(goal) end
+    end
     storage.layout_index = nil
+    for _, surface in pairs(game.surfaces) do M.bump(surface.name) end
+  end
+
+  -- A surface called otherwise: the goals' keys have its name in them.
+  function M.rename_surface(old, new)
     for _, book in pairs(storage.goals or {}) do
       for _, goal in ipairs(book.list) do
+        goal.key = goal.key and goal.key:gsub("[^:]+", function(part)
+          local name, tag = part:match("^([^#]*)(.*)$")
+          return name == old and new .. tag or part
+        end)
+      end
+    end
+  end
+
+  -- A save from before this version: the index is dropped (made again, stepped), and a baseline of the old shape (a number) is dropped
+  -- with the tanks marked as needing a new one. `from`: the version it was saved with. Until 0.2.79 keep-busy left alone what the owner had
+  -- cancelled a goal for, by who had asked for it: the mark it goes by since is put on those.
+  function M.migrate(from)
+    storage.layout_index = nil
+    local unmarked = from and helpers.compare_versions(from, "0.2.80") < 0
+    for _, book in pairs(storage.goals or {}) do
+      for _, goal in ipairs(book.list) do
+        if unmarked and goal.status == "CANCELLED" and goal.origin == "PLAYER" and not goal.replaced then goal.owner_cancelled = true end
         local b = goal.block
         for _, F in ipairs(b and b.fluid and fluid_line.fluids(b) or {}) do
           if F.outlet and type(F.outlet.last) ~= "table" then F.outlet.last, F.outlet.dirty = nil, true end

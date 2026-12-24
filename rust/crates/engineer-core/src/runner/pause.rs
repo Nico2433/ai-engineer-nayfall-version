@@ -33,9 +33,15 @@ impl Runner {
         let again = kind.passes();
         let mut i = self.inner.borrow_mut();
         let failures = i.pause.as_ref().map_or(0, |p| p.failures);
-        let wait = (PAUSE_FIRST * 2u32.pow(failures.min(10)))
-            .min(PAUSE_LAST)
-            .max(error.wait().unwrap_or_default());
+        // A model that isn't there doesn't come back by itself: the turn waits for another model or a message.
+        let gone = kind == FailureKind::Model;
+        let wait = if gone {
+            Duration::from_secs(365 * 24 * 60 * 60)
+        } else {
+            (PAUSE_FIRST * 2u32.pow(failures.min(10)))
+                .min(PAUSE_LAST)
+                .max(error.wait().unwrap_or_default())
+        };
         let told = i.pause.as_ref().is_some_and(|p| p.told == kind);
         i.pause = Some(Pause {
             until: Instant::now() + wait,
@@ -54,8 +60,11 @@ impl Runner {
             .plain_model()
             .and_then(|l| l.url)
             .map(|u| redact_url(&u));
-        let mut words = friendly(error, server.as_deref(), Front::current());
-        if again {
+        let model = (self.agent.plain_model())
+            .and_then(|l| l.model)
+            .unwrap_or_else(|| self.agent.config().model);
+        let mut words = friendly(error, server.as_deref(), Some(&model), Front::current());
+        if again && !gone {
             words.push_str(&format!(
                 " I'll try again by myself in {}, then less and less often; write to me to try at once.",
                 spoken(wait)

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Publishes the current version (mod/info.json) once it is verified and pushed:
+# Publishes the current version (mod/info.json) once it is verified and pushed. It needs `cargo xtask check` to pass, and every
+# suite's last full run on this commit (`cargo xtask test <suite>` writes them down) to have passed or left itself out. Then it:
 #   1. builds the mod zip, the Linux bundle, the AppImage and the Windows program file (signed when MINISIGN_KEY is set);
 #   2. checks that every binary embeds the same mod zip;
 #   3. creates the GitHub release v<version> with every file;
@@ -10,20 +11,22 @@
 #   rust/tools/release.sh --no-portal     GitHub only
 #   rust/tools/release.sh --no-github     the mod portal only (the build is still done)
 #   rust/tools/release.sh --reuse-build   publish what an earlier run (a --dry-run) built for this version and commit
+#   rust/tools/release.sh --without-suites  publish although suites failed or weren't run on this commit (`check` still counts)
 #
 # env:  MINISIGN_KEY=~/.minisign/ai-engineer-update.key   sign the AppImage and the .exe (minisign asks for its password)
 #       PORTAL_KEY_FILE=~/.config/factorio-mod-portal.key  the mod portal API key (never printed, never on a command line)
 #       REPO=Nico2433/ai-engineer-nayfall-version
 set -euo pipefail
 
-DRY=0 GITHUB=1 PORTAL=1 REUSE=0
+DRY=0 GITHUB=1 PORTAL=1 REUSE=0 SUITES=1
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY=1 ;;
     --no-portal) PORTAL=0 ;;
     --no-github) GITHUB=0 ;;
     --reuse-build) REUSE=1 ;;
-    -h|--help) sed -n 2,16p "${BASH_SOURCE[0]}"; exit 0 ;;
+    --without-suites) SUITES=0 ;;
+    -h|--help) sed -n 2,18p "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "unknown option $arg" >&2; exit 2 ;;
   esac
 done
@@ -54,6 +57,15 @@ if (( PORTAL )); then
   [[ -s "$PORTAL_KEY_FILE" ]] || { echo "no mod portal key in $PORTAL_KEY_FILE (or use --no-portal)" >&2; exit 1; }
   [[ "$(stat -c %a "$PORTAL_KEY_FILE")" == "600" ]] || { echo "$PORTAL_KEY_FILE must be mode 600" >&2; exit 1; }
 fi
+
+# --- the gate ---------------------------------------------------------------------------------------------------------
+if ! rust/tools/xtask.sh suite-record; then
+  (( SUITES )) && { echo "run them, or publish without them: --without-suites" >&2; exit 1; }
+  echo "publishing without them (--without-suites)"
+fi
+# (Without the compiler `check` only says that the mod wasn't compiled: a release doesn't go out that way.)
+rust/tools/lua52.sh >/dev/null
+rust/tools/xtask.sh check
 
 # --- build -----------------------------------------------------------------------------------------------------------
 MODZIP="dist/${MOD}_${VERSION}.zip"

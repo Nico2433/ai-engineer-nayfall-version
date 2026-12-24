@@ -1,7 +1,8 @@
 //! Where Nauvis's fixed opening can't be built (a mod's burner drill takes what Nauvis doesn't give), or the start is behind,
 //! keep-busy takes the general route; a hand-craft takes a recipe whose materials can be had, whatever its name; a technology the owner queued is served, not waited for, and on the fixed opening its packs in chests reach the labs; and a lab without power doesn't head a chain.
 
-use super::util::modl;
+use super::util::{modl, space_age};
+use crate::case;
 use crate::harness::with_session;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
@@ -12,6 +13,7 @@ pub async fn run() -> R<()> {
     with_session("opening", async |s| {
         let mut o = StartOptions::port(ports::TRAVEL);
         o.fixture_mods.push(gold_drill_mod());
+        o.space_age = space_age();
         s.server(o, async |server: &Server| cases(server).await)
             .await
     })
@@ -136,7 +138,11 @@ async fn cases(server: &Server) -> R<()> {
     modl(server, "mod('bridge_chat').set_busy(0, false) local a = storage.engineers[0].auto a.opening, a.past_opening = nil, nil rcon.print(1)").await?;
 
     // 2. and 3. on Nauvis, then on another planet.
-    for planet in ["nauvis", "vulcanus"] {
+    let other = space_age().then_some("vulcanus");
+    if other.is_none() {
+        case::skip("opening: on another planet", "needs TEST_SPACE_AGE=1");
+    }
+    for planet in ["nauvis"].into_iter().chain(other) {
         modl(server, &format!("mod('bridge_chat').set_busy(0, false) local rec = storage.engineers[0] if rec.job then mod('jobs').cancel(rec) end \
             local s = game.planets['{planet}'].surface or game.planets['{planet}'].create_surface() rec.entity.teleport({{0, 8}}, s) rcon.print(1)")).await?;
         // 3. The head of the chain has no power: one pole connects it.

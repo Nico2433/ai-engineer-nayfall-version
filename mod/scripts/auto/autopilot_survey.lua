@@ -119,7 +119,6 @@ local function survey(rec)
   local lines = (rec.auto and rec.auto.ore_plan) or {}
   local line_at = lines.parts or {}
   local entities, kinds, names = by_type.surveyed(rec)
-  local surface = rec.entity.surface.index
   local cells -- (goals.cell_lookup: made when a furnace is first asked about)
   local function cell_recipe(furnace)
     cells = cells or goals.cell_lookup(rec)
@@ -129,8 +128,6 @@ local function survey(rec)
     local t, name = kinds[id], names[id]
     if not entity.valid then
       by_type.remove(rec, id)
-    elseif entity.surface_index ~= surface then
-      -- (Built on another surface: not part of this one's survey, so no lab, chest, drill or furnace of it is chosen, fed or counted here.)
     elseif next(line_at) and line_at[key_of(entity.position)] == name then
       if smelter.is_kind(t, name) then w.line_furnaces[#w.line_furnaces + 1] = entity
       elseif t == "container" then w.plate_chests[#w.plate_chests + 1] = entity

@@ -26,8 +26,21 @@ const FAULTS: [&str; 6] = [
     "Failed to load mod",
     "Error when running interface function",
 ];
-/// Fault lines kept (the rest are only counted).
+/// After one of these the game says why on lines of their own, without its timestamp.
+const SAYS_WHY: [&str; 3] = [
+    "Error while running event",
+    "non-recoverable error",
+    "stack traceback",
+];
+/// Fault lines kept (the rest are only counted), and how many lines of why go with one.
 const FAULTS_KEEP: usize = 20;
+const WHY_KEEP: usize = 12;
+
+/// Whether a line is the game's own next message (`  127.205 Error …`), which ends the why of the one before.
+fn timestamped(line: &str) -> bool {
+    let first = line.trim_start().split_once(' ');
+    first.is_some_and(|(t, _)| t.parse::<f64>().is_ok())
+}
 
 pub fn errors_in(log: &str) -> Vec<String> {
     log.lines()
@@ -41,6 +54,8 @@ pub fn errors_in(log: &str) -> Vec<String> {
 pub(super) struct Faults {
     lines: Vec<String>,
     more: usize,
+    /// Lines of why still to be kept with the last fault.
+    why: usize,
     /// Texts a case provokes on purpose: a line holding one is no fault.
     expected: Vec<String>,
 }
@@ -72,6 +87,7 @@ impl Log {
     pub fn take_faults(&self) -> Option<String> {
         let mut f = self.faults.lock().unwrap();
         let (mut lines, more) = (std::mem::take(&mut f.lines), std::mem::take(&mut f.more));
+        f.why = 0;
         lines.retain(|l| !f.expected.iter().any(|t| l.contains(t.as_str())));
         if lines.is_empty() {
             return None;
@@ -99,15 +115,29 @@ impl Log {
     }
 
     fn watch(&self, lines: &str) {
-        for line in errors_in(lines) {
-            let mut f = self.faults.lock().unwrap();
-            if f.expected.iter().any(|t| line.contains(t.as_str())) {
-                continue;
-            }
-            if f.lines.len() < FAULTS_KEEP {
-                f.lines.push(line);
-            } else {
-                f.more += 1;
+        let mut f = self.faults.lock().unwrap();
+        for line in lines.lines() {
+            if FAULTS.iter().any(|e| line.contains(e)) {
+                f.why = 0;
+                if f.expected.iter().any(|t| line.contains(t.as_str())) {
+                    continue;
+                }
+                if f.lines.len() < FAULTS_KEEP {
+                    f.lines.push(line.to_string());
+                    if SAYS_WHY.iter().any(|e| line.contains(e)) {
+                        f.why = WHY_KEEP;
+                    }
+                } else {
+                    f.more += 1;
+                }
+            } else if f.why > 0 && !line.trim().is_empty() {
+                f.why = if timestamped(line) { 0 } else { f.why - 1 };
+                if !timestamped(line)
+                    && let Some(last) = f.lines.last_mut()
+                {
+                    last.push_str("\n    ");
+                    last.push_str(line);
+                }
             }
         }
     }
@@ -192,6 +222,15 @@ pub(super) fn spawn_factorio(
         .kill_on_drop(true);
     #[cfg(unix)]
     cmd.process_group(0);
+    // (Also when xtask is killed outright, which runs no cleanup: the kernel ends the game with it. Every runtime here is
+    // current-thread, so the thread that spawns lives as long as xtask.)
+    #[cfg(target_os = "linux")]
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+            Ok(())
+        });
+    }
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("{}: {e}", binary.display()))?;

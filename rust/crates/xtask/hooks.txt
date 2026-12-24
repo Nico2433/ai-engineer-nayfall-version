@@ -13,7 +13,8 @@ crew/engineer.select_gun combat/kit_roles
 crew/engineer.shoot_guard combat/defense_fire_guard
 crew/engineer.use_capsules combat/capsule
 crew/engineer.wear_best combat/defense_arm
-crew/engineer_body.release_job job/jobs
+core/kept.owners events/events_boot # (core can't require who has more to do when something goes; events may, in one list)
+crew/engineer_body.lost_job job/jobs # (took release_job's place: a body that is gone ends its job, and jobs requires the body)
 crew/marks.chests_at job/jobs_chests
 job/jobs.corpse_grabbed events/events_wiring
 job/jobs.defense_result combat/defense_fortify

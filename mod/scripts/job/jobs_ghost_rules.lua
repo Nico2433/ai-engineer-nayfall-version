@@ -73,7 +73,7 @@ function M.ghost_reserved(rec, ghost, own)
 end
 
 -- Why a ghost can't be built here whatever the engineer holds (owner's intent and the planet), else nil.
--- `job.safe`: check_safe per chunk.
+-- `job.safe`: check_safe per chunk: true, or why not.
 local function ghost_refusal(rec, job, ghost)
   if not M.ghost_allowed(rec, ghost) then return "placed by a player who can't use this engineer" end
   local e, p = rec.entity, ghost.position
@@ -88,8 +88,12 @@ local function ghost_refusal(rec, job, ghost)
     end
   end
   local chunk = math.floor(p.x / 32) .. "," .. math.floor(p.y / 32)
-  if job.safe[chunk] == nil then job.safe[chunk] = pcall(check_safe, rec, {x = math.floor(p.x / 32) * 32 + 16, y = math.floor(p.y / 32) * 32 + 16}) end
-  if not job.safe[chunk] then return "too dangerous there (enemies)" end
+  if job.safe[chunk] == nil then
+    local ok, err = pcall(check_safe, rec, {x = math.floor(p.x / 32) * 32 + 16, y = math.floor(p.y / 32) * 32 + 16})
+    if not ok then util.unexpected("whether a ghost's place is safe", err) end
+    job.safe[chunk] = ok or (type(err) == "table" and err.expected and "too dangerous there (enemies)" or "I couldn't tell whether it is safe there")
+  end
+  if job.safe[chunk] ~= true then return job.safe[chunk] or "too dangerous there (enemies)" end
 end
 
 -- What making `n` more of `item` lacks that neither the pack, the chests it takes from (jobs.to_hand) nor this surface has,

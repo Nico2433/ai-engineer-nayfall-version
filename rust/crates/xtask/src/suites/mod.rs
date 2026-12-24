@@ -33,6 +33,7 @@ pub mod grow;
 pub mod imports;
 pub mod improve;
 pub mod join;
+pub mod keep_fed;
 pub mod layout_dir;
 pub mod lines;
 pub mod lines_race;
@@ -47,6 +48,7 @@ pub mod outposts;
 pub mod parts_column;
 pub mod planet_goals;
 pub mod planets;
+pub mod players;
 pub mod pollution;
 pub mod ports;
 pub mod reload;
@@ -69,6 +71,7 @@ pub mod travel;
 pub mod travel_flight;
 pub mod travel_lignumis;
 pub mod turret_ammo;
+pub mod two_planets;
 pub mod util;
 pub mod vehicle_seat;
 
@@ -82,8 +85,11 @@ macro_rules! registry {
         /// The runner of a suite: one line per suite below, `"cli-name" => module`.
         pub fn ported(name: &str) -> Option<SuiteFn> {
             match name {
-                // (Judged here: a suite that returns `Ok` having tried nothing didn't pass.)
-                $($cli => Some(|| Box::pin(async { crate::case::conclude($cli, $module::run().await) })),)*
+                // (Judged here: a suite that returns `Ok` having tried nothing didn't pass. The commit is read before the run.)
+                $($cli => Some(|| Box::pin(async {
+                    let at = crate::suite_record::commit();
+                    crate::case::conclude($cli, &at, $module::run().await)
+                })),)*
                 _ => None,
             }
         }
@@ -134,17 +140,20 @@ registry! {
     "multi-engineer" => multi_engineer,
     "opening" => opening,
     "parts-column" => parts_column,
+    "players" => players,
     "roster" => roster,
     "route" => route,
     "stash" => stash,
     "reload" => reload,
     "join" => join,
+    "keep-fed" => keep_fed,
     "memory" => memory,
     "search" => search,
     "tasks" => tasks,
     "turret-ammo" => turret_ammo,
     "travel-flight" => travel_flight,
     "travel" => travel,
+    "two-planets" => two_planets,
     "spider-group" => spider_group,
     "spider-clear" => spider_clear,
     "spider-mods" => spider_mods,

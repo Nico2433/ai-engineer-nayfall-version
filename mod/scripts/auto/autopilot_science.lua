@@ -133,8 +133,8 @@ local GRID_LOOK = 1 -- of them a decision: on built-up ground it takes some 600 
 -- Whether the network of `pole` can take a lab: what draws from it got its power last tick and its engines, if any, aren't at
 -- full load. With nothing drawing, something has to be producing; nil for a bare line of poles. (Not by the machines' status:
 -- an idle lab on a dead network says it has no research, not that it has no power.)
-local function serves(pole)
-  local load = power.pole_load(pole)
+local function serves(pole, interfaces)
+  local load = power.pole_load(pole, interfaces)
   if not load then return nil end
   return load < FULL_LOAD
 end
@@ -180,9 +180,10 @@ local function grid_lab_spot(rec, taken)
   local short, tried, verdicts = nil, 0, {}
   local from = s.lab_look or 0
   s.lab_look = nil
+  local interfaces = power.interfaces(e.surface, e.force, home)
   for _, pole in ipairs(poles) do
     local id = pole.electric_network_id
-    if verdicts[id] == nil then verdicts[id] = {serves(pole)} end
+    if verdicts[id] == nil then verdicts[id] = {serves(pole, interfaces)} end
     local ok = verdicts[id][1]
     if ok and tried < from then
       tried = tried + 1

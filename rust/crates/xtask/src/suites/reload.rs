@@ -9,7 +9,7 @@
 //! each one's `memory` (chests, vehicles, places, entries), `pings`, `keep_busy`, the goals' identity (`id item origin`) and the task
 //! queue's (`id title tool`). Right after the load every part must be equal. After the 5,000 ticks the parts the game legitimately
 //! advances are allowed to differ: tasks and goals may have finished (the remaining ones must be among the saved ones, with the same
-//! identity), pings may have been answered or aged (only compared right after the load); the engineers, their memory and keep-busy
+//! identity; a goal keep-busy planned by itself since the load is no fault, two standing goals of one key are), pings may have been answered or aged (only compared right after the load); the engineers, their memory and keep-busy
 //! must still be the same. Everything else in `storage` (events, apps, caches, turn state, `rec.job`, `rec.auto`) moves with the game
 //! and is not compared.
 use super::util::{FLAT, LUA_OBJ, LUA_OWN_GOALS, PRELUDE, errors_in};
@@ -201,6 +201,26 @@ fn subset(before: &Parts, now: &Parts, part: &str) -> Option<String> {
         })
 }
 
+/// The goals that weren't in the save, but for what keep-busy planned by itself after the load (at tick `t0`), and any that stands twice
+/// (one planned again beside the one that stood).
+async fn goals_from_nowhere(server: &Server, saved: &Parts, t0: i64) -> R<Vec<String>> {
+    let saved = serde_json::to_string(&saved["goals"]).map_err(|e| e.to_string())?;
+    let told = server
+        .mod_lua(&format!(
+            "{PRELUDE} {LUA_OWN_GOALS}local saved, out = {saved}, {{}} for id, book in pairs(storage.goals or {{}}) do local keys = {{}} for _, g in ipairs(own_goals(book)) do \
+             local what = 'goals: ' .. g.id .. ' of ' .. id .. ' (' .. tostring(g.key) .. ', ' .. g.origin .. ', from tick ' .. tostring(g.created) .. ') ' \
+             if not saved:find('id = \"' .. g.id .. '\"', 1, true) and not (g.origin == 'AUTONOMOUS' and (g.created or 0) > {t0}) then out[#out + 1] = what .. 'was not in the save' end \
+             if g.status ~= 'CANCELLED' and keys[g.key] then out[#out + 1] = what .. 'stands beside ' .. keys[g.key] .. ', the same' end \
+             if g.status ~= 'CANCELLED' then keys[g.key] = g.id end end end rcon.print(table.concat(out, '\\n'))"
+        ))
+        .await?;
+    Ok(told
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(str::to_string)
+        .collect())
+}
+
 pub async fn run() -> R<()> {
     let reference = std::env::var("RELOAD_REF")
         .ok()
@@ -281,11 +301,8 @@ async fn check_load(server: &Server, reference: &str, saved: &Parts) -> R<()> {
         &after,
         &["engineers", "memory", "keep_busy"],
     ));
-    bad.extend(
-        ["tasks", "goals"]
-            .iter()
-            .filter_map(|p| subset(saved, &after, p)),
-    );
+    bad.extend(subset(saved, &after, "tasks"));
+    bad.extend(goals_from_nowhere(server, saved, t0).await?);
     let errors = errors_in(&server.log());
     if !errors.is_empty() {
         bad.push(format!(

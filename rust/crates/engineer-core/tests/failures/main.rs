@@ -542,3 +542,28 @@ async fn a_guests_request_cut_after_its_first_call_never_gets_the_owners_rights(
         })
         .await;
 }
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_model_that_is_gone_is_said_once_and_not_asked_again_by_itself() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let api = FakeApi::new(vec![]);
+            *api.fail.borrow_mut() = Some(answered(
+                404,
+                json!({"error": {"code": "model_not_found", "message": "no such model"}}),
+            ));
+            let r = rig(api.clone());
+            r.game.s.borrow_mut().keep_busy = true;
+            play(&r, 7200).await;
+            assert_eq!(api.request_count(), 1);
+            let said = r.game.said_texts();
+            assert_eq!(said.len(), 1, "{said:?}");
+            assert!(said[0].contains("opus"), "{said:?}");
+            assert!(!said[0].contains("try again by myself"), "{said:?}");
+            // A message is still tried, once.
+            r.game.push("message", json!({"text": "hello"}));
+            play(&r, 3600).await;
+            assert_eq!(api.request_count(), 2);
+        })
+        .await;
+}

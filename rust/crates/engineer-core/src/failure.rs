@@ -134,7 +134,11 @@ pub fn classify(status: Option<u16>, codes: &[&str], message: &str) -> FailureKi
         || (open && says_limit(message))
     {
         Limit
-    } else if status == Some(404) || code(&["not_found_error", "model_not_found"]) {
+    } else if status == Some(404)
+        || code(&["not_found_error", "model_not_found"])
+        // (OpenAI: a model that takes tool calls only through its other API.)
+        || (open && message.contains("/v1/responses"))
+    {
         Model
     } else if matches!(status, Some(401 | 403))
         || code(&[
@@ -194,7 +198,12 @@ impl Front {
 }
 
 /// What to tell the owner when a request fails. `server`: the address of a model that isn't Claude.
-pub fn friendly(error: &AgentError, server: Option<&str>, front: Front) -> String {
+pub fn friendly(
+    error: &AgentError,
+    server: Option<&str>,
+    model: Option<&str>,
+    front: Front,
+) -> String {
     use FailureKind::*;
     let settings = front.open_settings();
     // (A coding CLI's own words stay in the app's log: other players read the game's chat.)
@@ -239,12 +248,22 @@ pub fn friendly(error: &AgentError, server: Option<&str>, front: Front) -> Strin
             ),
             None => format!("{who} rejected my API key. {settings} and enter the right one."),
         },
-        Model => match server {
-            Some(s) if cli.is_none() => format!(
-                "My model wasn't found at {s}. Check its name (and, with Ollama, that it's downloaded), or choose another: /ai model."
-            ),
-            _ => format!("{who} doesn't have my model for this account. Choose another: /ai model."),
-        },
+        Model => {
+            let mine = model.map_or("My model".into(), |m| format!("My model {m}"));
+            let another = format!("{settings} and choose another, or pick one here: /ai model.");
+            match server {
+                _ if cli.is_some() => format!(
+                    "{who} doesn't have my model for this account. Choose another: /ai model."
+                ),
+                _ if error.to_string().contains("/v1/responses") => format!(
+                    "{mine} takes tool calls only through OpenAI's Responses API, which I don't speak. {another}"
+                ),
+                Some(s) => format!(
+                    "{mine} wasn't found at {s}: retired or misspelled (with Ollama, maybe not downloaded). {another}"
+                ),
+                None => format!("{mine} isn't there for this account. {another}"),
+            }
+        }
         TooLong => "Our conversation is too long for my model, even shortened. Start a new one (/ai clear; my memory and goals stay), or give me a model with more context: /ai model.".into(),
         Refused => "My model's provider won't answer that request. Ask me in other words.".into(),
         Unreachable => match (cli, status, server) {

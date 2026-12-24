@@ -47,7 +47,7 @@ impl ConsoleHost {
         Ok((status, resp.body_mut().read_json::<Value>().ok()))
     }
 
-    /// The models an OpenAI-compatible API lists at `<url>/models` (the address includes /v1), asked with `api_key`.
+    /// The models an OpenAI-compatible API lists (`detect::models_url`), asked with `api_key`.
     /// Unlike the console setup's lenient listing, a refused key or an error answer says so (for the window).
     pub fn list_openai_models(
         &self,
@@ -55,7 +55,7 @@ impl ConsoleHost {
         api_key: Option<&str>,
     ) -> Result<Vec<String>, String> {
         let list = self
-            .models_at(&format!("{url}/models"), &bearer(api_key))
+            .models_at(&engineer_core::detect::models_url(url), &bearer(api_key))
             .map_err(|e| e.to_string())?;
         if list.is_empty() {
             Err(ListError::NoList(true).to_string())
@@ -318,7 +318,7 @@ impl Host for ConsoleHost {
     }
 
     fn openai_models(&self, url: &str, api_key: Option<&str>) -> Result<Vec<String>, String> {
-        self.models_at(&format!("{url}/models"), &bearer(api_key))
+        self.models_at(&engineer_core::detect::models_url(url), &bearer(api_key))
             .map_err(|e| e.to_string())
     }
 

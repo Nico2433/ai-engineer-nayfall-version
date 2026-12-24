@@ -1,10 +1,12 @@
 -- How a car or tank is taken along a path: the request for one made for its own collision box, the steering from `riding_state`,
 -- the stuck checks (back up and ask again). One code for the engineer in the seat and for the vehicle sent by remote with nobody in it
 -- (the engine moves an empty car by `riding_state` as well: tested, `CASE=remote-engine`). A part of vehicle.lua.
+local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
 local threat = require("scripts.combat.threat")
 local compat = require("scripts.compat.loader")
 local built = require("scripts.core.built")
+local chain = require("scripts.core.job_chain")
 local M = {}
 
 M.ARRIVE = 4             -- a vehicle this close to the target has arrived
@@ -60,14 +62,14 @@ function M.who(x)
 end
 
 local function uses(job, v)
-  -- (A clear job's chosen vehicle is in its plan until it gives it up; an upkeep job keeps the one it cut into in aside_upkeep.)
+  -- (A clear job's chosen vehicle is in its plan until it gives it up.)
   if job and (job.members or job.fleet) then
     for _, m in ipairs(job.members or job.fleet) do
       if m.vehicle == v and not m.ended then return true end
     end
   end
   return job ~= nil and (job.vehicle == v or (type(job.plan) == "table" and job.plan.vehicle == v and not job.abandoned)
-    or uses(job.current, v) or uses(job.aside, v) or uses(job.aside_upkeep, v) or uses(job.then_job, v))
+    or uses(job.current, v))
 end
 local function taken_by(v, name)
   return "the " .. M.name(v) .. " at " .. serpent.line(util.pos(v.position)) .. " is taken: " .. name
@@ -83,7 +85,7 @@ function M.taken(rec, v)
   if why then return why end
   for _, id in ipairs(util.engineer_order()) do
     local other = storage.engineers[id]
-    if other ~= rec and uses(other.job, v) then return taken_by(v, (other.name or "another engineer") .. " is on it") end
+    if other ~= rec and chain.find(other, function(job) return uses(job, v) end) then return taken_by(v, (other.name or "another engineer") .. " is on it") end
   end
 end
 function M.free_for(rec, v) return M.taken(rec, v) == nil end
@@ -153,7 +155,7 @@ local function swap(t, old, new, seen)
 end
 remote.add_interface("ai-engineer-vehicles", {on_entity_replaced = function(data)
   local old, new = data.old_entity, data.new_entity
-  if not (old and old.valid and new and new.valid) or (new.type ~= "car" and new.type ~= "spider-vehicle") then return end
+  if not (old and old.valid and new and new.valid) or not containers.is_vehicle(new.type) then return end
   local seen = {}
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]

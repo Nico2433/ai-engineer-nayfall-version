@@ -120,12 +120,18 @@ jobs.kinds.shelter = {
           return nil
         end
         local ok, walk = pcall(jobs.kinds.walk.start, rec, {x = a.position.x, y = a.position.y})
-        if not ok then return {sheltered = false, note = tostring(walk.message or walk)} end
+        if not ok then
+          util.unexpected("walking out of a storm", walk)
+          return {sheltered = false, note = util.words(walk)}
+        end
         job.current = walk
         job.describe = "sheltering from lightning under the " .. a.name .. " at " .. serpent.line(util.pos(a.position))
       end
       local ok, done = pcall(jobs.kinds.walk.tick, rec, job.current)
-      if not ok then return {sheltered = false, note = tostring(done.message or done)} end
+      if not ok then
+        util.unexpected("walking out of a storm", done)
+        return {sheltered = false, note = util.words(done)}
+      end
       if done then job.current = nil end
       return nil
     end
@@ -151,10 +157,8 @@ function M.struck(character)
       if rec.job and rec.job.kind == "shelter" then
         rec.job.struck = game.tick
       elseif not (rec.job and rec.job.kind == "evade") then
-        local aside = jobs.set_aside(rec, "shelter")
-        rec.job = {kind = "shelter", defense = "evade", started = game.tick, struck = game.tick, aside = aside,
-          describe = "struck by lightning: taking shelter"}
-        engineer.halt(rec)
+        jobs.over(rec, "shelter", {kind = "shelter", defense = "evade", started = game.tick, struck = game.tick,
+          describe = "struck by lightning: taking shelter"})
       end
       if game.tick - (rec.storm.told or -3600) >= 3600 then
         rec.storm.told = game.tick

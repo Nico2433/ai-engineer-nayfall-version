@@ -205,7 +205,7 @@ function P.init(M, shared)
   local belt_cache = {}
 
   local function belt_makeable(force, surface, center, strict)
-    local key = force.index .. ":" .. surface.index .. (strict and ("s" .. (center and (center.x .. "," .. center.y) or "")) or "")
+    local key = force.index .. ":" .. surface.index .. (strict and ("s" .. (center and (center.x .. "," .. center.y) or "")) or "") -- (no key of the save)
     local c = belt_cache[key]
     if c and c.tick == game.tick then return c.value end
     local r = force.recipes["transport-belt"]

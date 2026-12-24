@@ -1,7 +1,7 @@
 //! The same trips, one line each: ticks to arrive (standing), damage to own things and to the vehicle. `ROUTE_WHO=aai`
 //! (with the real AAI mods in FACTORIO_MODS) sends AAI's chaingunner by its own order and by ours.
 
-use super::util::{Feed, tool};
+use super::util::{Feed, tick, tool, wait_ticks};
 use crate::R;
 use crate::harness::with_session;
 use crate::server::{Server, StartOptions};
@@ -162,22 +162,4 @@ async fn trips(server: &Server) -> R<()> {
         }
     }
     Ok(())
-}
-
-async fn tick(server: &Server) -> R<i64> {
-    Ok(server
-        .lua("rcon.print(game.tick)")
-        .await?
-        .trim()
-        .parse()
-        .unwrap_or(0))
-}
-
-async fn wait_ticks(server: &Server, n: i64) -> R<()> {
-    let till = tick(server).await? + n;
-    server
-        .until("ticks", 60.0, async || {
-            Ok((tick(server).await? >= till).then_some(()))
-        })
-        .await
 }

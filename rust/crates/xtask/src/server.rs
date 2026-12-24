@@ -19,9 +19,11 @@ use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 use tokio::sync::Mutex;
 
+mod client;
 mod launch;
 mod mods;
 mod process;
+pub use client::{Client, client_missing};
 pub use mods::*;
 pub use process::*;
 
@@ -69,6 +71,26 @@ pub fn free_ports(port: u16) -> R<u16> {
     Err(format!("No free port pair from {port}"))
 }
 
+/// A port pair held for this user's harnesses until it is dropped or its process ends.
+pub struct PortPair {
+    pub port: u16,
+    _lock: std::fs::File,
+}
+
+/// The first pair from `from` that no harness holds and nothing has bound. The game binds well after the pair is looked at, so
+/// looking alone (`free_ports`) gives starts that begin together the same pairs, and they collide again on each retry.
+pub fn claim_ports(from: u16) -> R<PortPair> {
+    for port in (from..from.saturating_add(200)).step_by(2) {
+        let Some(_lock) = crate::limits::try_shared_lock(&format!("ports/{port}"))? else {
+            continue;
+        };
+        if free_ports(port).is_ok_and(|free| free == port) {
+            return Ok(PortPair { port, _lock });
+        }
+    }
+    Err(format!("No free port pair from {from}"))
+}
+
 /// Whether the game's value of a startup setting is what was asked (numbers compared as numbers).
 pub fn startup_matches(got: &str, want: &StartupValue) -> bool {
     match want {
@@ -88,10 +110,12 @@ fn lua_reply(sent: &str, reply: String) -> R<String> {
         return Ok(reply);
     }
     let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
+    // (Without the module finder a suite may send ahead of its own code: it would be all that is quoted.)
+    let sent = sent.replace(mods::MOD_PRELUDE, "mod(n)…");
     Err(format!(
         "Lua error: {} (sent: {})",
         cut(reply.trim_end(), 600),
-        cut(sent.lines().next().unwrap_or_default(), 200)
+        cut(sent.lines().next().unwrap_or_default(), 300)
     ))
 }
 
@@ -119,6 +143,8 @@ pub async fn poll_until<T>(
 
 #[derive(Default)]
 struct WatchState {
+    /// The watcher runs: it takes any player for a person watching.
+    on: bool,
     watching: bool,
     wanted: f64,
     watched: Duration,
@@ -167,6 +193,8 @@ impl StartOptions {
 pub struct Server {
     root: PathBuf,
     pub port: u16,
+    /// Holds `port` and `port - 1` while the server lives.
+    _ports: PortPair,
     rcon: Arc<Mutex<Rcon>>,
     log: Arc<Log>,
     owned: Arc<Owned>,
@@ -408,6 +436,7 @@ impl Server {
 
     /// Closes the server and waits for it: stops the watcher and the RCON connection, ends the process's whole group and waits
     /// until no member remains, then removes the folder. Everything that went wrong is reported.
+    /// (The game saves as it is ended, so a function the mod or a suite left in `storage` always shows here, as `on_save()`.)
     pub async fn stop(self) -> R<()> {
         self.stopped.store(true, Ordering::SeqCst);
         self.cleanup.abort_tasks().await; // (the watcher: aborted and joined before the connection closes)

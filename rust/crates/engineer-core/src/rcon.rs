@@ -42,6 +42,20 @@ impl RconOptions {
     }
 }
 
+impl crate::config::RconSettings {
+    /// What a connection is made with. Err: the saved port is no port (another one mustn't be tried in its place).
+    pub fn options(&self) -> Result<RconOptions, String> {
+        let port = u16::try_from(self.port).ok().filter(|p| *p > 0);
+        let port = port.ok_or_else(|| {
+            format!(
+                "The saved RCON port, {}, isn't a port (1 to 65535). Restart the app with --setup and enter the right one.",
+                self.port
+            )
+        })?;
+        Ok(RconOptions::new(&self.host, port, self.password.expose()))
+    }
+}
+
 pub struct Rcon {
     options: RconOptions,
     stream: Option<TcpStream>,
@@ -139,8 +153,11 @@ impl Rcon {
         if self.connected() {
             return Ok(());
         }
-        let stream = TcpStream::connect((self.options.host.as_str(), self.options.port))
+        // (The system's own limit for an address that never answers is minutes.)
+        let address = (self.options.host.as_str(), self.options.port);
+        let stream = tokio::time::timeout(self.options.timeout, TcpStream::connect(address))
             .await
+            .map_err(|_| RconError("no answer".into()))?
             .map_err(|e| RconError(e.to_string()))?;
         self.stream = Some(stream);
         self.buffer.clear();

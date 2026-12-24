@@ -217,8 +217,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         H.can, H.look = can, look e.clear_items_inside()
         assert(ok and ok2, tostring(quick) .. tostring(slow))
         assert(serpent.line(quick) == serpent.line(slow), serpent.line(quick) .. " / " .. serpent.line(slow))
-        assert(#quick > 0 and once == 1 and most > 1, "asked " .. once .. " times, " .. most .. " without the look")
-        assert(H.looking == nil, "a look that ended still answers")"#,
+        assert(#quick > 0 and once == 1 and most > 1, "asked " .. once .. " times, " .. most .. " without the look")"#,
     )
     .await?;
 

@@ -1,7 +1,8 @@
 //! The task queue on a fresh map: queued walks run one after another without waking the AI (task_done rides
 //! along, queue_done at the end), a failing task pauses the queue, a direct job puts the running task back at the front, stop
 //! pauses the queue, and tasks can be moved and cancelled.
-use super::util::{Feed, flat, int};
+use super::util::{Feed, flat, int, list};
+use crate::case::filter;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
@@ -9,10 +10,12 @@ use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 use std::time::Duration;
 
+mod chain;
 mod chests;
 mod ending;
 mod shut_in;
 mod waiting;
+use chain::chain;
 use chests::{big_blocker, empty_take, fed_furnace, long_craft, store_all};
 use ending::{line, over_build_order, stopped};
 use shut_in::{pipe_rings, placed, shore, shut_in};
@@ -20,6 +23,9 @@ use waiting::{by_a_tower, goal_parts, obstructed, waits_on_crafts};
 
 pub async fn run() -> R<()> {
     with_server("tasks", StartOptions::port(ports::TASKS), body).await?;
+    if std::env::var_os("CASE").is_some() {
+        return Ok(());
+    }
     // (An agricultural tower is Space Age's.)
     let tower = StartOptions {
         space_age: true,
@@ -72,6 +78,9 @@ async fn body(server: &Server) -> R<()> {
     server.lua(&flat(120, true)).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
+    if filter("CASE", &["chain"])?.names("chain") {
+        return chain(server).await;
+    }
 
     // 1. Three walks run one after another; only queue_done would wake the AI.
     walk(&feed, 15, 0, "east").await?;
@@ -234,6 +243,7 @@ async fn body(server: &Server) -> R<()> {
     goal_parts(server, &mut feed).await?;
     stopped(server, &mut feed).await?;
     over_build_order(server, &mut feed).await?;
+    chain(server).await?;
     println!("events: {}", feed.kinds());
     println!("Tasks test passed.");
     Ok(())

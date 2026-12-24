@@ -59,13 +59,13 @@ function M.owned_selected(index)
   return event_queue.first_engineer(index)
 end
 
--- A player by name or index: a real one, or, in a test world, one made with the test_player op (no player needs to exist).
+-- A player by name or index (a number is an index, whoever may be called that; a text a name first): a real one, or, in a test world, one made with the test_player op (no player needs to exist).
 function M.find_player(text)
-  local number = tonumber(text)
+  local number, named = tonumber(text), type(text) ~= "number"
   for _, p in pairs(storage.test_players or {}) do
-    if p.name:lower() == tostring(text):lower() or p.index == number then return p end
+    if named and p.name:lower() == tostring(text):lower() or p.index == number then return p end
   end
-  local p = game.get_player(tostring(text))
+  local p = named and game.get_player(tostring(text)) or nil
   if not p and number and number >= 1 then p = game.get_player(number) end
   return p
 end
