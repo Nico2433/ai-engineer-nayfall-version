@@ -84,7 +84,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Stores what it carries, names leftovers and leaves the base chest alone | `insert all` | `job/kind_insert.lua` | `tasks/store-left`, `tasks/store-only-carried` | tested |
 | Plans storage in chests with matching stock first, then splits the rest where it fits | Storage roles | `crew/memory.lua` | `memory/several`: destinations and leftovers | tested |
 | Avoids interrupting a storage trip to fetch fuel | Refuelling | `auto/autopilot_upkeep.lua` | `audit/refuel` | tested |
-| Requires confirmation to mine someone else's ordinary chest | `pick_up` with `force` | `job/kind_pickup.lua` | External chest check; distinct from taking items | not proven |
+| Requires confirmation to mine someone else's ordinary chest | `pick_up` with `force` | `job/kind_pickup.lua` | `defense/c79-pickup`: refused with take and `force: true` as the ways out, the chest left standing; mined with `force: true` | tested |
 | Returns input from its stalled recycler; reports a dry furnace | Machine feeding | `core/smelter.lua` | `planets/busy-machines`: aged wait, gears returned | tested |
 
 ## Power
