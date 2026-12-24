@@ -27,8 +27,8 @@ function M.render(m, rec, hooks)
       local line = "- #" .. e.id .. " " .. (e.by and ("by " .. e.by .. ": ") or "") .. e.text .. (e.pending and
         (" (replacing " .. (e.pending.label or e.pending.name) .. (e.pending.missing and (": " .. e.pending.missing) or "") .. ")") or "")
       if not e.by then orders[#orders + 1] = line elseif followed(rec, e) then guest_orders[#guest_orders + 1] = line end
-    else
-      notes[#notes + 1] = "- #" .. e.id .. " " .. e.text
+    elseif not e.by or followed(rec, e) then
+      notes[#notes + 1] = "- #" .. e.id .. " " .. (e.by and ("by " .. e.by .. ": ") or "") .. e.text
     end
   end
   local guests = #guest_orders > 0

@@ -1,7 +1,7 @@
 # Uploads the mod zip of a PUBLISHED release to the Factorio mod portal. Called by release.yml after its `sign` job published the
 # release (a publish by the workflow token fires no `release` event), started by the `release: published` event when the owner
-# publishes by hand (sign-release.sh run locally, or the web page), and startable by hand with a tag. Same API calls as rust/tools/release.sh. Needs the repository secret FACTORIO_PORTAL_KEY
-# (`gh secret set FACTORIO_PORTAL_KEY < ~/.config/factorio-mod-portal.key`; usages "ModPortal: Publish Mods" and "Upload Mods").
+# publishes by hand (sign-release.sh run locally, or the web page), and startable by hand with a tag. Same API calls as rust/tools/release.sh. Needs the secret FACTORIO_PORTAL_KEY of the
+# environment `mod-portal`, limited to `v*` tags and `main` (docs/release.md; usages "ModPortal: Publish Mods" and "Upload Mods").
 name: portal
 
 on:
@@ -32,6 +32,7 @@ jobs:
     if: github.event_name != 'release' || (!github.event.release.draft && !github.event.release.prerelease)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    environment: mod-portal # holds the key: no other branch's workflow can read it
     permissions:
       contents: read # checkout, and read the release's assets
     env:
@@ -45,7 +46,7 @@ jobs:
         shell: bash
         run: |
           [[ -n "${FACTORIO_PORTAL_KEY:-}" ]] || {
-            echo "::error title=FACTORIO_PORTAL_KEY missing::Set it with: gh secret set FACTORIO_PORTAL_KEY < ~/.config/factorio-mod-portal.key  (then re-run this workflow, or start it by hand with the tag)"
+            echo "::error title=FACTORIO_PORTAL_KEY missing::Set it with: gh secret set FACTORIO_PORTAL_KEY --env mod-portal < ~/.config/factorio-mod-portal.key  (then re-run this workflow, or start it by hand with the tag)"
             exit 1
           }
 
