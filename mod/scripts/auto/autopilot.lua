@@ -439,9 +439,9 @@ function M.tick()
       local ok, err = pcall(run, eid, rec, keep_busy)
       if not ok then
         local s = state(rec)
-        s.status = "error: " .. (type(err) == "table" and tostring(err.message) or tostring(err))
+        s.status = "error: " .. util.words(err)
         s.pause_until = game.tick + 600
-        log("AI Engineer build order: " .. s.status)
+        util.unexpected("the build order", err)
       end
     end
   end

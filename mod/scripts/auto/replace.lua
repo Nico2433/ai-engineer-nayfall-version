@@ -81,7 +81,10 @@ local function step(rec)
     action = {kind = "place", args = {item = item, x = spot.x, y = spot.y}}
   else
     local ok, a, w = pcall(jobs.get_items, rec, {{item, 1}}, "replacing " .. item)
-    if not ok then a, w = nil, type(a) == "table" and a.message or tostring(a) end
+    if not ok then
+      util.unexpected("replacing " .. item, a)
+      a, w = nil, util.words(a)
+    end
     action, why = a, w
   end
   if action then

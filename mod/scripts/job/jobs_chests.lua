@@ -100,7 +100,10 @@ function M.direct_supply(rec, player, x, y, surface)
   local destination = order.kind == "insert" and job and not st and job.target or nil
   if st and order.kind == "insert" then
     local ok, target = pcall(container_at, rec, args)
-    if not ok then return "The insert destination is gone." end
+    if not ok then
+      util.unexpected("the insert destination", target)
+      return "The insert destination is gone."
+    end
     destination = target
   end
   local found = e.surface.find_entities_filtered{position = {x, y}, type = containers.CHEST_TYPES}
@@ -149,9 +152,11 @@ function M.direct_tick(rec, job, holder, target)
     end
     local ok, arrived = pcall(approach, rec, job, chest.position, e.reach_distance - 0.5, true)
     if ok and not arrived and game.tick - d.started < 3 * 60 * 60 then return true end
+    if not ok then util.unexpected("walking to the marked chest", arrived) end
     local destination = d.destination
     if ok and arrived and rec.starter and rec.starter.order.kind == "insert" then
       local found, target_entity = pcall(container_at, rec, rec.starter.order.args)
+      if not found then util.unexpected("the insert destination", target_entity) end
       destination = found and target_entity or chest -- No destination: no withdrawal.
     end
     if ok and arrived and e.can_reach_entity(chest)

@@ -235,9 +235,7 @@ function P.init(M, shared)
     M.cancel(rec.id, old)
     local ok, new, dup = pcall(M.add, rec, old.item, old.rate, old.origin, old.add_recipe, old.add_tag)
     -- (A refusal is util.fail's expected error and stays BLOCKED; anything else is a bug: still BLOCKED, but the game log keeps it.)
-    if not ok and not (type(new) == "table" and new.expected) then
-      log("[ai-engineer] goals.replan of " .. tostring(old.item) .. " raised an unexpected error: " .. serpent.line(new))
-    end
+    if not ok then util.unexpected("goals.replan of " .. tostring(old.item), new) end
     local function drop(goal)
       for i = #book.list, 1, -1 do
         if book.list[i] == goal then table.remove(book.list, i) end

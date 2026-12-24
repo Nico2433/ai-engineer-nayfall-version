@@ -72,7 +72,10 @@ script.on_event(defines.events.on_gui_click, function(event)
       elseif tags.aie_task then tasks.act(id, tags.act, tags.aie_task)
       else tools.run(id, "goal", {action = tags.act, id = tags.aie_goal}) end
     end)
-    if not ok then player.print(type(err) == "table" and err.message or tostring(err)) end
+    if not ok then
+      util.unexpected("the window's " .. (tags.act or tags.aie_queue or "button"), err)
+      player.print(util.words(err))
+    end
     if id then bridge.refresh_tasks(id) end
   elseif element.name == "aie_create" or element.name == "aie_remove" or element.name == "aie_assign" or element.name == "aie_unassign" then
     -- The picker's controls: the same handlers as /ai create | remove | assign | unassign (roster.lua), owners only, for the
