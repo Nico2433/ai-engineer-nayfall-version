@@ -145,10 +145,12 @@ end
 -- needs steel and bricks, which only furnaces make): passed over while another can be built.
 local function pick(ctx, machines, speed, bootstrap)
   local now, later
+  local has = ctx.has
   for _, p in ipairs(machines) do
     local item = placer_name(p)
     if item then
-      if have_recipe_for(ctx, item) and not (bootstrap and bootstrap(item)) then
+      if has[item] == nil then has[item] = have_recipe_for(ctx, item) end
+      if has[item] and not (bootstrap and bootstrap(item)) then
         if not now or speed(p) > speed(now) then now = p end
       elseif not later or speed(p) < speed(later) then later = p end
     end
@@ -195,6 +197,16 @@ local function recipe_fluids(recipe)
     fluids_of[name] = cached
   end
   return cached or nil
+end
+
+-- The names of `fl`'s fluids with the box each asks for, in the recipe's order: all that bind_boxes looks at.
+local function fluid_key(fl)
+  local out = {}
+  for _, list in ipairs({fl.in_list, fl.out_list}) do
+    for _, f in ipairs(list) do out[#out + 1] = f.name .. "@" .. (f.index or "") end
+    out[#out + 1] = ">"
+  end
+  return table.concat(out, ",")
 end
 
 -- Which fluid box (its `index`, else its place in the list) takes each fluid of `fl` (recipe_fluids): {inputs =
@@ -351,16 +363,59 @@ local function crafters(category)
   end
   return crafters_of[category] or {}
 end
+
+-- Whether machine prototype `p`'s boxes take the fluids `fl`, whose names and boxes are `key` (kept for the load: every plan asks
+-- it for each machine of a category and each set of fluids).
+local fits_of = {}
+local function takes(p, fl, key)
+  local of = fits_of[key]
+  if not of then of = {} fits_of[key] = of end
+  local cached = of[p.name]
+  if cached == nil then
+    cached = boxes_fit(proto_boxes(p), fl)
+    of[p.name] = cached
+  end
+  return cached
+end
+
+-- The one category every recipe making `item` is of; false when there are several, or no recipe (from the index: kept for the load).
+local sole_of = {}
+local function sole_category(item)
+  local cached = sole_of[item]
+  if cached == nil then
+    cached = false
+    for i, r in ipairs(INDEX[item] or {}) do
+      local categories = util.categories(r)
+      if #categories > 1 or i > 1 and categories[1] ~= cached then cached = false break end
+      cached = categories[1]
+    end
+    sole_of[item] = cached
+  end
+  return cached
+end
+
+-- Whether what makes `item` needs a part only machines of `category` make. (The base's iron and copper plates don't count: they
+-- come from its own furnaces.)
+local SUPPLIED = {["iron-plate"] = true, ["copper-plate"] = true}
+local function needs_own(ctx, item, category)
+  local recipe = recipe_for(ctx, item)
+  for _, i in ipairs(recipe and recipe.ingredients or {}) do
+    if not SUPPLIED[i.name] and sole_category(i.name) == category then return true end
+  end
+  return false
+end
+
 local function machine_for(ctx, category, recipe)
   local fl = recipe and recipe_fluids(recipe)
   local key = fl and (category .. "|" .. table.concat(fl.inputs, ",") .. ">" .. table.concat(fl.outputs, ",")) or category
   if ctx.machines[key] == nil then
     local all, burners = {}, {}
+    local boxes = fl and fluid_key(fl)
     for _, p in ipairs(crafters(category)) do
       -- (A machine that runs on piped steam, Lignumis's steam assembler: nothing builds the boiler and pipes to it, so a plan
       -- with it would stand idle with "no input fluid" for good.)
       if (not M.steam_piped(p) or ctx.piped and ctx.piped(p))
-          and not (fl and not boxes_fit(proto_boxes(p), fl)) and not (ctx.surface and not core_proto.surface_ok(p, ctx.surface)) then
+          and not (fl and not takes(p, fl, boxes)) and not (ctx.surface and not core_proto.surface_ok(p, ctx.surface)) then
         all[#all + 1] = p
         if p.burner_prototype then burners[#burners + 1] = p end
       end
@@ -373,26 +428,16 @@ local function machine_for(ctx, category, recipe)
       if not (ctx.fuel_ok and p.burner_prototype and not ctx.fuel_ok(p)) then list[#list + 1] = p end
     end
     if unpowered and #list == 0 then list = burners end
-    -- (The base's iron and copper plates don't count: they come from its own furnaces. Nor does what the
-    -- engineer can craft by hand: gears for an assembler.)
-    local SUPPLIED = {["iron-plate"] = true, ["copper-plate"] = true}
+    -- (What the engineer can craft by hand doesn't count: gears for an assembler.)
     local hand = prototypes.entity["character"]
     local by_hand = hand and hand.crafting_categories and hand.crafting_categories[category]
+    -- (The same few machines are weighed for every set of fluids of a category: each one's answer is kept with ctx.machines.)
+    local own = ctx.own[category] or {}
+    ctx.own[category] = own
     local function bootstrap(item)
       if by_hand then return false end
-      local recipe = recipe_for(ctx, item)
-      for _, i in ipairs(recipe and recipe.ingredients or {}) do
-        if not SUPPLIED[i.name] then
-          local only_here = ctx.index[i.name] ~= nil
-          for _, r in ipairs(ctx.index[i.name] or {}) do
-            -- (A recipe with another category, or more than this one, is made in another kind of machine too.)
-            local categories = util.categories(r)
-            if #categories > 1 or categories[1] ~= category then only_here = false end
-          end
-          if only_here then return true end
-        end
-      end
-      return false
+      if own[item] == nil then own[item] = needs_own(ctx, item, category) end
+      return own[item]
     end
     local machine, built = pick(ctx, list, crafting_speed, bootstrap)
     if not built then machine, built = pick(ctx, list, crafting_speed) end
@@ -636,7 +681,8 @@ M.recipe_fluids, M.boxes_fit, M.proto_boxes, M.bind_boxes, M.live_order = recipe
 -- surface conditions it doesn't meet, for every caller (goals, cells, the plan tool, tools' messages) alike.
 -- `pins` (a job's, sources.pinned): recipes and the fuel check read through them, its reach memo pins[`memo`].
 function M.context(force, surface, center, pins, memo)
-  local ctx = {force = force, index = INDEX, machines = {}, surface = surface, pins = pins}
+  -- (`machines`, `has` and `own`: what machine_for found, for this context's life.)
+  local ctx = {force = force, index = INDEX, machines = {}, has = {}, own = {}, surface = surface, pins = pins}
   if surface and M.fuel_ok_for then ctx.fuel_ok = M.fuel_ok_for(force, surface, center, pins, memo or "reach_fuel") end
   return ctx
 end

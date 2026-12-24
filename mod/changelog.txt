@@ -67,6 +67,7 @@ Version: 0.2.81
     - Fix: a finished block that lacks splitters or underground belts for the bus goes and gets them, and says so (it stood there unconnected, without a word).
     - Fix: with mods that give an item several recipes, it crafts the parts one by one when the game can't chain them (it stood still with everything in hand).
     - Fix: with some mods' ammo it stood beside a biter without firing whenever a belt, an inserter or a robot of yours was near the line of fire.
+    - Fix: planning a goal froze the game for seconds with big mod packs, up to 16 for a late science pack; it is now under one.
     - Fix: looking for a place for a lab by the power poles of a packed base could freeze the game for seconds.
     - Fix: choosing the gun to hold made the game stutter several times a second when the engineer carried a lot.
     - Fix: outposts count what a bulk inserter really moves, and a full-size outpost takes no more drills than its belt carries.
