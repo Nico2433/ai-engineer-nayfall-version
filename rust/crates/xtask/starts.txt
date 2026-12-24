@@ -9,4 +9,3 @@
 1 combat/defense_vehicle
 # Started by the engineer itself: the model is woken for nothing.
 1 combat/clear_stages
-1 production/block_parts

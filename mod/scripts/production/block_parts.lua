@@ -37,24 +37,14 @@ function P.ordered(rec)
 end
 
 function P.start_job(b, rec, kind, args)
-  local ok, err = pcall(jobs.start, rec, kind, args)
+  local ok, err = pcall(jobs.start, rec, kind, args, {block = b.id})
   if not ok then util.unexpected("job " .. kind, err) end
-  if ok then
-    rec.job.block = b.id
-  elseif type(err) == "table" and err.expected then
-    b.job_error = err.message
-  else
-    error(err, 0)
-  end
+  if ok then return end
+  if type(err) ~= "table" or not err.expected then error(err, 0) end
+  b.job_error = err.message
 end
 
 local ordered, start_job = P.ordered, P.start_job
-
--- How a job of block `id`'s ended (jobs.lua): why it failed, or nil.
-jobs.on_block_job = function(id, why)
-  local b = storage.blocks and storage.blocks.list[id]
-  if b then b.job_error = why end
-end
 
 -- The `build` phase: the ghosts built by hand, then each machine given its recipe.
 function P.build(b, rec)

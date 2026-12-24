@@ -741,6 +741,10 @@ function M.tick()
   end
   for _, id in ipairs(sorted.keys(all.list)) do
     local b = all.list[id]
+    -- (How a job of the block's ended, read once: why it failed, or nil.)
+    local worker = storage.engineers[b.engineer]
+    local last = worker and worker.last_end
+    if last and last.block == b.id and b.heard ~= last.tick then b.heard, b.job_error = last.tick, last.why end
     if not over(b) and b.phase ~= "cancelled" then
       local rec = storage.engineers[b.engineer]
       local goal = goal_of(b)

@@ -67,3 +67,5 @@ tool/tool_args net/catalog
 tool/tools net/catalog
 tool/tools_action net/catalog
 ui/director crew/engineer
+# (Until core/kept.lua, fix-state: a removed engineer's blocks are forgotten through it.)
+crew/roster production/block_build

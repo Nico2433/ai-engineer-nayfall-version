@@ -110,7 +110,10 @@ function M.log(rec, tag, job)
   if #log > 60 then table.remove(log, 1) end
 end
 
-function M.start(rec, kind, args, auto)
+function M.start(rec, kind, args, whose)
+  -- (`whose`: a build order's own info, or {block = id}: a hung block's job, told to nobody but that block.)
+  local block = whose and whose.block
+  local auto = not block and whose or nil
   state.starting_auto = auto ~= nil
   local ok, job = pcall(kinds[kind].start, rec, args)
   state.starting_auto = nil
@@ -122,7 +125,7 @@ function M.start(rec, kind, args, auto)
   -- A queued task's job replaced by another (an owner's or the AI's direct job): it goes back to the queue.
   if rec.job and rec.job.task and M.on_task_interrupted then M.on_task_interrupted(rec, rec.job, false) end
   engineer.halt(rec)
-  job.kind = kind
+  job.kind, job.block = kind, block
   if auto then
     job.auto = auto
     job.describe = "build order: " .. job.describe
@@ -211,7 +214,7 @@ local function finish(rec, job, ok, result)
   M.release(job)
   rec.job = nil
   -- (How the last job ended, for a status or a post-mortem: kind, whether it worked, why not.)
-  rec.last_end = {tick = game.tick, kind = job.kind, ok = ok, why = (not ok) and tostring(type(result) == "table" and result.message or result):sub(1, 200) or nil}
+  rec.last_end = {tick = game.tick, kind = job.kind, ok = ok, block = job.block, why = (not ok) and tostring(type(result) == "table" and result.message or result):sub(1, 200) or nil}
   engineer.halt(rec)
   if ok and job.freed and type(result) == "table" then result.freed = job.freed end
   if ok and job.teleported and type(result) == "table" then
@@ -221,8 +224,8 @@ local function finish(rec, job, ok, result)
     if M.on_auto_finished then M.on_auto_finished(rec, job, ok, result) end
     return
   end
-  -- (A hung block's: no word to the model, its goal speaks for it; the block hears why one failed.)
-  if job.block then return M.on_block_job and M.on_block_job(job.block, rec.last_end.why) end
+  -- (A hung block's: no word to the model, its goal speaks for it; the block reads `last_end` at its next step.)
+  if job.block then return end
   -- defense.lua's jobs (upkeep: no word to the AI; fortify: its own record and the result it built): true when it said it all.
   if job.defense and M.on_defense_finished and M.on_defense_finished(rec, job, ok, result) then return end
   if job.quiet and M.on_quiet_finished then return M.on_quiet_finished(rec, job, ok, result) end

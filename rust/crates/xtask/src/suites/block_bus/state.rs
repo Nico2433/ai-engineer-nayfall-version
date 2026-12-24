@@ -128,7 +128,7 @@ async fn quiet(server: &Server) -> R<()> {
     modj(server, "local t = {} for x = 50, 70 do for y = 50, 70 do if math.abs(x - 60) > 1 or math.abs(y - 60) > 1 then t[#t + 1] = {name = 'water', position = {x, y}} end end end \
         game.surfaces[1].set_tiles(t) local rec = storage.engineers[storage.who] \
         storage.blocks.list[999] = {id = 999, engineer = storage.who, phase = 'done', takes = {}} \
-        mod('jobs').start(rec, 'walk', {x = 60.5, y = 60.5}) rec.job.block = 999 rcon.print('{}')").await?;
+        mod('jobs').start(rec, 'walk', {x = 60.5, y = 60.5}, {block = 999}) rcon.print('{}')").await?;
     let got = server
         .until("the walk to end", 200.0, async || {
             let v = modj(server, "local rec = storage.engineers[storage.who] rcon.print(helpers.table_to_json({busy = rec.job ~= nil and rec.job.block == 999, why = storage.blocks.list[999].job_error, n = #storage.woke}))").await?;
