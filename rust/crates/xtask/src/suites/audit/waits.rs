@@ -30,7 +30,11 @@ async fn dry_case(server: &Server, name: &str, set: &str, ask: &str) -> R<()> {
     if !super::wanted(name) {
         return Ok(());
     }
-    modl(server, &format!("{HEAD} {} rcon.print('')", [DRY, set].concat())).await?;
+    modl(
+        server,
+        &format!("{HEAD} {} rcon.print('')", [DRY, set].concat()),
+    )
+    .await?;
     wait_ticks(server, 30).await?;
     case(server, name, &[ASK, ask].concat()).await
 }

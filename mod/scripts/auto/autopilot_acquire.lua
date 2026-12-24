@@ -221,8 +221,8 @@ local function acquire(rec, w, raw)
     if got > 0 then return route(rec, todo, "collecting stone") end
     -- Stone comes from an owned drill into a chest while one works (base or not): collected above, waited for here; hand-mined only if there's none.
     if M.outlet_productive(rec, "stone") then return nil, "waiting for stone from the stone drill" end
-    local outlet = M.recurring_outlet(rec, w, "stone")
-    if outlet then return outlet end
+    local outlet, looking = M.recurring_outlet(rec, w, "stone")
+    if outlet or looking then return outlet, looking end
     return mine("stone", math.max(raw.stone, 10), "mining stone", M.search_center(rec))
   end
   if raw.wood then return M.from_drills(rec, w, "wood", raw.wood) or mine("wood", raw.wood, "getting wood", M.search_center(rec)) end
@@ -474,6 +474,8 @@ local function get_items(rec, w, list, label, opts)
         action.describe = label .. ": " .. action.describe
         fetching(rec, {[action.args.item] = true})
       end
+      -- (A look through the base is over in moments: who has something else to do meanwhile can tell it from a long wait.)
+      if not action then state(rec).base_look_at = game.tick end
       return action, why and (label .. ": " .. why) or nil, true
     end
   end
