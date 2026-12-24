@@ -97,6 +97,41 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
 
+    // A lab's place by the base's forty nearest poles, with room for a pole everywhere and for a lab nowhere: a share a decision, and
+    // the same no in the end.
+    timed(
+        server,
+        "lab_spot_cost",
+        30.0,
+        r#"local made = {}
+        local st, lab = mod('autopilot_core').state(rec), mod('autopilot_science').powered_lab
+        local function add(n, x, y) made[#made + 1] = put(n, x, y) return made[#made] end
+        e.teleport({0, 0}) st.home, st.lab_spot, st.lab_look = {x = 0, y = 0}, nil, nil
+        f.recipes["lab"].enabled, f.recipes["small-electric-pole"].enabled = true, true
+        for x = -3, 4 do for y = -2, 2 do add("small-electric-pole", x * 7 + 0.5, y * 7 + 0.5) end end
+        local feed = add("electric-energy-interface", -40, 0) feed.power_production, feed.electric_buffer_size = 1e6, 1e8
+        for x = -34, 0, 6 do add("small-electric-pole", x - 3.5, 0.5) end
+        for x = -48, 48, 2 do for y = -34, 34, 2 do
+          if s.can_place_entity{name = "wooden-chest", position = {x - 0.5, y - 0.5}, force = f} then add("wooden-chest", x - 0.5, y - 0.5) end
+        end end
+        local why, final
+        go = function() local action action, why, final = lab(rec, {count = {}}) assert(not action, "a place was found") end
+        clean = function()
+          local looks = 5
+          while not final and looks < 60 do go() looks = looks + 1 end
+          -- With room by one of the last of them, that is the place.
+          for _, c in ipairs(s.find_entities_filtered{name = "wooden-chest", area = {{22, 15}, {27, 20}}}) do c.destroy() end
+          st.lab_look = nil
+          for _ = 1, 25 do if not st.lab_spot then lab(rec, {count = {}}) end end
+          local at = st.lab_spot and st.lab_spot.lab
+          for _, m in ipairs(made) do if m.valid then m.destroy() end end st.home, st.lab_spot, st.lab_look = nil, nil, nil
+          rcon.print("after " .. looks .. " looks: " .. tostring(why))
+          assert(final and why:find("no room"), "it never ends") assert(looks > 5, "looked at whole")
+          assert(at and at.x > 22 and at.x < 27 and at.y > 15 and at.y < 20, "the one place with room: " .. serpent.line(at))
+        end"#,
+    )
+    .await?;
+
     // Ten seconds of choosing the gun in hand, one of its guns with nothing loaded and an enemy in reach: what could be crafted
     // isn't asked. Who reports the roles does ask, and says what the empty gun is.
     case(
