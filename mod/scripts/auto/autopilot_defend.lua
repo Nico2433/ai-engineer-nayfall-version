@@ -142,6 +142,17 @@ local function turrets_first(rec)
   end
 end
 
+-- Whether guarding comes before more drills in the opening (build_order's next_goal): the cloud comes near a nest (pollution.threatened: it
+-- is within what it covers while power, a lab and the packs are got) and no turret stands yet. Not where turrets can't come of it: no
+-- such research, power or the lab given up on, no room for them or their spots left alone a while.
+function P.guard_first(rec, w)
+  local s, tech = state(rec), rec.entity.force.technologies[TURRET_TECH]
+  if not tech or #w.turrets > 0 or s.skipped.steam or s.skipped.lab or s.turret_room_told or game.tick < (s.guard_retry or 0) then return false end
+  local threatened, p = pollution.threatened(rec, s.home or rec.entity.position)
+  if not threatened then return false end
+  return not tech.researched or (p.guards[1] ~= nil and not pollution.guarded(rec, p.guards[1]))
+end
+
 local function defend(rec, w)
   local s, e = state(rec), rec.entity
   local force = e.force

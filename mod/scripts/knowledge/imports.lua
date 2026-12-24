@@ -315,14 +315,13 @@ end
 -- The other planets `item` comes from: one whose map generation places something dropping it, or one
 -- placing the sources of every item ingredient of a recipe for it that works there, or (for recipes with
 -- surface conditions) one where the recipe works. `index` is plan.context's (item -> recipes).
--- Kept per item and planets (`others` comes from M.others: prototype data only, so the answer is the
--- same every time; the lists are shared and only read).
-local origin_memo = {}
+-- Kept per list of planets and item (`others` is M.others', one table a planet: prototype data only, so the
+-- answer is the same every time; the lists are shared and only read).
+local origin_memo = setmetatable({}, {__mode = "k"})
 function M.origins(item, others, index)
-  local names = {item}
-  for _, o in ipairs(others) do names[#names + 1] = o.name end
-  local memo_key = table.concat(names, "|")
-  local known = origin_memo[memo_key]
+  local of = origin_memo[others]
+  if not of then of = {} origin_memo[others] = of end
+  local known = of[item]
   if known then return known end
   local out = {}
   for _, o in ipairs(others) do
@@ -350,7 +349,7 @@ function M.origins(item, others, index)
     end
     if from then out[#out + 1] = o.name end
   end
-  origin_memo[memo_key] = out
+  of[item] = out
   return out
 end
 

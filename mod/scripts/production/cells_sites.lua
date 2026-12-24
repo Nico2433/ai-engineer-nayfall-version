@@ -3,6 +3,7 @@
 
 local poles = require("scripts.knowledge.poles")
 local handcraft = require("scripts.core.handcraft")
+local plan = require("scripts.knowledge.plan")
 local util = require("scripts.core.util")
 local labs = require("scripts.core.labs")
 local goals = require("scripts.production.goals")
@@ -78,7 +79,7 @@ function P.init(M, shared)
     local r = type(product) == "string" and prototypes.recipe[product]
     local pack = r and r.main_product and r.main_product.name
     local lab, built = handcraft.enabled_for(force, "lab"), prototypes.entity["lab"]
-    if not (pack and lab and lab.enabled and built and labs.takes_item(built, pack) and can_long(force)) then return nil end
+    if not (pack and lab and lab.enabled and built and plan.fits_column(built) and labs.takes_item(built, pack) and can_long(force)) then return nil end
     local used = {}
     for p, lane in pairs(s.science_lanes or {}) do
       if p == pack then return nil end

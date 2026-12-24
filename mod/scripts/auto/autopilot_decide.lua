@@ -197,8 +197,8 @@ local function choose(rec, w, keep_busy, held)
   end
   local vanilla = s.route == "vanilla"
   local goal = vanilla and next_goal(rec, w) or nil
-  -- (Before it, pollution holds nothing back.)
-  s.opened = s.opened or (not goal and #w.labs > 0)
+  -- (Before it, pollution holds nothing back. Growth that only waits for the first turrets is still the opening.)
+  s.opened = s.opened or (not goal and #w.labs > 0 and not M.guard_first(rec, w))
   -- Off Nauvis, keep-busy's general route: never the vanilla steps below.
   if not vanilla then return M.general(rec, w) end
   -- While what pollutes is held back: no new drills, boilers or machines (the owner's goals still run).

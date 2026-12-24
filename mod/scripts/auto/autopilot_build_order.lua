@@ -105,6 +105,11 @@ local function shared(rec, w, goal)
   return n
 end
 
+-- Iron pairs of its own an engineer stops at while guarding comes first (M.guard_first). Power, a lab, ten packs and two loaded turrets take
+-- some 250 iron, and a pair costs its building and refueling before it gives any: measured with one and two engineers on two maps, the
+-- first loaded turret stood at minutes 12.3 to 14.4 with 4 pairs, 11.6 to 15.3 with 5 to 7 and 11.9 to 18.6 with all ten; with 2, up to 19.4.
+local GUARD_PAIRS = 4
+
 local function next_goal(rec, w)
   local s = state(rec)
   local base = true
@@ -128,9 +133,11 @@ local function next_goal(rec, w)
     tell(rec, "The base is up: no more hand mining, coal and stone come from the drills now.")
   end
   local best, best_r
+  local guard = M.guard_first(rec, w)
   for _, goal in ipairs(GROWTH) do
     local n = shared(rec, w, goal)
-    local r = met(goal, n) and 1 or n / goal.target
+    local enough = guard and goal.ore == "iron-ore" and (w.count[key(goal)] or 0) >= GUARD_PAIRS
+    local r = (enough or met(goal, n)) and 1 or n / goal.target
     if r < 1 and not s.skipped[id(goal)] and (not goal.without or s.skipped[goal.without]) and (not best_r or r < best_r) then
       best, best_r = goal, r
     end

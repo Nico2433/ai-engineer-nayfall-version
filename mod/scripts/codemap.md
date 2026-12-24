@@ -215,6 +215,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/cells_geometry.lua` | Where its machines, inserters and poles go |
 | `production/cells_search.lua` | Column site search over ticks; an explicit `goal.site` takes precedence over the bus and home |
 | `production/cells_sites.lua` | Pole lines, anchors, lanes to the bus |
+| `production/cells_plan.lua` | Finding a goal's site, a share a call: belt line, fluid line, outpost, farm (the decision, and every tick between) |
 | `production/cells_build.lua` | Building it |
 | `production/cells_feed.lua` | Feeding it by hand |
 | `production/cells_labs.lua` | Labs, and science brought to them |

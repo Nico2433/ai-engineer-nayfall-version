@@ -94,7 +94,7 @@ function M.step(job)
   local ok, a, b, c = pcall(function()
     local g = graphs[job]
     if not g then
-      g = goals.game_graph(force, surface, job.center, nil, job.pins)
+      g = goals.game_graph(force, surface, job.center, nil, job.pins, true)
       g.paths, g.unlocked, g.item_unlocks = job.paths, job.unlocked, job.item_unlocks
       graphs[job] = g
     end

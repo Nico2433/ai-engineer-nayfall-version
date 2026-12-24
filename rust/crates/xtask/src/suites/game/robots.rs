@@ -109,6 +109,7 @@ rcon.print(ok and "ok" or ("no cell: network "..tostring(n).." cell "..tostring(
 for i=0,3 do s.create_entity{name="entity-ghost",inner_name="wooden-chest",position={247.5+i*2,242.5},force="player"} end"###,
     )
     .await?;
+    robots_out(c, "storage.engineers[0].entity", true).await?;
     c.tool("walk_to", json!({"x":244,"y":240})).await?;
     let st = state(c).await?;
     check!(

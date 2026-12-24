@@ -15,7 +15,7 @@ const fn s(name: &'static str, needs: &'static str) -> Suite {
 pub const SUITES: &[Suite] = &[
     s(
         "game",
-        "TEST_SPACE_AGE=1 adds Space Age; PERF_REPORT_ONLY; UPDATE_FIXTURES=1 writes the tool catalog's snapshot",
+        "CASE=a,b (any alone; names in game/mod.rs), TEST_SPACE_AGE=1 adds Space Age; PERF_REPORT_ONLY; UPDATE_FIXTURES=1 writes the tool catalog's snapshot",
     ),
     s(
         "game-agent",
@@ -109,6 +109,7 @@ pub const SUITES: &[Suite] = &[
     s("block-check", "the owner's Krastorio 2 mods"),
     s("improve", "the owner's Krastorio 2 mods"),
     s("travel", "Space Age"),
+    s("plan-all", "FACTORIO_MODS=<folder>, PLANET"),
     s("two-planets", "ONLY=a,b"),
     s("vehicle-seat", ""),
     s("spider-group", ""),

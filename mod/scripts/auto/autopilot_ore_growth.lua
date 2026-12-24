@@ -4,13 +4,16 @@
 -- made) gets two more furnaces: the layout laid out again two longer, into its growth rows, and what's
 -- new built. A column short of ore gets another drill. Each field keeps the drills its column needs (and
 -- coal enough for every furnace), its line made longer upstream two drills at a time (a pole each and
--- four more belts); drills on ore that ran out come out. Plans from before don't grow (no `layout`).
+-- four more belts), or a side belt with drills run into it where the ore goes on beside it; drills on ore that ran out come out. Plans from before don't grow (no `layout`).
 -- Part of autopilot_ore_lines (which puts smelting_sample and grow_smelting on its own table).
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
 local belts = require("scripts.knowledge.belts")
 local bus = require("scripts.production.bus")
+local cells = require("scripts.production.cells")
+local claims = require("scripts.production.claims")
+local poles = require("scripts.knowledge.poles")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_steps = require("scripts.auto.autopilot_steps")
 local ap_survey = require("scripts.auto.autopilot_survey")
@@ -35,6 +38,7 @@ local xy = ap_actions.xy
 local can_place = ap_layout.can_place
 local place_all = ap_place.place_all
 local rotate = ap_claims.rotate
+local SIDES = ap_claims.SIDES
 local power_load = ap_electric.power_load
 local MAX_LOAD = ap_electric.MAX_LOAD
 local ap_belts = require("scripts.auto.autopilot_belts")
@@ -51,6 +55,7 @@ function P.init(facade, constants) M, LINE_COAL_DRILLS = facade, constants.LINE_
 local EVERY, SAMPLES = 600, 30 -- every 10 seconds, decided over 5 minutes
 local BUSY, STARVED, BACKED_UP = 0.85, 0.3, 0.1
 local FIELD_RETRY = util.RETRY_TICKS
+local BRANCH, BRANCH_TRIES = 24, 8 -- how far beside a line ore counts for a side belt, and the rows tried
 local S = defines.entity_status
 local ORES = {"iron-ore", "copper-ore"}
 
@@ -100,12 +105,15 @@ local function line_drills(rec, plan)
   return have, dry
 end
 
--- The belt a field's drills feed, followed downstream through underground belts to the first splitter
+-- The belt a field's drills feed, from the line's start (from a drill, if that belt is gone), followed downstream through underground belts to the first splitter
 -- (the trunk): each plain belt's {position, direction 0-3}, for drills beside it where it still runs over
 -- the ore (a field at the ore's edge, its route leaving across the rest of it).
 local function line_belts(rec, plan, ore)
-  local b
-  for _, d in pairs(by_type.of(rec, "mining-drill")) do
+  local line = plan.fields and plan.fields[ore]
+  local t = line and (line.fwd > 0 and 4 * line.kmin - 1 or 4 * line.kmax + 1)
+  local b = line and rec.entity.surface.find_entities_filtered{type = "transport-belt", force = rec.entity.force, radius = 0.3,
+    position = {line.bx + t * line.along[1] + 0.5, line.by + t * line.along[2] + 0.5}}[1]
+  for _, d in pairs(b and {} or by_type.of(rec, "mining-drill")) do
     if d.valid and d.name == EDRILL and plan.parts[key_of(d.position)] == EDRILL and ore_under(d) == ore then
       b = d.surface.find_entities_filtered{position = d.drop_position, radius = 0.3, type = "transport-belt"}[1]
       if b then break end
@@ -136,7 +144,8 @@ local function field_more(e, line, ore)
     local vx, vy = rotate(v, dir)
     local pole = {x = c.x + 2 * al[1], y = c.y + 2 * al[2]}
     if math.floor(c.x + vx) == math.floor(front.x) and math.floor(c.y + vy) == math.floor(front.y)
-        and edrill_fits(e, ore, c, dir) and can_place(e.surface, e.force, POLE, pole, NORTH) then
+        -- (can_place allows a drill where one stands: it would only be turned.)
+        and not util.standing(e.surface, e.force, EDRILL, c) and edrill_fits(e, ore, c, dir) and can_place(e.surface, e.force, POLE, pole, NORTH) then
       places[#places + 1] = {POLE, {position = pole}}
       places[#places + 1] = {EDRILL, {position = c, direction = dir}}
     end
@@ -150,6 +159,69 @@ local function field_more(e, line, ore)
     places[#places + 1] = {BELT, {position = p, direction = dir}}
   end
   return places, k
+end
+
+-- Where a line and the places beside it are full or mined out while the ore goes on to its side (a line along the field's edge): a side belt
+-- straight out over the most ore, running into one of the line's belts, with its first drills. field_more makes it longer like the line.
+-- One row a call, `at` {i: the last one looked at, n: how many were open}. Its places and its line, or nil and `at` to go on from (nil: no more).
+local function field_branch(rec, plan, ore, at)
+  local e = rec.entity
+  local surface, force = e.surface, e.force
+  -- The box beside belt tile `p` from `a` to `b` tiles out, `half` wide either side.
+  local function strip(p, out, a, b, half)
+    local x1, x2 = p.x + out[1] * a, p.x + out[1] * b
+    local y1, y2 = p.y + out[2] * a, p.y + out[2] * b
+    local hx, hy = out[1] == 0 and half or 0.5, out[2] == 0 and half or 0.5
+    return {left_top = {x = math.min(x1, x2) - hx, y = math.min(y1, y2) - hy}, right_bottom = {x = math.max(x1, x2) + hx, y = math.max(y1, y2) + hy}}
+  end
+  local rows = {}
+  for _, b in ipairs(line_belts(rec, plan, ore)) do
+    for _, turn in ipairs({1, 3}) do
+      local out = SIDES[(b.direction + turn) % 4]
+      local n = surface.count_entities_filtered{name = ore, area = strip(b.position, out, 1, BRANCH, 4)}
+      if n > 0 then rows[#rows + 1] = {p = b.position, out = out, n = n, i = #rows} end
+    end
+  end
+  table.sort(rows, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.i < b.i end)
+  for i = at.i + 1, at.n < BRANCH_TRIES and #rows or 0 do
+    local p, out = rows[i].p, rows[i].out
+    local dir = dir_index({-out[1], -out[2]})
+    -- (Another belt there would be turned.)
+    local function free(j)
+      local q = {x = p.x + j * out[1], y = p.y + j * out[2]}
+      return surface.count_entities_filtered{position = q, radius = 0.3, type = {"transport-belt", "underground-belt", "splitter"}, limit = 1} == 0
+        and can_place(surface, force, BELT, q, dir)
+    end
+    -- (Most rows are shut by the line's own drills and poles.)
+    if free(1) and free(2) then
+      -- (From 3 tiles out: the first drills clear of the line's belt.)
+      for g = 3, BRANCH - 4 do
+        if not (free(g) and free(g + 1)) then break end
+        local line = {bx = math.floor(p.x) + g * out[1], by = math.floor(p.y) + g * out[2], fwd = -(out[1] + out[2]), kmin = 1, kmax = -1,
+          along = {math.abs(out[1]), math.abs(out[2])}, across = {math.abs(out[2]), math.abs(out[1])}}
+        local places = field_more(e, line, ore)
+        if places then
+          for j = g - 3, 1, -1 do places[#places + 1] = {BELT, {position = {x = p.x + j * out[1], y = p.y + j * out[2]}, direction = dir}} end
+          local row, field, taken = strip(p, out, 1, g + 1, 0.5), strip(p, out, g - 2, g + 2, 3.5), claims.keep_out(rec)
+          local pole, nearest = places[1][2].position, nil
+          for _, x in ipairs(cells.network_poles(e, p)) do
+            if not nearest or util.distance(x.position, pole) < util.distance(nearest.position, pole) then nearest = x end
+          end
+          local way, item
+          if nearest and claims.free(taken, row) and claims.free(taken, field) then
+            way, item = poles.way(e, poles.usable(e, rec), POLE, nearest.position, nearest.prototype.get_max_wire_distance(), pole, {row, field})
+          end
+          if way then
+            for n, q in ipairs(way) do table.insert(places, n, {item or POLE, {position = q}}) end
+            line.kmin, line.kmax = 0, 0
+            return places, line
+          end
+          break
+        end
+      end
+      return nil, {i = i, n = at.n + 1}
+    end
+  end
 end
 
 -- The smelting area laid out again with `ore`'s column two furnaces longer: what's new (all of it
@@ -192,6 +264,42 @@ function P.smelting_sample(rec)
   g.samples = g.samples + 1
 end
 
+-- One more drill or two for `ore`'s field: its line or a side belt of it longer, a drill beside its belt, else (over the next turns, a row each)
+-- a new side belt. The job, or nil and whether it is still looking.
+local function field_job(rec, s, plan, ore)
+  local e, line = rec.entity, plan.fields[ore]
+  s.branch_at = s.branch_at or {}
+  local at = s.branch_at[ore]
+  if at then
+    local places, x = field_branch(rec, plan, ore, at)
+    s.branch_at[ore] = not places and x or nil
+    if not places then return nil, x ~= nil end
+    -- (What a thin edge made it ask for doesn't count for the ore further in.)
+    s.want_drills[ore] = nil
+    return {kind = "branch", ore = ore, line = x, places = places, describe = "running a side belt with drills into the " .. ore .. " line, over the ore beside it"}
+  end
+  local places, k = field_more(e, line, ore)
+  for _, side in ipairs(plan.branches and plan.branches[ore] or {}) do
+    if places then break end
+    line = side
+    places, k = field_more(e, line, ore)
+  end
+  if places then
+    return {kind = "field", ore = ore, k = k, line = line, places = places, describe = "making the " .. ore .. " line longer: more drills"}
+  end
+  -- Else beside its belt further down, where that still runs over the ore.
+  local spot = M.belt_drill_spot(e, line_belts(rec, plan, ore), ore, s.plant and s.plant.room, nil, nil, rec)
+  if spot then
+    places = {}
+    for _, p in ipairs(spot.line) do places[#places + 1] = {spot.line_item or POLE, {position = p}} end
+    if spot.pole then places[#places + 1] = {POLE, {position = spot.pole}} end
+    places[#places + 1] = {EDRILL, {position = spot.drill, direction = spot.dir}}
+    return {kind = "beside", ore = ore, places = places, describe = "adding a drill beside the " .. ore .. " line's belt, where it crosses the " .. ore}
+  end
+  s.branch_at[ore] = {i = 0, n = 0}
+  return nil, true
+end
+
 -- What to grow next, or nil.
 local function next_growth(rec, s, plan, have)
   local e = rec.entity
@@ -201,25 +309,13 @@ local function next_growth(rec, s, plan, have)
   for _, ore in ipairs({"iron-ore", "copper-ore", "coal"}) do
     local line = plan.fields[ore]
     if line and game.tick >= (s.field_retry_at[ore] or 0) and (have[ore] or 0) < needed(plan, ore, e.force) + (s.want_drills[ore] or 0) then
-      local places, k = field_more(e, line, ore)
-      if places then
-        return {kind = "field", ore = ore, k = k, places = places, describe = "making the " .. ore .. " line longer: more drills"}
-      end
-      -- Else beside its belt further down, where that still runs over the ore.
-      local spot = M.belt_drill_spot(e, line_belts(rec, plan, ore), ore, s.plant and s.plant.room, nil, nil, rec)
-      if spot then
-        places = {}
-        for _, p in ipairs(spot.line) do places[#places + 1] = {spot.line_item or POLE, {position = p}} end
-        if spot.pole then places[#places + 1] = {POLE, {position = spot.pole}} end
-        places[#places + 1] = {EDRILL, {position = spot.drill, direction = spot.dir}}
-        return {kind = "beside", ore = ore, places = places, describe = "adding a drill beside the " .. ore .. " line's belt, where it crosses the " .. ore}
-      end
+      local job, looking = field_job(rec, s, plan, ore)
+      if job then s.grow_blocked[ore] = nil end
+      if job or looking then return job end
       s.field_retry_at[ore] = game.tick + FIELD_RETRY
-      if not s.grow_blocked[ore] then
-        s.grow_blocked[ore] = true
-        tell(rec, "The " .. ore .. " line to the smelting area has no room for more drills (its ore ends there, or something's in the way): more "
-          .. ore .. " needs a new field. Trying again every few minutes.")
-      end
+      s.grow_blocked[ore] = true
+      ap_core.tell_once(rec, "field:" .. ore, "The " .. ore .. " line to the smelting area has no room for more drills (its ore ends there, or something's in the way): more "
+        .. ore .. " needs a new field. Trying again every few minutes.")
     end
   end
   local g = s.grow_samples
@@ -236,7 +332,7 @@ local function next_growth(rec, s, plan, have)
         end
         s.grow_blocked["column:" .. ore] = true
         ap_core.tell_once(rec, "column:" .. ore, "The " .. ore .. " smelting column is as long as its room allows: more plates need another column.")
-      elseif c.starved / c.n >= STARVED then
+      elseif c.starved / c.n >= STARVED and (have[ore] or 0) >= needed(plan, ore, e.force) + (s.want_drills[ore] or 0) then
         -- Short of ore with the drills it should need (thin ore, say): one more.
         s.want_drills[ore] = (s.want_drills[ore] or 0) + 1
       end
@@ -290,13 +386,18 @@ function P.grow_smelting(rec, w, limited)
     tell(rec, "Added two furnaces to the " .. job.ore .. " smelting column (" .. (job.ore == "iron-ore" and job.n_iron or job.n_copper)
       .. " now): its plates were used as fast as they were made.")
   else
-    local line = plan.fields[job.ore]
+    local line = job.line or plan.fields[job.ore]
+    if job.kind == "branch" then
+      plan.branches = plan.branches or {}
+      plan.branches[job.ore] = plan.branches[job.ore] or {}
+      table.insert(plan.branches[job.ore], line)
+    end
     if job.k then
       if job.k < line.kmin then line.kmin = job.k else line.kmax = job.k end
     end
     local added = 0
     for _, pl in ipairs(job.places) do if pl[1] == EDRILL then added = added + 1 end end
-    tell(rec, (job.k and "Made the " .. job.ore .. " line longer: " or "Added a drill beside the " .. job.ore .. " line's belt: ")
+    tell(rec, (job.kind == "branch" and "Ran a side belt into the " .. job.ore .. " line, over the ore beside it: " or job.k and "Made the " .. job.ore .. " line longer: " or "Added a drill beside the " .. job.ore .. " line's belt: ")
       .. ((have[job.ore] or 0) + added) .. " drills on it now.")
   end
   -- (A longer column is looked at afresh; more drills don't change what the furnaces were doing.)

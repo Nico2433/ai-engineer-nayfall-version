@@ -252,5 +252,6 @@ async fn body(server: &Server) -> R<()> {
         start.elapsed().as_secs_f64()
     );
     let _ = std::fs::copy(&log_path, out.join("game.log"));
-    Ok(())
+    // (A run the server didn't live through isn't a pass.)
+    if why == "done" { Ok(()) } else { Err(why) }
 }

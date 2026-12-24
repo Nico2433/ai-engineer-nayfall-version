@@ -20,7 +20,7 @@ require("scripts.job.triggers")
 require("scripts.ui.gui")
 local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
-require("scripts.production.cells")
+local cells = require("scripts.production.cells")
 local fluid_line = require("scripts.production.fluid_line")
 local pollution = require("scripts.auto.pollution")
 require("scripts.production.bus")
@@ -112,6 +112,7 @@ local P_defend = require("scripts.auto.autopilot_defend")
 local turrets_first = P_defend.turrets_first
 P_defend.init(M)
 M.attacked = P_defend.attacked
+M.guard_first = P_defend.guard_first
 M.planned_tiles = P_defend.planned_tiles
 M.rebuild = require("scripts.auto.autopilot_rebuild")
 local P_helpers = require("scripts.auto.autopilot_helpers")
@@ -249,21 +250,7 @@ local function run(eid, rec, keep_busy)
       M.rebuild.news(rec)
     end
     -- (The engineer reveals the map around it as it goes: chart.lua, whatever keep-busy does.)
-    if vanilla then
-      -- (An ore-line planning step takes its turn and a share of the tick's planning budget, with the fluid-line and
-      -- outpost searches: any number of engineers planning cost one slice a tick.)
-      local work = s.lines_work
-      if work and not work.done and util.turn(eid .. ":lines", nil, util.budget_left() >= M.LINES_UNITS) then
-        util.take(M.LINES_UNITS)
-        M.lines_step(rec)
-      end
-      if s.base_done and not (s.opened or s.plant or s.pump_spots)
-          and util.turn(eid .. ":shore", nil, util.budget_left() >= M.LINES_UNITS) then
-        util.take(M.LINES_UNITS)
-        M.shore(rec)
-      end
-      M.smelting_sample(rec)
-    end
+    if vanilla then M.smelting_sample(rec) end
   end
   local ai = (storage.ai_turn or {})[eid]
   if rec.job or rec.crafting or (ai and game.tick - ai < M.AI_QUIET_TICKS) then s.idle = nil end
@@ -457,6 +444,52 @@ goals.on_unblocked = function(rec, goal)
   tell(rec, "The " .. goal.item .. " goal (" .. goal.id .. ") isn't blocked any more: it can be planned now, and goes ahead.")
 end
 
+-- A goal's site search under way (goal.planning, cells_plan) goes on between the engineer's decisions.
+local function step_site(rec, goal)
+  local ok, done, why, stuck, code = pcall(cells.plan_site, rec, goal, M.H)
+  if not ok then
+    goal.planning = nil
+    util.unexpected("goal " .. goal.item, done)
+    goals.block(rec, goal, "EXECUTOR_ERROR", type(done) == "table" and tostring(done.message) or tostring(done))
+  elseif stuck then
+    goal.block = nil goals.touch(goal, rec.id)
+    goals.block(rec, goal, code or "NO_PLACEMENT", why)
+  end
+  -- (Found or given up: the engineer looks at once.)
+  if not goal.planning then state(rec).idle = nil end
+end
+
+-- Every tick but the decision's own: the searches under way get their shares of the tick's budget (util.turn: one a
+-- tick), whether the engineer is busy or not. A dead one's wait until it's back: they need where it stands.
+function M.step_searches()
+  for _, eid in ipairs(util.decision_order()) do
+    local rec = storage.engineers[eid]
+    local e = rec.entity
+    if e and e.valid and not where.aboard(rec) then
+      local keep_busy = (storage.keep_busy or {})[eid] == true
+      for _, goal in ipairs(goals.list(eid)) do
+        if goal.planning and goal.status == "ACTIVE" and goal.surface == e.surface.name and (keep_busy or goal.origin ~= "AUTONOMOUS") then
+          step_site(rec, goal)
+        end
+      end
+      local s = keep_busy and rec.auto
+      if s and s.route == "vanilla" then
+        local work = s.lines_work
+        if work and not work.done and util.turn(eid .. ":lines", nil, util.budget_left() >= M.LINES_UNITS) then
+          util.take(M.LINES_UNITS)
+          M.lines_step(rec)
+        end
+        if s.base_done and not (s.opened or s.plant or s.pump_spots)
+            and util.turn(eid .. ":shore", nil, util.budget_left() >= M.LINES_UNITS) then
+          util.take(M.LINES_UNITS)
+          local ok, err = pcall(M.shore, rec)
+          if not ok then util.unexpected("the shore search", err) end
+        end
+      end
+    end
+  end
+end
+
 function M.tick()
   -- (In the order of the decision turns, so the engineer served last is looked at last: util.decision_turn.)
   for _, eid in ipairs(util.decision_order()) do
@@ -588,7 +621,9 @@ function M.starter(rec, w)
     return nil, why
   end
   for _, goal in ipairs(wanted) do
-    local met = (w.count[key(goal)] or 0) >= goal.target or (goal.ore == "coal" and goal.kind == "loop" and w.count.coal_belt ~= nil)
+    -- (An electric coal drill into a chest is the coal mine's to the survey: never counted, one after another went up until no room was left.)
+    local n = (w.count[key(goal)] or 0) + (goal.kind == "chest" and goal.ore == "coal" and w.mine_drills or 0)
+    local met = n >= goal.target or (goal.ore == "coal" and goal.kind == "loop" and w.count.coal_belt ~= nil)
     if not met then
       if s.skipped[id(goal)] then return give_up("the " .. goal.label .. " failed too often") end
       local action, why, stuck = build(rec, w, goal)

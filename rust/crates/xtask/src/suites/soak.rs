@@ -80,6 +80,13 @@ async fn body(server: &Server) -> R<()> {
         "a sample a minute ({})",
         samples.len()
     );
+    // (An idle engineer keeps its heap too: it has to have built something.)
+    let (first, last) = (samples[0].entities, samples[samples.len() - 1].entities);
+    check!(
+        "soak/work",
+        last - first >= 50.0,
+        "keep-busy built: {first} entities of the player's at the start, {last} at the end"
+    );
     let third = samples.len() / 3;
     let (mid, end) = (&samples[third..2 * third], &samples[2 * third..]);
     let (kb_mid, kb_end) = (mean(mid, |s| s.kb), mean(end, |s| s.kb));
