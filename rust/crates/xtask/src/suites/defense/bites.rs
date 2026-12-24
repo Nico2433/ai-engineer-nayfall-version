@@ -10,7 +10,9 @@ pub(super) async fn bites(server: &Server) -> R<()> {
     server
         .lua("game.surfaces[1].request_to_generate_chunks({0,0},3) game.surfaces[1].force_generate_chunk_requests() rcon.print(1)")
         .await?;
-    feed.game.test_spawn(Some((-50.0, -50.0)), None, None).await?;
+    feed.game
+        .test_spawn(Some((-50.0, -50.0)), None, None)
+        .await?;
     feed.poll().await?;
     set_kit(server, false).await?;
     server
@@ -51,11 +53,15 @@ pub(super) async fn bites(server: &Server) -> R<()> {
             ),
         )
         .await?;
-        println!("bites {enemy} {armor}: measured {measured:.2} a second, read {computed:.2}; {got}");
+        println!(
+            "bites {enemy} {armor}: measured {measured:.2} a second, read {computed:.2}; {got}"
+        );
         // (A worm's spits come at uneven times that no prototype field tells: a wider margin for it.)
         let margin = if enemy.contains("worm") { 0.4 } else { 0.2 };
         if measured <= 0.0 || (computed - measured).abs() > margin * measured {
-            wrong.push(format!("{enemy} {armor}: measured {measured:.1}, read {computed:.1}"));
+            wrong.push(format!(
+                "{enemy} {armor}: measured {measured:.1}, read {computed:.1}"
+            ));
         }
     }
     check!("defense/bites", wrong.is_empty(), "{wrong:?}");
@@ -78,7 +84,12 @@ pub(super) async fn bites(server: &Server) -> R<()> {
          local best=T.priority(l,{x=0,y=0},{}) rcon.print(best.name)",
     )
     .await?;
-    check_eq!("defense/bites", first.trim(), "medium-spitter", "the target picked");
+    check_eq!(
+        "defense/bites",
+        first.trim(),
+        "medium-spitter",
+        "the target picked"
+    );
     // A tank's cannon with a shell that carries farther (the ammo's range modifier): the reach asked of it is the shell's, and it
     // fires at what stands between the cannon's own range and that.
     let reach = modl(
@@ -91,7 +102,9 @@ pub(super) async fn bites(server: &Server) -> R<()> {
          rcon.print(range..' '..ap.range)",
     )
     .await?;
-    let mut words = reach.split_whitespace().filter_map(|w| w.parse::<f64>().ok());
+    let mut words = reach
+        .split_whitespace()
+        .filter_map(|w| w.parse::<f64>().ok());
     let (range, own) = (words.next().unwrap_or(0.0), words.next().unwrap_or(0.0));
     check!(
         "defense/bites",
@@ -116,7 +129,12 @@ pub(super) async fn bites(server: &Server) -> R<()> {
          rcon.print((mod('defense_ammo').ammo_for(e,'piercing-rounds-magazine','gun-turret',{x=40,y=-40},1,wave)))",
     )
     .await?;
-    check_eq!("defense/bites", loaded.trim(), "32", "magazines for the wave");
+    check_eq!(
+        "defense/bites",
+        loaded.trim(),
+        "32",
+        "magazines for the wave"
+    );
     // A powered laser turret and a loaded gun turret defend a spot, an empty gun turret doesn't.
     server
         .lua(
@@ -132,7 +150,12 @@ pub(super) async fn bites(server: &Server) -> R<()> {
         "local e=storage.engineers[0].entity rcon.print(mod('defense').loaded_turrets_near(e,{x=30,y=40}))",
     )
     .await?;
-    check_eq!("defense/bites", cover.trim(), "2", "turrets that can defend");
+    check_eq!(
+        "defense/bites",
+        cover.trim(),
+        "2",
+        "turrets that can defend"
+    );
     // Which gun is better is one figure: a submachine gun with piercing magazines does 36 a second to a medium biter (8 - 4, less 10%,
     // ten times a second), and a rocket does a small biter no more than it has.
     let guns = modl(
@@ -150,7 +173,17 @@ pub(super) async fn bites(server: &Server) -> R<()> {
              r.defense=r.defense or {} r.defense.worst=nil r.defense.last={attackers=3,tick=game.tick-15*3600,position={x=60,y=-20}} rcon.print(1)",
         )
         .await?;
-    let ring = tool(&feed, "fortify", json!({"x": -20, "y": -20, "radius": 8, "walls": false})).await?;
-    check_eq!("defense/bites", ring["layout"]["facing_threat"], json!(true), "it faces the attack: {ring}");
+    let ring = tool(
+        &feed,
+        "fortify",
+        json!({"x": -20, "y": -20, "radius": 8, "walls": false}),
+    )
+    .await?;
+    check_eq!(
+        "defense/bites",
+        ring["layout"]["facing_threat"],
+        json!(true),
+        "it faces the attack: {ring}"
+    );
     Ok(())
 }
