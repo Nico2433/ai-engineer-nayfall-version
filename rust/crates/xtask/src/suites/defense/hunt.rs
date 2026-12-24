@@ -73,5 +73,6 @@ pub(super) async fn hunt(server: &Server) -> R<()> {
         .await?;
     ground::cleared(server, "", [90, 90, 91, 91]).await?;
     server.mod_lua("storage.goals={} rcon.print(1)").await?;
+    server.lua("game.speed=5 rcon.print(1)").await?;
     Ok(())
 }

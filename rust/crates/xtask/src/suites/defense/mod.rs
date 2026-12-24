@@ -540,12 +540,6 @@ async fn body(server: &Server) -> R<()> {
     if wanted("fortify") || wanted("biters") || wanted("upkeep") {
         fortify(server, &mut feed).await?;
     }
-    if wanted("powered") {
-        powered(server, &mut feed).await?;
-    }
-    if wanted("hunt") {
-        hunt(server).await?;
-    }
     if wanted("counters") {
         counters(server, &mut feed).await?;
     }
@@ -556,9 +550,6 @@ async fn body(server: &Server) -> R<()> {
     }
     if wanted("vehicle") {
         vehicle(server, &mut feed).await?;
-    }
-    if wanted("ridehit") {
-        ride_hit(server, &mut feed).await?;
     }
     if wanted("attacked") {
         attacked(server, &mut feed).await?;
@@ -587,6 +578,15 @@ async fn body(server: &Server) -> R<()> {
     }
     if wanted("ground") {
         ground(server, &mut feed).await?;
+    }
+    if wanted("ridehit") {
+        ride_hit(server, &mut feed).await?;
+    }
+    if wanted("powered") {
+        powered(server, &mut feed).await?;
+    }
+    if wanted("hunt") {
+        hunt(server).await?;
     }
     if wanted("reach") {
         reach(server, &mut feed).await?;
