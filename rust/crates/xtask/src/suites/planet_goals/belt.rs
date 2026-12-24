@@ -140,6 +140,11 @@ pub async fn belt_line(
             }
         }
     }
+    check!(
+        CASE,
+        !times.is_empty(),
+        "the site search's calls were timed ({steps})"
+    );
     let most = times.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let tried = Regex::new("tried .*")
         .map_err(|e| e.to_string())?

@@ -1,6 +1,6 @@
 //! The checks a run makes once its expectation is met, with the game still at SPEED. Each returns what it saw.
 use super::belt::{BeltOpts, belt_line};
-use super::cases::{blocked_state, kb_probe};
+use super::dedupe;
 use super::{State, cut, is_match, lua_json, modlua, s, sleep_ms, truthy};
 use crate::case::number;
 use crate::planets::World;
@@ -39,7 +39,7 @@ pub async fn check(
         After::FluidUpkeep => fluid_upkeep(world).await,
         After::ManyConsumers => many_consumers(world, created).await,
         After::PeatDrillAndScienceRate => peat_drill_and_science_rate(world).await,
-        After::BlockedDedupe => blocked_dedupe(world, log).await,
+        After::BlockedDedupe => dedupe::blocked_dedupe(world, log).await,
         After::OwnerGoal => owner_goal(world).await,
         After::CancelStays => cancel_stays(world, log).await,
         After::IdleDecision => idle_decision(world, log).await,
@@ -402,63 +402,6 @@ async fn fluid_upkeep(world: &World<'_>) -> R<String> {
     ))
 }
 
-/// A run that ends blocked: more decisions tell nothing new and wake nothing more.
-async fn blocked_dedupe(world: &World<'_>, log: &[String]) -> R<String> {
-    const CASE: &str = "planet-goals/blocked-dedupe";
-    let code = modlua("") + &kb_probe("");
-    let before = lua_json(world, &code).await?;
-    let told = log
-        .iter()
-        .filter(|x| x.starts_with("I need something from another planet"))
-        .count();
-    let distinct: std::collections::HashSet<&String> = log
-        .iter()
-        .filter(|x| x.starts_with("I need something"))
-        .collect();
-    check_eq!(
-        CASE,
-        distinct.len(),
-        told,
-        "a request told once ({told} lines)"
-    );
-    if !blocked_state(&before["state"]) {
-        return Ok(format!(
-            "not blocked at the end ({}); dedupe not exercised here",
-            s(&before["state"])
-        ));
-    }
-    sleep_ms(4000).await; // (about 80 game seconds at SPEED 20: dozens of decisions)
-    let after = lua_json(world, &code).await?;
-    check_eq!(
-        CASE,
-        after["events"],
-        before["events"],
-        "no more wake events while blocked ({} -> {})",
-        wire::stringify(&before["events"]),
-        wire::stringify(&after["events"])
-    );
-    check_eq!(
-        CASE,
-        after["told"],
-        before["told"],
-        "nothing more told while blocked ({} -> {})",
-        s(&before["told"]),
-        s(&after["told"])
-    );
-    check_eq!(
-        CASE,
-        after["state"],
-        before["state"],
-        "still blocked the same way"
-    );
-    Ok(format!(
-        "blocked ({}: {}); over more decisions no new events ({}), {told} request line(s)",
-        s(&after["state"]),
-        s(&after["reason"]),
-        wire::stringify(&after["events"])
-    ))
-}
-
 /// The owner's goal comes first: keep-busy yields to it (and gets back to its own after).
 async fn owner_goal(world: &World<'_>) -> R<String> {
     const CASE: &str = "planet-goals/owner-goal";
@@ -539,7 +482,7 @@ async fn cancel_stays(world: &World<'_>, log: &[String]) -> R<String> {
     );
     Ok(format!(
         "cancelled goal {added} stays cancelled; {}",
-        blocked_dedupe(world, log).await?
+        dedupe::blocked_dedupe(world, log).await?
     ))
 }
 
@@ -564,7 +507,7 @@ async fn idle_decision(world: &World<'_>, log: &[String]) -> R<String> {
     );
     Ok(format!(
         "idle decision: {prof}; {}",
-        blocked_dedupe(world, log).await?
+        dedupe::blocked_dedupe(world, log).await?
     ))
 }
 
