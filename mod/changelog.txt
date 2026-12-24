@@ -113,6 +113,7 @@ Version: 0.2.81
     - Fix: in keep-busy mode, when more labs turn up before its science line is built, it plans one line of the right size instead of adding a small second one.
     - Fix: a goal whose last wild plants are cut adds the farm instead of blocking for the missing ingredient.
     - Fix: a refresh of the model list pressed while the app was still looking for models could show nothing new.
+    - The model list is there sooner, most of all on Windows: the servers are asked at the same time, not one after the other.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026
