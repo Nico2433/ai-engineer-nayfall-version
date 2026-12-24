@@ -196,10 +196,11 @@ local function shelter(rec, struck)
   local job = rec.job
   if job and job.kind == "shelter" then
     job.struck = struck or job.struck
-  elseif not (job and job.kind == "evade") then
+  elseif jobs.may_break(rec, "storm") then
     jobs.over(rec, "shelter", {kind = "shelter", defense = "evade", started = game.tick, struck = struck,
       describe = struck and "struck by lightning: taking shelter" or "hurt, with lightning about: taking shelter until healed"})
-  end
+  else return false end
+  return true
 end
 
 -- A strike on the engineer (control.lua's damage handler, only where the surface has lightning).
@@ -213,7 +214,7 @@ function M.struck(character)
       rec.storm.strikes = (rec.storm.strikes or 0) + 1
       -- (Its shields or armor took it: it goes on.)
       if not hurt(e) then return end
-      shelter(rec, game.tick)
+      if not shelter(rec, game.tick) then return end
       if game.tick - (rec.storm.told or -3600) >= 3600 then
         rec.storm.told = game.tick
         local guns = e.get_inventory(defines.inventory.character_guns)

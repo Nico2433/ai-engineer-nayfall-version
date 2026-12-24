@@ -148,7 +148,7 @@ tools.goal = function(rec, args)
     util.fail("Goal " .. goal.id .. " is " .. goal.status:lower() .. ", so it can't " .. action)
   end
   if action ~= "status" then util.stir() end
-  if action ~= "status" and rec.job and rec.job.auto and rec.job.auto.goal_id == goal.id then jobs.cancel(rec) end
+  if action ~= "status" then jobs.drop_goal(rec, goal.id) end
   local d = goals.describe(goal, action == "status", rec)
   -- (What the engineer is at for this goal now, a wait on its crafting included.)
   if rec.job and rec.job.auto and rec.job.auto.goal_id == goal.id then d.engineer_now = jobs.describe(rec).doing end
