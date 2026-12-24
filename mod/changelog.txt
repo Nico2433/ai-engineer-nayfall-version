@@ -55,6 +55,21 @@ Version: 0.2.81
     - Fix: after a long talk was summed up, the app's own refusals were remembered as things the game refused.
     - Setup says when the context length typed is too small, instead of quietly keeping the default.
     - Setup only offers programs a run will accept, and opencode status lists only providers you are signed in to.
+    - Fix: with several engineers, one whose files can't be written no longer disconnects the others from the game.
+    - Fix: a message that couldn't be saved is no longer asked twice, and a cleared chat stays cleared after a restart.
+    - Fix: if the app breaks in the middle of a turn, the engineer says so and answers the next message, instead of staying "Thinking..." for ever.
+    - When its model can't answer (a used-up plan or credit, a wrong key, a server that is down, a talk that got too long), the engineer says what is wrong and what you can do, once, and goes on by itself when it can. A message from you makes it try at once.
+    - Fix: a short failure of the model's service is tried again a few times before anything is said, whichever provider it is.
+    - Fix: the window no longer tells you to restart with --setup: it names its own Model & keys.
+    - Fix: after the model declined one message, it no longer declines everything you write after it.
+    - Fix: some OpenAI-compatible servers made the engineer mix up the results of its own actions in a long conversation.
+    - Fix: after Stop or a cleared chat the engineer is no longer held to what was asked before.
+    - A hosted model behind an OpenAI-compatible address (OpenRouter and the like) is no longer treated as a small local one: it isn't held back by rules made for those, and in keep-busy mode it finds itself something to do again when the build order is done.
+    - Fix: a guest's request cut off halfway (the model failed after its first step) could be finished with the owner's rights when the owner wrote next. It keeps the guest's.
+    - Fix: what the engineer is refused (emptying a chest nobody asked for, working on a mere "hello", placing turrets by hand when asked to defend) is refused inside a chain of steps and in its queue too.
+    - Fix: a reply given while the game was out of reach for a moment (a save, a reconnect) is said when it's back, instead of being lost.
+    - Fix: when so much happened that the game dropped events, what you had written is still answered.
+    - Fix: with some OpenAI-compatible servers, two actions asked for at once were mixed into one that failed.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

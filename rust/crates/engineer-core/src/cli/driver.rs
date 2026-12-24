@@ -3,11 +3,13 @@
 //! per-run flags that leave it only those tools (backends.rs), and its streamed output becomes the engineer's words.
 //! Stopping the turn, a timeout, the app exiting or crashing all kill the CLI's whole process group.
 use super::backends::*;
+use super::events::*;
 use super::mcp::{McpServer, Tools};
 use super::proc::*;
 use super::resolve::project_config_here;
 use crate::api::Signal;
 use crate::config::{CliKind, data_dir};
+use crate::failure::{FailureKind, classify};
 use crate::fsx::{create_private_dir, ensure_private_dir, write_private};
 use crate::secret::Secret;
 use crate::wire;
@@ -31,9 +33,6 @@ use watch::*;
 /// A turn gives up after this long (a stuck CLI never holds the engineer for good).
 pub const TURN: Duration = Duration::from_secs(10 * 60);
 
-/// What the engineer says when OpenCode's free model hit its usage limit.
-pub const RATE_LIMIT_CHAT: &str = "OpenCode's free quota is used up. Sign in to a provider for OpenCode (Model & keys, or `ai-engineer opencode login`), or use it with your local server.";
-
 /// Added to the log line when OpenCode's free quota ran out (after what OpenCode itself said).
 pub const RATE_LIMIT_HINT: &str = " OpenCode's free quota is used up. Sign in to a provider for OpenCode in Model & keys (for an API key saved in your own OpenCode nothing is needed, a sign-in account needs one sign-in for the app; console: `ai-engineer opencode login`), or use OpenCode with your local server.";
 
@@ -55,11 +54,11 @@ pub fn diagnostic(label: &str, failure: &str, hint: &str, secrets: &[String]) ->
 }
 
 /// What follows a CLI's own failure message in the log: the way out of OpenCode's used-up free quota, or the login to do.
-pub fn failure_hint(kind: CliKind, limited: bool, failure: &str) -> String {
-    if limited && kind == CliKind::OpenCode {
+pub fn failure_hint(cli: CliKind, kind: FailureKind) -> String {
+    if kind == FailureKind::FreeLimit {
         RATE_LIMIT_HINT.to_string()
-    } else if LOGIN.is_match(failure) {
-        format!(" Log in with `{}` first.", login_hint(kind))
+    } else if kind == FailureKind::Key {
+        format!(" Log in with `{}` first.", login_hint(cli))
     } else {
         String::new()
     }
@@ -69,12 +68,13 @@ pub fn failure_hint(kind: CliKind, limited: bool, failure: &str) -> String {
 mod hint_tests;
 
 /// What went wrong with a CLI run. Its message is for the app's log only (redacted and bounded: `redact`); the game's chat
-/// gets `chat` or `CHAT_FAILURE`, never what the CLI printed.
+/// gets the words of its kind (failure.rs), never what the CLI printed.
 #[derive(Clone, Debug, Default)]
 pub struct CliError {
     pub message: String,
-    /// A fixed sentence for the game's chat, when the failure is one to say plainly (never text the CLI printed).
-    pub chat: Option<String>,
+    pub kind: FailureKind,
+    /// Which CLI, once it ran.
+    pub cli: Option<CliKind>,
     /// The session the CLI started before failing (it's still the conversation's).
     pub session: Option<String>,
     /// The session was lost: start over once with a summary.
@@ -507,6 +507,7 @@ impl CliDriver {
             calls: 0,
             session_id: session.clone(),
             finished: None,
+            failing: FailureKind::Other,
             violation: None,
             any: false,
             held: None,
@@ -643,12 +644,16 @@ impl CliDriver {
             return Ok(outcome);
         }
         let label = self.label();
-        let fail = |message: String, fresh: bool, chat: Option<String>| -> CliError {
+        let fail = |message: String, kind: FailureKind| -> CliError {
             CliError {
                 message: redact_with(&message, 500, &secrets),
-                fresh: fresh && chat.is_none(),
+                // Nothing came of it and it isn't the provider's no: its session may be gone, or have grown too long.
+                fresh: !w.any
+                    && silenced.is_none()
+                    && matches!(kind, FailureKind::Other | FailureKind::TooLong),
                 session: w.any.then(|| w.session_id.clone()).flatten(),
-                chat,
+                kind,
+                cli: Some(self.kind),
             }
         };
         if let Some(v) = &w.violation {
@@ -656,8 +661,7 @@ impl CliDriver {
                 format!(
                     "{v}: stopped. Only the game's tools are allowed. (Treat this as an alarm: the CLI's lock-down didn't hold.)"
                 ),
-                false,
-                None,
+                FailureKind::Other,
             ));
         }
         if let Some(silent) = silenced {
@@ -671,10 +675,7 @@ impl CliDriver {
                     "{label} showed nothing for {} and was stopped.{why}",
                     since(silent)
                 ),
-                false,
-                Some(format!(
-                    "{label} stopped answering, so I stopped it. Try again in a moment; if it keeps happening, check its model or provider (see the app log)."
-                )),
+                FailureKind::Unreachable,
             ));
         }
         if timed_out {
@@ -683,33 +684,36 @@ impl CliDriver {
                     "{label} took longer than {} minutes and was stopped.",
                     (turn.as_secs_f64() / 60.0).round() as i64
                 ),
-                false,
-                None,
+                FailureKind::Other,
             ));
         }
-        let failure: Option<String> = match &w.finished {
-            Some((Some(e), _)) => Some(e.clone()),
-            Some((None, _)) => None,
+        let failure: Option<(FailureKind, String)> = match &w.finished {
+            Some(failed) => failed.clone(),
             None if code != Some(0) => {
                 let cleaned = scrub(&stderr_tail, &secrets);
                 let lines: Vec<&str> = cleaned.trim().split('\n').collect();
                 let last: String = lines[lines.len().saturating_sub(3)..].join(" ");
                 let short = wire::slice(&last, 0, Some(400));
-                Some(if short.is_empty() {
+                let words = if short.is_empty() {
                     format!(
                         "exit code {}",
                         code.map(|c| c.to_string()).unwrap_or("null".into())
                     )
                 } else {
                     short
-                })
+                };
+                Some((classify(None, &[], &words), words))
             }
             None => None,
         };
-        if let Some(failure) = failure {
-            let limited = w.finished.as_ref().and_then(|f| f.1).unwrap_or(false);
-            let mut hint = failure_hint(self.kind, limited, &failure);
-            if limited && self.kind == CliKind::OpenCode {
+        if let Some((said, failure)) = failure {
+            // (Its own code first: the words are only read for want of one.)
+            let kind = match w.failing {
+                FailureKind::Other => said,
+                coded => coded,
+            };
+            let mut hint = failure_hint(self.kind, kind);
+            if kind == FailureKind::FreeLimit {
                 // Which models use the plan the app is signed in to (asked in OpenCode's own home, off the async thread).
                 let program = self
                     .options
@@ -728,14 +732,8 @@ impl CliDriver {
                     hint.push_str(&super::resolve::plan_sentence(&p));
                 }
             }
-            let chat =
-                (limited && self.kind == CliKind::OpenCode).then(|| RATE_LIMIT_CHAT.to_string());
             // (The whole diagnostic is redacted and bounded together: the hint's own words come from the machine too.)
-            return Err(fail(
-                diagnostic(label, &failure, &hint, &secrets),
-                !w.any,
-                chat,
-            ));
+            return Err(fail(diagnostic(label, &failure, &hint, &secrets), kind));
         }
         Ok(outcome)
     }

@@ -169,7 +169,7 @@ fn a_switch_writes_the_conversation_once_a_failed_write_leaves_the_file_as_it_wa
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     assert!(switched.is_err());
     assert_eq!(std::fs::read_to_string(dir.join("s.json")).unwrap(), before);
-    assert!(a.local().is_none());
+    assert!(a.plain_model().is_none());
     assert_eq!(Value::Array(a.history()), signed);
     assert_eq!(a.handoff_summary(), "");
 }
