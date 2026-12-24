@@ -420,7 +420,7 @@ pub fn runs() -> Vec<Run> {
             probe: Some(FARM_PROBE.into()),
             watch: Some(farm_watch),
             // The site search's time in the game (profiler), run again on the built farm (its own area now kept out).
-            after: Some(After::FarmTimed),
+            after: Some(After::MeasureFarmSearch),
             setup: setup(|surface| {
                 modlua("")
                     + &tpl(

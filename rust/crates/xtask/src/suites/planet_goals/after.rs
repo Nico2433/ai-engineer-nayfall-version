@@ -14,7 +14,7 @@ use std::time::Duration;
 pub enum After {
     LignumisLine,
     Belt(BeltOpts),
-    FarmTimed,
+    MeasureFarmSearch,
     FluidUpkeep,
     ManyConsumers,
     PeatDrillAndScienceRate,
@@ -35,7 +35,7 @@ pub async fn check(
     match after {
         After::LignumisLine => lignumis_line(world, created, last, log).await,
         After::Belt(opts) => belt_line(opts, world, created, last, log, state.belt_hand).await,
-        After::FarmTimed => farm_timed(world).await,
+        After::MeasureFarmSearch => measure_farm_search(world).await,
         After::FluidUpkeep => fluid_upkeep(world).await,
         After::ManyConsumers => many_consumers(world, created).await,
         After::PeatDrillAndScienceRate => peat_drill_and_science_rate(world).await,
@@ -193,7 +193,7 @@ async fn lignumis_checks(
     ))
 }
 
-async fn farm_timed(world: &World<'_>) -> R<String> {
+async fn measure_farm_search(world: &World<'_>) -> R<String> {
     let timed = world
         .lua(
             &(modlua(r#"M.F = mod('farm') M.A = mod('autopilot') M.C = mod('cells')"#)
