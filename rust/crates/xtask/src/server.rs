@@ -19,9 +19,11 @@ use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 use tokio::sync::Mutex;
 
+mod client;
 mod launch;
 mod mods;
 mod process;
+pub use client::{Client, client_missing};
 pub use mods::*;
 pub use process::*;
 
@@ -141,6 +143,8 @@ pub async fn poll_until<T>(
 
 #[derive(Default)]
 struct WatchState {
+    /// The watcher runs: it takes any player for a person watching.
+    on: bool,
     watching: bool,
     wanted: f64,
     watched: Duration,
@@ -258,7 +262,11 @@ impl Server {
 
     /// What the game wrote with `helpers.write_file` to `name`, empty when it wrote nothing.
     pub fn script_output(&self, name: &str) -> String {
-        std::fs::read_to_string(self.root.join("script-output").join(name)).unwrap_or_default()
+        std::fs::read_to_string(self.script_output_path(name)).unwrap_or_default()
+    }
+
+    pub fn script_output_path(&self, name: &str) -> PathBuf {
+        self.root.join("script-output").join(name)
     }
 
     pub fn log_tail(&self, n: usize) -> String {

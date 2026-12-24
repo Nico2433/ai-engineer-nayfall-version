@@ -201,8 +201,8 @@ end
 local function first_pack(rec)
   local surface = rec.entity.surface
   local done = {}
-  for _, goal in ipairs(goals.list(rec.id)) do
-    if goal.status == "COMPLETE" and goal.surface == surface.name then done[goal.item] = true end
+  for _, goal in ipairs(goals.here(rec)) do
+    if goal.status == "COMPLETE" then done[goal.item] = true end
   end
   for _, name in ipairs(labs.types()) do
     local proto = prototypes.entity[name]
@@ -220,8 +220,8 @@ end
 local function pack_goal_note(rec, item)
   local proto = prototypes.item[item or ""]
   if not (proto and labs.is_pack(item)) then return nil end
-  for _, goal in ipairs(goals.list(rec.id)) do
-    if goal.item == item and goal.status ~= "CANCELLED" and goal.surface == rec.entity.surface.name then return nil end
+  for _, goal in ipairs(goals.here(rec)) do
+    if goal.item == item and goal.status ~= "CANCELLED" then return nil end
   end
   local e = rec.entity
   local text = "To automate " .. item .. ", call goal with item " .. item .. ": it researches and builds what it needs itself"

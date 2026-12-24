@@ -23,7 +23,7 @@ It is a beta, and a fork of [AI Engineer](https://github.com/jhacc/ai-engineer) 
 ## Talking to it
 
 - `/ai <message>` from the chat. The reply comes back in the chat.
-- The **AI Engineer** button on the shortcut bar, or Ctrl+Shift+E, opens the window: the conversation, its tasks and goals, the engineers, the models and the Stop button.
+- The **AI Engineer** button on the shortcut bar, or Ctrl+Shift+E, opens the window: the conversation, its tasks and goals, the engineers, the models and the Stop button. The game uses those keys for its prototype explorer, and the mod takes them over: if you use the explorer, give it other keys in Settings > Controls.
 - **Point at things:** ping the map or paste a `[gps]` link in the message. "The gear is in these chests", "clear this nest". `x,y` works too.
 
 | Command | What it does |
@@ -97,7 +97,7 @@ Settings → Mod settings → Map:
 | Take from the force's production: nearby furnace, assembler and agricultural tower outputs, plain chests fed by inserters or drills, and belt ends feeding those chests. Chests you give it don't need this setting | Off |
 | Keep pollution away from nests, with autopilot on | On |
 | Chart the map around engineers | On |
-| Allow cheats: also has to be on for that model in the app. Only for your requests, with no active guest orders or notes | Off |
+| Allow cheats: also has to be on for that model in the app. Only for your requests, with no active guest orders or notes. After another player has written, only when your own message asks | Off |
 
 ## Models
 

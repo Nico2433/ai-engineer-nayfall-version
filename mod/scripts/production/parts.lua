@@ -311,13 +311,12 @@ function M.forget(goal)
   goal.parts = nil
 end
 
-function M.forget_surface(name)
+function M.forget_surface(_, name)
   local P = storage.parts
-  if not (P and name) then return end
+  if not P then return end
   for unit, list in pairs(P.units) do
     if list[1] and list[1].goal.surface == name then P.units[unit] = nil end
   end
-  P.tiles[name] = nil
 end
 
 -- Says what was taken out, once it has been quiet for a moment, and pauses a goal that has given nothing since.

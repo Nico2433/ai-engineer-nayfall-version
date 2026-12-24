@@ -15,6 +15,7 @@
 local world = require("scripts.knowledge.world")
 local sorted = require("scripts.core.sorted")
 local util = require("scripts.core.util")
+local gone = require("scripts.core.gone")
 local M = {}
 
 -- Recycling research of at most this many units is fed by hand (salvage.lua); bigger ones are asked of the owner.
@@ -305,6 +306,21 @@ function M.forget(id, retry)
   storage.milestones[id] = {records = records}
 end
 
+-- After a change of mods: the facts, the read of them under way and the choice made from them are made again; what the owner was asked to
+-- bring stays asked, but for what is gone.
+function M.forget_missing()
+  for _, cache in pairs(storage.milestones or {}) do
+    cache.job, cache.facts, cache.facts_key, cache.list, cache.intent, cache.key = nil, nil, nil, nil, nil, nil
+    for _, record in pairs(cache.records or {}) do
+      for key, asked in pairs(record.requests or {}) do
+        for _, item in ipairs(asked.items or {}) do
+          if gone.is(item) then record.requests[key] = nil break end
+        end
+      end
+    end
+  end
+end
+
 ---------------------------------------------------------------------------
 -- The milestone record (plan step 5): per engineer and surface, what keep-busy is after and how it stands,
 -- rendered in observe's build_order (base_progress, doing) and poll (keep_busy_state). Requests: what the
@@ -488,7 +504,7 @@ function M.current(rec, center, goal_list)
   end
   table.sort(names)
   -- (The place is the key, so the current target carries over a change of goals; the goals move the revision.)
-  local key = force.index .. ":" .. surface.index .. ":" .. math.floor(center.x) .. "," .. math.floor(center.y)
+  local key = force.index .. ":" .. surface.index .. ":" .. math.floor(center.x) .. "," .. math.floor(center.y) -- (no key of the save)
   local rev = M.research_rev(force) .. "/" .. world.rev(force, surface) .. "|" .. table.concat(names, ",")
   return M.next(cache_of(rec.id), key, rev, game.tick, automated,
     {force = force.index, surface = surface.index, center = {x = center.x, y = center.y}, sliced = true},

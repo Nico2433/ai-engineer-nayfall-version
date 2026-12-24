@@ -274,3 +274,14 @@ async fn a_patient_command_outlasts_a_stall_that_times_out_a_plain_one() {
         "Factorio didn't answer in time"
     );
 }
+
+/// (An address nothing answers: 192.0.2.0/24 is reserved for documentation.)
+#[tokio::test(flavor = "current_thread")]
+async fn connecting_to_an_address_that_never_answers_is_given_up_in_time() {
+    let mut options = engineer_core::rcon::RconOptions::new("192.0.2.1", 27015, "x");
+    options.timeout = std::time::Duration::from_millis(300);
+    let mut rcon = engineer_core::rcon::Rcon::new(options);
+    let started = std::time::Instant::now();
+    assert!(rcon.connect().await.is_err());
+    assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
+}

@@ -3,6 +3,9 @@
 //! run time, and `luac` doesn't see it. What it can't be sure of it leaves alone: a name the file also binds another way, and a
 //! module whose fields are made by a computed key.
 
+mod planets;
+pub use planets::unlisted;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, PartialEq)]

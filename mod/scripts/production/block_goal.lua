@@ -37,14 +37,14 @@ end
 
 -- Whether a goal for `item` stands, hung or not.
 local function has_goal(rec, item)
-  for _, g in ipairs(goals.list(rec.id)) do
-    if g.item == item and g.surface == rec.entity.surface.name and g.status ~= "CANCELLED" then return true end
+  for _, g in ipairs(goals.here(rec)) do
+    if g.item == item and g.status ~= "CANCELLED" then return true end
   end
 end
 
 local function same_goal(rec, item)
-  for _, g in ipairs(goals.list(rec.id)) do
-    if g.hung and g.item == item and g.surface == rec.entity.surface.name and g.status ~= "CANCELLED" then return g end
+  for _, g in ipairs(goals.here(rec)) do
+    if g.hung and g.item == item and g.status ~= "CANCELLED" then return g end
   end
 end
 
@@ -70,9 +70,8 @@ end
 -- Whether what stands for `item` here rules a block of keep-busy's out: any goal but its own hand-fed ones (one cancelled
 -- counts only when somebody cancelled it).
 local function standing(rec, item)
-  local surface = rec.entity.surface.name
-  for _, g in ipairs(goals.list(rec.id)) do
-    if g.item == item and g.surface == surface then
+  for _, g in ipairs(goals.here(rec)) do
+    if g.item == item then
       if g.status == "CANCELLED" then
         if g.owner_cancelled then return true end
       elseif not hand_fed(g) then return true end
@@ -133,10 +132,9 @@ end
 function M.offer(rec, stall)
   if game.tick - (rec.bus_offered or -OFFER_EVERY) < OFFER_EVERY then return end
   rec.bus_offered = game.tick
-  local surface = rec.entity.surface.name
   local seen = {}
-  for _, g in ipairs(goals.list(rec.id)) do
-    if hand_fed(g) and not g.tag and g.surface == surface and (g.status == "ACTIVE" or g.status == "COMPLETE") then
+  for _, g in ipairs(goals.here(rec)) do
+    if hand_fed(g) and not g.tag and (g.status == "ACTIVE" or g.status == "COMPLETE") then
       local got = M.auto(rec, g.item, g.rate, stall, seen)
       if got == "wait" then return end
       if got then return got end

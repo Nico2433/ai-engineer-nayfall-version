@@ -176,7 +176,7 @@ impl OpenaiForm {
             row(ui, "Model", "");
             line(ui, &mut |ui| {
                 if me.models.is_empty() {
-                    ui.add(field(&mut me.model, "e.g. gpt-5-mini", w));
+                    ui.add(field(&mut me.model, "e.g. gpt-6-luna", w));
                 } else {
                     egui::ComboBox::from_id_salt(format!("openai-model-{id}"))
                         .width(w)
@@ -268,7 +268,12 @@ impl OpenaiForm {
             );
             ui.add(field(&mut self.context, "", 110.0));
             crate::widgets::context_note(ui, &self.context, false);
-            label_small(ui, "Reasoning effort (none sends nothing)");
+            let url = self.url.trim();
+            if engineer_core::openai::runs_without_reasoning(url, self.model.trim()) {
+                label_small(ui, "Reasoning effort (not used: tools run without it here)");
+            } else {
+                label_small(ui, "Reasoning effort (none sends nothing)");
+            }
             segmented(
                 ui,
                 &mut self.effort,

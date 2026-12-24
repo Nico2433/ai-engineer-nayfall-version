@@ -94,6 +94,14 @@ async fn forgotten(server: &Server) -> R<()> {
         same.as_f64().unwrap_or(0.0) > 0.0 && other.as_f64() == Some(0.0),
         "only this bus's blocks take from it: {same} on the same surface, {other} from another"
     );
+    let there = modj(server, "storage.blocks.list[998] = {id = 998, engineer = storage.who, phase = 'done', takes = {}, bus = {surface = 98}} \
+        mod('kept').forget_surface(98, 'a-gone-surface') \
+        rcon.print(helpers.table_to_json({gone = storage.blocks.list[998] == nil, kept = storage.blocks.list[storage.block] ~= nil}))").await?;
+    check!(
+        T,
+        there == json!({"gone": true, "kept": true}),
+        "a removed surface takes its own blocks only: {there}"
+    );
     let gone = modj(server, "mod('block_build').get(storage.block).bus.surface = storage.surface \
         local id = storage.who assert(mod('roster').remove_engineer(id), 'not removed') local n = 0 \
         for _, b in pairs(storage.blocks.list) do if b.engineer == id then n = n + 1 end end \
@@ -141,6 +149,21 @@ async fn quiet(server: &Server) -> R<()> {
         T,
         got["why"].is_string() && got["n"] == json!(0),
         "the block learns why its job failed, and only the block: {got}"
+    );
+    // Cut off (stopped): no order was lost, and the try isn't counted.
+    let asked = modj(server, "local rec = storage.engineers[storage.who] local jobs = mod('jobs') storage.blocks.list[999].tries = 2 \
+        jobs.start(rec, 'walk', {x = -30.5, y = 30.5}, {block = 999}) local asked = jobs.asked(rec) ~= nil jobs.cancel(rec) \
+        rcon.print(helpers.table_to_json({asked = asked}))").await?;
+    later(server, 5).await?;
+    let got = modj(
+        server,
+        "rcon.print(helpers.table_to_json({tries = storage.blocks.list[999].tries}))",
+    )
+    .await?;
+    check!(
+        T,
+        asked == json!({"asked": false}) && got == json!({"tries": 1}),
+        "a block's job is no order of the player's, and a cut one is no try: {asked} {got}"
     );
     Ok(())
 }

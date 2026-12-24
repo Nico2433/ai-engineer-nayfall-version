@@ -68,7 +68,7 @@ pub fn mod_zips(names: &[String], dir: &Path) -> R<Vec<(String, PathBuf)>> {
     Ok(found)
 }
 
-pub(super) fn copy_dir(from: &Path, to: &Path) -> R<()> {
+pub(crate) fn copy_dir(from: &Path, to: &Path) -> R<()> {
     std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
     for e in std::fs::read_dir(from)
         .map_err(|e| format!("{}: {e}", from.display()))?

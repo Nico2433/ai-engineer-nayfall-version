@@ -240,10 +240,11 @@ local function drill_output_note(drill)
     return "It feeds the " .. target.name .. " at " .. serpent.line(util.pos(target.position)) ..
       " (its output tile is " .. serpent.line(util.pos(tile_of(drill.drop_position))) .. "): connected, not yet seen mining (observe shows its outlet)"
   end
-  local furnace = prototypes.entity["stone-furnace"]
+  local simplest = smelter.burner_items()[1]
+  local furnace = simplest and prototypes.item[simplest].place_result
   local spot = furnace and feed_spot(drill, furnace)
   local tile = serpent.line(util.pos(tile_of(drill.drop_position)))
-  local catch = spot and (smeltable(drill) and "a stone-furnace placed at " or "a chest or another drill placed at ") ..
+  local catch = spot and (smeltable(drill) and ("a " .. simplest .. " placed at ") or "a chest or another drill placed at ") ..
     serpent.line(util.pos(spot)) .. " would take it"
   -- (The exact output tile, and the easy way: a chest placed near the drill snaps onto it, and place with output = "chest" puts both in.)
   return "Its output drops on the ground at " .. serpent.line(util.pos(drill.drop_position)) .. " (tile " .. tile .. ")" ..

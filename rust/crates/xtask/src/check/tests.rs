@@ -1,7 +1,7 @@
 use super::{
-    claims_outside_owner, crafting_outside_owner, hidden_modules, parts_outside_owner,
-    shore_outside_owner, sources_outside_owner, supply_names, supply_outside_owner,
-    unknown_globals, unused_local_functions,
+    buildings_outside_owner, claims_outside_owner, crafting_outside_owner, hidden_modules,
+    parts_outside_owner, shore_outside_owner, sources_outside_owner, supply_names,
+    supply_outside_owner, unknown_globals, unused_local_functions,
 };
 use crate::text_views::lua_lines;
 
@@ -149,5 +149,26 @@ fn a_rule_is_neither_got_round_nor_tripped_by_quotes_spacing_or_comments() {
     assert!(!parts_outside_owner(
         other,
         &read("-- pause(g, \"PAUSED_BY_OWNER\")")
+    ));
+}
+
+#[test]
+fn walking_every_planets_buildings_is_built_luas() {
+    let walks = [
+        "for u, x in pairs(rec.built or {}) do",
+        "local _, x = next(other.built)",
+    ];
+    assert!(
+        walks
+            .iter()
+            .all(|l| buildings_outside_owner("mod/scripts/a.lua", l))
+    );
+    assert!(!buildings_outside_owner(
+        "mod/scripts/core/built.lua",
+        walks[0]
+    ));
+    assert!(!buildings_outside_owner(
+        "mod/scripts/a.lua",
+        "if (rec.built or {})[unit] == m then pairs(rec.built_info) end"
     ));
 }

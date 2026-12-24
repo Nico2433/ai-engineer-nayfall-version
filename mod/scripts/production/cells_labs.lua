@@ -428,7 +428,7 @@ function P.init(M, shared)
   function M.placed_labs(rec, tech)
     local n = 0
     for _, entity in pairs(by_type.of(rec, "lab")) do
-      if entity.valid and entity.surface == rec.entity.surface and lab_takes(entity.prototype, tech) then n = n + 1 end
+      if entity.valid and lab_takes(entity.prototype, tech) then n = n + 1 end
     end
     return n
   end

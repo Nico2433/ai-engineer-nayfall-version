@@ -34,6 +34,30 @@ function M.placed_with(name, recipe)
   return p and p.type == "assembling-machine" and recipe or nil
 end
 
+-- The items that place a furnace burning fuel (or needing none), the simplest (slowest) first: what hand smelting builds. From
+-- prototypes only, once per load.
+local burners
+function M.burner_items()
+  if not burners then
+    burners = {}
+    local speed = {}
+    for _, t in ipairs(M.TYPES) do
+      for _, item in ipairs(proto_of.placing(t)) do
+        local p = prototypes.item[item].place_result
+        local energy = proto_of.energy_kind(p)
+        if M.is(p) and p.crafting_categories[M.CATEGORY] and (energy == "burner" or energy == "void") then
+          burners[#burners + 1], speed[item] = item, p.get_crafting_speed()
+        end
+      end
+    end
+    table.sort(burners, function(a, b)
+      if speed[a] ~= speed[b] then return speed[a] < speed[b] end
+      return a < b
+    end)
+  end
+  return burners
+end
+
 -- Smelting recipes by their first ingredient, names sorted: from prototypes only, once per load (the same on every peer; whether
 -- a force has one enabled is read per call). A main product per recipe is not asked for here.
 local by_input
