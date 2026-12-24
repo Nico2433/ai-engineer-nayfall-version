@@ -64,7 +64,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Explains a locked technology and unlocks red science by crafting a lab | `research`, `craft` | `tool/tools_research.lua`, `job/triggers.lua` | `game/research` | tested |
 | Keeps researching after green science | Keep-busy | `auto/autopilot_build_order.lua` | `autopilot/research`: more than four lab technologies | tested |
 | Asks once for an import and moves on when work becomes possible | Milestones | `auto/autopilot_routes.lua` | `planets/delivery`, simulated blocker | tested |
-| Recognizes missing imports but can stay blocked after they arrive | Player goals | `production/goals_lifecycle.lua` | [Roadmap](roadmap.md): recipes by planet | partial |
+| Recognizes missing imports and goes on by itself once they arrive | Player goals | `production/outside.lua` | `imports/pile`, `imports/more`, `imports/again`: a pile, more of it, and a line's supply coming back, with the timed re-plan put off | tested |
 | Uses the base's existing labs for a goal | Research for goals | `production/cells_labs.lua` | `base-labs/goal`, `base-labs/off` | tested |
 
 ## Supply and storage
