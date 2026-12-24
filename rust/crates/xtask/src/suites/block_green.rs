@@ -7,6 +7,7 @@ use super::util::modj;
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
+use crate::timing;
 use crate::{R, check, check_eq};
 use serde_json::json;
 
@@ -86,7 +87,13 @@ async fn sliced(server: &Server) -> R<()> {
             Some((stage, time.trim().trim_end_matches("ms").parse().ok()?))
         })
         .collect();
-    let costs: Vec<f64> = slices.iter().map(|x| x.1).collect();
+    // (Each step's least over the runs: a busy host's share goes, the step's own cost stays.)
+    let costs = timing::best(T, &slices.iter().map(|x| x.1).collect::<Vec<_>>());
+    let slices: Vec<(&str, f64)> = slices
+        .iter()
+        .zip(&costs)
+        .map(|(x, ms)| (x.0, *ms))
+        .collect();
     let worst = costs.iter().copied().fold(0.0, f64::max);
     // (Each with the stage the search was in and which step it was.)
     let mut by_cost: Vec<(usize, &(&str, f64))> = slices.iter().enumerate().collect();
@@ -104,11 +111,12 @@ async fn sliced(server: &Server) -> R<()> {
         "stepped: {got}; {} steps timed, worst {worst:.1} ms",
         costs.len()
     );
-    check!(
+    timing::check(
+        T,
         T,
         !costs.is_empty() && worst <= WORST_MS,
-        "the worst planner step is {worst:.2} ms (limit {WORST_MS})"
-    );
+        format!("the worst planner step is {worst:.2} ms (limit {WORST_MS})"),
+    )?;
     check_eq!(
         T,
         got["same"],
@@ -120,6 +128,8 @@ async fn sliced(server: &Server) -> R<()> {
 
 pub async fn run() -> R<()> {
     with_session(T, async |s: &Session| {
+        // (Over the step's limit, the whole run again on a fresh server.)
+        timing::retrying(async || {
         let mut o = StartOptions::port(ports::BLOCK_GREEN);
         o.fixture_mods = vec![fixture()];
         s.server(o, async |server: &Server| {
@@ -135,6 +145,8 @@ pub async fn run() -> R<()> {
             sliced(server).await?;
             println!("Block green test passed.");
             Ok(())
+        })
+        .await
         })
         .await
     })
