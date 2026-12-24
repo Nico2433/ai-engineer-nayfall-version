@@ -405,6 +405,12 @@ local function needs_own(ctx, item, category)
   return false
 end
 
+-- Whether a column of a goal's can hold machine `p`: up to 3x3 (cells_geometry's cells, the bus's labs).
+local function fits_column(p) return p.tile_width <= 3 and p.tile_height <= 3 end
+M.fits_column = fits_column
+
+-- `ctx.column`: the plan is for such a column, so a bigger machine is passed over for a recipe without fluids (one with fluids is built
+-- by fluid_line, which takes a machine of any size).
 local function machine_for(ctx, category, recipe)
   local fl = recipe and recipe_fluids(recipe)
   local key = fl and (category .. "|" .. table.concat(fl.inputs, ",") .. ">" .. table.concat(fl.outputs, ",")) or category
@@ -414,7 +420,7 @@ local function machine_for(ctx, category, recipe)
     for _, p in ipairs(crafters(category)) do
       -- (A machine that runs on piped steam, Lignumis's steam assembler: nothing builds the boiler and pipes to it, so a plan
       -- with it would stand idle with "no input fluid" for good.)
-      if (not M.steam_piped(p) or ctx.piped and ctx.piped(p))
+      if (not M.steam_piped(p) or ctx.piped and ctx.piped(p)) and (fl or not ctx.column or fits_column(p))
           and not (fl and not takes(p, fl, boxes)) and not (ctx.surface and not core_proto.surface_ok(p, ctx.surface)) then
         all[#all + 1] = p
         if p.burner_prototype then burners[#burners + 1] = p end

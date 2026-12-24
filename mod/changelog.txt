@@ -37,6 +37,7 @@ Version: 0.2.81
     - Fix: a save no longer stops with an error when a mod was removed whose items, ores or planet the engineer had to do with. It says what it can't do any more and goes on with the rest.
     - Fix: a goal blocked by several things, one of them a trip to another planet, is planned again when the others are put right. It stayed blocked for good, even with everything brought or replanted.
     - Fix: a farm with all its plants gone and no seed to be had now says it is empty and what would start it again, and goes on once there is a seed (it stayed as it was, saying nothing).
+    - Fix: a goal no longer puts a machine bigger than 3x3 (electromagnetic plant and such) into its column, where the parts around it couldn't be built. It takes the next machine that fits, or says which machine to place by hand. Big labs one tile apart now pass packs on.
     - Fix: a goal whose research needs a material that can't be had here now is reported blocked once, not unblocked and blocked again at every new try.
     - Fix: a science pack a mod adds for the lab now goes to the labs on the bus's science belt, as red does (it piled up in a chest).
     - Fix: when the ore under its drills runs out it says so once, shows no old rate, and asked for again it looks for another patch.
