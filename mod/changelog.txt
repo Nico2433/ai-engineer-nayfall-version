@@ -29,6 +29,9 @@ Version: 0.2.81
     - What you take out of its work yourself now stays out: it says once what is gone and goes on with the rest, and pauses the goal only when nothing comes of it. Ask for it again or resume the goal to have it back. What enemies destroy is still rebuilt.
     - Fix: in the window, a provider with a single model couldn't be chosen.
     - Fix: help and world showed nothing in a window on another player's engineer when you had one of your own.
+    - Fix: hurt while lightning strikes, the engineer goes under cover and stays there until it is healed, instead of walking back out into the storm. Where lightning strikes it carries a rod or two as soon as it can make them.
+    - Fix: keep-busy says that nothing is left to do once, and again only when the reason changes or you turn it on anew.
+    - Fix: a place you named is no longer shown as gone because a goal near it was cancelled, as long as something of yours stands there.
     - Fix: Ctrl+Shift+E opens or closes the window only; it no longer opens the game's prototype explorer too.
     - Fix: a note it takes on a guest's request is marked as theirs, keeps the cheats shut like their standing order, and is set aside when they may no longer talk to it.
     - Fix: it reads the words of a map tag only from itself and from players who may talk to it. Others' tags are just an icon and a place to it.

@@ -18,6 +18,8 @@ local defense_equipment = require("scripts.combat.defense_equipment")
 local marks = require("scripts.crew.marks")
 local locate = require("scripts.core.where")
 local ship = require("scripts.crew.ship")
+local left_pack = require("scripts.crew.left_pack")
+local corpse = require("scripts.crew.corpse")
 local H = defense.h
 local M = require("scripts.combat.kit_shared")
 local kit_roles = require("scripts.combat.kit_roles")
@@ -326,7 +328,7 @@ local function read_stock(rec, e)
   k.turret = entry(arms.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end, e), t.turrets)
   k.roboport = entry(pick(e, roboport_items(), roboport_score), 1)
   -- Where lightning strikes, a couple of rods to put up beside itself (storm.lua).
-  k.rods = entry(storm.stormy(e.surface) and pick(e, storm.rod_items()) or nil, 2)
+  k.rods = entry(storm.kit_rod(e), storm.KIT_RODS)
   -- (The best robot there is to be had by what it does, not the one already held: held ones count only as available.)
   do
     local best, best_score
@@ -436,6 +438,44 @@ local function restock_from_chests(rec, e, k)
   while #steps > 6 do table.remove(steps) end
   jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "kit", describe = "restocking my kit from my chests"})
   return true
+end
+local LEFT_AGAIN = 3600 -- ticks before a pack whose chests couldn't be gone to is looked at again
+-- Its own pack, left in chests here before a trip (crew/left_pack.lua): what of it the loadout and the kit's stock want (fetch_plan's say, and the
+-- raw materials), it takes back before it makes or gathers any new. The rest stays where it lies.
+function M.fetch_left(rec)
+  local e, left = rec.entity, rec.pack_left
+  if not (left and e and e.valid) or game.tick < (left.next or 0) or (rec.defense and rec.defense.kit_on == false) or crafts.held(rec)
+      or not crafts.free_hands(rec) or locate.aboard(rec) or ship.traveling(rec) or M.chased(rec) then return false end
+  local raw, chests = {}, {}
+  for _, l in ipairs(inventory(rec, e).leaves) do if l.have < l.want then raw[l.item] = l.want - l.have end end
+  for _, c in ipairs(left_pack.here(rec)) do
+    for item in pairs(c.items) do
+      if raw[item] or is_kit(item) or storm.is_rod(item) then chests[#chests + 1] = c break end
+    end
+  end
+  local steps, unsafe = {}, {}
+  local function add(item, count, x, y, unit)
+    local at = x .. "," .. y
+    if unsafe[at] == nil then unsafe[at] = corpse.unsafe(e, {x = x, y = y}) ~= nil end
+    if not unsafe[at] then steps[#steps + 1] = {action = "take", item = item, count = count, x = x, y = y, tag = "kit", expect_unit = unit, bundle = #steps + 1} end
+  end
+  local wants = #chests > 0 and M.fetch_plan(rec, nil, nil, chests) or {}
+  for _, w in ipairs(wants) do add(w.item, w.count, w.x, w.y, w.unit) raw[w.item] = nil end
+  for _, item in ipairs(sorted.keys(raw)) do
+    for _, st in ipairs(jobs_chests.take_from(chests, item, raw[item], "kit")) do add(item, st.count, st.x, st.y) end
+  end
+  left.fresh = next(unsafe) and #steps == 0 or nil
+  left.next = left.fresh and game.tick + LEFT_AGAIN or nil
+  if #steps == 0 then return false end
+  jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "kit", describe = "taking my gear back from the chests I left it in"})
+  return true
+end
+-- Back where it left its pack: that first, before keep-busy decides anything.
+function M.back()
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    if rec.pack_left and rec.pack_left.fresh then M.fetch_left(rec) end
+  end
 end
 -- Whether enemies are on the engineer (roaming units within CHASE_RADIUS; a quiet nest or worm doesn't count): a fetch or a restock toward the
 -- chests then leads them to the chests, so none starts. The one test the arm/kit fetch and the vehicle lane's top-ups share.
@@ -619,6 +659,9 @@ local STAGES = {
     return give_back_idle(rec, e, d)
   end,
   function(rec)
+    return M.fetch_left(rec)
+  end,
+  function(rec)
     defense.arm(rec, {surplus = true, quiet = true, unread = true})
   end,
   function(rec, e)
@@ -631,9 +674,11 @@ local STAGES = {
       local name = def.item
       local recipe = handcraft.enabled_for(e.force, name)
       -- (A roboport item is fitted by arm's grid pass; robots are made only with a roboport worn or held.)
-      if recipe and recipe.enabled and H.can_craft(e, name) and H.surplus_ok(rec, name) then
+      -- (Rods keep it alive here: made as soon as they can be, not only from what is spare, but never of what was just fetched for a job.)
+      local may = def.key == "rods" and not H.uses_fetched(rec, name) or H.surplus_ok(rec, name)
+      if recipe and recipe.enabled and H.can_craft(e, name) and may then
         -- (A few at a time: a long queue would keep the kit, and the engineer's hands, busy for minutes.)
-        local n = math.max(1, math.min(def.want - def.have, handcraft.count(e, name) - 1, 5))
+        local n = math.max(1, math.min(def.want - def.have, handcraft.count(e, name) - (def.key == "rods" and 0 or 1), 5))
         if H.craft(rec, name, n, true, "kit") > 0 then return true end
       end
     end
@@ -696,10 +741,11 @@ function M.tick(rec, e)
   rec.defense = d
   if d.kit_on == false then return end
   if swap_back(rec, e) then return end
-  -- On once there is something to defend with (a turret item held or its recipe enabled), or once the engineer was told to defend or
+  -- On once there is something to defend with (a turret item held or its recipe enabled), a rod to be had where lightning
+  -- strikes, or once the engineer was told to defend or
   -- was attacked (defense.lua turns it on); before that the early game is left alone.
   if d.kit_on == nil then
-    if not arms.available(e.force, "ammo-turret", function(n) return e.get_item_count(n) end) then return end
+    if not (arms.available(e.force, "ammo-turret", function(n) return e.get_item_count(n) end) or storm.kit_rod(e)) then return end
   end
   if not crafts.free_hands(rec) then d.busy_at = game.tick return end
   if d.kit_run or game.tick < (d.kit_next or 0) then return end
@@ -719,7 +765,7 @@ function M.line(rec)
   if not s then return nil end
   local guns = {}
   for _, g in ipairs(s.guns or {}) do guns[#guns + 1] = g.gun .. " (" .. g.role .. ", " .. g.ammo .. ")" end
-  return {guns = #guns > 0 and guns or nil, missing = s.missing, not_yet_available = s.not_yet_available}
+  return {guns = #guns > 0 and guns or nil, missing = s.missing, not_yet_available = s.not_yet_available, my_pack_left_here = left_pack.text(rec)}
 end
 
 return M

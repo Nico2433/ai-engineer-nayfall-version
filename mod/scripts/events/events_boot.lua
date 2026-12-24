@@ -25,6 +25,7 @@ local KEEP_NAMES = {
   block_build, -- (after its goals)
   require("scripts.production.outside"),
   memory,
+  require("scripts.crew.left_pack"),
   milestones,
   require("scripts.combat.kit_stock"),
   require("scripts.auto.autopilot"),
