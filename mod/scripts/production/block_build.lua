@@ -19,6 +19,7 @@ local block_plan = require("scripts.production.block_plan")
 local block_shape = require("scripts.production.block_shape")
 local block_site = require("scripts.production.block_site")
 local goals = require("scripts.production.goals")
+local can_have = require("scripts.knowledge.reach")
 local poles = require("scripts.knowledge.poles")
 local gui = require("scripts.ui.gui")
 local rates = require("scripts.production.block_rates")
@@ -70,12 +71,19 @@ end
 -- room ({item = items a second}: what the caller says the lines have, instead of the budget's answer; no tool passes it),
 -- goal_id (its goal, block_goal.lua), auto (keep-busy's: any bus near home that will do, and no question to anyone)}.
 -- Returns the block's id.
+-- The pole and chest of a block nobody named them for: the goals' (goals.cell_kit), of what can be had where `rec` stands.
+local function parts(rec, force)
+  local e = rec and rec.entity
+  return goals.cell_kit(force, true, e and e.valid and can_have.context(force, e.surface, e.position) or nil)
+end
+
 function M.start(rec, args)
+  local kit = parts(rec, rec.entity.force)
   local all = store()
   local id = all.next
   all.next = id + 1
   all.list[id] = {id = id, engineer = rec.id, goal = args.item, goal_id = args.goal_id, mark = args.x and {x = args.x, y = args.y}, rate = args.rate, room = args.room,
-    names = {pole = args.pole or "small-electric-pole", chest = args.chest or "wooden-chest", belt = args.belt},
+    names = {pole = args.pole or kit.pole, chest = args.chest or kit.chest, belt = args.belt},
     auto = args.auto, asked_belt = args.belt, force = rec.entity.force.name,
     phase = args.x and "read" or "find", started = game.tick, tries = 0}
   return id
@@ -152,8 +160,9 @@ function M.forget_missing()
       drop(id)
       if goes_on then
         local belt = b.asked_belt and prototypes.entity[b.asked_belt] and b.asked_belt or nil
+        local kit = parts(rec, game.forces[b.force])
         list[id] = {id = id, engineer = b.engineer, goal = b.goal, goal_id = b.goal_id, mark = b.mark, rate = b.rate, force = b.force,
-          names = {pole = "small-electric-pole", chest = "wooden-chest", belt = belt}, asked_belt = belt,
+          names = {pole = kit.pole, chest = kit.chest, belt = belt}, asked_belt = belt,
           phase = "blocked", started = game.tick, tries = 0}
         if goal.status ~= "BLOCKED" then
           goals.block(rec, goal, "NOT_MADE", name .. " isn't in this game any more: the mod it came from was removed or changed. Resume to plan it anew")

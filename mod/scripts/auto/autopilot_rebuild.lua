@@ -28,7 +28,7 @@ local function dry_at(surface, proto, p)
 end
 
 -- The works of a save from before they were kept: the engineer's own standing parts of what was planned. What is missing of a plan that has
--- stood whole (`whole`) is put back only where its remains (15 minutes) or its ghost lie: nobody recorded who took the rest, so it counts as
+-- stood whole (`whole`) is put back only where its remains (15 minutes), its ghost or a building of the engineer's own lie: nobody recorded who took the rest, so it counts as
 -- taken out by a player, said once. With less than half of a line, the plant or the lab left (remains count as standing) that one was taken down,
 -- or never stood: forgotten, its step's own business. (Poles on the way to them are in no plan, and a boiler row planned may never have been
 -- built: of those all that stand and are no goal's.)
@@ -42,6 +42,14 @@ local function adopt(rec)
     for name in pairs(proto.corpses or {}) do names[#names + 1] = name end
     return #names > 0 and e.surface.count_entities_filtered{name = names, position = p, radius = 0.6} > 0
       or e.surface.count_entities_filtered{ghost_name = proto.name, force = e.force, position = p, radius = 0.6} > 0
+  end
+  -- Building on a spot clears what lay there: under a building of the engineer's own, no remains say nothing.
+  local function built_over(part)
+    local _, _, blockers = ap_footprint.part_fits(e.surface, e.force, part)
+    for _, other in ipairs(blockers or {}) do
+      if (rec.built or {})[other.unit_number or 0] then return true end
+    end
+    return false
   end
   local function take(places, whole)
     local up, down, gone, last = 0, {}, 0, nil
@@ -60,7 +68,7 @@ local function adopt(rec)
         up = up + 1
         if (rec.built or {})[ent.unit_number] then parts.bind(rec.id, works, ent) end
       elseif not (ap_footprint.taken(rec, {pl[1], p, pl[2].direction}) or dry_at(e.surface, proto, p)) then
-        local out = not remains(proto, p)
+        local out = not (remains(proto, p) or built_over({pl[1], p, pl[2].direction}))
         if out then gone = gone + 1 else up = up + 1 end
         down[#down + 1] = {pl, out}
       end

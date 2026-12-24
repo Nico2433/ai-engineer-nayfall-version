@@ -277,19 +277,9 @@ function P.init(M, shared)
     local O, e = goal.outpost, rec.entity
     if not O.places then
       if goal.status ~= "ACTIVE" then return nil end
-      local s = h.state(rec)
-      local done, code, why = M.step(rec, goal, function() return C.keep_out(rec, s, h) end, C)
-      if code then
-        O.search = nil
-        goals.block(rec, goal, code, why)
-        return nil, why
-      end
-      if not done then return nil, "planning the " .. O.resource .. " outpost" end
-      h.tell(rec, string.format("Mining %s: %d %s%s%s (%.2f %s/s) onto a belt into a %s at (%d,%d), %s.", O.resource, O.n, O.drill.item, O.n == 1 and "" or "s",
-        O.rows == 2 and " in two shifted rows" or "", O.expect_s, O.product, O.kit.chest, math.floor(O.chest.x), math.floor(O.chest.y),
-        O.mode == "electric" and ("powered through " .. (O.field_poles + O.line_poles) .. " poles from the network")
-          or ("each fed " .. O.fuel .. " off a lane by an inserter, the lane's chest filled by me")))
-      goal.evaluated = nil
+      -- (The site: cells_plan, a share now and every tick until it's chosen.)
+      local done, why = C.plan_site(rec, goal, h)
+      if not done then return nil, why end
     end
     local surface = e.surface
     -- Building, and putting back what's gone (a part lost before or after COMPLETE: evaluate counts them).

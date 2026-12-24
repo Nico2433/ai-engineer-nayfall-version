@@ -12,6 +12,7 @@ use std::time::Duration;
 
 mod chain;
 mod chests;
+mod cuts;
 mod ending;
 mod shut_in;
 mod waiting;
@@ -78,9 +79,12 @@ async fn body(server: &Server) -> R<()> {
     server.lua(&flat(120, true)).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
-    let only = filter("CASE", &["chain", "inside"])?;
+    let only = filter("CASE", &["chain", "cuts", "inside"])?;
     if only.names("chain") {
         return chain(server).await;
+    }
+    if only.names("cuts") {
+        return cuts::cuts(server).await;
     }
     if only.names("inside") {
         return inside(server, &mut feed).await;
@@ -249,6 +253,7 @@ async fn body(server: &Server) -> R<()> {
     stopped(server, &mut feed).await?;
     over_build_order(server, &mut feed).await?;
     chain(server).await?;
+    cuts::cuts(server).await?;
     println!("events: {}", feed.kinds());
     println!("Tasks test passed.");
     Ok(())

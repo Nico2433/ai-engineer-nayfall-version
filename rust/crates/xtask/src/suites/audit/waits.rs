@@ -102,3 +102,85 @@ pub(super) async fn not_yet(server: &Server) -> R<()> {
     )
     .await
 }
+
+/// A cell whose maker never gets one of its ingredients (cable's copper comes by a belt that brings none): the engineer
+/// waits for the inserter between them while the maker finishes crafts, and when it has finished none in a few minutes
+/// gets the item itself, from what the base holds.
+pub(super) async fn starved_maker(server: &Server) -> R<()> {
+    const NAME: &str = "starved_maker";
+    if !super::wanted(NAME) {
+        return Ok(());
+    }
+    modl(
+        server,
+        &format!(
+            "{HEAD} {}",
+            r#"for _, x in pairs(s.find_entities_filtered{area = {{-40, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end
+        mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside() e.teleport({-8, 0})
+        storage.t_was, storage.t_built = rec.auto, rec.built
+        rec.auto, rec.built, storage.goals = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, base_done = true}, {}, {}
+        local function own(n, x, y) local m = put(n, x, y) rec.built[m.unit_number] = m return m end
+        put("small-electric-pole", 2.5, 2.5) put("electric-energy-interface", 5, 2)
+        local cable = own("assembling-machine-1", 0.5, 0.5) cable.set_recipe("copper-cable")
+        local circuit = own("assembling-machine-1", 0.5, 4.5) circuit.set_recipe("electronic-circuit")
+        s.create_entity{name = "inserter", position = {0.5, 2.5}, direction = defines.direction.north, force = f}
+        own("stone-furnace", -5, 0).get_output_inventory().insert{name = "copper-plate", count = 100}
+        storage.t_goal = {id = "g1", kind = "automate", item = "electronic-circuit", recipe = "electronic-circuit", rate = 30, surface = s.name,
+          origin = "PLAYER", status = "ACTIVE", made = 0, units = {}, samples = {}, tasks = {},
+          block = {bus = true, placed = true, cells = {{x = 0.5, y = 0.5}, {x = 0.5, y = 4.5}}, machines = {"assembling-machine-1", "assembling-machine-1"},
+            recipes = {"copper-cable", "electronic-circuit"}, outputs = {}}}
+        rcon.print('')"#
+        ),
+    )
+    .await?;
+    wait_ticks(server, 30).await?;
+    case(
+        server,
+        NAME,
+        r#"local cells, h, goal = mod('cells'), mod('autopilot_helpers').H, storage.t_goal
+        local cable = s.find_entities_filtered{name = "assembling-machine-1", position = {0.5, 0.5}, radius = 0.5}[1]
+        local circuit = s.find_entities_filtered{name = "assembling-machine-1", position = {0.5, 4.5}, radius = 0.5}[1]
+        local function ask() return cells.feed(rec, mod('autopilot_survey').survey(rec), goal, h) end
+        local function age()
+          goal.starved = {[circuit.unit_number] = {tick = game.tick - 3600, finished = circuit.products_finished}}
+          for _, x in pairs(rec.auto.waits or {}) do x.since = x.since - 4 * 3600 end
+        end
+        age()
+        local a, why = ask()
+        assert(not a and why:find("waiting for copper-cable", 1, true), "it waits for the inserter: " .. serpent.line({a, why}))
+        age()
+        cable.products_finished = 3
+        a, why = ask()
+        assert(not a and why:find("waiting for copper-cable", 1, true), "the maker has finished some: " .. serpent.line({a, why}))
+        -- (A full maker finishes nothing either, and isn't starved: what it holds is taken, one craft's worth, and no more is made.)
+        cable.get_output_inventory().insert{name = "copper-cable", count = 10}
+        age()
+        a, why = ask()
+        local put_in = 0
+        for _, st in ipairs(a and a.args.steps or {}) do if st.action == "insert" then put_in = put_in + st.count end end
+        assert(put_in == 3 and not serpent.line(a):find("copper-plate", 1, true), "a maker holding cable is taken for starved: " .. serpent.line({a, why}))
+        cable.get_output_inventory().clear()
+        age()
+        a, why = ask()
+        assert(a and serpent.line(a):find("copper-plate", 1, true), "the maker finishes nothing and nothing is fetched: " .. serpent.line({a, why}))
+        e.insert{name = "copper-plate", count = 100}
+        local brought
+        for _ = 1, 3 do
+          age()
+          a, why = ask()
+          for _, st in ipairs(a and a.args.steps or {}) do
+            if st.action == "insert" and st.item == "copper-cable" and math.abs(st.y - 4.5) < 0.1 then brought = st.count end
+          end
+          if brought then break end
+          -- (The crafting it started, done at once.)
+          local n = 0
+          for _, c in ipairs(e.crafting_queue or {}) do if c.recipe == "copper-cable" then n = n + c.count * 2 end end
+          while e.crafting_queue_size > 0 do e.cancel_crafting{index = 1, count = 1000} end
+          e.insert{name = "copper-cable", count = n}
+        end
+        assert(brought and brought > 0, "the cable never reaches the circuit machine: " .. serpent.line({a, why, e.get_item_count("copper-cable")}))
+        rec.auto, rec.built, storage.goals, storage.t_goal = storage.t_was, storage.t_built, {}, nil
+        mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()"#,
+    )
+    .await
+}

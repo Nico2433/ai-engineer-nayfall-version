@@ -1,16 +1,20 @@
 -- Building drills and their furnaces and chests (build) and putting back what was destroyed (repair).
 
+local geometry = require("scripts.core.geometry")
+local claims = require("scripts.production.claims")
 local jobs = require("scripts.job.jobs")
 local crafts = require("scripts.job.crafts")
 local handcraft = require("scripts.core.handcraft")
 local goals = require("scripts.production.goals")
 local sources = require("scripts.knowledge.sources")
+local reach = require("scripts.knowledge.reach")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
 local ap_acquire = require("scripts.auto.autopilot_acquire")
 local DRILL = ap_core.DRILL
-local CHEST = ap_core.CHEST
+-- The chest a drill drops into: one that can be had where the engineer stands (goals.cell_kit), not a wooden one where no wood is.
+local function chest_for(e) return goals.cell_kit(e.force, false, reach.context(e.force, e.surface, e.position)).chest end
 local FURNACE = ap_core.FURNACE
 local EAST = ap_core.EAST
 local NORTH = ap_core.NORTH
@@ -86,11 +90,12 @@ local function build(rec, w, goal)
   local fuel = goal.fuel or {drill = 5, furnace = 5}
   -- (goal.burn: an order's starter, the fuel jobs.starter_fuel found for the drill.)
   local burn = goal.burn or ((goal.kind == "pair" or goal.kind == "chest") and goals.fuel_item(e.surface, e.force)) or "coal"
+  local chest = goal.kind == "chest" and chest_for(e) or nil
   local list
   if goal.kind == "pair" then list = {{DRILL, 1}, {FURNACE, reuse and 0 or 1}, {burn, fuel.drill + fuel.furnace}}
   elseif goal.kind == "loop" then list = {{DRILL, 2}, {burn, 1}}
   elseif goal.kind == "ring" then list = {{DRILL, 4}, {burn, 1}}
-  else list = {{DRILL, 1}, {CHEST, 1}, {burn, fuel.drill}} end
+  else list = {{DRILL, 1}, {chest, 1}, {burn, fuel.drill}} end
   local action, waiting, busy = get_items(rec, w, list, goal.label)
   if busy then return action, waiting end
   local steps = {}
@@ -111,7 +116,7 @@ local function build(rec, w, goal)
   else
     local c = chest_spot(p)
     steps[1] = {action = "place", item = DRILL, x = p.x, y = p.y, direction = SOUTH}
-    steps[2] = {action = "place", item = CHEST, x = c.x, y = c.y, exact = true}
+    steps[2] = {action = "place", item = chest, x = c.x, y = c.y, exact = true}
     steps[3] = {action = "insert", item = burn, count = fuel.drill, x = p.x, y = p.y}
   end
   return {kind = "steps", args = {steps = steps}, describe = "building a " .. goal.label, goal = goal, spot = p}
@@ -167,13 +172,27 @@ local function repair(rec, w)
     else
       local item, spot
       if u.ore == "stone" then
-        item = CHEST
+        item = chest_for(e)
         local p = drill.drop_position
         spot = {x = math.floor(p.x) + 0.5, y = math.floor(p.y) + 0.5}
       else
         item, spot = FURNACE, jobs.feed_spot(drill, prototypes.entity[FURNACE])
       end
-      if not spot then
+      -- What the ore lines or the lab are about to put there has the ground: they moved the old furnace out for it,
+      -- so it doesn't go back and the drill comes out too.
+      local taken = false
+      if spot then
+        local box = geometry.box_around(spot, prototypes.item[item].place_result.tile_width / 2)
+        local planned = claims.planned({science_spot = s.science_spot, ore_plan = s.ore_plan, coal_line = s.coal_line,
+          skipped = s.skipped}, false, e.surface.name)
+        for _, a in ipairs(planned) do taken = taken or geometry.overlaps(box, a) end
+      end
+      if taken then
+        if can_pick(drill) then
+          return {kind = "pickup", args = {x = x, y = y}, describe = "picking up a drill whose ground the new layout needs",
+            fix = "pick:" .. drill.unit_number}
+        end
+      elseif not spot then
         s.fails[fix] = 2
       elseif e.get_item_count(item) > 0 or (not crafts.busy(rec) and handcraft.count(e, item) > 0) then
         -- A steps job waits for the crafting.

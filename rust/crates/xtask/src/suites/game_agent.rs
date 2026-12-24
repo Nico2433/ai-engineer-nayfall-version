@@ -236,6 +236,18 @@ async fn body(server: &Server) -> R<()> {
         inventory.error
     );
     println!("after e2e: {}", inventory.result["inventory"]);
+    let mined = (inventory.result["inventory"]
+        .as_array()
+        .into_iter()
+        .flatten())
+    .find(|i| i["name"] == json!("iron-ore"))
+    .and_then(|i| i["count"].as_i64());
+    check!(
+        "game-agent/inventory",
+        mined.is_some_and(|n| n >= 5),
+        "the 5 iron ore it was asked for are in its inventory: {}",
+        inventory.result["inventory"]
+    );
     println!("GAME AGENT TEST PASSED");
     Ok(())
 }

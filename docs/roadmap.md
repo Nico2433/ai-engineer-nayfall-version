@@ -175,6 +175,7 @@ All for the next version (owner). From the app's log, the conversation file and 
 ## Next, after 0.2.80
 
 0. (open, owner 2026-12-22, decided) **Retire Nauvis's fixed opening.** Keep-busy there follows a list written in the original mod (`autopilot_steps`, `autopilot_build_order`, the `"vanilla"` route, the science `LADDER`); everywhere else goals and milestones plan from the game's data. One system is to remain, the adaptive one.
+   - The plate bus of that route (`production/bus.lua`) still builds with named inserter, chest and pole, while goals choose theirs (`goals.cell_kit`): its parts are placed by force-less geometry and a tap's inserter isn't recorded, so it goes with the route instead.
    - Measure first, from an empty start with nothing researched, on several map seeds, both routes with the same mod: game minutes to the first lab, red and green science running, share of time by hand, standing still, deaths with enemies on, worst tick.
    - Where the general route is behind, fix what it lacks as a general rule, not by copying the step. Known gaps: defense, scouting, repairs, storage chests, growing the smelting columns, more power, moving hand-fed cells onto a bus.
    - First, what is set aside for a build lapses for the others once its holder hasn't asked for about 30 s or nobody else is making it: with the general route forced on Nauvis the engineer stood on it 9% of the time (0 to 0.3% on the routes shipped).

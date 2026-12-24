@@ -52,11 +52,7 @@ local function fed(surface, bus, point, dir, item)
   -- (`via`: which of the belts into the join each one was reached through.)
   local via, on = {[head.unit_number] = head}, nil
   local queue = belts.walk(head, function(e)
-    -- (Every way in, what side-loads an underground exit too.)
-    local back = e.belt_neighbours.inputs
-    if e.type == "underground-belt" and e.belt_to_ground_type == "output" and e.underground_belt_neighbour then
-      back[#back + 1] = e.underground_belt_neighbour
-    end
+    local back = belts.behind(e)
     for _, from in ipairs(back) do via[from.unit_number] = via[from.unit_number] or (e == head and from or via[e.unit_number]) end
     return back
   end, function() return true end, function(e)
@@ -230,7 +226,7 @@ function T.cancel(b, rec)
   end
   b.ghosts = nil
   -- (The building job, not the walk back to the taps.)
-  if rec.job and rec.job.block == b.id and rec.job.kind == "ghosts" then jobs.cancel(rec) end
+  jobs.drop_where(rec, function(job) return job.block == b.id and job.kind == "ghosts" end)
   if not undo then b.phase = "cancelled" return end
   if ordered(rec) then return end
   local walking = approach(b, rec, undo)

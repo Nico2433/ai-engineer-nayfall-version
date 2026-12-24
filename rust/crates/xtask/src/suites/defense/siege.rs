@@ -44,40 +44,37 @@ pub(super) async fn mixed(server: &Server) -> R<()> {
         .tool("clear", json!({"x": 60, "y": 0, "radius": 16}))
         .await?;
     println!("mixed clear: {} {}", r.result, r.error);
-    if r.ok {
-        let against = r.result["first"]["against"].to_string();
-        check!(
-            "defense/mixed",
-            against.contains("cold") && against.contains("explosive"),
-            "the plan names both families it is to beat: {against}"
-        );
-        server.lua("game.speed=5 rcon.print(1)").await?;
-        feed.until(server, "the mixed clear", 600.0, |f| {
-            f.count("job_done") > done || f.count("job_failed") > failed
-        })
-        .await?;
-        if let Some(e) = feed.of("job_failed").get(failed) {
-            return Err(format!("the mixed clear failed: {}", e["data"]));
-        }
-        let result = feed
-            .of("job_done")
-            .last()
-            .map(|e| e["data"]["result"].clone())
-            .unwrap_or_default();
-        println!("mixed clear done: {result}");
-        check!(
-            "defense/mixed",
-            result["nests_left"] == json!(0) && result["nests_destroyed"] == json!(2),
-            "both families' nests are cleared: {result}"
-        );
-    } else {
-        check!(
-            "defense/mixed",
-            r.error.contains("resists") || r.error.contains("can't"),
-            "refused, naming what can't be hurt: {}",
-            r.error
-        );
+    check!(
+        "defense/mixed",
+        r.ok,
+        "a loadout that hurts both families is found: {}",
+        r.error
+    );
+    let against = r.result["first"]["against"].to_string();
+    check!(
+        "defense/mixed",
+        against.contains("cold") && against.contains("explosive"),
+        "the plan names both families it is to beat: {against}"
+    );
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    feed.until(server, "the mixed clear", 600.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    if let Some(e) = feed.of("job_failed").get(failed) {
+        return Err(format!("the mixed clear failed: {}", e["data"]));
     }
+    let result = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
+    println!("mixed clear done: {result}");
+    check!(
+        "defense/mixed",
+        result["nests_left"] == json!(0) && result["nests_destroyed"] == json!(2),
+        "both families' nests are cleared: {result}"
+    );
     tool(&feed, "stop", json!({})).await?;
 
     // Toxic biters leave a cloud where they die (a smoke the damage of which comes from its own action): the engineer keeps out of it and

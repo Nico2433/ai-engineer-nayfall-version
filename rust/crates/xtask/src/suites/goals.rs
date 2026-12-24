@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 mod green;
+mod parts;
 mod site;
 mod stop;
 use green::green;
@@ -21,7 +22,7 @@ use site::site;
 use stop::goal_job_stops;
 
 pub async fn run() -> R<()> {
-    // Its own ports, so it can run alongside test:autopilot. `ONLY=<name>` runs one of them (goals, goals-rates, goals-fresh, goals-steamed, goals-supply, goals-green, goals-site).
+    // Its own ports, so it can run alongside test:autopilot. `ONLY=<name>` runs one of them (goals, goals-rates, goals-fresh, goals-steamed, goals-supply, goals-green, goals-site, goals-parts).
     let names = [
         "goals",
         "goals-rates",
@@ -30,6 +31,7 @@ pub async fn run() -> R<()> {
         "goals-supply",
         "goals-green",
         "goals-site",
+        "goals-parts",
     ];
     let only = select("ONLY", &names)?;
     let want = |name: &str| only.take(name);
@@ -105,6 +107,9 @@ pub async fn run() -> R<()> {
             site,
         )
         .await?;
+    }
+    if want("goals-parts") {
+        parts::run().await?;
     }
     Ok(())
 }

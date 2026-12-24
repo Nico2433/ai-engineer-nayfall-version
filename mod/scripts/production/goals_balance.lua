@@ -62,12 +62,41 @@ function P.init(shared)
       end
       return made, used
     end
+    -- Whether the plan takes more of a solid one of `cols` gives than its steps make.
+    local function cut_short(cols)
+      local left = {[goal_item] = -goal_rate}
+      for _, e in ipairs(entries()) do
+        for _, o in ipairs(e.outs or {}) do if o.kind ~= "fluid" then left[o.name] = (left[o.name] or 0) + o.amount * e.crafts end end
+        for _, i in ipairs(e.ins or {}) do if i.kind ~= "fluid" then left[i.name] = (left[i.name] or 0) - i.amount * e.crafts end end
+      end
+      for _, e in ipairs(cols) do
+        for _, o in ipairs(e.outs or {}) do
+          if o.kind ~= "fluid" and (o.name == goal_item or not ctx.raw[o.name]) and left[o.name] < -1e-6 * goal_rate then return true end
+        end
+      end
+      return false
+    end
     local made, used = totals()
+    -- A raw fluid the plan's steps also give of beside their own: only the rest is asked for, nothing when they cover it.
+    local function less_made()
+      for i = #ctx.raw_order, 1, -1 do
+        local key = ctx.raw_order[i]
+        local r = ctx.raw[key]
+        if r.fluid and made[r.item] then
+          local wanted = (used[r.item] or 0) + (r.item == goal_item and goal_rate or 0)
+          r.rate = wanted - made[r.item]
+          if r.rate <= 1e-6 * wanted then
+            ctx.raw[key] = nil
+            table.remove(ctx.raw_order, i)
+          end
+        end
+      end
+    end
     local surplus, names = {}, {}
     for f, m in pairs(made) do
       if f ~= goal_item and m - (used[f] or 0) > 1e-6 then surplus[f] = m - (used[f] or 0); names[#names + 1] = f end
     end
-    if #names == 0 then return end
+    if #names == 0 then less_made() return end
     table.sort(names)
     local function no_outlet(f)
       blockers[#blockers + 1] = {code = "NO_OUTLET", what = f, text = "No sustainable outlet for " .. f .. ": " .. util.per_s(surplus[f] or 0) ..
@@ -172,15 +201,31 @@ function P.init(shared)
     local bad = not x
     for _, v in ipairs(x or {}) do if v < -1e-6 then bad = true end end
     if bad then no_outlet(names[1]) return end
+    local change = {}
     for c, e in ipairs(cols) do
-      e.crafts = math.max(0, x[c])
+      local crafts = math.max(0, x[c])
+      change[c] = crafts - e.crafts
+      e.crafts = crafts
       local makes = rates.yield(g.recipe(e.recipe), e.item, g.bonus and g.bonus(e.recipe) or 0)
       e.rate = e.crafts * math.max(makes, 0)
+    end
+    -- The solids they take change with them, down to the ore. Not where a recipe that gives a solid the plan takes was cut down to
+    -- fit the fluid it makes beside it (Krastorio's lithium and its chlorine): that plan comes out short of the solid, as it is.
+    local grown = false
+    if not cut_short(cols) then
+      for c, e in ipairs(cols) do
+        for _, i in ipairs(math.abs(change[c]) > 1e-9 * math.max(1, e.crafts) and e.ins or {}) do
+          if i.kind ~= "fluid" then
+            grown = true
+            expand(ctx, i.name, change[c] * i.amount, {[(e.kind == "fluid" and "fluid:" or "") .. e.item] = true, [goal_item] = true}, "item")
+          end
+        end
+      end
     end
     -- What the recipes now take of fluids nothing in the plan makes: water for the refinery and the crackers, the crude oil: raws, resized.
     -- (Fulgora's water is itself made, from ice: what its recipes make follows what is taken now, and they come into the plan for it.)
     made, used = totals()
-    local rawsets, grown = {}, false
+    local rawsets = {}
     -- (What there is of a fluid the plan makes: a part of it may be raw, where its own recipe goes round to it again.)
     local function had(f) return made[f] + ((ctx.raw["fluid:" .. f] or {}).rate or 0) end
     for f, u in pairs(used) do
@@ -205,9 +250,9 @@ function P.init(shared)
       end
     end
     made, used = totals()
-    for key in pairs(rawsets) do rawsets[key] = used[ctx.raw[key].item] end -- (their recipes may take some of it too)
-    for key, u in pairs(rawsets) do ctx.raw[key].rate = u end
-    -- (Those recipes make fluids of their own, or take some that was balanced already: refused, not solved a second time.)
+    for key in pairs(rawsets) do ctx.raw[key].rate = used[ctx.raw[key].item] end -- (their recipes may take some of it too)
+    less_made()
+    -- (What was planned since makes fluids of its own, or takes some that was balanced already: refused, not solved a second time.)
     for _, f in ipairs(grown and sorted.keys(made) or {}) do
       if math.abs(had(f) - (used[f] or 0) - (f == goal_item and goal_rate or 0)) > 1e-6 * math.max(1, made[f]) then
         blockers[#blockers + 1] = {code = "UNSUPPORTED_LOOP", what = f, text = "taking up the by-products needs a fluid that is itself made here, which upsets the balance of " ..

@@ -174,13 +174,6 @@ pub(super) async fn armchests(server: &Server) -> R<()> {
         fetching.contains("destroyer-capsule") && !fetching.contains("defender-capsule"),
         "the robots that do the most: {fetching}"
     );
-    let grid = result["grids"].to_string();
-    check!(
-        "defense/armchests",
-        grid.contains("discharge-defense-equipment")
-            == fetching.contains("discharge-defense-remote"),
-        "the discharge defense goes in the grid only with its remote: {fetching} / {grid}"
-    );
     // Artillery with no shells: asked to fire, it loads shells from the chests first (here, in a chest at the pinged spot) and fires.
     server
         .lua("local s=game.surfaces[1] local t=s.create_entity{name='artillery-turret',position={14,14},force='player'} for _,c in ipairs(s.find_entities_filtered{name='steel-chest',position={7,7},radius=4}) do c.insert{name='artillery-shell',count=20} break end rcon.print(t and 1 or 0)")

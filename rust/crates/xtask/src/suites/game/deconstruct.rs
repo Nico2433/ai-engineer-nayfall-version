@@ -319,10 +319,11 @@ rcon.print(helpers.table_to_json({trees=s.count_entities_filtered{type="tree",ar
             json!({"area":{"x1":0,"y1":0,"x2":500,"y2":10}}),
         )
         .await;
+    let wide = format!("{wide:?}");
     check!(
         case,
-        wide.is_err() || wide.unwrap().to_string().contains("200"),
-        "an area over 200 tiles is refused"
+        wide.contains("wider than 200 tiles"),
+        "an area over 200 tiles is refused: {wide}"
     );
     Ok(())
 }
