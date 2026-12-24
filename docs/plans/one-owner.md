@@ -68,6 +68,13 @@ Its rules were compared one by one with the general ones (planning report). With
 - How far a loaded weapon reaches: `arms.range_with`. Rounds to kill and their margin: `threat.rounds_to_kill`, `threat.KILL_MARGIN`. A turret's ammo context: `arms.turret_ctx`. A turret that can defend: `arms.can_fire`, `arms.defenders`. Which gun is better: `arms.gun_value`. An ammo's category and a turret's ammo slot: `threat.category`, `arms.ammo_inventory`. How far enemies are read: `threat.AT_VEHICLE`, `AT_TURRET`, `AROUND`, `ARMING`; `threat.MELEE_RANGE`.
 - Stay apart: an attack under way (10 s), fortify's memory of one (`defense_expect.RECALL_TICKS`) and keep-busy's turrets where it was attacked (an hour); attackers counted round a building (40 tiles) and whether enemies are still near it (60); whether any enemy is left near a vehicle of a group (30); a shell that reads no damage counted as 6 tiles for friendly fire, and 3 as the least for grouping targets; the margin round an atomic rocket (6) and round any blast (`arms.BLAST_MARGIN`).
 
+## Who may cut the job it is at (M7, done)
+
+- One place answers, `jobs.may_break` (`job/jobs_break.lua`), for a hit, lightning, a reload, a sally, a queued step and a block; the table is in [decisions](../decisions.md#combat). Eight places asked by themselves and gave twelve different answers; `test tasks` CASE=cuts tries every kind of job against each of them and holds the twelve.
+- Ending a job: `jobs.drop_where` finds it wherever it waits; `drop_task` and `drop_goal` are that. `goals_lifecycle` ends a stopped goal's step through it.
+- `check` (`check/breaks.rs`) refuses a job asked for its kind or tag by name anywhere else (what stood is in `breaks.txt`, which only shrinks) and a tick kept by a job that `jobs.resume` doesn't know.
+- Stay apart: whether an order is worth a refuelling trip (`autopilot_decide`: what it waits on, how much fuel is left), and `crafts.free_hands`, whether it is idle.
+
 ## B. Blocks on the bus
 
 - The block's kit: chosen like every goal's, not `small-electric-pole` and `wooden-chest` by name (`production/block_build.lua`; with C2).
@@ -76,10 +83,9 @@ Its rules were compared one by one with the general ones (planning report). With
 
 1. **Finding a place.** About 19 searches share `can_build`, the claims and little else. One stepped core (candidates in order, ground, claims, score, a bounded cost per tick); blocks first, then outposts, columns, farms, the rest as each is touched. Each search keeps its own candidates and score: those are different questions.
 2. **What a layout is made of.** Inserter, long inserter, chest, pole and belt for a goal from one kit that picks the best the force has. Seven files hold a default name today.
-3. **Work in the background.** `index`, `group_judge`, `block_build` and `base_supply` each keep their own limit a tick and may fall on the same one. Measure the sum first, then give them a share of `core/budget.lua`, which only the searches take from today.
-4. **The fixed opening of Nauvis** goes ([decisions](../decisions.md)); its lists, clocks and coal-only sums go with it. Two gaps first: building on while pollution nears a nest, and the slow stretch between minutes 145 and 215.
-5. The rest of the roadmap's "Central systems, what is left": spare power, another player's things, mining like a player.
-6. **Planning, spread over ticks** (with the roadmap's "Planning a goal late in a big pack"). Which recipe for an item: `plan` scores one step (`plan.recipe_for`), goals search and compare (`goals_rank`). `plan` now reads the standing goals' choice and says when there is none; the rest is `goals.resolve` spread over ticks, which `plan`, `goal add` and keep-busy all wait on. A search inside one tool call is out: it held the game 0.7 s on the owner's world.
+3. **The fixed opening of Nauvis** goes ([decisions](../decisions.md)); its lists, clocks and coal-only sums go with it. Two gaps first: building on while pollution nears a nest, and the slow stretch between minutes 145 and 215.
+4. The rest of the roadmap's "Central systems, what is left": spare power, another player's things, mining like a player.
+5. **Planning, spread over ticks** (with the roadmap's "Planning a goal late in a big pack"). Which recipe for an item: `plan` scores one step (`plan.recipe_for`), goals search and compare (`goals_rank`). `plan` now reads the standing goals' choice and says when there is none; the rest is `goals.resolve` spread over ticks, which `plan`, `goal add` and keep-busy all wait on. A search inside one tool call is out: it held the game 0.7 s on the owner's world.
 
 ## Corrections to what was said here
 

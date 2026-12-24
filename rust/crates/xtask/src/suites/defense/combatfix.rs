@@ -251,13 +251,11 @@ pub(super) async fn combatfix(server: &Server) -> R<()> {
 
     // 3. The fetch is sized to the job: six nests and four worms of a late evolution, a pack of everything in the chests.
     server
-        .lua(&format!(
-            "local s=game.surfaces[1] game.forces.enemy.set_evolution_factor(0.9, s) \
-             for i=0,5 do s.create_entity{{name='biter-spawner',position={{60+i*6,0}},force='enemy'}} end \
-             for i=0,3 do s.create_entity{{name='behemoth-worm-turret',position={{62+i*9,14}},force='enemy'}} end \
-             local c=s.find_entities_filtered{{position={{20.5,40.5}},radius=0.4,name='steel-chest'}}[1] \
-             c.insert{{name='piercing-rounds-magazine',count=2000}} c.insert{{name='firearm-magazine',count=2000}} c.insert{{name='repair-pack',count=60}} c.insert{{name='grenade',count=100}} c.insert{{name='submachine-gun',count=1}} rcon.print(1)"
-        ))
+        .lua("local s=game.surfaces[1] game.forces.enemy.set_evolution_factor(0.9, s) \
+             for i=0,5 do s.create_entity{name='biter-spawner',position={60+i*6,0},force='enemy'} end \
+             for i=0,3 do s.create_entity{name='behemoth-worm-turret',position={62+i*9,14},force='enemy'} end \
+             local c=s.find_entities_filtered{position={20.5,40.5},radius=0.4,name='steel-chest'}[1] \
+             c.insert{name='piercing-rounds-magazine',count=2000} c.insert{name='firearm-magazine',count=2000} c.insert{name='repair-pack',count=60} c.insert{name='grenade',count=100} c.insert{name='submachine-gun',count=1} rcon.print(1)")
         .await?;
     ping_at(server, 20.6, 40.9).await?;
     let sized = modj(server, "local r=storage.engineers[0] local K=mod('kit') local at={x=80,y=0} local sz=mod('defense').job_sizer(r, at) local base=K.fetch_plan(r, {turrets=12,turret_ammo=10}) local big=K.fetch_plan(r, {turrets=12,turret_ammo=10,sizer=sz}) local function by(w) local o={} for _,x in ipairs(w) do o[x.item]=(o[x.item] or 0)+x.count end return o end rcon.print(helpers.table_to_json({base=by(base), sized=by(big), why=big.sized or {}, health=sz and sz.health, units=sz and sz.units}))").await?;

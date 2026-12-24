@@ -304,8 +304,17 @@ function M.halt(rec)
   if v and v.valid and v.get_driver() == e then route.stop(v) end
 end
 
+-- Whether work nobody asked for this moment may take it out of the vehicle it sits in: never when it was told to get in and stay
+-- (`rec.stay_in`, vehicle.lua), nor while somebody rides with it or the vehicle moves (they took it along).
+function M.may_get_out(rec)
+  local v = rec.entity.vehicle
+  if not v then return true end
+  return rec.stay_in ~= v and v.speed == 0 and not route.companion(v, rec.entity)
+end
+
 -- Gets the engineer out of the vehicle it is in, if any (a walking job starts on foot).
 function M.leave_vehicle(rec)
+  rec.stay_in = nil
   local e = rec.entity
   local v = e and e.valid and e.vehicle
   if v and v.valid then

@@ -296,7 +296,7 @@ local function swap_back(rec, e)
   end
   -- (Taken back from the chests each was put into, as recorded; a save from before records only the totals: the first build chest.)
   for _, from in ipairs(swapped.from or {}) do
-    steps[#steps + 1] = {action = "take", item = from.item, count = from.count, x = from.x, y = from.y, tag = "swap"}
+    steps[#steps + 1] = {action = "take", item = from.item, count = from.count, x = from.x, y = from.y, tag = "swap", owes = from}
   end
   if not swapped.from then
     local items = sorted.keys(swapped.items)
@@ -307,6 +307,7 @@ local function swap_back(rec, e)
   if #steps == 0 then return false end
   table.sort(steps, function(a, b) if a.action ~= b.action then return a.action == "insert" end return a.item < b.item end)
   jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "kit", describe = "putting the kit away and taking the building items back"})
+  rec.job.owed = {swapped = swapped}
   return true
 end
 -- The raw materials an emergency craft needs: the leaves (items nothing in hand can make) of the recipes of the turret, its

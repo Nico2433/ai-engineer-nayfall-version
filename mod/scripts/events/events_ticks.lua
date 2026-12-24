@@ -85,6 +85,8 @@ script.on_event(defines.events.on_tick, function(event)
   travel_ride.sweep()
   base_supply.tick()
   block_build.tick()
+  -- (Not on the decision's tick: it takes its own share, and two never fall with the survey's cost.)
+  if not M.due(event.tick, M.SLOTS[1]) then autopilot.step_searches() end
   index.tick()
   group_judge.tick()
   defense.kit.step_all()

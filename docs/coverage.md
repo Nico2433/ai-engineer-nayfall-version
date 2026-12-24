@@ -208,6 +208,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Replaces a destroyed car when supplied and keeps its name | `memory order` with `replace` | `auto/replace.lua` | `memory/replace-missing`, `memory/replace` | tested |
 | Tops up low labs for current research or hand-fed burners, even with autopilot off | `memory order` with `keep` | `auto/autopilot_keep.lua` | No standing-order delivery case found | not proven |
 | Runs queued work in order and pauses on failure | `queue` | `job/tasks.lua` | `tasks/order`, `tasks/failure-pauses` | tested |
+| Keeps, repeats or drops the job it is at when something else needs it, and goes on where it was | none (automatic) | `job/jobs_break.lua` | `tasks/cuts`: every kind of job against each reason | tested |
 | Reports which step failed and how far it got | `steps` | `job/kind_steps.lua` | `game/steps`: second placement fails | tested |
 | Pauses queued work and holds automatic crafts while dead | `/ai stop` | `net/bridge_chat.lua` | `game/stop-dead`, chat and tool | tested |
 | Sends the app a note after a delay | `remind_me` | `tool/tools_action.lua` | `game/reminder`: note arrives | tested |
@@ -247,6 +248,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Requests read-only Codex with shell and web search off | Codex | `cli/backends.rs` | `cli` → `codex_is_started` | tested |
 | Configures OpenCode to deny tools by default and allow the game's | OpenCode | `cli/backends.rs` | `cli` → `opencode_gets_a_static_config` | tested |
 | Installs a signed download beside the old app | Update | `updater_appimage.rs` | Unit cases `a_signed_appimage_is_saved`, `a_signed_windows_exe_is_saved`, simulated downloads | tested |
+| Tells a copy run from a folder to download the single file | Settings; `update` | `updating.rs` | Unit cases `a_folder_install_is_offered_no_button_only_why`, `a_folder_install_is_told_to_download_the_single_file_by_every_update_command` | tested |
 | Updates from the published 0.2.79 app to 0.2.80 | Update and restart | `updater_appimage.rs` | [Roadmap](roadmap.md#app): needs the published release | not proven |
 | Leaves the in-game chat window closed when given a message | `/ai` | `net/bridge_chat.lua` | `game/ai-command`: simulated player, not a reply test | tested |
 | Colors the engineer's body, labels and chat | `/ai color` | `crew/roster.lua` | `roster/color`, `roster/chat-color` | tested |

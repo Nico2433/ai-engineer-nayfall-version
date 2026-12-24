@@ -620,6 +620,9 @@ pub fn mod_rules() -> R<()> {
         by_line.push((shown, lines));
     }
     bad.extend(kinds::problems(&by_line));
+    let list = crate::disk::text(&repo.join(breaks::LIST))
+        .map_err(|e| format!("{}: {e}", breaks::LIST))?;
+    bad.extend(breaks::problems(&by_line, &list));
     // (The research queue has two writers: what the engineer queues by itself, and what a player or the AI asks for.)
     for f in &mod_lua_files {
         let shown = f.strip_prefix(&repo).unwrap_or(f).display().to_string();
@@ -750,15 +753,19 @@ pub fn all() -> R<()> {
         "cargo fmt --all -- --check",
         cargo(&["fmt", "--all", "--", "--check"]),
     )?;
+    // (Clippy type-checks every target as `cargo check` would, and lints on top.)
     run_step(
-        "cargo check --workspace --all-targets --locked",
+        "cargo clippy --workspace --all-targets --locked -- -D warnings",
         cargo(&[
-            "check",
+            "clippy",
             "-j",
             "2",
             "--workspace",
             "--all-targets",
             "--locked",
+            "--",
+            "-D",
+            "warnings",
         ]),
     )?;
     run_step(
@@ -780,6 +787,7 @@ pub fn all() -> R<()> {
     Ok(())
 }
 
+mod breaks;
 mod kinds;
 #[cfg(test)]
 mod tests;

@@ -43,6 +43,7 @@ require("scripts.job.jobs_ghost_rules")
 require("scripts.job.jobs_chests")
 require("scripts.job.jobs_group")
 require("scripts.job.jobs_making")
+require("scripts.job.jobs_break")
 
 -- The kinds, registered explicitly in the order they always had.
 kinds.walk = require("scripts.job.kind_walk").kind_walk
@@ -86,7 +87,10 @@ end
 function M.over(rec, tag, job, place)
   local under = rec.job
   M.log(rec, tag, under or job)
-  if under then M.stop_moving(under) end
+  if under then
+    M.stop_moving(under)
+    under.waits_from = game.tick
+  end
   job[place or "aside"] = under
   engineer.halt(rec)
   rec.job = job
@@ -110,6 +114,7 @@ end
 
 -- The order it is at is held while a refuelling trip for it runs, and taken back at the trip's end (returned, when there still is one).
 function M.hold_order(rec)
+  rec.job.waits_from = game.tick
   rec.job, rec.held_order = nil, rec.job
 end
 function M.take_back(rec)
@@ -150,6 +155,30 @@ function M.asked(rec)
   return (chain.find(rec, function(job) return not (job.auto or job.quiet or job.block or OWN[job.defense] or job.then_job) end))
 end
 
+-- Things it is to see to when idle, by the name of their list in `rec.defense`: added to what is on it.
+function M.owe(rec, name, what)
+  rec.defense = rec.defense or {}
+  local on = rec.defense[name]
+  if not on then rec.defense[name] = what return end
+  if on.from and what.from then
+    for _, x in ipairs(what.from) do on.from[#on.from + 1] = x end
+    return
+  end
+  for k, v in pairs(what) do if on[k] == nil then on[k] = v end end
+end
+
+-- A cut isn't a try: what a job took off such a list when it began (`job.owed`, by the list's name) is on it again, but for what its steps
+-- have done (`step.owes`: the entry of `from` a step is for).
+local function give_back(rec, job)
+  for name, what in pairs(job.owed or {}) do
+    if what.from then
+      what.from = {}
+      for i = job.current and job.index or job.index + 1, #job.steps do what.from[#what.from + 1] = job.steps[i].owes end
+    end
+    if not what.from or what.from[1] then M.owe(rec, name, what) end
+  end
+end
+
 -- The one way everything the engineer is at ends (the job, what waits under or behind it, the held order unless `keep_held`): what each set
 -- on the world goes back, and a queued task goes back to the front of its queue, the queue paused when `stopped`.
 local function end_all(rec, stopped, keep_held)
@@ -157,6 +186,7 @@ local function end_all(rec, stopped, keep_held)
   if held then rec.held_order = nil end
   for _, job in ipairs(chain.jobs(rec)) do
     M.release(job)
+    if not stopped then give_back(rec, job) end
     -- (A hung block's job that didn't run to its end: the block reads it, and doesn't count the try.)
     if job.block then rec.last_end = {tick = game.tick, kind = job.kind, ok = false, block = job.block, cut = true} end
     if job.task and M.on_task_interrupted then M.on_task_interrupted(rec, job, stopped) end
@@ -188,7 +218,8 @@ function M.start(rec, kind, args, whose, waiting)
   end_all(rec, false, auto ~= nil)
   engineer.halt(rec)
   job.then_job = waiting
-  job.kind, job.block = kind, block
+  if waiting then waiting.waits_from = game.tick end
+  job.kind, job.block, job.begun = kind, block, game.tick
   if auto then
     job.auto = auto
     job.describe = "build order: " .. job.describe
@@ -201,11 +232,12 @@ end
 -- A job asked for while `defense arm` is still fetching the loadout (a job of its own, from the chests) doesn't replace it: it waits and
 -- goes on once armed (defense_fortify's finish resumes `then_job`, as `clear` does). Anything else starts at once, as `start`.
 function M.start_after(rec, kind, args)
-  local arming = rec.job
-  if not (arming and arming.defense == "arm" and not arming.then_job) then return M.start(rec, kind, args) end
+  -- (Wherever the arming waits: under an evade too.)
+  local arming = chain.find(rec, function(job) return job.defense == "arm" and not job.then_job end)
+  if not arming then return M.start(rec, kind, args) end
   local ok, job = pcall(kinds[kind].start, rec, args)
   if not ok then error(job, 0) end
-  job.kind = kind
+  job.kind, job.waits_from = kind, game.tick
   arming.then_job = job
   return {started = job.describe, after = arming.describe, note = "Armed first (" .. arming.describe .. " is still running): " ..
     job.describe .. " begins once it's done. Don't repeat the order."}
@@ -240,24 +272,42 @@ function M.stop(rec)
   return had
 end
 
--- Queued task `id` was cancelled: the order that carries it is taken out from wherever it waits, and nothing else (an evade over it goes on,
--- with nothing to go back to).
-function M.drop_task(rec, id)
-  if rec.starter and rec.starter.task == id then rec.starter = nil end
+-- The first job `fn` says yes to is dropped from wherever it waits, and nothing else: an evade over it goes on, with nothing to go back to.
+-- Returns it.
+function M.drop_where(rec, fn)
   local function take_out(job, holder, key)
-    if key == "then_job" then -- (what is done first is done for it)
+    if key == "then_job" then
       holder.then_job = nil
-      return take_out(chain.find(rec, function(j) return j == holder end))
+      -- (A clear's arming is for the clear; the one before a follow or a come was asked for by itself.)
+      return job.kind == "clear" and take_out(chain.find(rec, function(j) return j == holder end))
     end
+    if key == "job" then return M.cancel(rec) end
     M.release(job)
     holder[key] = nil
     local trip = key == "held_order" and rec.job
-    if key == "job" or (trip and trip.auto and trip.auto.held_order) then M.cancel(rec) end
+    if trip and trip.auto and trip.auto.held_order then M.cancel(rec) end
   end
-  local job, holder, key = chain.find(rec, function(j) return j.task == id end)
-  if not job then return end
-  job.task = nil
-  take_out(job, holder, key)
+  local job, holder, key = chain.find(rec, fn)
+  if job then take_out(job, holder, key) end
+  return job
+end
+
+-- Queued task `id` was cancelled: the order that carries it goes.
+function M.drop_task(rec, id)
+  if rec.starter and rec.starter.task == id then rec.starter = nil end
+  M.drop_where(rec, function(job)
+    if job.task ~= id then return false end
+    job.task = nil
+    return true
+  end)
+end
+
+-- Goal `id` was cancelled, paused or changed: its own job goes, and (`steps`) one keep-busy does to get it going.
+function M.drop_goal(rec, id, steps)
+  return M.drop_where(rec, function(job)
+    local auto = job.auto
+    return auto ~= nil and (auto.goal_id == id or (steps == true and auto.for_goal == id))
+  end)
 end
 
 -- Whether something the engineer is at carries queued task `id`.
@@ -279,21 +329,40 @@ function M.fail_waiting(rec, job, reason)
   else util.emit(rec.id, "job_failed", {job = job.describe or "the job that waited", reason = reason}) end
 end
 
--- Picks up a job that was set aside (an order, for autopilot's refueling trip): its walks start over from
--- where the engineer is now, and the trip doesn't count as a machine or step stalling.
+-- The clocks of a job: the fields of it, and of its steps, that hold a tick something is counted from. A cut isn't a try, so none of them
+-- counts the time a job waited: "again", what is being waited for is waited for anew (the field is set when it is next looked at); "now", the
+-- same for one that must be there; "on", the whole of it has a limit, and the time away is not in it; "left", it holds whatever the job did
+-- meanwhile (how old a look is, since when somebody is gone). `check` asks that every tick a job keeps is named here.
+local CLOCKS = {
+  since = "again", scan_from = "again", scan_since = "again", stalled_since = "again", waiting_since = "again", wait_from = "again",
+  blocked_since = "again", hatch = "again",
+  progress_at = "now", watched_since = "now", making_since = "now", mining_since = "now", aside_since = "now", going_since = "now",
+  last_shot = "now",
+  started = "on", began = "on", collect_since = "on", round_at = "on",
+  tick = "left", checked = "left", best_tick = "left", released = "left", away = "left", robots_since = "left", created = "left",
+}
+-- (A fight's are all of the second kind: the time a group, a siege or a look round may take.)
+local FIGHT_CLOCKS = {progress = true, fell_at = true, guard_since = true, quiet_since = true, home_since = true, clearing = true, linger = true,
+  reload_since = true}
+-- (Jobs of their own, and whose it is.)
+local NOT_ITS = {aside = true, aside_upkeep = true, then_job = true, auto = true}
+
+-- Picks up a job that was set aside: its walks start over from where the engineer is now, and its clocks don't count the time it waited.
 function M.resume(rec, job)
-  local seen = {}
+  local seen, fight = {}, job.kind == "clear"
+  local away = game.tick - (job.waits_from or game.tick)
+  job.waits_from = nil
   local function reset(t)
     if seen[t] then return end
     seen[t] = true
     t.walk = nil
-    -- (Waits on the base being looked through start again too: the trip took the engineer elsewhere.)
-    t.scan_from = nil
-    if t.item and t.target and t.since then t.since = nil end
-    if t.progress_at then t.progress_at = game.tick end
-    if t.watched_since then t.watched_since = game.tick end
-    for _, v in pairs(t) do
-      if type(v) == "table" then reset(v) end
+    for k, v in pairs(t) do
+      local how = CLOCKS[k]
+      if type(v) == "table" then
+        if not NOT_ITS[k] then reset(v) end
+      elseif type(v) ~= "number" or how == "left" then -- (no tick, or none a cut changes)
+      elseif how == "on" or fight and (how or FIGHT_CLOCKS[k]) then t[k] = v + away
+      elseif how then t[k] = how == "now" and game.tick or nil end
     end
   end
   reset(job)

@@ -5,6 +5,7 @@ local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local goal_parts = require("scripts.production.parts")
 local mined_out = require("scripts.production.mined_out")
+local kits = require("scripts.production.goal_kit")
 
 local P = {}
 
@@ -166,7 +167,7 @@ function P.init(M, shared)
     -- What's true now.
     local at = "(" .. math.floor(O.chest.x) .. "," .. math.floor(O.chest.y) .. ")"
     local op, problem
-    local full_text = "OUTPUT_FULL: the " .. O.kit.chest .. " at " .. at .. " can't take any more " .. O.product .. "; empty it for the drills to go on"
+    local full_text = "OUTPUT_FULL: the " .. kits.of(O).chest .. " at " .. at .. " can't take any more " .. O.product .. "; empty it for the drills to go on"
     if #foreign > 0 then
       local f = foreign[1]
       op = "PART_REPLACED"
@@ -214,7 +215,7 @@ function P.init(M, shared)
       local asked = O.rate_s and string.format("asked %.2f/s", O.rate_s) or O.drills_asked and ("asked " .. O.drills_asked .. " drills") or "the whole of what one belt takes"
       goals.finish(rec, goal, "COMPLETE", string.format("%s outpost running: %d %s%s%s (%s) onto a belt into a %s at (%d,%d), measured %.2f %s/s into the chest " ..
         "over a game minute (the drills mine up to %.2f/s; %s); the rest of the patch (%d tiles) is free",
-        O.resource, O.n, O.drill.item, O.n == 1 and "" or "s", O.rows == 2 and " in two shifted rows" or "", how, O.kit.chest, math.floor(at_.x), math.floor(at_.y),
+        O.resource, O.n, O.drill.item, O.n == 1 and "" or "s", O.rows == 2 and " in two shifted rows" or "", how, kits.of(O).chest, math.floor(at_.x), math.floor(at_.y),
         rate, O.product, O.expect_s, asked, math.max(0, (O.patch_tiles or 0) - (O.tiles_used or 0))))
     end
   end
@@ -277,31 +278,21 @@ function P.init(M, shared)
     local O, e = goal.outpost, rec.entity
     if not O.places then
       if goal.status ~= "ACTIVE" then return nil end
-      local s = h.state(rec)
-      local done, code, why = M.step(rec, goal, function() return C.keep_out(rec, s, h) end, C)
-      if code then
-        O.search = nil
-        goals.block(rec, goal, code, why)
-        return nil, why
-      end
-      if not done then return nil, "planning the " .. O.resource .. " outpost" end
-      h.tell(rec, string.format("Mining %s: %d %s%s%s (%.2f %s/s) onto a belt into a %s at (%d,%d), %s.", O.resource, O.n, O.drill.item, O.n == 1 and "" or "s",
-        O.rows == 2 and " in two shifted rows" or "", O.expect_s, O.product, O.kit.chest, math.floor(O.chest.x), math.floor(O.chest.y),
-        O.mode == "electric" and ("powered through " .. (O.field_poles + O.line_poles) .. " poles from the network")
-          or ("each fed " .. O.fuel .. " off a lane by an inserter, the lane's chest filled by me")))
-      goal.evaluated = nil
+      -- (The site: cells_plan, a share now and every tick until it's chosen.)
+      local done, why = C.plan_site(rec, goal, h)
+      if not done then return nil, why end
     end
     local surface = e.surface
     -- Building, and putting back what's gone (a part lost before or after COMPLETE: evaluate counts them).
     local building = (goal.status == "ACTIVE" and not O.placed) or ((O.missing or 0) > 0 and (O.foreign or 0) == 0)
     if building then
       local extra
-      local ins = prototypes.entity[O.kit.inserter]
+      local ins = prototypes.entity[kits.of(O).inserter]
       local f = ins and ins.burner_prototype and goals.fuel_item(surface, e.force)
       if f and prototypes.item[f] then
         local missing = 0
         for _, pl in ipairs(O.places) do
-          if pl[1] == O.kit.inserter and not goal_parts.removed_at(goal, pl[2].position)
+          if pl[1] == kits.of(O).inserter and not goal_parts.removed_at(goal, pl[2].position)
               and not util.standing(surface, e.force, entity_of(pl[1]), pl[2].position) then missing = missing + 1 end
         end
         if missing > 0 then extra = {{f, missing * util.PRIME_FUEL}} end
@@ -346,7 +337,7 @@ function P.init(M, shared)
     local O = goal.outpost
     if not O.places then return "an outpost on " .. O.resource .. " (being planned)" end
     return "mined by its own " .. (O.drills_built or 0) .. " of " .. O.n .. " " .. O.drill.item .. "s (" .. string.format("%.2f", O.expect_s) .. " " ..
-      O.product .. "/s) onto a belt into a " .. O.kit.chest .. " at " .. serpent.line(util.pos(O.chest)) .. "; " ..
+      O.product .. "/s) onto a belt into a " .. kits.of(O).chest .. " at " .. serpent.line(util.pos(O.chest)) .. "; " ..
       (O.mode == "electric" and ("powered: " .. (O.field_poles + O.line_poles) .. " poles") or ("burner drills fed " .. O.fuel .. " off a lane, the lane's chest filled by the engineer")) ..
       (O.rows == 2 and "; two shifted rows" or "") ..
       (O.operating and O.operating ~= "RUNNING" and ("; operating now: " .. O.operating) or "") .. (O.counting and ("; " .. O.counting) or "")

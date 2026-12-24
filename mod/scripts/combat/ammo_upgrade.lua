@@ -8,6 +8,8 @@ local gather = require("scripts.job.craft_gather")
 local arms = require("scripts.combat.arms")
 local threat = require("scripts.combat.threat")
 local enemies_near = require("scripts.core.enemies")
+local locate = require("scripts.core.where")
+local gui = require("scripts.ui.gui")
 local gunproto = require("scripts.core.gun_proto")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_reaction = require("scripts.combat.defense_reaction")
@@ -104,16 +106,25 @@ local function outranked(e, kind, keep)
   end
   return false
 end
--- The enemy at a turret that the rounds it holds can't hurt (under half a point a shot), and the turret's kind; nil: none.
+-- The enemy at the turrets that the rounds they hold can't hurt (under half a point a shot), and the turrets' kind; nil: none. One
+-- search over each kind's turrets, and each sort of enemy judged once, however many stand there.
 local function hopeless(e, kinds)
   for _, kind in ipairs(kinds) do
     local info, ap = threat.ammo(kind.loaded), gunproto.attack(kind.turret.prototype)
     local stats = threat.shot_stats(e.force, ap, kind.loaded)
+    local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
     for _, t in ipairs(kind.list) do
-      for _, foe in ipairs(enemies_near.near(e.surface, e.force, t.position, 35, enemies_near.ROAMING_TYPES)) do
+      local p = t.position
+      left, top, right, bottom = math.min(left, p.x), math.min(top, p.y), math.max(right, p.x), math.max(bottom, p.y)
+    end
+    local judged = {}
+    for _, foe in ipairs(e.surface.find_entities_filtered{area = {{left - 35, top - 35}, {right + 35, bottom + 35}}, type = enemies_near.ROAMING_TYPES}) do
+      local name = foe.name
+      if not judged[name] and enemies_near.hostile(e.force, foe) then
+        judged[name] = true
         local resist = threat.resistances(foe.prototype)
         if threat.per_shot(info, resist, stats.mult) + threat.over_time(info, resist, stats.mult) / math.max(stats.rate, 1) < 0.5 then
-          return foe.name, kind
+          return name, kind
         end
       end
     end
@@ -164,8 +175,6 @@ local function from_base(rec, ctx, than, count)
   end)
   return name and found[name], name
 end
--- `M.waits(rec)`: why better ammo waits (something else needs the engineer; second: only that there is other work), and `M.tell(rec, text)`: a line to its owner. Both are
--- set from auto/autopilot_upkeep.lua, which knows what else there is to do.
 -- Called by the turret upkeep when no turret is low: a better ammo held is put into the turrets that hold a weaker one (the old one
 -- comes back into the pack), else one is fetched and crafted for those holding the weakest (the next look puts it in). Never with
 -- enemies near the engineer or a turret it would go to.
@@ -186,7 +195,12 @@ function M.upgrade(rec, e, all)
   -- (An attack the loaded rounds can't win comes first, whatever else there is to do and whoever is near.)
   local foe, at = hopeless(e, kinds)
   local why, only_work
-  if not foe and M.waits then why, only_work = M.waits(rec) end
+  -- (What else needs the engineer: keep-busy's reading of the base (rec.auto.ammo_waits), and its own other work.)
+  if not foe then
+    local auto = rec.auto
+    why, only_work = auto and auto.ammo_waits, false
+    if not why and (storage.keep_busy or {})[rec.id] and not (auto and auto.idle) then why, only_work = "there is other work", true end
+  end
   -- (Other work doesn't hold back taking rounds that exist, nor making them when the turrets will need them: looked at below.)
   if not foe and (defense_reaction.any_hostile(e, 45) or (why and not only_work)) then d.better_at = nil return end
   local enemies = threat.enemies(e.surface, e.force, e.position, threat.AT_TURRET)
@@ -265,7 +279,9 @@ function M.upgrade(rec, e, all)
     if not needed then return end
   end
   d.next_better = game.tick + MADE
-  if foe and M.tell then M.tell(rec, "The " .. at.loaded .. " in the turrets can't hurt a " .. foe .. ": " .. name .. " comes first.") end
+  if foe and locate.owner_player(rec) then
+    gui.log(rec.id, rec.name or "Engineer", "The " .. at.loaded .. " in the turrets can't hurt a " .. foe .. ": " .. name .. " comes first.", true)
+  end
   if #walk > 0 then
     d.next_better = game.tick + LOOK
     if smelting > 0 then d.smelting_till = game.tick + smelting end

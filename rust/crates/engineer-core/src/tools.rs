@@ -290,10 +290,8 @@ impl Catalog {
                     return Some(format!("{key} must be an object"));
                 }
             }
-            "boolean" => {
-                if !value.is_boolean() {
-                    return Some(format!("{key} must be true or false"));
-                }
+            "boolean" if !value.is_boolean() => {
+                return Some(format!("{key} must be true or false"));
             }
             kind @ ("number" | "integer") => {
                 let Some(n) = value.as_f64().filter(|f| f.is_finite()) else {

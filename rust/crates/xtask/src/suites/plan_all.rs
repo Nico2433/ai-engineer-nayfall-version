@@ -1,0 +1,157 @@
+//! Every item and fluid some recipe of the loaded mods makes is planned once, as a goal for it would be: a plan or a reason why not, never an
+//! error, and it asks for no more of a raw than its own steps use, nor less. Space Age on each of its planets; with `FACTORIO_MODS=<mods folder>` that folder's mods instead (one command to try a pack), on
+//! Nauvis or `PLANET=<name>`. With nothing researched and with everything.
+use crate::harness::with_server;
+use crate::server::{Server, StartOptions};
+use crate::suites::ports;
+use crate::{R, check};
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+/// Plans asked for in one command: they share a graph, and a big pack's take tenths of a second each.
+const BATCH: usize = 5;
+
+pub async fn run() -> R<()> {
+    let mut o = StartOptions::port(ports::PLAN_ALL);
+    if let Some(mods) = std::env::var_os("FACTORIO_MODS").map(PathBuf::from) {
+        o.mods_from = Some(mods);
+        o.ready_timeout = Some(Duration::from_secs(600));
+    } else {
+        o.space_age = true;
+    }
+    with_server("plan-all", o, body).await
+}
+
+const ITEMS: &str = "local items, seen = {}, {} plan_all_items = items \
+    for _, r in pairs(prototypes.recipe) do if not r.hidden then for _, p in ipairs(r.products) do \
+      if not seen[p.name] then seen[p.name] = true items[#items + 1] = p.name end end end end table.sort(items) ";
+
+/// `off(p)`: what plan `p` asks of a raw that its steps don't take, or lacks, a minute; nil for a plan refused over its by-products (it isn't
+/// sized). `spare`: the raws one of its steps also gives beside its own item, which nothing counts on (a fluid's by-products are balanced).
+/// `cut`: the solids it is short of because the step that makes them was cut down to fit the fluid it makes beside (see goals_balance): known, named
+/// and not a failure.
+const OFF: &str = "local function off(p) \
+    for _, b in ipairs(p.blockers) do if b.code == 'NO_OUTLET' or b.code == 'UNSUPPORTED_LOOP' then return nil end end \
+    local made, used, out, spare, beside, cut = {}, {}, {}, {}, {}, {} \
+    used[(prototypes.item[p.item] and 'item ' or 'fluid ') .. p.item] = p.rate \
+    for _, e in ipairs(p.recipes) do \
+      if e.fluid_out or e.kind == 'fluid' then for _, x in ipairs(e.outs) do beside[x.kind .. ' ' .. x.name] = true end end \
+      for _, x in ipairs(e.outs) do if x.amount < 0.001 then return nil end local k = x.kind .. ' ' .. x.name made[k] = (made[k] or 0) + x.amount * e.crafts end \
+      for _, x in ipairs(e.ins) do local k = x.kind .. ' ' .. x.name used[k] = (used[k] or 0) + x.amount * e.crafts end end \
+    local raw = {} for _, x in ipairs(p.raw) do raw[(x.fluid and 'fluid ' or 'item ') .. x.item] = true end \
+    for k, u in pairs(used) do local m = made[k] or 0 \
+      if p.recipe and not raw[k] and u - m > 1e-6 * math.max(1, u) then \
+        if beside[k] and k:find('^item') then cut[#cut + 1] = k:sub(6) else out[#out + 1] = string.format('%s used %.4g, made %.4g', k, u, m) end end end \
+    for _, x in ipairs(p.raw) do local k = (x.fluid and 'fluid ' or 'item ') .. x.item \
+      local u, m = used[k] or 0, made[k] or 0 local d = x.rate - math.max(0, u - m) \
+      if d > 1e-6 * math.max(1, u) and not x.fluid and m > 0 and x.rate <= u * (1 + 1e-6) then spare[#spare + 1] = x.item \
+      elseif p.recipe and math.abs(d) > 1e-6 * math.max(1, u) then out[#out + 1] = string.format('%s asked for %.4g, used %.4g, made %.4g', k, x.rate, u, m) end end \
+    if cut[1] then return nil, spare, cut end \
+    if out[1] then local steps = {} for _, e in ipairs(p.recipes) do steps[#steps + 1] = string.format('%s x %.4g', e.recipe, e.crafts) end \
+      out[#out + 1] = 'its steps a minute: ' .. table.concat(steps, ', ') end \
+    return out[1] and table.concat(out, '; '), spare, cut end ";
+
+async fn body(server: &Server) -> R<()> {
+    // (The first command only warns about achievements.)
+    server.lua("rcon.print(1)").await?;
+    server.lua("rcon.print(1)").await?;
+    let asked = std::env::var("PLANET").ok();
+    let planets = match (&asked, std::env::var_os("FACTORIO_MODS")) {
+        (Some(planet), _) => planet.clone(),
+        (None, Some(_)) => "nauvis".into(),
+        (None, None) => {
+            server
+                .mod_lua("local out = {} for name in pairs(game.planets) do out[#out + 1] = name end rcon.print(table.concat(out, ' '))")
+                .await?
+        }
+    };
+    for planet in planets.split_whitespace() {
+        for researched in [false, true] {
+            plan_all(server, planet, researched).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn plan_all(server: &Server, planet: &str, researched: bool) -> R<()> {
+    let (what, research) = if researched {
+        ("all researched", "research_all_technologies")
+    } else {
+        ("nothing researched", "reset_technologies")
+    };
+    let n = server
+        .mod_lua(&format!(
+            "{ITEMS}local planet = game.planets['{planet}'] if not planet.surface then planet.create_surface() end \
+             game.forces.player.{research}() rcon.print(#items)"
+        ))
+        .await?;
+    let n: usize = n
+        .trim()
+        .parse()
+        .map_err(|_| format!("{planet}: how many: {n}"))?;
+    let began = Instant::now();
+    let (mut raised, mut unsettled, mut cut) = (vec![], vec![], vec![]);
+    let (mut blocked, mut spare) = (0, BTreeSet::new());
+    for from in (0..n).step_by(BATCH) {
+        let out = server
+            .mod_lua(&format!(
+                "{OFF}local items = plan_all_items local G, s, out, blocked, spare = mod('goals'), game.planets['{planet}'].surface, {{}}, 0, {{}} local cut = {{}} \
+                 local g = G.game_graph(game.forces.player, s, {{x = 0, y = 0}}) \
+                 for i = {from} + 1, math.min({from} + {BATCH}, #items) do \
+                   local ok, p = pcall(function() return G.resolve(g, items[i], 10, {{supplied = G.supplied_here(g, items[i])}}) end) \
+                   if not ok then out[#out + 1] = 'raised ' .. items[i] .. ': ' .. (type(p) == 'table' and p.message or tostring(p)) \
+                   else if p.blockers[1] then blocked = blocked + 1 end \
+                     local wrong, also, short = off(p) for _, x in ipairs(also or {{}}) do spare[x] = true end \
+                     for _, x in ipairs(short or {{}}) do cut[#cut + 1] = items[i] .. ' (' .. x .. ')' end \
+                     if wrong then out[#out + 1] = 'off ' .. items[i] .. ': ' .. wrong end end end \
+                 for x in pairs(spare) do out[#out + 1] = 'spare ' .. x end for _, x in ipairs(cut) do out[#out + 1] = 'cut ' .. x end \
+                 rcon.print('blocked ' .. blocked .. (out[1] and '\\n' .. table.concat(out, '\\n') or ''))"
+            ))
+            .await?;
+        for line in out.trim().lines() {
+            match line.split_once(' ') {
+                Some(("blocked", n)) => blocked += n.parse::<usize>().unwrap_or(0),
+                Some(("raised", x)) => raised.push(x.to_string()),
+                Some(("off", x)) => unsettled.push(x.to_string()),
+                Some(("spare", x)) => drop(spare.insert(x.to_string())),
+                Some(("cut", x)) => cut.push(x.to_string()),
+                _ => return Err(format!("{planet}: the plans from {from}: {out}")),
+            }
+        }
+        // (A big pack takes many minutes.)
+        if from % 500 == 0 && began.elapsed() > Duration::from_secs(30) {
+            println!(
+                "{planet}, {what}: {from} of {n}, {:.0} s",
+                began.elapsed().as_secs_f64()
+            );
+        }
+    }
+    println!(
+        "{planet}, {what}: {n} planned in {:.0} s, {blocked} of them with a reason why not yet, solid by-products not counted on: {}",
+        began.elapsed().as_secs_f64(),
+        spare.into_iter().collect::<Vec<_>>().join(", ")
+    );
+    if !cut.is_empty() {
+        println!(
+            "  {} short of a solid whose step was cut down to fit its fluid: {}",
+            cut.len(),
+            cut.join(", ")
+        );
+    }
+    check!(
+        "plan-all",
+        n > 100 && raised.is_empty(),
+        "{planet}, {what}: {} of {n} plans raise an error:\n{}",
+        raised.len(),
+        raised.join("\n")
+    );
+    check!(
+        "plan-all",
+        unsettled.is_empty(),
+        "{planet}, {what}: {} of {n} plans ask for more or less than their steps take:\n{}",
+        unsettled.len(),
+        unsettled.join("\n")
+    );
+    Ok(())
+}
