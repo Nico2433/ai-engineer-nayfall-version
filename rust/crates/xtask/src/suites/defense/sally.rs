@@ -108,9 +108,12 @@ pub(super) async fn sally(server: &Server, feed: &mut Feed) -> R<()> {
     feed.poll().await?;
     let before = sallied(feed);
     bite(40.0, "small-biter", 3).await?;
-    feed.until(server, "it goes to a place with a nest far behind", 30.0, |f| {
-        sallied(f) > before
-    })
+    feed.until(
+        server,
+        "it goes to a place with a nest far behind",
+        30.0,
+        |f| sallied(f) > before,
+    )
     .await?;
     let note = feed
         .of("job_done")
