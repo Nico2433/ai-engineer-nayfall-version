@@ -93,5 +93,6 @@ pub(super) async fn state(server: &Server) -> R<()> {
         storage.test_players, rec.memory = had, mem
         for _, x in ipairs({{status = "ACTIVE"}, {message = "no"}, "why"}) do assert(not util.words(x):find("table:", 1, true), util.words(x)) end"##,
     )
-    .await
+    .await?;
+    super::kinds::kinds(server).await
 }
