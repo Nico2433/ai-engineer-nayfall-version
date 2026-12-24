@@ -217,6 +217,7 @@ impl Supervisor {
         host.game.revoke();
         host.set_warm(None);
         let _ = host.runner.shutdown().await;
+        host.agent.forget_cli_homes();
         forget_files(&self.env.conversations, &host.key);
         self.say(&format!(
             "engineer #{} {} (id {}) {why}: its conversation is closed",
