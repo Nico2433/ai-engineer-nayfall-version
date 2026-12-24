@@ -287,22 +287,7 @@ impl Host for ConsoleHost {
     }
 
     fn factorio_running(&self) -> bool {
-        let out = if cfg!(windows) {
-            engineer_core::cli::proc::background("tasklist")
-                .args(["/FI", "IMAGENAME eq factorio.exe", "/NH"])
-                .output()
-                .map(|o| {
-                    String::from_utf8_lossy(&o.stdout)
-                        .to_lowercase()
-                        .contains("factorio.exe")
-                })
-        } else {
-            std::process::Command::new("pgrep")
-                .args(["-x", "factorio"])
-                .output()
-                .map(|o| o.status.success())
-        };
-        out.unwrap_or(false)
+        engineer_core::modinstall::factorio_running()
     }
 
     fn check_anthropic_key(&self, key: &str) -> Result<(), KeyCheck> {

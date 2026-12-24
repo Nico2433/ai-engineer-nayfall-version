@@ -46,6 +46,16 @@ mod roster;
 pub use host::*;
 pub use legacy::*;
 
+/// An engineer that couldn't be made: when to try again, how long the wait was, and what was said.
+struct Unmade {
+    again: std::time::Instant,
+    wait: std::time::Duration,
+    why: String,
+}
+
+/// The first and the longest wait between tries at making an engineer.
+const UNMADE_WAITS: (u64, u64) = (1, 60);
+
 pub struct Supervisor {
     bridge: Rc<dyn Bridge>,
     env: Env,
@@ -61,6 +71,7 @@ pub struct Supervisor {
     /// The labels of the models in the app's list, by name (the rows show them).
     labels: RefCell<std::collections::HashMap<String, String>>,
     /// Since when an engineer's saved model waits for the first look at the machine (its host isn't made until it is found, or the wait ends).
+    unmade: RefCell<std::collections::HashMap<i64, Unmade>>,
     spawn_wait: RefCell<std::collections::HashMap<i64, std::time::Instant>>,
     /// A tick lower than `max_tick` was seen: an earlier point of the save was loaded; it is where the game is now.
     rewound_to: Cell<Option<i64>>,
@@ -95,6 +106,7 @@ impl Supervisor {
             max_tick: Cell::new(0),
             reported: RefCell::new(None),
             labels: RefCell::new(Default::default()),
+            unmade: RefCell::new(Default::default()),
             spawn_wait: RefCell::new(Default::default()),
             rewound_to: Cell::new(None),
             taken_request: Cell::new(None),
