@@ -1,4 +1,5 @@
-//! Which chest is named as holding something elsewhere: not a farm's fuel chest, nor one a goal reserves.
+//! Which chest is named as holding something elsewhere (not a farm's fuel chest, nor one a goal reserves), and which hold a
+//! goal's output.
 use crate::server::Server;
 use crate::{R, check_eq};
 use serde_json::{Value, json};
@@ -13,12 +14,15 @@ const NAMED: &str = concat!(
     "local had=storage.goals storage.goals={[rec.id]={list={{status='ACTIVE',surface=s.name,farm={loop={parts={{fuel=true,position=fuel.position}}}},",
     "block={area={{held.position.x-0.4,held.position.y-0.4},{held.position.x+0.4,held.position.y+0.4}}}}}}} ",
     "mod('base_supply').reservations(s,true) local got=mod('supply').stocked(rec,'iron-gear-wheel') ",
-    "storage.goals=had mod('base_supply').reservations(s,true) rcon.print(helpers.table_to_json({n=got.n,more=got.more}))",
+    // (A drill-and-furnace line's plates lie in its units' chests: they are a goal's output too.)
+    "storage.goals={[rec.id]={list={{id='g1',item='iron-plate',status='COMPLETE',surface=s.name,block={outputs={},direct={units={{chest={x=90.5,y=20.5}}}}}}}}} ",
+    "local lines=(mod('goals').suppliers(s.name,rec.id)['iron-plate'] or {}) ",
+    "storage.goals=had mod('base_supply').reservations(s,true) rcon.print(helpers.table_to_json({n=got.n,more=got.more,line=#lines}))",
 );
 
 pub(super) async fn cases(server: &Server) -> R<()> {
     server.game("test-app").tool("stop", json!({})).await?;
     let got: Value = server.lua_json(NAMED).await?;
-    check_eq!("far-stock/named", got, json!({"n": 100, "more": false}), "the chest named");
+    check_eq!("far-stock/named", got, json!({"n": 100, "more": false, "line": 1}), "the chest named, the line's chests");
     Ok(())
 }

@@ -104,13 +104,18 @@ function P.init(M, shared)
     if goal.farm and M.farm_release then M.farm_release(goal) end
   end
 
+  -- Paused: taken up again where it was (M.take_up). A farm lets go of its tower.
+  function M.pause(goal)
+    goal.paused_from, goal.status = goal.status, "PAUSED"
+    if goal.farm and M.farm_release then M.farm_release(goal) end
+  end
+
   -- Keep-busy changed: its own goals pause when it's off and carry on when it's on again.
   function M.keep_busy_changed(rec, on)
     for _, goal in ipairs(ledger(rec.id).list) do
       if goal.origin == "AUTONOMOUS" then
         if not on and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
-          goal.paused_from, goal.status = goal.status, "PAUSED"
-          if goal.farm and M.farm_release then M.farm_release(goal) end
+          M.pause(goal)
         elseif on and goal.status == "PAUSED" then
           goal.status, goal.paused_from = goal.paused_from or "ACTIVE", nil
         end
@@ -122,8 +127,7 @@ function P.init(M, shared)
   function M.pause_all(rec)
     for _, goal in ipairs(ledger(rec.id).list) do
       if goal.status == "ACTIVE" or goal.status == "COMPLETE" then
-        goal.paused_from, goal.status = goal.status, "PAUSED"
-        if goal.farm and M.farm_release then M.farm_release(goal) end
+        M.pause(goal)
       end
     end
   end
