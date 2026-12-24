@@ -8,9 +8,10 @@ use crate::credentials::{Env, Slot};
 use crate::detect::{Detection, LOCAL_ENGINES};
 use crate::openai::OpenAiApi;
 use crate::profiles::{
-    active_name, attach, claude_name, detected_name, endpoint_detected_name, is_claude, label_of,
-    materialize, model_alias, safe_model, slug, token_like, unique_name,
+    active_name, as_active, attach, claude_name, detected_name, endpoint_detected_name, is_claude,
+    label_of, materialize, model_alias, safe_model, slug, stored_key, token_like, unique_name,
 };
+pub use crate::runner::SavedChange;
 use crate::runner::{Backend as Ready, CatalogEntry, ProfileSwitcher};
 use crate::secret::Secret;
 use async_trait::async_trait;

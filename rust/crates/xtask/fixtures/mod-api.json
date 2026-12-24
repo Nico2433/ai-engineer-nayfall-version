@@ -38,6 +38,7 @@
     "defenders": "function",
     "electric_turret_items": "function",
     "engage_distance": "function",
+    "fortify_turret": "function",
     "gun_rank": "function",
     "gun_value": "function",
     "hand_guns": "function",
@@ -923,12 +924,14 @@
     "counter": "function"
   },
   "claims": {
+    "claimed_in": "function",
     "free": "function",
     "keep_out": "function",
     "others": "function",
     "place_box": "function",
     "planned": "function",
-    "round": "function"
+    "round": "function",
+    "say_taken": "function"
   },
   "clear": {
     "adopt": "function",
@@ -1056,6 +1059,7 @@
     "standing": "function",
     "stock": "function",
     "tally": "function",
+    "turret_spot": "function",
     "walk": "function"
   },
   "containers": {
@@ -1188,6 +1192,7 @@
     "sally": "table",
     "set_target_filter": "function",
     "shells_in_pack": "function",
+    "short": "function",
     "slots_to_fill": "function",
     "start_volley": "function",
     "status": "function",
@@ -1343,6 +1348,7 @@
     "sally": "table",
     "set_target_filter": "function",
     "shells_in_pack": "function",
+    "short": "function",
     "slots_to_fill": "function",
     "start_volley": "function",
     "status": "function",
@@ -1383,6 +1389,9 @@
     "loaded_turret": "function",
     "stance": "function",
     "step_toward": "function"
+  },
+  "defense_result": {
+    "<module>": "boolean"
   },
   "defense_shared": {
     "UPKEEP_TICKS": "number",
@@ -1437,6 +1446,7 @@
     "sally": "table",
     "set_target_filter": "function",
     "shells_in_pack": "function",
+    "short": "function",
     "slots_to_fill": "function",
     "start_volley": "function",
     "status": "function",
@@ -1505,6 +1515,7 @@
     "sally": "table",
     "set_target_filter": "function",
     "shells_in_pack": "function",
+    "short": "function",
     "slots_to_fill": "function",
     "start_volley": "function",
     "status": "function",
@@ -1856,6 +1867,8 @@
     "arrived": "function",
     "asked_again": "function",
     "block": "function",
+    "blocked": "function",
+    "blocked_by": "function",
     "bump": "function",
     "burner_fuel": "function",
     "bus_release": "function",
@@ -2272,6 +2285,7 @@
     "HAND_MAX": "number",
     "STARTER_DRILL": "string",
     "STEP_ACTIONS": "table",
+    "abandon": "function",
     "allowed_chests": "function",
     "asked": "function",
     "big_order": "function",
@@ -2655,11 +2669,13 @@
   },
   "labs": {
     "PACKS": "table",
+    "drain": "function",
     "is_pack": "function",
     "lab_takes": "function",
     "lab_to_make": "function",
     "labs_for": "function",
     "makeable_labs": "function",
+    "packs": "function",
     "surface_fits": "function",
     "takes_item": "function",
     "types": "function"
@@ -2695,8 +2711,6 @@
   },
   "marks": {
     "CHEST_RADIUS": "number",
-    "POINT_MARGIN": "number",
-    "VEHICLE_MARGIN": "number",
     "annotate": "function",
     "chests_at": "function",
     "current": "function",
@@ -2821,7 +2835,8 @@
   "mined_out": {
     "again": "function",
     "look": "function",
-    "report": "function"
+    "report": "function",
+    "tick": "function"
   },
   "names": {
     "clean": "function",
@@ -2864,6 +2879,7 @@
     "far_note": "function",
     "forget_missing": "function",
     "have": "function",
+    "holdings": "function",
     "landed": "function",
     "locked_text": "function",
     "look": "function",
@@ -2934,6 +2950,7 @@
     "power_fluid": "function",
     "proto_boxes": "function",
     "recipe_fluids": "function",
+    "recipe_for": "function",
     "recipe_machine": "function",
     "resource_for": "function",
     "run": "function",
@@ -3015,8 +3032,17 @@
     "remote_driving": "function",
     "settled": "function",
     "status_name": "function",
+    "surface_ok": "function",
     "unlockers": "function",
     "warm": "function"
+  },
+  "rates": {
+    "bonus": "function",
+    "burner_watts": "function",
+    "count": "function",
+    "drill": "function",
+    "standing_bonus": "function",
+    "yield": "function"
   },
   "reach": {
     "MAX_DEPTH": "number",
@@ -3186,6 +3212,7 @@
     "START_ORES": "table",
     "YIELD": "table",
     "amount": "function",
+    "best_smelt": "function",
     "by_yield": "function",
     "count_near": "function",
     "effort": "function",
@@ -3262,6 +3289,15 @@
     "settle": "function",
     "stopped_while_dead": "function",
     "tick": "function"
+  },
+  "tech": {
+    "best": "function",
+    "can_open": "function",
+    "first": "function",
+    "opening": "function",
+    "path": "function",
+    "text": "function",
+    "trigger_text": "function"
   },
   "threat": {
     "ARMING": "number",

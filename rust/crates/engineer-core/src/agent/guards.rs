@@ -60,10 +60,6 @@ pub(crate) const CHEATS_NOT_THE_OWNERS: &str = "Cheats only work on your owner's
 pub(crate) const NOT_ASKED_TO_SAVE: &str = "Not saved: an order or a forget has to be asked for in somebody's message this turn, not made on your own. A fact you learned goes in action note.";
 pub(crate) const DEFEND_BY_HAND: &str = "Your owner asked you to defend a place: call fortify with its x, y first (it plans the ring of turrets, loads them and puts walls in front; don't place turrets by hand).";
 
-pub(crate) fn unknown_tool(name: &str) -> String {
-    format!("Unknown tool {name}")
-}
-
 pub(crate) fn invalid_input(why: &str) -> String {
     format!("Invalid input: {why}")
 }
@@ -199,6 +195,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tools::unknown_tool;
 
     #[test]
     fn the_summary_lists_the_games_refusals_and_none_of_the_apps() {

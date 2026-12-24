@@ -98,8 +98,13 @@ async fn a_server_is_asked_for_its_models_and_a_refresh_finds_new_ones() {
         (Action::RefreshModels, "new-one"),
         (Action::OpenCodeRefresh, "new-two"),
     ] {
+        // (Asked while a look goes on that has asked the server already: it isn't lost.)
+        rig.model.holds_lists(true);
+        rig.act(Action::RefreshModels);
+        wait("a look", || rig.model.holding()).await;
         rig.model.lists(new);
         rig.act(action);
+        rig.model.holds_lists(false);
         rig.told(
             new,
             |u| matches!(u, Update::Overview(o) if format!("{:?}", o.providers).contains(new)),

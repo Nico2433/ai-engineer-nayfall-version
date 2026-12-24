@@ -1,7 +1,6 @@
 //! OpenCode's model ids: reading `opencode models`, and turning what a person typed (or an older config kept) into the exact
 //! `provider/model` OpenCode takes. A name that isn't one ("DeepSeekV4.1", a label) is never sent to OpenCode as it is: it is
 //! resolved against what `opencode models` lists, or refused with a message.
-use crate::detect::opencode_id;
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -89,6 +88,26 @@ pub fn resolve(model: &str, listed: &[String]) -> Result<String, String> {
             if many.len() > 5 { ", ..." } else { "" }
         )),
     }
+}
+
+/// `^[\w.-]+\/\S+$` (ASCII word characters, as JavaScript's \w).
+pub fn opencode_id(line: &str) -> bool {
+    let Some((head, tail)) = line.split_once('/') else {
+        return false;
+    };
+    !head.is_empty()
+        && head
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+        && !tail.is_empty()
+        && !tail.chars().any(|c| c.is_whitespace())
+}
+
+/// An OpenCode model that runs on the free quota every anonymous user shares (it runs out; a signed-in plan's models don't
+/// use it): the ids ending in `-free`, and OpenCode's own `big-pickle`.
+pub fn opencode_free(id: &str) -> bool {
+    let (provider, model) = id.split_once('/').unwrap_or(("opencode", id));
+    provider == "opencode" && (model.ends_with("-free") || model == "big-pickle")
 }
 
 #[cfg(test)]

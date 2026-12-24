@@ -247,7 +247,7 @@ function M.column(rec, goal, why, at)
   if not ok then util.unexpected("goal " .. goal.item, new) end
   if not ok then
     if not (type(new) == "table" and new.expected) then error(new, 0) end
-    goal.status, goal.reason = "BLOCKED", "NO_SHAPE: " .. why
+    goals.blocked(goal, {{code = "NO_SHAPE", text = why}})
     return
   end
   -- (A goal that stood makes it already: that one stays as it is, and this one stays cancelled, naming it.)

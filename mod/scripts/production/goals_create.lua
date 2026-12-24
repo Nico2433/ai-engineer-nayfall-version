@@ -406,7 +406,7 @@ function P.init(M, shared)
           end
         end
       end
-      blockers[#blockers + 1] = {code = "NEEDS_SPACE_TRAVEL", what = tech, text = why .. ", which means travelling to " ..
+      blockers[#blockers + 1] = {code = "NEEDS_SPACE_TRAVEL", what = tech, bring = bring, text = why .. ", which means travelling to " ..
         tostring(place) .. " first; that's beyond what the engineer can do by itself" ..
         (bring and (", or: " .. imports.ask_text(bring.item, g.planet, bring.count, bring.planets or {}) ..
           (M.outside and M.outside.far_note(rec, bring.item, bring.count / IMPORT_MINUTES) or "")) or "")}
@@ -427,10 +427,7 @@ function P.init(M, shared)
       -- Said first (observe cuts a long reason): what here only a recycler gives.
       local step = recycler_blocker(rec, p, item, home)
       if step then table.insert(blockers, 1, step) end
-      goal.status = "BLOCKED"
-      local texts = {}
-      for _, b in ipairs(blockers) do texts[#texts + 1] = b.code .. ": " .. b.text end
-      goal.reason = table.concat(texts, "; ")
+      M.blocked(goal, blockers)
       goal.trace[#goal.trace + 1] = "blocked: " .. goal.reason
     end
     goal.beside = beside[1]
@@ -477,11 +474,7 @@ function P.init(M, shared)
     book.next = book.next + 1
     local tasks, blockers = tasks_for(goal, merged)
     goal.tasks = tasks
-    if #blockers > 0 then
-      local texts = {}
-      for _, b in ipairs(blockers) do texts[#texts + 1] = b.code .. ": " .. b.text end
-      goal.status, goal.reason = "BLOCKED", table.concat(texts, "; ")
-    end
+    if #blockers > 0 then M.blocked(goal, blockers) end
     book.list[#book.list + 1] = goal
     M.touch(goal, rec.id)
     return goal, false

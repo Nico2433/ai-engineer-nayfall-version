@@ -69,13 +69,18 @@ pub fn warning(room: i64, context: i64, think: bool, settings: &str) -> String {
 /// Tokens the engineer's instructions and tools take of a model's context (measured on a live 32K model).
 pub const INSTRUCTIONS: i64 = 18_600;
 
+/// The most tokens a local model is asked to write in one reply: room for reasoning when it thinks.
+pub fn local_output_tokens(context: i64, think: bool) -> i64 {
+    8192.min(context * if think { 3 } else { 1 } / 8)
+}
+
 /// What a form says about a context the engineer needs more of than it has (under `LOCAL_CONTEXT`): the entry is accepted, and the
 /// room it leaves is told as at start (estimated: the instructions and tools aren't built yet). None when it is enough.
 pub fn form_warning(context: i64, think: bool) -> Option<String> {
     if context >= crate::config::LOCAL_CONTEXT {
         return None;
     }
-    let room = context - crate::agent::local_output_tokens(context, think) - INSTRUCTIONS;
+    let room = context - local_output_tokens(context, think) - INSTRUCTIONS;
     Some(warning(room, context, think, ""))
 }
 
