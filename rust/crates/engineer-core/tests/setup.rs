@@ -559,3 +559,12 @@ fn another_providers_model_name_is_not_offered_cut_as_the_local_servers() {
         "{models:?}"
     );
 }
+
+#[test]
+fn a_port_that_is_no_port_is_not_taken() {
+    let fx = Fx::new();
+    // Codex (no key), Enter up to the RCON details: host, then a port above 65535 and the password.
+    let (mut h, _) = host(&["5", "", "", "", "", "", "92551", "pw"]);
+    let config = run_setup(&mut h, None, &save_options(&fx)).unwrap();
+    assert_eq!(config.rcon.unwrap().port, i64::from(RCON_PORT));
+}

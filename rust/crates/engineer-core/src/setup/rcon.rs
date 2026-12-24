@@ -155,7 +155,7 @@ pub(super) fn ask_rcon(
         &start.port.to_string(),
     ));
     let port = match port {
-        Some(p) if p.fract() == 0.0 => p as i64,
+        Some(p) if p.fract() == 0.0 && (1.0..=65535.0).contains(&p) => p as i64,
         _ => start.port,
     };
     let mut rcon = RconSettings {
