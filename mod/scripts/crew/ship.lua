@@ -8,6 +8,7 @@ local crafts = require("scripts.job.crafts")
 local sorted = require("scripts.core.sorted")
 local memory = require("scripts.crew.memory")
 local engineer = require("scripts.crew.engineer")
+local body = require("scripts.crew.engineer_body")
 local names = require("scripts.core.names")
 local chain = require("scripts.core.job_chain")
 local M = {}
@@ -307,7 +308,7 @@ function M.lost(rec)
   if not t then return false end
   M.release(rec)
   rec.travel = nil
-  local dropped = engineer.lost_job(rec)
+  local dropped = body.lost_job(rec)
   rec.died_on = t.from
   crafts.reset(rec)
   -- (What was kept for the planet it comes back to: the build order's state and the defence's places.)

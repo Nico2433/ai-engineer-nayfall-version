@@ -44,7 +44,7 @@ pub(super) async fn state(server: &Server) -> R<()> {
         cells.watch_piped = watch
         assert(ok2, tostring(err2))
         assert(rec.auto.status and rec.auto.status:find("boom"), "it didn't raise in the decision: " .. tostring(rec.auto.status))
-        assert(A.deciding == nil, "left behind by the error")
+        assert(rawget(A, "deciding") == nil, "left behind by the error")
         rec.auto, storage.goals = nil, {}
         local t = {k = 1}
         local ok, err = pcall(util.during, t, "k", 2, function(x) assert(t.k == 2 and x == 3) error({message = "no"}) end, 3)
