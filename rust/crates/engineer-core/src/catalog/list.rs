@@ -271,6 +271,18 @@ pub fn choices_with_legacy(
         let label = found.local_engines.get(key).copied().unwrap_or(address);
         (format!("{address}: {shown}"), format!("{label}: {shown}"))
     };
+    // The saved profile a server's detected models are made from: one at the address that answered, else its first.
+    let server_profile = |key: &str| {
+        let same = || {
+            stored
+                .iter()
+                .filter(move |p| endpoint_key(p.backend, &p.url) == key)
+        };
+        let answered = found.asked.get(key);
+        same()
+            .find(|p| Some(&trim_url(&p.url)) == answered)
+            .or_else(|| same().next())
+    };
     let mut out: Vec<Choice> = vec![];
     for p in &saved {
         match p {
@@ -359,11 +371,7 @@ pub fn choices_with_legacy(
                     continue;
                 }
                 // (The address as the owner saved it, not the server's identity.)
-                let Some(address) = stored
-                    .iter()
-                    .find(|p| &endpoint_key(p.backend, &p.url) == key)
-                    .map(|p| trim_url(&p.url))
-                else {
+                let Some(address) = server_profile(key).map(|p| trim_url(&p.url)) else {
                     continue;
                 };
                 let base = if address.ends_with("/v1") {
@@ -459,9 +467,7 @@ pub fn choices_with_legacy(
         let Some(ids) = found.endpoints.get(key) else {
             continue;
         };
-        let template = stored
-            .iter()
-            .find(|p| &endpoint_key(p.backend, &p.url) == key);
+        let template = server_profile(key);
         let discovered_url = engine_address(key).filter(|_| found.local_engines.contains_key(key));
         if template.is_none() && discovered_url.is_none() {
             continue;
