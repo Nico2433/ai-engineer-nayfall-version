@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 mod two;
+mod windows;
 
 const APP: &str = "app-ann";
 const OTHER: &str = "aie-test-same-keys";
@@ -110,6 +111,8 @@ async fn cases(server: &Server, clients: &mut Vec<Client>) -> R<()> {
     step(server, &clients[0], "death")?;
     death(server, &mut feed, &clients[0]).await?;
     two::two_players(server, clients, &mut feed, id).await?;
+    step(server, &clients[0], "the windows")?;
+    windows::windows(server, clients, &mut feed).await?;
     step(server, &clients[0], "an old window, on joining")?;
     old_window(server, clients).await?;
     for c in clients.iter() {
@@ -501,7 +504,7 @@ async fn world(server: &Server, ann: &mut Client, id: i64) -> R<()> {
              local b = s.create_entity{{name = 'stone-furnace', position = {{2, 4}}, force = 'player'}} \
              storage.test_goal = {{id = 'aie-players', item = 'stone-furnace', surface = 'nauvis', status = 'ACTIVE', parts = {{}}}} \
              mod('parts').bind({id}, storage.test_goal, a) mod('parts').bind({id}, storage.test_goal, b) \
-             local g = mod('goals') local f = g.outlet_event storage.turned = {{}} \
+             local g = mod('goals') local f = g.outlet_event storage.turned = {{}} g.probed = f \
              g.outlet_event = function(e) storage.turned[#storage.turned + 1] = e.name return f(e) end rcon.print(1)"
         ),
     )
@@ -547,6 +550,12 @@ async fn world(server: &Server, ann: &mut Client, id: i64) -> R<()> {
     ann.point(x, y).await?;
     ann.key("r").await?;
     wait(server, "the turn to be passed on", turned).await?;
+    // (The probe is on the peers connected now: left there, one that joins later would not do the same.)
+    modl(
+        server,
+        "local g = mod('goals') g.outlet_event, g.probed = g.probed, nil rcon.print(1)",
+    )
+    .await?;
     toggle_window(server, ann, true).await
 }
 

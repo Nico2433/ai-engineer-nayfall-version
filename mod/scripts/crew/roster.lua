@@ -85,7 +85,7 @@ function M.picker(player)
     items[i] = M.label(storage.engineers[id])
     if id == chosen then sel = i end
   end
-  return {items = items, ids = ids, selected = sel or (#ids > 0 and 1 or 0), owner = own, cap = M.cap(),
+  return {items = items, ids = ids, selected = sel or 0, owner = own, cap = M.cap(),
     count = #util.engineer_ids(player.index)}
 end
 

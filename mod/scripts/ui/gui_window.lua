@@ -25,7 +25,7 @@ local old_field_of = state.old_field_of
 local models = require("scripts.ui.gui_models")
 local PROVIDER_WIDTH = models.PROVIDER_WIDTH
 local MODEL_MIN_WIDTH = models.MODEL_MIN_WIDTH
-local fill_models = models.fill_models
+local fill_models, choose_rows = models.fill_models, models.choose_rows
 local M = {}
 local F -- (the gui facade: its hooks, models_of and picker_source, are read through it when called)
 function M.init(facade) F = facade end
@@ -215,8 +215,9 @@ build = function(player, location)
     row.style.horizontal_spacing = 4
     row.style.vertical_align = "center"
     row.style.horizontally_stretchable = true
-    local list = row.add{type = "drop-down", name = "aie_engineer", items = pick.items, selected_index = pick.selected > 0 and pick.selected or nil,
-      tags = {ids = pick.ids}, tooltip = {"ai-engineer-roster.picker-tooltip"}}
+    local items, ids, selected = choose_rows(pick.items, pick.ids, pick.ids[pick.selected], {"ai-engineer-roster.choose-engineer"})
+    local list = row.add{type = "drop-down", name = "aie_engineer", items = items, selected_index = selected > 0 and selected or nil,
+      tags = {ids = ids}, tooltip = {"ai-engineer-roster.picker-tooltip"}}
     list.style.horizontally_stretchable = true
     list.style.minimal_width = 120
     list.style.height = 24
