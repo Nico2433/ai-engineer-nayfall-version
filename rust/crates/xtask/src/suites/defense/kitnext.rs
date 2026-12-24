@@ -343,3 +343,49 @@ pub(super) async fn kit_role(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// Where `arm` arms for when nothing is within 150 tiles: the group farther off is looked for once a minute, not at every arm; what is
+/// within 150 tiles is read fresh.
+pub(super) async fn arm_far(server: &Server) -> R<()> {
+    let case = "defense/armfar";
+    let _feed = world(server).await?;
+    let place = |x: f64| {
+        format!(
+            "game.surfaces[1].create_entity{{name='biter-spawner',position={{{x},0.5}},force='enemy'}} rcon.print(1)"
+        )
+    };
+    let target = "local at,why=mod('defense').arm_target(storage.engineers[0], {}) rcon.print(math.floor(at.x)..' '..why)";
+    modl(server, "game.surfaces[1].always_day=true for _,n in pairs(game.surfaces[1].find_entities_filtered{force='enemy'}) do n.destroy() end rcon.print(1)").await?;
+    modl(server, &place(400.5)).await?;
+    let first = modl(server, target).await?;
+    check_eq!(
+        case,
+        first.trim(),
+        "400 the nearest enemies",
+        "the group far off"
+    );
+    modl(server, &place(250.5)).await?;
+    let again = modl(server, target).await?;
+    check_eq!(
+        case,
+        again.trim(),
+        first.trim(),
+        "not looked for again within the minute"
+    );
+    modl(server, "storage.engineers[0].defense=nil for _,m in pairs(storage.arm_far or {}) do m.tick=m.tick-3600 end rcon.print(1)").await?;
+    let later = modl(server, target).await?;
+    check_eq!(
+        case,
+        later.trim(),
+        "250 the nearest enemies",
+        "looked for again after it"
+    );
+    modl(server, &place(100.5)).await?;
+    let near = modl(server, target).await?;
+    check!(
+        case,
+        near.contains("the enemies near me"),
+        "what is near is read fresh: {near}"
+    );
+    Ok(())
+}

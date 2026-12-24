@@ -176,6 +176,20 @@ end
 -- near it); else the point `clear` was last sent to; else the enemies near it; else the nearest hostile group on the surface, or where it
 -- was last attacked. Returns the point and a few words on why that one.
 local ARM_ENEMY_TYPES = enemies.HOSTILE_TYPES
+local FAR_TICKS = 60 * 60
+-- The nearest enemies of the surface, looked for once a minute a force (the search costs milliseconds; what is near is read fresh).
+-- Kept in `storage`: every player's game must answer the same.
+local function far_enemies(e)
+  storage.arm_far = storage.arm_far or {}
+  local key = e.surface.index .. " " .. e.force.index
+  local m = storage.arm_far[key]
+  if not m or game.tick - m.tick >= FAR_TICKS then
+    local near = enemies.nearest(e.surface, e.force, e.position, 800)
+    m = {tick = game.tick, at = near and {x = near.position.x, y = near.position.y} or false}
+    storage.arm_far[key] = m
+  end
+  return m.at and {x = m.at.x, y = m.at.y}
+end
 function M.arm_target(rec, args)
   local e = rec.entity
   args = args or {}
@@ -190,8 +204,8 @@ function M.arm_target(rec, args)
     return {x = d.clear_target.x, y = d.clear_target.y}, "the nest I was sent to"
   end
   if enemies.any_near(e.surface, e.force, e.position, 150, ARM_ENEMY_TYPES) then return e.position, "the enemies near me" end
-  local near = enemies.nearest(e.surface, e.force, e.position, 800)
-  if near then return {x = near.position.x, y = near.position.y}, "the nearest enemies" end
+  local far = far_enemies(e)
+  if far then return far, "the nearest enemies" end
   if d and d.last and game.tick - d.last.tick < 20 * 3600 then return d.last.position, "where I was last attacked" end
   return e.position, "here"
 end
