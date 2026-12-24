@@ -323,3 +323,13 @@ impl Catalog {
         None
     }
 }
+
+/// How the result of a tool call the game never answered begins.
+pub(crate) const NO_ANSWER: &str = "The game didn't respond";
+
+/// What a model is told when a tool call got no answer: the game may have run it.
+pub(crate) fn no_answer(why: &str) -> String {
+    format!(
+        "{NO_ANSWER}: {why}. It may have run: check with observe or goal status before repeating it."
+    )
+}

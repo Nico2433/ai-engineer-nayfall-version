@@ -2,6 +2,7 @@
 //! Anthropic's format, so the requests and the conversation file keep the bytes earlier versions wrote. Lengths use
 //! UTF-16 units (`wire::len`), as those files do.
 use crate::api::{ApiError, MessagesApi, Signal};
+pub use crate::cli::driver::CliHandle;
 use crate::compaction::{self, Compaction};
 pub use crate::compaction::{local_history, recent_turns};
 pub use crate::config::AgentConfig;
@@ -17,6 +18,7 @@ use crate::rewound::Rewound;
 use crate::room;
 use crate::tips::Tip;
 use crate::tools::{Catalog, started_job};
+pub(crate) use crate::tools::{NO_ANSWER, no_answer};
 pub use crate::tools::{ToolOutcome, ToolResult};
 use crate::wire;
 use async_trait::async_trait;
@@ -83,21 +85,6 @@ macro_rules! rx {
     }};
 }
 pub(crate) use rx;
-
-/// A coding CLI that plays the engineer instead of the API (cli/driver.rs).
-#[async_trait(?Send)]
-pub trait CliHandle {
-    fn kind(&self) -> &str;
-    /// Runs one turn; Err when the CLI failed.
-    async fn run(
-        &self,
-        run: crate::cli::driver::CliRun<'_>,
-    ) -> Result<crate::cli::driver::CliOutcome, crate::cli::driver::CliError>;
-    /// Removes the CLI's private homes of a conversation (the owner cleared the chat).
-    fn forget(&self, conversation: &str);
-    /// The concrete driver (tests look at how it was configured).
-    fn as_any(&self) -> &dyn std::any::Any;
-}
 
 #[async_trait(?Send)]
 pub trait Hooks {
@@ -351,15 +338,6 @@ pub struct Agent {
 
 mod turns;
 
-/// How the result of a tool call the game never answered begins.
-const NO_ANSWER: &str = "The game didn't respond";
-
-/// What a model is told when a tool call got no answer: the game may have run it.
-pub(crate) fn no_answer(why: &str) -> String {
-    format!(
-        "{NO_ANSWER}: {why}. It may have run: check with observe or goal status before repeating it."
-    )
-}
 pub use turns::TurnStart;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
