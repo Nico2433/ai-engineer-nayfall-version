@@ -241,7 +241,7 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
                     found.transient.push(format!("cli {}", kind.as_str()));
                 }
                 let text = listed.unwrap_or_default();
-                let mut ids: Vec<String> = crate::opencode_model::parse_models(&text);
+                let ids: Vec<String> = crate::opencode_model::parse_models(&text);
                 // Text that holds no model at all is an empty list only when it is empty; a message in its place is a failure.
                 if ids.is_empty()
                     && !text.trim().is_empty()
