@@ -36,6 +36,7 @@ pub async fn run(mut args: Vec<String>) {
         let out = engineer_core::updater::run_switch(bundle.into(), work.into(), pid, repair);
         std::process::exit(if out.is_ok() { 0 } else { 1 });
     }
+    crate::events::set_sink(Some(std::sync::Arc::new(crate::events::console_sink)));
     if cmd::is_command(&args) {
         let mut secret = |prompt: &str| -> Option<String> {
             if std::io::stdin().is_terminal() {

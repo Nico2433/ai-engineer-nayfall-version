@@ -39,7 +39,7 @@ pub fn home(root: Option<&Path>) -> Result<Home, String> {
 pub fn find(path: Option<&str>) -> Option<String> {
     let p = path
         .map(String::from)
-        .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default());
+        .unwrap_or_else(engineer_core::paths::process_path);
     which("opencode", &p).map(|p| p.to_string_lossy().into_owned())
 }
 
@@ -226,7 +226,7 @@ pub fn open_terminal(opencode: &str, h: &Home, args: &[&str]) -> Result<String, 
             Mode::PrivateExec,
         )
         .map_err(|e| format!("Couldn't prepare the sign-in: {e}"))?;
-        let path = std::env::var("PATH").unwrap_or_default();
+        let path = engineer_core::paths::process_path();
         let preferred = std::env::var("TERMINAL").ok();
         let Some(cmd) = terminal_command(&path, preferred.as_deref(), &script) else {
             return Err(
@@ -251,7 +251,7 @@ pub fn has_terminal() -> bool {
     if cfg!(windows) {
         return true;
     }
-    let path = std::env::var("PATH").unwrap_or_default();
+    let path = engineer_core::paths::process_path();
     terminal_command(
         &path,
         std::env::var("TERMINAL").ok().as_deref(),

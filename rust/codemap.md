@@ -71,7 +71,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `store.rs` | The system's credential store |
 | `memstore.rs` | One in memory, for tests |
 | `secret.rs` | A key that can't be printed by accident |
-| `paths.rs` | Where everything is on each system |
+| `paths.rs` | Where everything is on each system. In a test build the home is an invented one, and asking for the real data folder, PATH or credential store ends the test |
 | `fsx.rs` | The only code that writes to disk: private, atomic, no links |
 | `winacl.rs` | Windows permissions |
 | `wire.rs` | The number and text formats of the saved conversations |

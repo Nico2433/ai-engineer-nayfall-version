@@ -158,7 +158,9 @@ pub fn data_home(options: &ConfigOptions) -> Result<PathBuf, String> {
         Some(h) => Ok(h.join(".local").join("share")),
         None => Ok(xdg_data_home(
             &crate::paths::home_dir()?,
-            std::env::var("XDG_DATA_HOME").ok().as_deref(),
+            crate::paths::process_var("XDG_DATA_HOME")
+                .and_then(|v| v.into_string().ok())
+                .as_deref(),
         )),
     }
 }

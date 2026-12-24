@@ -20,7 +20,7 @@ pub fn zip_name() -> String {
 
 /// The mods folder to use (`FACTORIO_MODS` wins). It may not exist: callers refuse then.
 pub fn mods_dir() -> Result<PathBuf, String> {
-    if let Some(p) = std::env::var_os("FACTORIO_MODS").filter(|p| !p.is_empty()) {
+    if let Some(p) = crate::paths::process_var("FACTORIO_MODS").filter(|p| !p.is_empty()) {
         return Ok(PathBuf::from(p));
     }
     let normal = crate::paths::factorio_dir()?.join("mods");

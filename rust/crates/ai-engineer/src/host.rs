@@ -278,7 +278,7 @@ impl Host for ConsoleHost {
 
     fn which(&self, command: &str) -> Option<String> {
         // The rule a run goes by, so setup never offers a program a run would refuse.
-        let path = std::env::var("PATH").ok()?;
+        let path = engineer_core::paths::process_path();
         engineer_core::cli::resolve::which(command, &path).map(|p| p.display().to_string())
     }
 

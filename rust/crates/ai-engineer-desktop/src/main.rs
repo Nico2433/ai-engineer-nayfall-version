@@ -511,7 +511,7 @@ fn main() -> eframe::Result {
 pub(crate) fn finish() {
     engineer_core::updater::spawn_pending_switch(&ConfigOptions::default());
     if let Some(p) = RESTART_INTO.lock().unwrap().take() {
-        let vars: Vec<(String, String)> = std::env::vars().collect();
+        let vars = engineer_core::paths::process_vars();
         let _ = engineer_core::updater_appimage::relaunch_command(&p, &vars).spawn();
     }
 }

@@ -293,11 +293,7 @@ fn drain<R: std::io::Read + Send + 'static>(
 /// then on (by its absolute path); its version is asked with a clean environment, in a throwaway home.
 pub fn resolve_cli(kind: CliKind, o: &ResolveOptions) -> Result<Resolved, String> {
     let label = kind.label();
-    let path = o
-        .path
-        .clone()
-        .or_else(|| std::env::var("PATH").ok())
-        .unwrap_or_default();
+    let path = o.path.clone().unwrap_or_else(crate::paths::process_path);
     let (found, skipped) = which_report(kind.command(), &path);
     let found = found.ok_or_else(|| {
         let mut m = format!(
@@ -522,14 +518,7 @@ mod plan_tests {
         )
         .unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        (
-            script,
-            [(
-                "PATH".to_string(),
-                std::env::var("PATH").unwrap_or_default(),
-            )]
-            .into(),
-        )
+        (script, crate::paths::process_vars().into_iter().collect())
     }
 
     #[test]

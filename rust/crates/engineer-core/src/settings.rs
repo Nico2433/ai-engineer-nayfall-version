@@ -315,7 +315,9 @@ fn os_config_home(options: &ConfigOptions) -> Result<PathBuf, String> {
         Some(h) => Ok(h.join(".config")),
         None => Ok(xdg_config_home(
             &crate::paths::home_dir()?,
-            std::env::var("XDG_CONFIG_HOME").ok().as_deref(),
+            crate::paths::process_var("XDG_CONFIG_HOME")
+                .and_then(|v| v.into_string().ok())
+                .as_deref(),
         )),
     }
 }

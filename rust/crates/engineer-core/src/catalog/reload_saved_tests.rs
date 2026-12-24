@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::Arc;
 
 fn file(context: i64, think: bool, model: &str) -> String {
     format!(
@@ -13,6 +14,7 @@ fn what_model_and_keys_saved_meanwhile_is_taken_once_and_nothing_else_is_touched
     std::fs::create_dir_all(&dir).unwrap();
     let options = ConfigOptions {
         data_dir: Some(dir.clone()),
+        store: Some(Arc::new(crate::store::MemStore::default())),
         ..Default::default()
     };
     std::fs::write(dir.join("config.json"), file(32768, true, "m")).unwrap();
@@ -50,6 +52,7 @@ fn a_file_half_written_or_unreadable_changes_nothing_and_the_whole_one_after_it_
     std::fs::create_dir_all(&dir).unwrap();
     let options = ConfigOptions {
         data_dir: Some(dir.clone()),
+        store: Some(Arc::new(crate::store::MemStore::default())),
         ..Default::default()
     };
     let whole = file(32768, true, "m");
@@ -86,6 +89,7 @@ fn the_games_address_is_the_files_and_a_key_in_memory_stays_only_while_its_crede
     std::fs::create_dir_all(&dir).unwrap();
     let options = ConfigOptions {
         data_dir: Some(dir.clone()),
+        store: Some(Arc::new(crate::store::MemStore::default())),
         ..Default::default()
     };
     let text = file(32768, true, "m");
@@ -164,6 +168,7 @@ fn what_the_app_itself_saved_is_not_taken_again_as_the_owners_change() {
     std::fs::create_dir_all(&dir).unwrap();
     let options = ConfigOptions {
         data_dir: Some(dir.clone()),
+        store: Some(Arc::new(crate::store::MemStore::default())),
         ..Default::default()
     };
     std::fs::write(dir.join("config.json"), file(32768, true, "m")).unwrap();
@@ -196,6 +201,7 @@ fn held(dir: &std::path::Path, text: &str) -> (Rc<Profiles>, ConfigOptions) {
     std::fs::create_dir_all(dir).unwrap();
     let options = ConfigOptions {
         data_dir: Some(dir.to_path_buf()),
+        store: Some(Arc::new(crate::store::MemStore::default())),
         ..Default::default()
     };
     std::fs::write(dir.join("config.json"), text).unwrap();
@@ -342,6 +348,7 @@ async fn a_slow_coding_cli_holds_nothing_else_up_while_its_backend_is_made() {
     .unwrap();
     let options = ConfigOptions {
         data_dir: Some(dir.clone()),
+        store: Some(Arc::new(crate::store::MemStore::default())),
         cli_path: Some(dir.to_string_lossy().into_owned()),
         ..Default::default()
     };

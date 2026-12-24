@@ -609,7 +609,7 @@ impl DetectDeps for RealDeps {
             .options
             .cli_path
             .clone()
-            .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default());
+            .unwrap_or_else(crate::paths::process_path);
         Ok(which(command, &path).map(|p| p.to_string_lossy().into_owned()))
     }
 
