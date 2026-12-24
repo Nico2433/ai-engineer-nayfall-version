@@ -132,7 +132,8 @@ local function go(rec, s, n)
   -- (`defense = "evade"`: when it ends, what was set aside goes on. `urgent`: its robots being out doesn't hold it.)
   job.defense, job.sally, job.sally_what, job.urgent, job.stage = "evade", s.key, s.what, true, "sally_arm"
   job.describe = "hunting " .. n .. " biters at the " .. s.what .. " " .. serpent.line(util.pos(s.position))
-  job.kind = "clear"
+  -- (What bites there, not what lives at a nest farther off: that one ended the hunt as "a survivor that ran to its nest".)
+  job.kind, job.hunt_radius = "clear", RADIUS
   jobs.over(rec, "sally", job)
   s.went, s.by, s.job, s.done = game.tick, rec.id, job, nil
   announce(rec, job)
