@@ -1,7 +1,7 @@
 -- The tool catalog the AI sees: names, descriptions and JSON schemas, returned to the relay by the `tools`
 -- op. tools.lua holds the handlers; it refuses to load if the two lists differ. Keep every string stable:
 -- the relay caches the catalog in the model's prompt, and any change costs one uncached request per player.
--- (One description per tool for every model: shorter ones for small models were tried and cost them successes.) `job`: starts a job in the game (only one per response). `job_actions`: the `action`s of a tool that start a job while its others don't. `cheat`: offered only when the owner allows cheats.
+-- (One description per tool for every model: shorter ones for small models were tried and cost them successes.) `job`: starts a job in the game (only one per response). `job_actions`: the `action`s of a tool that start a job while its others don't. `cheat`: offered only when the owner allows cheats. `reads`: changes nothing, so a failed job fails the same way after it. `latest`: a newer call's answer replaces an older one.
 local M = {}
 
 -- An empty Lua table becomes `{}` in JSON, so an empty `required` is left out.
@@ -21,31 +21,36 @@ M.STEP_ACTIONS = {"walk_to", "mine", "place", "pick_up", "insert", "take", "give
 M.list = {
   {
     name = "observe",
+    reads = true, latest = true,
     description = "Report local sources, fluids, structures, threats, inventory and work in progress: the engineer's position, health, inventory (with free slots) and current job, your position, nearby resources and nature (with counts and nearest position), your machines (status, recipe, fuel, contents; nearest 30), finished items waiting in machines (ready_to_take, with where to take them from), machines further away, other structures (counts with the nearest one), enemies (with the nearest one's distance and threat), the nearest tile of each fluid on the ground (fluids) and ghosts to build (what can be built now, items missing).",
     input_schema = object({radius = int(8, 64, "Default 24")}),
   },
   {
     name = "find",
+    reads = true,
     description = "Find nearby sources of a named item, entity or tile fluid within 512 tiles; report positions and kinds found. An item with several kinds of source lists the nearest of each. Also where the base makes (made) and stores (stored) it, and its ghosts.",
     input_schema = object({name = item_name(), limit = int(1, 10)}, {"name"}),
   },
   {
     name = "marks",
+    reads = true,
     description = "Map pings and map tags: recent pings from players you listen to and from other engineers (who, where, how long ago) and your force's map tags near you (text, icon, position), nearest first. Use it when a player says \"here\" or \"there\", pinged a spot, or names a map tag. To show a place on the map, only when asked to mark or show it or to point out something you found (an ore patch, a nest, a chest) instead of just giving coordinates: action ping (a ping like a player's, with x, y or place, and a short text; a few a minute), tag (a lasting map tag), untag (removes a tag you put).",
     input_schema = object({action = {type = "string", enum = {"list", "ping", "tag", "untag"}}, x = coordinate(), y = coordinate(),
       place = item_name(), text = {type = "string", maxLength = 60}}),
   },
   {
     name = "recipes",
+    reads = true,
     description = "Recipes that make an item: ingredients, whether it's researched, whether it can be crafted by hand, and how many can be crafted now.",
     input_schema = object({item = item_name()}, {"item"}),
   },
   {
     name = "items",
+    reads = true,
     description = "Look up item names (every mod's). No arguments: the item groups with their subgroups and item counts. group: every item in that group, by subgroup. search: items whose name, type, subgroup or group contains one of the words (\"weapon\" finds guns, ammo, grenades and armor).",
     input_schema = object({group = item_name(), search = item_name()}),
   },
-  {name = "inventory", description = "The engineer's inventory, free and total slots, and crafting queue length.", input_schema = object()},
+  {name = "inventory", reads = true, latest = true, description = "The engineer's inventory, free and total slots, and crafting queue length.", input_schema = object()},
   {
     name = "deconstruct",
     job_actions = {"clear"},
@@ -70,11 +75,13 @@ M.list = {
   },
   {
     name = "research",
+    reads = true,
     description = "Show current research, technologies available in labs and those unlocked by doing something (Factorio 2.0 trigger techs). With technology, start researching it.",
     input_schema = object({technology = item_name()}),
   },
   {
     name = "plan",
+    reads = true,
     description = "Plan an item or technology and report the next step, from the game's tech tree and recipes: the technologies to research in order (prerequisites first), the science packs they take, and the machines to build for them. goal: a technology or an item; without it, the next science pack you can't make yet, then the rocket silo. per_second: how many items a second of each science pack (and the goal item) to plan machines for, default 0.167 (per_minute is accepted too). Use it when autopilot has nothing left it can do.",
     input_schema = object({goal = item_name(), per_second = {type = "number", minimum = 0.02, maximum = 20}, per_minute = int(1, 1000)}),
   },
@@ -112,6 +119,7 @@ M.list = {
   },
   {
     name = "remind_me",
+    reads = true,
     description = "Get woken with a reminder event after some seconds (game time), e.g. to check work later. It runs alongside your jobs: set it, then go do something else useful. One reminder at a time; a new one replaces it.",
     input_schema = object({
       seconds = int(10, 600),

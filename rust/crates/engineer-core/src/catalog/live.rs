@@ -287,8 +287,9 @@ impl Profiles {
         let key = profile_key(&self.config.borrow(), &p, &self.options).map_err(|e| match e {
             // Nothing is asked in game or here: a key that's missing is set in setup.
             ConfigError::Credential { message, .. } => format!(
-                "{} needs its key, and it isn't available. Set its key with --setup. ({message})",
-                p.label()
+                "{} needs its key, and it isn't available. Set its key {}. ({message})",
+                p.label(),
+                crate::failure::Front::current().settings()
             ),
             other => other.to_string(),
         })?;

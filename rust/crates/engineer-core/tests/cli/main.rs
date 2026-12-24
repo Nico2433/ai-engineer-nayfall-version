@@ -11,6 +11,7 @@ use engineer_core::agent::*;
 use engineer_core::api::Signal;
 use engineer_core::cli::backends::*;
 use engineer_core::cli::driver::*;
+use engineer_core::cli::events::*;
 use engineer_core::cli::mcp::{McpResult, McpServer, Tools};
 #[cfg(unix)]
 use engineer_core::cli::proc::*;

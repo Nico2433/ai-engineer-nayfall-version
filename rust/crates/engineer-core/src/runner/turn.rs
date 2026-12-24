@@ -1,5 +1,6 @@
 //! A turn: what the model is told, what its hooks do and how it ends.
 use super::*;
+use crate::agent::{calls_in, starts_goal};
 
 /// A turn's player messages, put after everything else in its input, other players' before the owner's: with anything
 /// before them, the last is marked as the current request.
@@ -208,39 +209,6 @@ pub(super) const RIDE_ALONG: [&str; 6] = [
     "task_done",
 ];
 
-/// What to tell the owner when a request fails. `server`: the address of a model that isn't Claude.
-pub fn friendly(error: &AgentError, server: Option<&str>) -> String {
-    // A coding CLI's failure text (its stderr, its error messages) stays in the app's log: the game's chat, which other
-    // players read, gets a fixed message.
-    if let AgentError::Cli(e) = error {
-        return e
-            .chat
-            .clone()
-            .unwrap_or_else(|| crate::cli::driver::CHAT_FAILURE.into());
-    }
-    let AgentError::Api(e) = error else {
-        return format!("Something went wrong: {error}");
-    };
-    match e {
-        ApiError::Authentication(_) => match server {
-            Some(s) => format!("The model server at {s} rejected my API key. Restart the AI Engineer app with --setup and enter the right one."),
-            None => "My Anthropic API key was rejected. Restart the AI Engineer app with --setup and enter a new one.".into(),
-        },
-        ApiError::PermissionDenied(_) => "My API key isn't allowed to use this model.".into(),
-        ApiError::RateLimit(_) => "I'm being rate limited by my model's API. Try again in a minute.".into(),
-        ApiError::Connection(_) => match server {
-            Some(s) => format!("I can't reach my AI model at {s}. Check that its server (llama-server, Ollama...) is running there."),
-            None => "I can't reach my AI model. Check this computer's internet connection.".into(),
-        },
-        ApiError::NotFound(_) => match server {
-            Some(s) => format!("My model wasn't found at {s}. Check the model's name (and, with Ollama, that it's downloaded)."),
-            None => "My AI model wasn't found. Restart the app with --setup and pick another.".into(),
-        },
-        ApiError::Status(s, _) => format!("My model's API answered with an error ({s}). Try again shortly."),
-        ApiError::Other(m) => format!("Something went wrong: {m}"),
-    }
-}
-
 /// What the turn's hooks track: whether the owner got anything, greetings-only, whether a job or reminder is under way.
 pub(super) struct TurnState {
     pub(super) owner_spoke: Cell<bool>,
@@ -264,7 +232,11 @@ impl Hooks for RunnerHooks {
             if quiet { "  ..." } else { "engineer:" }
         ));
         self.runner.flush_notes();
-        let _ = self.runner.game.say(text, quiet).await;
+        if quiet {
+            let _ = self.runner.game.say(text, true).await;
+        } else {
+            self.runner.reply(text).await;
+        }
     }
 
     async fn tool(&self, name: &str, input: &Value) -> ToolOutcome {
@@ -274,11 +246,13 @@ impl Hooks for RunnerHooks {
             wire::stringify_opt(Some(input))
         ));
         let catalog = &r.agent.catalog;
-        if self.turn.greeted_only.get()
-            && (catalog.is_job(name, input)
-                || name == "craft"
-                || catalog.cheat_names.contains(name))
-        {
+        let works = |(name, input): &(&str, &Value)| {
+            catalog.is_job(name, input)
+                || matches!(*name, "craft" | "mine_patch")
+                || catalog.cheat_names.contains(*name)
+                || (*name == "goal" && starts_goal(input))
+        };
+        if self.turn.greeted_only.get() && calls_in(name, input).iter().any(works) {
             return Ok(ToolResult::Err(crate::agent::GREETING_ONLY.into()));
         }
         if catalog.cheat_names.contains(name) && !r.inner.borrow().owner_asked_last {
@@ -320,6 +294,12 @@ impl Hooks for RunnerHooks {
             self.turn.greeted_only.set(false);
         }
         taken
+    }
+
+    fn give_back(&self, mut messages: Vec<String>) {
+        let queued = &mut self.runner.inner.borrow_mut().messages;
+        messages.append(queued);
+        *queued = messages;
     }
 
     fn log(&self, line: &str) {
@@ -411,6 +391,11 @@ impl Runner {
         }
         let me = self.clone();
         tokio::task::spawn_local(async move {
+            let mut guard = TurnGuard {
+                runner: me.clone(),
+                latch,
+                ended: false,
+            };
             let result = me
                 .clone()
                 .run_turn_task(
@@ -423,9 +408,10 @@ impl Runner {
                     abort.clone(),
                 )
                 .await;
-            if let Err(error) = result
-                && !abort.aborted()
-            {
+            let failed = result.err().filter(|_| !abort.aborted());
+            // Asked again after the wait, by this run or, restarted meanwhile, by the next.
+            let asks_again = failed.as_ref().is_some_and(|e| e.kind().passes());
+            if let Some(error) = failed {
                 // A coding CLI's failure text (its stderr, its error messages) stays in the app's log: the game's log,
                 // which other players can read, gets nothing of it.
                 if matches!(error, AgentError::Cli(_)) {
@@ -433,24 +419,32 @@ impl Runner {
                 } else {
                     me.note(&format!("error: {error}"));
                 }
-                let server = me.agent.local().and_then(|l| l.url).map(|u| redact_url(&u));
-                let _ = me
-                    .game
-                    .say(&friendly(&error, server.as_deref()), false)
-                    .await;
+                if let Some(words) = me.turn_failed(&error) {
+                    me.reply(&words).await;
+                }
+            } else if !abort.aborted() {
+                me.inner.borrow_mut().pause = None;
+                me.agent.answered();
             }
             // Finalizer
             me.inner.borrow_mut().abort = None;
             if std::mem::take(&mut me.inner.borrow_mut().cli_stale) {
                 me.agent.forget_cli_sessions();
             }
-            // Answered, failed or stopped: nothing to resume. Only a shutdown (a dropped connection) keeps the marker.
+            // Answered, refused or stopped: nothing to resume. A shutdown (a dropped connection) and a failure that passes keep
+            // the marker.
             let clear = {
                 let i = me.inner.borrow();
                 !i.closed && i.awaiting.is_some()
             };
             if clear {
-                me.inner.borrow_mut().awaiting = None;
+                {
+                    let mut i = me.inner.borrow_mut();
+                    match &mut i.awaiting {
+                        Some(a) if asks_again => a.resumed = false,
+                        a => *a = None,
+                    }
+                }
                 let _ = me.save_state();
             }
             // A turn that ended before its input reached the conversation: its work goes back to the front of the queue,
@@ -471,8 +465,7 @@ impl Runner {
             me.flush_notes();
             // Still the running turn until its last status write is done: nothing else starts (or shuts down) before.
             let _ = me.set_status("").await;
-            me.inner.borrow_mut().turn = None;
-            latch.finish();
+            guard.ended = true;
         });
     }
 
@@ -505,7 +498,7 @@ impl Runner {
         let keep_busy = self.inner.borrow().keep_busy;
         if let Some(b) = &busy_notice {
             parts.push(format!("[Setting] {b}"));
-        } else if !messages.is_empty() && !keep_busy && self.agent.local().is_some() {
+        } else if !messages.is_empty() && !keep_busy && self.agent.small_model() {
             parts.push(format!("[Setting] {REQUESTS_ONLY}"));
         }
         // A companion notices when its human has been at it a long time.
@@ -536,7 +529,7 @@ impl Runner {
             parts.extend(current_request(&messages, !parts.is_empty()));
         }
         if resume {
-            self.note("resuming the turn the dropped connection cut off");
+            self.note("asking again for the turn that was cut off");
         } else if !messages.is_empty() {
             (self.log)(&messages.join(" / "));
         } else if let Some(b) = &busy_notice {
@@ -566,7 +559,7 @@ impl Runner {
             owner_spoke: Cell::new(!messages.is_empty()),
             // A local model told only "hello" with keep-busy off isn't allowed to start work (it tends to).
             greeted_only: Cell::new(
-                self.agent.local().is_some()
+                self.agent.small_model()
                     && !keep_busy
                     && busy_notice.is_none()
                     && !messages.is_empty()
@@ -660,10 +653,10 @@ impl Runner {
         }
     }
 
-    /// The chat window's status, with the estimated spend for this save (local models are free: no spend shown).
+    /// The chat window's status, with the estimated spend for this save (only Claude has a price here: no spend shown for others).
     pub(super) async fn set_status(&self, base: &str) -> Result<(), String> {
         let spent = self.inner.borrow().spent;
-        let text = if self.agent.local().is_some() || self.agent.uses_cli() {
+        let text = if self.agent.plain_model().is_some() || self.agent.uses_cli() {
             base.to_string()
         } else if !base.is_empty() {
             format!("{base} · {}", dollars(spent))
@@ -677,7 +670,11 @@ impl Runner {
         if let Some(f) = &self.on_status {
             f(base);
         }
-        self.game.status(&text).await
+        let sent = self.game.status(&text).await;
+        if sent.is_err() {
+            self.inner.borrow_mut().last_status = None;
+        }
+        sent
     }
 }
 

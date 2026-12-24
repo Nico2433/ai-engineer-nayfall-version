@@ -30,6 +30,7 @@ mod fights;
 mod fortify;
 mod kit;
 mod kitchests;
+mod kitnext;
 mod layout;
 mod natives;
 mod perf;
@@ -58,6 +59,7 @@ use fights::*;
 use fortify::*;
 use kit::*;
 use kitchests::*;
+use kitnext::*;
 use layout::*;
 use natives::*;
 use perf::*;
@@ -114,6 +116,47 @@ pub async fn run() -> R<()> {
             let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
             o.space_age = true;
             session.server(o, loadout).await?;
+        }
+        // (The kit's own worlds, with Space Age for its seeds and equipment.)
+        if wanted("gridoffer") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, grid_offer).await?;
+        }
+        if wanted("kitfuel") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, kit_fuel).await?;
+        }
+        if wanted("turretammo") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, turret_ammo).await?;
+        }
+        if wanted("craftsources") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, craft_sources).await?;
+        }
+        if wanted("craftslots") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, craft_slots).await?;
+        }
+        if wanted("kitrole") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, kit_role).await?;
+        }
+        if wanted("armfar") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, arm_far).await?;
+        }
+        if wanted("gunvalue") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, gun_overkill).await?;
         }
         if wanted("threat") {
             let mut o = StartOptions::port(ports::DEFENSE_THREAT);
@@ -433,6 +476,7 @@ const CASES: &[&str] = &[
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
     "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
     "acid", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
+    "gridoffer", "kitfuel", "turretammo", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue",
 ];
 
 static ASKED: OnceLock<Selection> = OnceLock::new();

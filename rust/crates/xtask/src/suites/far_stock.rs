@@ -137,7 +137,7 @@ async fn body(server: &Server) -> R<()> {
         );
     }
     // More than the base has, asked before the look is done: it crafts what it can and says what ran out, or with
-    // nothing to craft from says nothing near has more, and no single chest farther off has that much. (The chest is emptied after the first of them.)
+    // nothing to craft from says nothing near has more, nor do a few chests farther off. (The chest is emptied after the first of them.)
     for (label, wood, spot, said_so) in [
         // (The chest still holds about half: a far chest counts only when it alone holds enough, so it stays.)
         (
@@ -150,13 +150,13 @@ async fn body(server: &Server) -> R<()> {
             "some",
             8,
             "{-35,-30}",
-            "Crafted 4 of 200, short 392 wood: nothing near has more, and no single chest farther off has that much",
+            "Crafted 4 of 200, short 392 wood: nothing near has more, nor do a few chests farther off",
         ),
         (
             "none",
             0,
             "{-40,-20}",
-            "Can't craft wooden-chest, short 400 wood: nothing near has more, and no single chest farther off has that much",
+            "Can't craft wooden-chest, short 400 wood: nothing near has more, nor do a few chests farther off",
         ),
     ] {
         game.tool("stop", json!({})).await?;

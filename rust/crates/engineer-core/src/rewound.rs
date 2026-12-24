@@ -26,6 +26,9 @@ const NO_TURN: i64 = 0;
 pub const DIDNT_HAPPEN: &str =
     "(this didn't happen: an older save of the game was loaded afterwards)";
 
+/// What stands in the place of a turn the model declined.
+const DECLINED: &str = "(left out: the model declined to answer this)";
+
 /// What the turn after an older save was found says, once.
 const PARAGRAPH: &str = "[Older save] An older save of the game was loaded: the game is back at an earlier point of this conversation. Everything you did, saw or were asked after that point didn't happen, and those turns are left out below. Trust only what you see now, and do what your owner asks from here.";
 
@@ -36,6 +39,8 @@ struct Turn {
     stamp: i64,
     /// The stamp of the turn before it on its line (None: the first).
     parent: Option<i64>,
+    /// The model declined it: a request that still holds it is declined too (Anthropic's docs, streaming refusals).
+    declined: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -84,17 +89,18 @@ impl Rewound {
             at,
             stamp,
             parent: self.head,
+            declined: false,
         });
         self.head = Some(stamp);
-        // Over the limit the oldest records go, but only while they are on the line: the record of a turn that didn't happen is what
-        // keeps its messages out of what the model is sent.
+        // Over the limit the oldest records go, but only while they are on the line: the record of a turn that didn't happen, or was
+        // declined, is what keeps its messages out of what the model is sent.
         if self.turns.len() > KEPT {
             let line = self.on_line();
             let extra = self
                 .turns
                 .iter()
                 .take(self.turns.len() - KEPT)
-                .take_while(|t| line.contains(&t.stamp))
+                .take_while(|t| line.contains(&t.stamp) && !t.declined)
                 .count();
             self.turns.drain(..extra);
         }
@@ -149,6 +155,13 @@ impl Rewound {
         Some("an older save was loaded: the game is at an earlier turn of this conversation; the turns after it are left out of what the model is sent (the file keeps them)".to_string())
     }
 
+    /// The model declined the turn that is running: it stays in the file and is left out of what is sent.
+    pub fn declined(&mut self) {
+        if let Some(t) = self.turns.last_mut() {
+            t.declined = true;
+        }
+    }
+
     /// The stamps of the turns on the line that ends at the head.
     fn on_line(&self) -> HashSet<i64> {
         let parents: HashMap<i64, Option<i64>> =
@@ -161,17 +174,26 @@ impl Rewound {
         line
     }
 
-    /// The message ranges of the turns that are not on the line.
-    fn stretches(&self, len: usize) -> Vec<(usize, usize)> {
+    /// The message ranges of the turns that are not on the line or were declined, with what stands in their place.
+    fn stretches(&self, len: usize) -> Vec<(usize, usize, &'static str)> {
         let line = self.on_line();
-        if self.turns.iter().all(|t| line.contains(&t.stamp)) {
+        let out = |t: &Turn| t.declined || !line.contains(&t.stamp);
+        if !self.turns.iter().any(out) {
             return vec![];
         }
         self.turns
             .iter()
             .enumerate()
-            .filter(|(_, t)| !line.contains(&t.stamp))
-            .map(|(i, t)| (t.at, self.turns.get(i + 1).map_or(len, |n| n.at)))
+            .filter(|(_, t)| out(t))
+            .map(|(i, t)| {
+                let end = self.turns.get(i + 1).map_or(len, |n| n.at);
+                let why = if line.contains(&t.stamp) {
+                    DECLINED
+                } else {
+                    DIDNT_HAPPEN
+                };
+                (t.at, end, why)
+            })
             .collect()
     }
 
@@ -189,7 +211,7 @@ impl Rewound {
         let outside = |records: &[Spoken]| -> Vec<Spoken> {
             records
                 .iter()
-                .filter(|r| !stretches.iter().any(|(a, b)| *a <= r.at && r.at < *b))
+                .filter(|r| !stretches.iter().any(|(a, b, _)| *a <= r.at && r.at < *b))
                 .cloned()
                 .collect()
         };
@@ -206,7 +228,10 @@ impl Rewound {
             Value::Array(
                 self.turns
                     .iter()
-                    .map(|t| json!([t.at, t.stamp, t.parent]))
+                    .map(|t| match t.declined {
+                        true => json!([t.at, t.stamp, t.parent, true]),
+                        false => json!([t.at, t.stamp, t.parent]),
+                    })
                     .collect(),
             ),
         );
@@ -231,6 +256,7 @@ impl Rewound {
                             at,
                             stamp,
                             parent: p.get(2).and_then(Value::as_i64),
+                            declined: p.get(3) == Some(&json!(true)),
                         })
                     })
                     .collect()
@@ -256,12 +282,12 @@ impl Rewound {
 }
 
 /// `messages` with the stretches (message ranges) made empty of what they said happened.
-fn voided(messages: &[Value], stretches: &[(usize, usize)]) -> Vec<Value> {
+fn voided(messages: &[Value], stretches: &[(usize, usize, &str)]) -> Vec<Value> {
     let mut out = messages.to_vec();
-    for (from, to) in stretches {
+    for (from, to, why) in stretches {
         for m in out.iter_mut().take(*to).skip(*from) {
             if m["content"].is_string() {
-                m["content"] = json!(DIDNT_HAPPEN);
+                m["content"] = json!(why);
                 continue;
             }
             let Some(blocks) = m["content"].as_array() else {
@@ -270,9 +296,9 @@ fn voided(messages: &[Value], stretches: &[(usize, usize)]) -> Vec<Value> {
             let mut blocks: Vec<Value> = blocks
                 .iter()
                 .filter_map(|b| match b["type"].as_str() {
-                    Some("text") => Some(json!({"type": "text", "text": DIDNT_HAPPEN})),
+                    Some("text") => Some(json!({"type": "text", "text": why})),
                     Some("tool_result") => Some(
-                        json!({"type": "tool_result", "tool_use_id": b["tool_use_id"], "content": DIDNT_HAPPEN}),
+                        json!({"type": "tool_result", "tool_use_id": b["tool_use_id"], "content": why}),
                     ),
                     Some("tool_use") => Some(
                         json!({"type": "tool_use", "id": b["id"], "name": b["name"], "input": {}}),
@@ -283,7 +309,7 @@ fn voided(messages: &[Value], stretches: &[(usize, usize)]) -> Vec<Value> {
                 })
                 .collect();
             if blocks.is_empty() {
-                blocks.push(json!({"type": "text", "text": DIDNT_HAPPEN}));
+                blocks.push(json!({"type": "text", "text": why}));
             }
             m["content"] = Value::Array(blocks);
         }

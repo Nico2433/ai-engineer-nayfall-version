@@ -27,12 +27,12 @@ fn the_whole_diagnostic_hint_included_is_redacted_and_bounded() {
 
 #[test]
 fn opencodes_used_up_free_quota_gets_the_way_out_and_other_failures_keep_theirs() {
-    let h = failure_hint(CliKind::OpenCode, true, "Free usage limit reached");
+    let h = failure_hint(CliKind::OpenCode, FailureKind::FreeLimit);
     assert!(
         h.contains("Model & keys") && h.contains("opencode login") && h.contains("local server"),
         "{h}"
     );
     assert!(!h.contains("sk-"));
-    assert_eq!(failure_hint(CliKind::OpenCode, false, "boom"), "");
-    assert!(failure_hint(CliKind::Codex, true, "please log in").contains("Log in with"));
+    assert_eq!(failure_hint(CliKind::OpenCode, FailureKind::Other), "");
+    assert!(failure_hint(CliKind::Codex, FailureKind::Key).contains("Log in with"));
 }

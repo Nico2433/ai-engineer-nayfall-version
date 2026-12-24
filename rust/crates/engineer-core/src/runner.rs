@@ -2,9 +2,9 @@
 //! Single-threaded: the turn is a local task sharing the runner through `Rc`, so a tick can run while a turn waits on a
 //! tool. Run it inside a `tokio::task::LocalSet`.
 use crate::agent::*;
-use crate::api::{ApiError, MessagesApi, Signal};
+use crate::api::{MessagesApi, Signal};
 use crate::config::redact_url;
-use crate::game::{Game, PollItem, PollOptions};
+use crate::game::{Game, Poll, PollItem, PollOptions};
 use crate::prompt::{WorldFacts, by_priority, world_facts, world_key};
 use crate::tips::{TIP_MAX, TIPS_MAX, fit_tips};
 use crate::tools::started_job;
@@ -26,9 +26,12 @@ pub use models::{
 mod state;
 use state::*;
 pub use state::{FileStore, StateStore};
+mod pause;
+use pause::Pause;
+pub use pause::{PAUSE_FIRST, PAUSE_LAST};
 mod turn;
+pub use turn::current_request;
 use turn::*;
-pub use turn::{current_request, friendly};
 
 mod tick;
 
@@ -79,6 +82,9 @@ fn fire<F: Future<Output = Result<(), String>> + 'static>(fut: F) {
     }
 }
 
+/// What the player is told when a turn ended by a bug in the app (the details are in its log).
+pub const CRASHED: &str = "Something broke inside my app and I lost what I was doing. Ask me again; if it keeps happening, send the app's log to its author.";
+
 /// A one-shot "this turn is over" signal many callers can wait on.
 #[derive(Default)]
 struct Latch {
@@ -99,6 +105,30 @@ impl Latch {
     fn finish(&self) {
         self.done.set(true);
         self.notify.notify_waiters();
+    }
+}
+
+/// The running turn: over when this is dropped, however the turn ended.
+struct TurnGuard {
+    runner: Rc<Runner>,
+    latch: Rc<Latch>,
+    /// It reached its end: only a panic leaves it false.
+    ended: bool,
+}
+
+impl Drop for TurnGuard {
+    fn drop(&mut self) {
+        if let Ok(mut i) = self.runner.inner.try_borrow_mut() {
+            i.abort = None;
+            i.turn = None;
+            if !self.ended {
+                // (Not asked again by itself: the same words would break it again.)
+                i.in_flight = None;
+                i.awaiting = None;
+                i.crashed = true;
+            }
+        }
+        self.latch.finish();
     }
 }
 
@@ -132,14 +162,22 @@ struct Inner {
     closed: bool,
     auto_turns: i64,
     turn: Option<Rc<Latch>>,
+    /// The last turn never got to its end (a panic): said at the next round.
+    crashed: bool,
+    /// The last turn failed: nothing starts by itself for a while (pause.rs).
+    pause: Option<Pause>,
     abort: Option<Signal>,
     last_status: Option<String>,
+    /// Replies the game couldn't take (out of reach for a moment), the newest few: said at the next round, by the next run too.
+    unsaid: Vec<String>,
     /// Lines noted for the chat window and not sent yet.
     notes: Vec<String>,
     paused_notice: bool,
     idle_since: Option<i64>,
     idle_nudges: u32,
     saved_state: String,
+    /// This engineer's own trouble as last logged ("" once a round went well): said once, not twice a second.
+    trouble: String,
     next_play_hours: u64,
     build_seen: Option<i64>,
 }
@@ -152,6 +190,7 @@ impl Inner {
         self.in_flight = None;
         self.awaiting = None;
         self.resume_pending = false;
+        self.pause = None;
     }
 }
 
@@ -217,6 +256,9 @@ impl Runner {
                 closed: false,
                 auto_turns: 0,
                 turn: None,
+                crashed: false,
+                pause: None,
+                unsaid: vec![],
                 abort: None,
                 last_status: None,
                 notes: vec![],
@@ -224,6 +266,7 @@ impl Runner {
                 idle_since: None,
                 idle_nudges: 0,
                 saved_state: String::new(),
+                trouble: String::new(),
                 next_play_hours: PLAY_HOURS,
                 build_seen: None,
             }),
@@ -254,8 +297,37 @@ impl Runner {
         }
         let mut i = self.inner.borrow_mut();
         i.drop_queued();
+        i.unsaid.clear();
         i.auto_turns = 0;
         i.reset_pending = true;
+    }
+
+    /// Says something to the players: at once, or, when the game can't take it, at a later round, in its order.
+    async fn reply(&self, text: &str) {
+        const KEPT: usize = 5;
+        let waits = !self.inner.borrow().unsaid.is_empty();
+        if waits || self.game.say(text, false).await.is_err() {
+            let mut i = self.inner.borrow_mut();
+            i.unsaid.push(text.into());
+            let over = i.unsaid.len().saturating_sub(KEPT);
+            i.unsaid.drain(..over);
+        }
+    }
+
+    /// Says what waits (`reply`), as far as the game takes it.
+    async fn say_waiting(&self) {
+        loop {
+            let Some(text) = self.inner.borrow().unsaid.first().cloned() else {
+                return;
+            };
+            if self.game.say(&text, false).await.is_err() {
+                return;
+            }
+            let unsaid = &mut self.inner.borrow_mut().unsaid;
+            if unsaid.first() == Some(&text) {
+                unsaid.remove(0);
+            }
+        }
     }
 
     /// While held no new turn starts (a running one goes on to its end).
@@ -318,6 +390,7 @@ impl Runner {
         }
         self.flush_notes();
         self.inner.borrow_mut().last_status = None;
+        self.end_wait();
     }
 
     pub fn busy(&self) -> bool {
@@ -359,13 +432,21 @@ impl Runner {
         if !self.inner.borrow().started {
             return Ok(());
         }
-        let reset = std::mem::take(&mut self.inner.borrow_mut().reset_pending);
-        if reset {
-            self.agent.reset()?;
-            (self.log)("chat cleared: new conversation");
-            self.inner.borrow_mut().world_told = None;
+        let cleared = self.clear_if_asked();
+        self.save_state().and(cleared.map(|_| ()))
+    }
+
+    /// The clear the chat asked for (between turns): still asked for when it couldn't be written. Whether one was made.
+    fn clear_if_asked(&self) -> Result<bool, String> {
+        if !self.inner.borrow().reset_pending {
+            return Ok(false);
         }
-        self.save_state()
+        self.agent.reset()?;
+        let mut i = self.inner.borrow_mut();
+        i.reset_pending = false;
+        i.world_told = None;
+        (self.log)("chat cleared: new conversation");
+        Ok(true)
     }
 
     /// What main's connect-time world op found, so the first poll doesn't ask again: the engineer's surface, the revision
@@ -409,6 +490,7 @@ impl Runner {
     /// and a coding CLI's session, which saw it, is dropped once the turn is over.
     fn older_save_found(&self) {
         let abort = self.inner.borrow().abort.clone();
+        self.inner.borrow_mut().pause = None;
         if let Some(a) = abort {
             a.abort();
             self.inner.borrow_mut().cli_stale = true;
@@ -447,7 +529,7 @@ impl Runner {
 
 /// What to tell the owner when a local model's context leaves too little room for the conversation, or None.
 pub fn room_warning(agent: &Agent, settings: &str) -> Option<String> {
-    let think = agent.local()?.think == Some(true);
+    let think = agent.plain_model()?.think == Some(true);
     let (room, context) = agent.small_room()?;
     Some(crate::room::warning(room, context, think, settings))
 }
