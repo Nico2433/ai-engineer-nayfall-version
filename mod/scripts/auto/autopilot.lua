@@ -76,6 +76,7 @@ local build = P_build.build
 local P_steam = require("scripts.auto.autopilot_steam")
 P_steam.init(M)
 M.belt_drill_spot = P_steam.belt_drill_spot
+M.shore = P_steam.shore
 local P_claims = require("scripts.auto.autopilot_claims")
 P_claims.init(M)
 M.footprint_clash = P_claims.footprint_clash
@@ -90,6 +91,7 @@ local P_build_order = require("scripts.auto.autopilot_build_order")
 local progress = P_build_order.progress
 P_build_order.init(M)
 M.next_goal = P_build_order.next_goal
+M.coal_first = P_build_order.coal_first
 local P_electric = require("scripts.auto.autopilot_electric")
 P_electric.init(M)
 local P_ore_lines = require("scripts.auto.autopilot_ore_lines")
@@ -256,6 +258,11 @@ local function run(eid, rec, keep_busy)
         util.take(M.LINES_UNITS)
         M.lines_step(rec)
       end
+      if s.base_done and not (s.opened or s.plant or s.pump_spots)
+          and util.turn(eid .. ":shore", nil, util.budget_left() >= M.LINES_UNITS) then
+        util.take(M.LINES_UNITS)
+        M.shore(rec)
+      end
       M.smelting_sample(rec)
     end
   end
@@ -296,6 +303,7 @@ local function run(eid, rec, keep_busy)
   -- (The turrets' upkeep takes turns with keep-busy's own jobs: defense_upkeep.)
   if keep_busy and M.upkeep_turn and M.upkeep_turn(rec) then return end
   local w = survey(rec)
+  s.stands = {surface = rec.entity.surface.name, force = rec.entity.force.name, count = w.count} -- (for the other engineers: build_order's shared)
   s.progress = vanilla and progress(rec, w) or nil
   -- (Who `mine` decides for, within this call only: never kept past it.)
   local action, why = util.during(M, "deciding", rec, decide, rec, w, keep_busy)

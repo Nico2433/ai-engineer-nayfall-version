@@ -7,23 +7,13 @@
 -- this; its taps can't slow anyone whatever it says (bus_taps.lua). Stepped: a base has thousands of machines.
 local sorted = require("scripts.core.sorted")
 local proto = require("scripts.core.proto")
+local group = require("scripts.core.group")
 local bus_meter = require("scripts.production.bus_meter")
 
 local M = {}
 
 local AT_ONCE = 100 -- machines a step
 M.TICKS = 3600 -- how long the takers are watched
-
--- The recipe a machine works on, or a furnace last worked on.
-local function recipe_of(e)
-  local r = e.get_recipe()
-  if r then return r end
-  if e.type ~= "furnace" then return nil end
-  local last = e.previous_recipe
-  local name = last and last.name
-  if name and type(name) ~= "string" then name = name.name end
-  return name and e.force.recipes[name]
-end
 
 -- `takes`: {item = items a second} our own planned blocks will take.
 function M.start(surface, force, bus, takes)
@@ -59,7 +49,7 @@ end
 
 -- First pass: what a machine could ask for, and where its count of crafts stands.
 local function first(search, e)
-  local recipe = recipe_of(e)
+  local recipe = group.recipe_of(e)
   if not recipe then return end
   local crafts = e.crafting_speed / recipe.energy
   local of_ours, maker = false, false
@@ -85,7 +75,7 @@ end
 local function second(search, w)
   local e = w.e
   if not e.valid then return end
-  local recipe = recipe_of(e)
+  local recipe = group.recipe_of(e)
   if not (recipe and recipe.name == w.recipe) then return end
   local done = (e.products_finished - w.at) * 60 / math.max(1, game.tick - w.tick) -- (productivity's extra crafts in)
   for _, i in ipairs(recipe.ingredients) do

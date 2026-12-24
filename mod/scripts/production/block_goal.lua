@@ -231,9 +231,9 @@ function M.try(rec, item, at, rate)
       return there, true
     end
     before = block_build.pointed(there)
+    block_build.cancel(there) -- (first: it reads which parts a player took, which cancel forgets)
     goals.cancel(rec.id, there)
     there.owner_cancelled = nil
-    block_build.cancel(there)
   end
   if not at then
     for _, p in ipairs(marks.recalled(rec)) do
