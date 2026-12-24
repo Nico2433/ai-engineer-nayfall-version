@@ -156,7 +156,7 @@ P.ghost_unobtainable = ghost_unobtainable
 -- construction range of a logistic network of the force (or of the engineer's own personal roboport) that has construction robots at
 -- all (busy ones too: they are on their way to the marks and ghosts already), and for a ghost no robot was sent to yet the network (a
 -- personal roboport: its owner's inventory) must hold the item, counted over all the ghosts left to it, by item and quality. Returns {[index] = true} for
--- those, how many, and the items lacking (sorted) of the ghosts in range that aren't held.
+-- those, how many, and the items lacking (sorted) of the ghosts in range that aren't held. `all`: it stops at the first they can't do.
 -- A personal roboport (a mobile cell) works only while it holds a usable part of its energy: what its owner's roboport equipment
 -- holds plus what the grid's batteries can feed it, at least this fraction of the equipment's capacity. Below it the engineer builds by hand.
 local PERSONAL_USABLE = 0.5
@@ -170,7 +170,7 @@ local function cell_usable(cell)
   return size > 0 and have >= size * PERSONAL_USABLE
 end
 
-function M.robots_share(rec, things)
+function M.robots_share(rec, things, all)
   local e = rec.entity
   local mine = e.valid and e.type == "character" and e.logistic_network or nil
   -- (Per call: a network's cells if it is a personal one, whether a cell is charged, and what is left of each item.)
@@ -195,6 +195,7 @@ function M.robots_share(rec, things)
     end
   end
   for i, g in ipairs(things) do
+    if all and n < i - 1 then break end
     if g.valid then
       local item, per, quality
       if g.type == "entity-ghost" or g.type == "tile-ghost" then
@@ -234,7 +235,7 @@ end
 
 -- Whether construction robots can do all of `things` without the engineer.
 function M.robots_cover(rec, things)
-  local _, n = M.robots_share(rec, things)
+  local _, n = M.robots_share(rec, things, true)
   return n > 0 and n == #things
 end
 

@@ -369,6 +369,7 @@ fn claims_outside_owner(shown: &str, line: &str) -> bool {
     if [
         "mod/scripts/production/claims.lua",
         "mod/scripts/production/goals_index.lua",
+        "mod/scripts/production/goals_ledger.lua",
         "mod/scripts/auto/autopilot_claims.lua",
     ]
     .contains(&shown)
