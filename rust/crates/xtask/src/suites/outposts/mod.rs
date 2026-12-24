@@ -4,7 +4,7 @@
 //! on what was built and what the chest received over a game minute. Also times the planner call by call (stepped, the longest
 //! under 6 ms). Items for the parts are given to the engineer (crafting them is test:planet-goals' business).
 use super::util::{cut, env_num, list, num, text, tpl};
-use crate::case::{ensure, number};
+use crate::case::{ensure, filter, number, ran, select};
 use crate::game::ToolResult;
 use crate::harness::{Session, with_session};
 use crate::planets::{self, World, start_planet};
@@ -55,24 +55,16 @@ fn speed() -> f64 {
     env_num("SPEED", 20.0)
 }
 pub async fn run() -> R<()> {
-    let planets_env = std::env::var("PLANET")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| "nauvis,fulgora".into());
-    let planets_picked: Vec<String> = planets_env.split(',').map(|s| s.trim().into()).collect();
-    let only: Option<Vec<String>> = std::env::var("CASE")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .map(|v| v.split(',').map(|s| s.trim().into()).collect());
+    let planets = filter("PLANET", &["nauvis", "fulgora"])?;
+    let only = select("CASE", &CASES.map(|c| c.0))?;
     with_session("outposts", async |session: &Session| {
         let mut rows: Vec<String> = vec![];
         let mut failed = 0;
         for (name, planet) in CASES {
-            if !planets_picked.iter().any(|p| p == planet)
-                || only.as_ref().is_some_and(|o| !o.iter().any(|c| c == name))
-            {
+            if !planets.picks(planet) || !only.picks(name) {
                 continue;
             }
+            ran(name);
             println!("\n=== {planet}: {name} ===");
             let started = Instant::now();
             let result = if name == "turnqueue" {

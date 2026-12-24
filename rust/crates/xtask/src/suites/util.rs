@@ -279,18 +279,4 @@ pub const LUA_OBJ: &str = concat!(
     "local sf = g('surface') if sf then n = n .. ' on ' .. sf.name end return n end ",
 );
 
-/// What a Factorio log says when a script died or a mod didn't load.
-const ERRORS: [&str; 5] = [
-    "Error while running event",
-    "stack traceback",
-    "non-recoverable error",
-    "Failed to load mod",
-    "Error when running interface function",
-];
-
-pub fn errors_in(log: &str) -> Vec<String> {
-    log.lines()
-        .filter(|l| ERRORS.iter().any(|e| l.contains(e)))
-        .map(str::to_string)
-        .collect()
-}
+pub use crate::server::errors_in;

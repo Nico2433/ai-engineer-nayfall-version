@@ -72,10 +72,8 @@ pub async fn run(s: &Session) -> R<()> {
         })
         .unwrap_or(false);
     if !has {
-        println!(
-            "travel/lignumis: skipped, no lignumis zip in {}",
-            mods.display()
-        );
+        let why = format!("no lignumis zip in {}", mods.display());
+        crate::case::skip("travel/lignumis", &why);
         return Ok(());
     }
     let save = root().join(".local").join("travel-lignumis-save.zip");

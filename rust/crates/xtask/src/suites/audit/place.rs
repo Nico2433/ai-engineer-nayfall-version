@@ -2,6 +2,7 @@
 //! a network powered, whose ground is taken.
 use super::case;
 use crate::R;
+use crate::case::skip;
 use crate::server::Server;
 
 /// An empty patch round the origin with the engineer in its corner; `coal(x0, y0, x1, y1)` lays coal on those tiles.
@@ -100,6 +101,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             .concat(),
         )
         .await?;
+    } else {
+        skip("sources with a fusion generator", "needs TEST_SPACE_AGE=1");
     }
     // Ground a goal has reserved is taken for the build order's own drills too.
     case(
