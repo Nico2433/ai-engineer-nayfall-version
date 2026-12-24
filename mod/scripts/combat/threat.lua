@@ -309,7 +309,8 @@ function M.death(proto)
   return out
 end
 
--- One enemy prototype as the estimates read it: {name, resist, attack, weight (how many), health, range (its attack's)}.
+-- One enemy prototype as the estimates read it: {name, resist, attack, bite (M.bite), weight (how many), health, range (its attack's),
+-- splash (the widest area it hurts)}.
 function M.entry(proto, n)
   local ok, ap = pcall(function() return gunproto.attack(proto) end)
   local attack = M.attack(proto)
