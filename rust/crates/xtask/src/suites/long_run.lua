@@ -1,5 +1,4 @@
 local R = {at = -1, depth = 0, sums = {}, order = {}, keys = {}, state = {}, goals = {}, built = {}, techs = {}, failed = {}, news = {}}
-package.loaded.__rec = R
 local DEPTH = 4
 local util, goals, jobs, engineer, gui, crafts = mod('core.util'), mod('production.goals'), mod('job.jobs'), mod('crew.engineer'), mod('ui.gui'), mod('job.crafts')
 local function plain(x) return type(x) == 'table' and serpent.line(x) or tostring(x) end
@@ -176,4 +175,4 @@ script.on_event(defines.events.on_tick, function(event)
   sample(event.tick)
   R.at, R.depth = 9999, 0
 end)
-rcon.print(#R.keys)
+for _, k in ipairs(R.keys) do rcon.print(k) end

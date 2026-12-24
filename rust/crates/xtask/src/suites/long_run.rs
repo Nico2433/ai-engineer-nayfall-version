@@ -156,13 +156,8 @@ async fn body(server: &Server) -> R<()> {
         .and_then(Path::parent)
         .map(|p| p.join("factorio-current.log"))
         .ok_or("the server's folder")?;
-    let n = modl(server, &one_line(include_str!("long_run.lua"))).await?;
-    println!("wrapped {} functions", n.trim());
-    let names = modl(
-        server,
-        "for i, k in ipairs(package.loaded.__rec.keys) do rcon.print(k) end",
-    )
-    .await?;
+    let names = modl(server, &one_line(include_str!("long_run.lua"))).await?;
+    println!("wrapped {} functions", names.lines().count());
     let mut times = Times {
         names: names.lines().map(|l| l.trim().to_string()).collect(),
         slow: made("slow.txt")?,
