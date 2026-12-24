@@ -234,10 +234,8 @@ local function vehicle_plan(rec, group, only)
   local enemies = threat.enemies(e.surface, e.force, group[1].position, 40)
   for _, v in ipairs(free) do
     local fuel = v.get_fuel_inventory()
-    local fuelled = not fuel or not fuel.is_empty()
-    for _, stack in ipairs(e.get_main_inventory().get_contents()) do
-      fuelled = fuelled or (fuel ~= nil and prototypes.item[stack.name].fuel_value > 0 and fuel.can_insert{name = stack.name})
-    end
+    local cats = fuel and defense.fuel_categories(v)
+    local fuelled = not fuel or not fuel.is_empty() or (cats ~= nil and defense.fuel_for(e.get_main_inventory(), cats) ~= nil)
     if not fuelled then why = "the " .. route.name(v) .. " has no fuel"
     else
       -- (Judged by what it would be loaded with: nothing moves until the engineer gets into the one chosen.)

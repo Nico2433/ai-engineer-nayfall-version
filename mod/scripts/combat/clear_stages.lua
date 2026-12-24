@@ -84,6 +84,7 @@ function stages.pick(rec, job)
       -- (No turret is left standing loaded behind it: picked up first, and this is judged again.)
       if #standing(job) > 0 then next_stage(job, "recover") return end
       job.stage, job.since, job.current, job.hunt_from, job.after_hunt, job.hunt_seen = "hunt", game.tick, nil, rec.entity.position, "pick", nil
+      job.sweep_short = why
       return
     end
     return finish(job, no and (why .. " - " .. no) or why)

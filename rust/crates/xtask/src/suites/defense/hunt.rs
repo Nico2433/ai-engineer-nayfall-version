@@ -90,6 +90,39 @@ pub(super) async fn hunt(server: &Server) -> R<()> {
         left == 0.0 && health > 200.0,
         "5 biters in the gun's range while it waits by the guns: {left} left, health {health}"
     );
+    // With nothing to load the gun with, it says which gun has nothing and why.
+    server
+        .mod_lua("mod('jobs').cancel(storage.engineers[0]) rcon.print(1)")
+        .await?;
+    let mut feed = Feed::new(server.game("defense-test"));
+    feed.poll().await?;
+    hunting(
+        server,
+        0,
+        12,
+        "e.get_inventory(defines.inventory.character_ammo).clear() e.get_main_inventory().remove{name='piercing-rounds-magazine',count=1000}",
+    )
+    .await?;
+    let seen = tool(&feed, "observe", json!({})).await?;
+    check!(
+        case,
+        seen.to_string()
+            .contains("submachine-gun (no ammo held for it)"),
+        "observe says why the gun is empty: {}",
+        seen
+    );
+    feed.until(server, "the hunt without ammo", 30.0, |f| {
+        !f.of("job_done").is_empty() || !f.of("job_failed").is_empty()
+    })
+    .await?;
+    let said = format!("{:?} {:?}", feed.of("job_done"), feed.of("job_failed"));
+    check!(
+        case,
+        said.contains(
+            "no loaded gun to hunt the 1 units left: submachine-gun (no ammo held for it)"
+        ),
+        "it names the gun and what it lacks: {said}"
+    );
     server
         .mod_lua("mod('jobs').cancel(storage.engineers[0]) rcon.print(1)")
         .await?;

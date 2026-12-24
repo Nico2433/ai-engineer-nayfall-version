@@ -2,36 +2,14 @@
 //! RCON-backed implementation. The protocol (8; scopes unchanged since 7) has two scopes: the app's (`RconGame`: hello, pair, roster, models, tools) and an
 //! engineer's (`ScopedGame`: poll, tool, world, tips, say, status, log, each naming the engineer and the pairing generation
 //! the app holds, so the mod refuses a stale or foreign call before it does anything).
-use crate::agent::ToolResult;
 use crate::rcon::Rcon;
 use crate::tips::{Tip, parse_tips};
+use crate::tools::ToolResult;
 use crate::wire;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 
-/// What the app says when the game answers but has no `/aie` command.
-pub const NO_MOD: &str = "the AI Engineer mod isn't loaded in this game. Install it (Settings > Factorio mod), enable \"AI Engineer (Nayfall version)\" in Factorio's Mods list, restart Factorio and load the save again";
-
-/// Whether a failure of the game's connection is that it has no mod.
-pub fn is_no_mod(why: &str) -> bool {
-    why == NO_MOD
-}
-
-/// Why a reply isn't the mod's JSON. Factorio answers an unknown command in the game's language ("Comando \"aie\" desconocido..."), always
-/// naming the command and never as JSON, which the mod's replies always are.
-pub fn bad_reply(text: &str) -> String {
-    let named = text
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .any(|w| w == "aie");
-    if named && !text.trim_start().starts_with('{') {
-        NO_MOD.to_string()
-    } else {
-        format!(
-            "Unexpected reply from Factorio: {}",
-            wire::slice(text, 0, Some(200))
-        )
-    }
-}
+pub use crate::wire::{NO_MOD, bad_reply, is_no_mod};
 
 /// The `/aie` protocol version this app speaks. Bump it with PROTOCOL in mod/scripts/net/bridge_app.lua.
 pub const PROTOCOL: i64 = 8;

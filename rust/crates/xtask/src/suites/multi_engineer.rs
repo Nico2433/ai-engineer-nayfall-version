@@ -233,19 +233,26 @@ async fn two_owners(server: &Server) -> R<()> {
     );
     ml(server, "local I = mod('production.index') I.NOW, I.PER_TICK = storage.kept[1], storage.kept[2] storage.kept = nil rcon.print('ok')").await?;
 
-    // Both take from the line at once, stepped ten ticks at a time: never on their way to the same furnace.
-    ml(server, "game.tick_paused = true for _, id in ipairs({11, 21}) do assert(run(id, 'take', {x = 109, y = 120.9, item = 'iron-plate', count = 60, group = true}).ok) end rcon.print('ok')").await?;
+    // Both take from the line at once, stepped ten ticks at a time: never on their way to the same furnace. (Each take's own end is
+    // asked for: the first done goes back to its goals, so the two may never be seen idle at once.)
+    let from = ml(server, "game.tick_paused = true for _, id in ipairs({11, 21}) do assert(run(id, 'take', {x = 109, y = 120.9, item = 'iron-plate', count = 60, group = true}).ok) end rcon.print(game.tick)").await?;
+    let step = format!(
+        "if game.ticks_to_run > 0 then rcon.print('{{}}') return end \
+        local a, b = storage.engineers[11], storage.engineers[21] local function over(r) return (r.last_end and r.last_end.tick or 0) >= {from} end \
+        local done, late = over(a) and over(b), game.tick > {from} + 6000 if not (done or late) then game.ticks_to_run = 10 end a, b = a.job, b.job \
+        rcon.print(helpers.table_to_json({{done = done, late = late, same = (not done and a and b and a.target and a.target == b.target) and true or false}}))",
+        from = from.trim()
+    );
     let mut same = 0;
-    let mut done = false;
-    for _ in 0..600 {
-        let said = mj(server, "local a, b = storage.engineers[11].job, storage.engineers[21].job game.ticks_to_run = 10 \
-            rcon.print(helpers.table_to_json({done = not a and not b, same = (a and b and a.target and a.target == b.target) and true or false}))").await?;
-        same += u32::from(said["same"] == json!(true));
-        if said["done"] == json!(true) {
-            done = true;
-            break;
-        }
-    }
+    let every = std::time::Duration::from_millis(5);
+    let done = server
+        .until_every("both takes to end", 300.0, every, async || {
+            let said = mj(server, &step).await?;
+            same += u32::from(said["same"] == json!(true));
+            Ok((said["done"] == json!(true) || said["late"] == json!(true))
+                .then_some(said["done"] == json!(true)))
+        })
+        .await?;
     check!("multi/two-take", done, "both takes end");
     // (Two seconds more with neither at work: what they were sent for isn't spent on armor of their own.)
     ml(server, "game.ticks_to_run = 120 rcon.print('ok')").await?;

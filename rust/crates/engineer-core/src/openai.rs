@@ -286,7 +286,7 @@ pub struct OpenAiApi {
 impl OpenAiApi {
     pub fn new(url: &str, api_key: Option<&str>, effort: Option<&str>) -> OpenAiApi {
         OpenAiApi {
-            url: crate::detect::api_base(url),
+            url: api_base(url),
             api_key: api_key.filter(|k| !k.is_empty()).map(String::from),
             effort: effort.map(String::from),
             timeout: crate::http::IDLE_LIMIT,
@@ -389,6 +389,24 @@ fn for_server(url: &str, chat: &mut Value) {
     let model = chat["model"].as_str().unwrap_or("");
     if chat.contains_key("tools") && runs_without_reasoning(url, model) {
         chat.insert("reasoning_effort".into(), json!("none"));
+    }
+}
+
+/// The base of an OpenAI-compatible server's API: the address, with `/v1` added unless its path already names a
+/// version (`/v1`, `/api/paas/v4`, `/v1beta/openai`).
+pub fn api_base(url: &str) -> String {
+    let base = crate::config::trim_url(url);
+    let version = |segment: &str| {
+        let number = segment.strip_prefix('v').unwrap_or("");
+        let after = number.trim_start_matches(|c: char| c.is_ascii_digit());
+        after.len() < number.len()
+            && (after.is_empty() || after.starts_with("alpha") || after.starts_with("beta"))
+    };
+    let versioned = url::Url::parse(&base).is_ok_and(|u| u.path().split('/').any(version));
+    if versioned {
+        base
+    } else {
+        format!("{base}/v1")
     }
 }
 

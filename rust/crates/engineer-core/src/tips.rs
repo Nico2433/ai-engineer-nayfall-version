@@ -44,7 +44,7 @@ fn img_name(value: &str) -> String {
 pub fn parse_tips(reply: &str) -> Result<Vec<Tip>, String> {
     let cut = reply.find('\n');
     let head = &reply[..cut.unwrap_or(reply.len())];
-    let header: Value = wire::parse(head).map_err(|_| crate::game::bad_reply(reply))?;
+    let header: Value = wire::parse(head).map_err(|_| wire::bad_reply(reply))?;
     if header["ok"] != Value::Bool(true) {
         let e = header["error"]
             .as_str()

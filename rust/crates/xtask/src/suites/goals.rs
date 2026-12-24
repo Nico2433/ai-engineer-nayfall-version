@@ -440,15 +440,32 @@ async fn body(server: &Server) -> R<()> {
     )
     .await?;
     let listed = tool(&game, "goal", json!({"action": "status"})).await?;
-    let told = server
-        .lua("__ai-engineer-nayfall__ local n=0 for _,l in ipairs(storage.engineers[0].auto.log or {}) do if serpent.line(l):find('short of iron') and serpent.line(l):find('gear') then n=n+1 end end rcon.print(n)")
-        .await?;
     check!(
         "goals/young-goal",
         !seen.to_string().contains("short of")
-            && listed["goals"].as_array().map(Vec::len) == Some(2)
-            && told.trim() == "0",
-        "a small hand-fed input of a young goal is no shortage ({seen}; {listed}; told {told})"
+            && listed["goals"].as_array().map(Vec::len) == Some(2),
+        "a small hand-fed input of a young goal is no shortage ({seen}; {listed})"
+    );
+    // The word to its owner, looked at in one tick: nothing for this goal as it is, however old; for a shortage (stood in
+    // for, with no line to be had and none tried yet) nothing while the goal is young, and once when it is old.
+    let told = server
+        .lua(&format!(
+            "__ai-engineer-nayfall__ local G,S=mod('goals'),mod('supply_goals') local r=storage.engineers[0] local g=G.get(0,{}) \
+             local n=0 local function tell() n=n+1 end local made,status=g.created,g.status g.status='ACTIVE' \
+             local function step(age) g.created,g.supply_at=game.tick-age,nil S.step(r,g,tell) return n end \
+             local quiet=step(18000) local short=g.short \
+             local real=G.supply_short G.supply_short=function() return {{{{item='iron-plate',have=0,need=60,ore={{name='iron-ore'}}}}}} end \
+             local tried=r.supply_tried r.no_fuel_mine,r.supply_tried='(test)',nil local young=step(17999) local old=step(18000) \
+             G.supply_short,r.no_fuel_mine,r.supply_tried,g.created,g.status,g.supply_at,g.short,g.supply_told=real,nil,tried,made,status,nil,nil,nil \
+             rcon.print(quiet..' '..young..' '..old..' '..tostring(short))",
+            gears["id"]
+        ))
+        .await?;
+    check_eq!(
+        "goals/young-goal",
+        told.trim(),
+        "0 0 1 nil",
+        "told: as it is, short while young, short and old; and what it is short of as it is"
     );
     tool(
         &game,

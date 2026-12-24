@@ -439,7 +439,7 @@ async fn body(server: &Server) -> R<()> {
         "replan",
         r#"local other = {} for k, v in pairs(rec) do other[k] = v end other.id, other.auto = 7, nil storage.engineers[7] = other
         local function g(id)
-          return {id = id, kind = "automate", item = "iron-gear-wheel", rate = 1, origin = "PLAYER", status = "BLOCKED", reason = "NO_FUEL: x",
+          return {id = id, kind = "automate", item = "iron-gear-wheel", rate = 1, origin = "PLAYER", status = "BLOCKED", reason = "NO_FUEL: x", blockers = {{code = "NO_FUEL"}},
             surface = s.name, force = f.name, trace = {}, tasks = {}}
         end
         storage.goals = {[0] = {next = 9, list = {g("g1"), g("g2")}, replan_at = 0}, [7] = {next = 9, list = {g("g1")}, replan_at = 0}}

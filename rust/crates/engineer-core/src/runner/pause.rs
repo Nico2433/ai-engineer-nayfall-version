@@ -1,6 +1,7 @@
 //! The wait after a turn that failed: longer after each one, said once, ended by a player's message or a turn that works.
+use super::friendly;
 use super::*;
-use crate::failure::{FailureKind, Front, friendly};
+use crate::failure::{FailureKind, Front};
 use std::time::Duration;
 use tokio::time::Instant;
 

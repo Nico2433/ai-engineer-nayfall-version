@@ -9,15 +9,6 @@
 1 engineer_order crew/engineer_body
 1 events net/bridge_chat
 1 fuel_for production/goals_graph
-2 goals production/base_supply
-1 goals production/farm_loop
-2 goals production/farm_run
-1 goals production/goals_create
-2 goals production/goals_farms
-2 goals production/goals_graph
-2 goals production/goals_lifecycle
-2 goals production/outside
-1 goals production/parts
 2 jobs_from events/events_boot
 2 keep_busy net/bridge_chat
 1 models net/bridge_app
