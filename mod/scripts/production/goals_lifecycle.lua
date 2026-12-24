@@ -223,6 +223,18 @@ function P.init(M, shared)
   -- every engineer asks at once.
   M.REPLAN_UNITS = 16
 
+  -- An empty farm's goal (NO_SEED) is taken up again once a seed can be got or its plants are back (M.farm_dead). Whether it was.
+  function M.reseed(rec, goal)
+    if goal.status ~= "BLOCKED" or goal.surface ~= rec.entity.surface.name or not M.blocked_by(goal, "NO_SEED") or M.farm_dead(rec, goal) then
+      return false
+    end
+    M.take_up(rec.id, goal)
+    goal.awaits, goal.seen_outside = nil, nil
+    goal.trace[#goal.trace + 1] = "planned again: it can be seeded"
+    if M.on_unblocked then M.on_unblocked(rec, goal) end
+    return true
+  end
+
   -- What the world may change.
   local REPLAN_CODES = {NO_FUEL = true, NO_SOURCE = true, NEEDS_IMPORT = true, NOT_MADE = true, NO_MATERIAL = true, NO_INGREDIENT = true}
 
@@ -384,6 +396,7 @@ function P.init(M, shared)
       local goal = book.list[book.replan_cursor]
       -- (The owner's and the model's: keep-busy's own are taken up by next_autonomous.)
       if goal.origin ~= "AUTONOMOUS" and revive(goal) then M.touch(goal, rec.id) end
+      M.reseed(rec, goal)
       -- (Only the goals of the surface it stands on: planning again from another planet would move the goal there.)
       if replannable(goal) and goal.surface == rec.entity.surface.name and (not goal.force or goal.force == team) then
         if not util.turn(rec.id .. ":replan", nil, util.budget_left() >= M.REPLAN_UNITS) then return end

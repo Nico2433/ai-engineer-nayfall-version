@@ -2,6 +2,7 @@
 -- Part of farm (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local handcraft = require("scripts.core.handcraft")
+local core_proto = require("scripts.core.proto")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local goals = require("scripts.production.goals")
@@ -45,6 +46,66 @@ function P.init(M, shared)
     F.make_at = game.tick + MAKE_CHECK
     F.makeable = handcraft.enabled_for(e.force, F.seed) ~= nil and reach.makeable(reach.context(e.force, e.surface, F.home or e.position), F.seed) or false
     return F.makeable
+  end
+
+  -- Whether the seed can be had from what the world gives now, by hand or machine, fluids too (asked every MAKE_CHECK ticks).
+  local function seed_in_world(rec, F)
+    local e = rec.entity
+    if not F.world_at or game.tick >= F.world_at then
+      F.world_at = game.tick + MAKE_CHECK
+      F.world = reach.makeable(reach.context(e.force, e.surface, F.home or e.position, {fluids = true}), F.seed) or false
+    end
+    return F.world
+  end
+
+  -- Whether a goal making the seed can still give any: not one whose every recipe takes this farm's own harvest (Gleba's fruit into
+  -- seeds) with none of that harvest left. (Obsidiax's seeds come from lava.)
+  local function seed_coming(rec, F, tower, chest)
+    local sg, p = goals.seed_goal(rec, F.seed), F.product
+    if not sg or sg.status == "BLOCKED" then return false end
+    if not p or goals.outside.have(rec, p) > 0 or (chest and chest.get_item_count(p) > 0) or (tower and tower.get_item_count(p) > 0) then
+      return true
+    end
+    for _, name in ipairs(core_proto.recipes_making(F.seed)) do
+      local r = prototypes.recipe[name]
+      if r and not r.hidden then
+        local takes = false
+        for _, i in ipairs(r.ingredients) do takes = takes or i.name == p end
+        if not takes then return true end
+      end
+    end
+    return false
+  end
+
+  -- Whether farm goal `goal` can't start again as things are: nothing grows there, no seed lies in its tower or chest, and none can be got
+  -- (held, in a chest the engineer takes from, made already or from what the world gives now), and none is coming from a goal.
+  function M.farm_dead(rec, goal)
+    local F, e = goal.farm, rec.entity
+    local S = F.site
+    if not (S and F.area) or e.surface.count_entities_filtered{name = F.plant, area = F.area, limit = 1} > 0 then return false end
+    local tower = tower_of(e.surface, F, S.tower, rec)
+    local chest = find(e.surface, F.chest, S.chest, F.force)
+    return not ((tower and tower.get_item_count(F.seed) > 0) or (chest and chest.get_item_count(F.seed) > 0)
+      or goals.outside.have(rec, F.seed) > 0 or goals.farm_supplies(e, F.home or e.position).chest[F.seed]
+      or goals.seed_stock(rec, F.seed) > 0 or seed_coming(rec, F, tower, chest) or seed_in_world(rec, F))
+  end
+
+  -- What such a farm's goal says: what is so, and what would start it again.
+  local function no_seed(F)
+    local ways, gives = {}, {}
+    for _, name in ipairs(core_proto.recipes_making(F.seed)) do
+      local r = prototypes.recipe[name]
+      if r and not r.hidden and #ways < 2 then
+        local from = {}
+        for _, i in ipairs(r.ingredients) do from[#from + 1] = i.name end
+        ways[#ways + 1] = name .. " (from " .. table.concat(from, " + ") .. ")"
+      end
+    end
+    for _, p in ipairs(prototypes.entity[F.plant].mineable_properties.products or {}) do gives[#gives + 1] = p.name end
+    return "the farm is empty: no " .. F.plant .. " grows there, and no " .. F.seed .. " is in hand, in a chest or in the tower, nor can one be " ..
+      "got here. It starts again once there is one: ask your owner for some, or put them in a chest" ..
+      (ways[1] and ("; " .. table.concat(ways, " or ") .. " makes it") or "") .. (gives[1] and ("; a grown wild " .. F.plant ..
+      " gives " .. table.concat(gives, " and ") .. " to harvest") or "")
   end
 
   -- Out of seeds: said once (the owner's goals wake the AI with goal_blocked; the goal itself keeps running, its
@@ -122,10 +183,14 @@ function P.init(M, shared)
       if n > 0 then
         inserts[#inserts + 1] = {action = "insert", item = F.seed, count = n, x = tp.x, y = tp.y}
         seeded(goal, F)
+      elseif M.farm_dead(rec, goal) then
+        goals.block(rec, goal, "NO_SEED", no_seed(F))
+        goal.awaits = {F.seed}
+        return nil, goal.reason
       elseif F.seed_goal and goals.seed_goal(rec, F.seed) then
         -- (A goal making the seed: waited for, not out of seeds.)
         seeded(goal, F)
-      elseif seed_makeable(rec, F) then
+      elseif goals.outside.have(rec, F.seed) > 0 or seed_makeable(rec, F) then
         gather[#gather + 1] = {F.seed, F.loop and LOOP_PRIME or SEED_MAKE}
         seeded(goal, F)
       else
@@ -341,7 +406,7 @@ function P.init(M, shared)
     if tower then
       add_loop(rec, goal, h, tower)
       local action, why = supply(rec, w, goal, h, tower)
-      if action then return action, why end
+      if action or goal.status == "BLOCKED" then return action, why end
       local chest = own_chest(rec, F, surface)
       if chest then
         action, why = unload(rec, w, goal, h, C, chest)
@@ -524,6 +589,7 @@ function P.init(M, shared)
   end
 
   goals.evaluate_farm = M.evaluate
+  goals.farm_dead = M.farm_dead
 end
 
 return P

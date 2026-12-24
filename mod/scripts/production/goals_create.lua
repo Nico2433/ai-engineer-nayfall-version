@@ -146,6 +146,13 @@ function P.init(M, shared)
     for _, name in ipairs(seed_of and g.producers(item) or {}) do
       if g.enabled(name) and g.surface_ok(name) then seed_made = true end
     end
+    -- (An empty farm of it stands: asked again it answers the same, or is taken up if it can be seeded now.)
+    for _, goal in ipairs(book.list) do
+      if goal.farm and goal.item == item and goal.surface == e.surface.name and goal.status == "BLOCKED" and M.blocked_by(goal, "NO_SEED") then
+        if origin == "PLAYER" then goal.origin = "PLAYER" end
+        return goal, M.reseed(rec, goal)
+      end
+    end
     -- (A farm of it, or of what its seed grows, already there.)
     for _, goal in ipairs(book.list) do
       if goal.farm and goal.surface == e.surface.name and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED"

@@ -14,6 +14,7 @@ use std::time::Duration;
 pub enum After {
     LignumisLine,
     Belt(BeltOpts),
+    /// The farm's site search timed, then the farm emptied of plants and seeds (farm.rs).
     FarmTimed,
     FluidUpkeep,
     ManyConsumers,
@@ -35,7 +36,7 @@ pub async fn check(
     match after {
         After::LignumisLine => lignumis_line(world, created, last, log).await,
         After::Belt(opts) => belt_line(opts, world, created, last, log, state.belt_hand).await,
-        After::FarmTimed => farm_timed(world).await,
+        After::FarmTimed => super::farm::check(world).await,
         After::FluidUpkeep => fluid_upkeep(world).await,
         After::ManyConsumers => many_consumers(world, created).await,
         After::PeatDrillAndScienceRate => peat_drill_and_science_rate(world).await,
@@ -191,21 +192,6 @@ async fn lignumis_checks(
     Ok(format!(
         "self-running line: {drills} drills into furnaces, {built}; chests only stone-brick, stray peat taken out"
     ))
-}
-
-async fn farm_timed(world: &World<'_>) -> R<String> {
-    let timed = world
-        .lua(
-            &(modlua(r#"M.F = mod('farm') M.A = mod('autopilot') M.C = mod('cells')"#)
-                + concat!(
-                    r#"local rec = storage.engineers[0] local goal for _, x in pairs(storage.goals[0].list) do if x.farm then goal = x end end "#,
-                    r#"local p = helpers.create_profiler() local s, why = M.F.find_site(rec, goal, M.A.H, M.C) p.stop() "#,
-                    r#"rcon.print({"", "site search: ", p, " (", s and ("found " .. s.cells .. " cells") or tostring(why), ")"})"#,
-                )),
-        )
-        .await?;
-    println!("  {timed}");
-    Ok(timed)
 }
 
 // Upkeep of the Obsidiax fluid line (commit 4), once it has made seeds: a pipe destroyed by script is named in the goal's status
