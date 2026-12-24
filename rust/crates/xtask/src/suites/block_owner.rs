@@ -109,7 +109,8 @@ fn ticks(server: &Server, from: usize) {
 }
 
 /// Ground for a refused block, taken from this copy of the save: of the places beside its bus from the mark on, on either
-/// side, the one with the fewest buildings, never water or an earlier block of ours. Resources stay. `none`: no place
+/// side, the one with the fewest buildings, never water, an earlier block of ours or a chest with anything in it (one held the
+/// world's steel, and taking it looked like a block that asked for parts nothing could give). Resources stay. `none`: no place
 /// with at most 60 buildings, so nothing is taken.
 const MAKE_ROOM: &str = "local frame, geometry, bus_read, B = mod('frame'), mod('geometry'), mod('bus_read'), mod('block_build') local b = B.get(storage.block) local bus, block = b.bus, b.block \
     local s = game.surfaces.nauvis local ours = {} for _, o in pairs(storage.blocks.list) do for _, list in ipairs({o.todo or {}, o.tap_parts or {}}) do for _, t in ipairs(list) do \
@@ -121,6 +122,7 @@ const MAKE_ROOM: &str = "local frame, geometry, bus_read, B = mod('frame'), mod(
       local found, buildings, bad = {}, 0, s.count_tiles_filtered{area = box, collision_mask = 'water_tile'} > 0 \
       for _, x in ipairs(s.find_entities_filtered{area = box, type = geometry.PASSABLE, invert = true}) do \
         if x.type ~= 'resource' then found[#found + 1] = x if x.unit_number and ours[x.unit_number] then bad = true end \
+          if x.type == 'container' or x.type == 'logistic-container' then if not x.get_inventory(defines.inventory.chest).is_empty() then bad = true end end \
           if not (x.type == 'tree' or x.type == 'simple-entity') then buildings = buildings + 1 end end end \
       if not bad and buildings <= 60 and (not best or buildings < best.buildings) then best = {found = found, buildings = buildings, side = side, along = k, box = box} end \
     end end \
