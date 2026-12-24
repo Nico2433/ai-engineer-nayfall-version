@@ -7,7 +7,7 @@ use crate::widgets::*;
 use crate::wizard::{self, Wizard};
 use ai_engineer::commands::{KeyState, ProviderView, ServerInput};
 use eframe::egui::{self, Color32, CornerRadius, Key, Margin, RichText, Stroke, Ui, Vec2};
-use engineer_core::config::{Backend, HUMOR_LABELS, LocalApi};
+use engineer_core::config::{Backend, EFFORTS, HUMOR_LABELS, HUMOR_NAMES, LocalApi};
 use engineer_core::credentials::Slot;
 use engineer_core::settings::UpdatePolicy;
 
@@ -253,4 +253,10 @@ fn sidebar(ui: &mut Ui, st: &mut UiState, view: &ViewState) {
         });
         ui.separator();
     });
+}
+
+/// Opens the setup wizard; the action that goes with it looks for the game.
+pub fn open_wizard(st: &mut UiState, view: &ViewState) -> Action {
+    st.wizard = Some(Wizard::new(view));
+    Action::DetectGame
 }

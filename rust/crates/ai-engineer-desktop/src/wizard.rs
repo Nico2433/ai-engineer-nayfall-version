@@ -9,8 +9,8 @@ use crate::widgets::*;
 use ai_engineer::commands::{Brain, ServerInput, WizardInput};
 use eframe::egui::{self, Key, Margin, RichText, Stroke, Vec2};
 use engineer_core::config::{
-    Backend, CliKind, DEFAULT_HUMOR, LOCAL_CONTEXT, LOCAL_CONTEXT_LABEL, LOCAL_URL, LocalApi,
-    MODEL_KEYS, RCON_HOST, RCON_PORT, anthropic_key_shape, url_problem,
+    Backend, CliKind, HUMOR_LABELS, HUMOR_NAMES, LOCAL_CONTEXT, LOCAL_CONTEXT_LABEL, LOCAL_URL,
+    LocalApi, MODEL_KEYS, RCON_HOST, RCON_PORT, anthropic_key_shape, url_problem,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -581,9 +581,8 @@ fn step_style(ui: &mut egui::Ui, w: &mut Wizard) {
             .strong(),
     );
     ui.label(muted("Its name is yours to give: in game, type /ai name <name> (it answers to it from its next turn). Here you choose its sense of humor."));
-    segmented(ui, &mut w.humor, &["None", "Dry", "Witty", "Banter"]);
-    ui.label(muted(engineer_core::config::HUMOR_LABELS[w.humor.min(3)]));
-    let _ = DEFAULT_HUMOR;
+    segmented(ui, &mut w.humor, &HUMOR_NAMES);
+    ui.label(muted(HUMOR_LABELS[w.humor.min(3)]));
 }
 
 fn step_start(ui: &mut egui::Ui, w: &Wizard, view: &ViewState) {
@@ -603,20 +602,6 @@ fn step_start(ui: &mut egui::Ui, w: &Wizard, view: &ViewState) {
     };
     ui.label(format!("Game: {}:{}", w.host, w.port));
     ui.label(format!("Engineer: {brain}"));
-    ui.label(format!(
-        "Humor: {}",
-        ["None", "Dry", "Witty", "Banter"][w.humor.min(3)]
-    ));
+    ui.label(format!("Humor: {}", HUMOR_NAMES[w.humor.min(3)]));
     let _ = view;
-}
-
-/// "sonnet" as a button says it.
-fn capitalized(key: &str) -> String {
-    let mut letters = key.chars();
-    letters
-        .next()
-        .into_iter()
-        .flat_map(char::to_uppercase)
-        .chain(letters)
-        .collect()
 }

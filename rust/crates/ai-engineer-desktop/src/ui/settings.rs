@@ -83,19 +83,16 @@ pub(super) fn settings_page(
         label_small(ui, "Its name is set in game with /ai name <name>; it answers to it from its next turn.");
         label_small(ui, "Humor");
         let mut h = o.humor as usize;
-        if segmented(ui, &mut h, &["None", "Dry", "Witty", "Banter"]) {
+        if segmented(ui, &mut h, &HUMOR_NAMES) {
             actions.push(Action::SetHumor(h as i64));
         }
         label_small(ui, "Effort (Claude models and coding CLIs)");
-        let mut e = ["low", "medium", "high"].iter().position(|x| *x == o.effort).unwrap_or(1);
-        if segmented(ui, &mut e, &["Low", "Medium", "High"]) {
-            actions.push(Action::SetEffort(["low", "medium", "high"][e].into()));
+        let mut e = EFFORTS.iter().position(|x| *x == o.effort).unwrap_or(1);
+        if segmented(ui, &mut e, &effort_names().each_ref().map(String::as_str)) {
+            actions.push(Action::SetEffort(EFFORTS[e].into()));
         }
         if let Some(c) = o.cheats {
-            let mut cheats = c;
-            if toggle(ui, &mut cheats, "Offer cheats to the active model", "Lets the engineer run any Lua. The map must also allow cheats. Per model.").changed() {
-                actions.push(Action::SetCheats(cheats));
-            }
+            cheats_toggle(ui, c, "Offer cheats to the active model", actions);
         }
         if let Some(t) = o.think {
             let mut think = t;
@@ -134,8 +131,7 @@ pub(super) fn settings_page(
         update_controls(ui, view, actions);
         ui.separator();
         if button(ui, "Run setup again…").clicked() {
-            actions.push(Action::DetectGame);
-            st.wizard = Some(Wizard::new(view));
+            actions.push(open_wizard(st, view));
         }
     }).header_response.hand();
     notice_line(ui, view);

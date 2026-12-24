@@ -413,17 +413,12 @@ pub(super) fn model_page(
             {
                 actions.push(Action::SetThink(think));
             }
-            let mut cheats = o.cheats.unwrap_or(false);
-            if toggle(
+            cheats_toggle(
                 ui,
-                &mut cheats,
+                o.cheats.unwrap_or(false),
                 "Offer cheats to this model",
-                "Lets the engineer run any Lua. The map must also allow cheats. Per model.",
-            )
-            .changed()
-            {
-                actions.push(Action::SetCheats(cheats));
-            }
+                actions,
+            );
             if accent_button(ui, "Save server").clicked() {
                 let key = Some(std::mem::take(&mut st.server.key)).filter(|k| !k.trim().is_empty());
                 actions.push(Action::SaveServer(ServerInput {
@@ -445,17 +440,12 @@ pub(super) fn model_page(
         || o.active_provider_id.starts_with("openai")
     {
         card(ui, |ui| {
-            let mut cheats = o.cheats.unwrap_or(false);
-            if toggle(
+            cheats_toggle(
                 ui,
-                &mut cheats,
+                o.cheats.unwrap_or(false),
                 "Offer cheats to this model",
-                "Lets the engineer run any Lua. The map must also allow cheats. Per model.",
-            )
-            .changed()
-            {
-                actions.push(Action::SetCheats(cheats));
-            }
+                actions,
+            );
         });
     }
     notice_line(ui, view);

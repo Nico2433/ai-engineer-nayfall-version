@@ -26,7 +26,7 @@ pub(super) fn ask_model(host: &mut dyn Host, previous: Option<&str>) -> String {
 }
 
 pub(super) fn ask_effort(host: &mut dyn Host, previous: Option<&str>) -> String {
-    let levels = ["low", "medium", "high"];
+    let levels = EFFORTS;
     let current = previous.filter(|p| !p.is_empty());
     let start = levels
         .iter()

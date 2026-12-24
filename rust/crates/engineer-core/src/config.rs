@@ -38,8 +38,11 @@ pub fn context_problem(tokens: i64) -> Option<String> {
     (tokens < MIN_CONTEXT).then(|| format!("The context length is at least {MIN_CONTEXT} tokens."))
 }
 
+/// The reasoning efforts a setting may name.
+pub const EFFORTS: [&str; 3] = ["low", "medium", "high"];
+
 pub fn is_effort(value: &str) -> bool {
-    matches!(value, "low" | "medium" | "high")
+    EFFORTS.contains(&value)
 }
 
 pub const LOCAL_URL: &str = "http://localhost:11434";
@@ -52,6 +55,8 @@ pub const OPENAI_URL: &str = "https://api.openai.com/v1";
 pub const OPENAI_MODEL: &str = "gpt-5-mini";
 pub const OPENAI_CONTEXT: i64 = 128000;
 
+/// The humor levels as buttons name them, in the order of `HUMOR_LABELS`.
+pub const HUMOR_NAMES: [&str; 4] = ["None", "Dry", "Witty", "Banter"];
 pub const HUMOR_LABELS: [&str; 4] = [
     "None: all business",
     "Dry: the odd understated remark",

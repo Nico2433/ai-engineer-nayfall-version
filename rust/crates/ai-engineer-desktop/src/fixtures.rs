@@ -541,7 +541,7 @@ pub fn from_env() -> Option<(String, ViewState, UiState)> {
 }
 
 /// `--name value`, `--name=value`, or the environment variable.
-fn arg_value(arg: &str, var: &str) -> Option<String> {
+pub fn arg_value(arg: &str, var: &str) -> Option<String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     args.iter()
         .position(|a| a == arg)

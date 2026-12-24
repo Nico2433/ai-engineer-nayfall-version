@@ -28,8 +28,7 @@ pub(super) fn status_page(
                             .clicked()
                         {
                             if view.overview.needs_setup {
-                                actions.push(Action::DetectGame);
-                                st.wizard = Some(Wizard::new(view));
+                                actions.push(open_wizard(st, view));
                             } else {
                                 actions.push(Action::Start);
                             }
@@ -106,7 +105,7 @@ pub(super) fn status_page(
             };
             ui.horizontal_wrapped(|ui| {
                 ui.label(
-                    RichText::new(format!("#{} {} (id {})", row.number, row.name, row.id))
+                    RichText::new(engineer_label(row.number, &row.name, row.id))
                         .strong()
                         .color(engineer_color(row.number)),
                 );
@@ -324,7 +323,7 @@ pub(super) fn engineer_models(ui: &mut Ui, view: &ViewState, actions: &mut Vec<A
     label_small(ui, "Engineers (each can have a model of its own):");
     for row in &view.engineers {
         ui.horizontal(|ui| {
-            ui.label(format!("#{} {} (id {})", row.number, row.name, row.id));
+            ui.label(engineer_label(row.number, &row.name, row.id));
             let shown = match &row.switching {
                 Some(n) => format!("-> {n}"),
                 None if row.own_model => row.model_label.clone(),

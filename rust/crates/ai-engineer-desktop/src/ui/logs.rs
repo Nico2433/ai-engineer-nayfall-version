@@ -21,7 +21,7 @@ pub(super) fn logs_page(
         LogFilter::Engineer(id) => engineers
             .iter()
             .find(|(i, _, _)| *i == id)
-            .map(|(i, n, name)| format!("#{n} {name} (id {i})"))
+            .map(|(i, n, name)| engineer_label(*n, name, *i))
             .unwrap_or_else(|| "All".into()),
     };
     let lines = view.filtered_logs(st.log_filter);

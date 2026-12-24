@@ -8,11 +8,12 @@ use crate::widgets::*;
 use ai_engineer::commands::{KeyState, ServerInput, ServerView};
 use eframe::egui::{self, RichText, Ui};
 use engineer_core::config::{
-    Backend, MIN_CONTEXT, OPENAI_CONTEXT, OPENAI_MODEL, OPENAI_URL, url_problem,
+    Backend, EFFORTS, MIN_CONTEXT, OPENAI_CONTEXT, OPENAI_MODEL, OPENAI_URL, url_problem,
 };
 
 pub const OPENROUTER_URL: &str = "https://openrouter.ai/api/v1";
-const EFFORTS: [&str; 4] = ["none", "low", "medium", "high"];
+/// "none" sends nothing.
+const CHOICES: [&str; 4] = ["none", EFFORTS[0], EFFORTS[1], EFFORTS[2]];
 
 #[derive(Clone, Debug)]
 pub struct OpenaiForm {
@@ -53,7 +54,7 @@ impl OpenaiForm {
             effort: s
                 .effort
                 .as_deref()
-                .and_then(|e| EFFORTS.iter().position(|x| *x == e))
+                .and_then(|e| CHOICES.iter().position(|x| *x == e))
                 .unwrap_or(0),
             ..Default::default()
         }
@@ -83,7 +84,7 @@ impl OpenaiForm {
             context: self.context.trim().parse().unwrap_or(0),
             think: false,
             key: Some(self.key.trim().to_string()).filter(|k| !k.is_empty()),
-            effort: (self.effort > 0).then(|| EFFORTS[self.effort.min(3)].to_string()),
+            effort: (self.effort > 0).then(|| CHOICES[self.effort.min(3)].to_string()),
         }
     }
 
@@ -268,7 +269,11 @@ impl OpenaiForm {
             ui.add(field(&mut self.context, "", 110.0));
             crate::widgets::context_note(ui, &self.context, false);
             label_small(ui, "Reasoning effort (none sends nothing)");
-            segmented(ui, &mut self.effort, &["None", "Low", "Medium", "High"]);
+            segmented(
+                ui,
+                &mut self.effort,
+                &CHOICES.map(capitalized).each_ref().map(String::as_str),
+            );
         }
     }
 }
