@@ -97,6 +97,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `cli/mcp.rs` | The game's tools, served to it |
 | `cli/proc.rs` | Its processes, ended with the app |
 | `cli/job_windows.rs` | The same on Windows |
+| `cli/auth.rs` | `opencode auth list`: the command and its one parser |
 | `cli/resolve.rs` | Which program, which version, which policies |
 | `cli/owner_keys.rs` | The keys saved in the owner's OpenCode, lent to ours |
 

@@ -31,24 +31,6 @@ fn integrations_are_sorted_with_opencodes_own_first_and_plain_key_ones_marked() 
 }
 
 #[test]
-fn credential_ids_come_from_the_auth_list_which_has_no_key() {
-    let out = r#"[{"id":"openrouter","name":"OpenRouter","connections":[{"type":"credential","id":"cred_1","label":"AI Engineer","method":"key"},{"type":"credential","id":"cred_2","label":"x","method":"key"}]},{"id":"anthropic","name":"Anthropic","connections":[]}]"#;
-    let c = credentials_of(out);
-    assert_eq!(
-        c,
-        vec![
-            (
-                "openrouter".into(),
-                "OpenRouter".into(),
-                vec!["cred_1".into(), "cred_2".into()]
-            ),
-            ("anthropic".into(), "Anthropic".into(), vec![]),
-        ]
-    );
-    assert!(credentials_of("not json").is_empty());
-}
-
-#[test]
 fn the_server_is_asked_in_basic_auth_with_its_own_password() {
     assert_eq!(basic("pw"), "Basic b3BlbmNvZGU6cHc=");
     assert_eq!(base64(b"a"), "YQ==");
@@ -621,7 +603,5 @@ fn signing_out_succeeds_only_when_the_credential_is_really_gone() {
             .unwrap_err()
             .contains("no sign-in")
     );
-    assert!(parse_credentials("[]").is_some_and(|v| v.is_empty()));
-    assert!(parse_credentials("garbage").is_none());
     let _ = std::fs::remove_dir_all(&f.dir);
 }

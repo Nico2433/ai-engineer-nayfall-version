@@ -277,25 +277,9 @@ impl Host for ConsoleHost {
     }
 
     fn which(&self, command: &str) -> Option<String> {
-        let path = std::env::var_os("PATH")?;
-        let exts: Vec<String> = if cfg!(windows) {
-            std::env::var("PATHEXT")
-                .unwrap_or(".EXE;.CMD;.BAT".into())
-                .split(';')
-                .map(String::from)
-                .collect()
-        } else {
-            vec![String::new()]
-        };
-        for dir in std::env::split_paths(&path) {
-            for ext in &exts {
-                let candidate = dir.join(format!("{command}{ext}"));
-                if candidate.is_file() {
-                    return Some(candidate.display().to_string());
-                }
-            }
-        }
-        None
+        // The rule a run goes by, so setup never offers a program a run would refuse.
+        let path = std::env::var("PATH").ok()?;
+        engineer_core::cli::resolve::which(command, &path).map(|p| p.display().to_string())
     }
 
     fn factorio_config_path(&self) -> Option<PathBuf> {

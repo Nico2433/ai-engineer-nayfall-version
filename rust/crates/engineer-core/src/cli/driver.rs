@@ -248,13 +248,7 @@ impl CliDriver {
             super::owner_keys::lend(&owner, &db, &side, || {
                 // OpenCode makes its tables on first start: ask it something small in its own home.
                 if let Ok((env, cwd)) = opencode_isolated(&root) {
-                    let _ = super::resolve::run_stdout(
-                        Path::new(&command),
-                        &["auth", "list", "--format", "json", "--standalone"],
-                        &env,
-                        &cwd,
-                        Duration::from_secs(30),
-                    );
+                    let _ = super::auth::auth_list_output(Path::new(&command), &env, &cwd);
                 }
             })
         })

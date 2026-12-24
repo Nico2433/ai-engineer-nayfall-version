@@ -6,6 +6,7 @@
 //! port it binds itself and announces, and is the only peer ever talked to. OAuth sign-ins, and any provider whose key needs more answers, stay on the terminal (`opencode auth login`).
 //! The credential list of that API shows keys in clear: it is never asked for. Nothing here prints or logs a key.
 use crate::opencode::Home;
+use engineer_core::cli::auth::{Provider, auth_list_output, parse_auth_list};
 use engineer_core::cli::proc::{Group, SpawnOptions, spawn_group};
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -500,46 +501,11 @@ fn refusal(status: u16) -> &'static str {
     }
 }
 
-/// The credentials saved per provider, from `opencode auth list --format json`: None when that isn't a JSON list (which is
-/// not the same as an empty one).
-pub fn parse_credentials(out: &str) -> Option<Vec<(String, String, Vec<String>)>> {
-    let v = serde_json::from_str::<Value>(out.trim()).ok()?;
-    let items = v.as_array()?;
-    Some(
-        items
-            .iter()
-            .filter_map(|i| {
-                let id = i["id"].as_str()?.to_string();
-                Some((
-                    id.clone(),
-                    i["name"].as_str().unwrap_or(&id).to_string(),
-                    i["connections"]
-                        .as_array()
-                        .map(|c| {
-                            c.iter()
-                                .filter_map(|x| x["id"].as_str().map(String::from))
-                                .collect()
-                        })
-                        .unwrap_or_default(),
-                ))
-            })
-            .collect(),
-    )
-}
-
-/// What is saved per provider, as the app-owned OpenCode lists it (stdout only): an error says the list couldn't be read.
-fn saved_credentials(path: &str, h: &Home) -> Result<Vec<(String, String, Vec<String>)>, String> {
-    let out = engineer_core::cli::resolve::run_stdout(
-        std::path::Path::new(path),
-        &["auth", "list", "--format", "json", "--standalone"],
-        &h.env,
-        &h.cwd,
-        Duration::from_secs(30),
-    )
-    .filter(|(code, _)| *code == 0)
-    .map(|(_, o)| o)
-    .ok_or("OpenCode's list of sign-ins couldn't be read.")?;
-    parse_credentials(&out)
+/// What is saved per provider, as the app-owned OpenCode lists it: an error says the list couldn't be read.
+fn saved_credentials(path: &str, h: &Home) -> Result<Vec<Provider>, String> {
+    let out = auth_list_output(std::path::Path::new(path), &h.env, &h.cwd)
+        .ok_or("OpenCode's list of sign-ins couldn't be read.")?;
+    parse_auth_list(&out)
         .ok_or_else(|| "OpenCode's list of sign-ins wasn't in a form this app reads.".to_string())
 }
 
@@ -548,8 +514,8 @@ fn saved_credentials(path: &str, h: &Home) -> Result<Vec<(String, String, Vec<St
 pub fn sign_out(opencode: &str, h: &Home, id: &str) -> Result<(), String> {
     let creds: Vec<String> = saved_credentials(opencode, h)?
         .into_iter()
-        .filter(|(i, _, _)| i == id)
-        .flat_map(|(_, _, c)| c)
+        .filter(|p| p.id == id)
+        .flat_map(|p| p.credentials)
         .collect();
     if creds.is_empty() {
         return Err("There is no sign-in to remove for that provider.".into());
@@ -562,19 +528,13 @@ pub fn sign_out(opencode: &str, h: &Home, id: &str) -> Result<(), String> {
     }
     let left = saved_credentials(opencode, h)?
         .into_iter()
-        .filter(|(i, _, _)| i == id)
-        .flat_map(|(_, _, c)| c)
+        .filter(|p| p.id == id)
+        .flat_map(|p| p.credentials)
         .any(|c| creds.contains(&c));
     if left {
         return Err("OpenCode still lists that sign-in: it wasn't removed.".into());
     }
     Ok(())
-}
-
-/// The credentials saved per provider, from `opencode auth list --format json` (ids and labels: no key): (provider id, name,
-/// credential ids).
-pub fn credentials_of(out: &str) -> Vec<(String, String, Vec<String>)> {
-    parse_credentials(out).unwrap_or_default()
 }
 
 #[cfg(test)]
