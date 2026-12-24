@@ -71,7 +71,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         woken("research", function() f.technologies["automation"].researched = false f.technologies["automation"].researched = true end)
         woken("a goal", function() G.touch({id = "g1", surface = s.name, status = "CANCELLED"}, 0) end)
         storage.keep_busy = {[0] = true} storage.ai_turn = {}
-        st.idle = {kind = "x", wait = 300, till = game.tick + 300, stamp = A.idle_stamp(rec)} st.status, st.pause_until = "sentinel", nil
+        st.idle = nil A.back_off(rec, "x") st.idle.till = game.tick + 300 st.status, st.pause_until = "sentinel", nil
         A.tick()
         assert(st.status == "sentinel", "it decided while waiting")
         util.stir() A.tick()

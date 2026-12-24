@@ -134,7 +134,7 @@ async fn supply(server: &Server) -> R<()> {
             "local G,S=mod('goals'),mod('supply_goals') local r=storage.engineers[0] local g=G.add(r,'logistic-science-pack',10,'PLAYER') ",
             "local function supplies() local n=0 for _,x in ipairs(G.list(0)) do if G.is_supply(x) and x.status~='CANCELLED' then n=n+1 end end return n end ",
             "local told=0 local function tell() told=told+1 end ",
-            "storage.keep_busy=storage.keep_busy or {} storage.keep_busy[0]=true r.auto=r.auto or {} r.auto.route='vanilla' ",
+            "storage.keep_busy=storage.keep_busy or {} storage.keep_busy[0]=true mod('autopilot_core').state(r).route='vanilla' ",
             "r.auto.ore_plan={done=true,layout={},fields={['iron-ore']={},['copper-ore']={}}} ",
             "S.step(r,g,tell) local with=supplies()..' '..told..' '..tostring(g.short) ",
             "r.auto.ore_plan,storage.keep_busy[0],g.supply_at=nil,nil,nil S.step(r,g,tell) rcon.print(with..' | without '..supplies())",
