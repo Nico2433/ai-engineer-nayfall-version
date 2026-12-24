@@ -291,6 +291,42 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
 
+    // Which machine the engineer would smelt in by hand: only those that could make the recipe are asked about (asked of every
+    // machine of a big pack first, it was a third of what getting a build's items took).
+    case(
+        server,
+        "hand_machines",
+        r#"local A, H = mod('autopilot'), mod('handcraft')
+        local asked, was = 0, H.enabled_for
+        H.enabled_for = function(...) asked = asked + 1 return was(...) end
+        local got = A.hand_machine(rec, prototypes.recipe["iron-gear-wheel"])
+        H.enabled_for = was
+        assert(not got, "a gear is smelted in " .. tostring(got))
+        assert(asked == 0, "asked about " .. asked .. " machines that don't make it")"#,
+    )
+    .await?;
+
+    // Walks of one bill that share their answers list an item's recipes once.
+    case(
+        server,
+        "bill_once",
+        r#"local H = mod('handcraft')
+        local look = H.looks(e)
+        local bill = {{"inserter", 5}, {"transport-belt", 20}}
+        local first = look(H.expand, e, bill)
+        local asked, was = 0, H.can
+        H.can = function(x, r) if type(r) ~= "string" then asked = asked + 1 end return was(x, r) end
+        local listed = 0
+        for _, i in ipairs({"inserter", "transport-belt", "iron-gear-wheel"}) do
+          assert(look(H.recipe_for, e, i, 1), "no recipe for " .. i)
+          listed = asked
+        end
+        H.can = was
+        assert(listed == 0, "recipes listed again, " .. listed .. " asked")
+        assert(serpent.line(look(H.expand, e, bill).raw) == serpent.line(first.raw))"#,
+    )
+    .await?;
+
     // Twenty goals looked at in one tick, with a hundred furnaces about. (5.6 ms here with a core to itself, 6.7 beside other
     // servers; the same work done twice over reads 12.9 and fails.)
     // Planning a late pack asks of every locked recipe whether its technology can be had: counted, not timed. The tree is walked once for the

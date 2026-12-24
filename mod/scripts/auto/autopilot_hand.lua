@@ -52,13 +52,15 @@ function P.hand_machine(rec, recipe)
   local plain = true
   for _, x in ipairs(recipe.products) do plain = plain and x.type == "item" end
   for _, x in ipairs(recipe.ingredients) do plain = plain and x.type == "item" end
-  for _, name in ipairs(plain and M.machine_list() or {}) do
+  -- (The prototypes' own tests first: the force's recipe for a machine is asked only of one that could smelt this.)
+  for _, name in ipairs(plain and M.burner_machines() or {}) do
     local p = prototypes.entity[name]
-    local item = p.items_to_place_this and p.items_to_place_this[1]
-    local r = item and handcraft.enabled_for(e.force, item.name)
-    if not found and not p.hidden and M.reach.burner(p) and util.crafted_by(recipe, p.crafting_categories)
-        and M.reach.surface_ok(p, e.surface) and r and r.enabled and M.reach.fuel_for(p, e.surface, e.force, M.search_center(rec)) then
-      found = name
+    if not found and util.crafted_by(recipe, p.crafting_categories) then
+      local item = p.items_to_place_this and p.items_to_place_this[1]
+      local r = item and handcraft.enabled_for(e.force, item.name)
+      if r and r.enabled and M.reach.surface_ok(p, e.surface) and M.reach.fuel_for(p, e.surface, e.force, M.search_center(rec)) then
+        found = name
+      end
     end
   end
   M.machine_cache[key] = found
@@ -83,6 +85,18 @@ function P.machine_list()
     table.sort(M.machine_names)
   end
   return M.machine_names
+end
+
+-- Of those, the ones that burn fuel and aren't hidden (from the prototypes alone, so worked out once).
+function P.burner_machines()
+  if not M.burner_names then
+    M.burner_names = {}
+    for _, name in ipairs(M.machine_list()) do
+      local p = prototypes.entity[name]
+      if not p.hidden and M.reach.burner(p) then M.burner_names[#M.burner_names + 1] = name end
+    end
+  end
+  return M.burner_names
 end
 
 -- The same from the prototypes alone (any recipe, enabled or not): some recipe giving `item` is crafted by a burner machine that burns it.
