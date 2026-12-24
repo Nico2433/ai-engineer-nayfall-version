@@ -1025,24 +1025,7 @@ pub async fn run() -> R<()> {
             )
             .await?;
         }
-        if only.as_deref().is_none_or(|o| "bare taps".contains(o)) {
-            println!("nothing in hand for the taps");
-            s.server(
-                StartOptions::port(ports::BLOCK_BUS),
-                async |server: &Server| taps::bare(server).await,
-            )
-            .await?;
-        }
-        for (name, all) in [("tapped by hand", true), ("half tapped by hand", false)] {
-            if only.as_deref().is_none_or(|o| name.contains(o)) {
-                println!("{name}");
-                s.server(
-                    StartOptions::port(ports::BLOCK_BUS),
-                    async |server: &Server| taps::by_hand(server, all).await,
-                )
-                .await?;
-            }
-        }
+        taps::cases(s, only.as_deref()).await?;
         if only.as_deref().is_none_or(|o| "walled".contains(o)) {
             println!("south walled off");
             s.server(

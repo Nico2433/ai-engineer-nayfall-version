@@ -8,6 +8,7 @@ local block_parts = require("scripts.production.block_parts")
 local gui = require("scripts.ui.gui")
 local jobs = require("scripts.job.jobs")
 local build_site = require("scripts.job.build_site")
+local block_site = require("scripts.production.block_site")
 
 local T = {}
 local blocked, doing, goal_of -- (block_build's, given by init)
@@ -15,42 +16,62 @@ function T.init(hooks) blocked, doing, goal_of = hooks.blocked, hooks.doing, hoo
 
 local TRIES, item_of, ordered, start_job = block_parts.TRIES, block_parts.item_of, block_parts.ordered, block_parts.start_job
 local BELTS = {"transport-belt", "underground-belt", "splitter"}
-local UPSTREAM = 200 -- belts walked back from a branch's end
+local UPSTREAM = 200 -- belts walked back from where a branch joins
+local E, S = 1, 2 -- directions of the drawing
 
--- Whether the `item` branch is fed as it stands, whoever built it: at its end a belt into the block that leads back to a line
--- of the bus with the item ({x = the tile it leaves the line at, y = the line}), or that something feeds and that holds the
--- item (true: from elsewhere). Else nil.
-local function fed(surface, bus, branch, item)
-  local head = surface.find_entities_filtered{type = BELTS, position = branch.at}[1]
-  if not head or head.direction ~= branch.dir * 4 then return nil end
+-- Where the branch that comes down column `x` of the drawing joins the block's own belt (block_shape.lua: down from row 1,
+-- along a turn, then down again): the map point of that tile.
+local function joins(b, x)
+  local belts = {}
+  for _, e in ipairs(b.block.entities) do
+    if e.kind == "belt" then belts[e.x .. "," .. e.y] = e end
+  end
+  local i, j, turned = x, 1, false
+  while belts[i .. "," .. j] do
+    local e = belts[i .. "," .. j]
+    if e.dir == S then
+      if turned then return (block_site.place_of(b.site, e)) end
+      j = j + 1
+    else
+      turned, i = true, i + (e.dir == E and 1 or -1)
+    end
+  end
+end
+
+-- Whether the `item` branch is fed as it stands, whoever built it and by whatever way in: the belt where it joins the block's
+-- own, walked back to a line of the bus with the item. Then {at = the last belt before the join, x = the tile it leaves the
+-- line at, y = the line}; {at = ...} alone when something else feeds it and it holds the item. Else nil.
+local function fed(surface, bus, point, dir, item)
+  local head = point and surface.find_entities_filtered{type = BELTS, position = point}[1]
+  if not head or head.direction ~= dir * 4 then return nil end
   local lines = {}
   for _, l in ipairs(bus.lines) do
     if l.lanes.left == item or l.lanes.right == item then lines[l.y] = true end
   end
-  local queue, seen = {head}, {[head.unit_number] = true}
-  local n, has_feed = 1, false
+  -- (`via`: which of the belts into the join each one was reached through.)
+  local queue, via = {head}, {[head.unit_number] = head}
+  local n = 1
   while queue[n] and n <= UPSTREAM do
     local e = queue[n]
     local x, y = bus_read.tile_of(bus, e.position)
     -- (A splitter's centre is on the edge between its two rows.)
     local y_other = e.type == "splitter" and y - 1 or y
-    if lines[y] or lines[y_other] then return {x = x, y = lines[y] and y or y_other} end
+    if lines[y] or lines[y_other] then return {at = via[e.unit_number].position, x = x, y = lines[y] and y or y_other} end
     local back = e.belt_neighbours.inputs
     if e.type == "underground-belt" and e.belt_to_ground_type == "output" and e.underground_belt_neighbour then
       back[#back + 1] = e.underground_belt_neighbour
     end
     for _, from in ipairs(back) do
-      has_feed = true
-      if not seen[from.unit_number] then
-        seen[from.unit_number] = true
+      if not via[from.unit_number] then
+        via[from.unit_number] = e == head and from or via[e.unit_number]
         queue[#queue + 1] = from
       end
     end
     n = n + 1
   end
-  if has_feed and head.type ~= "splitter" then
+  if queue[2] then
     for lane = 1, 2 do
-      if head.get_transport_line(lane).get_item_count(item) > 0 then return true end
+      if head.get_transport_line(lane).get_item_count(item) > 0 then return {at = queue[2].position} end
     end
   end
 end
@@ -113,13 +134,13 @@ function T.taps(b, rec)
   local lines, at, hand = {}, {}, {}
   for k, branch in ipairs(site.taps.branches) do
     local item = b.block.branches[k].item
-    local by = fed(e.surface, b.bus, branch, item)
+    local by = fed(e.surface, b.bus, joins(b, b.block.branches[k].x), branch.dir, item)
     if not by then
       lines[#lines + 1], at[#at + 1] = site.lines[k], site.at[k]
     else
       hand[#hand + 1] = item
-      -- (Fed from elsewhere than a line: there is no splitter of ours or theirs to reckon with.)
-      if by == true then branch.splitter = nil else branch.splitter, branch.y = by.x, by.y end
+      -- (The measure looks there. Fed from elsewhere than a line: no splitter of ours or theirs to reckon with.)
+      branch.at, branch.splitter, branch.y = {x = by.at.x, y = by.at.y}, by.x, by.y or branch.y
     end
   end
   if #hand > 0 and not b.hand_told then
