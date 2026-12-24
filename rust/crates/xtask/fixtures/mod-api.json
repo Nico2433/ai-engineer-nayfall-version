@@ -481,6 +481,7 @@
     "feed_science": "function",
     "init": "function",
     "inserter_toward": "function",
+    "lab_on_power": "function",
     "lab_places": "function",
     "more_science": "function",
     "powered_lab": "function",
@@ -2793,12 +2794,13 @@
     "warm": "function"
   },
   "labs": {
-    "PACKS": "table",
     "drain": "function",
     "is_pack": "function",
     "lab_takes": "function",
     "lab_to_make": "function",
     "labs_for": "function",
+    "ladder": "function",
+    "ladder_step": "function",
     "makeable_labs": "function",
     "packs": "function",
     "surface_fits": "function",
