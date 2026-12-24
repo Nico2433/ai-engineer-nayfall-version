@@ -49,7 +49,8 @@ async fn counts(server: &Server) -> R<Value> {
 
 /// Calls grow_smelting until it has nothing more to do; returns what its jobs were.
 async fn grow(server: &Server) -> R<Vec<String>> {
-    work(server, "ap.grow_smelting(rec, ap.survey(rec), false)").await
+    // (Looking for a side belt's row takes a turn each.)
+    work(server, "(function() for _ = 1, 40 do local j, y = ap.grow_smelting(rec, ap.survey(rec), false) if j or not next(st.branch_at or {}) then return j, y end end end)()").await
 }
 
 /// Calls `next` until it has nothing more to do, the engineer carrying out each job (walking, reach, items, the steps' order: the
@@ -299,10 +300,64 @@ async fn body(server: &Server) -> R<()> {
     );
     let gone = m(server, &format!("{MODS}rcon.print(s.count_entities_filtered{{name=\"electric-mining-drill\",position={{{dried}}},radius=0.5}})")).await?;
     check_eq!("grow/dry-drill", gone.trim(), "0", "the dry drill is gone");
+    side_belt(server).await?;
     rebuilt(server).await?;
     in_the_way(server).await?;
     old_save(server).await?;
     println!("GROW TEST PASSED");
+    Ok(())
+}
+
+/// The iron under the line and beside its belt is mined out while the field goes on to its side: a side belt with drills runs into the
+/// line, and gets longer like it, until the column has the drills it needs. Its ore reaches the line.
+async fn side_belt(server: &Server) -> R<()> {
+    const C: &str = "grow/side-belt";
+    // (The ore within 7 tiles of the line's belt goes, all the way to the smelting area; a wish for more drills from the thin edge is left over.)
+    let left = m(server, &format!("{MODS}{}", concat!(
+        "for _, b in ipairs(mod('autopilot_ore_growth').line_belts(rec, st.ore_plan, 'iron-ore')) do local p = b.position ",
+        "for _, r in ipairs(s.find_entities_filtered{name = 'iron-ore', area = {{p.x - 7, p.y - 7}, {p.x + 7, p.y + 7}}}) do r.destroy() end end ",
+        "st.want_drills, st.field_retry_at, st.grow_blocked, st.growing, st.grow_samples = {['iron-ore'] = 9}, {}, {['iron-ore'] = true}, nil, nil ",
+        "for _, i in ipairs({'transport-belt', 'small-electric-pole', 'electric-mining-drill'}) do rec.entity.insert{name = i, count = 100} end ",
+        "rcon.print(s.count_entities_filtered{name = 'iron-ore'})"))).await?;
+    check!(
+        C,
+        number(&left) > 300.0,
+        "the field goes on beside the line: {left}"
+    );
+    run_for(server, 3).await?;
+    let jobs = grow(server).await?;
+    println!("beside the mined-out line: {}", json!(jobs));
+    let now = counts(server).await?;
+    println!("side belt: {now}");
+    check!(
+        C,
+        jobs.iter().any(|j| j.contains("side belt"))
+            && jobs.iter().any(|j| j.contains("iron-ore line longer")),
+        "a side belt, then made longer: {jobs:?}"
+    );
+    // 2 furnaces of a side make 0.625 plates a second, a drill 0.5 ore.
+    let needed = (count(&now, "furnaces", "iron") / 3.2 / 0.5).ceil();
+    let drills = count(&now, "drills", "iron-ore");
+    check!(
+        C,
+        drills >= needed && drills <= needed + 1.0,
+        "the {needed} drills its column needs, not the nine more asked for before: {drills}"
+    );
+    run_for(server, 6).await?;
+    let flow = m(server, &format!("{MODS}local n, on = 0, 0 for _, d in pairs(rec.built) do if d.valid and d.name == 'electric-mining-drill' and d.mining_target and d.mining_target.name == 'iron-ore' then n = n + 1 if d.status == defines.entity_status.working or d.status == defines.entity_status.waiting_for_space_in_destination then on = on + 1 end end end rcon.print(n - on .. ' ' .. tostring(st.grow_blocked['iron-ore']))")).await?;
+    check_eq!(
+        C,
+        flow.trim(),
+        "0 nil",
+        "every drill mines, and the column may grow again"
+    );
+    let running = counts(server).await?;
+    println!("on the side belt: {running}");
+    check!(
+        C,
+        running["working"].as_f64() >= now["furnaces"]["iron"].as_f64(),
+        "the furnaces work on its ore: {running}"
+    );
     Ok(())
 }
 

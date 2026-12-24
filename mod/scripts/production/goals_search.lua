@@ -266,6 +266,10 @@ local function weigh(ctx, name, f)
   elseif not machine and unfit and unfit.why == "fuel" then
     o.blockers[#o.blockers + 1] = {code = "NO_FUEL", what = unfit.name, text = "no machine for " .. r.category ..
       " recipes can run here: nothing obtainable here fuels the " .. unfit.name}
+  elseif not machine and unfit and unfit.why == "size" then
+    o.blockers[#o.blockers + 1] = {code = "UNKNOWN_CAPABILITY", ours = true, what = unfit.name, text = "only the " .. unfit.name .. " makes " ..
+      name .. ", and it is " .. unfit.size .. " where goals build machines up to 3x3: place one by hand, set its recipe to " .. name ..
+      " and feed it"}
   elseif not machine and unfit and unfit.why == "piped" then
     local fluid = unfit.fluid or "a fluid"
     o.blockers[#o.blockers + 1] = {code = "UNKNOWN_CAPABILITY", ours = true, what = unfit.name, text = "the " .. unfit.name .. " that makes " .. name ..

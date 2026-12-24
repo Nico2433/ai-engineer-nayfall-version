@@ -15,7 +15,7 @@ const fn s(name: &'static str, needs: &'static str) -> Suite {
 pub const SUITES: &[Suite] = &[
     s(
         "game",
-        "TEST_SPACE_AGE=1 adds Space Age; PERF_REPORT_ONLY; UPDATE_FIXTURES=1 writes the tool catalog's snapshot",
+        "CASE=a,b (any alone; names in game/mod.rs), TEST_SPACE_AGE=1 adds Space Age; PERF_REPORT_ONLY; UPDATE_FIXTURES=1 writes the tool catalog's snapshot",
     ),
     s(
         "game-agent",

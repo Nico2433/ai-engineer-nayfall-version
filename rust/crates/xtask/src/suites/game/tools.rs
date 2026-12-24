@@ -179,6 +179,19 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     );
     c.tool("pick_up", json!({"x":x-2.0,"y":y})).await?;
     done(c, drill, 60_000).await?;
+    // (The drill's output is free now: without `exact` a chest asked for this near would go onto it.)
+    c.lua(r###"game.surfaces[1].find_entities_filtered{type="character"}[1].insert{name="wooden-chest",count=1}"###).await?;
+    c.tool(
+        "place",
+        json!({"item":"wooden-chest","x":x-2.0,"y":y,"exact":true}),
+    )
+    .await?;
+    done(c, drill, 60_000).await?;
+    let there = c.number(&format!("rcon.print(game.surfaces[1].count_entities_filtered{{name='wooden-chest',position={{{},{y}}},radius=0.75}})", x - 2.0)).await?;
+    check_eq!(drill, there, 1.0, "exact: true puts the chest where asked");
+    c.tool("pick_up", json!({"x":x-2.0,"y":y})).await?;
+    done(c, drill, 60_000).await?;
+    c.lua(r###"game.surfaces[1].find_entities_filtered{type="character"}[1].remove_item{name="wooden-chest",count=100}"###).await?;
     c.tool("place", json!({"item":"stone-furnace","x":fx,"y":fy}))
         .await?;
     let fed = c.wait_for(JOB, 60_000).await?;

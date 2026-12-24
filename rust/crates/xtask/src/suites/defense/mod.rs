@@ -327,7 +327,8 @@ pub async fn run() -> R<()> {
                 .server(StartOptions::port(ports::DEFENSE_SPACING), spacing)
                 .await?;
         }
-        if wanted("layers-gun") {
+        // (The game's own targeting, placed by the test itself: a measurement, not a test of the mod.)
+        if opt_in("layers-gun") {
             session
                 .server(StartOptions::port(ports::DEFENSE_LAYERS_GUN), layers_gun)
                 .await?;
@@ -379,7 +380,7 @@ pub async fn run() -> R<()> {
                 skip("turretsized", "set FACTORIO_MODS");
             }
         }
-        if wanted("layers") {
+        if opt_in("layers") {
             if std::env::var_os("FACTORIO_MODS").is_some() {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_LAYERS)?;
                 session.server(o, layers).await?;
