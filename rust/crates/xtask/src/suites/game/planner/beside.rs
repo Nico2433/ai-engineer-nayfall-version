@@ -32,17 +32,19 @@ pub(super) async fn beside(c: &Ctx<'_>) -> R<()> {
         held["blockers"]
     );
     // And when it does stop, that is the reason, not a bare "output is full"; the chest full or its water missing stay what they are.
-    let stops = c.server
+    let stops = c
+        .server
         .mod_lua(
-            "local G = mod('goals') local g = {fluid = {fluid = 'water'}, held_back = 'nothing takes the chlorine'} \
-             rcon.print(G.stopped_by(g, 'OUTPUT_FULL', \"the plant's output is full\") .. '|' .. G.stopped_by(g, 'FLUID_STARVED', 'the plant is short of acid (for 9 s)') .. '|' \
-               .. G.stopped_by(g, 'OUTPUT_FULL', \"the plant's output is full: the chest at (1,1) is full\") .. '|' .. G.stopped_by(g, 'FLUID_STARVED', 'the plant is short of water (for 9 s)'))",
+            "local G, g, out = mod('goals'), {held_back = 'nothing takes the chlorine'}, {} \
+             for i, of in ipairs({{full = 'machine'}, {short = 'acid', made = true}, {full = 'chest'}, {full = 'tank'}, {short = 'water', made = false}}) do \
+               out[i] = G.stopped_by(g, 'it stands', of) end \
+             out[6] = G.stopped_by(g, 'it stands', nil) out[7] = G.stopped_by({}, 'it stands', {full = 'machine'}) rcon.print(table.concat(out, '|'))",
         )
         .await?;
     check_eq!(
         "game/oil",
         stops.trim(),
-        "nothing takes the chlorine (the plant's output is full)|nothing takes the chlorine (the plant is short of acid (for 9 s))|the plant's output is full: the chest at (1,1) is full|the plant is short of water (for 9 s)",
+        "nothing takes the chlorine (it stands)|nothing takes the chlorine (it stands)|it stands|it stands|it stands|it stands|it stands",
         "why a goal held back by its by-product stands still"
     );
     // A step that gives some of the crude the refinery takes, beside its own item: the wells are asked for the rest.

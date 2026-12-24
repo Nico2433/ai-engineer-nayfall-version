@@ -98,7 +98,7 @@ end
 local held_at, held = nil, {}
 local function holders_of(surface, force, item)
   if held_at ~= game.tick then held_at, held = game.tick, {} end
-  local key = surface.index .. "|" .. force.index
+  local key = surface.index .. "|" .. force.index -- (no key of the save)
   local by = held[key]
   if not by then
     by = {}
