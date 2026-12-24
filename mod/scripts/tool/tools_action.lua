@@ -161,9 +161,10 @@ local function external_take(rec, args, where)
   local d = rec.defense
   if args.all then
     if args.item ~= nil or args.count ~= nil then why = "all=true takes everything: leave out item and count"
-    -- Right after arm, what its plan uses is already on it: emptying a chest then takes armors, capsules and ammo it has no use for.
-    elseif d and d.arm_done and game.tick - d.arm_done < 5 * 3600 then
-      why = "defense arm just took what the plan uses; take with all=true would empty the chest of gear you don't need. Name the items with item and count, or ask your owner if they want everything."
+    -- Right after arm, what its plan uses is already on it: emptying a chest then takes armors, capsules and ammo it has no use for. The
+    -- owner's word after it is their answer.
+    elseif d and d.arm_done and game.tick - d.arm_done < 5 * 3600 and not util.owner_since(rec, d.arm_done) then
+      why = "defense arm just took what the plan uses; take with all=true would empty the chest of gear you don't need. Name the items with item and count, or ask your owner if they want everything: once they say yes, call it again."
     end
   elseif not args.item then
     why = "take needs item (and count for a chest); observe shows what's there. all=true takes everything, " ..

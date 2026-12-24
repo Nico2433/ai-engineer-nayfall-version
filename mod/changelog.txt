@@ -11,7 +11,7 @@ Version: 0.2.81
   Changes:
     - Fix: when you repeat a guest's standing order, it becomes yours and stays when the guest loses access.
     - Fix: when a surface is deleted or cleared, the goals and queued tasks there end with the reason and you are told once; when one is renamed, its goals, home and plans follow. When teams are merged or you change yours, the engineer's goals go with it.
-    - Fix: right after arming it no longer empties a chest of gear it has no use for when that is one step of a list or a queued task.
+    - Fix: right after arming it no longer empties a chest of gear it has no use for when that is one step of a list or a queued task. Tell it you want everything and it takes it.
     - Fix: when one goal runs into an error, that goal is blocked with the reason and the engineer goes on with the others, instead of standing still for good.
     - Fix: science goals you cancelled in 0.2.79 or before stay cancelled after the update.
     - Fix: a queued task you stop, cancel or replace while the engineer is fighting, fetching its gear or refuelling really stops, and nothing stays marked as running. If the engineer dies, its task waits at the front of the paused queue and you are told what was left undone.

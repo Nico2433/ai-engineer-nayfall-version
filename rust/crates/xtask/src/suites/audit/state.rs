@@ -147,7 +147,18 @@ pub(super) async fn state(server: &Server) -> R<()> {
         end)
         local why = rec.farm_why["iron-gear-wheel"]
         rec.farm_tried, rec.farm_why, storage.goals = nil, nil, {{}}
-        assert(why:find("isn't a farm", 1, true), why)"##
+        assert(why:find("isn't a farm", 1, true), why)
+        -- And why the ore lines aren't planned, or a nest in the way isn't taken first: the refusal's own words.
+        local function no() mod('core.util').fail("no on purpose") end
+        rec.auto = {{lines_work = {{stage = "fields", i = 1, steps = 0, lines = setmetatable({{}}, {{__index = no}})}}}}
+        mod('auto.autopilot').lines_step(rec)
+        local lines = rec.auto.lines_work.why
+        rec.auto = nil
+        local nest = s.create_entity{{name = "biter-spawner", position = {{45, 45}}, force = "enemy"}}
+        local job = setmetatable({{all = {{}}}}, {{__index = function(_, k) if k == "vehicle_only" then no() end end}})
+        mod('combat.clear').adopt(rec, job, nest)
+        nest.destroy()
+        assert(lines == "planning failed: no on purpose" and job.blocker_why == "no on purpose", tostring(lines) .. "; " .. tostring(job.blocker_why))"##
         ),
     )
     .await
@@ -242,6 +253,10 @@ async fn kept(server: &Server) -> R<()> {
         rec.corpses = {{entity = corpse}}
         with(jobs, "corpse_grabbed", boom("a corpse"), function() want(jobs.grab_corpse(rec), "the corpse isn't picked up") end)
         rec.corpses = corpses
+        corpse = s.create_entity{name = "character-corpse", position = {e.position.x + 1, e.position.y}, inventory_size = 10, force = f}
+        with(jobs, "corpse_grabbed", boom("one asked for, a corpse"), function()
+          want(jobs.kinds.pickup.tick(rec, {target = corpse, name = corpse.name}), "the corpse asked for isn't picked up")
+        end)
         -- A spidertron's aim that couldn't be put back is tried again; one whose trip raised stands still.
         rec.defense = rec.defense or {}
         local aim = {vehicle = {valid = true}, was = true}
@@ -263,5 +278,16 @@ async fn kept(server: &Server) -> R<()> {
         spider.destroy()
         assert(#bad == 0, table.concat(bad, "; "))"##;
     case(server, "kept", &format!("{BREAK}{code}")).await?;
-    in_the_log(server, "kept", &["a ghost", "a corpse", "an aim", "a trip"]).await
+    in_the_log(
+        server,
+        "kept",
+        &[
+            "a ghost",
+            "a corpse",
+            "one asked for, a corpse",
+            "an aim",
+            "a trip",
+        ],
+    )
+    .await
 }
