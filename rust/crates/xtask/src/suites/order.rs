@@ -1,7 +1,7 @@
 //! A long order: 100 magazines into a chest (400 iron plates) with nothing making iron. The engineer builds 3
 //! iron drill and furnace pairs and a coal loop, then collects for many minutes, longer than their first coal lasts: it has to stop to
 //! refuel them on the way, then carry on. Then looking after itself: light armor, fish, eating, fishing as a job.
-use super::util::{int, num};
+use super::util::{int, num, wait_ticks};
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
@@ -101,7 +101,7 @@ async fn body(server: &Server) -> R<()> {
             "{ENGINEER}e.insert{{name=\"iron-plate\",count=40}}"
         ))
         .await?;
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    wait_ticks(server, 1440).await?;
     let armor = server.lua(&format!("{ENGINEER}local a=e.get_inventory(defines.inventory.character_armor)[1] rcon.print(a.valid_for_read and a.name or \"none\")")).await?;
     check_eq!(
         "order/armor",
@@ -125,7 +125,7 @@ async fn body(server: &Server) -> R<()> {
         {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        wait_ticks(server, 240).await?;
     }
     let fish = crate::case::number(
         &server
@@ -140,7 +140,7 @@ async fn body(server: &Server) -> R<()> {
         "catches fish near water (has {fish})"
     );
     server.lua(&format!("{ENGINEER}e.health = 50")).await?;
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    wait_ticks(server, 240).await?;
     let healed = server.lua_json(&format!("{ENGINEER}rcon.print(helpers.table_to_json({{health=e.health, fish=e.get_item_count(\"raw-fish\")}}))")).await?;
     check!(
         "order/eats",
