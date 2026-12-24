@@ -4,9 +4,7 @@
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local bus = require("scripts.production.bus")
-local farm = require("scripts.production.farm")
-local salvage = require("scripts.production.salvage")
-local outpost = require("scripts.production.outpost")
+local goal_kinds = require("scripts.production.goal_kinds")
 local supply_goals = require("scripts.production.supply_goals")
 local parts = require("scripts.production.parts")
 local piped = require("scripts.production.piped_column")
@@ -134,20 +132,8 @@ function P.init(M, shared)
 
   -- The next job for a goal, or nil and what it's waiting for.
   local function decide_goal(rec, w, goal, h)
-    -- (A farm: farm.lua.)
-    if goal.farm then return farm.decide(rec, w, goal, h, M) end
-    -- (A mining outpost: outpost.lua.)
-    if goal.outpost then return outpost.decide(rec, w, goal, h, M) end
-    -- (A block hung from a bus: block_build.lua does its work.)
-    if goal.hung then return nil, goal.status == "ACTIVE" and goal.hung.doing or nil end
-    -- (A recycle goal: salvage.lua's hand-fed recycler and the goal's chest.)
-    if goal.recycle then
-      goals.evaluate(rec, goal)
-      if goal.status ~= "ACTIVE" then return nil end
-      local action, why = salvage.goal_step(rec, w, goal, h, goals)
-      if action then action.info = {goal_id = goal.id, origin = goal.origin, label = "recycling"} end
-      return action, why
-    end
+    local decide = goal_kinds.of(goal).decide
+    if decide then return decide(rec, w, goal, h, M, goals) end
     goals.evaluate(rec, goal)
     if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return nil end
     local building_why
