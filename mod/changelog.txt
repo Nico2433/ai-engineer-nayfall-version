@@ -3,6 +3,7 @@ Version: 0.2.81
   Features:
     - Automate an item from a standing main bus: ask for it at (or ping) the bus and the engineer builds a block of machines beside it, fed by the lines, and taps them last. The block only gets what the lines have over, so nothing further down the bus gets less. It says what to add when a line has too little. Items a block can't make yet (and vanilla red science) are built as before. Cancelling takes the taps out.
   Changes:
+    - Fix: an offshore pump it builds to unlock a technology keeps off a shore another plan has reserved.
     - Fix: it no longer puts drills, turrets or other parts on ground another goal or plan has reserved.
     - Fix: on solar power it no longer waits for ever for spare power before building electric drills and ore lines.
     - Fix: fusion and lightning power count as power for everything it builds, not only blocks.

@@ -18,6 +18,7 @@ local sources = require("scripts.knowledge.sources")
 local triggers = require("scripts.job.triggers")
 local jobs = require("scripts.job.jobs")
 local reach = require("scripts.knowledge.reach")
+local claims = require("scripts.production.claims")
 local fluid_line = require("scripts.production.fluid_line")
 local snapped = require("scripts.job.jobs_place_spot").snapped -- (where jobs' place puts a building asked for at a point)
 local M = {}
@@ -115,9 +116,9 @@ local function craft(rec, w, tech, trigger, h)
   return nil, "crafting " .. times .. " " .. recipe.name .. " to unlock " .. tech.name
 end
 
--- A legal spot for `name`: an offshore pump at the shore spot nearest home over every fluid of a tile
--- (fluid_line's search rings: nearest first, ties by x, y, direction), anything else near home off
--- resources and planned areas (helpers.hand_spot). {x, y, dir} or nil.
+-- A legal spot for `name`: an offshore pump at the shore spot nearest home over every fluid of a tile (fluid_line.pump_step:
+-- stepped, warm, off claimed ground), anything else near home off resources and claimed areas (helpers.hand_spot).
+-- {x, y, dir}, nil when there is none, or nil and true while the shores are still being read.
 local function build_site(rec, name, helpers)
   local e = rec.entity
   local proto = prototypes.entity[name]
@@ -131,12 +132,21 @@ local function build_site(rec, name, helpers)
     if t.fluid and not seen[t.fluid.name] then seen[t.fluid.name] = true; fluids[#fluids + 1] = t.fluid.name end
   end
   table.sort(fluids)
-  local spots = {}
-  for _, fluid in ipairs(fluids) do
-    for _, sp in ipairs(fluid_line.pump_spots(e.surface, e.force, {fluid = fluid, pump = name, home = center, avoid = {}})) do
-      spots[#spots + 1] = sp
-    end
+  local state = helpers.state(rec)
+  local L = state.shore_search
+  if not (L and L.name == name and L.surface == e.surface.name) then
+    L = {name = name, surface = e.surface.name, i = 1, spots = {}}
+    state.shore_search = L
   end
+  while L.i <= #fluids do
+    local found = fluid_line.pump_step(L, "search", e.surface, e.force,
+      {pump = name, fluid = fluids[L.i], home = center, avoid = claims.keep_out(rec)})
+    if not found then return nil, true end
+    for _, sp in ipairs(found) do L.spots[#L.spots + 1] = sp end
+    L.i = L.i + 1
+  end
+  state.shore_search = nil
+  local spots = L.spots
   table.sort(spots, function(a, b)
     if a.d ~= b.d then return a.d < b.d end
     if a.position.x ~= b.position.x then return a.position.x < b.position.x end
@@ -161,7 +171,8 @@ local function build(rec, w, tech, trigger, h)
   local s = h.state(rec)
   local spot = s.unlock_site
   if not (spot and spot.tech == tech.name and util.can_build(e.surface, e.force, name, spot, spot.dir)) then
-    local p = build_site(rec, name, h)
+    local p, looking = build_site(rec, name, h)
+    if looking then return nil, "looking for a shore to build " .. name .. " on (" .. tech.name .. ")" end
     if not p then return nil, "nowhere legal near home to build " .. name .. " (" .. tech.name .. ")", "NO_SITE" end
     spot = {x = p.x, y = p.y, dir = p.dir, tech = tech.name}
     s.unlock_site = spot

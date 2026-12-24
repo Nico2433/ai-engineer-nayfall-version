@@ -16,6 +16,7 @@
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local claims = require("scripts.production.claims")
+local fluid_line = require("scripts.production.fluid_line")
 local handcraft = require("scripts.core.handcraft")
 local jobs = require("scripts.job.jobs")
 local power = require("scripts.knowledge.power")
@@ -99,7 +100,10 @@ local function steam(rec, w)
       end
     end
     for _, box in ipairs(claims.keep_out(rec, {without_plan = true, without_plant = true})) do fluid_areas[#fluid_areas + 1] = box end
-    spot = power.plant(e.surface, e.force, water, s.home, (unlocked(e.force, {"pipe"})), fluid_areas)
+    local pumps = fluid_line.pump_step(s, "pump_search", e.surface, e.force, {pump = "offshore-pump", fluid = "water", home = s.home,
+      avoid = fluid_areas})
+    if not pumps then return nil, "steam power: looking for a place for the offshore pump" end
+    spot = power.plant(e.surface, e.force, pumps, s.home, (unlocked(e.force, {"pipe"})), fluid_areas)
     if spot then spot.surface = e.surface.name end -- (no room: spot is nil and the check below says so)
     s.plant = spot
     goals.bump(e.surface.name) -- (a plant's room is reserved: a row's check reads it)

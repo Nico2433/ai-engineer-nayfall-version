@@ -285,6 +285,16 @@ fn claims_outside_owner(shown: &str, line: &str) -> bool {
     (code.contains("areas_on(") || code.contains("areas_near(")) && !code.contains(", true)")
 }
 
+/// Whether a Lua line looks for a shore for an offshore pump by itself (`fluid_line.pump_step`).
+fn shore_outside_owner(shown: &str, line: &str) -> bool {
+    !shown.starts_with("mod/scripts/production/fluid_line")
+        && line
+            .split("--")
+            .next()
+            .unwrap_or("")
+            .contains(".fluid_source_offset")
+}
+
 /// The `local function`s whose name stands nowhere else in the file: (line, name). A mention in a comment or a string counts
 /// as a use, so nothing live is ever named.
 fn unused_local_functions(text: &str) -> Vec<(usize, String)> {
@@ -480,6 +490,12 @@ pub fn mod_rules() -> R<()> {
         let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
         let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
         for (i, line) in text.lines().enumerate() {
+            if shore_outside_owner(&shown, line) {
+                bad.push(format!(
+                    "{shown}:{}: where an offshore pump goes is fluid_line.pump_step's",
+                    i + 1
+                ));
+            }
             if claims_outside_owner(&shown, line) {
                 bad.push(format!(
                     "{shown}:{}: whose ground is taken is production/claims.lua's (keep_out)",

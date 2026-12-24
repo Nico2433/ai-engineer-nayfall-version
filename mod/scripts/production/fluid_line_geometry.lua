@@ -14,7 +14,6 @@ function P.init(M, shared)
 
   local MAX_NET_PUMPS = 5 -- pump spots tried for a net of a machine already placed
 
-  local MAX_SHORE_TILES = 2000
 
   local SHORE_RADII = {16, 32, 64, 128, 256}
 
@@ -505,80 +504,6 @@ function P.init(M, shared)
 
   local entity_of = layout.entity_of
 
-  -- Offshore pump spots for `fluid` near `home`: a land tile beside a tile of the fluid, the pump facing it (its
-  -- rotated fluid_source_offset on that tile), placeable, out of `avoid`, warm. Nearest home first (x, y, direction
-  -- on ties), at most MAX_PUMPS. {position, direction, output = the tile its pipe goes on}.
-  local function pump_spots(surface, force, o)
-    local tiles = {}
-    for name, t in pairs(prototypes.tile) do
-      if t.fluid and t.fluid.name == o.fluid then tiles[#tiles + 1] = name end
-    end
-    table.sort(tiles)
-    if #tiles == 0 then return {} end
-    local is_fluid = {}
-    for _, n in ipairs(tiles) do is_fluid[n] = true end
-    local proto = prototypes.entity[o.pump]
-    local ok, off = pcall(function() return proto.fluid_source_offset end)
-    local ox, oy = ok and off and (off.x or off[1]) or 0, ok and off and (off.y or off[2]) or -1
-    local out_conn = connections(o.pump, 1, {x = 0, y = 0}, 0)[1]
-    local spots, seen, checked = {}, {}, 0
-    local home = o.home
-    local listed = {} -- (tiles of earlier rings: each ring sorts only its new ones)
-    for _, r in ipairs(SHORE_RADII) do
-      local found = surface.find_tiles_filtered{name = tiles, position = home, radius = r}
-      local list = {}
-      for _, t in ipairs(found) do
-        local tk = t.position.x .. "," .. t.position.y
-        if not listed[tk] then
-          listed[tk] = true
-          local p = {x = t.position.x + 0.5, y = t.position.y + 0.5}
-          p.d = util.distance(p, home)
-          list[#list + 1] = p
-        end
-      end
-      table.sort(list, function(a, b)
-        if a.d ~= b.d then return a.d < b.d end
-        if a.x ~= b.x then return a.x < b.x end
-        return a.y < b.y
-      end)
-      for _, t in ipairs(list) do
-        if checked >= MAX_SHORE_TILES or #spots >= MAX_PUMPS then break end
-        checked = checked + 1
-        for d = 0, 3 do
-          local q = {x = t.x - VEC[d][1], y = t.y - VEC[d][2]}
-          local k = key(q.x, q.y)
-          local tile = surface.get_tile(q.x, q.y)
-          if not seen[k .. "/" .. d] and tile.valid and not is_fluid[tile.name] and not tile.collides_with("water_tile") then
-            seen[k .. "/" .. d] = true
-            -- The direction whose rotated source offset points at the fluid tile.
-            for dir = 0, 3 do
-              local sx, sy = rot(ox, oy, dir)
-              if math.abs(q.x + sx - t.x) < 0.01 and math.abs(q.y + sy - t.y) < 0.01 and not inside_any(q, o.avoid)
-                  and surface.can_place_entity{name = o.pump, position = q, direction = util.direction_arg(dir), force = force,
-                    build_check_type = defines.build_check_type.manual}
-                  and warm(surface, o.pump, q, dir) then
-                local c = connections(o.pump, 1, q, dir)[1]
-                if c or not out_conn then
-                  spots[#spots + 1] = {position = q, direction = dir, output = c and c.target, d = util.distance(q, home)}
-                end
-              end
-            end
-          end
-        end
-      end
-      if #spots > 0 or checked >= MAX_SHORE_TILES then break end
-    end
-    table.sort(spots, function(a, b)
-      if a.d ~= b.d then return a.d < b.d end
-      if a.position.x ~= b.position.x then return a.position.x < b.position.x end
-      if a.position.y ~= b.position.y then return a.position.y < b.position.y end
-      return a.direction < b.direction
-    end)
-    while #spots > MAX_PUMPS do table.remove(spots) end
-    return spots
-  end
-
-  M.pump_spots = pump_spots
 
   shared.BFS_ENGINE = BFS_ENGINE
   shared.BFS_ENGINE_ALL = BFS_ENGINE_ALL

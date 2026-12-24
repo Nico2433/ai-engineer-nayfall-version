@@ -139,6 +139,39 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         .concat(),
     )
     .await?;
+    // A pump built for a research trigger keeps off a claimed shore like everything else.
+    case(
+        server,
+        "claimed_shore",
+        &[
+            PATCH,
+            r#"local water = {} for x = 6, 9 do for y = -3, 3 do water[#water + 1] = {name = "water", position = {x, y}} end end s.set_tiles(water)
+        local box = {left_top = {x = 3, y = -6}, right_bottom = {x = 8, y = 6}}
+        storage.goals = {[0] = {next = 103, list = {{id = "g102", item = "iron-gear-wheel", status = "ACTIVE", surface = s.name,
+          origin = "PLAYER", trace = {}, tasks = {}, block = {boxes = {box}}}}}}
+        G.touch(storage.goals[0].list[1], rec.id)
+        local was = rec.auto
+        rec.auto = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}}
+        e.clear_items_inside() e.insert{name = "offshore-pump", count = 1}
+        local tech = {name = "t", prototype = {research_trigger = {type = "build-entity", entity = {name = "offshore-pump"}}}}
+        local ok, a, why
+        for _ = 1, 400 do
+          ok, a, why = pcall(mod('unlock').advance, rec, {}, tech, mod('autopilot').H)
+          if not ok or a or not tostring(why):find("looking") then break end
+        end
+        rec.auto, storage.goals = was, {}
+        e.clear_items_inside()
+        for _, t in pairs(water) do t.name = "grass-1" end s.set_tiles(water)
+        assert(ok, a)
+        assert(a and a.kind == "steps", serpent.line({a, why}))
+        local pump
+        for _, st in ipairs(a.args.steps) do if st.item == "offshore-pump" then pump = st end end
+        assert(pump, serpent.line(a.args.steps))
+        assert(not (pump.x > 3 and pump.x < 8 and pump.y > -6 and pump.y < 6), "a pump on a goal's shore at " .. pump.x .. "," .. pump.y)"#,
+        ]
+        .concat(),
+    )
+    .await?;
     // (The ground as the cases after these expect it.)
     super::super::util::modl(
         server,

@@ -153,14 +153,6 @@ function M.shore_next_to(surface, water, from)
   return best
 end
 
--- Trees and rocks don't count (placing chops them), except for the pump, which needs the shore as it is
--- (and water there, not lava).
-local function can_place(surface, force, name, position, dir)
-  if name ~= "offshore-pump" then return util.can_build(surface, force, name, position, dir) end
-  return surface.can_place_entity{name = name, position = position, direction = util.direction_arg(dir),
-    force = force, build_check_type = defines.build_check_type.manual} and pumps_water(surface, position)
-end
-
 -- Whether a building at p reaching `half` tiles each way (0.5 for a pipe or pump; a boiler's or engine's longer
 -- half side) stays out of every box of `avoid` (nil: no boxes): the steam plant keeps out of fluid lines' blocks
 -- (grown a tile, so its pipes never stand beside theirs and join them).
@@ -175,23 +167,30 @@ end
 -- Unit steps for directions 0-3 (north, east, south, west); y grows southward.
 local STEP = {[0] = {0, -1}, {1, 0}, {0, 1}, {-1, 0}}
 
--- Where to build by `water`, closest to `from`: an offshore pump (facing the water), and when there's room
--- a boiler on the pump's output and a steam engine on the boiler's steam output, which connect as placed.
-function M.spot(surface, force, water, from, avoid)
-  if not prototypes.entity["offshore-pump"] then return nil end
-  local pumps = {}
-  for dx = -5, 5 do
-    for dy = -5, 5 do
-      local p = {x = water.x + dx, y = water.y + dy}
-      for dir = 0, 3 do
-        if outside(p, avoid) and can_place(surface, force, "offshore-pump", p, dir) then
-          pumps[#pumps + 1] = {position = p, direction = dir, d = util.distance(from, p)}
-        end
-      end
+-- Where to build by the water, closest to `from`: an offshore pump (at one of `spots`: fluid_line.pump_step's, facing the
+-- water), and when there's room a boiler on the pump's output and a steam engine on the boiler's steam output, which connect
+-- as placed. Only water feeds a steam plant, never lava.
+local function pumps_from(surface, spots, from, avoid)
+  local out = {}
+  for _, s in ipairs(spots) do
+    if outside(s.position, avoid) and pumps_water(surface, s.position) then
+      out[#out + 1] = {position = s.position, direction = s.direction, d = util.distance(from, s.position)}
     end
   end
+  table.sort(out, function(a, b)
+    if a.d ~= b.d then return a.d < b.d end
+    if a.position.x ~= b.position.x then return a.position.x < b.position.x end
+    if a.position.y ~= b.position.y then return a.position.y < b.position.y end
+    return a.direction < b.direction
+  end)
+  return out
+end
+
+function M.spot(surface, force, spots, from, avoid)
+  if not prototypes.entity["offshore-pump"] then return nil end
+  local pumps = pumps_from(surface, spots, from, avoid)
+  local can_place = util.can_build
   if #pumps == 0 then return nil end
-  table.sort(pumps, function(a, b) return a.d < b.d end)
   local function spot(p, dir) return {position = util.pos(p), direction = dir} end
   if prototypes.entity["boiler"] and prototypes.entity["steam-engine"] then
     for _, pump in ipairs(pumps) do
@@ -238,23 +237,13 @@ end
 -- pipe. Falls back to the closest layout that fits without the room (M.spot's when pipes can't be used).
 -- pipes is the list of pipe positions, room the area kept clear for the plant to grow into, and fuel_lane
 -- the strip of it beside the boilers (away from the engines) where the coal belt and inserters go.
-function M.plant(surface, force, water, from, can_pipe, avoid)
-  local base = M.spot(surface, force, water, from, avoid)
+function M.plant(surface, force, spots, from, can_pipe, avoid)
+  local base = M.spot(surface, force, spots, from, avoid)
   local fallback = base and base.boiler and
     {offshore_pump = base.offshore_pump, boiler = base.boiler, steam_engine = base.steam_engine, pipes = {}} or nil
   if not can_pipe then return fallback end
-  local pumps = {}
-  for dx = -6, 6 do
-    for dy = -6, 6 do
-      local p = {x = water.x + dx, y = water.y + dy}
-      for dir = 0, 3 do
-        if outside(p, avoid) and can_place(surface, force, "offshore-pump", p, dir) then
-          pumps[#pumps + 1] = {position = p, direction = dir, d = util.distance(from, p)}
-        end
-      end
-    end
-  end
-  table.sort(pumps, function(a, b) return a.d < b.d end)
+  local pumps = pumps_from(surface, spots, from, avoid)
+  local can_place = util.can_build
   local function spot(p, dir) return {position = util.pos(p), direction = dir} end
   for i = 1, math.min(#pumps, 12) do
     local pump = pumps[i]
