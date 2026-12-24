@@ -1,7 +1,6 @@
 # Locals nobody reads that were there when the rule came (check/unused.rs): <file> <name>, a line each. It may only shrink.
 mod/scripts/auto/autopilot_decide.lua power
 mod/scripts/auto/autopilot_defend.lua goals
-mod/scripts/combat/clear_estimate.lua useconds
 mod/scripts/combat/clear_job.lua SIGHT
 mod/scripts/combat/clear_job.lua hostile
 mod/scripts/combat/kit_fetch.lua proto
