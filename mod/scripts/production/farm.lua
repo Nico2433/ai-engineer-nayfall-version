@@ -22,10 +22,32 @@ require("scripts.production.goals")
 require("scripts.knowledge.reach")
 require("scripts.production.site")
 require("scripts.compat.loader")
+local goal_kinds = require("scripts.production.goal_kinds")
 
 require("scripts.production.farm_layout").init(M, shared)
 require("scripts.production.farm_loop").init(M, shared)
 require("scripts.production.farm_site").init(M, shared)
 require("scripts.production.farm_run").init(M, shared)
+
+goal_kinds.add("farm", {
+  unsupplied = true, tells_fed = true, keeps_output = true, measures_itself = true, not_again = true,
+  drop = function(goal) goal.farm.search = nil end,
+  release = M.release,
+  boxes = function(goal, out) out[#out + 1] = goal.farm.area end,
+  -- (Its seed loop's fuel chests, and its assembler: the seeds there are the tower's.)
+  fuel_at = function(goal, p, assembler)
+    local loop = goal.farm.loop
+    for _, part in ipairs(loop and loop.parts or {}) do
+      if (part.role == "assembler" or (not assembler and part.fuel))
+          and math.abs(part.position.x - p.x) < 0.1 and math.abs(part.position.y - p.y) < 0.1 then return true end
+    end
+  end,
+  -- (Its harvest chest too.)
+  reserves = function(goal, area, spot)
+    area(goal.farm.area)
+    spot(goal.farm.site and goal.farm.site.chest)
+  end,
+  holds = function() return true end,
+})
 
 return M

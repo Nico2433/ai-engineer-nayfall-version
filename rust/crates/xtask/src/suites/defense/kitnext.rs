@@ -83,6 +83,50 @@ pub(super) async fn grid_offer(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// `arm` and what tops the slots up after it load one amount: the kit's, by research.
+pub(super) async fn slot_amount(server: &Server) -> R<()> {
+    let case = "defense/slotamount";
+    let mut feed = world(server).await?;
+    modl(
+        server,
+        &format!(
+            "game.forces.player.reset_technologies() storage.goals={{}} storage.engineers[0].defense={{}} local e={E} e.clear_items_inside() \
+             e.get_inventory(defines.inventory.character_guns)[1].set_stack{{name='submachine-gun'}} \
+             e.get_main_inventory().insert{{name='firearm-magazine',count=200}} rcon.print(1)"
+        ),
+    )
+    .await?;
+    let wanted = modl(
+        server,
+        "rcon.print(mod('kit').targets(storage.engineers[0]).ammo)",
+    )
+    .await?;
+    check!(
+        case,
+        wanted.trim() != "40",
+        "research changes the amount: {wanted}"
+    );
+    let slot = format!(
+        "local a={E}.get_inventory(defines.inventory.character_ammo)[1] rcon.print(a.valid_for_read and a.count or 0)"
+    );
+    arm_report(server, &mut feed).await?;
+    let armed = modl(server, &slot).await?;
+    check_eq!(
+        case,
+        armed.trim(),
+        wanted.trim(),
+        "what arm leaves in the slot"
+    );
+    modl(
+        server,
+        &format!("mod('kit').fill_guns(storage.engineers[0], {E}) rcon.print(1)"),
+    )
+    .await?;
+    let topped = modl(server, &slot).await?;
+    check_eq!(case, topped.trim(), wanted.trim(), "and after topping up");
+    Ok(())
+}
+
 /// Fuel of a higher quality in the pack goes into an empty vehicle like any other.
 pub(super) async fn vehicle_fuel(server: &Server) -> R<()> {
     let case = "defense/vehfuel";

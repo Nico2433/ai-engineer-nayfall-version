@@ -98,7 +98,7 @@ function M.better(rec, args)
     end
   end
 
-  local enemies = threat.enemies(e.surface, e.force, M.arm_target(rec, args), 150)
+  local enemies = threat.enemies(e.surface, e.force, M.arm_target(rec, args), threat.ARMING)
   local incoming = threat.incoming(enemies)
   local function armor_score(name) return defense_arm.armor_value(name, incoming) end
   local armor = worn.valid_for_read and armor_score(worn.name) or -1
