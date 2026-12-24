@@ -127,6 +127,9 @@ local function ground_of(surface)
   return ground
 end
 
+-- `surface`'s regions, REGION chunks square, as a flat list {rx, ry, chunks made, ...} that only grows: read, never written.
+function M.regions(surface) return ground_of(surface).list end
+
 -- (A surface not listed yet is listed whole when first asked, so only listed ones are added to.)
 function M.chunk_made(surface, position)
   local ground = storage.ground and storage.ground[surface.index]

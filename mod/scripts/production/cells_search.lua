@@ -125,7 +125,7 @@ function P.init(M, shared)
   -- Units a second other goals' columns will take from net `id` once built (a built one is read off the net itself).
   local function promised(rec, goal, net)
     local total = 0
-    for _, other in ipairs(goals.list(rec.id)) do
+    for _, other in ipairs(goals.here(rec)) do
       local P = other ~= goal and other.status == "ACTIVE" and other.block and other.block.piped
       if P and not P.laid and P.net == net.id then total = total + P.added end
     end

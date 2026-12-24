@@ -22,7 +22,24 @@ function P.init(M, shared)
     return storage.goals[id]
   end
 
+  -- An engineer's goals on every planet: for telling of them, and for what is asked of one by its id.
   function M.list(id) return ledger(id).list end
+
+  -- Those of the surface the engineer stands on, in ledger order (none without a body): what any decision here reads, since what a goal
+  -- has built, makes or takes is places of its own planet. Read, never written: the ledger's own list while all of it is of this surface.
+  function M.here(rec)
+    local e, list, out = rec.entity, ledger(rec.id).list, nil
+    if not (e and e.valid) then return {} end
+    local surface = e.surface.name
+    for i, goal in ipairs(list) do
+      if goal.surface ~= surface then
+        out = out or {table.unpack(list, 1, i - 1)}
+      elseif out then
+        out[#out + 1] = goal
+      end
+    end
+    return out or list
+  end
 
   -- A goal another module made (outposts: goal.outpost): given its id here, its tasks' ids, and put in the ledger.
   function M.add_custom(rec, goal)
@@ -131,17 +148,16 @@ function P.init(M, shared)
   -- The unit number of the tower whose seed loop (farm.lua) has a part, or the tower itself, named `name` at p, among
   -- this engineer's farms: those parts may stand in that tower's planting area, and are fed by their own arms.
   function M.has_loops(rec)
-    for _, goal in ipairs(M.list(rec.id)) do
+    for _, goal in ipairs(M.here(rec)) do
       if goal.farm and goal.farm.loop then return true end
     end
     return false
   end
   function M.loop_tower(rec, name, p)
-    local surface = rec.entity.surface.name
     local function at(q) return math.abs(q.x - p.x) < 0.1 and math.abs(q.y - p.y) < 0.1 end
-    for _, goal in ipairs(M.list(rec.id)) do
+    for _, goal in ipairs(M.here(rec)) do
       local F = goal.farm
-      if F and F.loop and F.site and goal.status ~= "CANCELLED" and goal.surface == surface then
+      if F and F.loop and F.site and goal.status ~= "CANCELLED" then
         if name == F.entity and at(F.site.tower) then return F.unit end
         for _, part in ipairs(F.loop.parts) do
           if at(part.position) and prototypes.item[part.item].place_result.name == name then return F.unit end
