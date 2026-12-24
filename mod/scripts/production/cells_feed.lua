@@ -258,6 +258,8 @@ function P.init(M, shared)
     -- what's carried is enough for it: waiting for the inserter could take as long as the cells upstream
     -- take to fill their chests. Never gathered.
     local crafting
+    local held = {}
+    for _, item in ipairs(order) do held[item] = crafts_queue.free(rec, item) end
     for _, item in ipairs(order) do
       if not gatherable[item] and available[item] < need[item] and not crafts_queue.busy(rec) then
         local raw, crafts = h.plan_crafts(e, {{item, need[item] - available[item] + e.get_item_count(item)}})
@@ -265,6 +267,10 @@ function P.init(M, shared)
           for _, c in ipairs(crafts) do h.craft(rec, c[1], c[2]); crafting = true end
         end
       end
+    end
+    -- (A craft takes its ingredients from the pack at once: what was counted for the machines may have gone into it.)
+    for _, item in ipairs(order) do
+      available[item] = available[item] - math.max(0, held[item] - crafts_queue.free(rec, item))
     end
     local inserts, brought, short_of = {}, {}, {}
     for _, sh in ipairs(short) do

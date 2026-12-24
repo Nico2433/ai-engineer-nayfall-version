@@ -3,7 +3,7 @@ local shared = require("scripts.job.jobs_shared")
 local kinds = shared.kinds
 local util = require("scripts.core.util")
 local jobs_find = require("scripts.job.jobs_find")
-local sources_of = jobs_find.sources_of
+local sources = require("scripts.knowledge.sources")
 local jobs_policy = require("scripts.job.jobs_policy")
 local too_much_by_hand = jobs_policy.too_much_by_hand
 
@@ -14,7 +14,9 @@ local P = {}
 -- `home`: where the items go (the building, the owner), so it mines what's on the way there.
 local function start_gathering(rec, job, item, wanted, home)
   local short = wanted - rec.entity.get_item_count(item)
-  if short > 0 and prototypes.item[item] and #sources_of(item) > 0 and not too_much_by_hand(rec, item, short) then
+  -- (What can be mined by hand somewhere in the game isn't gone after where there is none: another planet's ruins give cable.)
+  if short > 0 and prototypes.item[item] and sources.hand_near(rec.entity.surface, item, home and util.pos(home) or rec.entity.position)
+      and not too_much_by_hand(rec, item, short) then
     job.gather = kinds.mine.start(rec, {name = item, count = short, home = home and util.pos(home)})
     return true
   end
