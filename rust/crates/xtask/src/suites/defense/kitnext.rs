@@ -309,3 +309,37 @@ pub(super) async fn craft_slots(server: &Server) -> R<()> {
     check_eq!(case, left, 0.0, "made of the magazines in the slot");
     Ok(())
 }
+
+/// Arming from a chest the owner gave a role leaves it that role: it does not become the kit chest, and nothing says it did.
+pub(super) async fn kit_role(server: &Server) -> R<()> {
+    let case = "defense/kitrole";
+    let feed = world(server).await?;
+    modl(
+        server,
+        &format!(
+            "local r=storage.engineers[0] local e={E} e.clear_items_inside() for i=1,5 do e.get_inventory(defines.inventory.character_guns)[1].clear() end \
+             local c=e.surface.create_entity{{name='steel-chest',position={{8.5,0.5}},force='player'}} c.insert{{name='iron-plate',count=900}} \
+             c.insert{{name='submachine-gun',count=1}} c.insert{{name='firearm-magazine',count=40}} mod('memory').designate(r,c,'storage') storage.role_chest=c rcon.print(1)"
+        ),
+    )
+    .await?;
+    let r = tool(&feed, "defense", json!({"action": "arm"})).await?;
+    println!("arm from a storage chest: {r}");
+    let role = modl(
+        server,
+        "local r=storage.engineers[0] rcon.print(mod('memory').role_of(r, storage.role_chest))",
+    )
+    .await?;
+    check_eq!(
+        case,
+        role.trim(),
+        "storage",
+        "the chest keeps its role: {r}"
+    );
+    check!(
+        case,
+        !r.to_string().contains("my kit chest"),
+        "and nothing says it is the kit chest now: {r}"
+    );
+    Ok(())
+}
