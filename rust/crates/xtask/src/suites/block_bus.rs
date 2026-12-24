@@ -6,6 +6,7 @@
 mod keep_busy;
 mod reading;
 mod room;
+mod short;
 mod state;
 mod taps;
 

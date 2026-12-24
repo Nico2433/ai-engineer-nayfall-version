@@ -89,6 +89,43 @@ pub(super) async fn concrete(cx: &Cx<'_>) -> R<String> {
             Ok((n > before).then_some(n))
         })
         .await?;
+    // An input chest and the machine upgraded by the owner (fast replaces): the line's own, still filled and still running.
+    cx.lua(l::CONCRETE_UPGRADE).await?;
+    let mut last = Value::Null;
+    let upgraded = cx
+        .wait("the upgraded line runs on", 240.0, 500, async || {
+            cx.nudge().await;
+            cx.speed(20).await?;
+            last = cx.json(l::CONCRETE_UPGRADED).await?;
+            let runs = num(&last["held"]) > 0.0 && num(&last["made"]) > 0.0;
+            Ok((runs && last["code"].is_null()).then(|| last.clone()))
+        })
+        .await
+        .map_err(|e| format!("{e}: {last}"))?;
+    println!("  upgraded: {upgraded}");
+    check!(
+        &cx.id,
+        upgraded["chest"] == "iron-chest" && upgraded["machine"] == "assembling-machine-3",
+        "both upgrades are the line's own: {upgraded}"
+    );
+    // A pipe beside the upgraded machine destroyed: put back, the new machine being no one else's.
+    let from = cx.number(l::CONCRETE_PIPE).await?;
+    check!(
+        &cx.id,
+        from < 2.5,
+        "the pipe is beside the machine ({from})"
+    );
+    cx.wait(
+        "the pipe beside the upgraded machine put back",
+        240.0,
+        500,
+        async || {
+            cx.nudge().await;
+            cx.speed(20).await?;
+            Ok((cx.number(l::CONCRETE_PIPED).await? > 0.0).then_some(()))
+        },
+    )
+    .await?;
     // A transfer planned for one chest does nothing to another entity put there since (its unit number is checked when it runs).
     let identity = cx.json(l::CONCRETE_14).await?;
     cx.wait("the wrong-unit take ends", 60.0, 400, async || {

@@ -421,7 +421,19 @@ function P.init(M, shared)
       if not (F and F.units) or (bound ~= nil and (bound == 0 or ent.unit_number == bound)) then return ent, false end
       foreign = true
     end
+    -- (Or another tier a player put in its place, goals.part_built: bound, whatever its name.)
+    local bound = F and F.units and F.units[M.part_key(name, p)]
+    if bound and bound ~= 0 then
+      for _, ent in ipairs(surface.find_entities_filtered{position = p, radius = 0.6, force = force}) do
+        if ent.unit_number == bound then return ent, false end
+      end
+    end
     return nil, foreign
+  end
+
+  -- The line's part of `name` standing at `p`: by its name, else the one bound there (another tier). Or nil.
+  function M.part_at(e, name, p, F)
+    return util.standing(e.surface, e.force, name, p) or (find(e.surface, name, p, e.force, F))
   end
 
   -- The goal's machine (the one this block placed), or nil.
@@ -494,7 +506,13 @@ function P.init(M, shared)
   -- part's name standing at a planned spot is not ours, whatever stands beside it.
   local function is_ours(F, kit, ent)
     local q = part_spot(F, kit, ent)
-    if not q then return false end
+    if not q then
+      -- (Another tier bound in a part's place.)
+      for _, u in pairs(F.units or {}) do
+        if u == ent.unit_number then return true end
+      end
+      return false
+    end
     if not F.units then return true end
     local bound = F.units[M.part_key(ent.name, q)]
     return bound ~= nil and (bound == 0 or bound == ent.unit_number)
