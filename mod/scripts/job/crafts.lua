@@ -684,6 +684,17 @@ function M.running(rec, item)
   return false
 end
 
+-- How many of `item` a build's list or a request asks for now.
+function M.asked(rec, item)
+  local n = 0
+  local h = rec.crafts and rec.crafts.build
+  for _, x in ipairs(h and h.list or {}) do
+    if x[1] == item then n = n + x[2] end
+  end
+  for _, v in pairs(live(rec) or {}) do n = n + (v.items[item] or 0) end
+  return n
+end
+
 -- Whether `item` is on its way.
 function M.pending(rec, item)
   return M.queued(rec, item) > 0

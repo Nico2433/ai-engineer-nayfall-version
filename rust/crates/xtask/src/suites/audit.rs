@@ -36,7 +36,7 @@ const CASES: &[&str] = &[
     "raises", "during", "pruned", "names", "logged", "kept", "why_no_farm",
     "args", "goals", "sources", "pollution", "prune", "idle", "column", "edge", "moved", "fed", "half", "part", "replan",
     "turns", "farm", "cancel", "stale", "emptied", "built_farm", "refuel", "drill_supply", "boiler_supply", "solar_load",
-    "claimed_drill", "hung_ground", "claimed_shore", "poles", "powered", "pair-line", "way", "build_list", "given_up", "fails_apart", "feed_eaten", "not_here", "held_plate", "long_wait", "not_yet", "starved_maker", "mine_line", "belt_line", "plant_line", "planned_spot", "farm_line", "catalyst", "module_yield", "watch_bonus", "budget_bonus", "take_bonus", "locked_hint", "ammo_hint", "chance_told", "part_taken", "part_died", "part_vital",
+    "claimed_drill", "hung_ground", "claimed_shore", "poles", "powered", "pair-line", "way", "build_list", "given_up", "fails_apart", "feed_eaten", "feed_lot", "lab_packs", "not_here", "held_plate", "long_wait", "not_yet", "starved_maker", "mine_line", "belt_line", "plant_line", "planned_spot", "farm_line", "catalyst", "module_yield", "watch_bonus", "budget_bonus", "take_bonus", "locked_hint", "ammo_hint", "chance_told", "part_taken", "part_died", "part_vital",
     "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "had_here", "shut_cost",
     "lab_spot_cost", "gun_slot", "kit_look", "hand_once", "goals_cost", "done_pace", "tops_once", "hand_machines", "bill_once", "spare_power", "kinds", "kinds_ground", "kinds_view", "plan_walks", "ladder", "scrap_chance", "lab_poles",
 ];
@@ -253,6 +253,8 @@ async fn body(server: &Server) -> R<()> {
     place::given_up(server).await?;
     place::fails_apart(server).await?;
     place::feed_eaten(server).await?;
+    place::feed_lot(server).await?;
+    place::lab_packs(server).await?;
     place::not_here(server).await?;
     waits::held_plate(server).await?;
     waits::long_wait(server).await?;
@@ -452,7 +454,8 @@ async fn body(server: &Server) -> R<()> {
         storage.goals = {}"#,
     )
     .await?;
-    // Two engineers with blocked goals after research: one replan a tick, in turn.
+    // Two engineers with blocked goals after research: one replan a tick, in turn. (All in one call, the next tick made by
+    // hand: between two calls the mod's own round, every 30 ticks, could serve the one that waits.)
     case(
         server,
         "replan",
@@ -470,19 +473,13 @@ async fn body(server: &Server) -> R<()> {
           assert(n == 1, n .. " replans in one tick")
         end)
         G.add = add assert(ok, err)
-        storage.test_replans = n"#,
-    )
-    .await?;
-    case(
-        server,
-        "replan",
-        r#"local n, add = 0, G.add
+        n = 0
         G.add = function(...) n = n + 1 return add(...) end
-        storage.tick_budget = nil
-        G.replan_tick(storage.engineers[7])
-        G.add = add
+        storage.outpost_turn.tick, storage.tick_budget = -1, nil
+        ok, err = pcall(G.replan_tick, storage.engineers[7])
+        G.add = add assert(ok, err)
         assert(n == 1, "the one waiting is served next: " .. n)
-        storage.engineers[7], storage.goals, storage.test_replans = nil, {}, nil"#,
+        storage.engineers[7], storage.goals = nil, {}"#,
     )
     .await?;
     // A search that can't be served doesn't block the queue, and a big one isn't starved by small ones.
