@@ -159,13 +159,26 @@ function M.coming(entity)
   return running(s) or (not spent(s) and wanted(s) and can(s) == true)
 end
 
+-- The hunt there is over without being fought: what was set aside for it goes on.
+local function abandon(s)
+  local rec = storage.engineers[s.by]
+  rec.job = nil
+  if not (rec.entity and rec.entity.valid) then return end
+  engineer.halt(rec)
+  if s.job.aside then jobs.resume(rec, s.job.aside) end
+end
+
 -- One place a pass: the due one with most at stake; the others wait for the next.
 function M.tick()
   local all = storage.sally
   if not all then return end
   local first
   for key, s in pairs(all) do
-    if game.tick - s.last > AGAIN then
+    -- (A platform or a mod's surface can be deleted, a force merged away: whatever was to be done there is over.)
+    if not (game.surfaces[s.surface] and game.forces[s.force]) then
+      if running(s) then abandon(s) end
+      all[key] = nil
+    elseif game.tick - s.last > AGAIN then
       all[key] = nil
     elseif game.tick - s.last <= RECENT and not running(s) and not spent(s) and (not s.judged or game.tick - s.judged >= JUDGE_EVERY) then
       -- (What is at stake there: what of ours stands round it.)
