@@ -490,6 +490,34 @@ pub(super) async fn feed_lot(server: &Server) -> R<()> {
           if st.action == "insert" then got[st.item] = (got[st.item] or 0) + st.count end
         end
         assert((got["copper-cable"] or 0) >= 60 and (got["iron-plate"] or 0) >= 15, serpent.line(a and a.args))
+        -- The mall keeps what is in use and a few: with twenty assembling machines made, its machine is fed no more until a
+        -- build asks for them.
+        local am = machine["assembling-machine-1"]
+        assert(am, "no assembling machine cell: " .. serpent.line(goal.products))
+        am.get_inventory(defines.inventory.crafter_input).clear() am.get_output_inventory().clear()
+        local held
+        for _, o in ipairs(goal.block.outputs) do
+          local c = o.chest and s.find_entities_filtered{type = "container", position = o.chest, radius = 0.6}[1]
+          if c and not held then held = c.insert{name = "assembling-machine-1", count = 20} end
+        end
+        assert(held == 20, "no chest took them")
+        local function for_it()
+          e.clear_items_inside()
+          e.insert{name = "iron-plate", count = 200} e.insert{name = "iron-gear-wheel", count = 200} e.insert{name = "electronic-circuit", count = 100}
+          local n = 0
+          for _ = 1, 3 do
+            local a = cells.decide(rec, {}, goal, h)
+            for _, st in ipairs(a and a.args and a.args.steps or {}) do
+              if st.action == "insert" and math.abs(st.x - am.position.x) < 1 and math.abs(st.y - am.position.y) < 1 then n = n + st.count end
+            end
+          end
+          return n
+        end
+        local idle = for_it()
+        assert(idle == 0, "fed with twenty in the chest: " .. idle)
+        mod('crafts').reserve(rec, "request", {["assembling-machine-1"] = 30})
+        assert(for_it() > 0, "not fed though a build asks for thirty")
+        mod('crafts').release(rec, "request")
         storage.goals = {}"#,
     )
     .await

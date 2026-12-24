@@ -8,6 +8,7 @@ local smelter = require("scripts.core.smelter")
 local crafts_queue = require("scripts.job.crafts")
 local bus = require("scripts.production.bus")
 local by_type = require("scripts.core.built")
+local mall_stock = require("scripts.production.mall_stock")
 
 local P = {}
 
@@ -80,6 +81,7 @@ function P.init(M, shared)
     if M.stocked(rec, goal) then
       return nil, "enough " .. goal.item .. " in stock for research"
     end
+    local mall = goal.item == "mall"
     local machines, makes = {}, {}
     -- (Whether the goal's own product has come out of any of its machines yet: goal.item, or one of the
     -- mall's product recipes.)
@@ -100,6 +102,19 @@ function P.init(M, shared)
           end
         end
       end
+    end
+    -- How many more crafts the mall's machine for a building is fed for: up to what is kept (mall_stock), counting what
+    -- its chests, the machine and the engineer hold.
+    local function room(c)
+      local made = mall and finals[c.recipe.name] and c.recipe.products[1]
+      if not made then return math.huge end
+      local item = made.name
+      local held = crafts_queue.free(rec, item) + output_count(c.entity, item)
+      for _, o in ipairs(b.outputs or {}) do
+        local chest = o.chest and util.standing(e.surface, e.force, kit(b).chest, o.chest)
+        if chest then held = held + chest.get_item_count(item) end
+      end
+      return math.max(0, math.ceil((mall_stock.keep(rec, item) - held) / (made.amount or 1)))
     end
     -- What each machine is short of. An input slot holds one stack (10 coal a grenade is 5 crafts a stack),
     -- so a machine is filled to that at most, and topped up once it's half empty.
@@ -137,7 +152,6 @@ function P.init(M, shared)
     local stocked, topup = {}, {}
     -- (Hand-fed items a machine has stood without for a while, though another cell makes them.)
     local waited = {}
-    local mall = goal.item == "mall"
     -- What the goal's cells use of `item` for FEED_CRAFTS crafts each, and whether the engineer carries that much already: then a cell making it
     -- (a brick furnace) isn't refilled with its raw input (stone is not mined for bricks held), and the cells using it are given it by hand.
     local ample_cache = {}
@@ -158,12 +172,13 @@ function P.init(M, shared)
       local st, since = m.status, starved_since(m)
       local product = c.recipe.products and c.recipe.products[1] and c.recipe.products[1].name
       local stocked_up = product and smelter.is(m) and ample(product)
+      local crafts = math.min(FEED_CRAFTS, room(c))
       for _, i in ipairs(c.recipe.ingredients) do
         -- On the bus, plates come to assemblers by belt.
         local by_belt = (b.bus and not smelter.is(m) and bus.PLATES[i.name]) or linked[c.cell .. ":" .. i.name]
           or (saving and bus.PLATES[i.name])
         local have = input_count(m, i.name)
-        local full = math.min(i.amount * FEED_CRAFTS,
+        local full = math.min(i.amount * crafts,
           prototypes.item[i.name].stack_size * (m.type == "furnace" and #input_inventory(m) or 1))
         -- (Not topped up while it can't use it: its output full, or stopped for something else with this
         -- input still enough for two crafts.)
@@ -184,7 +199,7 @@ function P.init(M, shared)
             gatherable[i.name] = true
             if have < i.amount and since <= game.tick - STARVED then waited[i.name] = true end
           end
-        elseif linked[c.cell .. ":" .. i.name] and not m.is_crafting() and have < i.amount
+        elseif linked[c.cell .. ":" .. i.name] and not m.is_crafting() and have < i.amount and crafts > 0
           and (belted[c.cell .. ":" .. i.name] and m.products_finished == 0 or since <= game.tick - STARVED or ample(i.name)) then
           -- A machine fed by inserter from other cells that hasn't made anything yet (off the parts belt: the
           -- parts can all be taken upstream), or has waited a while for this input: one craft's worth from

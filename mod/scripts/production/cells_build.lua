@@ -1,6 +1,7 @@
 -- Building a goal's cells: belt lines, fluid lines and the column itself.
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local mall_stock = require("scripts.production.mall_stock")
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
@@ -22,7 +23,6 @@ local P = {}
 function P.init(M, shared)
   local CHEST = shared.CHEST
   local INSERTER = shared.INSERTER
-  local MALL_STACKS = shared.MALL_STACKS
   local MAX_STEPS = shared.MAX_STEPS
   local PASSABLE = shared.PASSABLE
   local take_down = shared.take_down
@@ -743,10 +743,11 @@ function P.init(M, shared)
       end
       b.placed = true
       if b.piped then b.piped.laid = true end
-      -- The mall keeps only a couple of stacks of each thing: its machines stop there instead of using up plates.
+      -- The mall's chests take only what is kept (mall_stock): its machines stop there instead of using up plates.
       for _, out in ipairs(goal.products and b.outputs or {}) do
         local chest = out.chest and util.standing(e.surface, e.force, kit(b).chest, out.chest)
-        if chest then chest.get_inventory(defines.inventory.chest).set_bar(MALL_STACKS + 1) end
+        local product = prototypes.recipe[b.recipes[out.cell]].products[1]
+        if chest and product then chest.get_inventory(defines.inventory.chest).set_bar(mall_stock.slots(product.name) + 1) end
       end
       return nil
     end
