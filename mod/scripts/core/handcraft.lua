@@ -101,6 +101,20 @@ function M.enabled_for(force, item)
   end
 end
 
+-- Of the items `names`, the one to use: one held, else one an enabled recipe makes; the best by `score`, then by name order. nil: none can be had.
+function M.pick(e, names, score)
+  local best, best_key
+  for _, n in ipairs(names) do
+    local recipe = M.enabled_for(e.force, n)
+    local held = e.get_item_count(n) > 0
+    if held or (recipe and recipe.enabled) then
+      local key = (held and 1e6 or 0) + (score and score(n) or 0)
+      if not best_key or key > best_key then best, best_key = n, key end
+    end
+  end
+  return best
+end
+
 -- The item `force` can make that places an entity of `type`: the one of that very name (the base game's pipe is "pipe"), else the
 -- first by name. nil: none.
 function M.part(force, type)
