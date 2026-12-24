@@ -410,7 +410,7 @@ do
     if not ok then util.unexpected("ore lines, " .. stage, err) end
     prof.stop()
     work.steps = work.steps + 1
-    if not ok then work.done, work.why = true, "planning failed: " .. tostring(err) end
+    if not ok then work.done, work.why = true, "planning failed: " .. util.words(err) end
     log({"", "AI engineer: ore lines, ", stage, " step: ", prof})
   end
 

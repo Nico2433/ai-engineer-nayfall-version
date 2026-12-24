@@ -168,6 +168,12 @@ function M.during(t, key, value, fn, ...)
   return table.unpack(out, 2, out.n)
 end
 
+-- The words of a caught error, or why a goal stands still; never a table's address, which is another number on every player's machine.
+function M.words(x)
+  if type(x) ~= "table" then return tostring(x) end
+  return tostring(x.message or x.reason or "no reason given")
+end
+
 -- A caught error that isn't one of ours (util.fail's are expected ends, `pending` an order handing over) is a bug: whoever catches
 -- it and goes on says so here, into the game's log, each one once. Only the log is written: no game state.
 local logged = {}

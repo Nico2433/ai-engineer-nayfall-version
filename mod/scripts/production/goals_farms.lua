@@ -558,7 +558,6 @@ function P.init(M, shared)
     -- (The recipe pinned: asked for a seed no recipe enabled makes yet, the goal would be a farm of what it grows.)
     local ok, goal = pcall(M.add, rec, F.seed, 6, origin, makes)
     if not ok then util.unexpected("goal " .. F.seed, goal) end
-    if not ok then F.seed_err = tostring(goal) end
     if ok and goal and goal.kind == "automate" then goal.for_farm = true return goal, true end
     return nil
   end
@@ -668,7 +667,7 @@ function P.init(M, shared)
       M.seed_with_farm(rec, goal, origin)
       return goal
     end
-    rec.farm_why[item] = ok and goal and goal.reason or tostring(goal)
+    rec.farm_why[item] = ok and goal and not goal.reason and ("the goal for it (" .. goal.id .. ") isn't a farm") or util.words(goal)
     return nil, rec.farm_why[item]
   end
 
