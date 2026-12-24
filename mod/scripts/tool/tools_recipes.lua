@@ -5,6 +5,7 @@ local core_proto = require("scripts.core.proto")
 local locate = require("scripts.core.where")
 local crafts = require("scripts.job.crafts")
 local gather = require("scripts.job.craft_gather")
+local ammo_upgrade = require("scripts.combat.ammo_upgrade")
 local jobs = require("scripts.job.jobs")
 jobs.plan_fetch = gather.plan
 local sorted = require("scripts.core.sorted")
@@ -235,7 +236,20 @@ tools.items = function(rec, args)
   return {groups = order}
 end
 
-tools.craft = function(rec, args)
+-- Said with a craft of ammo when a better one for the same guns is held or can be had.
+local function weaker_ammo(rec, args)
+  local e = rec.entity
+  local recipe = e.force.recipes[args.recipe]
+  for _, p in ipairs(recipe and recipe.products or {}) do
+    local item = p.type == "item" and prototypes.item[p.name]
+    if item and item.type == "ammo" then
+      local ctx = {cats = {[item.ammo_category.name] = true}, force = e.force, e = e, at = e.position}
+      local better = ammo_upgrade.better_ammo(rec, ctx, p.name, (args.count or 1) * (p.amount or 1))
+      if better then return better .. " does more than " .. p.name .. " in the same guns and can be had: craft that unless your owner wants " .. p.name .. "." end
+    end
+  end
+end
+local function craft(rec, args)
   local e = rec.entity
   local recipe = e.force.recipes[args.recipe]
   if not recipe then util.fail("Unknown recipe " .. args.recipe .. "." .. util.did_you_mean(args.recipe)) end
@@ -309,4 +323,10 @@ tools.craft = function(rec, args)
   local _, started = crafts.order(rec, {recipe = args.recipe, count = math.min(wanted, can), by = "request"})
   return {crafting = started, recipe = args.recipe, asked = wanted, craft_time = seconds > 60 and handcraft.about(seconds) or nil,
     note = started < wanted and "Only had ingredients for " .. started or nil}
+end
+tools.craft = function(rec, args)
+  local better = weaker_ammo(rec, args) -- (before the craft spends anything)
+  local out = craft(rec, args)
+  if better and type(out) == "table" then out.better_ammo = better end
+  return out
 end

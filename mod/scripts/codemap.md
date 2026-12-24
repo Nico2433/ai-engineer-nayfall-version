@@ -273,6 +273,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | File | What it does |
 |---|---|
 | `combat/threat.lua` | What weapons do and what enemies resist, from prototypes |
+| `combat/ammo_upgrade.lua` | A better ammo than the one in use: what beats it, fetching and crafting it (through `job/craft_gather.lua`), swapping it into turrets, and what `craft` of a weaker one is told |
 | `combat/arms.lua` | The one owner of which ammo, gun or turret |
 | `combat/danger.lua` | How dangerous a spot is |
 | `combat/capsule.lua` | Grenades, poison, slowdown, combat robots |

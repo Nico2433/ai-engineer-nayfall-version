@@ -132,3 +132,57 @@ pub(super) async fn kit_fuel(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// Turrets full of a weak ammo get the better one that can be fetched and crafted, and `craft` of the weak one says so.
+pub(super) async fn turret_ammo(server: &Server) -> R<()> {
+    let case = "defense/turretammo";
+    let feed = world(server).await?;
+    modl(
+        server,
+        &format!(
+            "local r=storage.engineers[0] local e={E} local s=e.surface e.clear_items_inside() r.built=r.built or {{}} \
+             local function own(c) r.built[c.unit_number]=c return c end \
+             local c=own(s.create_entity{{name='steel-chest',position={{4.5,0.5}},force='player'}}) \
+             for _,n in ipairs({{'iron-plate','copper-plate','steel-plate'}}) do c.insert{{name=n,count=400}} end \
+             storage.weak={{}} for i,p in ipairs({{{{-4,3}},{{-4,-3}}}}) do local t=own(s.create_entity{{name='gun-turret',position=p,force='player'}}) t.insert{{name='firearm-magazine',count=11}} storage.weak[i]=t end rcon.print(1)"
+        ),
+    )
+    .await?;
+    let loaded = "local o={} for _,t in ipairs(storage.weak) do local s=t.get_inventory(defines.inventory.turret_ammo)[1] o[#o+1]=s.valid_for_read and s.name or 'none' end rcon.print(table.concat(o,','))";
+    server
+        .until("the better ammo in both turrets", 180.0, async || {
+            Ok((modl(server, loaded).await?.trim()
+                == "piercing-rounds-magazine,piercing-rounds-magazine")
+                .then_some(()))
+        })
+        .await?;
+    server
+        .until("idle", 60.0, async || {
+            Ok((modl(
+                server,
+                "rcon.print(storage.engineers[0].job == nil and storage.engineers[0].entity.crafting_queue_size == 0)",
+            )
+            .await?
+            .trim()
+                == "true")
+                .then_some(()))
+        })
+        .await?;
+    modl(
+        server,
+        &format!("{E}.insert{{name='iron-plate',count=20}} rcon.print(1)"),
+    )
+    .await?;
+    let r = tool(
+        &feed,
+        "craft",
+        json!({"recipe": "firearm-magazine", "count": 1}),
+    )
+    .await?;
+    check!(
+        case,
+        r.to_string().contains("piercing-rounds-magazine"),
+        "craft of the weaker ammo says a better one can be had: {r}"
+    );
+    Ok(())
+}
