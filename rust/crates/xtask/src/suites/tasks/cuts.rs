@@ -12,7 +12,7 @@ local J, T, E, A = mod("job.jobs"), mod("job.tasks"), mod("crew.engineer"), mod(
 local tools, chat, chain, D = mod("tool.tools"), mod("bridge_chat"), mod("core.job_chain"), mod("combat.defense")
 local s, f, out, id = game.surfaces[1], game.forces.player, {}, 880
 local function clean()
-  for _, x in ipairs(s.find_entities_filtered{area = {{-60, -60}, {60, 60}}, type = {"unit", "ammo-turret", "container", "wall", "car", "resource", "character"}}) do
+  for _, x in ipairs(s.find_entities_filtered{area = {{-60, -60}, {60, 60}}, type = {"unit", "ammo-turret", "container", "wall", "car", "spider-vehicle", "resource", "character"}}) do
     if x.type ~= "character" or x.name ~= "character" or not storage.keep[x.unit_number] then x.destroy() end
   end
 end
@@ -258,6 +258,75 @@ row("a cut repair is taken up later", function(rec)
   local r = rec.defense.repairs
   return r ~= nil and r[wall.unit_number] == wall, r and "remembered" or "forgotten: the wall stays damaged"
 end)
+-- In a vehicle: what its own work may take it out for, and what not.
+local function seat(rec, e, how)
+  local car = put(nil, "tank", 6, 10)
+  car.insert{name = "coal", count = 5}
+  car.set_driver(e)
+  if how == "told to stay" then rec.stay_in = car end
+  if how == "with somebody" then car.set_passenger(s.create_entity{name = "character", position = {0, 12}, force = f}) end
+  if how == "moving" then car.speed = 0.1 end
+  return car
+end
+local function idle_turret(rec, x, rounds)
+  local t = put(rec, "gun-turret", x, 6)
+  if rounds > 0 then t.insert{name = "firearm-magazine", count = rounds} end
+  rec.entity.insert{name = "firearm-magazine", count = 100}
+  rec.defense = {kit_on = false}
+  return t
+end
+for _, how in ipairs({"alone", "told to stay", "with somebody", "moving"}) do
+  row("an empty turret out of reach, in a vehicle " .. how, function(rec, e)
+    seat(rec, e, how) idle_turret(rec, 40, 0)
+    A.upkeep_turn(rec)
+    return (e.vehicle == nil) == (how == "alone") and (rec.job ~= nil) == (how == "alone")
+  end)
+end
+row("out of a spidertron that stands still", function(rec, e)
+  local spider = put(nil, "spidertron", 6, 12)
+  spider.set_driver(e)
+  return e.vehicle == spider and E.may_get_out(rec)
+end)
+row("a low turret out of reach, in a vehicle", function(rec, e)
+  seat(rec, e, "alone") idle_turret(rec, 40, 2)
+  A.upkeep_turn(rec)
+  return e.vehicle ~= nil and rec.job == nil
+end)
+row("a turret in reach is loaded from the seat", function(rec, e)
+  seat(rec, e, "alone")
+  local t = idle_turret(rec, 10, 0)
+  A.upkeep_turn(rec)
+  local n = t.get_inventory(defines.inventory.turret_ammo).get_item_count()
+  return e.vehicle ~= nil and rec.job == nil and n > 0, n .. " rounds, " .. at(rec)
+end)
+row("better ammo waits till it is out of the vehicle", function(rec, e)
+  seat(rec, e, "alone") idle_turret(rec, 40, 10)
+  e.insert{name = "piercing-rounds-magazine", count = 100}
+  A.upkeep_turn(rec)
+  return e.vehicle ~= nil and rec.job == nil
+end)
+for _, how in ipairs({"on foot", "in a vehicle"}) do
+  row("its corpse, " .. how, function(rec, e)
+    if how ~= "on foot" then seat(rec, e, "alone") end
+    local corpse = s.create_entity{name = "character-corpse", position = {20, 6}, inventory_size = 10, force = f}
+    corpse.get_inventory(defines.inventory.character_corpse).insert{name = "iron-plate", count = 10}
+    rec.corpses = {{entity = corpse, position = {x = 20, y = 6}, surface = s.name, tick = game.tick, items = 0, gear = {}}}
+    storage.engineer_order = nil
+    mod("crew.corpse").tick()
+    local went = rec.job ~= nil and rec.job.kind == "recover"
+    if corpse.valid then corpse.destroy() end
+    return went == (how == "on foot")
+  end)
+end
+row("told to get in, it is to stay in", function(rec, e)
+  local car = put(nil, "tank", 9, 6)
+  car.insert{name = "coal", count = 5}
+  J.start(rec, "drive", {enter = true})
+  for _ = 1, 4 do if rec.job then local done = J.kinds.drive.tick(rec, rec.job) if done then rec.job = nil end end end
+  local stays = e.vehicle == car and rec.stay_in == car
+  walk(rec)
+  return stays and e.vehicle == nil and rec.stay_in == nil, (stays and "stayed, " or "didn't, ") .. at(rec)
+end)
 -- As if `n` ticks had gone by since: all it noted is that much older.
 local function later(job, n)
   for k, v in pairs(job) do
@@ -319,6 +388,56 @@ J.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, la
 rcon.print(tostring(storage.cut_since))
 "#;
 
+/// Keep-busy on, a drill out of fuel and coal for it in the pack, in a tank with somebody.
+const RIDE: &str = r#"
+local E = mod("crew.engineer")
+local s, f = game.surfaces[1], game.forces.player
+local rec = E.create(78, s, f, {x = 6, y = 6}, {1, 1, 1}, "Taken along", 878)
+local drill = s.create_entity{name = "burner-mining-drill", position = {20, 20}, force = f}
+local tank = s.create_entity{name = "tank", position = {6, 12}, force = f}
+for x = 0, 9 do for y = 0, 9 do s.create_entity{name = "iron-ore", position = {15.5 + x, 15.5 + y}, amount = 5000} end end
+rec.built = {[drill.unit_number] = drill}
+rec.defense = {kit_on = false}
+rec.entity.insert{name = "coal", count = 50}
+tank.insert{name = "coal", count = 5}
+tank.set_driver(rec.entity)
+local other = s.create_entity{name = "character", position = {0, 14}, force = f}
+tank.set_passenger(other)
+storage.keep_busy = storage.keep_busy or {}
+storage.keep_busy[878] = true
+storage.cut_ride = {drill, tank, other}
+rcon.print(tostring(rec.entity.vehicle == tank and tank.get_passenger() == other))
+"#;
+
+/// Keep-busy's own work doesn't take it out of a vehicle somebody shares with it, and does once they are gone.
+async fn taken_along(server: &Server) -> R<()> {
+    let set = modl(server, &RIDE.lines().collect::<Vec<_>>().join(" ")).await?;
+    check_eq!("tasks/cuts", set.trim(), "true", "both sit in the tank");
+    let state = "local r = storage.engineers[878] rcon.print((r.entity.vehicle and 'in ' or 'out ') .. tostring((r.auto or {}).status))";
+    let waits = server
+        .until("keep-busy having work for it", 60.0, async || {
+            let r = modl(server, state).await?;
+            Ok((r.starts_with("out") || r.contains("staying in the vehicle")).then_some(r))
+        })
+        .await?;
+    check_match!(
+        "tasks/cuts",
+        waits.as_str(),
+        "^in staying in the vehicle I sit in; to do once I'm out: ",
+        "it stays with whoever took it along"
+    );
+    modl(server, "storage.cut_ride[3].destroy() rcon.print(1)").await?;
+    let out = server
+        .until("it getting out to work", 120.0, async || {
+            let r = modl(server, state).await?;
+            Ok(r.starts_with("out").then_some(r))
+        })
+        .await?;
+    println!("  alone in the vehicle it gets out: {}", out.trim());
+    modl(server, "storage.keep_busy[878] = nil local r = storage.engineers[878] r.entity.destroy() storage.engineers[878], storage.engineer_order = nil, nil for _, x in pairs(storage.cut_ride) do if x.valid then x.destroy() end end storage.cut_ride = nil rcon.print(1)").await?;
+    Ok(())
+}
+
 pub(super) async fn cuts(server: &Server) -> R<()> {
     let code = |lua: &str| {
         lua.lines()
@@ -367,6 +486,7 @@ pub(super) async fn cuts(server: &Server) -> R<()> {
         bad.len(),
         bad.join("\n")
     );
+    taken_along(server).await?;
     println!("  who may cut whom holds ({} faults known)", KNOWN.len());
     Ok(())
 }

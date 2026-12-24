@@ -7,6 +7,7 @@ local sorted = require("scripts.core.sorted")
 local locate = require("scripts.core.where")
 local ship = require("scripts.crew.ship")
 local jobs = require("scripts.job.jobs")
+local engineer = require("scripts.crew.engineer")
 local autopilot = require("scripts.auto.autopilot")
 local M = require("scripts.combat.defense_shared")
 local arms = require("scripts.combat.arms")
@@ -54,14 +55,15 @@ local function holds_other(t, name)
 end
 -- In a fight the turrets round the engineer are loaded by none of its jobs (evade and clear load their own): the ones within reach that are
 -- low get what they need from the pack at once, no walking - at most three a pass, the emptiest first. Returns how many were loaded.
-local function fight_topup(e, low)
+-- (`calm`: the same from a vehicle's seat, whoever is about.)
+local function topup(e, low, calm)
   local emptiest = {}
   for _, l in ipairs(low) do emptiest[#emptiest + 1] = l end
   table.sort(emptiest, function(a, b) if a.n ~= b.n then return a.n < b.n end return a.t.unit_number < b.t.unit_number end)
   local given = 0
   for _, l in ipairs(emptiest) do
     if given >= 3 then break end
-    if util.distance(e.position, l.t.position) <= e.reach_distance and any_hostile(l.t, 35) then
+    if util.distance(e.position, l.t.position) <= e.reach_distance and (calm or any_hostile(l.t, 35)) then
       local name, have = reload_ammo(e, l.t, 1, l.fill)
       if name and have and have > 0 then
         local swap = holds_other(l.t, name)
@@ -98,10 +100,10 @@ local function upkeep(rec, e)
   d.low = #low > 0 or nil -- (engineer.care leaves the plates for magazines while this is set)
   if #low == 0 then
     d.short, d.last_craft = nil, nil
-    ammo_upgrade.upgrade(rec, e, turrets)
+    if not e.vehicle then ammo_upgrade.upgrade(rec, e, turrets) end
     return
   end
-  if rec.job then fight_topup(e, low) end
+  if rec.job then topup(e, low) end
   -- A turret that is under attack and nearly dry is topped up even in the middle of another job (as the evade reaction does): the job is
   -- set aside and goes on after. Not while it is fighting or clearing itself (those load their own).
   local job = rec.job
@@ -125,6 +127,16 @@ local function upkeep(rec, e)
   end
   if rec.job or rec.starter or rec.held_order then return end -- (crafting goes on while it walks: ammo goes first in the queue)
   if game.tick < (d.next_upkeep or 0) then return end
+  -- In a vehicle it stays there: it loads what the seat reaches, and gets out only for a turret with nothing left (engineer.may_get_out).
+  if e.vehicle then
+    if topup(e, low, true) > 0 or not engineer.may_get_out(rec) then return end
+    local empty = {}
+    for _, l in ipairs(low) do
+      if l.n == 0 and util.distance(e.position, l.t.position) > e.reach_distance then empty[#empty + 1] = l end
+    end
+    if #empty == 0 then return end
+    low = empty
+  end
   -- Held ammo, then ammo in the engineer's own chests, then crafting.
   local steps, need_craft = {}, {}
   local chests = {}

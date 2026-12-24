@@ -16,6 +16,7 @@ local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
 local where = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
+local engineer = require("scripts.crew.engineer")
 require("scripts.job.triggers")
 require("scripts.ui.gui")
 local power = require("scripts.knowledge.power")
@@ -198,7 +199,7 @@ M.IDLE_MIN, M.IDLE_MAX, M.BUILT_WAIT = 30, 300, 120
 
 function M.idle_stamp(rec)
   local surface = rec.entity.surface.name
-  return (storage.stir or 0) .. "|" .. surface .. "|" .. goals.layout_rev(surface)
+  return (storage.stir or 0) .. "|" .. surface .. "|" .. goals.layout_rev(surface) .. (rec.entity.vehicle and "|seated" or "")
 end
 
 -- What a decision says while a search it asked for still goes on: these exact phrases, a new one is added here.
@@ -302,6 +303,12 @@ local function run(eid, rec, keep_busy)
     if why and not why:find("%d") then note(rec, why) end
     s.status = why
     M.back_off(rec, why)
+    return
+  end
+  -- (An order that waits for its drills is a player's words: that gets it out.)
+  if not rec.starter and not engineer.may_get_out(rec) then
+    s.status = "staying in the vehicle I sit in; to do once I'm out: " .. action.describe
+    M.back_off(rec, s.status)
     return
   end
   s.idle = nil
