@@ -664,8 +664,8 @@ pub(super) async fn gun_part(server: &Server) -> R<()> {
     check_eq!(
         case,
         out.trim(),
-        "5 3 4",
-        "the gun keeps its part (in the gun, in the turrets, turrets down)"
+        "5 3 1",
+        "the gun keeps its part, and no turret goes down empty (in the gun, in the turrets, turrets down)"
     );
 
     // The same inside a clear: an evade cuts it before its turrets are down, with 8 magazines left, all in the gun. The evade's

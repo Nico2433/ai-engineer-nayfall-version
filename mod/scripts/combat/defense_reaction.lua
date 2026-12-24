@@ -81,7 +81,7 @@ end
 local function carried_turret(e)
   for _, stack in ipairs(e.get_main_inventory().get_contents()) do
     local placed = prototypes.item[stack.name].place_result
-    if placed and placed.type == "ammo-turret" and (gunproto.attack(placed).min_range or 0) == 0 and arms.pick{holder = e, cats = arms.proto_categories(placed)} then return stack.name, placed end
+    if placed and placed.type == "ammo-turret" and (gunproto.attack(placed).min_range or 0) == 0 and arms.pick{holder = util.for_turrets(e), cats = arms.proto_categories(placed)} then return stack.name, placed end
   end
 end
 -- What to do about these attackers: "retreating" (unarmed, badly hurt or swamped), "to turrets" (melee enemies faster than it,
@@ -291,7 +291,7 @@ local function drop_turrets(rec, toward, taken_back)
     if not spot then break end
     local ctx = arms.turret_ctx(e.force, proto, {surface = e.surface, at = spot})
     local ammo
-    if ctx then ctx.holder = e; ammo = arms.pick(ctx) end
+    if ctx then ctx.holder = util.for_turrets(e); ammo = arms.pick(ctx) end
     local turret = build_site.place(rec, {name = proto.name, position = spot, force = e.force,
       direction = toward and util.facing(proto, toward.x - spot.x, toward.y - spot.y) or nil}, {item = item})
     if not turret then break end

@@ -214,10 +214,10 @@ pub(super) async fn upkeep(server: &Server, feed: &mut Feed) -> R<()> {
             Ok((num(server, ammo).await? >= 10.0).then_some(()))
         })
         .await?;
-    // No ammo anywhere and no plates: the shortage is said once.
+    // No ammo but its own gun's part (which no turret gets) and no plates: the shortage is said once.
     server
         .lua(&format!(
-            "local e={E} e.clear_items_inside() e.insert{{name=\"submachine-gun\",count=1}} \
+            "local e={E} e.clear_items_inside() e.insert{{name=\"submachine-gun\",count=1}} e.insert{{name=\"firearm-magazine\",count=5}} \
              game.surfaces[1].find_entities_filtered{{type=\"ammo-turret\"}}[1].get_inventory(defines.inventory.turret_ammo).clear() rcon.print(1)"
         ))
         .await?;
@@ -241,7 +241,7 @@ pub(super) async fn upkeep(server: &Server, feed: &mut Feed) -> R<()> {
     // Iron plates: it crafts magazines and loads.
     server
         .lua(&format!(
-            "local e={E} e.insert{{name=\"iron-plate\",count=40}} rcon.print(1)"
+            "local e={E} e.insert{{name=\"iron-plate\",count=60}} rcon.print(1)"
         ))
         .await?;
     server
@@ -249,6 +249,13 @@ pub(super) async fn upkeep(server: &Server, feed: &mut Feed) -> R<()> {
             Ok((num(server, ammo).await? >= 10.0).then_some(()))
         })
         .await?;
+    let gun = format!("rcon.print({E}.get_inventory(defines.inventory.character_ammo)[1].count)");
+    check_eq!(
+        "defense/upkeep",
+        num(server, &gun).await?,
+        5.0,
+        "the gun has its part still"
+    );
     Ok(())
 }
 

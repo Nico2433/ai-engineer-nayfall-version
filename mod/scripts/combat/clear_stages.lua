@@ -168,7 +168,7 @@ end
 function stages.prepare(rec, job)
   local e, plan = rec.entity, job.plan
   for _, want in ipairs({{plan.turret, plan.n}, {plan.ammo, plan.n * plan.each}}) do
-    local short = want[2] - e.get_item_count(want[1])
+    local short = want[2] - util.turret_spare(e, want[1])
     if short > 0 and (crafts.pending(rec, want[1]) or H.craft(rec, want[1], short, true) > 0) then return end
   end
   job.at, job.stand, job.safe, job.first = nil, nil, nil, nil
@@ -234,7 +234,7 @@ function stages.wait(rec, job)
     return
   end
   -- A creep turret running low while the fight goes on is reloaded from the pack.
-  if game.tick >= (job.reload_at or 0) and e.get_item_count(job.plan.ammo) >= 5 then
+  if game.tick >= (job.reload_at or 0) and util.turret_spare(e, job.plan.ammo) >= 5 then
     for _, t in ipairs(turrets) do
       if t.get_inventory(defines.inventory.turret_ammo).get_item_count() < math.max(3, math.floor(job.plan.each / 5)) then
         job.reload_at = game.tick + 600
@@ -258,7 +258,7 @@ function stages.reload(rec, job)
   for _, t in ipairs(standing(job)) do
     if t.get_inventory(defines.inventory.turret_ammo).get_item_count() < plan.each then target = t break end
   end
-  if not target or e.get_item_count(plan.ammo) == 0 or game.tick - (job.reload_since or game.tick) > 20 * 60 then
+  if not target or util.turret_spare(e, plan.ammo) == 0 or game.tick - (job.reload_since or game.tick) > 20 * 60 then
     job.reload_since = nil
     job.progress, job.health = game.tick, nil
     next_stage(job, "wait")

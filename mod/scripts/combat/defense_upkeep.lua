@@ -62,7 +62,7 @@ local function fight_topup(e, low)
   for _, l in ipairs(emptiest) do
     if given >= 3 then break end
     if util.distance(e.position, l.t.position) <= e.reach_distance and any_hostile(l.t, 35) then
-      local name, have = reload_ammo(e, l.t, 1, l.fill)
+      local name, have = reload_ammo(util.for_turrets(e), l.t, 1, l.fill)
       if name and have and have > 0 then
         local swap = holds_other(l.t, name)
         if swap then util.move_stack(arms.ammo_inventory(l.t)[1], e.get_main_inventory()) end
@@ -108,7 +108,7 @@ local function upkeep(rec, e)
   if job and not (job.kind == "evade" or job.kind == "clear" or job.defense == "upkeep" or job.defense == "arm" or job.aside_upkeep) then
     for _, l in ipairs(low) do
       if l.n < AMMO_LOW / 2 and any_hostile(l.t, 35) and game.tick >= (d.next_upkeep or 0) then
-        local name, have = reload_ammo(e, l.t, 1, l.fill)
+        local name, have = reload_ammo(util.for_turrets(e), l.t, 1, l.fill)
         if name and have > 0 then
           local swap = holds_other(l.t, name)
           local give = math.min(l.fill - (swap and 0 or l.n), have)
@@ -135,7 +135,8 @@ local function upkeep(rec, e)
   local function reserve(name, n) reserved[name] = (reserved[name] or 0) + n end
   local missing_kind, to_make
   for _, l in ipairs(low) do
-    local ctx = turret_ctx(e, l.t, 1, l.fill) or {cats = arms.turret_categories(l.t), holder = e, keep_held = true}
+    local pack = util.for_turrets(e)
+    local ctx = turret_ctx(pack, l.t, 1, l.fill) or {cats = arms.turret_categories(l.t), holder = pack, keep_held = true}
     local name, _, have = arms.pick(ctx)
     have = name and (have - (reserved[name] or 0)) or 0
     local swap = name and holds_other(l.t, name)
@@ -175,7 +176,7 @@ local function upkeep(rec, e)
   -- craft would only pile up more).
   local waiting
   for _, make in ipairs(makes) do
-    local want, held = math.min(need_craft[make], 20), e.get_item_count(make)
+    local want, held = math.min(need_craft[make], 20), util.turret_spare(e, make)
     local last = d.last_craft
     if held >= want or crafts.pending(rec, make) or (last and last.item == make and held > last.before) then
       waiting = true
