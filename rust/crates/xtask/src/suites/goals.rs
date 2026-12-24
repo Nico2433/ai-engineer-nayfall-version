@@ -17,9 +17,10 @@ mod green;
 use green::green;
 
 pub async fn run() -> R<()> {
-    // Its own ports, so it can run alongside test:autopilot. `ONLY=<name>` runs one of them (goals, goals-fresh, goals-steamed, goals-green).
+    // Its own ports, so it can run alongside test:autopilot. `ONLY=<name>` runs one of them (goals, goals-rates, goals-fresh, goals-steamed, goals-green).
     let names = [
         "goals",
+        "goals-rates",
         "goals-fresh",
         "goals-steamed",
         "goals-supply",
@@ -39,6 +40,7 @@ pub async fn run() -> R<()> {
         )
         .await?;
     }
+    super::goals_rates::run_if(want("goals-rates")).await?;
     if want("goals-fresh") {
         with_server(
             "goals-fresh",
@@ -328,7 +330,6 @@ async fn body(server: &Server) -> R<()> {
         .await?;
     let mut after = game.poll(0).await?["seq"].as_i64().unwrap_or(0);
     server.lua(&format!("game.speed={speed}")).await?;
-
     let goal = tool(
         &game,
         "goal",

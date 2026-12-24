@@ -41,6 +41,13 @@ local function target_inventory(dst, stack)
   end
 end
 
+-- (A put into a machine or a chest makes the last walk of them for reach's `ctx.held` old: production/outside.holdings.)
+local function put_into(inv, n)
+  local owner = n > 0 and inv.entity_owner
+  if owner and owner.type ~= "character" then storage.put_at = game.tick end
+  return n
+end
+
 -- Moves up to `amount` (nil: all) of the items in `stack` (a LuaItemStack: in an inventory, on the ground,
 -- on a belt) into `dst` (a LuaInventory, or an entity or character: target_inventory picks the slot), with
 -- the game's own transfers (transfer_from_stack, transfer_stack with an amount), so each item's state goes
@@ -55,20 +62,20 @@ function M.move_stack(stack, dst, amount)
   local function left() return stack.valid and stack.valid_for_read and stack.count or 0 end
   if want >= n then
     inv.transfer_from_stack(stack)
-    return n - left()
+    return put_into(inv, n - left())
   end
   -- (Part of it: into stacks of the same item first, then empty slots, each by transfer_stack's amount.)
   local name = stack.name
   for pass = 1, 2 do
     for i = 1, #inv do
       local moved = n - left()
-      if moved >= want or left() == 0 then return moved end
+      if moved >= want or left() == 0 then return put_into(inv, moved) end
       local slot = inv[i]
       local fits = pass == 1 and slot.valid_for_read and slot.name == name or (pass == 2 and not slot.valid_for_read)
       if fits then slot.transfer_stack(stack, want - moved) end
     end
   end
-  return n - left()
+  return put_into(inv, n - left())
 end
 
 -- Moves up to `amount` (nil: all) of `name` at `quality` (default normal) from the inventory `src` into

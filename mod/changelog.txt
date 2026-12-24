@@ -27,6 +27,12 @@ Version: 0.2.81
     - Fix: a guest's request still waiting for its answer (while the model was switching or not answering) could run with your rights once you wrote too. It now keeps the guest's.
     - Once another player has written to it, cheats work only when your own message asks for them, not after a job or on autopilot. A new chat lifts this.
     - Fix: iron plates you sent it to take were spent on light armor of its own before you could use them.
+    - Fix: find gave a far too high rate for a machine whose product comes by chance (uranium 235).
+    - Fix: with mining productivity researched it plans and builds only as many drills as needed, and no longer calls a good well too low.
+    - Fix: it counts productivity (research, modules, built-in) when it plans machines and inputs, and in what it says they make. Goals already set keep their machines.
+    - Fix: it no longer tells you to research a disabled or hidden technology, or one behind a disabled one, and the status, the plan and goals name the same one.
+    - Fix: science pack counts include lab productivity, biolabs' slower pack use and lab speed research.
+    - Fix: it counts what it holds (pack, chests, machines) when it judges whether something can still be had, instead of giving up with the raw in hand.
     - Fix: on foot it counts shields properly, so it no longer backs away from groups it can get through.
     - Fix: it brings enough turrets and magazines for a siege's front line.
     - Fix: after a clear, a spidertron it left no longer keeps walking with nobody in it.
@@ -100,6 +106,7 @@ Version: 0.2.81
     - Fix: with a mod that removes the steel chest, removing a player could stop the game with an error.
     - Fix: with a mod that removes the stone furnace, smelting by hand stopped with an error; it now builds the fuel-burning furnace there is, or says it can't get one.
     - Fix: a big smelt with a single steel furnace in its pockets failed for want of a second one.
+    - Fix: a goal whose last wild plants are cut adds the farm instead of blocking for the missing ingredient.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

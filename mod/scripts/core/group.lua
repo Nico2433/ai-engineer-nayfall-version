@@ -64,7 +64,7 @@ function M.digs(m)
   local out = {}
   for _, p in ipairs(props and props.products or {}) do
     out[#out + 1] = {name = p.name, type = p.type,
-      rate = m.prototype.mining_speed / props.mining_time * (1 + m.productivity_bonus) * core_proto.average(p)}
+      rate = m.prototype.mining_speed / props.mining_time * core_proto.average(p, m.productivity_bonus)}
   end
   return out
 end

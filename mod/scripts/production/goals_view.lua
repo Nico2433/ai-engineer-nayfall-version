@@ -1,6 +1,7 @@
 -- Text describing a goal and a goal summary.
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local plan = require("scripts.knowledge.plan")
 local rank = require("scripts.production.goals_rank")
@@ -97,7 +98,7 @@ function P.init(M, shared)
     if goal.fluid then
       local r = prototypes.recipe[goal.fluid.recipe]
       local proto = prototypes.entity[goal.fluid.machine]
-      local per_craft = r and plan.makes(r, goal.item) or 1
+      local per_craft = r and rates.yield(r, goal.item, rates.bonus(goal.force, goal.fluid.recipe, proto)) or 1
       local amount
       for _, i in ipairs(r and r.ingredients or {}) do
         if i.type == "fluid" and i.name == goal.fluid.fluid then amount = i.amount end

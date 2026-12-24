@@ -6,6 +6,7 @@
 -- coal enough for every furnace), its line made longer upstream two drills at a time (a pole each and
 -- four more belts); drills on ore that ran out come out. Plans from before don't grow (no `layout`).
 -- Part of autopilot_ore_lines (which puts smelting_sample and grow_smelting on its own table).
+local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
 local bus = require("scripts.production.bus")
@@ -60,26 +61,26 @@ local function column_of(plan, p)
 end
 
 -- Per second: ore a drill mines, plates a furnace makes, coal a furnace burns.
-local function drill_rate(ore)
-  return prototypes.entity[EDRILL].mining_speed / prototypes.entity[ore].mineable_properties.mining_time
+local function drill_rate(ore, force)
+  return rates.drill(prototypes.entity[EDRILL], prototypes.entity[ore], ore, force.mining_drill_productivity_bonus)
 end
 local function plate_rate(ore)
   local plate = ore == "iron-ore" and "iron-plate" or "copper-plate"
   return prototypes.entity[FURNACE].get_crafting_speed() / prototypes.recipe[plate].energy
 end
 local function coal_rate()
-  return prototypes.entity[FURNACE].get_max_energy_usage() * 60 / prototypes.item.coal.fuel_value
+  return rates.burner_watts(prototypes.entity[FURNACE]) / prototypes.item.coal.fuel_value
 end
 
 -- The drills a field needs for its column (coal: for every furnace, with half again to spare). (A
 -- column has its furnaces in pairs: 3 is 4.)
-local function needed(plan, ore)
+local function needed(plan, ore, force)
   local L = plan.layout
   local function built(n) return 2 * math.ceil(n / 2) end
   if ore == "coal" then
-    return math.max(LINE_COAL_DRILLS, math.ceil(1.5 * (built(L.n_iron) + built(L.n_copper)) * coal_rate() / drill_rate("coal")))
+    return math.max(LINE_COAL_DRILLS, math.ceil(1.5 * (built(L.n_iron) + built(L.n_copper)) * coal_rate() / drill_rate("coal", force)))
   end
-  return math.ceil(built(ore == "iron-ore" and L.n_iron or L.n_copper) * plate_rate(ore) / drill_rate(ore))
+  return math.ceil(built(ore == "iron-ore" and L.n_iron or L.n_copper) * plate_rate(ore) / drill_rate(ore, force))
 end
 
 -- The ore lines' drills still mining, by ore, and those whose ore ran out.
@@ -198,7 +199,7 @@ local function next_growth(rec, s, plan, have)
   s.field_retry_at = s.field_retry_at or {}
   for _, ore in ipairs({"iron-ore", "copper-ore", "coal"}) do
     local line = plan.fields[ore]
-    if line and game.tick >= (s.field_retry_at[ore] or 0) and (have[ore] or 0) < needed(plan, ore) + (s.want_drills[ore] or 0) then
+    if line and game.tick >= (s.field_retry_at[ore] or 0) and (have[ore] or 0) < needed(plan, ore, e.force) + (s.want_drills[ore] or 0) then
       local places, k = field_more(e, line, ore)
       if places then
         return {kind = "field", ore = ore, k = k, places = places, describe = "making the " .. ore .. " line longer: more drills"}

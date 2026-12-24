@@ -1,0 +1,66 @@
+-- Which technology opens a thing, and what to research first on the way: one answer for the status, the plan and the goals.
+-- Never a disabled or hidden technology, nor one behind a disabled one; a trigger technology is said with what triggers it.
+local core_proto = require("scripts.core.proto")
+local sorted = require("scripts.core.sorted")
+
+local M = {}
+
+-- 2.0 unlocks early technologies by doing things (crafting, mining, building), not in labs.
+function M.trigger_text(trigger)
+  local function name(x) return type(x) == "table" and (x.name or x[1]) or x end
+  -- 2.x lists entities (`entities`, e.g. {"iron-ore"}); older prototypes had one `entity`.
+  local listed = type(trigger.entities) == "table" and trigger.entities[1] or nil
+  local what = name(trigger.item) or name(trigger.entity) or name(listed)
+  local verbs = {["craft-item"] = "craft", ["mine-entity"] = "mine", ["build-entity"] = "build",
+    ["craft-fluid"] = "produce", ["send-item-to-orbit"] = "launch", ["capture-spawner"] = "capture"}
+  return (verbs[trigger.type] or trigger.type) .. " " .. ((trigger.count or 1) > 1 and (trigger.count .. " ") or "") .. tostring(what or "")
+end
+
+-- Unresearched technologies up to and including `tech`, prerequisites first (by name).
+function M.path(tech)
+  local order, seen = {}, {}
+  local function visit(t)
+    if t.researched or seen[t.name] then return end
+    seen[t.name] = true
+    for _, name in ipairs(sorted.keys(t.prerequisites)) do visit(t.prerequisites[name]) end
+    order[#order + 1] = t
+  end
+  visit(tech)
+  return order
+end
+
+-- Whether `tech` can be the answer (still to research, not hidden, nothing on the way to it disabled), and its path.
+local function open(tech)
+  if tech.researched or tech.prototype.hidden then return nil end
+  local path = M.path(tech)
+  for _, t in ipairs(path) do if not t.enabled then return nil end end
+  return path
+end
+
+function M.can_open(tech) return open(tech) ~= nil end
+
+-- Of the technologies `names`, the one to research: the fewest to research on the way, then by name. And its path; nil: none
+-- of them can be.
+function M.best(force, names)
+  local best, best_path
+  for _, name in ipairs(names) do
+    local tech = force.technologies[name]
+    local path = tech and open(tech)
+    if path and (not best or #path < #best_path or (#path == #best_path and name < best.name)) then best, best_path = tech, path end
+  end
+  return best, best_path
+end
+
+-- The technology to research for recipe `recipe` (a name), and its path.
+function M.opening(force, recipe) return M.best(force, core_proto.unlockers(recipe)) end
+
+-- The first to research on the way to `tech` (`tech` itself when nothing is before it).
+function M.first(tech) return M.path(tech)[1] or tech end
+
+-- "automation", or "steam-power (craft 50 iron-plate)".
+function M.text(tech)
+  local trigger = tech.prototype.research_trigger
+  return tech.name .. (trigger and (" (" .. M.trigger_text(trigger) .. ")") or "")
+end
+
+return M
