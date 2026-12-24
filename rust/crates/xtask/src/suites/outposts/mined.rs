@@ -1,5 +1,5 @@
-//! An outpost whose ore is used up says so (production/mined_out.lua): some drills dry, all dry, asked for again, and dry
-//! while it is still being verified.
+//! An outpost whose ore is used up says so (production/mined_out.lua): some drills dry, all dry, asked for again; and
+//! dry while it is still being verified.
 use super::*;
 
 /// Ore under the outpost's drill `@i@` down to one a tile, so it has mined it all in a moment.
@@ -85,14 +85,30 @@ pub(super) async fn mined(w: &World<'_>) -> R<String> {
         status(w, &id).await?["status"] == "CANCELLED",
         "the old one is let go"
     );
-    let v = until_stop(w, &again, |g| {
+    Ok(format!(
+        "one of two dry said once ({}), asked again planned anew, the old one let go",
+        cut(&said[0], 80)
+    ))
+}
+
+/// Run dry before it was ever measured: blocked with the reason, not ACTIVE for ever.
+pub(super) async fn mined_verifying(w: &World<'_>) -> R<String> {
+    let c = "outposts/mined-verifying";
+    let (x, y) = block_with_kits(w).await?;
+    let (id, _) = mine(
+        c,
+        w,
+        json!({"resource": "iron-ore", "per_second": 0.5, "x": x, "y": y}),
+    )
+    .await?;
+    let v = until_stop(w, &id, |g| {
         stringify(g).contains("[verifying]") || g["status"] != "ACTIVE"
     })
     .await?;
     check!(c, v["status"] == "ACTIVE", "being verified: {v}");
-    drain(w, &again, 1).await?;
-    drain(w, &again, 2).await?;
-    let dry = after_a_minute(w, &again).await?;
+    drain(w, &id, 1).await?;
+    drain(w, &id, 2).await?;
+    let dry = after_a_minute(w, &id).await?;
     check!(
         c,
         dry["status"] == "BLOCKED" && text(&dry["reason"]).starts_with("MINED_OUT"),
@@ -100,8 +116,5 @@ pub(super) async fn mined(w: &World<'_>) -> R<String> {
         show(&dry["status"]),
         show(&dry["reason"])
     );
-    Ok(format!(
-        "one of two dry said once ({}), asked again planned anew, dry while verifying blocked",
-        cut(&said[0], 80)
-    ))
+    Ok(format!("blocked: {}", cut(text(&dry["reason"]), 90)))
 }

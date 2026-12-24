@@ -39,10 +39,28 @@ function M.look(surface, goal)
     " drills at (" .. math.floor(first.at.x) .. "," .. math.floor(first.at.y) .. ") is used up; ask for it again and I look for another patch"
 end
 
--- Whether `goal`'s ore is gone: asked for again it is planned anew.
-function M.gone(goal)
+-- What asking again for the standing `goal` does about its ore. True: all its drills are dry, so it is let go and
+-- planned anew. A text: a player asked (`asked`) and the drills with ore can't give what was asked (`want`, items a
+-- minute; an outpost knows its own), so another is planned and this one stays; the text says what it still gives.
+-- Nil: it stands. The engineer's own needs never plan a second one while any drill has ore.
+function M.again(goal, asked, want)
   local surface = game.surfaces[goal.surface]
-  return surface ~= nil and M.look(surface, goal) > 0
+  if not surface then return nil end
+  local dry, total = M.look(surface, goal)
+  if dry == 0 then return nil end
+  if dry == total then return true end
+  if not asked then return nil end
+  local O, L, left = goal.outpost, goal.line, (total - dry) / total
+  local gives -- items a second
+  if O then
+    gives = O.expect_s * left
+    if O.rate_s and gives >= O.rate_s then return nil end
+  else
+    gives = L.unit_rate * L.units * left / 60
+    if gives * 60 >= want then return nil end
+  end
+  return "goal " .. goal.id .. " still gives about " .. string.format("%.2f", gives) .. " " .. goal.item ..
+    "/s from the drills that have ore, and stays"
 end
 
 -- What the goal's evaluation does about it (`goals`: production/goals.lua; `placed`: all of it is built): its owner told

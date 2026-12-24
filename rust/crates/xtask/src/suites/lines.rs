@@ -22,7 +22,7 @@ async fn body(server: &Server) -> R<()> {
         server.lua("rcon.print(1)").await?;
         server.lua("for _,e in pairs(game.surfaces[1].find_entities_filtered{force=\"enemy\"}) do e.destroy() end rcon.print(1)").await?;
         game.test_spawn(Some((0.0, 0.0)), None, None).await?;
-        let added = game.tool("goal", json!({"item": "iron-plate", "per_minute": 10})).await?;
+        let added = game.tool("goal", json!({"item": "iron-plate", "per_minute": 30})).await?;
         println!("goal: {}", added.result);
         check!("lines/goal", added.ok && added.result["status"] == "ACTIVE", "the goal is active: {} {}", added.result, added.error);
         check_eq!("lines/goal", added.result["fed"], json!("by its own drills"), "planned as a line");
@@ -77,6 +77,34 @@ async fn body(server: &Server) -> R<()> {
             .mod_lua("local d = game.surfaces[1].find_entities_filtered{name='burner-mining-drill'}[1] d.disabled_by_script = true local g = mod('goals').runnable(storage.engineers[0], false) local n = 0 for _, x in ipairs(g) do if x.line then n = (mod('mined_out').look(game.surfaces[1], x)) end end d.disabled_by_script = false rcon.print(n)")
             .await?;
         check_eq!("lines/mined", paused.trim(), "0", "a paused drill isn't mined out");
+        // One drill of the two dry: the engineer's own needs take the line as it is; a player asking gets another beside
+        // it, and is told what this one still gives.
+        const DRAIN: &str = "local p=d.position for _,r in pairs(game.surfaces[1].find_entities_filtered{type='resource',area={{p.x-0.9,p.y-0.9},{p.x+0.9,p.y+0.9}}}) do r.amount=1 end";
+        server
+            .lua(&format!("local d=game.surfaces[1].find_entities_filtered{{name='burner-mining-drill'}}[1] {DRAIN} rcon.print(1)"))
+            .await?;
+        server
+            .until_every("one drill dry", 120.0, Duration::from_secs(2), async || {
+                let s = game.tool("goal", json!({"action":"status","id":id})).await?.result;
+                Ok((s["operating"] == "MINED_OUT").then_some(()))
+            })
+            .await?;
+        let own = server
+            .mod_lua("local G = mod('goals') local rec = storage.engineers[0] local n = #G.list(0) local out = {} for _, origin in ipairs({'AUTONOMOUS', 'PLAYER'}) do local g, had = G.add(rec, 'iron-plate', 30, origin) out[#out + 1] = g.id .. ' ' .. tostring(had) end rcon.print(table.concat(out, ' ') .. ' ' .. (#G.list(0) - n))")
+            .await?;
+        let same = id.as_str().unwrap_or("");
+        check_eq!("lines/mined", own.trim(), format!("{same} true {same} true 0"), "the engineer's own asking plans nothing new");
+        let beside = game.tool("goal", json!({"item": "iron-plate", "per_minute": 30})).await?;
+        check!(
+            "lines/mined",
+            beside.ok && beside.result["id"] != id && beside.result["beside"].as_str().is_some_and(|t| t.contains("still gives about 0.25") && t.contains("stays")),
+            "a player gets another, told what the old one gives: {} {}",
+            beside.result,
+            beside.error
+        );
+        let old = game.tool("goal", json!({"action":"status","id":id})).await?.result;
+        check!("lines/mined", old["status"] == "COMPLETE", "the old one stays: {old}");
+        game.tool("goal", json!({"action":"cancel","id":beside.result["id"]})).await?;
         server
             .lua("for _,d in pairs(game.surfaces[1].find_entities_filtered{name='burner-mining-drill'}) do local p=d.position for _,r in pairs(game.surfaces[1].find_entities_filtered{type='resource',area={{p.x-0.9,p.y-0.9},{p.x+0.9,p.y+0.9}}}) do r.amount=1 end end rcon.print(1)")
             .await?;
@@ -99,7 +127,7 @@ async fn body(server: &Server) -> R<()> {
             "the line says its ore is gone: {dry}"
         );
         check!("lines/mined", said.len() == 1, "said once: {said:?}");
-        let again = game.tool("goal", json!({"item": "iron-plate", "per_minute": 10})).await?;
+        let again = game.tool("goal", json!({"item": "iron-plate", "per_minute": 30})).await?;
         check!("lines/mined", again.ok && again.result["id"] != id, "planned again: {} {}", again.result, again.error);
         println!("Lines test passed.");
         Ok(())

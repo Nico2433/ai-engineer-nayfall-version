@@ -142,14 +142,18 @@ function P.init(M, shared)
     local at = args.x and {x = args.x, y = args.y} or {x = home.x, y = home.y}
     local mode = args.drills and ("d" .. args.drills) or args.whole and "whole" or string.format("r%.3f", args.rate_s)
     local key_ = "mine:" .. res.name .. ":" .. surface.name .. ":" .. (args.x and (math.floor(args.x) .. "," .. math.floor(args.y)) or "-") .. ":" .. mode
+    local beside
     for _, goal in ipairs(goals.list(rec.id)) do
-      local again = goal.key == key_ and goal.status ~= "CANCELLED" and (goal.status == "BLOCKED" or mined_out.gone(goal))
-      if goal.key == key_ and goal.status ~= "CANCELLED" and not again then
-        goals.asked_again(rec.id, goal)
-        return goal, true
+      if goal.key == key_ and goal.status ~= "CANCELLED" and not goal.succeeded then
+        -- (A blocked one is planned again, and one whose ore is used up: the world may have changed. One with too few
+        -- drills left, asked for by a player, stays and another is planned beside it: mined_out.again.)
+        local again = goal.status == "BLOCKED" or mined_out.again(goal, args.asked)
+        if not again then
+          goals.asked_again(rec.id, goal)
+          return goal, true
+        end
+        if again == true then goals.cancel(rec.id, goal) else goal.succeeded, beside = true, again end
       end
-      -- (A blocked one is planned again, and one whose ore is used up: the world may have changed.)
-      if again then goals.cancel(rec.id, goal) end
     end
     local props = res.mineable_properties
     local product = props and props.products and props.products[1]
@@ -157,7 +161,7 @@ function P.init(M, shared)
     reach.drills(res.resource_category)
     local O = {resource = res.name, product = product and product.name or res.name, at = args.x and at or nil, rate_s = args.rate_s,
       drills_asked = args.drills, whole = args.whole or nil, home = {x = home.x, y = home.y}, seed_from = {x = at.x, y = at.y}}
-    local goal = {key = key_, kind = "outpost", item = O.product, rate = (args.rate_s or 0) * 60, origin = "PLAYER", root_origin = "PLAYER",
+    local goal = {key = key_, beside = beside, kind = "outpost", item = O.product, rate = (args.rate_s or 0) * 60, origin = "PLAYER", root_origin = "PLAYER",
       status = "ACTIVE", created = game.tick, surface = surface.name, made = 0, units = {}, samples = {}, outpost = O,
       trace = {"outpost: mine " .. res.name .. (args.x and (" at (" .. math.floor(args.x) .. "," .. math.floor(args.y) .. ")") or " nearest home") ..
         (args.drills and (", " .. args.drills .. " drills") or args.whole and ", as many drills as one belt takes" or string.format(", %.2f %s/s", args.rate_s, O.product)) ..
