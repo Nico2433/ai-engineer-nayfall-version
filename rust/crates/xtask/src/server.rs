@@ -88,10 +88,12 @@ fn lua_reply(sent: &str, reply: String) -> R<String> {
         return Ok(reply);
     }
     let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
+    // (Without the module finder a suite may send ahead of its own code: it would be all that is quoted.)
+    let sent = sent.replace(mods::MOD_PRELUDE, "mod(n)…");
     Err(format!(
         "Lua error: {} (sent: {})",
         cut(reply.trim_end(), 600),
-        cut(sent.lines().next().unwrap_or_default(), 200)
+        cut(sent.lines().next().unwrap_or_default(), 300)
     ))
 }
 
