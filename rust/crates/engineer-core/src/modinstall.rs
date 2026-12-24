@@ -23,17 +23,7 @@ pub fn mods_dir() -> Result<PathBuf, String> {
     if let Some(p) = std::env::var_os("FACTORIO_MODS").filter(|p| !p.is_empty()) {
         return Ok(PathBuf::from(p));
     }
-    let normal = crate::paths::factorio_dir()?.join("mods");
-    #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        let flatpak = crate::paths::home_dir()?
-            .join(".var/app/com.valvesoftware.Steam/.factorio")
-            .join("mods");
-        if !normal.exists() && flatpak.exists() {
-            return Ok(flatpak);
-        }
-    }
-    Ok(normal)
+    Ok(crate::paths::factorio_dir()?.join("mods"))
 }
 
 /// `x.y.z` with each part one or more ASCII digits, exactly.
