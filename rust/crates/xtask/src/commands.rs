@@ -72,6 +72,7 @@ pub const SUITES: &[Suite] = &[
         "roster",
         "CASE=gone (nothing kept of an engineer, a player, a surface or a team that is gone)",
     ),
+    s("players", ""),
     s("models", ""),
     s("lines", "SPEED"),
     s("lines-race", ""),
