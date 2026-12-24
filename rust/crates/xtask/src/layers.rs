@@ -405,9 +405,8 @@ pub fn check() -> R<()> {
     let repo = root();
     let mut files = vec![];
     crate::check::files_under(&repo.join("mod"), "lua", &mut files);
-    let read = |p: &std::path::Path| {
-        std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))
-    };
+    let read =
+        |p: &std::path::Path| crate::disk::text(p).map_err(|e| format!("{}: {e}", p.display()));
     let mut sources = vec![];
     for f in files {
         let shown = f.strip_prefix(repo.join("mod")).unwrap_or(&f);

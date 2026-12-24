@@ -260,7 +260,7 @@ local function more_power(rec, w, load, limited)
   if not parts or #parts == 0 then
     -- Tried again later: a belt or pole may move.
     tell(rec, "The power plant can't grow yet: " .. tostring(why) .. ".")
-    s.power_retry = game.tick + 5 * 3600
+    s.power_retry = game.tick + util.RETRY_TICKS
     return nil
   end
   -- Our poles in the way move first: the new one goes up before the old one comes down, so nothing loses power.

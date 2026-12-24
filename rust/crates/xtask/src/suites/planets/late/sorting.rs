@@ -248,6 +248,7 @@ for _, x in ipairs(e.surface.find_entities_filtered{force = e.force}) do if x.na
 o.cell = rec.auto and rec.auto.sort and rec.auto.sort[e.surface.name]
 if o.cell then local p = e.surface.find_entities_filtered{type = "container", position = {o.cell.x - 0.5, o.cell.y - 8.5}, radius = 0.3}[1] o.packs = p and p.get_item_count("automation-science-pack") or 0 end
 rcon.print(helpers.table_to_json(o))"##;
+    w.watch_deaths().await?;
     w.lua("game.speed = 30 rcon.print(1)").await?;
     let (mut got, mut state, mut last, mut said) =
         (goal.clone(), Value::Null, String::new(), Vec::new());
@@ -294,6 +295,18 @@ rcon.print(helpers.table_to_json(o))"##;
             said[said.len().saturating_sub(60)..].join("\n")
         );
     }
+    // (A dead engineer ends the loop: the goal can't be asked while it is gone, and here, with no owner online, it stays so.)
+    let hits = w.hits().await?;
+    let storm = w
+        .lua("__ai-engineer-nayfall__ rcon.print(helpers.table_to_json(storage.engineers[0].storm or {}))")
+        .await?;
+    check!(
+        case,
+        !hits.iter().any(|h| h["died"] == true),
+        "the engineer stays alive. The storm module's state: {storm}. Its last steps: {}. The hits, the last one the death: {}",
+        said[said.len().saturating_sub(4)..].join(" ;; "),
+        Value::from(hits[hits.len().saturating_sub(6)..].to_vec())
+    );
     check!(
         case,
         state["researched"]["recycling"] == json!(true)
@@ -312,10 +325,11 @@ rcon.print(helpers.table_to_json(o))"##;
         "and it makes packs ({got}; {state})"
     );
     Ok(format!(
-        "sorting fresh: complete at tick {}, cell built at tick {}, {} packs; steps: {}",
+        "sorting fresh: complete at tick {}, cell built at tick {}, {} packs, struck {} times; steps: {}",
         state["tick"],
         cell_at["tick"],
         state["packs"],
+        hits.len(),
         said.iter()
             .step_by(3)
             .cloned()

@@ -39,16 +39,9 @@ function P.init(M, shared)
     if not g.rctx then return out end
     for _, r in ipairs(p.raw) do
       if r.supplied and not r.fluid then
-        local best, best_y
-        for _, name in ipairs(sources.smelted_by(r.item)) do
-          local rc = prototypes.recipe[name]
-          if rc and #rc.ingredients == 1 and g.enabled(name) and g.surface_ok(name) and g.source(rc.ingredients[1].name) then
-            local made = 0
-            for _, x in ipairs(rc.products) do if x.name == r.item then made = made + sources.amount(x) end end
-            local y = made / rc.ingredients[1].amount
-            if not best or y > best_y then best, best_y = rc, y end
-          end
-        end
+        local best, best_y = sources.best_smelt(r.item, function(rc)
+          return g.enabled(rc.name) and g.surface_ok(rc.name) and g.source(rc.ingredients[1].name) ~= nil
+        end)
         local src = best and g.source(best.ingredients[1].name)
         if src and src.plant then
           local ing = best.ingredients[1].name
@@ -213,7 +206,15 @@ function P.init(M, shared)
     -- Wild plants that won't cover the goal's raw input (the horizon check): a farm goal for it, planned first so its tower goes up first, then
     -- the plan again with that farm counted. Only where a tower can be used now (farm_plan); else the blocker stays.
     local made_farm, fed_by = false, {}
-    local watch = wild_short(g, p)
+    -- (Wild plants are a finite stock that building and research take from too, which the rate leaves out: what they cover is
+    -- judged on the demand without productivity.)
+    local bonus, bare = g.bonus, p
+    if bonus then
+      g.bonus = nil
+      bare = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, farmed = farmed})
+      g.bonus = bonus
+    end
+    local watch = wild_short(g, bare)
     for _, short in ipairs(watch) do
       if short.short and not farmed[short.item] then
         local fg = M.ensure_farm(rec, short.item, short.rate, origin)
@@ -320,8 +321,7 @@ function P.init(M, shared)
       local rctx = reach.context(e.force, e.surface, home, {fluids = true})
       local route = reach.recycle_for(rctx, "copper-plate") or reach.recycle_for(rctx, "copper-plate", true)
       local machine = "assembling-machine-1"
-      local r = e.force.recipes
-      local function on(name) return r[name] and r[name].enabled end
+      local function on(name) return handcraft.enabled_for(e.force, name) ~= nil end
       -- (Not unlocked yet: the goal first runs keep-busy's recycle steps for the research that unlocks them, salvage.prerequisite.)
       local ready = on(item) and on(machine) and on(VANILLA_KIT.inserter) and on("recycler")
       -- (Only where the cell can work: scrap to mine and lightning to power it.)

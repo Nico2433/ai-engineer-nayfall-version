@@ -11,6 +11,7 @@
 -- It yields to the AI: it only acts while the engineer has no other job and the AI isn't in a turn, so
 -- the owner's requests come first. Every decision looks at the world again, so a step cut short is picked
 -- up again.
+local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
 local where = require("scripts.core.where")
@@ -188,8 +189,9 @@ M.settle = P_routes.settle
 M.LINES_UNITS = util.SEARCH_UNITS -- of the tick's planning budget (util.take) an ore-line planning step takes
 
 -- With nothing to do for the same reason again, it looks less often (waits double up to IDLE_MAX ticks); a change (util.stir, a goal
--- added or changed, a job, craft or message) wakes it at once. Never while a search runs over its decisions.
-M.IDLE_MIN, M.IDLE_MAX = 30, 300
+-- added or changed, a job, craft or message) wakes it at once, a building put up or gone on its surface BUILT_WAIT ticks after its last
+-- look (robots laying a blueprint change something every tick). Never while a search runs over its decisions.
+M.IDLE_MIN, M.IDLE_MAX, M.BUILT_WAIT = 30, 300, 120
 
 function M.idle_stamp(rec)
   local surface = rec.entity.surface.name
@@ -220,8 +222,15 @@ function M.back_off(rec, why)
   local kind = tostring(why):gsub("%d+", "#")
   local was = s.idle
   local wait = was and was.kind == kind and math.min(was.wait * 2, M.IDLE_MAX) or M.IDLE_MIN
-  s.idle = {kind = kind, wait = wait, till = game.tick + wait, stamp = M.idle_stamp(rec)}
+  s.idle = {kind = kind, wait = wait, till = game.tick + wait, stamp = M.idle_stamp(rec), looked = game.tick, built = util.built_rev(rec.entity.force, rec.entity.surface)}
 end
+
+-- Whether the wait goes on: nothing it should look at changed.
+local function waits(rec, idle)
+  if game.tick >= idle.till or idle.stamp ~= M.idle_stamp(rec) then return false end
+  return game.tick < (idle.looked or 0) + M.BUILT_WAIT or idle.built == util.built_rev(rec.entity.force, rec.entity.surface)
+end
+
 local function run(eid, rec, keep_busy)
   local s = state(rec)
   s.route = M.route(rec)
@@ -252,7 +261,7 @@ local function run(eid, rec, keep_busy)
   if rec.job or rec.crafting or game.tick < (s.pause_until or 0) then return end
   if ai and game.tick - ai < M.AI_QUIET_TICKS then return end
   local idle = s.idle
-  if idle and not rec.starter and game.tick < idle.till and idle.stamp == M.idle_stamp(rec) then return end
+  if idle and not rec.starter and waits(rec, idle) then return end
   -- One engineer decides a tick (survey, planning, searches): the others ask again 30 ticks on, in turn.
   if not util.decision_turn(eid) then return end
   local st = rec.starter
@@ -519,11 +528,11 @@ end
 local function order_fuel(ore, kind, count, fuel_item)
   local drill, coal = prototypes.entity[DRILL], prototypes.item[fuel_item].fuel_value
   local resource = prototypes.entity[ore]
-  local per_ore = drill.energy_usage * 60 * ((resource and resource.mineable_properties.mining_time) or 1) / drill.mining_speed
+  local per_ore = rates.burner_watts(drill) * ((resource and resource.mineable_properties.mining_time) or 1) / drill.mining_speed
   local fuel = {drill = math.min(math.ceil(count * per_ore / coal) + 1, 50), furnace = 0}
   if kind == "pair" then
     local furnace = prototypes.entity[FURNACE]
-    local per_plate = furnace.energy_usage * 60 * 3.2 / furnace.get_crafting_speed()
+    local per_plate = rates.burner_watts(furnace) * 3.2 / furnace.get_crafting_speed()
     fuel.furnace = math.min(math.ceil(count * per_plate / coal) + 1, 50)
   end
   return fuel

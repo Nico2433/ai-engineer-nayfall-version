@@ -155,32 +155,26 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
     let active = active_name(&config);
     let current = list.iter().find(|c| c.profile.name() == active);
     let mut providers = group(&list);
-    // Claude is always on the list: greyed, with the reason, until it has a key.
-    if !providers.iter().any(|p| p.id == "claude") {
+    // Claude and the OpenAI-compatible API are always on the list: greyed, with the reason, until one is set up.
+    let mut at = 0;
+    for row in &API_PROVIDERS {
+        let Some(why) = row.missing else {
+            continue;
+        };
+        if let Some(i) = providers.iter().position(|p| p.id == row.name) {
+            at = i + 1;
+            continue;
+        }
         providers.insert(
-            0,
+            at,
             ProviderView {
-                id: "claude".into(),
-                label: "Claude API".into(),
+                id: row.name.into(),
+                label: row.label.into(),
                 models: vec![],
-                unavailable: Some("needs an API key".into()),
+                unavailable: Some(why.into()),
             },
         );
-    }
-    // The OpenAI-compatible API is always on the list too: greyed until one is set up (with its key, when it needs one).
-    if !providers.iter().any(|p| p.id == "openai") {
-        providers.insert(
-            providers
-                .iter()
-                .position(|p| p.id == "claude")
-                .map_or(0, |i| i + 1),
-            ProviderView {
-                id: "openai".into(),
-                label: "OpenAI-compatible API".into(),
-                models: vec![],
-                unavailable: Some("set it up below".into()),
-            },
-        );
+        at += 1;
     }
     for (kind, why) in &found.unavailable {
         if let Some(k) = CliKind::parse(kind)
@@ -308,12 +302,7 @@ pub fn choose_model(
 }
 
 fn slot_label(slot: Slot) -> &'static str {
-    match slot {
-        Slot::Anthropic => "Claude",
-        Slot::Openai => "OpenAI-compatible",
-        Slot::Local => "local server",
-        Slot::Rcon => "RCON",
-    }
+    ApiProvider::by_slot(slot).map_or("RCON", |p| p.short)
 }
 
 /// Saves (or, with None, removes) a credential: one change, one transaction.

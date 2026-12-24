@@ -2,6 +2,7 @@
 //! tool call is a raw Lua error, a goal counts its own machines only, a cached list drops what was destroyed, an idle engineer looks less
 //! often, one search that can't run doesn't hold the others. `ONLY=<name>,...` runs those of `CASES`.
 mod cost;
+mod kinds;
 mod parts;
 mod place;
 mod poles;
@@ -26,13 +27,13 @@ pub async fn run() -> R<()> {
 
 /// Every case's name: what `ONLY` takes.
 #[rustfmt::skip]
-const CASES: [&str; 43] = [
-    "raises", "during", "pruned", "names",
+const CASES: [&str; 52] = [
+    "raises", "during", "pruned", "names", "logged", "kept", "why_no_farm",
     "args", "goals", "sources", "pollution", "prune", "idle", "column", "edge", "moved", "fed", "half", "part", "replan",
     "turns", "farm", "cancel", "stale", "emptied", "built_farm", "refuel", "drill_supply", "boiler_supply", "solar_load",
     "claimed_drill", "hung_ground", "claimed_shore", "poles", "powered", "way", "part_taken", "part_died", "part_vital",
-    "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "goals_cost",
-    "spare_power",
+    "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "had_here", "shut_cost",
+    "lab_spot_cost", "gun_slot", "kit_look", "goals_cost", "spare_power", "kinds",
 ];
 
 static ONLY: OnceLock<Selection> = OnceLock::new();
@@ -215,35 +216,6 @@ async fn body(server: &Server) -> R<()> {
         assert(table.concat(ids, ",") == "g2,g3,g4,g5,g6,g7,g8,g9,g10", table.concat(ids, ","))
         assert(book.list[8].cancelled_at == game.tick, "a fresh cancel is dated")
         storage.goals = {}"#,
-    )
-    .await?;
-
-    // The same reason again waits longer; a change wakes it at once.
-    case(
-        server,
-        "idle",
-        r#"local A, util = mod('autopilot'), mod('util')
-        local st = mod('autopilot_core').state(rec)
-        st.idle = nil
-        local waits = {}
-        for i = 1, 6 do A.back_off(rec, "waiting for " .. i .. " iron-plate") waits[i] = st.idle.wait end
-        assert(table.concat(waits, ",") == "30,60,120,240,300,300", table.concat(waits, ","))
-        A.back_off(rec, "something else") assert(st.idle.wait == 30, "a new reason starts over")
-        A.back_off(rec, "planning the iron-plate belt line") assert(st.idle == nil, "a search never waits")
-        A.back_off(rec, "steam power: looking for a shore for the offshore pump") assert(st.idle == nil, "the pump's search never waits")
-        local function woken(what, change)
-          local was = A.idle_stamp(rec) change() assert(A.idle_stamp(rec) ~= was, what .. " doesn't wake it")
-        end
-        woken("a building", function() s.create_entity{name = "wooden-chest", position = {5.5, -8.5}, force = f, raise_built = true} end)
-        woken("research", function() f.technologies["automation"].researched = false f.technologies["automation"].researched = true end)
-        woken("a goal", function() G.touch({id = "g1", surface = s.name, status = "CANCELLED"}, 0) end)
-        storage.keep_busy = {[0] = true} storage.ai_turn = {}
-        st.idle = {kind = "x", wait = 300, till = game.tick + 300, stamp = A.idle_stamp(rec)} st.status, st.pause_until = "sentinel", nil
-        A.tick()
-        assert(st.status == "sentinel", "it decided while waiting")
-        util.stir() A.tick()
-        assert(st.status ~= "sentinel", "a change didn't make it decide")
-        storage.keep_busy = {} st.idle = nil"#,
     )
     .await?;
 

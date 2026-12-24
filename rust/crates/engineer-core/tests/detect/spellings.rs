@@ -69,7 +69,9 @@ async fn a_key_that_gets_nothing_under_one_spelling_leaves_the_others_to_be_aske
     );
     let transient = &found.transient;
     assert!(
-        !transient.iter().any(|k| k.contains(":7000")),
+        !transient
+            .iter()
+            .any(|k| matches!(k, Probe::Endpoint(k) if k.contains(":7000"))),
         "{transient:?}"
     );
 }

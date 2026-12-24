@@ -6,7 +6,7 @@ local geometry = require("scripts.core.geometry")
 local group = require("scripts.core.group")
 local smelter = require("scripts.core.smelter")
 local engineer = require("scripts.crew.engineer")
-local goals = require("scripts.production.goals")
+local ledger = require("scripts.production.goals_ledger")
 local base_supply = require("scripts.production.base_supply")
 local may_name = require("scripts.job.jobs_chests").may_name
 local jobs_supply = require("scripts.job.jobs_supply")
@@ -59,7 +59,7 @@ function M.line_at(rec, args)
   local res = not shown and base_supply.reservations(e.surface)
   -- (Never a farm goal's seed loop, nor another engineer's.)
   local function accept(c)
-    return not goals.fuel_chest(c) and not jobs_supply.siblings(rec, c) and (shown or not base_supply.reserved(c, res))
+    return not ledger.fuel_chest(c) and not jobs_supply.siblings(rec, c) and (shown or not base_supply.reserved(c, res))
   end
   local seed = group.nearest(e.surface, {x = args.x, y = args.y}, SEED_RADIUS, {force = e.force, type = group.MACHINE_TYPES},
     function(c) return accept(c) and group.gives(c, args.item) end)

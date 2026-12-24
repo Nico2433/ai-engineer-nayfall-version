@@ -34,6 +34,7 @@ M.KEYS = {
   blocks = {"production/block_build"},
   blueprint_snap_off = {"job/blueprint_place", "player"},
   bus_refused = {"production/block_goal", "force_name|surface_name|*"},
+  built_revs = {"core/util", "force|surface"}, -- moves with every building put up or gone
   cams = {"ui/director", "player", always = true}, -- {body, ...} while /ai-cam follows an engineer
   chat_follow = {"ui/gui_state", "player"},
   chat_guest = {"crew/roster", "player", "=engineer"}, -- the shared engineer a guest's window shows
@@ -64,7 +65,7 @@ M.KEYS = {
   find_index = {"production/index", "surface|force", mods = true},
   fuel_for = {"knowledge/reach", "surface|force|*", mods = true, research = true},
   fuel_items = {"production/goals_capabilities", "surface_name", mods = true},
-  goals = {"production/goals_index", "engineer"},
+  goals = {"production/goals_ledger", "engineer"},
   grants = {"crew/roster", "engineer", "player"},
   ground = {"production/index", "surface"},
   had_budget = {"knowledge/reach"},
@@ -112,6 +113,7 @@ M.KEYS = {
   pollution_read = {"auto/pollution"}, -- the tick one was read: one a tick
   pings = {"crew/marks", "engineer", "#index=player,surface=surface_name"},
   placed_pings = {"crew/marks", "#id=engineer,surface=surface_name"},
+  put_at = {"core/inventory"}, -- (the last put into a machine or chest: outside.holdings walks them again)
   readings = {"production/group_judge", "engineer", mods = true},
   remove_armed = {"crew/roster", "player"},
   request_points = {"crew/marks", "engineer"},
@@ -124,7 +126,7 @@ M.KEYS = {
   seq = {"core/event_queue", always = 0},
   session = {"events/events_boot"},
   ship_claims = {"crew/ship"}, -- by platform index: {station, holders, ...}
-  slot_roles = {"combat/kit_roles", "body", mods = true},
+  slot_roles = {"combat/kit_roles", mods = true}, -- (0.2.80's: nothing reads it any more)
   sources_counts = {"knowledge/sources", "surface_name|*"},
   sources_refresh = {"knowledge/sources"},
   sources_seen = {"knowledge/sources", "surface_name|*"},

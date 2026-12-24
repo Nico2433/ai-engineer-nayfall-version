@@ -17,9 +17,10 @@ mod green;
 use green::green;
 
 pub async fn run() -> R<()> {
-    // Its own ports, so it can run alongside test:autopilot. `ONLY=<name>` runs one of them (goals, goals-fresh, goals-steamed, goals-green).
+    // Its own ports, so it can run alongside test:autopilot. `ONLY=<name>` runs one of them (goals, goals-rates, goals-fresh, goals-steamed, goals-green).
     let names = [
         "goals",
+        "goals-rates",
         "goals-fresh",
         "goals-steamed",
         "goals-supply",
@@ -39,6 +40,7 @@ pub async fn run() -> R<()> {
         )
         .await?;
     }
+    super::goals_rates::run_if(want("goals-rates")).await?;
     if want("goals-fresh") {
         with_server(
             "goals-fresh",
@@ -328,7 +330,6 @@ async fn body(server: &Server) -> R<()> {
         .await?;
     let mut after = game.poll(0).await?["seq"].as_i64().unwrap_or(0);
     server.lua(&format!("game.speed={speed}")).await?;
-
     let goal = tool(
         &game,
         "goal",
@@ -456,8 +457,22 @@ async fn body(server: &Server) -> R<()> {
     )
     .await?;
 
+    // A paused goal stops its work; resumed, it carries on (and stays complete).
+    check_eq!(
+        "goals/pause",
+        tool(&game, "goal", json!({"action": "pause", "id": goal["id"]})).await?["status"],
+        json!("PAUSED"),
+        "paused"
+    );
+    let poll = game.poll(after).await?;
+    check!(
+        "goals/pause",
+        crate::case::falsy(&poll["autopilot"]),
+        "nothing left to do while paused"
+    );
+
     // Upkeep held back for the goals goes on when keep-busy finds nothing else to do (asked in one tick, its general route
-    // stubbed to find nothing).
+    // stubbed to find nothing). Asked while the circuits goal is paused: its machines wanting feed is something to do.
     let upkeep = server
         .lua(concat!(
             "__ai-engineer-nayfall__ local AP,D,S,B=mod('autopilot'),mod('autopilot_decide'),mod('autopilot_survey'),mod('built') ",
@@ -474,19 +489,6 @@ async fn body(server: &Server) -> R<()> {
         "idle with a machine low on fuel: refuelled ({upkeep})"
     );
 
-    // A paused goal stops its work; resumed, it carries on (and stays complete).
-    check_eq!(
-        "goals/pause",
-        tool(&game, "goal", json!({"action": "pause", "id": goal["id"]})).await?["status"],
-        json!("PAUSED"),
-        "paused"
-    );
-    let poll = game.poll(after).await?;
-    check!(
-        "goals/pause",
-        crate::case::falsy(&poll["autopilot"]),
-        "nothing left to do while paused"
-    );
     check_eq!(
         "goals/pause",
         tool(&game, "goal", json!({"action": "resume", "id": goal["id"]})).await?["status"],

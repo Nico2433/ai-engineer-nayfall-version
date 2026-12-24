@@ -372,3 +372,66 @@ pub(super) async fn big_blocker(server: &Server, feed: &mut Feed) -> R<()> {
     check_match!("tasks/big-blocker-free", why, "nearest free spot", "{why}");
     Ok(())
 }
+
+/// What is refused alone is refused inside another call too, when it is asked: as a step, as a queued call, as a step of a queued list. Taking
+/// everything just after an arming (the chest is not touched), from a chest without a count, more ore by hand than its limit.
+pub(super) async fn inside(server: &Server, feed: &mut Feed) -> R<()> {
+    const CASE: &str = "tasks/inside";
+    feed.game.tool("stop", json!({})).await?;
+    feed.game.tool("queue", json!({"action": "clear"})).await?;
+    feed.game.tool("queue", json!({"action": "resume"})).await?;
+    server.lua(&flat(120, true)).await?;
+    let set = server
+        .mod_lua(
+            "local _, rec = next(storage.engineers) local e, s = rec.entity, rec.entity.surface e.clear_items_inside() \
+             local c = s.create_entity{name = 'steel-chest', position = {6.5, 0.5}, force = e.force} c.insert{name = 'heavy-armor', count = 5} \
+             for x = 0, 3 do s.create_entity{name = 'iron-ore', position = {10.5 + x, 10.5}, amount = 500} end \
+             rec.defense = rec.defense or {} rec.defense.arm_done = game.tick storage.test_inside = c rcon.print(1)",
+        )
+        .await?;
+    check_eq!(CASE, set.trim(), "1", "set up");
+    let take = json!({"x": 6.5, "y": 0.5, "all": true});
+    let no_count = json!({"x": 6.5, "y": 0.5, "item": "heavy-armor"});
+    let mine = json!({"name": "iron-ore", "count": 50});
+    let mut past = vec![];
+    for (tool, args, why) in [
+        ("take", take, "defense arm just took"),
+        ("take", no_count, "take from a chest needs count"),
+        ("mine", mine, "Not more than 10 iron-ore by hand"),
+    ] {
+        let mut step = args.clone();
+        step["action"] = json!(tool);
+        let steps = json!({"steps": [{"action": "walk_to", "x": 2, "y": 0}, step]});
+        for (outer, call) in [
+            (tool, args.clone()),
+            ("steps", steps.clone()),
+            ("queue", json!({"tool": tool, "args": args})),
+            ("queue", json!({"tool": "steps", "args": steps})),
+        ] {
+            let r = feed.game.tool(outer, call.clone()).await?;
+            if r.ok || !r.error.contains(why) {
+                past.push(format!("{outer} {call}: {} {}", r.result, r.error));
+            }
+        }
+    }
+    check!(CASE, past.is_empty(), "got past: {past:#?}");
+    let after = server
+        .mod_lua("local _, rec = next(storage.engineers) local open = 0 for _, t in ipairs(mod('tasks').list(rec.id).tasks or {}) do if t.status == 'queued' or t.status == 'running' then open = open + 1 end end rcon.print(storage.test_inside.get_item_count('heavy-armor') .. ' ' .. tostring(rec.job) .. ' ' .. open) rec.defense.arm_done = nil")
+        .await?;
+    check!(
+        CASE,
+        after.trim() == "5 nil 0",
+        "nothing began and the chest is whole: {after}"
+    );
+    // (Named with a count, or later, it is a take like any other.)
+    let r = feed
+        .game
+        .tool(
+            "steps",
+            json!({"steps": [{"action": "take", "x": 6.5, "y": 0.5, "all": true}]}),
+        )
+        .await?;
+    check!(CASE, r.ok, "with no arming before it: {}", r.error);
+    feed.game.tool("stop", json!({})).await?;
+    Ok(())
+}

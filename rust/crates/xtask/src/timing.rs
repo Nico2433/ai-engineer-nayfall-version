@@ -1,6 +1,10 @@
 //! Timing checks on a loaded host. LuaProfiler measures wall time, so a preempted call reads slow. A timing check over its limit
 //! is measured again (a pure call in place, a planner's by running its case again on a fresh server, cold caches included), and
 //! the same limits are held against each call's minimum over the runs: the mod's own cost is there every time, the host's isn't.
+//! A busy host also runs everything slower, which no repeat shows: `yard` is a fixed piece of Lua timed in the same command
+//! as the work, and `paced` holds the limit against the work's best divided by how slow the yardstick's best was. It has to
+//! be about as long as the work (a short one slips between the host's preemptions) and allocate as the mod's Lua does (an
+//! arithmetic loop slows down more than the work, and let a doubled cost through).
 use crate::R;
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -31,6 +35,106 @@ pub fn best(key: &str, times: &[f64]) -> Vec<f64> {
     kept.clone()
 }
 
+/// The yardstick is one piece done as often as asked, so that its length scales (a longer table would leave the cache and
+/// cost more a record): what the piece takes on the development host with a core to itself (`quiet.sh`), in ms.
+const PIECE_MS: f64 = 0.67;
+/// The most a slow host excuses.
+const MOST_SLOW: f64 = 3.0;
+/// Per key and call: the best yardstick so far, beside the best work in `SEEN`.
+static YARDS: Mutex<BTreeMap<String, Vec<f64>>> = Mutex::new(BTreeMap::new());
+
+fn pieces(ms: f64) -> f64 {
+    (ms / PIECE_MS).round().max(1.0)
+}
+
+/// What `yard(ms)` takes on a quiet host: `ms` to the nearest piece.
+fn quiet(ms: f64) -> f64 {
+    pieces(ms) * PIECE_MS
+}
+
+/// Lua to put before timed work, in the same command: about `ms` long on a quiet host, printed as `YARD Duration: …`.
+pub fn yard(ms: f64) -> String {
+    let pieces = pieces(ms);
+    format!(
+        "do local p = helpers.create_profiler() local c = 0 for _ = 1, {pieces} do local t = {{}} for i = 1, 500 do \
+         t[i] = {{x = i % 97, y = i % 89, name = 'n' .. i % 13}} end for _, v in pairs(t) do c = c + v.x * v.y + #v.name end end \
+         p.stop() rcon.print({{'', 'YARD ', p}}) end "
+    )
+}
+
+/// The yardstick's times in a reply, and the reply without them.
+pub fn yards(reply: &str) -> (Vec<f64>, String) {
+    let (mut times, mut rest) = (vec![], vec![]);
+    for line in reply.lines() {
+        match line.trim().strip_prefix("YARD Duration: ") {
+            Some(t) => times.extend(t.trim_end_matches("ms").parse::<f64>().ok()),
+            None => rest.push(line),
+        }
+    }
+    (times, rest.join("\n"))
+}
+
+/// `best` with a yardstick: `samples` are each call's time and its command's yardstick's, `ms` what `yard` was asked for.
+/// Each call's best work over the runs, divided by how much slower than quiet its best yardstick was.
+pub fn paced(key: &str, ms: f64, samples: &[(f64, f64)]) -> Vec<f64> {
+    let work: Vec<f64> = samples.iter().map(|x| x.0).collect();
+    let stick: Vec<f64> = samples.iter().map(|x| x.1).collect();
+    let work = best(key, &work);
+    let mut yards = YARDS.lock().unwrap_or_else(PoisonError::into_inner);
+    let kept = yards.entry(key.to_string()).or_default();
+    if kept.len() == stick.len() {
+        for (k, t) in kept.iter_mut().zip(&stick) {
+            *k = k.min(*t);
+        }
+    } else {
+        *kept = stick;
+    }
+    let out: Vec<f64> = work
+        .iter()
+        .zip(kept.iter())
+        .map(|(w, y)| w / (y / quiet(ms)).clamp(1.0, MOST_SLOW))
+        .collect();
+    let most = |x: &[f64]| x.iter().copied().fold(0.0, f64::max);
+    let least = kept.iter().copied().fold(f64::MAX, f64::min);
+    println!(
+        "  {key}: worst {:.2} ms, {:.2} as a quiet host would take it (yardstick {least:.2} ms, {:.2} quiet)",
+        most(&work),
+        most(&out),
+        quiet(ms)
+    );
+    out
+}
+
+/// The timed lines of a reply (`<tag>… Duration: 1.5ms`), each with the yardstick printed before it: a section a yardstick.
+pub fn sections(reply: &str, tag: &str) -> Vec<Vec<(f64, f64)>> {
+    let mut out: Vec<Vec<(f64, f64)>> = vec![];
+    let mut yard = 0.0;
+    for line in reply.lines().map(str::trim) {
+        if let Some(t) = yards(line).0.first() {
+            yard = *t;
+            out.push(vec![]);
+        } else if line.starts_with(tag)
+            && let Some((_, after)) = line.split_once("Duration: ")
+            && let Some(ms) = after.split("ms").next().and_then(|t| t.parse().ok())
+            && let Some(section) = out.last_mut()
+        {
+            section.push((ms, yard));
+        }
+    }
+    out
+}
+
+/// Sections that are the same work done over again, as one: each call's best work and best yardstick.
+pub fn repeats(sections: &[Vec<(f64, f64)>]) -> Vec<(f64, f64)> {
+    let mut out: Vec<(f64, f64)> = sections.first().cloned().unwrap_or_default();
+    for section in sections.iter().skip(1) {
+        for (kept, x) in out.iter_mut().zip(section) {
+            *kept = (kept.0.min(x.0), kept.1.min(x.1));
+        }
+    }
+    out
+}
+
 /// `case::ensure` for a timing limit: a failure with runs left is one that [`retrying`] runs again.
 pub fn check(case: &str, key: &str, ok: bool, what: String) -> R<()> {
     if ok {
@@ -56,6 +160,31 @@ pub async fn retrying<T>(mut run: impl AsyncFnMut() -> R<T>) -> R<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slow_host_is_divided_out_and_a_slow_mod_is_not() {
+        let q = quiet(2.0);
+        let one = |key: &str, work: f64, stick: f64| paced(key, 2.0, &[(work, stick)])[0];
+        // (The host twice as slow for both; then the work alone.)
+        assert_eq!(one("t/host", 6.0, 2.0 * q), 3.0);
+        assert_eq!(one("t/mod", 6.0, q), 6.0);
+        // (A quicker host is not held to a tighter limit, a very slow one excuses no more than `MOST_SLOW`.)
+        assert_eq!(one("t/quick", 3.0, q / 2.0), 3.0);
+        assert_eq!(one("t/crawl", 9.0, 100.0 * q), 3.0);
+        // (Over runs each keeps its own best.)
+        assert_eq!(one("t/runs", 8.0, q), 8.0);
+        assert_eq!(one("t/runs", 6.0, 2.0 * q), 6.0);
+        let twice = "YARD Duration: 2ms\nBUILD Duration: 5ms\nBUILD Duration: 1ms\nYARD Duration: 3ms\nBUILD Duration: 4ms\nBUILD Duration: 2ms";
+        assert_eq!(
+            repeats(&sections(twice, "BUILD ")),
+            [(4.0, 2.0), (1.0, 2.0)]
+        );
+        let (times, rest) = yards("YARD Duration: 1.5ms\nMAINT 1 Duration: 2ms\n{}");
+        assert_eq!(
+            (times, rest.as_str()),
+            (vec![1.5], "MAINT 1 Duration: 2ms\n{}")
+        );
+    }
 
     #[test]
     fn each_call_keeps_its_minimum_and_another_run_shape_stands_alone() {

@@ -3,7 +3,7 @@ local util = require("scripts.core.util")
 local containers = require("scripts.core.containers")
 local smelter = require("scripts.core.smelter")
 local geometry = require("scripts.core.geometry")
-local goals = require("scripts.production.goals")
+local ledger = require("scripts.production.goals_ledger")
 local base_supply = require("scripts.production.base_supply")
 local memory = require("scripts.crew.memory")
 local jobs_walking = require("scripts.job.jobs_walking")
@@ -12,6 +12,7 @@ local jobs_policy = require("scripts.job.jobs_policy")
 local short_note = jobs_policy.short_note
 local jobs_machines = require("scripts.job.jobs_machines")
 local WAIT_TICKS, fed_by_drill, keep_waiting, making, take_out, takeable = jobs_machines.WAIT_TICKS, jobs_machines.fed_by_drill, jobs_machines.keep_waiting, jobs_machines.making, jobs_machines.take_out, jobs_machines.takeable
+local short_input = jobs_machines.short_input
 local jobs_supply = require("scripts.job.jobs_supply")
 local by_type = require("scripts.core.built")
 local SUPPLY_RADIUS, SUPPLY_SCAN_TICKS, owned, siblings, supply_done, supply_errand, supply_report = jobs_supply.SUPPLY_RADIUS, jobs_supply.SUPPLY_SCAN_TICKS, jobs_supply.owned, jobs_supply.siblings, jobs_supply.supply_done, jobs_supply.supply_errand, jobs_supply.supply_report
@@ -34,7 +35,7 @@ for _, t in ipairs(OWN_TYPE_LIST) do OWN_TYPES[t] = true end
 local function own_ok(rec, m, res)
   local e = rec.entity
   return m.valid and owned(rec, m) and OWN_TYPES[m.type] and m.force == e.force and m.surface == e.surface
-    and not goals.fuel_chest(m) and (containers.is_chest(m.type) or not base_supply.reserved(m, res))
+    and not ledger.fuel_chest(m) and (containers.is_chest(m.type) or not base_supply.reserved(m, res))
 end
 
 -- (base_supply on) The engineer's own sources near it (rec.built within SUPPLY_RADIUS that own_ok): one pass
@@ -128,7 +129,7 @@ local function machines_with(rec, item, radius, exclude)
   for _, m in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius, force = e.force,
       type = OWN_TYPE_LIST}) do
     -- (Never a belt line's fuel chest: it's the line's.)
-    if (takeable(m, item) > 0 or making(m, item) or fed_by_drill(m, item)) and not goals.fuel_chest(m)
+    if (takeable(m, item) > 0 or making(m, item) or fed_by_drill(m, item)) and not ledger.fuel_chest(m)
       and not siblings(rec, m) and not (exclude and m.unit_number == exclude) and memory.role_of(rec, m) ~= "kit" then
       found[#found + 1] = m
     end
@@ -219,8 +220,11 @@ local function collected(rec, job, target)
       local share = math.ceil(need / (#job.collect + (job.again and #job.again or 0)))
       if not job.no_wait and keep_waiting(job, m, job.item, share) then return false end
       job.collected = (job.collected or 0) + take_out(e, m, job.item, math.min(need, takeable(m, job.item)))
-      local cause = target > e.get_item_count(job.item) and smelter.cause(m)
-      if cause then job.stopped = "the " .. m.name .. " at " .. geometry.short_text(m.position) .. " " .. cause end
+      local short = target > e.get_item_count(job.item)
+      -- (What a furnace is short of says more than its status, as in kind_take.)
+      local lacks = short and short_input(m, job.item)
+      local cause = short and not lacks and smelter.cause(m)
+      if lacks or cause then job.stopped = "the " .. m.name .. " at " .. geometry.short_text(m.position) .. (lacks and (": " .. lacks) or (" " .. cause)) end
       if not job.no_wait and target > e.get_item_count(job.item) and (making(m, job.item) or fed_by_drill(m, job.item)) then
         job.again = job.again or {}
         job.again[#job.again + 1] = m

@@ -2,36 +2,36 @@
 use super::super::block_build::{ITEMS, goal, remember, wait};
 use super::super::util::modj;
 use super::{APP, CASES, T, later, mark, world};
+use crate::case::Selection;
 use crate::harness::Session;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
 use crate::{R, check};
 use serde_json::json;
 
-/// Each of them in a world of its own, those `only` names (all when None).
-pub(super) async fn cases(s: &Session, only: Option<&str>) -> R<()> {
-    let wanted = |name: &str| only.is_none_or(|o| name.contains(o));
-    let at = || StartOptions::port(ports::BLOCK_BUS);
-    if wanted("bare taps") {
-        println!("nothing in hand for the taps");
-        s.server(at(), async |server: &Server| bare(server).await)
-            .await?;
-    }
-    if wanted("no wood here") {
-        println!("no wood here");
-        s.server(at(), async |server: &Server| no_wood(server).await)
-            .await?;
-    }
-    for (name, all, turns) in [
-        ("tapped by hand", true, false),
-        ("half tapped by hand", false, false),
-        ("tapped by hand past the turns", true, true),
-    ] {
-        if wanted(name) {
+pub(super) const NAMES: [&str; 5] = [
+    "bare taps",
+    "no wood here",
+    "tapped by hand",
+    "half tapped by hand",
+    "tapped by hand past the turns",
+];
+
+/// Each of them in a world of its own, those `only` picks.
+pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
+    for name in NAMES {
+        if only.take(name) {
             println!("{name}");
-            s.server(at(), async |server: &Server| {
-                by_hand(server, all, turns).await
-            })
+            s.server(
+                StartOptions::port(ports::BLOCK_BUS),
+                async |server: &Server| match name {
+                    "bare taps" => bare(server).await,
+                    "no wood here" => no_wood(server).await,
+                    "tapped by hand" => by_hand(server, true, false).await,
+                    "half tapped by hand" => by_hand(server, false, false).await,
+                    _ => by_hand(server, true, true).await,
+                },
+            )
             .await?;
         }
     }

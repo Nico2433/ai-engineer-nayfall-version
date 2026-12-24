@@ -265,7 +265,9 @@ impl Server {
         };
         // The startup settings the game really has (a wrong mod-settings.dat would silently give the defaults).
         if !options.startup.is_empty() {
-            rcon.command("/sc rcon.print(1)").await.map_err(|e| e.0)?; // the first Lua command only warns about achievements
+            rcon.command("/sc rcon.print(1)")
+                .await
+                .map_err(|e| e.to_string())?; // the first Lua command only warns about achievements
             for (name, want) in &options.startup {
                 let code = format!(
                     "/sc local s=settings.startup[{}] rcon.print(s and tostring(s.value) or \"(no such setting)\")",
@@ -274,7 +276,7 @@ impl Server {
                 let got = rcon
                     .command(&code)
                     .await
-                    .map_err(|e| e.0)?
+                    .map_err(|e| e.to_string())?
                     .trim()
                     .to_string();
                 if !startup_matches(&got, want) {
