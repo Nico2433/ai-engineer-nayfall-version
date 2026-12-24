@@ -42,7 +42,7 @@ local function siege_unfilter(job)
 end
 function stages.siege_prepare(rec, job)
   local e, plan = rec.entity, job.plan
-  for _, want in ipairs({{plan.turret, plan.n}, {plan.tammo, plan.n * plan.each}}) do
+  for _, want in ipairs({{plan.turret, plan.n}, {plan.tammo, plan.n * plan.each}, {plan.ammo, plan.mags}}) do
     local short = want[2] - e.get_item_count(want[1])
     if short > 0 and (crafts.pending(rec, want[1]) or H.craft(rec, want[1], short, true) > 0) then return end
   end

@@ -4,6 +4,7 @@
 -- request (job/crafts.lua), so the automatic crafts can't spend it before the craft runs. What none of them has but can be
 -- smelted from ore they do have is smelted first, as `give` does (jobs_making); `craft` doesn't mine.
 local sorted = require("scripts.core.sorted")
+local handcraft = require("scripts.core.handcraft")
 local crafts = require("scripts.job.crafts")
 local supply = require("scripts.production.supply")
 local acquire = require("scripts.auto.autopilot_acquire")
@@ -46,6 +47,30 @@ function P.plan(rec, recipe, count, hold)
   end
   if not hold then crafts.reserve(rec, "request", fetched) end
   steps[#steps + 1] = {action = "craft", recipe = recipe.name, count = count}
+  return steps
+end
+
+-- The same for things wanted (`list`: {{item, total}}, what the pack holds of each counting): the takes, then a craft for each the pack
+-- is still short of; or nil and {item = short}.
+function P.plan_list(rec, list)
+  local e = rec.entity
+  local raw = acquire.plan_crafts(e, list)
+  local steps, fetched, short, scanning = {}, {}, {}, false
+  for _, item in ipairs(sorted.keys(raw)) do
+    local left, n, looking = supply.take_steps(rec, item, raw[item], steps)
+    if n > 0 then fetched[item] = n end
+    if left > 0 then short[item], scanning = left, scanning or looking end
+  end
+  if next(short) then return nil, short, scanning end
+  for _, want in ipairs(list) do
+    local item, n = want[1], want[2] - e.get_item_count(want[1])
+    if n > 0 and not raw[item] then
+      local recipe = handcraft.named(e, item)
+      if not recipe then return nil, {[item] = n} end
+      steps[#steps + 1] = {action = "craft", recipe = recipe.name, count = math.ceil(n / handcraft.makes(recipe, item))}
+    end
+  end
+  crafts.reserve(rec, "request", fetched)
   return steps
 end
 
