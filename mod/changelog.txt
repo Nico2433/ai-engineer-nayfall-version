@@ -21,6 +21,12 @@ Version: 0.2.81
     - Fix: a finished block that lacks splitters or underground belts for the bus goes and gets them, and says so (it stood there unconnected, without a word).
     - Fix: with mods that give an item several recipes, it crafts the parts one by one when the game can't chain them (it stood still with everything in hand).
     - Fix: outposts count what a bulk inserter really moves, and a full-size outpost takes no more drills than its belt carries.
+    - Fix: goals now see the plates a drill-and-furnace goal keeps in its chests, instead of building more furnaces for them.
+    - Fix: a blueprint needing items of a higher quality that sit in a chest you gave it now counts them and builds with them.
+    - Fix: it no longer points you to a farm's fuel chest or a goal's own chest as holding what it needs.
+    - Waiting at a machine now ends the same way everywhere (30 s with nothing finished), and it says why the machine stopped: no fuel, no power, full output.
+    - Fix: with only ore in a chest it may use, asking it to craft something that needs plates now smelts them; giving and ghost building count that ore too, instead of mining more or building drills.
+    - Fix: smelting a few plates by hand takes just the ore for them.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

@@ -45,6 +45,15 @@ function M.sure(recipe, item)
   return n
 end
 
+-- What can't be crafted is smelted: the ore for `n` of `item` by `recipe` (one ingredient), how much of it, and in how many
+-- crafts. THE one sum for it: by what a craft gives for certain, else (a roll) on average.
+function M.ore_for(recipe, item, n)
+  local sure = M.sure(recipe, item)
+  local crafts = math.ceil(n / math.max(sure > 0 and sure or M.makes(recipe, item), 0.001))
+  local ore = recipe.ingredients[1]
+  return ore.name, crafts * ore.amount, crafts
+end
+
 -- Whether `r` makes `item` out of something else (not one that only unpacks, recycles or gives it for nothing).
 local function another(r, item)
   if not (r.prototype.allow_decomposition and M.makes(r, item) > 0 and #r.ingredients > 0) then return false end

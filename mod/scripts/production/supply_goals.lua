@@ -6,7 +6,6 @@ local goals = require("scripts.production.goals")
 local M = {}
 
 local CHECK_TICKS = 600
-local RETRY_TICKS = 18000 -- asked again, after no goal came of it
 local MAX = 4 -- supply goals an item, cancelled ones counted
 local TELL_AFTER = 18000 -- a goal younger than this, or with nothing built, is short of nothing worth saying
 
@@ -75,10 +74,10 @@ local function raise(rec, goal, short)
   rec.supply_tried = rec.supply_tried or {}
   local tried = rec.supply_tried[key]
   -- (No line fits here: by hand, quietly, however often it's looked at again.)
-  if tried and tried.by_hand and (n >= MAX or game.tick - tried.tick < RETRY_TICKS) then return head, "hand" end
+  if tried and tried.by_hand and (n >= MAX or game.tick - tried.tick < util.RETRY_TICKS) then return head, "hand" end
   if n >= MAX then return head, "cannot", "the " .. n .. " goals made for it don't give enough" end
   -- (Asked once: the answer may come later, and is then found above by its item.)
-  if tried and game.tick - tried.tick < RETRY_TICKS then return head, tried.why and "cannot" or "building", tried.why end
+  if tried and game.tick - tried.tick < util.RETRY_TICKS then return head, tried.why and "cannot" or "building", tried.why end
   -- (No more burners where the fuel for those there already can't be mined.)
   if rec.no_fuel_mine then
     return head, "cannot", "no drill can keep the burners in fuel: " .. rec.no_fuel_mine

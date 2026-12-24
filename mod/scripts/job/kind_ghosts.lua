@@ -4,6 +4,7 @@ local crafts = require("scripts.job.crafts")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local handcraft = require("scripts.core.handcraft")
 local engineer = require("scripts.crew.engineer")
 local base_supply = require("scripts.production.base_supply")
@@ -13,13 +14,12 @@ local jobs_place_spot = require("scripts.job.jobs_place_spot")
 local clear_nature, clear_spot, in_the_way = jobs_place_spot.clear_nature, jobs_place_spot.clear_spot, jobs_place_spot.in_the_way
 local jobs_policy = require("scripts.job.jobs_policy")
 local HAND_MAX, from_patch, too_much_by_hand = jobs_policy.HAND_MAX, jobs_policy.from_patch, jobs_policy.too_much_by_hand
-local jobs_supply = require("scripts.job.jobs_supply")
-local SUPPLY_SCAN_TICKS = jobs_supply.SUPPLY_SCAN_TICKS
 local build_site = require("scripts.job.build_site")
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
-local stocked = jobs_own_stock.stocked
+local base_ready, stocked = jobs_own_stock.base_ready, jobs_own_stock.stocked
 local jobs_making = require("scripts.job.jobs_making")
-local drill_fed, raw_for, smelted_from, supplied, wait_for_drills = jobs_making.drill_fed, jobs_making.raw_for, jobs_making.smelted_from, jobs_making.supplied, jobs_making.wait_for_drills
+local drill_fed, raw_for, raw_source, supplied, wait_for_drills = jobs_making.drill_fed, jobs_making.raw_for, jobs_making.raw_source, jobs_making.supplied, jobs_making.wait_for_drills
+local chest_stock, in_store = jobs_making.chest_stock, jobs_making.in_store
 local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
 local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHOST_TRIES, GHOST_TYPES, GHOST_WAIT, ghost_refusal, ghost_unobtainable = jobs_ghost_rules.GHOST_CHECKS, jobs_ghost_rules.GHOST_JOB_TICKS, jobs_ghost_rules.GHOST_MAKING, jobs_ghost_rules.GHOST_RETRY, jobs_ghost_rules.GHOST_TICKS, jobs_ghost_rules.GHOST_TRIES, jobs_ghost_rules.GHOST_TYPES, jobs_ghost_rules.GHOST_WAIT, jobs_ghost_rules.ghost_refusal, jobs_ghost_rules.ghost_unobtainable
 local SOURCES = 6 -- sources one errand for a part goes round
@@ -32,19 +32,28 @@ local P = {}
 -- The raw materials `need` ({item = count}) takes from ore patches the starter's drills could mine
 -- (jobs.from_patch), as ore: {ore = {count, plate = the item smelted from it or nil}}.
 -- `stock`: jobs' `stocked` (base_supply on): what's stocked of the items and their intermediates is used
--- first.
+-- first, else what the chests it may take from hold; the ore in those (and in the pack) isn't counted as to be mined.
 local function patch_raw(rec, need, stock)
   local e = rec.entity
   local out = {}
-  for item, count in pairs(need) do
-    local raw = raw_for(e, item, count, stock)
-    for name, n in pairs(raw) do
-      local recipe = smelted_from(rec, name)
-      local ore, ore_n = name, n
-      if recipe then ore, ore_n = recipe.ingredients[1].name, math.ceil(n / math.max(handcraft.sure(recipe.prototype, name), 1)) * recipe.ingredients[1].amount end
+  local left = {} -- what of each ore is in store and no item has used yet
+  local chests = chest_stock(rec)
+  local have = stock or chests
+  for _, item in ipairs(sorted.keys(need)) do
+    local raw, _, used = raw_for(e, item, need[item], have)
+    for name, n in pairs(used) do have(name, n) end
+    for _, name in ipairs(sorted.keys(raw)) do
+      local from = raw_source(rec, name, raw[name], stock, chests)
+      local ore = from.ore
       if from_patch(ore, rec) then
-        local o = out[ore] or {count = 0, plate = recipe and name or nil}
-        o.count = o.count + ore_n
+        local o = out[ore] or {count = 0, plate = from.recipe and name or nil}
+        local dig = from.ore_n
+        if from.recipe then
+          left[ore] = left[ore] or in_store(rec, ore, stock, chests)
+          dig = math.max(from.ore_n - left[ore], 0)
+          left[ore] = math.max(left[ore] - from.ore_n, 0)
+        end
+        o.count = o.count + dig
         out[ore] = o
       end
     end
@@ -241,7 +250,7 @@ local kind_ghosts = {
     local e = rec.entity
     if job.preflight then
       local p = job.preflight
-      if base_supply.on() and not base_supply.ready(rec) and game.tick - job.started < SUPPLY_SCAN_TICKS then return nil end
+      if not base_ready(rec, job.started) then return nil end
       job.preflight = nil
       M.ghost_preflight(rec, job.todo, {x = p.x, y = p.y}, p.radius, p.name, p.keep)
     end
@@ -346,7 +355,23 @@ local kind_ghosts = {
     local stack = {name = g.item, quality = g.quality}
     if e.get_item_count(stack) < per then
       if crafts.busy(rec) then return nil end -- (crafting it, or something it needs)
+      -- Another quality can't be made here: it is taken from a chest it may use that holds it, for the ghosts near ahead too.
       if g.quality ~= "normal" then
+        local id = {name = g.item, quality = g.quality}
+        for _, c in ipairs(M.allowed_chests(rec)) do
+          if c.get_item_count(id) > 0 then
+            local want = per
+            for i = job.index + 1, math.min(#job.todo, job.index + 200) do
+              local o = job.todo[i]
+              if o.item == g.item and o.quality == g.quality then want = want + o.per end
+            end
+            local sub = kinds.take.start(rec, {x = c.position.x, y = c.position.y, item = g.item, quality = g.quality, optional = true,
+              count = math.min(want - e.get_item_count(id), prototypes.item[g.item].stack_size), tag = "ghosts", expect_unit = c.unit_number})
+            sub.kind = "take"
+            job.making, job.making_since, job.walk = sub, game.tick, nil
+            return nil
+          end
+        end
         job.cant[key] = "needs " .. g.quality .. " " .. g.item .. ", and none is held"
         return nil
       end
@@ -376,10 +401,8 @@ local kind_ghosts = {
       -- is taken from there even when it can't be made here: an imported one in an output chest.)
       -- (The engineer moved since the job began: the view of the force's production is made again, and until it's done "none
       -- in the base" would be a guess, said to the model as "can't be made". The tick waits for it, as the preflight does.)
-      if base_supply.on() and not base_supply.ready(rec) then
-        job.scan_since = job.scan_since or game.tick
-        if game.tick - job.scan_since <= SUPPLY_SCAN_TICKS then return nil end
-      end
+      job.scan_since = job.scan_since or game.tick
+      if not base_ready(rec, job.scan_since) then return nil end
       job.scan_since = nil
       local refusal = ghost_refusal(rec, job, ghost)
       if refusal then return skip(g, refusal) end

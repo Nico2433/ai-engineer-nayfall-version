@@ -11,6 +11,8 @@ local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
 local base_supply = require("scripts.production.base_supply")
 local jobs_find = require("scripts.job.jobs_find")
+local jobs_chests = require("scripts.job.jobs_chests")
+local take_from = jobs_chests.take_from
 local SMELTING = jobs_find.SMELTING
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
 local snapped = jobs_place_spot.snapped
@@ -25,10 +27,34 @@ local machines_with, stocked = jobs_own_stock.machines_with, jobs_own_stock.stoc
 
 local P = {}
 
--- The smelting recipe making `item` from something mined by hand near home (iron-plate from iron-ore), if
--- any: Obsidiax has no iron ore to smelt, so its plates aren't planned from ore.
-local function smelted_from(rec, item)
+-- What the chests it may take from hold of an item (jobs.allowed_chests), asked and counted as spoken for like `stocked`:
+-- what a plan draws on with using the base off.
+local function chest_stock(rec, exclude)
+  local list, memo = nil, {}
+  return function(name, used)
+    local n = memo[name]
+    if not n then
+      n = 0
+      list = list or M.allowed_chests(rec, nil, exclude) -- (listed once a plan, however many items are asked)
+      for _, c in ipairs(list) do n = n + c.get_item_count({name = name, quality = "normal"}) end
+    end
+    memo[name] = n - (used or 0)
+    return memo[name]
+  end
+end
+
+-- How many of `item` there are without gathering any: in the pack, and in the chests it may take from or (`stock`: stocked,
+-- using the base on) its own buildings and the force's production. `chests`: a plan's chest_stock.
+local function in_store(rec, item, stock, chests)
+  return rec.entity.get_item_count(item) + math.max((chests or chest_stock(rec))(item), stock and stock(item) or 0)
+end
+
+-- The smelting recipe making `item` from something there is in store, else mined by hand near home (iron-plate from
+-- iron-ore), if any: Obsidiax has no iron ore to smelt, so its plates aren't planned from ore.
+local function smelted_from(rec, item, stock, chests)
   local e = rec.entity
+  local near
+  chests = chests or chest_stock(rec)
   -- (The game's own filter: the recipes making `item`, by name for the same answer on every peer; a walk over every recipe
   -- of the force read each one's product, 3 ms.)
   local names = sorted.keys(prototypes.get_recipe_filtered{{filter = "has-product-item", elem_filters = {{filter = "name", name = item}}}})
@@ -36,9 +62,29 @@ local function smelted_from(rec, item)
     local r = e.force.recipes[name]
     local p = r and r.prototype.main_product
     if r and r.enabled and p and p.name == item and util.crafted_by(r, SMELTING) and #r.ingredients == 1
-      and reach.surface_ok(r.prototype, e.surface)
-      and sources.hand_near(e.surface, r.ingredients[1].name, home_of(rec)) then return r end
+      and reach.surface_ok(r.prototype, e.surface) then
+      local ore = r.ingredients[1].name
+      if in_store(rec, ore, stock, chests) > 0 then return r end
+      near = near or (sources.hand_near(e.surface, ore, home_of(rec)) and r or nil)
+    end
   end
+  return near
+end
+
+-- How `n` of the raw material `name` are come by: what isn't mined by hand near home is smelted (`recipe`) from `ore`,
+-- `ore_n` of it in `runs` crafts; else it is its own ore. `dig` is what of that isn't in store, so has to be mined.
+-- Something mined near home is mined, not smelted from something else (Lignumis's peat lies about; smelting it from
+-- stromatolite remnants took ten remnants a peat).
+local function raw_source(rec, name, n, stock, chests)
+  local e = rec.entity
+  local minable = sources.hand_near(e.surface, name, home_of(rec))
+  local recipe = not minable and smelted_from(rec, name, stock, chests) or nil
+  local ore, ore_n, runs = name, n, nil
+  if recipe then ore, ore_n, runs = handcraft.ore_for(recipe.prototype, name, n) end
+  -- (The raw material's own stock is off `n` already: raw_for took it.)
+  local dig = recipe and math.max(ore_n - in_store(rec, ore, stock, chests), 0) or n
+  if recipe and not sources.hand_near(e.surface, ore, home_of(rec)) and dig > 0 then recipe, minable = nil, false end
+  return {recipe = recipe, minable = minable, ore = ore, ore_n = ore_n, runs = runs, dig = dig}
 end
 
 -- The raw materials (name -> count) missing to have `count` of `item`, counted as hand-crafting would use
@@ -119,6 +165,103 @@ local function drill_fed(e, item, fresh)
   return n
 end
 
+-- Appends to `steps` the smelting of `smelts` ({{recipe, plate, count, runs}, ...}): furnaces, their fuel, the ore in batches and
+-- the plates taken out. True, or nil and why. `craft` (job/craft_gather.lua) smelts with these too.
+local function furnace_steps(rec, smelts, steps, exclude)
+  local e = rec.entity
+  local plates, runs = {}, 0
+  for _, s in ipairs(smelts) do
+    plates[s.plate] = true
+    runs = runs + s.runs
+  end
+  -- Hand-mining is the slow part (about 2 s an ore): a big order gets a second furnace, fed a batch at a
+  -- time as the ore is mined, so the smelting keeps up instead of starting once it's all mined.
+  local wanted = runs > SMELT_BATCH and 2 or 1
+  local furnaces = {} -- {at, proto, stored}
+  -- (Only the engineer's own furnaces outside goals' areas: another engineer's goal furnace isn't for
+  -- hand-smelting, and its plates aren't taken with ours. Never the insert's destination.)
+  local candidates = e.surface.find_entities_filtered{position = e.position, radius = 32, force = e.force, type = smelter.TYPES}
+  local res = base_supply.reservations(e.surface)
+  local mine = {}
+  for _, f in ipairs(candidates) do
+    if smelter.is(f) and owned(rec, f) and f.unit_number ~= exclude and not base_supply.reserved(f, res) then mine[#mine + 1] = f end
+  end
+  candidates = mine
+  table.sort(candidates, function(a, b) return util.distance(a.position, e.position) < util.distance(b.position, e.position) end)
+  for _, f in ipairs(candidates) do
+    local input, output = f.get_inventory(defines.inventory.crafter_input), f.get_output_inventory()
+    local free = output.is_empty()
+    for _, stack in ipairs(output.get_contents()) do free = free or plates[stack.name] end
+    if input.is_empty() and free and #furnaces < wanted then
+      -- Fuel energy already in it: the burning item's rest and what's in its fuel slot.
+      local stored = f.burner and f.burner.remaining_burning_fuel or 0
+      local fuel = f.get_fuel_inventory()
+      for _, stack in ipairs(fuel and fuel.get_contents() or {}) do
+        stored = stored + stack.count * prototypes.item[stack.name].fuel_value
+      end
+      furnaces[#furnaces + 1] = {at = util.pos(f.position), proto = f.prototype, stored = stored}
+    end
+  end
+  local name = e.get_item_count("steel-furnace") > 0 and "steel-furnace" or "stone-furnace"
+  local proto = prototypes.entity[name]
+  -- New ones a few tiles off (so the engineer isn't standing there), side by side.
+  for dx = 3, 15, 2 do
+    for _, dy in ipairs({0, 3, -3}) do
+      local p = snapped(proto, {x = e.position.x + dx, y = e.position.y + dy}, defines.direction.north)
+      local clear = #furnaces < wanted and util.can_build(e.surface, e.force, name, p, 0)
+      for _, f in ipairs(furnaces) do
+        if math.abs(f.at.x - p.x) < 2.5 and math.abs(f.at.y - p.y) < 2.5 then clear = false end
+      end
+      if clear then
+        furnaces[#furnaces + 1] = {at = p, proto = proto, stored = 0}
+        steps[#steps + 1] = {action = "place", item = name, x = p.x, y = p.y}
+      end
+    end
+  end
+  if #furnaces == 0 then return nil, "there's no room nearby for a furnace" end
+  -- Just the fuel the smelting burns (a stone furnace: 288 kJ a plate, 4 MJ a coal, so 13.9 plates each),
+  -- shared between the furnaces like the ore: the fuel this world gives for it (goals.burner_fuel: coal on
+  -- Nauvis, peat on Lignumis), never coal where there's none.
+  for _, f in ipairs(furnaces) do
+    local burner = f.proto.burner_prototype
+    if burner then
+      local fuel = goals.burner_fuel(f.proto, e.surface, e.force, home_of(rec))
+      if not fuel then
+        local ask = goals.fuel_ask(f.proto, e.surface, e.force, home_of(rec), rec)
+        return nil, "nothing here burns in a " .. f.proto.name .. (ask and (": it " .. ask) or "")
+      end
+      local energy = 0
+      for _, s in ipairs(smelts) do energy = energy + s.runs * s.recipe.energy / #furnaces end
+      local per_tick = f.proto.energy_usage or f.proto.get_max_energy_usage()
+      local needed = energy / f.proto.get_crafting_speed() * 60 * per_tick / (burner.effectivity or 1)
+      local n = math.ceil((needed - f.stored) / prototypes.item[fuel].fuel_value)
+      if n > 0 then steps[#steps + 1] = {action = "insert", x = f.at.x, y = f.at.y, item = fuel, count = n} end
+    end
+  end
+  -- Each plate in turn (a furnace holds one kind of ore): its ore in batches across the furnaces, then
+  -- each furnace's plates taken out as they come.
+  for _, s in ipairs(smelts) do
+    local ore = s.recipe.ingredients[1]
+    local each = math.max(handcraft.sure(s.recipe.prototype, s.plate), 1)
+    local share = {}
+    local left, i = s.runs, 0
+    while left > 0 do
+      local batch = math.min(left, SMELT_BATCH)
+      local f = furnaces[i % #furnaces + 1]
+      steps[#steps + 1] = {action = "insert", x = f.at.x, y = f.at.y, item = ore.name, count = batch * ore.amount, recipe = smelter.by_recipe(f.proto) and s.recipe.name or nil}
+      share[f] = (share[f] or 0) + batch
+      left, i = left - batch, i + 1
+    end
+    local due = s.count
+    for _, f in ipairs(furnaces) do
+      local n = math.min(due, (share[f] or 0) * each)
+      if n > 0 then steps[#steps + 1] = {action = "take", x = f.at.x, y = f.at.y, item = s.plate, count = n} end
+      due = due - n
+    end
+  end
+  return true
+end
+
 -- Returns the steps, or nil, why and (when the base needs drills for it first) the ores to build them for.
 -- `drills_ready`: the order's drills were just built for it (autopilot's M.starter), so it never asks for
 -- them again: it collects from them, or ends. `exclude`: a unit number never taken from or smelted in (an
@@ -126,30 +269,33 @@ end
 -- production) of the item and its intermediates is collected first and only the rest planned.
 local function make_steps(rec, item, count, player, drills_ready, exclude)
   local e = rec.entity
-  local raw, times, used, crafts = raw_for(e, item, count, stocked(rec, exclude))
+  local stock = stocked(rec, exclude)
+  local chests = chest_stock(rec, exclude)
+  local raw, times, used, crafts = raw_for(e, item, count, stock or chests)
   local steps, smelts, missing, starter = {}, {}, {}, {}
   local names = sorted.keys(used)
-  for _, name in ipairs(names) do steps[#steps + 1] = {action = "collect", item = name, count = used[name], exclude = exclude} end
-  for name, n in pairs(raw) do
-    -- (Mined by hand only from what's near home: iron ore has sources on Nauvis, none on Obsidiax.)
-    local minable = sources.hand_near(e.surface, name, home_of(rec))
-    -- Something mined near home is mined, not smelted from something else (Lignumis's peat lies about; smelting
-    -- it from stromatolite remnants took ten remnants a peat).
-    local recipe = not minable and smelted_from(rec, name) or nil
-    local runs = recipe and math.ceil(n / math.max(handcraft.sure(recipe.prototype, name), 1))
-    -- What would be mined by hand for it: the ore for plates, else the item itself.
-    local ore, ore_n = name, n
-    if recipe then ore, ore_n = recipe.ingredients[1].name, runs * recipe.ingredients[1].amount end
-    -- A big order with fewer than a few drills making it: more drills first, even if the base has some.
-    local drills = n > BIG_ORDER and not by_build_order(rec) and from_patch(ore, rec) and BIG_DRILLS or 1
+  for _, name in ipairs(names) do
+    if stock then
+      steps[#steps + 1] = {action = "collect", item = name, count = used[name], exclude = exclude}
+    else
+      for _, step in ipairs(take_from(M.allowed_chests(rec, name, exclude), name, used[name])) do steps[#steps + 1] = step end
+    end
+  end
+  for _, name in ipairs(sorted.keys(raw)) do
+    local n = raw[name]
+    local from = raw_source(rec, name, n, stock, chests)
+    local recipe, minable, ore = from.recipe, from.minable, from.ore
+    -- A big order with fewer than a few drills making it: more drills first, even if the base has some. (Not with the
+    -- ore for all of it in store.)
+    local drills = n > BIG_ORDER and from.dig > 0 and not by_build_order(rec) and from_patch(ore, rec) and BIG_DRILLS or 1
     local short_of_drills = drills > 1 and not drills_ready and drill_fed(e, name) < drills
     if supplied(rec, name, n, exclude) and not short_of_drills then
       steps[#steps + 1] = {action = "collect", item = name, count = n, exclude = exclude, wait = true}
-    elseif (recipe or minable) and (short_of_drills or too_much_by_hand(rec, ore, ore_n)) then
+    elseif (recipe or minable) and (short_of_drills or too_much_by_hand(rec, ore, from.dig)) then
       -- Plates come from a drill feeding a furnace, raw ore (or coal, stone) from a drill filling a chest.
-      starter[#starter + 1] = {ore = ore, kind = recipe and "pair" or "chest", target = drills, count = ore_n}
+      starter[#starter + 1] = {ore = ore, kind = recipe and "pair" or "chest", target = drills, count = from.dig > 0 and from.dig or from.ore_n}
     elseif recipe then
-      smelts[#smelts + 1] = {recipe = recipe, plate = name, count = n, runs = runs}
+      smelts[#smelts + 1] = {recipe = recipe, plate = name, count = n, runs = from.runs}
     elseif minable then
       steps[#steps + 1] = {action = "mine", name = name, count = n}
     else
@@ -170,96 +316,8 @@ local function make_steps(rec, item, count, player, drills_ready, exclude)
       "), and not enough drills make it yet (a big order gets at least " .. BIG_DRILLS .. ")", starter
   end
   if #smelts > 0 then
-    local plates, runs = {}, 0
-    for _, s in ipairs(smelts) do
-      plates[s.plate] = true
-      runs = runs + s.runs
-    end
-    -- Hand-mining is the slow part (about 2 s an ore): a big order gets a second furnace, fed a batch at a
-    -- time as the ore is mined, so the smelting keeps up instead of starting once it's all mined.
-    local wanted = runs > SMELT_BATCH and 2 or 1
-    local furnaces = {} -- {at, proto, stored}
-    -- (Only the engineer's own furnaces outside goals' areas: another engineer's goal furnace isn't for
-    -- hand-smelting, and its plates aren't taken with ours. Never the insert's destination.)
-    local candidates = e.surface.find_entities_filtered{position = e.position, radius = 32, force = e.force, type = smelter.TYPES}
-    local res = base_supply.reservations(e.surface)
-    local mine = {}
-    for _, f in ipairs(candidates) do
-      if smelter.is(f) and owned(rec, f) and f.unit_number ~= exclude and not base_supply.reserved(f, res) then mine[#mine + 1] = f end
-    end
-    candidates = mine
-    table.sort(candidates, function(a, b) return util.distance(a.position, e.position) < util.distance(b.position, e.position) end)
-    for _, f in ipairs(candidates) do
-      local input, output = f.get_inventory(defines.inventory.crafter_input), f.get_output_inventory()
-      local free = output.is_empty()
-      for _, stack in ipairs(output.get_contents()) do free = free or plates[stack.name] end
-      if input.is_empty() and free and #furnaces < wanted then
-        -- Fuel energy already in it: the burning item's rest and what's in its fuel slot.
-        local stored = f.burner and f.burner.remaining_burning_fuel or 0
-        local fuel = f.get_fuel_inventory()
-        for _, stack in ipairs(fuel and fuel.get_contents() or {}) do
-          stored = stored + stack.count * prototypes.item[stack.name].fuel_value
-        end
-        furnaces[#furnaces + 1] = {at = util.pos(f.position), proto = f.prototype, stored = stored}
-      end
-    end
-    local name = e.get_item_count("steel-furnace") > 0 and "steel-furnace" or "stone-furnace"
-    local proto = prototypes.entity[name]
-    -- New ones a few tiles off (so the engineer isn't standing there), side by side.
-    for dx = 3, 15, 2 do
-      for _, dy in ipairs({0, 3, -3}) do
-        local p = snapped(proto, {x = e.position.x + dx, y = e.position.y + dy}, defines.direction.north)
-        local clear = #furnaces < wanted and util.can_build(e.surface, e.force, name, p, 0)
-        for _, f in ipairs(furnaces) do
-          if math.abs(f.at.x - p.x) < 2.5 and math.abs(f.at.y - p.y) < 2.5 then clear = false end
-        end
-        if clear then
-          furnaces[#furnaces + 1] = {at = p, proto = proto, stored = 0}
-          steps[#steps + 1] = {action = "place", item = name, x = p.x, y = p.y}
-        end
-      end
-    end
-    if #furnaces == 0 then return nil, "there's no room nearby for a furnace" end
-    -- Just the fuel the smelting burns (a stone furnace: 288 kJ a plate, 4 MJ a coal, so 13.9 plates each),
-    -- shared between the furnaces like the ore: the fuel this world gives for it (goals.burner_fuel: coal on
-    -- Nauvis, peat on Lignumis), never coal where there's none.
-    for _, f in ipairs(furnaces) do
-      local burner = f.proto.burner_prototype
-      if burner then
-        local fuel = goals.burner_fuel(f.proto, e.surface, e.force, home_of(rec))
-        if not fuel then
-          local ask = goals.fuel_ask(f.proto, e.surface, e.force, home_of(rec), rec)
-          return nil, "nothing here burns in a " .. f.proto.name .. (ask and (": it " .. ask) or "")
-        end
-        local energy = 0
-        for _, s in ipairs(smelts) do energy = energy + s.runs * s.recipe.energy / #furnaces end
-        local per_tick = f.proto.energy_usage or f.proto.get_max_energy_usage()
-        local needed = energy / f.proto.get_crafting_speed() * 60 * per_tick / (burner.effectivity or 1)
-        local n = math.ceil((needed - f.stored) / prototypes.item[fuel].fuel_value)
-        if n > 0 then steps[#steps + 1] = {action = "insert", x = f.at.x, y = f.at.y, item = fuel, count = n} end
-      end
-    end
-    -- Each plate in turn (a furnace holds one kind of ore): its ore in batches across the furnaces, then
-    -- each furnace's plates taken out as they come.
-    for _, s in ipairs(smelts) do
-      local ore = s.recipe.ingredients[1]
-      local each = math.max(handcraft.sure(s.recipe.prototype, s.plate), 1)
-      local share = {}
-      local left, i = s.runs, 0
-      while left > 0 do
-        local batch = math.min(left, SMELT_BATCH)
-        local f = furnaces[i % #furnaces + 1]
-        steps[#steps + 1] = {action = "insert", x = f.at.x, y = f.at.y, item = ore.name, count = batch * ore.amount, recipe = smelter.by_recipe(f.proto) and s.recipe.name or nil}
-        share[f] = (share[f] or 0) + batch
-        left, i = left - batch, i + 1
-      end
-      local due = s.count
-      for _, f in ipairs(furnaces) do
-        local n = math.min(due, (share[f] or 0) * each)
-        if n > 0 then steps[#steps + 1] = {action = "take", x = f.at.x, y = f.at.y, item = s.plate, count = n} end
-        due = due - n
-      end
-    end
+    local ok, why = furnace_steps(rec, smelts, steps, exclude)
+    if not ok then return nil, why end
   end
   for _, c in ipairs(times > 0 and crafts or {}) do steps[#steps + 1] = {action = "craft", recipe = c[1], count = c[2]} end
   steps[#steps + 1] = {action = "give", item = item, count = count, player = player or "owner", made = true}
@@ -304,8 +362,12 @@ end
 
 P.BIG_DRILLS = BIG_DRILLS
 P.BIG_ORDER = BIG_ORDER
+P.chest_stock = chest_stock
 P.drill_fed = drill_fed
+P.furnace_steps = furnace_steps
+P.in_store = in_store
 P.raw_for = raw_for
+P.raw_source = raw_source
 P.smelted_from = smelted_from
 P.start_making = start_making
 P.supplied = supplied

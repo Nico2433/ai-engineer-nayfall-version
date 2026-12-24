@@ -431,7 +431,7 @@ end
 function P.hand_smelt(rec, w, plate, short, recipe)
   local s, e = state(rec), rec.entity
   local ore, per = recipe.ingredients[1].name, recipe.ingredients[1].amount
-  local count = math.min(math.ceil(short / M.makes(recipe, plate)) * per, 50)
+  local count = math.min(select(2, handcraft.ore_for(recipe, plate, short)), 50)
   -- Only a farm's chest gives the ore (no wild plant near): what is there now, one batch, smelted at once: the bacteria turn to stone in 5
   -- minutes. Nothing there yet: waited for, said.
   -- (Also the wild plants: the red-science goal smelted them all before the seed goal's line was up, and then nothing gave plates for it.)

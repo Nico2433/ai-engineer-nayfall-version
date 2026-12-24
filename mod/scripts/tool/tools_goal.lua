@@ -119,8 +119,7 @@ tools.goal = function(rec, args)
   local goal = goals.get(rec.id, args.id)
   if not goal then util.fail("No goal " .. tostring(args.id) .. "; status lists them") end
   if action == "pause" and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
-    goal.paused_from, goal.status = goal.status, "PAUSED"
-    if goal.farm then goals.farm_release(goal) end
+    goals.pause(goal)
   elseif action == "resume" and (goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER") then
     -- (PAUSED_BY_OWNER, an outpost whose part the owner took away: only an explicit resume puts it back.)
     goals.take_up(rec.id, goal)

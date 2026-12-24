@@ -39,4 +39,19 @@ end
 function M.trunk_of(v) return v.get_inventory(defines.inventory.car_trunk) or v.get_inventory(defines.inventory.spider_trunk) end
 function M.ammo_of(v) return v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo) end
 
+-- Steps that take `need` of `item` (normal quality) from `chests` in turn, each as much as it holds: {action = "take", item, count, x, y, tag}
+-- each, in the order of the chests; the caller adds its `group`. Fewer than `need` when the chests hold fewer; second, how many they bring.
+function M.take_from(chests, item, need, tag)
+  local out, left = {}, need
+  for _, c in ipairs(chests) do
+    if left <= 0 then break end
+    local n = math.min(left, c.get_item_count({name = item, quality = "normal"}))
+    if n > 0 then
+      out[#out + 1] = {action = "take", item = item, count = n, x = c.position.x, y = c.position.y, tag = tag}
+      left = left - n
+    end
+  end
+  return out, need - left
+end
+
 return M

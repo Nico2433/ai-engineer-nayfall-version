@@ -10,6 +10,7 @@ local base_supply = require("scripts.production.base_supply")
 local memory = require("scripts.crew.memory")
 local supply_given = require("scripts.production.supply_given")
 local jobs_supply = require("scripts.job.jobs_supply")
+local may_name = require("scripts.job.jobs_chests").may_name
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
 
 local P = {}
@@ -90,7 +91,7 @@ function P.find(rec, item, quality, need, opts)
 end
 
 -- The force's chest on the surface holding the most of `item` out of what planning counts (not own or given, and with the
--- force's production on not within its radius; a sibling's and a kit chest left out): {n, x, y, more}, or nil.
+-- force's production on not within its radius; a kit chest and what may not be named left out): {n, x, y, more}, or nil.
 function P.stocked(rec, item)
   local e, counted = rec.entity, {}
   for _, list in ipairs({jobs_own_stock.own_sources(rec), supply_given.list(rec)}) do
@@ -100,10 +101,11 @@ function P.stocked(rec, item)
   end
   local radius = base_supply.on() and base_supply.RADIUS
   local best, holders = nil, 0
+  local res = base_supply.reservations(e.surface)
   for _, c in ipairs(e.surface.find_entities_filtered{type = {"container", "logistic-container"}, force = e.force}) do
     local n = c.get_item_count(item)
     if n > 0 and not counted[c.unit_number] and not (radius and util.distance(c.position, e.position) <= radius) and
-        memory.role_of(rec, c) ~= "kit" and not jobs_supply.siblings(rec, c) then
+        memory.role_of(rec, c) ~= "kit" and may_name(rec, c, res) then
       holders = holders + 1
       if not best or n > best.n then best = {n = n, x = c.position.x, y = c.position.y} end
     end
