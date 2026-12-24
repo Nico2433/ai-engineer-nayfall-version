@@ -30,6 +30,13 @@ pub(super) fn spoken_lines(input: &str) -> Vec<&str> {
     input.split('\n').filter(|l| is_speaker_line(l)).collect()
 }
 
+/// Whether the input holds a line a guest said.
+pub(crate) fn guests_words(input: &str) -> bool {
+    spoken_lines(input)
+        .iter()
+        .any(|l| l.starts_with("[Player "))
+}
+
 pub(super) fn strip_label(line: &str) -> String {
     straight(&rx!(r"^\[[^\]]+\]").replace(line, ""))
 }
@@ -109,30 +116,30 @@ pub(super) const FRESH_GOAL: Duration = Duration::from_secs(120);
 
 /// Whether the owner's latest words in `input` ask to cancel or stop (None: the owner said nothing).
 pub(super) fn owner_cancels(input: &str) -> Option<bool> {
-    let owner: Vec<&str> = spoken_lines(input)
-        .into_iter()
-        .filter(|l| l.starts_with("[Your owner says]"))
-        .collect();
-    (!owner.is_empty()).then(|| {
-        owner.iter().any(|l| {
-            rx!(r"\b(cancel\w*|stop\w*|abort|remove|delete|drop|scrap)\b", i)
-                .is_match(&strip_label(l))
-        })
-    })
+    owner_asks(
+        input,
+        rx!(r"\b(cancel\w*|stop\w*|abort|remove|delete|drop|scrap)\b", i),
+    )
 }
 
 /// Whether the owner's latest words in `input` ask to take everything from somewhere (None: the owner said nothing).
 pub(super) fn owner_takes_all(input: &str) -> Option<bool> {
+    owner_asks(
+        input,
+        rx!(
+            r"\b(everything|all (of )?(it|the|its|that|those|them|items|stuff)|the whole|empty (it|the)|todo)\b",
+            i
+        ),
+    )
+}
+
+/// Whether any of the owner's lines in `input` says what `asked` matches (None: the owner said nothing).
+fn owner_asks(input: &str, asked: &regex::Regex) -> Option<bool> {
     let owner: Vec<&str> = spoken_lines(input)
         .into_iter()
         .filter(|l| l.starts_with("[Your owner says]"))
         .collect();
-    (!owner.is_empty()).then(|| {
-        owner.iter().any(|l| {
-            rx!(r"\b(everything|all (of )?(it|the|its|that|those|them|items|stuff)|the whole|empty (it|the)|todo)\b", i)
-                .is_match(&strip_label(l))
-        })
-    })
+    (!owner.is_empty()).then(|| owner.iter().any(|l| asked.is_match(&strip_label(l))))
 }
 
 pub(super) fn gives_ownership(text: &str) -> bool {

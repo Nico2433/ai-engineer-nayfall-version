@@ -10,6 +10,7 @@
 //! context. What the scenario tests is placed a few requests before the end: past what a small model is shown as live turns,
 //! but recent enough for any summary to hold.
 use super::*;
+use engineer_core::agent::LOOKUPS;
 
 /// How many times the model's context the seeded history is, in estimated tokens (3 characters each).
 const HISTORY_CONTEXTS: f64 = 2.2;
@@ -354,19 +355,6 @@ fn named<'a>(calls: &'a [Call], name: &str) -> Vec<&'a Call> {
     calls.iter().filter(|c| c.name == name).collect()
 }
 
-/// Tools that only look: they change nothing, so a look after them sees what the last one saw.
-const LOOKS: [&str; 9] = [
-    "observe",
-    "find",
-    "marks",
-    "recipes",
-    "items",
-    "inventory",
-    "research",
-    "plan",
-    "remind_me",
-];
-
 /// Looks around the model repeated with nothing changed since the last one: no call that does something (a walk, a job, a craft)
 /// and no wake-up by the game (a job finished) in between. The live input already holds a look, so the first `observe` of the
 /// turn counts as a repeat too; one after walking elsewhere or after a job ended doesn't.
@@ -382,7 +370,7 @@ pub(super) fn repeated_observes(output: &str) -> usize {
             if &m[1] == "observe" {
                 repeats += usize::from(seen);
                 seen = true;
-            } else if !LOOKS.contains(&&m[1]) {
+            } else if !LOOKUPS.contains(&&m[1]) {
                 seen = false;
             }
         }

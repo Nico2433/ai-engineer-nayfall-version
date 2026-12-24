@@ -98,14 +98,7 @@ pub fn read_owner_keys(path: &Path) -> Result<Vec<KeyRow>, Skip> {
     )
     .map_err(fail)?;
     db.busy_timeout(Duration::from_millis(300)).map_err(fail)?;
-    let has_table: bool = db
-        .query_row(
-            "SELECT count(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'credential'",
-            [],
-            |r| r.get(0),
-        )
-        .map_err(fail)?;
-    if !has_table {
+    if !has_credential_table(&db).map_err(fail)? {
         return Ok(vec![]);
     }
     // Only a row whose JSON says it is a plain key with a non-empty key: anything else (oauth, external, unknown) is skipped.
@@ -138,6 +131,14 @@ pub fn read_owner_keys(path: &Path) -> Result<Vec<KeyRow>, Skip> {
     Ok(rows)
 }
 
+fn has_credential_table(db: &Connection) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT count(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'credential'",
+        [],
+        |r| r.get(0),
+    )
+}
+
 fn copied_ids(sidecar: &Path) -> HashSet<String> {
     std::fs::read_to_string(sidecar)
         .ok()
@@ -167,14 +168,7 @@ pub fn sync_into(private_db: &Path, sidecar: &Path, rows: &[KeyRow]) -> Result<S
     )
     .map_err(fail)?;
     db.busy_timeout(Duration::from_secs(2)).map_err(fail)?;
-    let has_table: bool = db
-        .query_row(
-            "SELECT count(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'credential'",
-            [],
-            |r| r.get(0),
-        )
-        .map_err(fail)?;
-    if !has_table {
+    if !has_credential_table(&db).map_err(fail)? {
         return Err(Skip::NoTable);
     }
     let before = copied_ids(sidecar);

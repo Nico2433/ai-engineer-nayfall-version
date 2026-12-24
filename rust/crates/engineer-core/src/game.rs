@@ -260,6 +260,8 @@ pub struct PollOptions {
     pub build_after: i64,
     /// The stamp of the conversation's line of turns (rewound.rs): the mod keeps it in the save and answers the one it held.
     pub turn: Option<i64>,
+    /// A guest's words still wait for their turn: the mod keeps them bound as who is asking (access.bind_speaker).
+    pub unanswered: bool,
 }
 
 /// The response, or the error the mod answered with.
@@ -575,6 +577,9 @@ impl Game for ScopedGame {
         // (Only when there is one: a mod that doesn't know it never sees it.)
         if let Some(turn) = o.turn {
             fields.push(("turn", json!(turn)));
+        }
+        if o.unanswered {
+            fields.push(("unanswered", json!(true)));
         }
         let r = self.call("poll", &fields).await?;
         Ok(Poll::from_value(&r))
