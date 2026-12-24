@@ -133,6 +133,30 @@ async fn stop_ends_the_turn_that_waits_for_the_model() {
     });
 }
 
+/// The model is out of reach: said once in the game, then it waits. Stop ends that wait, and Start takes the words up.
+#[tokio::test]
+async fn stop_while_a_told_fault_waits_ends_the_run_and_start_answers_what_was_asked() {
+    let rig = rig();
+    rig.thinking("look around please").await;
+    rig.model.refuses(Some(429));
+    let said = |g: &State| g.asked("say").len();
+    rig.game.until("the fault", |g| said(g) == 1).await;
+    rig.act(Action::Stop);
+    rig.told("stopped", |u| matches!(u, Update::Stopped)).await;
+    let asked = rig.model.seen("").len();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(rig.model.seen("").len(), asked, "asked after Stop");
+    rig.game.with(|g| assert_eq!(said(g), 1));
+    rig.model.refuses(None);
+    rig.model.always_says("All quiet.");
+    rig.act(Action::Start);
+    rig.game.until("connected again", |g| g.logins == 2).await;
+    rig.game.until("an answer", |g| said(g) == 2).await;
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    rig.game
+        .with(|g| assert_eq!(said(g), 2, "{:?}", g.asked("say")));
+}
+
 #[tokio::test]
 async fn start_after_stop_plays_on_with_one_agent_and_a_late_stop_wins_over_a_start_under_way() {
     let rig = rig();

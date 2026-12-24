@@ -2,15 +2,27 @@ use super::*;
 
 #[test]
 fn ports_skip_a_pair_something_holds() {
-    let first = free_ports(36100).unwrap();
-    // Holding the RCON port of the first pair moves the next start to the pair after it.
-    let held = std::net::TcpListener::bind(("127.0.0.1", first)).unwrap();
-    let second = free_ports(first).unwrap();
-    assert_eq!(second, first + 2);
+    // Other programs hold pairs too (a second `check` among them), so only what this test holds is asserted.
+    let (first, _held) = loop {
+        let first = free_ports(36300).unwrap();
+        if let Ok(held) = std::net::TcpListener::bind(("127.0.0.1", first)) {
+            break (first, held);
+        }
+    };
+    // Holding the RCON port of a pair moves the next start past it.
+    let (second, _udp) = loop {
+        let second = free_ports(first).unwrap();
+        assert!(second > first && (second - first).is_multiple_of(2));
+        if let Ok(udp) = std::net::UdpSocket::bind(("127.0.0.1", second - 1)) {
+            break (second, udp);
+        }
+    };
     // The game's UDP port counts too.
-    let udp = std::net::UdpSocket::bind(("127.0.0.1", second - 1)).unwrap();
-    assert_eq!(free_ports(first).unwrap(), first + 4);
-    drop((held, udp));
+    let third = free_ports(first).unwrap();
+    assert!(
+        third != first && third != second,
+        "{first} {second} {third}"
+    );
 }
 
 #[test]
@@ -166,4 +178,58 @@ fn a_scratch_folder_is_new_private_and_under_the_repository() {
     }
     crate::cleanup::remove_scratch(&a).unwrap();
     assert!(!a.exists());
+}
+
+#[test]
+fn a_reply_that_says_the_command_didnt_run_is_an_error() {
+    assert_eq!(
+        lua_reply("/sc rcon.print(1)", "1\n".into()),
+        Ok("1\n".into())
+    );
+    assert_eq!(
+        lua_reply(
+            "/sc t()\nrcon.print(1)",
+            "half\nCannot execute command. Error: nil\n".into()
+        ),
+        Err("Lua error: half\nCannot execute command. Error: nil (sent: /sc t())".into())
+    );
+}
+
+#[test]
+fn faults_are_counted_as_lines_arrive_and_an_expected_one_only_by_its_text() {
+    let log = Log::default();
+    log.set_secret("s3cret-pw");
+    log.push("Info: all well\n");
+    assert_eq!(log.take_faults(), None);
+    log.expect_fault("on purpose");
+    log.push("[ai-engineer] x raised an unexpected error: on purpose\n");
+    assert_eq!(log.take_faults(), None);
+    log.push("Error while running event s3cret-pw\n");
+    log.push("[ai-engineer] y raised an unexpected error: real\n");
+    // Far more than the tail keeps: the faults are still known.
+    log.push(&"ordinary line\n".repeat(10_000));
+    assert_eq!(
+        log.take_faults().unwrap(),
+        "the game's log has errors:\n  Error while running event <rcon-password>\n  [ai-engineer] y raised an unexpected error: real"
+    );
+    assert_eq!(log.take_faults(), None);
+    log.push(&"non-recoverable error\n".repeat(25));
+    assert!(log.take_faults().unwrap().ends_with("(5 more)"));
+}
+
+/// A phrase cut between two reads of the game's output is still seen.
+#[tokio::test(flavor = "current_thread")]
+async fn the_log_is_watched_in_whole_lines() {
+    use tokio::io::AsyncWriteExt;
+    let (mut to, from) = tokio::io::duplex(64);
+    let log = Arc::new(Log::default());
+    process::pump(from, log.clone());
+    for part in ["Error while run", "ning event\nstack trace", "back"] {
+        to.write_all(part.as_bytes()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    drop(to);
+    log.drained(Duration::from_secs(2)).await;
+    let faults = log.take_faults().unwrap();
+    assert!(faults.contains("Error while running event") && faults.contains("stack traceback"));
 }

@@ -221,6 +221,8 @@ struct ModelState {
     seen: Vec<Value>,
     answers: std::collections::VecDeque<Value>,
     always: Option<Value>,
+    /// While set, every request is refused with this status.
+    refuses: Option<u16>,
     /// The models it lists besides its own.
     listed: Vec<String>,
 }
@@ -261,6 +263,7 @@ impl FakeModel {
             let n = s.read(&mut chunk).ok().filter(|n| *n > 0)?;
             buf.extend_from_slice(&chunk[..n]);
         }
+        let mut status = 200;
         let answer = if buf.starts_with(b"GET ") {
             let listed = &self.shared.0.lock().unwrap().listed;
             let ids = ["fake-model"]
@@ -272,6 +275,10 @@ impl FakeModel {
             let mut st = state.lock().unwrap();
             st.seen.push(serde_json::from_slice(&buf[head..]).ok()?);
             loop {
+                if let Some(code) = st.refuses {
+                    status = code;
+                    break json!({"error": {"type": "refused", "message": "not now"}});
+                }
                 if let Some(a) = st.answers.pop_front().or_else(|| st.always.clone()) {
                     break a;
                 }
@@ -281,7 +288,7 @@ impl FakeModel {
         let body = answer.to_string();
         let _ = s.write_all(
             format!(
-                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}",
+                "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}",
                 body.len()
             )
             .as_bytes(),
@@ -319,6 +326,11 @@ impl FakeModel {
     pub fn answers(&self, text: &str) {
         let block = json!({"type": "text", "text": text});
         self.give(|st| st.answers.push_back(message("end_turn", block)));
+    }
+
+    /// Refuses every request with this status, until None.
+    pub fn refuses(&self, status: Option<u16>) {
+        self.give(|st| st.refuses = status);
     }
 
     /// From now on every request is answered with this text at once.

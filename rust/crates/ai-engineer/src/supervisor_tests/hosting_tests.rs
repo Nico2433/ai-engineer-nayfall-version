@@ -516,3 +516,29 @@ fn a_conversation_or_state_that_cant_be_read_is_kept_aside_and_the_owner_is_told
         }
     });
 }
+
+/// One engineer's files can't be written (its disk is full): it is said once, and the others go on, the connection with them.
+#[test]
+fn an_engineer_whose_state_cannot_be_written_does_not_end_the_round_of_the_others() {
+    run(async {
+        let r = rig("full", &TWO);
+        r.start().await;
+        let state = r
+            .dir
+            .join(format!("{}.state", engineer_key("save1", 7, 11)));
+        std::fs::remove_file(&state).unwrap();
+        std::fs::create_dir(&state).unwrap();
+        r.say(11, "a");
+        r.say(12, "b");
+        for _ in 0..4 {
+            r.sup.tick().await.expect("the connection is fine");
+            settle().await;
+        }
+        assert_eq!(r.modd.eng(12).say_text(), vec!["reply b"]);
+        let log = r.log.borrow();
+        let told: Vec<_> = log.iter().filter(|l| l.contains(".state")).collect();
+        // (Once by the round and once by the turn it cost, whatever the number of rounds.)
+        assert!((1..=2).contains(&told.len()), "{told:?}");
+        assert!(told.iter().all(|l| l.contains("Alpha")), "{told:?}");
+    });
+}

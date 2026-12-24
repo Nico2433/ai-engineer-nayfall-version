@@ -348,6 +348,7 @@ async fn check(name: &str) {
     .unwrap();
     let mut fixture = wire::parse(&text).unwrap();
     revise_expected(&mut fixture["expected"]);
+    revisions::revise_said(&mut fixture["expected"]["said"]);
     let got = run(&fixture["scenario"]).await;
     let expected = &fixture["expected"];
     // Each part separately, as bytes (key order included), so a failure names what differs.

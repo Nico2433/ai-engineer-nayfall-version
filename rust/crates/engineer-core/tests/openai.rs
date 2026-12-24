@@ -7,8 +7,8 @@ use engineer_core::agent::*;
 use engineer_core::api::{ApiError, MessagesApi, Signal};
 use engineer_core::catalog::{Profile, create_backend};
 use engineer_core::config::{Config, LocalModel, check_profile};
+use engineer_core::failure::{FailureKind, Front, friendly};
 use engineer_core::openai::*;
-use engineer_core::runner::friendly;
 use serde_json::{Value, json};
 use std::rc::Rc;
 
@@ -83,7 +83,7 @@ fn a_chat_completions_reply_becomes_an_anthropic_message() {
         "max_tokens"
     );
     let bad = from_chat(&json!({"choices": [{"message": {"tool_calls": [{"id": "t", "function": {"name": "x", "arguments": "{oops"}}]}}]})).unwrap_err();
-    assert!(bad.to_string().contains("valid JSON") && !bad.is_api());
+    assert!(bad.to_string().contains("valid JSON") && matches!(bad, ApiError::Other(_)));
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -98,7 +98,7 @@ async fn requests_go_to_chat_completions_with_the_key_and_http_errors_are_api_er
         assert_eq!((seen.method.as_str(), seen.path.as_str()), ("POST", "/v1/chat/completions"));
         assert_eq!(seen.header("authorization").as_deref(), Some("Bearer sk-x"));
         let error = api.create(&params, &Signal::new()).await.unwrap_err();
-        assert!(matches!(error, ApiError::Authentication(_)) && error.to_string().contains("bad key"));
+        assert!(error.kind() == FailureKind::Key && error.to_string().contains("bad key"));
     })
     .await;
 }
@@ -186,14 +186,12 @@ async fn an_unreachable_server_is_a_connection_error_and_the_owner_is_told_which
             )
             .await
             .unwrap_err();
-        assert!(matches!(error, ApiError::Connection(_)));
+        assert_eq!(error.kind(), FailureKind::Unreachable);
         assert!(
-            friendly(&AgentError::Api(error.clone()), Some(&url)).contains(&format!("at {url}"))
+            friendly(&AgentError::Api(error.clone()), Some(&url), Front::Window)
+                .contains(&format!("at {url}"))
         );
-        assert!(
-            !friendly(&AgentError::Api(ApiError::Connection(String::new())), None)
-                .contains("Ollama")
-        );
+        assert!(!friendly(&AgentError::Api(error), None, Front::Window).contains("Ollama"));
     })
     .await;
 }
@@ -274,7 +272,7 @@ fn a_chat_stream_that_ends_early_or_breaks_fails_closed() {
     // Cut before the finish chunk: partial text and a half tool call must not become a reply.
     let cut = text.find("\"finish_reason\":\"tool_calls\"").unwrap();
     let early = run_stream(vec![text.as_bytes()[..cut].to_vec()]).unwrap_err();
-    assert!(matches!(early, ApiError::Connection(_)), "{early:?}");
+    assert_eq!(early.kind(), FailureKind::Unreachable, "{early:?}");
     assert!(run_stream(vec![]).is_err());
     let garbage = run_stream(vec![b"data: {nope\n\n".to_vec()]).unwrap_err();
     assert!(garbage.to_string().contains("JSON"), "{garbage}");
@@ -351,10 +349,47 @@ async fn a_redirect_is_never_followed_the_second_origin_gets_no_request_and_no_k
                 )
                 .await
                 .unwrap_err();
-            assert!(matches!(e, ApiError::Status(s, _) if s == status), "{e:?}");
+            assert_eq!(e.status(), Some(status), "{e:?}");
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         assert_eq!(hits.get(), 0, "a redirect was followed");
     })
     .await;
+}
+
+/// Some servers leave `index` out: a call with an id or a name of its own is another call, a piece with neither goes on with the last.
+#[test]
+fn parallel_calls_without_an_index_stay_apart() {
+    let piece = |id: Value, name: Value, args: &str| {
+        chunk(
+            json!({"tool_calls": [{"id": id, "function": {"name": name, "arguments": args}}]}),
+            Value::Null,
+        )
+    };
+    let no = || Value::Null;
+    let by_id = [
+        piece(json!("a"), json!("mine"), "{\"name\":"),
+        piece(no(), no(), "\"coal\"}"),
+        piece(json!("b"), json!("observe"), "{}"),
+    ];
+    // (The id of the call repeated on each piece.)
+    let repeated = [
+        piece(json!("a"), json!("mine"), "{\"name\":"),
+        piece(json!("a"), no(), "\"coal\"}"),
+        piece(json!("b"), json!("observe"), "{}"),
+    ];
+    let by_name = [
+        piece(no(), json!("mine"), "{\"name\":\"coal\"}"),
+        piece(no(), json!("observe"), "{}"),
+    ];
+    for pieces in [by_id.concat(), repeated.concat(), by_name.concat()] {
+        let end = chunk(json!({}), json!("tool_calls"));
+        let stream = format!("{pieces}{end}data: [DONE]\n\n");
+        let r = run_stream(vec![stream.into_bytes()]).unwrap();
+        let calls: Vec<(&Value, &Value)> = (r["content"].as_array().unwrap().iter())
+            .map(|c| (&c["name"], &c["input"]))
+            .collect();
+        let want = (json!("mine"), json!({"name": "coal"}));
+        assert_eq!(calls, [(&want.0, &want.1), (&json!("observe"), &json!({}))]);
+    }
 }

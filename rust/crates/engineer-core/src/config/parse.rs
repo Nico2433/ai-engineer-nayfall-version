@@ -138,9 +138,10 @@ pub(super) fn resolve_slot(
             };
         }
         options.warn(&format!(
-            "{} is set but isn't used for {} until you confirm it in --setup.",
+            "{} is set but isn't used for {} until you confirm it {where_}.",
             slot.env_var(),
-            redact_url(&endpoint)
+            redact_url(&endpoint),
+            where_ = crate::failure::Front::current().settings()
         ));
         return Found::default();
     };
@@ -153,9 +154,10 @@ pub(super) fn resolve_slot(
     }
     if binding.endpoint != endpoint {
         return missing(format!(
-            "it was set up for {}, and the address is now {}; run --setup to give one for the new address",
+            "it was set up for {}, and the address is now {}; give one for the new address {where_}",
             redact_url(&binding.endpoint),
-            redact_url(&endpoint)
+            redact_url(&endpoint),
+            where_ = crate::failure::Front::current().settings()
         ));
     }
     if binding.source == Source::Env {
@@ -176,7 +178,8 @@ pub(super) fn resolve_slot(
     let file = creds.file.display();
     if found.conflict {
         return missing(format!(
-            "the credential store and {file} hold different ones; run --setup to choose one"
+            "the credential store and {file} hold different ones; choose one {where_}",
+            where_ = crate::failure::Front::current().settings()
         ));
     }
     let Some(value) = found.value.clone() else {

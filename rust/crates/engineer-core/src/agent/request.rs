@@ -44,7 +44,7 @@ pub(super) fn local_prefix(
 impl Agent {
     /// The request the next response is asked for (what the provider receives).
     pub fn request(&self) -> Value {
-        if let Some(local) = self.local() {
+        if let Some(local) = self.plain_model() {
             return self.local_request(&local);
         }
         let (config, world) = {
@@ -130,7 +130,13 @@ impl Agent {
         let cap = compaction::summary_chars(context, room) / 3 + 1;
         // What didn't happen (an older save was loaded after it) is neither sent nor summarized.
         let (messages, spoken, done) = self.seen();
-        let batch = compaction::plan(&messages, self.st.borrow().compaction, budget, cap);
+        let batch = compaction::plan(
+            &messages,
+            self.st.borrow().compaction,
+            budget,
+            cap,
+            &self.catalog.latest,
+        );
         if let Some(b) = batch {
             self.st.borrow_mut().compaction = b.state;
             *self.shortened.borrow_mut() = Some(format!(
@@ -153,7 +159,10 @@ impl Agent {
             };
             compaction::shortened_summary(&messages, cut, &kept, context, room)
         };
-        Self::with_summary(compaction::window(&messages, state), summary)
+        Self::with_summary(
+            compaction::window(&messages, state, &self.catalog.latest),
+            summary,
+        )
     }
 
     /// The log line for the conversation having been shortened since the last call, if it was.
@@ -163,11 +172,9 @@ impl Agent {
 
     /// Loads a local model on this computer's server and caches its prompt and tools; None for other backends.
     pub fn warm_up_request(&self) -> Option<Value> {
-        let local = if self.provider().as_deref() == Some("local") {
-            self.local()
-        } else {
-            None
-        }?;
+        let local = self
+            .plain_model()
+            .filter(|_| self.small_model() && !self.paid())?;
         let (humor, world) = {
             let s = self.st.borrow();
             (s.config.manner.humor, s.world.clone())
@@ -192,20 +199,36 @@ impl Agent {
 
     /// The tokens a local model has for the conversation, never under MIN_ROOM.
     pub(super) fn local_budget(&self, local: &LocalModel) -> i64 {
-        self.local_room_with(local, &self.world_text())
-            .max(MIN_ROOM)
+        let context = local.context.unwrap_or(LOCAL_CONTEXT);
+        let window = (context - local_output_tokens(context, local.think != Some(false))) as f64;
+        let over = window - window / self.dense.get();
+        (self.local_room_with(local, &self.world_text()) - over as i64).max(MIN_ROOM)
+    }
+
+    /// The model says `request` is too long: its tokens are taken to be more than estimated from now on. The shorter request, or
+    /// None when nothing more can be left out.
+    pub(super) fn shorter(&self, request: &Value) -> Option<Value> {
+        self.plain_model()?;
+        for _ in 0..4 {
+            self.dense.set(self.dense.get() * 1.4);
+            let next = self.request();
+            if next["messages"] != request["messages"] {
+                return Some(next);
+            }
+        }
+        None
     }
 
     /// (room, context) of a local model whose room for the conversation is small (room.rs); None for any other backend.
     pub fn small_room(&self) -> Option<(i64, i64)> {
-        let context = self.local()?.context.unwrap_or(LOCAL_CONTEXT);
+        let context = self.plain_model()?.context.unwrap_or(LOCAL_CONTEXT);
         let room = self.local_room();
         room::is_small(room, context).then_some((room.max(0), context))
     }
 
     /// The estimated room for the conversation, which can be tiny or negative with a small context and thinking on.
     pub fn local_room(&self) -> i64 {
-        match self.local() {
+        match self.plain_model() {
             Some(l) => self.local_room_with(&l, &self.world_text()),
             None => i64::MAX,
         }

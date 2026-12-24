@@ -10,6 +10,7 @@ use engineer_core::config::{
 };
 use engineer_core::credentials::Slot;
 use engineer_core::detect::DetectionSource;
+use engineer_core::failure::Front;
 use engineer_core::game::{Bridge, RconGame, is_not_paired, new_pairing_code, protocol_mismatch};
 use engineer_core::inference::{DEFAULT_SLOTS, QueueSet};
 use engineer_core::rcon::{Rcon, RconOptions, stale_listener, waiting_line};
@@ -356,7 +357,10 @@ async fn connect(r: &RconSettings, quiet: bool) -> Result<Rcon, Ended> {
             }
             Err(e) => {
                 if e.0.to_lowercase().contains("password") {
-                    return Err(Ended::Fatal("Factorio rejected the RCON password. Restart the app with --setup and enter the right one.".into()));
+                    return Err(Ended::Fatal(format!(
+                        "Factorio rejected the RCON password. Enter the right one {}.",
+                        Front::current().game_settings()
+                    )));
                 }
                 if !warned {
                     log(&waiting_line(&r.host, r.port as u16));

@@ -87,7 +87,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `job/kind_mine.lua` | Hand-mining outside tower crops; `got` lists positive inventory changes by item |
 | `job/kind_craft.lua` | Hand-crafting |
 | `job/kind_fetch_craft.lua` | A craft short of materials while the base is being looked through |
-| `job/craft_gather.lua` | What a `craft` request fetches first: missing raw materials from supply, or the ore for them and their smelting, as one steps job, reserved for the request |
+| `job/craft_gather.lua` | What a `craft` request fetches first: missing raw materials from supply, or the ore for them and their smelting, as one steps job, reserved for the request; a craft the owner asked for also takes from the chests given for gear (the kit chest) |
 | `job/crafts.lua` | The one hand-crafting queue: priorities, interruption, `crafting_done`, request reservations and the hold on automatic crafts |
 | `job/kind_place.lua` | Placing a building |
 | `job/kind_pickup.lua` | Picking one up |
@@ -118,7 +118,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `tool/tools_action.lua` | Walking, mining, placing, moving items, `travel`, `queue`, `steps`, `stop`, `remind_me` |
 | `tool/tools_combat.lua` | `defense`, `fortify`, `clear`, `drive`, `recover_corpse` |
 | `tool/tools_blueprint.lua` | `blueprint` |
-| `tool/tools_deconstruct.lua` | `deconstruct` (mark or cancel deconstruction for the force's robots; clear starts the `unmark` job) |
+| `tool/tools_deconstruct.lua` | `deconstruct` (mark or cancel deconstruction for the force's robots, leaving the chests `pick_up` would refuse; clear starts the `unmark` job) |
 | `job/kind_deconstruct.lua` | job kind `unmark`: takes down what is marked for deconstruction by hand (`jobs.marked_in`) |
 | `tool/tools_cheat.lua` | `cheat_items`, `run_lua` |
 | `tool/tools_advice.lua` | Advice on how to get what is missing |
@@ -171,6 +171,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/goals_index.lua` | The ground goals have reserved |
 | `production/claims.lua` | Whose ground is this: every plan on a surface, for every search that looks for room |
 | `production/parts.lua` | The parts of goals: bound, taken out by a player, lost, and what a build leaves out |
+| `production/mined_out.lua` | A goal's drills with no ore left: one rule, told once |
 | `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again |
 | `production/goals_measure.lua` | Measuring the rate |
 | `production/goals_supply.lua` | What the base makes without the engineer's hands, shared between goals; what a goal is short of |
@@ -196,8 +197,9 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/block_poles.lua` | Pure: poles over a drawn block |
 | `production/bus_budget.lua` | What a bus's lines have left: made less taken, stepped |
 | `production/block_site.lua` | Where a block stands beside its bus, stepped |
-| `production/block_build.lua` | The request to the last tap: a phase a tick, in the save; taps all in one tick |
+| `production/block_build.lua` | The request to the last tap: a phase a tick, in the save |
 | `production/block_parts.lua` | What a block's build gets and places: its ghosts' retries and its taps' parts |
+| `production/block_taps.lua` | A block's taps into its bus: laid, left where a player laid them, taken out on cancel |
 | `production/block_goal.lua` | `goal add` hung from a bus: whether it is, its goal record, falling back to the column |
 | `production/block_plan.lua` | What the shape is given: the planner's recipes with the bus's lines supplied |
 | `production/bus_find.lua` | The main buses near home, for a request that names no place, stepped |
@@ -228,7 +230,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/salvage_sort.lua` | The sorting cell: scrap in, gears, structures and copper plates out, built and run for a recycle goal |
 | `production/base_supply.lua` | Opt-in force production: machine and tower outputs, inserter- or drill-fed chests, belt ends; reservations and withdrawal |
 | `production/base_supply_scan.lua` | Its incremental scan of the map in cells, with the cache's pruning |
-| `production/base_supply_view.lua` | Its per-engineer views and the queries on them (find, available, surplus) |
+| `production/base_supply_view.lua` | Its per-engineer views and the queries on them (find, available, surplus), far chests one at a time or several that together hold enough |
 | `production/base_supply_pads.lua` | Cargo landing pads: taken from like the base's production, wherever they stand |
 | `production/supply.lua` | `find` over own stock, given chests and opt-in force production; `craft` and lab orders search all three |
 | `production/supply_given.lua` | Given chests from `allowed_chests` and saved places, without the kit; a chest only a place brings is never a sibling's (`rec.given_view`) |
@@ -278,6 +280,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | File | What it does |
 |---|---|
 | `combat/threat.lua` | What weapons do and what enemies resist, from prototypes |
+| `combat/ammo_upgrade.lua` | A better ammo than the one in use: what beats it, fetching and crafting it (through `job/craft_gather.lua`), swapping it into turrets, and what `craft` of a weaker one is told |
 | `combat/arms.lua` | The one owner of which ammo, gun or turret |
 | `combat/danger.lua` | How dangerous a spot is |
 | `combat/capsule.lua` | Grenades, poison, slowdown, combat robots |

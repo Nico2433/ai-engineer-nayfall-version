@@ -26,7 +26,6 @@ local P = {}
 -- its turn comes (at most GHOST_CHECKS a tick), so a big blueprint never stalls a tick.
 
 local GHOST_TYPES = {"entity-ghost", "tile-ghost"}
-M.GHOST_TYPES = GHOST_TYPES
 
 local GHOST_WAIT = 2 * 60 * 60     -- waiting this long for an item with nothing to do about it: skip its ghosts
 
@@ -43,7 +42,7 @@ local GHOST_RETRY = 60             -- waiting (smelting, drills): look again thi
 local GHOST_CHECKS = 20            -- ghosts checked (and skipped) at most a tick
 
 -- Whether the engineer may build `ghost` for its owner: last_user nil (a script or planner mod's ghost, or
--- a player no longer in the save), the owner, or a player allowed to talk to this engineer (util.may_talk).
+-- a player no longer in the save), the owner, or a player allowed to talk to this engineer (access.may_talk).
 function M.ghost_allowed(rec, ghost, by_player)
   local user = ghost.last_user
   if not user then return true end
@@ -104,6 +103,24 @@ local function lacking(rec, item, n, ctx)
   local short = {}
   for _, name in ipairs(sorted.keys(x.raw)) do
     if not reach.makeable(ctx.reach, name) then short[#short + 1] = name == item and "" or (math.ceil(x.raw[name]) .. " more " .. name) end
+  end
+  if #short > 0 then return table.concat(short, ", ") end
+end
+
+-- The raw things a whole bill ({[item] = n}) takes that neither the pack, those chests nor this surface gives, in one go
+-- ("12 wood, coal"): for saying it before a build starts. Nil when nothing.
+function M.bill_lacks(rec, bill)
+  local e, to_hand = rec.entity, M.to_hand(rec)
+  local want = {}
+  for _, name in ipairs(sorted.keys(bill)) do want[#want + 1] = {name, bill[name]} end
+  local x = handcraft.expand(e, want, {depth = 9, stock = function(name, used)
+    if used then return end
+    return to_hand(name)
+  end})
+  local ctx = reach.context(e.force, e.surface, home_of(rec))
+  local short = {}
+  for _, name in ipairs(sorted.keys(x.raw)) do
+    if not reach.makeable(ctx, name) then short[#short + 1] = math.ceil(x.raw[name]) .. " " .. name end
   end
   if #short > 0 then return table.concat(short, ", ") end
 end

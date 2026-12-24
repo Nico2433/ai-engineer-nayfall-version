@@ -142,3 +142,125 @@ fn tool_input_validation() {
             .contains("Unknown tool")
     );
 }
+
+/// The catalog the mod sends today (`test game` compares the snapshot with it).
+fn mods_catalog() -> Vec<Value> {
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../xtask/src/suites/mod_catalog.json"
+    ))
+    .unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+/// A value the schema accepts.
+fn sample(field: &Value) -> Value {
+    if let Some(first) = field["enum"].as_array().and_then(|e| e.first()) {
+        return first.clone();
+    }
+    match field["type"].as_str().unwrap() {
+        "string" => json!("a"),
+        "boolean" => json!(true),
+        "array" => Value::Array(vec![sample(&field["items"])]),
+        "object" => Value::Object(required(field)),
+        _ => field.get("minimum").cloned().unwrap_or(json!(1)),
+    }
+}
+
+/// The arguments a schema can't do without.
+fn required(schema: &Value) -> serde_json::Map<String, Value> {
+    let names = schema["required"].as_array();
+    (names.into_iter().flatten().filter_map(Value::as_str))
+        .map(|k| (k.to_string(), sample(&schema["properties"][k])))
+        .collect()
+}
+
+#[test]
+fn every_argument_in_the_mods_catalog_is_accepted_as_its_own_schema_says() {
+    let c = Catalog::new(&mods_catalog());
+    let mut refused = vec![];
+    for tool in mods_catalog() {
+        let name = tool["name"].as_str().unwrap();
+        let schema = &tool["input_schema"];
+        for (key, field) in schema["properties"].as_object().into_iter().flatten() {
+            let mut input = required(schema);
+            input.insert(key.clone(), sample(field));
+            // (A queued tool is a job tool, not any text.)
+            if name == "queue" && key == "tool" {
+                input.insert(key.clone(), json!("walk_to"));
+            }
+            if let Some(why) = c.validate(name, &Value::Object(input)) {
+                refused.push(format!("{name}.{key}: {why}"));
+            }
+        }
+    }
+    assert!(refused.is_empty(), "{refused:#?}");
+    assert_eq!(
+        c.validate("drive", &json!({"vehicles": ["Ana", 2]}))
+            .as_deref(),
+        Some("vehicles entry 2 must be a text")
+    );
+}
+
+#[test]
+fn the_tools_the_app_names_are_in_the_mods_catalog_as_the_app_expects_them() {
+    let c = Catalog::new(&mods_catalog());
+    let jobs = [
+        "walk_to",
+        "follow_me",
+        "mine",
+        "place",
+        "insert",
+        "take",
+        "give",
+        "steps",
+        "fortify",
+    ];
+    let others = [
+        "observe",
+        "find",
+        "marks",
+        "recipes",
+        "items",
+        "inventory",
+        "research",
+        "plan",
+        "goal",
+        "mine_patch",
+        "stop",
+        "remind_me",
+        "craft",
+        "memory",
+        "queue",
+    ];
+    for name in jobs {
+        assert!(
+            c.find(name).is_some() && c.job_names.contains(name),
+            "{name}"
+        );
+    }
+    for name in others {
+        assert!(
+            c.find(name).is_some() && !c.job_names.contains(name),
+            "{name}"
+        );
+    }
+    for name in ["cheat_items", "run_lua"] {
+        assert!(c.cheat_names.contains(name), "{name}");
+    }
+}
+
+#[test]
+fn the_mod_says_which_tools_only_read_and_whose_newest_answer_replaces_the_older() {
+    let c = Catalog::new(&mods_catalog());
+    let sorted = |names: &std::collections::HashSet<String>| {
+        let mut all: Vec<&str> = names.iter().map(String::as_str).collect();
+        all.sort();
+        all.join(" ")
+    };
+    assert_eq!(
+        sorted(&c.reads),
+        "find inventory items marks observe plan recipes remind_me research"
+    );
+    assert_eq!(sorted(&c.latest), "inventory observe");
+}

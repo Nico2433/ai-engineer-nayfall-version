@@ -228,8 +228,8 @@ fn a_current_turn_that_alone_stays_above_the_mark_isnt_shortened_again_for_a_sma
     s.owner_asks("third, with a long failure to report", 300);
     s.round("place", json!({"x": 1}), &"x".repeat(26_000), true);
     let n = s.messages.len();
-    let first =
-        compaction::plan(&s.messages, Compaction::default(), budget, cap).expect("the first batch");
+    let first = compaction::plan(&s.messages, Compaction::default(), budget, cap, &latest())
+        .expect("the first batch");
     assert!(first.before - first.after >= budget / 10);
     // The turn goes on, each look a little larger: shortening the one before gains less than a tenth of the room (two of them would).
     let mut state = first.state;
@@ -241,7 +241,7 @@ fn a_current_turn_that_alone_stays_above_the_mark_isnt_shortened_again_for_a_sma
             false,
         );
         assert!(
-            compaction::plan(&s.messages, state, budget, cap).is_none(),
+            compaction::plan(&s.messages, state, budget, cap, &latest()).is_none(),
             "a batch after {} messages of the turn",
             s.messages.len() - n
         );
@@ -297,9 +297,9 @@ fn a_turn_past_the_limit_is_shortened_in_one_batch_and_only_ends_when_that_isnt_
     let limit = 4800;
     let state = Compaction::default();
     // Whole it is more than the limit: the input's look and both observes.
-    let whole = compaction::turn_tokens(&m, 0, 0);
+    let whole = compaction::turn_tokens(&m, 0, 0, &latest());
     assert!(whole > limit, "{whole}");
-    let (used, batch) = compaction::in_turn(&m, state, 0, limit);
+    let (used, batch) = compaction::in_turn(&m, state, 0, limit, &latest());
     assert_eq!(used, whole);
     let b = batch.expect("one batch");
     // What is counted is what is sent: only the newest look stays (the later observe), the older look and observe are a line each.
@@ -311,7 +311,7 @@ fn a_turn_past_the_limit_is_shortened_in_one_batch_and_only_ends_when_that_isnt_
             slim: m.len()
         }
     );
-    let sent = compaction::window(&m, b.state);
+    let sent = compaction::window(&m, b.state, &latest());
     let text = rendered(&sent);
     assert!(text.contains("part-2-0") && !text.contains("part-1-0"));
     assert!(
@@ -322,7 +322,7 @@ fn a_turn_past_the_limit_is_shortened_in_one_batch_and_only_ends_when_that_isnt_
     assert!(accepts(Format::Plain, Some(Format::Plain), &sent));
     assert_eq!(m, live_turn(7500));
     // Counting again with that state: it fits, so nothing more is done (one batch, not one at each call).
-    let (again, none) = compaction::in_turn(&m, b.state, 0, limit);
+    let (again, none) = compaction::in_turn(&m, b.state, 0, limit, &latest());
     assert_eq!((again, none), (b.after, None));
     // A turn that is still too big after it is told so: the caller ends it as before.
     let mut huge = Synth::new();
@@ -333,14 +333,19 @@ fn a_turn_past_the_limit_is_shortened_in_one_batch_and_only_ends_when_that_isnt_
         &filler("far", 2, 30_000),
         false,
     );
-    let (_, batch) = compaction::in_turn(&huge.messages, state, 0, limit);
+    let (_, batch) = compaction::in_turn(&huge.messages, state, 0, limit, &latest());
     assert!(batch.is_none_or(|b| b.after > limit));
     // The error of a failed call is never what makes room.
     let mut failed = live_turn(7500);
     failed[2] = tool_result("toolu_1", &filler("near", 1, 4400), true);
-    let (_, b) = compaction::in_turn(&failed, state, 0, limit);
+    let (_, b) = compaction::in_turn(&failed, state, 0, limit, &latest());
     assert!(
-        rendered(&compaction::window(&failed, b.map_or(state, |b| b.state))).contains("part-1-0")
+        rendered(&compaction::window(
+            &failed,
+            b.map_or(state, |b| b.state),
+            &latest()
+        ))
+        .contains("part-1-0")
     );
 }
 

@@ -701,12 +701,13 @@ pub fn listing_found(
     }
     for key in &found.keyless {
         lines.push(format!(
-            "{} needs its key to list its models: set its key with --setup.",
+            "{} needs its key to list its models: set its key {}.",
             if key.starts_with("openai") {
                 "An OpenAI-compatible server"
             } else {
                 "A local server"
-            }
+            },
+            crate::failure::Front::current().settings()
         ));
     }
     lines

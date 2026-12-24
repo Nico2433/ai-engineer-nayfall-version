@@ -20,6 +20,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `runner/tick.rs` | One poll: what is new in the game and whether a turn starts |
 | `runner/turn.rs` | A turn: its input, what its hooks do, how it ends |
 | `runner/state.rs` | What is kept across restarts: queued, awaited and in-flight work |
+| `runner/pause.rs` | The wait after a turn that failed: longer each time, said once |
 | `runner/models.rs` | The models as the app and the game know them: the switcher and what is published |
 | `agent.rs` | The conversation's state and settings: what an agent is |
 | `agent/run.rs` | One turn over an API: its tool rounds |
@@ -41,9 +42,10 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `game.rs` | The `/aie` protocol: `PROTOCOL`, `RconGame` (the app's calls), `ScopedGame` (an engineer's) |
 | `rcon.rs` | The RCON client |
 | `api.rs` | What a model backend has to do |
+| `failure.rs` | Why a model didn't answer: the kinds, how each provider's errors are read, their words |
 | `anthropic.rs` | Claude, and local servers with the Messages API |
 | `openai.rs` | Chat Completions servers |
-| `http.rs` | The HTTP client: no redirects |
+| `http.rs` | The HTTP client: no redirects, and the one retry |
 | `inference.rs` | One fair queue per local server |
 | `catalog.rs` | Model choices, switching, live settings reload and OpenCode's local limits |
 | `catalog/backend.rs` | A profile made into the backend that runs, and made active |
@@ -89,7 +91,8 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `updater_appimage.rs` | Signed updates of the AppImage and the Windows file |
 | `updater_fs.rs` | What the updater trusts on disk |
 | `cli/mod.rs` | Coding CLIs as the engineer ([docs/coding-clis.md](../docs/coding-clis.md)) |
-| `cli/backends.rs` | Each CLI's flags and output |
+| `cli/backends.rs` | Each CLI's flags |
+| `cli/events.rs` | Each CLI's output: words, tools, how it ended and why |
 | `cli/driver.rs` | One turn through a CLI, silence warnings and timeouts, Codex's private model catalog with direct tools |
 | `cli/driver/activity.rs` | What a run is doing: the game's tools wrapped so silence can be told from work |
 | `cli/driver/homes.rs` | The private homes of the coding CLIs, their logins and Codex's model catalog |
@@ -157,7 +160,7 @@ Its design rules are in [docs/design.md](../docs/design.md).
 ## xtask
 
 - `commands.rs` lists the suites (`tools/xtask.sh list`); `suites/` runs them, including `cold`, `travel` and `travel-flight`. `suites/mod_catalog.json` is the tool snapshot.
-- `check.rs` runs without Factorio. `copies.rs` refuses an app rule written again outside its owner (a table of texts and the one file that may hold each); `size.rs` is its 800-line limit; `file_sizes.txt` lists the files still over it, which may only shrink. `twice.rs` refuses a block written twice (six counted lines in Lua, eight in Rust; tests and suites aren't looked at); `twice.txt` lists the ones that stand, which may only shrink. `docs.rs` checks codemap rows, local links and mentions of docs. `lua_fields.rs` is its rule for a read of a module field that nothing defines, in the mod and in the suites' Lua.
+- `check.rs` runs without Factorio. `copies.rs` refuses an app rule written again outside its owner (a table of texts and the one file that may hold each); `size.rs` is its 800-line limit; `file_sizes.txt` lists the files still over it, which may only shrink. `twice.rs` refuses a block written twice (six counted lines in Lua, eight in Rust; tests and suites aren't looked at); `twice.txt` lists the ones that stand, which may only shrink. `layers.rs` holds three rules of how the mod's files lean on each other, each with a list that may only shrink: who may require whom (`layers.txt`, the order of the folders), which one file sets a field of another folder's module (`hooks.txt`), and that a job started outside `tool/` and `job/` says whose it is (`starts.txt`). `docs.rs` checks codemap rows, local links and mentions of docs. `lua_fields.rs` is its rule for a read of a module field that nothing defines, in the mod and in the suites' Lua.
 - `server.rs` starts a throwaway headless server (`server/` has its mods, its process and the launch). `game.rs` speaks the protocol. `harness.rs`, `cleanup.rs` and `limits.rs` manage runs, processes, the lock and memory caps. `timing.rs` handles timing on a busy PC.
 - `planets.rs` sets up planet starts. `diag.rs` looks into a copy of a save. `fixtures/` holds saves and recordings of older versions.
 - `smoke.rs` runs the real app against a test server. `smoke_settings.rs` sets up live settings changes and an older save.

@@ -298,7 +298,7 @@ pub(super) fn build_backend(
             let api: Rc<dyn MessagesApi> = Rc::new(AnthropicApi {
                 base_url: ANTHROPIC_ENDPOINT.into(),
                 api_key: key.into(),
-                max_retries: 3,
+                retry: Default::default(),
                 timeout: crate::http::IDLE_LIMIT,
             });
             let settings = AgentConfig {

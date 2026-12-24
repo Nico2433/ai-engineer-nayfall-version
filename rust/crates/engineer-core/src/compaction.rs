@@ -20,7 +20,7 @@ use crate::handoff::{
 use crate::wire;
 use regex::Regex;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 /// What of a conversation is sent. Both are indexes into the saved messages and only grow (until the chat is cleared).
@@ -175,8 +175,6 @@ fn last_reply_excerpt(messages: &[Value]) -> Option<String> {
 // ---------------------------------------------------------------------------------------------------------------------
 // Slimming: what a newer snapshot replaced
 
-/// Tools whose result is a look at the world: a newer call's result replaces an older one.
-const SNAPSHOT_TOOLS: [&str; 2] = ["observe", "inventory"];
 /// An `observe` result and the `[What you see now]` the runner puts in a turn's input (an observe of its own) are one kind of
 /// snapshot: the newest of them stays whole.
 fn look_kind(tool: &str) -> String {
@@ -230,7 +228,7 @@ fn slim_text(text: &str, keep_seen: bool, keep_memory: bool) -> Option<String> {
 }
 
 /// `part` with the snapshots that something newer within its first `upto` messages replaced shortened.
-fn slim_older(part: &[Value], upto: usize) -> Vec<Value> {
+fn slim_older(part: &[Value], upto: usize, latest: &HashSet<String>) -> Vec<Value> {
     let upto = upto.min(part.len());
     let mut out = part.to_vec();
     if upto == 0 {
@@ -244,7 +242,7 @@ fn slim_older(part: &[Value], upto: usize) -> Vec<Value> {
             .then(|| block["tool_use_id"].as_str())
             .flatten()
             .and_then(|id| tool_of.get(id))
-            .filter(|name| SNAPSHOT_TOOLS.contains(name))
+            .filter(|name| latest.contains(**name))
             .map(|name| name.to_string())
     };
     for (i, message) in part[..upto].iter().enumerate() {
@@ -304,9 +302,9 @@ fn slim_older(part: &[Value], upto: usize) -> Vec<Value> {
 /// The messages sent for the saved ones under `state`, without the summary of what is cut: the turns from `cut` on, the
 /// older snapshots shortened, earlier talk-only replies and nudges left out, the current turn whole. What the owner last
 /// saw the engineer say comes first in the current turn, as a bounded excerpt, even when it fell before the cut.
-pub fn window(messages: &[Value], state: Compaction) -> Vec<Value> {
+pub fn window(messages: &[Value], state: Compaction, latest: &HashSet<String>) -> Vec<Value> {
     let cut = cut_of(messages, state);
-    let recent = slim_older(&messages[cut..], state.slim.saturating_sub(cut));
+    let recent = slim_older(&messages[cut..], state.slim.saturating_sub(cut), latest);
     let mut current = recent.len().saturating_sub(1);
     while current > 0 && !starts_turn(&recent[current]) {
         current -= 1;
@@ -349,21 +347,26 @@ pub fn window(messages: &[Value], state: Compaction) -> Vec<Value> {
 
 /// What a local model is sent when nothing is remembered between requests: the newest whole turns that fit `budget`.
 /// (The agent keeps a `Compaction` instead, so what it sent stays put.)
-pub fn local_history(messages: &[Value], budget: i64) -> Vec<Value> {
+pub fn local_history(messages: &[Value], budget: i64, latest: &HashSet<String>) -> Vec<Value> {
     let cut = messages.len() - recent_turns(messages, budget).len();
-    window(messages, Compaction { cut, slim: cut })
+    window(messages, Compaction { cut, slim: cut }, latest)
 }
 
 /// The tokens a request would carry for these messages under `state`; the summary of a cut is counted at its
 /// largest (`summary_tokens`), which is what makes the decision the same wherever the text lands.
-fn sent_tokens(messages: &[Value], state: Compaction, summary_tokens: i64) -> i64 {
+fn sent_tokens(
+    messages: &[Value],
+    state: Compaction,
+    summary_tokens: i64,
+    latest: &HashSet<String>,
+) -> i64 {
     let summary = if cut_of(messages, state) > 0 {
         summary_tokens
     } else {
         0
     };
     summary
-        + window(messages, state)
+        + window(messages, state, latest)
             .iter()
             .map(message_tokens)
             .sum::<i64>()
@@ -377,16 +380,17 @@ pub fn plan(
     state: Compaction,
     budget: i64,
     summary_tokens: i64,
+    latest: &HashSet<String>,
 ) -> Option<Batch> {
     let (high, low) = marks(budget);
-    let before = sent_tokens(messages, state, summary_tokens);
+    let before = sent_tokens(messages, state, summary_tokens, latest);
     if before <= high || messages.is_empty() {
         return None;
     }
     // Everything there is now is slimmed; the cut goes to the earliest turn that brings it under the low mark.
     let slim = messages.len();
     let base = cut_of(messages, state);
-    let slimmed = slim_older(&messages[base..], slim - base);
+    let slimmed = slim_older(&messages[base..], slim - base, latest);
     let mut from_end = vec![0i64; slimmed.len() + 1];
     for i in (0..slimmed.len()).rev() {
         from_end[i] = from_end[i + 1] + message_tokens(&slimmed[i]);
@@ -400,7 +404,7 @@ pub fn plan(
         .find(|&i| (if i > 0 { summary_tokens } else { 0 }) + from_end[i - base] <= low)
         .unwrap_or(current);
     let next = Compaction { cut, slim };
-    let after = sent_tokens(messages, next, summary_tokens);
+    let after = sent_tokens(messages, next, summary_tokens, latest);
     // A batch changes what is sent from its start (a log line, a save, the server's cache): only for a real gain, a tenth of
     // the room, unless the request is over the room. (A current turn that alone stays above the mark would otherwise
     // be shortened by every new look.)
@@ -412,9 +416,9 @@ pub fn plan(
 }
 
 /// The tokens the turn that starts at `from` is sent as when messages before `slim` have their superseded snapshots shortened.
-pub fn turn_tokens(messages: &[Value], from: usize, slim: usize) -> i64 {
+pub fn turn_tokens(messages: &[Value], from: usize, slim: usize, latest: &HashSet<String>) -> i64 {
     let from = from.min(messages.len());
-    slim_older(&messages[from..], slim.saturating_sub(from))
+    slim_older(&messages[from..], slim.saturating_sub(from), latest)
         .iter()
         .map(message_tokens)
         .sum()
@@ -428,12 +432,13 @@ pub fn in_turn(
     state: Compaction,
     from: usize,
     limit: i64,
+    latest: &HashSet<String>,
 ) -> (i64, Option<Batch>) {
-    let used = turn_tokens(messages, from, state.slim);
+    let used = turn_tokens(messages, from, state.slim, latest);
     if used <= limit || state.slim >= messages.len() {
         return (used, None);
     }
-    let after = turn_tokens(messages, from, messages.len());
+    let after = turn_tokens(messages, from, messages.len(), latest);
     let batch = (after < used).then_some(Batch {
         state: Compaction {
             cut: state.cut,

@@ -18,7 +18,10 @@ pub(super) struct Watch<'a, 'b> {
     pub(super) texts: Vec<String>,
     pub(super) calls: usize,
     pub(super) session_id: Option<String>,
-    pub(super) finished: Option<(Option<String>, Option<bool>)>,
+    /// How it says it ended: the failure, or None.
+    pub(super) finished: Option<Option<(FailureKind, String)>>,
+    /// Why its provider failed, in the CLI's own code.
+    pub(super) failing: FailureKind,
     pub(super) violation: Option<String>,
     pub(super) any: bool,
     /// The last block of words waits until the next event says whether a tool call follows it.
@@ -106,8 +109,9 @@ impl Watch<'_, '_> {
                     stop_pid(self.pid, Duration::ZERO);
                 }
             }
-            CliEvent::Done { error, limited } => {
-                self.finished.get_or_insert((error, limited));
+            CliEvent::Failing(kind) => self.failing = kind,
+            CliEvent::Done { error } => {
+                self.finished.get_or_insert(error);
             }
         }
         if seen_output {

@@ -20,6 +20,7 @@ mod worker;
 
 use eframe::egui;
 use engineer_core::config::ConfigOptions;
+use engineer_core::failure::Front;
 use engineer_core::instance::{Claim, InstanceGuard, PORT};
 use model::*;
 use std::sync::Arc;
@@ -360,6 +361,7 @@ fn main() -> eframe::Result {
     if let Some(console_args) = console_mode::wanted(&args) {
         console_mode::run(console_args);
     }
+    Front::Window.set();
     let fixture = fixtures::from_env();
     let live = fixture.is_none();
     let opts = ConfigOptions::default();

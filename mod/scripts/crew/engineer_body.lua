@@ -51,7 +51,7 @@ function M.owner_of(id)
   return rec and rec.owner or nil
 end
 
--- Whether `player` may use `rec` (talk to it, hand it things): the map settings' policy (util.may_talk, by owner).
+-- Whether `player` may use `rec` (talk to it, hand it things): the map settings' policy (access.may_talk, by owner).
 function M.may_use(rec, player)
   return rec ~= nil and util.may_use(rec, player)
 end

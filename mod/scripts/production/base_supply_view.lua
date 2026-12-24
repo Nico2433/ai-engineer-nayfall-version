@@ -392,6 +392,38 @@ function M.tell_due(rec, item)
   return true
 end
 
+-- Several chests that only together hold `need` of `item` past their floors, nearest first, at most FAR_STOPS of them, each near
+-- enough for what it gives: {{entity, unit, avail}, ...}, or nil when those don't add up to it. For when no one chest does (M.far).
+local FAR_STOPS = 4
+function M.far_several(rec, item, need, theirs, skip)
+  if not M.on() then return nil end
+  local e, floor_kept = rec.entity, M.FLOOR.chest
+  local res, found = M.reservations(e.surface), {}
+  for _, chest in ipairs(e.surface.find_entities_filtered{type = "container", force = e.force}) do
+    local have = chest.get_item_count(item) - floor_kept
+    if have > 0 and not (skip and skip[chest.unit_number]) then
+      found[#found + 1] = {entity = chest, unit = chest.unit_number, have = have, d = util.distance(chest.position, e.position)}
+    end
+  end
+  table.sort(found, function(a, b)
+    if a.d ~= b.d then return a.d < b.d end
+    return a.unit < b.unit
+  end)
+  local out, left, tries = {}, need, 0
+  for _, c in ipairs(found) do
+    if left <= 0 or #out >= FAR_STOPS or tries >= M.FAR_TRIES then break end
+    local n = math.min(c.have, left)
+    if c.d <= M.FAR_TILES * n then
+      tries = tries + 1
+      if not refusal(rec, c.entity, res, theirs) then
+        out[#out + 1] = {entity = c.entity, unit = c.unit, avail = n}
+        left = left - n
+      end
+    end
+  end
+  return left <= 0 and out or nil
+end
+
 -- The nearest chest of the force on the surface that may be taken from and holds `need` of `item` past its floor, near enough
 -- to be worth the walk: {entity, unit, kind, avail}, `avail` a stock of up to two stacks. Else nil and, when it looked afresh,
 -- why the nearest one holding it was refused. `theirs(rec, chest)`: whether it is another engineer's; `skip`: unit numbers
