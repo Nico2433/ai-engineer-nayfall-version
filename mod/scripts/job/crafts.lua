@@ -290,6 +290,20 @@ local function sync(rec)
   rec.crafting = any
 end
 
+-- The ingredients `count` crafts of `recipe` take that sit in the gun or ammo slots go back to the pack, as far as the pack is
+-- short: the game puts what was just made there (a gun into an empty slot), and crafts only from the pack. For a craft asked for.
+function M.unslot(e, recipe, count)
+  local r = handcraft.named(e, recipe)
+  local main = e.get_main_inventory()
+  for _, i in ipairs(r and main and r.ingredients or {}) do
+    local short = i.type == "item" and i.amount * count - main.get_item_count(i.name) or 0
+    for _, id in ipairs({defines.inventory.character_guns, defines.inventory.character_ammo}) do
+      local slots = e.get_inventory(id)
+      if short > 0 and slots then short = short - util.move_items(slots, main, i.name, nil, short) end
+    end
+  end
+end
+
 -- Hands `order` to the game. Returns how many crafts it took (fewer when ingredients are short, 0 when refused).
 local function start(rec, order)
   if refused(rec, order.recipe, order.count, order.by, order.build) then return 0 end
