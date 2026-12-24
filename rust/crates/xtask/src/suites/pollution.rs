@@ -2,7 +2,7 @@
 //! Pollution is set by hand, chunk by chunk, to stand in for the cloud spreading toward the nest: first gun turret research and
 //! turrets on that side, then drills paused (kept built), restarted once the cloud pulls back, and all restarted when keep-busy is
 //! turned off. `SPEED` (default 10).
-use super::util::{und, undefined};
+use super::util::{tick, und, undefined};
 use crate::case::{falsy, number};
 use crate::game::Game;
 use crate::harness::with_server;
@@ -70,16 +70,17 @@ impl Watch<'_> {
         ))
     }
 
-    /// Waits up to `minutes` of game time at this speed (plus 5 s), keeping the cloud up meanwhile.
+    /// Waits up to `minutes` of game time, keeping the cloud up meanwhile. (The wall clock only guards against a hung game.)
     async fn until<T>(
         &self,
         what: &str,
         minutes: f64,
         mut check: impl AsyncFnMut() -> R<Option<T>>,
     ) -> R<T> {
+        let end = tick(self.server).await? + (minutes * 3600.0) as i64;
         let start = Instant::now();
-        let limit = Duration::from_secs_f64(minutes * 60.0 / self.speed + 5.0);
-        while start.elapsed() < limit {
+        let hung = Duration::from_secs_f64(minutes * 240.0 / self.speed + 60.0);
+        while tick(self.server).await? < end && start.elapsed() < hung {
             self.keep().await?;
             if let Some(r) = check().await? {
                 return Ok(r);
