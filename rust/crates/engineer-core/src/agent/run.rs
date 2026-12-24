@@ -423,7 +423,7 @@ impl Agent {
                             Some(a) if a.goals.iter().any(|g| g == goal_id) => {
                                 (a.cancel_refusals < MAX_CANCEL_REFUSALS).then(|| {
                                     a.cancel_refusals += 1;
-                                    cancel_of_asked_goal(&a.target.name())
+                                    cancel_of_asked_goal(a.target.name())
                                 })
                             }
                             _ => fresh.then(|| CANCEL_OF_FRESH_GOAL.to_string()),
