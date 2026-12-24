@@ -6,7 +6,12 @@ Version: 0.2.81
     - "Where is this made?" now answers with the machines and chests of the whole base, and a goal for something you already make says who makes it.
     - Ask what limits a line (red science, a mine, a row of furnaces) and what would lift it.
     - Drive or fight with several spidertrons at once.
+    - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
+    - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: on foot it counts shields properly, so it no longer backs away from groups it can get through.
+    - Fix: it brings enough turrets and magazines for a siege's front line.
+    - Fix: after a clear, a spidertron it left no longer keeps walking with nobody in it.
     - Fix: an order with a number out of range or an unexpected extra is now held to what the tool takes, and the AI is told what was changed.
     - "Deconstruct there" with no new ping no longer clears around the engineer: it says where your earlier ping was. A blueprint goes to your earlier ping.
     - Fix: positions the engineer tells you are the real ones, written one way.
