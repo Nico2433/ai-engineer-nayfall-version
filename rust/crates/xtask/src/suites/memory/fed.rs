@@ -1,5 +1,5 @@
 //! A "keep it fed" order with keep-busy off and no goal: its trips are the engineer's own, so none wakes the model, and one that can't
-//! be done is left a while.
+//! be done, or can't even start, is left a while.
 use super::{Game, Server, json_of, lua, memory, until};
 use crate::R;
 use crate::{check, check_eq};
@@ -44,6 +44,45 @@ pub(super) async fn alone(server: &Server, app: &Game) -> R<()> {
     );
     memory(app, json!({"action": "forget", "id": id})).await?;
 
+    // (No trip refuses to start by itself: `steps` never does. Here it is made to, as an error in it would.)
+    let case = "memory/keep-refused";
+    lua(server, concat!(
+        "local K = mod('jobs').kinds.steps K.kept_start, storage.t_starts, storage.t_from = K.start, 0, game.tick ",
+        "K.start = function() storage.t_starts = storage.t_starts + 1 mod('util').fail('no way to start') end ",
+        "s.find_entity('lab', {30.5, -30.5}).clear_items_inside() rcon.print('ok')",
+    ))
+    .await?;
+    let id = order(app, 30, -30).await?;
+    let past = json_of(server, "{tick = game.tick}").await?["tick"]
+        .as_i64()
+        .unwrap_or(0)
+        + 7200;
+    until(
+        server,
+        "two minutes of refused starts",
+        &format!("game.tick >= {past}"),
+    )
+    .await?;
+    let state = json_of(
+        server,
+        &format!("{{starts = storage.t_starts, told = {TOLD}, job = rec.job ~= nil}}"),
+    )
+    .await?;
+    check_eq!(
+        case,
+        state,
+        json!({"starts": 3, "told": 0, "job": false}),
+        "three tries, then left a while, nobody woken"
+    );
+    lua(server, "local K = mod('jobs').kinds.steps K.start, K.kept_start = K.kept_start, nil rec.auto.aside, rec.auto.tries = nil, nil rcon.print('ok')").await?;
+    until(
+        server,
+        "the lab to be fed once it starts again",
+        "s.find_entity('lab', {30.5, -30.5}).get_item_count('automation-science-pack') >= 5 and not rec.job",
+    )
+    .await?;
+    memory(app, json!({"action": "forget", "id": id})).await?;
+
     let case = "memory/keep-fails";
     lua(server, "rec.entity.insert{name = 'automation-science-pack', count = 60} storage.t_from = game.tick rcon.print('ok')").await?;
     let id = order(app, -50, -50).await?;
@@ -74,7 +113,7 @@ pub(super) async fn alone(server: &Server, app: &Game) -> R<()> {
     lua(server, concat!(
         "for _, l in ipairs(s.find_entities_filtered{type = 'lab'}) do l.destroy() end rec.entity.force.cancel_current_research() ",
         "local land = {} for x = -79, -21 do for y = -79, -21 do land[#land + 1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(land) ",
-        "rec.entity.teleport({0, 0}) storage.t_from = nil rcon.print('ok')",
+        "rec.entity.teleport({0, 0}) storage.t_from, storage.t_starts = nil, nil rcon.print('ok')",
     ))
     .await?;
     Ok(())
