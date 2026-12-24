@@ -171,6 +171,27 @@ fn ask_humor(host: &mut dyn Host, previous: Option<i64>) -> i64 {
     }
 }
 
+/// The settings a setup starts from, the console's and the window's: the previous ones whole (unknown fields too), with what
+/// every settings file needs filled in, the models set up before kept as profiles to switch back to (each with its own
+/// endpoint's key binding) and no model chosen yet. A setup then changes only what was asked.
+pub fn settings_from(previous: Option<&Config>) -> Config {
+    let mut config = previous.cloned().unwrap_or_default();
+    let mut kept = config.clone();
+    detach(&mut kept);
+    config.profiles = kept.profiles;
+    config.active_profile = None;
+    if config.effort.is_empty() {
+        config.effort = "medium".into();
+    }
+    if config.model.is_empty() {
+        config.model = DEFAULT_MODEL.into();
+    }
+    if config.app_id.is_empty() {
+        config.app_id = uuid::Uuid::new_v4().to_string();
+    }
+    config
+}
+
 /// Asks every setting, run at each start: the first time with explanations, after that with the last answers as
 /// defaults, so Enter through them keeps everything. Saves with the same write transactions as `save_config`.
 pub fn run_setup(
@@ -207,36 +228,20 @@ pub fn run_setup(
         }
     }
     let mut changes: Changes = HashMap::new();
-    // The models set up before stay profiles to switch back to, each keeping its own endpoint's key binding.
-    let mut kept = previous.clone();
-    if let Some(k) = kept.as_mut() {
-        detach(k);
-    }
     // (In the order they're asked: the key first, then the model, its cheats and effort.)
-    let api_key = if claude {
-        ask_api_key(host, &env, previous.as_ref(), &mut changes)
-    } else {
-        previous
-            .as_ref()
-            .map(|p| p.api_key.clone())
-            .unwrap_or_default()
-    };
-    let claude_model = if claude {
-        ask_model(
+    let mut config = settings_from(previous.as_ref());
+    config.provider = provider.clone();
+    if claude {
+        config.api_key = ask_api_key(host, &env, previous.as_ref(), &mut changes);
+        config.model = ask_model(
             host,
             previous
                 .as_ref()
                 .map(|p| p.model.as_str())
                 .filter(|m| !m.is_empty()),
-        )
-    } else {
-        previous
-            .as_ref()
-            .map(|p| p.model.clone())
-            .filter(|m| !m.is_empty())
-            .unwrap_or(DEFAULT_MODEL.into())
-    };
-    let claude_key = format!("claude-{claude_model}");
+        );
+    }
+    let claude_key = format!("claude-{}", config.model);
     let mut profile_cheats = previous
         .as_ref()
         .and_then(|p| p.profile_cheats.clone())
@@ -250,54 +255,22 @@ pub fn run_setup(
         let answer = ask_cheats(host, current.is_none(), current, &[]);
         profile_cheats.insert(claude_key, answer);
     }
-    let local = if provider.as_deref() == Some("local") && cli_kind.is_none() {
-        Some(ask_local(host, &env, previous.as_ref(), &mut changes))
-    } else {
-        previous.as_ref().and_then(|p| p.local.clone())
-    };
-    let openai = if provider.as_deref() == Some("openai") && cli_kind.is_none() {
-        Some(ask_openai(host, &env, previous.as_ref(), &mut changes))
-    } else {
-        previous.as_ref().and_then(|p| p.openai.clone())
-    };
-    let effort = if claude {
-        ask_effort(host, previous.as_ref().map(|p| p.effort.as_str()))
-    } else {
-        previous
-            .as_ref()
-            .map(|p| p.effort.clone())
-            .filter(|e| !e.is_empty())
-            .unwrap_or("medium".into())
-    };
-    let humor = ask_humor(host, previous.as_ref().and_then(|p| p.humor));
-    let rcon = ask_rcon(host, &env, previous.as_ref(), &mut changes);
-    let mut config = Config {
-        provider,
-        local,
-        openai,
-        api_key,
-        model: claude_model,
-        effort,
-        humor: Some(humor),
-        rcon: Some(rcon),
-        app_id: previous
-            .as_ref()
-            .map(|p| p.app_id.clone())
-            .filter(|a| !a.is_empty())
-            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
-        credentials: previous.as_ref().and_then(|p| p.credentials.clone()),
-        profiles: kept.as_ref().and_then(|k| k.profiles.clone()),
-        cli_profiles: match &cli {
-            Some(c) => Some(c.profiles.clone()),
-            None => previous.as_ref().and_then(|p| p.cli_profiles.clone()),
-        },
-        profile_cheats: (!profile_cheats.is_empty()).then_some(profile_cheats),
-        active_profile: cli.as_ref().map(|c| c.active.name.clone()),
-        extra: previous
-            .as_ref()
-            .map(|p| p.extra.clone())
-            .unwrap_or_default(),
-    };
+    if provider.as_deref() == Some("local") && cli_kind.is_none() {
+        config.local = Some(ask_local(host, &env, previous.as_ref(), &mut changes));
+    }
+    if provider.as_deref() == Some("openai") && cli_kind.is_none() {
+        config.openai = Some(ask_openai(host, &env, previous.as_ref(), &mut changes));
+    }
+    if claude {
+        config.effort = ask_effort(host, previous.as_ref().map(|p| p.effort.as_str()));
+    }
+    config.humor = Some(ask_humor(host, previous.as_ref().and_then(|p| p.humor)));
+    config.rcon = Some(ask_rcon(host, &env, previous.as_ref(), &mut changes));
+    if let Some(c) = &cli {
+        config.cli_profiles = Some(c.profiles.clone());
+        config.active_profile = Some(c.active.name.clone());
+    }
+    config.profile_cheats = (!profile_cheats.is_empty()).then_some(profile_cheats);
     if config.cli_profiles.as_ref().is_some_and(Vec::is_empty) {
         config.cli_profiles = None;
     }
