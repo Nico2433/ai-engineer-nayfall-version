@@ -2,15 +2,27 @@ use super::*;
 
 #[test]
 fn ports_skip_a_pair_something_holds() {
-    let first = free_ports(36100).unwrap();
-    // Holding the RCON port of the first pair moves the next start to the pair after it.
-    let held = std::net::TcpListener::bind(("127.0.0.1", first)).unwrap();
-    let second = free_ports(first).unwrap();
-    assert_eq!(second, first + 2);
+    // Other programs hold pairs too (a second `check` among them), so only what this test holds is asserted.
+    let (first, _held) = loop {
+        let first = free_ports(36300).unwrap();
+        if let Ok(held) = std::net::TcpListener::bind(("127.0.0.1", first)) {
+            break (first, held);
+        }
+    };
+    // Holding the RCON port of a pair moves the next start past it.
+    let (second, _udp) = loop {
+        let second = free_ports(first).unwrap();
+        assert!(second > first && (second - first).is_multiple_of(2));
+        if let Ok(udp) = std::net::UdpSocket::bind(("127.0.0.1", second - 1)) {
+            break (second, udp);
+        }
+    };
     // The game's UDP port counts too.
-    let udp = std::net::UdpSocket::bind(("127.0.0.1", second - 1)).unwrap();
-    assert_eq!(free_ports(first).unwrap(), first + 4);
-    drop((held, udp));
+    let third = free_ports(first).unwrap();
+    assert!(
+        third != first && third != second,
+        "{first} {second} {third}"
+    );
 }
 
 #[test]
