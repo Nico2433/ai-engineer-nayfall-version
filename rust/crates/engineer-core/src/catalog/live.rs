@@ -29,6 +29,25 @@ pub struct Profiles {
 /// The most profiles remembered.
 pub(super) const SHOWN_MAX: usize = 600;
 
+/// What a backend is made from besides the settings, and what takes time.
+struct LookedUp {
+    key: Option<String>,
+    cli: Option<FoundCli>,
+}
+
+fn look_up(p: &Profile, config: &Config, options: &ConfigOptions) -> Result<LookedUp, String> {
+    let key = profile_key(config, p, options).map_err(|e| match e {
+        // Nothing is asked in game or here: a key that's missing is set in setup.
+        ConfigError::Credential { message, .. } => format!(
+            "{} needs its key, and it isn't available. Set its key with --setup. ({message})",
+            p.label()
+        ),
+        other => other.to_string(),
+    })?;
+    let cli = find_cli(p, options.cli_path.as_deref())?;
+    Ok(LookedUp { key, cli })
+}
+
 impl Profiles {
     pub fn new(config: Config, options: ConfigOptions) -> Rc<Profiles> {
         Profiles::made(config, options, None)
@@ -257,6 +276,9 @@ impl Profiles {
             .map(|p| p.name().to_string());
         self.unreported.borrow_mut().extend(changed);
         *config = next;
+        if let Some(found) = &self.found {
+            found.follow(&config);
+        }
         self.changed_active.set(true);
     }
 
@@ -281,6 +303,23 @@ impl Profiles {
 
     /// Reads the profile's key and builds its backend. An error is a message for the owner.
     pub fn prepare_sync(&self, name: &str) -> Result<Ready, String> {
+        let (p, config) = self.wanted(name)?;
+        let looked = look_up(&p, &config, &self.options)?;
+        self.built(p, &config, looked)
+    }
+
+    /// `prepare_sync` where other work goes on meanwhile: the credential store and the coding CLI are asked on another thread.
+    pub async fn prepare(&self, name: &str) -> Result<Ready, String> {
+        let (p, config) = self.wanted(name)?;
+        let (its, options) = ((p.clone(), config.clone()), self.options.clone());
+        let looked = tokio::task::spawn_blocking(move || look_up(&its.0, &its.1, &options))
+            .await
+            .map_err(|e| e.to_string())??;
+        self.built(p, &config, looked)
+    }
+
+    /// The profile called `name` and the settings it is made from.
+    fn wanted(&self, name: &str) -> Result<(Profile, Config), String> {
         self.merge_saved();
         let p = self.find_shown(name).ok_or_else(|| {
             format!(
@@ -294,25 +333,14 @@ impl Profiles {
         })?;
         // A new switch supersedes any earlier one that was prepared and never committed (it failed, was cancelled, or lost its round).
         self.pinned.borrow_mut().clear();
-        let key = profile_key(&self.config.borrow(), &p, &self.options).map_err(|e| match e {
-            // Nothing is asked in game or here: a key that's missing is set in setup.
-            ConfigError::Credential { message, .. } => format!(
-                "{} needs its key, and it isn't available. Set its key with --setup. ({message})",
-                p.label()
-            ),
-            other => other.to_string(),
-        })?;
-        let backend = create_backend_in(
-            &p,
-            key.as_deref(),
-            &self.config.borrow(),
-            self.options.cli_path.as_deref(),
-        )?;
+        Ok((p, self.config.borrow().clone()))
+    }
+
+    fn built(&self, p: Profile, config: &Config, looked: LookedUp) -> Result<Ready, String> {
+        let backend = build_backend(&p, looked.key.as_deref(), config, looked.cli)?;
         // Pinned only now that the backend exists: the commit of this backend is of exactly this profile. Nothing is pinned by a
         // failed prepare, and the pin is released by the commit (or by the next switch's prepare).
-        self.pinned
-            .borrow_mut()
-            .insert(p.name().to_string(), p.clone());
+        self.pinned.borrow_mut().insert(p.name().to_string(), p);
         Ok(backend)
     }
 
@@ -348,6 +376,9 @@ impl Profiles {
             },
         )
         .map_err(|e| e.to_string())?;
+        if let Some(found) = &self.found {
+            found.follow(&next);
+        }
         *self.config.borrow_mut() = next;
         Ok(())
     }
@@ -365,7 +396,7 @@ pub struct ProfileSwitch {
 #[async_trait(?Send)]
 impl ProfileSwitcher for ProfileSwitch {
     async fn prepare(&self, name: &str) -> Result<Ready, String> {
-        self.profiles.prepare_sync(name)
+        self.profiles.prepare(name).await
     }
     async fn commit(&self, backend: &Ready) -> Result<(), String> {
         self.profiles.commit_sync(backend)

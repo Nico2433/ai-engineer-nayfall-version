@@ -646,7 +646,10 @@ pub fn wizard_finish(
                 {
                     let listed = engineer_core::cli::resolve::resolve_cli(
                         *kind,
-                        &engineer_core::cli::resolve::ResolveOptions::default(),
+                        &engineer_core::cli::resolve::ResolveOptions {
+                            path: opts.cli_path.clone(),
+                            ..Default::default()
+                        },
                     )
                     .map(|f| {
                         engineer_core::cli::resolve::opencode_listed(std::path::Path::new(&f.path))

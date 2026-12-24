@@ -9,7 +9,7 @@ use engineer_core::config::{
     Binding, Config, ConfigError, ConfigOptions, RconSettings, config_path_text, resolve_credential,
 };
 use engineer_core::credentials::Slot;
-use engineer_core::detect::{DetectionSource, ModelCatalog};
+use engineer_core::detect::DetectionSource;
 use engineer_core::game::{Bridge, RconGame, is_not_paired, new_pairing_code, protocol_mismatch};
 use engineer_core::inference::{DEFAULT_SLOTS, QueueSet};
 use engineer_core::rcon::{Rcon, RconOptions, stale_listener, waiting_line};
@@ -71,13 +71,7 @@ impl Shell {
     /// detection runs in the background (so this must be called where `spawn_local` works), the first answer a moment
     /// after the start, and the game's list follows it.
     pub fn new(config: Config, options: ConfigOptions, backend: Backend) -> Rc<Shell> {
-        let deps = crate::opencode::real_deps(options.clone());
-        let catalog = ModelCatalog::with_clock(config.clone(), Rc::new(deps));
-        let root = crate::opencode::root_of(&options);
-        catalog.set_trigger(Box::new(move || {
-            crate::opencode::signin_stamp(root.as_deref())
-        }));
-        let found: Rc<dyn DetectionSource> = Rc::new(catalog);
+        let found = Rc::new(crate::opencode::detection(config.clone(), &options));
         Shell::with_detection(config, options, backend, found)
     }
 

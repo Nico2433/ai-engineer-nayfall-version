@@ -58,6 +58,8 @@ Version: 0.2.81
     - Fix: when the app fails inside, its window says so instead of going on showing "Running".
     - Fix: humor, effort and the game's address saved in the app reach the running engineers: humor and effort from their next turn, the address by connecting there. They needed Stop and Start before.
     - Fix: the Effort setting also applies to Claude Code and Codex. OpenCode keeps the one of its own profile.
+    - Fix: a server or key saved while the app runs adds its models to the game's list at once.
+    - Fix: finding Claude Code, Codex or OpenCode, or a slow keyring, no longer stops everything else the app does.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

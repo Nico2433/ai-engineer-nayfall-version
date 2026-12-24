@@ -221,6 +221,8 @@ struct ModelState {
     seen: Vec<Value>,
     answers: std::collections::VecDeque<Value>,
     always: Option<Value>,
+    /// The models it lists besides its own.
+    listed: Vec<String>,
 }
 
 impl FakeModel {
@@ -260,7 +262,11 @@ impl FakeModel {
             buf.extend_from_slice(&chunk[..n]);
         }
         let answer = if buf.starts_with(b"GET ") {
-            json!({"data": [{"id": "fake-model"}]})
+            let listed = &self.shared.0.lock().unwrap().listed;
+            let ids = ["fake-model"]
+                .into_iter()
+                .chain(listed.iter().map(String::as_str));
+            json!({"data": ids.map(|id| json!({"id": id})).collect::<Vec<_>>()})
         } else {
             let (state, given) = &*self.shared;
             let mut st = state.lock().unwrap();
@@ -296,6 +302,11 @@ impl FakeModel {
     fn give(&self, f: impl FnOnce(&mut ModelState)) {
         f(&mut self.shared.0.lock().unwrap());
         self.shared.1.notify_all();
+    }
+
+    /// Lists this model too.
+    pub fn lists(&self, id: &str) {
+        self.give(|st| st.listed.push(id.into()));
     }
 
     /// Answers the request that waits (or the next one) with a call of `tool`.

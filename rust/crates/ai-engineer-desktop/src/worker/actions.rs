@@ -30,7 +30,7 @@ impl Worker {
                 }
             }
             Action::ChooseModel(name) => {
-                let found = (*self.catalog.borrow().snapshot()).clone();
+                let found = (*self.catalog.snapshot()).clone();
                 let chosen = name.clone();
                 let saved = self
                     .save(move |opts| commands::choose_model(opts, Rc::new(found), &chosen))

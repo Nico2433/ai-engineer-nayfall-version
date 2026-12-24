@@ -320,3 +320,44 @@ fn a_servers_key_stays_in_memory_with_its_address_and_goes_when_the_address_chan
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Finding a coding CLI runs it, and that may take its time: what else the app does goes on.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_slow_coding_cli_holds_nothing_else_up_while_its_backend_is_made() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+    let dir = std::env::temp_dir().join(format!("aie-slow-cli-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let codex = dir.join("codex");
+    std::fs::write(
+        &codex,
+        "#!/bin/sh\n/bin/sleep 1\necho \"codex-cli 0.172.0\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let config: Config = serde_json::from_value(serde_json::json!({
+        "appId": "a", "activeProfile": "codex", "cliProfiles": [{"name": "codex", "backend": "codex"}],
+    }))
+    .unwrap();
+    let options = ConfigOptions {
+        data_dir: Some(dir.clone()),
+        cli_path: Some(dir.to_string_lossy().into_owned()),
+        ..Default::default()
+    };
+    let switch = ProfileSwitch {
+        profiles: Profiles::new(config, options),
+        settings_path: String::new(),
+        after: Box::new(|_, _| {}),
+        seen: Default::default(),
+    };
+    let asked = Instant::now();
+    let meanwhile = async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        asked.elapsed()
+    };
+    let (made, meanwhile) = tokio::join!(switch.prepare("codex"), meanwhile);
+    assert_eq!(made.unwrap().name, "codex");
+    assert!(meanwhile < Duration::from_millis(700), "{meanwhile:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

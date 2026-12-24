@@ -12,7 +12,7 @@ use engineer_core::applog;
 use engineer_core::catalog::Profiles;
 use engineer_core::config::*;
 use engineer_core::credentials::Slot;
-use engineer_core::detect::{DetectionSource, ModelCatalog};
+use engineer_core::detect::{Detection, DetectionSource, ModelCatalog};
 use engineer_core::modinstall;
 use engineer_core::profiles::active_name;
 use engineer_core::settings::*;
@@ -73,9 +73,9 @@ pub struct Worker {
     opts: ConfigOptions,
     tx: Sender<Update>,
     ctx: egui::Context,
-    catalog: RefCell<Rc<ModelCatalog>>,
-    /// The settings `catalog` was made for.
-    catalog_config: RefCell<Config>,
+    catalog: Rc<ModelCatalog>,
+    /// What of it the window shows.
+    shown: RefCell<Rc<Detection>>,
     /// The run and its task. Start and Stop hold it while they work, so they take turns.
     run: tokio::sync::Mutex<Option<Running>>,
     /// How many times Stop was pressed: a Start still preparing when it was gives up.
@@ -168,43 +168,19 @@ fn plain_config(opts: &ConfigOptions) -> Config {
         .unwrap_or_default()
 }
 
-fn make_catalog(config: Config, opts: &ConfigOptions) -> Rc<ModelCatalog> {
-    // (OpenCode's models are asked in its app-owned home: a provider signed in to there adds its models.)
-    let deps = ai_engineer::opencode::real_deps(opts.clone());
-    let catalog = ModelCatalog::with_clock(config, Rc::new(deps));
-    // A sign-in made by another program of the app (the console, the game's session) makes the next look due, as in the game's list.
-    let root = ai_engineer::opencode::root_of(opts);
-    catalog.set_trigger(Box::new(move || {
-        ai_engineer::opencode::signin_stamp(root.as_deref())
-    }));
-    catalog
-}
-
-/// The catalog for these settings: the one already made when they haven't changed (what it found, and what it keeps through a
-/// look that failed, stays), else a new one.
-fn reused_or_made(
-    current: Option<&(Config, Rc<ModelCatalog>)>,
-    config: &Config,
-    make: impl FnOnce(Config) -> Rc<ModelCatalog>,
-) -> (Config, Rc<ModelCatalog>) {
-    match current {
-        Some((c, catalog)) if c == config => (c.clone(), catalog.clone()),
-        _ => (config.clone(), make(config.clone())),
-    }
-}
-
 async fn run(
     ctx: egui::Context,
     opts: ConfigOptions,
     mut actions: UnboundedReceiver<Action>,
     tx: Sender<Update>,
 ) {
+    let catalog = ai_engineer::opencode::detection(plain_config(&opts), &opts);
     let w = Rc::new(Worker {
         opts: opts.clone(),
         tx: tx.clone(),
         ctx: ctx.clone(),
-        catalog_config: RefCell::new(plain_config(&opts)),
-        catalog: RefCell::new(make_catalog(plain_config(&opts), &opts)),
+        shown: RefCell::new(catalog.snapshot()),
+        catalog,
         run: Default::default(),
         stops: Cell::new(0),
         saving: Default::default(),
@@ -244,8 +220,11 @@ async fn run(
             _ = tick.tick() => {
                 w.push_logs();
                 // The next look is due (its time, or a sign-in made elsewhere): the window's pickers follow it.
-                if w.catalog.borrow().stale() {
+                if w.catalog.stale() {
                     w.refresh_models();
+                } else {
+                    let me = w.clone();
+                    tokio::task::spawn_local(async move { me.show_found().await });
                 }
             }
             _ = auto.tick() => {
@@ -331,7 +310,7 @@ impl Worker {
     }
 
     fn push_overview(&self) {
-        let found = self.catalog.borrow().snapshot();
+        let found = self.catalog.snapshot();
         match commands::overview(&self.opts, &found) {
             Ok(o) => self.send(Update::Overview(Box::new(o))),
             Err(e) => self.send(Update::Error(format!("The settings couldn't be read: {e}"))),
@@ -360,27 +339,24 @@ impl Worker {
 
     /// Looks at the machine again in the background; the overview follows when it ends.
     fn refresh_models(self: &Rc<Self>) {
+        self.catalog.follow(&plain_config(&self.opts));
         let me = self.clone();
-        // (The same catalog while the settings are the same: a look that fails then leaves what the last one found.)
-        {
-            let current = (
-                me.catalog_config.borrow().clone(),
-                me.catalog.borrow().clone(),
-            );
-            let (config, catalog) = reused_or_made(Some(&current), &plain_config(&me.opts), |c| {
-                make_catalog(c, &me.opts)
-            });
-            *me.catalog_config.borrow_mut() = config;
-            *me.catalog.borrow_mut() = catalog;
-        }
         tokio::task::spawn_local(async move {
-            let catalog = me.catalog.borrow().clone();
-            catalog.refresh().await;
-            me.push_overview();
-            if let Ok(info) = me.off_thread(|o| Ok(read_opencode(o))).await {
-                me.send(Update::OpenCode(info));
-            }
+            me.catalog.refresh().await;
+            me.show_found().await;
         });
+    }
+
+    /// Shows what the last look at the machine found, once (the window's or the running session's look: they share it).
+    async fn show_found(&self) {
+        let found = self.catalog.snapshot();
+        if Rc::ptr_eq(&found, &self.shown.replace(found.clone())) {
+            return;
+        }
+        self.push_overview();
+        if let Ok(info) = self.off_thread(|o| Ok(read_opencode(o))).await {
+            self.send(Update::OpenCode(info));
+        }
     }
 
     /// The mod in the mods folder, for Settings and the Status warning.
@@ -433,7 +409,8 @@ impl Worker {
             }
             Err(e) => return self.send(Update::Error(e)),
         };
-        let backend = match Profiles::new(config.clone(), self.opts.clone()).current() {
+        let profiles = Profiles::new(config.clone(), self.opts.clone());
+        let backend = match profiles.prepare(&profiles.active()).await {
             Ok(b) => b,
             Err(e) => return self.send(Update::Error(e)),
         };
@@ -445,7 +422,12 @@ impl Worker {
             engineer_core::VERSION,
             backend.label
         ));
-        let shell = Shell::new(config, self.opts.clone(), backend);
+        let shell = Shell::with_detection(
+            config,
+            self.opts.clone(),
+            backend,
+            Rc::new(self.catalog.clone()),
+        );
         let (line_tx, line_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
         *self.commands.borrow_mut() = Some(line_tx);
         let (me, session) = (self.clone(), shell.clone());

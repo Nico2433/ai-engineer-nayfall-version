@@ -104,7 +104,11 @@ impl Supervisor {
             self.pending_pairing.set(None);
             *self.pending_session.borrow_mut() = None;
         };
-        let backend = match self.switcher.prepare(&name).await {
+        let made = self.switcher.prepare(&name).await;
+        if self.pending_model.borrow().as_ref() != Some(&name) {
+            return; // (another was asked for meanwhile: it is made in the next round)
+        }
+        let backend = match made {
             Ok(b) => b,
             Err(e) => {
                 clear();
@@ -197,7 +201,11 @@ impl Supervisor {
                 }
                 continue;
             }
-            let staged = match self.switcher.prepare(&sw.name).await {
+            let made = self.switcher.prepare(&sw.name).await;
+            if h.switch.borrow().as_ref() != Some(&sw) {
+                continue; // (asked for another meanwhile: made in the next round)
+            }
+            let staged = match made {
                 Ok(backend) => h
                     .runner
                     .begin_switch(&backend)

@@ -121,3 +121,38 @@ async fn save_and_start_while_it_waits_for_a_game_plays_with_what_was_saved() {
     assert!(request.contains(&escaped(&personality(Some(3)))));
     assert!(request.contains(r#""model":"third""#), "{request}");
 }
+
+#[tokio::test]
+async fn a_server_saved_while_it_plays_adds_its_models_to_the_games_list_and_the_windows() {
+    let rig = rig();
+    rig.model.always_says("All quiet.");
+    rig.act(Action::Start);
+    let listed = |g: &State, id: &str| {
+        let last = g.asked("models").last().cloned();
+        last.is_some_and(|m| m["catalog"].to_string().contains(id))
+    };
+    rig.game
+        .until("the first look is told", |g| listed(g, "fake-model"))
+        .await;
+    let other = FakeModel::start();
+    other.always_says("All quiet.");
+    other.lists("only-there");
+    rig.act(Action::SaveServer(ServerInput {
+        backend: Backend::Local,
+        local_api: Some(LocalApi::Messages),
+        url: other.url.clone(),
+        model: "fake-model".into(),
+        context: 65536,
+        think: false,
+        key: None,
+        effort: None,
+    }));
+    rig.game
+        .until("the new server's models", |g| listed(g, "only-there"))
+        .await;
+    rig.told(
+        "the window's list",
+        |u| matches!(u, Update::Overview(o) if format!("{:?}", o.providers).contains("only-there")),
+    )
+    .await;
+}
