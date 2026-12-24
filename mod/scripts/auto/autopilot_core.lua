@@ -12,6 +12,8 @@ local NORTH, EAST, SOUTH, WEST = 0, 1, 2, 3 -- tool direction arguments
 
 -- The AI counts as busy for this long after the app last said it was in a turn (it polls twice a second).
 P.AI_QUIET_TICKS = 3 * 60
+-- How long something waited on may give nothing to do, or get nowhere, before the rest goes on without it.
+P.STALL_TICKS = 18000
 -- A goal that failed this many times is skipped until keep-busy is turned on again.
 local MAX_FAILS = 3
 P.MAX_FAILS = MAX_FAILS -- (for test:lines-race)

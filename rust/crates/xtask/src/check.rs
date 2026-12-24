@@ -37,6 +37,7 @@ const CORE_MODULES: &[&str] = &["util", "mod-gui", "silo-script"];
 /// Rust files that may say how modules are found: the finder itself, the snapshot that lists them, and this check.
 const FINDER_FILES: &[&str] = &[
     "xtask/src/server.rs",
+    "xtask/src/server/mods.rs",
     "xtask/src/modapi.rs",
     "xtask/src/check.rs",
 ];
@@ -235,6 +236,66 @@ fn crafting_outside_owner(shown: &str, line: &str) -> bool {
         || crate::js_regex!(r"\brec\.crafting(_quiet)?(\s*,\s*[\w.]+)*\s*=([^=]|$)").is_match(code)
 }
 
+/// Whether a Lua line works out for itself whether a pole supplies something (`knowledge/poles.lua` supplies / supplier).
+fn supply_outside_owner(shown: &str, line: &str) -> bool {
+    // (The last two are other lanes' files: listed in docs/plans/one-owner.md until they call the owner.)
+    if [
+        "mod/scripts/knowledge/poles.lua",
+        "mod/scripts/combat/arms.lua",
+        "mod/scripts/production/block_poles.lua",
+    ]
+    .contains(&shown)
+    {
+        return false;
+    }
+    let code = line.split("--").next().unwrap_or("");
+    crate::js_regex!(r"get_supply_area_distance\([^)]*\)\s*\+|overlaps\(.*box_(at|around)\([^()]*,\s*(reach|supply)\)|math\.abs\(.*<=?\s*\(?[\w.]*supply")
+        .is_match(code)
+}
+
+/// Whether a Lua line writes its own list of what makes electricity (`knowledge/poles.lua` SOURCES).
+fn sources_outside_owner(shown: &str, line: &str) -> bool {
+    // (block_build is another lane's file: listed in docs/plans/one-owner.md.)
+    if [
+        "mod/scripts/knowledge/poles.lua",
+        "mod/scripts/production/block_build.lua",
+    ]
+    .contains(&shown)
+    {
+        return false;
+    }
+    let code = line.split("--").next().unwrap_or("");
+    crate::js_regex!(r#""(generator|solar-panel|burner-generator|electric-energy-interface)",\s*"(solar-panel|burner-generator|electric-energy-interface)""#)
+        .is_match(code)
+}
+
+/// Whether a Lua line puts together its own claims on the ground from the goals' areas (`production/claims.lua` keep_out).
+fn claims_outside_owner(shown: &str, line: &str) -> bool {
+    // (autopilot_claims' list is block_site's, another lane's file.)
+    if [
+        "mod/scripts/production/claims.lua",
+        "mod/scripts/production/goals_index.lua",
+        "mod/scripts/auto/autopilot_claims.lua",
+    ]
+    .contains(&shown)
+    {
+        return false;
+    }
+    let code = line.split("--").next().unwrap_or("");
+    // (With cancelled ones, `true`, is another question: whose buildings stand there.)
+    (code.contains("areas_on(") || code.contains("areas_near(")) && !code.contains(", true)")
+}
+
+/// Whether a Lua line looks for a shore for an offshore pump by itself (`fluid_line.pump_step`).
+fn shore_outside_owner(shown: &str, line: &str) -> bool {
+    !shown.starts_with("mod/scripts/production/fluid_line")
+        && line
+            .split("--")
+            .next()
+            .unwrap_or("")
+            .contains(".fluid_source_offset")
+}
+
 /// The `local function`s whose name stands nowhere else in the file: (line, name). A mention in a comment or a string counts
 /// as a use, so nothing live is ever named.
 fn unused_local_functions(text: &str) -> Vec<(usize, String)> {
@@ -430,6 +491,30 @@ pub fn mod_rules() -> R<()> {
         let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
         let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
         for (i, line) in text.lines().enumerate() {
+            if shore_outside_owner(&shown, line) {
+                bad.push(format!(
+                    "{shown}:{}: where an offshore pump goes is fluid_line.pump_step's",
+                    i + 1
+                ));
+            }
+            if claims_outside_owner(&shown, line) {
+                bad.push(format!(
+                    "{shown}:{}: whose ground is taken is production/claims.lua's (keep_out)",
+                    i + 1
+                ));
+            }
+            if sources_outside_owner(&shown, line) {
+                bad.push(format!(
+                    "{shown}:{}: what makes electricity is one list, knowledge/poles.lua SOURCES",
+                    i + 1
+                ));
+            }
+            if supply_outside_owner(&shown, line) {
+                bad.push(format!(
+                    "{shown}:{}: whether a pole supplies something is knowledge/poles.lua's (supplies / supplier)",
+                    i + 1
+                ));
+            }
             if crafting_outside_owner(&shown, line) {
                 bad.push(format!(
                     "{shown}:{}: the hand-crafting queue belongs to job/crafts.lua (order / busy / pending), its rules to core/handcraft.lua",
@@ -517,6 +602,8 @@ pub fn mod_rules() -> R<()> {
 pub fn all() -> R<()> {
     version()?;
     mod_rules()?;
+    crate::size::check()?;
+    crate::copies::check()?;
     crate::docs::check()?;
     run_step(
         "cargo fmt --all -- --check",

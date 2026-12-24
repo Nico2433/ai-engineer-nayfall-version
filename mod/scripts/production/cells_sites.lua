@@ -5,9 +5,8 @@ local poles = require("scripts.knowledge.poles")
 local handcraft = require("scripts.core.handcraft")
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
-local power = require("scripts.knowledge.power")
 local bus = require("scripts.production.bus")
-local site = require("scripts.production.site")
+local claims = require("scripts.production.claims")
 
 local P = {}
 
@@ -15,64 +14,18 @@ function P.init(M, shared)
   local CELL_STEP = shared.CELL_STEP
   local LONG = shared.LONG
   local POLE = shared.POLE
-  local TOWER_REACH = shared.TOWER_REACH
   local box = shared.box
   local clear = shared.clear
   local column = shared.column
   local network_poles = shared.network_poles
-  local pole_before = shared.pole_before
   local off = shared.off
   local overlaps = shared.overlaps
   local settle = shared.settle
   local toward = shared.toward
   local wire_reach = shared.wire_reach
 
-  -- What the other engineers on `rec`'s surface have reserved but not built: their power plant's room and what keep-busy
-  -- planned (`planned(state, without_bus)`: autopilot's planned_areas: science unit, ore plan, bus), in engineer id order.
-  -- Planning, publishing and parking storage of every engineer keep out of all of it.
-  -- A claim belongs to the surface it was made on and stays while the plan does: a dead engineer's plan (no body: the surface
-  -- it died on) still reserves, and `without_bus` (this engineer's own column going on its own bus) never takes away another
-  -- engineer's bus.
-  function M.sibling_areas(rec, without_bus, planned)
-    local out, name = {}, rec.entity.surface.name
-    for _, id in ipairs(util.engineer_order()) do
-      local other = storage.engineers[id]
-      local os = other ~= rec and other.auto
-      -- (Each plan carries the surface it was made on; one from an older save has the body's, or the one it died on.)
-      local where = other.entity and other.entity.valid and other.entity.surface.name or other.died_on
-      if os then
-        local plant = os.plant
-        if plant and plant.room and (plant.surface or where) == name then out[#out + 1] = power.growth_area(plant) end
-        for _, box in ipairs(planned and planned(os, false, name, where) or {}) do out[#out + 1] = box end
-      end
-    end
-    return out
-  end
-
-  local function keep_out(rec, s, h, without_bus, near)
-    local out = {}
-    if s.plant and s.plant.room then out[#out + 1] = power.growth_area(s.plant) end
-    -- (Goals' columns and lines, and farms' planting areas.)
-    -- (Every owner's, on this surface: their goals' buildings are in the way whoever asked for them. With `near` (a box): only
-    -- those that reach it, from the chunk index.)
-    for _, box in ipairs(near and goals.areas_near(rec.entity.surface.name, near) or goals.areas_on(rec.entity.surface.name)) do out[#out + 1] = box end
-    -- (Keep-busy's planned science units and smelting area.)
-    for _, box in ipairs(h and h.planned_areas and h.planned_areas(s, without_bus) or {}) do out[#out + 1] = box end
-    -- (And every other engineer's on this surface: their power plant's room and planned areas are in the way as much as ours.)
-    for _, box in ipairs(M.sibling_areas(rec, without_bus, h and h.planned_areas)) do out[#out + 1] = box end
-    -- (Agricultural towers' planting areas, any force's: a building there stops the tower planting.)
-    local e = rec.entity
-    if near then
-      -- (Towers round the area only: a tower's planting area reaches a few tiles past it.)
-      local cx, cy = (near.left_top.x + near.right_bottom.x) / 2, (near.left_top.y + near.right_bottom.y) / 2
-      local reach = math.max(near.right_bottom.x - near.left_top.x, near.right_bottom.y - near.left_top.y) / 2 * 1.5 + 24
-      for _, box in ipairs(site.tower_areas(e.surface, {x = cx, y = cy}, reach)) do out[#out + 1] = box end
-    else
-      for _, box in ipairs(site.tower_areas(e.surface, s.home or e.position, TOWER_REACH)) do out[#out + 1] = box end
-    end
-    return out
-  end
-
+  -- What a column's or line's search keeps out of (production/claims.lua). `without_bus`: the column goes on its own bus.
+  local function keep_out(rec, s, h, without_bus, near) return claims.keep_out(rec, {without_bus = without_bus, near = near}) end
   M.keep_out = keep_out
 
   -- The lanes of other goals' underground pipes (fluid_line.step keeps new pairs off them).
@@ -90,60 +43,13 @@ function P.init(M, shared)
 
   M.network_poles, M.pole_line, M.wire_reach = network_poles, pole_line, wire_reach
 
-  -- The powered network's poles nearest `near` (at most `keep`), as network_poles finds them but a slice a call, its state a
-  -- plain table `holder[field]` (kept in the caller's goal, so a save goes on from it): the
-  -- networks of the power sources first, then the 400x400 round `near` in 16 squares, one a call, the nearest kept (nearest
-  -- first, ties by x, y, unit number). The positions, or false while it goes on. (No filter finds "poles of a powered network":
-  -- each pole's network is asked, so the area is read in parts.)
+  -- poles.network_step, its answer as positions (at most `keep`): false while it goes on.
   function M.anchors_step(rec, holder, field, near, keep)
-    local e = rec.entity
-    local N = holder[field]
-    if not N then
-      holder[field] = {nets = {}, si = 0, i = 0, best = {}}
-      return false
-    end
-    if N.si < 16 then
-      -- (The power sources, like goals.power_sources but in 16 squares of 128 round `near`, one a call.)
-      local cx, cy = N.si % 4, math.floor(N.si / 4)
-      N.si = N.si + 1
-      local x0, y0 = near.x - 256 + cx * 128, near.y - 256 + cy * 128
-      for _, source in ipairs(e.surface.find_entities_filtered{area = {{x0, y0}, {x0 + 128, y0 + 128}}, force = e.force,
-          type = {"generator", "solar-panel", "electric-energy-interface", "burner-generator"}}) do
-        local id = source.electric_network_id
-        if id then N.nets[id] = true end
-      end
-      return false
-    end
-    if N.i >= 16 then
-      local from = {}
-      for i, b in ipairs(N.best) do from[i] = {x = b.x, y = b.y} end
-      holder[field] = nil
-      return from
-    end
-    local cx, cy = N.i % 4, math.floor(N.i / 4)
-    N.i = N.i + 1
-    local x0, y0 = near.x - 200 + cx * 100, near.y - 200 + cy * 100
-    for _, pole in ipairs(e.surface.find_entities_filtered{type = "electric-pole", force = e.force, area = {{x0, y0}, {x0 + 100, y0 + 100}}}) do
-      local id = pole.electric_network_id
-      if id and N.nets[id] then
-        local p = pole.position
-        local d = util.distance(p, near)
-        local un = pole.unit_number or 0
-        local dup = false
-        for _, b in ipairs(N.best) do if b.un == un then dup = true end end
-        if d <= 200 and not dup then
-          local at, mine = #N.best + 1, {d = d, x = p.x, y = p.y, un = un}
-          for i, b in ipairs(N.best) do
-            if pole_before(mine, b) then at = i; break end
-          end
-          if at <= keep then
-            table.insert(N.best, at, mine)
-            if #N.best > keep then table.remove(N.best) end
-          end
-        end
-      end
-    end
-    return false
+    local found = poles.network_step(rec.entity, holder, field, near, keep)
+    if not found then return false end
+    local from = {}
+    for i, b in ipairs(found) do from[i] = {x = b.x, y = b.y} end
+    return from
   end
 
   local function key(p) return math.floor(p.x) .. "," .. math.floor(p.y) end

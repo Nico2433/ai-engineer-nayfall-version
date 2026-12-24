@@ -9,7 +9,7 @@ local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local engineer = require("scripts.crew.engineer")
 local base_supply = require("scripts.production.base_supply")
-local jobs_supply = require("scripts.job.jobs_supply")
+local base_ready = require("scripts.job.jobs_own_stock").base_ready
 
 local P = {}
 
@@ -20,7 +20,7 @@ local kind_fetch_craft = {
   end,
   tick = function(rec, job)
     engineer.halt(rec)
-    if base_supply.on() and not base_supply.ready(rec) and game.tick - job.started <= jobs_supply.SUPPLY_SCAN_TICKS then return nil end
+    if not base_ready(rec, job.started) then return nil end
     local recipe = rec.entity.force.recipes[job.recipe]
     local steps, short, scanning = shared.facade.plan_fetch(rec, recipe, job.wanted)
     local count, note = job.wanted, nil

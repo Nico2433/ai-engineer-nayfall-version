@@ -88,9 +88,17 @@ async fn sliced(server: &Server) -> R<()> {
         .collect();
     let costs: Vec<f64> = slices.iter().map(|x| x.1).collect();
     let worst = costs.iter().copied().fold(0.0, f64::max);
+    // (Each with the stage the search was in and which step it was.)
+    let mut by_cost: Vec<(usize, &(&str, f64))> = slices.iter().enumerate().collect();
+    by_cost.sort_by(|a, b| b.1.1.total_cmp(&a.1.1));
     println!(
-        "steps over 1.5 ms: {:?}",
-        slices.iter().filter(|x| x.1 > 1.5).collect::<Vec<_>>()
+        "the worst steps: {}",
+        by_cost
+            .iter()
+            .take(5)
+            .map(|(n, (stage, ms))| format!("step {} ({stage}) {ms:.1} ms", n + 1))
+            .collect::<Vec<_>>()
+            .join(", ")
     );
     println!(
         "stepped: {got}; {} steps timed, worst {worst:.1} ms",

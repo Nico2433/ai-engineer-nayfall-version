@@ -105,8 +105,8 @@ async fn cases(server: &Server) -> R<()> {
         {PLAN} rcon.print(table.concat(o, ', '))")).await?;
     check!(
         "opening",
-        held.trim() == "t111-casing x2",
-        "what is held makes it the own way: {held}"
+        held.trim() == "t111-board x2, t111-casing x2",
+        "what is held makes it the own way (the board has two recipes, so the game won't chain it: queued first): {held}"
     );
 
     // The fixed opening (kept as buildable for this case): packs waiting in a chest go into the labs before anything is built.

@@ -1,6 +1,8 @@
 -- Job part, own stock: what the engineer's own machines and chests hold (own_sources cache, collect job kind).
 local util = require("scripts.core.util")
 local containers = require("scripts.core.containers")
+local smelter = require("scripts.core.smelter")
+local geometry = require("scripts.core.geometry")
 local goals = require("scripts.production.goals")
 local base_supply = require("scripts.production.base_supply")
 local memory = require("scripts.crew.memory")
@@ -177,8 +179,8 @@ local function stocked(rec, exclude)
   end
 end
 
--- (base_supply on) Whether the force's production around the engineer has been looked through lately: an
--- order's decisions wait for it (at most SUPPLY_SCAN_TICKS from `since`).
+-- Whether a wait for the look at the base is over, THE one test: using the base off, the force's production around the
+-- engineer looked through lately, or SUPPLY_SCAN_TICKS gone since the first ask (`since`).
 local function base_ready(rec, since)
   if not base_supply.on() then return true end
   return base_supply.ready(rec) or game.tick - since > SUPPLY_SCAN_TICKS
@@ -217,6 +219,8 @@ local function collected(rec, job, target)
       local share = math.ceil(need / (#job.collect + (job.again and #job.again or 0)))
       if not job.no_wait and keep_waiting(job, m, job.item, share) then return false end
       job.collected = (job.collected or 0) + take_out(e, m, job.item, math.min(need, takeable(m, job.item)))
+      local cause = target > e.get_item_count(job.item) and smelter.cause(m)
+      if cause then job.stopped = "the " .. m.name .. " at " .. geometry.short_text(m.position) .. " " .. cause end
       if not job.no_wait and target > e.get_item_count(job.item) and (making(m, job.item) or fed_by_drill(m, job.item)) then
         job.again = job.again or {}
         job.again[#job.again + 1] = m
@@ -257,12 +261,12 @@ local kind_collect = {
       local out = supply_report(job.supply)
       out.collected = math.max(0, rec.entity.get_item_count(job.item) - job.held)
       out.item, out.from_base, out.taken = job.item, out.taken, nil
-      out.note = short_note(out.collected, job.wanted, job.item, "that's all the base had")
+      out.note = short_note(out.collected, job.wanted, job.item, job.stopped or "that's all the base had")
       return out
     end
     if not collected(rec, job) then return nil end
     local got = job.collected or 0
-    return {collected = got, item = job.item, note = short_note(got, job.wanted, job.item, "that's all the base had")}
+    return {collected = got, item = job.item, note = short_note(got, job.wanted, job.item, job.stopped or "that's all the base had")}
   end,
 }
 

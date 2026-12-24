@@ -49,7 +49,7 @@ pub const SUITES: &[Suite] = &[
     ),
     s(
         "join",
-        "POINTS, TICKS; TEST_SPACE_AGE=1; a real save by hand: JOIN_SAVE + JOIN_MODS",
+        "POINTS, TICKS; TEST_SPACE_AGE=1; JOIN_BUS=1; a real save by hand: JOIN_SAVE + JOIN_MODS",
     ),
     s("corpse", ""),
     s(
@@ -93,6 +93,8 @@ pub const SUITES: &[Suite] = &[
     s("block-facts", "Space Age"),
     s("block-green", ""),
     s("block-build", ""),
+    s("block-bus", ""),
+    s("ghost-order", "GHOST_ORDER_CASE"),
     s("block-owner", "OWNER_SAVE, OWNER_MODS"),
     s("block-check", "the owner's Krastorio 2 mods"),
     s("improve", "the owner's Krastorio 2 mods"),
@@ -119,6 +121,14 @@ pub const SUITES: &[Suite] = &[
         "a test mod whose burner drill takes what Nauvis lacks",
     ),
     s("soak", "SOAK_MINUTES (30), SPEED (30); long"),
+    s(
+        "bus-proof",
+        "OWNER_SAVE, OWNER_MODS, PROOF_MINUTES (60), PROOF_OFF",
+    ),
+    s(
+        "bus-ask",
+        "OWNER_SAVE, OWNER_MODS, ASK_ITEM, ASK_AT (\"x,y\" or none), ASK_KEEP, ASK_NOASK, ASK_MINUTES (30)",
+    ),
     s(
         "combat-dump",
         "FACTORIO_MODS with the combat mods; writes docs/research/combat-mods.json",

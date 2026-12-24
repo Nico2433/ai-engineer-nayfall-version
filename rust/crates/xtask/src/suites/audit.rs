@@ -4,8 +4,9 @@
 //! idle engineer looks less often until something changes, a column's search gives the same spot in slices, one replan a tick.
 //! an order waiting on refueling trips gets done, one search that can't run doesn't
 //! hold the others, a farm takes nothing by script, and cancelling frees what a goal held.
-//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, poles, way, edge, moved, half, fed, part, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
+//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, poles, way, drill_supply, boiler_supply, solar_load, sources (TEST_SPACE_AGE=1), claimed_drill, hung_ground, claimed_shore, edge, moved, half, fed, part, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
 //! built_farm needs TEST_SPACE_AGE=1).
+mod place;
 mod poles;
 
 use super::util::{flat, modl};
@@ -208,6 +209,7 @@ async fn body(server: &Server) -> R<()> {
         assert(table.concat(waits, ",") == "30,60,120,240,300,300", table.concat(waits, ","))
         A.back_off(rec, "something else") assert(st.idle.wait == 30, "a new reason starts over")
         A.back_off(rec, "planning the iron-plate belt line") assert(st.idle == nil, "a search never waits")
+        A.back_off(rec, "steam power: looking for a shore for the offshore pump") assert(st.idle == nil, "the pump's search never waits")
         local function woken(what, change)
           local was = A.idle_stamp(rec) change() assert(A.idle_stamp(rec) ~= was, what .. " doesn't wake it")
         end
@@ -246,6 +248,7 @@ async fn body(server: &Server) -> R<()> {
     .await?;
 
     poles::cases(server).await?;
+    place::cases(server).await?;
     // A dense base: the nearest poles all stand in one built-up block, and the open ground is beside the outer ones. The
     // column is found there; with no room at all the answer says what the owner can do.
     case(

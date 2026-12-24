@@ -247,7 +247,7 @@ function M.insert_tick(rec, job)
     if why_not then
       local made = job.target.products_finished
       if made ~= job.seen_made then job.seen_made, job.progress_at = made, game.tick end
-      if wait and (job.target.burner or job.target.energy > 0) and game.tick - job.progress_at < 30 * 60 then return nil end
+      if wait and (job.target.burner or job.target.energy > 0) and game.tick - job.progress_at < smelter.patience(job.target) then return nil end
       why_not = job.target.name .. (wait and " " or " won't accept " .. job.item .. ": ") .. why_not
       if not wait then util.fail(why_not) end
       return {inserted = done, item = job.item, into = job.target.name, busy = true, from_base = job.from_base,
@@ -265,7 +265,7 @@ function M.insert_tick(rec, job)
     -- ore for one furnace can arrive before the last batch is smelted).
     if inserted > 0 or not job.progress_at then job.progress_at = game.tick end
     if inserted < count and smelter.is(job.target) and job.target.is_crafting()
-      and game.tick - job.progress_at < 30 * 60 then
+      and game.tick - job.progress_at < smelter.patience(job.target) then
       job.done = done + inserted
       return nil
     end

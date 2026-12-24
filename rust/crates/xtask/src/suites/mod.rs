@@ -7,12 +7,15 @@ pub mod audit;
 pub mod autopilot;
 pub mod base_labs;
 pub mod block_build;
+pub mod block_bus;
 pub mod block_check;
 pub mod block_facts;
 pub mod block_green;
 pub mod block_owner;
 pub mod block_world;
 pub mod bus;
+pub mod bus_ask;
+pub mod bus_proof;
 pub mod bus_tap;
 pub mod bus_turned;
 pub mod cold;
@@ -24,6 +27,7 @@ pub mod far_stock;
 pub mod fluid_lines;
 pub mod game;
 pub mod game_agent;
+pub mod ghost_order;
 pub mod goals;
 pub mod goals_rates;
 pub mod grow;
@@ -90,6 +94,8 @@ registry! {
     "game" => game,
     "block-facts" => block_facts,
     "block-build" => block_build,
+    "block-bus" => block_bus,
+    "ghost-order" => ghost_order,
     "block-check" => block_check,
     "block-green" => block_green,
     "improve" => improve,
@@ -111,6 +117,8 @@ registry! {
     "lines-race" => lines_race,
     "bus-turned" => bus_turned,
     "soak" => soak,
+    "bus-proof" => bus_proof,
+    "bus-ask" => bus_ask,
     "bus" => bus,
     "combat-dump" => combat_dump,
     "fluid-lines" => fluid_lines,

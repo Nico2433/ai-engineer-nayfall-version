@@ -1,14 +1,60 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.81
   Features:
-    - Automate an item from a standing main bus: ask for it at (or ping) the bus and the engineer builds a block of machines beside it, fed by the lines, and taps them last. The block only gets what the lines have over, so nothing further down the bus gets less. It says what to add when a line has too little. Items a block can't make yet (and vanilla red science) are built as before. Cancelling takes the taps out.
+    - Automate an item from your main bus: ping the bus, or just ask when there is only one near home. The engineer builds a block of machines beside it, on whichever side has room, and connects it to the lines at the end. It takes only what the lines have to spare and says what to add when a line has too little. Cancelling takes the connections out.
+    - Those blocks mix inserter tiers: the cheapest one that keeps up with each machine.
+    - "Where is this made?" now answers with the machines and chests of the whole base, and a goal for something you already make says who makes it.
+    - Ask what limits a line (red science, a mine, a row of furnaces) and what would lift it.
+    - Drive or fight with several spidertrons at once.
+    - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
+    - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
     - Fix: find gave a far too high rate for a machine whose product comes by chance (uranium 235).
     - Fix: with mining productivity researched it plans and builds only as many drills as needed, and no longer calls a good well too low.
     - Fix: it counts productivity (research, modules, built-in) when it plans machines and inputs, and in what it says they make. Goals already set keep their machines.
     - Fix: it no longer tells you to research a disabled or hidden technology, or one behind a disabled one, and the status, the plan and goals name the same one.
     - Fix: science pack counts include lab productivity, biolabs' slower pack use and lab speed research.
-    - Fix: outposts count what a bulk inserter really moves (it was taken for a plain one), and a full-size outpost takes no more drills than its belt carries.
+    - Fix: on foot it counts shields properly, so it no longer backs away from groups it can get through.
+    - Fix: it brings enough turrets and magazines for a siege's front line.
+    - Fix: after a clear, a spidertron it left no longer keeps walking with nobody in it.
+    - Fix: an order with a number out of range or an unexpected extra is now held to what the tool takes, and the AI is told what was changed.
+    - "Deconstruct there" with no new ping no longer clears around the engineer: it says where your earlier ping was. A blueprint goes to your earlier ping.
+    - Fix: positions the engineer tells you are the real ones, written one way.
+    - Fix: long reminders and task titles with accents or emoji aren't cut in the middle of a letter.
+    - Fix: hit in a vehicle or struck by lightning, the engineer no longer believes it is at an unknown place and unarmed, and it hears why it respawned away from the start.
+    - It picks the pole that suits each job, and bigger ones for far outposts, wells and long lines.
+    - Goals waiting on something from another planet go on when it arrives, and landing pads keep what they ask for.
+    - It fights the biggest threat first instead of the nearest enemy.
+    - Vehicles sent to a blocked spot go to the nearest free one, and keep firing with whatever ammo is left.
+    - Builds also take parts from chests in remembered places and from chests you ping.
+    - Fix: when building, it no longer gives up on machines whose parts your base hands out a few at a time.
+    - Fix: a finished block that lacks splitters or underground belts for the bus goes and gets them, and says so (it stood there unconnected, without a word).
+    - Fix: with mods that give an item several recipes, it crafts the parts one by one when the game can't chain them (it stood still with everything in hand).
+    - Fix: with some mods' ammo it stood beside a biter without firing whenever a belt, an inserter or a robot of yours was near the line of fire.
+    - Fix: outposts count what a bulk inserter really moves, and a full-size outpost takes no more drills than its belt carries.
+    - Fix: goals now see the plates a drill-and-furnace goal keeps in its chests, instead of building more furnaces for them.
+    - Fix: a blueprint needing items of a higher quality that sit in a chest you gave it now counts them and builds with them.
+    - Fix: it no longer points you to a farm's fuel chest or a goal's own chest as holding what it needs.
+    - Waiting at a machine now ends the same way everywhere (30 s with nothing finished), and it says why the machine stopped: no fuel, no power, full output.
+    - Fix: with only ore in a chest it may use, asking it to craft something that needs plates now smelts them; giving and ghost building count that ore too, instead of mining more or building drills.
+    - Fix: smelting a few plates by hand takes just the ore for them.
+    - Fix: it now counts the full damage of spitters and worms, the acid they leave included, when picking targets and armor.
+    - Fix: from a vehicle it fires as far as its shells carry.
+    - Fix: turrets fortified after the biters have left get enough ammo for the wave.
+    - Fix: laser and flame turrets now count as cover; an empty turret no longer does.
+    - Fix: fortify still faces the side of an attack up to half an hour old.
+    - Fix: an offshore pump it builds to unlock a technology keeps off a shore another plan has reserved.
+    - Fix: it no longer puts drills, turrets or other parts on ground another goal or plan has reserved.
+    - Fix: on solar power it no longer waits for ever for spare power before building electric drills and ore lines.
+    - Fix: fusion and lightning power count as power for everything it builds, not only blocks.
+    - Fix: an electric drill or inserter it adds by a power pole gets its own pole when the standing one doesn't really reach it.
+    - Claude Sonnet and Opus are now 5.6, at the same prices. Opus 5.6 needs 30-day data retention on your Anthropic account, unless it is cleared for zero data retention.
+    - Fix: Sonnet's cached reads were counted at twice their price, so a spend limit stopped the engineer too early.
+    - Fix: an engineer played by Claude Code, Codex or OpenCode could take everything from a chest without being asked.
+    - Fix: one model server written two ways (localhost, 127.0.0.1, /v1) is listed once, asked with the key you saved for it, and engineers take turns at it.
+    - Fix: after a long talk was summed up, the app's own refusals were remembered as things the game refused.
+    - Setup says when the context length typed is too small, instead of quietly keeping the default.
+    - Setup only offers programs a run will accept, and opencode status lists only providers you are signed in to.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

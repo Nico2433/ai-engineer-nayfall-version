@@ -39,7 +39,7 @@ function P.init(M, shared)
 
   local FARM_RETRY = 216000 -- a farm or seed goal for an item is tried once an hour
 
-  local FARM_RETRY_FAILED = 18000 -- a farm that couldn't be added is tried again after five minutes
+  local FARM_RETRY_FAILED = util.RETRY_TICKS -- a farm that couldn't be added is tried again
 
   -- Supplied raws smelted by hand from wild plants: a farm is added when they won't cover this much (game seconds), well short of the 30 minutes
   -- a goal that plans them itself asks (the farm costs a tower, fuel and plates).
@@ -164,8 +164,7 @@ function P.init(M, shared)
   end
 
   -- The goals whose output chests give an item, on `surface` (a name), of `owner` (nil: every owner's), by item: {owner, goal (id), chests = {positions}}, in
-  -- owner and goal order. A cells goal's or a belt line's outputs (`block.outputs`, its own item), a fluid line's, an outpost's
-  -- chest: the chests of goals that exist and aren't cancelled or blocked (a paused one's chest still holds its stock).
+  -- owner and goal order. The chests (M.output_spots) of goals that exist and aren't cancelled or blocked (a paused one's chest still holds its stock).
   function M.suppliers(surface, owner)
     local out = {}
     local owners = {}
@@ -174,15 +173,8 @@ function P.init(M, shared)
     for _, o in ipairs(owners) do
       for _, goal in ipairs(storage.goals[o].list) do
         if goal.surface == surface and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED" then
-          local chests = {}
-          local item = goal.item
-          if goal.outpost and goal.outpost.chest then
-            chests[1], item = goal.outpost.chest, goal.outpost.product or item
-          else
-            for _, op in ipairs(goal.block and goal.block.outputs or {}) do
-              if op.chest then chests[#chests + 1] = op.chest end
-            end
-          end
+          local chests = M.output_spots(goal)
+          local item = goal.outpost and goal.outpost.chest and goal.outpost.product or goal.item
           if #chests > 0 and item and goal.item ~= "mall" then
             local list = out[item] or {}
             list[#list + 1] = {engineer = o, goal = goal.id, chests = chests}

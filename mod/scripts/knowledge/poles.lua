@@ -29,6 +29,49 @@ function M.facts(proto, quality)
     supply = proto.get_supply_area_distance(quality), wire = proto.get_max_wire_distance(quality)}
 end
 
+-- Whether a pole at `at` supplying `supply` tiles each way powers what takes `box`: its square has to overlap it (touching
+-- is not enough). The one test of "does this pole supply that".
+-- (No table is made: a block's pole search asks this for every tile.)
+function M.supplies(at, supply, box)
+  local lt, rb = box.left_top, box.right_bottom
+  return lt.x < at.x + supply and rb.x > at.x - supply and lt.y < at.y + supply and rb.y > at.y - supply
+end
+
+-- The widest supply any pole has at any quality (from prototypes only): how far round a box to look for its supplier.
+local WIDEST
+local function widest()
+  if not WIDEST then
+    WIDEST = 0
+    for _, proto in pairs(prototypes.get_entity_filtered{{filter = "type", type = "electric-pole"}}) do
+      for quality in pairs(prototypes.quality) do WIDEST = math.max(WIDEST, proto.get_supply_area_distance(quality)) end
+    end
+  end
+  return WIDEST
+end
+
+-- A standing pole of `force` that supplies `box`, or nil. `good(pole)`, optional: only one it says yes to (`fed`).
+function M.supplier(surface, force, box, good)
+  local by = widest()
+  local round = geometry.box(box.left_top.x - by, box.left_top.y - by, box.right_bottom.x + by, box.right_bottom.y + by)
+  for _, pole in ipairs(surface.find_entities_filtered{type = "electric-pole", force = force, area = round}) do
+    if M.supplies(pole.position, pole.prototype.get_supply_area_distance(pole.quality), box)
+        and (not good or good(pole)) then return pole end
+  end
+end
+
+-- A test of whether one of `sources` (power sources) feeds a pole's network.
+function M.fed(sources)
+  local nets = {}
+  for _, source in ipairs(sources) do
+    local id = source.electric_network_id
+    if id then nets[id] = true end
+  end
+  return function(pole)
+    local id = pole.electric_network_id
+    return id ~= nil and nets[id] == true
+  end
+end
+
 -- How far a pole of `name` reaches by wire.
 function M.wire_of(name)
   local p = prototypes.entity[name]
@@ -177,31 +220,78 @@ function M.usable(e, rec)
   return out
 end
 
--- The order poles are tried in: nearest first, ties by x, y, unit number. a, b: {d, x, y, un}. One rule for network and its
--- sliced form (cells_sites' anchors_step).
-function M.before(a, b)
+-- What makes electricity: the one list. A pole is on a powered network when one of these is on it.
+M.SOURCES = {"generator", "burner-generator", "solar-panel", "electric-energy-interface", "fusion-generator", "lightning-attractor"}
+local SOURCE_REACH, POLE_REACH = 256, 200
+
+-- The find filter of `force`'s power sources within 256 tiles of `near`.
+function M.source_filter(force, near) return {position = near, radius = SOURCE_REACH, force = force, type = M.SOURCES} end
+
+-- The order poles are tried in: nearest first, ties by x, y, unit number. a, b: {d, x, y, un}.
+local function before(a, b)
   if a.d ~= b.d then return a.d < b.d end
   if a.x ~= b.x then return a.x < b.x end
   if a.y ~= b.y then return a.y < b.y end
   return a.un < b.un
 end
 
--- Poles on a network that one of `sources` (power sources) feeds, nearest `near` first, within 200.
-function M.network(e, near, sources)
-  local nets = {}
-  for _, source in ipairs(sources) do
-    local id = source.electric_network_id
-    if id then nets[id] = true end
+-- The poles on a powered network within 200 of `near`, a slice a call, its state a plain table `holder[field]` (kept by the
+-- caller, so a save goes on from it): the sources' networks first (within 256, read in 16 squares), then the poles in 16
+-- squares, the `keep` nearest (all when nil). Returns false while it goes on, then {pole, d, x, y, un} nearest first.
+-- (No filter finds "poles of a powered network": each pole's network is asked, so the area is read in parts. A circle, as
+-- every other "within 256 tiles" here: the squares are only how it's sliced.)
+function M.network_step(e, holder, field, near, keep)
+  local N = holder[field]
+  if not N then
+    holder[field] = {nets = {}, si = 0, i = 0, best = {}, seen = {}}
+    return false
   end
-  local found = {}
-  for _, pole in ipairs(e.surface.find_entities_filtered{type = "electric-pole", force = e.force, position = near, radius = 200}) do
-    local id = pole.electric_network_id
-    if id and nets[id] then
-      local p = pole.position
-      found[#found + 1] = {pole = pole, d = util.distance(p, near), x = p.x, y = p.y, un = pole.unit_number or 0}
+  if N.si < 16 then
+    local x0, y0 = near.x - SOURCE_REACH + N.si % 4 * 128, near.y - SOURCE_REACH + math.floor(N.si / 4) * 128
+    N.si = N.si + 1
+    for _, source in ipairs(e.surface.find_entities_filtered{area = {{x0, y0}, {x0 + 128, y0 + 128}}, force = e.force, type = M.SOURCES}) do
+      local id = source.electric_network_id
+      if id and util.distance(source.position, near) <= SOURCE_REACH then N.nets[id] = true end
     end
+    return false
   end
-  table.sort(found, M.before)
+  if N.i < 16 then
+    local x0, y0 = near.x - POLE_REACH + N.i % 4 * 100, near.y - POLE_REACH + math.floor(N.i / 4) * 100
+    N.i = N.i + 1
+    N.seen = N.seen or {} -- (a search saved by an earlier version)
+    for _, pole in ipairs(e.surface.find_entities_filtered{type = "electric-pole", force = e.force, area = {{x0, y0}, {x0 + 100, y0 + 100}}}) do
+      local id, un = pole.electric_network_id, pole.unit_number or 0
+      if id and N.nets[id] and not N.seen[un] then
+        local p = pole.position
+        local found = {pole = pole, d = util.distance(p, near), x = p.x, y = p.y, un = un}
+        if found.d <= POLE_REACH then
+          N.seen[un] = true
+          if keep then
+            local at = #N.best + 1
+            for i, b in ipairs(N.best) do
+              if before(found, b) then at = i; break end
+            end
+            if at <= keep then
+              table.insert(N.best, at, found)
+              if #N.best > keep then table.remove(N.best) end
+            end
+          else
+            N.best[#N.best + 1] = found
+          end
+        end
+      end
+    end
+    return false
+  end
+  if not keep then table.sort(N.best, before) end
+  holder[field] = nil
+  return N.best
+end
+
+-- The same run to its end at once: the pole entities, nearest first.
+function M.network(e, near)
+  local holder, found = {}, nil
+  repeat found = M.network_step(e, holder, "network", near) until found
   local out = {}
   for i, f in ipairs(found) do out[i] = f.pole end
   return out

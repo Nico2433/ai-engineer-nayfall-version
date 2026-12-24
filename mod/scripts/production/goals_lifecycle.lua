@@ -104,14 +104,19 @@ function P.init(M, shared)
     if goal.farm and M.farm_release then M.farm_release(goal) end
   end
 
+  -- Paused: taken up again where it was (M.take_up). A farm lets go of its tower.
+  function M.pause(goal)
+    goal.paused_from, goal.status = goal.status, "PAUSED"
+    if goal.farm and M.farm_release then M.farm_release(goal) end
+  end
+
   -- Keep-busy changed: its own goals pause when it's off and carry on when it's on again.
   function M.keep_busy_changed(rec, on)
     for _, goal in ipairs(ledger(rec.id).list) do
       if goal.origin == "AUTONOMOUS" then
         if not on and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
-          goal.paused_from, goal.status = goal.status, "PAUSED"
-          if goal.farm and M.farm_release then M.farm_release(goal) end
-        elseif on and goal.status == "PAUSED" then
+          M.pause(goal)
+        elseif on and goal.status == "PAUSED" and not goal.superseded then
           goal.status, goal.paused_from = goal.paused_from or "ACTIVE", nil
         end
       end
@@ -122,20 +127,19 @@ function P.init(M, shared)
   function M.pause_all(rec)
     for _, goal in ipairs(ledger(rec.id).list) do
       if goal.status == "ACTIVE" or goal.status == "COMPLETE" then
-        goal.paused_from, goal.status = goal.status, "PAUSED"
-        if goal.farm and M.farm_release then M.farm_release(goal) end
+        M.pause(goal)
       end
     end
   end
 
   -- A goal stopped by jobs that kept failing (a tree in the way, say) is picked up again where it was after
   -- this long, a few times: it keeps its place (and its slot on the bus) instead of being planned anew.
-  local RETRY_TICKS, RETRIES = 5 * 3600, 3
+  local RETRIES = 3
 
   -- Takes a goal blocked by failing jobs up again where it was, when its time has come. False when it hasn't.
   local function revive(goal)
     if not (goal.status == "BLOCKED" and tostring(goal.reason):find("^EXECUTOR_ERROR")
-        and (goal.retries or 0) < RETRIES and game.tick - (goal.finished or 0) >= RETRY_TICKS) then return false end
+        and (goal.retries or 0) < RETRIES and game.tick - (goal.finished or 0) >= util.RETRY_TICKS) then return false end
     goal.retries = (goal.retries or 0) + 1
     goal.trace[#goal.trace + 1] = "trying again (" .. goal.retries .. " of " .. RETRIES .. ")"
     goal.status, goal.reason, goal.evaluated = "ACTIVE", nil, nil
@@ -157,7 +161,10 @@ function P.init(M, shared)
       if goal.origin == "AUTONOMOUS" and revive(goal) then return nil, nil, goal end
     end
     for _, goal in ipairs(book.list) do
-      if goal.origin == "AUTONOMOUS" and (goal.status == "ACTIVE" or goal.status == "PAUSED") then return nil end
+      -- (A block on the bus being built, and what one stands in for, hold nothing else up.)
+      if goal.origin == "AUTONOMOUS" and (goal.status == "ACTIVE" or goal.status == "PAUSED") and not (goal.hung or goal.superseded) then
+        return nil
+      end
     end
     if wait_for_bus then
       for _, goal in ipairs(book.list) do
@@ -186,9 +193,8 @@ function P.init(M, shared)
 
   -- A blocked goal whose reason research or the world can change (NO_FUEL, NO_SOURCE, NEEDS_IMPORT, NOT_MADE, and NO_MATERIAL /
   -- NO_INGREDIENT, which a farm goal for the plant product it ran out of can answer: planning adds one, see wild_short) is planned again: when
-  -- the force finishes research (M.research_changed) and every REPLAN_TICKS. Paused and cancelled goals are left alone. A goal that
+  -- the force finishes research (M.research_changed) and every util.RETRY_TICKS. Paused and cancelled goals are left alone. A goal that
   -- plans now keeps its id and goes ACTIVE (`M.on_unblocked`); one still blocked just takes the new reason.
-  local REPLAN_TICKS = 5 * 60 * 60
 
   -- One blocked goal is planned again a call, and it takes its turn (util.turn) and a share of the tick's planning budget: after research
   -- every engineer asks at once.
@@ -287,7 +293,7 @@ function P.init(M, shared)
       M.prune(rec, book)
     end
     if not book.replan_cursor then
-      if game.tick < (book.replan_at or REPLAN_TICKS) then return end
+      if game.tick < (book.replan_at or util.RETRY_TICKS) then return end
       book.replan_cursor = 1
     end
     while book.replan_cursor <= #book.list do
@@ -307,7 +313,7 @@ function P.init(M, shared)
     end
     if book.replan_cursor > #book.list then
       book.replan_cursor = nil
-      book.replan_at = game.tick + REPLAN_TICKS
+      book.replan_at = game.tick + util.RETRY_TICKS
     end
   end
 

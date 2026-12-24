@@ -317,24 +317,15 @@ function M.stock_done(rec, job)
   return true
 end
 
--- Steps that take `need` of `item` (normal quality) from `chests` in turn, each as much as it holds: {action = "take", item, count, x, y, tag}
--- each, in the order of the chests; the caller adds its `group`. Fewer than `need` when the chests hold fewer.
-local function take_from(chests, item, need, tag)
-  local out, left = {}, need
-  for _, c in ipairs(chests) do
-    if left <= 0 then break end
-    local n = math.min(left, c.get_item_count({name = item, quality = "normal"}))
-    if n > 0 then
-      out[#out + 1] = {action = "take", item = item, count = n, x = c.position.x, y = c.position.y, tag = tag}
-      left = left - n
-    end
-  end
-  return out
+-- May `c` be NAMED to the model as holding something: not a rocket's hold, not a line's fuel chest, not one a goal reserves
+-- (`res`: base_supply.reservations), not another engineer's. Each search keeps its own radius and ranking.
+function P.may_name(rec, c, res)
+  return not containers.hands_off(c) and not base_supply.reserved(c, res) and not goals.fuel_chest(c) and not siblings(rec, c)
 end
 
 P.container_at = container_at
 P.named_hold = named_hold
-P.take_from = take_from
+P.take_from = containers.take_from
 P.kind_order_supply = kind_order_supply
 
 return P

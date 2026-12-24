@@ -10,6 +10,12 @@ function M.is_chest(type)
   return type == "container" or type == "logistic-container"
 end
 
+-- What is driven: the one list and test of it.
+M.VEHICLE_TYPES = {"car", "spider-vehicle"}
+function M.is_vehicle(type)
+  return type == "car" or type == "spider-vehicle"
+end
+
 -- A chest the game lets no automation take from (its prototype's flag): somebody's to handle, like a hold loaded for a one-way rocket.
 -- The engineer neither takes from, fills, mines nor marks one. (One that only refuses to be filled is a machine's output: free to take.)
 function M.hands_off(entity)
@@ -19,7 +25,7 @@ end
 -- Such a chest standing on a rocket silo (its hold, what a player clicks and loads there), or nil.
 function M.hold_on(entity)
   if entity.type ~= "rocket-silo" then return nil end
-  for _, c in ipairs(entity.surface.find_entities_filtered{position = entity.position, radius = 0.5, type = {"container", "logistic-container"}}) do
+  for _, c in ipairs(entity.surface.find_entities_filtered{position = entity.position, radius = 0.5, type = M.CHEST_TYPES}) do
     if M.hands_off(c) then return c end
   end
 end
@@ -32,5 +38,20 @@ end
 -- A vehicle's trunk and ammo slots (a car or tank, else a spidertron).
 function M.trunk_of(v) return v.get_inventory(defines.inventory.car_trunk) or v.get_inventory(defines.inventory.spider_trunk) end
 function M.ammo_of(v) return v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo) end
+
+-- Steps that take `need` of `item` (normal quality) from `chests` in turn, each as much as it holds: {action = "take", item, count, x, y, tag}
+-- each, in the order of the chests; the caller adds its `group`. Fewer than `need` when the chests hold fewer; second, how many they bring.
+function M.take_from(chests, item, need, tag)
+  local out, left = {}, need
+  for _, c in ipairs(chests) do
+    if left <= 0 then break end
+    local n = math.min(left, c.get_item_count({name = item, quality = "normal"}))
+    if n > 0 then
+      out[#out + 1] = {action = "take", item = item, count = n, x = c.position.x, y = c.position.y, tag = tag}
+      left = left - n
+    end
+  end
+  return out, need - left
+end
 
 return M

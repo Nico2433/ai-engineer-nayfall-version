@@ -75,6 +75,17 @@ pub fn asks_owner(text: &str) -> bool {
         || rx!(r"\bor\b[^.!?]*\?", i).is_match(text)
 }
 
+/// The item a `goal` call asks to add, if that's what it is.
+pub(super) fn goal_add_item<'a>(name: &str, input: &'a Value) -> Option<&'a str> {
+    (name == "goal" && matches!(input["action"].as_str(), None | Some("add")))
+        .then(|| input["item"].as_str())?
+}
+
+/// Whether a goal's result says it is running.
+pub(super) fn goal_is_active(result: &Value) -> bool {
+    result["status"] == "ACTIVE"
+}
+
 pub(super) fn starts_goal(input: &Value) -> bool {
     let action = input.get("action").filter(|a| !a.is_null());
     let resolved = match action {

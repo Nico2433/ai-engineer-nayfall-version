@@ -257,14 +257,15 @@ local function read_dir(surface, force, at, dir)
   -- (The origin is the frame's corner of the tile `at` is in, so that tile is (0, 0) whichever way the bus heads.)
   bus.o = frame.at(bus.m, bus.o, M.tile_of(bus, at))
   local found, grid, under, dives = rows(surface, force, bus)
-  if #found < 2 then return nil, "one belt alone isn't a bus" end
+  local WANTED = "a bus is two belts or more side by side, going the same way, at most " .. GAP .. " free tiles apart, each " .. MIN_RUN .. " tiles or longer"
+  if #found < 2 then return nil, "one belt alone isn't a bus: " .. WANTED end
   local fed = feeds(surface, force, bus, found)
   local kept, out = {}, {}
   for _, l in ipairs(found) do
-    if fed[l.y] then out[#out + 1] = {y = l.y, why = "machines' inserters along it"}
+    if fed[l.y] then out[#out + 1] = {y = l.y, why = "machines' inserters along it (a machines' feed)"}
     else
       look(grid, l)
-      if l.mixed then out[#out + 1] = {y = l.y, why = "a lane carries more than one item"}
+      if l.mixed then out[#out + 1] = {y = l.y, why = "more than one item on a lane"}
       else kept[#kept + 1] = l end
     end
   end
@@ -282,7 +283,12 @@ local function read_dir(surface, force, at, dir)
     end
   end
   if not best then
-    return nil, out[1] and ("no bus: " .. out[1].why) or "no two belts run side by side here"
+    local left = {}
+    for _, x in ipairs(out) do
+      local p = M.center(bus, 0, x.y)
+      left[#left + 1] = "the belt by (" .. math.floor(p.x) .. "," .. math.floor(p.y) .. ") has " .. x.why
+    end
+    return nil, (left[1] and ("I don't count these as bus lines: " .. table.concat(left, "; ") .. ". ") or "I find no bus here: ") .. WANTED
   end
   bus.lines, bus.excluded = {}, out
   for n = best[1], best[2] do bus.lines[#bus.lines + 1] = kept[n] end
@@ -294,6 +300,31 @@ local function length(bus)
   local n = 0
   for _, l in ipairs(bus.lines) do n = n + l.to - l.from + 1 end
   return n
+end
+
+local COMPASS = {"north", "east", "south", "west"}
+
+-- Where side `side` of a bus lies on the map (1: right of the flow, -1: left).
+function M.side_name(bus, side)
+  return COMPASS[(bus.dir + (side == 1 and 1 or 3)) % 4 + 1]
+end
+
+-- What was read, for a player: the lines from one side to the other, and the belts left out with why.
+function M.describe(bus)
+  local parts = {}
+  for n, l in ipairs(bus.lines) do
+    local prev = bus.lines[n - 1]
+    if prev and l.y > prev.y + 1 then parts[#parts + 1] = (l.y - prev.y - 1) .. " free" end
+    local a, b = l.lanes.left, l.lanes.right
+    parts[#parts + 1] = not (a or b) and "a line with nothing on it" or (a == b or not (a and b)) and (a or b) or (a .. " and " .. b)
+  end
+  local out = "I read a bus heading " .. COMPASS[bus.dir + 1] .. ", from its " .. M.side_name(bus, -1) .. " side: " ..
+    table.concat(parts, ", ")
+  for _, x in ipairs(bus.excluded or {}) do
+    local p = M.center(bus, bus.extent.from, x.y)
+    out = out .. "; not counted: the belt by (" .. math.floor(p.x) .. "," .. math.floor(p.y) .. "), " .. x.why
+  end
+  return out
 end
 
 -- The bus near `at` for `force`, or nil and why there is none. Of the directions of the belts there, the one with most belt

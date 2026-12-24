@@ -29,7 +29,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/labs.lua` | Labs the force has or can make, by the packs a technology needs |
 | `core/layout.lua` | Which way an inserter faces; which item places which entity |
 | `core/names.lua` | Natural item names, how a name is compared, and guesses for wrong ones |
-| `core/handcraft.lua` | The pure rules of hand-crafting: can it, how many now, what a craft makes, which recipe, what a recipe tree takes |
+| `core/handcraft.lua` | The pure rules of hand-crafting: can it, how many now, what a craft makes, which recipe, what a recipe tree takes, the ore for what is smelted |
 | `core/proto.lua` | Recipe categories, machine status names, drill targets, fuel categories, item lists by prototype, which recipes make or take an item, which technologies unlock a recipe |
 | `core/rates.lua` | How fast things work, with the productivity that applies: what a drill or a well gives, what a craft gives with productivity, burner fuel, rounding machines up |
 | `core/status.lua` | What a machine's status means, for sums over machines (`kind`) |
@@ -88,7 +88,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `job/kind_mine.lua` | Hand-mining outside tower crops; `got` lists positive inventory changes by item |
 | `job/kind_craft.lua` | Hand-crafting |
 | `job/kind_fetch_craft.lua` | A craft short of materials while the base is being looked through |
-| `job/craft_gather.lua` | What a `craft` request fetches first: missing raw materials from supply, as one steps job, reserved for the request |
+| `job/craft_gather.lua` | What a `craft` request fetches first: missing raw materials from supply, or the ore for them and their smelting, as one steps job, reserved for the request |
 | `job/crafts.lua` | The one hand-crafting queue: priorities, interruption, `crafting_done`, request reservations and the hold on automatic crafts |
 | `job/kind_place.lua` | Placing a building |
 | `job/kind_pickup.lua` | Picking one up |
@@ -171,6 +171,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/goals_fluid.lua` | Fluid rows, chains and graphs of machines: their shapes, tank and refusals |
 | `production/goals_farms.lua` | Farm, seed, recycling and sorting plans; at a tower, seeds that fit its cells, preferring those at hand |
 | `production/goals_index.lua` | The ground goals have reserved |
+| `production/claims.lua` | Whose ground is this: every plan on a surface, for every search that looks for room |
 | `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again |
 | `production/goals_measure.lua` | Measuring the rate |
 | `production/goals_supply.lua` | What the base makes without the engineer's hands, shared between goals; what a goal is short of |
@@ -180,7 +181,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/cells.lua` | Facade: a goal's column of machines |
 | `production/cells_geometry.lua` | Where its machines, inserters and poles go |
 | `production/cells_search.lua` | Column site search over ticks; an explicit `goal.site` takes precedence over the bus and home |
-| `production/cells_sites.lua` | What to keep clear of; pole lines; lanes to the bus |
+| `production/cells_sites.lua` | Pole lines, anchors, lanes to the bus |
 | `production/cells_build.lua` | Building it |
 | `production/cells_feed.lua` | Feeding it by hand |
 | `production/cells_labs.lua` | Labs, and science brought to them |
@@ -197,8 +198,10 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/bus_budget.lua` | What a bus's lines have left: made less taken, stepped |
 | `production/block_site.lua` | Where a block stands beside its bus, stepped |
 | `production/block_build.lua` | The request to the last tap: a phase a tick, in the save; taps all in one tick |
+| `production/block_parts.lua` | What a block's build gets and places: its ghosts' retries and its taps' parts |
 | `production/block_goal.lua` | `goal add` hung from a bus: whether it is, its goal record, falling back to the column |
 | `production/block_plan.lua` | What the shape is given: the planner's recipes with the bus's lines supplied |
+| `production/bus_find.lua` | The main buses near home, for a request that names no place, stepped |
 | `production/bus_read.lua` | Reads a standing main bus, anyone's: lines, lanes, groups, gaps, standing taps, clear ground, tiers |
 | `production/bus_meter.lua` | What each line of a read bus has to spare, measured over some ticks |
 | `production/bus_taps.lua` | Plans the splitters, undergrounds and turns that take belts off a read bus |
@@ -208,6 +211,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/fluid_line_sites.lua` | Wells, and the sites tried |
 | `production/fluid_line_routes.lua` | Pipe routes, and publishing the plan |
 | `production/fluid_line_layout.lua` | Rows, branches, graphs of several machines |
+| `production/fluid_line_graph.lua` | The tiles a layout's next search keeps off |
 | `production/fluid_line_place.lua` | Its steps per tick, and placing it |
 | `production/fluid_line_outlets.lua` | Outlets, and what is wrong with a line |
 | `production/fluid_line_verify.lua` | Checking the live pipes; restoring parts |
@@ -313,6 +317,9 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `combat/clear_vehicle.lua` | Which vehicle and which of its guns can take a group |
 | `combat/clear_stages.lua` | The fight's stages |
 | `combat/clear_walk.lua` | Walking under threat; moving turrets |
+| `combat/turret_need.lua` | How many turrets and magazines a fight takes |
+| `combat/faster.lua` | Whether a unit outruns the engineer |
+| `combat/sally.lua` | Goes by itself when something of ours is bitten and it can win, then back to its job |
 | `combat/clear_edge.lua` | A vehicle's way round a group, from the outside in |
 | `combat/clear_siege.lua` | Siege, and the atomic rocket |
 | `combat/clear_job.lua` | The job and the tool |

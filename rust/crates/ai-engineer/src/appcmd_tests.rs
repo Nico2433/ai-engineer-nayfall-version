@@ -184,7 +184,7 @@ fn opencode_status_login_and_logout_use_the_apps_own_home_never_the_owners() {
     std::fs::write(
         bin.join("opencode"),
         format!(
-            "#!/bin/sh\necho \"$1 $2 HOME=$HOME DB=$OPENCODE_DB\" >> {seen}\ncase \"$1 $2\" in\n  \"auth list\") [ -f {signed} ] && echo '[{{\"name\":\"OpenRouter\"}}]' || echo '[]';;\n  \"auth login\") touch {signed};;\n  \"auth logout\") rm -f {signed};;\nesac\n",
+            "#!/bin/sh\necho \"$1 $2 HOME=$HOME DB=$OPENCODE_DB\" >> {seen}\ncase \"$1 $2\" in\n  \"auth list\") [ -f {signed} ] && echo '[{{\"name\":\"OpenRouter\",\"connections\":[{{\"id\":\"c\"}}]}}]' || echo '[]';;\n  \"auth login\") touch {signed};;\n  \"auth logout\") rm -f {signed};;\nesac\n",
             seen = seen.display(),
             signed = signed.display()
         ),

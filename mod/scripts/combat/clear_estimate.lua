@@ -26,6 +26,8 @@ local healing = clear_scan.healing
 local hostile = clear_scan.hostile
 local keeping_up = clear_scan.keeping_up
 local positions = clear_scan.positions
+local foot_cost, shield_of, walk_seconds = clear_scan.foot_cost, clear_scan.shield_of, clear_scan.walk_seconds
+local turret_need = require("scripts.combat.turret_need")
 local reach_of = clear_scan.reach_of
 local targets = clear_scan.targets
 local worm_range = clear_scan.worm_range
@@ -64,6 +66,13 @@ local function electric_note(rec, reach)
   if #out == 0 then return "" end
   return "; " .. table.concat(out, ", ") .. " would out-reach it, but electric turrets need a power supply on the spot and I carry none that far (a pole line or portable power to the nest first)"
 end
+-- ", 22 x (30 wanted, 8 held or makeable)" when `have` is under `need`, with x added to `short` ({item, total}); else "".
+local function lacking(e, short, item, need, have)
+  if have >= need then return "" end
+  short[#short + 1] = {item, need}
+  short.missing = (short.missing or 0) + need - have
+  return ", " .. (need - have) .. " " .. item .. " (" .. need .. " wanted, " .. have .. " held or makeable from the pack)"
+end
 local function turret_plan(rec, group)
   local e = rec.entity
   local held = function(n) return e.get_item_count(n) end
@@ -99,20 +108,9 @@ local function turret_plan(rec, group)
     return nil, turret .. " can't hit closer than " .. math.floor(ap.min_range) .. " tiles: no good against a nest it has to creep up on"
   end
   local stats = threat.shot_stats(e.force, ap, ammo, proto.name)
-  local mult, rate = stats.mult, stats.rate
-  local list = foes(e, group)
-  local seconds, incoming, blasts = fight(list, ammo, rate, mult, threat.resistances(proto))
-  if not seconds then return nil, incoming .. " resists " .. ammo .. ": better ammo is needed" end
-  local busy = keeping_up(e, group, ammo, rate, mult)
-  local n = math.max(math.ceil(math.sqrt(incoming * seconds / proto.get_max_health()) * MARGIN), math.ceil(busy * 2) + 1, 2)
-  -- (What bites them blows up against them: spread over the turrets, a row of them taking each blast.)
-  if blasts / n * 3 > proto.get_max_health() then
-    n = math.ceil(blasts * 3 / proto.get_max_health())
-  end
-  -- (The turrets busy with what spawns don't shoot the nests: the fight lasts longer and takes their rounds too.)
-  seconds = seconds * n / (n - busy)
-  -- (A spare half on the rounds, and no turret with less than 10 magazines.)
-  local magazines = math.max(math.ceil(seconds * rate * 1.5 / math.max(prototypes.item[ammo].magazine_size or 1, 1)), n * 10)
+  local need, resisted = turret_need.need(e, group, foes(e, group), proto, ammo, stats)
+  if not need then return nil, resisted .. " resists " .. ammo .. ": better ammo is needed" end
+  local n, magazines, seconds = need.n, need.magazines, need.seconds
   local _, stand, _, _, depth = positions(e, group, ap.range)
   local cost, health = dash(e, group, stand, depth)
   if cost > (health or 0) * 0.5 and depth > 0 then
@@ -128,8 +126,9 @@ local function turret_plan(rec, group)
       "): better ammo, or artillery"
   end
   if turrets < n or rounds < magazines then
-    return nil, "need " .. n .. " " .. turret .. " (have or can make " .. turrets .. ") and " .. magazines .. " " .. ammo ..
-      " (have or can make " .. rounds .. ")"
+    local short = {}
+    local why = lacking(e, short, turret, n, turrets) .. lacking(e, short, ammo, magazines, rounds)
+    return nil, "short " .. why:sub(3), short
   end
   return {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range, why = reach_note,
     seconds = seconds, cost = cost, depth = depth, choice = turret_why, gap = M.gap_for(expect), splash = threat.splash(expect.enemies)}
@@ -152,11 +151,8 @@ local function foot_plan(rec, group, explicit)
   local list = alive(group)
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
   local resist = armor.valid_for_read and threat.resistances(armor.prototype) or {}
-  -- (The grid of the character, not the armor stack's: the stack's reads no shield. A shield takes the damage before the armor's
-  -- resistances do, so what it absorbs is counted unresisted.)
-  local shield = e.grid and e.grid.max_shield or 0 -- (its full charge: it recharges between fights, and may have been spent a moment ago)
+  local shield = shield_of(e)
   local guns, slots = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
-  local speed = math.max(e.character_running_speed, 0.05)
   local best, why = nil, "on foot: no loaded gun"
   local units = {}
   for _, f in ipairs(foes(e, list)) do if f.proto.type == "unit" then units[#units + 1] = f end end
@@ -195,7 +191,7 @@ local function foot_plan(rec, group, explicit)
         end
         return f
       end
-      local ceiling = (e.health + shield + healing(e, 1e6)) * (explicit and 1 or 0.6 / MARGIN)
+      local ceiling = (e.health + healing(e, 1e6)) * (explicit and 1 or 0.6 / MARGIN)
       local stopped
       while #left > 0 and not bad and not stopped do
         local k, kd = 1, nil
@@ -226,10 +222,11 @@ local function foot_plan(rec, group, explicit)
             dps, dps_raw = dps + (mine or 0), dps_raw + (mine_raw or 0)
             depth = math.max(depth, worm_range(t) - stand_d)
           end
-          local exposed = secs + math.max(depth, 0) / (speed * 60)
+          local exposed = secs + walk_seconds(e, math.max(depth, 0))
           worms_cost, worms_raw = worms_cost + dps * exposed, worms_raw + dps_raw * exposed
           total = total + secs
-          if worms_cost * TUNE.foot_fudge > ceiling then stopped = true end
+          local so_far, taken = foot_cost(shield, worms_cost * TUNE.foot_fudge, worms_raw * TUNE.foot_fudge)
+          if so_far - taken > ceiling then stopped = true end
         end
         pos = {x = t.position.x, y = t.position.y}
       end
@@ -247,15 +244,15 @@ local function foot_plan(rec, group, explicit)
         -- (On foot it shoots what comes before it bites: half their deaths happen by it.)
         local resisted = worms_cost + (uincoming or 0) * seconds / 2 + (ublasts or 0) / 2
         local raw = worms_raw + uraw * seconds / 2 + (ublasts or 0) / 2
-        local absorbed = math.min(shield, raw)
-        local cost = (absorbed + resisted * (raw > 0 and (raw - absorbed) / raw or 0)) * TUNE.foot_fudge
+        local cost, absorbed = foot_cost(shield, resisted * TUNE.foot_fudge, raw * TUNE.foot_fudge)
         local healed = healing(e, seconds)
         local budget = e.health + shield + healed
-        local rounds = (slot.count + e.get_item_count(slot.name)) * math.max(prototypes.item[slot.name].magazine_size or 1, 1)
+        local rounds = e.get_item_count(slot.name) * math.max(prototypes.item[slot.name].magazine_size or 1, 1)
         local numbers = string.format("about %d damage over %.0f s (%d worm reaches over the spot, units %.0f a second) against %d health, %d shield and %d healing",
           math.floor(cost), seconds, covered, uincoming or 0, math.floor(e.health), math.floor(shield), math.floor(healed))
         if stopped then numbers = numbers .. string.format(" (counted only %d of %d targets: already over)", #list - #left, #list) end
-        local limit = explicit and budget or budget * 0.6 / MARGIN
+        local health = e.health + healed
+        local limit = absorbed + (explicit and health or health * 0.6 / MARGIN)
         if busy >= 0.7 then why = "on foot: the nests spawn faster than " .. gun.name .. " kills"
         elseif cost > limit then
           why = "on foot: " .. numbers .. (explicit and ": more than it can take. " or " (not asked for on foot, so under 60% of what it can take): ") ..
@@ -330,7 +327,7 @@ local function outmatched(rec, units)
   end
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
   local resist = armor.valid_for_read and threat.resistances(armor.prototype) or {}
-  local shield = armor.valid_for_read and armor.grid and armor.grid.shield or 0
+  local shield = shield_of(e)
   local guns, slots = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   local why = "no loaded gun against them"
   for i = 1, #guns do
@@ -341,16 +338,20 @@ local function outmatched(rec, units)
       local rate, mult = stats.rate, stats.mult
       local seconds, incoming, blasts = fight(list, slot.name, rate, mult, resist, true)
       if seconds then
-        local cost = incoming * seconds / 2 + blasts / 2
+        local _, raw = fight(list, slot.name, rate, mult, {}, true)
+        -- (No factor here: the 2.5 is the worms'. Measured on groups hunted in the open, this already overstates about threefold.)
+        local cost, absorbed = foot_cost(shield, incoming * seconds / 2 + blasts / 2, raw * seconds / 2 + blasts / 2)
         local budget = e.health + shield + healing(e, seconds)
-        local rounds = (slot.count + e.get_item_count(slot.name)) * math.max(prototypes.item[slot.name].magazine_size or 1, 1)
-        if cost * MARGIN <= budget * 0.6 and rounds >= seconds * rate * 1.5 then return nil end
+        local rounds = e.get_item_count(slot.name) * math.max(prototypes.item[slot.name].magazine_size or 1, 1)
+        if (cost - absorbed) * MARGIN <= (budget - shield) * 0.6 and rounds >= seconds * rate * 1.5 then return nil end
         why = "about " .. math.floor(cost) .. " damage against " .. math.floor(budget) .. " health, shield and healing with " .. gun.name
       else why = incoming .. " resists " .. slot.name end
     end
   end
   return why
 end
+-- (defense's stance: whether a crowd is one it comes through, on its feet.)
+defense.comes_through = function(rec, units) return not rec.entity.vehicle and outmatched(rec, units) == nil end
 local function describe_units(units)
   local by, names = {}, {}
   for _, u in ipairs(units) do
@@ -461,11 +462,10 @@ local function siege_plan(rec, group)
   if not seconds then return nil, "siege: " .. gun.name .. " can't hurt a " .. tostring(why) end
   seconds = seconds * 1.3
   local rounds = seconds * gun.rate * 1.5
-  local have = (e.get_inventory(defines.inventory.character_ammo)[gun.gun].valid_for_read and e.get_inventory(defines.inventory.character_ammo)[gun.gun].count or 0)
-    + e.get_item_count(gun.ammo)
-  if have * math.max(prototypes.item[gun.ammo].magazine_size or 1, 1) < rounds then
-    return nil, "siege: " .. gun.ammo .. " for about " .. math.floor(rounds) .. " shots (have " .. have .. " magazines)"
-  end
+  -- (The loaded magazines are in this count. What is short is said with the turrets' shortfall, all at once.)
+  local mags = math.ceil(rounds / math.max(prototypes.item[gun.ammo].magazine_size or 1, 1))
+  local short = {}
+  local own = lacking(e, short, gun.ammo, mags, e.get_item_count(gun.ammo) + craftable(e, gun.ammo))
   -- Front turrets for the waves: the units the nests send over the siege (the units present now, the ones a spawn cooldown a nest brings,
   -- each by its damage and health), the same arithmetic as the assault's.
   local held = function(n) return e.get_item_count(n) end
@@ -481,26 +481,20 @@ local function siege_plan(rec, group)
       local stats = threat.shot_stats(e.force, ap, ammo, proto.name)
       local units = {}
       for _, f in ipairs(list) do if f.proto.type == "unit" then units[#units + 1] = f end end
-      local usec, incoming = fight(units, ammo, stats.rate, stats.mult, threat.resistances(proto))
-      local busy = keeping_up(e, group, ammo, stats.rate, stats.mult)
-      local n = 3
-      if usec then n = math.max(math.ceil(math.sqrt(incoming * usec / proto.get_max_health()) * MARGIN), math.ceil(busy * 2) + 1, 3) end
-      -- (The nests keep sending for the whole siege: a turret's rounds cover what arrives in it.)
-      local per_unit = 0
-      for _, f in ipairs(units) do per_unit = per_unit + f.proto.get_max_health() end
-      local magazines = math.max(math.ceil(math.max(busy, 0.3) * seconds * stats.rate * 1.5 / math.max(prototypes.item[ammo].magazine_size or 1, 1)), n * 10)
+      -- (The nests keep sending for the whole siege: a turret's rounds cover what arrives in it. Units it can't hurt: three, as a wall.)
+      local need = turret_need.need(e, group, units, proto, ammo, stats, seconds)
+      local n, magazines = need and need.n or turret_need.SIEGE_FRONT, need and need.magazines or turret_need.SIEGE_FRONT * 10
       if n > TURRET_CAP then return nil, "siege: the waves would take " .. n .. " " .. turret .. " (over " .. TURRET_CAP .. ")" end
       local have_t, have_a = held(turret) + craftable(e, turret), held(ammo) + craftable(e, ammo)
-      if have_t < n or have_a < magazines then
-        return nil, "siege: " .. n .. " " .. turret .. " (have or can make " .. have_t .. ") and " .. magazines .. " " .. ammo .. " (" .. have_a .. ") for the waves"
-      end
+      own = own .. lacking(e, short, turret, n, have_t) .. lacking(e, short, ammo, magazines, have_a)
       front = {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range, choice = turret_why, gap = M.gap_for(expect)}
     end
   end
   if not front then return nil, "siege: no turret to hold the waves can be made yet" end
+  if own ~= "" then return nil, "siege with " .. gun.name .. ": short " .. own:sub(3), short end
   local support = support_plan(e, gun.range, front.turret)
   return {gun = gun.gun, ammo = gun.ammo, range = gun.range, gun_name = gun.name, turret = front.turret, proto = front.proto, tammo = front.ammo,
-    n = front.n, each = front.each, support = support, choice = front.choice, gap = front.gap, seconds = seconds, rounds = rounds, reach = worst, depth = pos.depth}
+    n = front.n, each = front.each, mags = mags, support = support, choice = front.choice, gap = front.gap, seconds = seconds, rounds = rounds, reach = worst, depth = pos.depth}
 end
 -- An atomic rocket, for a cluster nothing else here beats: allowed counting the engineer's own legs. It fires at the point that kills the
 -- most spawners (worms next) and runs the tick it fires: the rocket takes a while to land, and what the engineer puts between itself and
@@ -613,10 +607,11 @@ local function choose(rec, job, group)
   local blocked = route_threat(rec, group[1].position)
   if not job.no_artillery and loaded_artillery(rec.entity, group) then return {method = "artillery"} end
   why[#why + 1] = job.artillery_why or "no loaded artillery in range"
-  local plan, no = turret_plan(rec, group)
+  local plan, no, lacks = turret_plan(rec, group)
+  local turret_no = no
   -- Assault or siege: the siege when the assault can't be done, would put someone inside a worm's reach (a dash in to place turrets) or
   -- takes a crowd of turrets; the estimate of both goes with the plan.
-  local siege, siege_no = siege_plan(rec, group)
+  local siege, siege_no, siege_lacks = siege_plan(rec, group)
   if siege then
     local assault = plan and (plan.n .. " " .. plan.turret .. ", about " .. math.floor(plan.seconds) .. " s" ..
       ((plan.cost or 0) > 0 and (", standing in a worm's reach for a dash worth about " .. math.floor(plan.cost) .. " damage") or ", no reach crossed")) or
@@ -653,7 +648,14 @@ local function choose(rec, job, group)
   else atomic, atomic_no = atomic_plan(rec, group) end
   if atomic and not blocked then atomic.method = "atomic"; atomic.others = table.concat(why, "; "); return atomic end
   why[#why + 1] = atomic and blocked or atomic_no
-  return nil, table.concat(why, "; ")
+  -- (The plan nearest to possible, one that only wants things, is said first: what `clear` then fetches and makes.)
+  local nearest, said = lacks, turret_no
+  if siege_lacks and (not nearest or siege_lacks.missing < nearest.missing) then nearest, said = siege_lacks, siege_no end
+  if nearest then
+    for i = #why, 1, -1 do if why[i] == said then table.remove(why, i) end end
+    table.insert(why, 1, said)
+  end
+  return nil, table.concat(why, "; "), nearest
 end
 
 ---------------------------------------------------------------------------

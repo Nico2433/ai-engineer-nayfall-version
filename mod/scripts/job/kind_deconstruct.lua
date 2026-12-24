@@ -12,7 +12,6 @@ local approach = require("scripts.job.jobs_walking").approach
 local P = {}
 
 local MAX_TARGETS = 2000
-local NATURE_TICKS = 20 * 60 -- a tree or rock not down by then is skipped
 local SKIP_TYPES = {character = true, ["entity-ghost"] = true, ["tile-ghost"] = true, resource = true, cliff = true, ["character-corpse"] = true}
 
 -- What is marked for deconstruction in `area` ({{x1,y1},{x2,y2}}) on the engineer's surface, of its force or the neutral one (trees, rocks),
@@ -90,7 +89,7 @@ local kind_unmark = {
       if target.type == "tree" or target.type == "simple-entity" then
         if not approach(rec, cur, target.position, e.resource_reach_distance - 0.5) then return nil end
         cur.since = cur.since or game.tick
-        if game.tick - cur.since > NATURE_TICKS then
+        if game.tick - cur.since > util.DIG_TICKS then
           job.skipped[#job.skipped + 1] = {name = cur.name, why = "couldn't be mined"}
           job.skip[cur.key] = true
           job.current = nil

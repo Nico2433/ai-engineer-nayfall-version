@@ -3,7 +3,7 @@
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
-local sorted = require("scripts.core.sorted")
+local proto = require("scripts.core.proto")
 local block_facts = require("scripts.production.block_facts")
 
 local P = {}
@@ -98,7 +98,7 @@ function P.init(M, shared)
 
   -- The tank item an outlet is made of: the vanilla one, else the first by name that places a storage tank.
   local function tank_item()
-    local names = sorted.keys(prototypes.get_item_filtered{{filter = "place-result", elem_filters = {{filter = "type", type = "storage-tank"}}}})
+    local names = proto.placing("storage-tank")
     for _, n in ipairs(names) do if n == "storage-tank" then return n end end
     return names[1]
   end

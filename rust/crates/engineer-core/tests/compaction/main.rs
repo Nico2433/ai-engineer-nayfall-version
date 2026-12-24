@@ -1,0 +1,629 @@
+//! Shortening a long conversation for a local or OpenAI-compatible model (src/compaction.rs, src/handoff.rs): what is
+//! sent stays whole and valid, older repeats of a world snapshot are one line, what was cut is summarized (never asked
+//! of a model), the bytes sent stay put between batches, and the saved conversation loses nothing.
+//! The conversations are synthetic: no player text, only the shapes the runner writes.
+#[path = "../common/mod.rs"]
+mod common;
+use common::TempDir;
+use common::fakes::*;
+use engineer_core::agent::*;
+use engineer_core::api::Signal;
+use engineer_core::compaction::{self, Compaction, Kept};
+use engineer_core::config::LocalModel;
+use engineer_core::handoff::{Detail, Why, summary_text};
+use serde_json::{Value, json};
+
+mod agent;
+
+fn user(text: &str) -> Value {
+    json!({"role": "user", "content": [{"type": "text", "text": text}]})
+}
+fn assistant(text: &str) -> Value {
+    json!({"role": "assistant", "content": [{"type": "text", "text": text}]})
+}
+fn tool_use(id: &str, name: &str, input: Value) -> Value {
+    json!({"role": "assistant", "content": [{"type": "tool_use", "id": id, "name": name, "input": input}]})
+}
+fn tool_result(id: &str, content: &str, error: bool) -> Value {
+    let mut b = json!({"type": "tool_result", "tool_use_id": id, "content": content});
+    if error {
+        b["is_error"] = json!(true);
+    }
+    json!({"role": "user", "content": [b]})
+}
+
+fn local_cfg(context: i64) -> AgentConfig {
+    AgentConfig {
+        provider: Some("local".into()),
+        local: Some(LocalModel {
+            url: Some("http://127.0.0.1:9999".into()),
+            model: Some("qwen".into()),
+            context: Some(context),
+            think: Some(false),
+            ..Default::default()
+        }),
+        model: "opus".into(),
+        effort: "medium".into(),
+        ..Default::default()
+    }
+}
+
+fn claude_cfg() -> AgentConfig {
+    AgentConfig {
+        model: "opus".into(),
+        effort: "medium".into(),
+        ..Default::default()
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// A synthetic conversation in the runner's shapes
+
+struct Synth {
+    messages: Vec<Value>,
+    spoken: Vec<Spoken>,
+    done: Vec<Spoken>,
+    calls: usize,
+    episode: usize,
+}
+
+fn filler(label: &str, n: usize, chars: usize) -> String {
+    let mut s = format!("{{\"{label}\":{n},\"things\":[");
+    let mut i = 0;
+    while s.len() < chars {
+        s.push_str(&format!(
+            "{{\"name\":\"part-{n}-{i}\",\"x\":{},\"y\":{}}},",
+            i * 3,
+            i * 7 + n
+        ));
+        i += 1;
+    }
+    s.push_str("0]}");
+    s
+}
+
+impl Synth {
+    fn new() -> Synth {
+        Synth {
+            messages: vec![],
+            spoken: vec![],
+            done: vec![],
+            calls: 0,
+            episode: 0,
+        }
+    }
+
+    fn memory(&self) -> String {
+        "[Memory] (saved in the game; the latest one is the current one)\nchest A at 10,20: spare plates\nvehicle: car at 3,4\nrole: smelter row west".into()
+    }
+
+    /// The owner asks something: memory, setting, a full look around, the request marked as the current one.
+    fn owner_asks(&mut self, request: &str, snapshot_chars: usize) {
+        let at = self.messages.len();
+        let label = format!("[Your owner says] {request}");
+        self.spoken.push(Spoken {
+            at,
+            text: label.clone(),
+        });
+        let text = format!(
+            "{}\n\n[Setting] Autopilot mode is off: do what was asked.\n\n[What you see now]\n{}\n\n[Current request: act on this]\n{label}",
+            self.memory(),
+            filler("look", self.episode, snapshot_chars),
+        );
+        self.messages.push(user(&text));
+    }
+
+    /// One tool round: a call and its result.
+    fn round(&mut self, name: &str, input: Value, result: &str, error: bool) {
+        self.calls += 1;
+        let id = format!("toolu_{}", self.calls);
+        self.messages.push(tool_use(&id, name, input));
+        self.messages.push(tool_result(&id, result, error));
+    }
+
+    fn reply(&mut self, text: &str) {
+        self.messages.push(assistant(text));
+    }
+
+    /// A wake-up by the game's events, with a fresh look (as for any event that isn't routine).
+    fn wake(&mut self, events: &str, snapshot_chars: usize) {
+        let at = self.messages.len();
+        for line in events.lines() {
+            if let Some(job) = line.strip_prefix("job_done: ") {
+                self.done.push(Spoken {
+                    at,
+                    text: format!("job_done: {}", job.split(' ').next().unwrap()),
+                });
+            }
+        }
+        let text = format!(
+            "{}\n\n[Game events]\n{events}\n\n[What you see now]\n{}",
+            self.memory(),
+            filler("look", self.episode, snapshot_chars)
+        );
+        self.messages.push(user(&text));
+    }
+
+    /// One owner request and what follows it: a look, two jobs (one failing), their wake-ups and replies.
+    fn episode(&mut self, request: &str, snapshot_chars: usize) {
+        self.episode += 1;
+        let n = self.episode;
+        self.owner_asks(request, snapshot_chars);
+        self.round(
+            "observe",
+            json!({"radius": 16}),
+            &filler("observed", n, 2000),
+            false,
+        );
+        self.round(
+            "clear",
+            json!({"x": n, "y": 2}),
+            "{\"started\":true}",
+            false,
+        );
+        self.reply("Started it.");
+        self.wake(&format!("job_done: clear -> {{\"cleared\":{n}}}"), 2400);
+        self.round(
+            "place",
+            json!({"item": "gun-turret", "x": n}),
+            "No ore under that spot for gun-turret.",
+            true,
+        );
+        self.reply("That spot has no ore; trying another.");
+        self.wake(
+            "job_failed: place -> No ore under {x = 1, y = 2} for burner-mining-drill.",
+            2400,
+        );
+        self.reply("Giving up on that spot.");
+    }
+}
+
+fn kept(s: &Synth) -> Kept<'_> {
+    Kept {
+        handoff: &[],
+        spoken: &s.spoken,
+        spoken_from: 0,
+        done: &s.done,
+    }
+}
+
+fn tokens_of(messages: &[Value]) -> i64 {
+    messages
+        .iter()
+        .map(|m| tokens(&engineer_core::wire::stringify(m)))
+        .sum()
+}
+
+/// What the request carries: the summary (when there is one) in the first user message, then the window.
+fn sent(s: &Synth, upto: usize, state: Compaction, context: i64) -> Vec<Value> {
+    let messages = &s.messages[..upto];
+    let cut = compaction::cut_of(messages, state);
+    let mut out = compaction::window(messages, state);
+    if cut > 0 {
+        let summary =
+            compaction::shortened_summary(messages, cut, &kept(s), context, budget_for(context));
+        let first = out[0].clone();
+        let mut content = vec![json!({"type": "text", "text": summary})];
+        content.extend(blocks_of(&first));
+        out[0] = json!({"role": "user", "content": content});
+    }
+    out
+}
+
+fn rendered(messages: &[Value]) -> String {
+    messages
+        .iter()
+        .map(engineer_core::wire::stringify)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn common_prefix(a: &str, b: &str) -> usize {
+    a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count()
+}
+
+/// The tokens a model of `context` tokens has for the conversation: its context less the reply, the engineer's
+/// instructions and the tools (about 2,000, 9,000 and 9,000 tokens' worth at 16K, a quarter of the context at most).
+fn budget_for(context: i64) -> i64 {
+    match context {
+        16384 => 4600,
+        32768 => 19_600,
+        _ => 109_000,
+    }
+}
+
+struct Run {
+    old_tokens: Vec<i64>,
+    new_tokens: Vec<i64>,
+    old_cold: usize,
+    new_cold: usize,
+    old_eval: i64,
+    new_eval: i64,
+    batches: usize,
+    requests: usize,
+}
+
+/// Replays the conversation request by request (one per message the model answers) the old way, a window that moves
+/// every turn, and the new way, a state that moves in batches.
+fn replay(s: &Synth, context: i64) -> Run {
+    let budget = budget_for(context);
+    let cap = compaction::summary_chars(context, budget) / 3 + 1;
+    let (mut state, mut batches) = (Compaction::default(), 0);
+    let (mut old_prev, mut new_prev) = (String::new(), String::new());
+    let mut run = Run {
+        old_tokens: vec![],
+        new_tokens: vec![],
+        old_cold: 0,
+        new_cold: 0,
+        old_eval: 0,
+        new_eval: 0,
+        batches: 0,
+        requests: 0,
+    };
+    for upto in 1..=s.messages.len() {
+        if s.messages[upto - 1]["role"] != "user" {
+            continue;
+        }
+        let messages = &s.messages[..upto];
+        let old = local_history(messages, budget);
+        if let Some(b) = compaction::plan(messages, state, budget, cap) {
+            state = b.state;
+            batches += 1;
+        }
+        let new = sent(s, upto, state, context);
+        let (old_text, new_text) = (rendered(&old), rendered(&new));
+        if run.requests > 0 {
+            // What the server has to evaluate again, in tokens: the request after the part it already holds.
+            run.old_eval += (old_text.len() - common_prefix(&old_prev, &old_text)) as i64 / 3;
+            run.new_eval += (new_text.len() - common_prefix(&new_prev, &new_text)) as i64 / 3;
+            run.old_cold +=
+                ((old_text.len() - common_prefix(&old_prev, &old_text)) / 3 >= 3000) as usize;
+            run.new_cold +=
+                ((new_text.len() - common_prefix(&new_prev, &new_text)) / 3 >= 3000) as usize;
+        }
+        run.old_tokens.push(tokens_of(&old));
+        run.new_tokens.push(tokens_of(&new));
+        (old_prev, new_prev) = (old_text, new_text);
+        run.requests += 1;
+    }
+    run.batches = batches;
+    run
+}
+
+fn long_conversation(episodes: usize) -> Synth {
+    let mut s = Synth::new();
+    for i in 0..episodes {
+        s.episode(&format!("task number {i}"), 9000);
+    }
+    s
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Rules
+
+fn old_and_new_snapshots() -> Vec<Value> {
+    vec![
+        user(
+            "[Memory] (saved in the game)\nOLD-MEMORY\n\n[What you see now]\nOLD-LOOK\n\n[Current request: act on this]\n[Your owner says] go",
+        ),
+        tool_use("t1", "observe", json!({})),
+        tool_result("t1", "OLD-OBSERVE", false),
+        tool_use("t2", "clear", json!({})),
+        tool_result("t2", "Cannot clear: the nests are out of reach", true),
+        assistant("Not now."),
+        user(
+            "[Memory] (saved in the game)\nNEW-MEMORY\n\n[Game events]\njob_failed: clear -> too far from the nests\n\n[What you see now]\nNEW-LOOK",
+        ),
+        tool_use("t3", "observe", json!({})),
+        tool_result("t3", "NEW-OBSERVE", false),
+    ]
+}
+
+#[test]
+fn only_the_newest_snapshot_stays_whole_and_every_call_keeps_its_result() {
+    let m = old_and_new_snapshots();
+    let w = compaction::window(
+        &m,
+        Compaction {
+            cut: 0,
+            slim: m.len(),
+        },
+    );
+    let text = rendered(&w);
+    // (The newest look is the observe result: the wake-up's own look before it is superseded too.)
+    for gone in ["OLD-MEMORY", "OLD-LOOK", "OLD-OBSERVE", "NEW-LOOK"] {
+        assert!(!text.contains(gone), "{gone} should be one short line");
+    }
+    for kept in ["NEW-MEMORY", "NEW-OBSERVE", "[Your owner says] go"] {
+        assert!(text.contains(kept), "{kept} stays");
+    }
+    // The pairs are exactly as valid as before.
+    assert!(accepts(Format::Plain, Some(Format::Plain), &w));
+    assert!(accepts(Format::Plain, Some(Format::Plain), &m));
+    // The old sections are one line each, labelled so.
+    assert!(text.contains("[What you see now] (an older look, left out"));
+    assert!(text.contains("[Memory] (an older copy, left out"));
+    assert!(text.contains("(an older observe result, left out"));
+}
+
+#[test]
+fn what_failed_and_why_is_never_shortened() {
+    let m = old_and_new_snapshots();
+    let w = compaction::window(
+        &m,
+        Compaction {
+            cut: 0,
+            slim: m.len(),
+        },
+    );
+    let text = rendered(&w);
+    assert!(text.contains("Cannot clear: the nests are out of reach"));
+    assert!(text.contains("job_failed: clear -> too far from the nests"));
+    // An older observe that errored is a failure, not a snapshot.
+    let mut m = old_and_new_snapshots();
+    m[2] = tool_result("t1", "The game didn't respond: timeout", true);
+    let w = compaction::window(
+        &m,
+        Compaction {
+            cut: 0,
+            slim: m.len(),
+        },
+    );
+    assert!(rendered(&w).contains("The game didn't respond: timeout"));
+}
+
+#[test]
+fn nothing_is_shortened_before_a_batch_moves_the_mark() {
+    let m = old_and_new_snapshots();
+    let w = compaction::window(&m, Compaction::default());
+    assert!(rendered(&w).contains("OLD-LOOK") && rendered(&w).contains("OLD-OBSERVE"));
+}
+
+#[test]
+fn the_current_turn_is_never_cut_and_older_requests_are_never_live() {
+    // Four owner requests: only the last two are live turns; the earlier two are in the summary, as past.
+    let s = long_conversation(4);
+    let all = &s.messages;
+    let live = compaction::live_from(all);
+    let owners: Vec<usize> = (0..all.len())
+        .filter(|&i| rendered(&all[i..=i]).contains("[Current request: act on this]"))
+        .collect();
+    assert_eq!(live, owners[2]);
+    let w = sent(&s, all.len(), Compaction::default(), 32768);
+    let text = rendered(&w);
+    assert!(!text.contains("task number 1\"") || text.contains("Earlier requests (past"));
+    // The summary lists them under "Earlier requests (past …)", never as open.
+    assert!(text.contains("Earlier requests (past: all closed, done, failed or replaced by a newer one; only your owner's newest request, further down, is current; never do one again unless your owner asks again now):"));
+    assert!(
+        text.contains("- Your owner: task number 0")
+            && text.contains("- Your owner: task number 1")
+    );
+    assert!(!text.contains("may still be open"));
+    // The two live requests are turns of their own.
+    let live_requests = w
+        .iter()
+        .filter(|m| rendered(std::slice::from_ref(m)).contains("[Current request: act on this]"))
+        .count();
+    assert_eq!(live_requests, 2);
+    // The current turn is whole even when the budget is tiny.
+    let last = compaction::local_history(all, 1);
+    assert_eq!(last.last(), w.last());
+}
+
+#[test]
+fn a_summary_says_what_was_asked_what_finished_what_failed_and_why_and_counts_repeats() {
+    let mut s = Synth::new();
+    for _ in 0..3 {
+        s.owner_asks("clear the nests", 100);
+        s.round("clear", json!({}), "{\"started\":true}", false);
+        s.wake("job_done: clear -> {}", 100);
+        s.wake(
+            "job_failed: place -> No ore under {x = 1, y = 2} for burner-mining-drill.",
+            100,
+        );
+        s.round("walk_to", json!({}), "Blocked by water at 5,5", true);
+        s.reply("I could not get there.");
+    }
+    let text =
+        compaction::shortened_summary(&s.messages, s.messages.len(), &kept(&s), 32768, 19_600);
+    // Every request here is closed and says how it ended; the failures of a request that was replaced are left out.
+    assert!(
+        text.contains("- Your owner: clear the nests (x3) ["),
+        "{text}"
+    );
+    assert!(text.contains("- job_done: clear (x3)"), "{text}");
+    assert!(
+        !text.contains("burner-mining-drill") && !text.contains("Blocked by water"),
+        "{text}"
+    );
+    assert!(text.contains("only your owner's newest request, further down, is current"));
+    // Asked again now, the same request keeps its failures (they say what not to try), counted.
+    s.owner_asks("clear the nests", 100);
+    let cut = s.messages.len() - 1;
+    let text = compaction::shortened_summary(&s.messages, cut, &kept(&s), 32768, 19_600);
+    assert!(
+        text.contains(
+            "- job_failed: place -> No ore under {x = 1, y = 2} for burner-mining-drill. (x3)"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("- walk_to: Blocked by water at 5,5 (x3)"),
+        "{text}"
+    );
+    // A different request now: none of them.
+    let mut other = Synth::new();
+    other.messages = s.messages[..cut].to_vec();
+    other.spoken = s.spoken.clone();
+    other.done = s.done.clone();
+    other.owner_asks("build a lab", 100);
+    let text = compaction::shortened_summary(&other.messages, cut, &kept(&other), 32768, 19_600);
+    assert!(!text.contains("burner-mining-drill"), "{text}");
+    // A ping that came with a closed request isn't a place for the next one.
+    let ping = vec![HandoffEntry {
+        kind: "request".into(),
+        text: "Your owner: go there [NEW ping with this message from X at (40.6,13.9), 4s ago]"
+            .into(),
+    }];
+    let t = engineer_core::handoff::summary_text(&ping, 3000, Why::Shortened);
+    assert!(
+        t.contains("- Your owner: go there [replaced]") && !t.contains("40.6"),
+        "{t}"
+    );
+    assert!(text.starts_with("[Prior conversation] The app shortened this conversation"));
+    // A model switch keeps its summary as it was: no failures section, no counts.
+    let brief = handoff_entries(&s.messages, Some(&s.spoken), Some(0), &s.done);
+    let brief_text = handoff_text(&brief, 6000);
+    assert!(!brief_text.contains("(x3)") && !brief_text.contains("Failed, and why"));
+}
+
+#[test]
+fn a_summary_is_bounded_by_the_models_context_and_the_same_messages_give_the_same_text() {
+    let s = long_conversation(60);
+    let mut sizes = vec![];
+    for context in [16384, 32768, 131072] {
+        let text = compaction::shortened_summary(
+            &s.messages,
+            s.messages.len(),
+            &kept(&s),
+            context,
+            budget_for(context),
+        );
+        assert!(
+            engineer_core::wire::len(&text) as i64
+                <= compaction::summary_chars(context, budget_for(context)),
+            "{context}"
+        );
+        assert_eq!(
+            text,
+            compaction::shortened_summary(
+                &s.messages,
+                s.messages.len(),
+                &kept(&s),
+                context,
+                budget_for(context)
+            )
+        );
+        sizes.push(text.len());
+    }
+    assert!(sizes[0] < sizes[1] && sizes[1] <= sizes[2]);
+    // Whatever is fed in, the limit holds and nothing is asked of a model.
+    let huge: Vec<HandoffEntry> = (0..500)
+        .map(|i| HandoffEntry {
+            kind: "request".into(),
+            text: format!("Your owner: {}", "word ".repeat(40) + &i.to_string()),
+        })
+        .collect();
+    assert!(engineer_core::wire::len(&summary_text(&huge, 3000, Why::Shortened)) <= 3000);
+}
+
+#[test]
+fn what_is_sent_stays_under_the_high_water_mark_and_the_bytes_stay_put_between_batches() {
+    let s = long_conversation(30);
+    for context in [16384, 32768, 131072] {
+        let budget = budget_for(context);
+        let cap = compaction::summary_chars(context, budget) / 3 + 1;
+        let (high, _) = compaction::marks(budget);
+        let mut state = Compaction::default();
+        let mut prev: Option<Vec<Value>> = None;
+        let mut batches = 0;
+        for upto in 1..=s.messages.len() {
+            if s.messages[upto - 1]["role"] != "user" {
+                continue;
+            }
+            let messages = &s.messages[..upto];
+            let live = compaction::live_from(messages);
+            let batch = compaction::plan(messages, state, budget, cap);
+            if let Some(b) = &batch {
+                assert!(
+                    b.after < b.before && b.state.cut >= state.cut && b.state.slim >= state.slim
+                );
+                state = b.state;
+                batches += 1;
+            }
+            let now = sent(&s, upto, state, context);
+            let size = tokens_of(&now);
+            // One turn's growth past the mark at most; where the current turn alone is larger than that (a 16K model's
+            // room is smaller than one look around) the summary and the current turn are all that is sent.
+            let turn = tokens_of(&local_history(messages, 1)) + cap + 300;
+            assert!(
+                size <= (high + budget / 4).max(turn),
+                "{context}: {size} > {high}"
+            );
+            if let Some(before) = &prev
+                && batch.is_none()
+                && live == compaction::live_from(&s.messages[..upto - 1])
+            {
+                // Same state, same live part: everything but the previous turn's own tail is byte for byte what
+                // was sent before.
+                let tail = before
+                    .iter()
+                    .rposition(|m| m["role"] == "user" && engineer_core::compaction::starts_turn(m))
+                    .unwrap();
+                // (When a turn stops being the current one its talk-only reply is left out and the next input is merged
+                // into the message before: the one message before the previous turn gets blocks added at its end.)
+                let stable = rendered(&before[..tail.saturating_sub(2)]);
+                let at = common_prefix(&stable, &rendered(&now));
+                assert!(
+                    rendered(&now).starts_with(&stable),
+                    "{context} at {upto}: tail {tail} of {} (state {state:?}); differs after {at} of {}: {:?} vs {:?}",
+                    before.len(),
+                    stable.len(),
+                    &stable[at.saturating_sub(40)..(at + 60).min(stable.len())],
+                    &rendered(&now)[at.saturating_sub(40)..(at + 60).min(rendered(&now).len())]
+                );
+            }
+            prev = Some(now);
+        }
+        eprintln!(
+            "{context}: {batches} batches over {} messages",
+            s.messages.len()
+        );
+    }
+}
+
+#[test]
+fn the_new_window_reuses_at_least_as_much_of_the_prefix_as_the_old_one_and_sends_a_summary_for_what_it_cut()
+ {
+    let s = long_conversation(30);
+    eprintln!(
+        "context | requests | batches | tokens sent old (avg/max) | new (avg/max) | evaluated again, tokens old -> new (total) | requests evaluating 3000+ tokens again old -> new"
+    );
+    for context in [16384, 32768, 131072] {
+        let r = replay(&s, context);
+        let avg = |v: &[i64]| v.iter().sum::<i64>() / v.len() as i64;
+        let max = |v: &[i64]| *v.iter().max().unwrap();
+        eprintln!(
+            "{context:>7} | {:>8} | {:>7} | {:>6} / {:>6}            | {:>6} / {:>6} | {:>8} -> {:>8}                   | {} -> {}",
+            r.requests,
+            r.batches,
+            avg(&r.old_tokens),
+            max(&r.old_tokens),
+            avg(&r.new_tokens),
+            max(&r.new_tokens),
+            r.old_eval,
+            r.new_eval,
+            r.old_cold,
+            r.new_cold,
+        );
+        // The summary of what the old window silently lost is sent with every request that is evaluated again: that
+        // and, where one turn is larger than the whole room (16K: a look is 2,500 tokens of 4,600), the batches that
+        // shorten it are what the sent tokens' 19% saving costs: 12% of the old total at most (measured 9.4% at 16K, 4% at
+        // 128K), and it never evaluates more requests in bulk than before.
+        assert!(
+            r.new_eval * 100 <= r.old_eval * 112,
+            "{context}: the server evaluates more again than before"
+        );
+        assert!(
+            r.new_cold <= r.old_cold,
+            "{context}: more requests evaluating a lot again"
+        );
+        assert!(
+            r.new_tokens
+                .iter()
+                .zip(&r.old_tokens)
+                .all(|(n, o)| *n <= (budget_for(context)).max(*o + 1100)),
+            "{context}: more than the room, or more than the summary beyond the old window"
+        );
+    }
+}

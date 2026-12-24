@@ -1,5 +1,7 @@
 -- The engineer's identity and body: lookups by id and owner, spawn, respawn, labels, halt and leaving a vehicle.
+local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
+local arms = require("scripts.combat.arms")
 local crafts = require("scripts.job.crafts")
 local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
@@ -69,6 +71,20 @@ function M.talk_target(player)
   return best
 end
 
+-- The engineer a viewer addresses, and whether it is theirs: their selection while they may still use it (checked now: a
+-- revoked assignment, the blacklist or the setting changing all end it), else their first, else the nearest one they may
+-- talk to.
+function M.selected(player)
+  local sel = (storage.selected or {})[player.index]
+  local rec = sel and storage.engineers[sel]
+  if rec and util.may_use(rec, player) then return sel, rec.owner == player.index end
+  local own = util.first_engineer(player.index)
+  if own then return own, true end
+  local near = M.talk_target(player)
+  if near then return near, false end
+  return nil, false
+end
+
 -- Every engineer's id, ascending.
 function M.ids()
   local ids = {}
@@ -135,7 +151,7 @@ end
 local function new_body(surface, force, near, color)
   local position = surface.find_non_colliding_position("character", {x = near.x + 2, y = near.y}, 16, 0.5) or near
   local entity = surface.create_entity{name = "character", position = position, force = force}
-  if not entity then util.fail("Could not create the engineer near " .. serpent.line(util.pos(near))) end
+  if not entity then util.fail("Could not create the engineer near " .. geometry.short_text(near)) end
   entity.color = color
   return entity
 end
@@ -217,7 +233,7 @@ function M.safe_respawn_spot(surface, force, spawn)
   local here = margin(spawn)
   if here >= 0 then return spawn, nil, here end
   local best, best_m, why
-  for _, t in ipairs(surface.find_entities_filtered{position = spawn, radius = 120, force = force, type = {"ammo-turret", "electric-turret", "fluid-turret"}}) do
+  for _, t in ipairs(arms.defenders(surface, force, spawn, 120)) do
     local m = margin(t.position)
     if m >= 0 and (not best_m or m > best_m) then best, best_m, why = t.position, m, "beside its turret" end
   end
@@ -248,7 +264,7 @@ function M.respawn(player, rec)
   local spawn = player.force.get_spawn_position(surface)
   local at, why = M.safe_respawn_spot(surface, player.force, spawn)
   local out = embody(rec, new_body(surface, player.force, at, rec.color or player.color))
-  rec.respawn_note = why and ("Came back " .. why .. " at " .. serpent.line(util.pos(rec.entity.position)) ..
+  rec.respawn_note = why and ("Came back " .. why .. " at " .. geometry.short_text(rec.entity.position) ..
     ", not at the starting area: enemies are near it.") or nil
   return out
 end

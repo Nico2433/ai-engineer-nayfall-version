@@ -3,6 +3,7 @@
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local goals = require("scripts.production.goals")
+local claims = require("scripts.production.claims")
 local ap_core = require("scripts.auto.autopilot_core")
 local DRILL = ap_core.DRILL
 local CHEST = ap_core.CHEST
@@ -82,11 +83,11 @@ end
 
 -- A spot for `goal`'s drill (whole-number coordinates): next to the first one like it, else on the patch
 -- nearest home. Returns nil and why when there's none.
--- A spot whose drill and furnace below it would be in a goal's area (goals.areas: a belt line laid out there would
+-- A spot whose drill and furnace below it would be on claimed ground (claims.keep_out: a belt line laid out there would
 -- find its spot taken) is passed over.
 local function find_spot(rec, w, goal)
   local s, e = state(rec), rec.entity
-  local avoid = goals.areas_on(rec.entity.surface.name)
+  local avoid = claims.keep_out(rec)
   local first = w.first[key(goal)] or w.first["loop:" .. goal.ore]
   local anchor = first and first.position
   if not anchor then

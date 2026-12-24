@@ -49,7 +49,7 @@ M.list = {
   {
     name = "deconstruct",
     job_actions = {"clear"},
-    description = "Mark things for deconstruction for your force's construction robots, or cancel those marks; mark and cancel don't do the work, the robots do. action mark (default), cancel, or clear: take down by hand everything marked there (anyone's marks), nearest first, items into your inventory, as a job (you'll get a job_done or job_failed event); if construction robots cover all of it, they do it and nothing starts, unless by_hand true. Where: area (x1, y1, x2, y2) or x, y with radius (default 16), else the ping of who asked, else where you stand; at most 200 tiles a side. It marks your force's buildings and belts, never yourself, characters or other forces' things. Trees and rocks only with trees true or rocks true (or when name or type names them). name: only that entity; type: only that entity type. Returns the counts by name.",
+    description = "Mark things for deconstruction for your force's construction robots, or cancel those marks; mark and cancel don't do the work, the robots do. action mark (default), cancel, or clear: take down by hand everything marked there (anyone's marks), nearest first, items into your inventory, as a job (you'll get a job_done or job_failed event); if construction robots cover all of it, they do it and nothing starts, unless by_hand true. Where: area (x1, y1, x2, y2) or x, y with radius (default 16), else this request's ping, else where you stand; at most 200 tiles a side. It marks your force's buildings and belts, never yourself, characters or other forces' things. Trees and rocks only with trees true or rocks true (or when name or type names them). name: only that entity; type: only that entity type. Returns the counts by name.",
     input_schema = object({
       action = {type = "string", enum = {"mark", "cancel", "clear"}},
       by_hand = {type = "boolean"},
@@ -80,7 +80,7 @@ M.list = {
   },
   {
     name = "goal",
-    description = "Request sustained production; report measured output or a blocker. The game plans the item from its own recipes and tech tree, does the research, builds the machines and keeps them fed between your jobs (also with autopilot off). You get a goal_done event once the output is measured, or goal_blocked with the reason. Use it when your owner asks to automate something or to keep making it; don't build those machines yourself. action add (the default with item): item, per_second (items, or units of a fluid, a second; default 0.25: leave the rate out unless your owner names one, a higher one takes much longer to build) or per_minute, recipe (of the item or a part, as goal status names). item mall: machines making buildings into chests, which the engineer then builds from instead of hand-crafting. item a plant product or a seed: farmed by an agricultural tower (planted, harvested into a chest, kept fuelled and seeded) when one can be used here; else the result says what farming it lacks; with x, y on an agricultural tower: that tower is used instead of building one. Otherwise x, y is where to build the goal (a free zone your owner named); x, y (or their ping) within 8 tiles of a standing main bus hangs it from the bus, fed by its lines. status: all goals, or one by id with its tasks, or x, y on any standing machines or drills (yours or not): what they make a second and what limits it (it watches them first: call again with the same x, y). pause, resume, cancel: a goal by id; resume also retries a goal blocked by NO_PLACEMENT or EXECUTOR_ERROR (with x, y: from that site).",
+    description = "Request sustained production; report measured output or a blocker. The game plans the item from its own recipes and tech tree, does the research, builds the machines and keeps them fed between your jobs (also with autopilot off). You get a goal_done event once the output is measured, or goal_blocked with the reason. Use it when your owner asks to automate something or to keep making it; don't build those machines yourself. action add (the default with item): item, per_second (items, or units of a fluid, a second; default 0.25: leave the rate out unless your owner names one, a higher one takes much longer to build) or per_minute, recipe (of the item or a part, as goal status names). item mall: machines making buildings into chests, which the engineer then builds from instead of hand-crafting. item a plant product or a seed: farmed by an agricultural tower (planted, harvested into a chest, kept fuelled and seeded) when one can be used here; else the result says what farming it lacks; with x, y on an agricultural tower: that tower is used instead of building one. Otherwise x, y is where to build the goal (a free zone your owner named); x, y (or their ping) within 8 tiles of a standing main bus hangs it from the bus, fed by its lines (an ingredient no line carries: goal_blocked NOT_ON_BUS, nothing built; resume once it is on the bus). status: all goals, or one by id with its tasks, or x, y on any standing machines or drills (yours or not): what they make a second and what limits it (it watches them first: call again with the same x, y). pause, resume, cancel: a goal by id; resume also retries a goal blocked by NO_PLACEMENT or EXECUTOR_ERROR (with x, y: from that site).",
     input_schema = object({
       action = {type = "string", enum = {"add", "status", "pause", "resume", "cancel"}},
       item = item_name(),
@@ -334,6 +334,28 @@ do
 end
 
 -- Tools a queued task can run (job/tasks.lua): those that start a job, except follow_me (it never ends).
+-- What else a tool is, one place for each (never sent to the model). `busy`: waits while the engineer builds for its own
+-- order; `aboard`: works in a pod or on a platform; `placed`: takes a remembered place for x, y; `attack`: with a named
+-- player, an order to fight or drive; `defaulted`: required in the schema, but the handler has its own; `names`: the
+-- arguments read as natural names, each with the prototype kinds it takes.
+local ITEM, RECIPE, SOURCE = {"item"}, {"recipe"}, {"item", "entity", "fluid", "tile"}
+M.TRAITS = {
+  observe = {aboard = true}, inventory = {aboard = true}, stop = {aboard = true}, memory = {aboard = true},
+  items = {aboard = true}, remind_me = {aboard = true, defaulted = {seconds = true}},
+  marks = {aboard = true, placed = true}, recipes = {aboard = true, names = {item = {"item", "fluid"}}},
+  plan = {aboard = true, names = {goal = {"item", "fluid", "technology"}}}, travel = {busy = true, aboard = true},
+  walk_to = {busy = true, placed = true}, follow_me = {busy = true}, come_to_me = {busy = true},
+  recover_corpse = {busy = true}, pick_up = {busy = true}, steps = {busy = true},
+  craft = {busy = true, names = {recipe = RECIPE}}, mine = {busy = true, names = {name = {"item", "entity"}}},
+  place = {busy = true, names = {item = ITEM, recipe = RECIPE}}, insert = {busy = true, names = {item = ITEM}},
+  take = {busy = true, names = {item = ITEM}}, give = {busy = true, names = {item = ITEM}},
+  build_ghosts = {busy = true, names = {name = {"entity", "item", "tile"}}}, blueprint = {busy = true, placed = true},
+  fortify = {busy = true, placed = true}, drive = {busy = true, placed = true, attack = true},
+  clear = {busy = true, placed = true, attack = true}, find = {names = {name = SOURCE}},
+  goal = {names = {item = {"item", "fluid"}, recipe = RECIPE}}, mine_patch = {names = {resource = {"item", "entity"}}},
+  cheat_items = {names = {item = ITEM}},
+}
+
 M.QUEUEABLE = {}
 do
   local names = {}

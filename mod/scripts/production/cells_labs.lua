@@ -16,6 +16,7 @@ local copies = require("scripts.core.copy")
 local geometry = require("scripts.core.geometry")
 local base_supply = require("scripts.production.base_supply")
 local jobs_supply = require("scripts.job.jobs_supply")
+local poles_rules = require("scripts.knowledge.poles")
 
 local P = {}
 
@@ -371,8 +372,13 @@ function P.init(M, shared)
         local dir = inserter_toward(edge.v[1], edge.v[2])
         local pole_at
         if powered and K and K.pole then
-          local near = e.surface.find_entities_filtered{type = "electric-pole", area = {{mid.x - 2.5, mid.y - 2.5}, {mid.x + 2.5, mid.y + 2.5}}}
-          if #near == 0 then pole_at = {x = mid.x + edge.perp[1], y = mid.y + edge.perp[2]} end
+          -- (One on a lab's own network: the labs are powered, so that one is live.)
+          local function live(pole)
+            local id = pole.electric_network_id
+            return id == edge.from.electric_network_id or id == edge.to.electric_network_id
+          end
+          local body = geometry.footprint(prototypes.entity[K.inserter], mid, 0, 0)
+          if not poles_rules.supplier(e.surface, e.force, body, live) then pole_at = {x = mid.x + edge.perp[1], y = mid.y + edge.perp[2]} end
         end
         if K and K.inserter and util.can_build(e.surface, e.force, K.inserter, mid, dir)
             and (not pole_at or util.can_build(e.surface, e.force, K.pole, pole_at, defines.direction.north)) then
@@ -491,7 +497,7 @@ function P.init(M, shared)
       for dy = -math.ceil(ry), math.ceil(ry) do
         local p = {x = math.floor(lab.position.x) + dx + 0.5, y = math.floor(lab.position.y) + dy + 0.5}
         local d = geometry.distance(p, lab.position)
-        if (not best_d or d < best_d) and math.abs(p.x - lab.position.x) < rx and math.abs(p.y - lab.position.y) < ry
+        if (not best_d or d < best_d) and poles_rules.supplies(p, supply, box)
             and util.can_build(e.surface, e.force, name, p, defines.direction.north) then
           for _, pole in ipairs(poles) do
             if geometry.distance(pole.position, p) <= wire then best, best_d = p, d break end

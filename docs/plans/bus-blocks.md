@@ -86,6 +86,11 @@ Two inserters side by side on one lane give twice one at a hand of 1: the 1.21 m
 - **Poles:** placed from `supply_area_distance` after the inserters, on free tiles. With small poles this is three per four machines on one belt, as the owner has.
 - **Direct insertion:** a maker feeds the machine above and the one below it in its column, so two at most. The rate allows `floor(output / need)` and each link must cover its need. A maker under 50% may be built twice so each taker has its own. More takers than that: a lane.
 
+**Which kind** (built; the owner asks that cheaper inserters be mixed in where a higher tier isn't needed). A kind's price is the raw materials one takes with the force's recipes (`block_facts.price`). For each edge, among one of a kind or two of a kind (where the second tile is free) that cover the need with the margin, the cheapest wins; a tie goes to fewer, then to less idle power. The hand-over between machines and the chests at the tail follow the same rule. When the cheapest choices leave a block short of a count of final machines, that count is tried once more with the fewest inserters before it makes less.
+- Left out: a kind already lying in the base's chests doesn't count as free. That wants the at-hand rule that the pole work has, once it is one rule for both.
+
+**From a full belt, standing or flowing** (`block-facts`, "full" cases): basic, long-handed and fast inserters pick up about as much either way, on a basic and on a fast belt, and at or above what `block_rates.take` says, at no, some and all research. Machines that take from the bus upstream of a tap aren't slowed by the line standing. Not so for bulk and stack inserters with much research: from two full lanes they move less than `take` says (bulk 13.5 of 15 a second on a basic belt, 15 of 22 on a fast one; stack 15 of 29). The planner rarely picks them (they cost more); their pickup isn't asserted.
+
 ## 3. Block shape
 
 Frame: x along the bus's flow, y away from it; the nearest line is y = 0, the block starts at y = 1. Turned and mirrored by `frame.lua` for the other side and other directions.
@@ -132,6 +137,13 @@ An item over one lane takes both lanes of a belt. Over one belt, the block is sp
 ```
 
 **Lanes.** An inserter drops on the far lane of a belt. So the left column fills a's right lane (and b's right lane by long-handed), and the right column fills b's left lane (and a's left by long-handed). Bus inputs are side-loaded onto the outer lanes (a's left, b's right), which leaves the inner lanes for what the block makes. On one belt, two bus inputs take both lanes and made parts go by link or onto the next segment.
+
+**What the final machines take off the bus** (built; vanilla red takes its copper plate so). The parts belt has two lanes, so the final machines' inputs ride it when they fit them: one or two items of the bus, two lanes in all with the made parts.
+- With one part, the bus item's branch side-loads onto the belt from the right and the part's makers stand in the right column, whose inserters fill the other lane. The head starts a row lower: the belt needs a tile behind the joining point (fed from the side alone it turns with the branch, on both lanes), and the tap's splitter has the first row.
+- With no part (gears, cable, pipes) there is no head. One item turns onto the belt and has both lanes; two side-load from both sides.
+- Where the makers already take two items from the bus, or take one while the final machines take two lanes, it is refused and the usual way builds it.
+- When one machine's two inserters can't feed and empty a maker, up to two more makers are tried.
+- A recipe not researched yet is never built as a block; the usual way researches first.
 
 **Segments.** A belt ends at its last taker. A new belt starts one tile further with free lanes. A machine at the join takes from the old belts on its first rows and puts onto the new belt on its last.
 
@@ -205,7 +217,9 @@ One dive passes `floor((reach + 1) / 3)` lines: 2, 2, 3 and 4 for reach 5, 7, 9 
 - **A block reserves:** its rectangle (width by 3 corridor rows + head + body + 2 tail rows), one free tile on each long side and past the tail, and its taps' tiles on the bus rows.
 - **Between neighbours** there are two free tiles: a walking player and a pole line. That makes the pitch along the bus 15 (S1) or 16 (S2) for 3x3 machines.
 - **Growth** needs no room inside. The game only upgrades onto the same box, so better machines and inserters fit where they stand; the check is run again with the entities' real values. More after that is another block at the next fit.
-- **Where:** the side the mark is on; if the mark is on a line, the side with more free ground. The first position downstream of the mark where the taps' tiles are free on every line needed and the rectangle is clear, tried up to 64 tiles along, then the other side.
+- **Every side** (owner: not only downwards, also up and to the sides): a block hangs from either side of a bus running any of the four ways.
+- **Where:** a mark more than a tile beyond the outer line asks for that side. A mark on the bus, or a tile off it, leaves it to the free ground: the roomier side first, then the other. The first position downstream of the mark where the taps' tiles are free on every line needed and the rectangle is clear, tried up to 64 tiles along.
+- **A side asked for is kept.** With no room there nothing is built, and the refusal says whether the other side has room.
 - **Clear** means one function: `cells_sites.keep_out` (other engineers' plans, own planned areas, towers), `goals.reservation`, `autopilot_claims.claims`, then `util.can_build` and `site.tower_refusal` for each entity. The audit found five partial rebuilds of this; the block adds none.
 - Nothing standing is moved. Trees and rocks are cleared as `place` does. The rectangle becomes the goal's area in `goals_index` the moment the plan is accepted.
 
@@ -215,6 +229,8 @@ One dive passes `floor((reach + 1) / 3)` lines: 2, 2, 3 and 4 for reach 5, 7, 9 
 ## 6. What is left on a line
 
 **A tap can't slow anyone.** Every tap splitter gives the line that goes on output priority: the branch gets only what that line can't take, so whatever stands downstream keeps all it had, whether the budget guessed right or not. A block that asked for too much just runs slower, and faster again when the line carries more. (Takers upstream of the tap were served first already. A block tapped further down the same line goes before one tapped earlier.)
+
+**Two blocks on one line** (built). The block tapped further down gets first pick of what passes, so it can leave an earlier one short when the line carries less than both want. A new block is therefore placed upstream of our earlier taps when there is room there: an upstream tap only gets what passes everyone further down. Giving the earlier block's tap priority instead would leave the standing machines downstream short. With no room upstream the block goes downstream, and after its measuring the goal says which earlier block now runs short, and what it makes.
 
 **What the line does now sizes the block; what it could be asked for is told.** (The first design budgeted every taker at full speed, which refuses green on the owner's bus while both lines stand full. The second counted every held maker at full speed: on the owner's bus that said 7.7/s of copper where 4/s is made, and with plain splitters their cable machines fell from 72 to 33 a minute.)
 
@@ -247,7 +263,7 @@ World checks (`can_build`, keep-out) come after, in the site module. Measuring i
 ## 8. The request
 
 - **Call:** `goal add` with item, the rate if the owner named one, and x, y. No new tool or argument. No recipe, mall or farm request is hung.
-- **Which bus:** x, y (else the asker's ping of the last five game minutes) within 8 tiles of a standing bus hangs the goal from it. No bus there, or a goal no block's shape can make (today: a final ingredient straight from the bus, so vanilla red), gives the usual column, and the answer or a chat line says why.
+- **Which bus:** x, y (else the asker's ping of the last five game minutes) within 8 tiles of a standing bus hangs the goal from it. No bus there, or a goal no block's shape can make (today: a final ingredient straight from the bus, so vanilla red), gives the usual column, and the answer or a chat line says why. **A bus somebody pointed at is not traded for hand-feeding:** when all that is wrong is that no line carries an item, the goal is blocked (`NOT_ON_BUS`) and nothing is built. The answer names the items nearest the block's own recipes (copper plates, not copper ore) and each line that stands empty; resume, or asking again, reads the bus again. Not done: naming an empty line by who feeds it, which needs the belts traced upstream.
 - **Force production off:** tapping takes the base's production, so it is refused saying so, unless the asker pinged that bus.
 - **The goal:** `block_goal` makes it, `block_build` drives it. The ground and the taps' tiles are the goal's areas from the moment the site is chosen. Pause and stop hold it; cancel takes the ghosts and the taps out (what stands, stays); resume goes on from where it stopped.
 - **Built by hand** (the job `ghosts`), giving way to the owner's orders and queued tasks; taps last, in one tick.
@@ -293,6 +309,29 @@ Pure modules take plain tables of facts. The repo has no Lua runner outside the 
 - **The head differs from section 3's diagram:** each part is a straight chain of machines handing on by inserter, one chain to a column; belt c runs one tile right of belt a and steps across once a has ended. Two corridor rows, not three.
 - **Planning** is stepped (`block_shape.start`/`step`, plain data): a step is a drawing, a few poles or a part of the check, at most 2.3 ms (`block-green` holds 3), and gives the same block as `plan`.
 
+## What the reader follows, and what it doesn't
+
+The reader takes straight runs of belts facing one way; it doesn't walk the belts. Checked against the cases Belt Visualizer walks (`block-bus`, and the owner's bus):
+
+- **Read right:** the owner's two lines (they turn into their feeders upstream, which aren't bus lines), 2-tile gaps, groups of four, a splitter balancing two lines of one item, a loader as source.
+- **Cut short:** a line that jogs a tile aside is read up to the jog, and one through a linked-belt pair (or, not tested, a lane splitter) up to the pair. What lies beyond is never tapped; the refusal, if any, is "no plain belt".
+- **A bus that turns** is read a leg at a time: the leg at the mark.
+
+Not done. Following a jog isn't just another walk: a line would then run over more than one row, and the taps, the site search and the free room beside the bus all take a line to be one row. Linked belts and lane splitters come from mods or the editor. When it is done, it uses `group_read.lua`'s walk over `belt_neighbours`: there must end up being one walk.
+
+## Later: a branch of the bus
+
+The owner asks that the bus itself can branch, up, down and to the sides, not only that blocks hang from it. A branch is a tap whose lines turn off and run on as a smaller bus, from which blocks hang the same way. It is the next pass after the block shapes; nothing of it is built.
+
+- **What it takes:** a list of {item, belts}, chosen from what the blocks planned for it need, or named by the owner. Each belt is one tap of the parent (`bus_taps` plans them; several lines of one plan already see each other). Items keep their order across the branch, so it can be read and tapped like any bus.
+- **Spacing:** two free tiles between its lines, or groups of up to four belts of one item, as [main-bus.md](../main-bus.md) says. The branch's width is fixed when it is laid; it never widens in place.
+- **Turning:** the taps' branch belts leave the parent at right angles and run on in that direction. They need their own splitters along the parent (four tiles apart) and then line up: the first taps' columns are the outer lines. It may turn again only where it has no block yet, all its lines turning together.
+- **Budget:** what is left on the parent's line, as for a block. Its tap splitters give the parent priority too, so a branch can't slow anyone. A block on the branch is budgeted by what reaches the branch, measured there.
+- **Branch or feed:** a branch is two or more parallel belts, no more than two free tiles apart, running 12 tiles or more with no machines' inserters along them: the reader already calls that a bus, and `bus_read` picks by the belts' direction at the mark. One belt alone turned off the parent is a feed. A branch of one line is therefore not read as a bus, and a block can't hang from it.
+- **Ground:** the branch reserves its rectangle like a block, and two free tiles beside it for its own taps' dives.
+
+**Nothing in the block passes closes this.** Taps, reader, budget and site take any bus in any direction; a block's tap is a branch of one belt that ends at the block.
+
 ## Later: a branch that adds to the bus
 
 The owner (2026-12-23): a branch either sustains itself (it takes base plates and makes its own parts on the spot, as every block does today) or **adds to the bus**: it makes an intermediate (steel, gears...) and puts it on the bus as one more line, for everybody after it, instead of each branch making its own. Nothing of this is built. What exists already: an item found on a line of the bus is taken from it and not made in the block (`block_plan.search`'s `carried`), whoever put it there.
@@ -315,11 +354,54 @@ The owner's word wins over the table, both ways.
 - It runs as far as its last taker and is made longer when a block is hung further on.
 - The product leaves the block on a belt, not into a chest, and passes under the lines it has to cross.
 
+**The growing side** (agreed 2026-12-23, first step, not built). One side of a bus is for consumers, the other grows.
+Nothing is stored: a side is taken when machines of the force fed from this bus, or standing where a block would, are within
+8 tiles of its outer line (a pole, a chest or a lab nobody taps for doesn't take it). One side taken: blocks go there; neither:
+the marked side, else the roomier. The search tries only that side. With no room there the answer offers the way out: further
+along the bus if there is room past the last block, else a mark on the other side, which takes it (the owner's word wins); a
+bus that simply ends needs to be longer. With both sides taken, the search is as before and the block says no side is left.
+
+The growing side is kept from **consumers**, not empty for ever: a branch that adds to the bus stands there, upstream of the
+line it starts, so its product joins the outer row without crossing the bus and runs downstream. Its takers hang from the
+block side, so a tap of the farthest line crosses all the others. `bus_taps` has no limit on that: the branch passes touching
+lines in one dive while they fit its underground's reach (4 with yellow, 6 with red, 8 with blue), and past it each line
+crossed dives four tiles under the branch instead. It is refused only where a line has no four straight plain belts there, or
+its tier no underground that reaches three.
+
 **What it takes.** Its tap is budgeted like any block's: what the plate lines have to spare. The plates that go into gears here are plates no later block asks for. When its line is full the branch stops by itself. When it runs short, everybody after it does: its rate is what its takers ask for with some to spare, and it says which line limits it.
 
 **The request.** "Add steel to the bus" is a goal for the item with the bus as its destination. A block refused for want of a solid item (`NOT_ON_BUS`) that the bus's own lines could make says so: "the bus has no steel; I can add a line of it from the iron". Keep-busy does it by itself only once it hangs its own goals.
 
 **Order:** the free side in the site search; a product on a belt; joining a line that stands; a new line; the request; the table for keep-busy.
+
+## Keep-busy hangs its own goals
+
+Built (`production/block_goal.lua`), **switched off** (`BY_ITSELF`). Measured on 2026-12-23, 60 game minutes with and without: on
+`night.zip` nothing changed (what is fed by hand there is the owner's), on `green-2126.zip` no block was hung (the bus lacks
+copper ore, which red takes there), keep-busy asked 14 times instead of once, and the labs got 260 red packs against 370 (one
+run each). On again when a refusal is asked once and a base with a fitting bus measures better.
+
+A goal keep-busy adds for a pack or a part goes the way `goal add` does when a main bus near home carries what it takes. Laying a new bus is the section after this one.
+
+- **Where it hooks:** `block_goal.auto` in front of the places keep-busy calls `goals.add` for an item, and `block_goal.offer`, once every ten seconds, for the goals it already has: those are under way or done, so none of the adding places comes by them again.
+- **What counts as there already:** any goal for the item except keep-busy's own that the engineer feeds by hand (no block, belts, line, outpost or farm). A block is hung beside such a goal. Mall goals and further scale goals are left as they are.
+- **Which bus:** nearest first, the first that carries everything the item takes. No question to anyone; the goal says which.
+- **One at a time:** while a hung block of the force is planned or built, keep-busy adds no second one and goes on with everything else. A block that got nowhere for `STALL_TICKS` (the set-aside time of its milestones) holds nothing up: the usual way takes the next goal.
+- **Hand-fed machines:** once the block is measured at its rate, keep-busy's hand-fed goals for the item are paused ("the block on the bus makes it now"). Their machines stay. A cancelled block gives them back. A block measured short pauses nothing. The owner's goals are never touched.
+- **Refusal** before anything is placed (not carried, `RATE_LIMIT`, `NO_ROOM`, `NO_POWER`): the hung goal is dropped and the usual way takes the item. The same answer is said once per item. It is asked again when the research or the number of belts near home changes (a stand-in for "the bus changed": a new item on an old line goes unnoticed), and after 15 game minutes for `RATE_LIMIT`. A block blocked after its ghosts stand stays as a blocked goal.
+- **Rate:** the rate keep-busy asks for; the budget may size the block smaller. Scale goals make up the rest the usual way for now. They should become a second block.
+- **Run dry:** while a block stands in for hand-fed goals it is looked at every two game minutes, one block at a time. Under half its measured rate for 10 minutes with room in its chest, the paused goals run again (said once, with the items the bus no longer brings); at 90% or a full chest for 10 minutes, the block takes over again. The reason is read from its own branches: `group_judge` answers about a standing group of machines and isn't used here.
+- **Errors:** an error in keep-busy's two hooks is logged and the item made the usual way; one in a block's phase blocks that goal instead of leaving `on_tick`.
+
+## Later: keep-busy chooses a bus
+
+The owner's default on most planets is a main bus ([decisions](../decisions.md)). Before laying one, keep-busy would check:
+
+- **Ground:** a free strip the bus's size near home (its width, the blocks' depth on at least one side, and room to run on), by the same `keep_out` and claims the block site uses. Where there is none (space platforms, Fulgora's islands, Aquilo's ice), no bus.
+- **Robots:** with construction and logistic robots researched and ground scarce or broken up, the logistic network is the better answer.
+- **What the planet's items are:** a bus carries solids made in bulk and used by many products. A planet whose chain is mostly fluids, or items that spoil, doesn't suit one.
+
+Nothing of this is built. Laying a new bus is itself left out (rule 7 of [main-bus.md](../main-bus.md)).
 
 ## Left out of the first release
 

@@ -180,13 +180,7 @@ fn tool_failure(name: &str, content: &Value) -> Option<HandoffEntry> {
             .join(" "),
         _ => return None,
     };
-    let app_side = [
-        "Invalid input",
-        "Unknown tool",
-        "Stopped by your owner",
-        "Your tool call was cut off",
-    ];
-    if text.trim().is_empty() || app_side.iter().any(|a| text.starts_with(a)) {
+    if text.trim().is_empty() || crate::agent::is_refusal(&text) {
         return None;
     }
     Some(HandoffEntry::new(

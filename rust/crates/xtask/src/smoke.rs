@@ -32,6 +32,11 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+mod fake_model;
+mod live;
+use fake_model::*;
+use live::*;
+
 /// One copy of the app per computer: its port answers with a greeting while another copy runs.
 async fn another_copy_running() -> bool {
     let look = async {
@@ -64,121 +69,6 @@ fn app_binary() -> PathBuf {
                     "ai-engineer"
                 })
         })
-}
-
-/// What the fake model is asked to do and has seen: `slow` holds a `/v1/messages` request open (a turn in flight) until it is
-/// switched off; `started` counts such held requests, `aborted` those the app dropped before an answer.
-struct Fake {
-    slow: std::sync::atomic::AtomicBool,
-    started: std::sync::atomic::AtomicUsize,
-    aborted: std::sync::atomic::AtomicUsize,
-}
-/// The bodies of the requests the fake model got, newest last (the settings checks read what the app sent).
-static REQUESTS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
-
-static FAKE: Fake = Fake {
-    slow: std::sync::atomic::AtomicBool::new(false),
-    started: std::sync::atomic::AtomicUsize::new(0),
-    aborted: std::sync::atomic::AtomicUsize::new(0),
-};
-
-/// The fake model's one answer, as a Messages API event stream.
-fn fake_stream() -> String {
-    let send = |data: Value| {
-        format!(
-            "event: {}\ndata: {data}\n\n",
-            data["type"].as_str().unwrap_or("")
-        )
-    };
-    [
-        send(json!({"type": "message_start", "message": {"id": "msg_fake", "type": "message", "role": "assistant", "model": "fake-model", "content": [], "stop_reason": null, "stop_sequence": null, "usage": {"input_tokens": 10, "output_tokens": 1}}})),
-        send(json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})),
-        send(json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Hello from "}})),
-        send(json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "the fake model."}})),
-        send(json!({"type": "content_block_stop", "index": 0})),
-        send(json!({"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null}, "usage": {"output_tokens": 6}})),
-        send(json!({"type": "message_stop"})),
-    ]
-    .concat()
-}
-
-/// One request of the fake model server: the whole request is read, one answer sent, the connection closed.
-async fn fake_answer(mut s: TcpStream) -> Option<()> {
-    let mut got: Vec<u8> = vec![];
-    let mut buf = [0u8; 8192];
-    let head_end = loop {
-        if let Some(i) = got.windows(4).position(|w| w == b"\r\n\r\n") {
-            break i + 4;
-        }
-        let n = s.read(&mut buf).await.ok().filter(|n| *n > 0)?;
-        got.extend_from_slice(&buf[..n]);
-    };
-    let head = String::from_utf8_lossy(&got[..head_end]).into_owned();
-    let length: usize = head
-        .lines()
-        .filter_map(|l| l.split_once(':'))
-        .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
-        .and_then(|(_, v)| v.trim().parse().ok())
-        .unwrap_or(0);
-    while got.len() < head_end + length {
-        let n = s.read(&mut buf).await.ok().filter(|n| *n > 0)?;
-        got.extend_from_slice(&buf[..n]);
-    }
-    let target = head.split_whitespace().nth(1).unwrap_or("");
-    use std::sync::atomic::Ordering::SeqCst;
-    if target.starts_with("/v1/messages")
-        && let Ok(body) = serde_json::from_slice::<Value>(&got[head_end..])
-    {
-        let mut all = REQUESTS.lock().unwrap();
-        all.push(body);
-        let extra = all.len().saturating_sub(200);
-        all.drain(..extra);
-    }
-    if target.starts_with("/v1/messages") && FAKE.slow.load(SeqCst) {
-        FAKE.started.fetch_add(1, SeqCst);
-        // Held open: an app that drops the connection (its turn was stopped) reads as end of stream.
-        for _ in 0..600 {
-            if !FAKE.slow.load(SeqCst) {
-                break;
-            }
-            match tokio::time::timeout(Duration::from_millis(100), s.read(&mut buf)).await {
-                Ok(Ok(0)) | Ok(Err(_)) => {
-                    FAKE.aborted.fetch_add(1, SeqCst);
-                    return None;
-                }
-                _ => {}
-            }
-        }
-    }
-    let (status, kind, body) = match target.split('?').next().unwrap_or("") {
-        "/v1/models" => (
-            "200 OK",
-            "application/json",
-            json!({"data": [{"id": "fake-model"}]}).to_string(),
-        ),
-        "/v1/messages" => ("200 OK", "text/event-stream", fake_stream()),
-        _ => ("404 Not Found", "text/plain", "not found".to_string()),
-    };
-    let reply = format!(
-        "HTTP/1.1 {status}\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    s.write_all(reply.as_bytes()).await.ok()?;
-    s.shutdown().await.ok()
-}
-
-/// The fake model server on a free loopback port, until the runtime ends.
-async fn fake_model() -> R<u16> {
-    let listener = TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .map_err(|e| e.to_string())?;
-    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    tokio::spawn(async move {
-        while let Ok((s, _)) = listener.accept().await {
-            tokio::spawn(fake_answer(s));
-        }
-    });
-    Ok(port)
 }
 
 /// What the model part uses; `model` empty when it is skipped.
@@ -318,20 +208,25 @@ fn need(ok: bool) -> R<()> {
     if ok { Ok(()) } else { Err("failed".into()) }
 }
 
+/// `smoke-app`'s exit code when nothing was tried: neither a pass (0) nor a failure (1).
+pub const SKIPPED: i32 = 3;
+
+fn skip(why: String) -> ! {
+    println!("SMOKE TEST SKIPPED: {why}");
+    // (No server or app has been started yet: there is nothing to clean up.)
+    std::process::exit(SKIPPED)
+}
+
 pub async fn run() -> R<()> {
     let bin = app_binary();
     if another_copy_running().await {
-        println!(
-            "SMOKE TEST SKIPPED: another copy of AI Engineer is running (port 47613 is taken); close it and run again."
-        );
-        return Ok(());
+        skip("another copy of AI Engineer is running (port 47613 is taken); close it, or run in a network of its own (docs/release.md).".into());
     }
     if !bin.exists() {
-        println!(
-            "SMOKE TEST SKIPPED: no Rust binary at {} (cargo build -p ai-engineer in rust/).",
+        skip(format!(
+            "no Rust binary at {} (cargo build -p ai-engineer in rust/).",
             bin.display()
-        );
-        return Ok(());
+        ));
     }
     let model = find_model().await?;
     let mut report = Report {
@@ -833,138 +728,5 @@ async fn checks(
     let stored = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
     need(secrets.iter().all(|s| stored.contains(s)))?;
     report.ok("credentials.json is 0600 and holds the migrated credentials");
-    Ok(())
-}
-
-/// (A) and (B) of smoke_settings.rs against the live app: the fake model's requests and the app's log are what is read.
-async fn settings_in_a_live_session(
-    server: &Server,
-    config_path: &Path,
-    home: &Path,
-    output: &Arc<Mutex<Vec<u8>>>,
-    app: &Arc<crate::cleanup::Owned>,
-    aie: &impl AsyncFn(&str, Value) -> R<Value>,
-    report: &mut Report,
-) -> R<()> {
-    use crate::smoke_settings::{
-        EARLY, LATER, conversation, hold, mentioning, reserve, save_context,
-    };
-    let log = || String::from_utf8_lossy(&output.lock().unwrap()).into_owned();
-    let count = |what: &str| log().matches(what).count();
-    let last_reserve = || {
-        // (Not the warm-up, which asks for one token.)
-        REQUESTS
-            .lock()
-            .unwrap()
-            .iter()
-            .rev()
-            .find_map(|r| r["max_tokens"].as_i64().filter(|m| *m > 1))
-    };
-    report.step = "the reserve of the first context";
-    // (A) Before: the reserve of the 32,768 the config was written with.
-    need(last_reserve() == Some(reserve(32768)))?;
-    report.step = "a torn config.json changes nothing";
-    // A file torn in half (a writer that doesn't rename) changes nothing for longer than a look takes (5 s).
-    let whole = std::fs::read_to_string(config_path).map_err(|e| e.to_string())?;
-    std::fs::write(config_path, &whole[..whole.len() / 2]).map_err(|e| e.to_string())?;
-    tokio::time::sleep(Duration::from_secs(12)).await;
-    need(count("saved settings") == 0)?;
-    std::fs::write(config_path, &whole).map_err(|e| e.to_string())?;
-    report.step = "the saved context is taken";
-    // Saved whole with another context while a session runs: said once, applied between turns, the room told.
-    save_context(config_path, 65536)?;
-    server
-        .until_every(
-            "the saved context taken",
-            40.0,
-            Duration::from_millis(500),
-            async || {
-                if app.has_exited() {
-                    return Err("the app exited".into());
-                }
-                Ok((count("settings applied; about") >= 1).then_some(()))
-            },
-        )
-        .await?;
-    need(count("its saved settings") == 1)?;
-    report.step = "the next request has the new reserve";
-    let before = REQUESTS.lock().unwrap().len();
-    need(aie("test_message", json!({"text": "Say hello once more."})).await?["ok"] == true)?;
-    server
-        .until_every(
-            "the next request",
-            60.0,
-            Duration::from_millis(250),
-            async || Ok((REQUESTS.lock().unwrap().len() > before).then_some(())),
-        )
-        .await?;
-    need(last_reserve() == Some(reserve(65536)))?;
-    report.step = "not applied again";
-    // Not applied again: the app's own switch isn't read back as the owner's change.
-    tokio::time::sleep(Duration::from_secs(12)).await;
-    need(count("its saved settings") == 1 && count("settings applied; about") == 1)?;
-
-    // (B) The save holds the first turn's stamp: an older save, as the mod answers it at the next poll (nothing needs to begin).
-    report.step = "an older save is found at the poll";
-    let newest = conversation(home)?["line"].as_i64().ok_or("no line")?;
-    let first = conversation(home)?["turns"][0][1]
-        .as_i64()
-        .ok_or("no first turn")?;
-    need(newest != first)?;
-    let found = count("an older save was loaded");
-    need(server.mod_lua(&hold(first)).await?.contains("held"))?;
-    server
-        .until_every(
-            "the older save found",
-            30.0,
-            Duration::from_millis(500),
-            async || Ok((count("an older save was loaded") > found).then_some(())),
-        )
-        .await?;
-    report.step = "the next request says so and leaves the later turns out";
-    let mark = REQUESTS.lock().unwrap().len();
-    need(aie("test_message", json!({"text": "Where were we?"})).await?["ok"] == true)?;
-    server
-        .until_every(
-            "the request after the older save",
-            60.0,
-            Duration::from_millis(250),
-            async || Ok((REQUESTS.lock().unwrap().len() > mark).then_some(())),
-        )
-        .await?;
-    let after: Vec<Value> = REQUESTS.lock().unwrap()[mark..].to_vec();
-    need(!mentioning(&after, "[Older save]").is_empty())?;
-    need(
-        mentioning(&after, EARLY)
-            .iter()
-            .any(|r| r.to_string().contains("Where were we?")),
-    )?;
-    need(mentioning(&after, LATER).is_empty())?;
-    need(mentioning(&after, "Say hello once more.").is_empty())?;
-    // The newer save loaded again (the mod holds the stamp of the line's old end): its turns come back.
-    report.step = "the newer save brings its turns back";
-    let found = count("an older save was loaded");
-    need(server.mod_lua(&hold(newest)).await?.contains("held"))?;
-    server
-        .until_every(
-            "the newer save found",
-            30.0,
-            Duration::from_millis(500),
-            async || Ok((count("an older save was loaded") > found).then_some(())),
-        )
-        .await?;
-    let mark = REQUESTS.lock().unwrap().len();
-    need(aie("test_message", json!({"text": "And now?"})).await?["ok"] == true)?;
-    server
-        .until_every(
-            "the request after the newer save",
-            60.0,
-            Duration::from_millis(250),
-            async || Ok((REQUESTS.lock().unwrap().len() > mark).then_some(())),
-        )
-        .await?;
-    let back: Vec<Value> = REQUESTS.lock().unwrap()[mark..].to_vec();
-    need(!mentioning(&back, "Say hello once more.").is_empty())?;
-    need(mentioning(&back, "Where were we?").is_empty())?;
     Ok(())
 }

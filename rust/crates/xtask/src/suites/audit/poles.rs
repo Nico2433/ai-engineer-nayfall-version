@@ -45,6 +45,20 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(two[1].wire > two[2].wire and two[1].cost > two[2].cost and two[1].w == 2 and one[1].supply > 0, serpent.line(two))"#,
     )
     .await?;
+    // Where an electric turret can work: a pole supplies the ground it takes and has power on its network.
+    case(
+        server,
+        "powered",
+        r#"local A, turret = mod('arms'), prototypes.entity['laser-turret']
+        for _, x in pairs(s.find_entities_filtered{area = {{-33, 22}, {34, 31}}}) do if x ~= e then x.destroy() end end
+        local at = {x = 0, y = 26}
+        assert(s.create_entity{name = 'small-electric-pole', position = {-2.5, 26.5}, force = f}, "a pole")
+        assert(not A.powered(e, at, turret), "a pole with nothing feeding it powers no turret")
+        assert(s.create_entity{name = 'electric-energy-interface', position = {-5, 26}, force = f}, "a source")
+        assert(A.powered(e, at, turret), "fed, it does")
+        assert(not A.powered(e, {x = 3, y = 26}, turret), "out of its supply, not")"#,
+    )
+    .await?;
     // The way to something: with only the small pole, today's line to the tile; with enough big ones held, far fewer, and
     // wired from end to end; with too few of them, the small ones again, not a wait.
     case(

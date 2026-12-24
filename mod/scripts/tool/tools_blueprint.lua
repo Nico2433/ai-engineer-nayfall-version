@@ -42,8 +42,9 @@ tools.blueprint = function(rec, args)
   local used
   if not at then
     local e = rec.entity
-    for _, p in ipairs(marks.current(rec.id)) do
-      if p.surface == e.surface.name then at, used = {x = p.x, y = p.y}, "the ping of who asked" break end
+    local spots, older = marks.pointed(rec)
+    if spots[1] then
+      at, used = {x = spots[1].x, y = spots[1].y}, older and marks.older_text(spots[1]) or "the ping of who asked"
     end
     if not at then at, used = {x = e.position.x, y = e.position.y}, "where you stand" end
   end

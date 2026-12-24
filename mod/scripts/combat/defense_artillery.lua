@@ -65,13 +65,12 @@ end
 -- Steps that take `need` of `item` into the pack: what the pack lacks, from the chests in turn.
 local function take_steps(chests, item, have, need, steps)
   for _, st in ipairs(jobs_chests.take_from(chests, item, need - math.min(have, need), "shells")) do
-    st.group = #steps + 1
+    st.bundle = #steps + 1
     steps[#steps + 1] = st
   end
 end
 -- Shells it takes to destroy the nests and worms `targets` (volley.entries; units die of the blast and aren't counted): each one's health over
--- what one shell does to it after its resistances and the force's research, half again as margin. 2 when there are none.
-local MARGIN = 1.5
+-- what one shell does to it after its resistances and the force's research, with threat.KILL_MARGIN over. 2 when there are none.
 local function shells_needed(rec, targets, item, turret_name)
   local info = threat.ammo(item)
   local mult = threat.shot_stats(rec.entity.force, nil, item, turret_name).mult
@@ -85,7 +84,7 @@ local function shells_needed(rec, targets, item, turret_name)
     end
     total = total + each[name]
   end
-  return math.max(math.ceil(total * MARGIN), 2)
+  return math.max(math.ceil(total * threat.KILL_MARGIN), 2)
 end
 -- The shell item to use for guns taking `cats`: the best one on hand that is safe to fire, its count on hand.
 local function shell_choice(rec, cats, total)
@@ -102,7 +101,7 @@ local function top_up(rec, guns, item, to)
   local main = e.get_main_inventory()
   for _, g in ipairs(guns) do
     if e.can_reach_entity(g) then
-      local ammo = g.get_inventory(defines.inventory.turret_ammo)
+      local ammo = arms.ammo_inventory(g)
       -- (Each quality's own stacks: taken and put back by name alone, it isn't kept.)
       for _, c in ipairs(main.get_contents()) do
         local room = c.name == item and to - ammo_count(g) or 0
@@ -138,7 +137,7 @@ local function load_artillery(rec, guns, needed, fire)
   local to = math.max(SHELLS_EACH, math.ceil(needed / #guns))
   local want, fill, need = {}, {}, 0
   for _, g in ipairs(guns) do
-    local room = math.min(to - ammo_count(g), g.get_inventory(defines.inventory.turret_ammo).get_insertable_count(item))
+    local room = math.min(to - ammo_count(g), arms.ammo_inventory(g).get_insertable_count(item))
     if room > 0 then want[#want + 1], fill[#fill + 1], need = g, room, need + room end
   end
   local steps = {}
@@ -148,7 +147,7 @@ local function load_artillery(rec, guns, needed, fire)
   for k, g in ipairs(want) do
     local n = math.min(fill[k], left)
     if n > 0 then
-      steps[#steps + 1] = {action = "insert", item = item, count = n, x = g.position.x, y = g.position.y, tag = "shells", group = #steps + 1}
+      steps[#steps + 1] = {action = "insert", item = item, count = n, x = g.position.x, y = g.position.y, tag = "shells", bundle = #steps + 1}
       given, left = given + n, left - n
     end
   end
@@ -262,27 +261,24 @@ local HOLD_TICKS, QUIET_TICKS, DEFENDED = 5 * 3600, 900, 25 -- the longest hold,
 -- The fewest loaded turrets that can hold a gun against `units` attackers.
 local LEAST, LEAST_BIG, BIG_UNITS = 2, 3, 40
 function M.turrets_to_hold(units) return units > BIG_UNITS and LEAST_BIG or LEAST end
--- Loaded turrets of ours within DEFENDED tiles of `at` (a battery that already has them isn't built round again).
+-- Turrets of ours that can fire within DEFENDED tiles of `at` (a battery that already has them isn't built round again).
 local function loaded_turrets_near(e, at)
-  local n = 0
-  for _, t in ipairs(e.surface.find_entities_filtered{position = at, radius = DEFENDED, force = e.force, type = "ammo-turret"}) do
-    if ammo_count(t) > 0 then n = n + 1 end
-  end
-  return n
+  return #arms.defenders(e.surface, e.force, at, DEFENDED)
 end
 M.loaded_turrets_near = loaded_turrets_near
 -- How many turrets could be had for the hold now (held, in the chests the owner gave, or craftable) and why none when none: with the ammo
 -- they would need.
 local function turrets_to_hold_with(rec, total, at, target)
   local e = rec.entity
-  local expect = {enemies = threat.enemies(e.surface, e.force, target, 100)}
+  local expect = {enemies = threat.enemies(e.surface, e.force, target, threat.AROUND)}
   local item = arms.item_for(e.force, "ammo-turret", total, e, at, expect)
   if not item then return 0, "no turret is held or can be made" end
   local n = total(item) + handcraft.count(e, item)
   local placed = prototypes.item[item].place_result
   if placed and placed.type == "ammo-turret" then
-    local ammo = arms.supply{e = e, cats = arms.proto_categories(placed), force = e.force, ap = gunproto.attack(placed), enemies = expect.enemies,
-      turret = placed.name, full = defense_ammo.AMMO_START, recipe = true, holder = {get_item_count = total}}
+    local ctx = arms.turret_ctx(e.force, placed, {enemies = expect.enemies})
+    ctx.e, ctx.full, ctx.recipe, ctx.holder = e, defense_ammo.AMMO_START, true, {get_item_count = total}
+    local ammo = arms.supply(ctx)
     if not ammo then return 0, "no ammo for the " .. item .. " is held or can be made" end
   end
   return n
@@ -349,7 +345,7 @@ function M.fortified_gun(rec, args)
   end
   if not there then steps[#steps + 1] = {action = "place", item = turret_item, x = at.x, y = at.y, tag = "artillery"} end
   local fill = math.min(carry, SHELLS_EACH - (there and ammo_count(there) or 0))
-  if fill > 0 then steps[#steps + 1] = {action = "insert", item = shell, count = fill, x = at.x, y = at.y, tag = "shells", group = #steps + 1} end
+  if fill > 0 then steps[#steps + 1] = {action = "insert", item = shell, count = fill, x = at.x, y = at.y, tag = "shells", bundle = #steps + 1} end
   local round = copies.shallow(args)
   round.artillery, round.x, round.y = nil, at.x, at.y
   -- (Sized by what the nearest base in its range can send: the gun fires at that one by itself.)
@@ -404,7 +400,7 @@ local function plan_emplacement(rec, target, args)
   take_steps(chests, turret_item, e.get_item_count(turret_item), 1, steps)
   take_steps(chests, shell, e.get_item_count(shell), carry, steps)
   steps[#steps + 1] = {action = "place", item = turret_item, x = at.x, y = at.y, tag = "artillery"}
-  if blind then steps[#steps + 1] = {action = "insert", item = shell, count = math.min(carry, SHELLS_EACH), x = at.x, y = at.y, tag = "shells", group = #steps + 1} end
+  if blind then steps[#steps + 1] = {action = "insert", item = shell, count = math.min(carry, SHELLS_EACH), x = at.x, y = at.y, tag = "shells", bundle = #steps + 1} end
   local distance = util.distance(at, target)
   jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arty",
     describe = "setting up artillery at " .. serpent.line(util.pos(at)) .. " to fire at " .. serpent.line(util.pos(target))})

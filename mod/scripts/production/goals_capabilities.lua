@@ -3,12 +3,14 @@
 
 local sorted = require("scripts.core.sorted")
 local handcraft = require("scripts.core.handcraft")
+local proto = require("scripts.core.proto")
 local copies = require("scripts.core.copy")
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
 
 local piped = require("scripts.production.piped_column")
+local poles = require("scripts.knowledge.poles")
 local pipe_net = require("scripts.production.pipe_net")
 
 local P = {}
@@ -16,15 +18,12 @@ local P = {}
 function P.init(M, shared)
   local round = shared.round
 
-  local function power_filter(force, near)
-    return {position = near, radius = 256, force = force, type = {"generator", "solar-panel", "electric-energy-interface", "burner-generator"}}
-  end
-  local function power_sources(surface, force, near) return surface.find_entities_filtered(power_filter(force, near)) end
+  local function power_sources(surface, force, near) return surface.find_entities_filtered(poles.source_filter(force, near)) end
 
   M.power_sources = power_sources
 
   function M.has_power(surface, force, near)
-    local filter = power_filter(force, near)
+    local filter = poles.source_filter(force, near)
     filter.limit = 1
     return surface.count_entities_filtered(filter) > 0
   end
@@ -86,15 +85,11 @@ function P.init(M, shared)
     local chests = {}
     if step and step.chests then inserter, long, chests = step.inserter, step.long, step.chests end
     if not (step and step.chests) then
-    -- (The items placing an inserter or a container, by the game's own filter: a walk over every item read each one's
-    -- place_result, 2-5 ms cold.)
-    local found = {}
-    for _, t in ipairs({"inserter", "container"}) do
-      for name, item in pairs(prototypes.get_item_filtered{{filter = "place-result", elem_filters = {{filter = "type", type = t}}}}) do found[name] = item end
-    end
-    for name, item in pairs(found) do
-      local e = item.place_result
-      if e and not item.hidden and obtainable(force, name) then
+    local found = proto.placing("inserter")
+    for _, name in ipairs(proto.placing("container")) do found[#found + 1] = name end
+    for _, name in ipairs(found) do
+      local e = prototypes.item[name].place_result
+      if obtainable(force, name) then
         if e.type == "inserter" and e.burner_prototype then
           local pickup = e.inserter_pickup_position
           local far = pickup and math.max(math.abs(pickup.x or pickup[1] or 0), math.abs(pickup.y or pickup[2] or 0)) > 1.5

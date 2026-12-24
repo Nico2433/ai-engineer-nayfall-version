@@ -15,7 +15,7 @@ local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
 local by_type = require("scripts.core.built")
 local poles = require("scripts.knowledge.poles")
-local jobs_supply = require("scripts.job.jobs_supply")
+local base_ready = require("scripts.job.jobs_own_stock").base_ready
 local CHEST = ap_core.CHEST
 local FURNACE = ap_core.FURNACE
 local MAX_FAILS = ap_core.MAX_FAILS
@@ -40,8 +40,16 @@ local M = P -- (replaced by the facade in init: its hooks are read at call time)
 local function plan_crafts(e, list)
   local x = handcraft.expand(e, list)
   local crafts = {}
+  -- (The game queues the other intermediates itself, by its own choice of recipe: where an item has several, it may say it
+  -- can't, with all of it at hand. Then every step is queued, ingredients first.)
+  local stepwise = false
+  if not next(x.raw) then
+    for _, c in ipairs(x.crafts) do
+      if c[3] == 0 and handcraft.count(e, c[1]) < c[2] then stepwise = true end
+    end
+  end
   for _, c in ipairs(x.crafts) do
-    if c[3] == 0 or c.other then crafts[#crafts + 1] = c end -- (the game queues the other intermediates itself)
+    if stepwise or c[3] == 0 or c.other then crafts[#crafts + 1] = c end
   end
   return x.raw, crafts, x.unknown
 end
@@ -111,7 +119,7 @@ local function bootstrap(rec, w, plate, wanted, recipe)
       local x, y = f.position.x, f.position.y
       return {kind = "steps", describe = "smelting hand-mined " .. goal.ore, args = {steps = {
         {action = "insert", item = fuel_item, count = 5, x = x, y = y},
-        {action = "insert", item = goal.ore, count = math.min(math.max(wanted, 10), 50), x = x, y = y},
+        {action = "insert", item = goal.ore, count = math.min(wanted, 50), x = x, y = y},
       }}}
     end
   end
@@ -121,7 +129,7 @@ local function bootstrap(rec, w, plate, wanted, recipe)
   return {kind = "steps", describe = "smelting hand-mined " .. goal.ore, spot = p, args = {steps = {
     {action = "place", item = FURNACE, x = x, y = y},
     {action = "insert", item = fuel_item, count = 5, x = x, y = y},
-    {action = "insert", item = goal.ore, count = math.min(math.max(wanted, 10), 50), x = x, y = y},
+    {action = "insert", item = goal.ore, count = math.min(wanted, 50), x = x, y = y},
   }}}
 end
 
@@ -339,7 +347,7 @@ function P.looking(rec)
     return false
   end
   rec.base_look = rec.base_look or game.tick
-  return game.tick - rec.base_look <= jobs_supply.SUPPLY_SCAN_TICKS
+  return not base_ready(rec, rec.base_look)
 end
 
 -- How long what a trip takes stays the job's (the trip), and how long after all of it is in the pack (the job's steps
@@ -417,7 +425,7 @@ local function get_items(rec, w, list, label, opts)
       for _, name in ipairs(sorted.keys(raw)) do
         local recipe = M.smelt_recipe(rec, name, 0, true)
         if recipe then
-          want[#want + 1] = {recipe.ingredients[1].name, math.ceil(raw[name] / M.makes(recipe, name)) * recipe.ingredients[1].amount}
+          want[#want + 1] = {handcraft.ore_for(recipe, name, raw[name])}
         end
       end
       if not next(want) then break end
@@ -456,6 +464,10 @@ local function get_items(rec, w, list, label, opts)
     if crafts_queue.held(rec) then return nil, label .. ": hand crafting is stopped until you ask me for something again", true end
     if crafts_queue.busy(rec) then return nil, label .. ": waiting for crafting", true end
     queue(rec, crafts)
+    -- (Refused, or the game can't start it: said, not waited for in silence.)
+    if not crafts_queue.busy(rec) then
+      return nil, label .. ": crafting " .. crafts[1][1] .. " doesn't start (crafting is stopped, its parts are set aside, or the game can't chain it)", true
+    end
   end
   local f = state(rec).fetched
   if f then f.till = math.min(f.till, game.tick + FETCH_USE) end
@@ -490,7 +502,8 @@ function P.from_base(rec, list, raw)
       local src, scanning = M.base.find(rec, want[1], "normal", want[2])
       if scanning then return nil, "looking through the base for " .. order[1][1] end
       if src then
-        return {kind = "supply", args = {item = want[1], count = math.min(want[2], src.avail), trips = 1},
+        -- (`all`: the whole of it, for one that goes round several sources in one errand.)
+        return {kind = "supply", args = {item = want[1], count = math.min(want[2], src.avail), trips = 1, all = want[2]},
           describe = "taking " .. want[1] .. " from the base"}
       end
     end

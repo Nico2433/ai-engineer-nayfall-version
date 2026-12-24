@@ -9,6 +9,8 @@ local M = require("scripts.combat.defense_shared")
 local threat = require("scripts.combat.threat")
 local locate = require("scripts.core.where")
 local arms = require("scripts.combat.arms")
+local faster = require("scripts.combat.faster")
+local geometry = require("scripts.core.geometry")
 local route = require("scripts.combat.vehicle_route")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local gunproto = require("scripts.core.gun_proto")
@@ -67,9 +69,7 @@ local function ranged(en)
 end
 -- A melee enemy that walks faster than the engineer does now (armor and exoskeletons count): it can't be kept away from.
 local function outruns(e, en)
-  if ranged(en) then return false end
-  local ok, speed = pcall(function() return en.prototype.speed end)
-  return ok and speed ~= nil and speed > e.character_running_speed + 0.005
+  return not ranged(en) and faster(e, en.prototype)
 end
 local function attackers(hostile)
   local out = {}
@@ -115,7 +115,9 @@ local function stance(rec, hostile)
       if (range_of(en) or 0) > gun_reach(e) then hurt_at = 0.6 end
     end
   end
-  if not armed(e) or e.health < e.max_health * hurt_at or #list > 8 then return "retreating" end
+  -- (More than eight at once is a crowd to run from, unless the on-foot estimate says it comes through them.)
+  local crowd = #list > 8 and not (M.comes_through and M.comes_through(rec, list))
+  if not armed(e) or e.health < e.max_health * hurt_at or crowd then return "retreating" end
   for _, en in ipairs(list) do
     if outruns(e, en) then
       if loaded_turret(rec, 60) or carried_turret(e) then return "to turrets" end
@@ -125,7 +127,8 @@ local function stance(rec, hostile)
   end
   return "fighting"
 end
-local STEP_DIRS = {{0, "east"}, {45, "southeast"}, {90, "south"}, {135, "southwest"}, {180, "west"}, {225, "northwest"}, {270, "north"}, {315, "northeast"}}
+local STEP_DIRS = {}
+for i, name in ipairs(geometry.DIRECTIONS) do STEP_DIRS[i] = {(i - 1) * 45, name} end
 -- Burning ground near the engineer (acid splashes, flames: the `fire` entities, any mod's): where not to walk.
 -- And the clouds that hurt (a dying toxic biter leaves one, a poison capsule makes one): each as {position, radius}, read from the
 -- cloud's own damaging action (data-final-fixes.lua).

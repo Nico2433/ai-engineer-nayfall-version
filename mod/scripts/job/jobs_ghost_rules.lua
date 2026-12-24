@@ -1,4 +1,5 @@
 -- Job part, ghost rules: which ghosts the build job may take, their items, footprint, refusals.
+local handcraft = require("scripts.core.handcraft")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
@@ -68,8 +69,8 @@ local function ghost_foot(ghost)
 end
 
 -- The goal reservation the ghost is in (goals.reservation), read live, or nil.
-function M.ghost_reserved(rec, ghost)
-  return goals.reservation(rec, rec.entity.surface.name, ghost_foot(ghost))
+function M.ghost_reserved(rec, ghost, own)
+  return goals.reservation(rec, rec.entity.surface.name, ghost_foot(ghost), own)
 end
 
 -- Why a ghost can't be built here whatever the engineer holds (owner's intent and the planet), else nil.
@@ -78,7 +79,7 @@ local function ghost_refusal(rec, job, ghost)
   if not M.ghost_allowed(rec, ghost) then return "placed by a player who can't use this engineer" end
   local e, p = rec.entity, ghost.position
   if not M.ghost_item(ghost) then return "no item places it" end
-  local reserved = M.ghost_reserved(rec, ghost)
+  local reserved = M.ghost_reserved(rec, ghost, job.goal)
   if reserved then return reserved.why end
   if ghost.type == "entity-ghost" then
     local proto, dir = ghost.ghost_prototype, util.direction_index(ghost.direction) or 0
@@ -92,13 +93,31 @@ local function ghost_refusal(rec, job, ghost)
   if not job.safe[chunk] then return "too dangerous there (enemies)" end
 end
 
+-- What making `n` more of `item` lacks that neither the pack, the chests it takes from (jobs.to_hand) nor this surface has,
+-- in words. `ctx.counted`: `n` is already past what those chests hold of the item itself. Nil when nothing.
+local function lacking(rec, item, n, ctx)
+  local to_hand = M.to_hand(rec)
+  local x = handcraft.expand(rec.entity, {{item, n}}, {depth = 9, avail = {[item] = 0}, stock = function(name, used)
+    if used then return end
+    return (ctx.counted and name == item) and 0 or to_hand(name)
+  end})
+  local short = {}
+  for _, name in ipairs(sorted.keys(x.raw)) do
+    if not reach.makeable(ctx.reach, name) then short[#short + 1] = name == item and "" or (math.ceil(x.raw[name]) .. " more " .. name) end
+  end
+  if #short > 0 then return table.concat(short, ", ") end
+end
+
 -- `n` of `item` (normal quality) can't be had here: why (an import names who can bring it), else nil.
 local function ghost_unobtainable(rec, item, n, ctx)
   local note = M.import_note and M.import_note(rec, item, n)
   if note then return note end
   local e = rec.entity
   ctx.reach = ctx.reach or reach.context(e.force, e.surface, home_of(rec))
-  if not reach.makeable(ctx.reach, item) then return "no " .. item .. " to be had here (not makeable or found near home)" end
+  if reach.makeable(ctx.reach, item) then return nil end
+  local short = lacking(rec, item, n, ctx)
+  if not short then return nil end
+  return "no " .. item .. " to be had here (not makeable or found near home" .. (short ~= "" and ("; " .. short .. " needed") or "") .. ")"
 end
 
 P.GHOST_CHECKS = GHOST_CHECKS

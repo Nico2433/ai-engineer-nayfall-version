@@ -59,15 +59,9 @@ function P.init(M, shared)
     end)
     for _, want in ipairs(wants) do
       local item, n = want[1], want[2]
-      for _, c in ipairs(chests) do
-        local have = n > 0 and c.get_item_count(item) or 0
-        if have > 0 then
-          local k = math.min(have, n)
-          steps[#steps + 1] = {action = "take", item = item, count = k, x = c.position.x, y = c.position.y}
-          got[item] = (got[item] or 0) + k
-          n = n - k
-        end
-      end
+      local takes, k = containers.take_from(chests, item, n)
+      for _, step in ipairs(takes) do steps[#steps + 1] = step end
+      if k > 0 then got[item] = (got[item] or 0) + k end
     end
     return steps, got
   end

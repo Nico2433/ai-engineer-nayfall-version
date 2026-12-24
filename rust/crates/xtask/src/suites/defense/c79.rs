@@ -36,6 +36,16 @@ gen.burner = {type = "burner", fuel_categories = {"chemical"}, effectivity = 1, 
 local gen_item = table.deepcopy(data.raw.item["solar-panel-equipment"])
 gen_item.name, gen_item.place_as_equipment_result = gen.name, gen.name
 data:extend{gen, gen_item}
+-- Rifle rounds that fly straight and spare their own force (as Krastorio2's), and the same without that.
+for _, spec in ipairs{{"c79-sparing-magazine", "not-same"}, {"c79-plain-magazine"}} do
+  local p = table.deepcopy(data.raw.projectile["shotgun-pellet"])
+  p.name, p.force_condition = spec[1] .. "-projectile", spec[2]
+  local m = table.deepcopy(data.raw.ammo["firearm-magazine"])
+  m.name = spec[1]
+  m.ammo_type = {target_type = "direction", action = {type = "direct", action_delivery = {type = "projectile", projectile = p.name,
+    starting_speed = 1, max_range = 25}}}
+  data:extend{p, m}
+end
 -- Rocket ammo: a small blast (radius 4) and one with a blast of radius 20 that does five times the damage.
 local function rocket(name, radius, factor)
   local proj = table.deepcopy(data.raw.projectile["explosive-rocket"])
@@ -165,6 +175,9 @@ pub(super) async fn c79(server: &Server) -> R<()> {
     }
     if sub("c79-audit") {
         c79_audit(server, &mut feed).await?;
+    }
+    if sub("c79-line") {
+        fire_line(server).await?;
     }
     Ok(())
 }

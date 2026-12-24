@@ -1,16 +1,25 @@
 //! Before the engineer digs or fells anything by hand it asks the force's stock on the whole surface: a fed chest of wood a
 //! hundred tiles off is used instead of the trees beside it, a stock at a time; with the force's production off the trees are.
 mod ingredients;
+mod named;
+mod ore;
+mod quality;
 
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
+use crate::suites::util::space_age;
 use crate::{R, check};
 use serde_json::{Value, json};
 use std::time::Duration;
 
 pub async fn run() -> R<()> {
-    with_server("far-stock", StartOptions::port(ports::FAR_STOCK), body).await
+    // (TEST_SPACE_AGE=1: with the quality mod, for the case that needs it.)
+    let options = StartOptions {
+        space_age: space_age(),
+        ..StartOptions::port(ports::FAR_STOCK)
+    };
+    with_server("far-stock", options, body).await
 }
 
 const BASE: &str = concat!(
@@ -230,6 +239,11 @@ async fn body(server: &Server) -> R<()> {
     );
     place_chest(server).await?;
     ingredients::cases(server).await?;
+    ore::cases(server).await?;
+    named::cases(server).await?;
+    if space_age() {
+        quality::cases(server).await?;
+    }
     println!("FAR STOCK TEST PASSED");
     Ok(())
 }

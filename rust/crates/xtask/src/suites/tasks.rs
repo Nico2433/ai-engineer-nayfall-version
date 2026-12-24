@@ -223,6 +223,8 @@ async fn body(server: &Server) -> R<()> {
     waits_on_crafts(server, &mut feed).await?;
     line(server, &mut feed).await?;
     goal_parts(server, &mut feed).await?;
+    stopped(server, &mut feed).await?;
+    over_build_order(server, &mut feed).await?;
     println!("events: {}", feed.kinds());
     println!("Tasks test passed.");
     Ok(())
@@ -1346,5 +1348,69 @@ async fn line(server: &Server, feed: &mut Feed) -> R<()> {
         "made nothing for 5 minutes \\(\\d+ no_ingredients",
         "{r}"
     );
+    Ok(())
+}
+
+/// A machine that stopped says why, as the machine itself has it: a furnace with ore and no fuel, an assembler with its
+/// ingredients and no power. Nothing comes of waiting on either, and neither is waited on for long.
+const STOPPED: &str = "local s, f = game.surfaces[1], game.forces.player f.recipes['iron-gear-wheel'].enabled = true \
+    local m = s.create_entity{name = 'stone-furnace', position = {4, 4}, force = f} \
+    m.get_inventory(defines.inventory.crafter_input).insert{name = 'iron-ore', count = 20} \
+    local a = s.create_entity{name = 'assembling-machine-1', position = {4.5, -4.5}, force = f} a.set_recipe('iron-gear-wheel') \
+    a.get_inventory(defines.inventory.crafter_input).insert{name = 'iron-plate', count = 20} game.speed = 1 rcon.print(1)";
+
+async fn stopped(server: &Server, feed: &mut Feed) -> R<()> {
+    server.lua(&flat(120, true)).await?;
+    server.lua(STOPPED).await?;
+    for (x, y, item, why) in [
+        (4.0, 4.0, "iron-plate", "has no fuel"),
+        (4.5, -4.5, "iron-gear-wheel", "power"),
+    ] {
+        feed.game.tool("stop", json!({})).await?;
+        let failed = feed.count("job_failed");
+        let r = feed
+            .game
+            .tool("take", json!({"x": x, "y": y, "item": item, "count": 5}))
+            .await?;
+        check!("tasks/stopped", r.ok, "{}", r.error);
+        feed.until(server, "the take to end", 25.0, |f| {
+            f.count("job_failed") > failed
+        })
+        .await?;
+        let said = feed
+            .of("job_failed")
+            .last()
+            .map(|e| e.to_string())
+            .unwrap_or_default();
+        check_match!("tasks/stopped-why", said, why, "{said}");
+    }
+    feed.game.tool("stop", json!({})).await?;
+    Ok(())
+}
+
+/// The build order's own work gives way to a queued task, as to any order of the owner's: it starts over it.
+async fn over_build_order(server: &Server, feed: &mut Feed) -> R<()> {
+    feed.game.tool("stop", json!({})).await?;
+    server.lua(&flat(120, true)).await?;
+    queue(feed, json!({"action": "resume"})).await?;
+    let own = server
+        .mod_lua("local _, rec = next(storage.engineers) mod('jobs').start(rec, 'walk', {x = 100, y = 0}, {label = 'its own'}) rcon.print(tostring(rec.job.auto ~= nil))")
+        .await?;
+    check_eq!(
+        "tasks/over-own-setup",
+        own.trim(),
+        "true",
+        "the build order's job"
+    );
+    walk(feed, 0, 10, "over its own").await?;
+    feed.until(
+        server,
+        "the task over the build order's walk",
+        10.0,
+        started("over its own"),
+    )
+    .await?;
+    feed.until(server, "that task", 30.0, done("over its own"))
+        .await?;
     Ok(())
 }

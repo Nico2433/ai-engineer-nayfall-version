@@ -20,5 +20,6 @@ require("scripts.combat.clear_stages")
 require("scripts.combat.clear_siege")
 require("scripts.combat.clear_fleet")
 require("scripts.combat.clear_job")
+require("scripts.combat.sally")
 
 return M

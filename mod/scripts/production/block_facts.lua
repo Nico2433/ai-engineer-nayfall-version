@@ -1,7 +1,9 @@
 -- What the prototypes and a force's research say, as plain tables for the pure planners (block_rates.lua and the check).
 -- The one owner of an inserter's rate and of what a belt's lane carries. No names: by type and prototype field.
+local poles = require("scripts.knowledge.poles")
 local sorted = require("scripts.core.sorted")
 local proto = require("scripts.core.proto")
+local handcraft = require("scripts.core.handcraft")
 
 local M = {}
 
@@ -36,16 +38,25 @@ end
 
 local function item_of(proto) return proto.items_to_place_this and proto.items_to_place_this[1] and proto.items_to_place_this[1].name end
 
--- {name, item, reach (tiles to its pickup), hand, stack (on a belt), rate (chest to chest), bulk}
+-- {name, item, reach (tiles to its pickup), hand, stack (on a belt), rate (chest to chest), bulk, power (what it draws idle)}
 function M.inserter(name, force, override)
   local proto = prototypes.entity[name]
   local pick = proto.inserter_pickup_position
   return {name = name, item = item_of(proto), reach = math.floor(math.max(math.abs(pick[1] or pick.x), math.abs(pick[2] or pick.y)) + 0.5),
     hand = M.hand(proto, force, override), stack = M.belt_stack(proto, force), rate = M.inserter_rate(name, force, override),
-    bulk = proto.bulk}
+    bulk = proto.bulk, power = proto.electric_energy_source_prototype and proto.electric_energy_source_prototype.drain or 0}
 end
 
--- The electric inserters `can(item name)` allows, slowest first, then by name.
+-- What one `item` takes in raw materials with the force's recipes, whatever machine makes each: hand-crafting's walk, ten at
+-- once so that a recipe giving two doesn't round one up.
+function M.price(force, item)
+  local raw = handcraft.expand({force = force}, {{item, 10}}, {fresh = true, any = true}).raw
+  local total = 0
+  for _, n in pairs(raw) do total = total + n end -- (a sum: no order in it)
+  return total / 10
+end
+
+-- The electric inserters `can(item name)` allows, each with its price, the cheapest first, then slowest, then by name.
 function M.inserters(force, can)
   local out = {}
   local found = prototypes.get_entity_filtered{{filter = "type", type = "inserter"}}
@@ -54,13 +65,15 @@ function M.inserters(force, can)
     local item = item_of(proto)
     if item and not proto.hidden and proto.electric_energy_source_prototype and can(item) then
       local fact = M.inserter(name, force)
-      if fact.rate then out[#out + 1] = fact end
+      if fact.rate then
+        fact.price = M.price(force, item)
+        out[#out + 1] = fact
+      end
     end
   end
-  -- (At one rate the plain one, which costs less, comes first.)
   table.sort(out, function(a, b)
+    if a.price ~= b.price then return a.price < b.price end
     if a.rate ~= b.rate then return a.rate < b.rate end
-    if a.bulk ~= b.bulk then return b.bulk end
     return a.name < b.name
   end)
   return out
@@ -130,7 +143,8 @@ function M.entity(e, o)
     out.kind = "chest"
   elseif e.type == "electric-pole" then
     out.kind, out.w, out.h = "pole", box, proto.tile_height
-    out.supply, out.wire = proto.get_supply_area_distance("normal"), proto.get_max_wire_distance("normal")
+    local pole = poles.facts(proto, "normal")
+    out.supply, out.wire = pole.supply, pole.wire
   else return nil end
   return out
 end

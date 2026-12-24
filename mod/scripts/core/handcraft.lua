@@ -45,12 +45,13 @@ function M.sure(recipe, item)
   return n
 end
 
--- The crafts that give `n` of `item`, for whoever gets the ingredients together: by what a craft gives for certain, else
--- (the item only comes by a roll) by what it gives on average.
-function M.crafts_for(recipe, item, n)
-  local each = M.sure(recipe, item)
-  if each <= 0 then each = M.makes(recipe, item) end
-  return math.ceil(n / (each > 0 and each or 1) - 1e-9)
+-- What can't be crafted is smelted: the ore for `n` of `item` by `recipe` (one ingredient), how much of it, and in how many
+-- crafts. THE one sum for it: by what a craft gives for certain, else (a roll) on average.
+function M.ore_for(recipe, item, n)
+  local sure = M.sure(recipe, item)
+  local crafts = math.ceil(n / math.max(sure > 0 and sure or M.makes(recipe, item), 0.001))
+  local ore = recipe.ingredients[1]
+  return ore.name, crafts * ore.amount, crafts
 end
 
 -- Whether `r` makes `item` out of something else (not one that only unpacks, recycles or gives it for nothing).
@@ -70,6 +71,16 @@ function M.enabled_for(force, item)
   for _, name in ipairs(proto.recipes_making(item)) do
     local r = force.recipes[name]
     if r and r.enabled and another(r, item) then return r end
+  end
+end
+
+-- The item `force` can make that places an entity of `type`: the one of that very name (the base game's pipe is "pipe"), else the
+-- first by name. nil: none.
+function M.part(force, type)
+  local own = prototypes.item[type]
+  if own and own.place_result and own.place_result.type == type and M.enabled_for(force, type) then return type end
+  for _, name in ipairs(proto.placing(type)) do
+    if M.enabled_for(force, name) then return name end
   end
 end
 
@@ -153,11 +164,13 @@ function M.expand(e, list, opts)
     if n <= 0 or (opts.leaf and opts.leaf(name, n, depth)) then return end
     local recipe = e.force.recipes[name]
     -- (An item whose own recipe is a hand's: which recipe is M.recipe_for's. One smelted or made only otherwise stays raw.)
-    if depth < limit and not path[name] and recipe and M.by_hand(recipe, e.prototype.crafting_categories) then
+    if not opts.any and depth < limit and not path[name] and recipe and M.by_hand(recipe, e.prototype.crafting_categories) then
       local chosen, unknown = M.recipe_for(e, name, n)
       recipe, out.unknown = chosen or recipe, out.unknown or unknown
     end
-    local makes = depth < limit and not path[name] and M.can(e, recipe) and M.sure(recipe, name) or 0
+    -- (`opts.any`: every recipe of the force's, researched or not and whatever crafts it: what a thing takes, not what can be
+    -- made of it now.)
+    local makes = depth < limit and not path[name] and (opts.any and recipe ~= nil or M.can(e, recipe)) and M.sure(recipe, name) or 0
     if makes <= 0 then
       out.raw[name] = (out.raw[name] or 0) + n
       return

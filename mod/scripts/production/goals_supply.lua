@@ -126,11 +126,9 @@ function P.init(M, shared)
 
   -- The output chests of `g`'s built line or outpost that stand.
   local function chests_of(rec, g)
-    local e, b, spots, out = rec.entity, g.block, {g.outpost and g.outpost.chest}, {}
-    for _, o in ipairs(b and b.outputs or {}) do if o.chest then spots[#spots + 1] = o.chest end end
-    for _, u in ipairs(b and b.direct and b.direct.units or {}) do spots[#spots + 1] = u.chest end
-    for _, i in ipairs(sorted.keys(spots)) do
-      local chest = e.surface.find_entities_filtered{type = "container", position = spots[i], radius = 0.5, force = e.force}[1]
+    local e, out = rec.entity, {}
+    for _, spot in ipairs(M.output_spots(g)) do
+      local chest = e.surface.find_entities_filtered{type = "container", position = spot, radius = 0.5, force = e.force}[1]
       if chest then out[#out + 1] = chest end
     end
     return out

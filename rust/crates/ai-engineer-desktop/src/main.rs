@@ -52,6 +52,24 @@ struct Persist {
 }
 
 impl Persist {
+    fn open_wizard(&mut self) {
+        let look = ui::open_wizard(&mut self.ui, &self.view);
+        self.send(look);
+    }
+
+    /// Start/Stop from the tray. True when that opened the setup wizard, so the window has to show.
+    fn toggle_run(&mut self) -> bool {
+        if self.view.run != RunState::Stopped {
+            self.send(Action::Stop);
+        } else if self.view.overview.needs_setup {
+            self.open_wizard();
+            return true;
+        } else {
+            self.send(Action::Start);
+        }
+        false
+    }
+
     /// What the core tells the window changes the view; this is the one place that decides how.
     fn apply(&mut self, update: Update) {
         match update {
@@ -60,8 +78,7 @@ impl Persist {
                 self.view.overview = *o;
                 if !self.wizard_offered && self.view.overview.needs_setup && !self.fixture {
                     self.wizard_offered = true;
-                    self.ui.wizard = Some(wizard::Wizard::new(&self.view));
-                    self.send(Action::DetectGame);
+                    self.open_wizard();
                 }
                 self.wizard_offered = true;
             }
@@ -167,15 +184,7 @@ impl Persist {
         let mut show = self.shared.show.swap(false, Ordering::SeqCst)
             || self.guard.as_ref().is_some_and(|g| g.take_show_request());
         if self.shared.toggle.swap(false, Ordering::SeqCst) {
-            if self.view.run != RunState::Stopped {
-                self.send(Action::Stop);
-            } else if self.view.overview.needs_setup {
-                self.ui.wizard = Some(wizard::Wizard::new(&self.view));
-                self.send(Action::DetectGame);
-                show = true;
-            } else {
-                self.send(Action::Start);
-            }
+            show |= self.toggle_run();
         }
         show
     }
@@ -270,21 +279,11 @@ impl Persist {
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
-        if self.shared.toggle.swap(false, Ordering::SeqCst) {
-            if self.view.run == RunState::Stopped {
-                if self.view.overview.needs_setup {
-                    self.ui.wizard = Some(wizard::Wizard::new(&self.view));
-                    self.send(Action::DetectGame);
-                    self.shared.reminimize.store(false, Ordering::SeqCst);
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-                } else {
-                    self.send(Action::Start);
-                }
-            } else {
-                self.send(Action::Stop);
-            }
+        if self.shared.toggle.swap(false, Ordering::SeqCst) && self.toggle_run() {
+            self.shared.reminimize.store(false, Ordering::SeqCst);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
         // The close button: to the tray when there is one, minimize when there isn't. A fixture just closes.
         if ctx.input(|i| i.viewport().close_requested()) && !quitting {
@@ -312,16 +311,7 @@ fn flag(arg: &str, var: &str) -> bool {
 
 /// The window's first size: `--size WxH` or `AIE_UI_SIZE=WxH` (never below the 720x480 minimum), else 900x600.
 fn window_size() -> [f32; 2] {
-    let args: Vec<String> = std::env::args().collect();
-    let asked = args
-        .iter()
-        .position(|a| a == "--size")
-        .and_then(|i| args.get(i + 1).cloned())
-        .or_else(|| {
-            args.iter()
-                .find_map(|a| a.strip_prefix("--size=").map(String::from))
-        })
-        .or_else(|| std::env::var("AIE_UI_SIZE").ok());
+    let asked = fixtures::arg_value("--size", "AIE_UI_SIZE");
     asked
         .and_then(|s| {
             let (w, h) = s.split_once(['x', 'X'])?;
