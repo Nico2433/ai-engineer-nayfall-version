@@ -114,5 +114,3 @@ Settled, one owner each:
 - **A goal's parts, and what a player takes out**: `production/parts.lua` (bound when built, taken out, lost, put back; what a build leaves out, `parts.filter` in `place_all`; the pause). Outposts, fluid lines and farms keep their own units for what they verify; a fluid line keeps `F.removed`, written through it. `check` refuses another such pause.
 - **A goal's drills with no ore left**: `production/mined_out.lua` (outposts and drill-fed lines; told once; planned anew when asked again; a slow look covers paused goals, an engineer away and keep-busy's own all-dry line). The ore lines' own drills stay with `autopilot_ore_growth`, which replaces them.
 
-Still to call it: for claims, `combat/*` (fortify, turret drops, siege, walls, storm rods ask nothing).
-
