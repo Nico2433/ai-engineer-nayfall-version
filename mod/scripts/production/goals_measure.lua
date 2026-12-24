@@ -8,6 +8,7 @@ local fluid_line = require("scripts.production.fluid_line")
 local frame = require("scripts.core.frame")
 local by_type = require("scripts.core.built")
 
+local mined_out = require("scripts.production.mined_out")
 local P = {}
 
 function P.init(M, shared)
@@ -335,6 +336,7 @@ function P.init(M, shared)
       end
       if t.status ~= before then t.changed = game.tick end
     end
+    if goal.line and goal.block and goal.block.placed and select(2, mined_out.report(M, rec, goal, true)) then return end
     local verify = goal.tasks[#goal.tasks]
     if goal.status == "ACTIVE" and verify.status == "COMPLETE" and goal.products then
       finish(rec, goal, "COMPLETE", "the mall is running: " .. #goal.products .. " kinds of buildings fill its chests, taken from there instead of hand-crafted")
