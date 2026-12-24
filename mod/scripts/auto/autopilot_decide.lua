@@ -1,5 +1,6 @@
 -- What keep-busy does with a free engineer: goal_work and autonomous (goals' next job, science kept going), decide (the order of everything), and the held order's refuelling trip (cut_for_fuel, fuel_order).
 
+local research_own = require("scripts.production.research_own")
 local util = require("scripts.core.util")
 local claims = require("scripts.production.claims")
 local jobs = require("scripts.job.jobs")
@@ -171,6 +172,7 @@ local function choose(rec, w, keep_busy, held)
     action = open(rec, action)
     if action or why_starter then return action, why_starter end
   end
+  research_own.sweep(rec)
   if not keep_busy then return nil, why_player end
   -- Packs that exist don't wait for anything else, on either route: the labs of the research under way get them first.
   local current = e.force.current_research
@@ -189,7 +191,7 @@ local function choose(rec, w, keep_busy, held)
     action = open(rec, action)
     if stuck then
       s.skipped[id(goal)] = true
-      tell(rec, "Skipping the " .. goal.label .. ": " .. why .. ".")
+      ap_core.tell_once(rec, id(goal), "Skipping the " .. goal.label .. ": " .. why .. ".")
     end
   end
   -- Once the coal belt runs, a drill waiting (for power, say) doesn't hold up the rest, which may be what

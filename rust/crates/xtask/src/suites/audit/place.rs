@@ -1,10 +1,10 @@
 //! The audit's cases of "one owner" for the ground and its power: a pole supplies what its square overlaps, what makes
 //! a network powered, whose ground is taken.
-use super::case;
-use crate::R;
+use super::{HEAD, case, wanted};
 use crate::case::skip;
 use crate::server::Server;
-use crate::suites::util::wait_ticks;
+use crate::suites::util::{modl, wait_ticks};
+use crate::{R, check};
 
 /// An empty patch round the origin with the engineer in its corner; `coal(x0, y0, x1, y1)` lays coal on those tiles.
 const PATCH: &str = r#"e.teleport({-18, -18}) storage.goals = {}
@@ -244,4 +244,97 @@ async fn spare_power(server: &Server) -> R<()> {
         assert(got == 1, "300 kW on 120 kW of panels and an accumulator reads " .. tostring(got))"#,
     )
     .await
+}
+
+/// A build's list crafted by hand: an item one of the others is made of (a pipe, for a steam engine) is still in the pack when
+/// all of it is made, so the step that places it finds it.
+pub(super) async fn build_list(server: &Server) -> R<()> {
+    if !wanted("build_list") {
+        return Ok(());
+    }
+    let said = modl(
+        server,
+        &format!(
+            "{HEAD} mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside() \
+             e.insert{{name = 'iron-plate', count = 100}} e.character_crafting_speed_modifier = 100 \
+             local _, why = mod('autopilot_acquire').get_items(rec, {{count = {{}}}}, {{{{'pipe', 1}}, {{'steam-engine', 1}}}}, 'test') \
+             rcon.print(why or (e.crafting_queue_size > 0 and 'ok' or 'nothing queued'))"
+        ),
+    )
+    .await?;
+    check!("audit", said.trim() == "ok", "build_list: {said}");
+    let held = server
+        .until("the list to be crafted", 60.0, async || {
+            let t = modl(
+                server,
+                &format!(
+                    "{HEAD} if e.crafting_queue_size > 0 or (rec.crafts and rec.crafts.list and #rec.crafts.list > 0) then rcon.print('') return end \
+                     rcon.print(e.get_item_count('pipe') .. ' pipe, ' .. e.get_item_count('steam-engine') .. ' engine')"
+                ),
+            )
+            .await?;
+            Ok((!t.trim().is_empty()).then_some(t))
+        })
+        .await?;
+    modl(
+        server,
+        &format!("{HEAD} e.character_crafting_speed_modifier = 0 rcon.print('')"),
+    )
+    .await?;
+    check!(
+        "audit",
+        held.trim() == "1 pipe, 1 engine",
+        "build_list: {held}"
+    );
+    println!("ok build_list");
+    Ok(())
+}
+
+/// What keep-busy gave up on is tried again: a drill's upgrade that failed twice with something in the way is built half
+/// an hour after, not at once, one thing at a time, and the same failure isn't told a second time.
+pub(super) async fn given_up(server: &Server) -> R<()> {
+    if !wanted("given_up") {
+        return Ok(());
+    }
+    let said = modl(
+        server,
+        &format!(
+            "{HEAD}{PATCH} local ok, err = pcall(function() \
+             local A = mod('autopilot') mod('jobs').stop(rec) e.clear_items_inside() rec.built = {{}} rec.auto = nil e.teleport({{0, 6}}) \
+             for x = -8, 8 do for y = -8, 4 do s.create_entity{{name = 'stone', position = {{x + 0.5, y + 0.5}}, amount = 5000}} end end \
+             local drill = put('burner-mining-drill', 0, 0) drill.direction = defines.direction.south \
+             local chest = put('wooden-chest', drill.drop_position.x, drill.drop_position.y) rec.built[drill.unit_number], rec.built[chest.unit_number] = drill, chest \
+             put('small-electric-pole', 10.5, 0.5) put('electric-energy-interface', 13, 0) \
+             for n, c in pairs({{['electric-mining-drill'] = 1, ['wooden-chest'] = 1, ['small-electric-pole'] = 9}}) do e.insert{{name = n, count = c}} end \
+             local U = mod('autopilot_steam').upgrade local a = assert(U(rec, A.survey(rec)), 'no upgrade planned') \
+             local function fail(why) for _ = 1, 2 do A.finished(rec, {{auto = {{fix = a.fix, upgrade = 'stone', what = a.describe}}, describe = a.describe}}, false, why) end end \
+             local st = rec.auto local function later() local found, again = pcall(mod, 'autopilot_again') if not found then return end \
+               st.again_check, st.again_at = 0, 0 for _, x in pairs(st.again or {{}}) do if x.due then x.due = game.tick end end again.again(st, 3, A.FUEL_DRILL_TRIES) end \
+             fail('something is in the way') assert(not U(rec, A.survey(rec)), 'still tried') \
+             st.skipped.radar = true local found, again = pcall(mod, 'autopilot_again') if found then again.again(st, 3, A.FUEL_DRILL_TRIES) end \
+             assert(not U(rec, A.survey(rec)), 'tried again at once') \
+             later() local left = (st.skipped.radar and 1 or 0) + ((st.fails[a.fix] or 0) >= 2 and 1 or 0) assert(left == 1, 'taken up at once: ' .. (2 - left)) \
+             later() assert(not st.skipped.radar and not st.fails[a.fix], 'never tried again') \
+             st.news = nil fail('something is in the way') assert(not tostring(st.news):find('^Giving up'), 'said again: ' .. tostring(st.news)) \
+             st.again_check = 0 later() st.news = nil fail('the chest is gone') assert(tostring(st.news):find('^Giving up'), 'another reason is not said: ' .. tostring(st.news)) later() \
+             a = assert(U(rec, A.survey(rec)), 'no upgrade after the wait') mod('jobs').start(rec, a.kind, a.args, {{}}) end) \
+             rcon.print(ok and 'ok' or tostring(err))"
+        ),
+    )
+    .await?;
+    check!("audit", said.trim() == "ok", "given_up: {said}");
+    server
+        .until("the electric drill to stand", 90.0, async || {
+            let n = modl(
+                server,
+                &format!(
+                    "{HEAD} rcon.print(s.count_entities_filtered{{name = 'electric-mining-drill'}})"
+                ),
+            )
+            .await?;
+            Ok((n.trim() == "1").then_some(()))
+        })
+        .await?;
+    println!("ok given_up");
+    Ok(())
 }

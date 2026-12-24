@@ -80,7 +80,12 @@ local function epair_spot(rec, w, pair)
       for _, pole in ipairs(network) do
         if util.distance(pole.position, parts.pole) < util.distance(nearest.position, parts.pole) then nearest = pole end
       end
+      -- (The way there stays off the ground the pair's own drill and chest or furnace are about to take.)
+      local n = #avoid
+      avoid[n + 1] = geometry.box_around(parts.drill, 1.5)
+      avoid[n + 2] = geometry.box_around(parts.chest or parts.furnace, parts.chest and 0.5 or 1)
       local line, item = poles.way(e, usable, POLE, nearest.position, nearest.prototype.get_max_wire_distance(), parts.pole, avoid)
+      avoid[n + 1], avoid[n + 2] = nil, nil
       if line then
         parts.line, parts.line_item = line, item
         return parts

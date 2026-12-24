@@ -12,6 +12,7 @@
 -- edge (the engineer reveals the map around it as it goes, `run`), so the cloud can grow once there's
 -- nothing there, or the nest that is gets watched.
 
+local research_own = require("scripts.production.research_own")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local goals = require("scripts.production.goals")
@@ -134,13 +135,8 @@ local function turrets_first(rec)
   for _, pre in pairs(tech.prerequisites) do
     if not pre.researched then return end
   end
-  local queue = {TURRET_TECH}
-  for _, t in ipairs(force.research_queue or {}) do
-    if t.name ~= TURRET_TECH then queue[#queue + 1] = t.name end
-  end
-  force.research_queue = queue
   -- (The queue drops what can't be researched, so this is said once.)
-  if force.current_research and force.current_research.name == TURRET_TECH then
+  if research_own.turrets_first(rec, tech) then
     tell(rec, "Researching gun turrets first: " .. (threatened and "pollution is nearing an enemy nest." or "biters attacked."))
   end
 end
@@ -260,7 +256,7 @@ local function radar(rec, w)
     end
     if not spot then
       s.skipped.radar = true
-      tell(rec, "There's no room for a radar by a power pole in the middle of the base.")
+      ap_core.tell_once(rec, "radar", "There's no room for a radar by a power pole in the middle of the base.")
       return nil
     end
     s.radar_spot = spot

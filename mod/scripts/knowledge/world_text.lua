@@ -1,8 +1,8 @@
 -- World text: the brief (static facts, in the system prompt), the status (dynamic facts) and the summary, worded and capped.
 local sources = require("scripts.knowledge.sources")
 local F = require("scripts.knowledge.world_facts")
-local PLANTING_CHARS, NONE, KINDS, get, cap, plain, protos, ticks_text =
-  F.PLANTING_CHARS, F.NONE, F.KINDS, F.get, F.cap, F.plain, F.protos, F.ticks_text
+local PLANTING_CHARS, NONE, KINDS, get, cap, protos, ticks_text =
+  F.PLANTING_CHARS, F.NONE, F.KINDS, F.get, F.cap, F.protos, F.ticks_text
 local M = {}
 local W -- (the world facade: BRIEF_MAX, STATUS_MAX, brief and status are read through it when called)
 function M.init(facade) W = facade end
