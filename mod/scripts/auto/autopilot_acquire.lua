@@ -40,8 +40,16 @@ local M = P -- (replaced by the facade in init: its hooks are read at call time)
 local function plan_crafts(e, list)
   local x = handcraft.expand(e, list)
   local crafts = {}
+  -- (The game queues the other intermediates itself, by its own choice of recipe: where an item has several, it may say it
+  -- can't, with all of it at hand. Then every step is queued, ingredients first.)
+  local stepwise = false
+  if not next(x.raw) then
+    for _, c in ipairs(x.crafts) do
+      if c[3] == 0 and handcraft.count(e, c[1]) < c[2] then stepwise = true end
+    end
+  end
   for _, c in ipairs(x.crafts) do
-    if c[3] == 0 or c.other then crafts[#crafts + 1] = c end -- (the game queues the other intermediates itself)
+    if stepwise or c[3] == 0 or c.other then crafts[#crafts + 1] = c end
   end
   return x.raw, crafts, x.unknown
 end
@@ -434,6 +442,28 @@ local function get_items(rec, w, list, label, opts)
   local raw, crafts, unknown = plan_crafts(rec.entity, list)
   -- (Which recipe isn't known for a few ticks: neither gathered nor crafted by a guess.)
   if unknown then return nil, label .. ": seeing what can be had here", true end
+  -- What it's made of, from the same chests: nothing else takes a given chest's plates to craft with.
+  if next(raw) then
+    local parts = {}
+    for _, mid in ipairs(handcraft.expand(e, list, {depth = 9}).mid) do parts[#parts + 1] = mid end
+    for _, name in ipairs(sorted.keys(raw)) do parts[#parts + 1] = {name, raw[name]} end
+    local taking = {}
+    for _, chest in ipairs(sources) do
+      for _, part in ipairs(parts) do
+        local n = math.min(chest.get_item_count(part[1]), math.ceil(part[2]) - (taking[part[1]] or 0))
+        if n > 0 then
+          todo[#todo + 1] = take(chest, part[1], n)
+          taking[part[1]] = (taking[part[1]] or 0) + n
+        end
+      end
+    end
+    if #todo > 0 then
+      local job = route(rec, todo, "taking what it's made of from the mall and storage")
+      job.describe = label .. ": " .. job.describe
+      fetching(rec, taking)
+      return job, nil, true
+    end
+  end
   -- Then the force's production (base_supply, its map setting on): the items themselves, then what they're
   -- crafted from, before crafting and gathering.
   if M.base.on() then
@@ -456,6 +486,10 @@ local function get_items(rec, w, list, label, opts)
     if crafts_queue.held(rec) then return nil, label .. ": hand crafting is stopped until you ask me for something again", true end
     if crafts_queue.busy(rec) then return nil, label .. ": waiting for crafting", true end
     queue(rec, crafts)
+    -- (Refused, or the game can't start it: said, not waited for in silence.)
+    if not crafts_queue.busy(rec) then
+      return nil, label .. ": crafting " .. crafts[1][1] .. " doesn't start (crafting is stopped, its parts are set aside, or the game can't chain it)", true
+    end
   end
   local f = state(rec).fetched
   if f then f.till = math.min(f.till, game.tick + FETCH_USE) end
@@ -490,7 +524,8 @@ function P.from_base(rec, list, raw)
       local src, scanning = M.base.find(rec, want[1], "normal", want[2])
       if scanning then return nil, "looking through the base for " .. order[1][1] end
       if src then
-        return {kind = "supply", args = {item = want[1], count = math.min(want[2], src.avail), trips = 1},
+        -- (`all`: the whole of it, for one that goes round several sources in one errand.)
+        return {kind = "supply", args = {item = want[1], count = math.min(want[2], src.avail), trips = 1, all = want[2]},
           describe = "taking " .. want[1] .. " from the base"}
       end
     end

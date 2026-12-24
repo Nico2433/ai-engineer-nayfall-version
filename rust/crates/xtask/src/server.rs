@@ -272,6 +272,22 @@ fn with_mod_prelude(text: &str) -> String {
     }
 }
 
+/// Keeps the CPU busy a few ms. A server idle between commands runs on a clocked-down core, where the same work takes several
+/// times longer than in a game that keeps it awake: every command that times something spins first, in the same command.
+const WARM: &str = "do local x = 0 for i = 1, 5000000 do x = x + i % 7 end end ";
+
+/// `text` with the CPU warmed in front of its code, when it is Lua that times something.
+fn warmed(text: String) -> String {
+    if !text.contains("helpers.create_profiler") {
+        return text;
+    }
+    let mark = [MOD_MARK, "/sc "].into_iter().find(|m| text.starts_with(m));
+    match mark {
+        Some(mark) => format!("{mark}{WARM}{}", &text[mark.len()..]),
+        None => text,
+    }
+}
+
 /// The last `max` bytes (on a character boundary).
 fn tail_of(s: &str, max: usize) -> &str {
     if s.len() <= max {
@@ -901,13 +917,18 @@ impl Server {
         self.log.get()
     }
 
+    /// What the game wrote with `helpers.write_file` to `name`, empty when it wrote nothing.
+    pub fn script_output(&self, name: &str) -> String {
+        std::fs::read_to_string(self.root.join("script-output").join(name)).unwrap_or_default()
+    }
+
     pub fn log_tail(&self, n: usize) -> String {
         self.log.tail(n)
     }
 
     /// A raw RCON command (what you'd type in the console, `/sc …` included): the printed text, untrimmed.
     pub async fn command(&self, text: &str) -> R<String> {
-        let text = with_mod_prelude(text);
+        let text = warmed(with_mod_prelude(text));
         let text = text.as_str();
         self.rcon.lock().await.command(text).await.map_err(|e| e.0)
     }

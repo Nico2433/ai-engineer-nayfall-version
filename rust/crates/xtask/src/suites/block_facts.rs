@@ -19,7 +19,7 @@ const INSERTERS: [&str; 5] = [
     "stack-inserter",
 ];
 /// (case, what it is)
-const CASES: [&str; 8] = [
+const CASES: [&str; 12] = [
     "chest",
     "near moving",
     "near standing",
@@ -28,6 +28,11 @@ const CASES: [&str; 8] = [
     "empty lane",
     "busy lane",
     "two on a lane",
+    // (Both lanes full, fed head on: what a machine takes off a main bus's line that stands or flows.)
+    "full moving",
+    "full standing",
+    "fast full moving",
+    "fast full standing",
 ];
 
 /// A rig at (ox, oy): the inserter at its origin, facing north (it takes from the north and drops south). Belts run east;
@@ -44,6 +49,16 @@ local function rig(ins, case, ox, oy)
   local function chest_source(x) local c = make('infinity-chest', x, oy - r, 0) c.set_infinity_container_filter(1, {name = 'iron-plate', count = 100, mode = 'at-least', index = 1}) end
   local function belt(y, from, to) for x = from, to do make('transport-belt', x, y, E) end end
   if case == 'chest' then chest_source(ox) return make('steel-chest', ox, oy + r, 0) end
+  if case:find('full') then
+    local y, fast = oy - r, case:find('^fast') ~= nil
+    for x = ox - 7, ox + 6 do make(fast and 'fast-transport-belt' or 'transport-belt', x, y, E) end
+    -- (The fast loader is two tiles long: its middle is on a tile's edge.)
+    local function loader(x, kind) if fast then make('fast-loader', x, y, E, {position = {x + (kind == 'input' and 1 or 0), y + 0.5}, type = kind}) else make('loader-1x1', x, y, E, {type = kind}) end end
+    local c = make('infinity-chest', ox - (fast and 10 or 9), y, 0) c.set_infinity_container_filter(1, {name = 'iron-plate', count = 100, mode = 'at-least', index = 1})
+    loader(ox - 8, 'output')
+    if case:find('moving') then loader(ox + 7, 'input') make('steel-chest', ox + (fast and 9 or 8), y, 0) end
+    return make('steel-chest', ox, oy + r, 0)
+  end
   local near, far = case:find('^near'), case:find('^far')
   if near or far then
     local y = oy - r
@@ -75,7 +90,9 @@ end
 /// What block_rates.lua plans for each case of one inserter: a source of one lane fills the belts.
 const PLANNED: &str = "local F, R = mod('block_facts'), mod('block_rates') local out = {} local lane = 7.5 \
     for i, name in ipairs(storage.rig_inserters) do local f = F.inserter(name, game.forces.player) local one = R.put(f, lane) \
-      out[i] = {f.rate, R.take(f, lane), R.take(f, lane), R.take(f, lane), R.take(f, lane), one, R.put(f, lane, lane / 2), one + R.put(f, lane, one / f.stack)} end \
+      out[i] = {f.rate, R.take(f, lane), R.take(f, lane), R.take(f, lane), R.take(f, lane), one, R.put(f, lane, lane / 2), one + R.put(f, lane, one / f.stack)} \
+      local function full(supply) return (f.bulk or name == 'stack-inserter') and 0 or R.take(f, supply) end \
+      for _, supply in ipairs({2 * lane, 2 * lane, 4 * lane, 4 * lane}) do out[i][#out[i] + 1] = full(supply) end end \
     rcon.print(helpers.table_to_json(out))";
 
 /// The same edge planned at each level of research: 1.25 a second from a machine onto an empty lane.
@@ -157,9 +174,9 @@ pub async fn run() -> R<()> {
             modj(
                 server,
                 &format!(
-                    "{RIGS} local g = game.surfaces[1] g.peaceful_mode = true g.always_day = true g.request_to_generate_chunks({{100, 60}}, 8) g.force_generate_chunk_requests() \
-                     for _, e in pairs(g.find_entities_filtered{{area = {{{{-40, -40}}, {{260, 160}}}}}}) do if e.type ~= 'character' then e.destroy() end end \
-                     local t = {{}} for x = -40, 260 do for y = -40, 160 do t[#t + 1] = {{name = 'grass-1', position = {{x, y}}}} end end g.set_tiles(t) \
+                    "{RIGS} local g = game.surfaces[1] g.peaceful_mode = true g.always_day = true g.request_to_generate_chunks({{180, 60}}, 8) g.force_generate_chunk_requests() \
+                     for _, e in pairs(g.find_entities_filtered{{area = {{{{-40, -40}}, {{400, 160}}}}}}) do if e.type ~= 'character' then e.destroy() end end \
+                     local t = {{}} for x = -40, 400 do for y = -40, 160 do t[#t + 1] = {{name = 'grass-1', position = {{x, y}}}} end end g.set_tiles(t) \
                      g.create_global_electric_network() make('electric-energy-interface', -20, -20, 0) \
                      storage.rigs, storage.rig_inserters = {{}}, {{{names}}} \
                      for i, ins in ipairs(storage.rig_inserters) do for c, case in ipairs({{{cases}}}) do storage.rigs[#storage.rigs + 1] = rig(ins, case, (c - 1) * 30, (i - 1) * 20) end end \

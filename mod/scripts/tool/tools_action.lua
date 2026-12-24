@@ -245,6 +245,9 @@ tools.build_ghosts = function(rec, args)
   end
   return jobs.start(rec, "ghosts", args)
 end
+-- How many of an item can be had without crafting or gathering, past what's held (autopilot's to_hand).
+jobs.to_hand = function(rec) return autopilot.to_hand(rec) end
+
 jobs.get_items = function(rec, list, label)
   return autopilot.nested(rec, function()
     return autopilot.H.get_items(rec, autopilot.survey(rec), list, label, {no_harvest = true})

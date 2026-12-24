@@ -1,14 +1,26 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.81
   Features:
-    - Automate an item from a standing main bus: ask for it at (or ping) the bus and the engineer builds a block of machines beside it, fed by the lines, and taps them last. The block only gets what the lines have over, so nothing further down the bus gets less. It says what to add when a line has too little. Items a block can't make yet (and vanilla red science) are built as before. Cancelling takes the taps out.
+    - Automate an item from your main bus: ping the bus, or just ask when there is only one near home. The engineer builds a block of machines beside it, on whichever side has room, and connects it to the lines at the end. It takes only what the lines have to spare and says what to add when a line has too little. Cancelling takes the connections out.
+    - Those blocks mix inserter tiers: the cheapest one that keeps up with each machine.
+    - "Where is this made?" now answers with the machines and chests of the whole base, and a goal for something you already make says who makes it.
+    - Ask what limits a line (red science, a mine, a row of furnaces) and what would lift it.
+    - Drive or fight with several spidertrons at once.
   Changes:
     - Fix: an order with a number out of range or an unexpected extra is now held to what the tool takes, and the AI is told what was changed.
     - "Deconstruct there" with no new ping no longer clears around the engineer: it says where your earlier ping was. A blueprint goes to your earlier ping.
     - Fix: positions the engineer tells you are the real ones, written one way.
     - Fix: long reminders and task titles with accents or emoji aren't cut in the middle of a letter.
     - Fix: hit in a vehicle or struck by lightning, the engineer no longer believes it is at an unknown place and unarmed, and it hears why it respawned away from the start.
-    - Fix: outposts count what a bulk inserter really moves (it was taken for a plain one), and a full-size outpost takes no more drills than its belt carries.
+    - It picks the pole that suits each job, and bigger ones for far outposts, wells and long lines.
+    - Goals waiting on something from another planet go on when it arrives, and landing pads keep what they ask for.
+    - It fights the biggest threat first instead of the nearest enemy.
+    - Vehicles sent to a blocked spot go to the nearest free one, and keep firing with whatever ammo is left.
+    - Builds also take parts from chests in remembered places and from chests you ping.
+    - Fix: when building, it no longer gives up on machines whose parts your base hands out a few at a time.
+    - Fix: a finished block that lacks splitters or underground belts for the bus goes and gets them, and says so (it stood there unconnected, without a word).
+    - Fix: with mods that give an item several recipes, it crafts the parts one by one when the game can't chain them (it stood still with everything in hand).
+    - Fix: outposts count what a bulk inserter really moves, and a full-size outpost takes no more drills than its belt carries.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

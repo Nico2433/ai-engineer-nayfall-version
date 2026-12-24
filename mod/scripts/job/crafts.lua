@@ -131,6 +131,17 @@ local function let_go(rec)
   tidy(rec)
 end
 
+-- The ghosts job's hold for another kind than `key`, let go once none of its crafts waits.
+local function drop_own(rec, key)
+  local c = rec.crafts
+  if not (c and c.build and c.build.label == "ghosts" and c.build.key ~= key) then return end
+  for _, o in ipairs(c.list or {}) do
+    if o.build then return end
+  end
+  c.build = nil
+  tidy(rec)
+end
+
 -- Sets aside what `need` is, under `key`. False when it holds nothing: nothing to craft, another build's turn, or given up lately.
 -- One build holds at a time. One given up leaves a minute for anyone's feeding, then another may hold; itself only after HOLD.
 local function hold(rec, key, need, list)
@@ -175,6 +186,9 @@ function M.for_builds(gather)
       if item and item.place_result then placed[#placed + 1] = x[1] end
     end
     local key = table.concat(placed, ",")
+    -- (A ghosts job goes from kind to kind as they stand: its own hold for the last one, with nothing of it left to craft,
+    -- kept it waiting for plates that nobody else was after.)
+    if label == "ghosts" and key ~= "" then drop_own(rec, key) end
     local need = takes(rec.entity, list)
     if key == "" or not hold(rec, key, need, list) then
       local h = set_aside(rec)
@@ -188,6 +202,7 @@ function M.for_builds(gather)
       return gather(rec, w, list, label, opts)
     end
     building = true
+    rec.crafts.build.label = label
     local ok, action, why, busy = pcall(gather, rec, w, list, label, opts)
     building = false
     if not ok then error(action, 0) end
@@ -219,8 +234,16 @@ local function refused(rec, recipe, count, by, own)
   local short, was = false, building
   building = was or own or false
   if by ~= "upkeep" and (live(rec) or set_aside(rec)) then
+    -- (Only what is carried but spoken for: a part it doesn't carry is made on the way, of what is free.)
+    local e, parts = rec.entity, {}
     for _, i in ipairs(prototypes.recipe[recipe].ingredients) do
-      if i.type == "item" and M.free(rec, i.name) < i.amount * count then short = true break end
+      if i.type == "item" then parts[#parts + 1] = {i.name, i.amount * count} end
+    end
+    local need = takes(e, parts)
+    for _, x in ipairs(parts) do need[x[1]] = (need[x[1]] or 0) + math.min(x[2], e.get_item_count(x[1])) end
+    for item, n in pairs(need) do
+      local free = M.free(rec, item)
+      if free < n and free < e.get_item_count(item) then short = true break end
     end
   end
   building = was

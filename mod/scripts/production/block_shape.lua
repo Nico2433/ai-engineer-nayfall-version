@@ -1,6 +1,7 @@
 -- The block on a bus (docs/plans/bus-blocks.md, section 3), pure: a spine running away from the bus, a column of machines on
 -- each side. The head holds the part makers (block_columns.lua), belt a brings the bus's items down, belt c takes parts on to
--- the final machines, the product leaves on the outer belts. A third part (S2) leaves the head on an outer belt and comes in
+-- the final machines (and, on its other lane, what those take straight off the bus; with no part it carries only that, and
+-- there is no head), the product leaves on the outer belts. A third part (S2) leaves the head on an outer belt and comes in
 -- below it as belt d, the second parts belt. Block frame: x along the bus's flow, y away from it; the nearest line is y = 0.
 -- Entities are as block_check.lua reads them.
 --
@@ -29,35 +30,54 @@ local function belt(block, spec, x, y, dir) return add(block, {kind = "belt", x 
 
 local function take(f) return rates.take(f, math.huge) end
 
--- One or two inserters for an edge, at x in the rows of `ys` (the second in the next). The strongest kind when none covers:
--- the check then says what rate it gives.
-local function inserters(block, spec, x, ys, dir, reach, need, rate_of, second_of)
-  local got = rates.pick(spec.inserters, reach, need, rate_of, second_of)
-  if not got then
-    for _, f in ipairs(spec.inserters) do
-      if f.reach == reach then got = {inserter = f, count = 1} end
-    end
+-- Whether nothing stands on tile (x, y) of the drawing yet.
+local function free(block, x, y)
+  for _, e in ipairs(block.entities) do
+    if x >= e.x and x < e.x + (e.w or 1) and y >= e.y and y < e.y + (e.h or 1) then return false end
   end
-  if not got then return false end
-  for k = 1, got.count do add(block, {kind = "inserter", x = x, y = ys[k], dir = dir, fact = got.inserter}) end
   return true
 end
 
--- The hand-over between two machines: the gap row is as wide as they are, so a faster kind comes first and then more of
--- them side by side.
+-- One or two inserters for an edge, at x in the free rows of `ys`. The fastest kind when none covers: the check then says
+-- what rate it gives.
+local function inserters(block, spec, x, ys, dir, reach, need, rate_of, second_of)
+  local rows = {}
+  for _, y in ipairs(ys) do
+    if free(block, x, y) then rows[#rows + 1] = y end
+  end
+  if not rows[1] then rows = ys end -- (the check names the two on one tile)
+  local got = rates.pick(spec.inserters, reach, need, rate_of, rows[2] and second_of)
+  if not got then
+    for _, f in ipairs(spec.inserters) do
+      if f.reach == reach and (not got or rate_of(f) > rate_of(got.inserter)) then got = {inserter = f, count = 1} end
+    end
+  end
+  if not got then return false end
+  for k = 1, got.count do add(block, {kind = "inserter", x = x, y = rows[k], dir = dir, fact = got.inserter}) end
+  return true
+end
+
+-- The hand-over between two machines: the gap row is as wide as they are, so of the kinds that carry it side by side the
+-- cheapest; none does: the one that needs the fewest.
 local function link(block, spec, x, y, w, dir, need)
-  local best, count
+  local best, most
   for _, f in ipairs(spec.inserters) do
     if f.reach == 1 then
       local n = math.min(w, math.max(1, math.ceil(need * 1.1 / f.rate - 1e-9)))
-      if not count or n < count or (count == w and f.rate > best.rate) then best, count = f, n end
+      local got = {inserter = f, count = n, cost = (f.price or 0) * n}
+      if n * f.rate >= need * 1.1 - 1e-9 then
+        if rates.cheaper(got, best) then best = got end
+      elseif not most or f.rate > most.inserter.rate then
+        most = got
+      end
     end
   end
+  best = best or most
   if not best then return false end
   -- (From the middle out.)
-  for k = 1, count do
+  for k = 1, best.count do
     local at = math.floor(w / 2) + (k % 2 == 0 and -math.floor(k / 2) or math.floor(k / 2))
-    add(block, {kind = "inserter", x = x + at, y = y, dir = dir, fact = best})
+    add(block, {kind = "inserter", x = x + at, y = y, dir = dir, fact = best.inserter})
   end
   return true
 end
@@ -69,8 +89,8 @@ end
 
 -- The head: the two columns, with where belt a ends, where belt c starts, where an outer parts belt starts, and the last row
 -- a machine takes. Nil and why when an inserter can't be had.
-local function head(block, spec, cols, w, h, width)
-  local at = {a_end = 2, bottom = HEAD}
+local function head(block, spec, cols, w, h, width, first)
+  local at = {a_end = 2, bottom = first}
   local put = function(f) return rates.put(f, spec.lane) end
   local more = function(f, one) return rates.put(f, spec.lane, one / f.stack) end
   for side, col in ipairs(cols) do
@@ -80,7 +100,7 @@ local function head(block, spec, cols, w, h, width)
       local n = slot.n
       local size = spec.machines[n.step.machine]
       local x0 = left and 2 + w - size.w or 6 + w
-      local y = HEAD + (k - 1) * (h + 1)
+      local y = first + (k - 1) * (h + 1)
       machine(block, spec, x0, y, n)
       at.bottom = math.max(at.bottom, y + h - 1)
       local need = 0
@@ -164,20 +184,31 @@ local function body(block, spec, final, count, top, w, h, inner, c_from)
     for x = 1, out_right + 1 do belt(block, spec, x, tail, W) end
   end
   -- The end of the product belt, with as many inserters beside it, each into a chest, as the rate takes.
-  local fast, many
+  local out
   for _, f in ipairs(spec.inserters) do
     if f.reach == 1 then
       local n = math.max(1, math.ceil(per * count * 1.1 / take(f) - 1e-9))
-      if not many or n < many then fast, many = f, n end
+      local got = {inserter = f, count = n, cost = (f.price or 0) * n}
+      if rates.cheaper(got, out) then out = got end
     end
   end
-  if not fast then return nil, "no inserter empties the product belt" end
+  if not out then return nil, "no inserter empties the product belt" end
+  local fast, many = out.inserter, out.count
   for y = tail + 1, tail + many do
     belt(block, spec, 0, y, S)
     add(block, {kind = "inserter", x = 1, y = y, dir = W, fact = fast})
     add(block, {kind = "chest", x = 2, y = y})
   end
   return c_end, tail + many
+end
+
+-- The items of the bus the final machines take themselves.
+local function direct(spec, final)
+  local out = {}
+  for _, i in ipairs(final.step.ins) do
+    if not spec.plan.steps[i.name] then out[#out + 1] = i.name end
+  end
+  return out
 end
 
 -- What a final machine takes of each part, by item.
@@ -195,11 +226,16 @@ local function draw(spec, arrangement, final, count)
   local two = arrangement.third ~= nil
   local width = 2 * w + (two and 8 or 7)
   local a, c = 3 + w, 4 + w
-  local at, why = head(block, spec, arrangement.cols, w, h, width)
+  local off_bus = direct(spec, final)
+  -- (With a part on belt c too, the bus's item side-loads onto it a row further down: the belt needs a tile behind that
+  -- point, and the tap's splitter has the first row.)
+  local beside = off_bus[1] ~= nil and (arrangement.cols[1][1] or arrangement.cols[2][1]) ~= nil
+  local at, why = head(block, spec, arrangement.cols, w, h, width, beside and HEAD + 1 or HEAD)
   if not at then return nil, why end
 
   -- What rides which parts belt: the makers on the spine put onto c, the outer one's onto d.
   local need, on_c, on_d = needs(final), 0, 0
+  for _, item in ipairs(off_bus) do on_c = on_c + need[item] end
   for _, col in ipairs(arrangement.cols) do
     local seen = {}
     for _, slot in ipairs(col) do
@@ -218,7 +254,7 @@ local function draw(spec, arrangement, final, count)
   local top = join + (two and 2 or 1)
   local c_end, height = body(block, spec, final, count, top, w, h, inner, join)
   if not c_end then return nil, height end
-  for y = at.c_start, join - 1 do belt(block, spec, c, y, S) end
+  for y = off_bus[1] and 2 or at.c_start, join - 1 do belt(block, spec, c, y, S) end
   if c_column == c then
     for y = join, c_end do belt(block, spec, c, y, S) end
   else
@@ -233,7 +269,9 @@ local function draw(spec, arrangement, final, count)
     for y = row, c_end do belt(block, spec, column, y, S) end
   end
 
-  -- The bus's items: a branch down row 1, then along row 2 into belt a, the first from the left, the second from the right.
+  -- The bus's items: a branch down row 1, then along row 2. What the head takes goes into belt a, the first from the left,
+  -- the second from the right. What the final machines take themselves side-loads onto a lane of belt c: the first from the
+  -- right (the other lane is the right column's makers'), a second from the left.
   local wanted = {}
   for _, col in ipairs(arrangement.cols) do
     for _, slot in ipairs(col) do
@@ -242,13 +280,19 @@ local function draw(spec, arrangement, final, count)
   end
   local items = sorted.keys(wanted)
   if #items > 2 then return nil, #items .. " items from the bus don't fit one belt: two input belts aren't built yet" end
-  for k, item in ipairs(items) do
-    local x = k == 1 and a - 3 or a + 2
-    belt(block, spec, x, 1, S)
-    for i = x, k == 1 and a - 1 or a + 1, k == 1 and 1 or -1 do belt(block, spec, i, 2, k == 1 and E or W) end
-    block.sources[#block.sources + 1] = {x = x, y = 1, item = item, rate = spec.left[item]}
-    block.branches[k] = {item = item, x = x}
+  if off_bus[1] and #items + #off_bus > 2 then
+    return nil, "the makers take " .. table.concat(items, " and ") .. " from the bus and the final machines " ..
+      table.concat(off_bus, " and ") .. ": two belts can't both be fed past each other yet"
   end
+  local function branch(item, x, into, row)
+    for y = 1, row - 1 do belt(block, spec, x, y, S) end
+    local step = x < into and 1 or -1
+    for i = x, into - step, step do belt(block, spec, i, row, step == 1 and E or W) end
+    block.sources[#block.sources + 1] = {x = x, y = 1, item = item, rate = spec.left[item]}
+    block.branches[#block.branches + 1] = {item = item, x = x}
+  end
+  for k, item in ipairs(items) do branch(item, k == 1 and a - 3 or a + 2, a, 2) end
+  for k, item in ipairs(off_bus) do branch(item, k == 1 and c + 1 or a - 3, c, beside and 3 or 2) end
   if items[1] then
     for y = 2, at.a_end do belt(block, spec, a, y, S) end
   end
@@ -262,7 +306,7 @@ local function per_final(spec)
 end
 
 function M.start(spec)
-  local search = {spec = spec, index = 1}
+  local search = {spec = spec, index = 1, extra = 0}
   local rate, short = rates.rate(spec.plan, spec.left, spec.rate)
   if not rate then
     search.done, search.short = true, short
@@ -271,6 +315,17 @@ function M.start(spec)
     return search
   end
   search.asked = math.ceil(rate / per_final(spec) - 0.001)
+  -- (With no maker to size it by, a block that wasn't asked for a rate takes no more than one lane of each item brings.)
+  if not spec.rate then
+    local top, most = spec.plan.steps[spec.goal], nil
+    for _, i in ipairs(top.ins) do
+      if spec.plan.steps[i.name] then most = nil break end
+      -- (One such item has both lanes of the belt, two have one each.)
+      local n = math.max(1, math.floor((#top.ins == 1 and 2 or 1) * spec.lane / (top.per_s * i.amount) + 0.001))
+      most = math.min(most or n, n)
+    end
+    if most then search.asked = math.min(search.asked, most) end
+  end
   search.count = search.asked
   return search
 end
@@ -278,18 +333,30 @@ end
 -- On to one final machine fewer, keeping why the first count failed. A rate that was asked for is built or refused.
 local function fewer(search, why)
   search.why = search.why or why
-  search.count, search.index = search.count - 1, 1
+  search.count, search.index, search.extra, search.dear = search.count - 1, 1, 0, nil
   search.done = search.count < 1 or search.spec.rate ~= nil
   return search.done
 end
 
--- The next arrangement of this count, or on to fewer final machines when this was the last.
-local function next_one(search, reason, all)
+local EXTRA = 2 -- makers more than a part's least, tried when the parts belt also carries an item of the bus
+
+-- The next arrangement of this count; then, for a block whose parts belt is shared, the same with a maker more; then on to
+-- fewer final machines.
+local function next_one(search, reason, all, shared)
   search.first = search.first or reason
   search.index = search.index + 1
   if search.index <= all then return false end
+  if shared and search.extra < EXTRA then
+    search.extra, search.index = search.extra + 1, 1
+    return false
+  end
   local first = search.first
   search.first = nil
+  -- (The cheapest inserters can take the room or the rate a block needs: before it makes less, once more with the fewest.)
+  if not search.dear then
+    search.dear, search.index, search.extra, search.first = true, 1, 0, first
+    return false
+  end
   return fewer(search, first)
 end
 
@@ -297,15 +364,30 @@ end
 local function judge(search, work, got)
   local count, per = search.count, per_final(search.spec)
   local block = work.block
-  if got.errors then return next_one(search, got.errors[1], work.all) end
+  if got.errors then return next_one(search, got.errors[1], work.all, work.shared) end
   if got.rate + 1e-6 < count * per then
     return next_one(search, got.limit.what .. " at (" .. got.limit.x .. "," .. got.limit.y .. ") gives " ..
-      string.format("%.2f", got.rate) .. "/s", work.all)
+      string.format("%.2f", got.rate) .. "/s", work.all, work.shared)
   end
   block.rate, block.limit = count * per, got.limit
   if search.why then block.instead_of = {count = search.asked, why = search.why} end
   search.done, search.block, search.why = true, block, nil
   return true
+end
+
+-- The spec as a second look at a count has it: no prices, so the fewest inserters win, the cheapest of those (they are
+-- listed by price).
+local function unpriced(spec)
+  local out, list = {}, {}
+  for k, v in pairs(spec) do out[k] = v end
+  for n, f in ipairs(spec.inserters) do
+    local copy = {}
+    for k, v in pairs(f) do copy[k] = v end
+    copy.price = 0
+    list[n] = copy
+  end
+  out.inserters = list
+  return out
 end
 
 -- A step of the search. True when it is over.
@@ -320,7 +402,7 @@ function M.step(search)
       work.poles = nil
       if why then
         search.work = nil
-        return next_one(search, why, work.all)
+        return next_one(search, why, work.all, work.shared)
       end
       search.draft = search.draft or work.block
       work.check = check.start(work.block)
@@ -330,17 +412,18 @@ function M.step(search)
     end
     return false
   end
-  local parts, why = columns.parts(spec.plan, count)
-  if not parts then return fewer(search, why) end
-  local all = columns.arrangements(parts)
+  local parts, bus = columns.parts(spec.plan, count, search.extra)
+  if not parts then return fewer(search, bus) end
+  local shared = bus[1] ~= nil and parts[1] ~= nil
+  local all = columns.arrangements(parts, shared)
   local arrangement = all[search.index]
   local machines = count
   for _, col in ipairs(arrangement.cols) do machines = machines + #col end
-  if machines > rates.MAX_MACHINES then return next_one(search, machines .. " machines are more than a block takes", #all) end
+  if machines > rates.MAX_MACHINES then return next_one(search, machines .. " machines are more than a block takes", #all, shared) end
   local final = {item = spec.goal, step = spec.plan.steps[spec.goal], rate = per_final(spec)}
-  local block, height = draw(spec, arrangement, final, count)
-  if not block then return next_one(search, height, #all) end
-  search.work = {block = block, all = #all}
+  local block, height = draw(search.dear and unpriced(spec) or spec, arrangement, final, count)
+  if not block then return next_one(search, height, #all, shared) end
+  search.work = {block = block, all = #all, shared = shared}
   if spec.pole then search.work.poles = poles.start(block, spec.pole, block.w, height)
   else search.draft, search.work.check = search.draft or block, check.start(block) end
   return false

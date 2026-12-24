@@ -111,7 +111,7 @@ function P.init(M, shared)
         if not on and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
           goal.paused_from, goal.status = goal.status, "PAUSED"
           if goal.farm and M.farm_release then M.farm_release(goal) end
-        elseif on and goal.status == "PAUSED" then
+        elseif on and goal.status == "PAUSED" and not goal.superseded then
           goal.status, goal.paused_from = goal.paused_from or "ACTIVE", nil
         end
       end
@@ -157,7 +157,10 @@ function P.init(M, shared)
       if goal.origin == "AUTONOMOUS" and revive(goal) then return nil, nil, goal end
     end
     for _, goal in ipairs(book.list) do
-      if goal.origin == "AUTONOMOUS" and (goal.status == "ACTIVE" or goal.status == "PAUSED") then return nil end
+      -- (A block on the bus being built, and what one stands in for, hold nothing else up.)
+      if goal.origin == "AUTONOMOUS" and (goal.status == "ACTIVE" or goal.status == "PAUSED") and not (goal.hung or goal.superseded) then
+        return nil
+      end
     end
     if wait_for_bus then
       for _, goal in ipairs(book.list) do

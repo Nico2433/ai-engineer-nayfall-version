@@ -195,6 +195,11 @@ All for the next version (owner). From the app's log, the conversation file and 
 ## Production
 
 - (open) **Goal cancellation on Nauvis.** The general route distinguishes explicit cancellations from replans. The vanilla science ladder still treats a cancelled pack as untried.
+- (open, owner 2026-12-23) **Crafting while it builds.** A build by hand stands while the next part is crafted. Tried (358e6c08, reverted): place
+  parts in hand meanwhile and queue every kind's crafts at the start. On a copy of the owner's base, two runs each, game minutes to
+  tapped / complete: without 12.0, 12.3 / 17.0, 17.2; with 15.7, 12.3 / 20.6, 17.2; one run of each half, 14.4 / 19.5 and 12.8 / 17.7.
+  Standing stayed about 7 minutes and walking to ghosts doubled. Next guess: wait for a piece about to be ready, and move only when
+  the walk is shorter than what's left of the craft. Step lists (`kind_steps`, a goal's cells) stand the same way.
 - (open) **Bus mall.** In `bus` it sometimes waits over 25 game minutes for gears despite the gear goal measuring 1/s. It can finish in 8 minutes. Both happened in 0.2.78 too. Find who takes the gears.
 - (open, owner priority 2026-12-20) **Scale and layout.** Add furnaces and labs at bottlenecks, including on Lignumis. Share a producer across the consumers its rate covers. Seen in the owner's game: autopilot built another wood-lab (22:00) instead of feeding the labs already there; "4x the wood science" planned a whole new 7x24 block instead of adding machines to the existing one. The mod already sizes a new block by rates (`lines.lua`, `cells_build.lua`: machines from crafting speed and recipe time), but each goal builds its own: grow an existing block (more machines on the same inputs) before a new one, and size shared producers by the summed demand of their consumers (one furnace for several assemblers, as a ratio calculator would). Use the force's existing labs and machines before placing new ones.
 - (open) **Belts.** Split ore and fuel onto separate belts when one lane is too slow. Let `mine_patch` feed a given machine or belt instead of a new chest.
