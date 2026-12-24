@@ -106,7 +106,7 @@ end
 
 -- Fills the log from the stored conversation (without the app's log lines when the player hid them).
 local function fill_log(player, log, width)
-  local quiet = flag(player, "quiet")
+  local quiet = flag(player, "chat_quiet")
   local id = guest_of(player) or util.owned_selected(player.index)
   if not id or (guest_of(player) and not allowed(player, id)) then return end
   for _, entry in ipairs(log_of(id)) do
@@ -285,9 +285,9 @@ build = function(player, location)
   local switches = row.add{type = "flow", name = "switches", direction = "horizontal"}
   switches.style.horizontal_spacing = 0
   switches.style.left_margin = 4
-  switch(switches, "aie_follow", "utility/track_button", flag(player, "follow"),
+  switch(switches, "aie_follow", "utility/track_button", flag(player, "chat_follow"),
     {"ai-engineer-gui.follow-tooltip"})
-  switch(switches, "aie_log_lines", "aie-log-lines", not flag(player, "quiet"),
+  switch(switches, "aie_log_lines", "aie-log-lines", not flag(player, "chat_quiet"),
     {"ai-engineer-gui.log-lines-tooltip"})
   -- New chat, away from the close button (a misclick there lost the conversation), and only on a second click.
   if not guest then
@@ -473,22 +473,10 @@ function M.migrate()
   storage.last_speaker = nil -- (and its reply routing)
 end
 
--- A player removed from the game: their chat window state goes too.
-local PLAYER_KEYS = {"chat_step", "chat_follow", "chat_quiet", "chat_scroll", "chat_hover", "chat_light",
-  "chat_view", "clear_armed", "chat_guest"}
-function M.player_removed(index)
-  for _, key in ipairs(PLAYER_KEYS) do
-    if storage[key] then storage[key][index] = nil end
-  end
-  -- (Their engineers' conversations: kept per engineer, dropped with their owner.)
-  for _, id in ipairs(util.engineer_ids(index)) do storage.chat_log[id] = nil end
-end
-
 M.panel = panel
 M.shown = shown
 M.add_line = add_line
 M.fill_log = fill_log
-M.switch = switch
 M.apply_size = apply_size
 
 return M

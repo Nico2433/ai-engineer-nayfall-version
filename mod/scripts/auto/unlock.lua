@@ -97,7 +97,7 @@ local function craft(rec, w, tech, trigger, h)
   if remaining <= 0 then return nil, "crafting " .. item .. " to unlock " .. tech.name end
   local times = math.ceil(remaining / math.max(makes(recipe, item), 0.001))
   local list = {}
-  local ctx
+  local ctx, in_hand
   for _, i in ipairs(recipe.ingredients) do
     if i.type ~= "item" then return nil, recipe.name .. " needs " .. i.name .. ", which isn't hand-crafted (" .. tech.name .. ")", "NO_RECIPE" end
     list[#list + 1] = {i.name, i.amount * times}
@@ -105,7 +105,16 @@ local function craft(rec, w, tech, trigger, h)
     if e.get_item_count(i.name) < i.amount * times then
       ctx = ctx or reach.context(e.force, e.surface, h.search_center(rec))
       ctx.farmed = goals.farmed_items(rec)
-      if not reach.makeable(ctx, i.name) then
+      local had = reach.makeable(ctx, i.name)
+      -- (What is in hand is asked only once the world has said no.)
+      if not had then
+        if not in_hand then
+          in_hand = reach.context(e.force, e.surface, h.search_center(rec))
+          in_hand.farmed, in_hand.held = ctx.farmed, goals.outside.holdings(rec)
+        end
+        had = reach.makeable(in_hand, i.name)
+      end
+      if not had then
         return nil, recipe.name .. " needs " .. i.name .. ", which can't be had here now (" .. tech.name .. ")", "NO_INGREDIENT"
       end
     end

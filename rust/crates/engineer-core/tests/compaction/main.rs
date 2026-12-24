@@ -4,8 +4,8 @@
 //! The conversations are synthetic: no player text, only the shapes the runner writes.
 #[path = "../common/mod.rs"]
 mod common;
-use common::TempDir;
 use common::fakes::*;
+use common::{TempDir, latest};
 use engineer_core::agent::*;
 use engineer_core::api::Signal;
 use engineer_core::compaction::{self, Compaction, Kept};
@@ -43,7 +43,7 @@ fn local_cfg(context: i64) -> AgentConfig {
             ..Default::default()
         }),
         model: "opus".into(),
-        effort: "medium".into(),
+        manner: engineer_core::config::Manner::new("medium", None),
         ..Default::default()
     }
 }
@@ -51,7 +51,7 @@ fn local_cfg(context: i64) -> AgentConfig {
 fn claude_cfg() -> AgentConfig {
     AgentConfig {
         model: "opus".into(),
-        effort: "medium".into(),
+        manner: engineer_core::config::Manner::new("medium", None),
         ..Default::default()
     }
 }
@@ -198,7 +198,7 @@ fn tokens_of(messages: &[Value]) -> i64 {
 fn sent(s: &Synth, upto: usize, state: Compaction, context: i64) -> Vec<Value> {
     let messages = &s.messages[..upto];
     let cut = compaction::cut_of(messages, state);
-    let mut out = compaction::window(messages, state);
+    let mut out = compaction::window(messages, state, &latest());
     if cut > 0 {
         let summary =
             compaction::shortened_summary(messages, cut, &kept(s), context, budget_for(context));
@@ -265,8 +265,8 @@ fn replay(s: &Synth, context: i64) -> Run {
             continue;
         }
         let messages = &s.messages[..upto];
-        let old = local_history(messages, budget);
-        if let Some(b) = compaction::plan(messages, state, budget, cap) {
+        let old = local_history(messages, budget, &latest());
+        if let Some(b) = compaction::plan(messages, state, budget, cap, &latest()) {
             state = b.state;
             batches += 1;
         }
@@ -328,6 +328,7 @@ fn only_the_newest_snapshot_stays_whole_and_every_call_keeps_its_result() {
             cut: 0,
             slim: m.len(),
         },
+        &latest(),
     );
     let text = rendered(&w);
     // (The newest look is the observe result: the wake-up's own look before it is superseded too.)
@@ -355,6 +356,7 @@ fn what_failed_and_why_is_never_shortened() {
             cut: 0,
             slim: m.len(),
         },
+        &latest(),
     );
     let text = rendered(&w);
     assert!(text.contains("Cannot clear: the nests are out of reach"));
@@ -368,6 +370,7 @@ fn what_failed_and_why_is_never_shortened() {
             cut: 0,
             slim: m.len(),
         },
+        &latest(),
     );
     assert!(rendered(&w).contains("The game didn't respond: timeout"));
 }
@@ -375,7 +378,7 @@ fn what_failed_and_why_is_never_shortened() {
 #[test]
 fn nothing_is_shortened_before_a_batch_moves_the_mark() {
     let m = old_and_new_snapshots();
-    let w = compaction::window(&m, Compaction::default());
+    let w = compaction::window(&m, Compaction::default(), &latest());
     assert!(rendered(&w).contains("OLD-LOOK") && rendered(&w).contains("OLD-OBSERVE"));
 }
 
@@ -406,7 +409,7 @@ fn the_current_turn_is_never_cut_and_older_requests_are_never_live() {
         .count();
     assert_eq!(live_requests, 2);
     // The current turn is whole even when the budget is tiny.
-    let last = compaction::local_history(all, 1);
+    let last = compaction::local_history(all, 1, &latest());
     assert_eq!(last.last(), w.last());
 }
 
@@ -533,7 +536,7 @@ fn what_is_sent_stays_under_the_high_water_mark_and_the_bytes_stay_put_between_b
             }
             let messages = &s.messages[..upto];
             let live = compaction::live_from(messages);
-            let batch = compaction::plan(messages, state, budget, cap);
+            let batch = compaction::plan(messages, state, budget, cap, &latest());
             if let Some(b) = &batch {
                 assert!(
                     b.after < b.before && b.state.cut >= state.cut && b.state.slim >= state.slim
@@ -545,7 +548,7 @@ fn what_is_sent_stays_under_the_high_water_mark_and_the_bytes_stay_put_between_b
             let size = tokens_of(&now);
             // One turn's growth past the mark at most; where the current turn alone is larger than that (a 16K model's
             // room is smaller than one look around) the summary and the current turn are all that is sent.
-            let turn = tokens_of(&local_history(messages, 1)) + cap + 300;
+            let turn = tokens_of(&local_history(messages, 1, &latest())) + cap + 300;
             assert!(
                 size <= (high + budget / 4).max(turn),
                 "{context}: {size} > {high}"

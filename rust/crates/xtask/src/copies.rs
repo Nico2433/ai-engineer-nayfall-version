@@ -1,10 +1,25 @@
 //! Rules of the app that have one owner (a part of `check`): the text a second copy would be written with is refused
 //! anywhere else. Only what a plain search can tell; test code and the window's sample data aren't looked at.
+use crate::text_views::{rust_code, shipped_lines};
 use crate::{R, server::root};
 use std::path::Path;
 
 /// (the text, the files that may hold it, what to use instead). Paths are under `rust/crates`.
 const RULES: &[(&str, &[&str], &str)] = &[
+    // (A test must not reach the owner's own folders: `paths` sees to it.)
+    (
+        "env::vars",
+        &["engineer-core/src/paths.rs"],
+        "paths::process_vars",
+    ),
+    ("env::home_dir", &[], "paths::home_dir"),
+    (
+        "env::var(\"PATH\"",
+        &["engineer-core/src/paths.rs"],
+        "paths::process_path",
+    ),
+    ("env::var(\"HOME\"", &[], "paths::home_dir"),
+    ("env::var(\"XDG_", &[], "paths::process_var"),
     (
         "\"auth\", \"list\"",
         &["engineer-core/src/cli/auth.rs"],
@@ -103,27 +118,14 @@ const CRATES: [&str; 3] = ["engineer-core", "ai-engineer", "ai-engineer-desktop"
 
 /// What `text`, the source of `file`, says that only another file may.
 fn copies(file: &str, text: &str) -> Vec<String> {
-    if file.contains("/tests/")
-        || file.contains("_tests/")
-        || file.ends_with("tests.rs")
-        || file.ends_with("fixtures.rs")
-    {
-        return vec![];
-    }
-    // (A test module written inside the file ends what is looked at: they are last.)
-    let lines: Vec<&str> = text.lines().collect();
-    let end = lines
-        .windows(2)
-        .position(|w| w[0] == "#[cfg(test)]" && w[1].contains("mod ") && w[1].ends_with('{'))
-        .unwrap_or(lines.len());
+    let separator = crate::js_regex!(r"(\d)_(\d)");
     let mut bad = vec![];
-    for (n, line) in lines[..end].iter().enumerate() {
+    for (n, raw) in shipped_lines(file, text) {
+        // (No comments, and `27_015` is `27015`.)
+        let line = separator.replace_all(rust_code(raw), "$1$2");
         for (copy, owners, owner) in RULES {
             if line.contains(copy) && !owners.contains(&file) {
-                bad.push(format!(
-                    "{file}:{}: {copy} is written here: use {owner}",
-                    n + 1
-                ));
+                bad.push(format!("{file}:{n}: {copy} is written here: use {owner}"));
             }
         }
     }
@@ -131,14 +133,14 @@ fn copies(file: &str, text: &str) -> Vec<String> {
 }
 
 fn walk(dir: &Path, base: &Path, bad: &mut Vec<String>) -> R<()> {
-    for entry in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
-        let path = entry.map_err(|e| e.to_string())?.path();
-        if path.is_dir() {
-            walk(&path, base, bad)?;
+    let entries = crate::disk::entries(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for (path, folder) in entries.iter() {
+        if *folder {
+            walk(path, base, bad)?;
         } else if path.extension().is_some_and(|e| e == "rs") {
-            let name = path.strip_prefix(base).unwrap_or(&path);
+            let name = path.strip_prefix(base).unwrap_or(path);
             let name = name.to_string_lossy().replace('\\', "/");
-            let text = std::fs::read_to_string(&path).map_err(|e| format!("{name}: {e}"))?;
+            let text = crate::disk::text(path).map_err(|e| format!("{name}: {e}"))?;
             bad.extend(copies(&name, &text));
         }
     }
@@ -178,5 +180,8 @@ mod tests {
         assert!(copies("engineer-core/src/cli/auth.rs", code).is_empty());
         assert!(copies("ai-engineer/src/x_tests.rs", code).is_empty());
         assert!(copies("ai-engineer/src/x_tests/part.rs", code).is_empty());
+        let code = "// 27015\nfn a() {} // 27015\n#[cfg(test)]\nmod tests {\n    const P: u16 = 27015;\n}\nconst P: u16 = 27_015;\n";
+        let told = copies("ai-engineer/src/opencode.rs", code);
+        assert!(told.len() == 1 && told[0].contains(":7:"), "{told:?}");
     }
 }

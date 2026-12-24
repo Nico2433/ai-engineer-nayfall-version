@@ -11,7 +11,9 @@
 -- It yields to the AI: it only acts while the engineer has no other job and the AI isn't in a turn, so
 -- the owner's requests come first. Every decision looks at the world again, so a step cut short is picked
 -- up again.
+local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
+local gone = require("scripts.core.gone")
 local where = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
 require("scripts.job.triggers")
@@ -26,6 +28,7 @@ local M = {}
 M.sources = require("scripts.knowledge.sources") -- (on M: this file is at Lua's limit of 200 locals)
 M.reach = require("scripts.knowledge.reach")
 M.site = require("scripts.production.site")
+M.built = require("scripts.core.built")
 M.milestones = require("scripts.auto.milestones")
 M.unlock = require("scripts.auto.unlock")
 M.salvage = require("scripts.production.salvage")
@@ -137,7 +140,6 @@ M.FUEL_START = P_hand.FUEL_START
 M.burner_lab = P_hand.burner_lab
 M.free_for = P_hand.free_for
 M.fuel_sitting = P_hand.fuel_sitting
-M.hand_furnace_spot = P_hand.hand_furnace_spot
 M.hand_machine = P_hand.hand_machine
 M.hand_made = P_hand.hand_made
 M.hand_made_static = P_hand.hand_made_static
@@ -187,8 +189,9 @@ M.settle = P_routes.settle
 M.LINES_UNITS = util.SEARCH_UNITS -- of the tick's planning budget (util.take) an ore-line planning step takes
 
 -- With nothing to do for the same reason again, it looks less often (waits double up to IDLE_MAX ticks); a change (util.stir, a goal
--- added or changed, a job, craft or message) wakes it at once. Never while a search runs over its decisions.
-M.IDLE_MIN, M.IDLE_MAX = 30, 300
+-- added or changed, a job, craft or message) wakes it at once, a building put up or gone on its surface BUILT_WAIT ticks after its last
+-- look (robots laying a blueprint change something every tick). Never while a search runs over its decisions.
+M.IDLE_MIN, M.IDLE_MAX, M.BUILT_WAIT = 30, 300, 120
 
 function M.idle_stamp(rec)
   local surface = rec.entity.surface.name
@@ -206,7 +209,7 @@ local function searching(rec, why)
     local mine = tostring(x[1]):match("^(%d+):(.*)$")
     if mine and tonumber(mine) == rec.id and x[1] ~= rec.id .. ":lines" then return true end
   end
-  for _, goal in ipairs(goals.list(rec.id)) do
+  for _, goal in ipairs(goals.here(rec)) do
     if goal.status == "ACTIVE" and (goal.column_search or goal.fluid_search) then return true end
     if (goal.status == "ACTIVE" or goal.status == "COMPLETE") and fluid_line.sweeping(goal.block) then return true end
   end
@@ -219,8 +222,15 @@ function M.back_off(rec, why)
   local kind = tostring(why):gsub("%d+", "#")
   local was = s.idle
   local wait = was and was.kind == kind and math.min(was.wait * 2, M.IDLE_MAX) or M.IDLE_MIN
-  s.idle = {kind = kind, wait = wait, till = game.tick + wait, stamp = M.idle_stamp(rec)}
+  s.idle = {kind = kind, wait = wait, till = game.tick + wait, stamp = M.idle_stamp(rec), looked = game.tick, built = util.built_rev(rec.entity.force, rec.entity.surface)}
 end
+
+-- Whether the wait goes on: nothing it should look at changed.
+local function waits(rec, idle)
+  if game.tick >= idle.till or idle.stamp ~= M.idle_stamp(rec) then return false end
+  return game.tick < (idle.looked or 0) + M.BUILT_WAIT or idle.built == util.built_rev(rec.entity.force, rec.entity.surface)
+end
+
 local function run(eid, rec, keep_busy)
   local s = state(rec)
   s.route = M.route(rec)
@@ -251,7 +261,7 @@ local function run(eid, rec, keep_busy)
   if rec.job or rec.crafting or game.tick < (s.pause_until or 0) then return end
   if ai and game.tick - ai < M.AI_QUIET_TICKS then return end
   local idle = s.idle
-  if idle and not rec.starter and game.tick < idle.till and idle.stamp == M.idle_stamp(rec) then return end
+  if idle and not rec.starter and waits(rec, idle) then return end
   -- One engineer decides a tick (survey, planning, searches): the others ask again 30 ticks on, in turn.
   if not util.decision_turn(eid) then return end
   local st = rec.starter
@@ -271,8 +281,9 @@ local function run(eid, rec, keep_busy)
   end
   if not rec.adopted then adopt(rec) end
   if not s.home then
-    local _, first = next(rec.built or {})
-    s.home = first and first.valid and first.position or rec.entity.position
+    -- (Its first building on this planet: the ones it left elsewhere say nothing of where it lives here.)
+    local first = M.built.first(rec)
+    s.home = first and first.position or rec.entity.position
   end
   -- (Asked again now that the base is known: the first answer had nothing to look at.)
   s.route = M.route(rec)
@@ -282,9 +293,7 @@ local function run(eid, rec, keep_busy)
   local w = survey(rec)
   s.progress = vanilla and progress(rec, w) or nil
   -- (Who `mine` decides for, within this call only: never kept past it.)
-  M.deciding = rec
-  local action, why = decide(rec, w, keep_busy)
-  M.deciding = nil
+  local action, why = util.during(M, "deciding", rec, decide, rec, w, keep_busy)
   if not action then
     if why and not why:find("%d") then note(rec, why) end
     s.status = why
@@ -318,12 +327,8 @@ function M.finished(rec, job, ok, result)
   end
   -- A refueling trip during an order: the order carries on (unless the owner stopped it meanwhile).
   if info.held_order then
-    local held = rec.held_order
-    rec.held_order = nil
-    if held and not rec.job then
-      M.resumed(s, held, job, ok)
-      jobs.resume(rec, held)
-    end
+    local held = jobs.take_back(rec)
+    if held then M.resumed(s, held, job, ok) end
     return
   end
   -- A step that hung (jobs.lua's STEP_TICKS) is worth saying every time: it's the only sign of where.
@@ -400,10 +405,38 @@ function M.finished(rec, job, ok, result)
 end
 jobs.on_auto_finished = M.finished
 
+-- After a change of mods: of what it remembers of a base (per planet), the parts that name something gone: found, planned or counted anew.
+function M.forget_missing()
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local states = {rec.auto}
+    for _, state in pairs(rec.auto_by_surface or {}) do states[#states + 1] = state end
+    for _, state in ipairs(states) do
+      gone.drop_naming(state)
+      gone.drop_keys(state.hand_mined)
+      gone.drop_keys(state.fetched and state.fetched.items)
+    end
+    rec.starved, rec.fuel_cycle, rec.farm_tried, rec.farm_why, rec.seed_tried, rec.supply_tried = nil, nil, nil, nil, nil, nil
+  end
+end
+
 -- Goals tell the owner when they're done or blocked; the owner's own goals also wake the AI to report.
 goals.on_change = function(rec, goal, text)
   tell(rec, text:sub(1, 1):upper() .. text:sub(2) .. ".")
   goals.news(rec.id, goal, text, goal.status == "COMPLETE")
+end
+
+-- A surface was deleted or cleared: each engineer says once which of its goals end with it (the goals end them right after).
+function M.forget_surface(_, name)
+  for _, id in ipairs(util.engineer_order()) do
+    local items = {}
+    for _, goal in ipairs(goals.list(id)) do
+      if goal.surface == name and goal.status ~= "CANCELLED" then items[#items + 1] = goal.item .. " (" .. goal.id .. ")" end
+    end
+    if #items > 0 then
+      tell(storage.engineers[id], name .. " isn't there any more, with everything on it. My goals there ended: " .. table.concat(items, ", ") .. ".")
+    end
+  end
 end
 
 goals.on_unblocked = function(rec, goal)
@@ -425,9 +458,9 @@ function M.tick()
       local ok, err = pcall(run, eid, rec, keep_busy)
       if not ok then
         local s = state(rec)
-        s.status = "error: " .. (type(err) == "table" and tostring(err.message) or tostring(err))
+        s.status = "error: " .. util.words(err)
         s.pause_until = game.tick + 600
-        log("AI Engineer build order: " .. s.status)
+        util.unexpected("the build order", err)
       end
     end
   end
@@ -495,11 +528,11 @@ end
 local function order_fuel(ore, kind, count, fuel_item)
   local drill, coal = prototypes.entity[DRILL], prototypes.item[fuel_item].fuel_value
   local resource = prototypes.entity[ore]
-  local per_ore = drill.energy_usage * 60 * ((resource and resource.mineable_properties.mining_time) or 1) / drill.mining_speed
+  local per_ore = rates.burner_watts(drill) * ((resource and resource.mineable_properties.mining_time) or 1) / drill.mining_speed
   local fuel = {drill = math.min(math.ceil(count * per_ore / coal) + 1, 50), furnace = 0}
   if kind == "pair" then
     local furnace = prototypes.entity[FURNACE]
-    local per_plate = furnace.energy_usage * 60 * 3.2 / furnace.get_crafting_speed()
+    local per_plate = rates.burner_watts(furnace) * 3.2 / furnace.get_crafting_speed()
     fuel.furnace = math.min(math.ceil(count * per_plate / coal) + 1, 50)
   end
   return fuel
@@ -566,7 +599,7 @@ function M.start_order(rec, st)
   st.order.args.drills_ready = true -- (so it collects from them instead of asking for more)
   local ok, err = pcall(jobs.start, rec, st.order.kind, st.order.args)
   if not ok then util.unexpected("job " .. st.order.kind, err) end
-  if ok and st.task and rec.job then rec.job.task = st.task end
+  if ok and st.task and rec.job then jobs.give_task(rec, st.task) end
   if not ok then M.order_failed(rec, st, type(err) == "table" and err.message or tostring(err)) end
 end
 

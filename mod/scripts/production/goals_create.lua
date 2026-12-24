@@ -11,6 +11,8 @@ local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
 local salvage = require("scripts.production.salvage")
 
+local mined_out = require("scripts.production.mined_out")
+local ledger = require("scripts.production.goals_ledger")
 local P = {}
 
 function P.init(M, shared)
@@ -24,7 +26,6 @@ function P.init(M, shared)
   local append_unique = shared.append_unique
   local electric = shared.electric
   local kit_items = shared.kit_items
-  local ledger = shared.ledger
   local recycler_blocker = shared.recycler_blocker
   local tank_item = shared.tank_item
   local tasks_for = shared.tasks_for
@@ -38,16 +39,9 @@ function P.init(M, shared)
     if not g.rctx then return out end
     for _, r in ipairs(p.raw) do
       if r.supplied and not r.fluid then
-        local best, best_y
-        for _, name in ipairs(sources.smelted_by(r.item)) do
-          local rc = prototypes.recipe[name]
-          if rc and #rc.ingredients == 1 and g.enabled(name) and g.surface_ok(name) and g.source(rc.ingredients[1].name) then
-            local made = 0
-            for _, x in ipairs(rc.products) do if x.name == r.item then made = made + sources.amount(x) end end
-            local y = made / rc.ingredients[1].amount
-            if not best or y > best_y then best, best_y = rc, y end
-          end
-        end
+        local best, best_y = sources.best_smelt(r.item, function(rc)
+          return g.enabled(rc.name) and g.surface_ok(rc.name) and g.source(rc.ingredients[1].name) ~= nil
+        end)
         local src = best and g.source(best.ingredients[1].name)
         if src and src.plant then
           local ing = best.ingredients[1].name
@@ -106,26 +100,36 @@ function P.init(M, shared)
   end
 
   -- Whether a goal of engineer `id`'s was planned this tick: the costly part of a decision, so keep-busy leaves the rest for its next one.
-  function M.planned_now(id) return ((storage.goals or {})[id] or {}).planned_at == game.tick end
+  function M.planned_now(id) return (ledger.peek(id) or {}).planned_at == game.tick end
 
-  -- The goal of `book` with `key` that stands, asked for again (the owner's asking makes it theirs); a blocked one is
-  -- cancelled, to be planned again: the world may have changed since.
-  local function standing(rec, book, key, origin)
+  -- Whether `goal` is what an asking for `rate` gets: not when it is blocked or all its drills are dry (cancelled, to
+  -- be planned again: the world may have changed), nor when a player asked (`asked`) and its drills with ore are too
+  -- few (mined_out.again: it stays, and `beside[1]` says what it still gives to the answer of the one planned beside it).
+  local function stands(rec, goal, asked, rate, beside)
+    if goal.succeeded then return false end
+    local again = goal.status == "BLOCKED" or mined_out.again(goal, asked, rate)
+    if again == true then M.cancel(rec.id, goal)
+    elseif again then goal.succeeded, beside[1] = true, again end
+    return not again
+  end
+
+  -- The goal of `book` with `key` that stands, asked for again (the owner's asking makes it theirs).
+  local function standing(rec, book, key, origin, asked, rate, beside)
     for _, goal in ipairs(book.list) do
-      if goal.key == key and goal.status == "BLOCKED" then M.cancel(rec.id, goal) end
-      if goal.key == key and goal.status ~= "CANCELLED" then
+      if goal.key == key and goal.status ~= "CANCELLED" and stands(rec, goal, asked, rate, beside) then
         if origin == "PLAYER" then M.asked_again(rec.id, goal); goal.origin = "PLAYER" end
         return goal
       end
     end
   end
 
-  function M.add(rec, item, rate, origin, recipe, tag)
+  -- (`asked`: a player asked for it just now, not one of the engineer's own needs.)
+  function M.add(rec, item, rate, origin, recipe, tag, asked)
     local e = rec.entity
     rate = rate or DEFAULT_RATE
     -- (`tag`: a stable identity of keep-busy's own extra goals for the same item and rate, so they never collapse into another goal with that rate.)
     local key = "automate:" .. item .. ":" .. rate .. ":" .. e.surface.name .. (recipe and (":" .. recipe) or "") .. (tag and ("#" .. tag) or "")
-    local book = ledger(rec.id)
+    local book = ledger.book(rec.id)
     book.planned_at = game.tick
     -- (Sources count around home, where the build order's mine jobs search from.)
     local home = locate.home(rec)
@@ -147,7 +151,8 @@ function P.init(M, shared)
         return goal, true
       end
     end
-    local had = standing(rec, book, key, origin)
+    local beside = {}
+    local had = standing(rec, book, key, origin, asked, rate, beside)
     if had then return had, true end
     -- Asked for again at another rate (or naming the recipe it already uses) while it's still being worked on: that goal,
     -- never a second one. A blocked one is planned again; keep-busy's own adds are left alone.
@@ -163,8 +168,7 @@ function P.init(M, shared)
             end
           end
           replaced[#replaced + 1] = goal
-        elseif goal.status == "BLOCKED" then M.cancel(rec.id, goal)
-        else
+        elseif stands(rec, goal, asked, rate, beside) then
           M.asked_again(rec.id, goal)
           goal.origin = "PLAYER"
           return goal, true
@@ -202,7 +206,15 @@ function P.init(M, shared)
     -- Wild plants that won't cover the goal's raw input (the horizon check): a farm goal for it, planned first so its tower goes up first, then
     -- the plan again with that farm counted. Only where a tower can be used now (farm_plan); else the blocker stays.
     local made_farm, fed_by = false, {}
-    local watch = wild_short(g, p)
+    -- (Wild plants are a finite stock that building and research take from too, which the rate leaves out: what they cover is
+    -- judged on the demand without productivity.)
+    local bonus, bare = g.bonus, p
+    if bonus then
+      g.bonus = nil
+      bare = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, farmed = farmed})
+      g.bonus = bonus
+    end
+    local watch = wild_short(g, bare)
     for _, short in ipairs(watch) do
       if short.short and not farmed[short.item] then
         local fg = M.ensure_farm(rec, short.item, short.rate, origin)
@@ -309,8 +321,7 @@ function P.init(M, shared)
       local rctx = reach.context(e.force, e.surface, home, {fluids = true})
       local route = reach.recycle_for(rctx, "copper-plate") or reach.recycle_for(rctx, "copper-plate", true)
       local machine = "assembling-machine-1"
-      local r = e.force.recipes
-      local function on(name) return r[name] and r[name].enabled end
+      local function on(name) return handcraft.enabled_for(e.force, name) ~= nil end
       -- (Not unlocked yet: the goal first runs keep-busy's recycle steps for the research that unlocks them, salvage.prerequisite.)
       local ready = on(item) and on(machine) and on(VANILLA_KIT.inserter) and on("recycler")
       -- (Only where the cell can work: scrap to mine and lightning to power it.)
@@ -395,7 +406,7 @@ function P.init(M, shared)
           end
         end
       end
-      blockers[#blockers + 1] = {code = "NEEDS_SPACE_TRAVEL", what = tech, text = why .. ", which means travelling to " ..
+      blockers[#blockers + 1] = {code = "NEEDS_SPACE_TRAVEL", what = tech, bring = bring, text = why .. ", which means travelling to " ..
         tostring(place) .. " first; that's beyond what the engineer can do by itself" ..
         (bring and (", or: " .. imports.ask_text(bring.item, g.planet, bring.count, bring.planets or {}) ..
           (M.outside and M.outside.far_note(rec, bring.item, bring.count / IMPORT_MINUTES) or "")) or "")}
@@ -416,12 +427,10 @@ function P.init(M, shared)
       -- Said first (observe cuts a long reason): what here only a recycler gives.
       local step = recycler_blocker(rec, p, item, home)
       if step then table.insert(blockers, 1, step) end
-      goal.status = "BLOCKED"
-      local texts = {}
-      for _, b in ipairs(blockers) do texts[#texts + 1] = b.code .. ": " .. b.text end
-      goal.reason = table.concat(texts, "; ")
+      M.blocked(goal, blockers)
       goal.trace[#goal.trace + 1] = "blocked: " .. goal.reason
     end
+    goal.beside = beside[1]
     book.list[#book.list + 1] = goal
     M.touch(goal, rec.id)
     return goal, false
@@ -432,8 +441,8 @@ function P.init(M, shared)
   function M.add_mall(rec, origin)
     local e = rec.entity
     local key = "mall:" .. e.surface.name
-    local book = ledger(rec.id)
-    local had = standing(rec, book, key, origin)
+    local book = ledger.book(rec.id)
+    local had = standing(rec, book, key, origin, false, 0, {})
     if had then return had, true end
     local g = M.game_graph(e.force, e.surface, locate.home(rec))
     if M.outside then M.outside.on_graph(rec, g) end
@@ -465,11 +474,7 @@ function P.init(M, shared)
     book.next = book.next + 1
     local tasks, blockers = tasks_for(goal, merged)
     goal.tasks = tasks
-    if #blockers > 0 then
-      local texts = {}
-      for _, b in ipairs(blockers) do texts[#texts + 1] = b.code .. ": " .. b.text end
-      goal.status, goal.reason = "BLOCKED", table.concat(texts, "; ")
-    end
+    if #blockers > 0 then M.blocked(goal, blockers) end
     book.list[#book.list + 1] = goal
     M.touch(goal, rec.id)
     return goal, false

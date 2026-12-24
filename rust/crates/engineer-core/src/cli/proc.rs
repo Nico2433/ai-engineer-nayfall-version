@@ -72,16 +72,16 @@ pub fn kill_all() {
     }
 }
 
-/// How many children are running (tests).
-pub fn running() -> usize {
-    with_groups(|g| g.len())
-}
-
-/// Makes a panic anywhere end the CLIs too (the app's other exits call `kill_all` themselves).
+/// Makes a panic anywhere end the CLIs too (the app's other exits call `kill_all` themselves) and leaves it in the log: the
+/// window has no terminal to print it to.
 pub fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         kill_all();
+        crate::applog::append(
+            &crate::config::ConfigOptions::default(),
+            &format!("internal error: {info}"),
+        );
         previous(info);
     }));
 }
@@ -154,43 +154,54 @@ impl Drop for PrivateDir {
     }
 }
 
-/// The watchdog's script: plain POSIX `sh` (dash has no `kill --` shortcuts beyond the standard `-s SIG --`): polls the
-/// parent and the group, and when the parent is gone kills the group, then removes the run's directory.
-pub const WATCHDOG: &str = "while kill -0 \"$1\" 2>/dev/null && kill -0 \"$2\" 2>/dev/null; do sleep 1; done; kill -s KILL -- \"-$2\" 2>/dev/null || /bin/kill -s KILL -- \"-$2\" 2>/dev/null; if ! kill -0 \"$1\" 2>/dev/null && [ -n \"$3\" ]; then sleep 1; rm -rf -- \"$3\"; fi; exit 0";
+/// The watchdog's script (plain POSIX `sh`; dash has no `kill --` shortcuts beyond the standard `-s SIG --`). The first line of
+/// its input is the group; the input ends when the app that holds its other end is gone, however it went. Then the group is
+/// killed and the run's directory (`$1`, or "") removed. (Never by asking whether the app's pid is there: a killed app that
+/// nobody has waited for still answers, and the CLI would go on.)
+#[cfg(unix)]
+pub const WATCHDOG: &str = "read -r group; while read -r more; do :; done; if [ -n \"$group\" ]; then kill -s KILL -- \"-$group\" 2>/dev/null || /bin/kill -s KILL -- \"-$group\" 2>/dev/null; fi; if [ -n \"$1\" ]; then sleep 1; rm -rf -- \"$1\"; fi; exit 0";
 
-/// Polls a parent and its child's group; when the parent is gone, kills the group. Not on Windows (a job does it).
-/// `Err`: it couldn't be started (the caller must not run the CLI without it).
-fn watchdog(
-    parent: u32,
-    group: u32,
-    directory: Option<&Path>,
-    shell: &str,
-) -> std::io::Result<Option<Child>> {
-    #[cfg(unix)]
-    {
-        // After the group is killed it also removes the run's directory (rm -rf removes symlinks, never what they point to).
-        Command::new(shell)
+/// Ends a CLI's group if this app is killed outright. Not on Windows (a job does it).
+#[cfg(unix)]
+struct Watchdog {
+    child: Child,
+    /// Its input: closed by the system when this app is gone. (No program the app starts inherits it.)
+    line: std::fs::File,
+}
+
+#[cfg(unix)]
+impl Watchdog {
+    /// `Err`: it couldn't be started (the caller must not run the CLI without it).
+    fn start(directory: Option<&Path>, shell: &str) -> std::io::Result<Watchdog> {
+        // `rm -rf` removes symlinks, never what they point to.
+        let mut child = Command::new(shell)
             .arg("-c")
             .arg(WATCHDOG)
             .arg("sh")
-            .arg(parent.to_string())
-            .arg(group.to_string())
-            .arg(
-                directory
-                    .map(|d| d.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
-            )
+            .arg(directory.unwrap_or(Path::new("")))
             .process_group(0)
-            .stdin(std::process::Stdio::null())
+            .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
-            .spawn()
-            .map(Some)
+            .spawn()?;
+        let input = child.stdin.take().expect("its input is a pipe");
+        Ok(Watchdog {
+            child,
+            line: input.into_owned_fd()?.into(),
+        })
     }
-    #[cfg(not(unix))]
-    {
-        let _ = (parent, group, directory, shell);
-        Ok(None)
+
+    fn guard(&mut self, group: u32) -> std::io::Result<()> {
+        use std::io::Write;
+        self.line.write_all(format!("{group}\n").as_bytes())
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Watchdog {
+    /// Ended before its input is closed: the group's id may be someone else's by then.
+    fn drop(&mut self) {
+        let _ = self.child.start_kill();
     }
 }
 
@@ -210,14 +221,29 @@ pub struct SpawnOptions {
 pub struct Group {
     pub child: Child,
     pub pid: u32,
-    dog: Option<Child>,
+    #[cfg(unix)]
+    dog: Option<Watchdog>,
     cleaned: bool,
     #[cfg(windows)]
     _job: super::job_windows::Job,
 }
 
+#[cfg(unix)]
+fn no_watchdog(e: std::io::Error) -> std::io::Error {
+    std::io::Error::other(format!(
+        "couldn't start the watchdog that ends the CLI if this app is killed: {e}"
+    ))
+}
+
 /// Starts `command` as the leader of a new process group, tracked for cleanup. The environment is exactly `env`.
 pub fn spawn_group(command: &str, args: &[String], o: &SpawnOptions) -> std::io::Result<Group> {
+    // Fail closed: without its watchdog (which ends it if this app is killed outright) the CLI isn't started at all.
+    #[cfg(unix)]
+    let mut dog = Watchdog::start(
+        o.directory.as_deref(),
+        o.watchdog.as_deref().unwrap_or("sh"),
+    )
+    .map_err(no_watchdog)?;
     let mut cmd = Command::new(command);
     cmd.args(args)
         .current_dir(&o.cwd)
@@ -253,21 +279,11 @@ pub fn spawn_group(command: &str, args: &[String], o: &SpawnOptions) -> std::io:
             )));
         }
     };
-    // Fail closed: without its watchdog (which ends it if this app is killed outright) the CLI doesn't run.
-    let dog = match watchdog(
-        std::process::id(),
-        pid,
-        o.directory.as_deref(),
-        o.watchdog.as_deref().unwrap_or("sh"),
-    ) {
-        Ok(d) => d,
-        Err(e) => {
-            kill_group(pid, true);
-            return Err(std::io::Error::other(format!(
-                "couldn't start the watchdog that ends the CLI if this app is killed: {e}"
-            )));
-        }
-    };
+    #[cfg(unix)]
+    if let Err(e) = dog.guard(pid) {
+        kill_group(pid, true);
+        return Err(no_watchdog(e));
+    }
     with_groups(|g| g.insert(pid));
     if let (Some(text), Some(mut stdin)) = (o.stdin.clone(), child.stdin.take()) {
         tokio::spawn(async move {
@@ -278,7 +294,8 @@ pub fn spawn_group(command: &str, args: &[String], o: &SpawnOptions) -> std::io:
     Ok(Group {
         child,
         pid,
-        dog,
+        #[cfg(unix)]
+        dog: Some(dog),
         cleaned: false,
         #[cfg(windows)]
         _job: job,
@@ -310,9 +327,8 @@ impl Group {
         self._job.terminate();
         // Anything it left running goes too.
         kill_group(self.pid, true);
-        if let Some(dog) = &mut self.dog {
-            let _ = dog.start_kill();
-        }
+        #[cfg(unix)]
+        drop(self.dog.take());
     }
 
     /// Stops it: SIGTERM to the group, SIGKILL after `grace` (at once when it is zero).

@@ -6,8 +6,10 @@
 -- coal enough for every furnace), its line made longer upstream two drills at a time (a pole each and
 -- four more belts); drills on ore that ran out come out. Plans from before don't grow (no `layout`).
 -- Part of autopilot_ore_lines (which puts smelting_sample and grow_smelting on its own table).
+local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
+local belts = require("scripts.knowledge.belts")
 local bus = require("scripts.production.bus")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_steps = require("scripts.auto.autopilot_steps")
@@ -60,26 +62,26 @@ local function column_of(plan, p)
 end
 
 -- Per second: ore a drill mines, plates a furnace makes, coal a furnace burns.
-local function drill_rate(ore)
-  return prototypes.entity[EDRILL].mining_speed / prototypes.entity[ore].mineable_properties.mining_time
+local function drill_rate(ore, force)
+  return rates.drill(prototypes.entity[EDRILL], prototypes.entity[ore], ore, force.mining_drill_productivity_bonus)
 end
 local function plate_rate(ore)
   local plate = ore == "iron-ore" and "iron-plate" or "copper-plate"
   return prototypes.entity[FURNACE].get_crafting_speed() / prototypes.recipe[plate].energy
 end
 local function coal_rate()
-  return prototypes.entity[FURNACE].get_max_energy_usage() * 60 / prototypes.item.coal.fuel_value
+  return rates.burner_watts(prototypes.entity[FURNACE]) / prototypes.item.coal.fuel_value
 end
 
 -- The drills a field needs for its column (coal: for every furnace, with half again to spare). (A
 -- column has its furnaces in pairs: 3 is 4.)
-local function needed(plan, ore)
+local function needed(plan, ore, force)
   local L = plan.layout
   local function built(n) return 2 * math.ceil(n / 2) end
   if ore == "coal" then
-    return math.max(LINE_COAL_DRILLS, math.ceil(1.5 * (built(L.n_iron) + built(L.n_copper)) * coal_rate() / drill_rate("coal")))
+    return math.max(LINE_COAL_DRILLS, math.ceil(1.5 * (built(L.n_iron) + built(L.n_copper)) * coal_rate() / drill_rate("coal", force)))
   end
-  return math.ceil(built(ore == "iron-ore" and L.n_iron or L.n_copper) * plate_rate(ore) / drill_rate(ore))
+  return math.ceil(built(ore == "iron-ore" and L.n_iron or L.n_copper) * plate_rate(ore) / drill_rate(ore, force))
 end
 
 -- The ore lines' drills still mining, by ore, and those whose ore ran out.
@@ -109,15 +111,15 @@ local function line_belts(rec, plan, ore)
       if b then break end
     end
   end
-  local out, seen = {}, {}
-  while b and b.type ~= "splitter" and not seen[b.unit_number] and table_size(seen) < 200 do
-    seen[b.unit_number] = true
-    if b.type == "transport-belt" then out[#out + 1] = {position = b.position, direction = b.direction / 4} end
-    if b.type == "underground-belt" and b.belt_to_ground_type == "input" then b = b.underground_belt_neighbour
-    else b = b.belt_neighbours.outputs[1] end
-  end
+  local out = {}
+  -- (One way on, to the first splitter, no more than 200 belts.)
+  belts.walk(b, function(x) return {belts.ahead(x)[1]} end, function(x) return x.type ~= "splitter" end, function(x)
+    if x.type == "transport-belt" then out[#out + 1] = {position = x.position, direction = x.direction / 4} end
+  end, nil, 200)
   return out
 end
+
+P.line_belts = line_belts -- (test belts)
 
 -- A field's line one step longer upstream (where its belt starts): a drill either side that fits, each
 -- with its pole, and the four belts past them. The places and the step, or nil.
@@ -198,7 +200,7 @@ local function next_growth(rec, s, plan, have)
   s.field_retry_at = s.field_retry_at or {}
   for _, ore in ipairs({"iron-ore", "copper-ore", "coal"}) do
     local line = plan.fields[ore]
-    if line and game.tick >= (s.field_retry_at[ore] or 0) and (have[ore] or 0) < needed(plan, ore) + (s.want_drills[ore] or 0) then
+    if line and game.tick >= (s.field_retry_at[ore] or 0) and (have[ore] or 0) < needed(plan, ore, e.force) + (s.want_drills[ore] or 0) then
       local places, k = field_more(e, line, ore)
       if places then
         return {kind = "field", ore = ore, k = k, places = places, describe = "making the " .. ore .. " line longer: more drills"}

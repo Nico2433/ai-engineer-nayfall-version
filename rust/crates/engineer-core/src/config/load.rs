@@ -1,8 +1,43 @@
 //! Loading, and moving an older version's keys out of the file.
 use super::*;
 
-/// config.json's contents: everything but the credentials, except `plain` (ones not stored anywhere else yet).
-pub(super) fn sanitized(config: &Config, plain: &HashMap<Slot, Secret>) -> Result<Value, String> {
+/// Puts back into `out` what `raw` (the file as it was) holds and this version doesn't know (`known`: the file as this version
+/// writes it): a setting a newer version made isn't lost by a save of this one. Lists are matched by the entries' names. Never a
+/// credential, nor part of what says where one is kept.
+fn keep_unknown(raw: &Value, known: &Value, out: &mut Value) {
+    match (raw, known, out) {
+        (Value::Object(raw), Value::Object(known), Value::Object(out)) => {
+            let secret = |k: &str| ["apiKey", "password", "credential"].contains(&k);
+            for (key, value) in raw.iter().filter(|(k, _)| !secret(k)) {
+                match (known.get(key), out.get_mut(key)) {
+                    (None, None) => {
+                        out.insert(key.clone(), value.clone());
+                    }
+                    (Some(known), Some(out)) => keep_unknown(value, known, out),
+                    _ => {}
+                }
+            }
+        }
+        (Value::Array(raw), Value::Array(known), Value::Array(out)) => {
+            for value in raw.iter().filter(|v| v["name"].is_string()) {
+                let same = |v: &Value| v["name"] == value["name"];
+                let known = known.iter().find(|v| same(v));
+                if let (Some(known), Some(out)) = (known, out.iter_mut().find(|v| same(v))) {
+                    keep_unknown(value, known, out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// config.json's contents: everything but the credentials, except `plain` (ones not stored anywhere else yet), and what the file
+/// on disk has that this version doesn't know.
+pub(super) fn sanitized(
+    config: &Config,
+    plain: &HashMap<Slot, Secret>,
+    on_disk: Option<&Parsed>,
+) -> Result<Value, String> {
     let mut copy = config.clone();
     for slot in SLOTS {
         set_secret(&mut copy, slot, plain.get(&slot).cloned());
@@ -41,6 +76,22 @@ pub(super) fn sanitized(config: &Config, plain: &HashMap<Slot, Secret>) -> Resul
     {
         r.remove("password");
     }
+    if let Some(disk) = on_disk {
+        let mut typed = disk.config.clone();
+        typed.profiles = Some(valid_profiles(disk.raw.get("profiles")));
+        typed.cli_profiles = Some(valid_cli_profiles(
+            disk.raw.get("cliProfiles"),
+            &mut HashSet::new(),
+        ));
+        typed.profile_cheats = Some(known_cheats(disk.raw.get("profileCheats")));
+        let known = serde_json::to_value(&typed).map_err(|e| e.to_string())?;
+        // (The servers' blocks keep their own unknown fields.)
+        for part in ["profiles", "cliProfiles", "profileCheats", "rcon"] {
+            if let (Some(raw), Some(out)) = (disk.raw.get(part), value.get_mut(part)) {
+                keep_unknown(raw, &known[part], out);
+            }
+        }
+    }
     Ok(value)
 }
 
@@ -52,16 +103,11 @@ pub(super) fn pretty(value: &Value) -> String {
 /// generation and read back, else (not on Windows) the private credentials.json; then config.json rewritten without
 /// them, last. Anything that can't be mapped, a mismatch or a failed write removes what was written and leaves
 /// config.json as it was; the next start tries again.
-pub(super) fn migrate(
-    creds: &Credentials,
-    config: &mut Config,
-    raw_profiles: Option<&Value>,
-    raw_cli: Option<&Value>,
-    options: &ConfigOptions,
-) {
+pub(super) fn migrate(creds: &Credentials, disk: &mut Parsed, options: &ConfigOptions) {
     let Ok(file) = options.config_file(true) else {
         return;
     };
+    let config = &disk.config;
     let legacy: Vec<Slot> = SLOTS
         .into_iter()
         .filter(|s| secret_of(config, *s).is_some())
@@ -76,7 +122,7 @@ pub(super) fn migrate(
         }
         options.warn(&format!("{why} config.json was left as it was (its credentials still in it); this is tried again at the next start."));
     };
-    let problems = profile_problems(raw_profiles);
+    let problems = profile_problems(disk.raw.get("profiles"));
     if !problems.is_empty() {
         return keep(
             &format!("config.json has {}.", problems.join("; ")),
@@ -171,7 +217,7 @@ pub(super) fn migrate(
         .flatten()
         .map(|p| p.name.clone())
         .collect();
-    let cli = cli_problems(raw_cli, &names);
+    let cli = cli_problems(disk.raw.get("cliProfiles"), &names);
     if !cli.is_empty() {
         return keep(
             &format!(
@@ -183,7 +229,7 @@ pub(super) fn migrate(
     }
     let mut next = config.clone();
     next.credentials = Some(bindings.clone());
-    let text = match sanitized(&next, &HashMap::new()) {
+    let text = match sanitized(&next, &HashMap::new(), Some(disk)) {
         Ok(v) => pretty(&v),
         Err(e) => {
             return keep(
@@ -201,23 +247,14 @@ pub(super) fn migrate(
         }
         options.warn(&format!("config.json was rewritten without its credentials, but it couldn't be confirmed on disk ({error})."));
     }
-    config.credentials = Some(bindings);
+    disk.config.credentials = Some(bindings);
 }
 
 /// Reads config.json and the credentials it needs now (the active backend's and RCON's, or `slots`), migrating an
-/// older file's plaintext credentials first. `Ok(None)` when setup is needed; an error when a credential the settings
-/// say exists can't be read (never treated as "no key").
+/// older file's plaintext credentials first. `Ok(None)` when setup is needed; an error when the file, or a credential the
+/// settings say exists, can't be read (never treated as "no settings" or "no key").
 pub fn load_config(options: &ConfigOptions) -> Result<Option<Config>, ConfigError> {
-    let path = options
-        .config_file(!options.read_only)
-        .map_err(ConfigError::Invalid)?;
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        return Ok(None);
-    };
-    let Ok(value) = serde_json::from_str::<Value>(&text) else {
-        return Ok(None);
-    };
-    let Some(mut parsed) = parse(value)? else {
+    let Some(mut parsed) = read_disk(options, !options.read_only)? else {
         return Ok(None);
     };
     if parsed.config.app_id.is_empty() {
@@ -228,7 +265,7 @@ pub fn load_config(options: &ConfigOptions) -> Result<Option<Config>, ConfigErro
     let wanted = options.slots.clone().unwrap_or_else(|| {
         let mut probe = parsed.config.clone();
         probe.cli_profiles = Some(valid_cli_profiles(
-            parsed.raw_cli.as_ref(),
+            parsed.raw.get("cliProfiles"),
             &mut HashSet::new(),
         ));
         wanted_slots(&probe)
@@ -244,8 +281,7 @@ pub fn load_config(options: &ConfigOptions) -> Result<Option<Config>, ConfigErro
         values.insert(slot, secret_of(&parsed.config, slot));
     }
     if !options.read_only {
-        parsed.config.profiles = Some(valid_profiles(parsed.raw_profiles.as_ref()));
-        let (rp, rc) = (parsed.raw_profiles.clone(), parsed.raw_cli.clone());
+        parsed.config.profiles = Some(valid_profiles(parsed.raw.get("profiles")));
         let mut taken = parsed
             .config
             .profiles
@@ -253,14 +289,11 @@ pub fn load_config(options: &ConfigOptions) -> Result<Option<Config>, ConfigErro
             .flatten()
             .map(|p| p.name.clone())
             .collect();
-        parsed.config.cli_profiles = Some(valid_cli_profiles(rc.as_ref(), &mut taken));
-        migrate(
-            &creds,
-            &mut parsed.config,
-            rp.as_ref(),
-            rc.as_ref(),
-            options,
-        );
+        parsed.config.cli_profiles = Some(valid_cli_profiles(
+            parsed.raw.get("cliProfiles"),
+            &mut taken,
+        ));
+        migrate(&creds, &mut parsed, options);
     }
 
     let mut missing: HashMap<Slot, String> = HashMap::new();

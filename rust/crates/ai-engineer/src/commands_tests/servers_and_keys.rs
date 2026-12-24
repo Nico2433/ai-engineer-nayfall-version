@@ -228,6 +228,7 @@ fn saving_a_server_with_a_context_under_what_the_engineer_needs_says_so_in_the_s
     std::fs::create_dir_all(&dir).unwrap();
     let opts = ConfigOptions {
         data_dir: Some(dir.clone()),
+        store: Some(Arc::new(MemStore::default())),
         ..Default::default()
     };
     std::fs::write(

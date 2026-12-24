@@ -1,27 +1,47 @@
-//! Cases from the audit of auto/ and production/, each a few calls of the mod's own functions on flat grass: no tool call is a raw
-//! Lua error, a goal counts its own
-//! machines only, a cached list drops what was destroyed, no pollution watch on a map with no nests, cancelled goals are pruned, an
-//! idle engineer looks less often until something changes, a column's search gives the same spot in slices, one replan a tick.
-//! an order waiting on refueling trips gets done, one search that can't run doesn't
-//! hold the others, a farm takes nothing by script, and cancelling frees what a goal held.
-//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, poles, way, drill_supply, boiler_supply, solar_load, sources (TEST_SPACE_AGE=1), claimed_drill, hung_ground, claimed_shore, part_taken, part_died, part_vital, part_stops_all, part_upgraded, part_marked, part_adopted, edge, moved, half, fed, part, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
-//! built_farm needs TEST_SPACE_AGE=1).
+//! Cases from the audit of auto/ and production/, each a few calls of the mod's own functions on flat grass, said at each. Among them: no
+//! tool call is a raw Lua error, a goal counts its own machines only, a cached list drops what was destroyed, an idle engineer looks less
+//! often, one search that can't run doesn't hold the others. `ONLY=<name>,...` runs those of `CASES`.
+mod cost;
+mod kinds;
 mod parts;
 mod place;
 mod poles;
+mod state;
 
 use super::util::{flat, modl};
+use crate::case::{Selection, select, skip};
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
 use crate::{R, check};
+use std::sync::OnceLock;
 
 pub async fn run() -> R<()> {
     let options = StartOptions {
         space_age: std::env::var("TEST_SPACE_AGE").is_ok_and(|v| v == "1"),
         ..StartOptions::port(ports::AUDIT)
     };
+    let _ = ONLY.set(select("ONLY", &CASES)?);
     with_server("audit", options, body).await
+}
+
+/// Every case's name: what `ONLY` takes.
+#[rustfmt::skip]
+const CASES: [&str; 52] = [
+    "raises", "during", "pruned", "names", "logged", "kept", "why_no_farm",
+    "args", "goals", "sources", "pollution", "prune", "idle", "column", "edge", "moved", "fed", "half", "part", "replan",
+    "turns", "farm", "cancel", "stale", "emptied", "built_farm", "refuel", "drill_supply", "boiler_supply", "solar_load",
+    "claimed_drill", "hung_ground", "claimed_shore", "poles", "powered", "way", "part_taken", "part_died", "part_vital",
+    "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "had_here", "shut_cost",
+    "lab_spot_cost", "gun_slot", "kit_look", "goals_cost", "spare_power", "kinds",
+];
+
+static ONLY: OnceLock<Selection> = OnceLock::new();
+
+/// Whether this run asks for the case `name` (which counts as run then).
+fn wanted(name: &str) -> bool {
+    assert!(CASES.contains(&name), "audit: {name} isn't in CASES");
+    ONLY.get().is_none_or(|o| o.take(name))
 }
 
 /// Lua run before every case: `rec`, `e`, `s`, `f`, `G` (goals) and `put`.
@@ -83,8 +103,7 @@ const ARGUMENTS: &str = r#"local catalog, T = mod('net.catalog'), mod('tools')
 
 /// Runs the case's Lua; it prints "ok" or a failed assertion's text.
 async fn case(server: &Server, name: &str, code: &str) -> R<()> {
-    let only = std::env::var("ONLY").unwrap_or_default();
-    if !only.is_empty() && only != name {
+    if !wanted(name) {
         return Ok(());
     }
     let out = modl(
@@ -109,6 +128,8 @@ async fn body(server: &Server) -> R<()> {
 
     // No call of any tool ends in a raw Lua error: nothing given, each argument with a wrong type or alone, each action.
     case(server, "args", ARGUMENTS).await?;
+
+    state::state(server).await?;
 
     // A second goal of the same recipe doesn't count the first one's machine.
     case(
@@ -198,35 +219,6 @@ async fn body(server: &Server) -> R<()> {
     )
     .await?;
 
-    // The same reason again waits longer; a change wakes it at once.
-    case(
-        server,
-        "idle",
-        r#"local A, util = mod('autopilot'), mod('util')
-        local st = mod('autopilot_core').state(rec)
-        st.idle = nil
-        local waits = {}
-        for i = 1, 6 do A.back_off(rec, "waiting for " .. i .. " iron-plate") waits[i] = st.idle.wait end
-        assert(table.concat(waits, ",") == "30,60,120,240,300,300", table.concat(waits, ","))
-        A.back_off(rec, "something else") assert(st.idle.wait == 30, "a new reason starts over")
-        A.back_off(rec, "planning the iron-plate belt line") assert(st.idle == nil, "a search never waits")
-        A.back_off(rec, "steam power: looking for a shore for the offshore pump") assert(st.idle == nil, "the pump's search never waits")
-        local function woken(what, change)
-          local was = A.idle_stamp(rec) change() assert(A.idle_stamp(rec) ~= was, what .. " doesn't wake it")
-        end
-        woken("a building", function() s.create_entity{name = "wooden-chest", position = {5.5, -8.5}, force = f, raise_built = true} end)
-        woken("research", function() f.technologies["automation"].researched = false f.technologies["automation"].researched = true end)
-        woken("a goal", function() G.touch({id = "g1", surface = s.name, status = "CANCELLED"}, 0) end)
-        storage.keep_busy = {[0] = true} storage.ai_turn = {}
-        st.idle = {kind = "x", wait = 300, till = game.tick + 300, stamp = A.idle_stamp(rec)} st.status, st.pause_until = "sentinel", nil
-        A.tick()
-        assert(st.status == "sentinel", "it decided while waiting")
-        util.stir() A.tick()
-        assert(st.status ~= "sentinel", "a change didn't make it decide")
-        storage.keep_busy = {} st.idle = nil"#,
-    )
-    .await?;
-
     // In slices the search finds the spot the whole one finds.
     case(
         server,
@@ -251,6 +243,7 @@ async fn body(server: &Server) -> R<()> {
     poles::cases(server).await?;
     place::cases(server).await?;
     parts::cases(server).await?;
+    cost::cases(server).await?;
     // A dense base: the nearest poles all stand in one built-up block, and the open ground is beside the outer ones. The
     // column is found there; with no room at all the answer says what the owner can do.
     case(
@@ -579,8 +572,7 @@ async fn stale(server: &Server) -> R<()> {
 
 /// An outpost whose chest an inserter empties as it fills is still measured: by what its working drill mines.
 async fn emptied(server: &Server) -> R<()> {
-    let only = std::env::var("ONLY").unwrap_or_default();
-    if !only.is_empty() && only != "emptied" {
+    if !wanted("emptied") {
         return Ok(());
     }
     modl(
@@ -592,7 +584,7 @@ async fn emptied(server: &Server) -> R<()> {
           i.get_fuel_inventory().insert{name = 'coal', count = 50} put('wooden-chest', at.x, at.y - 2)
           local O = {places = {{'burner-mining-drill', {position = d.position}}, {'wooden-chest', {position = c.position}}}, units = {d.unit_number, c.unit_number},
             chest_idx = 2, chest = c.position, drills = {d.position}, drill = {entity = d.name, item = d.name}, kit = {chest = 'wooden-chest', inserter = 'burner-inserter'},
-            mode = 'burner', fuel = 'coal', product = 'iron-ore', resource = 'iron-ore', expect_s = 0.25, n = 1, placed = true, tiles_used = 4}
+            mode = 'burner', fuel = 'coal', fuel_chests = {}, product = 'iron-ore', resource = 'iron-ore', expect_s = 0.25, n = 1, placed = true, tiles_used = 4}
           storage.goals = {[0] = {next = 81, list = {{id = 'g80', item = 'iron-ore', status = 'ACTIVE', surface = s.name, origin = 'PLAYER', outpost = O, trace = {},
             tasks = {{id = 'g80/build', kind = 'BUILD', target = 'iron-ore'}, {id = 'g80/verify', kind = 'VERIFY', target = 'iron-ore'}}}}}}
           game.speed = 20 rcon.print(1)"#]
@@ -626,8 +618,7 @@ async fn emptied(server: &Server) -> R<()> {
 /// A built farm whose harvest chest is full of a byproduct, so its tower can't harvest: the engineer carries the surplus to a
 /// storage chest it places, nothing is lost, and the tower harvests again. Needs Space Age (the agricultural tower).
 async fn built_farm(server: &Server) -> R<()> {
-    let only = std::env::var("ONLY").unwrap_or_default();
-    if !only.is_empty() && only != "built_farm" {
+    if !wanted("built_farm") {
         return Ok(());
     }
     let setup = modl(
@@ -654,7 +645,7 @@ async fn built_farm(server: &Server) -> R<()> {
     )
     .await?;
     if setup.trim() == "skip" {
-        println!("skip built_farm (needs TEST_SPACE_AGE=1)");
+        skip("built_farm", "needs TEST_SPACE_AGE=1");
         return Ok(());
     }
     check!("audit", setup.trim() == "ok", "built_farm setup: {setup}");
@@ -695,8 +686,7 @@ async fn built_farm(server: &Server) -> R<()> {
 /// An order whose walk is longer than a refueling trip's wait, with furnaces that run low again every time it goes on: it
 /// arrives, set aside a few times at most (it was set aside every 300 ticks for ever).
 async fn refuel(server: &Server, game: &crate::game::Game) -> R<()> {
-    let only = std::env::var("ONLY").unwrap_or_default();
-    if !only.is_empty() && only != "refuel" {
+    if !wanted("refuel") {
         return Ok(());
     }
     modl(

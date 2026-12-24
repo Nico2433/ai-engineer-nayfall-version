@@ -24,7 +24,6 @@ M.direction_index = geometry.direction_index
 M.PASSABLE = geometry.PASSABLE
 M.body_radius = geometry.body_radius
 
-M.category = proto.category
 M.unlockers = proto.unlockers
 M.categories = proto.categories
 M.crafted_by = proto.crafted_by
@@ -42,13 +41,11 @@ M.move_off_line = inventory.move_off_line
 M.inventories = inventory.inventories
 M.move_from = inventory.move_from
 
-M.EVENTS_PER_ENGINEER = event_queue.EVENTS_PER_ENGINEER
 M.emit = event_queue.emit
 M.first_engineer = event_queue.first_engineer
 M.engineer_order = event_queue.engineer_order
 M.engineer_ids = event_queue.engineer_ids
 
-M.may_talk = access.may_talk
 M.may_use = access.may_use
 M.default_model = access.default_model
 M.owns_app = access.owns_app
@@ -56,15 +53,14 @@ M.owned_selected = access.owned_selected
 M.find_player = access.find_player
 M.find_engineer = access.find_engineer
 M.asking = access.asking
+M.owner_since = access.owner_since
 M.asker_name = access.asker_name
 M.people_text = access.people_text
 
-M.suggest = names.suggest
 M.natural_name = names.natural_name
 M.did_you_mean = names.did_you_mean
 M.per_s = names.per_s
 M.rate_text = names.rate_text
-M.per_s_down = names.per_s_down
 M.rate_text_down = names.rate_text_down
 
 M.turn = budget.turn
@@ -81,8 +77,20 @@ function M.standing(surface, force, name, p, radius)
   return surface.find_entities_filtered{name = name, force = force, position = p, radius = radius or 0.6, limit = 1}[1]
 end
 
--- Something changed that an engineer with nothing to do should look at again (autopilot's idle wait): a building, research, a job or goal.
-function M.stir() storage.stir = (storage.stir or 0) + 1 end
+-- Something changed that an engineer with nothing to do should look at again (autopilot's idle wait): research, a job or goal; with
+-- `entity`, that building put up or gone, which only its own force's engineers on its surface look at (M.built_rev), a bit later.
+function M.stir(entity)
+  if not entity then storage.stir = (storage.stir or 0) + 1 return end
+  if not (entity.valid and entity.unit_number) then return end -- (a tree, a rock)
+  local key = entity.force.index .. "|" .. entity.surface.index
+  storage.built_revs = storage.built_revs or {}
+  storage.built_revs[key] = (storage.built_revs[key] or 0) + 1
+end
+
+function M.built_rev(force, surface)
+  local key = force.index .. "|" .. surface.index
+  return (storage.built_revs or {})[key] or 0
+end
 
 M.lab_takes = labs.lab_takes
 M.labs_for = labs.labs_for
@@ -155,6 +163,23 @@ end
 
 function M.fail(message)
   error({expected = true, message = message}, 0)
+end
+
+-- `fn(...)` with `t[key] = value` for as long as it runs, then the old value again, whatever happens; its error is raised again. For what a
+-- module keeps outside `storage` for the length of a call: left behind by an error, a player who joins later has another value.
+function M.during(t, key, value, fn, ...)
+  local before = t[key]
+  t[key] = value
+  local out = table.pack(pcall(fn, ...))
+  t[key] = before
+  if not out[1] then error(out[2], 0) end
+  return table.unpack(out, 2, out.n)
+end
+
+-- The words of a caught error, or why a goal stands still; never a table's address, which is another number on every player's machine.
+function M.words(x)
+  if type(x) ~= "table" then return tostring(x) end
+  return tostring(x.message or x.reason or "no reason given")
 end
 
 -- A caught error that isn't one of ours (util.fail's are expected ends, `pending` an order handing over) is a bug: whoever catches

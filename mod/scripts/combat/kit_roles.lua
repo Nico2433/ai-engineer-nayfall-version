@@ -158,11 +158,9 @@ local function gun_info(e, g, has, count)
     score = function(name) return arms.rank(name) * math.max(1, math.min(8, math.pi * area_radius(name) ^ 2 / 4)) end}
   if area_best then best = area_best end
   local best_rounds = best and rounds_of(best) or 0
-  local best_sum = best and arms.rank(best) or 0
-  local shot = best and threat.shot_stats(e.force, ap, best)
-  return {name = g, range = ap.range or 0, area = best and (threat.blast(best) > 0 or threat.ammo(best).chain ~= nil) or false, ammo = best,
+  return {name = g, range = arms.range_with(ap, best), area = best and (threat.blast(best) > 0 or threat.ammo(best).chain ~= nil) or false, ammo = best,
     line = best and threat.ammo(best).line or false, enough = best_rounds >= ENOUGH_ROUNDS,
-    dps = best_sum * (shot and shot.mult or 1) * (shot and shot.rate or 1)}
+    dps = best and arms.gun_value(e.force, g, nil, best) or 0}
 end
 
 ---------------------------------------------------------------------------
@@ -187,16 +185,12 @@ end
 -- What a gun firing `ammo` is worth against `proto`: a shot's damage after its resistances, capped at its health, times the shots a
 -- second, plus damage over time.
 local function value_vs(e, g, ammo, proto)
-  local ap = gunproto.attack(prototypes.item[g])
-  local st = threat.shot_stats(e.force, ap, ammo)
-  local info = threat.ammo(ammo)
-  local resist = threat.resistances(proto)
-  return math.min(threat.per_shot(info, resist, st.mult), proto.get_max_health()) * st.rate + threat.over_time(info, resist, st.mult)
+  return arms.gun_value(e.force, g, {threat.entry(proto, 1)}, ammo)
 end
 -- The keys of what `roles` chooses, in the order the slots and the fetch take them.
 M.ROLE_KEYS = {"general", "area", "priority", "backup", "spare"}
 -- The roles over the guns it has or could make (with `has(item)`: over what can be fetched): a gun_info or nil for each of M.ROLE_KEYS.
-local function roles(e, has, count)
+local function choose_roles(e, has, count)
   local names = {}
   local seen = {}
   local function add(g) if g and not seen[g] then seen[g] = true; names[#names + 1] = g end end
@@ -276,7 +270,7 @@ local function roles(e, has, count)
     end
     local have = value_vs(e, general.name, general.ammo, proto)
     if best and best.value > have * 1.5 then
-      local info = {name = best.gun, range = best.ap.range or 0, ammo = best.ammo, enough = true, dps = best.value,
+      local info = {name = best.gun, range = arms.range_with(best.ap, best.ammo), ammo = best.ammo, enough = true, dps = best.value,
         area = threat.blast(best.ammo) > 0 or threat.ammo(best.ammo).chain ~= nil, line = threat.ammo(best.ammo).line or false,
         priority = proto.name}
       if info.area then area = info elseif info.name ~= general.name then priority = info end
@@ -338,6 +332,7 @@ local function roles(e, has, count)
   return {general = general, area = area, priority = priority, backup = backup, spare = spare, notes = notes, considered = considered,
     short = general, long = priority or general}
 end
+local function roles(e, has, count) return handcraft.look(e, choose_roles, e, has, count) end
 -- One line for arm's reasoning: the toughest enemy where it is arming for and the gun in hand that hurts it most.
 function M.priority_line(e, enemies, why_there)
   local top, hp
@@ -358,52 +353,29 @@ function M.priority_line(e, enemies, why_there)
   return "priority enemy " .. top.name .. " (" .. math.floor(hp) .. " health, from " .. (why_there or "the target") .. "): " ..
     (best_gun and (best_gun .. " with " .. best_ammo .. " does about " .. math.floor(best_v) .. " a second to it") or "no loaded gun to hurt it")
 end
--- The role of what is in each gun slot, from the gun and the ammo loaded (never from a name).
-local slot_roles_of
--- The same list kept in storage (so every peer holds the same) while the slots hold the same guns and ammo in the same counts and every gun
--- has ammo loaded (an empty slot's role reads what could be fetched, which the slots don't show), at most SLOT_ROLES_TICKS (research may
--- change a gun's worth). select, engage, status and the kit pass ask often; the slots rarely change. Callers get copies (engage adds fields).
-local SLOT_ROLES_TICKS = 300
-local function slot_roles(e)
-  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
-  local parts, loaded = {}, true
-  for i = 1, #guns do
-    if guns[i].valid_for_read then
-      local a = ammo[i]
-      if not a.valid_for_read then loaded = false break end
-      parts[#parts + 1] = i .. guns[i].name .. ":" .. a.name .. "x" .. a.count
-    end
-  end
-  if not loaded or not e.unit_number then return slot_roles_of(e) end
-  local key = table.concat(parts, "|")
-  storage.slot_roles = storage.slot_roles or {}
-  local hit = storage.slot_roles[e.unit_number]
-  if not (hit and hit.key == key and game.tick - hit.tick < SLOT_ROLES_TICKS and game.tick >= hit.tick) then
-    hit = {key = key, tick = game.tick, list = slot_roles_of(e)}
-    storage.slot_roles[e.unit_number] = hit
-  end
-  local out = {}
-  for i, s in ipairs(hit.list) do
-    local c = {}
-    for f, v in pairs(s) do c[f] = v end
-    out[i] = c
-  end
-  return out
-end
-function slot_roles_of(e)
+-- What is in each gun slot, from the gun and the ammo loaded (never from a name). `area` of a gun with nothing loaded isn't said:
+-- what it could fire takes counting what can be made, and whoever shoots now (select, engage) only asks about the loaded ones.
+local function slots(e)
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   local list = {}
   for i = 1, #guns do
     if guns[i].valid_for_read then
       local a = ammo[i]
-      local ap = gunproto.attack(guns[i].prototype)
-      local radius = a.valid_for_read and threat.blast(a.name) or 0
-      local chained = a.valid_for_read and threat.ammo(a.name).chain ~= nil
-      local info = gun_info(e, guns[i].name)
-      list[#list + 1] = {slot = i, gun = guns[i].name, range = ap.range or 0, area = radius > 0 or chained or (not a.valid_for_read and info.area),
-        ammo = a.valid_for_read and a.name or nil, count = a.valid_for_read and a.count or 0}
+      local loaded = a.valid_for_read and a.name or nil
+      list[#list + 1] = {slot = i, gun = guns[i].name, range = arms.range_with(gunproto.attack(guns[i].prototype), loaded),
+        area = loaded and (threat.blast(loaded) > 0 or threat.ammo(loaded).chain ~= nil), ammo = loaded, count = loaded and a.count or 0}
     end
   end
+  return list
+end
+-- The same with the role of each.
+local function slot_roles(e)
+  local list = slots(e)
+  handcraft.look(e, function()
+    for _, s in ipairs(list) do
+      if not s.ammo then s.area = gun_info(e, s.gun).area end
+    end
+  end)
   local plain = {}
   local widest = 0
   for _, s in ipairs(list) do
@@ -440,7 +412,7 @@ M.roles = roles
 -- close (cornered), the area one only for a clump of them with nothing of ours in the blast. Never the area one near own buildings.
 function M.select(rec)
   local e = rec.entity
-  local list = slot_roles(e)
+  local list = slots(e)
   if #list < 2 then return end
   local loaded = {}
   for _, s in ipairs(list) do if s.ammo then loaded[#loaded + 1] = s end end
@@ -507,7 +479,7 @@ local KEEP, KEEP_TICKS = threat.KEEP, threat.KEEP_TICKS
 -- {slot, target} for the moment, or nil when nothing is in reach of a loaded gun.
 function M.engage(rec)
   local e = rec.entity
-  local list = slot_roles(e)
+  local list = slots(e)
   local guns = {}
   local widest = 0
   for _, s in ipairs(list) do
@@ -649,7 +621,8 @@ local function fill_guns(rec, e, t)
     end
   end
   M.fill_ammo(rec, e, t)
-  return crafted
+  -- (Second: the roles it went by, for a caller that reports on them - not after a craft, which changes what the pack can make.)
+  return crafted, not crafted and r or nil
 end
 M.fill_guns = fill_guns
 -- The prototype memos a pass reads, built ahead a slice a call after a load (knowledge/warm.lua): the first pass would otherwise build
@@ -692,7 +665,6 @@ local function is_kit(name)
   return placed ~= nil and (placed.type == "ammo-turret" or placed.type == "electric-turret" or placed.type == "wall" or placed.type == "gate"
     or placed.type == "construction-robot" or placed.type == "logistic-robot")
 end
-M.is_kit = is_kit
 
 local ROBOTS_MAX = 100 -- the most construction robots fetched for a roboport's limit (two stacks)
 return {ROBOTS_MAX = ROBOTS_MAX, fill_ammo = fill_ammo, fill_guns = fill_guns, heal_names = heal_names, is_kit = is_kit, pick = pick, roboport_items = roboport_items, robot_items = robot_items, roboport_score = roboport_score, robot_limit = robot_limit, robot_score = robot_score, roles = roles, slot_roles = slot_roles, thrown_score = thrown_score, usable_capsules = usable_capsules}

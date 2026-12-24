@@ -71,7 +71,7 @@ impl std::fmt::Debug for Env {
 
 impl Env {
     pub fn process() -> Env {
-        Env(std::env::vars().collect())
+        Env(crate::paths::process_vars().into_iter().collect())
     }
     pub fn with(mut self, key: &str, value: &str) -> Env {
         self.0.insert(key.into(), value.into());

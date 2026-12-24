@@ -1,8 +1,8 @@
 -- World text: the brief (static facts, in the system prompt), the status (dynamic facts) and the summary, worded and capped.
 local sources = require("scripts.knowledge.sources")
 local F = require("scripts.knowledge.world_facts")
-local PLANTING_CHARS, NONE, KINDS, VANILLA, get, cap, plain, protos, ticks_text =
-  F.PLANTING_CHARS, F.NONE, F.KINDS, F.VANILLA, F.get, F.cap, F.plain, F.protos, F.ticks_text
+local PLANTING_CHARS, NONE, KINDS, get, cap, plain, protos, ticks_text =
+  F.PLANTING_CHARS, F.NONE, F.KINDS, F.get, F.cap, F.plain, F.protos, F.ticks_text
 local M = {}
 local W -- (the world facade: BRIEF_MAX, STATUS_MAX, brief and status are read through it when called)
 function M.init(facade) W = facade end
@@ -89,7 +89,7 @@ local function source_summary(s)
   for _, f in ipairs(s.fluids) do fl[f.fluid] = true end
   for _, r in ipairs(s.resources) do res[r.name] = true end
   local standard = fl.water
-  for _, r in ipairs(VANILLA.resources) do if not res[r] then standard = false end end
+  for _, r in ipairs(sources.START_ORES) do if not res[r] then standard = false end end
   if standard then return "Standard start: mine " .. and_list(patch) .. " from patches." end
 
   local rock, wood, fruit, crops, other, is_planted = false, false, false, false, {}, {}

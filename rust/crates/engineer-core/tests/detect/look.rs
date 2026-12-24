@@ -64,15 +64,12 @@ impl DetectDeps for Machine {
             .cloned()
             .flatten()
     }
-    async fn fetch_json(&self, url: &str, key: Option<&str>) -> Result<Value, String> {
+    async fn fetch_json(&self, url: &str, key: Option<&str>) -> Result<Value, FetchError> {
         self.calls.borrow_mut().push(format!(
             "GET {url}{}",
             if key.is_some() { " with key" } else { "" }
         ));
-        self.servers
-            .get(url)
-            .cloned()
-            .ok_or_else(|| "down".to_string())
+        self.servers.get(url).cloned().ok_or(FetchError::NoAnswer)
     }
     async fn key(&self, _: &Config, p: &StoredProfile) -> Result<Option<String>, ConfigError> {
         (self.keys)(p)
@@ -621,9 +618,9 @@ fn only_a_transient_failure_keeps_the_last_look_and_only_for_three_looks_or_thir
             d.unavailable.insert("codex".into(), "too old".into());
             d.keyless.push("openai https://x/v1".into());
             d.transient.extend([
-                "cli opencode".into(),
-                "cli claude-code".into(),
-                "endpoint local http://127.0.0.1:8080".into(),
+                Probe::Cli(CliKind::OpenCode),
+                Probe::Cli(CliKind::ClaudeCode),
+                Probe::Endpoint("local http://127.0.0.1:8080".into()),
             ]);
         })
     };
@@ -672,7 +669,7 @@ fn only_a_transient_failure_keeps_the_last_look_and_only_for_three_looks_or_thir
     let mut misses = Misses::new();
     let one = found(|d| {
         d.transient
-            .push("endpoint local http://127.0.0.1:8080".into())
+            .push(Probe::Endpoint("local http://127.0.0.1:8080".into()))
     });
     let a = merge_probes(&before, one.clone(), &mut misses, t0);
     assert!(a.endpoints.contains_key("local http://127.0.0.1:8080"));
@@ -682,20 +679,12 @@ fn only_a_transient_failure_keeps_the_last_look_and_only_for_three_looks_or_thir
 
 #[test]
 fn http_statuses_and_errors_are_told_apart_into_answers_and_failures_that_say_nothing() {
-    for transient in [
-        "down",
-        "timed out",
-        "error sending request",
-        "500",
-        "503",
-        "429",
-        "408",
-        "expected value at line 1",
-    ] {
-        assert!(transient_failure(transient), "{transient}");
+    use FetchError::{NoAnswer, Status};
+    for transient in [NoAnswer, Status(500), Status(503), Status(429), Status(408)] {
+        assert!(transient_failure(transient), "{transient:?}");
     }
-    for answer in ["401", "403", "404", "400", "410"] {
-        assert!(!transient_failure(answer), "{answer}");
+    for answer in [401, 403, 404, 400, 410] {
+        assert!(!transient_failure(Status(answer)), "{answer}");
     }
 }
 
@@ -723,15 +712,18 @@ async fn detect_marks_what_failed_without_saying_anything_apart_from_what_is_abs
     assert_eq!(
         transient,
         [
-            "cli claude-code".to_string(),
-            "cli codex".to_string(),
-            format!("endpoint local {LOCAL}"),
-            format!("endpoint openai {OPENAI_SERVER}"),
+            Probe::Cli(CliKind::ClaudeCode),
+            Probe::Cli(CliKind::Codex),
+            Probe::Endpoint(format!("local {LOCAL}")),
+            Probe::Endpoint(format!("openai {OPENAI_SERVER}")),
         ],
         "{result:?}"
     );
     assert!(
-        !result.transient.iter().any(|t| t == "cli opencode"),
+        !result
+            .transient
+            .iter()
+            .any(|t| *t == Probe::Cli(CliKind::OpenCode)),
         "an empty list that was answered is no failure"
     );
     assert!(result.cli["opencode"].is_empty());

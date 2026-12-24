@@ -328,8 +328,19 @@ async fn body(server: &Server) -> R<()> {
         .lua("local p for _,x in pairs(game.forces.player.platforms) do p=x end local sch=p.get_schedule() sch.set_records({{station='vulcanus', wait_conditions={{type='time', ticks=1800}}}}) sch.go_to_station(1) rcon.print(1)")
         .await?;
     let s1 = schedule(server).await?;
+    // (What a pack emptied on the way out leaves behind; one of the chests is gone by the time it lands.)
+    m(server, "local s = game.surfaces[1] local gone = s.create_entity{name='wooden-chest', position={-60,-60}, force='player'} storage.engineers[13].job.left_at = {{chest = s.find_entities_filtered{name='steel-chest'}[1], count = 8}, {chest = gone, count = 3}} gone.destroy() rcon.print('{}')").await?;
     let e = job_ends(server, 13, "#13 to reach Vulcanus", n).await?;
     println!("trip to vulcanus: {e}");
+    let left = e["done"][0]["result"]["left_in_chests"]
+        .as_str()
+        .unwrap_or("");
+    check!(
+        T,
+        left.starts_with("on nauvis: 8 items in the storage chest at ")
+            && left.ends_with("; 3 items in a chest that is gone"),
+        "where its pack is, told on landing too: {e}"
+    );
     check!(
         T,
         e["failed"].as_array().is_some_and(Vec::is_empty),
@@ -611,7 +622,7 @@ async fn body(server: &Server) -> R<()> {
     // ---- Two engineers of two owners aboard asking for different places: one claim a ship.
     up(server, 15).await?;
     // (The name over its head, and its marker, are drawn for the owner's colour: a made-up owner gets a stand-in.)
-    m(server, "local W = mod('where') storage.real_owner_player = storage.real_owner_player or W.owner_player W.owner_player = function() return {color = {1, 1, 1}} end rcon.print('{}')").await?;
+    m(server, "local W = mod('where') W.real_owner_player = W.real_owner_player or W.owner_player W.owner_player = function() return {color = {1, 1, 1}} end rcon.print('{}')").await?;
     // (#13, back at Vulcanus' spawn, stands where the pods come down: it steps aside, as a player would.)
     server
         .lua("local e = game.surfaces.vulcanus.find_entities_filtered{type='character'}[1] if e then e.teleport({25, 25}) end rcon.print(1)")
@@ -672,14 +683,13 @@ async fn body(server: &Server) -> R<()> {
             && label["marker"] == json!(true),
         "the name above its head and its map marker are back on the new planet: {label}"
     );
+    // (The mod's storage: the scenario's has no claims whatever the mod does.)
+    let claims = m(server, "local n = 0 for _ in pairs(storage.ship_claims or {}) do n = n + 1 end rcon.print(helpers.table_to_json({n = n}))").await?;
     check_eq!(
         T,
-        server
-            .lua("local n=0 for _ in pairs(storage.ship_claims or {}) do n=n+1 end rcon.print(n)")
-            .await
-            .is_ok(),
-        true,
-        "claims readable"
+        claims["n"],
+        json!(0),
+        "both trips done, no ship is still claimed"
     );
 
     // ---- A death on the platform during a trip: one death, nothing left on the ship, and it comes back on the planet the ship orbits.
@@ -738,7 +748,7 @@ async fn body(server: &Server) -> R<()> {
     );
     m(
         server,
-        "local W = mod('where') W.owner_player = storage.real_owner_player rcon.print('{}')",
+        "local W = mod('where') W.owner_player = W.real_owner_player rcon.print('{}')",
     )
     .await?;
     Ok(())

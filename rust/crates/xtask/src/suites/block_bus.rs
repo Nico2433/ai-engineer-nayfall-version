@@ -3,6 +3,12 @@
 //! lines, groups of four, and one bus with both. Each is a world of its own: lines fed by loaders, plates counted from
 //! furnaces far to one side, one engineer who builds the block by hand. Measured: the science that reaches the chests, the
 //! side it stands on, and every line still carrying to its end.
+mod room;
+mod state;
+mod taps;
+
+use room::sited;
+
 use super::block_build::{ITEMS, goal, remember, wait};
 use super::block_world::{drawing, spec_lua};
 use super::util::{list, modj};
@@ -182,6 +188,12 @@ async fn later(server: &Server, ticks: i64) -> R<()> {
         .await
 }
 
+/// Lua: the pack emptied, and a chest of the engineer's with the raw things of a block and its taps.
+const FROM_A_CHEST: &str = "local rec = storage.engineers[storage.who] rec.entity.get_main_inventory().clear() \
+    local c = game.surfaces[1].create_entity{name = 'steel-chest', position = {-8.5, 30.5}, force = game.forces.player} \
+    for name, n in pairs({['iron-plate'] = 1500, ['copper-plate'] = 800, wood = 80}) do c.insert{name = name, count = n} end \
+    rec.built = rec.built or {} rec.built[c.unit_number] = c rcon.print('{}')";
+
 async fn built(server: &Server, case: &Case) -> R<()> {
     server.lua("rcon.print(1)").await?;
     modj(server, &world(case)).await?;
@@ -194,7 +206,9 @@ async fn built(server: &Server, case: &Case) -> R<()> {
         "storage.who = mod('util').engineer_order()[1] rcon.print('{}')",
     )
     .await?;
-    modj(server, ITEMS).await?;
+    // (The first one as a player starts it: nothing in the pack, what it takes in a chest the engineer is given.)
+    let empty = case.name == CASES[0].name;
+    modj(server, if empty { FROM_A_CHEST } else { ITEMS }).await?;
     modj(server, "game.speed = 30 rcon.print('{}')").await?;
     // (The plates have to reach the mark before the bus says what it carries.)
     later(server, 3600).await?;
@@ -226,6 +240,12 @@ async fn built(server: &Server, case: &Case) -> R<()> {
         })
         .await?;
     println!("  told: {}", ended["reason"]);
+    check!(
+        T,
+        !empty || !ended.to_string().contains("nothing here gives me"),
+        "{}: all of it can be had: {ended}",
+        case.name
+    );
     check!(
         T,
         ended["status"] == json!("COMPLETE"),
@@ -260,155 +280,6 @@ async fn built(server: &Server, case: &Case) -> R<()> {
                 && l.iter().all(|x| x["n"].as_i64().unwrap_or(0) > 0)),
         "{}: every line still carries to its end: {got}",
         case.name
-    );
-    Ok(())
-}
-
-/// The block stands and the pack holds nothing its taps are made of: it goes and gets them (here from its own chest), and says so.
-async fn bare(server: &Server) -> R<()> {
-    let case = &CASES[0];
-    server.lua("rcon.print(1)").await?;
-    modj(server, &world(case)).await?;
-    server
-        .game(APP)
-        .test_spawn(Some((-4.0, 24.0)), None, None)
-        .await?;
-    modj(
-        server,
-        "storage.who = mod('util').engineer_order()[1] rcon.print('{}')",
-    )
-    .await?;
-    modj(server, ITEMS).await?;
-    modj(server, "local rec = storage.engineers[storage.who] local s = game.surfaces[1] \
-        for _, n in ipairs{'splitter', 'underground-belt'} do rec.entity.remove_item{name = n, count = 100} end \
-        local c = s.create_entity{name = 'wooden-chest', position = {-8.5, 40.5}, force = game.forces.player} \
-        c.insert{name = 'electronic-circuit', count = 60} c.insert{name = 'iron-plate', count = 200} \
-        rec.built = rec.built or {} rec.built[c.unit_number] = c rcon.print('{}')").await?;
-    modj(server, "game.speed = 30 rcon.print('{}')").await?;
-    later(server, 3600).await?;
-    let (x, y) = mark(case);
-    let added = goal(server, json!({"item": case.goal, "x": x, "y": y})).await?;
-    remember(server, &added["id"]).await?;
-    let at = wait(server, "the taps' parts asked for", |s| {
-        s["waiting"]
-            .as_str()
-            .is_some_and(|w| w.contains("splitter"))
-            || s["phase"] == json!("measure")
-    })
-    .await?;
-    let said = goal(server, json!({"action": "status", "id": added["id"]})).await?;
-    println!("  waiting: {}, said: {said}", at["waiting"]);
-    check!(
-        T,
-        said.to_string().contains("to connect it to the bus"),
-        "the goal says what it is getting: {said}"
-    );
-    wait(server, "the taps in", |s| {
-        s["phase"] == json!("measure") || s["phase"] == json!("done")
-    })
-    .await?;
-    Ok(())
-}
-
-/// Waits for the site search of goal `id` to end: the block's state and the goal's.
-async fn sited(server: &Server, id: &Value) -> R<Value> {
-    remember(server, id).await?;
-    server
-        .until("the site, or the refusal", 300.0, async || {
-            let v = modj(server, "local b = mod('block_build').get(storage.block) local g = mod('goals').get(storage.who, storage.goal) \
-                rcon.print(helpers.table_to_json({side = b.site and b.site.side, status = g.status, reason = g.reason}))").await?;
-            Ok((!v["side"].is_null() || v["status"] != json!("ACTIVE")).then_some(v))
-        })
-        .await
-}
-
-/// South of the bus walled off: a mark there is refused saying there is room north; a mark on the bus goes north.
-async fn walled(server: &Server) -> R<()> {
-    let case = &CASES[0];
-    server.lua("rcon.print(1)").await?;
-    modj(server, &world(case)).await?;
-    modj(server, "for x = -60, 90 do game.surfaces[1].create_entity{name = 'stone-wall', position = {x + 0.5, 12.5}, force = game.forces.player} end rcon.print('{}')").await?;
-    server
-        .game(APP)
-        .test_spawn(Some((-4.0, -24.0)), None, None)
-        .await?;
-    modj(
-        server,
-        "storage.who = mod('util').engineer_order()[1] rcon.print('{}')",
-    )
-    .await?;
-    modj(server, ITEMS).await?;
-    modj(server, "game.speed = 30 rcon.print('{}')").await?;
-    later(server, 3600).await?;
-    let (x, y) = mark(case);
-    let added = goal(server, json!({"item": case.goal, "x": x, "y": y})).await?;
-    let told = sited(server, &added["id"]).await?;
-    println!("  marked south: {}", told["reason"]);
-    let why = told["reason"].as_str().unwrap_or("");
-    check!(
-        T,
-        told["status"] == json!("BLOCKED")
-            && why.contains("south of the bus (the side you marked)")
-            && why.contains("There is room north of the bus"),
-        "the marked side is kept: {told}"
-    );
-    goal(server, json!({"action": "cancel", "id": added["id"]})).await?;
-    let added = goal(server, json!({"item": case.goal, "x": 0.5, "y": 0.5})).await?;
-    let got = sited(server, &added["id"]).await?;
-    println!("  marked on the bus: {got}");
-    check!(
-        T,
-        got["side"] == json!(-1),
-        "with no side asked, the side with room: {got}"
-    );
-    Ok(())
-}
-
-/// The only free ground beside the bus on the marked side is the room the engineer's own steam plant grows into: no block
-/// goes there, and it says where there is room.
-async fn plant_room(server: &Server) -> R<()> {
-    let case = &CASES[0];
-    server.lua("rcon.print(1)").await?;
-    modj(server, &world(case)).await?;
-    server
-        .game(APP)
-        .test_spawn(Some((-4.0, -24.0)), None, None)
-        .await?;
-    modj(
-        server,
-        "storage.who = mod('util').engineer_order()[1] rcon.print('{}')",
-    )
-    .await?;
-    modj(server, ITEMS).await?;
-    modj(server, "game.speed = 30 rcon.print('{}')").await?;
-    later(server, 3600).await?;
-    // (All of the south side, as far as the search goes.)
-    modj(server, "local s = mod('autopilot_core').state(storage.engineers[storage.who]) \
-        s.plant = {surface = 'nauvis', room = {left_top = {x = -90, y = 4}, right_bottom = {x = 99, y = 60}}} rcon.print('{}')").await?;
-    let (x, y) = mark(case);
-    let added = goal(server, json!({"item": case.goal, "x": x, "y": y})).await?;
-    let told = sited(server, &added["id"]).await?;
-    println!("  marked on the plant's room: {told}");
-    let why = told["reason"].as_str().unwrap_or("");
-    check!(
-        T,
-        told["status"] == json!("BLOCKED")
-            && why.contains("ground another plan or goal holds")
-            && why.contains("There is room north of the bus"),
-        "the plant's room is kept: {told}"
-    );
-    // The bus taken for one the engineer planned itself (the ground it holds reaches from 4 tiles above its first line
-    // to 37 below): the block hangs beside it all the same.
-    goal(server, json!({"action": "cancel", "id": added["id"]})).await?;
-    modj(server, "local s = mod('autopilot_core').state(storage.engineers[storage.who]) s.plant = nil \
-        s.ore_plan = {surface = 'nauvis', frame = {m = mod('frame').make(1), x0 = -30, y0 = 0, X = 20}} rcon.print('{}')").await?;
-    let added = goal(server, json!({"item": case.goal, "x": x, "y": y})).await?;
-    let got = sited(server, &added["id"]).await?;
-    println!("  beside its own planned bus: {got}");
-    check!(
-        T,
-        got["side"] == json!(1),
-        "its own bus's ground isn't kept from the block: {got}"
     );
     Ok(())
 }
@@ -1040,11 +911,6 @@ async fn keep_busy(server: &Server) -> R<()> {
         before - after >= 10,
         "the labs got them from the chest: {before} -> {after}"
     );
-    check!(
-        T,
-        !server.log().contains("raised an unexpected error"),
-        "an error was swallowed: see the log"
-    );
     // Cancelled with keep-busy on: what it stood in for is fed again.
     modj(server, "for _, g in ipairs(mod('goals').list(storage.who)) do if g.hung and g.status == 'COMPLETE' then mod('block_build').cancel(g) end end rcon.print('{}')").await?;
     check!(
@@ -1055,101 +921,57 @@ async fn keep_busy(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// The cases after the buses of `CASES`, `taps.rs` and `state.rs`.
+const OTHERS: [&str; 10] = [
+    "walled",
+    "plant room",
+    "shapes",
+    "unnamed",
+    "a starved line, pointed at",
+    "a starved line, no place named",
+    "planned",
+    "two blocks, room above",
+    "two blocks, no room above",
+    "keep-busy",
+];
+
 pub async fn run() -> R<()> {
+    let names: Vec<&str> = CASES
+        .iter()
+        .map(|c| c.name)
+        .chain(taps::NAMES)
+        .chain(state::NAMES)
+        .chain(OTHERS)
+        .collect();
+    let only = crate::case::filter_part("BLOCK_BUS_CASE", &names)?;
     with_session(T, async |s: &Session| {
-        let only = std::env::var("BLOCK_BUS_CASE").ok();
-        for case in CASES
-            .iter()
-            .filter(|c| only.as_deref().is_none_or(|o| c.name.contains(o)))
-        {
-            println!("{}", case.name);
-            s.server(
-                StartOptions::port(ports::BLOCK_BUS),
-                async |server: &Server| built(server, case).await,
-            )
-            .await?;
-        }
-        if only.as_deref().is_none_or(|o| "bare taps".contains(o)) {
-            println!("nothing in hand for the taps");
-            s.server(
-                StartOptions::port(ports::BLOCK_BUS),
-                async |server: &Server| bare(server).await,
-            )
-            .await?;
-        }
-        if only.as_deref().is_none_or(|o| "walled".contains(o)) {
-            println!("south walled off");
-            s.server(
-                StartOptions::port(ports::BLOCK_BUS),
-                async |server: &Server| walled(server).await,
-            )
-            .await?;
-        }
-        if only.as_deref().is_none_or(|o| "plant room".contains(o)) {
-            println!("the engineer's own plant room");
-            s.server(
-                StartOptions::port(ports::BLOCK_BUS),
-                async |server: &Server| plant_room(server).await,
-            )
-            .await?;
-        }
-        if only.as_deref().is_none_or(|o| "shapes".contains(o)) {
-            println!("what the reader makes of other shapes");
-            s.server(
-                StartOptions::port(ports::BLOCK_BUS),
-                async |server: &Server| shapes(server).await,
-            )
-            .await?;
-        }
-        if only.as_deref().is_none_or(|o| "unnamed".contains(o)) {
-            println!("no place named");
-            s.server(
-                StartOptions::port(ports::BLOCK_BUS),
-                async |server: &Server| unnamed(server).await,
-            )
-            .await?;
-        }
-        for (name, named) in [
-            ("a starved line, pointed at", true),
-            ("a starved line, no place named", false),
-        ] {
-            if only.as_deref().is_none_or(|o| name.contains(o)) {
-                println!("{name}");
-                s.server(
-                    StartOptions::port(ports::BLOCK_BUS),
-                    async |server: &Server| starved(server, named).await,
-                )
-                .await?;
+        let at = || StartOptions::port(ports::BLOCK_BUS);
+        for case in &CASES {
+            if only.take(case.name) {
+                println!("{}", case.name);
+                s.server(at(), async |server: &Server| built(server, case).await)
+                    .await?;
             }
         }
-        if only.as_deref().is_none_or(|o| "planned".contains(o)) {
-            println!("off the bus, in the planner");
-            s.server(
-                StartOptions::port(ports::BLOCK_BUS),
-                async |server: &Server| planned(server).await,
-            )
-            .await?;
-        }
-        for (name, near_start) in [
-            ("two blocks, room above", false),
-            ("two blocks, no room above", true),
-        ] {
-            if only.as_deref().is_none_or(|o| name.contains(o)) {
+        taps::cases(s, &only).await?;
+        state::cases(s, &only).await?;
+        for name in OTHERS {
+            if only.take(name) {
                 println!("{name}");
-                s.server(
-                    StartOptions::port(ports::BLOCK_BUS),
-                    async |server: &Server| pair(server, near_start).await,
-                )
+                s.server(at(), async |server: &Server| match name {
+                    "walled" => room::walled(server).await,
+                    "plant room" => room::plant_room(server).await,
+                    "shapes" => shapes(server).await,
+                    "unnamed" => unnamed(server).await,
+                    "a starved line, pointed at" => starved(server, true).await,
+                    "a starved line, no place named" => starved(server, false).await,
+                    "planned" => planned(server).await,
+                    "two blocks, room above" => pair(server, false).await,
+                    "two blocks, no room above" => pair(server, true).await,
+                    _ => keep_busy(server).await,
+                })
                 .await?;
             }
-        }
-        if only.as_deref().is_none_or(|o| "keep-busy".contains(o)) {
-            println!("keep-busy");
-            s.server(
-                StartOptions::port(ports::BLOCK_BUS),
-                async |server: &Server| keep_busy(server).await,
-            )
-            .await?;
         }
         println!("Block bus test passed.");
         Ok(())

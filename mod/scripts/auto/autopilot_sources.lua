@@ -1,5 +1,6 @@
 -- Getting anything else, where it comes from: the search centre, what is minable or farmable near, drills/chests/outlets that make an item, and the fuel the engineer's own drills supply.
 
+local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local handcraft = require("scripts.core.handcraft")
 local goals = require("scripts.production.goals")
@@ -52,10 +53,10 @@ function P.ore_patch_near(rec, ore)
   return M.sources.present(rec.entity.surface, "patch:" .. ore, names, M.search_center(rec))
 end
 
--- Whether the build order's standard start fits here (world.lua's vanilla_build_order: iron, copper, coal
--- and stone patches near home): observe's base_progress previews its steps only then.
+-- Whether the build order's standard start fits here (a patch of each of its ores near home): observe's base_progress previews
+-- its steps only then.
 function P.vanilla_here(rec)
-  for _, ore in ipairs({"iron-ore", "copper-ore", "coal", "stone"}) do
+  for _, ore in ipairs(sources.START_ORES) do
     if not M.ore_patch_near(rec, ore) then return false end
   end
   return true
@@ -224,10 +225,7 @@ function P.recurring_outlet(rec, w, item, count)
   -- (A patch the starter's drill mines: Lignumis's gold-patch is deep, minable only with a fluid, and `build` takes an ore's name for
   -- its resource, which "gold-ore" isn't: it failed every ten seconds, feeding never went on.)
   if due and not s.outlet_planning and M.ore_patch_near(rec, item) and jobs.from_patch(item, rec) and unlocked(e.force, {DRILL, CHEST}) then
-    s.outlet_planning = true
-    local ok, action = pcall(build, rec, w, {kind = "chest", ore = item, target = 1, label = item .. " drill and chest"})
-    s.outlet_planning = nil
-    if not ok then error(action, 0) end
+    local action = util.during(s, "outlet_planning", true, build, rec, w, {kind = "chest", ore = item, target = 1, label = item .. " drill and chest"})
     if action then
       action.describe = "recurring " .. item .. " by hand: " .. action.describe
       return action
@@ -295,10 +293,10 @@ function P.seed_pending(rec)
   local d = rec.deciding_goal
   if d and d.for_farm then return false end
   local harvested = 0
-  for _, g in ipairs(goals.list(rec.id)) do
+  for _, g in ipairs(goals.here(rec)) do
     if g.farm and g.status ~= "CANCELLED" then harvested = harvested + (g.farm.harvested or 0) end
   end
-  for _, goal in ipairs(goals.list(rec.id)) do
+  for _, goal in ipairs(goals.here(rec)) do
     -- (Bounded: the harvest rots to stone in its chest in five minutes, so the reservation lasts SEED_HOLD ticks from the first harvest that
     -- came while the seed goal was still unbuilt; after that the goal that can use it takes it, whatever the seed goal is doing.)
     if harvested > 0 and not goal.reserve_since then goal.reserve_since = game.tick end

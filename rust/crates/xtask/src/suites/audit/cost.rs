@@ -1,0 +1,255 @@
+//! What the work done unasked may cost, and what an answer kept for later must not say.
+use super::{HEAD, case, wanted};
+use crate::server::Server;
+use crate::suites::util::modl;
+use crate::{R, timing};
+
+/// `code` leaves a function `go`: called over and over beside the yardstick (`work` ms, about what one call takes on a quiet
+/// host), the best of them under `limit` ms as a quiet host would take it.
+async fn timed(server: &Server, name: &str, limit: f64, work: f64, code: &str) -> R<()> {
+    if !wanted(name) {
+        return Ok(());
+    }
+    timing::retrying(async || {
+        let yard = timing::yard(work);
+        let out = modl(
+            server,
+            &format!(
+                "local go, clean local ok, err = pcall(function() {HEAD}{code} end) if not ok then rcon.print(tostring(err)) return end \
+                 for _ = 1, 12 do {yard}local p = helpers.create_profiler() go() p.stop() rcon.print({{'', p}}) end if clean then clean() end"
+            ),
+        )
+        .await?;
+        let samples = timing::sections(&out, "Duration: ");
+        crate::check!("audit", samples.iter().map(Vec::len).eq([1; 12]), "{name}: {out}");
+        let least = timing::paced(name, work, &timing::repeats(&samples))[0];
+        println!("  {name}: {least:.2} ms (limit {limit})");
+        timing::check("audit", name, least < limit, format!("{name}: {least:.2} ms, limit {limit}"))
+    })
+    .await?;
+    println!("ok {name}");
+    Ok(())
+}
+
+pub(super) async fn cases(server: &Server) -> R<()> {
+    // A reading of one surface says nothing of the next: a ship has no pollution, the planet it lands on has.
+    case(
+        server,
+        "pollution_surface",
+        r#"local P, home = mod('pollution'), {x = 0, y = 0}
+        s.peaceful_mode = false
+        local nest = s.create_entity{name = "biter-spawner", position = {48, 48}, force = "enemy"} assert(nest)
+        local other = game.create_surface("aie-clean", {width = 64, height = 64}) other.request_to_generate_chunks({0, 0}, 1) other.force_generate_chunk_requests()
+        other.peaceful_mode = true
+        rec.pollution = nil
+        assert(e.teleport({0, 0}, other)) local there = P.status(rec, home).off
+        assert(e.teleport({0, 0}, s)) local here = P.status(rec, home)
+        assert(there and not here.off, "the reading of the surface before is used here")
+        assert(P.status(rec, home) == here, "and this one's is kept")
+        nest.destroy() game.delete_surface(other) rec.pollution = nil s.peaceful_mode = true"#,
+    )
+    .await?;
+
+    // The same reason again waits longer; a change wakes it at once.
+    case(
+        server,
+        "idle",
+        r#"local A, util = mod('autopilot'), mod('util')
+        local st = mod('autopilot_core').state(rec)
+        st.idle = nil
+        local waits = {}
+        for i = 1, 6 do A.back_off(rec, "waiting for " .. i .. " iron-plate") waits[i] = st.idle.wait end
+        assert(table.concat(waits, ",") == "30,60,120,240,300,300", table.concat(waits, ","))
+        A.back_off(rec, "something else") assert(st.idle.wait == 30, "a new reason starts over")
+        A.back_off(rec, "planning the iron-plate belt line") assert(st.idle == nil, "a search never waits")
+        A.back_off(rec, "steam power: looking for a shore for the offshore pump") assert(st.idle == nil, "the pump's search never waits")
+        local function woken(what, change)
+          local was = A.idle_stamp(rec) change() assert(A.idle_stamp(rec) ~= was, what .. " doesn't wake it")
+        end
+        woken("research", function() f.technologies["automation"].researched = false f.technologies["automation"].researched = true end)
+        woken("a goal", function() G.touch({id = "g1", surface = s.name, status = "CANCELLED"}, 0) end)
+        storage.keep_busy = {[0] = true} storage.ai_turn = {}
+        st.idle = nil A.back_off(rec, "x") st.idle.till = game.tick + 300 st.status, st.pause_until = "sentinel", nil
+        A.tick()
+        assert(st.status == "sentinel", "it decided while waiting")
+        util.stir() A.tick()
+        assert(st.status ~= "sentinel", "a change didn't make it decide")
+        -- A building: only on its own surface, for its own force, and two seconds after its last look.
+        local other = game.create_surface("aie-idle", {width = 64, height = 64}) other.request_to_generate_chunks({0, 0}, 1) other.force_generate_chunk_requests()
+        local function decides(looked, on, force)
+          st.idle, st.status = nil, "sentinel" A.back_off(rec, "x")
+          st.idle.till, st.idle.looked, st.pause_until = game.tick + 300, game.tick - looked, nil
+          local chest = on.create_entity{name = "wooden-chest", position = {5.5, -8.5}, force = force, raise_built = true} assert(chest)
+          A.tick() chest.destroy()
+          return st.status ~= "sentinel"
+        end
+        assert(not decides(200, other, f), "a building on another surface woke it")
+        assert(not decides(200, s, "neutral"), "a building of others woke it")
+        assert(not decides(119, s, f), "a building woke it at once")
+        assert(decides(120, s, f), "a building on its surface didn't wake it")
+        game.delete_surface(other)
+        storage.keep_busy = {} st.idle = nil"#,
+    )
+    .await?;
+
+    // What can be had is answered for the square asked from, never with another square's answer; a question that raises ends
+    // there, and one for a square left behind isn't looked at.
+    server.expect_fault("raised by the test");
+    case(
+        server,
+        "had_here",
+        r#"local H, R = mod('handcraft'), mod('reach')
+        storage.had_here, storage.had_open, storage.had_budget = nil, nil, nil
+        local item, near = "stone", s.create_entity{name = "stone", position = {-4.5, -4.5}, amount = 500}
+        local function settled() for _ = 1, 100 do storage.had_budget = nil local had = H.had_here(e)(item) if had ~= nil then return had end end end
+        e.teleport({0, 0}) assert(settled() == true, "stone is had beside its ore")
+        assert(e.teleport({0, 3000}))
+        storage.had_budget = {tick = game.tick, left = 0}
+        local first = H.had_here(e)(item) assert(first ~= true, "3,000 tiles away it was told what the first place has")
+        assert(settled() == false, "and there is none there")
+        storage.had_budget = {tick = game.tick, left = 0}
+        e.teleport({0, 0}) assert(H.had_here(e)(item) == true, "the first place keeps its answer")
+        storage.had_budget = nil
+        storage.had_here.p = {tick = game.tick, surface = s.index, items = {}}
+        storage.had_open["p|stone"] = {place = "p", rev = 0, item = "stone", force = f.index, surface = s.index, at = {x = 16, y = 16}}
+        local context = R.context
+        R.context = function() error("raised by the test") end
+        local ok, err = pcall(R.had_tick) R.context = context
+        assert(ok, "a question that raises stops the tick: " .. tostring(err))
+        assert(not storage.had_open["p|stone"] and storage.had_here.p.items.stone.had == false, "it ends there, with a no")
+        storage.had_here.p.tick = game.tick - 601
+        storage.had_open["p|stone"] = {place = "p", rev = 1, item = "stone", force = f.index, surface = s.index, at = {x = 16, y = 16}}
+        R.had_tick() assert(not storage.had_open["p|stone"] and storage.had_here.p.items.stone.rev == 0, "a square left behind isn't looked at")
+        near.destroy() storage.had_here, storage.had_open = nil, nil"#,
+    )
+    .await?;
+
+    // The question before each building put down by hand, on flat ground with a few machines about. (0.44 ms.)
+    timed(
+        server,
+        "shut_cost",
+        1.0,
+        0.5,
+        r#"local made = {} e.teleport({0, 0})
+        for i = 0, 3 do made[#made + 1] = put("stone-furnace", -8 + i * 4, 6) end
+        local S, box = mod('shut_in'), {left_top = {x = 2, y = -1}, right_bottom = {x = 4, y = 1}}
+        go = function() assert(S.would_shut(e, box) == nil) end
+        clean = function() for _, m in ipairs(made) do m.destroy() end end"#,
+    )
+    .await?;
+
+    // A lab's place by the base's forty nearest poles, with room for a pole everywhere and for a lab nowhere: a share a decision, and
+    // the same no in the end. (19 ms; asking every spot anew for each pole took 342.)
+    timed(
+        server,
+        "lab_spot_cost",
+        32.0,
+        20.0,
+        r#"local made = {}
+        local st, lab = mod('autopilot_core').state(rec), mod('autopilot_science').powered_lab
+        local function add(n, x, y) made[#made + 1] = put(n, x, y) return made[#made] end
+        e.teleport({0, 0}) st.home, st.lab_spot, st.lab_look = {x = 0, y = 0}, nil, nil
+        f.recipes["lab"].enabled, f.recipes["small-electric-pole"].enabled = true, true
+        for x = -3, 4 do for y = -2, 2 do add("small-electric-pole", x * 7 + 0.5, y * 7 + 0.5) end end
+        local power = mod('power') local pole_load = power.pole_load power.pole_load = function() return 0 end -- (power to spare)
+        for x = -48, 48, 2 do for y = -34, 34, 2 do
+          if s.can_place_entity{name = "wooden-chest", position = {x - 0.5, y - 0.5}, force = f} then add("wooden-chest", x - 0.5, y - 0.5) end
+        end end
+        local why, final
+        go = function() local action action, why, final = lab(rec, {count = {}}) assert(not action, "a place was found") end
+        clean = function()
+          local looks = 12
+          while not final and looks < 60 do go() looks = looks + 1 end
+          -- With room by one of the last of them, that is the place.
+          for _, c in ipairs(s.find_entities_filtered{name = "wooden-chest", area = {{22, 15}, {27, 20}}}) do c.destroy() end
+          st.lab_look = nil
+          for _ = 1, 50 do if not st.lab_spot then pcall(lab, rec, {count = {}}) end end
+          local at = st.lab_spot and st.lab_spot.lab
+          power.pole_load = pole_load
+          for _, m in ipairs(made) do if m.valid then m.destroy() end end st.home, st.lab_spot, st.lab_look = nil, nil, nil
+          rcon.print("after " .. looks .. " looks: " .. tostring(why))
+          assert(final and why:find("no room"), "it never ends") assert(looks > 12, "looked at whole")
+          assert(at and at.x > 22 and at.x < 27 and at.y > 15 and at.y < 20, "the one place with room: " .. serpent.line(at))
+        end"#,
+    )
+    .await?;
+
+    // Ten seconds of choosing the gun in hand, one of its guns with nothing loaded and an enemy in reach: what could be crafted
+    // isn't asked. Who reports the roles does ask, and says what the empty gun is.
+    case(
+        server,
+        "gun_slot",
+        r#"local K, H = mod('kit'), mod('handcraft')
+        e.teleport({0, 0}) e.clear_items_inside()
+        local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+        guns.insert{name = "submachine-gun"} guns.insert{name = "rocket-launcher"}
+        ammo.insert{name = "firearm-magazine", count = 10} e.get_main_inventory().insert{name = "iron-plate", count = 200}
+        assert(not ammo[2].valid_for_read, "the launcher is empty")
+        local biter = s.create_entity{name = "small-biter", position = {8, 0}, force = "enemy"} biter.disabled_by_script = true
+        local count, asked = H.count, 0
+        H.count = function(...) asked = asked + 1 return count(...) end
+        e.selected_gun_index = 2
+        local ok, err = pcall(function() for _ = 1, 40 do K.select(rec) end end)
+        local shooting, list = asked, K.slot_roles(e)
+        H.count = count
+        local index, engaged = e.selected_gun_index, rec.engage and rec.engage.slot
+        biter.destroy() rec.engage = nil e.clear_items_inside()
+        assert(ok, err)
+        assert(shooting == 0, "asked what can be crafted " .. shooting .. " times in ten seconds")
+        assert(index == 1 and engaged == 1, "the loaded gun is in hand: " .. index .. ", " .. tostring(engaged))
+        assert(asked > 0 and #list == 2 and list[1].role == "general" and list[2].ammo == nil, serpent.line(list))"#,
+    )
+    .await?;
+
+    // One look at the kit asks once of each thing how many could be made, and says what it says asking every time.
+    case(
+        server,
+        "kit_look",
+        r#"local K, H = mod('kit'), mod('handcraft')
+        e.clear_items_inside()
+        for n, i in pairs({["iron-plate"] = 400, ["copper-plate"] = 400, ["submachine-gun"] = 1, pistol = 2, ["firearm-magazine"] = 900, ["gun-turret"] = 9,
+          ["stone-wall"] = 20}) do e.insert{name = n, count = i} end
+        local can, asked, most = H.can, {}, 0
+        H.can = function(x, r) local n = type(r) == "string" and r or r.name asked[n] = (asked[n] or 0) + 1 most = math.max(most, asked[n]) return can(x, r) end
+        local ok, quick = pcall(K.hoard, rec) local once, look = most, H.look
+        asked, most, H.look = {}, 0, function(_, fn, ...) return fn(...) end
+        local ok2, slow = pcall(K.hoard, rec)
+        H.can, H.look = can, look e.clear_items_inside()
+        assert(ok and ok2, tostring(quick) .. tostring(slow))
+        assert(serpent.line(quick) == serpent.line(slow), serpent.line(quick) .. " / " .. serpent.line(slow))
+        assert(#quick > 0 and once == 1 and most > 1, "asked " .. once .. " times, " .. most .. " without the look")"#,
+    )
+    .await?;
+
+    // Twenty goals looked at in one tick, with a hundred furnaces about. (5.6 ms here with a core to itself, 6.7 beside other
+    // servers; the same work done twice over reads 12.9 and fails.)
+    timed(
+        server,
+        "goals_cost",
+        10.0,
+        6.0,
+        r#"local list, made, was = {}, {}, rec.built
+        rec.built = {}
+        local function add(n, x, y) local m = put(n, x, y) made[#made + 1] = m rec.built[m.unit_number] = m return m end
+        for i = 0, 99 do add("stone-furnace", -50 + (i % 25) * 2, 30 + math.floor(i / 25) * 2) end
+        for g = 1, 20 do
+          local b = {cells = {}, machines = {}, recipes = {}, placed = true}
+          for i = 1, 6 do
+            b.cells[i] = {x = -48.5 + (g - 1) % 10 * 9, y = -50.5 + math.floor((g - 1) / 10) * 24 + i * 3}
+            b.machines[i], b.recipes[i] = i == 1 and "stone-furnace" or "assembling-machine-1", i == 1 and "iron-plate" or "iron-gear-wheel"
+          end
+          list[g] = {id = "g" .. g, kind = "automate", item = "iron-gear-wheel", recipe = "iron-gear-wheel", rate = 30, surface = s.name, origin = "PLAYER",
+            status = "ACTIVE", made = 0, units = {}, samples = {}, block = b, tasks = {
+            {id = g .. "/plate", kind = "BUILD", target = "iron-plate", count = 1, status = "AVAILABLE"},
+            {id = g .. "/build", kind = "BUILD", target = "iron-gear-wheel", count = 5, status = "AVAILABLE"},
+            {id = g .. "/verify", kind = "VERIFY", target = "iron-gear-wheel", status = "AVAILABLE"}}}
+          local at = G.machine_pos(b, 1) add("stone-furnace", at.x, at.y)
+        end
+        storage.goals = {[0] = {next = 21, list = list}}
+        go = function() for _, g in ipairs(list) do g.evaluated = nil G.evaluate(rec, g) end end
+        go()
+        for _, g in ipairs(list) do assert(g.tasks[1].status == "COMPLETE" and g.tasks[2].built == 0, "each goal counts its own furnace") end
+        clean = function() storage.goals = {} for _, m in ipairs(made) do m.destroy() end rec.built = was end"#,
+    )
+    .await
+}

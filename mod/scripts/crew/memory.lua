@@ -12,7 +12,7 @@ local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
 local gui = require("scripts.ui.gui")
 local marks = require("scripts.crew.marks")
-local goals = require("scripts.production.goals")
+local ledger = require("scripts.production.goals_ledger")
 local M = {}
 
 M.ROLES = {kit = "combat gear", build = "building materials", storage = "general surplus", ammo = "ammunition"}
@@ -26,7 +26,6 @@ M.NOTE_TTL = 3 * 60 * 60 * 60 -- (three game hours)
 -- A place links to a goal whose site is this near, else to ore this near it.
 local LINK_GOAL, LINK_ORE, MOVED = 32, 8, 8
 local CHECKS = 4 -- places checked a turn
-local VEHICLE_TYPES = {"car", "spider-vehicle"}
 
 local function peek(rec) return rec.memory end
 local function store(rec)
@@ -65,6 +64,15 @@ function M.followed(rec, e)
   return p ~= nil and util.may_use(rec, p)
 end
 
+-- A removed player's orders stay hidden: whoever gets their index next hasn't given them.
+function M.forget_player(index)
+  for _, rec in pairs(storage.engineers) do
+    for _, e in ipairs(peek(rec) and rec.memory.entries or {}) do
+      if e.by_index == index then e.by_index = nil end
+    end
+  end
+end
+
 -- The orders and notes of guests that count now (the cheats are refused while one stands), each {id, kind, by}.
 function M.guest_orders(rec)
   local out = {}
@@ -96,7 +104,14 @@ local function add_entry(rec, kind, text, key, by)
   local n, oldest, from_guests = 0, nil, 0
   for i, e in ipairs(m.entries) do
     if e.kind == kind then
-      if e.text == text then return e end
+      if e.text == text then
+        -- (Repeated by the owner, a guest's becomes the owner's: it stays when the guest may not talk to it any more.)
+        if e.by and not by then
+          e.by, e.by_index = nil, nil
+          changed(rec)
+        end
+        return e
+      end
       n, oldest = n + 1, oldest or i
       if e.by then from_guests = from_guests + 1 end
     end
@@ -199,7 +214,7 @@ function M.destroyed()
 end
 
 -- One goal's site, or nil while it has none.
-local function site_of(goal) return goal and goal.status ~= "CANCELLED" and goals.site(goal) or nil end
+local function site_of(goal) return goal and goal.status ~= "CANCELLED" and ledger.site(goal) or nil end
 
 -- A place against what it stands for: it follows its goal (or a newer goal for the same item), and is flagged
 -- when the goal or the ore is gone. True when something changed.
@@ -208,11 +223,11 @@ local function check_place(rec, p)
   if not link then return false end
   local why
   if link.goal then
-    local goal = goals.get(rec.id, link.goal)
+    local goal = ledger.get(rec.id, link.goal)
     if not goal or goal.status == "CANCELLED" then
       goal = nil
-      for _, other in ipairs(goals.list(rec.id)) do
-        if other.item == link.item and other.surface == p.surface and other.status ~= "CANCELLED" and goals.site(other) then goal = other end
+      for _, other in ipairs(ledger.list(rec.id)) do
+        if other.item == link.item and other.surface == p.surface and other.status ~= "CANCELLED" and ledger.site(other) then goal = other end
       end
       if goal then link.goal = goal.id else why = "the " .. link.item .. " production there was cancelled" end
     end
@@ -234,6 +249,22 @@ local function check_place(rec, p)
   p.gone = why
   if why then gui.log(rec.id, rec.name or "Engineer", "The place \"" .. p.name .. "\" is no longer valid: " .. why .. ".") end
   return true
+end
+
+-- After a change of mods: a place at an ore the game no longer has stays, without its link (nothing to look for), and says so.
+function M.forget_missing()
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local m = peek(rec)
+    for _, p in ipairs(m and m.places or {}) do
+      local ore = p.link and p.link.ore
+      if ore and not prototypes.entity[ore] then
+        p.link, p.gone = nil, "there is no " .. ore .. " in this game any more"
+        gui.log(id, rec.name or "Engineer", "The place \"" .. p.name .. "\" is no longer valid: " .. p.gone .. ".")
+        changed(rec)
+      end
+    end
+  end
 end
 
 -- Upkeep, a little at a time (control.lua): one engineer a call, a few of its places.
@@ -378,7 +409,7 @@ function M.set_place(rec, name, position, surface, by, radius)
     radius = radius or (i and m.places[i].radius) or marks.CHEST_RADIUS}
   -- What it stands for: the goal working nearest, else the ore there.
   local near
-  for _, goal in ipairs(goals.list(rec.id)) do
+  for _, goal in ipairs(ledger.list(rec.id)) do
     local site = goal.surface == surface and site_of(goal)
     local d = site and util.distance(site, position)
     if d and d <= LINK_GOAL and (not near or d < near) then
@@ -598,7 +629,7 @@ function M.get(rec, name, id)
   for _, p in ipairs(m.places) do
     if p.id == id or (key and key_of(p.name) == key) then
       local link = p.link
-      local goal = link and link.goal and goals.get(rec.id, link.goal)
+      local goal = link and link.goal and ledger.get(rec.id, link.goal)
       return {name = p.name, by = p.by, position = util.pos(p), surface = p.surface, invalid = p.gone,
         goal = goal and {id = goal.id, item = goal.item, status = goal.status} or nil, ore = link and link.ore or nil}
     end
@@ -624,7 +655,7 @@ end
 
 require("scripts.crew.memory_chests").init(M, {peek = peek, changed = changed})
 require("scripts.crew.memory_vehicles").init(M, {peek = peek, store = store, changed = changed, new_id = new_id, clip = clip, key_of = key_of, at = at,
-  max = MAX.vehicles, max_name = MAX_NAME, types = VEHICLE_TYPES})
+  max = MAX.vehicles, max_name = MAX_NAME, types = containers.VEHICLE_TYPES})
 require("scripts.crew.memory_stores").init(M)
 
 return M

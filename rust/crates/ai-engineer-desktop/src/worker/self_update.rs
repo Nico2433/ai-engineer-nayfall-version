@@ -53,9 +53,7 @@ impl Worker {
             }
             return;
         }
-        if !auto {
-            self.send(Update::Busy(Some("Checking for updates".into())));
-        }
+        let busy = (!auto).then(|| self.busy("Checking for updates"));
         let looked = match updates::fetch_latest(updates::UPDATE_REPO).await {
             Ok(r) => updating::newer(&r).map(|i| (r, i)),
             Err(e) => Err(e),
@@ -81,25 +79,13 @@ impl Worker {
             }
             Err(e) => format!("Couldn't check for updates: {e}"),
         };
-        if !auto {
-            self.send(Update::Busy(None));
-        }
+        drop(busy);
         self.send(Update::Release(text));
         self.push_self_update();
     }
 
     pub(super) async fn stage(&self, release: &serde_json::Value) -> Result<String, String> {
         if let Some((running, kind)) = updater_appimage::running_single_file() {
-            // Already downloaded and saved for this very version: don't fetch it again.
-            let tag = release["tag_name"]
-                .as_str()
-                .map(|t| t.trim_start_matches('v'));
-            if let (Some(v), Some(saved)) = (tag, self.su.borrow().restart.clone())
-                && saved.is_file()
-                && saved.file_name().and_then(|n| n.to_str()) == Some(kind.asset(v).as_str())
-            {
-                return Ok(v.to_string());
-            }
             let (v, path) = updater_appimage::install_single(
                 kind,
                 &updater::HttpFetcher,
@@ -126,12 +112,12 @@ impl Worker {
 
     /// The "Install update" button: download and check the latest release now.
     pub(super) async fn install_update(self: &Rc<Self>) {
-        self.send(Update::Busy(Some("Downloading the update".into())));
+        let busy = self.busy("Downloading the update");
         let r = match updates::fetch_latest(updates::UPDATE_REPO).await {
             Ok(release) => self.stage(&release).await,
             Err(e) => Err(format!("Couldn't check for updates: {e}")),
         };
-        self.send(Update::Busy(None));
+        drop(busy);
         self.notice(r.map(|v| staged_text(&v)));
         self.push_self_update();
     }

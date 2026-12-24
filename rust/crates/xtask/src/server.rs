@@ -71,6 +71,26 @@ pub fn free_ports(port: u16) -> R<u16> {
     Err(format!("No free port pair from {port}"))
 }
 
+/// A port pair held for this user's harnesses until it is dropped or its process ends.
+pub struct PortPair {
+    pub port: u16,
+    _lock: std::fs::File,
+}
+
+/// The first pair from `from` that no harness holds and nothing has bound. The game binds well after the pair is looked at, so
+/// looking alone (`free_ports`) gives starts that begin together the same pairs, and they collide again on each retry.
+pub fn claim_ports(from: u16) -> R<PortPair> {
+    for port in (from..from.saturating_add(200)).step_by(2) {
+        let Some(_lock) = crate::limits::try_shared_lock(&format!("ports/{port}"))? else {
+            continue;
+        };
+        if free_ports(port).is_ok_and(|free| free == port) {
+            return Ok(PortPair { port, _lock });
+        }
+    }
+    Err(format!("No free port pair from {from}"))
+}
+
 /// Whether the game's value of a startup setting is what was asked (numbers compared as numbers).
 pub fn startup_matches(got: &str, want: &StartupValue) -> bool {
     match want {
@@ -78,6 +98,25 @@ pub fn startup_matches(got: &str, want: &StartupValue) -> bool {
         StartupValue::Bool(b) => got == b.to_string(),
         StartupValue::Text(t) => got == t,
     }
+}
+
+/// The reply to `sent`, as an error when the game refused to run it (`Cannot execute command. Error: …`, on a line of its own
+/// after anything the command had already printed).
+fn lua_reply(sent: &str, reply: String) -> R<String> {
+    if !reply
+        .lines()
+        .any(|l| l.starts_with("Cannot execute command"))
+    {
+        return Ok(reply);
+    }
+    let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
+    // (Without the module finder a suite may send ahead of its own code: it would be all that is quoted.)
+    let sent = sent.replace(mods::MOD_PRELUDE, "mod(n)…");
+    Err(format!(
+        "Lua error: {} (sent: {})",
+        cut(reply.trim_end(), 600),
+        cut(sent.lines().next().unwrap_or_default(), 300)
+    ))
 }
 
 /// Polls `check` until it gives something, for up to `seconds` of waiting that doesn't count the time `watched` grew meanwhile.
@@ -154,11 +193,15 @@ impl StartOptions {
 pub struct Server {
     root: PathBuf,
     pub port: u16,
+    /// Holds `port` and `port - 1` while the server lives.
+    _ports: PortPair,
     rcon: Arc<Mutex<Rcon>>,
     log: Arc<Log>,
     owned: Arc<Owned>,
     watch: Arc<StdMutex<WatchState>>,
     stopped: Arc<AtomicBool>,
+    /// The game's having ended by itself is already reported.
+    ended: AtomicBool,
     cleanup: Cleanup,
     password: String,
 }
@@ -190,20 +233,62 @@ impl Server {
         self.log.get()
     }
 
+    /// A case provokes an error in the game on purpose: the log lines holding `text` don't fail the run, all others still do.
+    pub fn expect_fault(&self, text: &str) {
+        self.log.expect_fault(text);
+    }
+
+    /// The last look at the game: `Err` carries what its log has gone wrong with since the last look, and says when it had
+    /// ended by itself. An error of the ticks after a case's last call is a failure too.
+    pub async fn faults(&self) -> R<()> {
+        if !self.owned.has_exited() {
+            // (A round trip after a moment: the game has run past the last call when it answers.)
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let look = self.command_raw("/sc rcon.print(game.tick)");
+            let _ = tokio::time::timeout(Duration::from_secs(5), look).await;
+        }
+        let ended = self.owned.has_exited() && !self.ended.swap(true, Ordering::SeqCst);
+        let mut found: Vec<String> = ended
+            .then(|| "the game had ended by itself before the run did".to_string())
+            .into_iter()
+            .collect();
+        found.extend(self.log.take_faults());
+        if found.is_empty() {
+            Ok(())
+        } else {
+            Err(found.join("\n"))
+        }
+    }
+
     /// What the game wrote with `helpers.write_file` to `name`, empty when it wrote nothing.
     pub fn script_output(&self, name: &str) -> String {
-        std::fs::read_to_string(self.root.join("script-output").join(name)).unwrap_or_default()
+        std::fs::read_to_string(self.script_output_path(name)).unwrap_or_default()
+    }
+
+    pub fn script_output_path(&self, name: &str) -> PathBuf {
+        self.root.join("script-output").join(name)
     }
 
     pub fn log_tail(&self, n: usize) -> String {
         self.log.tail(n)
     }
 
-    /// A raw RCON command (what you'd type in the console, `/sc …` included): the printed text, untrimmed.
+    /// A raw RCON command (what you'd type in the console, `/sc …` included): the printed text, untrimmed. A Lua error in it
+    /// is an `Err`: a setup or probe that failed must not pass for one that ran.
     pub async fn command(&self, text: &str) -> R<String> {
+        lua_reply(text, self.command_raw(text).await?)
+    }
+
+    /// `command` with the reply handed back whatever it says (a case that reads an error's text).
+    pub async fn command_raw(&self, text: &str) -> R<String> {
         let text = warmed(with_mod_prelude(text));
         let text = text.as_str();
-        self.rcon.lock().await.command(text).await.map_err(|e| e.0)
+        self.rcon
+            .lock()
+            .await
+            .command(text)
+            .await
+            .map_err(|e| e.to_string())
     }
 
     /// `/sc <code>`: Lua in the game's own scenario context.
@@ -335,7 +420,7 @@ impl Server {
     /// A second RCON connection to this server (what the production client of an app-facing suite owns).
     pub async fn connect_rcon(&self) -> R<Rcon> {
         let mut r = Rcon::new(RconOptions::new("127.0.0.1", self.port, &self.password));
-        r.connect().await.map_err(|e| e.0)?;
+        r.connect().await.map_err(|e| e.to_string())?;
         Ok(r)
     }
 
@@ -356,14 +441,19 @@ impl Server {
 
     /// Closes the server and waits for it: stops the watcher and the RCON connection, ends the process's whole group and waits
     /// until no member remains, then removes the folder. Everything that went wrong is reported.
+    /// (The game saves as it is ended, so a function the mod or a suite left in `storage` always shows here, as `on_save()`.)
     pub async fn stop(self) -> R<()> {
         self.stopped.store(true, Ordering::SeqCst);
         self.cleanup.abort_tasks().await; // (the watcher: aborted and joined before the connection closes)
-        self.rcon.lock().await.close();
         let mut errors = vec![];
+        errors.extend(self.faults().await.err());
+        self.rcon.lock().await.close();
         if let Err(e) = self.owned.terminate(Duration::from_secs(15)).await {
             errors.push(e);
         }
+        // (The pipes close with the group: read to their end, for what the game said last.)
+        self.log.drained(Duration::from_secs(2)).await;
+        errors.extend(self.log.take_faults());
         if let Err(e) = self.cleanup.finish().await {
             errors.push(e);
         }

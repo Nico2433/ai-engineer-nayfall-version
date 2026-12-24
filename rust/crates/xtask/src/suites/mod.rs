@@ -6,6 +6,7 @@ use std::pin::Pin;
 pub mod audit;
 pub mod autopilot;
 pub mod base_labs;
+pub mod belts;
 pub mod block_build;
 pub mod block_bus;
 pub mod block_check;
@@ -29,10 +30,12 @@ pub mod game;
 pub mod game_agent;
 pub mod ghost_order;
 pub mod goals;
+pub mod goals_rates;
 pub mod grow;
 pub mod imports;
 pub mod improve;
 pub mod join;
+pub mod keep_fed;
 pub mod layout_dir;
 pub mod lines;
 pub mod lines_race;
@@ -56,6 +59,7 @@ pub mod roster_follow;
 pub mod route;
 pub mod route_bench;
 pub mod search;
+pub mod slow_ticks;
 pub mod smelter;
 pub mod soak;
 pub mod spider_clear;
@@ -69,6 +73,7 @@ pub mod travel;
 pub mod travel_flight;
 pub mod travel_lignumis;
 pub mod turret_ammo;
+pub mod two_planets;
 pub mod util;
 pub mod vehicle_seat;
 
@@ -82,7 +87,11 @@ macro_rules! registry {
         /// The runner of a suite: one line per suite below, `"cli-name" => module`.
         pub fn ported(name: &str) -> Option<SuiteFn> {
             match name {
-                $($cli => Some(|| Box::pin($module::run())),)*
+                // (Judged here: a suite that returns `Ok` having tried nothing didn't pass. The commit is read before the run.)
+                $($cli => Some(|| Box::pin(async {
+                    let at = crate::suite_record::commit();
+                    crate::case::conclude($cli, &at, $module::run().await)
+                })),)*
                 _ => None,
             }
         }
@@ -105,6 +114,7 @@ registry! {
     "game-agent" => game_agent,
     "corpse" => corpse,
     "defense" => defense,
+    "belts" => belts,
     "lines" => lines,
     "order" => order,
     "planets" => planets,
@@ -139,12 +149,14 @@ registry! {
     "stash" => stash,
     "reload" => reload,
     "join" => join,
+    "keep-fed" => keep_fed,
     "memory" => memory,
     "search" => search,
     "tasks" => tasks,
     "turret-ammo" => turret_ammo,
     "travel-flight" => travel_flight,
     "travel" => travel,
+    "two-planets" => two_planets,
     "spider-group" => spider_group,
     "spider-clear" => spider_clear,
     "spider-mods" => spider_mods,

@@ -51,8 +51,8 @@ tools.goal = function(rec, args)
     local goal, existing, not_hung
     -- (A pack whose goal here is COMPLETE already: asking again is more of it, not the next pack.)
     local done_before
-    for _, g in ipairs(goals.list(rec.id)) do
-      if g.item == args.item and g.status == "COMPLETE" and g.surface == rec.entity.surface.name then done_before = g.id end
+    for _, g in ipairs(goals.here(rec)) do
+      if g.item == args.item and g.status == "COMPLETE" then done_before = g.id end
     end
     if args.item == "mall" then goal, existing = goals.add_mall(rec, "PLAYER")
     else
@@ -65,7 +65,7 @@ tools.goal = function(rec, args)
       else
         -- (Hung from a bus when one stands at the place named, or under the asker's ping.)
         if not args.recipe then goal, existing, not_hung = block_goal.try(rec, args.item, at, rate) end
-        if not goal then goal, existing = goals.add(rec, args.item, rate, "PLAYER", args.recipe) end
+        if not goal then goal, existing = goals.add(rec, args.item, rate, "PLAYER", args.recipe, nil, true) end
       end
       if at and not goal.farm and not goal.hung then goal.site = at end
     end
@@ -73,7 +73,7 @@ tools.goal = function(rec, args)
     goals.evaluate(rec, goal)
     -- The next step and why it's blocked, not the whole plan (goal status has that): a small local model's
     -- context filled up with the plan and its repeat as tasks.
-    local d = goals.describe(goal)
+    local d = goals.describe(goal, nil, rec)
     local research = 0
     for _, t in ipairs(goal.tasks or {}) do if t.kind == "RESEARCH" and t.status ~= "COMPLETE" then research = research + 1 end end
     d.research_needed = research > 0 and research or nil
@@ -128,8 +128,8 @@ tools.goal = function(rec, args)
   elseif action == "resume" and goal.status == "BLOCKED" and goal.hung then
     -- (Before the next: a block's own error is EXECUTOR_ERROR too, and marking its goal alone left the block where it was.)
     if block_build.resume(goal) then goals.take_up(rec.id, goal) end
-  elseif action == "resume" and goal.status == "BLOCKED" and goal.reason
-      and (goal.reason:find("^NO_PLACEMENT") or goal.reason:find("^EXECUTOR_ERROR")) then
+  elseif action == "resume" and goal.status == "BLOCKED"
+      and (goals.blocked_by(goal, "NO_PLACEMENT") or goals.blocked_by(goal, "EXECUTOR_ERROR")) then
     -- (No room for it, or its jobs kept failing: tried again, from the site x,y name if given. A column that stands moves
     -- there, cells_build's move_site.)
     local at = site_arg(args)
@@ -149,7 +149,7 @@ tools.goal = function(rec, args)
   end
   if action ~= "status" then util.stir() end
   if action ~= "status" and rec.job and rec.job.auto and rec.job.auto.goal_id == goal.id then jobs.cancel(rec) end
-  local d = goals.describe(goal, action == "status")
+  local d = goals.describe(goal, action == "status", rec)
   -- (What the engineer is at for this goal now, a wait on its crafting included.)
   if rec.job and rec.job.auto and rec.job.auto.goal_id == goal.id then d.engineer_now = jobs.describe(rec).doing end
   return d
@@ -165,10 +165,10 @@ tools.mine_patch = function(rec, args)
   if args.per_second then rate_s = args.per_second
   elseif args.per_minute then rate_s = args.per_minute / 60
   elseif not (args.drills or args.whole) then rate_s = 1 end
-  local goal, existing = outpost.add(rec, {resource = args.resource, rate_s = rate_s, drills = args.drills,
+  local goal, existing = outpost.add(rec, {resource = args.resource, rate_s = rate_s, drills = args.drills, asked = true,
     whole = args.whole == true or nil, x = args.x and number_arg(args, "x") or nil, y = args.y and number_arg(args, "y") or nil})
   goals.evaluate(rec, goal)
-  local d = goals.describe(goal)
+  local d = goals.describe(goal, nil, rec)
   d.already_planned = existing or nil
   d.note = goal.status == "BLOCKED" and "It can't be done: tell your owner why, in a sentence."
     or "Started: the engineer plans the field (patch, drills, power or fuel), builds it between your jobs and measures the ore a second delivered; a goal_done event comes with what was built, or goal_blocked with the reason before anything is built. Don't build it yourself."

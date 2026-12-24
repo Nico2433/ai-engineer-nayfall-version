@@ -265,12 +265,13 @@ pub(in super::super::super) async fn row_many(cx: &Cx<'_>) -> R<String> {
     // A revision change on a surface with thirty goals reserved: the goal that changed is updated in the chunk index, the rest
     // isn't walked; each change and the questions after it (claims, boxes, lanes near a place) are timed, and what they say is
     // checked.
-    let maint = cx.lua(l::ROW_MANY_3).await?;
+    // (`STICK` ms: about what one of these calls takes on a quiet host.)
+    const STICK: f64 = 1.3;
+    let code = tpl(l::ROW_MANY_3, &[("YARD", &timing::yard(STICK))]);
+    let maint = cx.lua(&code).await?;
     let maint_key = format!("{} index kept", cx.id);
-    let times = timing::best(
-        &maint_key,
-        &numbers(r"MAINT \d+ Duration: ([\d.]+)ms", &maint),
-    );
+    let samples = timing::repeats(&timing::sections(&maint, "MAINT "));
+    let times = timing::paced(&maint_key, STICK, &samples);
     let verdict = parse(last_line(&maint))?;
     println!(
         "  index kept in place: {} changes, worst {:.2} ms; {verdict}",
@@ -279,7 +280,7 @@ pub(in super::super::super) async fn row_many(cx: &Cx<'_>) -> R<String> {
     );
     check!(
         &cx.id,
-        times.len() == 24 && truthy(&verdict["ok"]) && verdict["rev"] == 24,
+        times.len() == 24 && truthy(&verdict["ok"]) && verdict["rev"] == 5 * 24,
         "a revision change updates the index of one goal ({verdict})"
     );
     timing::check(
@@ -293,12 +294,11 @@ pub(in super::super::super) async fn row_many(cx: &Cx<'_>) -> R<String> {
     )?;
     // The index of a save from before it (0.2.24's shape, no version, no boxes or by_goal) is dropped and made again, a few
     // goals a call; each call is timed and what the finished index says is what a walk of the goals says.
-    let rebuilt = cx.lua(l::ROW_MANY_4).await?;
+    let code = tpl(l::ROW_MANY_4, &[("YARD", &timing::yard(STICK))]);
+    let rebuilt = cx.lua(&code).await?;
     let build_key = format!("{} index made again", cx.id);
-    let build_times = timing::best(
-        &build_key,
-        &numbers(r"BUILD Duration: ([\d.]+)ms", &rebuilt),
-    );
+    let samples = timing::repeats(&timing::sections(&rebuilt, "BUILD "));
+    let build_times = timing::paced(&build_key, STICK, &samples);
     let built = parse(last_line(&rebuilt))?;
     println!(
         "  index made again: {} calls, worst {:.2} ms; {built}",
@@ -338,18 +338,13 @@ pub(in super::super::super) async fn row_many(cx: &Cx<'_>) -> R<String> {
         "at most the cap is read in a tick: {cap}"
     );
     // A tower built by a script (or a revive, or a robot: the same handler) moves the revision of its surface.
-    let towers = cx.lua(l::ROW_MANY_6).await?;
-    if towers.trim() == "none" {
-        println!("  (no agricultural tower in this mod set: the handler is not exercised here)");
-    } else {
-        let tv = parse(last_line(&towers))?;
-        println!("  tower built (raise_built): {tv}");
-        check!(
-            &cx.id,
-            !truthy(&tv["made"]) || truthy(&tv["moved"]),
-            "a tower raised built moves the surface's revision"
-        );
-    }
+    let tower = cx.json(l::ROW_MANY_6).await?;
+    println!("  tower built (raise_built): {tower}");
+    check!(
+        &cx.id,
+        truthy(&tower["made"]) && truthy(&tower["moved"]),
+        "a tower raised built moves the surface's revision: {tower}"
+    );
     let r = cx
         .plan(
             HOLDER,

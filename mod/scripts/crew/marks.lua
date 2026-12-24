@@ -1,7 +1,7 @@
 -- Map pings and chart tags the engineer can see. A player's map ping (the "Ping a map location" control) posts
 -- a chat message carrying [gps=x,y,surface]; so does any message with a location link. Public chat
 -- (on_console_chat) is kept for every engineer whose owner sent it or who lets that player talk to it
--- (util.may_talk), on the player's force; a message sent to one engineer (/ai, its chat window) only for that
+-- (access.may_talk), on the player's force; a message sent to one engineer (/ai, its chat window) only for that
 -- engineer. Only links on the engineer's own surface are kept, the last KEEP per engineer:
 -- storage.pings[engineer id] = {{by, index, force, x, y, surface, tick}, ...}, oldest first. Each is checked again
 -- when read (same force, still allowed), so a force or permission change drops old pings.
@@ -315,21 +315,13 @@ function M.current(id)
   return out
 end
 
--- How far a ping may lie from what it names: with no margin it must be on the thing (its selection box). A vehicle is
--- pointed at loosely (it moves), and a spot on the ground or a belt hardly at all.
-M.VEHICLE_MARGIN, M.POINT_MARGIN = 8, 0.6
-
--- Whether a point of the current request names `thing` (an entity, or with a `margin` anything with a surface and a
--- position): the one rule for "this ping means that".
-function M.names(rec, thing, margin)
-  local box = not margin and thing.selection_box
+-- Whether a point of the current request lies on `thing` (its selection box): the one rule for "this ping means that".
+function M.names(rec, thing)
+  local box = thing.selection_box
   for _, p in ipairs(M.current(rec.id)) do
-    if p.surface == thing.surface.name then
-      if margin then
-        if util.distance(p, thing.position) <= margin then return true end
-      elseif p.x >= box.left_top.x and p.x <= box.right_bottom.x and p.y >= box.left_top.y and p.y <= box.right_bottom.y then
-        return true
-      end
+    if p.surface == thing.surface.name and p.x >= box.left_top.x and p.x <= box.right_bottom.x
+      and p.y >= box.left_top.y and p.y <= box.right_bottom.y then
+      return true
     end
   end
   return false
@@ -395,21 +387,9 @@ function M.older_text(p)
   return "the ping at " .. at(p.x, p.y) .. ", " .. math.floor((game.tick - p.tick) / 60) .. " s ago"
 end
 
--- A player forgotten: their pings go, and the pings kept for their engineers (control.lua's on_player_removed).
-function M.player_removed(index)
-  for id, list in pairs(storage.pings or {}) do
-    for i = #list, 1, -1 do if list[i].index == index then table.remove(list, i) end end
-    local rec = storage.engineers[id]
-    if rec and rec.owner == index then storage.pings[id] = nil end
-  end
-end
-
--- An engineer removed: its lasting map tags come off the map and its records go.
-function M.release(rec)
+-- An engineer removed: its lasting map tags come off the map.
+function M.forget_engineer(rec)
   for _, t in ipairs((storage.own_tags or {})[rec.id] or {}) do if t.valid then t.destroy() end end
-  for _, key in ipairs({"own_tags", "mark_ticks"}) do
-    if storage[key] then storage[key][rec.id] = nil end
-  end
 end
 
 return M

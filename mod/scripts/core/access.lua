@@ -59,13 +59,13 @@ function M.owned_selected(index)
   return event_queue.first_engineer(index)
 end
 
--- A player by name or index: a real one, or, in a test world, one made with the test_player op (no player needs to exist).
+-- A player by name or index (a number is an index, whoever may be called that; a text a name first): a real one, or, in a test world, one made with the test_player op (no player needs to exist).
 function M.find_player(text)
-  local number = tonumber(text)
+  local number, named = tonumber(text), type(text) ~= "number"
   for _, p in pairs(storage.test_players or {}) do
-    if p.name:lower() == tostring(text):lower() or p.index == number then return p end
+    if named and p.name:lower() == tostring(text):lower() or p.index == number then return p end
   end
-  local p = game.get_player(tostring(text))
+  local p = named and game.get_player(tostring(text)) or nil
   if not p and number and number >= 1 then p = game.get_player(number) end
   return p
 end
@@ -101,6 +101,7 @@ end
 -- (the same rule over every batch taken since: any guest wins, the first one) and applied by the first poll that is not mid-turn, the one that
 -- starts the next turn. `unanswered` (the poll says a guest's words still wait in the app): an owner-only batch doesn't take them over, the
 -- turn that holds both has the guest's rights. Call it on every poll, with no events too.
+-- `rec.owner_wrote`: when the owner wrote the last of their messages the app has taken (M.owner_since).
 function M.bind_speaker(rec, events, midturn, unanswered)
   local said, guest = false, nil
   local held = rec.speaker_next
@@ -108,7 +109,8 @@ function M.bind_speaker(rec, events, midturn, unanswered)
   for _, ev in ipairs(events) do
     if ev.kind == "message" then
       said = true
-      if ev.speaker and ev.speaker ~= 0 and ev.speaker ~= rec.owner and not guest then guest = ev.speaker end
+      if ev.speaker and ev.speaker ~= 0 and ev.speaker ~= rec.owner then guest = guest or ev.speaker
+      else rec.owner_wrote = ev.tick end
     end
   end
   if midturn then
@@ -122,6 +124,11 @@ function M.bind_speaker(rec, events, midturn, unanswered)
   if not said then return end
   if guest then rec.speaker = {index = guest, tick = game.tick}
   elseif not unanswered then rec.speaker = nil end
+end
+
+-- Whether the owner asks, with something they wrote after `tick`: their answer to what happened then.
+function M.owner_since(rec, tick)
+  return select(2, M.asking(rec)) == "owner" and (rec.owner_wrote or 0) > tick
 end
 
 -- The guest's name when a guest asks (nil for the owner), and who it is: "owner", "guest" or "lapsed".

@@ -4,13 +4,38 @@ local geometry = require("scripts.core.geometry")
 local poles = require("scripts.knowledge.poles")
 local M = {}
 
+-- What an electric energy interface (many mods' generators are one) can go on giving a tick: what it makes, through its output
+-- limit; what its buffer holds doesn't last. Only a tertiary one, the default, is missing from a network's maximum_production,
+-- which counts what tertiary sources delivered, not what they could: one in another mode is counted there already, or makes nothing.
+local limits = {} -- output flow limit a tick by prototype and quality: from prototypes only, the same on every peer
+local function could_give(interface)
+  local mode = interface.electric_interface_mode
+  if mode ~= defines.electric_interface_mode.tertiary_output and mode ~= defines.electric_interface_mode.tertiary_input_output then return 0 end
+  local key = interface.name .. "|" .. interface.quality.name
+  local limit = limits[key]
+  if not limit then
+    limit = interface.prototype.electric_energy_source_prototype.get_output_flow_limit(interface.quality)
+    limits[key] = limit
+  end
+  return math.min(interface.power_production, limit)
+end
+
 -- How much of what `nets` can produce is drawn (0 to 1), by their own statistics of the last tick: 1 when what draws from
--- them goes short, nil when nothing produces and nothing draws (a bare line, or solar at night).
-local function load_of(nets)
+-- them goes short, nil when nothing produces and nothing draws (a bare line, or solar at night). `interfaces`: the electric
+-- energy interfaces that may be on them. Accumulators are never spare, only what they delivered is counted, nor a need: what
+-- charged them (and interfaces' buffers: the tertiary demand, served last) isn't drawn, or a solar base read full every morning.
+local function load_of(nets, interfaces)
   local made, drawn, short = 0, 0, false
   for _, net in ipairs(nets) do
     local flow = net.flow_last_tick
-    made, drawn = made + flow.maximum_production, drawn + flow.maximum_consumption
+    local can = 0
+    for _, interface in ipairs(interfaces) do
+      local sub = interface.electric_network
+      if sub and sub.parent_network == net then can = can + could_give(interface) end
+    end
+    local known = flow.maximum_production
+    made = made + math.max(known, known - flow.tertiary_output * flow.tertiary_output_usage + can)
+    drawn = drawn + math.max(0, flow.maximum_consumption - flow.tertiary_demand * flow.tertiary_demand_usage)
     short = short or flow.maximum_consumption > 0 and flow.consumption_satisfaction < 0.99
   end
   if short then return 1 end
@@ -18,16 +43,24 @@ local function load_of(nets)
   return math.min(1, drawn / made)
 end
 
+-- The electric energy interfaces `pole_load` is to know of: those within reach of `near`, asked once for many poles.
+function M.interfaces(surface, force, near)
+  local filter = poles.source_filter(force, near)
+  filter.type = "electric-energy-interface"
+  return surface.find_entities_filtered(filter)
+end
+
 -- The same of one network: the one `pole` is on.
-function M.pole_load(pole)
+function M.pole_load(pole, interfaces)
   local sub = pole.electric_network
-  return sub and load_of({sub.parent_network})
+  return sub and load_of({sub.parent_network}, interfaces)
 end
 
 -- That for the networks fed near `near`: engines, solar panels and every other source count alike.
 function M.load(surface, force, near)
-  local nets, seen = {}, {}
+  local nets, seen, interfaces = {}, {}, {}
   for _, source in ipairs(surface.find_entities_filtered(poles.source_filter(force, near))) do
+    if source.type == "electric-energy-interface" then interfaces[#interfaces + 1] = source end
     local id = source.electric_network_id
     if id and not seen[id] then
       seen[id] = true
@@ -38,7 +71,7 @@ function M.load(surface, force, near)
       if net and not known then nets[#nets + 1] = net end
     end
   end
-  return load_of(nets)
+  return load_of(nets, interfaces)
 end
 
 -- Water-like tiles (colliding as water_tile, so they make shores) by what they hold: the tile's fluid

@@ -1,8 +1,8 @@
 -- Farm, seed, recycle and sorting plans of a goal.
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local plan = require("scripts.knowledge.plan")
 local util = require("scripts.core.util")
-local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
@@ -11,6 +11,7 @@ local reach = require("scripts.knowledge.reach")
 local site = require("scripts.production.site")
 local salvage = require("scripts.production.salvage")
 local milestones = require("scripts.auto.milestones")
+local ledger = require("scripts.production.goals_ledger")
 
 local P = {}
 
@@ -19,9 +20,7 @@ function P.init(M, shared)
   local FARM_RETRY = shared.FARM_RETRY
   local FARM_RETRY_FAILED = shared.FARM_RETRY_FAILED
   local VANILLA_KIT = shared.VANILLA_KIT
-  local ledger = shared.ledger
   local obtainable = shared.obtainable
-  local power_sources = shared.power_sources
 
   ---------------------------------------------------------------------------
   -- Farms: an agricultural tower planting seeds and harvesting what grows, an inserter taking the harvest into
@@ -124,7 +123,8 @@ function P.init(M, shared)
     local have = {held = {}, chest = {}}
     for k in pairs(supplies.held) do have.held[k] = true end
     for k in pairs(supplies.chest) do have.chest[k] = true end
-    local powered = #power_sources(e.surface, e.force, home) > 0
+    local powered = M.has_power(e.surface, e.force, home)
+    -- (Not from what is in hand: a few bacteria would pass a chest and an inserter that are then never built.)
     local function obtainable_part(name)
       return have.held[name] or have.chest[name] or (obtainable(e.force, name) and reach.makeable(rctx, name))
     end
@@ -191,18 +191,11 @@ function P.init(M, shared)
         ", planted and harvested by a " .. farm.tower .. " (" .. (farm.electric and "power" or ("burns " .. tostring(farm.fuel))) ..
         "), its harvest taken by a " .. farm.inserter .. " into a " .. farm.chest,
         "seed: " .. farm.seed_from .. (farm.self_seeding and " (the plant gives its seed back: self-seeding)" or " (finite: the plant doesn't give it back)")}}
-    book.next = book.next + 1
     goal.tasks = {
       {kind = "BUILD", target = farm.tower, item = farm.product, rate = rate, count = 1, machine = farm.entity, executor = "farm"},
       {kind = "VERIFY", target = farm.product, rate = rate, farm = true},
     }
-    for _, t in ipairs(goal.tasks) do
-      t.id = goal.id .. "/" .. t.kind:lower() .. ":" .. t.target
-      t.parent, t.status = goal.id, "AVAILABLE"
-    end
-    book.list[#book.list + 1] = goal
-    M.touch(goal, rec.id)
-    return goal, false
+    return M.add_custom(rec, goal), false
   end
 
   -- The seeds (by name) whose plant gives `item`: from the prototypes alone, worked out once.
@@ -274,30 +267,27 @@ function P.init(M, shared)
     local seed, plant = best.seed, best.plant
     -- Claimed already: any owner's goal (not cancelled) farming this tower, by its unit number or its position
     -- (farm.at, or a farm's own site). The same owner's for the same seed is that goal; anything else is refused.
-    local book = ledger(rec.id)
+    local book = ledger.book(rec.id)
     local tp = util.pos(tower.position)
     local function same(p) return p and math.abs(p.x - tp.x) < 0.6 and math.abs(p.y - tp.y) < 0.6 end
-    local owners = sorted.keys(storage.goals or {})
-    for _, o in ipairs(owners) do
-      for _, goal in ipairs(storage.goals[o].list) do
-        local F = goal.farm
-        -- (A goal blocked because the tower it farmed was replaced doesn't hold this one: the caller's own is
-        -- cancelled, as a blocked goal asked for again is.)
-        local stale = F and F.unit and F.unit ~= tower.unit_number and goal.status == "BLOCKED"
-        if stale and o == rec.id then
-          M.cancel(o, goal)
+    for goal, o in ledger.each() do
+      local F = goal.farm
+      -- (A goal blocked because the tower it farmed was replaced doesn't hold this one: the caller's own is
+      -- cancelled, as a blocked goal asked for again is.)
+      local stale = F and F.unit and F.unit ~= tower.unit_number and goal.status == "BLOCKED"
+      if stale and o == rec.id then
+        M.cancel(o, goal)
+      end
+      if F and not stale and goal.surface == surface.name
+          and (F.unit == tower.unit_number or same(F.at) or same(F.site and F.site.tower)) then
+        if o ~= rec.id then
+          util.fail("The " .. tower.name .. " at " .. where .. " is already farmed by another player's engineer")
         end
-        if F and not stale and goal.surface == surface.name and goal.status ~= "CANCELLED"
-            and (F.unit == tower.unit_number or same(F.at) or same(F.site and F.site.tower)) then
-          if o ~= rec.id then
-            util.fail("The " .. tower.name .. " at " .. where .. " is already farmed by another player's engineer")
-          end
-          if F.seed ~= seed then
-            util.fail("The " .. tower.name .. " at " .. where .. " already farms " .. F.seed .. " (goal " .. goal.id .. "); cancel that goal first")
-          end
-          if origin == "PLAYER" then M.asked_again(rec.id, goal) end
-          return goal, true
+        if F.seed ~= seed then
+          util.fail("The " .. tower.name .. " at " .. where .. " already farms " .. F.seed .. " (goal " .. goal.id .. "); cancel that goal first")
         end
+        if origin == "PLAYER" then M.asked_again(rec.id, goal) end
+        return goal, true
       end
     end
     local home = locate.home(rec)
@@ -361,18 +351,11 @@ function P.init(M, shared)
         "ends when " .. count .. " " .. item .. " are in its chest (" .. RECYCLE_MINUTES .. " minutes of the asked rate, " .. RECYCLE_MAX ..
         " at most), with the rate measured over the game time it took"}
     end
-    book.next = book.next + 1
     goal.tasks = {
       {kind = "BUILD", target = route.machine, item = item, rate = rate, count = 1, machine = route.machine, executor = sort and "sort" or "recycle", sci = sci ~= nil},
       {kind = "VERIFY", target = item, rate = rate, recycle = true},
     }
-    for _, t in ipairs(goal.tasks) do
-      t.id = goal.id .. "/" .. t.kind:lower() .. ":" .. t.target
-      t.parent, t.status = goal.id, "AVAILABLE"
-    end
-    book.list[#book.list + 1] = goal
-    M.touch(goal, rec.id)
-    return goal, false
+    return M.add_custom(rec, goal), false
   end
 
   -- A sorting-cell goal (salvage.lua) for `item` (copper plates, or red science packs with `sci`): blocked RATE_LIMIT before anything is
@@ -434,15 +417,6 @@ function P.init(M, shared)
     end
   end
 
-  -- Whether `p` is in the planting area of a tower of the engineer's farm goals (the crops there are the farm's, never cleared for a building).
-  function M.in_farm_area(rec, p)
-    for _, goal in ipairs(ledger(rec.id).list) do
-      local a = goal.farm and goal.status ~= "CANCELLED" and goal.farm.area
-      if a and geometry.inside(p, a) then return true end
-    end
-    return false
-  end
-
   -- Whether `from` is `item` or spoils into it, through up to three steps (Lignumis: gold-bacteria spoil into gold-ore in a minute).
   local function ends_as(from, item, depth)
     if from == item then return true end
@@ -472,9 +446,9 @@ function P.init(M, shared)
   -- The engineer's farm goals (not cancelled, on its surface) whose plant gives `item`, or something that spoils into it (in the harvest chest).
   function M.farms_of(rec, item)
     local out = {}
-    for _, goal in ipairs(ledger(rec.id).list) do
+    for _, goal in ipairs(M.here(rec)) do
       local F = goal.farm
-      if F and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED" and goal.surface == rec.entity.surface.name then
+      if F and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED" then
         local gives = F.product == item
         for _, x in ipairs(F.products or {}) do gives = gives or x == item end
         -- (Only the product a goal asked for: the seed and by-products it also gives aren't what the goal farms.)
@@ -488,9 +462,9 @@ function P.init(M, shared)
   -- The items some farm goal of the engineer's gives: set. (What the wild plants' horizon check isn't the only source of.)
   function M.farmed_items(rec)
     local out = {}
-    for _, goal in ipairs(ledger(rec.id).list) do
+    for _, goal in ipairs(M.here(rec)) do
       local F = goal.farm
-      if F and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED" and goal.surface == rec.entity.surface.name then
+      if F and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED" then
         for _, x in ipairs(F.products or {}) do out[x] = true end
         if F.product then
           out[F.product] = true
@@ -518,15 +492,15 @@ function P.init(M, shared)
 
   -- The engineer's goal making `seed` (a fluid line: Obsidiax's seeds from lava in the ice foundry), not cancelled, on its surface.
   function M.seed_goal(rec, seed)
-    for _, goal in ipairs(ledger(rec.id).list) do
-      if goal.kind == "automate" and goal.item == seed and goal.status ~= "CANCELLED" and goal.surface == rec.entity.surface.name then return goal end
+    for _, goal in ipairs(M.here(rec)) do
+      if goal.kind == "automate" and goal.item == seed and goal.status ~= "CANCELLED" then return goal end
     end
   end
 
   -- What the output chests of the goals making `seed` hold, and those chests.
   function M.seed_stock(rec, seed)
     local n, chests = 0, {}
-    for _, goal in ipairs(ledger(rec.id).list) do
+    for _, goal in ipairs(M.here(rec)) do
       local at = goal.kind == "automate" and goal.item == seed and goal.status ~= "CANCELLED" and goal.block and goal.block.fluid and goal.block.fluid.chest
       local chest = at and rec.entity.surface.find_entities_filtered{type = "container", force = rec.entity.force, position = at, radius = 0.5}[1]
       if chest then
@@ -546,19 +520,13 @@ function P.init(M, shared)
     local tried = rec.seed_tried[F.seed]
     if tried and game.tick - tried < FARM_RETRY then return nil end
     rec.seed_tried[F.seed] = game.tick
-    local makes
-    local names = sorted.keys(prototypes.recipe)
-    for _, name in ipairs(names) do
-      local r = prototypes.recipe[name]
-      for _, pr in ipairs(r.products) do
-        if pr.name == F.seed and not r.hidden and not name:find("recycling", 1, true) then makes = makes or name end
-      end
-    end
+    local e = rec.entity
+    local recipe = plan.recipe_for(plan.context(e.force, e.surface, F.home or e.position), F.seed)
+    local makes = recipe and recipe.name
     if not makes then return nil end
     -- (The recipe pinned: asked for a seed no recipe enabled makes yet, the goal would be a farm of what it grows.)
     local ok, goal = pcall(M.add, rec, F.seed, 6, origin, makes)
     if not ok then util.unexpected("goal " .. F.seed, goal) end
-    if not ok then F.seed_err = tostring(goal) end
     if ok and goal and goal.kind == "automate" then goal.for_farm = true return goal, true end
     return nil
   end
@@ -668,7 +636,7 @@ function P.init(M, shared)
       M.seed_with_farm(rec, goal, origin)
       return goal
     end
-    rec.farm_why[item] = ok and goal and goal.reason or tostring(goal)
+    rec.farm_why[item] = ok and goal and not goal.reason and ("the goal for it (" .. goal.id .. ") isn't a farm") or util.words(goal)
     return nil, rec.farm_why[item]
   end
 

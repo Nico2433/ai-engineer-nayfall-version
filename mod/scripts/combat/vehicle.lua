@@ -6,6 +6,7 @@
 -- pathfinder gave for the vehicle's own collision box); a spidertron walks by itself with `autopilot_destination` and needs no path.
 -- Trains are not covered. Fuel and ammo are put in by hand from what the engineer carries.
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local copies = require("scripts.core.copy")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
@@ -30,7 +31,6 @@ local BOARD_REACH = 40   -- a vehicle this near is boarded without a judgement o
 local REMOTE_FROM = 8    -- a vehicle this near the engineer isn't sent by remote on its own: the engineer stands where its path starts
 local RIDE_NEAR = 20     -- the arm's ride takes a vehicle this near as it stands; a farther one that can be called is brought
 local FUEL_FILL = 20
-local KINDS = {"car", "spider-vehicle"}
 local PINGED = 8 -- tiles: a ping this near a vehicle means it
 
 -- A place the vehicle is driven to: refused when danger.assess says deadly (worms by their real reach, a spawner with its units out within
@@ -49,7 +49,7 @@ end
 local function candidates(rec, name, anywhere)
   local e, out = rec.entity, {}
   for _, v in ipairs(e.surface.find_entities_filtered{position = not anywhere and e.position or nil, radius = not anywhere and SEARCH or nil,
-    force = e.force, type = KINDS}) do
+    force = e.force, type = containers.VEHICLE_TYPES}) do
     if (not name or route.is_kind(v, name)) and route.free_for(rec, v) then out[#out + 1] = v end
   end
   table.sort(out, function(a, b)
@@ -68,9 +68,9 @@ function M.is_named(rec, v, name)
 end
 
 -- Which vehicle is meant, the one answer drive and arm share, of `list` (what the caller could take, nearest first): the one driven;
--- else the one named (the remembered id first; of several by that name a pinged one) or pinged; else the one remembered. nil leaves
+-- else the one named (of several by that name a pinged one) or pinged; else the one remembered. nil leaves
 -- the caller its own last resort. `going`: where a drive is headed - a ping there is the destination, not a choice of vehicle.
-local function meant(rec, list, name, remembered, going)
+local function meant(rec, list, name, going)
   local e = rec.entity
   local function first(fits)
     for _, v in ipairs(list) do if fits(v) then return v end end
@@ -85,23 +85,21 @@ local function meant(rec, list, name, remembered, going)
     end
   end
   if at(e.vehicle) then return e.vehicle end
-  local known = remembered and memory.vehicle_by_id(rec, remembered)
-  if known and at(known.entity) then return known.entity end
   if name then
     local function named(v) return M.is_named(rec, v, name) end
     return pinged(named) or first(named)
   end
   local v = pinged(function() return true end)
   if v then return v end
-  known = memory.vehicle(rec)
+  local known = memory.vehicle(rec)
   return known and at(known.entity)
 end
 
 -- The vehicle a drive takes, wherever it stands on the surface - which the engineer walks to (or, called by remote, that walks to it):
 -- the one meant; else by the kind a name means to memory; without a name the nearest free one. nil when the surface has none.
-local function find_vehicle(rec, e, name, remembered, going)
+local function find_vehicle(rec, e, name, going)
   local all = candidates(rec, nil, true)
-  local v = meant(rec, all, name, remembered, going)
+  local v = meant(rec, all, name, going)
   if v then return v end
   if not name then return all[1] end
   local known = memory.vehicle(rec, name)
@@ -124,21 +122,14 @@ end
 function M.goes_alone(rec, args)
   if remote.is_group(args) then return true end
   local known = args.vehicle and memory.vehicle(rec, args.vehicle)
-  local v = known and known.entity and known.entity.valid and known.entity or rec.entity.vehicle or find_vehicle(rec, rec.entity, args.vehicle, args.remembered, args.x and args.y and {x = args.x, y = args.y})
+  local v = known and known.entity and known.entity.valid and known.entity or rec.entity.vehicle or find_vehicle(rec, rec.entity, args.vehicle, args.x and args.y and {x = args.x, y = args.y})
   return v ~= nil and M.by_remote(rec, v, args)
 end
 
--- Fuel from the pack into an empty burner vehicle; ammo into its gun slots. Returns what was put in, for the result.
--- The fuel categories the vehicle's burner takes (read from its prototype), or nil.
-local function fuel_categories(v)
-  local ok, b = pcall(function() return v.prototype.burner_prototype end)
-  return ok and b and b.fuel_categories or nil
-end
-
--- The best fuel the engineer carries for the vehicle (the most energy in its categories), or nil.
+-- The best fuel the engineer carries for the vehicle (the most energy in its categories) and its quality, or nil.
 local function carried_fuel(e, v)
-  local cats = fuel_categories(v)
-  return cats and defense.fuel_for(e.get_main_inventory(), cats) or nil
+  local cats = defense.fuel_categories(v)
+  if cats then return defense.fuel_for(e.get_main_inventory(), cats) end
 end
 
 -- What the vehicle needs that the engineer doesn't carry and the chests it may take from hold (jobs.allowed_chests: the owner's role
@@ -162,13 +153,14 @@ local function wanted_from_chests(rec, v)
     return best
   end
   local fuel = v.get_fuel_inventory()
-  local cats = fuel_categories(v)
+  local cats = defense.fuel_categories(v)
   if fuel and fuel.is_empty() and cats and not carried_fuel(e, v) then
-    local f = best_in(function(name)
-      local item = prototypes.item[name]
-      if (item.fuel_value or 0) <= 0 then return nil end
-      return proto.burns(item, cats) and item.fuel_value or nil
-    end)
+    local names = {}
+    for _, c in ipairs(chests) do
+      for _, s in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do names[#names + 1] = s.name end
+    end
+    local pick = defense.best_fuel(names, cats)
+    local f = pick and best_in(function(name) return name == pick and 1 or nil end)
     if f then out[#out + 1] = {chest = f.chest, item = f.item, count = math.min(f.count, FUEL_FILL)} end
   end
   local inv = containers.ammo_of(v)
@@ -197,9 +189,9 @@ end
 local function fuel_up(e, v)
   local fuel = v.get_fuel_inventory()
   if fuel and fuel.is_empty() then
-    local name = carried_fuel(e, v)
-    if name and fuel.can_insert{name = name, count = 1} then
-      local n = util.move_items(e.get_main_inventory(), fuel, name, nil, FUEL_FILL)
+    local name, quality = carried_fuel(e, v)
+    if name and fuel.can_insert{name = name, quality = quality, count = 1} then
+      local n = util.move_items(e.get_main_inventory(), fuel, name, quality, FUEL_FILL)
       if n > 0 then return "fuel " .. name .. " x" .. n end
     end
   end
@@ -233,7 +225,7 @@ defense.arm_vehicle = function(rec, name)
     local busy = {}
     if not v then
       for _, x in ipairs(e.surface.find_entities_filtered{position = e.position, radius = name and SEARCH or defense_equipment.REACH,
-        force = e.force, type = KINDS}) do
+        force = e.force, type = containers.VEHICLE_TYPES}) do
         if not name or M.is_named(rec, x, name) then busy[#busy + 1] = route.taken(rec, x) end
       end
     end
@@ -276,7 +268,7 @@ local function blocked(v, p, margin)
   end
   local wide = half + (margin or 1.5)
   for _, o in ipairs(v.surface.find_entities_filtered{area = {{p.x - wide, p.y - wide}, {p.x + wide, p.y + wide}}, force = v.force}) do
-    if o ~= v and o.type ~= "character" and o.type ~= "corpse" and o.type ~= "spider-leg" and o.type ~= "car" and o.type ~= "spider-vehicle"
+    if o ~= v and o.type ~= "character" and o.type ~= "corpse" and o.type ~= "spider-leg" and not containers.is_vehicle(o.type)
       and o.type ~= "entity-ghost" and threat.collides(v.prototype, o.prototype) then return true end
   end
   return false
@@ -394,6 +386,13 @@ end
 defense.combat_drive = M.orbit
 
 
+-- The vehicle a drive takes is the one it last drove from then on (memory).
+local function driven(rec, job)
+  memory.drove(rec, job.vehicle)
+  return job
+end
+
+-- `remembered`: the id of the vehicle memory has under the name asked for (tools_combat): that very one, wherever others stand.
 jobs.kinds.drive = {
   start = function(rec, args)
     local e = rec.entity
@@ -401,12 +400,13 @@ jobs.kinds.drive = {
     -- (`enter`: just get in. Where the vehicle stands is where "driving" ends; no danger to judge there.)
     if not args.enter then refuse_danger(rec, target) end
     if remote.is_group(args) then return remote.start_group(rec, args, target) end
-    local v = e.vehicle
+    local known = args.remembered and memory.vehicle_by_id(rec, args.remembered)
+    local v = known and known.entity or e.vehicle
     if not (v and v.valid) then
-      v = find_vehicle(rec, e, args.vehicle, args.remembered, not args.enter and target or nil)
+      v = find_vehicle(rec, e, args.vehicle, not args.enter and target or nil)
       if not v then
         local busy = {}
-        for _, o in ipairs(e.surface.find_entities_filtered{force = e.force, type = KINDS}) do
+        for _, o in ipairs(e.surface.find_entities_filtered{force = e.force, type = containers.VEHICLE_TYPES}) do
           if not args.vehicle or route.is_kind(o, args.vehicle) then busy[#busy + 1] = route.taken(rec, o) end
           if #busy >= 3 then break end
         end
@@ -418,7 +418,7 @@ jobs.kinds.drive = {
     -- Called by remote: a vehicle that nobody sits in and whose prototype allows remote driving goes to the point by itself - what a
     -- player does from the map, with no remote item needed here (the spidertron's shortcut gives it free once its technology is
     -- researched). One that doesn't allow it (the base car) is driven from the seat.
-    if M.by_remote(rec, v, args) then return remote.start(rec, v, target) end
+    if M.by_remote(rec, v, args) then return driven(rec, remote.start(rec, v, target)) end
     -- A vehicle of ours farther off that could be called is brought to the engineer first (the arm's ride): `call`, then the ride.
     local called = args.ride and util.distance(e.position, v.position) > RIDE_NEAR and e.vehicle ~= v and remote.refusal(rec, v) == nil
     local fuel = v.get_fuel_inventory()
@@ -435,20 +435,20 @@ jobs.kinds.drive = {
     -- Fuel and ammo the chests hold that it needs: fetched first (walking to each, taking what it needs).
     local fetch = wanted_from_chests(rec, v)
     if #fetch > 0 and not (args.enter or called) then
-      return {target = target, vehicle = v, leave = args.leave ~= false, stage = "fetch", fetch = fetch,
-        describe = "driving the " .. route.name(v) .. " to " .. serpent.line({args.x, args.y}) .. " (fetching fuel and ammo first)"}
+      return driven(rec, {target = target, vehicle = v, leave = args.leave ~= false, stage = "fetch", fetch = fetch,
+        describe = "driving the " .. route.name(v) .. " to " .. geometry.short_text(target) .. " (fetching fuel and ammo first)"})
     end
     if args.enter then
-      return {target = {x = v.position.x, y = v.position.y}, vehicle = v, leave = false, stage = e.vehicle == v and "drive" or "approach",
-        describe = "getting into the " .. route.name(v)}
+      return driven(rec, {target = {x = v.position.x, y = v.position.y}, vehicle = v, leave = false, stage = e.vehicle == v and "drive" or "approach",
+        describe = "getting into the " .. route.name(v)})
     end
     if called then
       remote.start(rec, v, util.pos(e.position))
-      return {target = target, vehicle = v, leave = args.leave ~= false, stage = "call", call_to = util.pos(e.position),
-        describe = "calling the " .. route.name(v) .. " to me by remote, then driving it to " .. serpent.line({args.x, args.y})}
+      return driven(rec, {target = target, vehicle = v, leave = args.leave ~= false, stage = "call", call_to = util.pos(e.position),
+        describe = "calling the " .. route.name(v) .. " to me by remote, then driving it to " .. geometry.short_text(target)})
     end
-    return {target = target, vehicle = v, leave = args.leave ~= false, stage = e.vehicle == v and "drive" or "approach",
-      describe = "driving the " .. route.name(v) .. " to " .. serpent.line({args.x, args.y})}
+    return driven(rec, {target = target, vehicle = v, leave = args.leave ~= false, stage = e.vehicle == v and "drive" or "approach",
+      describe = "driving the " .. route.name(v) .. " to " .. geometry.short_text(target)})
   end,
   -- (What a remote trip left moving - a car keeps its last riding_state - stops when the job ends, however it ends.)
   release = remote.release,

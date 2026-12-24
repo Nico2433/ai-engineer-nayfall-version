@@ -1,5 +1,6 @@
 -- The build order's next step: research (what the lab researches next), next_goal, later_steps, progress (the one number the log shows) and the gear crafting between steps.
 
+local techs = require("scripts.knowledge.tech")
 local ap_core = require("scripts.auto.autopilot_core")
 local crafts = require("scripts.job.crafts")
 local handcraft = require("scripts.core.handcraft")
@@ -45,15 +46,9 @@ local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
 -- The first technology of RESEARCH (or a prerequisite of it) still to research.
 local function next_research(force)
-  local function open(tech)
-    for _, pre in pairs(tech.prerequisites) do
-      if not pre.researched then return open(pre) end
-    end
-    return tech
-  end
   for _, name in ipairs(RESEARCH) do
     local tech = force.technologies[name]
-    if tech and not tech.researched then return open(tech) end
+    if tech and not tech.researched then return techs.first(tech) end
   end
 end
 
@@ -184,7 +179,7 @@ local function progress(rec, w)
     end
   end
   local built = {}
-  for _, ore in ipairs({"iron-ore", "copper-ore", "coal", "stone"}) do
+  for _, ore in ipairs(M.sources.START_ORES) do
     local d = drills[ore] or {burner = 0, electric = 0}
     built[#built + 1] = ore .. " " .. d.burner .. " burner/" .. d.electric .. " electric"
   end

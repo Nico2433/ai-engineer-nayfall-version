@@ -1,16 +1,17 @@
 -- Text describing a goal and a goal summary.
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local plan = require("scripts.knowledge.plan")
 local rank = require("scripts.production.goals_rank")
+local ledger = require("scripts.production.goals_ledger")
 
 local P = {}
 
 local BY_HAND = "by hand (the engineer carries the inputs)"
 
 function P.init(M, shared)
-  local ledger = shared.ledger
   local per_s = shared.per_s
   local verified_text = shared.verified_text
 
@@ -50,17 +51,20 @@ function P.init(M, shared)
     return "[" .. t.status:lower() .. "] " .. what .. (t.reason and (" (" .. t.reason .. (t.detail and (": " .. t.detail) or "") .. ")") or "")
   end
 
-  function M.describe(goal, full)
-    local d = {id = goal.id, item = goal.item, status = goal.status, origin = goal.origin:lower(), reason = goal.reason,
+  -- `rec`: the engineer it is told of. A goal of a planet it isn't on says so (`on`): only what stands there goes on by itself.
+  function M.describe(goal, full, rec)
+    local e = rec and rec.entity
+    local away = e and e.valid and e.surface.name ~= goal.surface
+    local d = {id = goal.id, item = goal.item, status = goal.status, on = away and goal.surface or nil, origin = goal.origin:lower(), reason = goal.reason,
       from_outside = goal.outside and goal.outside.text,
       ask_owner = goal.status == "BLOCKED" and goal.ask_owner or nil}
     local nxt
     for _, t in ipairs(goal.tasks) do
       if t.status ~= "COMPLETE" and t.kind ~= "SUPPLY" then nxt = nxt or task_line(t) end
     end
-    d.next = goal.status == "ACTIVE" and nxt or nil
+    d.next = goal.status == "ACTIVE" and not away and nxt or nil
     -- (No job right now: what it waits for, and for how long.)
-    d.waiting = goal.status == "ACTIVE" and goal.waiting and ("waiting: " .. goal.waiting.text ..
+    d.waiting = goal.status == "ACTIVE" and away and "waits there until I'm back" or goal.status == "ACTIVE" and goal.waiting and ("waiting: " .. goal.waiting.text ..
       (game.tick - goal.waiting.since >= 600 and (" (for " .. math.floor((game.tick - goal.waiting.since) / 3600 * 10 + 0.5) / 10 .. " min)") or "")) or nil
     -- How its machines get their inputs: a line's drills, the main bus's belts, or the engineer carrying them.
     local b = goal.block
@@ -94,7 +98,7 @@ function P.init(M, shared)
     if goal.fluid then
       local r = prototypes.recipe[goal.fluid.recipe]
       local proto = prototypes.entity[goal.fluid.machine]
-      local per_craft = r and plan.makes(r, goal.item) or 1
+      local per_craft = r and rates.yield(r, goal.item, rates.bonus(goal.force, goal.fluid.recipe, proto)) or 1
       local amount
       for _, i in ipairs(r and r.ingredients or {}) do
         if i.type == "fluid" and i.name == goal.fluid.fluid then amount = i.amount end
@@ -119,6 +123,7 @@ function P.init(M, shared)
       d.measured_per_second = goal.outpost.measured and math.floor(goal.outpost.measured * 100 + 0.5) / 100 or nil
       d.operating = goal.outpost.operating
     end
+    d.operating, d.beside = goal.operating or d.operating, goal.beside
     -- The target in items a second, and for a plain goal what was measured over a minute against it (a finished goal says both,
     -- with how it is fed: `verified`). Outposts have their own measure (above); farms and the mall measure something else.
     d.target_per_second = d.per_second or per_s(goal.rate)
@@ -221,14 +226,14 @@ function P.init(M, shared)
 
   function M.summary(owner)
     local out = {}
-    for _, goal in ipairs(ledger(owner).list) do
+    for _, goal in ipairs(ledger.book(owner).list) do
       if goal.status ~= "CANCELLED" then
-        local d = M.describe(goal)
+        local d = M.describe(goal, nil, storage.engineers[owner])
         -- Observe is resent with every request: a long reason is cut short (goal status has all of it).
         local reason = goal.reason and goal.status ~= "COMPLETE" and goal.reason or nil
         if reason and #reason > 150 then reason = reason:sub(1, 150) .. "..." end
         local problem = d.problem and #d.problem > 150 and (d.problem:sub(1, 150) .. "...") or d.problem
-        out[#out + 1] = goal.id .. " " .. goal.item .. " " .. (d.per_second or per_s(goal.rate)) .. "/s: " .. goal.status:lower() ..
+        out[#out + 1] = goal.id .. " " .. goal.item .. " " .. (d.per_second or per_s(goal.rate)) .. "/s" .. (d.on and (" on " .. d.on) or "") .. ": " .. goal.status:lower() ..
           (d.next and (", next " .. d.next) or "") .. (d.waiting and (", " .. d.waiting) or "") .. (reason and (" (" .. reason .. ")") or "") ..
           (d.verified and (" (" .. d.verified .. ")") or "") ..
           (problem and (" [" .. problem .. "]") or "")

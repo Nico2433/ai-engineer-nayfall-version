@@ -5,6 +5,7 @@ local sorted = require("scripts.core.sorted")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
+local rates = require("scripts.core.rates")
 local smelter = require("scripts.core.smelter")
 local sources = require("scripts.knowledge.sources")
 local goals = require("scripts.production.goals")
@@ -165,6 +166,19 @@ local function drill_fed(e, item, fresh)
   return n
 end
 
+-- The furnace to build next for hand smelting, as the item placing it: of those held and not yet `planned` the fastest, else the
+-- simplest one that can be had. nil: none.
+local function new_furnace(e, planned)
+  local items = smelter.burner_items()
+  for i = #items, 1, -1 do
+    if e.get_item_count(items[i]) > (planned[items[i]] or 0) then return items[i] end
+  end
+  for _, name in ipairs(items) do
+    local recipe = handcraft.named(e, name)
+    if handcraft.can(e, recipe) and jobs_find.can_have(e, recipe) then return name end
+  end
+end
+
 -- Appends to `steps` the smelting of `smelts` ({{recipe, plate, count, runs}, ...}): furnaces, their fuel, the ore in batches and
 -- the plates taken out. True, or nil and why. `craft` (job/craft_gather.lua) smelts with these too.
 local function furnace_steps(rec, smelts, steps, exclude)
@@ -202,23 +216,32 @@ local function furnace_steps(rec, smelts, steps, exclude)
       furnaces[#furnaces + 1] = {at = util.pos(f.position), proto = f.prototype, stored = stored}
     end
   end
-  local name = e.get_item_count("steel-furnace") > 0 and "steel-furnace" or "stone-furnace"
-  local proto = prototypes.entity[name]
+  local planned = {}
+  local item = #furnaces < wanted and new_furnace(e, planned)
   -- New ones a few tiles off (so the engineer isn't standing there), side by side.
   for dx = 3, 15, 2 do
     for _, dy in ipairs({0, 3, -3}) do
-      local p = snapped(proto, {x = e.position.x + dx, y = e.position.y + dy}, defines.direction.north)
-      local clear = #furnaces < wanted and util.can_build(e.surface, e.force, name, p, 0)
-      for _, f in ipairs(furnaces) do
-        if math.abs(f.at.x - p.x) < 2.5 and math.abs(f.at.y - p.y) < 2.5 then clear = false end
-      end
-      if clear then
-        furnaces[#furnaces + 1] = {at = p, proto = proto, stored = 0}
-        steps[#steps + 1] = {action = "place", item = name, x = p.x, y = p.y}
+      if item and #furnaces < wanted then
+        local proto = prototypes.item[item].place_result
+        local p = snapped(proto, {x = e.position.x + dx, y = e.position.y + dy}, defines.direction.north)
+        local clear = util.can_build(e.surface, e.force, proto.name, p, 0)
+        for _, f in ipairs(furnaces) do
+          local apart = (f.proto.tile_width + proto.tile_width) / 2 + 0.5
+          if math.abs(f.at.x - p.x) < apart and math.abs(f.at.y - p.y) < apart then clear = false end
+        end
+        if clear then
+          furnaces[#furnaces + 1] = {at = p, proto = proto, stored = 0}
+          steps[#steps + 1] = {action = "place", item = item, x = p.x, y = p.y}
+          planned[item] = (planned[item] or 0) + 1
+          item = #furnaces < wanted and new_furnace(e, planned)
+        end
       end
     end
   end
-  if #furnaces == 0 then return nil, "there's no room nearby for a furnace" end
+  if #furnaces == 0 then
+    return nil, item and "there's no room nearby for a furnace"
+      or "there's no furnace to smelt in: none stands free nearby, it holds none that burns fuel and can't make one now"
+  end
   -- Just the fuel the smelting burns (a stone furnace: 288 kJ a plate, 4 MJ a coal, so 13.9 plates each),
   -- shared between the furnaces like the ore: the fuel this world gives for it (goals.burner_fuel: coal on
   -- Nauvis, peat on Lignumis), never coal where there's none.
@@ -232,8 +255,7 @@ local function furnace_steps(rec, smelts, steps, exclude)
       end
       local energy = 0
       for _, s in ipairs(smelts) do energy = energy + s.runs * s.recipe.energy / #furnaces end
-      local per_tick = f.proto.energy_usage or f.proto.get_max_energy_usage()
-      local needed = energy / f.proto.get_crafting_speed() * 60 * per_tick / (burner.effectivity or 1)
+      local needed = energy / f.proto.get_crafting_speed() * rates.burner_watts(f.proto)
       local n = math.ceil((needed - f.stored) / prototypes.item[fuel].fuel_value)
       if n > 0 then steps[#steps + 1] = {action = "insert", x = f.at.x, y = f.at.y, item = fuel, count = n} end
     end

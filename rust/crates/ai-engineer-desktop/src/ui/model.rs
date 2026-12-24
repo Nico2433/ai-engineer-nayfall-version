@@ -434,9 +434,8 @@ pub(super) fn model_page(
             }
         });
     } else if o.active_provider_id == "claude"
+        || engineer_core::config::CliKind::parse(&o.active_provider_id).is_some()
         || o.active_provider_id.starts_with("claude-")
-        || o.active_provider_id == "codex"
-        || o.active_provider_id == "opencode"
         || o.active_provider_id.starts_with("openai")
     {
         card(ui, |ui| {

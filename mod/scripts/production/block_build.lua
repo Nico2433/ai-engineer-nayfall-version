@@ -8,11 +8,12 @@
 local util = require("scripts.core.util")
 local where = require("scripts.core.where")
 local sorted = require("scripts.core.sorted")
+local block_watch = require("scripts.production.block_watch")
+local gone = require("scripts.core.gone")
 local frame = require("scripts.core.frame")
 local geometry = require("scripts.core.geometry")
 local bus_read = require("scripts.production.bus_read")
 local bus_find = require("scripts.production.bus_find")
-local bus_taps = require("scripts.production.bus_taps")
 local bus_budget = require("scripts.production.bus_budget")
 local block_plan = require("scripts.production.block_plan")
 local block_shape = require("scripts.production.block_shape")
@@ -23,22 +24,18 @@ local gui = require("scripts.ui.gui")
 local tasks = require("scripts.job.tasks")
 local rates = require("scripts.production.block_rates")
 local block_parts = require("scripts.production.block_parts")
+local block_taps = require("scripts.production.block_taps")
 local jobs = require("scripts.job.jobs")
-local build_site = require("scripts.job.build_site")
 
 local M = {}
-local TRIES, item_of, ordered, start_job = block_parts.TRIES, block_parts.item_of, block_parts.ordered, block_parts.start_job
+local item_of = block_parts.item_of
 
 local GHOSTS_AT_ONCE = 15
 local SETTLE, WINDOW = 3600, 7200 -- ticks before the tapped block is measured, and over which
 local LOOK = 600 -- ticks between two looks at what reaches it
-local BACKED_UP = 3 -- items on a lane of a branch's last tile (it holds 4) that say more arrives than is taken
-local GOOD = 0.9 -- of the planned rate, measured, that isn't called short
+local GOOD = block_watch.GOOD
 local WINDOWS = 3 -- windows measured before a slow block with every bus item arriving is told as it is
 local POWER_FAR = 40 -- tiles to the nearest pole that a run is laid from
--- A block that stands in for hand-fed machines is looked at every WATCH ticks. Under DRY of its measured rate for
--- WATCHED_FOR it gives the item back; at GOOD of it again for as long, it takes over again.
-local WATCH, WATCHED_FOR, DRY = 7200, 36000, 0.5
 
 local function store()
   storage.blocks = storage.blocks or {next = 1, list = {}}
@@ -97,6 +94,75 @@ function M.cancel(goal)
   if rec and b.goal_id and M.released then M.released(rec, b.goal_id) end
 end
 
+local function drop(id)
+  for _, g in ipairs(store().list[id].ghosts or {}) do
+    if g.valid then g.destroy{raise_destroy = true} end
+  end
+  store().list[id] = nil
+end
+
+local function drop_where(fn)
+  local list = store().list
+  for _, id in ipairs(sorted.keys(list)) do
+    if fn(list[id]) then drop(id) end
+  end
+end
+
+-- What belongs to an engineer or a surface goes with it (core/kept.lua): its blocks, their ghosts not yet built, and so their
+-- share of the bus.
+function M.forget_engineer(rec)
+  drop_where(function(b) return b.engineer == rec.id end)
+end
+
+function M.forget_surface(index, name)
+  drop_where(function(b)
+    local goal = goal_of(b)
+    return (b.bus and b.bus.surface == index) or (goal and goal.surface == name) or false
+  end)
+end
+
+-- The first thing `b` names that the game no longer has, or nil.
+local function gone_in(b)
+  if gone.is(b.goal) then return b.goal end
+  -- (What the lines carry matters only to a block still being planned.)
+  local planned = b.phase ~= "done"
+  for _, t in ipairs({b.takes or {}, planned and b.left or {}, planned and b.totals or {}}) do
+    for _, item in ipairs(sorted.keys(t)) do
+      if gone.is(item) then return item end
+    end
+  end
+  for _, l in ipairs(planned and b.bus and b.bus.lines or {}) do
+    for _, item in pairs(l.lanes) do
+      if gone.is(item) then return item end
+    end
+  end
+  return gone.named(b)
+end
+
+-- After a change of mods: a block naming something gone keeps nothing of its plan. Where its goal goes on, the block waits
+-- blocked, and resumed it is planned anew from where it was pointed; else it goes. (After goals.forget_missing.)
+function M.forget_missing()
+  local list = store().list
+  for _, id in ipairs(sorted.keys(list)) do
+    local b = list[id]
+    local name = gone_in(b)
+    if name then
+      local goal, rec = goal_of(b), storage.engineers[b.engineer]
+      local goes_on = goal and rec and goal.hung and goal.hung.block == id and goal.status ~= "CANCELLED" and not goal.gone
+      drop(id)
+      if goes_on then
+        local belt = b.asked_belt and prototypes.entity[b.asked_belt] and b.asked_belt or nil
+        list[id] = {id = id, engineer = b.engineer, goal = b.goal, goal_id = b.goal_id, mark = b.mark, rate = b.rate, force = b.force,
+          names = {pole = "small-electric-pole", chest = "wooden-chest", belt = belt}, asked_belt = belt,
+          phase = "blocked", started = game.tick, tries = 0}
+        if goal.status ~= "BLOCKED" then
+          goals.block(rec, goal, "NOT_MADE", name .. " isn't in this game any more: the mod it came from was removed or changed. Resume to plan it anew")
+        end
+      end
+    end
+  end
+end
+
 -- The place somebody pointed at for a goal's block, or nil (none named: the bus was looked for).
 function M.pointed(goal)
   local b = goal.hung and store().list[goal.hung.block]
@@ -134,12 +200,26 @@ function M.resume(goal)
   return true
 end
 
--- What our blocks not yet tapped will take off the lines.
+-- Whether `o`'s bus is `b`'s: the same force, surface and direction, a line of it running where one of b's does.
+local function same_bus(b, o)
+  local a, c = b.bus, o.bus
+  if not c or o.force ~= b.force or c.surface ~= a.surface or c.dir ~= a.dir then return false end
+  for _, l in ipairs(c.lines) do
+    local from, y = bus_read.tile_of(a, bus_read.center(c, l.from, l.y))
+    local to = bus_read.tile_of(a, bus_read.center(c, l.to, l.y))
+    for _, m in ipairs(a.lines) do
+      if m.y == y and from <= m.to and to >= m.from then return true end
+    end
+  end
+  return false
+end
+
+-- What our blocks not yet tapped will take off the lines of `self`'s bus.
 local function promised(self)
   local out = {}
   for _, id in ipairs(sorted.keys(store().list)) do
     local b = store().list[id]
-    if b ~= self and b.takes and not over(b) and b.phase ~= "cancel" and b.phase ~= "cancelled" and b.phase ~= "measure" then
+    if b ~= self and b.takes and same_bus(self, b) and not over(b) and b.phase ~= "cancel" and b.phase ~= "cancelled" and b.phase ~= "measure" then
       for item, rate in pairs(b.takes) do out[item] = (out[item] or 0) + rate end
     end
   end
@@ -151,12 +231,13 @@ local function our_taps(b)
   local out = {}
   for _, id in ipairs(sorted.keys(store().list)) do
     local o = store().list[id]
-    if o ~= b and o.site and o.site.taps and o.phase ~= "cancel" and o.phase ~= "cancelled"
-        and o.bus.surface == b.bus.surface and o.bus.dir == b.bus.dir then
+    if o ~= b and o.site and o.site.taps and o.phase ~= "cancel" and o.phase ~= "cancelled" and same_bus(b, o) then
       for _, branch in ipairs(o.site.taps.branches) do
-        local i, j = bus_read.tile_of(b.bus, bus_read.center(o.bus, branch.splitter, branch.y))
-        for _, l in ipairs(b.bus.lines) do
-          if l.y == j then out[#out + 1] = {block = o, x = i, y = j} end
+        if branch.splitter then
+          local i, j = bus_read.tile_of(b.bus, bus_read.center(o.bus, branch.splitter, branch.y))
+          for _, l in ipairs(b.bus.lines) do
+            if l.y == j then out[#out + 1] = {block = o, x = i, y = j} end
+          end
         end
       end
     end
@@ -192,7 +273,8 @@ function M.next_bus(b)
 end
 
 block_parts.init({blocked = blocked, doing = doing})
-phases.build = block_parts.build
+block_taps.init({blocked = blocked, doing = doing, goal_of = goal_of})
+phases.build, phases.taps, phases.cancel = block_parts.build, block_taps.taps, block_taps.cancel
 
 -- No place was named: the only main bus near home, or which of them it is to be.
 function phases.find(b, rec)
@@ -484,7 +566,12 @@ function phases.site(b, rec)
   end
   b.todo, b.bill, b.to_craft, b.ghosts, b.made = todo, bill, craft, {}, 0
   b.phase = "ghosts"
-  doing(b, "building it by hand")
+  -- (What nothing here gives is said now, all at once, not when the building stops for it.)
+  local lack = jobs.bill_lacks(rec, bill)
+  if lack then
+    gui.note(rec.id, b.goal .. " block: nothing here gives me " .. lack .. ". Bring it to a chest you give me; I build what I can meanwhile")
+  end
+  doing(b, "building it by hand" .. (lack and (" (nothing here gives me " .. lack .. ")") or ""))
 end
 
 function phases.ghosts(b, rec)
@@ -521,113 +608,6 @@ function phases.ghosts(b, rec)
   if b.made >= #b.todo then b.phase = "build" end
 end
 
--- One step of a tap plan, done by the engineer. True when what it asked for stands (or is gone).
-local function apply(rec, s)
-  local e = rec.entity
-  local surface = e.surface
-  if s.op == "remove" then
-    local there = surface.find_entity(s.name, s.position)
-    return there ~= nil and e.mine_entity(there, true)
-  end
-  local spec = {name = s.name, position = s.position, direction = s.dir * 4, type = s.type}
-  if s.op == "place" then return build_site.place(rec, spec, {item = item_of(s.name)}) ~= nil end
-  local old = surface.find_entity(s.old.name, s.old.position or s.position)
-  if not old then return false end
-  -- (A splitter doesn't give its two tiles to a belt by fast replace: taken out, the belt laid.)
-  if old.type == "splitter" then
-    if not e.mine_entity(old, true) then return false end
-    return build_site.place(rec, spec, {item = item_of(s.name)}) ~= nil
-  end
-  local placed = build_site.place(rec, spec, {item = item_of(s.name), fast_replace = true})
-  if placed and s.priority then placed.splitter_output_priority = s.priority end
-  return placed ~= nil
-end
-
--- All the taps, now. Nil, or why they aren't there (and the lines are as they were).
-local function tap(b, rec, plan)
-  b.undo = {}
-  local why
-  for _, s in ipairs(plan.steps) do
-    b.undo[#b.undo + 1] = bus_taps.inverse(s)
-    if not apply(rec, s) then
-      why = "the " .. s.name .. " at " .. geometry.short_text(s.position) .. " couldn't be " .. s.op .. "d"
-      table.remove(b.undo)
-      break
-    end
-  end
-  if not why then
-    local surface = rec.entity.surface
-    for _, s in ipairs(plan.steps) do
-      if s.type == "input" then
-        local under = surface.find_entity(s.name, s.position)
-        if not (under and under.underground_belt_neighbour) then why = "a dive at " .. geometry.short_text(s.position) .. " didn't join" end
-      end
-    end
-  end
-  if why then
-    for i = #b.undo, 1, -1 do apply(rec, b.undo[i]) end
-  end
-  if why then b.undo = nil end
-  return why
-end
-
-function phases.taps(b, rec)
-  if ordered(rec) then return end
-  local e = rec.entity
-  -- Planned again against the ground as it is now.
-  local site = b.site
-  local plan, why = bus_taps.plan(b.bus, {lines = site.lines, at = site.at, side = site.side == 1 and "right" or "left", depth = 1},
-    bus_read.world(e.surface, e.force, b.bus))
-  if not plan then return blocked(b, "the block stands, the taps don't go in: " .. why) end
-  if block_parts.taps_parts(b, rec, plan) then return end
-  -- (The items first: one waiting for them doesn't walk to and fro, using up its tries.)
-  local x, y, n = 0, 0, 0
-  for _, s in ipairs(b.site.taps.steps) do x, y, n = x + s.position.x, y + s.position.y, n + 1 end
-  local middle = {x = x / n, y = y / n}
-  local far = 0
-  for _, s in ipairs(b.site.taps.steps) do far = math.max(far, util.distance(e.position, s.position)) end
-  if far > e.build_distance then
-    b.tries = b.tries + 1
-    if b.tries > TRIES then return blocked(b, "the taps at " .. geometry.short_text(middle) .. " can't be reached" .. (b.job_error and (": " .. b.job_error) or "")) end
-    return start_job(b, rec, "walk", {x = middle.x, y = middle.y})
-  end
-  why = tap(b, rec, plan)
-  if why then return blocked(b, "the block stands, the taps don't go in: " .. why) end
-  b.phase, b.waiting, b.finished = goal_of(b) and "measure" or "done", nil, game.tick
-  doing(b, "measuring what it gives")
-end
-
--- The block's machines: what of its product they have made and what they have used of each bus item (b.takes); and, by item,
--- whether its branches into the block stand unfilled now. A full one means the item arrives and something else holds the
--- block; what the machines use can't say that, since a block that stops for one item stops using the others.
-local function look(b, rec)
-  local made, used, dry, full = 0, {}, {}, {}
-  for _, t in ipairs(b.todo) do
-    local r = t.recipe and prototypes.recipe[t.recipe]
-    local m = r and rec.entity.surface.find_entity(t.name, t.position)
-    if m then
-      if t.recipe == b.product_recipe then
-        for _, p in ipairs(r.products) do
-          if p.name == b.goal then made = made + m.products_finished * (p.amount or 1) end
-        end
-      end
-      for _, i in ipairs(r.ingredients) do
-        if b.takes[i.name] then
-          used[i.name] = (used[i.name] or 0) + m.products_finished / (1 + m.productivity_bonus) * i.amount
-        end
-      end
-    end
-  end
-  for _, branch in ipairs(b.site.taps.branches) do
-    local belt = rec.entity.surface.find_entities_filtered{type = {"transport-belt", "underground-belt"}, position = branch.at}[1]
-    for lane, item in ipairs({branch.lanes.left, branch.lanes.right}) do
-      if belt and belt.get_transport_line(lane).get_item_count() >= BACKED_UP then full[item] = true else dry[item] = true end
-    end
-  end
-  for item in pairs(full) do dry[item] = nil end
-  return made, used, dry
-end
-
 -- Our earlier blocks further up lines this one taps (it takes from them first) that ran full: {{block, x, y, made}}.
 local function above(b)
   local out, mine, seen = {}, {}, {}
@@ -639,7 +619,7 @@ local function above(b)
     if o.phase == "done" and not seen[o.id] and mine[tap.y] and tap.x < mine[tap.y] and goal and goal.hung and not goal.hung.short
         and rec and rec.entity and rec.entity.valid and rec.entity.surface.index == o.bus.surface then
       seen[o.id] = true
-      out[#out + 1] = {block = o.id, x = tap.x, y = tap.y, made = (look(o, rec))}
+      out[#out + 1] = {block = o.id, x = tap.x, y = tap.y, made = (block_watch.look(o, rec))}
     end
   end
   return out
@@ -652,7 +632,7 @@ local function starved_above(b, sample, secs)
     local other = store().list[o.block]
     local rec = other and storage.engineers[other.engineer]
     if rec and rec.entity and rec.entity.valid and other.phase == "done" then
-      local per_s = (look(other, rec) - o.made) / secs
+      local per_s = (block_watch.look(other, rec) - o.made) / secs
       if per_s < GOOD * other.block.rate then
         local p = bus_read.center(b.bus, o.x, o.y)
         text = text .. string.format(". The %s block tapped further up the line at (%d,%d) now makes %.2f/s of %.2f/s: this one takes from the line first",
@@ -671,13 +651,13 @@ function phases.measure(b, rec)
   if not goal then b.phase = "done" return end
   local s = b.sample
   if not s then
-    local made, used = look(b, rec)
+    local made, used = block_watch.look(b, rec)
     b.sample = {tick = game.tick, made = made, used = used, dry = {}, looks = 0, next = game.tick + LOOK, above = above(b)}
     return
   end
   local over_window = game.tick - s.tick >= WINDOW
   if not over_window and game.tick < s.next then return end
-  local made, used, dry = look(b, rec)
+  local made, used, dry = block_watch.look(b, rec)
   for item in pairs(dry) do s.dry[item] = (s.dry[item] or 0) + 1 end
   s.looks = s.looks + 1
   s.next = game.tick + LOOK
@@ -713,84 +693,8 @@ function phases.measure(b, rec)
   b.phase = "done"
   goals.finish(rec, goal, "COMPLETE", text)
   if not b.short and M.measured and M.measured(rec, goal) > 0 then
-    b.watch = {measured = per_s, next = game.tick + WATCH}
+    b.watch = {measured = per_s, next = game.tick + block_watch.EVERY}
   end
-end
-
--- Whether the block's product has nowhere to go.
-local function chest_full(b, surface)
-  for _, t in ipairs(b.todo) do
-    local chest = t.name == b.names.chest and surface.find_entity(t.name, t.position)
-    if chest then return not chest.get_inventory(defines.inventory.chest).can_insert{name = b.goal, count = 1} end
-  end
-  return false
-end
-
--- One look at a done block that stands in for hand-fed machines: what it made since the last one.
-local function watch(b)
-  local w = b.watch
-  w.next = game.tick + WATCH
-  local rec, goal = storage.engineers[b.engineer], goal_of(b)
-  if not (goal and goal.status == "COMPLETE" and rec and rec.entity and rec.entity.valid
-      and rec.entity.surface.index == b.bus.surface) then
-    w.tick, w.low, w.ok = nil, nil, nil
-    return
-  end
-  local made, _, dry = look(b, rec)
-  local last, before = w.tick, w.made
-  w.tick, w.made = game.tick, made
-  if not last then return end
-  local per_s = (made - before) * 60 / (game.tick - last)
-  local full = chest_full(b, rec.entity.surface)
-  -- (Between the two thresholds neither clock runs.)
-  w.low = not full and per_s < DRY * w.measured and (w.low or last) or nil
-  w.ok = (full or per_s >= GOOD * w.measured) and (w.ok or last) or nil
-  if not w.given and w.low and game.tick - w.low >= WATCHED_FOR then
-    w.given = true
-    M.released(rec, goal.id)
-    local short = sorted.keys(dry)
-    local why = short[1] and ("the bus no longer brings it enough " .. table.concat(short, " and ")) or "its machines stand still (power?)"
-    goal.hung.short = why
-    if w.told ~= why then
-      w.told = why
-      gui.note(rec.id, string.format("The %s block on the bus gives %.2f/s of %.2f/s: %s. I feed my own machines again.",
-        b.goal, per_s, w.measured, why))
-    end
-  elseif w.given and w.ok and game.tick - w.ok >= WATCHED_FOR then
-    w.given, goal.hung.short = nil, nil
-    M.measured(rec, goal)
-  end
-end
-
-function phases.cancel(b, rec)
-  local undo = b.undo
-  for _, g in ipairs(b.ghosts or {}) do
-    if g.valid then g.destroy{raise_destroy = true} end
-  end
-  b.ghosts = nil
-  -- (The building job, not the walk back to the taps.)
-  if rec.job and rec.job.block == b.id and rec.job.kind == "ghosts" then jobs.cancel(rec) end
-  if not undo then b.phase = "cancelled" return end
-  if ordered(rec) then return end
-  local e = rec.entity
-  local far, x, y = 0, 0, 0
-  for _, s in ipairs(undo) do
-    far = math.max(far, util.distance(e.position, s.position))
-    x, y = x + s.position.x, y + s.position.y
-  end
-  if far > e.build_distance then
-    local middle = {x = x / #undo, y = y / #undo}
-    b.tries = b.tries + 1
-    if b.tries > TRIES then b.phase, b.why = "cancelled", "the taps couldn't be reached to take them out" return end
-    return start_job(b, rec, "walk", {x = middle.x, y = middle.y})
-  end
-  local left = 0
-  for i = #undo, 1, -1 do
-    if not apply(rec, undo[i]) then left = left + 1 end
-  end
-  b.undo, b.phase = nil, "cancelled"
-  if left > 0 then b.why = left .. " of the taps' steps couldn't be taken back: look at the lines at the taps" end
-  gui.note(rec.id, b.goal .. ": the taps are out" .. (b.why and (", but " .. b.why) or ", the lines are whole again"))
 end
 
 -- A step of every block that is under way. Its engineer dead or away: it waits.
@@ -802,7 +706,7 @@ function M.tick()
     for _, id in ipairs(sorted.keys(all.list)) do
       local b = all.list[id]
       if b.phase == "done" and b.watch and game.tick >= b.watch.next then
-        local ok, err = pcall(watch, b)
+        local ok, err = pcall(block_watch.watch, b, goal_of, M.released, M.measured)
         if not ok then
           b.watch = nil
           util.unexpected("watching the " .. b.goal .. " block", err)
@@ -813,6 +717,13 @@ function M.tick()
   end
   for _, id in ipairs(sorted.keys(all.list)) do
     local b = all.list[id]
+    -- (How a job of the block's ended, read once: why it failed, or nil; or it was cut off, which isn't a try.)
+    local worker = storage.engineers[b.engineer]
+    local last = worker and worker.last_end
+    if last and last.block == b.id and b.heard ~= last.tick then
+      b.heard = last.tick
+      if last.cut then b.tries, b.tried = math.max(b.tries - 1, 0), nil else b.job_error = last.why end
+    end
     if not over(b) and b.phase ~= "cancelled" then
       local rec = storage.engineers[b.engineer]
       local goal = goal_of(b)

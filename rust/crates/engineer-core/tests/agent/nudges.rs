@@ -203,7 +203,7 @@ async fn the_humor_setting_adds_a_personality_to_the_system_prompt_for_claude_an
     let t = setup(
         vec![done()],
         AgentConfig {
-            humor: Some(3),
+            manner: engineer_core::config::Manner::new("medium", Some(3)),
             ..claude_config("sonnet")
         },
     );
@@ -218,7 +218,7 @@ async fn the_humor_setting_adds_a_personality_to_the_system_prompt_for_claude_an
     let l = setup(
         vec![done()],
         AgentConfig {
-            humor: Some(0),
+            manner: engineer_core::config::Manner::new("medium", Some(0)),
             ..local_config("qwen3:4b-instruct", 16384, false)
         },
     );
@@ -505,17 +505,10 @@ async fn a_local_model_claiming_to_be_fortifying_with_no_tool_called_is_nudged_o
 async fn take_all_is_refused_unless_the_owner_asked_for_everything() {
     // Live Qwen3.5-9B emptied a chest of armors, capsules and ammo with take all=true after being told to arm.
     // (The frozen catalog has no `all`: what is checked is whether the app's refusal is the answer.)
-    async fn refused(owner: &str) -> bool {
+    async fn refused(owner: &str, name: &str, input: Value) -> bool {
         let t = local(
             vec![
-                reply(
-                    "tool_use",
-                    vec![call(
-                        "t1",
-                        "take",
-                        json!({"x": -2.5, "y": 7.5, "all": true}),
-                    )],
-                ),
+                reply("tool_use", vec![call("t1", name, input)]),
                 reply("end_turn", vec![text("Done.")]),
             ],
             "qwen3:4b-instruct",
@@ -526,8 +519,22 @@ async fn take_all_is_refused_unless_the_owner_asked_for_everything() {
             .unwrap()
             .contains("didn't ask you to take everything")
     }
-    assert!(refused("[Your owner says] equip yourself and clear the nests").await);
-    assert!(!refused("[Your owner says] take everything from that chest").await);
+    // The same inside a chain of steps, in the queue, and in steps in the queue.
+    let steps = json!({"steps": [{"action": "walk_to", "x": 1, "y": 1}, {"action": "take", "x": 1, "y": 2, "all": true}]});
+    for (name, input) in [
+        ("take", json!({"x": -2.5, "y": 7.5, "all": true})),
+        ("steps", steps.clone()),
+        (
+            "queue",
+            json!({"action": "add", "tool": "take", "args": {"x": 1, "y": 2, "all": true}}),
+        ),
+        ("queue", json!({"tool": "steps", "args": steps})),
+    ] {
+        let equip = "[Your owner says] equip yourself and clear the nests";
+        assert!(refused(equip, name, input.clone()).await, "{name} {input}");
+        let all = "[Your owner says] take everything from that chest";
+        assert!(!refused(all, name, input.clone()).await, "{name} {input}");
+    }
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -651,4 +658,91 @@ async fn a_curly_apostrophe_counts_as_announcing_and_keep_filling_it_counts_as_a
     );
     t.run("[Your owner says] you're not doing anything").await;
     assert_eq!(t.hooks.tool_names(), vec!["insert", "insert"]);
+}
+
+/// Stop and a cleared chat leave nothing of the request behind: a later wake isn't held to it.
+#[tokio::test(flavor = "current_thread")]
+async fn after_a_stop_or_a_clear_no_nudge_is_about_the_old_request() {
+    for clear in [false, true] {
+        for asked in [
+            "[Your owner says] give me 10 iron plates",
+            "[Your owner says] defend the mine at 10,10",
+            "[Your owner says] this chest is yours",
+            "[Your owner says] make 10 bricks",
+        ] {
+            let started = || {
+                reply(
+                    "tool_use",
+                    vec![call("t1", "walk_to", json!({"x": 5, "y": 5}))],
+                )
+            };
+            let after = vec![
+                call("t2", "place", json!({"item": "gun-turret", "x": 1, "y": 1})),
+                call(
+                    "t3",
+                    "goal",
+                    json!({"action": "add", "item": "stone-brick", "rate": 10}),
+                ),
+            ];
+            let t = local(
+                vec![
+                    started(),
+                    reply("tool_use", after),
+                    reply("end_turn", vec![text("Fine.")]),
+                ],
+                "qwen3:8b",
+            );
+            t.run(asked).await;
+            if clear {
+                t.agent.reset().unwrap();
+            } else {
+                t.agent.stopped();
+            }
+            t.run("[Game events]\nresearch_finished: steel").await;
+            let now = json!(t.agent.history()).to_string();
+            for old in ["[App]", "Your owner asked"] {
+                assert!(!now.contains(old), "{asked} (clear: {clear}): {now}");
+            }
+        }
+    }
+}
+
+/// A hosted OpenAI-compatible model is a capable one: it takes plain requests, and none of a small model's rules hold it back.
+#[tokio::test(flavor = "current_thread")]
+async fn a_hosted_model_is_not_held_to_a_small_models_rules() {
+    let config = |url: &str| AgentConfig {
+        provider: Some("openai".into()),
+        local: None,
+        openai: Some(LocalModel {
+            url: Some(url.into()),
+            ..local_model("gpt-5", 200_000, false)
+        }),
+        ..local_config("", 0, false)
+    };
+    let replies = || {
+        vec![
+            reply(
+                "tool_use",
+                vec![call(
+                    "t1",
+                    "place",
+                    json!({"item": "gun-turret", "x": 1, "y": 1}),
+                )],
+            ),
+            reply("end_turn", vec![text("I'll look at the ore next.")]),
+            reply("end_turn", vec![text("Done.")]),
+            reply("end_turn", vec![text("Done.")]),
+        ]
+    };
+    for (url, small) in [
+        ("https://openrouter.ai/api/v1", false),
+        ("http://192.168.1.20:8000/v1", true),
+    ] {
+        let t = setup(replies(), config(url));
+        t.run("[Your owner says] defend the mine at 10,10").await;
+        assert_eq!(t.api.request(0)["model"], "gpt-5");
+        let all = json!(t.agent.history()).to_string();
+        assert_eq!(all.contains("fortify"), small, "{url}: {all}");
+        assert_eq!(t.api.request_count() > 2, small, "{url}: {all}");
+    }
 }

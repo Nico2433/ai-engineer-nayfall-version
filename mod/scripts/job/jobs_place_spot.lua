@@ -5,7 +5,7 @@ local M = shared.facade
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
 local containers = require("scripts.core.containers")
-local goals = require("scripts.production.goals")
+local ledger = require("scripts.production.goals_ledger")
 local jobs_find = require("scripts.job.jobs_find")
 local SMELTING = jobs_find.SMELTING
 
@@ -36,7 +36,7 @@ local function next_in_the_way(e, job, rec)
       type = {"tree", "simple-entity", "item-entity", "plant"}}) do
     -- (A grown rock plant (Obsidiax's) in the way is harvested like a tree, but never a crop of one of the engineer's own farms' towers.)
     if thing.valid and thing.type == "plant" and not job.own_tower and not FARM_PARTS[prototypes.entity[job.entity].type]
-        and rec and goals.in_farm_area(rec, thing.position) then
+        and rec and ledger.in_farm_area(rec, thing.position) then
       -- (left standing)
     elseif thing.valid and thing.type == "item-entity" then
       -- (What fits, with its state; the rest stays on the ground. By script, as the game itself hands a builder what lies where it
@@ -240,10 +240,11 @@ local function drill_output_note(drill)
     return "It feeds the " .. target.name .. " at " .. serpent.line(util.pos(target.position)) ..
       " (its output tile is " .. serpent.line(util.pos(tile_of(drill.drop_position))) .. "): connected, not yet seen mining (observe shows its outlet)"
   end
-  local furnace = prototypes.entity["stone-furnace"]
+  local simplest = smelter.burner_items()[1]
+  local furnace = simplest and prototypes.item[simplest].place_result
   local spot = furnace and feed_spot(drill, furnace)
   local tile = serpent.line(util.pos(tile_of(drill.drop_position)))
-  local catch = spot and (smeltable(drill) and "a stone-furnace placed at " or "a chest or another drill placed at ") ..
+  local catch = spot and (smeltable(drill) and ("a " .. simplest .. " placed at ") or "a chest or another drill placed at ") ..
     serpent.line(util.pos(spot)) .. " would take it"
   -- (The exact output tile, and the easy way: a chest placed near the drill snaps onto it, and place with output = "chest" puts both in.)
   return "Its output drops on the ground at " .. serpent.line(util.pos(drill.drop_position)) .. " (tile " .. tile .. ")" ..

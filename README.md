@@ -97,7 +97,7 @@ Settings → Mod settings → Map:
 | Take from the force's production: nearby furnace, assembler and agricultural tower outputs, plain chests fed by inserters or drills, and belt ends feeding those chests. Chests you give it don't need this setting | Off |
 | Keep pollution away from nests, with autopilot on | On |
 | Chart the map around engineers | On |
-| Allow cheats: also has to be on for that model in the app. Only for your requests, with no active guest orders or notes | Off |
+| Allow cheats: also has to be on for that model in the app. Only for your requests, with no active guest orders or notes. After another player has written, only when your own message asks | Off |
 
 ## Models
 

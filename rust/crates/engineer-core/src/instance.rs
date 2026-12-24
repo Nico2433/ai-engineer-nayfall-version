@@ -40,9 +40,18 @@ impl InstanceGuard {
         self.show.clone()
     }
 
-    /// The flag itself, for a task that watches it while the guard stays where it is.
-    pub fn requested_flag(&self) -> Arc<AtomicBool> {
-        self.requested.clone()
+    /// Runs `then` once another copy has asked this one to stop. Both front ends end themselves with it.
+    pub fn on_stop(&self, then: impl FnOnce() + Send + 'static) {
+        let (asked, let_go) = (self.requested.clone(), self.stop.clone());
+        std::thread::spawn(move || {
+            while !asked.load(Ordering::SeqCst) {
+                if let_go.load(Ordering::SeqCst) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            then();
+        });
     }
 }
 
@@ -92,7 +101,12 @@ pub fn claim_instance_with(port: u16, stop_token: Option<String>) -> Claim {
                     if flag.load(Ordering::SeqCst) {
                         break;
                     }
-                    if let Ok(mut c) = conn {
+                    let Ok(mut c) = conn else {
+                        // (Out of file handles, say: asked again at once it would only spin.)
+                        std::thread::sleep(Duration::from_millis(100));
+                        continue;
+                    };
+                    {
                         let _ = c.write_all(format!("{GREETING}\n").as_bytes());
                         let Some(token) = &stop_token else { continue };
                         // (A copy that only wanted the greeting says nothing and is let go after a moment.)

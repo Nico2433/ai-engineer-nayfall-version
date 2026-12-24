@@ -1,0 +1,24 @@
+# Writes of a `storage` key outside its owner that stand already (kept.rs): <times> <key> <file under mod/scripts>. It may only shrink.
+2 [] ui/gui_state
+1 apps net/bridge_test_ops
+4 chat_guest ui/gui_window
+1 chat_hover ui/gui_window
+1 chat_log ui/gui_state
+2 chat_scroll ui/gui_state
+1 drill_ore core/built
+1 engineer_order crew/engineer_body
+1 events net/bridge_chat
+1 fuel_for production/goals_graph
+2 jobs_from events/events_boot
+2 keep_busy net/bridge_chat
+1 models net/bridge_app
+1 models net/bridge_test_ops
+1 next_engineer crew/engineer_migrate
+2 pairing net/bridge_ops
+1 pairing net/bridge_test_ops
+1 path_requests combat/vehicle_route
+1 schema events/events_boot
+1 seq net/bridge_ops
+2 session net/bridge_ops
+1 sources_counts production/goals_graph
+1 sources_seen production/goals_graph

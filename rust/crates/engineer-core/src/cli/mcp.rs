@@ -232,8 +232,10 @@ impl McpServer {
         loop {
             tokio::select! {
                 accepted = self.listener.accept(), if connections.len() < self.max_connections => {
-                    if let Ok((stream, _)) = accepted {
-                        connections.push(self.connection(stream, tools));
+                    match accepted {
+                        Ok((stream, _)) => connections.push(self.connection(stream, tools)),
+                        // (Out of file handles, say: asked again at once it would only spin.)
+                        Err(_) => tokio::time::sleep(std::time::Duration::from_millis(100)).await,
                     }
                 }
                 Some(()) = connections.next(), if !connections.is_empty() => {}
@@ -379,7 +381,7 @@ async fn answer(tools: &dyn Tools, message: &Value) -> Option<Value> {
             let Some(known) = known else {
                 return fail(
                     -32602,
-                    &crate::agent::unknown_tool(&wire::display(Some(name))),
+                    &crate::tools::unknown_tool(&wire::display(Some(name))),
                 );
             };
             if !args.is_object() {
@@ -394,7 +396,7 @@ async fn answer(tools: &dyn Tools, message: &Value) -> Option<Value> {
                     ok(result)
                 }
                 Err(e) => ok(
-                    json!({"content": [{"type": "text", "text": crate::agent::no_answer(&e)}], "isError": true}),
+                    json!({"content": [{"type": "text", "text": crate::tools::no_answer(&e)}], "isError": true}),
                 ),
             }
         }

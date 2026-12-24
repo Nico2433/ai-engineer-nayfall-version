@@ -130,7 +130,46 @@ impl World<'_> {
     pub async fn lua(&self, code: &str) -> R<String> {
         Ok(self.server.lua(code).await?.trim().to_string())
     }
+
+    /// From here on every hit on a character, and its death, is recorded by the scenario's script, which the game tells
+    /// before the mod: the record is what the mod had in front of it.
+    pub async fn watch_deaths(&self) -> R<()> {
+        self.lua(WATCH_DEATHS).await?;
+        Ok(())
+    }
+
+    /// The hits recorded, the latest (30 at most) last: `died` marks the one that killed.
+    pub async fn hits(&self) -> R<Vec<Value>> {
+        let told = self
+            .lua("rcon.print(helpers.table_to_json(storage.hits))")
+            .await?;
+        let told: Value = serde_json::from_str(&told).map_err(|e| format!("{e}: {told}"))?;
+        Ok(told.as_array().cloned().unwrap_or_default())
+    }
 }
+
+/// `rods` carried, `covered` by an attractor's range, `attractor` the distance to the nearest one.
+const WATCH_DEATHS: &str = r#"storage.hits = {} local function note(ev)
+local e = ev.entity if not (e.valid and e.type == 'character') then return end
+local s, p, near, covered = e.surface, e.position, nil, false
+for _, a in pairs(s.find_entities_filtered{type = 'lightning-attractor'}) do
+  local d = math.sqrt((a.position.x - p.x) ^ 2 + (a.position.y - p.y) ^ 2) near = math.min(near or d, d)
+  covered = covered or d <= a.prototype.get_attraction_range_elongation(a.quality)
+end
+local t = storage.hits
+t[#t + 1] = {tick = game.tick, died = ev.name == defines.events.on_entity_died, type = ev.damage_type and ev.damage_type.name,
+  by = (ev.cause and ev.cause.valid and ev.cause.name) or (ev.source and ev.source.valid and ev.source.name) or nil,
+  health = math.floor(ev.final_health or 0), x = math.floor(p.x), y = math.floor(p.y), surface = s.name,
+  daytime = math.floor(s.daytime * 100) / 100, rods = e.get_item_count('lightning-rod') + e.get_item_count('lightning-collector'),
+  covered = covered, attractor = near and math.floor(near), walking = e.walking_state.walking, mining = e.mining_state.mining,
+  crafting = e.crafting_queue_size}
+if #t > 30 then table.remove(t, 1) end
+end
+for _, id in ipairs({defines.events.on_entity_damaged, defines.events.on_entity_died}) do
+  local before = script.get_event_handler(id)
+  script.on_event(id, function(ev) if before then before(ev) end note(ev) end)
+end
+rcon.print(1)"#;
 
 /// `name`'s planet's surface created and generated out to `RADIUS` chunks around its spawn, enemies there removed, the case's
 /// setup done, and the test engineer spawned on land there. Fails when the engineer isn't on that planet or not on land.

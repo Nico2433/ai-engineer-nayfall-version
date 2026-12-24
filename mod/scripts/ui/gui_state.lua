@@ -67,13 +67,14 @@ end
 
 -- Per-player switches of the chat footer: `follow` (every line scrolls the log) and `quiet` (the app's
 -- log lines are hidden). Both off by default.
+-- `key`: "chat_follow" or "chat_quiet" (core/kept.lua).
 local function flag(player, key)
-  return (storage["chat_" .. key] or {})[player.index] == true
+  return (storage[key] or {})[player.index] == true
 end
 
 local function set_flag(player, key, on)
-  storage["chat_" .. key] = storage["chat_" .. key] or {}
-  storage["chat_" .. key][player.index] = on or nil
+  storage[key] = storage[key] or {}
+  storage[key][player.index] = on or nil
 end
 
 -- New lines only get their height on the next layout, so scrolling to them waits a tick (see M.tick),

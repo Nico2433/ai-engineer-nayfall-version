@@ -1,14 +1,13 @@
--- The one-time migration of saves to engineer ids (schema 2).
+-- What older saves need: engineer ids (schema 2, once), and homes that are of another planet.
+local kept = require("scripts.core.kept")
 local util = require("scripts.core.util")
 local body = require("scripts.crew.engineer_body")
+local built = require("scripts.core.built")
 local M = {}
 
 -- Saves: `storage.schema` 2 is this layout (one record per engineer under its own id, `rec.number`, events addressed by
 -- engineer). 0.2.40 and earlier kept the record, and everything else an engineer has, under its owner's player index.
 M.SCHEMA = 2
-
--- The tables whose keys are engineer ids (goals' ledgers, task queues, milestones, pings, chat, keep-busy, the AI's turns, status).
-local BY_ENGINEER = {"goals", "tasks", "milestones", "pings", "chat_log", "keep_busy", "ai_turn", "status"}
 
 -- Plans made before they carried their surface get it: the one their engineer's body stands on, or died on.
 function M.tag_plans()
@@ -20,6 +19,39 @@ function M.tag_plans()
         if stored and stored.surface == nil then stored.surface = name end
       end
     end
+  end
+end
+
+-- A home that isn't of its planet: until 0.3.0 the first building an engineer had ever made, on whichever planet, became its home on the
+-- next one too. It is one where a building of another planet stands and none of this one's, or (that building gone since) one with none of
+-- its buildings here within HOME_REACH though it built here and elsewhere. Its first building on this planet is its home then; with none,
+-- the next decision finds one. A right home is left as it is, so this can run at every change of the mods.
+local HOME_REACH = 256
+
+local function mend_home(rec, state, name)
+  local surface, home = game.surfaces[name or ""], state and state.home
+  if not (surface and home) then return end
+  local here, there, near, elsewhere = false, false, false, false
+  for _, entity in pairs(built.everywhere(rec)) do
+    if entity.valid then
+      local away = util.distance(entity.position, home)
+      if entity.surface == surface then
+        here, near = here or away < 0.1, near or away <= HOME_REACH
+      else
+        there, elsewhere = there or away < 0.1, true
+      end
+    end
+  end
+  if here or not (there or (elsewhere and not near)) then return end
+  local first = built.first(rec, surface.index)
+  -- (Nothing built here and nothing of elsewhere at that spot: where it stood.)
+  if first or there then state.home = first and util.pos(first.position) or nil end
+end
+
+function M.mend_homes()
+  for _, rec in pairs(storage.engineers) do
+    mend_home(rec, rec.auto, rec.auto_at or (rec.entity and rec.entity.valid and rec.entity.surface.name) or rec.died_on)
+    for name, state in pairs(rec.auto_by_surface or {}) do mend_home(rec, state, name) end
   end
 end
 
@@ -41,8 +73,8 @@ function M.migrate()
     top = math.max(top, rec.id)
   end
   -- (An id is never given again: not one whose leftovers a ledger or a chat still holds.)
-  for _, name in ipairs(BY_ENGINEER) do
-    for key in pairs(storage[name] or {}) do
+  for name, spec in pairs(kept.KEYS) do
+    for key in pairs(spec[2] == "engineer" and storage[name] or {}) do
       if type(key) == "number" then top = math.max(top, key) end
     end
   end
@@ -71,6 +103,7 @@ function M.migrate()
     end
   end
   M.tag_plans()
+  M.mend_homes()
   storage.schema = M.SCHEMA
 end
 

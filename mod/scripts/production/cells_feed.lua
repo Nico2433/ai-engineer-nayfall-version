@@ -1,6 +1,7 @@
 -- Feeding a goal's machines by hand, and what the engineer holds for them.
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local labs = require("scripts.core.labs")
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local smelter = require("scripts.core.smelter")
@@ -36,11 +37,15 @@ function P.init(M, shared)
     local force = e.force
     -- (A pack is what one of the engineer's labs takes: the item's own type doesn't say.)
     local unit = force.current_research and force.current_research.research_unit_energy or 30 * 60
-    local floor = 0
+    local floor, drain = 0, 1
+    local speed = 1 + force.laboratory_speed_modifier
     for _, lab in pairs(by_type.of(rec, "lab")) do
-      if lab.valid and lab.surface == e.surface then
+      if lab.valid then
         for _, input in ipairs(lab.prototype.lab_inputs) do
-          if input == item then floor = floor + lab.prototype.get_researching_speed() * FLOOR_TICKS / unit end
+          if input == item then
+            drain = labs.drain(lab.prototype)
+            floor = floor + lab.prototype.get_researching_speed() * speed * drain * FLOOR_TICKS / unit
+          end
         end
       end
     end
@@ -51,7 +56,9 @@ function P.init(M, shared)
     for i = 1, 2 do
       local t = next_two[i]
       for _, x in ipairs(t and t.research_unit_ingredients or {}) do
-        if x.name == item then need = need + math.ceil(x.amount * t.research_unit_count * (i == 1 and 1 - force.research_progress or 1)) end
+        if x.name == item then
+          need = need + labs.packs(force, t.research_unit_count * (i == 1 and 1 - force.research_progress or 1), x.amount, drain)
+        end
       end
     end
     return stock >= math.max(need, math.ceil(floor))
@@ -194,7 +201,7 @@ function P.init(M, shared)
     local function owners_output(chest)
       if not owners then
         owners = {}
-        for _, g in ipairs(goals.list(rec.id)) do
+        for _, g in ipairs(goals.here(rec)) do
           local gb = g.block
           if g ~= goal and g.origin == "PLAYER" and g.item ~= "mall" and gb and gb.kit then
             local spots = {gb.fluid and gb.fluid.chest}
@@ -313,7 +320,7 @@ function P.init(M, shared)
   function M.holding(rec, item)
     local out = {}
     for _, entity in pairs(by_type.of(rec, "container")) do
-      if entity.valid and entity.surface == rec.entity.surface and entity.get_item_count(item) > 0 then out[#out + 1] = entity end
+      if entity.valid and entity.get_item_count(item) > 0 then out[#out + 1] = entity end
     end
     table.sort(out, function(a, b) return (a.unit_number or 0) < (b.unit_number or 0) end) -- not pairs order: it decides what is fed first
     return out

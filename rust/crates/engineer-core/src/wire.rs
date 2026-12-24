@@ -155,3 +155,27 @@ pub fn num(f: f64) -> Value {
             .unwrap_or(Value::Null)
     }
 }
+
+/// What the app says when the game answers but has no `/aie` command.
+pub const NO_MOD: &str = "the AI Engineer mod isn't loaded in this game. Install it (Settings > Factorio mod), enable \"AI Engineer (Nayfall version)\" in Factorio's Mods list, restart Factorio and load the save again";
+
+/// Whether a failure of the game's connection is that it has no mod.
+pub fn is_no_mod(why: &str) -> bool {
+    why == NO_MOD
+}
+
+/// Why a reply isn't the mod's JSON. Factorio answers an unknown command in the game's language ("Comando \"aie\" desconocido..."), always
+/// naming the command and never as JSON, which the mod's replies always are.
+pub fn bad_reply(text: &str) -> String {
+    let named = text
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|w| w == "aie");
+    if named && !text.trim_start().starts_with('{') {
+        NO_MOD.to_string()
+    } else {
+        format!(
+            "Unexpected reply from Factorio: {}",
+            slice(text, 0, Some(200))
+        )
+    }
+}

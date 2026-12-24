@@ -2,18 +2,25 @@
 //! Anthropic's format, so the requests and the conversation file keep the bytes earlier versions wrote. Lengths use
 //! UTF-16 units (`wire::len`), as those files do.
 use crate::api::{ApiError, MessagesApi, Signal};
+pub use crate::backend::Format;
+pub use crate::cli::driver::CliHandle;
 use crate::compaction::{self, Compaction};
 pub use crate::compaction::{local_history, recent_turns};
+pub use crate::config::AgentConfig;
 use crate::config::*;
+use crate::failure::FailureKind;
 use crate::handoff::HANDOFF_ENTRIES;
 pub use crate::handoff::{
     Detail, HandoffEntry, Spoken, completion, handoff_entries, handoff_entries_with, handoff_text,
 };
+use crate::inference::small_model;
 use crate::prompt::*;
 use crate::rewound::Rewound;
 use crate::room;
 use crate::tips::Tip;
 use crate::tools::{Catalog, started_job};
+pub(crate) use crate::tools::{NO_ANSWER, no_answer};
+pub use crate::tools::{ToolOutcome, ToolResult};
 use crate::wire;
 use async_trait::async_trait;
 use indexmap::IndexMap;
@@ -27,12 +34,12 @@ use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 mod words;
-pub(crate) use words::guests_words;
 use words::*;
 pub use words::{
     CUT_NUDGE, GIVE_NUDGE, HAND_OVER_NUDGE, INSERT_NUDGE, NUDGE, REQUEST_NUDGE, SILENT_NUDGE,
     YOURS_NUDGE, asks_owner, give_count_nudge, is_greeting, lets_job_finish,
 };
+pub(crate) use words::{guests_words, starts_goal};
 mod blocks;
 pub use blocks::{
     accepts, blocks_of, error_class, failure_guard, limit_tool_calls, text_tool_call, tokens,
@@ -41,14 +48,15 @@ pub use blocks::{
 pub(crate) use blocks::{is_user, message_tokens, text_of};
 mod history;
 mod request;
-pub use request::local_output_tokens;
+pub use crate::room::local_output_tokens;
 use request::*;
 mod answer;
 mod cli_turn;
 mod guards;
 use guards::*;
 pub(crate) use guards::{
-    CHEATS_NOT_THE_OWNERS, GREETING_ONLY, NOT_ASKED_TO_SAVE, is_refusal, unknown_tool,
+    CHEATS_NOT_THE_OWNERS, CHEATS_WITH_A_GUEST, GREETING_ONLY, NOT_ASKED_TO_SAVE, calls_in,
+    is_refusal,
 };
 mod run;
 pub use answer::ANSWER_NUDGE;
@@ -79,42 +87,6 @@ macro_rules! rx {
 }
 pub(crate) use rx;
 
-/// What the agent reads of the settings: `provider` is "cli" for a coding CLI (never in config.json).
-#[derive(Clone, Debug, Default)]
-pub struct AgentConfig {
-    pub provider: Option<String>,
-    pub model: String,
-    pub effort: String,
-    pub local: Option<LocalModel>,
-    pub openai: Option<LocalModel>,
-    pub humor: Option<i64>,
-    /// The profile's own cheats setting (any backend); a local or OpenAI-compatible one's block says the same.
-    pub cheats: Option<bool>,
-}
-
-/// A coding CLI that plays the engineer instead of the API (cli/driver.rs).
-#[async_trait(?Send)]
-pub trait CliHandle {
-    fn kind(&self) -> &str;
-    /// Runs one turn; Err when the CLI failed.
-    async fn run(
-        &self,
-        run: crate::cli::driver::CliRun<'_>,
-    ) -> Result<crate::cli::driver::CliOutcome, crate::cli::driver::CliError>;
-    /// Removes the CLI's private homes of a conversation (the owner cleared the chat).
-    fn forget(&self, conversation: &str);
-    /// The concrete driver (tests look at how it was configured).
-    fn as_any(&self) -> &dyn std::any::Any;
-}
-
-pub type ToolOutcome = Result<ToolResult, String>;
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum ToolResult {
-    Ok(Value),
-    Err(String),
-}
-
 #[async_trait(?Send)]
 pub trait Hooks {
     /// A reply for the owner (final), or a short progress note.
@@ -123,6 +95,8 @@ pub trait Hooks {
     async fn tool(&self, name: &str, input: &Value) -> ToolOutcome;
     /// Messages that arrived while the turn was running, labelled with who said them.
     fn take_messages(&self) -> Vec<String>;
+    /// Messages taken that couldn't be put in the conversation: still to be answered.
+    fn give_back(&self, _messages: Vec<String>) {}
     /// Estimated dollars spent on each response.
     fn cost(&self, _dollars: f64) {}
     /// How long each response took, and how many tokens it wrote.
@@ -153,17 +127,20 @@ impl std::fmt::Display for AgentError {
 
 impl std::error::Error for AgentError {}
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Format {
-    Claude,
-    Plain,
-}
-
-impl Format {
-    fn as_str(self) -> &'static str {
+impl AgentError {
+    pub fn kind(&self) -> FailureKind {
         match self {
-            Format::Claude => "claude",
-            Format::Plain => "plain",
+            AgentError::Api(e) => e.kind(),
+            AgentError::Cli(e) => e.kind,
+            AgentError::Other(_) => FailureKind::Other,
+        }
+    }
+
+    /// How long the provider asks to be left alone.
+    pub fn wait(&self) -> Option<Duration> {
+        match self {
+            AgentError::Api(ApiError::Failed(f)) => f.wait,
+            _ => None,
         }
     }
 }
@@ -198,18 +175,6 @@ const MAX_NUDGES: usize = 3;
 const FAILED_JOBS: usize = 4;
 const MAX_REFUSED_JOBS: usize = 2;
 const REASON_CHARS: isize = 400;
-/// Tools that change nothing: a failed job fails the same way after them.
-pub const LOOKUPS: [&str; 9] = [
-    "observe",
-    "find",
-    "marks",
-    "recipes",
-    "items",
-    "inventory",
-    "research",
-    "plan",
-    "remind_me",
-];
 pub const REPLY_EXCERPT: usize = 600;
 const HANDOFF_CHARS: i64 = 6000;
 const LOCAL_HANDOFF_CHARS: i64 = 4500;
@@ -247,6 +212,24 @@ struct State {
     compaction: Compaction,
     /// The turns that didn't happen because an older save of the game was loaded after them (rewound.rs).
     rewound: Rewound,
+    asked: Asked,
+    /// A guest's words the model has read or will read and no turn has got to its end since: whichever turn runs next may carry them
+    /// out, so it has the guest's rights. Kept with the conversation; a Stop doesn't take the words out of it.
+    guest_open: bool,
+    jobs: JobMemory,
+    /// Goals the model added that nothing has reported on since, by id, with when.
+    fresh_goals: HashMap<String, Instant>,
+    cli_sessions: IndexMap<String, String>,
+    world: String,
+    facts: Option<WorldFacts>,
+    /// The poll's tools with nothing to do now, applied between turns (runner).
+    unavailable_now: Vec<String>,
+}
+
+/// What the players' requests leave open across turns. A Stop or a cleared chat replaces it whole.
+#[derive(Default)]
+struct Asked {
+    /// Items are to be handed over, and no give has run yet.
     hand_over: bool,
     /// The owner said something is now the engineer's, and no memory call has saved it yet.
     yours: bool,
@@ -259,18 +242,10 @@ struct State {
     /// The owner's request for action that nothing has closed yet (true: it asks to put something somewhere), so a
     /// silent reply to a later wake is nudged too.
     open_request: Option<bool>,
-    jobs: JobMemory,
-    /// Goals the model added that nothing has reported on since, by id, with when.
-    fresh_goals: HashMap<String, Instant>,
     /// The owner's latest message asks to cancel or stop.
     owner_cancels: bool,
     /// The owner's latest message asks to take everything (what `take` with all=true is for).
     owner_takes_all: bool,
-    cli_sessions: IndexMap<String, String>,
-    world: String,
-    facts: Option<WorldFacts>,
-    /// The poll's tools with nothing to do now, applied between turns (runner).
-    unavailable_now: Vec<String>,
 }
 
 /// Failed jobs across turns: a job fails in a later turn than the one that started it, so the per-turn memory of
@@ -332,6 +307,8 @@ pub struct Agent {
     file: PathBuf,
     key: String,
     pub catalog: Catalog,
+    /// Said when the saved conversation couldn't be read: where it was kept.
+    pub lost: Option<String>,
     /// The app stopped in the middle of a turn last time (tool calls were left unanswered).
     pub interrupted: bool,
     /// Whether the engineer had a job running at the last poll (set by the runner).
@@ -341,19 +318,12 @@ pub struct Agent {
     map_cheats: Cell<bool>,
     /// The log line of the last time the conversation was shortened, until the turn loop takes it.
     shortened: RefCell<Option<String>>,
+    /// How many times more tokens this model counted than estimated, as far as its refusals tell (1: none).
+    dense: Cell<f64>,
 }
 
 mod turns;
 
-/// How the result of a tool call the game never answered begins.
-const NO_ANSWER: &str = "The game didn't respond";
-
-/// What a model is told when a tool call got no answer: the game may have run it.
-pub(crate) fn no_answer(why: &str) -> String {
-    format!(
-        "{NO_ANSWER}: {why}. It may have run: check with observe or goal status before repeating it."
-    )
-}
 pub use turns::TurnStart;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -420,16 +390,10 @@ impl Agent {
                 spoken_from: 0,
                 compaction: Compaction::default(),
                 rewound: Rewound::default(),
-                hand_over: false,
-                yours: false,
-                one_time: None,
-                automate: None,
-                defend: None,
-                open_request: None,
+                asked: Asked::default(),
+                guest_open: false,
                 jobs: JobMemory::default(),
                 fresh_goals: HashMap::new(),
-                owner_cancels: false,
-                owner_takes_all: false,
                 cli_sessions: IndexMap::new(),
                 world: String::new(),
                 facts: world.clone(),
@@ -438,19 +402,22 @@ impl Agent {
             file,
             key,
             catalog,
+            lost: None,
             interrupted: false,
             job_running: Cell::new(false),
             no_think: Cell::new(false),
             map_cheats: Cell::new(false),
             shortened: RefCell::new(None),
+            dense: Cell::new(1.0),
         };
         let notes = agent.fit_notes(world.as_ref());
         agent.st.borrow_mut().world = notes;
-        if agent.file.exists()
-            && let Some(saved) = std::fs::read_to_string(&agent.file)
-                .ok()
-                .and_then(|t| wire::parse(&t).ok())
-        {
+        let (saved, lost) = crate::fsx::read_or_set_aside(&agent.file, |t| {
+            let saved = wire::parse(t).ok()?;
+            (saved.is_array() || saved["messages"].is_array()).then_some(saved)
+        })?;
+        agent.lost = lost;
+        if let Some(saved) = saved {
             agent.load(saved, &config)?;
         }
         agent.interrupted = agent.repair()?;
@@ -495,7 +462,7 @@ impl Agent {
     /// first (last ones first); the planet's pack and the brief stay.
     fn fit_notes(&self, facts: Option<&WorldFacts>) -> String {
         let mut notes = world_notes(facts);
-        let Some(local) = self.local() else {
+        let Some(local) = self.plain_model() else {
             return notes;
         };
         let Some(facts) = facts.filter(|f| f.tips.as_ref().is_some_and(|t| !t.is_empty())) else {
@@ -567,25 +534,40 @@ impl Agent {
             .map(String::from)
     }
 
-    /// Whether the conversation ends with input that holds a guest's words: no reply came to them.
+    /// Whether the conversation holds a guest's words that no turn has finished with (`guest_open`).
     pub fn guest_unanswered(&self) -> bool {
-        let s = self.st.borrow();
-        s.messages
-            .last()
-            .filter(|m| is_user(m))
-            .and_then(|m| m["content"].as_array())
-            .is_some_and(|c| c.iter().filter_map(text_of).any(guests_words))
+        self.st.borrow().guest_open
     }
 
-    /// The turn whose input is already the history's last message (`unanswered`), not appended again.
+    /// A turn got to its end by itself: what was asked before it is dealt with.
+    pub fn answered(&self) {
+        if std::mem::take(&mut self.st.borrow_mut().guest_open) {
+            let _ = self.save();
+        }
+    }
+
+    /// Whether the conversation ends with something the model hasn't answered: an input, or the results of its calls.
+    pub fn unfinished(&self) -> bool {
+        self.st.borrow().messages.last().is_some_and(is_user)
+    }
+
+    /// The turn the conversation ends in the middle of (`unfinished`): nothing is appended again.
     pub fn begin_resume(&self) -> Result<TurnStart, String> {
-        let input = self
-            .unanswered()
-            .ok_or_else(|| "There's no unanswered input to resume.".to_string())?;
+        if !self.unfinished() {
+            return Err("There's no unanswered input to resume.".into());
+        }
+        // (Past its first calls its input has been read: nothing in it is asked for anew.)
+        let input = self.unanswered().unwrap_or_default();
+        let started = self
+            .st
+            .borrow()
+            .messages
+            .iter()
+            .rposition(compaction::starts_turn);
         Ok(TurnStart {
             shown: input.clone(),
             input,
-            turn_start: self.history_len() - 1,
+            turn_start: started.unwrap_or(0),
         })
     }
 
@@ -595,13 +577,19 @@ impl Agent {
         );
     }
 
-    /// The model sent plain requests (no Anthropic extensions), when the owner chose one instead of Claude.
-    pub fn local(&self) -> Option<LocalModel> {
+    /// The model that takes plain requests (no Anthropic extensions), its own context and no known price: any but Claude and the
+    /// coding CLIs, wherever it runs. What it can be trusted with is `small_model`.
+    pub fn plain_model(&self) -> Option<LocalModel> {
         let s = self.st.borrow();
         match ProviderKind::of(s.config.provider.as_deref()).server()? {
             Backend::Local => s.config.local.clone(),
             Backend::Openai => s.config.openai.clone(),
         }
+    }
+
+    /// A small model on the owner's own computers: it needs the rules, refusals and nudges a capable one is only held back by.
+    pub fn small_model(&self) -> bool {
+        small_model(&self.st.borrow().config)
     }
 
     pub fn provider(&self) -> Option<String> {
@@ -610,6 +598,11 @@ impl Agent {
 
     pub fn config(&self) -> AgentConfig {
         self.st.borrow().config.clone()
+    }
+
+    /// The owner's humor and effort as saved now. Only call between turns (a request's prompt stays one through a turn).
+    pub fn take_manner(&self, manner: &Manner) {
+        self.st.borrow_mut().config.manner = manner.clone();
     }
 
     /// Sets what the map allows (the runner, from every poll).
@@ -625,7 +618,7 @@ impl Agent {
     /// The active profile's own setting (off unless the owner turned cheats on for it in setup).
     pub fn cheats_setting(&self) -> bool {
         let own = self.st.borrow().config.cheats;
-        own.or_else(|| self.local().and_then(|l| l.cheats))
+        own.or_else(|| self.plain_model().and_then(|l| l.cheats))
             .unwrap_or(false)
     }
 
@@ -659,7 +652,7 @@ impl Agent {
     }
 
     fn offered_for(&self, s: &State) -> Catalog {
-        if s.config.provider.as_deref() == Some("local") {
+        if small_model(&s.config) {
             self.catalog
                 .hiding(&hidden_tools_now(s.facts.as_ref(), &s.unavailable_now))
         } else {

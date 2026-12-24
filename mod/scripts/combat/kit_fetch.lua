@@ -13,6 +13,7 @@ local M = require("scripts.combat.kit_shared")
 local kit_roles = require("scripts.combat.kit_roles")
 local proto = require("scripts.core.proto")
 local gunproto = require("scripts.core.gun_proto")
+local defense_equipment = require("scripts.combat.defense_equipment")
 local heal_names = kit_roles.heal_names
 local robot_items = kit_roles.robot_items
 local robot_limit = kit_roles.robot_limit
@@ -122,12 +123,12 @@ function M.fetch_plan(rec, more, named)
   local armor_used, armor_within = {}, {}
   local robots_have = H.robots_in(main)
   for _, name in ipairs(robot_items()) do robots_have = robots_have + stock(name) end
+  -- (The best of the chests' and the pack's together: not the first that burns.)
   local function can_burn(categories)
-    for name, n in pairs(total) do
-      local it = prototypes.item[name]
-      if n > 0 and proto.burns(it, categories) and (it.fuel_value or 0) > 0 then return name end
-    end
-    return H.fuel_for(main, categories)
+    local names = {}
+    for name, n in pairs(total) do if n > 0 then names[#names + 1] = name end end
+    for _, s in ipairs(main.get_contents()) do names[#names + 1] = s.name end
+    return defense_equipment.best_fuel(names, categories)
   end
   local function remote_ok(name) local r = H.remote_for(name) return r ~= nil and has(r) end
   if grid then
@@ -189,8 +190,7 @@ function M.fetch_plan(rec, more, named)
     -- (Fuel for a burner one with none; ammo for each gun that takes some.)
     local fuel = vehicle.get_fuel_inventory()
     if fuel and fuel.is_empty() then
-      local okb, burner = pcall(function() return vehicle.prototype.burner_prototype end)
-      local cats = okb and burner and burner.fuel_categories
+      local cats = defense_equipment.fuel_categories(vehicle)
       if cats then
         local f = can_burn(cats)
         if f and e.get_item_count(f) < 20 then need(f, 20 - e.get_item_count(f)) end

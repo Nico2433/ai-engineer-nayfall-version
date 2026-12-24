@@ -3,12 +3,15 @@
 # MINISIGN_PASSWORD), signs the update files with rust/tools/sign-release.sh and publishes the release; `portal` uploads the mod to the
 # Factorio mod portal. The signing key exists only in that environment's secrets. See docs/release.md.
 #
-# workflow_dispatch (a branch run from the Actions tab) runs check/linux/windows only: it never creates a release.
+# workflow_dispatch (a branch run from the Actions tab) runs check/linux/windows only, and a pull request into main runs check
+# only: neither creates a release.
 name: release
 
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions: {}
@@ -78,6 +81,11 @@ jobs:
           workspaces: rust
           key: check
 
+      # Factorio's Lua, built from the source lua52.sh pins by SHA-256: `check` compiles the mod with it, and fails without one here.
+      - name: Lua 5.2 compiler
+        shell: bash
+        run: rust/tools/lua52.sh
+
       # `cargo xtask check` is the repository's gate and needs no Factorio, model or credentials: version sync, mod layout rules,
       # fmt, cargo check (all targets) and the workspace tests (serial).
       - name: cargo xtask check
@@ -93,6 +101,7 @@ jobs:
 
   linux:
     needs: check
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -166,6 +175,7 @@ jobs:
 
   windows:
     needs: check
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 90
     permissions:
@@ -220,7 +230,7 @@ jobs:
           t="$(cygpath -w "$USERPROFILE")\\AppData\\Local\\Temp"
           export TEMP="$t" TMP="$t"
           echo "TEMP=$TEMP"
-          cargo test --locked -j 4 --target "$WIN_TARGET" -p engineer-core -p ai-engineer -p ai-engineer-desktop -- --test-threads=1
+          cargo test --locked --no-fail-fast -j 4 --target "$WIN_TARGET" -p engineer-core -p ai-engineer -p ai-engineer-desktop -- --test-threads=1
 
       - name: Build the Windows program file
         working-directory: rust

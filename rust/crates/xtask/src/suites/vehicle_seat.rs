@@ -2,13 +2,17 @@
 //! is named, and a car a mod swaps for another entity (the `on_entity_replaced` remote call) stays the remembered one.
 
 use super::util::{Feed, modl, tool};
+use crate::case::{Selection, select};
 use crate::harness::with_session;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
 use crate::{R, check};
 use serde_json::{Value, json};
+use std::sync::OnceLock;
 
 pub async fn run() -> R<()> {
+    let names = ["1", "2", "3", "4", "4b", "4c", "4d", "5", "6", "7"];
+    let _ = ASKED.set(select("SEAT", &names)?);
     with_session("vehicle-seat", async |s| {
         let mut o = StartOptions::port(ports::TRAVEL);
         o.fixture_mods.push(autopilot_mod());
@@ -73,8 +77,10 @@ async fn wait_for(server: &Server, what: &str, code: &str) -> R<()> {
 
 /// `SEAT=1,3` runs only those cases (each sets its own stage).
 fn pick(case: &str) -> bool {
-    std::env::var("SEAT").map_or(true, |v| v.split(',').any(|c| c == case))
+    ASKED.get().is_none_or(|a| a.take(case))
 }
+
+static ASKED: OnceLock<Selection> = OnceLock::new();
 
 async fn cases(server: &Server) -> R<()> {
     let mut feed = Feed::new(server.game("vehicle-seat"));

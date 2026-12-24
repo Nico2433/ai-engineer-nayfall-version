@@ -26,6 +26,22 @@ function P.init(M, shared)
     local e = rec.entity
     local surface = e.surface
     local at = geometry.text
+    local function grounds_stand()
+      for _, g in ipairs(F.grounds or {}) do
+        if not (find(surface, F.ground.entity, g.a, e.force, F) and find(surface, F.ground.entity, g.b, e.force, F)) then return false end
+      end
+      return true
+    end
+    -- The first underground pair whose ends aren't each other's mates, and what one of them pairs with instead.
+    local function mispaired()
+      for _, g in ipairs(F.grounds or {}) do
+        local a = find(surface, F.ground.entity, g.a, e.force, F)
+        local c = find(surface, F.ground.entity, g.b, e.force, F)
+        local u = ug_proto(F.ground.entity)
+        local ma, mc = mate_of(a, u.index), mate_of(c, u.index)
+        if ma ~= c or mc ~= a then return g, (ma ~= c) and ma or mc end
+      end
+    end
     if D.owners then
       return "OWNER_REMOVED", "the owner removed the " .. D.owners[1] .. " at " .. at(D.owners[2]) ..
         "; the line is down until it's back or the goal is cancelled", true
@@ -58,21 +74,14 @@ function P.init(M, shared)
       local src = upn and find(surface, upn.machine.entity, upn.machine.position, e.force, upn) or (F.own_pump and find(surface, F.pump.entity, F.pump.position, e.force, F)) or nil
       local cm = find(surface, F.machine.entity, F.machine.position, e.force, F)
       if not (src and cm) then return false end
-      for _, g in ipairs(F.grounds or {}) do
-        if not (find(surface, F.ground.entity, g.a, e.force, F) and find(surface, F.ground.entity, g.b, e.force, F)) then return false end
-      end
+      if not grounds_stand() then return false end
       local what = upn and upn.machine.entity or F.pump.entity
       if F.own_pump and src.get_fluid_source_fluid() ~= F.fluid then
         return "WRONG_FLUID", "the " .. F.pump.entity .. " at " .. at(F.pump.position) .. " pumps " .. tostring(src.get_fluid_source_fluid() or "nothing") .. ", not " .. F.fluid, true
       end
-      for _, g in ipairs(F.grounds or {}) do
-        local a = find(surface, F.ground.entity, g.a, e.force, F)
-        local c = find(surface, F.ground.entity, g.b, e.force, F)
-        local u = ug_proto(F.ground.entity)
-        local ma, mc = mate_of(a, u.index), mate_of(c, u.index)
-        if ma ~= c or mc ~= a then
-          return "WRONG_MATE", "the " .. F.ground.entity .. " at " .. at(g.a) .. " and the one at " .. at(g.b) .. " aren't paired with each other", true
-        end
+      local g = mispaired()
+      if g then
+        return "WRONG_MATE", "the " .. F.ground.entity .. " at " .. at(g.a) .. " and the one at " .. at(g.b) .. " aren't paired with each other", true
       end
       local state = M.port_state(F, src, cm, F.feed and F.feed.live or (F.own_pump and 1) or nil)
       if state == "shared" then
@@ -96,9 +105,7 @@ function P.init(M, shared)
     local tank = F.outlet and find(surface, F.outlet.entity, F.outlet.position, e.force, F) or nil
     -- (A part the sweep saw is gone now, or changed hands since its slice: the sweep is no verdict: false.)
     if not (pump and m and ins and chest) or (F.outlet and not tank) then return false end
-    for _, g in ipairs(F.grounds or {}) do
-      if not (find(surface, F.ground.entity, g.a, e.force, F) and find(surface, F.ground.entity, g.b, e.force, F)) then return false end
-    end
+    if not grounds_stand() then return false end
     -- A pumpjack: on its well (what it mines is the fluid), powered, and the well still giving what the line needs (a well declines as it is
     -- mined: said when its yield no longer covers the rate, the line going on at what it gives).
     local src = (F.field or F.feed) and F.fluid or pump.get_fluid_source_fluid()
@@ -110,7 +117,7 @@ function P.init(M, shared)
       if F.pump_pole and not pump.is_connected_to_electric_network() then
         return "NO_POWER", "the " .. F.pump.entity .. " at " .. at(F.pump.position) .. " has no power", true
       end
-      local rate = M.well_rate(F.pump.entity, target)
+      local rate = M.well_rate(F.pump.entity, target, e.force)
       F.field.rate = rate
       -- (Low for LOW_SAMPLES verdicts in a row: a well that declines is said so whether or not the machine has run dry yet.)
       if F.field.need and rate < F.field.need * 0.97 then F.field.low_n = (F.field.low_n or 0) + 1 else F.field.low_n = nil end
@@ -123,16 +130,10 @@ function P.init(M, shared)
     if not (r and r.name == F.recipe) then return "NO_RECIPE", "the " .. F.machine.entity .. " isn't set to " .. F.recipe, true end
     -- Each underground pair paired with its own mate (rechecked here, after the ends are placed: one standing in the lane
     -- that isn't ours, or the ends out of reach, pairs them wrong).
-    for _, g in ipairs(F.grounds or {}) do
-      local a = find(surface, F.ground.entity, g.a, e.force, F)
-      local c = find(surface, F.ground.entity, g.b, e.force, F)
-      local u = ug_proto(F.ground.entity)
-      local ma, mc = mate_of(a, u.index), mate_of(c, u.index)
-      if ma ~= c or mc ~= a then
-        local who = (ma ~= c) and ma or mc
-        return "WRONG_MATE", "the " .. F.ground.entity .. " at " .. at(g.a) .. " and the one at " .. at(g.b) .. " aren't paired with each other" ..
-          (who and who.valid and (" (one pairs with the " .. who.name .. " at " .. at(who.position) .. ")") or " (out of reach, or out of line)"), true
-      end
+    local g, who = mispaired()
+    if g then
+      return "WRONG_MATE", "the " .. F.ground.entity .. " at " .. at(g.a) .. " and the one at " .. at(g.b) .. " aren't paired with each other" ..
+        (who and who.valid and (" (one pairs with the " .. who.name .. " at " .. at(who.position) .. ")") or " (out of reach, or out of line)"), true
     end
     -- The port the pump must feed: the machine's box F.box at its planned connection, and the pump's fluid segment.
     local state = M.port_state(F, pump, m, F.feed and F.feed.live or nil)

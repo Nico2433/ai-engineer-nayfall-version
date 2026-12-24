@@ -5,7 +5,6 @@
 use super::auth::{auth_list_output, signed_in};
 use super::backends::{child_env, process_env};
 use crate::config::{CliKind, home_dir};
-use crate::setup::managed_settings;
 use regex::Regex;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -293,11 +292,7 @@ fn drain<R: std::io::Read + Send + 'static>(
 /// then on (by its absolute path); its version is asked with a clean environment, in a throwaway home.
 pub fn resolve_cli(kind: CliKind, o: &ResolveOptions) -> Result<Resolved, String> {
     let label = kind.label();
-    let path = o
-        .path
-        .clone()
-        .or_else(|| std::env::var("PATH").ok())
-        .unwrap_or_default();
+    let path = o.path.clone().unwrap_or_else(crate::paths::process_path);
     let (found, skipped) = which_report(kind.command(), &path);
     let found = found.ok_or_else(|| {
         let mut m = format!(
@@ -441,7 +436,7 @@ pub fn opencode_plan(
         .into_iter()
         .filter(|l| {
             let provider = l.split('/').next().unwrap_or("");
-            signed.iter().any(|(id, _)| id == provider) && !crate::catalog::opencode_free(l)
+            signed.iter().any(|(id, _)| id == provider) && !crate::opencode_model::opencode_free(l)
         })
         .collect();
     Some(OpenCodePlan { signed, models })
@@ -522,14 +517,7 @@ mod plan_tests {
         )
         .unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        (
-            script,
-            [(
-                "PATH".to_string(),
-                std::env::var("PATH").unwrap_or_default(),
-            )]
-            .into(),
-        )
+        (script, crate::paths::process_vars().into_iter().collect())
     }
 
     #[test]
@@ -570,6 +558,30 @@ mod plan_tests {
         let (bin, env) = fake("bad", "garbage", "");
         assert!(opencode_plan(&bin, &env, bin.parent().unwrap()).is_none());
     }
+}
+
+/// Machine-wide settings a CLI reads whatever its home is (the machine administrator's policy).
+pub fn managed_settings(kind: CliKind, exists: &dyn Fn(&str) -> bool) -> Vec<String> {
+    let program_data = std::env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".into());
+    let join = |dir: &str| format!("{program_data}\\{dir}");
+    let candidates: Vec<String> = match kind {
+        CliKind::ClaudeCode => vec![
+            "/etc/claude-code/managed-settings.json".into(),
+            "/etc/claude-code/managed-settings.d".into(),
+            "/etc/claude-code/managed-mcp.json".into(),
+            "/etc/claude-code".into(),
+            "/Library/Application Support/ClaudeCode".into(),
+            join("ClaudeCode"),
+            "C:\\Program Files\\ClaudeCode".into(),
+        ],
+        CliKind::Codex => vec!["/etc/codex".into(), join("codex")],
+        CliKind::OpenCode => vec![
+            "/etc/opencode".into(),
+            "/Library/Application Support/opencode".into(),
+            join("opencode"),
+        ],
+    };
+    candidates.into_iter().filter(|p| exists(p)).collect()
 }
 
 #[cfg(test)]

@@ -12,6 +12,7 @@ local marks = require("scripts.crew.marks")
 local M = require("scripts.combat.defense_shared")
 local arms = require("scripts.combat.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
+local defense_expect = require("scripts.combat.defense_expect")
 local route = require("scripts.combat.vehicle_route")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local gunproto = require("scripts.core.gun_proto")
@@ -20,7 +21,6 @@ local ammo_names = defense_ammo.ammo_names
 local can_craft = defense_ammo.can_craft
 local categories_of = defense_ammo.categories_of
 local craft = defense_ammo.craft
-local gun_rank = defense_ammo.gun_rank
 local items_of_type = defense_ammo.items_of_type
 local surplus_ok = defense_ammo.surplus_ok
 local why_not = defense_ammo.why_not
@@ -135,6 +135,7 @@ local function unloaded_text(e, gun)
 end
 local function weapons_text(e)
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  if not (guns and ammo) then return nil end
   local out = {}
   for i = 1, #guns do
     if guns[i].valid_for_read then
@@ -176,6 +177,20 @@ end
 -- near it); else the point `clear` was last sent to; else the enemies near it; else the nearest hostile group on the surface, or where it
 -- was last attacked. Returns the point and a few words on why that one.
 local ARM_ENEMY_TYPES = enemies.HOSTILE_TYPES
+local FAR_TICKS = 60 * 60
+-- The nearest enemies of the surface, looked for once a minute a force (the search costs milliseconds; what is near is read fresh).
+-- Kept in `storage`: every player's game must answer the same.
+local function far_enemies(e)
+  storage.arm_far = storage.arm_far or {}
+  local key = e.surface.index .. " " .. e.force.index
+  local m = storage.arm_far[key]
+  if not m or game.tick - m.tick >= FAR_TICKS then
+    local near = enemies.nearest(e.surface, e.force, e.position, 800)
+    m = {tick = game.tick, at = near and {x = near.position.x, y = near.position.y} or false}
+    storage.arm_far[key] = m
+  end
+  return m.at and {x = m.at.x, y = m.at.y}
+end
 function M.arm_target(rec, args)
   local e = rec.entity
   args = args or {}
@@ -190,9 +205,9 @@ function M.arm_target(rec, args)
     return {x = d.clear_target.x, y = d.clear_target.y}, "the nest I was sent to"
   end
   if enemies.any_near(e.surface, e.force, e.position, 150, ARM_ENEMY_TYPES) then return e.position, "the enemies near me" end
-  local near = enemies.nearest(e.surface, e.force, e.position, 800)
-  if near then return {x = near.position.x, y = near.position.y}, "the nearest enemies" end
-  if d and d.last and game.tick - d.last.tick < 20 * 3600 then return d.last.position, "where I was last attacked" end
+  local far = far_enemies(e)
+  if far then return far, "the nearest enemies" end
+  if d and d.last and game.tick - d.last.tick < defense_expect.RECALL_TICKS then return d.last.position, "where I was last attacked" end
   return e.position, "here"
 end
 -- (`args.unread`: the caller takes nothing back (the standing kit): everything is done as ever, and none of the report is worked out - with
@@ -214,35 +229,47 @@ function M.arm(rec, args)
   if M.kit then M.kit.note_priority(e, enemies) end
 
   -- Gun: the most damage a second with what it can be fed (the pack's ammo and what is loaded), whatever slot or the pack it is in.
-  local held_gun, best_value
+  local held_gun
   local current = guns[1].valid_for_read and guns[1].name or nil
   local slot_of = {}
   for i = #guns, 1, -1 do if guns[i].valid_for_read then slot_of[guns[i].name] = i end end
   -- (A gun in slot 2 or 3 keeps its place only for what the general gun can't do: the kit's area gun, its reach gun, or one with ammo
   -- loaded that the general one doesn't take. Its being a backup or spare by the same ammo is no reason.)
-  local role = M.kit and M.kit.roles(e) or {}
+  -- (The roles cost about a millisecond: worked out only when a gun in slot 2 or 3 would win the general slot.)
+  local role
   local function keeps_place(g)
     local i = slot_of[g] or 1
     if i == 1 then return false end
+    role = role or M.kit and M.kit.roles(e) or {}
     if (role.area and role.area.name == g) or (role.priority and role.priority.name == g) then return true end
     local loaded = ammo[i]
     if not (role.general and role.general.name ~= g and loaded.valid_for_read) then return false end
     return not categories_of(gunproto.attack(prototypes.item[role.general.name]))[loaded.prototype.ammo_category.name]
   end
+  local weighed = {}
   for _, g in ipairs(arms.hand_guns()) do
     if slot_of[g] or main.get_item_count(g) > 0 then
       local ap = gunproto.attack(prototypes.item[g])
-      local name, v, n = arms.pick{holder = e, cats = categories_of(ap), enemies = enemies, e = e, at = e.position}
-      local value = name and (v * (ap.damage_modifier or 1) * 60 / math.max(ap.cooldown or 1, 1)) or 0
+      local name, _, n = arms.pick{holder = e, cats = categories_of(ap), enemies = enemies, e = e, at = e.position}
+      local value = name and arms.gun_value(e.force, g, enemies, name) or 0
       -- (A gun is worth the rounds it has: a handful of bullets in a pistol don't beat a launcher with a stack of rockets: below 30 rounds
       -- its worth shrinks in proportion.)
       if name then
         local okm, mag = pcall(function() return prototypes.item[name].magazine_size end)
         value = value * math.min(((n or 0) * (okm and mag or 1)) / 30, 1)
       end
-      value = value + gun_rank(g) * 1e-6
-      if not keeps_place(g) and (not best_value or value > best_value) then held_gun, best_value = g, value end
+      weighed[#weighed + 1] = {gun = g, value = value, i = #weighed}
     end
+  end
+  -- (Equal here, as guns with nothing to fire are: the one that does more with the best ammo there is. Asked only then.)
+  local function ideal(w) w.ideal = w.ideal or arms.gun_value(e.force, w.gun) return w.ideal end
+  table.sort(weighed, function(a, b)
+    if a.value ~= b.value then return a.value > b.value end
+    if ideal(a) ~= ideal(b) then return ideal(a) > ideal(b) end
+    return a.i < b.i
+  end)
+  for _, w in ipairs(weighed) do
+    if not keeps_place(w.gun) then held_gun = w.gun break end
   end
   if held_gun and held_gun ~= current then
     local from = slot_of[held_gun]
@@ -259,13 +286,16 @@ function M.arm(rec, args)
   e.selected_gun_index = 1
   -- A better gun that can be crafted now.
   -- (A gun already in any slot counts as had: the standing kit keeps three.)
-  local have_rank = held_gun and gun_rank(held_gun) or 0
+  local function worth(g) return arms.gun_value(e.force, g, enemies) end
+  local have = held_gun and worth(held_gun) or 0
   for i = 1, #guns do
-    if guns[i].valid_for_read then have_rank = math.max(have_rank, gun_rank(guns[i].name)) end
+    if guns[i].valid_for_read then have = math.max(have, worth(guns[i].name)) end
   end
-  local better
+  local better, best_worth = nil, have
   for _, g in ipairs(arms.hand_guns()) do
-    if gun_rank(g) > have_rank and (not better or gun_rank(g) > gun_rank(better)) and can_craft(e, g) then better = g end
+    -- (Cheapest question first: unlocked, then what it is worth, then whether there is what it takes.)
+    local v = handcraft.can(e, g) and worth(g)
+    if v and v > best_worth and can_craft(e, g) then better, best_worth = g, v end
   end
   if better and make(better, 1) > 0 then crafting[#crafting + 1] = better end
   if read and not held_gun and not better then
@@ -380,28 +410,32 @@ function M.arm(rec, args)
       end
       grids[#grids + 1] = {of = worn.name, why = #why > 0 and why or nil, fitted = #fitted > 0 and fitted or nil, did_not_fit = #no_room > 0 and no_room or nil,
         left_out_by_the_plan = #left_out > 0 and left_out or nil, taken_out = #removed > 0 and removed or nil, grid = grid_report(worn.grid, robots_in(main))}
-      -- Grid equipment that can be crafted by hand and has room in the grid (shapes against the free cells, from the prototypes).
-      local by_eq, in_grid = {}, {}
-      for _, q in ipairs(worn.grid.equipment) do in_grid[q.name] = true end
+      -- Grid equipment worth crafting by hand: what the grid plan, given one, would fit and gain by (defense_equipment.offers), the
+      -- best of each kind.
+      local recipe_of, candidates = {}, {}
       -- (Only the recipes that make an equipment item, from the prototypes' index: not every recipe of the force.)
       for _, item in ipairs(equipment_items()) do
         local eq = prototypes.item[item].place_as_equipment_result
-        if defense_equipment.KINDS[eq.type] and not in_grid[eq.name] and main.get_item_count(item) == 0 and defense_equipment.has_room(worn.grid, eq) then
+        if defense_equipment.KINDS[eq.type] and main.get_item_count(item) == 0 then
           for _, name in ipairs(proto.recipes_making(item)) do
             local recipe = e.force.recipes[name]
-            if not recipe.hidden and handcraft.can(e, recipe) and (not by_eq[eq.name] or name < by_eq[eq.name]) then by_eq[eq.name] = name end
+            if not recipe.hidden and handcraft.can(e, recipe) and (not recipe_of[item] or name < recipe_of[item]) then recipe_of[item] = name end
           end
+          if recipe_of[item] then candidates[#candidates + 1] = item end
         end
       end
-      local names = sorted.keys(by_eq)
-      if #names > 0 then
-        local shown = {}
-        for i = 1, math.min(#names, 5) do
-          local r = by_eq[names[i]]
-          shown[i] = r == names[i] and r or (names[i] .. " (craft " .. r .. ")")
-        end
-        notes[#notes + 1] = "equipment that fits the armor's free grid and can be crafted by hand (" .. #names .. "): " .. table.concat(shown, ", ") ..
-          (#names > 5 and ", ..." or "") .. "; craft one to have it fitted"
+      local best = {}
+      for _, o in ipairs(defense_equipment.offers(worn.grid, main, candidates)) do
+        if not best[o.kind] or o.gain > best[o.kind].gain then best[o.kind] = o end
+      end
+      local shown = {}
+      for _, kind in ipairs(sorted.keys(best)) do
+        local o = best[kind]
+        local r = recipe_of[o.item]
+        shown[#shown + 1] = o.item .. " (" .. (r ~= o.item and ("craft " .. r .. ", ") or "") .. o.brings .. ")"
+      end
+      if #shown > 0 then
+        notes[#notes + 1] = "worth crafting for the armor's grid: " .. table.concat(shown, ", ") .. "; craft one to have it fitted"
       end
       local gen = power_of(worn.grid.equipment)
       if gen <= 0 and #nofit > 0 then

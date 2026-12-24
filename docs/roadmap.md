@@ -125,7 +125,7 @@ All for the next version (owner). From the app's log, the conversation file and 
 - (fixed in 0.2.80, `035378ef`) **A refused placement doesn't say which tiles are taken.** It names the centre of each thing in the way, so the model guesses sizes. Say what the building would take, what each obstacle takes, and the nearest free spot.
 - (fixed in 0.2.80, `dabcef02`) **No room for a goal in a crowded base.** Without a named spot, only the 25 poles nearest home are tried, all in the same crowded block, though there is open ground beside the outer poles.
 - (open, next version, found 2026-12-23) **A building taken down and put back is a stranger to its goal.** Lines, columns, outposts and farms know their parts by unit number, and what is put back is a new one (`FOREIGN_PART`). In 0.2.80 nothing on a goal's ground is taken down to get out of a corner. One owner of "this replaced that", asked by every keeper, would lift that, and [plans/improve.md](plans/improve.md) needs it too.
-- (open, next version, found 2026-12-23) **A `take` from a chest without `count` inside `steps` fails when its turn comes.** Refuse it when the steps are sent, naming the count the owner asked for if there is one: a small local model sent the same steps again and gave up (1 of 7 runs of `nauvis-hist-alias`).
+- (open, next version, found 2026-12-23) **Refusing a `take` from a chest without `count` names no count.** It is refused when it is sent, inside `steps` and `queue` too; naming the count the owner asked for, if there is one, is still open: a small local model sent the same steps again and gave up (1 of 7 runs of `nauvis-hist-alias`).
 - (open, next version, measured 2026-12-23) **Planning a goal late in a big pack.** On a copy of the owner's Obsidiax world (almost everything researched) one new goal of keep-busy's holds the game for about 2 seconds (`goals.resolve`, 0.7 s each, two or three a goal); on their current world 0.5. `bus-next` searches the recipes over some 300 ticks, 9 ms at worst: measure it again on that world. The same work lets `plan` choose as goals do ([plans/one-owner.md](plans/one-owner.md), C7).
 - (open, next version, measured 2026-12-23) **The first search of a base of up to 2,000 buildings is read in one tick.** 16 to 24 ms on Cerys (1,674 chests), Obsidiax and Crucible of the same world, about 1 ms after it. Read it over a few ticks from about 800 (`production/index.lua`, `NOW`).
 - (open, next version, found 2026-12-23) **What keep-busy says it can't do is too long.** On Lignumis with everything done the reason is 1,500 characters, one planner refusal after another. Say the nearest one, in a player's words; `goal status` keeps the rest.
@@ -253,6 +253,13 @@ All for the next version (owner). From the app's log, the conversation file and 
 - (open) **After shelling.** Check `outmatched` before `clear_job` sends `stages.hunt` outside turret cover. Once in about 50 runs it walked 50 tiles out and died to 17 small biters. Wait under cover or report survivors.
 - (open) Continue turret creep with spares when all deployed turrets are destroyed.
 - (blocked on the game API) Empty cars and tanks can't fire by remote. `shooting_state` needs a character and their guns don't fire on their own (`defense`, `CASE=remote-engine`).
+- (measured, left as it is) **One `arm` a minute can cost about 5 ms in one tick** when nothing is within 150 tiles: the search for the nearest group within 800 (2.2 ms, then remembered for a minute) on top of the arming itself (3.1 ms at the minimum on the owner's game, 226 mods).
+- (designed, not built) **`defense arm` with `upgrade=true`**: the best kit that can be had now (armor, guns, ammo, grid, robots, repair, healing, spare turrets), found by a small model from "upgrade your kit" or "equip yourself better"; plain `arm` stays cheap and says in one line that an upgrade exists.
+  - One job: take from the chests first, then craft ingredients-first in one queue, put on, stow what was replaced; it only plans (`combat/arm_upgrade.lua`), and takes and crafts through `craft_gather` and `crafts`.
+  - Takes only what the engineer may and respects what builds and goals set aside; what is unfinished stays in the pack; under attack it is set aside once and resumes.
+  - Before starting, one line says what it makes and uses and how long; it asks nothing it can decide. It ends saying what changed and what is missing, and why.
+  - Never a worse swap by the numbers `arm` uses; quality counts; equipment fitted in a grid is not lost when the armor changes. The grid comes from `plan_grid`.
+- (open) **A second roboport.** Both robot limits and charging pads add up: fit as many as the robots kept and the grid's power call for, after measuring in game what two add. Extra generators only if something draws more than there is.
 - (open) Test water-only vehicles and forward-only guns.
 - (open) Feed turrets by belt or inserter. Run trains with artillery wagons, not just fire guns already in range.
 - (open) Test clearing nests beyond Nauvis, Lignumis and Gleba.
@@ -260,6 +267,9 @@ All for the next version (owner). From the app's log, the conversation file and 
 ## Players and memory
 
 - (open) **Overlapping requests.** The mod keeps the turn's asker, but the app can pass a new guest message to the model in the owner's running turn. In a mixed batch the app prioritizes the owner's words while the mod uses the first guest's permissions. Match the request, permissions and points across both sides.
+- (planned) **Whose request is this.** The asker travels with each request, job, task and goal instead of being worked out on both sides; it closes the lines around this one for every right, not only cheats (held by the app since 0.2.81). [Plan](plans/whose-request.md).
+- (open) **Older save, waiting guest.** A save loaded while the app still holds a guest's message may not have that guest bound, so the turn can run with the owner's rights (`runner/tick.rs` `guest_waits`, `core/access.lua` `bind_speaker`).
+- (open) **Silent coding CLI turn.** One that starts a job without a word leaves its input last in the conversation: a guest's counts as unanswered, and the owner's next turn has the guest's rights once (`agent.rs` `guest_unanswered`, `agent/cli_turn.rs`).
 - (open) Offer standing orders to replace destroyed chests, as for vehicles.
 - (blocked on the owner's game) Try travel with a player aboard, modded platforms and following a player onto a ship.
 - (blocked on the owner's game) Lignumis's rocket with real players: a player launching their own after the engineer has used one, and a first arrival that sets Nauvis up.
@@ -267,6 +277,7 @@ All for the next version (owner). From the app's log, the conversation file and 
 
 ## App
 
+- A Responses API adapter for OpenAI's own API: `gpt-6.1-*` and `gpt-6-astra` take no tool calls over Chat Completions, and `gpt-5.x`/`gpt-6` only without reasoning.
 - (done for 0.2.81, owner 2026-12-23) **A person's turn never ends in silence.** After tools with no words and nothing started (job or goal), the model is asked once more with no tool to call, else the app says one line itself; the log says how each turn ended and that it was stopped. Open: the mod's `stop` event should carry who stopped and how (`{by, via}`), which the app already logs.
 - (blocked until 0.2.80 is published) Try a signed self-update from 0.2.79.
 - (open) **Turn end for `craft`.** The app's one-job guard doesn't recognize a fetch-and-craft job. A craft queued directly from inventory still needs no job.

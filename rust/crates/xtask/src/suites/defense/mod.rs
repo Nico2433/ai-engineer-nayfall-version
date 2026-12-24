@@ -4,14 +4,14 @@
 //! a car and a spidertron take the engineer 60+ tiles around a lake and it gets out when asked. `CASE=arm,fortify,biters,upkeep,
 //! artillery,vehicle,loadout,audit` runs some (the later ones need the earlier fortify).
 use super::util::{Feed, flat, modj, modl};
-use crate::case::number;
+use crate::case::{Selection, filter, number, select, skip};
 use crate::harness::{Session, with_session};
 use crate::planets;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
 use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
-use std::sync::Mutex;
+use std::sync::OnceLock;
 
 mod acid;
 mod arm;
@@ -28,16 +28,21 @@ mod clear;
 mod combatfix;
 mod fights;
 mod fortify;
+mod ground;
+mod hunt;
 mod kit;
 mod kitchests;
+mod kitnext;
 mod layout;
 mod natives;
 mod perf;
+mod powered;
 mod reach;
 mod remote;
 mod sally;
 mod siege;
 mod targets;
+mod turrets;
 mod vehammo;
 mod vehicle;
 
@@ -56,20 +61,26 @@ use clear::*;
 use combatfix::*;
 use fights::*;
 use fortify::*;
+use ground::*;
+use hunt::hunt;
 use kit::*;
 use kitchests::*;
+use kitnext::*;
 use layout::*;
 use natives::*;
 use perf::*;
+use powered::*;
 use reach::*;
 use remote::*;
 use sally::*;
 use siege::*;
 use targets::*;
+use turrets::*;
 use vehammo::*;
 use vehicle::*;
 
 pub async fn run() -> R<()> {
+    let _ = ASKED.set(select("CASE", CASES)?);
     with_session("defense", async |session: &Session| {
         if std::env::var("CASE").map_or(true, |v| !matches!(v.trim(), "perf" | "perfchart")) {
             let mut o = StartOptions::port(ports::DEFENSE_BODY);
@@ -114,10 +125,61 @@ pub async fn run() -> R<()> {
             o.space_age = true;
             session.server(o, loadout).await?;
         }
+        // (The kit's own worlds, with Space Age for its seeds and equipment.)
+        if wanted("gridoffer") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, grid_offer).await?;
+        }
+        if wanted("kitfuel") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, kit_fuel).await?;
+        }
+        if wanted("vehfuel") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, vehicle_fuel).await?;
+        }
+        if wanted("turretammo") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, turret_ammo).await?;
+        }
+        if wanted("craftsources") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, craft_sources).await?;
+        }
+        if wanted("craftslots") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, craft_slots).await?;
+        }
+        if wanted("kitrole") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, kit_role).await?;
+        }
+        if wanted("armfar") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, arm_far).await?;
+        }
+        if wanted("gunvalue") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, gun_overkill).await?;
+        }
         if wanted("threat") {
             let mut o = StartOptions::port(ports::DEFENSE_THREAT);
             o.space_age = true;
             session.server(o, damage_reading).await?;
+        }
+        if wanted("turrets") {
+            let mut o = StartOptions::port(ports::DEFENSE_THREAT);
+            o.space_age = true;
+            session.server(o, turrets).await?;
         }
         if wanted("bites") {
             session
@@ -149,6 +211,10 @@ pub async fn run() -> R<()> {
                     &cache,
                     &reference,
                 )?);
+            }
+            // (An unknown `VA` is refused unless it is one of vehammo's, asked for in the same run.)
+            if !ASKED.get().is_some_and(|a| a.names("vehammo")) {
+                filter("VA", &["scene", "volley", "gun", "cost", "probe"])?;
             }
             match std::env::var("VA").as_deref() {
                 Ok("scene") => session.server(o, scene).await?,
@@ -401,6 +467,14 @@ pub async fn run() -> R<()> {
                 .server(planets::options("fulgora", ports::DEFENSE_LOADOUT)?, storm)
                 .await?;
         }
+        if wanted("stormwork") {
+            session
+                .server(
+                    planets::options("fulgora", ports::DEFENSE_LOADOUT)?,
+                    storm_work,
+                )
+                .await?;
+        }
         if wanted("lignumis") {
             session
                 .server(
@@ -411,60 +485,40 @@ pub async fn run() -> R<()> {
         }
         Ok(())
     })
-    .await?;
-    println!("{}", end_line());
-    Ok(())
+    .await
 }
+
+/// Every case's name, in the order they run: what `CASE` takes.
+#[rustfmt::skip]
+const CASES: &[&str] = &[
+    "remote-engine", "remote", "remote-mods", "audit", "loadout", "threat", "bites", "combat", "capsules", "artyhold",
+    "vehammo", "clear", "perf", "damagescope", "slots", "perfchart", "mixed", "aim", "grenades", "spacing", "layers-gun",
+    "reload", "gridkeep", "choice", "atomic", "siege", "siegeshort", "turretsized", "layers", "target", "basedrive",
+    "outmatched", "research", "priority", "roamers", "byname", "combatfix", "c79", "c79-robots", "c79-blast", "c79-set",
+    "c79-layout", "c79-ammo", "c79-grid", "c79-vehicle", "c79-drive", "c79-ride", "c79-hoard", "c79-hunt", "c79-taken",
+    "c79-audit", "c79-guns", "c79-pickup", "c79-tune", "c79-trunk", "c79-refusal", "c79-line", "arms", "armchests",
+    "discharge", "keepwait", "fights", "gleba", "storm", "stormwork", "lignumis",
+    // (The cases of the default server's body.)
+    "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
+    "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
+    "acid", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
+    "gridoffer", "kitfuel", "vehfuel", "turretammo", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
+];
+
+static ASKED: OnceLock<Selection> = OnceLock::new();
 
 /// A case that only runs when `CASE` names it.
-fn opt_in(case: &'static str) -> bool {
-    std::env::var("CASE").is_ok_and(|v| !v.is_empty()) && wanted(case)
+fn opt_in(case: &str) -> bool {
+    ASKED.get().is_some_and(|a| a.names(case)) && wanted(case)
 }
 
-/// The cases asked for by this run, and those of them it did not run.
-static ASKED: Mutex<Vec<&str>> = Mutex::new(Vec::new());
-static SKIPPED: Mutex<Vec<(&str, &str)>> = Mutex::new(Vec::new());
-
-fn skip(case: &'static str, why: &'static str) {
-    SKIPPED.lock().unwrap().push((case, why));
-}
-
-/// The suite's last line: what ran and what did not, so a skipped case is never read as a passed one.
-fn end_line() -> String {
-    let skipped = SKIPPED.lock().unwrap();
-    let mut ran = ASKED.lock().unwrap().clone();
-    ran.retain(|c| !skipped.iter().any(|(s, _)| s == c));
-    let skipped: Vec<String> = skipped.iter().map(|(c, w)| format!("{c} ({w})")).collect();
-    let filter = match std::env::var("CASE") {
-        Ok(v) if !v.is_empty() => format!("; only CASE={v} was asked for"),
-        _ => "; opt-in (vehammo, perf, perfchart, keepwait, kitetrace) only by CASE".to_string(),
-    };
-    format!(
-        "DEFENSE TEST PASSED: {} cases run; skipped {}: {}{filter}. Run: {}",
-        ran.len(),
-        skipped.len(),
-        if skipped.is_empty() {
-            "none".to_string()
-        } else {
-            skipped.join(", ")
-        },
-        ran.join(" ")
-    )
+/// Whether this run asks for `case` (which counts as run then).
+fn wanted(case: &str) -> bool {
+    assert!(CASES.contains(&case), "defense: {case} isn't in CASES");
+    ASKED.get().is_none_or(|a| a.take(case))
 }
 
 const E: &str = "game.surfaces[1].find_entities_filtered{type=\"character\"}[1]";
-
-fn wanted(case: &'static str) -> bool {
-    let asked = match std::env::var("CASE") {
-        Ok(v) if !v.is_empty() => v.split(',').any(|c| c.trim() == case),
-        _ => true,
-    };
-    let mut list = ASKED.lock().unwrap();
-    if asked && !list.contains(&case) {
-        list.push(case);
-    }
-    asked
-}
 
 /// The owner pings a spot (this request): the chests within a few tiles of it are the engineer's to take from (jobs.allowed_chests).
 async fn ping_at(server: &Server, x: f64, y: f64) -> R<()> {
@@ -534,6 +588,18 @@ async fn body(server: &Server) -> R<()> {
     }
     if wanted("sallytime") {
         sally_time(server).await?;
+    }
+    if wanted("ground") {
+        ground(server, &mut feed).await?;
+    }
+    if wanted("ridehit") {
+        ride_hit(server, &mut feed).await?;
+    }
+    if wanted("powered") {
+        powered(server, &mut feed).await?;
+    }
+    if wanted("hunt") {
+        hunt(server).await?;
     }
     if wanted("reach") {
         reach(server, &mut feed).await?;

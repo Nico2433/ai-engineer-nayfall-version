@@ -2,15 +2,18 @@
 //! dropped group or private directory never leaves anything behind.
 #![cfg(unix)]
 mod common;
-use common::TempDir;
+use common::{TempDir, alive};
 use engineer_core::cli::proc::*;
-use engineer_core::fsx::{ensure_private_dir, pid_alive as alive, verify_private_dir};
+use engineer_core::fsx::{ensure_private_dir, verify_private_dir};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-fn wait_until(check: impl Fn() -> bool, ms: u64) -> bool {
-    let end = Instant::now() + Duration::from_millis(ms);
+/// How long a loaded machine may take over what is nearly instant: waiting ends as soon as it is true.
+const PATIENCE: Duration = Duration::from_secs(30);
+
+fn wait_until(check: impl Fn() -> bool) -> bool {
+    let end = Instant::now() + PATIENCE;
     while !check() && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -49,18 +52,15 @@ fn sleeper_pid_file(dir: &Path) -> (Vec<String>, std::path::PathBuf) {
 #[tokio::test(flavor = "current_thread")]
 async fn without_its_watchdog_the_cli_does_not_run() {
     let dir = TempDir::new("nodog");
-    let (args, pids) = sleeper_pid_file(dir.path());
-    let e = spawn_group("sh", &args, &opts(dir.path(), Some("/nonexistent/sh")))
-        .err()
-        .expect("must fail closed");
+    // The watchdog is started first: nothing is started at all, so it is what is missing even where the CLI is missing too.
+    let e = spawn_group(
+        "/nonexistent/cli",
+        &[],
+        &opts(dir.path(), Some("/nonexistent/sh")),
+    )
+    .err()
+    .expect("must fail closed");
     assert!(e.to_string().contains("watchdog"), "{e}");
-    std::thread::sleep(Duration::from_millis(300));
-    // Whatever was started was killed at once (the file may be there still empty: killed before `echo` wrote the pid).
-    let text = std::fs::read_to_string(&pids).unwrap_or_default();
-    if let Ok(pid) = text.trim().parse::<u32>() {
-        assert!(wait_until(|| !alive(pid), 3000));
-    }
-    assert_eq!(running(), 0);
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -70,8 +70,7 @@ async fn a_dropped_group_kills_its_processes_and_a_dropped_private_dir_is_remove
     let group = spawn_group("sh", &args, &opts(dir.path(), None)).unwrap();
     // The shell creates the file (redirection) before `echo` writes the pid: wait for the content, not for the file.
     assert!(wait_until(
-        || std::fs::read_to_string(&pids).is_ok_and(|t| !t.trim().is_empty()),
-        5000
+        || std::fs::read_to_string(&pids).is_ok_and(|t| !t.trim().is_empty())
     ));
     let pid: u32 = std::fs::read_to_string(&pids)
         .unwrap()
@@ -81,7 +80,7 @@ async fn a_dropped_group_kills_its_processes_and_a_dropped_private_dir_is_remove
     assert!(alive(pid));
     drop(group);
     // (Awaiting, so the runtime can reap the killed child: a zombie still answers `kill 0`.)
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + PATIENCE;
     while alive(pid) && Instant::now() < end {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
@@ -93,8 +92,8 @@ async fn a_dropped_group_kills_its_processes_and_a_dropped_private_dir_is_remove
     assert!(!path.exists());
 }
 
-/// Runs the watchdog script under `shell` for a group whose parent is already gone: it must kill the group and remove the
-/// directory.
+/// Runs the watchdog script under `shell`: it leaves the group alone while its input is held, and when that is closed kills
+/// the group and removes the directory.
 fn watchdog_under(shell: &str) {
     let dir = TempDir::new("dog");
     let victim_dir = dir.join("victim");
@@ -111,8 +110,7 @@ fn watchdog_under(shell: &str) {
             .unwrap()
     };
     assert!(wait_until(
-        || std::fs::read_to_string(&pids).is_ok_and(|t| t.trim().contains(' ')),
-        5000
+        || std::fs::read_to_string(&pids).is_ok_and(|t| t.trim().contains(' '))
     ));
     let leader = group.id();
     let helper: u32 = std::fs::read_to_string(&pids)
@@ -123,27 +121,24 @@ fn watchdog_under(shell: &str) {
         .unwrap()
         .parse()
         .unwrap();
-    // A parent that is already gone.
-    let mut parent = std::process::Command::new("sh")
-        .arg("-c")
-        .arg("exit 0")
-        .spawn()
-        .unwrap();
-    let parent_pid = parent.id();
-    parent.wait().unwrap();
-    let status = std::process::Command::new(shell)
+    let mut dog = std::process::Command::new(shell)
         .arg("-c")
         .arg(WATCHDOG)
         .arg("sh")
-        .arg(parent_pid.to_string())
-        .arg(leader.to_string())
-        .arg(victim_dir.to_string_lossy().into_owned())
-        .status()
+        .arg(&victim_dir)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
         .unwrap();
-    assert!(status.success());
+    let mut line = dog.stdin.take().unwrap();
+    std::io::Write::write_all(&mut line, format!("{leader}\n").as_bytes()).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(dog.try_wait().unwrap().is_none(), "{shell}: it didn't wait");
+    assert!(alive(leader) && alive(helper) && victim_dir.exists());
+    drop(line);
+    assert!(dog.wait().unwrap().success());
     let _ = group.wait();
     assert!(
-        wait_until(|| !alive(helper), 5000),
+        wait_until(|| !alive(helper)),
         "{shell}: the helper outlived the watchdog"
     );
     assert!(!victim_dir.exists(), "{shell}: the directory stayed");
@@ -271,7 +266,7 @@ fn probe_scenarios_child() {
         .trim()
         .parse()
         .unwrap();
-    let still_running = alive(pid) && !is_zombie(pid);
+    let still_running = alive(pid);
     std::fs::write(
         dir.join("result"),
         format!("timed_out={timed_out}\nanswered={answered}\nheld_running={still_running}\n"),
@@ -329,7 +324,7 @@ fn a_probe_that_times_out_ends_its_whole_group_and_a_pipe_held_open_cant_hold_it
         .collect();
     assert_eq!(ids.len(), 2);
     assert!(
-        wait_until(|| ids.iter().all(|p| !alive(*p) || is_zombie(*p)), 30000),
+        wait_until(|| ids.iter().all(|p| !alive(*p))),
         "a process outlived the probe"
     );
     assert!(
@@ -340,13 +335,4 @@ fn a_probe_that_times_out_ends_its_whole_group_and_a_pipe_held_open_cant_hold_it
         result.contains("held_running=true"),
         "the call waited for the held pipe's process: {result}"
     );
-}
-
-/// A killed child nobody has waited for yet still answers `kill 0`; this tells it from a live one.
-fn is_zombie(pid: u32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
-        s.rsplit(')')
-            .next()
-            .is_some_and(|r| r.trim_start().starts_with('Z'))
-    })
 }

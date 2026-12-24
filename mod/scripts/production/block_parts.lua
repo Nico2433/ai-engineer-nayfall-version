@@ -37,15 +37,11 @@ function P.ordered(rec)
 end
 
 function P.start_job(b, rec, kind, args)
-  local ok, err = pcall(jobs.start, rec, kind, args)
+  local ok, err = pcall(jobs.start, rec, kind, args, {block = b.id})
   if not ok then util.unexpected("job " .. kind, err) end
-  if ok then
-    rec.job.block = b.id
-  elseif type(err) == "table" and err.expected then
-    b.job_error = err.message
-  else
-    error(err, 0)
-  end
+  if ok then return end
+  if type(err) ~= "table" or not err.expected then error(err, 0) end
+  b.job_error = err.message
 end
 
 local ordered, start_job = P.ordered, P.start_job

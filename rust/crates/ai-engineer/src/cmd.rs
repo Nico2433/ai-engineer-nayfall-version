@@ -4,7 +4,7 @@ use crate::commands::load_plain;
 use engineer_core::catalog::{Picked, Profiles, listing, pick};
 use engineer_core::config::*;
 use engineer_core::credentials::Slot;
-use engineer_core::rcon::{Rcon, RconOptions};
+use engineer_core::rcon::Rcon;
 use serde_json::json;
 use std::collections::HashMap;
 
@@ -46,22 +46,19 @@ fn usage() -> String {
 }
 
 fn slot_of(name: &str) -> Option<Slot> {
-    match name.to_lowercase().as_str() {
-        "claude" | "anthropic" => Some(Slot::Anthropic),
-        "openai" => Some(Slot::Openai),
-        "local" => Some(Slot::Local),
-        "rcon" => Some(Slot::Rcon),
-        _ => None,
+    let name = name.to_lowercase();
+    if name == "rcon" {
+        return Some(Slot::Rcon);
     }
+    // (A key is named as its entry in the lists, or by the settings' word for its provider.)
+    let row = API_PROVIDERS
+        .iter()
+        .find(|p| p.name == name || p.id == name);
+    row.map(|p| p.slot)
 }
 
 fn slot_name(s: Slot) -> &'static str {
-    match s {
-        Slot::Anthropic => "claude",
-        Slot::Openai => "openai",
-        Slot::Local => "local",
-        Slot::Rcon => "rcon",
-    }
+    ApiProvider::by_slot(s).map_or("rcon", |p| p.name)
 }
 
 /// Settings read without touching any credential.
@@ -128,8 +125,8 @@ fn status(opts: &ConfigOptions, json_out: bool, port: u16) -> Out {
             "provider": config.provider,
             "model": config.model,
             "activeProfile": active,
-            "effort": config.effort,
-            "humor": config.humor.unwrap_or(DEFAULT_HUMOR),
+            "effort": config.manner.effort,
+            "humor": config.manner.level(),
             "rcon": rcon,
             "keys": k,
         })
@@ -156,9 +153,7 @@ async fn detected(
     config: &Config,
     opts: &ConfigOptions,
 ) -> std::rc::Rc<dyn engineer_core::detect::DetectionSource> {
-    let deps = crate::opencode::real_deps(opts.clone());
-    let catalog =
-        engineer_core::detect::ModelCatalog::with_clock(config.clone(), std::rc::Rc::new(deps));
+    let catalog = crate::opencode::detection(config.clone(), opts);
     catalog.refresh().await;
     std::rc::Rc::new(catalog)
 }
@@ -265,11 +260,10 @@ async fn rcon_check(opts: &ConfigOptions) -> Out {
     let Some(r) = &config.rcon else {
         return fail("No RCON settings. Run --setup.");
     };
-    let mut rcon = Rcon::new(RconOptions::new(
-        &r.host,
-        r.port as u16,
-        r.password.expose(),
-    ));
+    let mut rcon = match r.options() {
+        Ok(options) => Rcon::new(options),
+        Err(e) => return fail(e),
+    };
     match rcon.connect().await {
         Ok(()) => ok(format!("RCON connected to {}:{}", r.host, r.port)),
         Err(e) => fail(format!("RCON: {e}")),
@@ -498,6 +492,41 @@ pub(crate) mod tests {
         let fx = Fx::new("keybad", Some(CLAUDE));
         assert_eq!(fx.run(&["key", "set", "claude"], None).code, 1);
         assert_eq!(fx.run(&["key", "set", "nope"], Some("TEST-x")).code, 1);
+    }
+
+    #[test]
+    fn each_keys_name_on_the_command_line_is_what_it_was() {
+        // (A key is saved for the address it is for, so each server has one.)
+        let mut config: serde_json::Value = serde_json::from_str(CLAUDE).unwrap();
+        config["openai"] = serde_json::json!({"url": "https://api.openai.com/v1", "model": "m"});
+        config["local"] = serde_json::json!({"url": "http://127.0.0.1:8080", "model": "m"});
+        let fx = Fx::new("keynames", Some(&config.to_string()));
+        for (given, told) in [
+            ("claude", "claude"),
+            ("Anthropic", "claude"),
+            ("openai", "openai"),
+            ("local", "local"),
+        ] {
+            let out = fx.run(&["key", "set", given], Some("sk-ant-TEST-0000000000000000"));
+            assert_eq!(out.code, 0, "{}", out.text);
+            let status = fx.run(&["key", "status"], None).text;
+            assert!(status.contains(&format!("{told}: saved")), "{status}");
+        }
+        // (The settings' own ids for the list aren't key names.)
+        assert_eq!(fx.run(&["key", "set", "nope"], Some("x")).code, 1);
+    }
+
+    #[test]
+    fn every_provider_has_its_key_name_in_the_usage_and_the_command_takes_it() {
+        let named = USAGE_HEAD
+            .split("Providers for keys: ")
+            .nth(1)
+            .expect("the line");
+        for row in &API_PROVIDERS {
+            assert!(named.contains(row.name), "{}: {named}", row.name);
+            assert_eq!(slot_of(row.name), Some(row.slot));
+            assert_eq!(slot_name(row.slot), row.name);
+        }
     }
 
     #[test]

@@ -461,3 +461,54 @@ fn what_enter_keeps_enter_never_carries_a_key_or_a_variable_to_a_new_address() {
     );
     expect_secret_free(&fx.on_disk(), &["SENTINEL-env"]);
 }
+
+#[test]
+fn a_mistake_in_config_json_is_said_with_its_place_and_is_never_no_settings() {
+    let fx = Fx::filled();
+    let path = fx.config_file().display().to_string();
+    let why = |text: &str| {
+        std::fs::write(fx.config_file(), text).unwrap();
+        let why = load(&fx).unwrap_err().to_string();
+        assert!(why.contains(&path), "{why}");
+        why
+    };
+    assert!(why("{\n  \"provider\": \"local\",\n}").contains("line 3"));
+    why("");
+    why("[1]");
+    let mut c = migrated();
+    c["provider"] = json!("gemini");
+    let newer = why(&c.to_string());
+    assert!(newer.contains("gemini"), "{newer}");
+    #[cfg(unix)]
+    {
+        // (A folder in its place: there, and it can't be read.)
+        std::fs::remove_file(fx.config_file()).unwrap();
+        std::fs::create_dir(fx.config_file()).unwrap();
+        assert!(load(&fx).unwrap_err().to_string().contains(&path));
+        std::fs::remove_dir(fx.config_file()).unwrap();
+        assert!(load(&fx).unwrap().is_none(), "a missing one is");
+    }
+}
+
+#[test]
+fn a_provider_this_version_does_not_know_is_never_saved_over() {
+    let fx = Fx::filled();
+    let mut c = migrated();
+    c["provider"] = json!("gemini");
+    let text = c.to_string();
+    std::fs::write(fx.config_file(), &text).unwrap();
+    let mut mine = Config {
+        provider: Some("anthropic".into()),
+        ..Default::default()
+    };
+    let save = SaveOptions {
+        config: fx.opts(),
+        ..Default::default()
+    };
+    let why = save_config(&mut mine, &save).unwrap_err().to_string();
+    let written = "a newer version of the app may have written it";
+    for said in ["gemini", &fx.config_file().display().to_string(), written] {
+        assert!(why.contains(said), "{said}: {why}");
+    }
+    assert_eq!(std::fs::read_to_string(fx.config_file()).unwrap(), text);
+}

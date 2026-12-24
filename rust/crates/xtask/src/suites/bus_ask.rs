@@ -161,10 +161,6 @@ async fn ask(server: &Server) -> R<()> {
             ticks.iter().filter(|x| **x > 10.0).count()
         );
     }
-    println!(
-        "unexpected errors in the log: {}",
-        server.log().matches("raised an unexpected error").count()
-    );
     Ok(())
 }
 
@@ -173,7 +169,7 @@ pub async fn run() -> R<()> {
         std::env::var_os("OWNER_SAVE").map(PathBuf::from),
         std::env::var_os("OWNER_MODS").map(PathBuf::from),
     ) else {
-        println!("OWNER_SAVE and OWNER_MODS aren't set: skipped.");
+        crate::case::skip("bus-ask", "OWNER_SAVE and OWNER_MODS aren't set");
         return Ok(());
     };
     with_session(T, async |s: &Session| {

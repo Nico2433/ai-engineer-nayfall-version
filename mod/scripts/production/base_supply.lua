@@ -23,7 +23,7 @@
 -- "scanning" and asks for the scan; nothing here waits on production.
 local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
-local sorted = require("scripts.core.sorted")
+local ledger = require("scripts.production.goals_ledger")
 
 local M = {}
 
@@ -185,7 +185,6 @@ end
 local function item_key(name, quality)
   return (quality == nil or quality == "normal") and name or (name .. "/" .. quality)
 end
-M.item_key = item_key
 
 -- What an entry holds now, as {item key = count}: its snapshot, taken when it's scanned and updated when it's
 -- read again (find's chosen candidates, withdrawals). Decisions read snapshots; what's chosen is read live.
@@ -259,7 +258,9 @@ local function bounds(a)
 end
 
 -- Every owner's goals on this surface (not cancelled): their areas, farms' harvest chests and belt lines'
--- fuel chests (as goals.fuel_chest reads them), as plain bounds and points. Worked out once a tick per
+-- fuel chests (as goals.fuel_chest reads them), as plain bounds and points; of a block hung from a bus, its
+-- ground but not its output chest (`chests`: goals don't share that one as they do a column's). An outpost's
+-- chest is a source like any other, so its ground isn't here, on purpose. Worked out once a tick per
 -- surface (storage.base_supply.res); `fresh`: read now (the final check before anything is taken), and the
 -- memo with it.
 function M.reservations(surface, fresh)
@@ -267,29 +268,27 @@ function M.reservations(surface, fresh)
   local memo = d and d.res
   if not fresh and memo and memo.tick == game.tick and memo.surface == surface.index then return memo.value end
   local areas, spots = {}, {}
-  local owners = sorted.keys(storage.goals or {})
   local name = surface.name
-  local function area(a)
+  local function area(a, chests)
     if not a then return end
     local l, t, r, b = bounds(a)
-    if l then areas[#areas + 1] = {l, t, r, b} end
+    if l then areas[#areas + 1] = {l, t, r, b, chests = chests} end
   end
   local function spot(p)
     if p then spots[#spots + 1] = {p.x or p[1], p.y or p[2]} end
   end
-  for _, owner in ipairs(owners) do
-    for _, goal in ipairs(storage.goals[owner].list or {}) do
-      if goal.status ~= "CANCELLED" and (not goal.surface or goal.surface == name) then
-        local block, farm = goal.block, goal.farm
-        if block then
-          area(block.area)
-          spot(block.belt and block.belt.fuel_chest)
-        end
-        if farm then
-          area(farm.area)
-          spot(farm.site and farm.site.chest)
-        end
+  for goal in ledger.each() do
+    if not goal.surface or goal.surface == name then
+      local block, farm = goal.block, goal.farm
+      if block then
+        area(block.area)
+        spot(block.belt and block.belt.fuel_chest)
       end
+      if farm then
+        area(farm.area)
+        spot(farm.site and farm.site.chest)
+      end
+      for _, box in ipairs(goal.hung and goal.hung.boxes or {}) do area(box, true) end
     end
   end
   -- (A number that changes with them: views made under other reservations are made again.)
@@ -297,7 +296,7 @@ function M.reservations(surface, fresh)
   local stamp = 0
   if d then
     local parts = {}
-    for _, a in ipairs(areas) do parts[#parts + 1] = "a" .. a[1] .. "," .. a[2] .. "," .. a[3] .. "," .. a[4] end
+    for _, a in ipairs(areas) do parts[#parts + 1] = (a.chests and "c" or "a") .. a[1] .. "," .. a[2] .. "," .. a[3] .. "," .. a[4] end
     for _, sp in ipairs(spots) do parts[#parts + 1] = "s" .. sp[1] .. "," .. sp[2] end
     local sig = table.concat(parts, ";")
     d.res_sigs = d.res_sigs or {}
@@ -314,9 +313,9 @@ function M.reservations(surface, fresh)
   return value
 end
 
-local function reserved_xy(x, y, res)
+local function reserved_xy(x, y, res, chest)
   for _, a in ipairs(res.areas) do
-    if x >= a[1] and x <= a[3] and y >= a[2] and y <= a[4] then return true end
+    if not (chest and a.chests) and x >= a[1] and x <= a[3] and y >= a[2] and y <= a[4] then return true end
   end
   for _, sp in ipairs(res.spots) do
     if math.abs(sp[1] - x) < 0.6 and math.abs(sp[2] - y) < 0.6 then return true end
@@ -328,13 +327,13 @@ end
 function M.reserved(entity, res, p)
   if res.none then return false end
   p = p or entity.position
-  return reserved_xy(p.x, p.y, res)
+  return reserved_xy(p.x, p.y, res, containers.is_chest(entity.type))
 end
 
 -- An entry is off limits when it or (a belt tile) the chest it unloads into is reserved.
 local function entry_reserved(entry, res, in_cell)
   if res.none then return false end
-  if in_cell and reserved_xy(entry.x, entry.y, res) then return true end
+  if in_cell and reserved_xy(entry.x, entry.y, res, entry.kind == "chest") then return true end
   return entry.cx ~= nil and reserved_xy(entry.cx, entry.cy, res)
 end
 

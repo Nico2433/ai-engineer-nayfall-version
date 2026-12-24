@@ -3,10 +3,12 @@
 //! runs in the background into a cache (`ModelCatalog`), never in the runner's tick; `catalog::choices_found` is the
 //! pure part that merges config and cache.
 use crate::cli::backends::{child_env, process_env};
+use crate::cli::resolve::managed_settings;
 use crate::cli::resolve::{parse_version, run_quiet, version_verdict, which};
 use crate::config::*;
+pub use crate::openai::api_base;
+pub use crate::opencode_model::opencode_id;
 use crate::profiles::materialize;
-use crate::setup::managed_settings;
 use async_trait::async_trait;
 use indexmap::IndexMap;
 use serde_json::Value;
@@ -42,37 +44,28 @@ pub struct Detection {
     pub keyless: Vec<String>,
     /// Probes that failed for a reason that says nothing about what is there (a server that timed out or was busy, a program that
     /// didn't answer): "endpoint <backend> <address>" and "cli <kind>". Absent, refused and empty answers are not in it.
-    pub transient: Vec<String>,
+    pub transient: Vec<Probe>,
 }
-
-/// The longest model list taken from one provider.
-pub const MAX_PER_PROVIDER: usize = 60;
 
 /// What Claude Code's `--model` accepts as an alias.
 pub const CLAUDE_CODE_MODELS: [&str; 3] = [MODEL_KEYS[0], MODEL_KEYS[2], MODEL_KEYS[1]];
 
-/// The address a server's model list is asked at: `<base>/v1/models` (a base that already ends in /v1 isn't doubled).
+/// The address a server's model list is asked at.
 pub fn models_url(url: &str) -> String {
-    let base = trim_url(url);
-    if base.ends_with("/v1") {
-        format!("{base}/models")
-    } else {
-        format!("{base}/v1/models")
-    }
+    format!("{}/models", api_base(url))
 }
 
-fn dedup_cut(ids: impl Iterator<Item = String>) -> Vec<String> {
+fn dedup(ids: impl Iterator<Item = String>) -> Vec<String> {
     let mut out: Vec<String> = vec![];
     for id in ids {
         if !out.contains(&id) {
             out.push(id);
         }
     }
-    out.truncate(MAX_PER_PROVIDER);
     out
 }
 
-/// The ids in a `/v1/models` answer, in its order, de-duplicated and cut. Anything else is no list.
+/// The ids in a `/v1/models` answer, in its order, de-duplicated. Anything else is no list.
 pub fn parse_model_list(body: &Value) -> Vec<String> {
     parse_model_list_checked(body).unwrap_or_default()
 }
@@ -90,7 +83,7 @@ pub fn parse_model_list_checked(body: &Value) -> Option<Vec<String>> {
 }
 
 fn model_ids<'a>(rows: impl Iterator<Item = &'a Value>) -> Vec<String> {
-    dedup_cut(
+    dedup(
         rows.filter_map(|m| m.get("id").and_then(Value::as_str))
             .filter(|id| !id.trim().is_empty() && id.encode_utf16().count() <= 200)
             .map(String::from),
@@ -131,7 +124,7 @@ pub fn parse_codex_models(text: &str) -> Vec<String> {
             .collect()
     };
     let picked = slugs(true);
-    dedup_cut(
+    dedup(
         if picked.is_empty() {
             slugs(false)
         } else {
@@ -148,7 +141,7 @@ pub trait DetectDeps {
     fn which(&self, command: &str) -> Result<Option<String>, String>;
     /// Runs a program (own home, short timeout) and returns its output, or None when it failed.
     async fn run(&self, path: &str, args: &[&str], kind: CliKind) -> Option<String>;
-    async fn fetch_json(&self, url: &str, key: Option<&str>) -> Result<Value, String>;
+    async fn fetch_json(&self, url: &str, key: Option<&str>) -> Result<Value, FetchError>;
     /// A stored profile's key: Err(Credential) when the settings expect one that can't be read.
     async fn key(&self, config: &Config, p: &StoredProfile) -> Result<Option<String>, ConfigError>;
     fn exists(&self, path: &str) -> bool {
@@ -200,9 +193,7 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
         let output = deps.run(&path, &["--version"], kind).await;
         if output.is_none() {
             // It was there but didn't answer (slow, busy, killed): not the same as an old version.
-            found
-                .transient
-                .push(format!("cli {kind}", kind = kind.as_str()));
+            found.transient.push(Probe::Cli(kind));
             continue;
         }
         let verdict = version_verdict(kind, output.as_deref().and_then(parse_version));
@@ -229,7 +220,7 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
                     Some(ids) => ids,
                     // Nothing came, or it wasn't Codex's catalog: not "no models".
                     None => {
-                        found.transient.push(format!("cli {}", kind.as_str()));
+                        found.transient.push(Probe::Cli(kind));
                         vec![]
                     }
                 }
@@ -237,18 +228,17 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
             CliKind::OpenCode => {
                 let listed = deps.run(&path, &["models", "--standalone"], kind).await;
                 if listed.is_none() {
-                    found.transient.push(format!("cli {}", kind.as_str()));
+                    found.transient.push(Probe::Cli(kind));
                 }
                 let text = listed.unwrap_or_default();
-                let mut ids: Vec<String> = crate::opencode_model::parse_models(&text);
+                let ids: Vec<String> = crate::opencode_model::parse_models(&text);
                 // Text that holds no model at all is an empty list only when it is empty; a message in its place is a failure.
                 if ids.is_empty()
                     && !text.trim().is_empty()
-                    && !found.transient.contains(&format!("cli {}", kind.as_str()))
+                    && !found.transient.contains(&Probe::Cli(kind))
                 {
-                    found.transient.push(format!("cli {}", kind.as_str()));
+                    found.transient.push(Probe::Cli(kind));
                 }
-                ids.truncate(MAX_PER_PROVIDER);
                 ids
             }
         };
@@ -290,7 +280,7 @@ async fn ask_server(
             Ok(body) => body,
             // A refusal (401, 403, 404…) is an answer too; a timeout, a connection that failed or a server error says nothing.
             Err(e) => {
-                transient |= transient_failure(&e);
+                transient |= transient_failure(e);
                 continue;
             }
         };
@@ -323,7 +313,7 @@ async fn ask_server(
     if keyless {
         found.keyless.push(key.into());
     } else if transient {
-        found.transient.push(format!("endpoint {key}"));
+        found.transient.push(Probe::Endpoint(key.into()));
     }
 }
 
@@ -340,17 +330,12 @@ fn engine_models(body: &Value, owner: &str) -> Option<Vec<String>> {
     })
 }
 
-/// `^[\w.-]+\/\S+$` (ASCII word characters, as JavaScript's \w).
-pub fn opencode_id(line: &str) -> bool {
-    let Some((head, tail)) = line.split_once('/') else {
-        return false;
-    };
-    !head.is_empty()
-        && head
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
-        && !tail.is_empty()
-        && !tail.chars().any(|c| c.is_whitespace())
+/// Something a look asks, that can fail without saying anything about what is there.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Probe {
+    Cli(CliKind),
+    /// A server, by its backend and address.
+    Endpoint(String),
 }
 
 /// Where the catalog gets its detection from (`Profiles`); `maybe_refresh` starts a look in the background if one is due.
@@ -361,6 +346,8 @@ pub trait DetectionSource {
     fn ready(&self) -> bool {
         true
     }
+    /// The settings were changed: the next look is about these.
+    fn follow(&self, _config: &Config) {}
 }
 
 /// A fixed detection (tests).
@@ -370,12 +357,21 @@ impl DetectionSource for Detection {
     }
 }
 
-/// A failure that says nothing about what is there: no HTTP status at all (a timeout, a refused connection, an answer that
-/// wasn't JSON), a server error, a timeout status or a rate limit. Any other status (401, 403, 404…) is the server's answer.
-pub fn transient_failure(error: &str) -> bool {
-    match error.trim().parse::<u16>() {
-        Ok(status) => status >= 500 || status == 408 || status == 429,
-        Err(_) => true,
+/// Why a server's model list didn't come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FetchError {
+    /// The server's HTTP status.
+    Status(u16),
+    /// None at all: a timeout, a refused connection, or an answer that wasn't JSON.
+    NoAnswer,
+}
+
+/// A failure that says nothing about what is there: no answer, a server error, a timeout status or a rate limit. Any other
+/// status (401, 403, 404…) is the server's answer.
+pub fn transient_failure(error: FetchError) -> bool {
+    match error {
+        FetchError::Status(status) => status >= 500 || status == 408 || status == 429,
+        FetchError::NoAnswer => true,
     }
 }
 
@@ -384,7 +380,7 @@ pub const MAX_STALE_LOOKS: u32 = 3;
 pub const MAX_STALE_MS: u64 = 30 * 60 * 1000;
 
 /// Where each failing probe stands: how many looks in a row it has failed and when the first of them was (ms).
-pub type Misses = BTreeMap<String, (u32, u64)>;
+pub type Misses = BTreeMap<Probe, (u32, u64)>;
 
 /// A probe that failed for a reason that says nothing (`Detection::transient`) keeps what the last look found, for at most
 /// `MAX_STALE_LOOKS` looks in a row and `MAX_STALE_MS`; after that the models are gone like any that isn't there. A program or server
@@ -396,21 +392,19 @@ pub fn merge_probes(
     misses: &mut Misses,
     at_ms: u64,
 ) -> Detection {
-    let failing: Vec<String> = now.transient.clone();
+    let failing = now.transient.clone();
     misses.retain(|k, _| failing.contains(k));
     for key in &failing {
-        let kept_data = if let Some(k) = key.strip_prefix("endpoint ") {
-            before
-                .endpoints
-                .get(k)
-                .filter(|_| !now.endpoints.contains_key(k))
-                .is_some()
-        } else if let Some(k) = key.strip_prefix("cli ") {
-            before.cli.get(k).is_some_and(|m| !m.is_empty())
-                && now.cli.get(k).is_none_or(|m| m.is_empty())
-                && !now.unavailable.contains_key(k)
-        } else {
-            false
+        let kept_data = match key {
+            Probe::Endpoint(k) => {
+                before.endpoints.contains_key(k) && !now.endpoints.contains_key(k)
+            }
+            Probe::Cli(kind) => {
+                let k = kind.as_str();
+                before.cli.get(k).is_some_and(|m| !m.is_empty())
+                    && now.cli.get(k).is_none_or(|m| m.is_empty())
+                    && !now.unavailable.contains_key(k)
+            }
         };
         if !kept_data {
             misses.remove(key);
@@ -422,20 +416,23 @@ pub fn merge_probes(
         if n > MAX_STALE_LOOKS || at_ms.saturating_sub(first) > MAX_STALE_MS {
             continue; // (too long: gone)
         }
-        if let Some(k) = key.strip_prefix("endpoint ") {
-            if let Some(models) = before.endpoints.get(k) {
-                now.endpoints.insert(k.to_string(), models.clone());
-                if let Some(address) = before.asked.get(k) {
-                    now.asked.insert(k.to_string(), address.clone());
-                }
-                if let Some(label) = before.local_engines.get(k) {
-                    now.local_engines.insert(k.to_string(), label);
+        match key {
+            Probe::Endpoint(k) => {
+                if let Some(models) = before.endpoints.get(k) {
+                    now.endpoints.insert(k.clone(), models.clone());
+                    if let Some(address) = before.asked.get(k) {
+                        now.asked.insert(k.clone(), address.clone());
+                    }
+                    if let Some(label) = before.local_engines.get(k) {
+                        now.local_engines.insert(k.clone(), label);
+                    }
                 }
             }
-        } else if let Some(k) = key.strip_prefix("cli ")
-            && let Some(models) = before.cli.get(k)
-        {
-            now.cli.insert(k.to_string(), models.clone());
+            Probe::Cli(kind) => {
+                if let Some(models) = before.cli.get(kind.as_str()) {
+                    now.cli.insert(kind.as_str().into(), models.clone());
+                }
+            }
         }
     }
     now
@@ -444,7 +441,9 @@ pub fn merge_probes(
 /// The cached detection: `snapshot()` never waits; `refresh()` looks again (once at a time) and `stale()` says a look is
 /// due. A new look replaces the cache only when it ends, so a slow program or server never holds anything up.
 pub struct ModelCatalog {
-    config: Config,
+    config: RefCell<Config>,
+    /// The servers or keys changed, or the player asked, since the last look began.
+    changed: Cell<bool>,
     deps: Rc<dyn DetectDeps>,
     now: Box<dyn Fn() -> u64>,
     found: RefCell<Rc<Detection>>,
@@ -465,7 +464,8 @@ impl ModelCatalog {
         now: Box<dyn Fn() -> u64>,
     ) -> Rc<ModelCatalog> {
         Rc::new(ModelCatalog {
-            config,
+            config: RefCell::new(config),
+            changed: Cell::new(false),
             deps,
             now,
             found: RefCell::new(Rc::new(Detection::default())),
@@ -506,12 +506,28 @@ impl ModelCatalog {
             .as_ref()
             .is_some_and(|f| f() != self.seen_trigger.get());
         !self.running.get()
-            && (changed || (self.now)().saturating_sub(self.at.get()) > DETECT_TTL_MS)
+            && (changed
+                || self.changed.get()
+                || (self.now)().saturating_sub(self.at.get()) > DETECT_TTL_MS)
     }
 
-    /// Starts a look unless one is running; resolves when it ends (never fails).
+    /// Takes the settings as they are now; the look is due at once when the servers it asks, or their keys, are others.
+    pub fn follow(&self, config: &Config) {
+        let before = self.config.replace(config.clone());
+        if asked_of(&before) != asked_of(config) {
+            self.changed.set(true);
+        }
+    }
+
+    /// What is there may be new (the player says so, or saved a key): a look under way may have asked before that, so `refresh`
+    /// makes another after it.
+    pub fn look_again(&self) {
+        self.changed.set(true);
+    }
+
+    /// Starts a look unless one is running that nothing has outdated since; resolves when it ends (never fails).
     pub async fn refresh(&self) {
-        if self.running.get() {
+        while self.running.get() {
             while self.running.get() {
                 let waiting = self.done.notified();
                 if !self.running.get() {
@@ -519,13 +535,17 @@ impl ModelCatalog {
                 }
                 waiting.await;
             }
-            return;
+            if !self.changed.get() {
+                return;
+            }
         }
         self.running.set(true);
+        self.changed.set(false);
         if let Some(f) = self.trigger.borrow().as_ref() {
             self.seen_trigger.set(f());
         }
-        if let Ok(found) = detect(&self.config, self.deps.as_ref()).await {
+        let config = self.config.borrow().clone();
+        if let Ok(found) = detect(&config, self.deps.as_ref()).await {
             let before = self.found.borrow().clone();
             let merged = merge_probes(&before, found, &mut self.misses.borrow_mut(), (self.now)());
             *self.found.borrow_mut() = Rc::new(merged);
@@ -537,12 +557,31 @@ impl ModelCatalog {
     }
 }
 
+/// What of the settings a look depends on (which keys, by their bindings: a value held in memory changes nothing).
+fn asked_of(config: &Config) -> Config {
+    let mut asked = Config {
+        provider: config.provider.clone(),
+        local: config.local.clone(),
+        openai: config.openai.clone(),
+        profiles: config.profiles.clone(),
+        credentials: config.credentials.clone(),
+        ..Default::default()
+    };
+    for slot in crate::credentials::SLOTS {
+        set_secret(&mut asked, slot, None);
+    }
+    asked
+}
+
 impl DetectionSource for Rc<ModelCatalog> {
     fn snapshot(&self) -> Rc<Detection> {
         self.found.borrow().clone()
     }
     fn ready(&self) -> bool {
         self.looked.get()
+    }
+    fn follow(&self, config: &Config) {
+        ModelCatalog::follow(self, config);
     }
     /// A look in the background when one is due; returns at once.
     fn maybe_refresh(&self) {
@@ -571,7 +610,7 @@ impl DetectDeps for RealDeps {
             .options
             .cli_path
             .clone()
-            .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default());
+            .unwrap_or_else(crate::paths::process_path);
         Ok(which(command, &path).map(|p| p.to_string_lossy().into_owned()))
     }
 
@@ -617,24 +656,29 @@ impl DetectDeps for RealDeps {
         }
     }
 
-    async fn fetch_json(&self, url: &str, key: Option<&str>) -> Result<Value, String> {
+    async fn fetch_json(&self, url: &str, key: Option<&str>) -> Result<Value, FetchError> {
         let client = crate::http::no_redirect_client();
         let mut req = client.get(url).timeout(Duration::from_secs(8));
         if let Some(k) = key {
             req = req.header("authorization", format!("Bearer {k}"));
         }
-        let response = req.send().await.map_err(|e| e.without_url().to_string())?;
+        let response = req.send().await.map_err(|_| FetchError::NoAnswer)?;
         if !response.status().is_success() {
-            return Err(response.status().as_u16().to_string());
+            return Err(FetchError::Status(response.status().as_u16()));
         }
-        response.json::<Value>().await.map_err(|e| e.to_string())
+        response
+            .json::<Value>()
+            .await
+            .map_err(|_| FetchError::NoAnswer)
     }
 
     async fn key(&self, config: &Config, p: &StoredProfile) -> Result<Option<String>, ConfigError> {
-        let profile = crate::catalog::Profile::Stored {
-            label: String::new(),
-            profile: p.clone(),
-        };
-        crate::catalog::profile_key(config, &profile, &self.options)
+        // (The credential store may take its time.)
+        let (config, profile, options) = (config.clone(), p.clone(), self.options.clone());
+        tokio::task::spawn_blocking(move || {
+            crate::profiles::stored_key(&config, &profile, &options)
+        })
+        .await
+        .unwrap_or_else(|e| Err(ConfigError::Invalid(e.to_string())))
     }
 }

@@ -3,7 +3,7 @@
 //! a fake goal through `fluid_line.step` (the real stepper, timed call by call with a profiler); the end-to-end ones run the
 //! `goal` tool and watch the parts get built. Also `SPEED`, `MINUTES`, `WALL`, `FIRST_BUILD`, `BATCH_LIMIT`, `GC_MODE`,
 //! `PLAN_DEBUG`, `PLAN_REPORT`. The Lua is in `lua.rs`, byte for byte as the TS sent it.
-use crate::case::number;
+use crate::case::{filter, number, ran, select};
 use crate::game::ToolResult;
 use crate::harness::{Session, with_session};
 use crate::planets::{self, World, start_planet};
@@ -216,11 +216,7 @@ impl Cx<'_> {
 
     async fn lua(&self, code: &str) -> R<String> {
         let code = fill(code, &self.goal.borrow());
-        let out = self.w.lua(&code).await?;
-        if matches(r"(?m)Cannot execute command|^\s*\S*\.lua:\d+:", &out) {
-            return Err(format!("Lua error: {}", cut(&out, 600)));
-        }
-        Ok(out)
+        self.w.lua(&code).await
     }
 
     async fn last(&self, code: &str) -> R<String> {
@@ -395,7 +391,7 @@ impl Cx<'_> {
 
     /// Runs `drive` batches until the goal (a Lua expression) is planned or failed; times every call.
     async fn plan(&self, holder: &str, what: &str, batches: u32, avoid: &str) -> R<Plan> {
-        let mut times: Vec<f64> = vec![];
+        let mut samples: Vec<(f64, f64)> = vec![];
         let mut slow: Vec<(String, String)> = vec![];
         // (Vectors, not maps: ties keep the order they were first seen in.)
         let mut by_stage: Vec<(String, u32, f64)> = vec![];
@@ -419,12 +415,14 @@ impl Cx<'_> {
                 .join(", ");
             format!("rcon.print(\"gc mode \" .. tostring(pcall(collectgarbage, {args}))) ")
         });
+        // (About what one planning call takes on a quiet host.)
+        const STICK: f64 = 2.0;
         let code = tpl(
             l::PLANWITH_1,
             &[
                 ("e2", &if debug { "true" } else { "nil" }),
                 ("e3", &gc_mode),
-                ("setup", &""),
+                ("setup", &timing::yard(STICK)),
                 ("holder", &holder),
                 ("avoidFn", &avoid),
             ],
@@ -453,7 +451,7 @@ impl Cx<'_> {
                     }
                 }
             }
-            times.extend(numbers(r"\]: Duration: ([\d.]+)ms", &out));
+            samples.extend(timing::sections(&out, "call ").into_iter().flatten());
             for m in sample.captures_iter(&out) {
                 let (from, to): (i64, i64) = (number(&m[3]) as i64, number(&m[4]) as i64);
                 let drop = to < from;
@@ -497,16 +495,16 @@ impl Cx<'_> {
         );
         check!(
             &self.id,
-            times.len() >= 3,
+            samples.len() >= 3,
             "{what}: the calls were timed ({} samples)",
-            times.len()
+            samples.len()
         );
         // (Over the limit, the case runs again and these are each call's minimum: see `timing`.)
         let key = format!("{} {what}", self.id);
         let times = if env_set("PLAN_REPORT").is_none() && env_set("BATCH_LIMIT").is_none() {
-            timing::best(&key, &times)
+            timing::paced(&key, STICK, &samples)
         } else {
-            times
+            samples.iter().map(|x| x.0).collect()
         };
         let worst = max(&times);
         growth.sort_by(|a, b| b.2.total_cmp(&a.2));
@@ -645,8 +643,11 @@ async fn run_case(cx: &Cx<'_>, name: &str) -> R<Done> {
 /// One case: its server, and the second one a save/load case asks for after the first is stopped.
 async fn one(session: &Session, name: &str, planet: &str) -> R<String> {
     let mut done = None;
+    let mut options = planets::options(planet, PORT)?;
+    // (row-many has an agricultural tower built: Space Age's.)
+    options.space_age |= name == "row-many";
     session
-        .server(planets::options(planet, PORT)?, async |server: &Server| {
+        .server(options, async |server: &Server| {
             let cx = Cx {
                 w: start_planet(server, planet, None).await?,
                 id: format!("fluid-lines/{name}"),
@@ -675,24 +676,18 @@ async fn one(session: &Session, name: &str, planet: &str) -> R<String> {
 }
 
 pub async fn run() -> R<()> {
+    let planets = filter("PLANET", &["nauvis", "fulgora"])?;
+    let only = select("CASE", &CASES.map(|c| c.0))?;
     with_session("fluid-lines", async |session: &Session| {
-        let planets: Vec<String> = env_set("PLANET")
-            .unwrap_or_else(|| "nauvis,fulgora".into())
-            .split(',')
-            .map(|p| p.trim().to_string())
-            .collect();
-        let only: Option<Vec<String>> =
-            env_set("CASE").map(|c| c.split(',').map(|p| p.trim().to_string()).collect());
         let mut table = vec![];
         let mut failed = 0;
         for (name, planet, optional) in CASES {
-            let picked = match &only {
-                Some(only) => only.iter().any(|c| c == name),
-                None => !optional,
-            };
-            if !picked || !planets.iter().any(|p| p == planet) {
+            // (An optional case runs only by name.)
+            let picked = only.picks(name) && (!optional || only.names(name));
+            if !picked || !planets.picks(planet) {
                 continue;
             }
+            ran(name);
             println!("\n=== {planet}: {name} ===");
             let started = Instant::now();
             match timing::retrying(async || one(session, name, planet).await).await {

@@ -12,14 +12,10 @@ require("scripts.core.containers")
 require("scripts.crew.engineer")
 require("scripts.job.triggers")
 require("scripts.ui.gui")
-require("scripts.combat.danger")
 require("scripts.knowledge.sources")
-require("scripts.production.goals")
 require("scripts.knowledge.reach")
-require("scripts.production.site")
 require("scripts.compat.loader")
 require("scripts.knowledge.imports")
-require("scripts.production.base_supply")
 require("scripts.crew.memory")
 require("scripts.crew.marks")
 
@@ -29,6 +25,8 @@ local M = shared.facade
 local kinds = shared.kinds
 local state = shared.state
 local util = require("scripts.core.util")
+local gone = require("scripts.core.gone")
+local chain = require("scripts.core.job_chain")
 local shut_in = require("scripts.job.shut_in")
 local engineer = require("scripts.crew.engineer")
 
@@ -83,13 +81,44 @@ function M.stop_moving(job)
   if job and type(job.current) == "table" and job.current.kind then M.stop_moving(job.current) end
 end
 
--- The running job is put aside for another (an evade, a shelter, a reload): logged, and what it left moving stopped. Its siege filters
--- stay: it is resumed. The caller then sets rec.job.
-function M.set_aside(rec, tag)
-  local job = rec.job
-  M.log(rec, tag, job)
-  M.stop_moving(job)
+-- `job` (a table with its `kind`) is done now, over what the engineer is at: that is logged under `tag`, what it left moving stopped (its
+-- siege filters stay), and it waits in `job[place]` ("aside" when not said, core/job_chain.lua) until `job` ends (M.go_on).
+function M.over(rec, tag, job, place)
+  local under = rec.job
+  M.log(rec, tag, under or job)
+  if under then M.stop_moving(under) end
+  job[place or "aside"] = under
+  engineer.halt(rec)
+  rec.job = job
   return job
+end
+
+-- What waited for a job that ended goes on, its queued task with it.
+function M.go_on(rec, job)
+  if job and rec.job == nil then M.resume(rec, job) end
+end
+
+-- The job it is at is dropped without a word, what it was for being gone; what waited under it goes on (with a body to do it).
+function M.abandon(rec)
+  local job = rec.job
+  M.release(job)
+  rec.job = nil
+  if not (rec.entity and rec.entity.valid) then return end
+  engineer.halt(rec)
+  M.go_on(rec, job.aside)
+end
+
+-- The order it is at is held while a refuelling trip for it runs, and taken back at the trip's end (returned, when there still is one).
+function M.hold_order(rec)
+  rec.job, rec.held_order = nil, rec.job
+end
+function M.take_back(rec)
+  local held = rec.held_order
+  rec.held_order = nil
+  if held and not rec.job then
+    M.resume(rec, held)
+    return held
+  end
 end
 
 function M.release(job)
@@ -103,7 +132,6 @@ function M.release(job)
   end
   job.siege.filtered = nil
 end
-require("scripts.crew.engineer_body").release_job = M.release
 
 function M.log(rec, tag, job)
   local log = storage.job_log or {}
@@ -114,26 +142,60 @@ function M.log(rec, tag, job)
   if #log > 60 then table.remove(log, 1) end
 end
 
-function M.start(rec, kind, args, auto)
-  state.starting_auto = auto ~= nil
-  local ok, job = pcall(kinds[kind].start, rec, args)
-  state.starting_auto = nil
-  if not ok then error(job, 0) end
+-- What it does on its own account, over or beside what it was asked.
+local OWN = {evade = true, upkeep = true, kit = true, repair = true}
+
+-- The order the engineer is at, wherever it waits: not what it does for itself over it, nor the arming before it. Nil: nothing asked.
+function M.asked(rec)
+  return (chain.find(rec, function(job) return not (job.auto or job.quiet or job.block or OWN[job.defense] or job.then_job) end))
+end
+
+-- The one way everything the engineer is at ends (the job, what waits under or behind it, the held order unless `keep_held`): what each set
+-- on the world goes back, and a queued task goes back to the front of its queue, the queue paused when `stopped`.
+local function end_all(rec, stopped, keep_held)
+  local held = keep_held and rec.held_order or nil
+  if held then rec.held_order = nil end
+  for _, job in ipairs(chain.jobs(rec)) do
+    M.release(job)
+    -- (A hung block's job that didn't run to its end: the block reads it, and doesn't count the try.)
+    if job.block then rec.last_end = {tick = game.tick, kind = job.kind, ok = false, block = job.block, cut = true} end
+    if job.task and M.on_task_interrupted then M.on_task_interrupted(rec, job, stopped) end
+  end
+  rec.job, rec.held_order = nil, held
+end
+
+-- Its body is gone (it died, a script took it, its ship was lost): all it was at ended with it. Returns the order it was asked for, to be
+-- told; a queued task waits at the front of its queue, paused: what comes next is for whoever reads why.
+function M.lost(rec)
+  local asked = M.asked(rec)
+  end_all(rec, true)
+  return asked
+end
+local engineer_body = require("scripts.crew.engineer_body")
+engineer_body.lost_job = M.lost
+
+-- `whose`: a build order's own info, or {block = id}: a hung block's job, told to nobody but that block. `waiting`: a job
+-- that needs this one done first (it goes on after it).
+function M.start(rec, kind, args, whose, waiting)
+  local block = whose and whose.block
+  local auto = not block and whose or nil
+  local job = util.during(state, "starting_auto", auto ~= nil, kinds[kind].start, rec, args)
   -- Every job but the drive job is done on foot (vehicle.lua).
   if kind ~= "drive" then engineer.leave_vehicle(rec) end
-  local replaced = rec.job and rec.job.describe
-  M.release(rec.job)
-  -- A queued task's job replaced by another (an owner's or the AI's direct job): it goes back to the queue.
-  if rec.job and rec.job.task and M.on_task_interrupted then M.on_task_interrupted(rec, rec.job, false) end
+  local replaced = M.asked(rec) or rec.job
+  if waiting and rec.job == waiting then rec.job, replaced = nil, nil end
+  -- (All of it, a set-aside order too: a queued task goes back to the queue. An order held for the trip that starts here stays.)
+  end_all(rec, false, auto ~= nil)
   engineer.halt(rec)
-  job.kind = kind
+  job.then_job = waiting
+  job.kind, job.block = kind, block
   if auto then
     job.auto = auto
     job.describe = "build order: " .. job.describe
   end
   M.log(rec, "start", job)
   rec.job = job
-  return {started = job.describe, replaced = replaced}
+  return {started = job.describe, replaced = replaced and replaced.describe}
 end
 
 -- A job asked for while `defense arm` is still fetching the loadout (a job of its own, from the chests) doesn't replace it: it waits and
@@ -158,15 +220,63 @@ function M.drop_starter(rec, stopped)
   if st and st.task and M.on_task_interrupted then M.on_task_interrupted(rec, {task = st.task}, stopped) end
 end
 
+-- What it is at ends, with all that waits on it; stopping a queued task pauses the queue (stop means stop), the task back at its front.
+-- Returns what was asked, in words.
 function M.cancel(rec)
-  local had = rec.job and rec.job.describe
-  -- Stopping a queued task's job pauses the queue (stop means stop), the task back at its front.
-  if rec.job and rec.job.task and M.on_task_interrupted then M.on_task_interrupted(rec, rec.job, true) end
+  local had = M.asked(rec) or rec.job
   M.log(rec, "cancel", rec.job)
-  M.release(rec.job)
-  rec.job = nil
+  end_all(rec, true)
   engineer.halt(rec)
+  return had and had.describe
+end
+
+-- Stop, new chat, removal: that, and an order still waiting for its drills.
+function M.stop(rec)
+  local st, had = rec.starter, M.cancel(rec)
+  if st then
+    M.drop_starter(rec, true)
+    if st.order then had = "building the drills for the " .. st.order.kind .. " of " .. tostring(st.order.args.item) end
+  end
   return had
+end
+
+-- Queued task `id` was cancelled: the order that carries it is taken out from wherever it waits, and nothing else (an evade over it goes on,
+-- with nothing to go back to).
+function M.drop_task(rec, id)
+  if rec.starter and rec.starter.task == id then rec.starter = nil end
+  local function take_out(job, holder, key)
+    if key == "then_job" then -- (what is done first is done for it)
+      holder.then_job = nil
+      return take_out(chain.find(rec, function(j) return j == holder end))
+    end
+    M.release(job)
+    holder[key] = nil
+    local trip = key == "held_order" and rec.job
+    if key == "job" or (trip and trip.auto and trip.auto.held_order) then M.cancel(rec) end
+  end
+  local job, holder, key = chain.find(rec, function(j) return j.task == id end)
+  if not job then return end
+  job.task = nil
+  take_out(job, holder, key)
+end
+
+-- Whether something the engineer is at carries queued task `id`.
+function M.carries(rec, id)
+  return rec.starter and rec.starter.task == id or chain.find(rec, function(j) return j.task == id end) ~= nil
+end
+
+-- Queued task `id` is the order just started: the one behind an arming, not the arming.
+function M.give_task(rec, id)
+  local job = rec.job
+  while job.then_job do job = job.then_job end
+  job.task = id
+end
+
+-- What waited behind a job that failed won't be done: its task fails, else it is named as lost.
+function M.fail_waiting(rec, job, reason)
+  M.release(job)
+  if job.task and M.on_task_finished then M.on_task_finished(rec, job, false, reason)
+  else util.emit(rec.id, "job_failed", {job = job.describe or "the job that waited", reason = reason}) end
 end
 
 -- Picks up a job that was set aside (an order, for autopilot's refueling trip): its walks start over from
@@ -215,7 +325,7 @@ local function finish(rec, job, ok, result)
   M.release(job)
   rec.job = nil
   -- (How the last job ended, for a status or a post-mortem: kind, whether it worked, why not.)
-  rec.last_end = {tick = game.tick, kind = job.kind, ok = ok, why = (not ok) and tostring(type(result) == "table" and result.message or result):sub(1, 200) or nil}
+  rec.last_end = {tick = game.tick, kind = job.kind, ok = ok, block = job.block, why = (not ok) and tostring(type(result) == "table" and result.message or result):sub(1, 200) or nil}
   engineer.halt(rec)
   if ok and job.freed and type(result) == "table" then result.freed = job.freed end
   if ok and job.teleported and type(result) == "table" then
@@ -225,12 +335,42 @@ local function finish(rec, job, ok, result)
     if M.on_auto_finished then M.on_auto_finished(rec, job, ok, result) end
     return
   end
+  -- (A hung block's: no word to the model, its goal speaks for it; the block reads `last_end` at its next step.)
+  if job.block then return end
   -- defense.lua's jobs (upkeep: no word to the AI; fortify: its own record and the result it built): true when it said it all.
-  if job.defense and M.on_defense_finished and M.on_defense_finished(rec, job, ok, result) then return end
+  if job.defense and M.on_defense_finished and M.on_defense_finished(rec, job, ok, result) then
+    -- (A queued one: its task goes on with what it started next (the turrets round a gun), else ends with it.)
+    if job.task and rec.job and not rec.job.auto then M.give_task(rec, job.task)
+    elseif job.task and M.on_task_finished then M.on_task_finished(rec, job, ok, result) end
+    return
+  end
   if job.quiet and M.on_quiet_finished then return M.on_quiet_finished(rec, job, ok, result) end
   if job.task and M.on_task_finished then return M.on_task_finished(rec, job, ok, result) end
   util.emit(rec.id, ok and "job_done" or "job_failed",
     {job = job.describe, result = ok and result or nil, reason = (not ok) and result or nil})
+end
+
+-- After a change of mods: a job that is about something gone ends with the reason, as one that failed; what it had set aside goes on.
+function M.forget_missing()
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local function why(name) return name .. " isn't in this game any more: the mod it came from was removed or changed" end
+    for _, key in ipairs({"held_order", "starter"}) do
+      local waiting = rec[key]
+      local name = waiting and gone.named(waiting)
+      if name then
+        rec[key] = nil
+        M.fail_waiting(rec, waiting, why(name))
+      end
+    end
+    while rec.job do
+      local job = rec.job
+      local name = gone.named(job)
+      if not name then break end
+      if rec.entity and rec.entity.valid then finish(rec, job, false, why(name)) end
+      if rec.job == job then rec.job = nil end
+    end
+  end
 end
 
 function M.tick()

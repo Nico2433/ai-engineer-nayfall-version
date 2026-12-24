@@ -343,7 +343,9 @@ pub(super) async fn scrap(w: &World<'_>) -> R<String> {
     )
     .await?;
     if number(&has) == 0.0 {
-        return Ok("skipped: no scrap patch within 200 tiles of the spawn".into());
+        let why = "no scrap patch within 200 tiles of the spawn";
+        crate::case::skip("scrap", why);
+        return Ok(format!("skipped: {why}"));
     }
     // (The network a few tiles from the patch: cells.pole_line is the existing line-laying, and Fulgora's terrain breaks a 100-tile
     // straight run of poles; the patch is made near enough here.)
@@ -397,5 +399,98 @@ pub(super) async fn scrap(w: &World<'_>) -> R<String> {
         show(&st["drills"]),
         num(&st["measured"]),
         cut(&stringify(&st["chest"]), 80)
+    ))
+}
+
+/// What each of the two engineers' outposts is: its parts' spots and boxes, and whose the things standing on them are.
+const WHOSE: &str = r#"local s = storage.engineers[0].entity.surface local out = {} for _, pair in ipairs({{0, 21}, {21, 0}}) do local id, other = pair[1], pair[2] local O for _, g in pairs(storage.goals[id].list) do O = g.outpost or O end local r = {parts = {}, boxes = O.boxes or {}, standing = 0, own = 0, theirs = 0} for _, pl in ipairs(O.places) do r.parts[#r.parts + 1] = {x = pl[2].position.x, y = pl[2].position.y} local x = s.find_entities_filtered{name = prototypes.item[pl[1]].place_result.name, position = pl[2].position, radius = 0.4}[1] if x then r.standing = r.standing + 1 if (storage.engineers[id].built or {})[x.unit_number] then r.own = r.own + 1 end if (storage.engineers[other].built or {})[x.unit_number] then r.theirs = r.theirs + 1 end end end out[#out + 1] = r end rcon.print(helpers.table_to_json(out))"#;
+
+/// Two players' engineers, each with its own body, after the same patch at once: both outposts get built, each by its own
+/// engineer, with no spot shared and their boxes apart.
+pub(super) async fn two(w: &World<'_>) -> R<String> {
+    let c = "outposts/two";
+    let (x, y) = block_with_kits(w).await?;
+    let paired = w
+        .server
+        .raw("other", "test_pair", json!({"owner": 9}))
+        .await?;
+    check!(c, paired["ok"] == true, "the second player: {paired}");
+    let other = w.server.game("other");
+    other.test_engineer(9, 21, Some("Other"), None).await?;
+    in_mod(
+        w,
+        &tpl(
+            r#"local e = storage.engineers[21].entity for k, v in pairs(helpers.json_to_table('@items@')) do e.insert{name = k, count = v} end rcon.print(1)"#,
+            &[("items", &stringify(&kits2()))],
+        ),
+    )
+    .await?;
+    let args = json!({"resource": "iron-ore", "per_second": 0.75, "x": x, "y": y});
+    let (a, _) = mine(c, w, args.clone()).await?;
+    let b = other.tool("mine_patch", args).await?;
+    check!(c, b.ok, "the second one's mine_patch: {}", b.error);
+    let b = show(&b.result["id"]);
+    w.lua(&format!("game.speed={}", speed())).await?;
+    let (ga, gb) = w
+        .server
+        .until_every(
+            "both outposts",
+            env_num("WALL", 900.0),
+            Duration::from_millis(400),
+            async || {
+                let ga = status(w, &a).await?;
+                let gb = other
+                    .tool("goal", json!({"action": "status", "id": b}))
+                    .await?
+                    .result;
+                Ok((ga["status"] != "ACTIVE" && gb["status"] != "ACTIVE").then_some((ga, gb)))
+            },
+        )
+        .await?;
+    check!(
+        c,
+        ga["status"] == "COMPLETE" && gb["status"] == "COMPLETE",
+        "both outposts: {} {} and {} {}",
+        show(&ga["status"]),
+        show(&ga["reason"]),
+        show(&gb["status"]),
+        show(&gb["reason"])
+    );
+    let both = json_of(&in_mod(w, WHOSE).await?)?;
+    for (who, r) in ["first", "second"].iter().zip([&both[0], &both[1]]) {
+        let parts = list(&r["parts"]).len() as f64;
+        check!(
+            c,
+            parts > 0.0
+                && num(&r["standing"]) == parts
+                && num(&r["own"]) == parts
+                && num(&r["theirs"]) == 0.0,
+            "the {who} engineer's outpost stands and is its own: {parts} parts, {} standing, {} built by it, {} by the other",
+            show(&r["standing"]),
+            show(&r["own"]),
+            show(&r["theirs"])
+        );
+    }
+    let seen: HashSet<String> = list(&both[0]["parts"]).iter().map(spot_key).collect();
+    let same: Vec<Value> = list(&both[1]["parts"])
+        .into_iter()
+        .filter(|p| seen.contains(&spot_key(p)))
+        .collect();
+    check!(
+        c,
+        same.is_empty(),
+        "no spot is in both engineers' outposts: {}",
+        stringify(&json!(same))
+    );
+    boxes_apart(
+        c,
+        &both[0],
+        &both[1],
+        "the two engineers' boxes don't overlap",
+    )?;
+    Ok(format!(
+        "two engineers on one patch at once: {} and {} parts, each its own engineer's, none shared, boxes apart",
+        list(&both[0]["parts"]).len(),
+        list(&both[1]["parts"]).len()
     ))
 }

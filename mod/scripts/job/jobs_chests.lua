@@ -6,7 +6,7 @@ local util = require("scripts.core.util")
 local containers = require("scripts.core.containers")
 local group = require("scripts.core.group")
 local engineer = require("scripts.crew.engineer")
-local goals = require("scripts.production.goals")
+local ledger = require("scripts.production.goals_ledger")
 local base_supply = require("scripts.production.base_supply")
 local memory = require("scripts.crew.memory")
 local marks = require("scripts.crew.marks")
@@ -62,7 +62,7 @@ local function direct_refusal(rec, chest, destination)
   if chest == destination then return "That chest is where the items go: mark another one." end
   if chest.surface ~= e.surface then return "That chest is on another surface." end
   if chest.type ~= "container" then return "Mark a plain chest, not a logistic one." end
-  if goals.fuel_chest(chest) then return "That chest holds a belt line's fuel: it stays the line's." end
+  if ledger.fuel_chest(chest) then return "That chest holds a belt line's fuel: it stays the line's." end
   if containers.hands_off(chest) and not memory.role_of(rec, chest) then return "That is a rocket's hold, for loading or riding: nothing is taken out of it." end
 end
 
@@ -100,7 +100,10 @@ function M.direct_supply(rec, player, x, y, surface)
   local destination = order.kind == "insert" and job and not st and job.target or nil
   if st and order.kind == "insert" then
     local ok, target = pcall(container_at, rec, args)
-    if not ok then return "The insert destination is gone." end
+    if not ok then
+      util.unexpected("the insert destination", target)
+      return "The insert destination is gone."
+    end
     destination = target
   end
   local found = e.surface.find_entities_filtered{position = {x, y}, type = containers.CHEST_TYPES}
@@ -149,9 +152,11 @@ function M.direct_tick(rec, job, holder, target)
     end
     local ok, arrived = pcall(approach, rec, job, chest.position, e.reach_distance - 0.5, true)
     if ok and not arrived and game.tick - d.started < 3 * 60 * 60 then return true end
+    if not ok then util.unexpected("walking to the marked chest", arrived) end
     local destination = d.destination
     if ok and arrived and rec.starter and rec.starter.order.kind == "insert" then
       local found, target_entity = pcall(container_at, rec, rec.starter.order.args)
+      if not found then util.unexpected("the insert destination", target_entity) end
       destination = found and target_entity or chest -- No destination: no withdrawal.
     end
     if ok and arrived and e.can_reach_entity(chest)
@@ -248,7 +253,7 @@ function M.allowed_chests(rec, item, exclude, recall)
   local seen, out = {}, {}
   local function add(c)
     if c and c.valid and c.unit_number and not seen[c.unit_number] and c.unit_number ~= exclude and c.force == e.force and c.surface == surface
-        and (containers.is_chest(c.type)) and (not item or c.get_item_count(item) > 0) and not goals.fuel_chest(c)
+        and (containers.is_chest(c.type)) and (not item or c.get_item_count(item) > 0) and not ledger.fuel_chest(c)
         -- (A rocket's hold somebody pinged is to be loaded or ridden: no source of things, nor a place to leave what doesn't fit it.)
         and not (containers.hands_off(c) and not memory.role_of(rec, c)) then
       seen[c.unit_number] = true
@@ -320,7 +325,7 @@ end
 -- May `c` be NAMED to the model as holding something: not a rocket's hold, not a line's fuel chest, not one a goal reserves
 -- (`res`: base_supply.reservations), not another engineer's. Each search keeps its own radius and ranking.
 function P.may_name(rec, c, res)
-  return not containers.hands_off(c) and not base_supply.reserved(c, res) and not goals.fuel_chest(c) and not siblings(rec, c)
+  return not containers.hands_off(c) and not base_supply.reserved(c, res) and not ledger.fuel_chest(c) and not siblings(rec, c)
 end
 
 P.container_at = container_at

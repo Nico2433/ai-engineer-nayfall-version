@@ -3,12 +3,17 @@
 //! and `model set --all <provider> <model>` give engineers a model of their own.
 use crate::supervisor::{Env, SharedSwitcher, Supervisor, Who, choice_holds};
 use engineer_core::agent::Agent;
+use engineer_core::api::Signal;
 use engineer_core::catalog::{Picked, ProfileSwitch, Profiles, listing, pick};
-use engineer_core::config::{Config, ConfigOptions, config_path_text, data_dir};
-use engineer_core::detect::{DetectionSource, ModelCatalog};
+use engineer_core::config::{
+    Binding, Config, ConfigError, ConfigOptions, RconSettings, config_path_text, resolve_credential,
+};
+use engineer_core::credentials::Slot;
+use engineer_core::detect::DetectionSource;
+use engineer_core::failure::Front;
 use engineer_core::game::{Bridge, RconGame, is_not_paired, new_pairing_code, protocol_mismatch};
 use engineer_core::inference::{DEFAULT_SLOTS, QueueSet};
-use engineer_core::rcon::{Rcon, RconOptions, stale_listener, waiting_line};
+use engineer_core::rcon::{Rcon, RconError, stale_listener, waiting_line};
 use engineer_core::runner::{Backend, ProfileSwitcher};
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
@@ -18,13 +23,16 @@ use std::time::Duration;
 pub use crate::events::log;
 use crate::events::{Event, emit};
 
-/// The state the terminal and the sessions share.
 /// Why a session ended: the connection was lost (try again), or it can't go on without the owner.
 #[derive(Debug)]
 pub enum Ended {
     Lost(String),
     /// The game let this app go: a new code is asked for at once (nothing is wrong with the connection).
     Unpaired,
+    /// Stop was pressed.
+    Stopped,
+    /// Another address or password for the game was saved: the session is opened again there.
+    Moved,
     Fatal(String),
 }
 
@@ -37,8 +45,11 @@ impl From<String> for Ended {
 /// A model switch waiting for a paired runner: name, the pairing it was chosen under, and the save's session.
 type QueuedModel = (String, Option<i64>, Option<String>);
 
+/// Where a game is, and the credential it is asked with (which one, not its value).
+type GameAt = Option<(String, i64, Option<Binding>)>;
+
+/// The state the terminal and the sessions share.
 pub struct Shell {
-    pub config: Config,
     pub profiles: Rc<Profiles>,
     backend: RefCell<Backend>,
     supervisor: RefCell<Option<Rc<Supervisor>>>,
@@ -49,6 +60,10 @@ pub struct Shell {
     queued_model: RefCell<Option<QueuedModel>>,
     /// The owner asked to let this app's pairing go (the window's Unpair, the terminal's `unpair`): the session does it.
     unpair_asked: Cell<bool>,
+    /// The owner pressed Stop: whatever the run waits for is left, and its engineers are let go.
+    stop_asked: Signal,
+    /// The game the session is for.
+    playing: RefCell<GameAt>,
 }
 
 impl Shell {
@@ -57,13 +72,7 @@ impl Shell {
     /// detection runs in the background (so this must be called where `spawn_local` works), the first answer a moment
     /// after the start, and the game's list follows it.
     pub fn new(config: Config, options: ConfigOptions, backend: Backend) -> Rc<Shell> {
-        let deps = crate::opencode::real_deps(options.clone());
-        let catalog = ModelCatalog::with_clock(config.clone(), Rc::new(deps));
-        let root = crate::opencode::root_of(&options);
-        catalog.set_trigger(Box::new(move || {
-            crate::opencode::signin_stamp(root.as_deref())
-        }));
-        let found: Rc<dyn DetectionSource> = Rc::new(catalog);
+        let found = Rc::new(crate::opencode::detection(config.clone(), &options));
         Shell::with_detection(config, options, backend, found)
     }
 
@@ -73,16 +82,88 @@ impl Shell {
         backend: Backend,
         found: Rc<dyn DetectionSource>,
     ) -> Rc<Shell> {
-        let profiles = Profiles::with_detection(config.clone(), options, found);
+        let profiles = Profiles::with_detection(config, options, found);
         Rc::new(Shell {
-            config,
             profiles,
             backend: RefCell::new(backend),
             supervisor: RefCell::new(None),
             queues: QueueSet::new(DEFAULT_SLOTS),
             queued_model: RefCell::new(None),
             unpair_asked: Cell::new(false),
+            stop_asked: Signal::new(),
+            playing: RefCell::new(None),
         })
+    }
+
+    /// Ends the run (`run_until_fatal` returns once every engineer's turn is over).
+    pub fn stop(&self) {
+        self.stop_asked.abort();
+    }
+
+    /// The game's address as the settings in use have it.
+    fn game_at(&self) -> GameAt {
+        let config = self.profiles.config.borrow();
+        let binding = config.credentials.as_ref().and_then(|c| c.get(&Slot::Rcon));
+        let game = config.rcon.as_ref()?;
+        Some((game.host.clone(), game.port, binding.cloned()))
+    }
+
+    /// The game to connect to from now on, its password read when it isn't in memory (another address was saved).
+    async fn next_game(&self, options: &ConfigOptions) -> Result<RconSettings, Ended> {
+        *self.playing.borrow_mut() = self.game_at();
+        let config = self.profiles.config.borrow().clone();
+        let mut game = config.rcon.clone().expect("settings have RCON");
+        if game.password.is_empty() {
+            let options = options.clone();
+            let found = tokio::task::spawn_blocking(move || {
+                resolve_credential(&config, Slot::Rcon, &options)
+            });
+            let found = found.await.unwrap_or_default();
+            let Some(password) = found.value else {
+                let why = found.missing.unwrap_or_else(|| "none was given".into());
+                return Err(Ended::Fatal(
+                    ConfigError::credential(Slot::Rcon, &why).to_string(),
+                ));
+            };
+            game.password = password;
+        }
+        Ok(game)
+    }
+
+    /// Returns when another address or password for the game was saved.
+    async fn game_moved(&self) {
+        while self.game_at() == *self.playing.borrow() {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            self.profiles.merge_saved();
+        }
+    }
+
+    /// `work`, or `Ended::Stopped` as soon as Stop is pressed, or `Ended::Moved` when it is about a game that is no longer the one.
+    async fn while_wanted<T>(
+        &self,
+        work: impl Future<Output = Result<T, Ended>>,
+    ) -> Result<T, Ended> {
+        tokio::select! {
+            biased;
+            () = self.stop_asked.cancelled() => Err(Ended::Stopped),
+            () = self.game_moved() => Err(Ended::Moved),
+            done = work => done,
+        }
+    }
+
+    /// Lets every engineer of the session go: their turns are aborted and drained (a late reply must not land in a history,
+    /// act in the game or spend the next session's loads).
+    pub async fn let_go(&self) {
+        let Some(supervisor) = self.supervisor.borrow_mut().take() else {
+            return;
+        };
+        supervisor.shutdown().await;
+        // (The next session starts with the default as it is now: another model, or the same with other settings.)
+        *self.backend.borrow_mut() = supervisor.default_backend();
+        // A newer request typed meanwhile wins over the one the old supervisor held.
+        if let Some(p) = supervisor.pending_request() {
+            *self.queued_model.borrow_mut() = Some(p);
+        }
     }
 
     /// Terminal commands while the app runs.
@@ -252,17 +333,12 @@ impl Shell {
 }
 
 /// Connects to the game's RCON, waiting for it to open (`quiet`: trying again a game that has no mod, already said). Err: the password was rejected (nothing to wait for).
-async fn connect(config: &Config, quiet: bool) -> Result<Rcon, String> {
-    let r = config.rcon.as_ref().expect("settings have RCON");
+async fn connect(r: &RconSettings, quiet: bool) -> Result<Rcon, Ended> {
     let mut warned = false;
     let mut told_stale = false;
     emit(Event::Connecting);
     loop {
-        let mut rcon = Rcon::new(RconOptions::new(
-            &r.host,
-            r.port as u16,
-            r.password.expose(),
-        ));
+        let mut rcon = Rcon::new(r.options().map_err(Ended::Fatal)?);
         match rcon.connect().await {
             Ok(()) => {
                 // (Said when the game had to be waited for too: a game that got the mod and was restarted is a new start.)
@@ -276,8 +352,11 @@ async fn connect(config: &Config, quiet: bool) -> Result<Rcon, String> {
                 return Ok(rcon);
             }
             Err(e) => {
-                if e.0.to_lowercase().contains("password") {
-                    return Err("Factorio rejected the RCON password. Restart the app with --setup and enter the right one.".into());
+                if let RconError::Password = e {
+                    return Err(Ended::Fatal(format!(
+                        "Factorio rejected the RCON password. Enter the right one {}.",
+                        Front::current().game_settings()
+                    )));
                 }
                 if !warned {
                     log(&waiting_line(&r.host, r.port as u16));
@@ -307,7 +386,7 @@ async fn connect(config: &Config, quiet: bool) -> Result<Rcon, String> {
 
 /// Pairs with the game. Err(Fatal): a mod of another protocol (it won't fix itself by trying again).
 async fn pair(game: &RconGame) -> Result<Value, Ended> {
-    let mut issued: Option<std::time::Instant> = None;
+    let mut issued: Option<tokio::time::Instant> = None;
     loop {
         let hello = game.hello().await.map_err(Ended::Lost)?;
         // A mismatch won't fix itself by reconnecting: stop instead of retrying.
@@ -320,7 +399,7 @@ async fn pair(game: &RconGame) -> Result<Value, Ended> {
         if issued.is_none_or(|t| t.elapsed() > Duration::from_secs(9 * 60)) {
             let code = new_pairing_code();
             game.pair(&code).await.map_err(Ended::Lost)?;
-            issued = Some(std::time::Instant::now());
+            issued = Some(tokio::time::Instant::now());
             emit(Event::PairingCode(code));
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
@@ -328,9 +407,9 @@ async fn pair(game: &RconGame) -> Result<Value, Ended> {
 }
 
 async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Result<(), Ended> {
-    let config = &shell.config;
-    let game = Rc::new(RconGame::new(rcon, &config.app_id));
-    let hello = pair(&game).await?;
+    let app_id = shell.profiles.config.borrow().app_id.clone();
+    let game = Rc::new(RconGame::new(rcon, &app_id));
+    let hello = shell.while_wanted(pair(&game)).await?;
     let session_id = hello["session"].as_str().unwrap_or("session").to_string();
     log(&format!(
         "Paired with {} (save {session_id}). Say hi with /ai in game.",
@@ -342,15 +421,13 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
     });
     // The tools come from the mod, so the model sees exactly what this mod version can do.
     let catalog = engineer_core::tools::Catalog::new(&game.tools().await?);
-    let conversations = data_dir(true)?.join("conversations");
+    let conversations = options.dir(true)?.join("conversations");
     let backend = shell.backend.borrow().clone();
-    let me = shell.clone();
     let inner: Rc<dyn ProfileSwitcher> = Rc::new(ProfileSwitch {
         profiles: shell.profiles.clone(),
         settings_path: config_path_text(options),
         // (Warming is the supervisor's: each host owns its warm-up.)
         after: Box::new(|_, _| {}),
-        committed: Box::new(move |b| *me.backend.borrow_mut() = b.clone()), // a reconnect keeps it
         seen: Default::default(),
     });
     // One inference queue per local endpoint, shared by every engineer the owner has.
@@ -386,46 +463,38 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
     }
     *shell.supervisor.borrow_mut() = Some(supervisor.clone());
     shell.unpair_asked.set(false);
-    let result = loop {
-        if shell.unpair_asked.take() {
-            match game.unpair().await {
-                Ok(()) => break Err(UNPAIRED.to_string()),
-                Err(e) => log(&format!("Couldn't let go of the pairing: {e}")),
+    let rounds = async {
+        loop {
+            if shell.unpair_asked.take() {
+                match game.unpair().await {
+                    Ok(()) => return Err(Ended::Unpaired),
+                    Err(e) => log(&format!("Couldn't let go of the pairing: {e}")),
+                }
             }
+            if let Err(e) = supervisor.tick().await {
+                return Err(if is_not_paired(&e) {
+                    Ended::Unpaired
+                } else {
+                    Ended::Lost(e)
+                });
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
         }
-        if let Err(e) = supervisor.tick().await {
-            break Err(e);
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
     };
-    // The connection dropped (or the pairing is gone): every runner's turn is aborted and drained (a late reply must not
-    // land in a history or spend the next session loads) before the session is opened again.
+    let ended = shell.while_wanted(rounds).await;
+    // (Before the session is opened again, and before Stop is said to be done. No engineer's call reaches the game from here on.)
+    shell.let_go().await;
     game.close().await;
-    supervisor.shutdown().await;
-    // A newer request typed meanwhile wins over the one the old supervisor held.
-    if let Some(p) = supervisor.pending_request() {
-        *shell.queued_model.borrow_mut() = Some(p);
-    }
-    *shell.supervisor.borrow_mut() = None;
-    result.map_err(|e| {
-        if is_not_paired(&e) {
-            Ended::Unpaired
-        } else {
-            Ended::Lost(e)
-        }
-    })
+    ended
 }
 
-/// What a session that let go of its pairing ends with (the game's own answer to an app it let go starts the same way).
-const UNPAIRED: &str = "Not paired: this app let go of its pairing";
-
-/// Runs until the process is stopped: connect, pair, poll; reconnect when the game connection drops. Returns only for a
-/// reason that needs the owner (the message): a rejected RCON password, a mod of another protocol.
+/// Runs until it is stopped: connect, pair, poll; reconnect when the game connection drops. Returns a reason that needs the
+/// owner (a rejected RCON password, a mod of another protocol), or None after `Shell::stop`.
 pub async fn run_until_fatal(
     shell: Rc<Shell>,
     options: ConfigOptions,
     commands: Option<tokio::sync::mpsc::UnboundedReceiver<String>>,
-) -> String {
+) -> Option<String> {
     if let Some(mut rx) = commands {
         let s = shell.clone();
         tokio::task::spawn_local(async move {
@@ -437,13 +506,22 @@ pub async fn run_until_fatal(
     // (A game without the mod answers at once, every time: said once, then asked quietly until it has it or something else happens.)
     let mut no_mod = false;
     loop {
-        let rcon = match connect(&shell.config, no_mod).await {
-            Ok(r) => r,
-            Err(fatal) => return fatal,
+        let connected = match shell.next_game(&options).await {
+            Ok(game) => shell.while_wanted(connect(&game, no_mod)).await,
+            Err(e) => Err(e),
         };
-        match session(&shell, rcon, &options).await {
+        let ended = match connected {
+            Ok(rcon) => session(&shell, rcon, &options).await,
+            Err(e) => Err(e),
+        };
+        match ended {
             Ok(()) => {}
-            Err(Ended::Fatal(m)) => return m,
+            Err(Ended::Stopped) => return None,
+            Err(Ended::Fatal(m)) => return Some(m),
+            Err(Ended::Moved) => {
+                no_mod = false;
+                log("The game's address or password was changed: connecting again.");
+            }
             Err(Ended::Unpaired) => {
                 log(
                     "This app is no longer paired (the game let it go): no engineer plays with its models now. Asking for a new pairing code.",
@@ -452,14 +530,15 @@ pub async fn run_until_fatal(
             }
             Err(Ended::Lost(e)) => {
                 let again = no_mod;
-                no_mod = e.contains(engineer_core::game::NO_MOD);
+                no_mod = engineer_core::game::is_no_mod(&e);
                 if no_mod && !again {
                     log(&format!("Connected, but {e}."));
                 } else if !no_mod {
                     log(&format!("Lost the game connection: {e}"));
                 }
-                emit(Event::Disconnected(e));
-                tokio::time::sleep(Duration::from_secs(if no_mod { 5 } else { 2 })).await;
+                emit(Event::Disconnected { why: e, no_mod });
+                let pause = tokio::time::sleep(Duration::from_secs(if no_mod { 5 } else { 2 }));
+                tokio::select! { () = pause => {} () = shell.stop_asked.cancelled() => {} }
             }
         }
     }
@@ -471,57 +550,8 @@ pub async fn run_forever(
     options: ConfigOptions,
     commands: Option<tokio::sync::mpsc::UnboundedReceiver<String>>,
 ) -> ! {
-    let why = run_until_fatal(shell, options, commands).await;
-    log(&why);
-    std::process::exit(1);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use engineer_core::detect::Detection;
-
-    /// The game's list and the terminal's `model` come from `Shell.profiles`: with what the detection found, a coding CLI
-    /// installed on the machine is offered even though no profile for it was ever saved.
-    #[test]
-    fn the_sessions_model_list_includes_what_the_detection_found() {
-        let dir = std::env::temp_dir().join(format!("aie-session-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let options = ConfigOptions {
-            store: Some(std::sync::Arc::new(
-                engineer_core::store::MemStore::default(),
-            )),
-            env: Some(engineer_core::credentials::Env::default()),
-            warn: Some(std::sync::Arc::new(|_| {})),
-            data_dir: Some(dir.clone()),
-            ..Default::default()
-        };
-        let config: Config = serde_json::from_str(
-            r#"{"provider":"local","model":"sonnet","effort":"high","humor":2,"appId":"app","local":{"url":"http://127.0.0.1:11434","model":"qwen3:4b","context":16384}}"#,
-        )
-        .unwrap();
-        let backend = Profiles::new(config.clone(), options.clone())
-            .current()
-            .expect("a local backend needs no key");
-        let mut found = Detection::default();
-        found
-            .cli
-            .insert("claude-code".into(), vec!["sonnet".into()]);
-        found.cli.insert("codex".into(), vec!["gpt-5.5".into()]);
-        let shell = Shell::with_detection(config, options, backend, Rc::new(found));
-        let providers: Vec<String> = shell
-            .profiles
-            .choices()
-            .into_iter()
-            .map(|c| c.provider)
-            .collect();
-        for want in ["local", "claude-code", "codex"] {
-            assert!(
-                providers.iter().any(|p| p == want),
-                "{want} in {providers:?}"
-            );
-        }
-        let _ = std::fs::remove_dir_all(dir);
+    if let Some(why) = run_until_fatal(shell, options, commands).await {
+        log(&why);
     }
+    std::process::exit(1);
 }

@@ -26,6 +26,7 @@ impl Agent {
             _ => None,
         };
         if let Some(o) = object {
+            s.guest_open = o.get("guestOpen") == Some(&json!(true));
             if let Some(h) = o.get("handoff").and_then(Value::as_array) {
                 s.handoff = h
                     .iter()
@@ -89,7 +90,7 @@ impl Agent {
             .map(|c| Compaction::from_value(c, &s.messages))
             .unwrap_or_default();
         let stale = fingerprint.as_deref()
-            != Some(prompt_fingerprint(config.humor, &self.catalog, &s.world).as_str());
+            != Some(prompt_fingerprint(config.manner.humor, &self.catalog, &s.world).as_str());
         let has = !s.messages.is_empty();
         drop(s);
         if stale && has {
@@ -120,8 +121,23 @@ impl Agent {
         }
     }
 
+    /// The CLIs' own sessions, with their private homes, go with the conversation.
+    pub fn forget_cli_homes(&self) {
+        let s = self.st.borrow();
+        match &s.cli {
+            Some(cli) => cli.forget(&self.key),
+            None if !s.cli_sessions.is_empty() => {
+                if let Ok(root) = crate::cli::driver::cli_root() {
+                    crate::cli::driver::forget_conversation(&self.key, &root);
+                }
+            }
+            None => {}
+        }
+    }
+
     /// Start a new conversation (the owner cleared the chat). Only call between turns.
     pub fn reset(&self) -> Result<(), String> {
+        self.forget_cli_homes();
         {
             let mut s = self.st.borrow_mut();
             s.messages.clear();
@@ -131,24 +147,10 @@ impl Agent {
             s.spoken_from = 0;
             s.compaction = Compaction::default();
             s.rewound.clear();
-            s.hand_over = false;
-            s.one_time = None;
-            s.automate = None;
-            s.open_request = None;
+            s.asked = Asked::default();
+            s.guest_open = false;
             s.jobs = JobMemory::default();
             s.fresh_goals.clear();
-            s.owner_cancels = false;
-            s.owner_takes_all = false;
-            // The CLIs' own sessions, with their private homes, go with the conversation.
-            match &s.cli {
-                Some(cli) => cli.forget(&self.key),
-                None if !s.cli_sessions.is_empty() => {
-                    if let Ok(root) = crate::cli::driver::cli_root() {
-                        crate::cli::driver::forget_conversation(&self.key, &root);
-                    }
-                }
-                None => {}
-            }
             s.cli_sessions.clear();
             s.format = Some(format_of(s.config.provider.as_deref()));
         }
@@ -158,8 +160,7 @@ impl Agent {
     /// The owner pressed stop: nothing is left open.
     pub fn stopped(&self) {
         let mut s = self.st.borrow_mut();
-        s.open_request = None;
-        s.automate = None;
+        s.asked = Asked::default();
         s.jobs = JobMemory::default();
     }
 
@@ -201,6 +202,7 @@ impl Agent {
                 s.config = config;
                 s.cli = cli;
             }
+            self.dense.set(1.0);
             let facts = self.facts();
             let notes = self.fit_notes(facts.as_ref());
             if notes != self.st.borrow().world {
@@ -307,7 +309,7 @@ impl Agent {
         if handoff.is_empty() {
             return String::new();
         }
-        let chars = match self.local() {
+        let chars = match self.plain_model() {
             Some(local) => MIN_HANDOFF_CHARS.max(
                 LOCAL_HANDOFF_CHARS.min(self.local_room_with(&local, &self.world_text()) / 4 * 3),
             ),
@@ -343,7 +345,9 @@ impl Agent {
         }
     }
 
+    /// One more message, in memory and in the file: in neither when the file can't be written.
     pub(super) fn append(&self, message: Value) -> Result<(), String> {
+        let format = self.st.borrow().format;
         {
             let mut s = self.st.borrow_mut();
             let assistant = message["role"] == "assistant";
@@ -352,7 +356,11 @@ impl Agent {
                 s.format = Some(format_of(s.config.provider.as_deref()));
             }
         }
-        self.save()
+        self.save().inspect_err(|_| {
+            let mut s = self.st.borrow_mut();
+            s.messages.pop();
+            s.format = format;
+        })
     }
 
     pub(super) fn save(&self) -> Result<(), String> {
@@ -364,7 +372,7 @@ impl Agent {
         saved.insert(
             "fingerprint".into(),
             json!(prompt_fingerprint(
-                s.config.humor,
+                s.config.manner.humor,
                 &self.offered_for(&s),
                 &s.world
             )),
@@ -393,6 +401,9 @@ impl Agent {
             saved.insert("compaction".into(), c);
         }
         s.rewound.save_into(&mut saved);
+        if s.guest_open {
+            saved.insert("guestOpen".into(), json!(true));
+        }
         if !s.cli_sessions.is_empty() {
             saved.insert(
                 "cliSessions".into(),

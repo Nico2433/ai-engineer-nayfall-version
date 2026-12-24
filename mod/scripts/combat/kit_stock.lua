@@ -1,6 +1,7 @@
 -- Kit stock: targets that grow with research, the kit chests, stowing and swapping, the fetch plan, summary and the tick.
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
 local util = require("scripts.core.util")
+local gone = require("scripts.core.gone")
 local crafts = require("scripts.job.crafts")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
@@ -60,7 +61,8 @@ function M.targets(rec)
     heals = 2 + math.floor(4 * p), turrets = 1 + math.floor(3 * p), turret_ammo = H.AMMO_START, crafts = p > 0.5 and 2 or 1}
 end
 -- A chest the owner pinged and arm took its gear from, when no kit chest is remembered: it becomes the kit chest (the gear is kept there),
--- so after a respawn, with no ping this request, arm still finds it. Returns a sentence for the owner, or nil.
+-- so after a respawn, with no ping this request, arm still finds it. Returns a sentence for the owner, or nil. A chest they gave a role
+-- keeps it. (arm takes only from pinged chests and chests with a role - jobs.allowed_chests - so one without a role was pinged.)
 function M.remember_kit_chest(rec, wants)
   if memory.chest(rec, "kit") then return nil end
   local by, at, best, best_n = {}, {}, nil, 0
@@ -73,7 +75,7 @@ function M.remember_kit_chest(rec, wants)
       if c.unit_number == best and not containers.hands_off(c) then chest = c end
     end
   end
-  if not (chest and chest.valid) then return nil end
+  if not (chest and chest.valid) or memory.role_of(rec, chest) then return nil end
   memory.designate(rec, chest, "kit")
   return "I took the gear from the chest at " .. serpent.line(util.pos(chest.position)) .. " and remembered it as my kit chest (tell me if it isn't)"
 end
@@ -109,7 +111,7 @@ function M.vehicle_ammo(rec)
   end
   return out
 end
-function M.surplus(rec)
+local function surplus(rec)
   local e = rec.entity
   local main = e.get_main_inventory()
   -- The ammo categories something it holds fires.
@@ -182,6 +184,7 @@ function M.surplus(rec)
   end
   return steps
 end
+function M.surplus(rec) return handcraft.look(rec.entity, surplus, rec) end
 -- Where the pack's spare gear goes, as steps: {{item, count}} through memory.store_plan over the tiers (`args.kit`: the kit chests first),
 -- the owner's storage chests, the chests at a ping, else (none of those exist) the nearest chests of its own. Returns the steps, what no
 -- chest took, and who took it ("the kit chest", ...).
@@ -312,7 +315,7 @@ local function leaves(e, items, crafts)
   return handcraft.expand(e, list, {fresh = true, depth = 6}).raw
 end
 -- The kit as it stands against its targets: one entry per thing, what is held, the target, and where it can come from.
-local function inventory(rec, e)
+local function read_stock(rec, e)
   local t = M.targets(rec)
   local main = e.get_main_inventory()
   local k = {t = t}
@@ -376,6 +379,7 @@ local function inventory(rec, e)
   table.sort(k.leaves, function(a, b) return a.item < b.item end)
   return k
 end
+local function inventory(rec, e) return handcraft.look(e, read_stock, rec, e) end
 local function deficits(k)
   local out = {}
   for _, key in ipairs({"rods", "packs", "turret", "heals", "roboport", "robots", "capsules", "turret_ammo"}) do
@@ -433,11 +437,12 @@ local function restock_from_chests(rec, e, k)
   jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "kit", describe = "restocking my kit from my chests"})
   return true
 end
--- Whether enemies are on the engineer (roaming units within 40 tiles; a quiet nest or worm doesn't count): a fetch or a restock toward the
+-- Whether enemies are on the engineer (roaming units within CHASE_RADIUS; a quiet nest or worm doesn't count): a fetch or a restock toward the
 -- chests then leads them to the chests, so none starts. The one test the arm/kit fetch and the vehicle lane's top-ups share.
+M.CHASE_RADIUS = 40
 function M.chased(rec)
   local e = rec.entity
-  return e and e.valid and enemies.any_near(e.surface, e.force, e.position, 40, enemies.ROAMING_TYPES) or false
+  return e and e.valid and enemies.any_near(e.surface, e.force, e.position, M.CHASE_RADIUS, enemies.ROAMING_TYPES) or false
 end
 
 -- Items the owner's standing orders name (any order text with the item's name in it): gear kept whatever the loadout says.
@@ -450,7 +455,7 @@ end
 -- The combat gear beyond the loadout's targets, as {item, count}: what surplus() says is no part of it, and what is kept but past its target - ammo
 -- past two stacks for each role's gun (the best turret's ammo past what its turrets take), turrets past the target, the best capsule past
 -- its target. What the vehicle in use fires, the kit's repair packs and healing, and anything an order names stay.
-function M.hoard(rec)
+local function hoard(rec)
   local e = rec.entity
   local main = e.get_main_inventory()
   local t = M.targets(rec)
@@ -483,6 +488,7 @@ function M.hoard(rec)
   table.sort(out, function(a, b) return a.item < b.item end)
   return out
 end
+function M.hoard(rec) return handcraft.look(rec.entity, hoard, rec) end
 local GIVE_BACK_IDLE = 3600      -- ticks idle before gear beyond the loadout goes back
 local GIVE_BACK_ATTACK = 5 * 3600 -- ticks since the base was last attacked
 local GIVE_BACK_CLEAR = 3 * 3600  -- ticks since a clear was last sent: two clears in a row keep their gear
@@ -607,6 +613,7 @@ end
 local REFRESH = 5 * 3600
 -- The parts of one pass, one a tick (together they cost tens of ms with many mods). Each returns true to end the pass there.
 local STAGES = {
+  function(rec) M.targets(rec) end, -- (every five minutes it goes through all technologies)
   function(rec, e, d, run)
     run.hoard = d.hoard_looked
     return give_back_idle(rec, e, d)
@@ -661,6 +668,24 @@ function M.step_all()
     if d and d.kit_run and d.kit_run.tick < game.tick then
       step(storage.engineers[id])
       return
+    end
+  end
+end
+-- After a change of mods: the pass under way and what the last one lacked are made again, and what was taken or put away of things that
+-- are gone is forgotten.
+function M.forget_missing()
+  for _, id in ipairs(util.engineer_order()) do
+    local d = storage.engineers[id].defense
+    if d then
+      d.kit_run, d.kit_idle = nil, nil
+      gone.drop_keys(d.taken)
+      local swapped = d.swapped
+      if swapped then
+        gone.drop_keys(swapped.items)
+        for i = #(swapped.from or {}), 1, -1 do
+          if gone.is(swapped.from[i].item) then table.remove(swapped.from, i) end
+        end
+      end
     end
   end
 end

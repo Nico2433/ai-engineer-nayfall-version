@@ -544,13 +544,13 @@ fn choosing_a_model_edits_behaviour_and_the_overview_follows() {
         engineer_core::settings::set_humor(c, 3).map(|_| "ok".into())
     })
     .unwrap();
-    assert_eq!(overview(&fx.opts(), &found).unwrap().humor, 3);
+    assert_eq!(overview(&fx.opts(), &found).unwrap().manner.level(), 3);
     assert!(
         edit_config(&fx.opts(), |c, _| engineer_core::settings::set_humor(c, 9)
             .map(|_| "ok".into()))
         .is_err()
     );
-    assert_eq!(overview(&fx.opts(), &found).unwrap().humor, 3);
+    assert_eq!(overview(&fx.opts(), &found).unwrap().manner.level(), 3);
 }
 
 /// Settings with something in every field, one the app doesn't know among them.
@@ -626,4 +626,33 @@ fn neither_the_window_nor_the_console_setup_loses_a_setting_it_wasnt_asked_to_ch
     )
     .unwrap();
     nothing_is_lost(&fx.disk());
+}
+
+/// What the window lists and says of each API provider, word for word.
+#[test]
+fn the_windows_entries_and_key_messages_read_as_before() {
+    let fx = Fx::new("golden");
+    let entries = |fx: &Fx| {
+        let o = overview(&fx.opts(), &Detection::default()).unwrap();
+        let shown = |p: ProviderView| format!("{}|{}|{:?}", p.id, p.label, p.unavailable);
+        o.providers.into_iter().map(shown).collect::<Vec<_>>()
+    };
+    assert_eq!(entries(&fx), Vec::<String>::new(), "no settings");
+    set_up(&fx);
+    for (slot, said) in [
+        (Slot::Anthropic, "Claude"),
+        (Slot::Openai, "OpenAI-compatible"),
+        (Slot::Local, "local server"),
+    ] {
+        let removed = set_key(&fx.opts(), slot, None, false).unwrap();
+        assert_eq!(removed, format!("The {said} key was removed."));
+    }
+    assert_eq!(
+        entries(&fx),
+        [
+            "claude|Claude API|Some(\"needs an API key\")",
+            "openai|OpenAI-compatible API|Some(\"set it up below\")",
+            "local|Local server|None",
+        ]
+    );
 }

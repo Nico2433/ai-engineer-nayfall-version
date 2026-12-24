@@ -1,6 +1,7 @@
 -- Column geometry: where a cell's machines, inserters and poles go (column, settle, arrange, the growth room).
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local handcraft = require("scripts.core.handcraft")
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
 local geometry = require("scripts.core.geometry")
@@ -205,13 +206,12 @@ function P.init(M, shared)
   local belt_cache = {}
 
   local function belt_makeable(force, surface, center, strict)
-    local key = force.index .. ":" .. surface.index .. (strict and ("s" .. (center and (center.x .. "," .. center.y) or "")) or "")
+    local key = force.index .. ":" .. surface.index .. (strict and ("s" .. (center and (center.x .. "," .. center.y) or "")) or "") -- (no key of the save)
     local c = belt_cache[key]
     if c and c.tick == game.tick then return c.value end
-    local r = force.recipes["transport-belt"]
     -- (Strict, for a burner kit (Lignumis): the belt must also be makeable from what the surface gives. An electric kit has the base's plates and
     -- the force's production behind it, ore near home or not: its recipe being enabled is enough.)
-    local value = r ~= nil and r.enabled == true
+    local value = handcraft.enabled_for(force, "transport-belt") ~= nil
     if value and strict then value = reach.makeable(reach.context(force, surface, center or force.get_spawn_position(surface)), "transport-belt") or false end
     belt_cache[key] = {tick = game.tick, value = value}
     return value

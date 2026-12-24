@@ -1,6 +1,7 @@
 -- Defense artillery: reach, shells, flares and manual fire.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local claims = require("scripts.production.claims")
 local inventory = require("scripts.core.inventory")
 local handcraft = require("scripts.core.handcraft")
 local copies = require("scripts.core.copy")
@@ -332,6 +333,19 @@ function M.fortified_gun(rec, args)
     end
     at = e.surface.find_non_colliding_position(proto.name, center, GUN_SLACK, 1, true)
     if not at then util.fail("No free spot for the " .. turret_item .. " within " .. GUN_SLACK .. " tiles of " .. serpent.line(util.pos(center))) end
+    -- (The gun stays: the nearest spot off claimed ground within the same slack; none: where it was asked for, and said.)
+    local claimed = claims.claimed_in(rec)
+    if claimed(proto, at) then
+      local off
+      for _, r in ipairs({3, 5, 7}) do
+        for _, o in ipairs({{-1, 0}, {0, -1}, {0, 1}, {1, 0}, {-1, -1}, {-1, 1}, {1, -1}, {1, 1}}) do
+          local p = e.surface.find_non_colliding_position(proto.name, {x = center.x + o[1] * r, y = center.y + o[2] * r}, 2, 1, true)
+          if p and util.distance(p, center) <= GUN_SLACK and not claimed(proto, p) then off = p break end
+        end
+        if off then break end
+      end
+      if off then at = off else claims.say_taken(rec, proto.name, at) end
+    end
     take_steps(chests, turret_item, e.get_item_count(turret_item), 1, steps)
   end
   local _, manual = proto_ranges(there and there.prototype or proto, e.force)

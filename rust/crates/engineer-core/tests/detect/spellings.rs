@@ -69,7 +69,74 @@ async fn a_key_that_gets_nothing_under_one_spelling_leaves_the_others_to_be_aske
     );
     let transient = &found.transient;
     assert!(
-        !transient.iter().any(|k| k.contains(":7000")),
+        !transient
+            .iter()
+            .any(|k| matches!(k, Probe::Endpoint(k) if k.contains(":7000"))),
         "{transient:?}"
     );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn another_server_or_key_makes_a_look_due_even_during_one_and_humor_doesnt() {
+    local(async {
+        let gate = Rc::new(tokio::sync::Notify::new());
+        let mut machine = Machine::new(&[("claude", &[("--version", "2.0.0")])], &[]);
+        machine.gate = Some(gate.clone());
+        let machine = Rc::new(machine);
+        let catalog = ModelCatalog::new(settings(), machine.clone(), Box::new(|| 1_000_000));
+        gate.notify_one();
+        catalog.refresh().await;
+        let mut now = settings();
+        now.manner.humor = Some(0);
+        catalog.follow(&now);
+        assert!(!catalog.stale());
+        now.credentials.get_or_insert_default().insert(
+            Slot::Local,
+            Binding::new("http://10.0.0.9:1", Source::Saved),
+        );
+        catalog.follow(&now);
+        assert!(catalog.stale(), "a key");
+        catalog.maybe_refresh();
+        tokio::task::yield_now().await;
+        assert!(!catalog.stale(), "looking");
+        now.local.as_mut().unwrap().url = Some("http://10.0.0.9:1".into());
+        catalog.follow(&now);
+        let looks = machine.looks.get();
+        gate.notify_one();
+        tokio::join!(catalog.refresh(), async {
+            while machine.looks.get() == looks {
+                tokio::task::yield_now().await;
+            }
+            gate.notify_one();
+        });
+        assert_eq!(machine.looks.get(), looks + 1, "one more, about the server");
+        assert!(!catalog.stale());
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn what_the_player_asks_during_a_look_is_looked_at_after_it_once() {
+    local(async {
+        let gate = Rc::new(tokio::sync::Notify::new());
+        let mut machine = Machine::new(&[("claude", &[("--version", "2.0.0")])], &[]);
+        machine.gate = Some(gate.clone());
+        let machine = Rc::new(machine);
+        let catalog = ModelCatalog::new(settings(), machine.clone(), Box::new(|| 1_000_000));
+        catalog.maybe_refresh();
+        tokio::task::yield_now().await;
+        assert_eq!(machine.looks.get(), 1);
+        catalog.look_again();
+        catalog.look_again();
+        gate.notify_one();
+        tokio::join!(catalog.refresh(), catalog.refresh(), async {
+            for _ in 0..20 {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(machine.looks.get(), 2, "another look follows");
+            gate.notify_one();
+        });
+        assert_eq!(machine.looks.get(), 2, "one for both");
+    })
+    .await;
 }

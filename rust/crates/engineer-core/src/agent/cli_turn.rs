@@ -1,5 +1,6 @@
 //! One turn of a coding CLI, its tool calls, and the running of any call.
 use super::*;
+use crate::tools::unknown_tool;
 
 /// `JSON.stringify(input)` of a tool call's input; a missing one prints as `undefined`.
 pub(super) fn stringify_input(v: &Value) -> String {
@@ -199,7 +200,7 @@ impl Agent {
             let s = self.st.borrow();
             format!(
                 "{}{CLI_NOTES}",
-                system_prompt(&s.world, s.config.humor, cheats_now)
+                system_prompt(&s.world, s.config.manner.humor, cheats_now)
             )
         };
         let game = CliTurn {
@@ -222,7 +223,9 @@ impl Agent {
             fresh_prompt: Some(with_summary),
             conversation: self.key.clone(),
             session,
-            effort: None,
+            // (For a profile without an effort of its own. OpenCode's is a variant only some models have: its profile's only.)
+            effort: (kind != CliKind::OpenCode.as_str())
+                .then(|| self.st.borrow().config.manner.effort.clone()),
             signal,
             game: &game,
         };

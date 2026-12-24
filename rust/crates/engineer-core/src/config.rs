@@ -17,12 +17,14 @@ mod check;
 mod load;
 mod models;
 mod parse;
+mod provider;
 mod save;
 mod slots;
 pub use check::*;
 pub use load::*;
 pub use models::*;
 pub use parse::*;
+pub use provider::*;
 pub use save::*;
 pub use slots::*;
 
@@ -52,7 +54,7 @@ pub const LOCAL_CONTEXT: i64 = 32768;
 /// The context length's label in the window's forms for a local server.
 pub const LOCAL_CONTEXT_LABEL: &str = "Context length (tokens; 48K or more is best, 32K the least)";
 pub const OPENAI_URL: &str = "https://api.openai.com/v1";
-pub const OPENAI_MODEL: &str = "gpt-5-mini";
+pub const OPENAI_MODEL: &str = "gpt-6-luna";
 pub const OPENAI_CONTEXT: i64 = 128000;
 
 /// The humor levels as buttons name them, in the order of `HUMOR_LABELS`.
@@ -244,7 +246,7 @@ pub struct StoredProfile {
     pub credential: Option<Binding>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum CliKind {
     #[serde(rename = "claude-code")]
     ClaudeCode,
@@ -321,6 +323,61 @@ pub struct RconSettings {
     pub password: Secret,
 }
 
+/// How the engineer works and talks, whichever model plays it: the settings that change nothing else, so an engineer takes
+/// them between two turns as it is.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Manner {
+    /// How much it reasons, where the model takes a level: one of `EFFORTS`.
+    #[serde(default)]
+    pub effort: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub humor: Option<i64>,
+}
+
+impl Manner {
+    pub fn new(effort: &str, humor: Option<i64>) -> Manner {
+        Manner {
+            effort: effort.into(),
+            humor,
+        }
+    }
+
+    /// The humor as an index in `HUMOR_LABELS`.
+    pub fn level(&self) -> usize {
+        self.humor.unwrap_or(DEFAULT_HUMOR).clamp(0, 3) as usize
+    }
+}
+
+impl RconSettings {
+    /// What a connection is made with. Err: the saved port is no port (another one mustn't be tried in its place).
+    pub fn options(&self) -> Result<crate::rcon::RconOptions, String> {
+        let port = u16::try_from(self.port).ok().filter(|p| *p > 0);
+        let port = port.ok_or_else(|| {
+            format!(
+                "The saved RCON port, {}, isn't a port (1 to 65535). Restart the app with --setup and enter the right one.",
+                self.port
+            )
+        })?;
+        Ok(crate::rcon::RconOptions::new(
+            &self.host,
+            port,
+            self.password.expose(),
+        ))
+    }
+}
+
+/// What the agent reads of the settings: `provider` is "cli" for a coding CLI (never in config.json).
+#[derive(Clone, Debug, Default)]
+pub struct AgentConfig {
+    pub provider: Option<String>,
+    pub model: String,
+    pub manner: Manner,
+    pub local: Option<LocalModel>,
+    pub openai: Option<LocalModel>,
+    /// The profile's own cheats setting (any backend); a local or OpenAI-compatible one's block says the same.
+    pub cheats: Option<bool>,
+}
+
 /// config.json in memory. Credentials (`api_key`, `local.api_key`, `openai.api_key`, `rcon.password`) are only in
 /// memory: they live in the OS credential store, not in config.json.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -357,10 +414,8 @@ pub struct Config {
     pub credentials: Option<IndexMap<Slot, Binding>>,
     #[serde(default)]
     pub model: String,
-    #[serde(default)]
-    pub effort: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub humor: Option<i64>,
+    #[serde(flatten)]
+    pub manner: Manner,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rcon: Option<RconSettings>,
     #[serde(default, rename = "appId")]
@@ -395,9 +450,10 @@ impl ConfigError {
         ConfigError::Credential {
             slot,
             message: format!(
-                "Couldn't get the {} ({why}). Unlock your system's keyring (credential store), set {} for this run, or start the app with --setup to enter it again.",
+                "Couldn't get the {} ({why}). Unlock your system's keyring (credential store), set {} for this run, or enter it again {where_}.",
                 slot.label(),
-                slot.env_var()
+                slot.env_var(),
+                where_ = crate::failure::Front::current().settings()
             ),
         }
     }

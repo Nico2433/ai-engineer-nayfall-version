@@ -1,5 +1,6 @@
 //! The models the owner can choose, saved and detected, and picking one by words.
 use super::*;
+pub use crate::opencode_model::opencode_free;
 
 /// A profile the owner can run: a Claude model, a stored local/OpenAI-compatible model, or a coding CLI.
 #[derive(Clone, Debug, PartialEq)]
@@ -94,10 +95,7 @@ pub fn list_profiles(config: &Config, env: &Env) -> Vec<Profile> {
         .filter(|m| claude_keyed(config, env) || (is_claude(config) && config.model == m.key))
         .map(|m| {
             let name = claude_name(m.key);
-            let label = regex::Regex::new(r" \(.*\)$")
-                .unwrap()
-                .replace(m.label, "")
-                .into_owned();
+            let label = m.label.split(" (").next().unwrap_or(m.label).to_string();
             Profile::Claude {
                 cheats: config
                     .profile_cheats
@@ -131,15 +129,6 @@ pub struct Choice {
     pub model: String,
     pub model_label: String,
     pub saved: bool,
-}
-
-pub(super) const PROVIDER_ORDER: [&str; 4] = ["claude", "claude-code", "codex", "opencode"];
-
-/// An OpenCode model that runs on the free quota every anonymous user shares (it runs out; a signed-in plan's models don't
-/// use it): the ids ending in `-free`, and OpenCode's own `big-pickle`.
-pub fn opencode_free(id: &str) -> bool {
-    let (provider, model) = id.split_once('/').unwrap_or(("opencode", id));
-    provider == "opencode" && (model.ends_with("-free") || model == "big-pickle")
 }
 
 /// The id a name is judged by: the model's own id, or when it is an address or a token (kept app-side) its opaque key, which is
@@ -231,7 +220,8 @@ pub fn choices_with_legacy(
     let server_id = |key: &str| -> (String, String) {
         let backend = key.split(' ').next().unwrap_or("");
         if engine_address(key).is_some() {
-            return ("local".into(), "Local server".into());
+            let local = ApiProvider::of_server(Backend::Local);
+            return (local.name.into(), local.label.into());
         }
         let same: Vec<&String> = servers
             .iter()
@@ -247,13 +237,14 @@ pub fn choices_with_legacy(
         } else {
             backend.to_string()
         };
+        let kind = if backend == "local" {
+            Backend::Local
+        } else {
+            Backend::Openai
+        };
         let label = format!(
             "{}{}",
-            if backend == "local" {
-                "Local server"
-            } else {
-                "OpenAI-compatible API"
-            },
+            ApiProvider::of_server(kind).label,
             if n > 1 {
                 format!(" {n}")
             } else {
@@ -288,8 +279,8 @@ pub fn choices_with_legacy(
         match p {
             Profile::Claude { model, label, .. } => out.push(Choice {
                 profile: p.clone(),
-                provider: "claude".into(),
-                provider_label: "Claude API".into(),
+                provider: API_PROVIDERS[0].name.into(),
+                provider_label: API_PROVIDERS[0].label.into(),
                 model: model.clone(),
                 model_label: label.clone(),
                 saved: true,
@@ -374,11 +365,7 @@ pub fn choices_with_legacy(
                 let Some(address) = server_profile(key).map(|p| trim_url(&p.url)) else {
                     continue;
                 };
-                let base = if address.ends_with("/v1") {
-                    address.clone()
-                } else {
-                    format!("{address}/v1")
-                };
+                let base = crate::openai::api_base(&address);
                 for id in models {
                     offers.push(Offer {
                         model: Some(format!("local/{id}")),
@@ -523,18 +510,12 @@ pub fn choices_with_legacy(
         }
     }
 
-    let rank = |c: &Choice| {
-        PROVIDER_ORDER
-            .iter()
-            .position(|p| *p == c.provider)
-            .unwrap_or(
-                PROVIDER_ORDER.len()
-                    + if c.provider.starts_with("local") {
-                        0
-                    } else {
-                        1
-                    },
-            )
+    // Claude, then the coding CLIs, then the local servers, then the rest.
+    let rank = |c: &Choice| match CLI_KINDS.iter().position(|k| k.as_str() == c.provider) {
+        _ if c.provider == "claude" => 0,
+        Some(i) => 1 + i,
+        None if c.provider.starts_with("local") => 1 + CLI_KINDS.len(),
+        None => 2 + CLI_KINDS.len(),
     };
     // The game caps each provider's list. Give each endpoint under Local one slot before
     // a single server's long model list can use up the remaining slots.
@@ -704,12 +685,13 @@ pub fn listing_found(
     }
     for key in &found.keyless {
         lines.push(format!(
-            "{} needs its key to list its models: set its key with --setup.",
+            "{} needs its key to list its models: set its key {}.",
             if key.starts_with("openai") {
                 "An OpenAI-compatible server"
             } else {
                 "A local server"
-            }
+            },
+            crate::failure::Front::current().settings()
         ));
     }
     lines

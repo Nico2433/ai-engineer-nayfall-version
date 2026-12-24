@@ -2,31 +2,14 @@
 //! RCON-backed implementation. The protocol (8; scopes unchanged since 7) has two scopes: the app's (`RconGame`: hello, pair, roster, models, tools) and an
 //! engineer's (`ScopedGame`: poll, tool, world, tips, say, status, log, each naming the engineer and the pairing generation
 //! the app holds, so the mod refuses a stale or foreign call before it does anything).
-use crate::agent::ToolResult;
 use crate::rcon::Rcon;
 use crate::tips::{Tip, parse_tips};
+use crate::tools::ToolResult;
 use crate::wire;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 
-/// What the app says when the game answers but has no `/aie` command.
-pub const NO_MOD: &str = "the AI Engineer mod isn't loaded in this game. Install it (Settings > Factorio mod), enable \"AI Engineer (Nayfall version)\" in Factorio's Mods list, restart Factorio and load the save again";
-
-/// Why a reply isn't the mod's JSON. Factorio answers an unknown command in the game's language ("Comando \"aie\" desconocido..."), always
-/// naming the command and never as JSON, which the mod's replies always are.
-pub fn bad_reply(text: &str) -> String {
-    let named = text
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .any(|w| w == "aie");
-    if named && !text.trim_start().starts_with('{') {
-        NO_MOD.to_string()
-    } else {
-        format!(
-            "Unexpected reply from Factorio: {}",
-            wire::slice(text, 0, Some(200))
-        )
-    }
-}
+pub use crate::wire::{NO_MOD, bad_reply, is_no_mod};
 
 /// The `/aie` protocol version this app speaks. Bump it with PROTOCOL in mod/scripts/net/bridge_app.lua.
 pub const PROTOCOL: i64 = 8;
@@ -208,7 +191,6 @@ pub struct Roster {
     pub tick: Option<i64>,
     pub models_known: bool,
     /// The model new engineers start with (the app's, as it last published it).
-    pub default_model: Option<String>,
     /// The owner's choice of a new default, until the app acknowledges the id (`models` op).
     pub default_request: Option<(i64, String)>,
     pub cheats_allowed: bool,
@@ -246,7 +228,6 @@ impl Roster {
             session: v["session"].as_str().map(String::from),
             tick: v["tick"].as_i64(),
             models_known: v["models_known"] == Value::Bool(true),
-            default_model: v["default_model"].as_str().map(String::from),
             default_request: request_of(&v["default_request"]),
             cheats_allowed: v["cheats_allowed"] == Value::Bool(true),
         }
@@ -380,7 +361,7 @@ impl RconGame {
         } else {
             rcon.command(&text).await
         }
-        .map_err(|e| e.0);
+        .map_err(|e| e.to_string());
         if scope.is_some_and(|s| s.get()) {
             return Err(SENT_UNHEARD.into());
         }

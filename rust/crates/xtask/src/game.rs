@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
-pub const HARNESS_PROTOCOL: i64 = 8;
+pub const HARNESS_PROTOCOL: i64 = engineer_core::game::PROTOCOL;
 const ENGINEER_OPS: [&str; 8] = [
     "poll", "tool", "world", "tips", "say", "status", "log", "model",
 ];
@@ -82,7 +82,7 @@ impl Game {
                 engineer_core::wire::stringify(&Value::Object(body))
             ))
             .await
-            .map_err(|e| e.0)
+            .map_err(|e| e.to_string())
     }
 
     async fn raw(&self, op: &str, payload: &Map<String, Value>) -> R<Value> {

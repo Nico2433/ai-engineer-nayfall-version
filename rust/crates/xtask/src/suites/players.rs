@@ -486,7 +486,7 @@ async fn hotkey(server: &Server, ann: &mut Client) -> R<()> {
         "the other mod's shortcut fired on both presses: {before} then {after}"
     );
     server
-        .lua("game.surfaces[1].find_entity('wooden-chest', {2, 0}).destroy() rcon.print(1)")
+        .lua("game.surfaces[1].find_entities_filtered{name = 'wooden-chest', position = {2, 0}, radius = 1}[1].destroy() rcon.print(1)")
         .await?;
     toggle_window(server, ann, true).await
 }

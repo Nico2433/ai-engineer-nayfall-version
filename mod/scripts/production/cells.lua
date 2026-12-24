@@ -30,7 +30,6 @@ require("scripts.production.farm")
 require("scripts.production.salvage")
 require("scripts.production.outpost")
 require("scripts.production.fluid_line")
-require("scripts.auto.unlock")
 
 require("scripts.production.cells_geometry").init(M, shared)
 require("scripts.production.cells_sites").init(M, shared)

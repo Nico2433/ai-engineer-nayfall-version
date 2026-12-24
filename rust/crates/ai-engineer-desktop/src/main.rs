@@ -20,6 +20,7 @@ mod worker;
 
 use eframe::egui;
 use engineer_core::config::ConfigOptions;
+use engineer_core::failure::Front;
 use engineer_core::instance::{Claim, InstanceGuard, PORT};
 use model::*;
 use std::sync::Arc;
@@ -97,9 +98,11 @@ impl Persist {
                 self.view.error = Some(Banner {
                     time: "now".into(),
                     text: e,
+                    no_mod: false,
                 })
             }
             Update::Stopped => self.view.stopped(),
+            Update::CoreGone => self.view.core_gone(),
             Update::WizardDone => self.ui.wizard = None,
             Update::OpenCode(info) => {
                 // (The provider list asked for before stays: it is only asked again on request.)
@@ -190,6 +193,21 @@ impl Persist {
     }
 }
 
+/// What the window shows before the core's first answer (which says so when the settings can't be read).
+fn first_view(opts: &ConfigOptions) -> ViewState {
+    let overview = ai_engineer::commands::overview(opts, &Default::default())
+        .unwrap_or_else(|_| ai_engineer::commands::Overview::empty());
+    ViewState::new(engineer_core::VERSION, overview)
+}
+
+/// `ai-engineer stop` ends the window as the tray's Quit does.
+fn quit_when_asked(guard: &InstanceGuard, shared: Arc<tray::Shared>) {
+    guard.on_stop(move || {
+        shared.command(tray::Cmd::Quit);
+        shared.repaint();
+    });
+}
+
 /// The app is ending: the core is told to stop its turns and kill its children (bounded wait), then the state is dropped (the
 /// tray icon with it). Whatever still hangs is ended by the watchdog (`quit::arm`).
 fn shutdown(p: Persist) {
@@ -199,10 +217,12 @@ fn shutdown(p: Persist) {
         while let Some(rx) = &p.rx {
             let left = end.saturating_duration_since(Instant::now());
             match rx.recv_timeout(left) {
-                Ok(Update::Stopped) | Err(_) => break,
+                Ok(Update::Stopped | Update::CoreGone) | Err(_) => break,
                 Ok(_) => {}
             }
         }
+        // (What didn't end in that time goes with the process.)
+        engineer_core::cli::proc::kill_all();
     }
     drop(p);
 }
@@ -337,19 +357,31 @@ fn exit_after() -> Option<u64> {
         .and_then(|s| s.parse().ok())
 }
 
+/// The newer version to start in this one's place: saved by an earlier run, with updates on automatic.
+fn saved_newer(opts: &ConfigOptions) -> Option<std::path::PathBuf> {
+    use engineer_core::settings::{UpdatePolicy, load_app_settings};
+    use engineer_core::updater_appimage::{running_single_file, saved_for_start};
+    if load_app_settings(opts).updates != UpdatePolicy::Auto {
+        return None;
+    }
+    let (running, kind) = running_single_file()?;
+    let key = engineer_core::updater::UPDATE_PUBLIC_KEY;
+    saved_for_start(kind, key, &running, engineer_core::VERSION)
+}
+
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(console_args) = console_mode::wanted(&args) {
         console_mode::run(console_args);
     }
+    Front::Window.set();
     let fixture = fixtures::from_env();
     let live = fixture.is_none();
     let opts = ConfigOptions::default();
     // One window per computer: a second start asks the first to show itself, then ends.
     let mut guard = None;
     if live {
-        // A copy already running wrote the token this user's second start must show: ask it before making a new token
-        // (a new one would overwrite the file the running copy's token is read from).
+        // (A copy already running wrote the token this user's second start must show.)
         let running_token = engineer_core::settings::read_stop_token(&opts);
         if running_token
             .as_deref()
@@ -357,24 +389,32 @@ fn main() -> eframe::Result {
         {
             return Ok(());
         }
-        let token = engineer_core::settings::make_stop_token(&opts).ok();
-        match engineer_core::instance::claim_instance_with(port(), token.clone()) {
+        match engineer_core::settings::claim_app(&opts, port()) {
             Claim::Other => {
-                // The token is the one the running copy wrote for this user.
-                let shown = token
-                    .as_deref()
-                    .and_then(|_| engineer_core::settings::read_stop_token(&opts))
-                    .is_some_and(|t| {
-                        engineer_core::instance::request_show(port(), &t).unwrap_or(false)
-                    });
-                if !shown {
-                    eprintln!("AI Engineer is already running (in the console or another window).");
-                }
+                eprintln!("AI Engineer is already running (in the console or another window).");
                 return Ok(());
             }
             Claim::Held(g) => guard = Some(g),
             Claim::Foreign => {}
         }
+        // Coding CLIs end with the app after a panic too, and what an app that was killed left behind is removed.
+        engineer_core::cli::proc::install_panic_hook();
+        engineer_core::cli::proc::remove_stale(&std::env::temp_dir());
+    }
+    if live && let Some(newer) = saved_newer(&opts) {
+        // (The new one takes the single-instance place.)
+        drop(guard.take());
+        let vars = engineer_core::paths::process_vars();
+        if engineer_core::updater_appimage::relaunch_command(&newer, &vars)
+            .spawn()
+            .is_ok()
+        {
+            return Ok(());
+        }
+    }
+    // The login start follows the version that is running (not a development build's, under target/).
+    if live && !cfg!(debug_assertions) {
+        engineer_core::settings::renew_start_with_os(&opts);
     }
     // Linux: the launcher and icons a Wayland taskbar finds the icon from (not for a development build, which would
     // register a path under target/; `ai-engineer integrate` does it on demand).
@@ -416,7 +456,10 @@ fn main() -> eframe::Result {
                     }));
                 }
                 let shared = Arc::new(tray::Shared::default());
-                *shared.second_start.lock().unwrap() = gd.as_ref().map(|g| g.show_flag());
+                if let Some(g) = &gd {
+                    *shared.second_start.lock().unwrap() = Some(g.show_flag());
+                    quit_when_asked(g, shared.clone());
+                }
                 *shared.ctx.lock().unwrap() = Some(cc.egui_ctx.clone());
                 let (view, ui, tx, rx, tray_handle) = match fx {
                     Some((_, mut view, ui)) => {
@@ -427,9 +470,7 @@ fn main() -> eframe::Result {
                     None => {
                         let (tx, rx) = worker::spawn(cc.egui_ctx.clone(), opts.clone());
                         let tray_handle = tray::start(shared.clone(), &cc.egui_ctx);
-                        let overview = ai_engineer::commands::overview(&opts, &Default::default())
-                            .unwrap_or_else(|_| fixtures::empty_overview());
-                        let mut view = ViewState::new(engineer_core::VERSION, overview);
+                        let mut view = first_view(&opts);
                         view.tray_host = tray_host;
                         (view, ui::UiState::new(), Some(tx), Some(rx), tray_handle)
                     }
@@ -498,7 +539,7 @@ fn main() -> eframe::Result {
 pub(crate) fn finish() {
     engineer_core::updater::spawn_pending_switch(&ConfigOptions::default());
     if let Some(p) = RESTART_INTO.lock().unwrap().take() {
-        let vars: Vec<(String, String)> = std::env::vars().collect();
+        let vars = engineer_core::paths::process_vars();
         let _ = engineer_core::updater_appimage::relaunch_command(&p, &vars).spawn();
     }
 }

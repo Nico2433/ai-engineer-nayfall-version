@@ -52,6 +52,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | The same for an outpost's drills (branch `next-place`) | Mining | `production/parts.lua` | `outposts/owner` | tested |
 | The same for a fluid line's pipes (branch `next-place`) | Mining | `production/parts.lua` | `planet-goals`, `fluid-lines` removal cases | tested |
 | The same for a farm, a belt line, two players, and a fluid line's part upgraded to another tier (branch `next-place`) | Mining, upgrade | `production/parts.lua` | no case with a built one; a hung block doesn't call it yet | not proven |
+| Says a goal's ore is used up, once, and plans it anew when asked again (some drills or all, built or being verified) | `goal add`, `mine_patch` | `production/mined_out.lua` | `outposts/mined*` (electric, paused, engineer away), `lines` (keep-busy); no case with a belt line | tested |
 
 ## Research
 
@@ -224,7 +225,8 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Builds existing ghosts with their recipes, belt directions and floor tiles | `build_ghosts` | `job/kind_ghosts.lua` | `game/ghosts`: assembler, six belts and three tiles | tested |
 | Builds what the robots lack and leaves them their share | `build_ghosts` | `job/jobs_ghost_rules.lua` | `game/robots-lack`: three chests standing | tested |
 | Waits for personal robots before a long walk, not a short one | `walk_to` | `job/jobs_walking.lua` | `game/robots`: wait observed, not exact timeout | tested |
-| Marks and cancels deconstruction; includes trees when asked | `deconstruct` | `tool/tools_deconstruct.lua` | `game/deconstruct`: marks checked on the map | tested |
+| Marks and cancels deconstruction; includes trees and rocks when asked | `deconstruct` | `tool/tools_deconstruct.lua` | `game/deconstruct`: marks checked on the map | tested |
+| Leaves standing, and lists, the chests `pick_up` would refuse unless named or `force`; tells the owner what a guest had marked | `deconstruct` | `job/kind_pickup.lua`, `tool/tools_deconstruct.lua` | `game/deconstruct`: whose chests | tested |
 | Takes marked objects down by hand and collects the items | `deconstruct clear` | `job/kind_deconstruct.lua` | `game/deconstruct`: two chests and a tree | tested |
 | Saves its own lines as new blueprints | `blueprint` | `tool/tools_blueprint.lua` | [Roadmap](roadmap.md#production): uses existing plans only | not there |
 

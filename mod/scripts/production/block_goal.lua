@@ -37,14 +37,14 @@ end
 
 -- Whether a goal for `item` stands, hung or not.
 local function has_goal(rec, item)
-  for _, g in ipairs(goals.list(rec.id)) do
-    if g.item == item and g.surface == rec.entity.surface.name and g.status ~= "CANCELLED" then return true end
+  for _, g in ipairs(goals.here(rec)) do
+    if g.item == item and g.status ~= "CANCELLED" then return true end
   end
 end
 
 local function same_goal(rec, item)
-  for _, g in ipairs(goals.list(rec.id)) do
-    if g.hung and g.item == item and g.surface == rec.entity.surface.name and g.status ~= "CANCELLED" then return g end
+  for _, g in ipairs(goals.here(rec)) do
+    if g.hung and g.item == item and g.status ~= "CANCELLED" then return g end
   end
 end
 
@@ -70,9 +70,8 @@ end
 -- Whether what stands for `item` here rules a block of keep-busy's out: any goal but its own hand-fed ones (one cancelled
 -- counts only when somebody cancelled it).
 local function standing(rec, item)
-  local surface = rec.entity.surface.name
-  for _, g in ipairs(goals.list(rec.id)) do
-    if g.item == item and g.surface == surface then
+  for _, g in ipairs(goals.here(rec)) do
+    if g.item == item then
       if g.status == "CANCELLED" then
         if g.owner_cancelled then return true end
       elseif not hand_fed(g) then return true end
@@ -133,10 +132,9 @@ end
 function M.offer(rec, stall)
   if game.tick - (rec.bus_offered or -OFFER_EVERY) < OFFER_EVERY then return end
   rec.bus_offered = game.tick
-  local surface = rec.entity.surface.name
   local seen = {}
-  for _, g in ipairs(goals.list(rec.id)) do
-    if hand_fed(g) and not g.tag and g.surface == surface and (g.status == "ACTIVE" or g.status == "COMPLETE") then
+  for _, g in ipairs(goals.here(rec)) do
+    if hand_fed(g) and not g.tag and (g.status == "ACTIVE" or g.status == "COMPLETE") then
       local got = M.auto(rec, g.item, g.rate, stall, seen)
       if got == "wait" then return end
       if got then return got end
@@ -245,17 +243,23 @@ function M.column(rec, goal, why, at)
   local id, created = goal.id, goal.created
   goals.cancel(rec.id, goal)
   goal.hung = nil
-  local ok, new = pcall(goals.add, rec, goal.item, goal.rate > 0 and goal.rate or nil, "PLAYER")
+  local ok, new, stood = pcall(goals.add, rec, goal.item, goal.rate > 0 and goal.rate or nil, "PLAYER")
   if not ok then util.unexpected("goal " .. goal.item, new) end
   if not ok then
     if not (type(new) == "table" and new.expected) then error(new, 0) end
-    goal.status, goal.reason = "BLOCKED", "NO_SHAPE: " .. why
+    goals.blocked(goal, {{code = "NO_SHAPE", text = why}})
+    return
+  end
+  -- (A goal that stood makes it already: that one stays as it is, and this one stays cancelled, naming it.)
+  if stood then
+    goal.reason = "not hung from the bus: " .. why .. "; goal " .. new.id .. " makes it already"
+    goals.touch(goal, rec.id)
+    ap_core.tell(rec, goal.item .. " isn't hung from the bus (" .. why .. "): goal " .. new.id .. " makes it already.")
     return
   end
   for i = #list, 1, -1 do
-    if list[i] == new and new ~= goal then table.remove(list, i) end
+    if list[i] == new then table.remove(list, i) end
   end
-  if new == goal then return end
   local status = new.status
   goals.cancel(rec.id, new)
   for k in pairs(goal) do goal[k] = nil end

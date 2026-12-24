@@ -410,9 +410,6 @@ local function frontier(force)
 end
 
 
--- Whether keep-busy's build order (written for vanilla) can run here: what it needs.
-local VANILLA = {resources = {"iron-ore", "copper-ore", "coal", "stone"}, items = {"burner-mining-drill", "stone-furnace"}}
-
 F.NATURE_MAX = NATURE_MAX
 F.IMPORTS_MAX = IMPORTS_MAX
 F.MATERIALS_MAX = MATERIALS_MAX
@@ -423,7 +420,6 @@ F.PLANTING_CHARS = PLANTING_CHARS
 F.WALK_DEPTH = WALK_DEPTH
 F.NONE = NONE
 F.KINDS = KINDS
-F.VANILLA = VANILLA
 F.get = core_proto.field
 F.sorted_keys = sorted_keys
 F.cap = cap

@@ -3,7 +3,7 @@
 //! and emptied by loaders into steel chests. Each tap is planned, applied, measured in items a second out of the branch and
 //! through the main lines, and undone to what stood there. Also: what isn't a bus, the meter, the engineer's own bus, the
 //! owner's blueprint, and what a read costs.
-use super::util::{modj, modl};
+use super::util::{modj, modl, tick, wait_ticks};
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions, root};
 use crate::suites::ports;
@@ -40,24 +40,6 @@ local function apply(x) if x.op ~= 'place' then local old = x.op == 'remove' and
 
 async fn lua(server: &Server, code: &str) -> R<Value> {
     modj(server, &format!("{LIB}{code}")).await
-}
-
-async fn tick(server: &Server) -> R<i64> {
-    Ok(server
-        .lua("rcon.print(game.tick)")
-        .await?
-        .trim()
-        .parse()
-        .unwrap_or(0))
-}
-
-async fn wait_ticks(server: &Server, n: i64) -> R<()> {
-    let until = tick(server).await? + n;
-    server
-        .until("the game to run on", 120.0, async || {
-            Ok((tick(server).await? >= until).then_some(()))
-        })
-        .await
 }
 
 /// What the steel chests hold, by "x,y" of the chest: {item: count}, and the tick.
@@ -383,7 +365,7 @@ async fn reading(server: &Server) -> R<()> {
     let text = std::fs::read_to_string(root().join(BLUEPRINT))
         .or_else(|_| std::fs::read_to_string(root().join("../..").join(BLUEPRINT)));
     let Ok(text) = text else {
-        println!("(the owner's blueprint isn't here: skipped)");
+        crate::case::skip("bus-tap: the owner's blueprint", "it isn't here");
         return Ok(());
     };
     let owner = lua(

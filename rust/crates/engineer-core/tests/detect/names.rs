@@ -276,14 +276,16 @@ async fn detect_treats_a_malformed_answer_as_transient_and_a_valid_empty_one_as_
     assert_eq!(
         t,
         [
-            "cli codex".to_string(),
-            "cli opencode".to_string(),
-            format!("endpoint local {LOCAL}")
+            Probe::Cli(CliKind::Codex),
+            Probe::Cli(CliKind::OpenCode),
+            Probe::Endpoint(format!("local {LOCAL}"))
         ],
         "{r:?}"
     );
     assert!(
-        !r.transient.iter().any(|x| x.contains("openai")),
+        !r.transient
+            .iter()
+            .any(|x| matches!(x, Probe::Endpoint(k) if k.contains("openai"))),
         "a valid empty list is an answer"
     );
 }
@@ -528,4 +530,21 @@ fn the_published_catalog_keeps_every_engineers_targets() {
         assert!(names(&kept).contains(&n.to_string()), "{n} kept");
     }
     assert!(names(&kept).len() <= MODELS_TOTAL);
+}
+
+#[test]
+fn the_model_list_is_made_again_only_when_the_settings_or_the_detection_changed() {
+    let fx = Fx::filled();
+    let source = Rc::new(Changing(RefCell::new(Rc::new(found(|_| {})))));
+    let profiles = Profiles::with_detection(settings(), fx.opts(), source.clone());
+    let first = profiles.choices();
+    assert!(Rc::ptr_eq(&first, &profiles.choices()));
+    *source.0.borrow_mut() = Rc::new(found(|d| {
+        d.cli.insert("claude-code".into(), ids(&["sonnet"]));
+    }));
+    let second = profiles.choices();
+    assert!(second.len() > first.len());
+    assert!(Rc::ptr_eq(&second, &profiles.choices()));
+    profiles.config.borrow_mut().local.as_mut().unwrap().model = Some("another".into());
+    assert!(!Rc::ptr_eq(&second, &profiles.choices()));
 }

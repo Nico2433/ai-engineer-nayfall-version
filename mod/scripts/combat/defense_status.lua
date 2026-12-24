@@ -42,6 +42,7 @@ function M.status(rec)
     last_attack = d.last and {position = d.last.position, seconds_ago = math.floor((game.tick - d.last.tick) / 60), what = d.last.what} or nil,
     under_attack = M.attack_state(rec),
     kit = M.kit and M.kit.summary(rec) or nil,
+    on_planned_ground = d.on_planned,
     repairs = (d.repairs and next(d.repairs)) and "buildings of yours are damaged and waiting for repair" or (d.last_repair and d.last_repair.ok and d.last_repair.result) or nil,
     ammo_shortage = d.short and {turrets_low = d.short.turrets_low, why = d.short.why} or nil,
     automation = "Turret ammo is carried by hand by me while idle; walls and turrets are hand-placed.",
@@ -51,7 +52,7 @@ end
 local function equip_all(rec, args)
   local result = M.arm(rec, args)
   local e = rec.entity
-  M.kit.fill_guns(rec, e)
+  local _, by = M.kit.fill_guns(rec, e)
   -- (`args.unread`: the caller takes nothing back, so none of the report is worked out.)
   if args.unread then return {} end
   local roles = {}
@@ -63,7 +64,7 @@ local function equip_all(rec, args)
   end
   result.equipped.weapons, result.equipped.roles = weapons_text(e), roles
   -- (Every gun held weighed, what it came to and why: a gun left out says so here.)
-  result.guns_considered = M.kit.roles(e).considered
+  result.guns_considered = (by or M.kit.roles(e)).considered
   -- Vehicles that are only items in the pack or in a chest I may take from: said, with how they are used.
   local items = M.kit.vehicle_items_at_hand and M.kit.vehicle_items_at_hand(rec) or {}
   result.vehicle_items = #items > 0 and items or nil
@@ -186,6 +187,7 @@ local function beside_vehicle(rec, sub)
     return jobs.kinds.walk.tick(rec, sub.current)
   end)
   if not ok and type(done) == "table" and done.pending then error(done, 0) end
+  if not ok then util.unexpected("walking to the vehicle to equip it", done) end
   sub.beside = not ok or done ~= nil
   return sub.beside
 end
@@ -194,7 +196,15 @@ jobs.kinds.equip = {
   tick = function(rec, sub)
     if not beside_vehicle(rec, sub) then return nil end
     local step, job = sub.step, rec.job
-    local report = equip_all(rec, step.args)
+    -- (Equipping, then the report and what goes back in the next tick: together they took 100 ms in a big base.)
+    if not sub.report then
+      local quick = copies.shallow(step.args)
+      quick.tell = nil
+      sub.report = equip_all(rec, quick)
+      return nil
+    end
+    local report = sub.report
+    report.better = step.args.tell and M.better(rec, step.args) or nil
     job.arm_report = report
     local ride = step.wants.vehicle
     if ride and ride.entity and ride.entity.valid and util.distance(rec.entity.position, ride.entity.position) <= defense_equipment.REACH then
@@ -259,7 +269,7 @@ function M.fortify_tool(rec, args)
   if args.artillery then return M.fortified_gun(rec, copy) end
   if args.urgent then
     copy.default_radius, copy.walls = 6, args.walls == true
-    local armed = M.arm(rec)
+    local armed = M.arm(rec, {x = x, y = y})
     local result = M.fortify(rec, copy)
     result.armed = armed.equipped
     result.arm_missing = armed.missing

@@ -14,6 +14,7 @@ const OPENINGS: &[&str] = &[
     "Not started: that was only",
     "Not saved: an order or a forget",
     "Cheats only work on your owner's requests, and the latest",
+    "A guest has written here",
     "Your owner asked you to defend",
     "Your owner asked to automate",
     "Your owner asked for ",
@@ -29,6 +30,21 @@ pub(crate) fn is_refusal(text: &str) -> bool {
     OPENINGS.iter().any(|o| text.starts_with(o))
 }
 
+/// The calls a call really runs, itself first: the steps of a chain, a queued task, a chain in the queue. Every refusal of a call
+/// goes over it.
+pub(crate) fn calls_in<'a>(name: &'a str, input: &'a Value) -> Vec<(&'a str, &'a Value)> {
+    let mut calls = vec![(name, input)];
+    if name == "steps" {
+        let steps = input["steps"].as_array().into_iter().flatten();
+        calls.extend(steps.filter_map(|s| Some((s["action"].as_str()?, s))));
+    } else if name == "queue"
+        && let Some(tool) = input["tool"].as_str()
+    {
+        calls.extend(calls_in(tool, &input["args"]));
+    }
+    calls
+}
+
 const TAKE_ALL: &str = "Your owner didn't ask you to take everything: name the items you need with item and count. To equip yourself, call defense arm: it takes what the plan uses by itself.";
 pub(crate) const STOPPED: &str = "Stopped by your owner before this ran.";
 pub(crate) const CUT_OFF: &str = "Your tool call was cut off; try again with less text.";
@@ -38,13 +54,11 @@ pub(crate) const ONE_JOB_A_REPLY: &str = "Not started: you already started a job
 pub(crate) const TURN_OVER: &str = "Your turn is over: a job is running. Tell your owner what you started, in a sentence, and stop.";
 pub(crate) const GREETING_ONLY: &str =
     "Not started: that was only a greeting or thanks, not a request. Just reply briefly.";
+pub(crate) const CHEATS_WITH_A_GUEST: &str =
+    "A guest has written here: the owner has to ask for this themselves.";
 pub(crate) const CHEATS_NOT_THE_OWNERS: &str = "Cheats only work on your owner's requests, and the latest request is from another player. Do it the normal way.";
 pub(crate) const NOT_ASKED_TO_SAVE: &str = "Not saved: an order or a forget has to be asked for in somebody's message this turn, not made on your own. A fact you learned goes in action note.";
 pub(crate) const DEFEND_BY_HAND: &str = "Your owner asked you to defend a place: call fortify with its x, y first (it plans the ring of turrets, loads them and puts walls in front; don't place turrets by hand).";
-
-pub(crate) fn unknown_tool(name: &str) -> String {
-    format!("Unknown tool {name}")
-}
 
 pub(crate) fn invalid_input(why: &str) -> String {
     format!("Invalid input: {why}")
@@ -144,27 +158,44 @@ pub(super) fn call_key(name: &str, input: &Value) -> String {
     format!("{name} {}", stringify_input(&sorted(input)))
 }
 
+impl Agent {
+    /// Whether a guest has written in this conversation: in what is sent of it, what was said mid-turn, the summary a model
+    /// switch kept or a request still unanswered. From then on anything the model does may be their words.
+    pub fn guest_wrote(&self) -> bool {
+        let (messages, spoken, _) = self.seen();
+        let s = self.st.borrow();
+        s.guest_open
+            || spoken.iter().any(|m| guests_words(&m.text))
+            || (s.handoff.iter()).any(|e| e.kind == "request" && e.text.starts_with("Player "))
+            || (messages.iter().filter(|m| is_user(m)).flat_map(blocks_of))
+                .any(|b| text_of(&b).is_some_and(guests_words))
+    }
+}
+
 impl State {
     /// What the owner's words in `input` settle about later calls (lines of nobody, or of others, settle nothing).
     pub(super) fn heard(&mut self, input: &str) {
+        self.guest_open |= guests_words(input);
         if let Some(cancels) = owner_cancels(input) {
-            self.owner_cancels = cancels;
+            self.asked.owner_cancels = cancels;
         }
         if let Some(all) = owner_takes_all(input) {
-            self.owner_takes_all = all;
+            self.asked.owner_takes_all = all;
         }
     }
 
     /// `take` with all=true empties a chest: its own text says only when the owner explicitly asked. Qwen3.5-9B emptied a
     /// chest of armors, capsules and ammo it had no use for. Refused unless the owner's latest words ask for everything.
     pub(super) fn refused_take_all(&self, name: &str, input: &Value) -> Option<&'static str> {
-        (name == "take" && input["all"] == true && !self.owner_takes_all).then_some(TAKE_ALL)
+        let all = |(name, input): &(&str, &Value)| *name == "take" && input["all"] == true;
+        (calls_in(name, input).iter().any(all) && !self.asked.owner_takes_all).then_some(TAKE_ALL)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tools::unknown_tool;
 
     #[test]
     fn the_summary_lists_the_games_refusals_and_none_of_the_apps() {
@@ -177,6 +208,7 @@ mod tests {
             TURN_OVER,
             GREETING_ONLY,
             CHEATS_NOT_THE_OWNERS,
+            CHEATS_WITH_A_GUEST,
             NOT_ASKED_TO_SAVE,
             DEFEND_BY_HAND,
             TAKE_ALL,

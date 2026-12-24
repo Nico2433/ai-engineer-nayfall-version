@@ -93,13 +93,11 @@ pub(super) async fn guns(server: &Server) -> R<()> {
         },
     ];
     // (`SCENE=part of a name`: only those, to repeat a fight whose end varies.)
-    let only = std::env::var("SCENE").ok();
+    let names: Vec<&str> = cases.iter().map(|c| c.name).collect();
+    let only = crate::case::filter_part("SCENE", &names)?;
     // (`VARY=n`: the nests a little elsewhere; the same scene alone ends the same way every time.)
     let vary = crate::suites::util::env_num("VARY", 0.0) as u32;
-    for case in cases
-        .into_iter()
-        .filter(|c| only.as_deref().is_none_or(|o| c.name.contains(o)))
-    {
+    for case in cases.into_iter().filter(|c| only.picks(c.name)) {
         server
             .lua(&format!(
                 "local s=game.surfaces[1] local e={E} game.speed=1 \
@@ -166,9 +164,16 @@ pub(super) async fn guns(server: &Server) -> R<()> {
             ends.last().cloned().unwrap_or_default()
         );
         // (As many turrets as the nests can send units: all there are for forty nests, not for one.)
-        let built = ends
-            .last()
-            .and_then(|e| e["held"]["turrets_loaded"].as_i64());
+        // (A `fortify` asked for first places them itself, and the `clear` after it then has none to report.)
+        let built = ends.iter().rev().find_map(|e| {
+            e["held"]["turrets_loaded"]
+                .as_i64()
+                .or_else(|| e["turrets_loaded"].as_i64())
+        });
+        if built.is_none() && (case.nests == 1 || case.nests == 40) {
+            let what = format!("guns: the turret count of {}", case.name);
+            crate::case::skip(&what, "the job's end reports no loaded turrets");
+        }
         if let Some(n) = built.filter(|_| case.nests == 1 || case.nests == 40) {
             check!(
                 "defense/guns",
@@ -193,7 +198,7 @@ pub(super) async fn guns(server: &Server) -> R<()> {
             );
         }
     }
-    if only.is_some() {
+    if !only.all() {
         return Ok(());
     }
     // The owner's own message names the chest the things are in and the place (a small model fortified the chest, two times of three): each
