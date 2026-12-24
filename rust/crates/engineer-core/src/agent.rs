@@ -198,18 +198,6 @@ const MAX_NUDGES: usize = 3;
 const FAILED_JOBS: usize = 4;
 const MAX_REFUSED_JOBS: usize = 2;
 const REASON_CHARS: isize = 400;
-/// Tools that change nothing: a failed job fails the same way after them.
-pub const LOOKUPS: [&str; 9] = [
-    "observe",
-    "find",
-    "marks",
-    "recipes",
-    "items",
-    "inventory",
-    "research",
-    "plan",
-    "remind_me",
-];
 pub const REPLY_EXCERPT: usize = 600;
 const HANDOFF_CHARS: i64 = 6000;
 const LOCAL_HANDOFF_CHARS: i64 = 4500;

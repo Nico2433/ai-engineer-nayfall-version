@@ -201,3 +201,8 @@ pub fn mode(path: &Path) -> u32 {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
+
+/// The tools whose newest answer replaces the older one, as the mod marks them.
+pub fn latest() -> std::collections::HashSet<String> {
+    ["observe", "inventory"].map(String::from).into()
+}

@@ -536,7 +536,7 @@ impl Agent {
                         s.jobs.running = Some(job_key);
                         s.jobs.refused = 0;
                     } else if !is_error
-                        && !LOOKUPS.contains(&name)
+                        && !self.catalog.reads.contains(name)
                         && (name != "goal" || starts_goal(&tool_input))
                     {
                         s.jobs.changed();
@@ -691,7 +691,13 @@ impl Agent {
                 let limit = (self.local_budget(&local) as f64 * 0.8) as i64;
                 let (mut used, batch) = {
                     let s = self.st.borrow();
-                    compaction::in_turn(&s.messages, s.compaction, turn_start, limit)
+                    compaction::in_turn(
+                        &s.messages,
+                        s.compaction,
+                        turn_start,
+                        limit,
+                        &self.catalog.latest,
+                    )
                 };
                 if let Some(b) = batch.filter(|b| b.after <= limit) {
                     self.st.borrow_mut().compaction = b.state;

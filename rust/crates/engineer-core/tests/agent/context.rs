@@ -51,7 +51,7 @@ fn a_local_model_is_sent_the_turns_since_its_owners_last_two_requests_without_ea
     let mut merged = m[8]["content"].as_array().unwrap().clone();
     merged.push(json!({"type": "text", "text": "[Game events]\njob_done: mining wood"}));
     assert_eq!(
-        local_history(&m, 100_000),
+        local_history(&m, 100_000, &latest()),
         vec![
             json!({"role": "user", "content": [{"type": "text", "text": "[Your owner says] get wood"}, {"type": "text", "text": "[Your owner says] do it"}]}),
             m[7].clone(),
