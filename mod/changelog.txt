@@ -3,6 +3,8 @@ Version: 0.2.81
   Features:
     - Automate an item from a standing main bus: ask for it at (or ping) the bus and the engineer builds a block of machines beside it, fed by the lines, and taps them last. The block only gets what the lines have over, so nothing further down the bus gets less. It says what to add when a line has too little. Items a block can't make yet (and vanilla red science) are built as before. Cancelling takes the taps out.
   Changes:
+    - Fix: a blueprint needing items of a higher quality that sit in a chest you gave it now counts them and builds with them.
+    - Fix: it no longer points you to a farm's fuel chest or a goal's own chest as holding what it needs.
     - Waiting at a machine now ends the same way everywhere (30 s with nothing finished), and it says why the machine stopped: no fuel, no power, full output.
     - Fix: with only ore in a chest it may use, asking it to craft something that needs plates now smelts them; giving and ghost building count that ore too, instead of mining more or building drills.
     - Fix: smelting a few plates by hand takes just the ore for them.

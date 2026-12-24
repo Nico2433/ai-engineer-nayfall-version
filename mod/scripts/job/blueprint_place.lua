@@ -24,12 +24,13 @@ for _, t in ipairs(geometry.PASSABLE) do IGNORED[#IGNORED + 1], PASSABLE[t] = t,
 function M.bill(rec, cost)
   local e = rec.entity
   local short, cannot = {}, {}
-  local ctx
+  local ctx, chests
   for _, c in ipairs(cost or {}) do
     local quality = c.quality or "normal"
     local have = e.get_item_count{name = c.name, quality = quality}
     if have < c.count then
-      for _, chest in ipairs(jobs.allowed_chests(rec, c.name)) do have = have + chest.get_item_count{name = c.name, quality = quality} end
+      chests = chests or jobs.allowed_chests(rec) -- (all of them: asked by item, a chest holding it at another quality only is left out)
+      for _, chest in ipairs(chests) do have = have + chest.get_item_count{name = c.name, quality = quality} end
     end
     if have < c.count then
       local row = {item = c.name, quality = quality ~= "normal" and quality or nil, short = c.count - have}

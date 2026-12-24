@@ -58,7 +58,7 @@ local kind_take = {
     -- (A take with no tag is the model's or the owner's own, on purpose: the gear it brings is not given back by arm or the idle give-back for a
     -- while. The ones of arm, the kit, fortify and the like carry a tag.)
     return {target = target, item = args.item, count = args.count, only = belt and args.belt_only or nil, describe = "taking from " .. target.name,
-      on_purpose = args.tag == nil or nil, external = args.external, optional = args.optional}
+      on_purpose = args.tag == nil or nil, external = args.external, optional = args.optional, quality = args.quality}
   end,
   tick = function(rec, job)
     local e = rec.entity
@@ -81,7 +81,8 @@ local kind_take = {
     end
     local wanted = {}
     if job.item then
-      wanted[1] = {name = job.item, count = math.min(job.count or math.huge, job.target.get_item_count(job.item))}
+      wanted[1] = {name = job.item, quality = job.quality,
+        count = math.min(job.count or math.huge, job.target.get_item_count({name = job.item, quality = job.quality or "normal"}))}
     else
       local output = job.target.get_output_inventory() or job.target.get_inventory(defines.inventory.chest)
       for _, stack in ipairs(output and output.get_contents() or {}) do wanted[#wanted + 1] = {name = stack.name, count = stack.count, quality = stack.quality} end

@@ -16,7 +16,7 @@ One lane a row; no two rows own the same file.
 |---|---|---|
 | Ground and power (`next-place`) | does this pole supply that (pl A2); what makes a network powered, and is any spare (pl A3-4, wo A2-3, pn P13); whose ground is this (pl A1, wo A1); where a pump goes (pl A7) | a drill or inserter counts as powered by a pole that doesn't reach it; solar or fusion alone is "no power"; plans over each other's ground |
 | Rates and recipes (`next-rates`) | what a craft gives (re A2, A4, A11, pn P1, st A12); machines for a rate, with productivity (re A1, A10); a drill's rate, with research (re A3, pn P17); which technology opens a recipe (re A5, pn P2-3, P19); which recipe makes an item (re A8-9, pn P5-6); fuel used and which fuel (re A6, pn P4, P16, st A2-3, A13); packs the labs use (re A7) | goals ask for 3 machines where blocks ask for 2; more drills than needed; the status names one technology and the goal researches another |
-| Doing (`next-doing`) | a goal's output chests (pl A17, pn P11); which chests may be named (st A4, A7, A9); pausing and asking again (pn P9-10) | pings and chests are not named the same way everywhere |
+| Doing (`next-doing`) | a goal's output chests (pl A17, pn P11); pausing and asking again (pn P9-10) |  |
 | Words (`next-words`) | what an event carries (pe A1); what an argument may be, unknown ones dropped (pe A2); which ping "there" is and what it names (pe A3, mo A4); a goal's news (pe A4); a position in words (mo A19) | "hit you at undefined, you are unarmed"; a call may set flags of the mod's own; one ping means a chest to one tool and not to the next |
 | Fighting (`fight-next`, `kit-next`) | rounds at hand (st A1); turrets for a fight (st A5); how much is loaded (st A6); leaving a vehicle (mo A1); time in a worm's reach (mo A2); faster than us (mo A3); the combat part's own | a fight taken with half the ammo; `arm` fetches 3 turrets and `clear` asks for 6 |
 | App (`next-app`) | the files over 800 lines, then: one model server, one refusal of `take all`, one list of models, one parser of sign-ins | two engineers on one local model at once; a coding CLI may empty a chest |
@@ -27,6 +27,7 @@ Settled since:
 - A machine that stopped (pn clocks a-c): `core/smelter` - `patience` (two crafts, at least 30 s), `LIMIT` (5 min, only where ore is taken back out and for a whole line), `cause`. `util.DIG_TICKS` and `util.RETRY_TICKS` are the one number each; `autopilot_steam` still writes its own five minutes (its lane's).
 - Waiting for the look at the base (pn P21): `jobs_own_stock.base_ready(rec, since)`. A cleanup: the sites differed by a tick.
 - Free for work (pn P20): two questions, kept apart. `crafts.free_hands` is "idle" (keep-busy, a replacement order); `tasks.tick` asks whether the owner's order may start, and the build order's job gives way to it, on purpose (case `tasks/over-own`).
+- Which chests may be named (st A4, A7, A9): `jobs_chests.may_name` for a search that only names one (`supply.stocked`, the line's chest hint); `allowed_chests` without an item when the quality matters; takes in order are `containers.take_from`. `combat/arm_better.stored` still has its own filter (combat lane); `from_drills`, `get_coal` and the autopilot's fetch differ on purpose.
 
 ### Wave 2: when wave 1 is joined
 
