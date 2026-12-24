@@ -47,8 +47,8 @@ job/jobs.to_hand tool/tools_action
 job/tasks.on_changed net/bridge_chat
 job/tasks.run_tool tool/tools
 knowledge/poles.stock auto/autopilot_acquire
-knowledge/sources.cold_budget knowledge/reach knowledge/world_profile production/block_plan production/goals_capabilities
-knowledge/sources.pinned production/block_plan production/goals_graph
+knowledge/sources.cold_budget knowledge/reach knowledge/world_profile production/goals_planning production/goals_capabilities
+knowledge/sources.pinned production/goals_planning production/goals_graph
 production/goals.cancel_job events/events_wiring
 production/goals.how_to_get tool/tools_advice
 production/goals.on_change auto/autopilot

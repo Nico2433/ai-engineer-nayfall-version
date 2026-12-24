@@ -33,7 +33,7 @@ function P.init(M, shared)
 
   -- What graphs take from the prototypes alone, kept for the load and only read: the names of the recipes making an item ("item:" or
   -- "fluid:" and its name), and a recipe's {ingredients, products, energy, fluid (whether it has any)}.
-  local producers_of, facts_of = {}, {}
+  local producers_of, consumers_of, facts_of = {}, {}, {}
 
   -- `pins` (a job's, with sources.pinned set to them while the graph is used): the graph answers from them, so one built again from the
   -- same pins says the same.
@@ -138,11 +138,13 @@ function P.init(M, shared)
     end
     -- (The recipes taking `fluid` as an ingredient, by name: for a fluid some recipe makes that nothing in the plan uses.)
     g.consumers = function(fluid)
+      if consumers_of[fluid] then return consumers_of[fluid] end
       local out = {}
       for name, r in pairs(prototypes.get_recipe_filtered{{filter = "has-ingredient-fluid", elem_filters = {{filter = "name", name = fluid}}}}) do
         if not r.hidden then out[#out + 1] = name end
       end
       table.sort(out)
+      consumers_of[fluid] = out
       return out
     end
     -- (Kept for the graph's life: the category follows the machines the force can build, which a plan doesn't change.)

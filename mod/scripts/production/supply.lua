@@ -94,6 +94,26 @@ function P.find(rec, item, quality, need, opts)
   return far, refused
 end
 
+-- The force's chests on the surface that hold something, by what they hold, for this tick: a plan asks for dozens of items at once.
+local held_at, held = nil, {}
+local function holders_of(surface, force, item)
+  if held_at ~= game.tick then held_at, held = game.tick, {} end
+  local key = surface.index .. "|" .. force.index
+  local by = held[key]
+  if not by then
+    by = {}
+    for _, c in ipairs(surface.find_entities_filtered{type = {"container", "logistic-container"}, force = force}) do
+      for _, x in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do
+        local list = by[x.name] or {}
+        by[x.name] = list
+        if list[#list] ~= c then list[#list + 1] = c end -- (of several qualities: once)
+      end
+    end
+    held[key] = by
+  end
+  return by[item] or {}
+end
+
 -- The force's chest on the surface holding the most of `item` out of what planning counts (not own or given, and with the
 -- force's production on not within its radius; a kit chest and what may not be named left out): {n, x, y, more}, or nil.
 function P.stocked(rec, item)
@@ -106,8 +126,8 @@ function P.stocked(rec, item)
   local radius = base_supply.on() and base_supply.RADIUS
   local best, holders = nil, 0
   local res = base_supply.reservations(e.surface)
-  for _, c in ipairs(e.surface.find_entities_filtered{type = {"container", "logistic-container"}, force = e.force}) do
-    local n = c.get_item_count(item)
+  for _, c in ipairs(holders_of(e.surface, e.force, item)) do
+    local n = c.valid and c.get_item_count(item) or 0
     if n > 0 and not counted[c.unit_number] and not (radius and util.distance(c.position, e.position) <= radius) and
         memory.role_of(rec, c) ~= "kit" and may_name(rec, c, res) then
       holders = holders + 1

@@ -29,10 +29,10 @@ const ITEMS: &str = "local items, seen = {}, {} plan_all_items = items \
 
 /// `off(p)`: what plan `p` asks of a raw that its steps don't take, or lacks, a minute; nil for a plan refused over its by-products (it isn't
 /// sized). `spare`: the raws one of its steps also gives beside its own item, which nothing counts on (a fluid's by-products are balanced).
-/// `cut`: the solids it is short of because the step that makes them was cut down to fit the fluid it makes beside (see goals_balance): known, named
-/// and not a failure.
-const OFF: &str = "local function off(p) \
-    for _, b in ipairs(p.blockers) do if b.code == 'NO_OUTLET' or b.code == 'UNSUPPORTED_LOOP' then return nil end end \
+/// `cut`: the solids it is short of because the step that makes them was cut down to fit the fluid it makes beside (see goals_balance): named, and
+/// a failure only when the plan doesn't say it (`p.short`).
+const OFF: &str = "local function unsized(p) for _, b in ipairs(p.blockers) do if b.code == 'NO_OUTLET' or b.code == 'UNSUPPORTED_LOOP' then return true end end return false end \
+    local function off(p) if unsized(p) then return nil end \
     local made, used, out, spare, beside, cut = {}, {}, {}, {}, {}, {} \
     used[(prototypes.item[p.item] and 'item ' or 'fluid ') .. p.item] = p.rate \
     for _, e in ipairs(p.recipes) do \
@@ -103,6 +103,7 @@ async fn plan_all(server: &Server, planet: &str, researched: bool) -> R<()> {
              else if p.blockers[1] then out[1] = 'blocked ' .. item end \
                local wrong, also, short = off(p) for _, x in ipairs(also or {{}}) do out[#out + 1] = 'spare ' .. x end \
                for _, x in ipairs(short or {{}}) do out[#out + 1] = 'cut ' .. item .. ' (' .. x .. ')' end \
+               if p.recipe and (short ~= nil and short[1] ~= nil) ~= (p.short ~= nil) and not unsized(p) then out[#out + 1] = 'off ' .. item .. ': made short: ' .. tostring(p.short and p.short.text or 'not said') end \
                if wrong then out[#out + 1] = 'off ' .. item .. ': ' .. wrong end end \
              out[#out + 1] = 'item ' .. item rcon.print(table.concat(out, '\\n'))"
         );

@@ -430,6 +430,7 @@ function P.init(M, shared)
       M.take_again(rec, goal)
       -- (Only the goals of the surface it stands on: planning again from another planet would move the goal there.)
       if replannable(rec, goal) and goal.surface == rec.entity.surface.name and (not goal.force or goal.force == team) then
+        if not M.planned(rec, goal.item, goal.rate, goal.add_recipe) then return end
         if not util.turn(rec.id .. ":replan", nil, util.budget_left() >= M.REPLAN_UNITS) then return end
         util.take(M.REPLAN_UNITS)
         book.replan_cursor = book.replan_cursor + 1

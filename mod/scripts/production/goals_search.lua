@@ -372,23 +372,16 @@ local function step(m)
   end
 end
 
--- One step of a search its caller takes over several ticks: `m` = {ctx, frames = {}, stack = {}, item, kind}, plain data but
--- for ctx.g, which the caller sets for the call. True once m.result is there. Raises sources.YIELD with `m` as it was.
-function M.advance(m)
-  if m.result then return true end
-  if not m.started then
-    m.result = enter(m, m.item, 0, m.kind)
-    m.started = true
-  else
-    step(m)
-  end
-  return m.result ~= nil
-end
+-- One step of a search its caller takes over several ticks (`m`: what `later` was given), plain data but for ctx.g, which the caller
+-- sets for the call. `m.result` is there at its end. Raises sources.YIELD with `m` as it was.
+M.advance = step
 
--- The best way to get `item`, asked with nothing above it.
+-- The best way to get `item`, asked with nothing above it. A graph searched over ticks (goals_planning) has `later`: it takes the search
+-- and raises.
 local function root(ctx, item, kind)
   local m = {ctx = ctx, frames = {}, stack = {}}
   m.result = enter(m, item, 0, kind)
+  if not m.result and ctx.g.later then ctx.g.later(m) end
   while not m.result do step(m) end
   return m.result
 end

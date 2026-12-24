@@ -62,19 +62,27 @@ function P.init(shared)
       end
       return made, used
     end
-    -- Whether the plan takes more of a solid one of `cols` gives than its steps make.
+    -- The share of the goal's rate that comes out when the plan takes more of a solid one of `cols` gives than its steps make (nil: it
+    -- doesn't), and the solids its steps make more of than they take: the plan runs only while those pile up.
     local function cut_short(cols)
-      local left = {[goal_item] = -goal_rate}
+      local gives, takes = {}, {[goal_item] = goal_rate}
       for _, e in ipairs(entries()) do
-        for _, o in ipairs(e.outs or {}) do if o.kind ~= "fluid" then left[o.name] = (left[o.name] or 0) + o.amount * e.crafts end end
-        for _, i in ipairs(e.ins or {}) do if i.kind ~= "fluid" then left[i.name] = (left[i.name] or 0) - i.amount * e.crafts end end
+        for _, o in ipairs(e.outs or {}) do if o.kind ~= "fluid" then gives[o.name] = (gives[o.name] or 0) + o.amount * e.crafts end end
+        for _, i in ipairs(e.ins or {}) do if i.kind ~= "fluid" then takes[i.name] = (takes[i.name] or 0) + i.amount * e.crafts end end
       end
+      local share
       for _, e in ipairs(cols) do
         for _, o in ipairs(e.outs or {}) do
-          if o.kind ~= "fluid" and (o.name == goal_item or not ctx.raw[o.name]) and left[o.name] < -1e-6 * goal_rate then return true end
+          if o.kind ~= "fluid" and (o.name == goal_item or not ctx.raw[o.name]) and gives[o.name] - (takes[o.name] or 0) < -1e-6 * goal_rate then
+            share = math.min(share or 1, gives[o.name] / takes[o.name])
+          end
         end
       end
-      return false
+      local piles = {}
+      for _, name in ipairs(share and sorted.keys(gives) or {}) do
+        if takes[name] and gives[name] > takes[name] * (1 + 1e-6) then piles[#piles + 1] = name end
+      end
+      return share, piles
     end
     local made, used = totals()
     -- A raw fluid the plan's steps also give of beside their own: only the rest is asked for, nothing when they cover it.
@@ -210,9 +218,15 @@ function P.init(shared)
       e.rate = e.crafts * math.max(makes, 0)
     end
     -- The solids they take change with them, down to the ore. Not where a recipe that gives a solid the plan takes was cut down to
-    -- fit the fluid it makes beside it (Krastorio's lithium and its chlorine): that plan comes out short of the solid, as it is.
+    -- fit the fluid it makes beside it (Krastorio's lithium and its chlorine): that plan comes out short of the solid, and says so (`ctx.short`).
     local grown = false
-    if not cut_short(cols) then
+    local share, piles = cut_short(cols)
+    if share and share < 1e-6 then no_outlet(names[1]) return end
+    if share then
+      ctx.short = {rate = goal_rate * share, text = "gives " .. util.rate_text_down(goal_rate * share) .. " of the " .. util.rate_text(goal_rate) ..
+        " asked: nothing takes all the " .. table.concat(names, " and ") .. " made beside it" ..
+        (piles[1] and (", and it stops once there is no room for more " .. table.concat(piles, " and ")) or "")}
+    else
       for c, e in ipairs(cols) do
         for _, i in ipairs(math.abs(change[c]) > 1e-9 * math.max(1, e.crafts) and e.ins or {}) do
           if i.kind ~= "fluid" then

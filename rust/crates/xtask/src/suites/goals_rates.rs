@@ -270,9 +270,11 @@ async fn body(server: &Server) -> R<()> {
              local function w(n) local out = {labs = {}} for i = 1, n do out.labs[i] = labs[i] end return out end \
              local pack = 'automation-science-pack' local base = G.add(rec, pack, A.autonomous_rate(rec, w(1), t, pack), 'AUTONOMOUS') \
              local function said() local out = {} for _, g in ipairs(G.list(rec.id)) do if g.item == pack and g.status ~= 'CANCELLED' then out[#out + 1] = g.rate end end return table.concat(out, '+') end \
-             local first = said() A.reconcile_science(rec, w(4), t) local unbuilt = said() \
+             local function reconcile(n) for _ = 1, 2 do A.reconcile_science(rec, w(n), t) local job = G.plan_wanted(rec) \
+               while job do G.plan_step(rec, job) job = G.plan_wanted(rec) end end end \
+             local first = said() reconcile(4) local unbuilt = said() \
              for _, g in ipairs(G.list(rec.id)) do if g.item == pack and g.status ~= 'CANCELLED' then g.block = {cells = {}} end end \
-             A.reconcile_science(rec, w(6), t) local built = said() \
+             reconcile(6) local built = said() \
              for _, g in ipairs(G.list(rec.id)) do g.block = nil G.cancel(rec.id, g) end for _, l in ipairs(labs) do l.destroy() end \
              rcon.print(first .. ' | ' .. unbuilt .. ' | ' .. built)",
         )

@@ -472,6 +472,11 @@ function M.step_searches()
           step_site(rec, goal)
         end
       end
+      local plan = goals.plan_wanted(rec)
+      if plan and util.turn(eid .. ":plan", nil, util.budget_left() >= util.SEARCH_UNITS) then
+        util.take(util.SEARCH_UNITS)
+        goals.plan_step(rec, plan)
+      end
       local s = keep_busy and rec.auto
       if s and s.route == "vanilla" then
         local work = s.lines_work

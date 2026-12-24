@@ -44,6 +44,10 @@ const HELPERS: &str = concat!(
     "local function searching(pat) return any(function(_, _, id) for _, g in pairs(goals(id)) do for _, s in ipairs(searches(g)) do if s:find(pat) then return true end end end return false end) end ",
     "local function open_goals() local n = 0 any(function(_, _, id) for _, g in pairs(goals(id)) do if g.status ~= 'COMPLETE' and g.status ~= 'CANCELLED' then n = n + 1 break end end end) return n end ",
     "local function frontier() return any(function(_, _, id) local c = (storage.milestones or {})[id] local j = c and c.job return j ~= nil and not j.result and (j.step or 1) > 2 end) end ",
+    // Two engineers' plans looked for at once (goals_planning), each search half-way; begun again when they were through before the look.
+    "local function plans_halfway() local G, n = mod('goals'), 0 for id, item in pairs({[0] = 'utility-science-pack', [11] = 'production-science-pack'}) do ",
+    "local done = G.planned(storage.engineers[id], item, 30) for _, j in ipairs(storage.goal_plans[id]) do if j.machine then n = n + 1 end end ",
+    "if done then storage.goal_plans = nil return false end end return n == 2 end ",
     "local function units() local n = 0 for _, s in pairs(game.surfaces) do n = n + s.count_entities_filtered{force = 'enemy', type = 'unit'} end return n end ",
     "local function shells() local n = 0 for _, s in pairs(game.surfaces) do n = n + s.count_entities_filtered{type = 'artillery-projectile'} end return n end ",
     "local function busy() local o = {} for _, id in ipairs(ids()) do local r = storage.engineers[id] local e = r.entity ",
@@ -470,6 +474,7 @@ async fn made(run: &Run<'_>, a: &Server) -> R<()> {
         "open_goals() >= 2 and searching('search')",
     )
     .await?;
+    run.point(a, "goal-plans", "plans_halfway()").await?;
     tool(
         &a.game("join-app3"),
         "mine_patch",
