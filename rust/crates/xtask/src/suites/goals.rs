@@ -14,7 +14,9 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 mod green;
+mod stop;
 use green::green;
+use stop::goal_job_stops;
 
 pub async fn run() -> R<()> {
     // Its own ports, so it can run alongside test:autopilot. `ONLY=<name>` runs one of them (goals, goals-rates, goals-fresh, goals-steamed, goals-green).
@@ -243,50 +245,6 @@ async fn fresh(server: &Server) -> R<()> {
             ));
         }
     }
-}
-
-/// A paused or cancelled goal's job ends with it: the gears goal is stopped once the build order is at a step for it.
-async fn goal_job_stops(server: &Server, game: &Game) -> R<()> {
-    let case = "goals/stop";
-    let gears = tool(
-        game,
-        "goal",
-        json!({"item": "iron-gear-wheel", "per_minute": 10}),
-    )
-    .await?;
-    let job = async || {
-        server
-            .lua("__ai-engineer-nayfall__ local j = storage.engineers[0].job rcon.print(j and j.auto and j.describe or \"-\")")
-            .await
-    };
-    for action in ["pause", "cancel"] {
-        let mut doing = job().await?;
-        for _ in 0..100 {
-            if doing.trim() != "-" {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            doing = job().await?;
-        }
-        check!(
-            case,
-            doing.trim() != "-",
-            "the build order is at a step for the goal before {action} ({gears})"
-        );
-        tool(game, "goal", json!({"action": action, "id": gears["id"]})).await?;
-        let after = job().await?;
-        check_eq!(
-            case,
-            after.trim(),
-            "-",
-            "{action} ended the goal's step (it was: {})",
-            doing.trim()
-        );
-        if action == "pause" {
-            tool(game, "goal", json!({"action": "resume", "id": gears["id"]})).await?;
-        }
-    }
-    Ok(())
 }
 
 async fn game_minutes(server: &Server) -> R<f64> {

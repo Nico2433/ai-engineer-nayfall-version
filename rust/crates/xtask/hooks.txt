@@ -47,13 +47,13 @@ job/tasks.run_tool tool/tools
 knowledge/poles.stock auto/autopilot_acquire
 knowledge/sources.cold_budget knowledge/reach knowledge/world_profile production/block_plan production/goals_capabilities
 knowledge/sources.pinned production/block_plan production/goals_graph
+production/goals.drop_job events/events_wiring
 production/goals.how_to_get tool/tools_advice
 production/goals.on_change auto/autopilot
 production/goals.on_unblocked auto/autopilot
 production/goals.parts_forget events/events_wiring
 production/goals.parts_removed events/events_wiring
 production/goals.parts_restore events/events_wiring
-production/parts.drop_goal events/events_wiring
 production/parts.fluid_adopt events/events_wiring
 production/parts.fluid_refuses events/events_wiring
 production/parts.fluid_restore events/events_wiring
