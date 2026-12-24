@@ -226,7 +226,8 @@ pub fn choices_with_legacy(
     let server_id = |key: &str| -> (String, String) {
         let backend = key.split(' ').next().unwrap_or("");
         if engine_address(key).is_some() {
-            return ("local".into(), "Local server".into());
+            let local = ApiProvider::of_server(Backend::Local);
+            return (local.name.into(), local.label.into());
         }
         let same: Vec<&String> = servers
             .iter()
@@ -242,13 +243,14 @@ pub fn choices_with_legacy(
         } else {
             backend.to_string()
         };
+        let kind = if backend == "local" {
+            Backend::Local
+        } else {
+            Backend::Openai
+        };
         let label = format!(
             "{}{}",
-            if backend == "local" {
-                "Local server"
-            } else {
-                "OpenAI-compatible API"
-            },
+            ApiProvider::of_server(kind).label,
             if n > 1 {
                 format!(" {n}")
             } else {
@@ -283,8 +285,8 @@ pub fn choices_with_legacy(
         match p {
             Profile::Claude { model, label, .. } => out.push(Choice {
                 profile: p.clone(),
-                provider: "claude".into(),
-                provider_label: "Claude API".into(),
+                provider: API_PROVIDERS[0].name.into(),
+                provider_label: API_PROVIDERS[0].label.into(),
                 model: model.clone(),
                 model_label: label.clone(),
                 saved: true,

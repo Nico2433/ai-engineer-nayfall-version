@@ -46,22 +46,19 @@ fn usage() -> String {
 }
 
 fn slot_of(name: &str) -> Option<Slot> {
-    match name.to_lowercase().as_str() {
-        "claude" | "anthropic" => Some(Slot::Anthropic),
-        "openai" => Some(Slot::Openai),
-        "local" => Some(Slot::Local),
-        "rcon" => Some(Slot::Rcon),
-        _ => None,
+    let name = name.to_lowercase();
+    if name == "rcon" {
+        return Some(Slot::Rcon);
     }
+    // (A key is named as its entry in the lists, or by the settings' word for its provider.)
+    let row = API_PROVIDERS
+        .iter()
+        .find(|p| p.name == name || p.id == name);
+    row.map(|p| p.slot)
 }
 
 fn slot_name(s: Slot) -> &'static str {
-    match s {
-        Slot::Anthropic => "claude",
-        Slot::Openai => "openai",
-        Slot::Local => "local",
-        Slot::Rcon => "rcon",
-    }
+    ApiProvider::by_slot(s).map_or("rcon", |p| p.name)
 }
 
 /// Settings read without touching any credential.
