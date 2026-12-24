@@ -17,6 +17,7 @@ local supply_given = require("scripts.production.supply_given")
 local supply = require("scripts.production.supply")
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
 local ap_core = require("scripts.auto.autopilot_core")
+local ledger = require("scripts.production.goals_ledger")
 local M = {}
 
 M.WINDOW = 108000 -- ticks of arrivals a rate is measured over (30 minutes)
@@ -232,7 +233,7 @@ local function came(rec, item)
     if pad.get_item_count(item) > 0 then return true end
   end
   for _, id in ipairs(util.engineer_order()) do
-    for _, g in ipairs(((storage.goals or {})[id] or {list = {}}).list) do
+    for _, g in ipairs((ledger.peek(id) or {list = {}}).list) do
       if g.status ~= "CANCELLED" and g.surface == e.surface.name and g.force == e.force.name then
         if g.outside and g.outside.need[item] then return true end
         for _, waited in ipairs(g.awaits or {}) do
@@ -302,7 +303,7 @@ local function helper(g) return goals.is_supply(g) or g.for_farm == true end
 local function claimed(rec, goal, item)
   local pile, rate, who, first = 0, 0, {}, not helper(goal)
   for _, id in ipairs(util.engineer_order()) do
-    for _, g in ipairs((storage.goals[id] or {list = {}}).list) do
+    for _, g in ipairs((ledger.peek(id) or {list = {}}).list) do
       if g ~= goal and g.outside and g.outside.need[item] and g.surface == goal.surface and g.force == goal.force
           and not (first and helper(g)) then
         local held = holds(g, item)

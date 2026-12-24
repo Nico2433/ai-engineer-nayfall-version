@@ -1,5 +1,5 @@
 -- The spatial layout index (areas, lanes, fluid claims, reservations, part events).
--- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
+-- Part of goals (facade): this file's functions are installed on the facade table by init(M).
 
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
@@ -11,7 +11,7 @@ local parts = require("scripts.production.parts")
 
 local P = {}
 
-function P.init(M, shared)
+function P.init(M)
   -- (The ledger's own, for who asks `goals`.)
   M.list, M.here, M.get = ledger.list, ledger.here, ledger.get
   M.site, M.areas, M.areas_on = ledger.site, ledger.areas, ledger.areas_on
@@ -550,8 +550,6 @@ function P.init(M, shared)
       end
     end
   end
-
-  shared.ledger = ledger.book
 end
 
 return P
