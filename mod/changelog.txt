@@ -10,6 +10,7 @@ Version: 0.2.81
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
     - Fix: chased, it runs to a loaded turret of yours near by even when the biters are close to it, instead of away from it.
+    - Fix: a new order about replacing your vehicle now takes the old one's place, so one destroyed car is replaced once, not twice. A guest can't change your order this way.
     - Fix: the engineer queues research by itself only when its science packs are there, and takes it out again when one is gone for good, so a research it can't feed no longer stands in front of yours.
     - Fix: arming and topping up load the same amount into a gun; arming could leave a whole stack where less is meant.
     - Fix: fuel of a higher quality in its pack now goes into an empty vehicle or a burner in its armor; it was chosen and then not loaded.
