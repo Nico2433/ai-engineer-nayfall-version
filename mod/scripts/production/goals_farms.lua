@@ -22,7 +22,6 @@ function P.init(M, shared)
   local VANILLA_KIT = shared.VANILLA_KIT
   local ledger = shared.ledger
   local obtainable = shared.obtainable
-  local power_sources = shared.power_sources
 
   ---------------------------------------------------------------------------
   -- Farms: an agricultural tower planting seeds and harvesting what grows, an inserter taking the harvest into
@@ -125,7 +124,7 @@ function P.init(M, shared)
     local have = {held = {}, chest = {}}
     for k in pairs(supplies.held) do have.held[k] = true end
     for k in pairs(supplies.chest) do have.chest[k] = true end
-    local powered = #power_sources(e.surface, e.force, home) > 0
+    local powered = M.has_power(e.surface, e.force, home)
     -- (Not from what is in hand: a few bacteria would pass a chest and an inserter that are then never built.)
     local function obtainable_part(name)
       return have.held[name] or have.chest[name] or (obtainable(e.force, name) and reach.makeable(rctx, name))
