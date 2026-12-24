@@ -106,9 +106,9 @@ function P.init(M, shared)
   -- The graph is the loaded game's (game_graph) or a small made-up one for tests (fixture_graph), so the
   -- search itself never touches the game.
 
-  -- The entry of recipe `name` (making `item`, of `kind`) in ctx.made, made when it is not there yet.
   local function bonus_of(ctx, name) return ctx.g.bonus and ctx.g.bonus(name) or 0 end
 
+  -- The entry of recipe `name` (making `item`, of `kind`) in ctx.made, made when it is not there yet.
   local function made_entry(ctx, name, item, kind)
     local entry = ctx.made[name]
     if entry then return entry end

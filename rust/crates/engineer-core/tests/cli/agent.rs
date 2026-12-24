@@ -7,7 +7,7 @@ pub(super) fn cli_config() -> AgentConfig {
     AgentConfig {
         provider: Some("cli".into()),
         model: "opus".into(),
-        effort: "medium".into(),
+        manner: engineer_core::config::Manner::new("medium", None),
         ..Default::default()
     }
 }
@@ -134,7 +134,7 @@ async fn the_agent_a_cli_starting_its_first_session_after_a_switch_is_told_the_e
         let api = FakeApi::new(vec![reply("end_turn", vec![text("Furnace placed.")])]);
         let local_cfg = AgentConfig {
             model: "opus".into(),
-            effort: "medium".into(),
+            manner: engineer_core::config::Manner::new("medium", None),
             ..Default::default()
         };
         let agent = Agent::new(
@@ -294,6 +294,9 @@ async fn a_conversations_private_home_is_kept_between_turns_so_the_clis_own_sess
         let live = driver(root.path(), &[("FAKE_REPORT", r.to_str().unwrap())], |_| {});
         let (game, signal) = (Game::new(), Signal::new());
         let home = root.join("conv/keep-1/claude-code/home");
+        // What a run leaves in its temporary folder goes when it ends.
+        std::fs::create_dir_all(home.join(".tmp/unpacked")).unwrap();
+        std::fs::write(home.join(".tmp/unpacked/lib.so"), "22 MB").unwrap();
         let first = live
             .run(CliRun {
                 conversation: "keep-1".into(),
@@ -301,6 +304,7 @@ async fn a_conversations_private_home_is_kept_between_turns_so_the_clis_own_sess
             })
             .await
             .unwrap();
+        assert!(!home.join(".tmp/unpacked").exists());
         let session = first.session.clone().unwrap();
         assert!(home.join(".claude/sessions").join(&session).exists());
         let second = live
@@ -421,6 +425,43 @@ async fn a_cli_is_refused_take_all_unless_the_owner_asked_for_everything_at_the_
                 !allowed,
                 "case {n}: {results}"
             );
+        }
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_coding_cli_reasons_as_the_settings_say_now_unless_its_profile_says_its_own() {
+    local(async {
+        let (dir, root) = (TempDir::new("effort"), TempDir::new("effort-root"));
+        let r = root.join("r.json");
+        let env = [("FAKE_REPORT", r.to_str().unwrap())];
+        let general = cli_agent(dir.path(), root.path(), &env, "general");
+        let own: Rc<dyn CliHandle> =
+            Rc::new(driver(root.path(), &env, |o| o.effort = Some("low".into())));
+        let own = Agent::new(
+            FakeApi::new(vec![]),
+            cli_config(),
+            dir.path(),
+            "own",
+            catalog(),
+            None,
+            Some(own),
+        )
+        .unwrap();
+        for (agent, saved, used) in [
+            (&general, "medium", "medium"),
+            (&general, "high", "high"),
+            (&own, "high", "low"),
+        ] {
+            agent.take_manner(&engineer_core::config::Manner::new(saved, None));
+            let hooks = TestHooks::new();
+            agent
+                .run("hello", &hooks, &no_signal(), TurnRecord::default())
+                .await
+                .unwrap();
+            let args = report(&r)["args"].to_string();
+            assert!(args.contains(&format!(r#""--effort","{used}""#)), "{args}");
         }
     })
     .await;

@@ -6,6 +6,9 @@ use crate::wizard::{BrainKind, Wizard};
 use ai_engineer::events::Event;
 use eframe::egui::{self, Event as Ev, Key, Modifiers, RawInput, Rect, pos2, vec2};
 
+mod click_tests;
+mod truth_tests;
+
 /// One frame of the window at `size`, with `events` as input; the actions it asked for.
 fn frame(
     ctx: &egui::Context,
@@ -25,6 +28,18 @@ fn frame_with(
     events: Vec<Ev>,
     modifiers: Modifiers,
 ) -> Vec<Action> {
+    drawn(ctx, st, view, size, events, modifiers).0
+}
+
+/// A frame's actions, and what it drew.
+fn drawn(
+    ctx: &egui::Context,
+    st: &mut UiState,
+    view: &ViewState,
+    size: egui::Vec2,
+    events: Vec<Ev>,
+    modifiers: Modifiers,
+) -> (Vec<Action>, egui::FullOutput) {
     let mut actions = vec![];
     let input = RawInput {
         screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), size)),
@@ -32,11 +47,11 @@ fn frame_with(
         modifiers,
         ..Default::default()
     };
-    let _ = ctx.run(input, |ctx| {
+    let out = ctx.run(input, |ctx| {
         crate::theme::apply(ctx);
         actions = ui::show(ctx, st, view);
     });
-    actions
+    (actions, out)
 }
 
 fn key(k: Key) -> Vec<Ev> {
@@ -547,7 +562,11 @@ fn the_mod_card_fixtures_differ_in_whether_the_installed_mod_matches_the_app() {
     // Status shows the warning only for a mismatch (a fresh view has none and draws fine).
     let ctx = egui::Context::default();
     let mut st = UiState::new();
-    for view in [old, same, ViewState::new("0.0.0", empty_overview())] {
+    for view in [
+        old,
+        same,
+        ViewState::new("0.0.0", ai_engineer::commands::Overview::empty()),
+    ] {
         frame(&ctx, &mut st, &view, vec2(900.0, 600.0), vec![]);
     }
 }
@@ -741,4 +760,29 @@ fn waiting_for_the_game_names_the_address_tried_and_the_restart_hint_or_the_prec
         "10:01",
     );
     assert!(v.waiting.is_none());
+}
+
+#[test]
+fn a_stop_asked_by_another_copy_quits_the_window() {
+    use engineer_core::instance::{Claim, claim_instance_with, request_stop};
+    let Claim::Held(guard) = claim_instance_with(0, Some("token".into())) else {
+        panic!("no claim")
+    };
+    let shared = std::sync::Arc::new(crate::tray::Shared::default());
+    crate::quit_when_asked(&guard, shared.clone());
+    assert_eq!(request_stop(guard.port(), "token"), Ok(true));
+    let start = std::time::Instant::now();
+    while !shared.quit.load(std::sync::atomic::Ordering::SeqCst) {
+        assert!(start.elapsed().as_secs() < 10, "the window goes on");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_core_that_is_gone_is_said_and_the_window_no_longer_says_running() {
+    let (mut view, _) = fixture("running").unwrap();
+    assert_eq!(view.run, RunState::Running);
+    view.core_gone();
+    assert_eq!(view.run, RunState::Stopped);
+    assert!(view.error.unwrap().text.contains("start it again"));
 }

@@ -5,7 +5,8 @@ data:extend({
     type = "custom-input",
     name = "ai-engineer-toggle",
     key_sequence = "CONTROL + SHIFT + E",
-    consuming = "none",
+    -- (The game's prototype explorer is on these keys: without this, one press opens both. Other mods' shortcuts still fire.)
+    consuming = "game-only",
     order = "a",
   },
   {

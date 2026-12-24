@@ -28,15 +28,35 @@ impl Supervisor {
             if let Some(h) = self.host(entry.id) {
                 *h.ident.borrow_mut() = (entry.number, entry.name.clone());
             }
-            if self.host(entry.id).is_none()
-                && let Err(e) = self.spawn(roster, entry).await
-            {
-                self.say(&format!(
-                    "engineer #{} {}: couldn't start: {e}",
-                    entry.number, entry.name
-                ));
+            let waiting = (self.unmade.borrow().get(&entry.id))
+                .is_some_and(|u| std::time::Instant::now() < u.again);
+            if self.host(entry.id).is_none() && !waiting {
+                match self.spawn(roster, entry).await {
+                    Ok(()) => {
+                        self.unmade.borrow_mut().remove(&entry.id);
+                    }
+                    Err(e) => self.put_off(entry, e),
+                }
             }
         }
+    }
+
+    /// Making an engineer failed: the next try waits twice as long as the last, and the same reason is said once.
+    fn put_off(&self, entry: &RosterEntry, why: String) {
+        let (first, longest) = UNMADE_WAITS;
+        let before = self.unmade.borrow_mut().remove(&entry.id);
+        if before.as_ref().is_none_or(|u| u.why != why) {
+            self.say(&format!(
+                "engineer #{} {}: couldn't start: {why}",
+                entry.number, entry.name
+            ));
+        }
+        let wait = before.map_or(std::time::Duration::from_secs(first), |u| {
+            (u.wait * 2).min(std::time::Duration::from_secs(longest))
+        });
+        let again = std::time::Instant::now() + wait;
+        let unmade = Unmade { again, wait, why };
+        self.unmade.borrow_mut().insert(entry.id, unmade);
     }
 
     pub(super) async fn spawn(
@@ -104,6 +124,19 @@ impl Supervisor {
             world,
             backend.cli.clone(),
         )?);
+        let state_file = self.env.conversations.join(format!("{key}.state"));
+        let (_, lost_state) = fsx::read_or_set_aside(&state_file, FileStore::read)?;
+        if let Some(lost) = &agent.lost {
+            let line = format!("{lost}. Its earlier conversation is there: it begins a new one.");
+            self.say(&format!("#{} {}: {line}", entry.number, entry.name));
+            let _ = world_game.log(&line).await;
+        }
+        if let Some(lost) = lost_state {
+            self.say(&format!(
+                "#{} {}: {lost}. What waited for its next turn is there, and isn't done.",
+                entry.number, entry.name
+            ));
+        }
         agent.set_map_cheats(roster.cheats_allowed);
         let warm_task = self.env.warm.as_ref().and_then(|warm| warm(&agent));
         if !self.warned_room.get() {
@@ -151,9 +184,7 @@ impl Supervisor {
             RunnerOptions {
                 log: Some(log),
                 on_status,
-                store: Some(Box::new(FileStore(
-                    self.env.conversations.join(format!("{key}.state")),
-                ))),
+                store: Some(Box::new(FileStore(state_file))),
                 profiles: Some(self.switcher.clone()),
             },
         );
@@ -211,12 +242,14 @@ impl Supervisor {
     /// aborted (a request waiting for the model leaves the queue) and drained, and its conversation forgotten.
     pub async fn remove(&self, id: i64, why: &str) {
         self.spawn_wait.borrow_mut().remove(&id);
+        self.unmade.borrow_mut().remove(&id);
         let Some(host) = self.hosts.borrow_mut().remove(&id) else {
             return;
         };
         host.game.revoke();
         host.set_warm(None);
         let _ = host.runner.shutdown().await;
+        host.agent.forget_cli_homes();
         forget_files(&self.env.conversations, &host.key);
         self.say(&format!(
             "engineer #{} {} (id {}) {why}: its conversation is closed",
@@ -235,12 +268,15 @@ impl Supervisor {
     /// `forget_state`: their saved state goes too (cursors, queued work, resume markers), so none of it is believed again.
     pub(super) async fn drop_all_with(&self, why: &str, forget_state: bool) {
         self.spawn_wait.borrow_mut().clear();
+        self.unmade.borrow_mut().clear();
         let hosts: Vec<Rc<Host>> = std::mem::take(&mut *self.hosts.borrow_mut())
             .into_values()
             .collect();
         for h in &hosts {
             h.game.revoke();
             h.set_warm(None);
+            // (All of them now: none goes on asking its model while another one's turn is waited for.)
+            h.runner.close();
         }
         for h in hosts {
             let _ = h.runner.shutdown().await;

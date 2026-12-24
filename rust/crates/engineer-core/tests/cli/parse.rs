@@ -1,5 +1,6 @@
 //! Reading each CLI's output.
 use super::*;
+use engineer_core::failure::FailureKind;
 
 // --- reading each CLI's output --------------------------------------------------------------------------------------
 
@@ -48,10 +49,7 @@ fn stream_parsing_claude_code() {
         ),
         vec![
             CliEvent::Session("s1".into()),
-            CliEvent::Done {
-                error: None,
-                limited: None
-            }
+            CliEvent::Done { error: None }
         ]
     );
     assert_eq!(
@@ -60,8 +58,7 @@ fn stream_parsing_claude_code() {
             json!({"type": "result", "is_error": true, "result": "Not logged in"})
         ),
         vec![CliEvent::Done {
-            error: Some("Not logged in".into()),
-            limited: None
+            error: Some((FailureKind::Key, "Not logged in".into()))
         }]
     );
     assert_eq!(parse_line(k, "not json"), vec![]);
@@ -168,10 +165,7 @@ fn stream_parsing_codex() {
     );
     assert_eq!(
         read(k, json!({"type": "turn.completed"})),
-        vec![CliEvent::Done {
-            error: None,
-            limited: None
-        }]
+        vec![CliEvent::Done { error: None }]
     );
     assert_eq!(
         read(
@@ -179,8 +173,7 @@ fn stream_parsing_codex() {
             json!({"type": "turn.failed", "error": {"message": "nope"}})
         ),
         vec![CliEvent::Done {
-            error: Some("nope".into()),
-            limited: None
+            error: Some((FailureKind::Other, "nope".into()))
         }]
     );
 }
@@ -232,16 +225,12 @@ fn stream_parsing_opencode() {
     );
     assert_eq!(
         b(json!({"type": "step_finish", "part": {"reason": "stop"}}))[1],
-        CliEvent::Done {
-            error: None,
-            limited: None
-        }
+        CliEvent::Done { error: None }
     );
     assert_eq!(
         b(json!({"type": "error", "error": {"message": "boom"}}))[1],
         CliEvent::Done {
-            error: Some("boom".into()),
-            limited: Some(false)
+            error: Some((FailureKind::Other, "boom".into()))
         }
     );
     assert!(matches!(
@@ -249,8 +238,7 @@ fn stream_parsing_opencode() {
             json!({"type": "error", "error": {"type": "provider.free-limit", "message": "Free usage limit reached", "status": 429}})
         )[1],
         CliEvent::Done {
-            limited: Some(true),
-            ..
+            error: Some((FailureKind::FreeLimit, _))
         }
     ));
 }

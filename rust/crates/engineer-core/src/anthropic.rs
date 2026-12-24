@@ -156,18 +156,7 @@ impl MessageBuilder {
             }
             "message_stop" => self.done = true,
             "error" => {
-                let e = &event["error"];
-                let message = e["message"]
-                    .as_str()
-                    .unwrap_or("The model server reported an error")
-                    .to_string();
-                return Err(match e["type"].as_str() {
-                    Some("authentication_error") => ApiError::Authentication(message),
-                    Some("permission_error") => ApiError::PermissionDenied(message),
-                    Some("not_found_error") => ApiError::NotFound(message),
-                    Some("rate_limit_error") => ApiError::RateLimit(message),
-                    _ => ApiError::Status(500, message),
-                });
+                return Err(ApiError::answered(None, &wire::stringify(event), None));
             }
             _ => {}
         }
@@ -178,8 +167,8 @@ impl MessageBuilder {
     /// a cut-off reply is never half used).
     pub fn finish(self) -> Result<Value, ApiError> {
         if self.message.is_some() && !self.done {
-            return Err(ApiError::Connection(
-                "The model's reply ended before it was complete.".into(),
+            return Err(ApiError::cut_off(
+                "The model's reply ended before it was complete.",
             ));
         }
         let mut m = self
@@ -265,7 +254,7 @@ pub async fn read_sse(
     let mut decoder = SseDecoder::new();
     let mut pending: Vec<u8> = vec![];
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| ApiError::Connection(e.without_url().to_string()))?;
+        let chunk = chunk.map_err(|e| ApiError::cut_off(&e.without_url().to_string()))?;
         pending.extend_from_slice(&chunk);
         let valid = match std::str::from_utf8(&pending) {
             Ok(_) => pending.len(),
@@ -287,13 +276,13 @@ const MAX_BLOCK_GAP: usize = 4;
 pub struct AnthropicApi {
     pub base_url: String,
     pub api_key: String,
-    pub max_retries: u32,
+    pub retry: crate::http::Retry,
     /// How long the server may go without sending anything (not a limit on the whole reply).
     pub timeout: Duration,
 }
 
 impl AnthropicApi {
-    /// A local model server (Ollama, llama-server): a dummy key when it needs none, one retry, the shared idle limit.
+    /// A local model server (Ollama, llama-server): a dummy key when it needs none, the shared idle limit.
     pub fn local(url: &str, api_key: Option<&str>) -> AnthropicApi {
         let url = url.trim_end_matches('/');
         AnthropicApi {
@@ -302,7 +291,7 @@ impl AnthropicApi {
                 .filter(|k| !k.is_empty())
                 .unwrap_or("ollama")
                 .to_string(),
-            max_retries: 1,
+            retry: Default::default(),
             timeout: crate::http::IDLE_LIMIT,
         }
     }
@@ -324,7 +313,7 @@ impl AnthropicApi {
         (Value::Object(body), betas)
     }
 
-    async fn attempt(&self, body: &Value, betas: &[String]) -> Result<Value, (ApiError, bool)> {
+    async fn attempt(&self, body: &Value, betas: &[String]) -> Result<Value, ApiError> {
         // Our own client, which follows no redirect (the SDK's own client follows them, and reqwest keeps `x-api-key`
         // across origins): the key goes to this server and nowhere else.
         let mut req = crate::http::client_idle(self.timeout)
@@ -337,80 +326,54 @@ impl AnthropicApi {
         if !betas.is_empty() {
             req = req.header("anthropic-beta", betas.join(","));
         }
-        let response = req
-            .send()
-            .await
-            .map_err(|e| (ApiError::Connection(e.without_url().to_string()), true))?;
-        let status = response.status();
-        if !status.is_success() {
-            let text = response.text().await.unwrap_or_default();
-            let json: Option<Value> = wire::parse(&text).ok();
-            let message = json
-                .as_ref()
-                .and_then(|j| j["error"]["message"].as_str())
-                .map(String::from)
-                .unwrap_or_else(|| wire::slice(&text, 0, Some(300)));
-            let retry = matches!(status.as_u16(), 408 | 409 | 429) || status.as_u16() >= 500;
-            return Err((ApiError::from_status(status.as_u16(), &message), retry));
-        }
+        let response = answer(req).await?;
         // A server that ignored `stream: true` answers with the whole message: read from this same response.
         if !is_event_stream(&response) {
-            let text = response
-                .text()
-                .await
-                .map_err(|e| (ApiError::Connection(e.without_url().to_string()), false))?;
-            let message = wire::parse(&text).map_err(|_| {
-                (
-                    ApiError::Other(format!(
-                        "Unexpected reply from the model server: {}",
-                        wire::slice(&text, 0, Some(200))
-                    )),
-                    false,
-                )
-            })?;
+            let text = whole(response).await?;
+            let message = wire::parse(&text).unwrap_or(Value::Null);
             return if message["type"] == "message" && message["content"].is_array() {
                 Ok(message)
             } else {
-                Err((
-                    ApiError::Other(format!(
-                        "Unexpected reply from the model server: {}",
-                        wire::slice(&text, 0, Some(200))
-                    )),
-                    false,
-                ))
+                Err(ApiError::Other(format!(
+                    "Unexpected reply from the model server: {}",
+                    wire::slice(&text, 0, Some(200))
+                )))
             };
         }
         let mut builder = MessageBuilder::new();
-        read_sse(response, |event| builder.apply(&event))
-            .await
-            .map_err(|e| (e, false))?;
-        builder.finish().map_err(|e| (e, false))
+        read_sse(response, |event| builder.apply(&event)).await?;
+        builder.finish()
     }
+}
 
-    async fn send(&self, request: &Value) -> Result<Value, ApiError> {
-        let (body, betas) = Self::body_and_betas(request);
-        let mut tries = 0;
-        loop {
-            match self.attempt(&body, &betas).await {
-                Ok(m) => return Ok(m),
-                Err((e, retry)) => {
-                    if retry && tries < self.max_retries {
-                        tries += 1;
-                        tokio::time::sleep(Duration::from_millis(500)).await;
-                        continue;
-                    }
-                    return Err(e);
-                }
-            }
-        }
+/// Sends a request: the response of a server that took it, or why it didn't.
+pub async fn answer(request: reqwest::RequestBuilder) -> Result<reqwest::Response, ApiError> {
+    let response = request.send().await.map_err(ApiError::unreachable)?;
+    let status = response.status();
+    if status.is_success() {
+        return Ok(response);
     }
+    let headers = response.headers().clone();
+    let body = response.text().await.unwrap_or_default();
+    Err(ApiError::answered(
+        Some(status.as_u16()),
+        &body,
+        Some(&headers),
+    ))
+}
+
+/// The whole body of a reply that isn't a stream.
+pub async fn whole(response: reqwest::Response) -> Result<String, ApiError> {
+    let text = response.text().await;
+    text.map_err(|e| ApiError::cut_off(&e.without_url().to_string()))
 }
 
 #[async_trait(?Send)]
 impl MessagesApi for AnthropicApi {
     async fn create(&self, request: &Value, signal: &Signal) -> Result<Value, ApiError> {
+        let (body, betas) = Self::body_and_betas(request);
         tokio::select! {
-            r = self.send(request) => r,
+            r = crate::http::send_again(self.retry, || self.attempt(&body, &betas)) => r,
             _ = signal.cancelled() => Err(ApiError::Other("aborted".into())),
         }
     }

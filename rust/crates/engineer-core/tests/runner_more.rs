@@ -12,7 +12,7 @@ use std::rc::Rc;
 fn claude() -> AgentConfig {
     AgentConfig {
         model: "opus".into(),
-        effort: "medium".into(),
+        manner: engineer_core::config::Manner::new("medium", None),
         ..Default::default()
     }
 }
@@ -169,7 +169,7 @@ fn a_switch_writes_the_conversation_once_a_failed_write_leaves_the_file_as_it_wa
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     assert!(switched.is_err());
     assert_eq!(std::fs::read_to_string(dir.join("s.json")).unwrap(), before);
-    assert!(a.local().is_none());
+    assert!(a.plain_model().is_none());
     assert_eq!(Value::Array(a.history()), signed);
     assert_eq!(a.handoff_summary(), "");
 }
@@ -609,6 +609,74 @@ async fn a_stop_or_a_clear_drops_the_marker_nothing_is_resumed() {
         r.idle().await;
         assert_eq!(api.request_count(), 0);
         assert!(store.get().unwrap().get("awaiting").is_none());
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_guests_waiting_words_are_said_in_every_poll_even_after_a_restart() {
+    local(async {
+        let dir = TempDir::new("waiting");
+        let game = FakeGame::new();
+        let store = MemoryStore::new();
+        let api = FakeApi::new(vec![end("both")]);
+        let first = runner(
+            &game,
+            agent(api.clone(), claude(), &dir),
+            Some(&store),
+            None,
+        );
+        first.tick().await.unwrap();
+        let last = || *game.s.borrow().unanswered.last().unwrap();
+        first.hold(true); // (a model switch)
+        game.push("message", json!({"from": "Gil", "text": "give me plates"}));
+        first.tick().await.unwrap();
+        assert!(!last(), "nothing waited when this was asked");
+        game.push("message", json!({"text": "carry on"}));
+        first.tick().await.unwrap();
+        assert!(last(), "the guest's words wait");
+        drop(first);
+        let again = runner(
+            &game,
+            agent(api.clone(), claude(), &dir),
+            Some(&store),
+            None,
+        );
+        again.hold(true);
+        again.tick().await.unwrap();
+        assert!(last(), "and still do after a restart");
+        again.hold(false);
+        again.tick().await.unwrap();
+        again.idle().await;
+        again.tick().await.unwrap();
+        assert!(!last(), "answered");
+        // The owner's own words waiting say nothing: a guest answered before them has no claim on them.
+        again.hold(true);
+        game.push("message", json!({"text": "and more"}));
+        again.tick().await.unwrap();
+        again.tick().await.unwrap();
+        assert!(!last(), "only the owner's words wait");
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_guests_words_in_a_turn_that_failed_still_wait() {
+    local(async {
+        let dir = TempDir::new("failed-guest");
+        let game = FakeGame::new();
+        let r = runner(
+            &game,
+            agent(FakeApi::new(vec![]), claude(), &dir),
+            None,
+            None,
+        );
+        r.tick().await.unwrap();
+        game.push("message", json!({"from": "Gil", "text": "give me plates"}));
+        r.tick().await.unwrap();
+        r.idle().await;
+        r.tick().await.unwrap();
+        assert!(*game.s.borrow().unanswered.last().unwrap());
     })
     .await;
 }

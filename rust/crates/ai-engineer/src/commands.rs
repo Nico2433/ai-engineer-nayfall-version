@@ -7,6 +7,7 @@ use engineer_core::credentials::{Env, Slot};
 use engineer_core::detect::{Detection, DetectionSource};
 use engineer_core::profiles::{active_name, attach, detach, materialize};
 use engineer_core::settings::*;
+use engineer_core::setup::settings_from;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -60,8 +61,7 @@ pub struct Overview {
     pub providers: Vec<ProviderView>,
     pub keys: Vec<(Slot, KeyState)>,
     pub game: Option<(String, i64)>,
-    pub humor: i64,
-    pub effort: String,
+    pub manner: Manner,
     /// The active model's own switches (None: it has none of that kind).
     pub cheats: Option<bool>,
     pub think: Option<bool>,
@@ -83,6 +83,31 @@ pub struct ServerView {
     pub think: bool,
     /// OpenAI's `reasoning_effort` (low, medium, high); None: none is sent.
     pub effort: Option<String>,
+}
+
+impl Overview {
+    /// What is shown while nothing is known of the settings.
+    pub fn empty() -> Overview {
+        Overview {
+            configured: false,
+            config_path: PathBuf::new(),
+            needs_setup: false,
+            active_profile: String::new(),
+            active_provider_id: String::new(),
+            active_provider: String::new(),
+            active_model: String::new(),
+            providers: vec![],
+            keys: vec![],
+            game: None,
+            manner: Manner::new("medium", Some(DEFAULT_HUMOR)),
+            cheats: None,
+            think: None,
+            server: None,
+            openai: None,
+            updates: UpdatePolicy::default(),
+            start_with_os: false,
+        }
+    }
 }
 
 fn key_state(config: &Config, slot: Slot, env: &Env) -> KeyState {
@@ -122,24 +147,12 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
     let app = load_app_settings(opts);
     let Some(config) = load_plain(opts)? else {
         return Ok(Overview {
-            configured: false,
             config_path: config_path(opts)?,
             needs_setup: true,
-            active_profile: String::new(),
-            active_provider_id: String::new(),
-            active_provider: String::new(),
-            active_model: String::new(),
             providers: group(&choices_found(&Config::default(), &env, found)),
-            keys: vec![],
-            game: None,
-            humor: DEFAULT_HUMOR,
-            effort: "medium".into(),
-            cheats: None,
-            think: None,
-            server: None,
-            openai: None,
             updates: app.updates,
             start_with_os: start_with_os_state(opts) == Autostart::Enabled,
+            ..Overview::empty()
         });
     };
     let list = choices_found(&config, &env, found);
@@ -234,8 +247,7 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
         providers,
         keys,
         game: config.rcon.as_ref().map(|r| (r.host.clone(), r.port)),
-        humor: config.humor.unwrap_or(DEFAULT_HUMOR).clamp(0, 3),
-        effort: config.effort.clone(),
+        manner: config.manner.clone(),
         cheats,
         think,
         server,
@@ -617,48 +629,8 @@ pub fn wizard_finish(
         return Err("The game's address or port isn't usable.".into());
     }
     let mut changes: HashMap<Slot, Change> = HashMap::new();
-    let previous = saved.cloned();
-    let mut config = Config {
-        effort: previous
-            .as_ref()
-            .map(|p| p.effort.clone())
-            .filter(|e| !e.is_empty())
-            .unwrap_or("medium".into()),
-        humor: Some(input.humor),
-        model: previous
-            .as_ref()
-            .map(|p| p.model.clone())
-            .filter(|m| !m.is_empty())
-            .unwrap_or(DEFAULT_MODEL.into()),
-        app_id: previous
-            .as_ref()
-            .map(|p| p.app_id.clone())
-            .filter(|a| !a.is_empty())
-            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
-        credentials: previous.as_ref().and_then(|p| p.credentials.clone()),
-        profiles: previous
-            .as_ref()
-            .map(|p| {
-                let mut k = p.clone();
-                detach(&mut k);
-                k.profiles
-            })
-            .unwrap_or_default(),
-        cli_profiles: previous.as_ref().and_then(|p| p.cli_profiles.clone()),
-        profile_cheats: previous.as_ref().and_then(|p| p.profile_cheats.clone()),
-        provider: previous.as_ref().and_then(|p| p.provider.clone()),
-        local: previous.as_ref().and_then(|p| p.local.clone()),
-        openai: previous.as_ref().and_then(|p| p.openai.clone()),
-        api_key: previous
-            .as_ref()
-            .map(|p| p.api_key.clone())
-            .unwrap_or_default(),
-        extra: previous
-            .as_ref()
-            .map(|p| p.extra.clone())
-            .unwrap_or_default(),
-        ..Default::default()
-    };
+    let mut config = settings_from(saved);
+    config.manner.humor = Some(input.humor);
     let mut cli_active: Option<String> = None;
     match &input.brain {
         Brain::Claude { key, model } => {
@@ -688,7 +660,10 @@ pub fn wizard_finish(
                 {
                     let listed = engineer_core::cli::resolve::resolve_cli(
                         *kind,
-                        &engineer_core::cli::resolve::ResolveOptions::default(),
+                        &engineer_core::cli::resolve::ResolveOptions {
+                            path: opts.cli_path.clone(),
+                            ..Default::default()
+                        },
                     )
                     .map(|f| {
                         engineer_core::cli::resolve::opencode_listed(std::path::Path::new(&f.path))

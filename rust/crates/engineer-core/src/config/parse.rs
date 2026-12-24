@@ -4,32 +4,48 @@ use super::*;
 // ---------------------------------------------------------------------------------------------------------------------
 // Reading
 
-/// config.json's text as the settings plus the raw profile lists (which `normalize` checks entry by entry).
+/// config.json as the settings, and as it is written (`normalize` checks its profile lists entry by entry).
 pub(super) struct Parsed {
     pub(super) config: Config,
-    pub(super) raw_profiles: Option<Value>,
-    pub(super) raw_cli: Option<Value>,
-    pub(super) raw_cheats: Option<Value>,
+    pub(super) raw: Value,
 }
 
-pub(super) fn parse(value: Value) -> Result<Option<Parsed>, ConfigError> {
-    let Value::Object(mut map) = value else {
+/// The settings file as it is on disk. None only when there is none: one that can't be read or understood is an error that names
+/// it, for the owner to fix.
+pub(super) fn read_disk(
+    options: &ConfigOptions,
+    create: bool,
+) -> Result<Option<Parsed>, ConfigError> {
+    let path = options.config_file(create).map_err(ConfigError::Invalid)?;
+    let wrong = |what: String| {
+        let path = path.display();
+        ConfigError::Invalid(format!("{path} {what}; fix it by hand or move it away"))
+    };
+    let Some(text) = crate::fsx::read_kept(&path).map_err(ConfigError::Invalid)? else {
         return Ok(None);
     };
-    let raw_profiles = map.remove("profiles");
-    let raw_cli = map.remove("cliProfiles");
-    let raw_cheats = map.remove("profileCheats");
-    let config: Config = serde_json::from_value(Value::Object(map)).map_err(|e| {
-        ConfigError::Invalid(format!(
-            "config.json can't be read as settings ({e}); fix it by hand or move it away"
-        ))
-    })?;
-    Ok(Some(Parsed {
-        config,
-        raw_profiles,
-        raw_cli,
-        raw_cheats,
-    }))
+    let raw: Value =
+        serde_json::from_str(&text).map_err(|e| wrong(format!("isn't valid JSON ({e})")))?;
+    parse(raw).map(Some).map_err(wrong)
+}
+
+fn parse(raw: Value) -> Result<Parsed, String> {
+    let Some(mut map) = raw.as_object().cloned() else {
+        return Err("isn't a settings file".into());
+    };
+    for list in ["profiles", "cliProfiles", "profileCheats"] {
+        map.remove(list);
+    }
+    let config: Config = serde_json::from_value(Value::Object(map))
+        .map_err(|e| format!("can't be read as settings ({e})"))?;
+    if let Some(p) = config.provider.as_deref()
+        && !["anthropic", "local", "openai"].contains(&p)
+    {
+        return Err(format!(
+            "has the provider {p:?}, which this version of the app doesn't know (a newer one may)"
+        ));
+    }
+    Ok(Parsed { config, raw })
 }
 
 pub(super) fn valid_profiles(raw: Option<&Value>) -> Vec<StoredProfile> {
@@ -43,6 +59,20 @@ pub(super) fn valid_profiles(raw: Option<&Value>) -> Vec<StoredProfile> {
         .collect()
 }
 
+/// The cheats setting of each Claude model this version knows.
+pub(super) fn known_cheats(raw: Option<&Value>) -> IndexMap<String, bool> {
+    let known = |k: &str| {
+        k.strip_prefix("claude-")
+            .is_some_and(|m| MODEL_KEYS.contains(&m))
+    };
+    raw.and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(k, _)| known(k))
+        .filter_map(|(k, v)| Some((k.clone(), v.as_bool()?)))
+        .collect()
+}
+
 pub(super) fn normalize(p: &mut Parsed, options: &ConfigOptions) {
     let config = &mut p.config;
     if let Some(l) = config.local.take() {
@@ -52,38 +82,33 @@ pub(super) fn normalize(p: &mut Parsed, options: &ConfigOptions) {
         config.openai = Some(o.with_defaults(openai_defaults()));
     }
     if !MODEL_KEYS.contains(&config.model.as_str()) {
+        if !config.model.is_empty() {
+            options.warn(&format!(
+                "config.json has the Claude model {:?}, which this version of the app doesn't know: {DEFAULT_MODEL} stands in for it.",
+                config.model
+            ));
+        }
         config.model = DEFAULT_MODEL.into();
     }
-    if config.effort.is_empty() {
-        config.effort = "medium".into();
+    if config.manner.effort.is_empty() {
+        config.manner.effort = "medium".into();
     }
-    if !config.humor.is_some_and(|h| (0..4).contains(&h)) {
-        config.humor = Some(DEFAULT_HUMOR);
+    if !config.manner.humor.is_some_and(|h| (0..4).contains(&h)) {
+        config.manner.humor = Some(DEFAULT_HUMOR);
     }
-    if let Some(raw) = &p.raw_cheats {
-        let known: Vec<String> = MODEL_KEYS.iter().map(|k| format!("claude-{k}")).collect();
-        let clean: IndexMap<String, bool> = raw
-            .as_object()
-            .map(|o| {
-                o.iter()
-                    .filter(|(k, _)| known.contains(k))
-                    .filter_map(|(k, v)| v.as_bool().map(|b| (k.clone(), b)))
-                    .collect()
-            })
-            .unwrap_or_default();
-        config.profile_cheats = (!clean.is_empty()).then_some(clean);
-    }
-    for problem in profile_problems(p.raw_profiles.as_ref()) {
+    let cheats = known_cheats(p.raw.get("profileCheats"));
+    config.profile_cheats = (!cheats.is_empty()).then_some(cheats);
+    for problem in profile_problems(p.raw.get("profiles")) {
         options.warn(&format!("{problem}. It's left out until config.json is fixed; settings can't be saved until then."));
     }
-    let profiles = valid_profiles(p.raw_profiles.as_ref());
+    let profiles = valid_profiles(p.raw.get("profiles"));
     let names: Vec<String> = profiles.iter().map(|p| p.name.clone()).collect();
     config.profiles = (!profiles.is_empty()).then_some(profiles);
-    for problem in cli_problems(p.raw_cli.as_ref(), &names) {
+    for problem in cli_problems(p.raw.get("cliProfiles"), &names) {
         options.warn(&format!("{problem}. It's left out until config.json is fixed; settings can't be saved until then."));
     }
     let mut cli_names: HashSet<String> = names.into_iter().collect();
-    let clis = valid_cli_profiles(p.raw_cli.as_ref(), &mut cli_names);
+    let clis = valid_cli_profiles(p.raw.get("cliProfiles"), &mut cli_names);
     config.cli_profiles = (!clis.is_empty()).then_some(clis);
 }
 
@@ -113,9 +138,10 @@ pub(super) fn resolve_slot(
             };
         }
         options.warn(&format!(
-            "{} is set but isn't used for {} until you confirm it in --setup.",
+            "{} is set but isn't used for {} until you confirm it {where_}.",
             slot.env_var(),
-            redact_url(&endpoint)
+            redact_url(&endpoint),
+            where_ = crate::failure::Front::current().settings()
         ));
         return Found::default();
     };
@@ -128,9 +154,10 @@ pub(super) fn resolve_slot(
     }
     if binding.endpoint != endpoint {
         return missing(format!(
-            "it was set up for {}, and the address is now {}; run --setup to give one for the new address",
+            "it was set up for {}, and the address is now {}; give one for the new address {where_}",
             redact_url(&binding.endpoint),
-            redact_url(&endpoint)
+            redact_url(&endpoint),
+            where_ = crate::failure::Front::current().settings()
         ));
     }
     if binding.source == Source::Env {
@@ -151,7 +178,8 @@ pub(super) fn resolve_slot(
     let file = creds.file.display();
     if found.conflict {
         return missing(format!(
-            "the credential store and {file} hold different ones; run --setup to choose one"
+            "the credential store and {file} hold different ones; choose one {where_}",
+            where_ = crate::failure::Front::current().settings()
         ));
     }
     let Some(value) = found.value.clone() else {

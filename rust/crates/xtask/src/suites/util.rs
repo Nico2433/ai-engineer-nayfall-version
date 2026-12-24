@@ -135,6 +135,24 @@ impl Feed {
     }
 }
 
+/// The game's tick.
+pub async fn tick(server: &Server) -> R<i64> {
+    let t = server.lua("rcon.print(game.tick)").await?;
+    t.trim().parse().map_err(|_| format!("no tick: {t}"))
+}
+
+/// Waits until the game has run `n` more ticks. A wait a test means in game time is this, never a sleep: a busy PC runs the game
+/// slower than its speed asks. The wall clock only guards against a hung game (a quarter of normal speed, and a minute).
+pub async fn wait_ticks(server: &Server, n: i64) -> R<()> {
+    let until = tick(server).await? + n;
+    let wall = 60.0 + n as f64 / 15.0;
+    server
+        .until(&format!("{n} game ticks"), wall, async || {
+            Ok((tick(server).await? >= until).then_some(()))
+        })
+        .await
+}
+
 /// The flat empty ground the tests that walk use: grass everywhere in the box, no enemies.
 pub fn flat(half: i32, always_day: bool) -> String {
     format!(
@@ -245,6 +263,17 @@ pub async fn lua_num(server: &Server, code: &str) -> R<f64> {
 }
 
 /// The first `n` characters of `s`.
+/// Lua: `left(...)`, the places in the mod's `storage` that still name one of the values given (an engineer's or a player's number, a
+/// surface's or a team's name): as a key, as a value, or as a part of a text key ("12|34|coal", "12 34"; no sentence: what was said of it stays said). For after it is gone: whatever its owner
+/// forgot shows, on the list of core/kept.lua or not. Numbers have to be large ones that nothing else can be.
+pub const LUA_LEFT: &str = r#"local function left(...) local want, seen, out = {...}, {}, {}
+ local function names(v) for _, x in ipairs(want) do if v == x then return true end
+   if type(v) == "string" and not v:find(" .* ") and ("|" .. v:gsub("[:/# ]", "|") .. "|"):find("|" .. x .. "|", 1, true) then return true end end return false end
+ local function walk(t, path) if seen[t] then return end seen[t] = true for k, v in pairs(t) do
+   local at = path .. "." .. (type(k) == "userdata" and "?" or tostring(k))
+   if names(k) or type(v) ~= "table" and names(v) then out[#out + 1] = at elseif type(v) == "table" then walk(v, at) end end end
+ walk(storage, "") table.sort(out) return out end "#;
+
 pub fn cut(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
@@ -279,18 +308,4 @@ pub const LUA_OBJ: &str = concat!(
     "local sf = g('surface') if sf then n = n .. ' on ' .. sf.name end return n end ",
 );
 
-/// What a Factorio log says when a script died or a mod didn't load.
-const ERRORS: [&str; 5] = [
-    "Error while running event",
-    "stack traceback",
-    "non-recoverable error",
-    "Failed to load mod",
-    "Error when running interface function",
-];
-
-pub fn errors_in(log: &str) -> Vec<String> {
-    log.lines()
-        .filter(|l| ERRORS.iter().any(|e| l.contains(e)))
-        .map(str::to_string)
-        .collect()
-}
+pub use crate::server::errors_in;

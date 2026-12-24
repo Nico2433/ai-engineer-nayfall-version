@@ -2,6 +2,7 @@
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
 local crafts = require("scripts.job.crafts")
+local ammo_upgrade = require("scripts.combat.ammo_upgrade")
 local sorted = require("scripts.core.sorted")
 local locate = require("scripts.core.where")
 local ship = require("scripts.crew.ship")
@@ -42,6 +43,7 @@ local function turret_ctx(holder, t, need, fill)
   ctx.loaded, ctx.loaded_n = loaded and slot.name or nil, loaded and slot.count or nil
   return ctx
 end
+M.turret_ctx = turret_ctx -- (combat/ammo_upgrade.lua)
 local function reload_ammo(holder, t, need, fill)
   local ctx = turret_ctx(holder, t, need, fill) or {cats = arms.turret_categories(t), holder = holder, least = need, keep_held = true}
   local name, _, have = arms.pick(ctx)
@@ -96,7 +98,11 @@ local function upkeep(rec, e)
     if n < SHELL_LOW then low[#low + 1] = {t = t, n = n, fill = SHELL_FILL} end
   end
   d.low = #low > 0 or nil -- (engineer.care leaves the plates for magazines while this is set)
-  if #low == 0 then d.short, d.last_craft = nil, nil; return end
+  if #low == 0 then
+    d.short, d.last_craft = nil, nil
+    ammo_upgrade.upgrade(rec, e, turrets)
+    return
+  end
   if rec.job then fight_topup(e, low) end
   -- A turret that is under attack and nearly dry is topped up even in the middle of another job (as the evade reaction does): the job is
   -- set aside and goes on after. Not while it is fighting or clearing itself (those load their own).
@@ -110,10 +116,8 @@ local function upkeep(rec, e)
           local give = math.min(l.fill - (swap and 0 or l.n), have)
           local started = jobs.kinds.steps.start(rec, {steps = {{action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, swap = swap or nil, tag = "ammo"}},
             tolerant = true, defense = "upkeep", describe = "reloading a turret under attack"})
-          started.kind, started.aside_upkeep = "steps", job
-          jobs.set_aside(rec, "aside-for-reload")
-          engineer.halt(rec)
-          rec.job = started
+          started.kind = "steps"
+          jobs.over(rec, "aside-for-reload", started, "aside_upkeep")
           d.next_upkeep = game.tick + 300
           return
         end

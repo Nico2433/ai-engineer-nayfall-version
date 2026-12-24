@@ -5,7 +5,6 @@ local enemies = require("scripts.core.enemies")
 local locate = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
 local jobs_policy = require("scripts.job.jobs_policy")
-local engineer = require("scripts.crew.engineer")
 local crafts = require("scripts.job.crafts")
 local gunproto = require("scripts.core.gun_proto")
 local arms = require("scripts.combat.arms")
@@ -51,8 +50,9 @@ end
 -- Turrets of ours that can fire reach the place: they are given a while to deal with it.
 local function covered(s)
   for _, t in ipairs(arms.defenders(game.surfaces[s.surface], game.forces[s.force], s.position, TURRET_REACH)) do
-    local ap = gunproto.attack(t.prototype)
-    if ap and util.distance(t.position, s.position) <= (ap.range or 0) then return true end
+    local ap, inv = gunproto.attack(t.prototype), arms.ammo_inventory(t)
+    local ammo = inv and inv[1].valid_for_read and inv[1].name or nil
+    if ap and util.distance(t.position, s.position) <= arms.range_with(ap, ammo) then return true end
   end
   return false
 end
@@ -128,15 +128,12 @@ end
 
 local function go(rec, s, n)
   local e = rec.entity
-  local aside = rec.job and jobs.set_aside(rec, "sally")
   local job = clear_walk.hunt_job(s.position, n)
   -- (`defense = "evade"`: when it ends, what was set aside goes on. `urgent`: its robots being out doesn't hold it.)
-  job.defense, job.aside, job.sally, job.sally_what, job.urgent, job.stage = "evade", aside, s.key, s.what, true, "sally_arm"
+  job.defense, job.sally, job.sally_what, job.urgent, job.stage = "evade", s.key, s.what, true, "sally_arm"
   job.describe = "hunting " .. n .. " biters at the " .. s.what .. " " .. serpent.line(util.pos(s.position))
   job.kind = "clear"
-  rec.job = job
-  engineer.halt(rec)
-  jobs.log(rec, "sally", job)
+  jobs.over(rec, "sally", job)
   s.went, s.by, s.job, s.done = game.tick, rec.id, job, nil
   announce(rec, job)
   return e

@@ -125,7 +125,7 @@ function P.init(M, shared)
   -- Units a second other goals' columns will take from net `id` once built (a built one is read off the net itself).
   local function promised(rec, goal, net)
     local total = 0
-    for _, other in ipairs(goals.list(rec.id)) do
+    for _, other in ipairs(goals.here(rec)) do
       local P = other ~= goal and other.status == "ACTIVE" and other.block and other.block.piped
       if P and not P.laid and P.net == net.id then total = total + P.added end
     end
@@ -141,27 +141,32 @@ function P.init(M, shared)
     if cells_kit.pole then return nil, "a column that needs both power poles and " .. fluid .. " pipes isn't built yet" end
     local home = goal.site or s.home or e.position
     local S = goal.column_search
-    if not (S and S.piped) then S = {piped = true, i = 0}; goal.column_search = S end
+    if not (S and S.piped and S.at) then S = {piped = true, i = 0}; goal.column_search = S end
     local nets = pipe_net.nets(surface, force, fluid, home, piped.REACH)
-    local tries, short = {}, nil
+    -- (The pipes to try are listed once, by place: one taken up or laid between two steps moves no other's turn.)
+    local there, places, short = {}, {}, nil
     for _, net in ipairs(nets) do
       local added = piped.demand(machines, fluid, net.temperature)
       local taken = added and added + promised(rec, goal, net)
       if taken and pipe_net.spares(net, taken) then
         for _, pipe in ipairs(net.pipes) do
-          if pipe.type == "pipe" then tries[#tries + 1] = {pipe = pipe, net = net, added = added} end
+          if pipe.type == "pipe" then
+            local at = pipe.position.x .. "," .. pipe.position.y
+            there[at], places[#places + 1] = {pipe = pipe, net = net, added = added}, at
+          end
         end
       elseif added then
         short = short or (net.unknown and ("what the " .. net.unknown .. " on it takes can't be told")
           or ("it spares " .. util.per_s(math.max(0, net.made - net.taken) * 60) .. " of the " .. util.per_s(taken * pipe_net.MARGIN * 60) .. " a second wanted"))
       end
     end
-    if not tries[1] then
+    if not places[1] then
       goal.column_search = nil
       return nil, "no " .. fluid .. " line of yours near home to join" .. (short and (": " .. short) or "")
     end
     local sides, runs = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}}, piped.RUN
-    local total = #tries * #sides * runs * 2
+    S.at = S.at or places
+    local total = #S.at * #sides * runs * 2
     local avoid = keep_out(rec, s, h)
     local belt_ok = belt_makeable(force, surface, home, true)
     local down = CELL_STEP * (n - 1) + 2
@@ -170,11 +175,11 @@ function P.init(M, shared)
       if S.i >= total then break end
       local k = S.i
       S.i = k + 1
-      local try = tries[math.floor(k / (#sides * runs * 2)) + 1]
+      local try = there[S.at[math.floor(k / (#sides * runs * 2)) + 1]]
       local side = sides[math.floor(k / (runs * 2)) % #sides + 1]
       local len, mirror = math.floor(k / 2) % runs + 1, k % 2 == 1
-      local at = try.pipe.position
-      local item = try.pipe.prototype.items_to_place_this
+      local at = try and try.pipe.position
+      local item = try and try.pipe.prototype.items_to_place_this
       item = item and item[1] and item[1].name
       local run, ok = {}, item ~= nil
       -- (From the column's end out to the joint.)
@@ -199,13 +204,11 @@ function P.init(M, shared)
           settle(c, false, cells_kit.long ~= nil, belt_ok, belt_ok)
           c.kit, c.line = cells_kit, {}
           c.piped = {fluid = fluid, item = item, run = run, net = try.net.id, added = try.added, spare = try.net.made - try.net.taken}
-          growth.now = GROWTH_CELLS
           goal.column_search = nil
           return c
         end
       end
     end
-    growth.now = GROWTH_CELLS
     if S.i < total then return nil, "looking for a clear spot for the " .. goal.item .. " machines beside your " .. fluid .. " line", true end
     goal.column_search = nil
     return nil, "there's no clear area for the " .. goal.item .. " machines within " .. runs .. " pipes of your " .. fluid .. " line"
@@ -237,7 +240,6 @@ function P.init(M, shared)
           settle(c, false, cells_kit.long ~= nil, false, belt_ok)
           c.kit, c.line = cells_kit, {}
           c.supply = piped.supply_spot(c, supply, machines[supply], fluid)
-          growth.now = GROWTH_CELLS
           goal.column_search = nil
           if not c.supply then return nil, "the " .. machines[supply] .. "'s " .. fluid .. " output can't face the column" end
           c.supply.pipe = pipe
@@ -248,7 +250,6 @@ function P.init(M, shared)
         end
       end
     end
-    growth.now = GROWTH_CELLS
     if offs[S.d] then return nil, "looking for a clear spot for the " .. goal.item .. " machines and their " .. fluid .. " supply", true end
     goal.column_search = nil
     return nil, "there's no clear area near home for the " .. goal.item .. " machines and their " .. fluid .. " supply"
@@ -315,7 +316,6 @@ function P.init(M, shared)
           local hx, hy = math.floor(anchors[ai].x), math.floor(anchors[ai].y)
           for di = S.d, #offs do
             if work <= 0 then
-              growth.now = GROWTH_CELLS
               S.pass, S.a, S.d = pass, ai, di
               goal.column_search = S
               return nil, "looking for a clear spot for the " .. goal.item .. " machines" .. (cold and " that stays warm" or ""), true
@@ -346,7 +346,6 @@ function P.init(M, shared)
                     end
                   end
                   if fits then
-                    growth.now = GROWTH_CELLS
                     goal.column_search = nil
                     c.line = {}
                     return c
@@ -359,7 +358,6 @@ function P.init(M, shared)
         end
         S.a, S.seen = 1, {}
       end
-      growth.now = GROWTH_CELLS
       goal.column_search = nil
       local near_lava = S.near_lava
       return nil, "there's no clear 7x" .. (CELL_STEP * (n + GROWTH_CELLS)) .. " area near " .. (goal.site and "the site" or "home") ..
@@ -492,8 +490,9 @@ function P.init(M, shared)
 
   shared.block_places = block_places
   shared.cell_tasks = cell_tasks
-  shared.find_column = find_column
-  M.find_column = find_column
+  -- (Its tries change how much room is kept to grow, for this search alone.)
+  function M.find_column(...) return util.during(growth, "now", GROWTH_CELLS, find_column, ...) end
+  shared.find_column = M.find_column
 end
 
 return P

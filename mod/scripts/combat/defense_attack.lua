@@ -4,12 +4,11 @@ local util = require("scripts.core.util")
 local route = require("scripts.combat.vehicle_route")
 local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
+local arms = require("scripts.combat.arms")
 local M = require("scripts.combat.defense_shared")
 local defense_expect = require("scripts.combat.defense_expect")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local ATTACK_TOLD = defense_ammo.ATTACK_TOLD
-local TURRET_TYPES = defense_ammo.TURRET_TYPES
-local ammo_count = defense_ammo.ammo_count
 local owned = defense_ammo.owned
 
 local function nearest_enemy(e, position, distance)
@@ -112,9 +111,9 @@ function M.note_attack(entity)
       end
       if game.tick - (d.told or -ATTACK_TOLD) >= ATTACK_TOLD then
         d.told = game.tick
-        local turrets = owned(rec, TURRET_TYPES)
+        local turrets = owned(rec, arms.DEFENDER_SET)
         local loaded = 0
-        for _, t in ipairs(turrets) do if ammo_count(t) > 0 then loaded = loaded + 1 end end
+        for _, t in ipairs(turrets) do if arms.can_fire(t) then loaded = loaded + 1 end end
         local guns = e.get_inventory(defines.inventory.character_guns)
         util.emit(rec.id, "base_attacked", {position = util.pos(entity.position), what = entity.name,
           attackers = d.last.attackers,

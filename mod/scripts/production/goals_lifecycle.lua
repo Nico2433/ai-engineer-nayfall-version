@@ -3,6 +3,7 @@
 
 
 local util = require("scripts.core.util")
+local gone = require("scripts.core.gone")
 
 local P = {}
 
@@ -62,9 +63,9 @@ function P.init(M, shared)
     for _, origin in ipairs({"PLAYER", "AUTONOMOUS"}) do
       -- (Goals added to feed others, and those making what a farm's finite seeds need, go first: the rest use what they make.)
       for _, first in ipairs({true, false}) do
-        for _, goal in ipairs(ledger(rec.id).list) do
+        for _, goal in ipairs(M.here(rec)) do
           if goal.origin == origin and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and not goal.spent and (goal.for_farm == true or M.is_supply(goal)) == first
-            and (origin == "PLAYER" or keep_busy) and goal.surface == rec.entity.surface.name then
+            and (origin == "PLAYER" or keep_busy) then
             out[#out + 1] = goal
           end
         end
@@ -82,7 +83,7 @@ function P.init(M, shared)
   end
 
   function M.any_player_goal(rec)
-    for _, goal in ipairs(ledger(rec.id).list) do
+    for _, goal in ipairs(M.here(rec)) do
       if goal.origin == "PLAYER" and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then return true end
     end
     return false
@@ -92,8 +93,18 @@ function P.init(M, shared)
   -- Taken up: a paused one where it was paused, any other ACTIVE, its reason and the wait for the next look dropped.
   function M.take_up(id, goal)
     local paused = goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER"
+    -- (Paused over a part a player took out, and told to go on: it is wanted back.)
+    if goal.status == "PAUSED_BY_OWNER" and M.parts_restore then M.parts_restore(goal) end
     goal.status, goal.paused_from, goal.reason, goal.evaluated = paused and goal.paused_from or "ACTIVE", nil, nil, nil
     M.touch(goal, id)
+  end
+
+  -- The owner asked for a goal that stands already: a paused one goes on, and what a player had taken out of it is
+  -- wanted again.
+  function M.asked_again(id, goal)
+    local paused = goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER"
+    if M.parts_removed and M.parts_removed(goal) > 0 then M.parts_restore(goal) end
+    if paused then M.take_up(id, goal) end
   end
 
   -- Cancelled: to be planned anew, or (`replaced`) because another takes its place. A farm lets go of its tower.
@@ -102,11 +113,12 @@ function P.init(M, shared)
     if replaced then goal.replaced = true end
     M.touch(goal, id)
     if goal.farm and M.farm_release then M.farm_release(goal) end
+    if M.parts_forget then M.parts_forget(goal) end
   end
 
-  -- Paused: taken up again where it was (M.take_up). A farm lets go of its tower.
-  function M.pause(goal)
-    goal.paused_from, goal.status = goal.status, "PAUSED"
+  -- Paused (or `status`, PAUSED_BY_OWNER): taken up again where it was (M.take_up). A farm lets go of its tower.
+  function M.pause(goal, status)
+    goal.paused_from, goal.status = goal.status, status or "PAUSED"
     if goal.farm and M.farm_release then M.farm_release(goal) end
   end
 
@@ -146,7 +158,14 @@ function P.init(M, shared)
     return true
   end
 
-  -- Keep-busy's next goal: the first science pack in LADDER it has no machine making yet. Nil when there's
+  -- Planning a goal for `item` raised: keep-busy takes the ones after it for a while (next_autonomous), then tries again.
+  function M.pass_over(rec, item)
+    local book = ledger(rec.id)
+    book.passed = book.passed or {}
+    book.passed[item] = game.tick + util.RETRY_TICKS
+  end
+
+  -- Keep-busy's next goal on this planet: the first science pack in LADDER it has no machine making yet. Nil when there's
   -- nothing left it can plan (a blocked goal isn't tried again until keep-busy is turned on again, except
   -- one blocked by failing jobs, which carries on after a while).
   -- With `on_bus` (the main bus is up), a pack counts as made only by a goal's machines (packs made by the
@@ -155,19 +174,19 @@ function P.init(M, shared)
   -- by hand: the rest wait for the bus (true as the second result when that's why there's none). The third
   -- result is a blocked goal just taken up again.
   function M.next_autonomous(rec, on_bus, wait_for_bus)
-    local book = ledger(rec.id)
+    local here = M.here(rec)
     -- (Even while another is under way: a blocked bus goal may be what the rest wait on.)
-    for _, goal in ipairs(book.list) do
+    for _, goal in ipairs(here) do
       if goal.origin == "AUTONOMOUS" and revive(goal) then return nil, nil, goal end
     end
-    for _, goal in ipairs(book.list) do
+    for _, goal in ipairs(here) do
       -- (A block on the bus being built, and what one stands in for, hold nothing else up.)
       if goal.origin == "AUTONOMOUS" and (goal.status == "ACTIVE" or goal.status == "PAUSED") and not (goal.hung or goal.superseded) then
         return nil
       end
     end
     if wait_for_bus then
-      for _, goal in ipairs(book.list) do
+      for _, goal in ipairs(here) do
         if goal.block and not goal.block.bus and goal.status ~= "CANCELLED" then return nil, true end
       end
     end
@@ -176,15 +195,15 @@ function P.init(M, shared)
       if pack == "mall" then made = not on_bus -- (only once plates come by belt)
       elseif on_bus then
         made = false
-        for _, goal in ipairs(book.list) do
+        for _, goal in ipairs(here) do
           if goal.item == pack and goal.block and goal.status ~= "CANCELLED" then made = true end
         end
       else made = #cells_of(rec, pack) > 0 end
-      if (pack == "mall" or prototypes.item[pack]) and not made then
+      if (pack == "mall" or prototypes.item[pack]) and not made and game.tick >= ((ledger(rec.id).passed or {})[pack] or 0) then
         local tried = false
-        for _, goal in ipairs(book.list) do
+        for _, goal in ipairs(here) do
           -- (A goal the owner cancelled here is never planned again, the way autopilot_routes' automate does.)
-          if goal.item == pack and (goal.status ~= "CANCELLED" or (goal.owner_cancelled and goal.surface == rec.entity.surface.name)) then tried = true end
+          if goal.item == pack and (goal.status ~= "CANCELLED" or goal.owner_cancelled) then tried = true end
         end
         if not tried then return pack end
       end
@@ -216,12 +235,10 @@ function P.init(M, shared)
     M.cancel(rec.id, old)
     local ok, new, dup = pcall(M.add, rec, old.item, old.rate, old.origin, old.add_recipe, old.add_tag)
     -- (A refusal is util.fail's expected error and stays BLOCKED; anything else is a bug: still BLOCKED, but the game log keeps it.)
-    if not ok and not (type(new) == "table" and new.expected) then
-      log("[ai-engineer] goals.replan of " .. tostring(old.item) .. " raised an unexpected error: " .. serpent.line(new))
-    end
+    if not ok then util.unexpected("goals.replan of " .. tostring(old.item), new) end
     local function drop(goal)
       for i = #book.list, 1, -1 do
-        if book.list[i] == goal then table.remove(book.list, i) end
+        if book.list[i] == goal then M.take_out(rec.id, i) end
       end
     end
     if ok and new and not dup and new ~= old and new.status ~= "CANCELLED" then
@@ -256,6 +273,62 @@ function P.init(M, shared)
     for _, book in pairs(storage.goals or {}) do book.replan_at = 0 end
   end
 
+  -- What a goal names that the game no longer has (core/gone.lua), or nil.
+  local function gone_in(goal)
+    for _, t in ipairs(goal.tasks or {}) do
+      if t.kind == "RESEARCH" and not prototypes.technology[t.target] then return t.target end
+    end
+    return gone.named(goal)
+  end
+
+  -- Nothing of the goal's layout is kept: what stands of it, if anything, stays on the map.
+  local function let_go(goal)
+    if goal.farm and M.farm_release then M.farm_release(goal) end
+    if M.parts_forget then M.parts_forget(goal) end
+    for _, key in ipairs({"block", "farm", "outpost", "line", "fluid", "kit", "recycle", "recipe", "add_recipe", "alternatives", "harvests", "awaits", "short_of", "outside",
+        "column_search", "fluid_search", "fluid_cache", "row_retries", "full", "parts", "parts_news", "waiting"}) do goal[key] = nil end
+    goal.tasks = {}
+  end
+
+  -- After a change of mods: a goal that names something gone keeps nothing of its layout (what stands of it stays on the map) and is blocked
+  -- with the reason. When its own item is still there it is planned anew by the next pass (NOT_MADE), else it is over (`goal.gone`).
+  function M.forget_missing()
+    for _, id in ipairs(util.engineer_order()) do
+      local rec, book = storage.engineers[id], ledger(id)
+      for _, goal in ipairs(book.list) do
+        local name = not goal.gone and gone_in(goal)
+        if name then
+          local ended = goal.item ~= "mall" and gone.is(goal.item)
+          let_go(goal)
+          goal.gone = ended and goal.item or nil
+          if goal.status ~= "CANCELLED" then
+            M.block(rec, goal, ended and "GONE" or "NOT_MADE", name .. " isn't in this game any more: the mod it came from was removed or changed" ..
+              (ended and "" or ". The goal is planned again without it"))
+          end
+          M.touch(goal, id)
+          book.replan_at = 0
+        end
+      end
+    end
+  end
+
+  -- A surface deleted or cleared: nothing of its goals stands any more. They end with the reason (auto/autopilot tells the owner).
+  function M.forget_surface(_, name)
+    for _, id in ipairs(util.engineer_order()) do
+      for _, goal in ipairs(ledger(id).list) do
+        if goal.surface == name then
+          let_go(goal)
+          if goal.status ~= "CANCELLED" then
+            goal.reason = "SURFACE_GONE: " .. name .. " was removed, with everything on it"
+            goal.trace[#goal.trace + 1] = "ended: " .. goal.reason
+            goal.status = "CANCELLED"
+          end
+          M.touch(goal, id)
+        end
+      end
+    end
+  end
+
   -- Cancelled goals that hold nothing are forgotten after PRUNE_TICKS (most passes walk the whole ledger): not one with a block, a farm,
   -- an outpost or a chest of its own, one the owner cancelled, one keep-busy replaced or a scale goal (its index counts), nor one another
   -- goal names.
@@ -274,7 +347,7 @@ function P.init(M, shared)
         goal.cancelled_at = goal.cancelled_at or game.tick
         if game.tick - goal.cancelled_at >= M.PRUNE_TICKS then
           M.touch(goal, rec.id)
-          table.remove(book.list, i)
+          M.take_out(rec.id, i)
         end
       elseif goal.status ~= "CANCELLED" then
         goal.cancelled_at = nil
@@ -286,6 +359,12 @@ function P.init(M, shared)
   function M.replan_tick(rec)
     local book = (storage.goals or {})[rec.id]
     if not book or not (rec.entity and rec.entity.valid) then return end
+    -- (Its team, as its goals name it: another one after its owner changed theirs and it came back to life in that.)
+    local team = rec.entity.force.name
+    if book.team ~= team then
+      for _, goal in ipairs(book.list) do goal.force = goal.force and team end
+      book.team = team
+    end
     if M.outside then M.outside.watch(rec, book) end
     -- (Not during a pass: its cursor counts places in the list.)
     if not book.replan_cursor and game.tick >= (book.prune_at or 0) then
@@ -301,7 +380,7 @@ function P.init(M, shared)
       -- (The owner's and the model's: keep-busy's own are taken up by next_autonomous.)
       if goal.origin ~= "AUTONOMOUS" and revive(goal) then M.touch(goal, rec.id) end
       -- (Only the goals of the surface it stands on: planning again from another planet would move the goal there.)
-      if replannable(goal) and goal.surface == rec.entity.surface.name and (not goal.force or goal.force == rec.entity.force.name) then
+      if replannable(goal) and goal.surface == rec.entity.surface.name and (not goal.force or goal.force == team) then
         if not util.turn(rec.id .. ":replan", nil, util.budget_left() >= M.REPLAN_UNITS) then return end
         util.take(M.REPLAN_UNITS)
         book.replan_cursor = book.replan_cursor + 1

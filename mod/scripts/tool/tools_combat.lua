@@ -1,4 +1,4 @@
--- Defense and vehicle tools: defense, fortify, drive (wraps the drive job's start), clear, recover_corpse.
+-- Defense and vehicle tools: defense, fortify, drive, clear, recover_corpse.
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local route = require("scripts.combat.vehicle_route")
@@ -26,21 +26,7 @@ tools.fortify = function(rec, args)
   end
   return defense.fortify_tool(rec, args)
 end
--- A remembered vehicle (memory.lua) for the drive: `vehicle` may be the name the owner calls it. The job is
--- vehicle.lua's; its start is wrapped to take that very one, and to remember the one driven.
-local drive_start = jobs.kinds.drive.start
-jobs.kinds.drive.start = function(rec, args)
-  local job = drive_start(rec, args)
-  local known = args.remembered and memory.vehicle_by_id(rec, args.remembered)
-  if known and not job.remote then
-    job.vehicle = known.entity
-    job.stage = rec.entity.vehicle == known.entity and "drive" or "approach"
-    job.describe = "driving the " .. known.entity_name .. " to " .. geometry.short_text(args)
-  end
-  if job.vehicle then memory.drove(rec, job.vehicle) end
-  return job
-end
-
+-- `vehicle` may be the name the owner calls one it remembers (memory.lua): vehicle.lua's drive takes that very one by its id.
 tools.drive = function(rec, args)
   -- `here`: bring it to me (a point 4 tiles off, so it doesn't stand on the engineer).
   if args.here and args.x == nil and args.y == nil then
@@ -50,30 +36,24 @@ tools.drive = function(rec, args)
   end
   local going = args.x ~= nil or args.y ~= nil
   if args.vehicles or args.selected or args.all then return vehicle.drive(rec, args) end
-  -- (Without a name it's vehicle.lua's choice, as before: the seat it's in, else the nearest. A name alone: get in.)
-  local known = args.vehicle and (going or true) and memory.vehicle(rec, args.vehicle)
+  -- (Without a name it's vehicle.lua's choice: the seat it's in, else the nearest.)
+  local known = args.vehicle and memory.vehicle(rec, args.vehicle)
   if not known or (not going and args.leave) then return vehicle.drive(rec, args) end
-  if not going then
-    -- A vehicle of the owner's named and no place: get into it (walking there first when it stands away).
-    local copy = copies.shallow(args)
-    copy.vehicle, copy.remembered = known.entity_name, known.id
-    return vehicle.drive(rec, copy)
-  end
-  number_arg(args, "x"); number_arg(args, "y")
+  -- (No place: get into it, walking there first when it stands away.)
+  if going then number_arg(args, "x"); number_arg(args, "y") end
   local v, e = known.entity, rec.entity
   if v.surface ~= e.surface then util.fail("Your " .. known.entity_name .. " is on " .. v.surface.name .. "; you're on " .. e.surface.name) end
   local busy = route.seated(rec, v)
   if busy then util.fail(busy) end
-  -- A vehicle nobody is in whose prototype allows remote driving goes there by itself (no driver needed: what a player's remote does,
-  -- no item needed), as a job that ends when it arrives or fails truthfully; unless the engineer rides it (leave false) or remote is false.
-  if vehicle.by_remote(rec, v, args) then
-    local copy = copies.shallow(args)
-    copy.vehicle, copy.remembered, copy.remote = known.entity_name, known.id, true
-    return vehicle.drive(rec, copy)
-  end
-  if e.vehicle and e.vehicle ~= v then vehicle.leave_now(rec) end
   local copy = copies.shallow(args)
   copy.vehicle, copy.remembered = known.entity_name, known.id
+  -- A vehicle nobody is in whose prototype allows remote driving goes there by itself (no driver needed: what a player's remote does,
+  -- no item needed), as a job that ends when it arrives or fails truthfully; unless the engineer rides it (leave false) or remote is false.
+  if going and vehicle.by_remote(rec, v, args) then
+    copy.remote = true
+  elseif e.vehicle and e.vehicle ~= v then
+    vehicle.leave_now(rec)
+  end
   return vehicle.drive(rec, copy)
 end
 tools.clear = function(rec, args) return clear.tool(rec, args) end

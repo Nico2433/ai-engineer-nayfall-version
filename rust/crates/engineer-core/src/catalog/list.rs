@@ -94,10 +94,7 @@ pub fn list_profiles(config: &Config, env: &Env) -> Vec<Profile> {
         .filter(|m| claude_keyed(config, env) || (is_claude(config) && config.model == m.key))
         .map(|m| {
             let name = claude_name(m.key);
-            let label = regex::Regex::new(r" \(.*\)$")
-                .unwrap()
-                .replace(m.label, "")
-                .into_owned();
+            let label = m.label.split(" (").next().unwrap_or(m.label).to_string();
             Profile::Claude {
                 cheats: config
                     .profile_cheats
@@ -374,11 +371,7 @@ pub fn choices_with_legacy(
                 let Some(address) = server_profile(key).map(|p| trim_url(&p.url)) else {
                     continue;
                 };
-                let base = if address.ends_with("/v1") {
-                    address.clone()
-                } else {
-                    format!("{address}/v1")
-                };
+                let base = crate::detect::api_base(&address);
                 for id in models {
                     offers.push(Offer {
                         model: Some(format!("local/{id}")),
@@ -704,12 +697,13 @@ pub fn listing_found(
     }
     for key in &found.keyless {
         lines.push(format!(
-            "{} needs its key to list its models: set its key with --setup.",
+            "{} needs its key to list its models: set its key {}.",
             if key.starts_with("openai") {
                 "An OpenAI-compatible server"
             } else {
                 "A local server"
-            }
+            },
+            crate::failure::Front::current().settings()
         ));
     }
     lines

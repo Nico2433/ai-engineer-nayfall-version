@@ -1,6 +1,7 @@
 -- Clear job: the last stages (drive, combat, leave, hunt), the `clear` job kind, the sizer and the tool.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
+local arms = require("scripts.combat.arms")
 local geometry = require("scripts.core.geometry")
 local marks = require("scripts.crew.marks")
 local enemies = require("scripts.core.enemies")
@@ -220,7 +221,7 @@ end
 -- A sally's arming, from what is held, a tick each (a few ms apiece, and apart from the weighing that sent it): the gun, its ammo
 -- and the armor, then the other gun slots.
 function stages.sally_arm(rec, job)
-  defense.arm(rec, {unread = true, quiet = true})
+  defense.arm(rec, {unread = true, quiet = true, x = job.hunt_from.x, y = job.hunt_from.y}) -- (against what bites there)
   next_stage(job, "sally_fill")
 end
 function stages.sally_fill(rec, job)
@@ -289,7 +290,8 @@ function stages.hunt(rec, job)
   if hurt(rec, job) then return end
   local gun = e.selected_gun_index or 1
   local ap = e.get_inventory(defines.inventory.character_guns)[gun]
-  local range = ap.valid_for_read and gunproto.attack(ap.prototype).range or 15
+  local loaded = e.get_inventory(defines.inventory.character_ammo)[gun]
+  local range = ap.valid_for_read and arms.range_with(gunproto.attack(ap.prototype), loaded.valid_for_read and loaded.name or nil) or 15
   local nearest, nd
   for _, u in ipairs(units) do
     local d = util.distance(e.position, u.position)
@@ -365,6 +367,7 @@ jobs.kinds.clear = {
         return finish(job, "falling back: " .. why, rec)
       end
     end
+    if job.turrets then clear_walk.tally(job) end
     return stages[job.stage](rec, job)
   end,
 }
@@ -479,7 +482,7 @@ function M.adopt(rec, job, t)
   local group = groups(fresh, e.position)[1]
   local ok, plan, why = pcall(choose, rec, job, group)
   if not ok then util.unexpected("clear plan", plan) end
-  if not (ok and plan) then job.blocker_why = ok and why or tostring(plan) return false end
+  if not (ok and plan) then job.blocker_why = ok and why or util.words(plan) return false end
   table.insert(job.groups, 1, group)
   for _, m in ipairs(group) do job.all[#job.all + 1] = m end
   local spawners = counts(group)
@@ -560,7 +563,7 @@ function M.tool(rec, args)
       util.fail("No enemy nests, worms or units " .. (args.polluted and "that your pollution reaches " or "") .. "within " .. radius .. " tiles of " ..
         geometry.short_text(center) .. "." .. other)
     end
-    defense.arm_up(rec, {held_only = true, unread = true})
+    defense.arm_up(rec, {held_only = true, unread = true, x = center.x, y = center.y})
     local job = clear_walk.hunt_job(center, #units)
     local started = jobs.start(rec, "clear", job)
     started.units = #units

@@ -3,12 +3,15 @@
 # MINISIGN_PASSWORD), signs the update files with rust/tools/sign-release.sh and publishes the release; `portal` uploads the mod to the
 # Factorio mod portal. The signing key exists only in that environment's secrets. See docs/release.md.
 #
-# workflow_dispatch (a branch run from the Actions tab) runs check/linux/windows only: it never creates a release.
+# workflow_dispatch (a branch run from the Actions tab) runs check/linux/windows only, and a pull request into main runs check
+# only: neither creates a release.
 name: release
 
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions: {}
@@ -78,6 +81,11 @@ jobs:
           workspaces: rust
           key: check
 
+      # Factorio's Lua, built from the source lua52.sh pins by SHA-256: `check` compiles the mod with it, and fails without one here.
+      - name: Lua 5.2 compiler
+        shell: bash
+        run: rust/tools/lua52.sh
+
       # `cargo xtask check` is the repository's gate and needs no Factorio, model or credentials: version sync, mod layout rules,
       # fmt, cargo check (all targets) and the workspace tests (serial).
       - name: cargo xtask check
@@ -93,6 +101,7 @@ jobs:
 
   linux:
     needs: check
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -166,6 +175,7 @@ jobs:
 
   windows:
     needs: check
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 90
     permissions:
@@ -250,6 +260,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write # create the draft release
+    outputs:
+      sums: ${{ steps.files.outputs.sums }} # of SHA256SUMS.txt: `sign` signs only what it names
     env:
       VERSION: ${{ needs.check.outputs.version }}
       TAG: ${{ github.ref_name }}
@@ -280,6 +292,7 @@ jobs:
           EOF
 
       - name: Release files, SHA256SUMS.txt and notes
+        id: files
         shell: bash
         run: |
           set -euo pipefail
@@ -291,6 +304,9 @@ jobs:
           found="$(ls release-files | LC_ALL=C sort)"
           [[ "$found" == "$expected" ]] || { echo "::error::the release would carry other files than the expected ones"; diff <(echo "$expected") <(echo "$found"); exit 1; }
           (cd release-files && sha256sum -- * > ../SHA256SUMS.txt && mv ../SHA256SUMS.txt . && cat SHA256SUMS.txt)
+          sums="$(sha256sum release-files/SHA256SUMS.txt | cut -d' ' -f1)"
+          echo "sums=$sums" >> "$GITHUB_OUTPUT"
+          echo "SHA256SUMS.txt of this build: \`$sums\`" | tee -a "$GITHUB_STEP_SUMMARY"
           rust/tools/release-notes.sh > notes.md
           cat notes.md
 
@@ -354,6 +370,7 @@ jobs:
         env:
           MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
           NO_FETCH: "1"
+          SUMS_SHA256: ${{ needs.release.outputs.sums }}
         shell: bash
         run: |
           set +x
@@ -373,5 +390,7 @@ jobs:
     uses: ./.github/workflows/portal.yml
     with:
       tag: ${{ github.ref_name }}
+    # Empty here once the key lives only in the `mod-portal` environment; the called job then gets the environment's. It must
+    # still be named: GitHub hands a called workflow no environment secret that its caller doesn't pass.
     secrets:
       FACTORIO_PORTAL_KEY: ${{ secrets.FACTORIO_PORTAL_KEY }}

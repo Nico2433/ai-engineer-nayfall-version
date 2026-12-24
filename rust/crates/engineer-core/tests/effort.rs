@@ -24,8 +24,7 @@ fn base() -> Config {
     Config {
         api_key: "k".into(),
         model: "sonnet".into(),
-        effort: "medium".into(),
-        humor: Some(2),
+        manner: engineer_core::config::Manner::new("medium", Some(2)),
         rcon: Some(RconSettings {
             host: "h".into(),
             port: 1,
@@ -124,7 +123,7 @@ fn a_local_or_openai_compatible_profiles_own_cheats_setting_still_decides_and_th
     let config = |cheats: Option<bool>| AgentConfig {
         provider: Some("local".into()),
         model: "sonnet".into(),
-        effort: "medium".into(),
+        manner: engineer_core::config::Manner::new("medium", None),
         local: Some(local.clone()),
         cheats,
         ..Default::default()
@@ -228,7 +227,7 @@ async fn a_cheat_tool_is_refused_unless_its_allowed_and_the_latest_request_is_th
         let config = AgentConfig {
             provider: Some("anthropic".into()),
             model: "sonnet".into(),
-            effort: "medium".into(),
+            manner: engineer_core::config::Manner::new("medium", None),
             cheats: Some(true),
             ..Default::default()
         };
@@ -267,7 +266,7 @@ async fn a_profile_with_cheats_off_tells_the_mod_so_the_polls_cheats_flag_follow
         let config = AgentConfig {
             provider: Some("anthropic".into()),
             model: "sonnet".into(),
-            effort: "medium".into(),
+            manner: engineer_core::config::Manner::new("medium", None),
             ..Default::default()
         };
         let agent = Rc::new(
@@ -415,8 +414,9 @@ fn a_cli_profiles_effort_and_cheats_reach_its_driver_and_agent_settings() {
 #[tokio::test(flavor = "current_thread")]
 async fn a_coding_cli_the_cheat_tools_are_on_the_mcp_server_only_in_turns_where_theyre_allowed_and_the_lock_down_treats_them_as_game_tools()
  {
-    use engineer_core::cli::backends::{CliEvent, game_tool, parse_line};
+    use engineer_core::cli::backends::game_tool;
     use engineer_core::cli::driver::{CliDriver, CliOptions};
+    use engineer_core::cli::events::{CliEvent, parse_line};
     local(async {
         let (dir, root) = (TempDir::new("cli-cheat"), TempDir::new("cli-cheat-root"));
         let report = root.join("r.json");
@@ -429,7 +429,7 @@ async fn a_coding_cli_the_cheat_tools_are_on_the_mcp_server_only_in_turns_where_
                 ..Default::default()
             },
         ));
-        let config = |cheats| AgentConfig { provider: Some("cli".into()), model: "sonnet".into(), effort: "medium".into(), cheats: Some(cheats), ..Default::default() };
+        let config = |cheats| AgentConfig { provider: Some("cli".into()), model: "sonnet".into(), manner: engineer_core::config::Manner::new("medium", None), cheats: Some(cheats), ..Default::default() };
         let cat = catalog();
         let tool_names: Vec<String> = cat.tools.iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
         let cheat_names: Vec<String> = cat.cheats.iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();

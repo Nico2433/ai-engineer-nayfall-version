@@ -1,0 +1,129 @@
+//! The audit's cases of "what a player takes out stays out" (production/parts.lua), on goals made up round real
+//! buildings: each kind's parts, lost against removed, put back, upgraded, and the pause when nothing comes of it.
+use super::case;
+use crate::R;
+use crate::server::Server;
+
+/// A goal of `kind` whose parts the engineer built: two machines, an inserter, the output chest and a pole. `said`
+/// collects its news; `left()` is what a build of the goal would still place of them.
+const GOAL: &str = r#"e.teleport({-18, -18}) storage.goals = {} storage.parts = nil
+    for _, x in pairs(s.find_entities_filtered{area = {{-24, -24}, {24, 24}}}) do if x ~= e then x.destroy() end end
+    local parts, goals, util = mod('parts'), mod('goals'), mod('util')
+    local made = {asm = put("assembling-machine-1", 0.5, 0.5), asm2 = put("assembling-machine-1", 4.5, 0.5),
+      chest = put("wooden-chest", 0.5, 3.5), pole = put("small-electric-pole", 2.5, 0.5)}
+    local goal = {id = "g201", item = "iron-gear-wheel", recipe = "iron-gear-wheel", status = "ACTIVE", surface = s.name,
+      origin = "PLAYER", trace = {}, made = 0, kind = "automate", rate = 30,
+      tasks = {{id = "t1", kind = "BUILD", target = "iron-gear-wheel", count = 2, status = "AVAILABLE", depends = {}},
+        {id = "t2", kind = "VERIFY", status = "BLOCKED", depends = {"t1"}}}, samples = {}, units = {}, created = game.tick,
+      block = {placed = true, outputs = {{chest = {x = 0.5, y = 3.5}}}}}
+    storage.goals[rec.id] = {next = 202, list = {goal}}
+    local built, places = rec.built, {}
+    rec.built = rec.built or {}
+    for _, k in ipairs({"asm", "asm2", "chest", "pole"}) do
+      rec.built[made[k].unit_number] = made[k]
+      places[#places + 1] = {made[k].name, {position = made[k].position}}
+    end
+    parts.filter(rec, goal, places)
+    local function left()
+      local out = {}
+      for _, pl in ipairs(parts.filter(rec, goal, places)) do
+        if not util.standing(s, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position) then out[#out + 1] = pl[1] end
+      end
+      return table.concat(out, " ")
+    end
+    local said = {}
+    local news = goals.news
+    goals.news = function(_, _, text) said[#said + 1] = text end
+    local function take(k) parts.taken(made[k].unit_number) made[k].destroy() end
+    local function quiet() goal.parts_news.tick = game.tick - 600 parts.tick() end
+    local function done() goals.news = news storage.goals = {} storage.parts = nil end
+    "#;
+
+pub(super) async fn cases(server: &Server) -> R<()> {
+    let run = |name: &'static str, body: &'static str| {
+        let code = [
+            GOAL,
+            "local ok, err = pcall(function()\n",
+            body,
+            "\nend) done() assert(ok, err)",
+        ]
+        .concat();
+        async move { case(server, name, &code).await }
+    };
+    // Taken out: left out of every build, the rest goes on, said once with counts.
+    run(
+        "part_taken",
+        r#"take("asm") take("pole")
+        assert(left() == "", "put back: " .. left())
+        assert(goal.status == "ACTIVE", goal.status)
+        quiet() parts.tick()
+        assert(#said == 1, serpent.line(said))
+        assert(said[1]:find("1 assembling-machine-1, 1 small-electric-pole", 1, true) and said[1]:find("resume goal g201", 1, true), said[1])
+        goals.asked_again(rec.id, goal)
+        assert(left() == "assembling-machine-1 small-electric-pole", "asked for again: " .. left())"#,
+    )
+    .await?;
+    // Destroyed: built again, without a word.
+    run(
+        "part_died",
+        r#"parts.died(made.asm) made.asm.destroy()
+        assert(left() == "assembling-machine-1", "not rebuilt: " .. left())
+        assert(not goal.parts_news and goal.status == "ACTIVE")"#,
+    )
+    .await?;
+    // Every machine taken out: the goal pauses; one put back by hand and it goes on by itself.
+    run(
+        "part_vital",
+        r#"take("asm") take("asm2")
+        assert(goal.status == "PAUSED_BY_OWNER", goal.status)
+        quiet()
+        assert(said[1]:find("2 assembling-machine-1", 1, true) and said[1]:find("paused", 1, true), serpent.line(said))
+        parts.built(put("assembling-machine-1", 0.5, 0.5))
+        assert(goal.status == "PAUSED_BY_OWNER", "one is still out")
+        parts.built(put("assembling-machine-1", 4.5, 0.5))
+        assert(goal.status == "ACTIVE" and left() == "", goal.status .. " " .. left())"#,
+    )
+    .await?;
+    // The pole that feeds it all: nothing is given for a while, so it is the reason.
+    run(
+        "part_stops_all",
+        r#"take("pole") quiet()
+        assert(goal.status == "ACTIVE", goal.status)
+        goal.parts_out.tick = game.tick - 8000 parts.tick()
+        assert(goal.status == "PAUSED_BY_OWNER", goal.status)
+        assert(#said == 2 and said[2]:find("small-electric-pole", 1, true), serpent.line(said))"#,
+    )
+    .await?;
+    // Upgraded (the old one mined, another of its kind built at the spot): the new one is the part, never put back.
+    run(
+        "part_upgraded",
+        r#"take("asm")
+        local two = put("assembling-machine-2", 0.5, 0.5)
+        parts.built(two)
+        assert(not goal.parts_news, "said after an upgrade")
+        parts.died(two) two.destroy()
+        assert(left() == "assembling-machine-2", "rebuilt as: " .. left())"#,
+    )
+    .await?;
+    // Marked for robots, and the engineer's own order: both are a person's hand. Cancelled: the entries go.
+    run(
+        "part_marked",
+        r#"parts.marked(made.asm, 1) assert(storage.parts.marked[made.asm.unit_number] == 1)
+        take("asm")
+        assert(parts.removed(goal) == 1)
+        goals.cancel(rec.id, goal)
+        assert(not goal.parts and not next(storage.parts.units) and not next(storage.parts.tiles[s.name]), serpent.line(storage.parts))"#,
+    )
+    .await?;
+    // A save from before: what each kind had bound is taken on, and nothing is removed by loading.
+    run(
+        "part_adopted",
+        r#"goal.parts, storage.parts = nil, nil
+        goal.outpost = {units = {made.asm.unit_number, made.chest.unit_number}}
+        parts.adopt_saved()
+        assert(table_size(goal.parts) == 2 and parts.removed(goal) == 0, serpent.line(goal.parts))
+        take("asm") assert(parts.removed(goal) == 1)"#,
+    )
+    .await?;
+    Ok(())
+}

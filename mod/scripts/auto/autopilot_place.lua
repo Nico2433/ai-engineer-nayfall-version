@@ -4,6 +4,7 @@ local techs = require("scripts.knowledge.tech")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local ap_acquire = require("scripts.auto.autopilot_acquire")
+local parts = require("scripts.production.parts")
 local get_items = ap_acquire.get_items
 local P = {}
 
@@ -27,7 +28,8 @@ end
 local function place_all(rec, w, places, extra, label)
   local e = rec.entity
   local counts, order, steps = {}, {}, {}
-  for _, pl in ipairs(places) do
+  -- (What a player took out of the goal being decided is not put back: production/parts.lua.)
+  for _, pl in ipairs(parts.filter(rec, rec.deciding_goal, places)) do
     local item, at = pl[1], pl[2]
     if not util.standing(e.surface, e.force, prototypes.item[item].place_result.name, at.position) then
       if not counts[item] then counts[item] = 0; order[#order + 1] = item end

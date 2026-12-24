@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::Arc;
 
 fn file(context: i64, think: bool, model: &str) -> String {
     format!(
@@ -13,6 +14,7 @@ fn what_model_and_keys_saved_meanwhile_is_taken_once_and_nothing_else_is_touched
     std::fs::create_dir_all(&dir).unwrap();
     let options = ConfigOptions {
         data_dir: Some(dir.clone()),
+        store: Some(Arc::new(crate::store::MemStore::default())),
         ..Default::default()
     };
     std::fs::write(dir.join("config.json"), file(32768, true, "m")).unwrap();
@@ -50,6 +52,7 @@ fn a_file_half_written_or_unreadable_changes_nothing_and_the_whole_one_after_it_
     std::fs::create_dir_all(&dir).unwrap();
     let options = ConfigOptions {
         data_dir: Some(dir.clone()),
+        store: Some(Arc::new(crate::store::MemStore::default())),
         ..Default::default()
     };
     let whole = file(32768, true, "m");
@@ -86,6 +89,7 @@ fn the_games_address_is_the_files_and_a_key_in_memory_stays_only_while_its_crede
     std::fs::create_dir_all(&dir).unwrap();
     let options = ConfigOptions {
         data_dir: Some(dir.clone()),
+        store: Some(Arc::new(crate::store::MemStore::default())),
         ..Default::default()
     };
     let text = file(32768, true, "m");
@@ -164,6 +168,7 @@ fn what_the_app_itself_saved_is_not_taken_again_as_the_owners_change() {
     std::fs::create_dir_all(&dir).unwrap();
     let options = ConfigOptions {
         data_dir: Some(dir.clone()),
+        store: Some(Arc::new(crate::store::MemStore::default())),
         ..Default::default()
     };
     std::fs::write(dir.join("config.json"), file(32768, true, "m")).unwrap();
@@ -196,6 +201,7 @@ fn held(dir: &std::path::Path, text: &str) -> (Rc<Profiles>, ConfigOptions) {
     std::fs::create_dir_all(dir).unwrap();
     let options = ConfigOptions {
         data_dir: Some(dir.to_path_buf()),
+        store: Some(Arc::new(crate::store::MemStore::default())),
         ..Default::default()
     };
     std::fs::write(dir.join("config.json"), text).unwrap();
@@ -318,5 +324,47 @@ fn a_servers_key_stays_in_memory_with_its_address_and_goes_when_the_address_chan
             .map(|k| k.expose().to_string()),
         None
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Finding a coding CLI runs it, and that may take its time: what else the app does goes on.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_slow_coding_cli_holds_nothing_else_up_while_its_backend_is_made() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+    let dir = std::env::temp_dir().join(format!("aie-slow-cli-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let codex = dir.join("codex");
+    std::fs::write(
+        &codex,
+        "#!/bin/sh\n/bin/sleep 1\necho \"codex-cli 0.172.0\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let config: Config = serde_json::from_value(serde_json::json!({
+        "appId": "a", "activeProfile": "codex", "cliProfiles": [{"name": "codex", "backend": "codex"}],
+    }))
+    .unwrap();
+    let options = ConfigOptions {
+        data_dir: Some(dir.clone()),
+        store: Some(Arc::new(crate::store::MemStore::default())),
+        cli_path: Some(dir.to_string_lossy().into_owned()),
+        ..Default::default()
+    };
+    let switch = ProfileSwitch {
+        profiles: Profiles::new(config, options),
+        settings_path: String::new(),
+        after: Box::new(|_, _| {}),
+        seen: Default::default(),
+    };
+    let asked = Instant::now();
+    let meanwhile = async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        asked.elapsed()
+    };
+    let (made, meanwhile) = tokio::join!(switch.prepare("codex"), meanwhile);
+    assert_eq!(made.unwrap().name, "codex");
+    assert!(meanwhile < Duration::from_millis(700), "{meanwhile:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }

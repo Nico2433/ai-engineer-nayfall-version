@@ -46,30 +46,6 @@ fn model(name: &str, model: &str, saved: bool) -> ModelView {
     }
 }
 
-/// The overview of an install that has no settings yet (the window's first frame, before the core answers).
-pub fn empty_overview() -> Overview {
-    let mut o = overview();
-    o.configured = false;
-    o.needs_setup = true;
-    o.active_profile.clear();
-    o.active_provider_id.clear();
-    o.active_provider.clear();
-    o.active_model.clear();
-    o.providers = vec![ProviderView {
-        id: "claude".into(),
-        label: "Claude API".into(),
-        models: vec![],
-        unavailable: Some("needs an API key".into()),
-    }];
-    o.keys = vec![];
-    o.game = None;
-    o.server = None;
-    o.openai = None;
-    o.cheats = None;
-    o.think = None;
-    o
-}
-
 fn overview() -> Overview {
     Overview {
         configured: true,
@@ -124,8 +100,7 @@ fn overview() -> Overview {
             (Slot::Rcon, KeyState::Saved),
         ],
         game: Some(("127.0.0.1".into(), 27015)),
-        humor: 2,
-        effort: "medium".into(),
+        manner: engineer_core::config::Manner::new("medium", Some(2)),
         cheats: Some(false),
         think: Some(true),
         server: Some(ServerView {

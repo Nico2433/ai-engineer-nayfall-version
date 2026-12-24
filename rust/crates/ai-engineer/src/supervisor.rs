@@ -8,6 +8,7 @@
 //! turn boundary (each history handed over by its own agent), and the profile is committed once.
 use async_trait::async_trait;
 use engineer_core::agent::Agent;
+use engineer_core::config::Manner;
 use engineer_core::fsx;
 use engineer_core::game::{Bridge, EngineerGame, Game, Roster, RosterEntry, is_foreign_engineer};
 use engineer_core::inference::QueueSet;
@@ -46,6 +47,16 @@ mod roster;
 pub use host::*;
 pub use legacy::*;
 
+/// An engineer that couldn't be made: when to try again, how long the wait was, and what was said.
+struct Unmade {
+    again: std::time::Instant,
+    wait: std::time::Duration,
+    why: String,
+}
+
+/// The first and the longest wait between tries at making an engineer.
+const UNMADE_WAITS: (u64, u64) = (1, 60);
+
 pub struct Supervisor {
     bridge: Rc<dyn Bridge>,
     env: Env,
@@ -61,6 +72,7 @@ pub struct Supervisor {
     /// The labels of the models in the app's list, by name (the rows show them).
     labels: RefCell<std::collections::HashMap<String, String>>,
     /// Since when an engineer's saved model waits for the first look at the machine (its host isn't made until it is found, or the wait ends).
+    unmade: RefCell<std::collections::HashMap<i64, Unmade>>,
     spawn_wait: RefCell<std::collections::HashMap<i64, std::time::Instant>>,
     /// A tick lower than `max_tick` was seen: an earlier point of the save was loaded; it is where the game is now.
     rewound_to: Cell<Option<i64>>,
@@ -69,8 +81,6 @@ pub struct Supervisor {
     deferred_since: Cell<Option<std::time::Instant>>,
     pub(crate) defer_limit: Cell<std::time::Duration>,
     pending_model: RefCell<Option<String>>,
-    /// Rounds so far: the saved settings are looked at every tenth.
-    rounds: Cell<u32>,
     /// The pairing an in-game request was made under (kept across a reconnect: a request is dropped under another pairing).
     pending_pairing: Cell<Option<i64>>,
     pending_session: RefCell<Option<String>>,
@@ -95,13 +105,13 @@ impl Supervisor {
             max_tick: Cell::new(0),
             reported: RefCell::new(None),
             labels: RefCell::new(Default::default()),
+            unmade: RefCell::new(Default::default()),
             spawn_wait: RefCell::new(Default::default()),
             rewound_to: Cell::new(None),
             taken_request: Cell::new(None),
             deferred_since: Cell::new(None),
             defer_limit: Cell::new(std::time::Duration::from_secs(30)),
             pending_model: RefCell::new(None),
-            rounds: Cell::new(0),
             pending_pairing: Cell::new(None),
             pending_session: RefCell::new(None),
             published: RefCell::new(String::new()),
@@ -173,6 +183,11 @@ impl Supervisor {
         }
     }
 
+    /// The backend of the default model as it is now.
+    pub(crate) fn default_backend(&self) -> Backend {
+        self.switcher.current.borrow().clone()
+    }
+
     /// Whether any engineer is in a turn.
     pub fn busy(&self) -> bool {
         self.hosts.borrow().values().any(|h| h.runner.busy())
@@ -189,6 +204,8 @@ impl Supervisor {
         self.follow(&roster).await;
         self.reconcile(&roster).await;
         self.sync_models(&roster).await;
+        // What the window saved meanwhile: taken between turns, like a switch.
+        self.apply_saved_settings().await;
         // A new default is made, and the engineers that follow it are held, before any runner ticks: a message queued in the same
         // round must not start a turn on the model that is going.
         self.drive_default().await;
@@ -214,11 +231,6 @@ impl Supervisor {
             *self.offered.borrow_mut() = None;
             self.taken_request.set(None);
             return Ok(());
-        }
-        // What Model & keys saved meanwhile (every tenth round, 5 seconds): taken between turns, like a switch.
-        self.rounds.set(self.rounds.get().wrapping_add(1));
-        if self.rounds.get() % 10 == 0 {
-            self.apply_saved_settings().await;
         }
         // Each engineer's own switch, at its turn boundary.
         self.drive_hosts().await;

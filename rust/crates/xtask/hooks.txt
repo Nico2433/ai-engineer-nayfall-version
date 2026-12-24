@@ -1,0 +1,63 @@
+# Fields of a module's table set by a file of another folder (layers.rs): <table's file>.<field> <the one file that sets it>.
+# It may only shrink; only a new job kind in a file of its own is added (job/jobs.kinds.<kind>). More than one file on a line: arguments
+# passed through the table for the length of a call, from before the rule.
+auto/autopilot.upkeep_turn combat/defense_upkeep
+auto/autopilot_core.bus_goal production/block_goal
+auto/autopilot_core.sally_holds combat/sally
+core/handcraft.had_here knowledge/reach
+core/util.tower_ok production/site
+core/util.warm_ok production/site
+crew/engineer.armor_help combat/defense_arm
+crew/engineer.engaged combat/defense_reaction
+crew/engineer.select_gun combat/kit_roles
+crew/engineer.shoot_guard combat/defense_fire_guard
+crew/engineer.use_capsules combat/capsule
+crew/engineer.wear_best combat/defense_arm
+core/kept.owners events/events_boot # (core can't require who has more to do when something goes; events may, in one list)
+crew/engineer_body.lost_job job/jobs # (took release_job's place: a body that is gone ends its job, and jobs requires the body)
+crew/marks.chests_at job/jobs_chests
+job/jobs.corpse_grabbed events/events_wiring
+job/jobs.defense_result combat/defense_fortify
+job/jobs.far_note tool/tools_advice
+job/jobs.get_items tool/tools_action
+job/jobs.import_note tool/tools_advice
+job/jobs.insert_equipment combat/defense_vehicle
+job/jobs.kinds.clear combat/clear_job
+job/jobs.kinds.drive combat/vehicle
+job/jobs.kinds.equip combat/defense_status
+job/jobs.kinds.evade combat/defense_reaction
+job/jobs.kinds.repair combat/defense_vehicle
+job/jobs.kinds.ride combat/vehicle
+job/jobs.kinds.shelter combat/storm
+job/jobs.kinds.volley combat/defense_artillery
+job/jobs.on_auto_finished auto/autopilot
+job/jobs.on_defense_finished combat/defense_fortify
+job/jobs.on_fall_back combat/defense_vehicle
+job/jobs.on_placed events/events_wiring
+job/jobs.on_quiet_finished crew/corpse
+job/jobs.place_guard events/events_wiring
+job/jobs.plan_fetch tool/tools_recipes
+job/jobs.plan_gather tool/tools_recipes
+job/jobs.range_note combat/defense_artillery
+job/jobs.restore_aim combat/defense_vehicle
+job/jobs.saving_plates tool/tools_action
+job/jobs.to_hand tool/tools_action
+job/tasks.on_changed net/bridge_chat
+job/tasks.run_tool tool/tools
+knowledge/poles.stock auto/autopilot_acquire
+knowledge/sources.cold_budget knowledge/reach knowledge/world_profile production/block_plan production/goals_capabilities
+knowledge/sources.pinned production/block_plan production/goals_graph
+production/goals.how_to_get tool/tools_advice
+production/goals.on_change auto/autopilot
+production/goals.on_unblocked auto/autopilot
+production/goals.parts_forget events/events_wiring
+production/goals.parts_removed events/events_wiring
+production/goals.parts_restore events/events_wiring
+production/parts.cancel_job events/events_wiring
+production/parts.fluid_adopt events/events_wiring
+production/parts.fluid_refuses events/events_wiring
+production/parts.fluid_restore events/events_wiring
+production/parts.fluid_taken events/events_wiring
+production/parts.goals events/events_wiring
+ui/gui.models_of net/bridge_models
+ui/gui.picker_source crew/roster

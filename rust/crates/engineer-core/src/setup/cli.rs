@@ -210,10 +210,7 @@ pub(super) fn ask_cli(host: &mut dyn Host, kind: CliKind, previous: Option<&Conf
                         .map(|m| format!(" [{m}]"))
                         .unwrap_or_default()
                 ),
-                &cur_model
-                    .as_ref()
-                    .map(|m| m.chars().skip(6).collect::<String>())
-                    .unwrap_or_default(),
+                &local_model.clone().unwrap_or_default(),
             );
             let m = format!("local/{id}");
             let l = OpencodeLocal {
@@ -349,7 +346,10 @@ pub(super) fn ask_cli(host: &mut dyn Host, kind: CliKind, previous: Option<&Conf
     let effort_question = if kind == CliKind::OpenCode {
         "Effort (OpenCode takes it as a model variant, provider/model#effort, which only some models have; none otherwise)".to_string()
     } else {
-        format!("{}'s reasoning effort", kind.label())
+        format!(
+            "{}'s own reasoning effort; none: the one in the app's settings",
+            kind.label()
+        )
     };
     let effort = ask_reasoning(
         host,

@@ -121,6 +121,7 @@ function P.init(M, shared)
       d.measured_per_second = goal.outpost.measured and math.floor(goal.outpost.measured * 100 + 0.5) / 100 or nil
       d.operating = goal.outpost.operating
     end
+    d.operating, d.beside = goal.operating or d.operating, goal.beside
     -- The target in items a second, and for a plain goal what was measured over a minute against it (a finished goal says both,
     -- with how it is fed: `verified`). Outposts have their own measure (above); farms and the mall measure something else.
     d.target_per_second = d.per_second or per_s(goal.rate)

@@ -1,5 +1,6 @@
 //! The fakes and the rig the supervisor's tests run in.
 use super::*;
+use engineer_core::agent::CliHandle;
 
 pub(super) const ENDPOINT: &str = "http://127.0.0.1:18080";
 
@@ -253,6 +254,8 @@ pub(super) struct Profiles {
     pub(super) aliases: RefCell<Vec<(String, String)>>,
     /// Whether the first look at the machine is done.
     pub(super) ready: Cell<bool>,
+    /// The next preparation waits for this (a coding CLI that takes its time).
+    pub(super) slow: RefCell<Option<Rc<Notify>>>,
     /// What the next look at the saved settings finds.
     pub(super) saved: RefCell<Option<engineer_core::catalog::SavedChange>>,
 }
@@ -261,6 +264,10 @@ pub(super) struct Profiles {
 impl ProfileSwitcher for Profiles {
     async fn prepare(&self, name: &str) -> Result<Backend, String> {
         self.prepared.borrow_mut().push(name.into());
+        let slow = self.slow.borrow_mut().take();
+        if let Some(ready) = slow {
+            ready.notified().await;
+        }
         // (A name the live list lost can still be prepared if it was listed before: the real profiles' memory.)
         if self.hide.borrow().iter().any(|h| h == name)
             && !self.remembered.borrow().iter().any(|r| r == name)
@@ -321,7 +328,7 @@ pub(super) fn backend(name: &str, model: Rc<Model>) -> Backend {
     let settings = AgentConfig {
         provider: Some("local".into()),
         model: name.into(),
-        effort: "medium".into(),
+        manner: engineer_core::config::Manner::new("medium", None),
         local: Some(LocalModel {
             url: Some(ENDPOINT.into()),
             model: Some(name.into()),
@@ -366,13 +373,33 @@ pub(super) fn rig(tag: &str, entries: &[(i64, i64, &str)]) -> Rig {
 }
 
 pub(super) fn rig_with(tag: &str, entries: &[(i64, i64, &str)], warm: bool) -> Rig {
+    rig_built(tag, entries, warm, None)
+}
+
+/// A rig whose first model is a CLI's: `cli` stands in for the program.
+pub(super) fn rig_cli(tag: &str, entries: &[(i64, i64, &str)], cli: Rc<dyn CliHandle>) -> Rig {
+    rig_built(tag, entries, false, Some(cli))
+}
+
+fn rig_built(
+    tag: &str,
+    entries: &[(i64, i64, &str)],
+    warm: bool,
+    cli: Option<Rc<dyn CliHandle>>,
+) -> Rig {
     let model = Rc::new(Model::default());
     let big = Rc::new(Model::default());
     let modd = FakeMod::new(entries);
     let dir = dir(tag);
     let profiles = Rc::new(Profiles {
         backends: HashMap::from([
-            ("small".to_string(), backend("small", model.clone())),
+            (
+                "small".to_string(),
+                Backend {
+                    cli,
+                    ..backend("small", model.clone())
+                },
+            ),
             ("big".to_string(), backend("big", big.clone())),
         ]),
         prepared: RefCell::new(vec![]),
@@ -383,6 +410,7 @@ pub(super) fn rig_with(tag: &str, entries: &[(i64, i64, &str)], warm: bool) -> R
         aliases: RefCell::new(vec![]),
         ready: Cell::new(true),
         remembered: RefCell::new(vec![]),
+        slow: RefCell::new(None),
         saved: RefCell::new(None),
     });
     let queues = QueueSet::new(1);

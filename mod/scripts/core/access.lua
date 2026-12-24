@@ -59,13 +59,13 @@ function M.owned_selected(index)
   return event_queue.first_engineer(index)
 end
 
--- A player by name or index: a real one, or, in a test world, one made with the test_player op (no player needs to exist).
+-- A player by name or index (a number is an index, whoever may be called that; a text a name first): a real one, or, in a test world, one made with the test_player op (no player needs to exist).
 function M.find_player(text)
-  local number = tonumber(text)
+  local number, named = tonumber(text), type(text) ~= "number"
   for _, p in pairs(storage.test_players or {}) do
-    if p.name:lower() == tostring(text):lower() or p.index == number then return p end
+    if named and p.name:lower() == tostring(text):lower() or p.index == number then return p end
   end
-  local p = game.get_player(tostring(text))
+  local p = named and game.get_player(tostring(text)) or nil
   if not p and number and number >= 1 then p = game.get_player(number) end
   return p
 end
@@ -99,8 +99,9 @@ end
 -- `midturn` (the poll says a turn is running): the app may fold the batch into that running turn, so a guest in it binds at once (least
 -- privilege: never the owner's rights for a guest's words); an owner-only batch does not upgrade the binding, it is held in `rec.speaker_next`
 -- (the same rule over every batch taken since: any guest wins, the first one) and applied by the first poll that is not mid-turn, the one that
--- starts the next turn. Call it on every poll, with no events too.
-function M.bind_speaker(rec, events, midturn)
+-- starts the next turn. `unanswered` (the poll says a guest's words still wait in the app): an owner-only batch doesn't take them over, the
+-- turn that holds both has the guest's rights. Call it on every poll, with no events too.
+function M.bind_speaker(rec, events, midturn, unanswered)
   local said, guest = false, nil
   local held = rec.speaker_next
   if held then said, guest = true, held.guest end
@@ -119,7 +120,8 @@ function M.bind_speaker(rec, events, midturn)
   end
   rec.speaker_next = nil
   if not said then return end
-  rec.speaker = guest and {index = guest, tick = game.tick} or nil
+  if guest then rec.speaker = {index = guest, tick = game.tick}
+  elseif not unanswered then rec.speaker = nil end
 end
 
 -- The guest's name when a guest asks (nil for the owner), and who it is: "owner", "guest" or "lapsed".

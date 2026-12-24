@@ -688,7 +688,7 @@ function M.run(rec, args, here)
     local name = ctx.made_order[i]
     if not force.recipes[name].enabled then
       local unlock = techs.opening(ctx.force, name)
-        ctx.unlocks[name] = unlock and techs.text(unlock)
+      ctx.unlocks[name] = unlock and techs.text(unlock)
       if ctx.unlocks[name] and not locked then locked = name end
     end
   end

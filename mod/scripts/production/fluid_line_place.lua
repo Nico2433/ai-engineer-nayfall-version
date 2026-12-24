@@ -507,19 +507,7 @@ function P.init(M, shared)
     if not (F.units and entity and entity.valid) then return end
     local q = part_spot(F, kit, entity)
     if q then F.units[M.part_key(entity.name, q)] = entity.unit_number or 0 end
-  end
-
-  -- Whether `entity` (just mined by a player or a robot) is a part of line `F` (the one built there, when parts are
-  -- bound); then it's recorded as the owner's removal (diagnose: OWNER_REMOVED, never put back while it's gone).
-  function M.part_removed(F, kit, entity)
-    local q = part_spot(F, kit, entity)
-    if not q then return false end
-    local bound = F.units and F.units[M.part_key(entity.name, q)]
-    if F.units and not (bound ~= nil and (bound == 0 or bound == entity.unit_number)) then return false end
-    F.removed = F.removed or {}
-    F.removed[M.part_key(entity.name, q)] = true
-    if F.units then F.units[M.part_key(entity.name, q)] = nil end
-    return true
+    return q ~= nil
   end
 
   shared.find = find

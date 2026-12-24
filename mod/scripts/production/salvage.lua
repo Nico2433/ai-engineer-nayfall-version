@@ -130,7 +130,7 @@ local function own(rec, name)
   end
   local of = prototypes.entity[name]
   for unit, entity in pairs(of and by_type.of(rec, of.type) or {}) do
-    if entity.valid and entity.name == name and entity.surface == rec.entity.surface and (not id or unit < id)
+    if entity.valid and entity.name == name and (not id or unit < id)
         and not in_cell(entity) then
       best, id = entity, unit
     end

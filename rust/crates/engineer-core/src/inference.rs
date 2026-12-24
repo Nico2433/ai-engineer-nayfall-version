@@ -168,6 +168,11 @@ impl QueueSet {
     }
 }
 
+/// Whether the model is a small one: it runs on this machine or its network. (A hosted model that takes the same requests isn't.)
+pub fn small_model(settings: &AgentConfig) -> bool {
+    QueueSet::endpoint_of(settings).is_some()
+}
+
 /// Whether an endpoint is on this machine or a private network (where one model server serves everyone).
 pub fn is_local_url(url: &str) -> bool {
     let host = url
@@ -176,10 +181,25 @@ pub fn is_local_url(url: &str) -> bool {
         .unwrap_or(url)
         .split(['/', ':'])
         .next()
-        .unwrap_or("");
+        .unwrap_or("")
+        .to_ascii_lowercase();
     host == "localhost"
         || host == "127.0.0.1"
-        || host == "[::1]"
+        // (An IPv6 address in brackets, split at its first colon; a name only the home network knows.)
+        || host.starts_with('[')
+        || !host.is_empty() && !host.contains('.')
+        || [
+            ".local",
+            ".localdomain",
+            ".localhost",
+            ".lan",
+            ".home",
+            ".home.arpa",
+            ".internal",
+            ".fritz.box",
+        ]
+        .iter()
+            .any(|end| host.ends_with(end))
         || host.starts_with("10.")
         || host.starts_with("192.168.")
         || host
@@ -192,6 +212,30 @@ pub fn is_local_url(url: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_server_at_home_is_known_by_address_or_by_name() {
+        for home in [
+            "http://localhost:1",
+            "http://192.168.1.2/v1",
+            "http://[::1]:8000/v1",
+            "http://gamingpc:8000/v1",
+            "http://gamingpc.local/v1",
+            // (Names a home router gives, however they are written.)
+            "http://nas.fritz.box:8080/v1",
+            "http://pc.localdomain/v1",
+            "http://GamingPC.LAN/v1",
+        ] {
+            assert!(is_local_url(home), "{home}");
+        }
+        for hosted in [
+            "https://openrouter.ai/api/v1",
+            "https://api.openai.com/v1",
+            "http://8.8.8.8/",
+        ] {
+            assert!(!is_local_url(hosted), "{hosted}");
+        }
+    }
     use serde_json::json;
     use tokio::sync::Notify;
 
@@ -359,13 +403,12 @@ mod tests {
         let mut local = AgentConfig {
             provider: Some("local".into()),
             model: "m".into(),
-            effort: "high".into(),
+            manner: Default::default(),
             local: Some(crate::config::LocalModel {
                 url: Some("http://127.0.0.1:11434/".into()),
                 ..Default::default()
             }),
             openai: None,
-            humor: None,
             cheats: None,
         };
         assert_eq!(
@@ -400,13 +443,12 @@ mod tests {
             QueueSet::endpoint_of(&AgentConfig {
                 model: "m".into(),
                 provider: Some("local".into()),
-                effort: "high".into(),
+                manner: Default::default(),
                 local: Some(crate::config::LocalModel {
                     url: Some(url.into()),
                     ..Default::default()
                 }),
                 openai: None,
-                humor: None,
                 cheats: None,
             })
             .unwrap()

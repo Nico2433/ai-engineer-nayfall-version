@@ -40,7 +40,7 @@ function P.init(M, shared)
     local floor, drain = 0, 1
     local speed = 1 + force.laboratory_speed_modifier
     for _, lab in pairs(by_type.of(rec, "lab")) do
-      if lab.valid and lab.surface == e.surface then
+      if lab.valid then
         for _, input in ipairs(lab.prototype.lab_inputs) do
           if input == item then
             drain = labs.drain(lab.prototype)
@@ -201,7 +201,7 @@ function P.init(M, shared)
     local function owners_output(chest)
       if not owners then
         owners = {}
-        for _, g in ipairs(goals.list(rec.id)) do
+        for _, g in ipairs(goals.here(rec)) do
           local gb = g.block
           if g ~= goal and g.origin == "PLAYER" and g.item ~= "mall" and gb and gb.kit then
             local spots = {gb.fluid and gb.fluid.chest}
@@ -320,7 +320,7 @@ function P.init(M, shared)
   function M.holding(rec, item)
     local out = {}
     for _, entity in pairs(by_type.of(rec, "container")) do
-      if entity.valid and entity.surface == rec.entity.surface and entity.get_item_count(item) > 0 then out[#out + 1] = entity end
+      if entity.valid and entity.get_item_count(item) > 0 then out[#out + 1] = entity end
     end
     table.sort(out, function(a, b) return (a.unit_number or 0) < (b.unit_number or 0) end) -- not pairs order: it decides what is fed first
     return out

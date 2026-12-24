@@ -1,8 +1,8 @@
 //! Port of app/test/agent.test.ts.
 #[path = "../common/mod.rs"]
 mod common;
-use common::TempDir;
 use common::fakes::*;
+use common::{TempDir, latest};
 use engineer_core::agent::*;
 use engineer_core::api::Signal;
 use engineer_core::config::{LocalModel, cost_of};
@@ -12,6 +12,7 @@ use std::rc::Rc;
 
 mod context;
 mod guards;
+mod nested;
 mod nudges;
 mod turns;
 
@@ -25,7 +26,7 @@ struct T {
 fn claude_config(model: &str) -> AgentConfig {
     AgentConfig {
         model: model.into(),
-        effort: "medium".into(),
+        manner: engineer_core::config::Manner::new("medium", None),
         ..Default::default()
     }
 }
@@ -44,7 +45,7 @@ fn local_config(model: &str, context: i64, think: bool) -> AgentConfig {
     AgentConfig {
         provider: Some("local".into()),
         model: "sonnet".into(),
-        effort: "medium".into(),
+        manner: engineer_core::config::Manner::new("medium", None),
         local: Some(local_model(model, context, think)),
         ..Default::default()
     }

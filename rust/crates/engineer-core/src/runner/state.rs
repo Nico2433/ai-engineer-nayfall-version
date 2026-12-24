@@ -8,10 +8,17 @@ pub trait StateStore {
 
 pub struct FileStore(pub std::path::PathBuf);
 
+impl FileStore {
+    /// A saved state, if `text` is one.
+    pub fn read(text: &str) -> Option<Value> {
+        let state = wire::parse(text).ok()?;
+        (state["after"].is_number() && state["autoTurns"].is_number()).then_some(state)
+    }
+}
+
 impl StateStore for FileStore {
     fn load(&self) -> Option<Value> {
-        let state = wire::parse(&std::fs::read_to_string(&self.0).ok()?).ok()?;
-        (state["after"].is_number() && state["autoTurns"].is_number()).then_some(state)
+        FileStore::read(&crate::fsx::read_kept(&self.0).ok()??)
     }
     fn save(&self, state: &Value) -> Result<(), String> {
         crate::fsx::write_atomic(
@@ -51,6 +58,52 @@ impl QueuedEvent {
             done: v["done"].as_str().map(String::from),
         })
     }
+}
+
+/// Events kept while no turn takes them; the older ones are only counted.
+const EVENTS_KEPT: usize = 40;
+
+/// The words of a turn cut by the app, not by a player: the model is told and looks again.
+pub(super) fn cut_off_event(text: &str) -> QueuedEvent {
+    QueuedEvent {
+        text: text.into(),
+        wake: true,
+        routine: false,
+        done: None,
+    }
+}
+
+/// One more event in the queue.
+pub(super) fn queue_event(events: &mut Vec<QueuedEvent>, event: QueuedEvent) {
+    const LEFT_OUT: &str = "left_out: ";
+    events.push(event);
+    // Hours of keep-busy research between owner messages: only the latest few are news.
+    let research = |e: &QueuedEvent| e.text.starts_with("research_finished");
+    if events.iter().filter(|e| research(e)).count() > 3
+        && let Some(oldest) = events.iter().position(research)
+    {
+        events.remove(oldest);
+    }
+    let counted = events[0].text.strip_prefix(LEFT_OUT).map(|t| {
+        let n = t.split(' ').next().and_then(|n| n.parse::<usize>().ok());
+        n.unwrap_or(0)
+    });
+    let head = usize::from(counted.is_some());
+    let over = events.len().saturating_sub(EVENTS_KEPT + head);
+    if over == 0 {
+        return;
+    }
+    let wake = events[..head + over].iter().any(|e| e.wake);
+    let line = QueuedEvent {
+        text: format!(
+            "{LEFT_OUT}{} older events (nothing took them for a while; look before you rely on what came before)",
+            counted.unwrap_or(0) + over
+        ),
+        wake,
+        routine: false,
+        done: None,
+    };
+    events.splice(..head + over, [line]);
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -102,6 +155,10 @@ impl Runner {
         if let Some(g) = i.clear_gen {
             m.insert("clearGen".into(), json!(g));
         }
+        // (Asked for and not written yet: the next run makes it.)
+        if i.reset_pending {
+            m.insert("clearing".into(), json!(true));
+        }
         if let Some(n) = &i.name {
             m.insert("name".into(), json!(n));
         }
@@ -113,6 +170,9 @@ impl Runner {
         }
         if let Some(a) = &i.awaiting {
             m.insert("awaiting".into(), a.to_value());
+        }
+        if !i.unsaid.is_empty() {
+            m.insert("unsaid".into(), json!(i.unsaid));
         }
         if !messages.is_empty() || !events.is_empty() {
             m.insert("queued".into(), json!({"messages": messages, "events": events.iter().map(QueuedEvent::to_value).collect::<Vec<_>>(), "tick": i.last_tick}));
@@ -126,10 +186,10 @@ impl Runner {
         if text == self.inner.borrow().saved_state {
             return Ok(());
         }
-        self.inner.borrow_mut().saved_state = text;
-        match &self.store {
-            Some(s) => s.save(&state),
-            None => Ok(()),
+        if let Some(s) = &self.store {
+            s.save(&state)?;
         }
+        self.inner.borrow_mut().saved_state = text;
+        Ok(())
     }
 }

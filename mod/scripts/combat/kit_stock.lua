@@ -1,6 +1,7 @@
 -- Kit stock: targets that grow with research, the kit chests, stowing and swapping, the fetch plan, summary and the tick.
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
 local util = require("scripts.core.util")
+local gone = require("scripts.core.gone")
 local crafts = require("scripts.job.crafts")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
@@ -60,7 +61,8 @@ function M.targets(rec)
     heals = 2 + math.floor(4 * p), turrets = 1 + math.floor(3 * p), turret_ammo = H.AMMO_START, crafts = p > 0.5 and 2 or 1}
 end
 -- A chest the owner pinged and arm took its gear from, when no kit chest is remembered: it becomes the kit chest (the gear is kept there),
--- so after a respawn, with no ping this request, arm still finds it. Returns a sentence for the owner, or nil.
+-- so after a respawn, with no ping this request, arm still finds it. Returns a sentence for the owner, or nil. A chest they gave a role
+-- keeps it. (arm takes only from pinged chests and chests with a role - jobs.allowed_chests - so one without a role was pinged.)
 function M.remember_kit_chest(rec, wants)
   if memory.chest(rec, "kit") then return nil end
   local by, at, best, best_n = {}, {}, nil, 0
@@ -73,7 +75,7 @@ function M.remember_kit_chest(rec, wants)
       if c.unit_number == best and not containers.hands_off(c) then chest = c end
     end
   end
-  if not (chest and chest.valid) then return nil end
+  if not (chest and chest.valid) or memory.role_of(rec, chest) then return nil end
   memory.designate(rec, chest, "kit")
   return "I took the gear from the chest at " .. serpent.line(util.pos(chest.position)) .. " and remembered it as my kit chest (tell me if it isn't)"
 end
@@ -661,6 +663,24 @@ function M.step_all()
     if d and d.kit_run and d.kit_run.tick < game.tick then
       step(storage.engineers[id])
       return
+    end
+  end
+end
+-- After a change of mods: the pass under way and what the last one lacked are made again, and what was taken or put away of things that
+-- are gone is forgotten.
+function M.forget_missing()
+  for _, id in ipairs(util.engineer_order()) do
+    local d = storage.engineers[id].defense
+    if d then
+      d.kit_run, d.kit_idle = nil, nil
+      gone.drop_keys(d.taken)
+      local swapped = d.swapped
+      if swapped then
+        gone.drop_keys(swapped.items)
+        for i = #(swapped.from or {}), 1, -1 do
+          if gone.is(swapped.from[i].item) then table.remove(swapped.from, i) end
+        end
+      end
     end
   end
 end

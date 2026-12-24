@@ -12,7 +12,7 @@ use engineer_core::applog;
 use engineer_core::catalog::Profiles;
 use engineer_core::config::*;
 use engineer_core::credentials::Slot;
-use engineer_core::detect::{DetectionSource, ModelCatalog};
+use engineer_core::detect::{Detection, DetectionSource, ModelCatalog};
 use engineer_core::modinstall;
 use engineer_core::profiles::active_name;
 use engineer_core::settings::*;
@@ -20,7 +20,7 @@ use engineer_core::setup::{Host, KeyCheck, read_rcon};
 use engineer_core::updater;
 use engineer_core::updater_appimage;
 use engineer_core::updates;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
@@ -47,6 +47,8 @@ pub enum Update {
     /// A banner for the status page.
     Error(String),
     Stopped,
+    /// The core ended by a bug: nothing the window asks is done any more.
+    CoreGone,
     WizardDone,
     OpenCode(OpenCodeInfo),
     OpenCodeProviders(Vec<ai_engineer::opencode_api::Integration>),
@@ -71,15 +73,62 @@ pub struct Worker {
     opts: ConfigOptions,
     tx: Sender<Update>,
     ctx: egui::Context,
-    catalog: RefCell<Rc<ModelCatalog>>,
-    /// The settings `catalog` was made for.
-    catalog_config: RefCell<Config>,
-    run: RefCell<Option<tokio::task::JoinHandle<()>>>,
+    catalog: Rc<ModelCatalog>,
+    /// What of it the window shows.
+    shown: RefCell<Rc<Detection>>,
+    /// The run and its task. Start and Stop hold it while they work, so they take turns.
+    run: tokio::sync::Mutex<Option<Running>>,
+    /// How many times Stop was pressed: a Start still preparing when it was gives up.
+    stops: Cell<u32>,
+    /// The settings are changed one save at a time, in the order asked.
+    saving: tokio::sync::Mutex<()>,
+    /// The log as the window has it.
+    logs: Cell<Option<applog::Stamp>>,
+    /// What is being done now, the latest last (the window shows that one).
+    doing: RefCell<Vec<Rc<str>>>,
     su: RefCell<crate::model::SelfUpdate>,
     /// Console lines for the running app (`model set --engineer ...`): the window's controls say them like the terminal does.
     commands: RefCell<Option<tokio::sync::mpsc::UnboundedSender<String>>>,
     /// The one look-until-it-changes after an OpenCode terminal sign-in (replaced, never doubled; ended with the app).
     oc_poll: RefCell<Option<tokio::task::JoinHandle<()>>>,
+}
+
+/// How long Stop waits for the engineers' turns to end (longer than a call to the game may take).
+const STOP_WAIT: Duration = Duration::from_secs(6);
+
+/// What is said when the app itself failed (a bug: the details are in the log).
+const INTERNAL: &str = "the app had an internal error; the log has the details";
+
+struct Running {
+    shell: Rc<Shell>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Running {
+    /// Lets the engineers go: their turns are aborted and waited for. (One that takes too long can't act in the game any more; it
+    /// ends by itself, and its coding CLI now.)
+    async fn end(self) {
+        self.shell.stop();
+        if tokio::time::timeout(STOP_WAIT, self.task).await.is_err() {
+            engineer_core::cli::proc::kill_all();
+        }
+    }
+}
+
+/// Something the window shows as being done, until dropped.
+struct Busy {
+    worker: Rc<Worker>,
+    what: Rc<str>,
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        let mut doing = self.worker.doing.borrow_mut();
+        doing.retain(|d| !Rc::ptr_eq(d, &self.what));
+        let now = doing.last().map(|d| d.to_string());
+        drop(doing);
+        self.worker.send(Update::Busy(now));
+    }
 }
 
 pub fn spawn(
@@ -91,15 +140,26 @@ pub fn spawn(
     std::thread::Builder::new()
         .name("ai-engineer-core".into())
         .spawn(move || {
-            let rt = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("a runtime");
-            let local = tokio::task::LocalSet::new();
-            local.block_on(&rt, run(ctx, opts, action_rx, update_tx));
+            let (gone, window) = (update_tx.clone(), ctx.clone());
+            said_if_gone(&gone, &window, || {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("a runtime");
+                let local = tokio::task::LocalSet::new();
+                local.block_on(&rt, run(ctx, opts, action_rx, update_tx));
+            });
         })
         .expect("the core thread");
     (action_tx, update_rx)
+}
+
+/// Runs the core; the window is told when a bug ends it (it would show "Running" and take clicks for ever).
+fn said_if_gone(tx: &Sender<Update>, ctx: &egui::Context, core: impl FnOnce()) {
+    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(core)).is_err() {
+        let _ = tx.send(Update::CoreGone);
+        ctx.request_repaint();
+    }
 }
 
 /// The settings the detection is about, as the window reads them (no credential is read).
@@ -110,44 +170,33 @@ fn plain_config(opts: &ConfigOptions) -> Config {
         .unwrap_or_default()
 }
 
-fn make_catalog(config: Config, opts: &ConfigOptions) -> Rc<ModelCatalog> {
-    // (OpenCode's models are asked in its app-owned home: a provider signed in to there adds its models.)
-    let deps = ai_engineer::opencode::real_deps(opts.clone());
-    let catalog = ModelCatalog::with_clock(config, Rc::new(deps));
-    // A sign-in made by another program of the app (the console, the game's session) makes the next look due, as in the game's list.
-    let root = ai_engineer::opencode::root_of(opts);
-    catalog.set_trigger(Box::new(move || {
-        ai_engineer::opencode::signin_stamp(root.as_deref())
-    }));
-    catalog
-}
-
-/// The catalog for these settings: the one already made when they haven't changed (what it found, and what it keeps through a
-/// look that failed, stays), else a new one.
-fn reused_or_made(
-    current: Option<&(Config, Rc<ModelCatalog>)>,
-    config: &Config,
-    make: impl FnOnce(Config) -> Rc<ModelCatalog>,
-) -> (Config, Rc<ModelCatalog>) {
-    match current {
-        Some((c, catalog)) if c == config => (c.clone(), catalog.clone()),
-        _ => (config.clone(), make(config.clone())),
-    }
-}
-
 async fn run(
     ctx: egui::Context,
-    opts: ConfigOptions,
+    mut opts: ConfigOptions,
     mut actions: UnboundedReceiver<Action>,
     tx: Sender<Update>,
 ) {
+    // What the settings have to say goes to the log too, each thing once (they are read again and again).
+    opts.warn.get_or_insert_with(|| {
+        let said = std::sync::Mutex::new(std::collections::HashSet::new());
+        std::sync::Arc::new(move |line: &str| {
+            if said.lock().unwrap().insert(line.to_string()) {
+                events::log(line);
+            }
+        })
+    });
+    let catalog = ai_engineer::opencode::detection(plain_config(&opts), &opts);
     let w = Rc::new(Worker {
         opts: opts.clone(),
         tx: tx.clone(),
         ctx: ctx.clone(),
-        catalog_config: RefCell::new(plain_config(&opts)),
-        catalog: RefCell::new(make_catalog(plain_config(&opts), &opts)),
-        run: RefCell::new(None),
+        shown: RefCell::new(catalog.snapshot()),
+        catalog,
+        run: Default::default(),
+        stops: Cell::new(0),
+        saving: Default::default(),
+        logs: Cell::new(None),
+        doing: Default::default(),
         commands: RefCell::new(None),
         su: RefCell::new(Default::default()),
         oc_poll: RefCell::new(None),
@@ -155,9 +204,10 @@ async fn run(
     // What the running app says goes to the window (and to the log file, as the console does).
     let sink_tx = tx.clone();
     let sink_ctx = ctx.clone();
+    let log_opts = opts.clone();
     events::set_sink(Some(std::sync::Arc::new(move |e: &Event| {
         if let Event::Log(line) = e {
-            applog::append(&ConfigOptions::default(), &events::stamped(line));
+            applog::append(&log_opts, &events::stamped(line));
         }
         let _ = sink_tx.send(Update::Event(e.clone(), now()));
         sink_ctx.request_repaint();
@@ -176,14 +226,17 @@ async fn run(
     loop {
         tokio::select! {
             action = actions.recv() => match action {
-                Some(a) => w.handle(a).await,
+                Some(a) => w.begin(a),
                 None => break,
             },
             _ = tick.tick() => {
                 w.push_logs();
                 // The next look is due (its time, or a sign-in made elsewhere): the window's pickers follow it.
-                if w.catalog.borrow().stale() {
+                if w.catalog.stale() {
                     w.refresh_models();
+                } else {
+                    let me = w.clone();
+                    tokio::task::spawn_local(async move { me.show_found().await });
                 }
             }
             _ = auto.tick() => {
@@ -197,13 +250,65 @@ async fn run(
     if let Some(h) = w.oc_poll.borrow_mut().take() {
         h.abort();
     }
-    if let Some(h) = w.run.borrow_mut().take() {
-        h.abort();
-    }
+    w.stop().await;
     engineer_core::cli::proc::kill_all();
 }
 
 impl Worker {
+    /// Starts what the window asked and goes on: a slow one (a key asked about, OpenCode's providers) holds nothing else up.
+    fn begin(self: &Rc<Self>, action: Action) {
+        let me = self.clone();
+        tokio::task::spawn_local(async move {
+            let worker = me.clone();
+            let work = tokio::task::spawn_local(async move { worker.handle(action).await });
+            if work.await.is_err_and(|e| e.is_panic()) {
+                me.notice(Err(format!("That wasn't done: {INTERNAL}.")));
+            }
+        });
+    }
+
+    /// Runs `work` on a thread where it may take its time (files, the credential store, programs, a server).
+    async fn off_thread<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&ConfigOptions) -> Result<T, String> + Send + 'static,
+    ) -> Result<T, String> {
+        let opts = self.opts.clone();
+        tokio::task::spawn_blocking(move || work(&opts))
+            .await
+            .unwrap_or_else(|_| Err(format!("That wasn't done: {INTERNAL}.")))
+    }
+
+    /// Changes the settings with `change`, after the saves asked before it, and says how it went. True when it was saved.
+    async fn save(
+        &self,
+        change: impl FnOnce(&ConfigOptions) -> Result<String, String> + Send + 'static,
+    ) -> bool {
+        let _turn = self.saving.lock().await;
+        self.save_now(change).await
+    }
+
+    /// `save` for who already has the turn.
+    async fn save_now(
+        &self,
+        change: impl FnOnce(&ConfigOptions) -> Result<String, String> + Send + 'static,
+    ) -> bool {
+        let result = self.off_thread(change).await;
+        let saved = result.is_ok();
+        self.notice(result);
+        self.push_overview();
+        saved
+    }
+
+    fn busy(self: &Rc<Self>, what: &str) -> Busy {
+        let what: Rc<str> = what.into();
+        self.doing.borrow_mut().push(what.clone());
+        self.send(Update::Busy(Some(what.to_string())));
+        Busy {
+            worker: self.clone(),
+            what,
+        }
+    }
+
     fn send(&self, u: Update) {
         let _ = self.tx.send(u);
         self.ctx.request_repaint();
@@ -217,7 +322,7 @@ impl Worker {
     }
 
     fn push_overview(&self) {
-        let found = self.catalog.borrow().snapshot();
+        let found = self.catalog.snapshot();
         match commands::overview(&self.opts, &found) {
             Ok(o) => self.send(Update::Overview(Box::new(o))),
             Err(e) => self.send(Update::Error(format!("The settings couldn't be read: {e}"))),
@@ -235,8 +340,12 @@ impl Worker {
         self.send(Update::Found(chips));
     }
 
+    /// The log's last lines, when it has new ones.
     fn push_logs(&self) {
-        self.send(Update::Logs(applog::tail(&self.opts, 200)));
+        let now = applog::stamp(&self.opts);
+        if now != self.logs.replace(now) {
+            self.send(Update::Logs(applog::tail(&self.opts, 200)));
+        }
     }
 
     fn push_all(&self) {
@@ -246,27 +355,24 @@ impl Worker {
 
     /// Looks at the machine again in the background; the overview follows when it ends.
     fn refresh_models(self: &Rc<Self>) {
+        self.catalog.follow(&plain_config(&self.opts));
         let me = self.clone();
-        // (The same catalog while the settings are the same: a look that fails then leaves what the last one found.)
-        {
-            let current = (
-                me.catalog_config.borrow().clone(),
-                me.catalog.borrow().clone(),
-            );
-            let (config, catalog) = reused_or_made(Some(&current), &plain_config(&me.opts), |c| {
-                make_catalog(c, &me.opts)
-            });
-            *me.catalog_config.borrow_mut() = config;
-            *me.catalog.borrow_mut() = catalog;
-        }
         tokio::task::spawn_local(async move {
-            let catalog = me.catalog.borrow().clone();
-            catalog.refresh().await;
-            me.push_overview();
-            if let Ok(info) = tokio::task::spawn_blocking(read_opencode).await {
-                me.send(Update::OpenCode(info));
-            }
+            me.catalog.refresh().await;
+            me.show_found().await;
         });
+    }
+
+    /// Shows what the last look at the machine found, once (the window's or the running session's look: they share it).
+    async fn show_found(&self) {
+        let found = self.catalog.snapshot();
+        if Rc::ptr_eq(&found, &self.shown.replace(found.clone())) {
+            return;
+        }
+        self.push_overview();
+        if let Ok(info) = self.off_thread(|o| Ok(read_opencode(o))).await {
+            self.send(Update::OpenCode(info));
+        }
     }
 
     /// The mod in the mods folder, for Settings and the Status warning.
@@ -276,12 +382,13 @@ impl Worker {
         }
     }
 
-    fn edit(
+    async fn edit(
         &self,
-        f: impl FnOnce(&mut Config, &engineer_core::credentials::Env) -> Result<String, String>,
+        f: impl FnOnce(&mut Config, &engineer_core::credentials::Env) -> Result<String, String>
+        + Send
+        + 'static,
     ) {
-        self.notice(commands::edit_config(&self.opts, f));
-        self.push_overview();
+        self.save(|opts| commands::edit_config(opts, f)).await;
     }
 
     /// A console line for the running app; said in the log when it isn't running.
@@ -297,20 +404,33 @@ impl Worker {
     }
 
     /// Starts the app: the same session the console runs, in this thread.
-    fn start(self: &Rc<Self>) {
-        if self.run.borrow().as_ref().is_some_and(|h| !h.is_finished()) {
+    async fn start(self: &Rc<Self>) {
+        let stops = self.stops.get();
+        let loaded = {
+            let _after_saves = self.saving.lock().await;
+            self.off_thread(|opts| load_config(opts).map_err(|e| e.to_string()))
+                .await
+        };
+        let mut run = self.run.lock().await;
+        // (Stop was pressed meanwhile, or it runs already.)
+        if self.stops.get() != stops || run.as_ref().is_some_and(|r| !r.task.is_finished()) {
             return;
         }
-        let config = match load_config(&self.opts) {
-            Ok(Some(c)) => c,
+        let config = match loaded {
+            // (They may have been put right by hand since the window last read them.)
+            Ok(Some(c)) => {
+                self.push_overview();
+                c
+            }
             Ok(None) => {
                 return self.send(Update::Error(
                     "There are no settings yet: run the setup first.".into(),
                 ));
             }
-            Err(e) => return self.send(Update::Error(e.to_string())),
+            Err(e) => return self.send(Update::Error(e)),
         };
-        let backend = match Profiles::new(config.clone(), self.opts.clone()).current() {
+        let profiles = Profiles::new(config.clone(), self.opts.clone());
+        let backend = match profiles.prepare(&profiles.active()).await {
             Ok(b) => b,
             Err(e) => return self.send(Update::Error(e)),
         };
@@ -322,26 +442,46 @@ impl Worker {
             engineer_core::VERSION,
             backend.label
         ));
-        let shell = Shell::new(config, self.opts.clone(), backend);
-        let me = self.clone();
+        let shell = Shell::with_detection(
+            config,
+            self.opts.clone(),
+            backend,
+            Rc::new(self.catalog.clone()),
+        );
         let (line_tx, line_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
         *self.commands.borrow_mut() = Some(line_tx);
-        let handle = tokio::task::spawn_local(async move {
-            let why = run_until_fatal(shell, me.opts.clone(), Some(line_rx)).await;
-            events::log(&why);
-            me.send(Update::Event(Event::Fatal(why), now()));
+        let (me, session) = (self.clone(), shell.clone());
+        let task = tokio::task::spawn_local(async move {
+            let ran = tokio::task::spawn_local(run_until_fatal(
+                session.clone(),
+                me.opts.clone(),
+                Some(line_rx),
+            ));
+            let why = match ran.await {
+                Ok(why) => why,
+                Err(_) => {
+                    // (A bug in it: its engineers would go on by themselves.)
+                    session.let_go().await;
+                    Some(format!("The app stopped: {INTERNAL}. Press Start again."))
+                }
+            };
+            *me.commands.borrow_mut() = None;
+            if let Some(why) = why {
+                events::log(&why);
+                me.send(Update::Event(Event::Fatal(why), now()));
+            }
         });
-        *self.run.borrow_mut() = Some(handle);
+        *run = Some(Running { shell, task });
         self.send(Update::Event(Event::Connecting, now()));
     }
 
-    fn stop(&self) {
-        if let Some(h) = self.run.borrow_mut().take() {
-            h.abort();
+    /// Ends the run: when it says so every engineer is let go, and none of them acts or asks its model any more.
+    async fn stop(&self) {
+        self.stops.set(self.stops.get() + 1);
+        if let Some(running) = self.run.lock().await.take() {
+            running.end().await;
+            events::log("Stopped.");
         }
-        *self.commands.borrow_mut() = None;
-        engineer_core::cli::proc::kill_all();
-        events::log("Stopped.");
         self.send(Update::Stopped);
     }
 }
@@ -384,5 +524,11 @@ fn open_folder(dir: &std::path::Path) {
         .spawn();
 }
 
+#[cfg(test)]
+mod action_tests;
+#[cfg(test)]
+mod run_tests;
+#[cfg(test)]
+mod saved_tests;
 #[cfg(test)]
 mod tests;

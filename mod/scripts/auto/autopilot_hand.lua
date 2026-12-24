@@ -45,7 +45,7 @@ function P.hand_machine(rec, recipe)
   if furnace and util.crafted_by(recipe, furnace.crafting_categories) then return FURNACE end
   -- (Kept for the tick, as belt_makeable: asked for each recipe of an item many times in a decision.)
   if M.machine_tick ~= game.tick then M.machine_tick, M.machine_cache = game.tick, {} end
-  local key = rec.id .. "|" .. e.force.index .. "|" .. e.surface.index .. "|" .. recipe.name
+  local key = rec.id .. "|" .. e.force.index .. "|" .. e.surface.index .. "|" .. recipe.name -- (no key of the save)
   if M.machine_cache[key] ~= nil then return M.machine_cache[key] or nil end
   local found = false
   -- (Items in and out only: a fluid recipe isn't something to feed by hand.)
@@ -132,7 +132,7 @@ function P.reclaimable(rec, item)
   local best, most
   for _, t in ipairs(fuel_types()) do -- (the unit number breaks ties: the order of these doesn't matter)
     for _, entity in pairs(by_type.of(rec, t)) do
-      if entity.valid and entity.surface == rec.entity.surface and not M.is_hand_machine(rec, entity) then
+      if entity.valid and not M.is_hand_machine(rec, entity) then
         local fi = entity.get_fuel_inventory()
         local n = fi and fi.get_item_count(item) or 0
         if n > 0 and (not best or n > most or (n == most and entity.unit_number < best.unit_number)) then best, most = entity, n end
@@ -293,12 +293,8 @@ function P.free_for(furnace, recipe, plate)
   return true
 end
 
--- A spot near home for a furnace fed by hand: off resources, out of goals' blocks and planned areas.
-function P.hand_furnace_spot(rec)
-  return M.hand_spot(rec, FURNACE)
-end
-
--- The same for any building `name` (a burner lab): a tile's margin round it; odd sizes centered on a tile.
+-- A spot near home for a building `name` fed by hand (a furnace, a burner lab): off resources, out of goals' blocks and planned
+-- areas, a tile's margin round it; odd sizes centered on a tile.
 local function hand_spot(rec, name)
   local s, e = state(rec), rec.entity
   local home = s.home or e.position

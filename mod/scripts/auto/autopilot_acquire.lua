@@ -136,9 +136,9 @@ end
 -- The engineer's own outlets for `ore`: its drills (burner or electric) on this surface that drop into a chest of its own, with that chest. The one
 -- list both waiting for an outlet and collecting from it read.
 function P.outlets(rec, ore)
-  local out, built, surface = {}, rec.built or {}, rec.entity.surface
+  local out, built = {}, rec.built or {}
   for _, entity in pairs(by_type.of(rec, "mining-drill")) do
-    if entity.valid and entity.type == "mining-drill" and entity.surface == surface then
+    if entity.valid then
       local target = util.drill_target(entity)
       if target and target.valid and target.type == "container" and target.unit_number and built[target.unit_number] == target
           and ore_under(entity) == ore then
@@ -302,7 +302,7 @@ local function item_sources(rec, opts, wanted)
       if not listed[c.unit_number] then listed[c.unit_number] = true; given[c.unit_number] = true; sources[#sources + 1] = c end
     end
   end
-  for _, goal in ipairs(goals.list(rec.id)) do
+  for _, goal in ipairs(goals.here(rec)) do
     for _, out in ipairs(goal.products and goal.block and goal.block.outputs or {}) do
       local chest = out.chest and e.surface.find_entities_filtered{name = CHEST, force = e.force, position = out.chest, radius = 0.5}[1]
       if chest then sources[#sources + 1] = chest end

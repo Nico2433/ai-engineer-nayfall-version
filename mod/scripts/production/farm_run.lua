@@ -242,7 +242,7 @@ function P.init(M, shared)
     if F.product then wanted[F.product] = true end
     for _, x in ipairs(goals.spoils_chain(goal.item)) do wanted[x] = true end
     for _, x in ipairs(goals.spoils_chain(F.product or goal.item)) do wanted[x] = true end
-    for _, other in ipairs(goals.list(rec.id)) do
+    for _, other in ipairs(goals.here(rec)) do
       local G = other.farm
       if G and other ~= goal and other.status ~= "CANCELLED" and G.product then wanted[G.product] = true end
     end

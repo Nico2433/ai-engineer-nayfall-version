@@ -59,11 +59,13 @@ pub(super) fn keep_key(next: &mut Option<LocalModel>, held: &Option<LocalModel>)
     }
 }
 
-/// What taking the saved settings changed: the active profile's name now and the names of the profiles whose settings differ.
+/// What taking the saved settings changed: the active profile's name now, the names of the profiles whose settings differ, and the
+/// humor and effort as they are now.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SavedChange {
     pub active: String,
     pub changed: Vec<String>,
+    pub manner: Manner,
 }
 
 /// The context and reply size of the local model `model` (its id on the server) at `url`, only when the config states
@@ -177,6 +179,64 @@ pub fn create_backend_in(
     base: &Config,
     path: Option<&str>,
 ) -> Result<Ready, String> {
+    build_backend(p, key, base, find_cli(p, path)?)
+}
+
+/// A coding CLI found and accepted, and the model it is to run.
+pub(super) struct FoundCli {
+    program: crate::cli::resolve::Resolved,
+    model: Option<String>,
+    note: Option<String>,
+}
+
+/// The program of a coding CLI's profile (None for the others). It runs the program, so it may take a minute.
+pub(super) fn find_cli(p: &Profile, path: Option<&str>) -> Result<Option<FoundCli>, String> {
+    let Profile::Cli { profile, .. } = p else {
+        return Ok(None);
+    };
+    // Fail closed: the program (by its absolute path), a version the lock-down was tested with, no administrator
+    // policy unless the owner allowed it, and for OpenCode a model (provider/model).
+    let found = crate::cli::resolve::resolve_cli(
+        profile.backend,
+        &crate::cli::resolve::ResolveOptions {
+            allow_managed_policy: profile.allow_managed_policy.unwrap_or(false),
+            path: path.map(String::from),
+            ..Default::default()
+        },
+    )?;
+    if profile.backend == CliKind::OpenCode && profile.model.is_none() {
+        return Err("OpenCode needs a model, as provider/model (opencode models lists them): add \"model\" to its profile in config.json.".into());
+    }
+    // A model that isn't provider/model (a display name typed in setup, an older config) is resolved against what OpenCode
+    // lists, or refused: it is never handed to OpenCode as it is.
+    let mut note = None;
+    let model = match (&profile.backend, &profile.model) {
+        (CliKind::OpenCode, Some(m)) if !crate::opencode_model::is_exact(m) => {
+            let id = crate::opencode_model::resolve(
+                m,
+                &crate::cli::resolve::opencode_listed(std::path::Path::new(&found.path)),
+            )?;
+            note = Some(format!(
+                "OpenCode's model \"{m}\" is now {id} (OpenCode takes provider/model); write it so in config.json or choose it again in setup."
+            ));
+            Some(id)
+        }
+        (_, m) => m.clone(),
+    };
+    Ok(Some(FoundCli {
+        program: found,
+        model,
+        note,
+    }))
+}
+
+/// The backend of a profile whose key and program (a coding CLI's) were looked up.
+pub(super) fn build_backend(
+    p: &Profile,
+    key: Option<&str>,
+    base: &Config,
+    cli: Option<FoundCli>,
+) -> Result<Ready, String> {
     let shared = |settings: AgentConfig, api: Rc<dyn MessagesApi>| Ready {
         name: p.name().into(),
         label: p.label().into(),
@@ -189,35 +249,11 @@ pub fn create_backend_in(
     };
     match p {
         Profile::Cli { profile, .. } => {
-            // Fail closed: the program (by its absolute path), a version the lock-down was tested with, no administrator
-            // policy unless the owner allowed it, and for OpenCode a model (provider/model).
-            let found = crate::cli::resolve::resolve_cli(
-                profile.backend,
-                &crate::cli::resolve::ResolveOptions {
-                    allow_managed_policy: profile.allow_managed_policy.unwrap_or(false),
-                    path: path.map(String::from),
-                    ..Default::default()
-                },
-            )?;
-            if profile.backend == CliKind::OpenCode && profile.model.is_none() {
-                return Err("OpenCode needs a model, as provider/model (opencode models lists them): add \"model\" to its profile in config.json.".into());
-            }
-            // A model that isn't provider/model (a display name typed in setup, an older config) is resolved against what OpenCode
-            // lists, or refused: it is never handed to OpenCode as it is.
-            let mut opencode_note = None;
-            let model = match (&profile.backend, &profile.model) {
-                (CliKind::OpenCode, Some(m)) if !crate::opencode_model::is_exact(m) => {
-                    let id = crate::opencode_model::resolve(
-                        m,
-                        &crate::cli::resolve::opencode_listed(std::path::Path::new(&found.path)),
-                    )?;
-                    opencode_note = Some(format!(
-                        "OpenCode's model \"{m}\" is now {id} (OpenCode takes provider/model); write it so in config.json or choose it again in setup."
-                    ));
-                    Some(id)
-                }
-                (_, m) => m.clone(),
-            };
+            let FoundCli {
+                program: found,
+                model,
+                note,
+            } = cli.ok_or("The coding CLI wasn't looked for")?;
             let driver = crate::cli::driver::CliDriver::new(
                 profile.backend,
                 crate::cli::driver::CliOptions {
@@ -245,15 +281,14 @@ pub fn create_backend_in(
             let settings = AgentConfig {
                 provider: Some("cli".into()),
                 model: base.model.clone(),
-                effort: base.effort.clone(),
-                humor: base.humor,
+                manner: base.manner.clone(),
                 cheats: profile.cheats.filter(|c| *c),
                 ..Default::default()
             };
             let mut ready = shared(settings, Rc::new(NoApi));
             ready.cli = Some(Rc::new(driver));
             let mut notes = found.warnings.clone();
-            notes.extend(opencode_note);
+            notes.extend(note);
             ready.notice = (!notes.is_empty()).then(|| notes.join(" "));
             Ok(ready)
         }
@@ -263,14 +298,13 @@ pub fn create_backend_in(
             let api: Rc<dyn MessagesApi> = Rc::new(AnthropicApi {
                 base_url: ANTHROPIC_ENDPOINT.into(),
                 api_key: key.into(),
-                max_retries: 3,
+                retry: Default::default(),
                 timeout: crate::http::IDLE_LIMIT,
             });
             let settings = AgentConfig {
                 provider: Some("anthropic".into()),
                 model: model.clone(),
-                effort: base.effort.clone(),
-                humor: base.humor,
+                manner: base.manner.clone(),
                 cheats: cheats.filter(|c| *c),
                 ..Default::default()
             };
@@ -300,8 +334,7 @@ pub fn create_backend_in(
             let settings = AgentConfig {
                 provider: Some(profile.backend.as_str().into()),
                 model: base.model.clone(),
-                effort: base.effort.clone(),
-                humor: base.humor,
+                manner: base.manner.clone(),
                 local,
                 openai,
                 cheats: None,

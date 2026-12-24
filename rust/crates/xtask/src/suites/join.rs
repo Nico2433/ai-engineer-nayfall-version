@@ -18,6 +18,7 @@
 use super::block_build::ITEMS;
 use super::block_bus;
 use super::util::{LUA_OBJ, PRELUDE, errors_in, modj, space_age};
+use crate::case::{Selection, select};
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions, private_dir};
 use crate::suites::ports;
@@ -152,7 +153,7 @@ async fn stands_at(server: &Server, to: i64) -> R<()> {
         .await
 }
 
-async fn dump(server: &Server, label: &str) -> R<String> {
+pub(super) async fn dump(server: &Server, label: &str) -> R<String> {
     let said = server
         .mod_lua(&format!(
             "{LUA_OBJ}{DUMP}helpers.write_file('join-{label}.txt', table.concat(out, '\\n')) rcon.print(#out)"
@@ -185,7 +186,7 @@ async fn dump(server: &Server, label: &str) -> R<String> {
 }
 
 /// The lines of `a` that `b` has otherwise or not at all, then what only `b` has.
-fn differences(a: &str, b: &str) -> Vec<String> {
+pub(super) fn differences(a: &str, b: &str) -> Vec<String> {
     let parse = |t: &str| -> Vec<(String, String)> {
         t.lines()
             .filter_map(|l| l.split_once('\t'))
@@ -220,7 +221,7 @@ struct Run<'a> {
     /// How B is started (the save is filled in).
     cold: StartOptions,
     dir: PathBuf,
-    only: Option<Vec<String>>,
+    only: Selection,
     failed: RefCell<Vec<String>>,
     /// How long both run from the next save point.
     ticks: std::cell::Cell<i64>,
@@ -229,11 +230,7 @@ struct Run<'a> {
 impl Run<'_> {
     /// One save point on A: waits for `when` (Lua, with the helpers), saves in the same command, runs both and compares.
     async fn point(&self, a: &Server, name: &str, when: &str) -> R<()> {
-        if self
-            .only
-            .as_ref()
-            .is_some_and(|o| !o.iter().any(|x| x == name))
-        {
+        if !self.only.take(name) {
             return Ok(());
         }
         let n = self.ticks.get();
@@ -601,6 +598,14 @@ async fn real(run: &Run<'_>, a: &Server) -> R<()> {
     Ok(())
 }
 
+/// Every save point's name (made world, bus, real save): what `POINTS` takes.
+#[rustfmt::skip]
+const POINTS: [&str; 20] = [
+    "after-load", "build-order", "two-owners-planning", "outpost-search", "fluid-search", "research-finished", "fight",
+    "bus-find", "bus-sorting", "bus-reading", "bus-recipes", "bus-budget", "bus-shape", "bus-site", "bus-ghosts",
+    "bus-building", "bus-taps", "bus-measure", "later", "much-later",
+];
+
 pub async fn run() -> R<()> {
     let real_save = std::env::var_os("JOIN_SAVE").map(PathBuf::from);
     let real_mods = std::env::var_os("JOIN_MODS").map(PathBuf::from);
@@ -642,10 +647,7 @@ pub async fn run() -> R<()> {
             session: s,
             cold,
             dir,
-            only: std::env::var("POINTS")
-                .ok()
-                .filter(|v| !v.is_empty())
-                .map(|v| v.split(',').map(|x| x.trim().to_string()).collect()),
+            only: select("POINTS", &POINTS)?,
             failed: RefCell::new(vec![]),
             ticks: std::cell::Cell::new(ticks()),
         };
@@ -667,7 +669,6 @@ pub async fn run() -> R<()> {
             "a joining player would desync:\n  {}",
             failed.join("\n  ")
         );
-        println!("\nJOIN TEST PASSED");
         Ok(())
     })
     .await

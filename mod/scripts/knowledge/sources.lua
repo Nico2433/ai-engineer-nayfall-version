@@ -11,6 +11,8 @@ local M = {}
 -- How far from a search center sources count, for planning (reach.makeable, autopilot) and for the mine
 -- job's search alike: what's planned with is what gets mined.
 M.REACH = 256
+-- The patches a standard start (keep-busy's build order, written for vanilla) works.
+M.START_ORES = {"iron-ore", "copper-ore", "coal", "stone"}
 -- Presence answers are kept this long (a source mined out or regrown is seen again after it).
 local PRESENT_TICKS = 1800
 

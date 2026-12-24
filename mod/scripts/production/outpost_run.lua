@@ -2,9 +2,9 @@
 -- Part of outpost (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
-local sorted = require("scripts.core.sorted")
 local goals = require("scripts.production.goals")
-local jobs = require("scripts.job.jobs")
+local goal_parts = require("scripts.production.parts")
+local mined_out = require("scripts.production.mined_out")
 
 local P = {}
 
@@ -65,7 +65,8 @@ function P.init(M, shared)
 
   -- The parts as they stand: how many are ours and there, absent (to build or put back) or someone else's (an entity of
   -- the part's name at its spot that the engineer didn't build or that replaced it: never taken for ours).
-  local function parts_state(rec, O)
+  local function parts_state(rec, goal)
+    local O = goal.outpost
     local e = rec.entity
     local surface = e.surface
     local ok, absent, foreign = 0, 0, {}
@@ -80,7 +81,8 @@ function P.init(M, shared)
           foreign[#foreign + 1] = {name = name, position = pl[2].position}
         end
       else
-        absent = absent + 1
+        -- (What a player took out stays out: not missing, nothing to put back.)
+        if not goal_parts.removed_at(goal, pl[2].position) then absent = absent + 1 end
         O.units[i] = nil
       end
     end
@@ -98,7 +100,7 @@ function P.init(M, shared)
     if not O.places then return end
     local e = rec.entity
     local surface = e.surface
-    local present_n, absent, foreign = parts_state(rec, O)
+    local present_n, absent, foreign = parts_state(rec, goal)
     O.missing, O.foreign = absent, #foreign
     local drills, powered, reason, working = 0, 0, nil, 0
     for _, p in ipairs(O.drills) do
@@ -153,6 +155,14 @@ function P.init(M, shared)
     end
     O.measured = rate or O.measured_before
     if rate then O.measured_before = rate end
+    local dry, blocked = mined_out.report(goals, rec, goal, O.placed)
+    if dry then
+      -- (Nothing comes of drills with nothing under them: no fuel is carried to a field wholly dry.)
+      O.measured, O.dry = nil, mined_out.look(surface, goal) == #O.drills
+      if blocked then O.operating = "MINED_OUT"; return end
+    else
+      O.dry = nil
+    end
     -- What's true now.
     local at = "(" .. math.floor(O.chest.x) .. "," .. math.floor(O.chest.y) .. ")"
     local op, problem
@@ -164,6 +174,8 @@ function P.init(M, shared)
         (#foreign > 1 and (" (and " .. (#foreign - 1) .. " more)") or "")
     elseif absent > 0 then
       op, problem = "PARTS_MISSING", "PARTS_MISSING: " .. absent .. " of the outpost's " .. #O.places .. " parts are gone; the engineer puts them back"
+    elseif dry then
+      op, problem = "MINED_OUT", "MINED_OUT: " .. dry
     elseif full then
       op = "OUTPUT_FULL"
       problem = full_text
@@ -213,7 +225,7 @@ function P.init(M, shared)
     local O = goal.outpost
     if not (O.placed and O.mode == "burner" and O.fuel) then return nil end
     -- (Nothing to burn while the chest is full: the drills have stopped, and a trip would fill chests for nothing.)
-    if O.full then O.fuel_problem = nil; set_problem(goal); return nil end
+    if O.full or O.dry then O.fuel_problem = nil; set_problem(goal); return nil end
     local e = rec.entity
     local surface = e.surface
     local fuel = O.fuel
@@ -289,7 +301,8 @@ function P.init(M, shared)
       if f and prototypes.item[f] then
         local missing = 0
         for _, pl in ipairs(O.places) do
-          if pl[1] == O.kit.inserter and not util.standing(surface, e.force, entity_of(pl[1]), pl[2].position) then missing = missing + 1 end
+          if pl[1] == O.kit.inserter and not goal_parts.removed_at(goal, pl[2].position)
+              and not util.standing(surface, e.force, entity_of(pl[1]), pl[2].position) then missing = missing + 1 end
         end
         if missing > 0 then extra = {{f, missing * util.PRIME_FUEL}} end
       end
@@ -337,37 +350,6 @@ function P.init(M, shared)
       (O.mode == "electric" and ("powered: " .. (O.field_poles + O.line_poles) .. " poles") or ("burner drills fed " .. O.fuel .. " off a lane, the lane's chest filled by the engineer")) ..
       (O.rows == 2 and "; two shifted rows" or "") ..
       (O.operating and O.operating ~= "RUNNING" and ("; operating now: " .. O.operating) or "") .. (O.counting and ("; " .. O.counting) or "")
-  end
-
-  -- A player (or a robot on a player's order) mined one of an outpost's own parts: the owner's choice, so every outpost it
-  -- belonged to is PAUSED_BY_OWNER naming the part, its pending work stopped, and nothing is rebuilt until a goal resume.
-  -- (The engineer's own pickups aren't these events, and a part destroyed or gone otherwise is repaired as usual.)
-  function M.part_mined(entity)
-    if not (entity and entity.valid) then return end
-    local p, surface = entity.position, entity.surface.name
-    local owners = sorted.keys(storage.goals or {})
-    for _, owner in ipairs(owners) do
-      for _, goal in ipairs(storage.goals[owner].list) do
-        local O = goal.outpost
-        if O and O.places and goal.surface == surface and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
-          for i, pl in ipairs(O.places) do
-            local bound = O.units[i]
-            if bound ~= nil and entity_of(pl[1]) == entity.name and math.abs(pl[2].position.x - p.x) < 0.6 and math.abs(pl[2].position.y - p.y) < 0.6
-                and (bound == 0 or bound == entity.unit_number) then
-              local text = "the " .. entity.name .. " at (" .. p.x .. "," .. p.y .. ") was mined by a player"
-              goal.paused_from, goal.status = goal.status, "PAUSED_BY_OWNER"
-              goal.reason = "PAUSED_BY_OWNER: " .. text .. "; nothing of the outpost is rebuilt or fed until the goal is resumed"
-              goal.evaluated = nil
-              O.units[i] = nil
-              local rec = storage.engineers[owner]
-              if rec and rec.job and rec.job.auto and rec.job.auto.goal_id == goal.id then jobs.cancel(rec) end
-              goals.news(owner, goal, goal.reason)
-              break
-            end
-          end
-        end
-      end
-    end
   end
 
   goals.evaluate_outpost = M.evaluate

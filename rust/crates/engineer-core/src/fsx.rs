@@ -190,6 +190,48 @@ pub fn write_atomic(path: &Path, bytes: &[u8], mode: Mode) -> Result<(), String>
     write_atomic_with(path, bytes, mode, &Hooks::default()).map_err(|e| e.message)
 }
 
+fn kept_bytes(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{} can't be read ({e})", path.display())),
+    }
+}
+
+/// A file kept from an earlier run, read whole. None only when it isn't there: one that can't be read is an error, never "nothing
+/// yet" (what is written in its place would lose it).
+pub fn read_kept(path: &Path) -> Result<Option<String>, String> {
+    let text = kept_bytes(path)?.map(String::from_utf8).transpose();
+    text.map_err(|_| format!("{} can't be read (it isn't UTF-8 text)", path.display()))
+}
+
+/// `read_kept` for a file only the app writes, as `read` understands it. One it makes nothing of is set aside under another name,
+/// so the app goes on without it and loses nothing; the second value then says so, for the owner. Err: the disk didn't give it,
+/// or it couldn't be set aside.
+pub fn read_or_set_aside<T>(
+    path: &Path,
+    read: impl FnOnce(&str) -> Option<T>,
+) -> Result<(Option<T>, Option<String>), String> {
+    let Some(bytes) = kept_bytes(path)? else {
+        return Ok((None, None));
+    };
+    if let Some(value) = std::str::from_utf8(&bytes).ok().and_then(read) {
+        return Ok((Some(value), None));
+    }
+    let why = format!(
+        "{} can't be read (its contents are damaged)",
+        path.display()
+    );
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    let id = uuid::Uuid::new_v4().simple().to_string();
+    let aside = path.with_file_name(format!("{name}.unreadable-{}", &id[..8]));
+    std::fs::rename(path, &aside).map_err(|e| format!("{why}, nor set aside ({e})"))?;
+    Ok((
+        None,
+        Some(format!("{why}: it was kept as {}", aside.display())),
+    ))
+}
+
 /// A text file only its owner can read, written whole.
 pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     write_atomic_with(path, text.as_bytes(), Mode::Private, &Hooks::default())

@@ -45,34 +45,35 @@ pub struct Detection {
     pub transient: Vec<String>,
 }
 
-/// The longest model list taken from one provider.
-pub const MAX_PER_PROVIDER: usize = 60;
-
 /// What Claude Code's `--model` accepts as an alias.
 pub const CLAUDE_CODE_MODELS: [&str; 3] = [MODEL_KEYS[0], MODEL_KEYS[2], MODEL_KEYS[1]];
 
-/// The address a server's model list is asked at: `<base>/v1/models` (a base that already ends in /v1 isn't doubled).
-pub fn models_url(url: &str) -> String {
+/// The base of an OpenAI-compatible server's API: the address, with `/v1` added when it names no path of its own.
+pub fn api_base(url: &str) -> String {
     let base = trim_url(url);
-    if base.ends_with("/v1") {
-        format!("{base}/models")
+    if url::Url::parse(&base).is_ok_and(|u| u.has_host() && u.path() == "/") {
+        format!("{base}/v1")
     } else {
-        format!("{base}/v1/models")
+        base
     }
 }
 
-fn dedup_cut(ids: impl Iterator<Item = String>) -> Vec<String> {
+/// The address a server's model list is asked at.
+pub fn models_url(url: &str) -> String {
+    format!("{}/models", api_base(url))
+}
+
+fn dedup(ids: impl Iterator<Item = String>) -> Vec<String> {
     let mut out: Vec<String> = vec![];
     for id in ids {
         if !out.contains(&id) {
             out.push(id);
         }
     }
-    out.truncate(MAX_PER_PROVIDER);
     out
 }
 
-/// The ids in a `/v1/models` answer, in its order, de-duplicated and cut. Anything else is no list.
+/// The ids in a `/v1/models` answer, in its order, de-duplicated. Anything else is no list.
 pub fn parse_model_list(body: &Value) -> Vec<String> {
     parse_model_list_checked(body).unwrap_or_default()
 }
@@ -90,7 +91,7 @@ pub fn parse_model_list_checked(body: &Value) -> Option<Vec<String>> {
 }
 
 fn model_ids<'a>(rows: impl Iterator<Item = &'a Value>) -> Vec<String> {
-    dedup_cut(
+    dedup(
         rows.filter_map(|m| m.get("id").and_then(Value::as_str))
             .filter(|id| !id.trim().is_empty() && id.encode_utf16().count() <= 200)
             .map(String::from),
@@ -131,7 +132,7 @@ pub fn parse_codex_models(text: &str) -> Vec<String> {
             .collect()
     };
     let picked = slugs(true);
-    dedup_cut(
+    dedup(
         if picked.is_empty() {
             slugs(false)
         } else {
@@ -240,7 +241,7 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
                     found.transient.push(format!("cli {}", kind.as_str()));
                 }
                 let text = listed.unwrap_or_default();
-                let mut ids: Vec<String> = crate::opencode_model::parse_models(&text);
+                let ids: Vec<String> = crate::opencode_model::parse_models(&text);
                 // Text that holds no model at all is an empty list only when it is empty; a message in its place is a failure.
                 if ids.is_empty()
                     && !text.trim().is_empty()
@@ -248,7 +249,6 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
                 {
                     found.transient.push(format!("cli {}", kind.as_str()));
                 }
-                ids.truncate(MAX_PER_PROVIDER);
                 ids
             }
         };
@@ -361,6 +361,8 @@ pub trait DetectionSource {
     fn ready(&self) -> bool {
         true
     }
+    /// The settings were changed: the next look is about these.
+    fn follow(&self, _config: &Config) {}
 }
 
 /// A fixed detection (tests).
@@ -444,7 +446,9 @@ pub fn merge_probes(
 /// The cached detection: `snapshot()` never waits; `refresh()` looks again (once at a time) and `stale()` says a look is
 /// due. A new look replaces the cache only when it ends, so a slow program or server never holds anything up.
 pub struct ModelCatalog {
-    config: Config,
+    config: RefCell<Config>,
+    /// The servers or keys changed since the last look began.
+    changed: Cell<bool>,
     deps: Rc<dyn DetectDeps>,
     now: Box<dyn Fn() -> u64>,
     found: RefCell<Rc<Detection>>,
@@ -465,7 +469,8 @@ impl ModelCatalog {
         now: Box<dyn Fn() -> u64>,
     ) -> Rc<ModelCatalog> {
         Rc::new(ModelCatalog {
-            config,
+            config: RefCell::new(config),
+            changed: Cell::new(false),
             deps,
             now,
             found: RefCell::new(Rc::new(Detection::default())),
@@ -506,12 +511,22 @@ impl ModelCatalog {
             .as_ref()
             .is_some_and(|f| f() != self.seen_trigger.get());
         !self.running.get()
-            && (changed || (self.now)().saturating_sub(self.at.get()) > DETECT_TTL_MS)
+            && (changed
+                || self.changed.get()
+                || (self.now)().saturating_sub(self.at.get()) > DETECT_TTL_MS)
     }
 
-    /// Starts a look unless one is running; resolves when it ends (never fails).
+    /// Takes the settings as they are now; the look is due at once when the servers it asks, or their keys, are others.
+    pub fn follow(&self, config: &Config) {
+        let before = self.config.replace(config.clone());
+        if asked_of(&before) != asked_of(config) {
+            self.changed.set(true);
+        }
+    }
+
+    /// Starts a look unless one is running about the same settings; resolves when it ends (never fails).
     pub async fn refresh(&self) {
-        if self.running.get() {
+        while self.running.get() {
             while self.running.get() {
                 let waiting = self.done.notified();
                 if !self.running.get() {
@@ -519,13 +534,17 @@ impl ModelCatalog {
                 }
                 waiting.await;
             }
-            return;
+            if !self.changed.get() {
+                return;
+            }
         }
         self.running.set(true);
+        self.changed.set(false);
         if let Some(f) = self.trigger.borrow().as_ref() {
             self.seen_trigger.set(f());
         }
-        if let Ok(found) = detect(&self.config, self.deps.as_ref()).await {
+        let config = self.config.borrow().clone();
+        if let Ok(found) = detect(&config, self.deps.as_ref()).await {
             let before = self.found.borrow().clone();
             let merged = merge_probes(&before, found, &mut self.misses.borrow_mut(), (self.now)());
             *self.found.borrow_mut() = Rc::new(merged);
@@ -537,12 +556,31 @@ impl ModelCatalog {
     }
 }
 
+/// What of the settings a look depends on (which keys, by their bindings: a value held in memory changes nothing).
+fn asked_of(config: &Config) -> Config {
+    let mut asked = Config {
+        provider: config.provider.clone(),
+        local: config.local.clone(),
+        openai: config.openai.clone(),
+        profiles: config.profiles.clone(),
+        credentials: config.credentials.clone(),
+        ..Default::default()
+    };
+    for slot in crate::credentials::SLOTS {
+        set_secret(&mut asked, slot, None);
+    }
+    asked
+}
+
 impl DetectionSource for Rc<ModelCatalog> {
     fn snapshot(&self) -> Rc<Detection> {
         self.found.borrow().clone()
     }
     fn ready(&self) -> bool {
         self.looked.get()
+    }
+    fn follow(&self, config: &Config) {
+        ModelCatalog::follow(self, config);
     }
     /// A look in the background when one is due; returns at once.
     fn maybe_refresh(&self) {
@@ -571,7 +609,7 @@ impl DetectDeps for RealDeps {
             .options
             .cli_path
             .clone()
-            .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default());
+            .unwrap_or_else(crate::paths::process_path);
         Ok(which(command, &path).map(|p| p.to_string_lossy().into_owned()))
     }
 
@@ -635,6 +673,12 @@ impl DetectDeps for RealDeps {
             label: String::new(),
             profile: p.clone(),
         };
-        crate::catalog::profile_key(config, &profile, &self.options)
+        // (The credential store may take its time.)
+        let (config, options) = (config.clone(), self.options.clone());
+        tokio::task::spawn_blocking(move || {
+            crate::catalog::profile_key(&config, &profile, &options)
+        })
+        .await
+        .unwrap_or_else(|e| Err(ConfigError::Invalid(e.to_string())))
     }
 }

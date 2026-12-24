@@ -6,10 +6,15 @@ local outpost = require("scripts.production.outpost")
 local defense = require("scripts.combat.defense")
 local memory = require("scripts.crew.memory")
 local replace = require("scripts.auto.replace")
+local parts = require("scripts.production.parts")
 
 -- Farm goals count their harvest from what their tower mines, never from stock (farm.tower_mined); a tower the
 -- engineer builds for one is bound to it (farm.placed).
-jobs.on_placed = function(rec, entity) farm.placed(rec, entity) outpost.placed(rec, entity) goals.part_placed(rec, entity) replace.placed(rec, entity) end
+jobs.on_placed = function(rec, entity) farm.placed(rec, entity) outpost.placed(rec, entity) goals.part_placed(rec, entity) parts.placed(rec, entity) replace.placed(rec, entity) end
+parts.goals, parts.cancel_job, goals.parts_forget = goals, jobs.cancel, parts.forget
+parts.fluid_refuses, parts.fluid_taken, parts.fluid_restore = goals.part_refused, goals.part_taken, goals.parts_restored
+parts.fluid_adopt = goals.parts_adopt
+goals.parts_restore, goals.parts_removed = parts.restore, parts.removed
 jobs.place_guard = goals.place_guard
 -- What the engineers remember (memory.lua): a chest or vehicle destroyed, and a little upkeep now and then.
 script.on_event(defines.events.on_object_destroyed, memory.destroyed)

@@ -49,6 +49,14 @@ fn lines_of(path: &std::path::Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The log file as it is now, to tell whether it changed: its length and when it was written.
+pub type Stamp = (u64, std::time::SystemTime);
+
+pub fn stamp(options: &ConfigOptions) -> Option<Stamp> {
+    let m = std::fs::metadata(log_path(options)?).ok()?;
+    Some((m.len(), m.modified().ok()?))
+}
+
 /// The last `n` lines (the rotated file fills in when the current one is short).
 pub fn tail(options: &ConfigOptions, n: usize) -> Vec<String> {
     let Some(dir) = log_dir(options) else {
