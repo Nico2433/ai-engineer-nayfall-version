@@ -28,7 +28,7 @@ function M.wave(rec, center, sendable, sendable_unit)
   local evolution = game.forces.enemy.get_evolution_factor(e.surface)
   local by, seen_n = {}, 0
   local function mobile(name) local p = prototypes.entity[name] return p and enemies_of.is_roaming(p.type) and p or nil end
-  for _, en in ipairs(threat.enemies(e.surface, e.force, center, 100)) do
+  for _, en in ipairs(threat.enemies(e.surface, e.force, center, threat.AROUND)) do
     if mobile(en.name) then by[en.name] = (by[en.name] or 0) + en.weight; seen_n = seen_n + en.weight end
   end
   local recalled, kinds, ago = 0, nil, nil
@@ -95,7 +95,7 @@ function M.wall_life(wall_proto, wave)
   local resist = threat.resistances(wall_proto)
   local dps, melee, ranged = 0, 0, 0
   for _, en in ipairs(wave.entries) do
-    if en.range < 4 then
+    if en.range < threat.MELEE_RANGE then
       dps = dps + threat.unit_dps(prototypes.entity[en.name], resist) * en.weight
       melee = melee + en.weight
     else

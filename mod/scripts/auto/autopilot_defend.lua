@@ -144,7 +144,7 @@ local function defend(rec, w)
   local turret = arms.item_for(force, "ammo-turret", function(n) return e.get_item_count(n) end, e)
   if not turret then return nil end
   local proto = prototypes.item[turret].place_result
-  local ctx = arms.turret_ctx(force, proto, {enemies = function() return threat.enemies(e.surface, force, e.position, 60) end})
+  local ctx = arms.turret_ctx(force, proto, {enemies = function() return threat.enemies(e.surface, force, e.position, threat.AT_TURRET) end})
   if not ctx then return nil end
   ctx.e, ctx.holder, ctx.recipe = e, e, true
   local ammo = arms.supply(ctx)

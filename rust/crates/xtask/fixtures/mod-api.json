@@ -20,6 +20,7 @@
     "BLAST_MARGIN": "number",
     "DEFENDER_TYPES": "table",
     "KEEP": "number",
+    "ammo_inventory": "function",
     "ammo_list": "function",
     "available": "function",
     "blast_hit": "function",
@@ -2696,7 +2697,12 @@
     "tick": "function"
   },
   "threat": {
+    "ARMING": "number",
+    "AROUND": "number",
+    "AT_TURRET": "number",
+    "AT_VEHICLE": "number",
     "KILL_MARGIN": "number",
+    "MELEE_RANGE": "number",
     "MIN_AREA": "number",
     "SPREAD_RADIUS": "number",
     "after": "function",
@@ -2706,6 +2712,7 @@
     "bite": "function",
     "blast": "function",
     "capsule": "function",
+    "category": "function",
     "cloud": "function",
     "collides": "function",
     "death": "function",

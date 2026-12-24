@@ -35,7 +35,7 @@ local repairs = defense_vehicle.repairs
 local function turret_ctx(holder, t, need, fill)
   local ctx = arms.turret_ctx(t.force, t.prototype, {surface = t.surface, at = t.position, self = t})
   if not ctx then return nil end
-  local inv = t.get_inventory(defines.inventory.turret_ammo)
+  local inv = arms.ammo_inventory(t)
   local slot = inv and inv[1]
   local loaded = slot and slot.valid_for_read
   ctx.holder, ctx.least, ctx.keep_held, ctx.fill = holder, need, true, fill
@@ -49,7 +49,7 @@ local function reload_ammo(holder, t, need, fill)
 end
 -- Whether the turret holds a kind other than `name`: it then has to come out for `name` to go in (its slot takes one).
 local function holds_other(t, name)
-  local inv = t.get_inventory(defines.inventory.turret_ammo)
+  local inv = arms.ammo_inventory(t)
   return inv and inv[1] and inv[1].valid_for_read and inv[1].name ~= name or false
 end
 -- In a fight the turrets round the engineer are loaded by none of its jobs (evade and clear load their own): the ones within reach that are
@@ -65,7 +65,7 @@ local function fight_topup(e, low)
       local name, have = reload_ammo(e, l.t, 1, l.fill)
       if name and have and have > 0 then
         local swap = holds_other(l.t, name)
-        if swap then util.move_stack(l.t.get_inventory(defines.inventory.turret_ammo)[1], e.get_main_inventory()) end
+        if swap then util.move_stack(arms.ammo_inventory(l.t)[1], e.get_main_inventory()) end
         if util.move_from(e, l.t, name, nil, math.min(l.fill - (swap and 0 or l.n), have)) > 0 then given = given + 1 end
       end
     end
@@ -84,7 +84,7 @@ local function upkeep(rec, e)
     -- full): the turret then counts as empty, and is loaded with the ammo that fits.
     local unsafe = arms.turret_unsafe_ammo(t)
     if unsafe then
-      local inv = t.get_inventory(defines.inventory.turret_ammo)
+      local inv = arms.ammo_inventory(t)
       local stack = inv[unsafe.slot]
       if stack.valid_for_read then util.move_stack(stack, e.get_main_inventory()) end
     end

@@ -142,5 +142,15 @@ pub(super) async fn bites(server: &Server) -> R<()> {
     )
     .await?;
     check_eq!("defense/bites", guns.trim(), "36.0 15.0", "gun values");
+    // An attack a quarter of an hour old is still the one fortify faces (it counts its wave for half an hour).
+    server
+        .mod_lua(
+            "local r=storage.engineers[0] for _,x in pairs(game.surfaces[1].find_entities_filtered{force='enemy'}) do x.destroy() end \
+             r.entity.teleport({-20,-20}) r.entity.insert{name='gun-turret',count=4} r.entity.insert{name='firearm-magazine',count=40} \
+             r.defense=r.defense or {} r.defense.worst=nil r.defense.last={attackers=3,tick=game.tick-15*3600,position={x=60,y=-20}} rcon.print(1)",
+        )
+        .await?;
+    let ring = tool(&feed, "fortify", json!({"x": -20, "y": -20, "radius": 8, "walls": false})).await?;
+    check_eq!("defense/bites", ring["layout"]["facing_threat"], json!(true), "it faces the attack: {ring}");
     Ok(())
 }

@@ -28,10 +28,7 @@ local ARTILLERY_TYPES = {["artillery-turret"] = true, ["artillery-wagon"] = true
 -- Prototype knowledge and ammo choices are combat/arms.lua's (the one owner); these are its names for the defense parts.
 local ammo_names, items_of_type, categories_of = arms.ammo_list, arms.items_of_type, arms.categories
 local proto_categories, turret_categories, ammo_rank, gun_rank = arms.proto_categories, arms.turret_categories, arms.rank, arms.gun_rank
-local function ammo_inventory(entity)
-  return entity.get_inventory(defines.inventory.turret_ammo) or entity.get_inventory(defines.inventory.artillery_turret_ammo)
-    or entity.get_inventory(defines.inventory.artillery_wagon_ammo)
-end
+local ammo_inventory = arms.ammo_inventory
 local function ammo_count(entity)
   local inv = ammo_inventory(entity)
   return inv and inv.get_item_count() or 0

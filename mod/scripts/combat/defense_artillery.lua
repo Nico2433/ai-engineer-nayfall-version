@@ -101,7 +101,7 @@ local function top_up(rec, guns, item, to)
   local main = e.get_main_inventory()
   for _, g in ipairs(guns) do
     if e.can_reach_entity(g) then
-      local ammo = g.get_inventory(defines.inventory.turret_ammo)
+      local ammo = arms.ammo_inventory(g)
       -- (Each quality's own stacks: taken and put back by name alone, it isn't kept.)
       for _, c in ipairs(main.get_contents()) do
         local room = c.name == item and to - ammo_count(g) or 0
@@ -137,7 +137,7 @@ local function load_artillery(rec, guns, needed, fire)
   local to = math.max(SHELLS_EACH, math.ceil(needed / #guns))
   local want, fill, need = {}, {}, 0
   for _, g in ipairs(guns) do
-    local room = math.min(to - ammo_count(g), g.get_inventory(defines.inventory.turret_ammo).get_insertable_count(item))
+    local room = math.min(to - ammo_count(g), arms.ammo_inventory(g).get_insertable_count(item))
     if room > 0 then want[#want + 1], fill[#fill + 1], need = g, room, need + room end
   end
   local steps = {}
@@ -270,7 +270,7 @@ M.loaded_turrets_near = loaded_turrets_near
 -- they would need.
 local function turrets_to_hold_with(rec, total, at, target)
   local e = rec.entity
-  local expect = {enemies = threat.enemies(e.surface, e.force, target, 100)}
+  local expect = {enemies = threat.enemies(e.surface, e.force, target, threat.AROUND)}
   local item = arms.item_for(e.force, "ammo-turret", total, e, at, expect)
   if not item then return 0, "no turret is held or can be made" end
   local n = total(item) + handcraft.count(e, item)

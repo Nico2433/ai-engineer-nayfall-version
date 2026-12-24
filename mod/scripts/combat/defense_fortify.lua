@@ -77,7 +77,7 @@ local item_for = arms.item_for
 local function bearing_to(rec, center)
   local e = rec.entity
   local enemy = nearest_enemy(e, center, 300)
-  local at = enemy and enemy.position or (rec.defense and rec.defense.last and game.tick - rec.defense.last.tick < 10 * 3600
+  local at = enemy and enemy.position or (rec.defense and rec.defense.last and game.tick - rec.defense.last.tick < defense_expect.RECALL_TICKS
     and rec.defense.last.position) or nil
   if not at then return nil, nil end
   return math.atan2(at.y - center.y, at.x - center.x), enemy and enemy.name or "the last attack"
@@ -318,11 +318,11 @@ function M.fortify(rec, args)
     end
   end
 
-  local enemies = threat.enemies(e.surface, e.force, center, 100)
+  local enemies = threat.enemies(e.surface, e.force, center, threat.AROUND)
   local theta, threat_text = bearing_to(rec, center)
   -- (The attack that sent it here: that many enemies are to be shot, however few are in sight now.)
   local last = rec.defense and rec.defense.last
-  local wave = last and game.tick - last.tick < 10 * 3600 and last.attackers or nil
+  local wave = last and game.tick - last.tick < defense_expect.RECALL_TICKS and last.attackers or nil
   -- What it answers: the largest of what is in sight, the worst attack remembered, the nests just shelled or round it (defense_expect).
   -- The ammo is sized by that count, and the turrets are judged against the kinds in it as well as the worms and nests in sight.
   local expected = defense_expect.wave(rec, center, args.sendable, args.sendable_unit)

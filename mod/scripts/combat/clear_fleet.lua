@@ -369,7 +369,7 @@ function M.start(rec, args, job)
     else
       ready[#ready + 1] = v
       -- (Within reach it is loaded from the pack and its trunk, as by hand; farther off it takes what is in its slots.)
-      if e.can_reach_entity(v) then defense.load_vehicle(rec, v, threat.enemies(e.surface, e.force, job.groups[1][1].position, 40)) end
+      if e.can_reach_entity(v) then defense.load_vehicle(rec, v, threat.enemies(e.surface, e.force, job.groups[1][1].position, threat.AT_VEHICLE)) end
     end
   end
   local names = {}

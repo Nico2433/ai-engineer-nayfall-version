@@ -15,6 +15,13 @@ local DEPTH = 30
 -- Effects that spread over an area without saying how far (flames, gas clouds, fire, stickers): treated as this wide.
 M.SPREAD_RADIUS = 3
 M.MIN_AREA = 1.5 -- a damaging area narrower than this hits what it is aimed at
+-- How far enemies are read for what is being asked (`enemies`, the radius):
+M.AT_VEHICLE = 40     -- the group a vehicle is loaded for
+M.AT_TURRET = 60      -- what comes at one turret, or at the engineer for what it throws
+M.AROUND = 100        -- what a place being defended has round it: the wave, the turrets to build there
+M.ARMING = 150        -- the place the engineer's own gear is chosen for
+-- An enemy whose attack reaches less than this bites (it has to touch); from this on it shoots: a wall doesn't stop it.
+M.MELEE_RANGE = 4
 
 local walk
 
@@ -422,12 +429,23 @@ local function reach_of(category)
   return reach_cache[category]
 end
 
+-- An ammo item's category name (nil: no such ammo). The one reader of it.
+local categories = {} -- (prototype-only: a name's category, or false)
+function M.category(ammo_name)
+  local known = categories[ammo_name]
+  if known == nil then
+    local ok, c = pcall(function() return prototypes.item[ammo_name].ammo_category.name end)
+    known = ok and c or false
+    categories[ammo_name] = known
+  end
+  return known or nil
+end
+
 -- Ammo whose own blast is wider than half the reach of the weapons that fire it (the blast of a nuclear bomb dwarfs any safe
 -- distance): never a loadout. Read from the blast radius and the weapons' ranges, never from a name.
 function M.too_big(ammo_name)
-  local item = prototypes.item[ammo_name]
-  local ok, cat = pcall(function() return item.ammo_category and item.ammo_category.name end)
-  local reach = ok and cat and reach_of(cat)
+  local cat = M.category(ammo_name)
+  local reach = cat and reach_of(cat)
   local own = M.ammo(ammo_name).own or 0
   return own > 0 and reach ~= nil and reach > 0 and own * 2 > reach
 end
@@ -513,8 +531,6 @@ end
 -- modifier and the force's research on the ammo's category, plus the turret research when `turret_name` is a turret) and the shots a
 -- second (cooldown and the gun-speed research), the reach. The one place the research bonuses are read: everything that estimates
 -- a shot (kit roles, target priority, the nest estimate, turret ammo) uses it.
--- (Prototype-only, rebuilt on load: an ammo item's category name, or false.)
-local ammo_category_of = {}
 -- (The force's research bonuses are read on every call: a script or a research can change them within a tick, and a memo would
 -- answer the old value for the rest of that tick.)
 local function bonuses(force, category, turret_name)
@@ -522,16 +538,7 @@ local function bonuses(force, category, turret_name)
     turret = turret_name and force.get_turret_attack_modifier(turret_name) or nil}
 end
 function M.shot_stats(force, ap, ammo_name, turret_name)
-  local category
-  if ammo_name then
-    local known = ammo_category_of[ammo_name]
-    if known == nil then
-      local ok, c = pcall(function() return prototypes.item[ammo_name].ammo_category.name end)
-      known = ok and c or false
-      ammo_category_of[ammo_name] = known
-    end
-    category = known or nil
-  end
+  local category = ammo_name and M.category(ammo_name)
   -- (An electric turret - laser, tesla - has no ammo item: its category is the one its attack names.)
   if not category and ap then
     local ok, c = pcall(function()

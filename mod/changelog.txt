@@ -7,6 +7,7 @@ Version: 0.2.81
     - Fix: from a vehicle it fires as far as its shells carry.
     - Fix: turrets fortified after the biters have left get enough ammo for the wave.
     - Fix: laser and flame turrets now count as cover; an empty turret no longer does.
+    - Fix: fortify still faces the side of an attack up to half an hour old.
     - Fix: outposts count what a bulk inserter really moves (it was taken for a plain one), and a full-size outpost takes no more drills than its belt carries.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
