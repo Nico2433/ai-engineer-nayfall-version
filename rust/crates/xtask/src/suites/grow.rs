@@ -525,7 +525,8 @@ async fn in_the_way(server: &Server) -> R<()> {
     Ok(())
 }
 
-/// A save from before the works were kept, looked at for the first time: only gaps with remains are put back.
+/// A save from before the works were kept, looked at for the first time: only gaps with remains are put back, or with a building of
+/// the engineer's own on them (building there cleared what lay).
 async fn old_save(server: &Server) -> R<()> {
     const C: &str = "grow/old-save";
     const OLD: &str = "mod('parts').forget(st.works) st.works, st.plant, st.lab_spot, st.done_told = nil, nil, nil, true ";
@@ -537,14 +538,17 @@ async fn old_save(server: &Server) -> R<()> {
         m(server, &format!("{MODS}local w = st.works if w.parts_news then w.parts_news.tick = 0 end rcon.print(tostring(mod('parts').works_news(w)) .. '|' .. tostring(mod('parts').works_news(w)))")).await
     };
     m(server, &format!("{MODS}{OLD}{}", concat!(
-        "storage.t = {took = {}, bitten = {}, never = {}} for _, x in ipairs(s.find_entities_filtered{type = 'corpse'}) do x.destroy() end ",
+        "storage.t = {took = {}, bitten = {}, never = {}, covered = {}} for _, x in ipairs(s.find_entities_filtered{type = 'corpse'}) do x.destroy() end ",
         "local want = {['stone-furnace'] = 2, inserter = 2, ['small-electric-pole'] = 1, ['electric-mining-drill'] = 1, ['transport-belt'] = 5} local bite = 5 local skip = 20 ",
         "for _, pl in ipairs(st.ore_plan.places) do local x = mod('util').standing(s, 'player', pl[1], pl[2].position) local name = pl[1] ",
         "if x and name == 'transport-belt' and skip > 0 then skip = skip - 1 ",
         "elseif x and (want[name] or 0) > 0 then want[name] = want[name] - 1 table.insert(storage.t.took, {name = name, x = x.position.x, y = x.position.y}) x.destroy() ",
-        "elseif x and name == 'transport-belt' and bite > 0 then bite = bite - 1 table.insert(storage.t.bitten, {name = name, x = x.position.x, y = x.position.y}) x.die('enemy') end end ",
+        "elseif x and name == 'transport-belt' and bite > 0 then bite = bite - 1 table.insert(storage.t.bitten, {name = name, x = x.position.x, y = x.position.y}) x.die('enemy') ",
+        "elseif x and name == 'transport-belt' and not storage.t.covered[1] and storage.t.bitten[1] and mod('util').distance(x.position, storage.t.bitten[#storage.t.bitten]) > 4 then local p = {x = math.floor(x.position.x), y = math.floor(x.position.y) + 1} ",
+        "for _, b in ipairs(s.find_entities_filtered{type = 'transport-belt', area = {{p.x - 0.9, p.y - 0.9}, {p.x + 0.9, p.y + 0.9}}}) do table.insert(storage.t.covered, {name = b.name, x = b.position.x, y = b.position.y}) b.destroy() end ",
+        "local t = s.create_entity{name = 'gun-turret', position = p, force = 'player'} rec.built[t.unit_number] = t end end ",
         "local places = {} for x = -20, 19 do places[#places+1] = {'transport-belt', {position = {x = x + 0.5, y = 110.5}, direction = 1}} table.insert(storage.t.never, {name = 'transport-belt', x = x + 0.5, y = 110.5}) end ",
-        "st.coal_line = {places = places, surface = s.name} for _, i in ipairs({'transport-belt', 'stone-furnace', 'inserter', 'small-electric-pole', 'electric-mining-drill'}) do rec.entity.insert{name = i, count = 50} end rcon.print(1)"))).await?;
+        "st.coal_line = {places = places, surface = s.name} for _, i in ipairs({'transport-belt', 'stone-furnace', 'inserter', 'small-electric-pole', 'electric-mining-drill', 'gun-turret'}) do rec.entity.insert{name = i, count = 50} end rcon.print(1)"))).await?;
     work(server, REBUILD).await?;
     check_eq!(
         C,
@@ -556,6 +560,14 @@ async fn old_save(server: &Server) -> R<()> {
         ),
         "5 0 0",
         "the bitten belts are back; what a player took and the coal belt that never stood aren't"
+    );
+    let covered = m(server, &format!("{MODS}rcon.print(#storage.t.covered)")).await?;
+    check!(C, covered.trim() != "0", "a turret stands over a gap");
+    check_eq!(
+        C,
+        up("covered").await?.trim(),
+        covered.trim(),
+        "the belt under the engineer's own turret is back"
     );
     let said = news().await?;
     println!("said: {}", said.trim());

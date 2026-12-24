@@ -78,11 +78,14 @@ end
 -- The one of `spots` nearest `to` (where biters coming for the cloud would hit first), and how far.
 local function nearest_spot(spots, to)
   local best, best_d
+  -- (Squared, in place: every building of a base against every threat, and a call for each was a long tick.)
+  local x, y = to.x, to.y
   for _, spot in ipairs(spots) do
-    local d = util.distance(spot, to)
+    local dx, dy = spot.x - x, spot.y - y
+    local d = dx * dx + dy * dy
     if not best_d or d < best_d or (d == best_d and spot.unit < best.unit) then best, best_d = spot, d end
   end
-  return best, best_d
+  return best, best_d and math.sqrt(best_d)
 end
 
 -- Whether a chunk is on the revealed map. A headless server keeps no map chart (nothing is ever charted
