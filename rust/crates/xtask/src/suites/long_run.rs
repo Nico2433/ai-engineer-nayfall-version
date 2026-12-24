@@ -11,7 +11,7 @@ use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const SLOW: f64 = 16.0;
+const SLOW: f64 = 10.0;
 const HALF: u64 = 108_000;
 
 pub async fn run() -> R<()> {
@@ -72,7 +72,7 @@ impl Times {
         h.ticks += 1;
         h.sum += time;
         h.worst = h.worst.max(time);
-        for (i, limit) in [4.0, 8.0, 16.0, 50.0, 200.0].iter().enumerate() {
+        for (i, limit) in [4.0, 10.0, 16.0, 50.0, 200.0].iter().enumerate() {
             h.over[i] += u64::from(time > *limit);
         }
         if time > SLOW {
@@ -234,7 +234,7 @@ async fn body(server: &Server) -> R<()> {
             for (h, x) in &times.halves {
                 writeln!(
                     hist,
-                    "half {h}: {} ticks, mean {:.2} ms, worst {:.1}; over 4/8/16/50/200 ms: {:?}",
+                    "half {h}: {} ticks, mean {:.2} ms, worst {:.1}; over 4/10/16/50/200 ms: {:?}",
                     x.ticks,
                     x.sum / x.ticks.max(1) as f64,
                     x.worst,

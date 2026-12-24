@@ -584,6 +584,8 @@ local function coal_belt(rec, w)
     plan_changed(rec)
     return nil, "coal belt: planned again (" .. all .. ")", stuck
   end
+  local got, got_why, busy = ap_place.gather(rec, w, steps, COAL_BELT.label)
+  if busy then return got, got_why end
   return {kind = "steps", describe = "building a " .. COAL_BELT.label, goal = COAL_BELT, args = {steps = steps}, partial = not all}
 end
 

@@ -141,8 +141,8 @@ tools.goal = function(rec, args)
   elseif action == "cancel" then
     -- (`owner_cancelled`: keep-busy never adds a goal for this item here again; a new goal asked for ends that.)
     goal.owner_cancelled = true
+    if goal.hung then block_build.cancel(goal) end -- (first: it reads which parts a player took, which cancel forgets)
     goals.cancel(rec.id, goal)
-    if goal.hung then block_build.cancel(goal) end
     supply_goals.release(rec)
   elseif action ~= "status" then
     util.fail("Goal " .. goal.id .. " is " .. goal.status:lower() .. ", so it can't " .. action)

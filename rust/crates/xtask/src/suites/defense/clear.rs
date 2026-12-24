@@ -562,8 +562,8 @@ pub(super) async fn clear(server: &Server) -> R<()> {
         .collect();
     check!(
         "defense/clear",
-        still.len() == 3 && still[0] < 60.0,
-        "the spidertron keeps moving while it fights (longest still, ticks fighting, lowest health: {rode})"
+        still.len() == 3 && still[1] >= 10.0 && still[0] * 10.0 < still[1],
+        "the spidertron keeps moving while it fights: never still for a tenth of the fight (longest still, ticks fighting, lowest health: {rode})"
     );
     check!(
         "defense/clear",
