@@ -335,3 +335,32 @@ pub fn detach(config: &mut Config) {
         }
     }
 }
+
+#[cfg(test)]
+mod block_tests {
+    use super::*;
+
+    #[test]
+    fn a_profile_made_the_running_block_and_read_back_loses_no_setting() {
+        for backend in [Backend::Local, Backend::Openai] {
+            let profile = StoredProfile {
+                name: String::new(),
+                backend,
+                local_api: LocalApi::ChatCompletions,
+                url: "http://h:1/v1".into(),
+                model: "m".into(),
+                context: 12345,
+                think: false,
+                cheats: Some(true),
+                effort: (backend == Backend::Openai).then(|| "low".into()),
+                credential: None,
+            };
+            let mut config = Config::default();
+            match backend {
+                Backend::Local => config.local = Some(profile.block(None)),
+                Backend::Openai => config.openai = Some(profile.block(None)),
+            }
+            assert_eq!(legacy_block(&config, backend), Some(profile));
+        }
+    }
+}

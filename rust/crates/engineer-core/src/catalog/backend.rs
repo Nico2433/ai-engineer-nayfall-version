@@ -18,17 +18,7 @@ pub(super) fn binding_of(config: &Config, p: &StoredProfile) -> Option<Binding> 
 
 /// The settings with `p` as its backend's block and binding: what the credentials module resolves a key from.
 pub(super) fn as_active(config: &Config, p: &StoredProfile, api_key: Option<&str>) -> Config {
-    let block = LocalModel {
-        local_api: p.local_api,
-        url: Some(trim_url(&p.url)),
-        model: Some(p.model.clone()),
-        context: Some(p.context),
-        think: Some(p.think),
-        cheats: p.cheats,
-        effort: p.effort.clone(),
-        api_key: api_key.map(Secret::from),
-        ..Default::default()
-    };
+    let block = p.block(api_key);
     let mut next = config.clone();
     let mut credentials = next.credentials.take().unwrap_or_default();
     match binding_of(config, p) {
@@ -287,17 +277,7 @@ pub fn create_backend_in(
             Ok(shared(settings, api))
         }
         Profile::Stored { profile, .. } => {
-            let block = LocalModel {
-                local_api: profile.local_api,
-                url: Some(trim_url(&profile.url)),
-                model: Some(profile.model.clone()),
-                context: Some(profile.context),
-                think: Some(profile.think),
-                cheats: profile.cheats,
-                effort: profile.effort.clone(),
-                api_key: key.map(Secret::from),
-                ..Default::default()
-            };
+            let block = profile.block(key);
             let url = block.url.clone().unwrap();
             let (api, local, openai): (
                 Rc<dyn MessagesApi>,

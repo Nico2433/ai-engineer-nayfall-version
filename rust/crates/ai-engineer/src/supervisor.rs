@@ -26,6 +26,18 @@ use std::rc::Rc;
 
 pub use engineer_core::paths::engineer_key;
 
+/// Whether a model chosen in game under `pairing` and `save` still holds. (The terminal's choices have neither, and a
+/// game that doesn't say which save it runs disproves nothing.)
+pub(crate) fn choice_holds(
+    pairing: Option<i64>,
+    save: Option<&str>,
+    now_pairing: Option<i64>,
+    now_save: Option<&str>,
+) -> bool {
+    pairing.is_none_or(|p| now_pairing == Some(p))
+        && save.is_none_or(|s| now_save.is_none_or(|n| n == s))
+}
+
 mod host;
 mod legacy;
 mod models;

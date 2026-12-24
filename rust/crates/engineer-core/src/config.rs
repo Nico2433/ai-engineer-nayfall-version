@@ -166,6 +166,23 @@ pub fn openai_defaults() -> LocalModel {
     }
 }
 
+impl StoredProfile {
+    /// The settings block that runs this profile (its address without a trailing slash), with `key` when it takes one.
+    pub fn block(&self, key: Option<&str>) -> LocalModel {
+        LocalModel {
+            local_api: self.local_api,
+            url: Some(trim_url(&self.url)),
+            model: Some(self.model.clone()),
+            context: Some(self.context),
+            think: Some(self.think),
+            cheats: self.cheats,
+            effort: self.effort.clone(),
+            api_key: key.map(Secret::from),
+            ..Default::default()
+        }
+    }
+}
+
 impl LocalModel {
     /// `{...defaults, ...self}`: the file's own fields win.
     pub fn with_defaults(mut self, d: LocalModel) -> LocalModel {

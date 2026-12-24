@@ -456,36 +456,16 @@ impl Supervisor {
             self.taken_request.set(None);
             self.published.borrow_mut().clear();
             *self.offered.borrow_mut() = None;
-            // (An in-game model request belongs to the pairing it was made under.)
-            let other_save = self
-                .pending_session
-                .borrow()
-                .as_ref()
-                .is_some_and(|s| roster.session.as_ref().is_some_and(|r| r != s));
-            if let Some(p) = self.pending_pairing.get()
-                && (p != roster.pairing || other_save)
-            {
-                if let Some(n) = self.pending_model.borrow_mut().take() {
-                    self.say(&format!(
-                        "model: dropped {n}, chosen in game before the app was paired again"
-                    ));
-                }
-                self.pending_pairing.set(None);
-                *self.pending_session.borrow_mut() = None;
-            }
         }
         // An in-game model choice that was carried over (or made earlier) is bound to the pairing and save it was made under.
         {
-            let wrong_pairing = self
-                .pending_pairing
-                .get()
-                .is_some_and(|p| p != roster.pairing);
-            let wrong_save = self
-                .pending_session
-                .borrow()
-                .as_ref()
-                .is_some_and(|s| roster.session.as_ref().is_some_and(|r| r != s));
-            if wrong_pairing || wrong_save {
+            let holds = choice_holds(
+                self.pending_pairing.get(),
+                self.pending_session.borrow().as_deref(),
+                Some(roster.pairing),
+                roster.session.as_deref(),
+            );
+            if !holds {
                 if let Some(n) = self.pending_model.borrow_mut().take() {
                     self.say(&format!("model: dropped {n}, chosen in game before the app was paired again or another save was loaded"));
                 }
