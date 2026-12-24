@@ -595,7 +595,7 @@ pub(super) async fn check_liquids(name: &str, w: &World<'_>) -> R<String> {
         w.surface
     );
     let fluid_at = async |p: &Value| -> R<String> {
-        Ok(w.lua(&format!(r##"{ai}local f = s.get_tile({}, {}).prototype.fluid rcon.print(f and f.name or "none")"##, p["x"], p["y"])).await?)
+        w.lua(&format!(r##"{ai}local f = s.get_tile({}, {}).prototype.fluid rcon.print(f and f.name or "none")"##, p["x"], p["y"])).await
     };
     let mut out: Vec<String> = vec![];
     // How long find water takes in the game (one tick's work), timed in Lua around the tool's handler.

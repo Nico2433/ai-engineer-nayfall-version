@@ -418,8 +418,7 @@ pub(super) async fn combined(cx: &Cx<'_>) -> R<String> {
         }
         state = out
             .split('\n')
-            .filter(|line| said.is_match(line))
-            .last()
+            .rfind(|line| said.is_match(line))
             .unwrap_or("")
             .to_string();
     }

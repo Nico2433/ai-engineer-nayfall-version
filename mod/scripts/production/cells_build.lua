@@ -15,6 +15,7 @@ local reach = require("scripts.knowledge.reach")
 local site = require("scripts.production.site")
 local fluid_line = require("scripts.production.fluid_line")
 local piped = require("scripts.production.piped_column")
+local kits = require("scripts.production.goal_kit")
 
 local P = {}
 
@@ -275,7 +276,7 @@ function P.init(M, shared)
     local F = b.fluid
     if not F.inputs then return nil end
     for _, inp in ipairs(F.inputs) do
-      local chest = inp.item and fluid_line.part_at(e, prototypes.item[b.kit.chest].place_result.name, inp.chest, F)
+      local chest = inp.item and fluid_line.part_at(e, prototypes.item[kits.of(b).chest].place_result.name, inp.chest, F)
       if chest then
         local amount = inp.amount or 1
         local inv = chest.get_inventory(defines.inventory.chest)
@@ -386,7 +387,7 @@ function P.init(M, shared)
           refuel(fluid_line.part_at(e, prototypes.item[inp.inserter.item].place_result.name, inp.inserter.position, F))
         end
         -- (The inserter out of fuel: what the machine made goes into the chest by hand, if the chest takes it.)
-        local chest = fluid_line.part_at(e, prototypes.item[b.kit.chest].place_result.name, F.chest, F)
+        local chest = fluid_line.part_at(e, prototypes.item[kits.of(b).chest].place_result.name, F.chest, F)
         local out = m and m.get_output_inventory()
         local made_n = prototypes.item[goal.item] and out and out.get_item_count(goal.item) or 0 -- (a fluid goal's product isn't an item)
         if out_of_fuel and chest and made_n >= FLUID_COLLECT and prototypes.item[goal.item] and chest.get_inventory(defines.inventory.chest).can_insert({name = goal.item, count = made_n}) then
@@ -621,12 +622,12 @@ function P.init(M, shared)
         for _, r in ipairs(goal.products) do product[r] = true end
       end
       local burner_kit = goal.kit ~= nil and not goal.kit.pole
-      local order = arrange(recipes, machines, can_long_kit(e.force, goal.kit), not bus.geometry(s.ore_plan) and belt_makeable(e.force, e.surface, goal.site or s.home or e.position, burner_kit), product,
+      local order = arrange(recipes, machines, can_long_kit(e.force, kits.of(goal)), not bus.geometry(s.ore_plan) and belt_makeable(e.force, e.surface, goal.site or s.home or e.position, burner_kit), product,
         belt_makeable(e.force, e.surface, goal.site or s.home or e.position, burner_kit))
       order = piped.order(order, recipes, machines)
       local rs, ms = {}, {}
       for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
-      local c, why, searching, code = find_column(rec, s, rs, product, ms, h, goal.kit, goal)
+      local c, why, searching, code = find_column(rec, s, rs, product, ms, h, kits.of(goal), goal)
       if not c then
         if not searching and why:find("there's no clear", 1, true) and shrink_column(goal) then
           goals.touch(goal, rec.id)
@@ -640,7 +641,7 @@ function P.init(M, shared)
         goal.trace[#goal.trace + 1] = goal.capped
         h.tell(rec, "The " .. goal.item .. " goal: " .. goal.capped .. ".")
       end
-      c.kit = goal.kit
+      c.kit = kits.of(goal)
       goal.block = c goals.touch(goal, rec.id)
       if c.piped then
         local joint = c.piped.run[#c.piped.run]

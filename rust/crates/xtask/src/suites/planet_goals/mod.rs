@@ -596,12 +596,12 @@ async fn run_case(
     }
     // (Still at SPEED: the checks may wait on the goal's maintenance.)
     let mut after_failed = None;
-    if let Some(check) = &run.after {
-        if (run.expect)(&got!()).is_none() {
-            match after::check(check, &world, &g, &full, &texts, state).await {
-                Ok(seen) => println!("  after: {seen}"),
-                Err(e) => after_failed = Some(e),
-            }
+    if let Some(check) = &run.after
+        && (run.expect)(&got!()).is_none()
+    {
+        match after::check(check, &world, &g, &full, &texts, state).await {
+            Ok(seen) => println!("  after: {seen}"),
+            Err(e) => after_failed = Some(e),
         }
     }
     world.lua("game.speed=1").await?;

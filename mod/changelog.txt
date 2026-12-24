@@ -11,6 +11,7 @@ Version: 0.2.81
   Changes:
     - Fix: resuming a goal with a part you had taken out of a finished column or belt line now rebuilds it at once, not up to ten minutes later.
     - Fix: upgrading a chest, inserter or machine of a fluid line yourself no longer stops the line as if you had taken the part away.
+    - A copy of the app that runs from a folder no longer updates itself: download the single file (AppImage or .exe) from the releases page. The AppImage and the Windows file update as before.
     - Fix: on planets without wood, or with mods that take the wooden chest or small pole away, goals pick an inserter, chest and pole that can be had there, and say which part to bring when none can.
     - Fix: the engineer no longer waits for good for plates to smelt when nothing is making them any more.
     - Fix: a machine that waits for parts from one that has stopped making them gets them from the engineer after a few minutes.

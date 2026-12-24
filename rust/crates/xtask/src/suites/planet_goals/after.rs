@@ -66,13 +66,13 @@ async fn lignumis_line(
     let surface = json!(world.surface).to_string();
     let result = lignumis_checks(world, &surface, created, last, log).await;
     if result.is_err() {
-        if let Ok(seen) = world.game.tool("observe", json!({"radius": 16})).await {
-            if seen.ok {
-                eprintln!(
-                    "  observe: {}",
-                    cut(&wire::stringify(&seen.result["engineer"]), 2000)
-                );
-            }
+        if let Ok(seen) = world.game.tool("observe", json!({"radius": 16})).await
+            && seen.ok
+        {
+            eprintln!(
+                "  observe: {}",
+                cut(&wire::stringify(&seen.result["engineer"]), 2000)
+            );
         }
         let machines = world
             .lua(&tpl(

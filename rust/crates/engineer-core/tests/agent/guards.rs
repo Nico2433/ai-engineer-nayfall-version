@@ -646,9 +646,7 @@ async fn each_goal_just_added_is_refused_its_own_first_cancel() {
     assert_eq!(t.hooks.tool_names(), vec!["goal", "goal"]);
 }
 
-pub(super) fn counted_tool(
-    runs: &Rc<std::cell::Cell<usize>>,
-) -> Box<dyn Fn(&str, &Value) -> ToolOutcome> {
+pub(super) fn counted_tool(runs: &Rc<std::cell::Cell<usize>>) -> ToolFn {
     let runs = runs.clone();
     Box::new(move |_, _| {
         runs.set(runs.get() + 1);

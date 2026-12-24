@@ -522,7 +522,7 @@ impl Cx<'_> {
         println!(
             "  memory: {all_drop} of {all} calls ended with less memory than they began with (a collector step); of the {gc_slow} calls over 2.5 ms, {slow_drop} did"
         );
-        by_stage.sort_by(|a, b| b.1.cmp(&a.1));
+        by_stage.sort_by_key(|x| std::cmp::Reverse(x.1));
         println!(
             "  calls by stage:slot: {}",
             by_stage
@@ -541,7 +541,7 @@ impl Cx<'_> {
                 let tag = stage.split(' ').next().unwrap_or("");
                 add(&mut kinds, &slot.replace(tag, ":*"), 0.0);
             }
-            kinds.sort_by(|a, b| b.1.cmp(&a.1));
+            kinds.sort_by_key(|x| std::cmp::Reverse(x.1));
             println!(
                 "  calls over 2.5 ms: {} (stage:slot:spot/machine/connection, a = route started); by stage:slot {}; worst first: {}",
                 slow.len(),

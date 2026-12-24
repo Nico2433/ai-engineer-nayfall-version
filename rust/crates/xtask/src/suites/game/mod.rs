@@ -117,10 +117,10 @@ pub fn other_factorio_running() -> bool {
     }
     let mut n = 0;
     for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
-        if let Ok(comm) = std::fs::read_to_string(e.path().join("comm")) {
-            if comm.trim() == "factorio" {
-                n += 1;
-            }
+        if let Ok(comm) = std::fs::read_to_string(e.path().join("comm"))
+            && comm.trim() == "factorio"
+        {
+            n += 1;
         }
     }
     n > 1

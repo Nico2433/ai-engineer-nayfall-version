@@ -9,6 +9,7 @@ local ledger = require("scripts.production.goals_ledger")
 local goal_kinds = require("scripts.production.goal_kinds")
 
 local parts = require("scripts.production.parts")
+local kits = require("scripts.production.goal_kit")
 
 local P = {}
 
@@ -387,7 +388,7 @@ function P.init(M)
       local b = goal.block
       if b and b.fluid and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name then
         for _, F in ipairs(fluid_line.fluids(b)) do
-          if fluid_line.bound(F, b.kit, entity) then parts.bind(rec.id, goal, entity) end
+          if fluid_line.bound(F, kits.of(b), entity) then parts.bind(rec.id, goal, entity) end
         end
       end
     end
@@ -414,7 +415,7 @@ function P.init(M)
     for _, entity in pairs(built) do
       if entity.valid and entity.surface.name == goal.surface then
         for _, F in ipairs(fluid_line.fluids(b)) do
-          if fluid_line.part_spot(F, b.kit, {name = entity.name, position = entity.position}) then parts.bind(owner, goal, entity) end
+          if fluid_line.part_spot(F, kits.of(b), {name = entity.name, position = entity.position}) then parts.bind(owner, goal, entity) end
         end
       end
     end

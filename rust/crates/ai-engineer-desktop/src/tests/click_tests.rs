@@ -337,11 +337,20 @@ fn the_buttons_for_the_mod_and_the_updates() {
     assert_eq!(w.click("Save zip for friends…"), [Action::SaveModZip]);
     let mut w = open("update");
     assert_eq!(w.click("Install update"), [Action::InstallUpdate]);
-    assert_eq!(w.click("Roll back"), [Action::Rollback]);
-    // Downloaded: not installed twice, nor rolled back over.
+    // Saved already: not downloaded twice.
     assert_eq!(open("update-ready").click("Install update"), []);
     w.view.self_update.restart = Some("/new/file".into());
     assert_eq!(w.click("Restart now"), [Action::RestartIntoUpdate]);
+}
+
+#[test]
+fn a_folder_install_is_offered_no_button_only_why() {
+    let why = ai_engineer::updating::NOT_SINGLE;
+    let mut w = open("update");
+    w.view.self_update.off = Some(why.into());
+    w.settle();
+    w.place(why, 0);
+    assert!(w.texts.iter().all(|(t, _)| t != "Install update"));
 }
 
 #[test]

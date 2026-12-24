@@ -240,12 +240,24 @@ function P.init(M, shared)
 
   M.finish = finish
 
+  -- How often a finished goal with nothing to do is looked at. What is built, taken out or dies clears `evaluated`
+  -- (parts.lua), so this is for what says nothing: power lost, a machine gone without an event.
+  local DONE_TICKS = 300
+
+  local function every(goal)
+    if goal.status ~= "COMPLETE" then return EVAL_TICKS end
+    for _, t in ipairs(goal.tasks) do
+      if not done(t) then return EVAL_TICKS end
+    end
+    return DONE_TICKS
+  end
+
   -- Reads each task's status from the world.
   function M.evaluate(rec, goal)
     if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return end
     local measure = goal_kinds.of(goal).measure
     if measure then return measure(rec, goal, M) end
-    if goal.evaluated and game.tick - goal.evaluated < EVAL_TICKS then return end
+    if goal.evaluated and game.tick - goal.evaluated < every(goal) then return end
     goal.evaluated = game.tick
     local e = rec.entity
     local force, surface = e.force, e.surface

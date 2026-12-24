@@ -3,6 +3,7 @@
 
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
+local kits = require("scripts.production.goal_kit")
 
 local P = {}
 
@@ -59,7 +60,7 @@ function P.init(M, shared)
   local add_ground
 
   local function options(rec, goal, home, avoid, noground)
-    local F, kit = goal.fluid, goal.kit
+    local F, kit = goal.fluid, kits.of(goal)
     local pipe = handcraft.part(rec.entity.force, "pipe") or "pipe"
     local o = {home = {x = home.x, y = home.y}, fluid = F.fluid, pump = F.pump_entity, machine = F.machine, recipe = F.recipe,
       inserter = entity_of(kit.inserter), chest = entity_of(kit.chest), pipe = entity_of(pipe), avoid = avoid}
@@ -134,7 +135,7 @@ function P.init(M, shared)
   -- The block for a layout `L` of goal `goal`: what is saved on the goal. `F.units` binds each part to the entity the
   -- engineer builds there (M.bound); an old block has none and trusts what stands at the spot.
   local function block_of(rec, goal, L, home, pipe, o)
-    local F, kit = goal.fluid, goal.kit
+    local F, kit = goal.fluid, kits.of(goal)
     local b = {fluid = {fluid = F.fluid, pump = {item = F.pump_item, entity = F.pump_entity, position = L.pump.position, direction = L.pump.direction},
         pipe = pipe, pipes = L.pipes, machine = {item = F.machine_item, entity = F.machine, position = L.machine.position,
         direction = L.machine.direction}, recipe = F.recipe, box = L.box, live = L.live, port = L.port,
@@ -155,7 +156,7 @@ function P.init(M, shared)
   -- The block of one further machine of a row (slot `k`) from its branch layout `L`: a block of its own, sharing slot 1's pump
   -- record, unit bindings and owner removals, so everything that works on one block works on it.
   local function slot_block_of(goal, L, block, o, k)
-    local F1, kit = block.fluid, goal.kit
+    local F1, kit = block.fluid, kits.of(goal)
     F1.removed = F1.removed or {}
     -- (A stage of a chain: its own machine, recipe and fluid, the pipe it is fed by from the stage before, and the one it feeds.)
     local st = (o.link_in or (o.graph and o.branch)) and goal.fluid.stages[k - 1] or nil
@@ -210,7 +211,7 @@ function P.init(M, shared)
         netid = net.kind ~= "pump" and net.sid and (net.sid .. ":" .. net.fluid) or nil,
         home = F1.home, units = F1.units, removed = F1.removed, slot = k,
         ground = #(L.grounds or {}) > 0 and {item = o.ground_item, entity = o.ground} or F1.ground, grounds = #(L.grounds or {}) > 0 and L.grounds or nil},
-      cells = {}, machines = {}, recipes = {}, outputs = {}, area = L.area, boxes = M.layout_boxes(L, o), kit = goal.kit}
+      cells = {}, machines = {}, recipes = {}, outputs = {}, area = L.area, boxes = M.layout_boxes(L, o), kit = kits.of(goal)}
   end
 
   M.slot_block = slot_block -- (tests build a slot from a layout by script)
@@ -274,7 +275,7 @@ function P.init(M, shared)
   -- The options of stage `k` (2 and up) of a chain: its own machine, recipe and fluid; no pump or field; the pipe starts on the tile outside the
   -- output port of the stage before it.
   local function stage_options(rec, goal, home, avoid, k, block)
-    local F, kit = goal.fluid, goal.kit
+    local F, kit = goal.fluid, kits.of(goal)
     local st = F.stages[k - 1]
     local o = options(rec, goal, home, avoid)
     o.fluid, o.machine, o.recipe = st.fluid, st.machine, st.recipe

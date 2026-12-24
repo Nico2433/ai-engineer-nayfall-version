@@ -377,9 +377,7 @@ pub(super) async fn window(server: &Server, two: i64) -> R<()> {
     .await?;
     let rescued = j(
         server,
-        concat!(
-            "local o = {gone = storage.engineers[90] == nil, plates = 0, grid = 0} for _, c in pairs(game.surfaces[1].find_entities_filtered{name = 'steel-chest', position = {-20, 30}, radius = 14}) do local inv = c.get_inventory(defines.inventory.chest) o.plates = o.plates + inv.get_item_count('iron-plate') local a = inv.find_item_stack('modular-armor') if a and a.grid then for _ in pairs(a.grid.equipment) do o.grid = o.grid + 1 end end end rcon.print(helpers.table_to_json(o))",
-        ),
+        "local o = {gone = storage.engineers[90] == nil, plates = 0, grid = 0} for _, c in pairs(game.surfaces[1].find_entities_filtered{name = 'steel-chest', position = {-20, 30}, radius = 14}) do local inv = c.get_inventory(defines.inventory.chest) o.plates = o.plates + inv.get_item_count('iron-plate') local a = inv.find_item_stack('modular-armor') if a and a.grid then for _ in pairs(a.grid.equipment) do o.grid = o.grid + 1 end end end rcon.print(helpers.table_to_json(o))",
     )
     .await?;
     check_eq!(

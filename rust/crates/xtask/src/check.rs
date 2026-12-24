@@ -753,15 +753,19 @@ pub fn all() -> R<()> {
         "cargo fmt --all -- --check",
         cargo(&["fmt", "--all", "--", "--check"]),
     )?;
+    // (Clippy type-checks every target as `cargo check` would, and lints on top.)
     run_step(
-        "cargo check --workspace --all-targets --locked",
+        "cargo clippy --workspace --all-targets --locked -- -D warnings",
         cargo(&[
-            "check",
+            "clippy",
             "-j",
             "2",
             "--workspace",
             "--all-targets",
             "--locked",
+            "--",
+            "-D",
+            "warnings",
         ]),
     )?;
     run_step(

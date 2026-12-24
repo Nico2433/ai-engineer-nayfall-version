@@ -200,6 +200,7 @@ pub async fn belt_line(
         num(&s0["drills"]),
         "every drill drops onto the belt"
     );
+    crate::suites::util::without_kits(world.server, CASE).await?;
     let (quick, half) = (Duration::from_millis(250), Duration::from_millis(500));
     let lanes = server
         .until_every(

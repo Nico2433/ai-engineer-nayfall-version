@@ -27,9 +27,7 @@ pub(super) async fn vehicle(server: &Server, feed: &mut Feed) -> R<()> {
     );
     println!("car arrived: {}", ev["data"]);
     let pos = server
-        .lua_json(&format!(
-            "local c=storage.test_car local d=c.get_driver() rcon.print(helpers.table_to_json({{x=c.position.x,y=c.position.y,in_car=(d~=nil),fuel=c.get_fuel_inventory().get_item_count()}}))"
-        ))
+        .lua_json("local c=storage.test_car local d=c.get_driver() rcon.print(helpers.table_to_json({x=c.position.x,y=c.position.y,in_car=(d~=nil),fuel=c.get_fuel_inventory().get_item_count()}))")
         .await?;
     println!("car at {pos}");
     let d = ((pos["x"].as_f64().unwrap_or(0.0) + 70.0).powi(2)

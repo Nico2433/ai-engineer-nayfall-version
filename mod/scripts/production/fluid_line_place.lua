@@ -3,6 +3,7 @@
 
 local poles = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
+local kits = require("scripts.production.goal_kit")
 
 local P = {}
 
@@ -371,17 +372,17 @@ function P.init(M, shared)
         end
       end
       if F.net_only then return end
-      out[#out + 1] = {sb.kit.chest, spec(entity_of(sb.kit.chest), F.chest, "part")}
+      out[#out + 1] = {kits.of(sb).chest, spec(entity_of(kits.of(sb).chest), F.chest, "part")}
       out[#out + 1] = {F.inserter.item, spec(entity_of(F.inserter.item), F.inserter.position, "part", nil, {direction = F.inserter.direction})}
       -- (The input chests and their inserters, after the machine they feed.)
       for _, inp in ipairs(F.inputs or {}) do
-        out[#out + 1] = {sb.kit.chest, spec(entity_of(sb.kit.chest), inp.chest, "part")}
+        out[#out + 1] = {kits.of(sb).chest, spec(entity_of(kits.of(sb).chest), inp.chest, "part")}
         out[#out + 1] = {inp.inserter.item, spec(entity_of(inp.inserter.item), inp.inserter.position, "part", nil, {direction = inp.inserter.direction})}
       end
-      for _, p in ipairs(F.pump_line or {}) do out[#out + 1] = {p.item or sb.kit.pole, spec(entity_of(p.item or sb.kit.pole), p, "part")} end
-      if F.pump_pole then out[#out + 1] = {sb.kit.pole, spec(entity_of(sb.kit.pole), F.pump_pole, "part")} end
-      for _, p in ipairs(F.line or {}) do out[#out + 1] = {p.item or sb.kit.pole, spec(entity_of(p.item or sb.kit.pole), p, "part")} end
-      if F.pole then out[#out + 1] = {sb.kit.pole, spec(entity_of(sb.kit.pole), F.pole, "part")} end
+      for _, p in ipairs(F.pump_line or {}) do out[#out + 1] = {p.item or kits.of(sb).pole, spec(entity_of(p.item or kits.of(sb).pole), p, "part")} end
+      if F.pump_pole then out[#out + 1] = {kits.of(sb).pole, spec(entity_of(kits.of(sb).pole), F.pump_pole, "part")} end
+      for _, p in ipairs(F.line or {}) do out[#out + 1] = {p.item or kits.of(sb).pole, spec(entity_of(p.item or kits.of(sb).pole), p, "part")} end
+      if F.pole then out[#out + 1] = {kits.of(sb).pole, spec(entity_of(kits.of(sb).pole), F.pole, "part")} end
     end
     for slot, sb in ipairs(M.slot_blocks(b)) do slot_places(sb, slot) end
     return out
