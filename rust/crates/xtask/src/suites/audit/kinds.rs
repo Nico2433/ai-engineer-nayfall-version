@@ -45,6 +45,61 @@ const ROWS: [(&str, &str, &str); 15] = [
     ),
 ];
 
+/// (Goal, its fields, what it holds.) Three parts between bars: the ground it holds (goals_ledger.boxes_of, in order), what nobody takes
+/// from (base_supply.reservations: areas, `+` where the chests in it may be used, and single spots), and which chests and assemblers are its
+/// own fuel's (goals_ledger.fuel_chest). A block's one area is B, its boxes C and D, a farm's area F, an outpost's box O, a hung
+/// block's H; the spots: b a belt's fuel chest, f a farm's harvest chest, l and a its loop's fuel chest and assembler, o an outpost's.
+const GROUND: [(&str, &str, &str); 15] = [
+    ("plain", "block = BLOCK", "B|B|"),
+    ("line", "line = {}, block = BELT", "B|Bb|b"),
+    ("fluid", "fluid = {}, block = BOXED", "CD|B|"),
+    ("hung", "hung = HUNG", "H|H+|"),
+    ("farm", "kind = 'farm', farm = FARM", "F|Ff|la"),
+    ("outpost", "kind = 'outpost', outpost = OUTPOST", "O||o"),
+    (
+        "recycle, no place yet",
+        "kind = 'recycle', recycle = {}",
+        "||",
+    ),
+    (
+        "recycle",
+        "kind = 'recycle', recycle = {at = {x = 1, y = 1}}",
+        "||",
+    ),
+    (
+        "supply, line",
+        "add_tag = 'supply1', line = {}, block = BELT",
+        "B|Bb|b",
+    ),
+    (
+        "supply, plain",
+        "add_tag = 'supply:for:g9', block = BLOCK",
+        "B|B|",
+    ),
+    (
+        "supply, fluid",
+        "add_tag = 'supply:for:g9', fluid = {}, block = BOXED",
+        "CD|B|",
+    ),
+    ("on a bus slot", "block = SLOT", "B|B|"),
+    (
+        "mall on a bus slot",
+        "kind = 'mall', products = {'pipe'}, block = SLOT",
+        "B|B|",
+    ),
+    // (Only another mod's items could make these two.)
+    (
+        "line, fluid",
+        "line = {}, fluid = {}, block = BELT",
+        "B|Bb|b",
+    ),
+    (
+        "mall, fluid",
+        "kind = 'mall', products = {'pipe'}, fluid = {}, block = BOXED",
+        "CD|B|",
+    ),
+];
+
 pub(super) async fn kinds(server: &Server) -> R<()> {
     let rows: String = ROWS
         .iter()
@@ -64,8 +119,66 @@ pub(super) async fn kinds(server: &Server) -> R<()> {
             local rows = {{{rows}}} {ASK}"
         ),
     )
+    .await?;
+    let rows: String = GROUND
+        .iter()
+        .map(|(name, fields, holds)| {
+            format!("{{'{name}', function() return {{{fields}}} end, '{holds}'}}, ")
+        })
+        .collect();
+    case(
+        server,
+        "kinds_ground",
+        &format!("{PLACES} local rows = {{{rows}}} {HOLDS}"),
+    )
     .await
 }
+
+const PLACES: &str = r#"local names = {}
+    local function box(name, x) names[x] = name return {left_top = {x = x, y = 0}, right_bottom = {x = x + 1, y = 1}} end
+    local function at(name, x) names[x] = name return {x = x, y = 0.5} end
+    local BLOCK = {area = box("B", 10)}
+    local BOXED = {area = BLOCK.area, boxes = {box("C", 12), box("D", 14)}}
+    local BELT = {area = BLOCK.area, belt = {fuel_chest = at("b", 30.5)}}
+    local SLOT = {area = BLOCK.area, bus = {slot = 0}}
+    local FARM = {area = box("F", 16), site = {chest = at("f", 32.5)}, loop = {parts = {{role = "chest", fuel = true, position = at("l", 34.5)},
+      {role = "assembler", position = at("a", 36.5)}, {role = "arm", position = at("?", 40.5)}}}}
+    local OUTPOST = {boxes = {box("O", 18)}, fuel_chests = {at("o", 38.5)}}
+    local HUNG = {boxes = {box("H", 20)}}"#;
+
+const HOLDS: &str = r#"local ledger, supply, bad = mod('production.goals_ledger'), mod('production.base_supply'), {}
+    local function holds()
+      local ground, kept, fuel = "", "", ""
+      for _, b in ipairs(ledger.areas(0)) do ground = ground .. names[b.left_top.x] end
+      local res = supply.reservations(s, true)
+      for _, a in ipairs(res.areas) do kept = kept .. names[a[1]] .. (a.chests and "+" or "") end
+      for _, q in ipairs(res.spots) do kept = kept .. names[q[1]] end
+      for _, x in ipairs({30.5, 32.5, 34.5, 36.5, 38.5, 40.5}) do
+        for _, kind in ipairs({"container", "assembling-machine"}) do
+          local found = ledger.fuel_chest({valid = true, type = kind, position = {x = x, y = 0.5}, surface = s})
+          -- (A loop's assembler is one whatever stands there; everything else counts as a chest only.)
+          if found and (kind == "container") == (names[x] ~= "a") then fuel = fuel .. names[x] end
+          if found and kind == "assembling-machine" and names[x] ~= "a" then fuel = fuel .. "!" end
+        end
+      end
+      return ground .. "|" .. kept .. "|" .. fuel
+    end
+    for _, row in ipairs(rows) do
+      local g = {id = "g1", kind = "automate", item = "iron-plate", rate = 60, origin = "PLAYER", status = "ACTIVE", surface = s.name, force = f.name,
+        trace = {}, tasks = {}}
+      for k, v in pairs(row[2]()) do g[k] = v end
+      storage.goals = {[0] = {next = 10, list = {g}}}
+      local got = holds()
+      if got ~= row[3] then bad[#bad + 1] = row[1] .. ": " .. got .. ", not " .. row[3] end
+      -- (Cancelled, or on another planet: nothing of it is held here.)
+      g.status = "CANCELLED"
+      if holds() ~= "||" then bad[#bad + 1] = row[1] .. ", cancelled: " .. holds() end
+      g.status, g.surface = "ACTIVE", "elsewhere"
+      if holds():match("|.*") ~= "||" then bad[#bad + 1] = row[1] .. ", elsewhere: " .. holds() end
+    end
+    storage.goals = {}
+    if storage.base_supply then storage.base_supply.res = nil end
+    assert(#bad == 0, table.concat(bad, "; "))"#;
 
 const ASK: &str = r#"local bus, bad = mod('production.block_goal'), {}
     local function made(fields, more)
