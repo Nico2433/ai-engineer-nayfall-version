@@ -6,7 +6,8 @@ use crate::server::Server;
 use crate::{R, check, check_eq};
 use serde_json::json;
 
-/// Both buildings gone, with their items and recipes; what was made of them is made of something else.
+/// Both buildings gone, with their items and recipes; what was made of them is made of something else. In the furnace's place the
+/// pack has a kiln, its recipe not researched yet.
 pub(super) fn fixture() -> (String, Vec<(String, String)>) {
     let name = "aie-test-stripped";
     (
@@ -20,7 +21,13 @@ pub(super) fn fixture() -> (String, Vec<(String, String)>) {
             ),
             (
                 "data-final-fixes.lua".into(),
-                r#"local instead = {["steel-chest"] = "iron-chest", ["stone-furnace"] = "stone"}
+                r#"local kiln = table.deepcopy(data.raw.furnace["stone-furnace"])
+kiln.name, kiln.minable.result, kiln.next_upgrade, kiln.fast_replaceable_group = "aie-test-kiln", "aie-test-kiln", nil, nil
+local item = table.deepcopy(data.raw.item["stone-furnace"])
+item.name, item.place_result = "aie-test-kiln", "aie-test-kiln"
+data:extend({kiln, item, {type = "recipe", name = "aie-test-kiln", enabled = false,
+  ingredients = {{type = "item", name = "stone", amount = 6}}, results = {{type = "item", name = "aie-test-kiln", amount = 1}}}})
+local instead = {["steel-chest"] = "iron-chest", ["stone-furnace"] = "stone"}
 for name in pairs(instead) do
   data.raw.item[name], data.raw.recipe[name] = nil, nil
   data.raw.container[name], data.raw.furnace[name] = nil, nil
@@ -55,7 +62,75 @@ pub(super) async fn run(server: &Server) -> R<()> {
         json!(true),
         "both are gone"
     );
-    removed_player(server).await
+    // (Paused: an idle engineer spends plates on armor of its own between two commands.)
+    server.lua("game.tick_paused = true rcon.print(1)").await?;
+    removed_player(server).await?;
+    server.lua("game.tick_paused = false rcon.print(1)").await?;
+    smelting_by_hand(server).await
+}
+
+/// Plates asked for with no furnace standing: without one it can have, it says so; with one, it builds that one and smelts.
+async fn smelting_by_hand(server: &Server) -> R<()> {
+    // (The rescued plates lie in a chest it could take from.)
+    server.lua("for _, c in pairs(game.surfaces[1].find_entities_filtered{name = 'iron-chest'}) do c.destroy() end rcon.print(1)").await?;
+    raw_ok(
+        server,
+        "test_engineer",
+        json!({"owner": 17, "id": 92, "name": "Smith", "position": {"x": 0, "y": -30}}),
+    )
+    .await?;
+    let plan = "local rec = storage.engineers[92] local ok, steps, why = pcall(mod('jobs').make_steps, rec, 'iron-plate', 5, 'owner', true) ";
+    let v = j(
+        server,
+        &format!(
+            "local e = storage.engineers[92].entity e.insert{{name = 'iron-ore', count = 10}} e.insert{{name = 'coal', count = 5}} \
+             e.insert{{name = 'stone', count = 6}} {plan} rcon.print(helpers.table_to_json({{ok = ok, steps = steps, why = why or (not ok and tostring(steps))}}))"
+        ),
+    )
+    .await?;
+    check!(
+        "stripped/no-furnace",
+        v["ok"] == true
+            && v["steps"].is_null()
+            && v["why"]
+                .as_str()
+                .is_some_and(|w| w.contains("no furnace to smelt in")),
+        "it says there's no furnace to be had: {v}"
+    );
+    let v = j(
+        server,
+        &format!(
+            "storage.engineers[92].entity.force.recipes['aie-test-kiln'].enabled = true {plan} \
+             local placed = {{}} for _, s in ipairs(ok and steps or {{}}) do if s.action == 'place' then placed[#placed + 1] = s.item end end \
+             if ok and steps then steps[#steps] = nil mod('jobs').start(rec, 'steps', {{steps = steps}}) end \
+             game.speed = 20 rcon.print(helpers.table_to_json({{placed = placed, why = why or (not ok and tostring(steps))}}))"
+        ),
+    )
+    .await?;
+    check_eq!(
+        "stripped/kiln",
+        v["placed"],
+        json!(["aie-test-kiln"]),
+        "the furnace the pack has: {v}"
+    );
+    let plates = server
+        .until("the plates", 60.0, async || {
+            let n = j(
+                server,
+                "rcon.print(storage.engineers[92].entity.get_item_count('iron-plate'))",
+            )
+            .await?;
+            Ok((num(&n) >= 5.0).then_some(()))
+        })
+        .await;
+    server.lua("game.speed = 1 rcon.print(1)").await?;
+    check!(
+        "stripped/kiln",
+        plates.is_ok(),
+        "the plates are smelted: {}",
+        j(server, "local r = storage.engineers[92] rcon.print(helpers.table_to_json({job = r.job and r.job.kind, step = r.job and r.job.index, have = r.entity.get_item_count('iron-plate')}))").await?
+    );
+    Ok(())
 }
 
 /// A removed player whose engineer's things can be put nowhere else: into a chest the game has; none, and everybody is told.

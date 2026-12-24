@@ -52,6 +52,8 @@ Version: 0.2.81
     - Setup says when the context length typed is too small, instead of quietly keeping the default.
     - Setup only offers programs a run will accept, and opencode status lists only providers you are signed in to.
     - Fix: with a mod that removes the steel chest, removing a player could stop the game with an error.
+    - Fix: with a mod that removes the stone furnace, smelting by hand stopped with an error; it now builds the fuel-burning furnace there is, or says it can't get one.
+    - Fix: a big smelt with a single steel furnace in its pockets failed for want of a second one.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026
