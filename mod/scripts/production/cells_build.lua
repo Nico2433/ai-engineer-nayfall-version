@@ -690,13 +690,13 @@ function P.init(M, shared)
     local surface = e.surface
     local refused = piped.refused(e, goal, b)
     if refused then return nil, refused, true, "NO_FLUID" end
-    -- (Columns planned before plan.machine_for passed over furnaces that need furnaces' products to build: a
-    -- steel furnace not built yet becomes the furnace that can be, once. Only one that runs the same recipe: a supply's furnace
-    -- isn't a smelting one.)
+    -- (Columns planned before plan.machine_for passed over furnaces that need furnaces' products to build: a steel furnace not
+    -- built yet becomes the furnace that can be, once. Only one that runs the same recipe: a supply's furnace isn't a smelting one.)
     if not b.furnaces_checked then
       b.furnaces_checked = true
       -- (A fuel that has come from elsewhere fuels them too, as when the goal was planned.)
       local ctx = plan.context(e.force, surface)
+      ctx.column = true
       local fuelled = ctx.fuel_ok
       if fuelled and goals.outside then ctx.fuel_ok = function(p) return fuelled(p) or goals.outside.brought_fuel(rec, p) ~= nil end end
       local best = plan.machine_for(ctx, "smelting")
