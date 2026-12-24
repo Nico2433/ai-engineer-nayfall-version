@@ -129,6 +129,14 @@ const MAKE_ROOM: &str = "local frame, geometry, bus_read, B = mod('frame'), mod(
     local g = mod('goals').get(storage.survey, storage.goal) if B.resume(g) then mod('goals').take_up(storage.survey, g) end \
     rcon.print(helpers.table_to_json({side = bus_read.side_name(bus, best.side), along = best.along, buildings = best.buildings, box = best.box, taken = taken}))";
 
+/// For each part the engineer still lacks: what its recipe takes, what it holds of that, and what getting it says.
+const SHORT: &str = "local b = mod('block_build').get(storage.block) local rec = storage.engineers[b.engineer] local e = rec.entity local out = {} \
+    for name in pairs(b.to_craft) do local left = 0 for _, g in ipairs(b.ghosts or {}) do if g.valid and g.ghost_name == name then left = left + 1 end end \
+      if left > 0 and e.get_item_count(name) < left then local r = e.force.recipes[name] local takes = {} for _, i in ipairs(r and r.ingredients or {}) do takes[#takes + 1] = i.name .. ' ' .. i.amount * left .. ' held ' .. e.get_item_count(i.name) end \
+        local ok, action, waiting = pcall(mod('jobs').get_items, rec, {{name, left}}, 'ghosts') \
+        out[name] = {left = left, takes = takes, ok = ok, action = ok and action and (action.kind .. ' ' .. tostring(action.describe or serpent.line(action.args))) or tostring(action), waiting = tostring(waiting)} end end \
+    rcon.print(helpers.table_to_json(out))";
+
 async fn hang(server: &Server, goal: &str) -> R<()> {
     println!("\n== {goal}");
     let from = server.script_output("ticks.txt").lines().count();
@@ -148,10 +156,15 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
     let mut given = false;
     let mut last = String::new();
     let mut made_room = false;
+    let mut said = 0.0;
     let end = server
-        .until_every("the taps", 540.0, Duration::from_secs(1), async || {
+        .until_every("the taps", 1500.0, Duration::from_secs(1), async || {
             let s = modj(server, "local b = mod('block_build').get(storage.block) local left = 0 for _, g in ipairs(b.ghosts or {}) do if g.valid then left = left + 1 end end \
-                rcon.print(helpers.table_to_json({phase = b.phase, why = b.why, waiting = b.waiting, left = left, all = b.todo and #b.todo, bill = b.bill, to_craft = b.to_craft, tick = game.tick, started = b.started}))").await?;
+                rcon.print(helpers.table_to_json({phase = b.phase, why = b.why, waiting = b.waiting, left = left, all = b.todo and #b.todo, bill = b.bill, to_craft = b.to_craft, tick = game.tick, started = b.started, \
+                where = (function() local p = storage.engineers[b.engineer].entity.position return math.floor(p.x) .. ',' .. math.floor(p.y) end)(), \
+                job = (function() local rec = storage.engineers[b.engineer] local j = rec.job local g = mod('goals').get(storage.survey, storage.goal) local q = rec.entity.crafting_queue \
+                local g1 = j and j.todo and j.index and j.todo[j.index] local m = j and j.making local c = m and m.current \
+                return (j and tostring(j.describe or j.kind) or 'no job') .. (g1 and (' | at ' .. tostring(g1.item)) or '') .. (m and (' | getting: ' .. tostring(m.kind) .. ' ' .. tostring(m.describe or '') .. ' ' .. tostring(c and c.kind or '') .. ' ' .. tostring(c and c.args and (c.args.name or c.args.item) or '')) or '') .. ((j and j.retry_at) and ' | waiting' or '') .. ' | crafting ' .. (q and (q[1].recipe .. ' x' .. q[1].count) or 'nothing') .. ' | goal ' .. tostring(g and g.status) .. ' ' .. tostring(g and g.reason or '') end)()}))").await?;
             if !given && !s["to_craft"].is_null() {
                 given = true;
                 let info = modj(server, "local b = mod('block_build').get(storage.block) rcon.print(helpers.table_to_json({rate = b.block.rate, w = b.block.w, h = b.block.h, machines = b.machines, side = b.site.side, x = mod('bus_read').center(b.bus, b.site.x0, 0).x, left = b.left, totals = b.totals, takes = b.takes, warning = b.warning}))").await?;
@@ -165,8 +178,11 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
                 }
             }
             let line = format!("{} {} {}", s["phase"], s["why"], s["waiting"]);
-            if line != last {
-                println!("  {line} (ghosts {}/{})", s["left"], s["all"]);
+            let line = format!("{line} (ghosts {}/{}) {}", s["left"], s["all"], s["job"]);
+            let minutes = (s["tick"].as_f64().unwrap_or(0.0) - s["started"].as_f64().unwrap_or(0.0)) / 3600.0;
+            if line != last || minutes >= said + 1.0 {
+                said = minutes;
+                println!("  {minutes:.1} min, at {}: {line}", s["where"]);
                 last = line;
             }
             if !made_room && s["phase"] == serde_json::json!("blocked") && s["why"].as_str().is_some_and(|w| w.starts_with("NO_ROOM")) {
@@ -177,6 +193,9 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
             Ok(["measure", "done", "blocked", "cancelled"].iter().any(|p| s["phase"] == serde_json::json!(p)).then_some(s))
         })
         .await?;
+    if end["phase"] == serde_json::json!("blocked") {
+        println!("short of: {}", modj(server, SHORT).await?);
+    }
     check!(
         T,
         end["phase"] == serde_json::json!("measure") || end["phase"] == serde_json::json!("done"),
