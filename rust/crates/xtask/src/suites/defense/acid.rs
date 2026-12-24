@@ -120,8 +120,48 @@ pub(super) async fn acid_fight(
     Ok(a)
 }
 
+/// Acid already lying to both sides, where it strafes, and nothing that spits (the spitter is switched off): whether it walks into
+/// it is its own doing. In the fights below the acid mostly lands where it stands, against spitters only there, so they can't tell
+/// a dodge from none for sure.
+async fn lying(server: &Server) -> R<()> {
+    stage(
+        server,
+        (-150.0, -150.0),
+        "{'submachine-gun',1},{'firearm-magazine',200}",
+    )
+    .await?;
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} for _,f in pairs(s.find_entities_filtered{{type='fire'}}) do f.destroy() end \
+             for _,dy in ipairs({{-5,5}}) do for dx=-2,2 do s.create_entity{{name='acid-splash-fire-spitter-medium',position={{e.position.x+dx,e.position.y+dy}},force='enemy'}} end end \
+             local u=s.create_entity{{name='medium-spitter',position={{e.position.x+16,e.position.y}},force='enemy'}} u.disabled_by_script=true u.destructible=false \
+             storage.lying={{inside=0,walked=0}} script.on_nth_tick(1,function() local a=storage.lying if not (e and e.valid) then return end \
+             local p,l=e.position,a.last a.last={{x=p.x,y=p.y}} if l then a.walked=a.walked+((p.x-l.x)^2+(p.y-l.y)^2)^0.5 end \
+             if e.surface.count_entities_filtered{{type='fire',position=p,radius=1.6}}>0 then a.inside=a.inside+1 end end) \
+             e.damage(2,game.forces.enemy,'physical',u) rcon.print(1)"
+        ))
+        .await?;
+    wait_ticks(server, 600).await?;
+    let r = server
+        .lua_json("script.on_nth_tick(1,nil) local s=game.surfaces[1] for _,x in pairs(s.find_entities_filtered{force='enemy'}) do x.destroy() end rcon.print(helpers.table_to_json({inside=storage.lying.inside,walked=storage.lying.walked}))")
+        .await?;
+    let (inside, walked) = (
+        r["inside"].as_f64().unwrap_or(-1.0),
+        r["walked"].as_f64().unwrap_or(0.0),
+    );
+    println!("acid lying: {inside} ticks in it, walked {walked:.1}");
+    // (0 and 90 tiles. Seeing no puddles: 261 ticks.)
+    check!(
+        "defense/acid",
+        (0.0..=30.0).contains(&inside) && walked >= 40.0,
+        "it strafes and keeps out of acid already lying there: {inside} ticks in it, walked {walked:.1}"
+    );
+    Ok(())
+}
+
 /// Spitters and a worm: it never stands still, keeps off the puddles, and lives through seven big spitters.
 pub(super) async fn acid(server: &Server) -> R<()> {
+    lying(server).await?;
     let spit = acid_fight(server, "medium-spitter", 4, 3, 16).await?;
     let worm = acid_fight(server, "medium-worm-turret", 1, 1, 16).await?;
     let many = acid_fight(server, "big-spitter", 7, 6, 24).await?;
