@@ -9,7 +9,6 @@ local ap_actions = require("scripts.auto.autopilot_actions")
 local by_type = require("scripts.core.built")
 local parts = require("scripts.production.parts")
 local pollution = require("scripts.auto.pollution")
-local ammo_upgrade = require("scripts.combat.ammo_upgrade")
 local REFUEL = ap_core.REFUEL
 local LOW = ap_core.LOW
 local FILL = ap_core.FILL
@@ -285,8 +284,8 @@ local function power_down(rec)
   return false
 end
 
--- Why making better turret ammo waits (nil: all is quiet): the turrets hold ordinary rounds, and these come first.
-ammo_upgrade.waits = function(rec)
+-- Why making better turret ammo waits (nil: nothing does): read by combat/ammo_upgrade from rec.auto.ammo_waits.
+function P.ammo_waits(rec)
   local s = rec.auto
   if power_down(rec) then return "power or fuel is down" end
   local e = rec.entity
@@ -299,9 +298,7 @@ ammo_upgrade.waits = function(rec)
       if guard.near and not pollution.guarded(rec, guard) then return "a guard turret is missing" end
     end
   end
-  if (storage.keep_busy or {})[rec.id] and not (s and s.idle) then return "there is other work", true end
 end
-ammo_upgrade.tell = tell
 
 function P.init(facade) M = facade end
 P.maintenance = maintenance

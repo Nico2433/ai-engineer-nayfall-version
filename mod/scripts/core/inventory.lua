@@ -1,5 +1,41 @@
 -- Inventory contents and item moves that keep each item's state (split from util.lua).
 local M = {}
+local gunproto = require("scripts.core.gun_proto")
+
+-- Magazines of its own gun that no turret gets, whatever loads turrets and in what order.
+M.GUN_PART = 5
+
+-- Loads up to `amount` of `name` from character `e` into a turret's `into`; returns how many moved. The gun's part is put aside
+-- first: a slot holding that ammo, or an empty one whose gun fires it, is filled up to GUN_PART from the pack and never taken below.
+function M.feed_turret(e, into, name, amount)
+  local main = e.get_main_inventory()
+  local guns, slots = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  local mine
+  for i = 1, #slots do
+    if slots[i].valid_for_read and slots[i].name == name then mine = slots[i] break end
+  end
+  if not mine then
+    local category = prototypes.item[name].ammo_category.name
+    for i = 1, #slots do
+      local ap = not slots[i].valid_for_read and guns[i].valid_for_read and gunproto.attack(guns[i].prototype)
+      for _, c in ipairs(ap and ap.ammo_categories or {}) do
+        if c == category then mine = slots[i] end
+      end
+      if mine then break end
+    end
+  end
+  if mine then
+    local short = M.GUN_PART - (mine.valid_for_read and mine.count or 0)
+    local stack = short > 0 and main.find_item_stack(name)
+    if stack then mine.transfer_stack(stack, math.min(stack.count, short)) end
+  end
+  local kept = mine and mine.valid_for_read and math.min(mine.count, M.GUN_PART) or 0
+  amount = math.min(amount, e.get_item_count(name) - kept)
+  if amount <= 0 then return 0 end
+  local moved = M.move_items(main, into, name, nil, amount)
+  if moved < amount then moved = moved + M.move_items(slots, into, name, nil, amount - moved) end
+  return moved
+end
 
 -- Inventory contents as a sorted list; nil when empty (an empty Lua table serializes as {}).
 function M.contents(inventory)

@@ -66,7 +66,7 @@ local function fight_topup(e, low)
       if name and have and have > 0 then
         local swap = holds_other(l.t, name)
         if swap then util.move_stack(arms.ammo_inventory(l.t)[1], e.get_main_inventory()) end
-        if util.move_from(e, l.t, name, nil, math.min(l.fill - (swap and 0 or l.n), have)) > 0 then given = given + 1 end
+        if util.feed_turret(e, l.t.get_inventory(defines.inventory.turret_ammo), name, math.min(l.fill - (swap and 0 or l.n), have)) > 0 then given = given + 1 end
       end
     end
   end

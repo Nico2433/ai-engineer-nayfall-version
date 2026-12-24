@@ -459,6 +459,10 @@ function M.tick()
     local order = rec.job and M.ORDER_KINDS[rec.job.kind] and not rec.job.auto
     if rec.entity and rec.entity.valid then goals.replan_tick(rec) end
     if keep_busy and rec.auto then again.again(rec.auto, MAX_FAILS, M.FUEL_DRILL_TRIES) end
+    if rec.entity and rec.entity.valid and game.tick >= (rec.auto and rec.auto.ammo_at or 0) then
+      local s = state(rec)
+      s.ammo_at, s.ammo_waits = game.tick + 300, P_upkeep.ammo_waits(rec)
+    end
     if not where.aboard(rec) and (keep_busy or rec.starter or order or rec.held_order or goals.any_player_goal(rec)) and rec.entity and rec.entity.valid
         and not M.looking(rec) then
       local ok, err = pcall(run, eid, rec, keep_busy)
