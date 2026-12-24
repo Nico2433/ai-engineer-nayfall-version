@@ -43,7 +43,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Makes belts, underground belts, inserters and assemblers | `goal` for `mall` | `production/bus.lua` | `bus/mall`: products made, not stock levels | tested |
 | Feeds red and green packs to labs on separate lanes of its bus | Science belt | `production/bus.lua` | `bus/science` | tested |
 | Taps an arbitrary belt you point at | `goal` | `production/cells_feed.lua` | [Roadmap](roadmap.md): inputs still carried by hand | not there |
-| Starts the site search at a point you give, including on retry | `goal add`, `resume` with `x,y` | `tool/tools_goal.lua` | `NO_PLACEMENT` retry path; relocation not verified | not proven |
+| Starts the site search at a point you give, including on retry | `goal add`, `resume` with `x,y` | `tool/tools_goal.lua` | `goals/site` (`goals-site`): built at the point, not by home; after `NO_PLACEMENT` what stands moves to the new one | tested |
 | Prefers a simpler local recipe but keeps the item's own if imports are needed | Recipe choice | `production/goals_graph.lua` | `game/planner`: circuits with and without ore | tested |
 | Lets you choose a component recipe before the machines stand | `goal add` | `tool/tools_goal.lua` | `audit/part`: also on a running goal | tested |
 | Lists usable alternative recipes and says when the line needs hand feeding | Goal report | `production/goals_view.lua` | `game/planner`; `audit/fed` | tested |
