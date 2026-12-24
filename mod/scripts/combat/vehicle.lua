@@ -21,7 +21,6 @@ local marks = require("scripts.crew.marks")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local wait_for_robots = require("scripts.job.jobs_walking").wait_for_robots
 local containers = require("scripts.core.containers")
-local proto = require("scripts.core.proto")
 local gunproto = require("scripts.core.gun_proto")
 local M = {}
 local ARRIVE, brake = route.ARRIVE, route.brake
