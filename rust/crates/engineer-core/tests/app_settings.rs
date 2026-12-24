@@ -134,7 +134,8 @@ fn the_apps_own_settings_default_and_round_trip() {
         load_app_settings(&o),
         AppSettings {
             updates: UpdatePolicy::Notify,
-            start_with_os: false
+            start_with_os: false,
+            ..Default::default()
         }
     );
     save_app_settings(
@@ -142,6 +143,7 @@ fn the_apps_own_settings_default_and_round_trip() {
         &AppSettings {
             updates: UpdatePolicy::Off,
             start_with_os: true,
+            ..Default::default()
         },
     )
     .unwrap();
@@ -149,7 +151,8 @@ fn the_apps_own_settings_default_and_round_trip() {
         load_app_settings(&o),
         AppSettings {
             updates: UpdatePolicy::Off,
-            start_with_os: true
+            start_with_os: true,
+            ..Default::default()
         }
     );
     // A damaged file is the defaults, not a crash.
@@ -332,4 +335,41 @@ fn a_second_copy_stops_the_running_one_only_with_its_token() {
     assert!(running(second.port()) && !second.stop_requested());
     drop(guard);
     assert_eq!(request_stop(port, &token), Ok(false));
+}
+
+#[test]
+fn an_app_settings_file_that_cant_be_read_is_kept_aside_and_said_and_a_newer_ones_fields_stay() {
+    let dir = TempDir::new("app-settings-bad");
+    let said = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+    let sink = said.clone();
+    let o = ConfigOptions {
+        data_dir: Some(dir.path().into()),
+        warn: Some(std::sync::Arc::new(move |l: &str| {
+            sink.lock().unwrap().push(l.to_string())
+        })),
+        ..Default::default()
+    };
+    let file = app_settings_path(&o).unwrap();
+    std::fs::write(
+        &file,
+        r#"{"updates":"off","startWithOs":true,"theme":"dark"}"#,
+    )
+    .unwrap();
+    let mut app = load_app_settings(&o);
+    app.updates = UpdatePolicy::Auto;
+    save_app_settings(&o, &app).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("theme") && text.contains("auto"), "{text}");
+    assert!(said.lock().unwrap().is_empty());
+    std::fs::write(&file, "{ torn").unwrap();
+    assert_eq!(load_app_settings(&o), AppSettings::default());
+    save_app_settings(&o, &app).unwrap();
+    let said = said.lock().unwrap();
+    assert_eq!(said.len(), 1, "{said:?}");
+    let kept = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| said[0].contains(&p.display().to_string()) && *p != file)
+        .expect("the line names the file it was kept as");
+    assert_eq!(std::fs::read_to_string(kept).unwrap(), "{ torn");
 }

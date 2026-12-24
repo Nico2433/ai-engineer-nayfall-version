@@ -228,16 +228,20 @@ impl Profiles {
         if now.as_ref() == Some(&*self.taken.borrow()) {
             return;
         }
-        let Some(mut next) = load_config(&ConfigOptions {
+        *self.taken.borrow_mut() = now.unwrap_or_default();
+        let mut next = match load_config(&ConfigOptions {
             read_only: true,
             slots: Some(vec![]),
             ..self.options.clone()
-        })
-        .ok()
-        .flatten() else {
-            return;
+        }) {
+            Ok(Some(next)) => next,
+            Ok(None) => return,
+            Err(e) => {
+                return self
+                    .options
+                    .warn(&format!("{e}. The app goes on with the settings it has."));
+            }
         };
-        *self.taken.borrow_mut() = now.unwrap_or_default();
         let mut config = self.config.borrow_mut();
         // A key held in memory (set in this process, not in the store) stays only while its slot's credential is the one in the file.
         let same = |slot: Slot| {

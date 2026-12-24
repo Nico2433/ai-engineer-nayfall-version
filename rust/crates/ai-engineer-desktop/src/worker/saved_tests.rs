@@ -156,3 +156,44 @@ async fn a_server_saved_while_it_plays_adds_its_models_to_the_games_list_and_the
     )
     .await;
 }
+
+#[tokio::test]
+async fn a_mistake_in_config_json_is_shown_and_neither_start_nor_the_wizard_goes_over_it() {
+    let rig = rig();
+    let file = rig.opts.config_file(false).unwrap();
+    std::fs::write(&file, "{ \"provider\": }").unwrap();
+    let path = file.display().to_string();
+    rig.forget();
+    rig.act(Action::SetHumor(1));
+    let named = |text: &str| text.contains(&path) && text.contains("line 1");
+    rig.told(
+        "not saved",
+        |u| matches!(u, Update::Notice(n) if !n.ok && named(&n.text)),
+    )
+    .await;
+    rig.told("shown", |u| matches!(u, Update::Error(e) if named(e)))
+        .await;
+    rig.forget();
+    rig.act(Action::Start);
+    rig.told("not started", |u| matches!(u, Update::Error(e) if named(e)))
+        .await;
+    rig.act(Action::Wizard {
+        input: WizardInput {
+            brain: Brain::Cli {
+                kind: CliKind::Codex,
+                model: None,
+            },
+            host: "127.0.0.1".into(),
+            port: 1,
+            password: "p".into(),
+            humor: 2,
+        },
+        start: false,
+    });
+    rig.told(
+        "the wizard says it",
+        |u| matches!(u, Update::WizardError(e) if named(e)),
+    )
+    .await;
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ \"provider\": }");
+}

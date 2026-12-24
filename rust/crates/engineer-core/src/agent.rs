@@ -330,6 +330,8 @@ pub struct Agent {
     file: PathBuf,
     key: String,
     pub catalog: Catalog,
+    /// Said when the saved conversation couldn't be read: where it was kept.
+    pub lost: Option<String>,
     /// The app stopped in the middle of a turn last time (tool calls were left unanswered).
     pub interrupted: bool,
     /// Whether the engineer had a job running at the last poll (set by the runner).
@@ -436,6 +438,7 @@ impl Agent {
             file,
             key,
             catalog,
+            lost: None,
             interrupted: false,
             job_running: Cell::new(false),
             no_think: Cell::new(false),
@@ -444,11 +447,12 @@ impl Agent {
         };
         let notes = agent.fit_notes(world.as_ref());
         agent.st.borrow_mut().world = notes;
-        if agent.file.exists()
-            && let Some(saved) = std::fs::read_to_string(&agent.file)
-                .ok()
-                .and_then(|t| wire::parse(&t).ok())
-        {
+        let (saved, lost) = crate::fsx::read_or_set_aside(&agent.file, |t| {
+            let saved = wire::parse(t).ok()?;
+            (saved.is_array() || saved["messages"].is_array()).then_some(saved)
+        })?;
+        agent.lost = lost;
+        if let Some(saved) = saved {
             agent.load(saved, &config)?;
         }
         agent.interrupted = agent.repair()?;

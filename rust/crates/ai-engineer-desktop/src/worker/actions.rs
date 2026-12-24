@@ -216,7 +216,7 @@ impl Worker {
                     match checked {
                         Ok(()) => {
                             self.off_thread(move |opts| {
-                                let saved = commands::load_plain(opts).ok().flatten();
+                                let saved = commands::load_plain(opts)?;
                                 commands::wizard_finish(opts, &input, saved.as_ref(), false)
                             })
                             .await

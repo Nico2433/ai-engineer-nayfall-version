@@ -8,10 +8,17 @@ pub trait StateStore {
 
 pub struct FileStore(pub std::path::PathBuf);
 
+impl FileStore {
+    /// A saved state, if `text` is one.
+    pub fn read(text: &str) -> Option<Value> {
+        let state = wire::parse(text).ok()?;
+        (state["after"].is_number() && state["autoTurns"].is_number()).then_some(state)
+    }
+}
+
 impl StateStore for FileStore {
     fn load(&self) -> Option<Value> {
-        let state = wire::parse(&std::fs::read_to_string(&self.0).ok()?).ok()?;
-        (state["after"].is_number() && state["autoTurns"].is_number()).then_some(state)
+        FileStore::read(&crate::fsx::read_kept(&self.0).ok()??)
     }
     fn save(&self, state: &Value) -> Result<(), String> {
         crate::fsx::write_atomic(

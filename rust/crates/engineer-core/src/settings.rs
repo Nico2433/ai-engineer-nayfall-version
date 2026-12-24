@@ -186,23 +186,30 @@ pub struct AppSettings {
     pub updates: UpdatePolicy,
     #[serde(default, rename = "startWithOs")]
     pub start_with_os: bool,
+    /// What another version keeps here.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 pub fn app_settings_path(options: &ConfigOptions) -> Result<PathBuf, String> {
     Ok(options.dir(false)?.join("app-settings.json"))
 }
 
-/// The app's settings (the defaults when there's no file or it can't be read).
+/// The app's settings (the defaults when there's no file; one that can't be read is set aside, and said).
 pub fn load_app_settings(options: &ConfigOptions) -> AppSettings {
-    std::fs::read_to_string(app_settings_path(options).unwrap_or_default())
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
+    let read = app_settings_path(options)
+        .and_then(|path| crate::fsx::read_or_set_aside(&path, |t| serde_json::from_str(t).ok()));
+    let (settings, said) = read.unwrap_or_else(|e| (None, Some(e)));
+    if let Some(said) = said {
+        options.warn(&format!("{said}. The app's own settings (updates, start with the computer) are the usual ones until you set them again."));
+    }
+    settings.unwrap_or_default()
 }
 
 pub fn save_app_settings(options: &ConfigOptions, settings: &AppSettings) -> Result<(), String> {
     let path = app_settings_path(options)?;
     options.dir(true)?;
+    crate::fsx::read_kept(&path)?;
     let text = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())? + "\n";
     crate::fsx::write_atomic(&path, text.as_bytes(), crate::fsx::Mode::Private)
 }

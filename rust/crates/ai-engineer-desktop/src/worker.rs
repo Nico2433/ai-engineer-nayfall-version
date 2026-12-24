@@ -170,10 +170,19 @@ fn plain_config(opts: &ConfigOptions) -> Config {
 
 async fn run(
     ctx: egui::Context,
-    opts: ConfigOptions,
+    mut opts: ConfigOptions,
     mut actions: UnboundedReceiver<Action>,
     tx: Sender<Update>,
 ) {
+    // What the settings have to say goes to the log too, each thing once (they are read again and again).
+    opts.warn.get_or_insert_with(|| {
+        let said = std::sync::Mutex::new(std::collections::HashSet::new());
+        std::sync::Arc::new(move |line: &str| {
+            if said.lock().unwrap().insert(line.to_string()) {
+                events::log(line);
+            }
+        })
+    });
     let catalog = ai_engineer::opencode::detection(plain_config(&opts), &opts);
     let w = Rc::new(Worker {
         opts: opts.clone(),

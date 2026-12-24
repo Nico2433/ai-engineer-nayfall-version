@@ -60,6 +60,9 @@ Version: 0.2.81
     - Fix: the Effort setting also applies to Claude Code and Codex. OpenCode keeps the one of its own profile.
     - Fix: a server or key saved while the app runs adds its models to the game's list at once.
     - Fix: finding Claude Code, Codex or OpenCode, or a slow keyring, no longer stops everything else the app does.
+    - Fix: a mistake in config.json is shown with its file and line; it no longer looks like a first start.
+    - Fix: a conversation or settings file that can't be read is kept under another name and you are told; it was replaced without a word.
+    - Fix: what a newer version of the app saved stays when an older one saves.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

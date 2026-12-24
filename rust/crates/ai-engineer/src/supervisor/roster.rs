@@ -104,6 +104,19 @@ impl Supervisor {
             world,
             backend.cli.clone(),
         )?);
+        let state_file = self.env.conversations.join(format!("{key}.state"));
+        let (_, lost_state) = fsx::read_or_set_aside(&state_file, FileStore::read)?;
+        if let Some(lost) = &agent.lost {
+            let line = format!("{lost}. Its earlier conversation is there: it begins a new one.");
+            self.say(&format!("#{} {}: {line}", entry.number, entry.name));
+            let _ = world_game.log(&line).await;
+        }
+        if let Some(lost) = lost_state {
+            self.say(&format!(
+                "#{} {}: {lost}. What waited for its next turn is there, and isn't done.",
+                entry.number, entry.name
+            ));
+        }
         agent.set_map_cheats(roster.cheats_allowed);
         let warm_task = self.env.warm.as_ref().and_then(|warm| warm(&agent));
         if !self.warned_room.get() {
@@ -151,9 +164,7 @@ impl Supervisor {
             RunnerOptions {
                 log: Some(log),
                 on_status,
-                store: Some(Box::new(FileStore(
-                    self.env.conversations.join(format!("{key}.state")),
-                ))),
+                store: Some(Box::new(FileStore(state_file))),
                 profiles: Some(self.switcher.clone()),
             },
         );
