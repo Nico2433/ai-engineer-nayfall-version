@@ -10,7 +10,7 @@ use crate::suites::ports;
 use crate::{R, check};
 use serde_json::{Value, json};
 
-pub(super) const NAMES: [&str; 7] = [
+pub(super) const NAMES: [&str; 8] = [
     "another bus and a removed engineer",
     "a tap that fails",
     "a tap that raises",
@@ -18,6 +18,7 @@ pub(super) const NAMES: [&str; 7] = [
     "a goal that stood",
     "own research",
     "one graph, one answer",
+    "parts awaited",
 ];
 
 /// Each of them in a world of its own, those `only` picks.
@@ -34,6 +35,7 @@ pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
                     "a goal that stood" => stood(server).await,
                     "own research" => research(server).await,
                     "one graph, one answer" => pinned(server).await,
+                    "parts awaited" => awaited(server).await,
                     _ => forgotten(server).await,
                 },
             )
@@ -264,6 +266,31 @@ async fn pinned(server: &Server) -> R<()> {
         T,
         got == json!({"first": true, "again": true}),
         "the same pins, the same answer: {got}"
+    );
+    Ok(())
+}
+
+/// While the taps' parts are short, they are planned when the parts are looked for (every two seconds), not every tick.
+async fn awaited(server: &Server) -> R<()> {
+    stage(server).await?;
+    modj(server, "mod('jobs').get_items = function() return nil end local T = mod('bus_taps') local plan = T.plan storage.plans = 0 T.plan = function(...) storage.plans = storage.plans + 1 return plan(...) end rcon.print('{}')").await?;
+    let (x, y) = mark(&CASES[0]);
+    let added = goal(server, json!({"item": CASES[0].goal, "x": x, "y": y})).await?;
+    remember(server, &added["id"]).await?;
+    wait(server, "building", |s| s["phase"] == json!("build")).await?;
+    modj(server, "local e = storage.engineers[storage.who].entity e.remove_item{name = 'splitter', count = 100} e.remove_item{name = 'underground-belt', count = 100} rcon.print('{}')").await?;
+    wait(server, "the taps short of parts", |s| {
+        s["phase"] == json!("taps") && !s["waiting"].is_null()
+    })
+    .await?;
+    modj(server, "storage.plans = 0 rcon.print('{}')").await?;
+    later(server, 1200).await?;
+    let got = modj(server, "local b = mod('block_build').get(storage.block) rcon.print(helpers.table_to_json({plans = storage.plans, phase = b.phase, waiting = b.waiting}))").await?;
+    let plans = got["plans"].as_i64().unwrap_or(-1);
+    check!(
+        T,
+        got["phase"] == json!("taps") && (1..=12).contains(&plans),
+        "planned as often as the parts are looked for: {got}"
     );
     Ok(())
 }
