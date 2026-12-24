@@ -49,10 +49,9 @@ Still to call them: blocks (`block_facts`, `group_read`: `rates.yield` with `rat
 
 - **Mechanical, one lane alone, since it touches every file:** the nearest of a list, sorting by distance, middle, snapping, boxes, chunk, tile key, "home" (mo A5-A14, A18, A20), box of a planned part (pl A8), what stands at a spot (wo A13), type lists of chests and vehicles (pe A7), rounding up (re A14), at most 20 steps (pn P24). No change of behaviour, `core/geometry.lua` split if it passes the limit.
 - Written twice word for word (six lines or more, found by a script on 2026-12-23): placing an electric drill with its pole and furnace (`autopilot_electric`, `autopilot_steam`); checking a fitted belt row (`belt_line`, twice); a line's pipes read tile by tile (`fluid_line_outlets`, twice); a step of the route search (`fluid_line_search`, twice); a goal that takes a blocked one's place (`goals_create`, twice); the start of a farm's block (`goals_farms`, twice); the walk over every owner's fluid lines (`goals_index`, twice). `check` has that search as a step now (`twice.rs`), so a join can't leave a block twice word for word. It wouldn't have caught `autopilot_acquire` (two engineers after the same plates): there the join left two versions written differently, three identical lines at most; what stands is in `rust/crates/xtask/twice.txt`. It lists no block for `belt_line`: its two are five counted lines.
-- What feeds a machine or a chest, one finder of arms, loaders and drills, each caller keeping its verdict (wo A4-A6); why a machine stands (wo A8).
 - A part someone mined (pl A16): one binding of a goal's parts, and one behaviour, [decided](../decisions.md): what a player took out is never put back unasked.
 - Keeping a chest or burner fuelled (pl A15, pn P26); feeding labs (pn P18).
-- Section C below: the shared search core, one kit, one belt walker.
+- Section C below: the shared search core, one kit.
 
 ### After: the fixed opening of Nauvis
 
@@ -69,29 +68,25 @@ Its rules were compared one by one with the general ones (planning report). With
 - How far a loaded weapon reaches: `arms.range_with`. Rounds to kill and their margin: `threat.rounds_to_kill`, `threat.KILL_MARGIN`. A turret's ammo context: `arms.turret_ctx`. A turret that can defend: `arms.can_fire`, `arms.defenders`. Which gun is better: `arms.gun_value`. An ammo's category and a turret's ammo slot: `threat.category`, `arms.ammo_inventory`. How far enemies are read: `threat.AT_VEHICLE`, `AT_TURRET`, `AROUND`, `ARMING`; `threat.MELEE_RANGE`.
 - Stay apart: an attack under way (10 s), fortify's memory of one (`defense_expect.RECALL_TICKS`) and keep-busy's turrets where it was attacked (an hour); attackers counted round a building (40 tiles) and whether enemies are still near it (60); whether any enemy is left near a vehicle of a group (30); a shell that reads no damage counted as 6 tiles for friendly fire, and 3 as the least for grouping targets; the margin round an atomic rocket (6) and round any blast (`arms.BLAST_MARGIN`).
 
-## B. Blocks on the bus, on `busn-ask`
+## B. Blocks on the bus
 
-- The ground of a block: the claims' owner (`next-place`), not "anyone else's plans" (seen; a block could stand on the engineer's own planned ground).
-- Poles of a block: `knowledge/poles.lua`, and `block_poles` only as its cover (seen).
-- The block's kit: chosen like every goal's, not `small-electric-pole` and `wooden-chest` by name (seen).
-- `bus_budget`: status and recipe from their owners. `group_read` keeps a machine's own productivity (re A10).
+- The block's kit: chosen like every goal's, not `small-electric-pole` and `wooden-chest` by name (`production/block_build.lua`; with C2).
 
 ## C. Pieces of their own, one at a time
 
 1. **Finding a place.** About 19 searches share `can_build`, the claims and little else. One stepped core (candidates in order, ground, claims, score, a bounded cost per tick); blocks first, then outposts, columns, farms, the rest as each is touched. Each search keeps its own candidates and score: those are different questions.
 2. **What a layout is made of.** Inserter, long inserter, chest, pole and belt for a goal from one kit that picks the best the force has. Seven files hold a default name today.
-3. **Walking a belt.** `bus_read`, `group_read`, `autopilot_ore_growth` follow belts, undergrounds and splitters each their way.
-4. **Work in the background.** `index`, `group_judge`, `block_build` and `base_supply` each keep their own limit a tick and may fall on the same one. Measure the sum first, then `core/budget.lua`.
-5. **The fixed opening of Nauvis** goes ([decisions](../decisions.md)); its lists, clocks and coal-only sums go with it. Two gaps first: building on while pollution nears a nest, and the slow stretch between minutes 145 and 215.
-6. The rest of the roadmap's "Central systems, what is left": spare power, another player's things, mining like a player.
-7. **Planning, spread over ticks** (with the roadmap's "Planning a goal late in a big pack"). Which recipe for an item: `plan` scores one step (`plan.recipe_for`), goals search and compare (`goals_rank`). `plan` now reads the standing goals' choice and says when there is none; the rest is `goals.resolve` spread over ticks, which `plan`, `goal add` and keep-busy all wait on. A search inside one tool call is out: it held the game 0.7 s on the owner's world.
+3. **Work in the background.** `index`, `group_judge`, `block_build` and `base_supply` each keep their own limit a tick and may fall on the same one. Measure the sum first, then give them a share of `core/budget.lua`, which only the searches take from today.
+4. **The fixed opening of Nauvis** goes ([decisions](../decisions.md)); its lists, clocks and coal-only sums go with it. Two gaps first: building on while pollution nears a nest, and the slow stretch between minutes 145 and 215.
+5. The rest of the roadmap's "Central systems, what is left": spare power, another player's things, mining like a player.
+6. **Planning, spread over ticks** (with the roadmap's "Planning a goal late in a big pack"). Which recipe for an item: `plan` scores one step (`plan.recipe_for`), goals search and compare (`goals_rank`). `plan` now reads the standing goals' choice and says when there is none; the rest is `goals.resolve` spread over ticks, which `plan`, `goal add` and keep-busy all wait on. A search inside one tool call is out: it held the game 0.7 s on the owner's world.
 
 ## Corrections to what was said here
 
 - Who is hostile: under our own cease-fire only the engine's nearest-enemy search misses attackers. Its count of them (`find_enemy_units`) sees them, tested.
 - A goal's status: no difference a player could see was shown (a paused finished goal asked for again turned `COMPLETE` again by itself). It was a cleanup.
-- A machine's status: no difference a player could see was found either. `index` lists a drill only while it has a mining target, so it never showed a mined-out one as "idle" (read from the code). `bus_budget` still reads statuses its own way: the bus lane's (section B).
-- A machine's recipe: `goals_supply`, `pipe_net` and `chest_spare` now ask `group.recipe_of`. `bus_budget` still has its own: the bus lane's (section B).
+- A machine's status: no difference a player could see was found either. `index` lists a drill only while it has a mining target, so it never showed a mined-out one as "idle" (read from the code).
+- A machine's recipe: asked of `group.recipe_of`.
 
 ## Looked alike and stay apart
 
@@ -115,8 +110,6 @@ Settled, one owner each:
 - **How much power is spare**: `power.load` / `power.pole_load`, from the networks' own statistics.
 - **Whose ground is this**: `production/claims.lua` (`keep_out`; `without_bus`, `without_plan`, `without_plant`, `near`), and one reading of a goal's boxes in `goals_index` (`boxes_of`). `check` refuses another list made from the goals' areas. `util.can_build` still knows none of it.
 - **Where an offshore pump goes**: the fluid line's stepped shore search (`fluid_line.pump_step`: warm, off claimed ground); `power.spot` / `power.plant` lay a steam plant on its spots, `unlock` builds on them. `check` refuses another shore search.
-- **A goal's parts, and what a player takes out**: `production/parts.lua` (bound when built, taken out, lost, put back; what a build leaves out, `parts.filter` in `place_all`; the pause). Outposts, fluid lines and farms keep their own units for what they verify; a fluid line keeps `F.removed`, written through it. `check` refuses another such pause. Hung blocks don't call it yet: `parts.bind(owner, goal, entity)` for each part built, `parts.removed_at(goal, position)` before putting one back.
+- **A goal's parts, and what a player takes out**: `production/parts.lua` (bound when built, taken out, lost, put back; what a build leaves out, `parts.filter` in `place_all`; the pause). Outposts, fluid lines and farms keep their own units for what they verify; a fluid line keeps `F.removed`, written through it. `check` refuses another such pause.
 - **A goal's drills with no ore left**: `production/mined_out.lua` (outposts and drill-fed lines; told once; planned anew when asked again; a slow look covers paused goals, an engineer away and keep-busy's own all-dry line). The ore lines' own drills stay with `autopilot_ore_growth`, which replaces them.
-
-Still to call it, in files other lanes hold: `combat/arms.lua` `M.powered` (a pole in reach plus 0.9, no size of the turret, no live network) `production/block_poles.lua` `covers`, and `production/block_build.lua` `SOURCES` (to `poles.SOURCES`). For claims: `production/block_site.lua` `rectangle` (`autopilot.claims`, goals and other engineers only: no plant, own plan or towers), and `combat/*` (fortify, turret drops, siege, walls, storm rods ask nothing).
 

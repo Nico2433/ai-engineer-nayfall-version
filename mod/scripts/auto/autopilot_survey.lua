@@ -134,14 +134,14 @@ local function survey(rec)
       elseif t == "electric-pole" then w.poles[#w.poles + 1] = entity
       elseif t == "inserter" then w.inserters[#w.inserters + 1] = entity end
     elseif t == "mining-drill" and burns(name)
-        and entity.surface.find_entities_filtered{position = entity.drop_position, radius = 0.3, type = "transport-belt", limit = 1}[1] then
+        and util.drop_belt(entity) then
       -- A burner drill onto a belt (a goal's belt line, belt_line.lua): only refueled, while it has ore.
       if ore_under(entity) then w.burners[#w.burners + 1] = entity end
     elseif t == "mining-drill" and name ~= DRILL then
       -- Electric drills feed a belt (the coal line) or a furnace (a pair that replaced a burner one, which
       -- counts toward the pairs the same way).
       local target = util.drill_target(entity)
-      local belt = entity.surface.find_entities_filtered{position = entity.drop_position, radius = 0.3, type = "transport-belt"}[1]
+      local belt = util.drop_belt(entity)
       if belt and entity.is_connected_to_electric_network() then
         w.belt_drills = (w.belt_drills or 0) + 1
       elseif target and smelter.is(target) then
