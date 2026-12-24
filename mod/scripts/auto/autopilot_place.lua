@@ -24,12 +24,15 @@ end
 
 -- Place steps for `places` ({item, {position, direction, recipe}}), leaving out what's already there (a
 -- build cut short carries on), once the items (and `extra`) are gathered and crafted. Returns the steps,
--- or nil and the action or why it waits while gathering.
-local function place_all(rec, w, places, extra, label)
+-- or nil and the action or why it waits while gathering. `works`: the holder of keep-busy's own works, when it is a step of its own; with
+-- nothing to place because a player took out what is missing, `steps.out` says so.
+local function place_all(rec, w, places, extra, label, works)
   local e = rec.entity
   local counts, order, steps = {}, {}, {}
-  -- (What a player took out of the goal being decided is not put back: production/parts.lua.)
-  for _, pl in ipairs(parts.filter(rec, rec.deciding_goal, places)) do
+  -- (What a player took out of the goal being decided, or of the works, is not put back: production/parts.lua.)
+  local open = parts.filter(rec, works or rec.deciding_goal, places)
+  if works and #open < #places then steps.out = label .. ": part of it was taken out by hand and stays out; put it back, or turn autopilot off and on" end
+  for _, pl in ipairs(open) do
     local item, at = pl[1], pl[2]
     if not util.standing(e.surface, e.force, prototypes.item[item].place_result.name, at.position) then
       if not counts[item] then counts[item] = 0; order[#order + 1] = item end

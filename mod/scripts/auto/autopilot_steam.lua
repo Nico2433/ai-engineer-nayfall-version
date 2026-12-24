@@ -21,6 +21,7 @@ local handcraft = require("scripts.core.handcraft")
 local jobs = require("scripts.job.jobs")
 local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
+local ledger = require("scripts.production.parts")
 local cells = require("scripts.production.cells")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_steps = require("scripts.auto.autopilot_steps")
@@ -74,6 +75,15 @@ local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
 P.PLANT = {"offshore-pump", "boiler", "steam-engine"}
 
+-- The plant's start: pump, pipes, boiler and engine as planned.
+function P.first_places(spot)
+  local places = {{P.PLANT[1], spot.offshore_pump}}
+  for _, p in ipairs(spot.pipes) do places[#places + 1] = {"pipe", {position = p}} end
+  places[#places + 1] = {P.PLANT[2], spot.boiler}
+  places[#places + 1] = {P.PLANT[3], spot.steam_engine}
+  return places
+end
+
 -- An offshore pump at the water nearest home, piped inland to a boiler and steam engine where there's room
 -- to add more later (right by the water when there's no such room), the boiler fueled.
 local function steam(rec, w)
@@ -109,18 +119,16 @@ local function steam(rec, w)
     goals.bump(e.surface.name) -- (a plant's room is reserved: a row's check reads it)
   end
   if not (spot and spot.boiler) then return nil, "there's no room by the water near " .. serpent.line(util.pos(water)), true end
-  local places = {{items[1], spot.offshore_pump}}
-  for _, p in ipairs(spot.pipes) do places[#places + 1] = {"pipe", {position = p}} end
-  places[#places + 1] = {items[2], spot.boiler}
-  places[#places + 1] = {items[3], spot.steam_engine}
+  local places = P.first_places(spot)
   -- The whole footprint against every claim as it stands now (a plan kept from before may sit on what was claimed since).
   local clash = M.footprint_clash(rec, places)
   if clash then
     s.plant = nil
     return nil, "steam power: the planned plant " .. clash .. "; planning it again", true
   end
-  local action, waiting, steps = place_all(rec, w, places, {{"coal", 20}}, STEAM.label)
+  local action, waiting, steps = place_all(rec, w, places, {{"coal", 20}}, STEAM.label, s.works)
   if not steps then return action, waiting end
+  if #steps == 0 and steps.out then return nil, steps.out end
   steps[#steps + 1] = {action = "insert", item = "coal", count = 20, x = spot.boiler.position.x, y = spot.boiler.position.y}
   return {kind = "steps", describe = "building a " .. STEAM.label, goal = STEAM, args = {steps = steps}}
 end
@@ -182,7 +190,7 @@ local function power_parts(rec, s)
   local function missing(parts)
     local out = {}
     for _, part in ipairs(parts) do
-      if not util.standing(surface, e.force, prototypes.item[part[1]].place_result.name, part[2]) then out[#out + 1] = part end
+      if not util.standing(surface, e.force, prototypes.item[part[1]].place_result.name, part[2]) and not (s.works and ledger.removed_at(s.works, part[2])) then out[#out + 1] = part end
     end
     return out
   end
@@ -240,7 +248,7 @@ local function power_parts(rec, s)
   return nil, why
 end
 
--- `limited`: pollution is near a nest, so only steam engines are added (a boiler's second engine), no
+-- `limited`: what pollutes is held back (pollution.hold), so only steam engines are added (a boiler's second engine), no
 -- boilers, which burn coal and pollute.
 local function more_power(rec, w, load, limited)
   local s, e = state(rec), rec.entity
@@ -267,7 +275,7 @@ local function more_power(rec, w, load, limited)
   if s.pole_moves then
     local places = {}
     for _, m in ipairs(s.pole_moves) do places[#places + 1] = {POLE, {position = m.to}} end
-    local action, waiting, steps = place_all(rec, w, places, nil, "moving a pole for the power plant")
+    local action, waiting, steps = place_all(rec, w, places, nil, "moving a pole for the power plant", s.works)
     if not steps then return action, waiting end
     for _, m in ipairs(s.pole_moves) do steps[#steps + 1] = {action = "pick_up", x = m.from.x, y = m.from.y} end
     return {kind = "steps", args = {steps = steps}, describe = "moving a pole out of the power plant's way", fix = "power"}
@@ -290,7 +298,7 @@ local function more_power(rec, w, load, limited)
     places[#places + 1] = {part[1], {position = part[2], direction = part[3]}}
     if part[1] == "boiler" then boiler = part[2] end
   end
-  local action, waiting, steps = place_all(rec, w, places, boiler and {{"coal", 20}} or nil, "more steam power")
+  local action, waiting, steps = place_all(rec, w, places, boiler and {{"coal", 20}} or nil, "more steam power", s.works)
   if not steps then return action, waiting end
   if boiler then steps[#steps + 1] = {action = "insert", item = "coal", count = 20, x = boiler.x, y = boiler.y} end
   return {kind = "steps", args = {steps = steps}, describe = "adding to the power plant (power at " .. math.floor(load * 100) .. "%)",
@@ -424,7 +432,7 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
   end
 end
 
--- `limited`: pollution is near a nest, so no more drills (inserters still go in).
+-- `limited`: what pollutes is held back (pollution.hold), so no more drills (inserters still go in).
 local function feed_boilers(rec, w, limited)
   local s, e = state(rec), rec.entity
   if not (w.count.coal_belt and s.plant and s.plant.room and s.coal_line) or (s.fails.feed_boilers or 0) >= MAX_FAILS then return nil end
@@ -471,7 +479,7 @@ local function feed_boilers(rec, w, limited)
       or "adding an electric drill to the coal belt") .. " (" .. (w.belt_boilers or 0) .. " boilers on it)"
   end
   if #places == 0 then return nil end
-  local action, waiting, steps = place_all(rec, w, places, nil, describe)
+  local action, waiting, steps = place_all(rec, w, places, nil, describe, s.works)
   if not steps then return action, waiting end
   if #steps == 0 then
     s.belt_drill = nil
@@ -570,7 +578,7 @@ local function coal_mine(rec, w)
   places[#places + 1] = {POLE, {position = plan.pole}}
   places[#places + 1] = {EDRILL, {position = plan.drill, direction = SOUTH}}
   places[#places + 1] = {CHEST, {position = plan.chest}}
-  local action, waiting, steps = place_all(rec, w, places, nil, "coal mine")
+  local action, waiting, steps = place_all(rec, w, places, nil, "coal mine", s.works)
   if not steps then return action, waiting end
   if #steps == 0 then
     s.mine_plan = nil
