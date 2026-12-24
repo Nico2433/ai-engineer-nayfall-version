@@ -16,7 +16,6 @@ local ap_layout = require("scripts.auto.autopilot_layout")
 local by_type = require("scripts.core.built")
 local poles = require("scripts.knowledge.poles")
 local base_ready = require("scripts.job.jobs_own_stock").base_ready
-local CHEST = ap_core.CHEST
 local FURNACE = ap_core.FURNACE
 local MAX_FAILS = ap_core.MAX_FAILS
 local COAL_RESERVE = ap_core.COAL_RESERVE
@@ -304,7 +303,7 @@ local function item_sources(rec, opts, wanted)
   end
   for _, goal in ipairs(goals.here(rec)) do
     for _, out in ipairs(goal.products and goal.block and goal.block.outputs or {}) do
-      local chest = out.chest and e.surface.find_entities_filtered{name = CHEST, force = e.force, position = out.chest, radius = 0.5}[1]
+      local chest = out.chest and e.surface.find_entities_filtered{type = "container", force = e.force, position = out.chest, radius = 0.5}[1]
       if chest then sources[#sources + 1] = chest end
     end
     -- (A farm's harvest chest, farm.lua.)
