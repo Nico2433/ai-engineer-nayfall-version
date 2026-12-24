@@ -18,6 +18,7 @@ local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
 local block_facts = require("scripts.production.block_facts")
+local goal_kinds = require("scripts.production.goal_kinds")
 
 local M = {}
 
@@ -374,5 +375,7 @@ function M.places(b)
   for _, u in ipairs(d.units) do out[#out + 1] = {b.kit.inserter, {position = u.inserter, direction = d.dir}} end
   return out
 end
+
+goal_kinds.add("line", {unsupplied = true, tells_fed = true})
 
 return M

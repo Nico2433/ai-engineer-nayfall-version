@@ -3,45 +3,50 @@ use super::case;
 use crate::R;
 use crate::server::Server;
 
-/// (Goal, its fields besides a goal's own, the six answers as y or n.) In order: keep-busy's own counts as fed by hand (block_goal),
+/// (Goal, its fields besides a goal's own, the answers as y or n.) In order: keep-busy's own counts as fed by hand (block_goal),
 /// cancelled long ago it is kept (goals_lifecycle.prune), another goal may count on what it makes (goals_shared), it takes supply
-/// (goals_supply), its measured rate is shown and it is said to be fed by hand (goals_view).
+/// (goals_supply), its measured rate is shown and it is said to be fed by hand (goals_view), blocked it is planned again
+/// (goals_lifecycle), and cancelled it holds no search (goals_index).
 const ROWS: [(&str, &str, &str); 15] = [
-    ("plain", "", "ynyyyy"),
-    ("line", "line = LINE", "nnynyn"),
-    ("fluid", "fluid = FLUID", "ynyyyn"),
-    ("hung", "hung = {boxes = {}}", "nyynyn"),
-    ("farm", "kind = 'farm', farm = FARM", "nynnnn"),
-    ("outpost", "kind = 'outpost', outpost = OUTPOST", "nynnnn"),
+    ("plain", "", "ynyyyyyy"),
+    ("line", "line = LINE", "nnynynyy"),
+    ("fluid", "fluid = FLUID", "ynyyynyy"),
+    ("hung", "hung = {boxes = {}}", "nyynynny"),
+    ("farm", "kind = 'farm', farm = FARM", "nynnnnny"),
+    ("outpost", "kind = 'outpost', outpost = OUTPOST", "nynnnnny"),
     (
         "recycle, no place yet",
         "kind = 'recycle', recycle = {from = 'scrap', machine = 'recycler', chest = 'wooden-chest', collected = 0, count = 5}",
-        "nnnnnn",
+        "nnnnnnyy",
     ),
     (
         "recycle",
         "kind = 'recycle', recycle = {from = 'scrap', machine = 'recycler', chest = 'wooden-chest', collected = 0, count = 5, at = {x = 1, y = 1}}",
-        "nynnnn",
+        "nynnnnyy",
     ),
-    ("supply, line", "add_tag = 'supply1', line = LINE", "nyynyn"),
-    ("supply, plain", "add_tag = 'supply:for:g9'", "nyynyy"),
+    (
+        "supply, line",
+        "add_tag = 'supply1', line = LINE",
+        "nyynynyy",
+    ),
+    ("supply, plain", "add_tag = 'supply:for:g9'", "nyynyyyy"),
     (
         "supply, fluid",
         "add_tag = 'supply:for:g9', fluid = FLUID",
-        "nyynyn",
+        "nyynynyy",
     ),
-    ("on a bus slot", "block = SLOT", "nyyyyy"),
+    ("on a bus slot", "block = SLOT", "nyyyyyyy"),
     (
         "mall on a bus slot",
         "kind = 'mall', products = {'pipe'}, block = SLOT",
-        "nynnnn",
+        "nynnnnny",
     ),
     // (Only another mod's items could make these two.)
-    ("line, fluid", "line = LINE, fluid = FLUID", "nnynyn"),
+    ("line, fluid", "line = LINE, fluid = FLUID", "nnynynyy"),
     (
         "mall, fluid",
         "kind = 'mall', products = {'pipe'}, fluid = FLUID",
-        "nnnnnn",
+        "nnnnnnny",
     ),
 ];
 
@@ -211,6 +216,30 @@ const ASK: &str = r#"local bus, bad = mod('production.block_goal'), {}
         local d = {}
         G.say_by_hand(d, (made(fields)), false)
         return d.fed ~= nil
+      end,
+      function(fields)
+        local g, book = made(fields)
+        G.blocked(g, {{code = "NOT_MADE", text = "a test"}})
+        book.replan_at = 0
+        local util, asked = mod('core.util'), false
+        local add, turn, left = G.add, util.turn, util.budget_left
+        G.add = function() asked = true util.fail("not now") end
+        util.turn, util.budget_left = function() return true end, function() return 1000 end
+        local ok, err = pcall(G.replan_tick, rec)
+        G.add, util.turn, util.budget_left = add, turn, left
+        assert(ok and g.status == "BLOCKED", tostring(err) .. " " .. g.status)
+        return asked
+      end,
+      function(fields)
+        local g, O, F = made(fields)
+        O, F = g.outpost, g.farm
+        for _, k in ipairs({"column_search", "fluid_search", "fluid_cache", "row_retries", "belt_search"}) do g[k] = {} end
+        for _, k in ipairs(O and {"search", "slist", "sj", "sbest", "sd"} or {}) do O[k] = {} end
+        if F then F.search = {} end
+        g.status = "CANCELLED"
+        G.touch(g, 0)
+        return not (g.column_search or g.fluid_search or g.fluid_cache or g.row_retries or g.belt_search or (F and F.search)
+          or (O and (O.search or O.slist or O.sj or O.sbest or O.sd)))
       end,
     }
     for _, row in ipairs(rows) do

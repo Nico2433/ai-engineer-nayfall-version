@@ -4,13 +4,14 @@
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local ledger = require("scripts.production.goals_ledger")
+local goal_kinds = require("scripts.production.goal_kinds")
 
 local P = {}
 
 function P.init(M)
 
   local function makes_it(g, item)
-    return g.item == item and g.kind == "automate" and not (g.products or g.farm or g.recycle)
+    return g.item == item and g.kind == "automate" and not goal_kinds.of(g).keeps_output
       and (g.status == "ACTIVE" or g.status == "COMPLETE")
   end
 

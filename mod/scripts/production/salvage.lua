@@ -499,7 +499,10 @@ function M.advance(rec, w, intent, h, unlock)
   return nil, lab.energy > 0 and ("researching " .. tech.name) or ("waiting for the " .. intent.recycle.power .. " to power the lab")
 end
 
--- (Kept from when it has its place: something of it stands there.)
-goal_kinds.add("recycle", {holds = function(goal) return goal.recycle.at end})
+-- (Kept in the ledger from when it has its place: something of it stands there.)
+goal_kinds.add("recycle", {
+  unsupplied = true, tells_fed = true, keeps_output = true, measures_itself = true,
+  holds = function(goal) return goal.recycle.at end,
+})
 
 return M

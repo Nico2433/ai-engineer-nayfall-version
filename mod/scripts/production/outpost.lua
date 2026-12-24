@@ -39,6 +39,11 @@ require("scripts.production.outpost_run").init(M, shared)
 
 -- (It reserves nothing, on purpose: its chest is a source like any other.)
 goal_kinds.add("outpost", {
+  unsupplied = true, tells_fed = true, measures_itself = true, not_again = true,
+  drop = function(goal)
+    local O = goal.outpost
+    O.search, O.slist, O.sj, O.sbest, O.sd = nil, nil, nil, nil, nil
+  end,
   -- (Its parts' box, and each pole of its connecting line on its own.)
   boxes = function(goal, out)
     for _, box in ipairs(goal.outpost.boxes or {}) do out[#out + 1] = box end

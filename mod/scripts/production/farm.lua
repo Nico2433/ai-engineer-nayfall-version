@@ -30,6 +30,9 @@ require("scripts.production.farm_site").init(M, shared)
 require("scripts.production.farm_run").init(M, shared)
 
 goal_kinds.add("farm", {
+  unsupplied = true, tells_fed = true, keeps_output = true, measures_itself = true, not_again = true,
+  drop = function(goal) goal.farm.search = nil end,
+  release = M.release,
   boxes = function(goal, out) out[#out + 1] = goal.farm.area end,
   -- (Its seed loop's fuel chests, and its assembler: the seeds there are the tower's.)
   fuel_at = function(goal, p, assembler)
