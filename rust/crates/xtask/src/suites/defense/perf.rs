@@ -269,14 +269,12 @@ pub(super) async fn slots(server: &Server) -> R<()> {
     let r = server
         .mod_lua_json(
             "local l = storage.slot_log local most = 0 for _, n in pairs(l.per_tick) do most = math.max(most, n) end \
-             rcon.print(helpers.table_to_json({runs = l.runs, most_in_a_tick = most, ticks = game.tick - l.start, \
-             old_most = (function() local m = 0 for t = 1, 3600 do local n = 0 for _, p in ipairs({30, 90, 120, 150}) do if t % p == 0 then n = n + 1 end end m = math.max(m, n) end return m end)()}))",
+             rcon.print(helpers.table_to_json({runs = l.runs, most_in_a_tick = most, ticks = game.tick - l.start}))",
         )
         .await?;
     println!("slots: {r}");
     let ticks = r["ticks"].as_f64().unwrap_or(0.0);
     check!("defense/slots", ticks >= 3600.0, "{r}");
-    check!("defense/slots", r["old_most"] == 4, "old schedule: {r}");
     check!("defense/slots", r["most_in_a_tick"] == 1, "{r}");
     // (Each job keeps its period: runs = ticks / period, give or take the run at the window's edge.)
     for (i, p) in setup["periods"].as_array().unwrap().iter().enumerate() {

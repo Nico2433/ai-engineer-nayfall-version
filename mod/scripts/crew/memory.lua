@@ -380,12 +380,26 @@ function M.full_said(rec, full, text)
   return text
 end
 
+-- Old saves could hold two replace orders for one vehicle (each built one): the owner's newest stays, else the newest.
+local function one_replace_order(entries)
+  local keep = {}
+  for _, e in ipairs(entries) do
+    local k = e.replace and keep[e.vehicle]
+    if e.replace and (not k or not e.by or k.by) then keep[e.vehicle] = e end
+  end
+  for i = #entries, 1, -1 do
+    local e = entries[i]
+    if e.replace and keep[e.vehicle] ~= e then table.remove(entries, i) end
+  end
+end
+
 -- Old saves: the cached [Memory] text is rendered again in the current style (chests grouped by role).
 function M.migrate()
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     if rec and rec.memory then
       rec.memory.chests = rec.memory.chests or {}
+      one_replace_order(rec.memory.entries)
       changed(rec)
     end
   end
@@ -476,6 +490,23 @@ function M.resolve_place(rec, name)
   return {x = found.x, y = found.y}
 end
 
+-- One vehicle has one replace order: a newer one takes the older's place, from whoever may change what it remembers (tools.memory) -
+-- a guest's never the owner's. Returns that, said, or nil. (The same order again is left to add_entry.)
+local function take_replace_order(rec, vehicle, text, replace, by)
+  local entries, took = store(rec).entries, nil
+  for i = #entries, 1, -1 do
+    local e = entries[i]
+    if e.replace and e.vehicle == vehicle.id and not (e.text == text and e.replace == replace) then
+      if by and not e.by then
+        util.fail("Your owner's order stands for " .. vehicle.label .. " (\"" .. e.text .. "\"): only they can change it")
+      end
+      took = "replaces what " .. (e.by == by and "you" or e.by) .. " asked before: " .. e.replace
+      table.remove(entries, i)
+    end
+  end
+  return took
+end
+
 -- An order or a note (`by`: the guest who asked, nil for the owner and the engineer itself). A note about `subject` (or the spot its text names)
 -- replaces the earlier one about it.
 -- `keep` {what = "labs" | "fuel" | "both", x, y, r}: a standing order to keep the machines round the point fed (auto/autopilot_keep.lua).
@@ -494,6 +525,7 @@ function M.add(rec, kind, text, subject, replace, by, keep)
     vehicle = M.vehicle(rec, subject)
     if not vehicle then util.fail("Remember the vehicle first (memory action vehicle), then give the order with its name") end
   end
+  local took = vehicle and take_replace_order(rec, vehicle, text, replace, by)
   local e = add_entry(rec, kind, text, key, by)
   if vehicle then
     e.vehicle, e.replace = vehicle.id, replace
@@ -503,7 +535,7 @@ function M.add(rec, kind, text, subject, replace, by, keep)
     e.keep = {what = keep.what, x = keep.x, y = keep.y, r = keep.r, surface = rec.entity.surface.name}
     changed(rec)
   end
-  return e
+  return e, took
 end
 
 -- The order waiting for a new vehicle, or nil (a guest's only while they may still talk to the engineer: M.followed).

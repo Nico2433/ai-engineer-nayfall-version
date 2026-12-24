@@ -44,7 +44,7 @@ pub(super) async fn attacked(server: &Server, feed: &mut Feed) -> R<()> {
     let o = tool(feed, "observe", json!({"radius": 8})).await?;
     check!(
         "defense/attacked",
-        o["engineer"]["under_attack"].is_string() || feed.count("job_done") > jobs_before,
+        o["engineer"]["under_attack"].is_string(),
         "observe says it is under attack while it lasts: {}",
         o["engineer"]
     );

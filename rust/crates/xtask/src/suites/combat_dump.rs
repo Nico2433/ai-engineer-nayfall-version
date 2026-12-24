@@ -70,6 +70,26 @@ pub async fn run() -> R<()> {
                     dump["mods"]
                 );
             }
+            // And that the mod reads a damage wherever the prototypes give one: every turret and enemy, and every ammo that hits by itself.
+            let none = |v: &Value| v.as_object().is_none_or(|o| o.is_empty());
+            let unread: Vec<&String> = (dump["mod_reads"]["attack"].as_object().into_iter())
+                .flatten()
+                .filter(|(_, v)| none(v))
+                .map(|(n, _)| n)
+                .collect();
+            let unread_ammo: Vec<&String> = (dump["ammo"].as_object().into_iter())
+                .flatten()
+                .filter(|(n, a)| {
+                    a["default"]["damage"].as_array().is_some_and(|d| !d.is_empty())
+                        && none(&dump["mod_reads"]["ammo"][n.as_str()])
+                })
+                .map(|(n, _)| n)
+                .collect();
+            check!(
+                "combat-dump",
+                !none(&dump["mod_reads"]["attack"]) && unread.is_empty() && unread_ammo.is_empty(),
+                "threat.lua reads the damage of every attack and ammo: none for {unread:?}, ammo {unread_ammo:?}"
+            );
             let to = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../../docs/research/combat-mods.json");
             let text = serde_json::to_string_pretty(&dump).map_err(|e| e.to_string())?;

@@ -277,13 +277,13 @@ local function craft(rec, args)
   local short, scanning, told
   local ordered = select(2, util.asking(rec)) == "owner"
   if can < wanted then
-    -- (An autopilot job gives way, as to any job asked for: it says nothing when done, so there'd be nothing to wait for.)
-    local busy = rec.job and not rec.job.auto
+    -- (Only for what was asked is there a job_done to wait for: keep-busy's job, a block's, the kit's give way, as to any job asked for.)
+    local busy = jobs.asked(rec)
     local steps
     steps, short, scanning, told = gather.plan(rec, recipe, wanted, busy, ordered)
     local looking = scanning and next(scanning) ~= nil
     if (steps or looking) and busy then
-      util.fail("A job is running (" .. (rec.job.describe or rec.job.kind or "job") .. "): call craft again after its job_done, it then fetches what " .. args.recipe .. " needs")
+      util.fail("A job is running (" .. (busy.describe or busy.kind or "job") .. "): call craft again after its job_done, it then fetches what " .. args.recipe .. " needs")
     elseif steps or looking then
       local started = steps and jobs.start(rec, "steps", {steps = steps, describe = "fetching what " .. args.recipe .. " needs, then crafting " .. wanted})
         or jobs.start(rec, "fetch_craft", {recipe = args.recipe, count = wanted, ordered = ordered})

@@ -35,6 +35,7 @@ M.respawn = body.respawn
 M.respawn_dead = body.respawn_dead
 M.halt = body.halt
 M.leave_vehicle = body.leave_vehicle
+M.may_get_out = body.may_get_out
 M.give_kit = kit.give_kit
 M.vehicle_range = reflex.vehicle_range
 M.defend = reflex.defend
