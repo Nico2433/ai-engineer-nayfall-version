@@ -110,15 +110,34 @@ const LUA_GLOBALS: &[&str] = &[
     "xpcall",
 ];
 
-/// The undeclared globals in a `luac -l` listing: (source line, name).
+/// The undeclared globals in Lua 5.2's `luac -l` listing: (source line, name). A name past a function's 255th constant is put in a
+/// register first (`LOADK r "name"`), and the `GETTABUP`/`SETTABUP` that uses it has that register where the key's constant was.
 fn unknown_globals(listing: &str) -> Vec<(String, String)> {
-    let re = crate::js_regex!(r#"\[(\d+)\]\s+[GS]ETTABUP\s.*?; _ENV "(\w+)""#);
+    let load = crate::js_regex!(r#"\sLOADK\s+(\d+)\s+-\d+\s*; "(\w+)""#);
+    let access = crate::js_regex!(
+        r#"\[(\d+)\]\s+([GS])ETTABUP\s+-?\d+\s+(-?\d+)\s+(-?\d+)\s*; _ENV(?: "(\w+)")?"#
+    );
+    let mut registers: std::collections::HashMap<&str, &str> = Default::default();
     let mut out: Vec<(String, String)> = vec![];
     for line in listing.lines() {
-        if let Some(c) = re.captures(line)
-            && !LUA_GLOBALS.contains(&&c[2])
+        if let Some(c) = load.captures(line) {
+            let (register, name) = (c.get(1).map(|m| m.as_str()), c.get(2).map(|m| m.as_str()));
+            registers.extend(register.zip(name));
+        }
+        let Some(c) = access.captures(line) else {
+            continue;
+        };
+        // (The key is `GETTABUP`'s third operand and `SETTABUP`'s second; below 0 it is a constant, named in the comment.)
+        let key = if &c[2] == "G" { 4 } else { 3 };
+        let name = if c[key].starts_with('-') {
+            c.get(5).map(|m| m.as_str())
+        } else {
+            registers.get(&c[key]).copied()
+        };
+        if let Some(name) = name
+            && !LUA_GLOBALS.contains(&name)
         {
-            let hit = (c[1].to_string(), c[2].to_string());
+            let hit = (c[1].to_string(), name.to_string());
             if !out.contains(&hit) {
                 out.push(hit);
             }
@@ -201,16 +220,40 @@ fn hidden_modules(text: &str, modules: &[(String, String)]) -> Vec<(usize, Strin
     out
 }
 
-/// The Lua compiler, by any of the names distributions give it.
-fn luac() -> Option<&'static str> {
-    ["luac", "luac5.4", "luac5.3", "luac5.2"]
+/// Factorio's Lua is 5.2: another version's compiler passes what the game can't load (`a // 2`) and refuses what it can, so only
+/// 5.2's is used. Looked for as `luac5.2`, as `rust/tools/lua52.sh` builds it, and as `luac`. `Err`: what to do to have one.
+fn luac() -> Result<String, String> {
+    let cache = std::env::var_os("XDG_CACHE_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".cache")));
+    let built = cache.map(|c| c.join("aie-lua/5.2.4/luac").display().to_string());
+    let mut refused = vec![];
+    for name in ["luac5.2".to_string()]
         .into_iter()
-        .find(|n| {
-            Command::new(n)
-                .arg("-v")
-                .output()
-                .is_ok_and(|o| o.status.success())
-        })
+        .chain(built)
+        .chain(["luac".to_string()])
+    {
+        let Ok(out) = Command::new(&name).arg("-v").output() else {
+            continue;
+        };
+        let said = [out.stdout, out.stderr].concat();
+        let said = String::from_utf8_lossy(&said);
+        if said.starts_with("Lua 5.2") {
+            return Ok(name);
+        }
+        refused.push(format!(
+            "{name} is {}",
+            said.split("  ").next().unwrap_or("").trim()
+        ));
+    }
+    let found = if refused.is_empty() {
+        "no luac here".to_string()
+    } else {
+        refused.join(", ")
+    };
+    Err(format!(
+        "{found}: the game's Lua is 5.2. Run rust/tools/lua52.sh (builds it in ~/.cache), or install lua5.2"
+    ))
 }
 
 /// Whether a Lua line (of `lua_lines`, outside the queue's two modules) uses the hand-crafting queue directly. (The rules below
@@ -531,8 +574,10 @@ pub fn mod_rules() -> R<()> {
             }
         }
     }
-    // (g) every mod file compiles and names no global that nothing defines (needs luac; said when there is none).
-    if let Some(luac) = luac() {
+    // (g) every mod file compiles under the game's Lua and names no global that nothing defines. Without that compiler this is
+    // left out and said.
+    let compiler = luac();
+    if let Ok(luac) = &compiler {
         let mut files = vec![];
         files_under(&repo.join("mod"), "lua", &mut files);
         for f in files {
@@ -551,8 +596,8 @@ pub fn mod_rules() -> R<()> {
                 ));
             }
         }
-    } else {
-        println!("    (no luac here: undeclared globals not checked)");
+    } else if let Err(why) = &compiler {
+        println!("    NOT CHECKED, the mod wasn't compiled: {why}");
     }
     // (h) no read of a field that no module defines (lua_fields.rs), in the mod or in the Lua the suites send.
     let source =
@@ -641,7 +686,10 @@ pub fn all() -> R<()> {
             "--test-threads=1",
         ]),
     )?;
-    println!("check: all steps passed");
+    match luac() {
+        Ok(_) => println!("check: all steps passed"),
+        Err(why) => println!("check: all steps passed EXCEPT the mod wasn't compiled: {why}"),
+    }
     Ok(())
 }
 

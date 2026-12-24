@@ -13,12 +13,21 @@ fn a_local_function_nothing_names_is_told() {
 
 #[test]
 fn a_name_nothing_declares_is_told_with_its_line() {
-    let listing = "\t12\t[43]\tGETTABUP \t12 0 5\t; _ENV \"own_chest\"\n\t13\t[44]\tGETTABUP \t12 0 5\t; _ENV \"game\"\n\t14\t[45]\tSETTABUP \t0 1 2\t; _ENV \"count\"\n";
+    let listing = "\t12\t[43]\tGETTABUP \t12 0 -5\t; _ENV \"own_chest\"\n\t13\t[44]\tGETTABUP \t12 0 -6\t; _ENV \"game\"\n\t14\t[45]\tSETTABUP \t0 -1 2\t; _ENV \"count\"\n";
     assert_eq!(
         unknown_globals(listing),
         [
             ("43".to_string(), "own_chest".to_string()),
             ("45".to_string(), "count".to_string())
+        ]
+    );
+    // Past the 255th constant (Lua 5.2's listing): the name is in a register, and a constant value isn't taken for it.
+    let listing = "\t308\t[2]\tLOADK    \t1 -301\t; \"own_chest\"\n\t309\t[2]\tGETTABUP \t1 0 1\t; _ENV\n\t312\t[3]\tLOADK    \t1 -303\t; \"misspelt\"\n\t314\t[3]\tSETTABUP \t0 1 -7\t; _ENV \"a_value\"\n\t315\t[4]\tLOADK    \t2 -304\t; \"game\"\n\t316\t[4]\tGETTABUP \t1 0 2\t; _ENV\n";
+    assert_eq!(
+        unknown_globals(listing),
+        [
+            ("2".to_string(), "own_chest".to_string()),
+            ("3".to_string(), "misspelt".to_string())
         ]
     );
 }
