@@ -92,8 +92,18 @@ function P.init(M, shared)
   -- Taken up: a paused one where it was paused, any other ACTIVE, its reason and the wait for the next look dropped.
   function M.take_up(id, goal)
     local paused = goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER"
+    -- (Paused over a part a player took out, and told to go on: it is wanted back.)
+    if goal.status == "PAUSED_BY_OWNER" and M.parts_restore then M.parts_restore(goal) end
     goal.status, goal.paused_from, goal.reason, goal.evaluated = paused and goal.paused_from or "ACTIVE", nil, nil, nil
     M.touch(goal, id)
+  end
+
+  -- The owner asked for a goal that stands already: a paused one goes on, and what a player had taken out of it is
+  -- wanted again.
+  function M.asked_again(id, goal)
+    local paused = goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER"
+    if M.parts_removed and M.parts_removed(goal) > 0 then M.parts_restore(goal) end
+    if paused then M.take_up(id, goal) end
   end
 
   -- Cancelled: to be planned anew, or (`replaced`) because another takes its place. A farm lets go of its tower.
@@ -102,11 +112,12 @@ function P.init(M, shared)
     if replaced then goal.replaced = true end
     M.touch(goal, id)
     if goal.farm and M.farm_release then M.farm_release(goal) end
+    if M.parts_forget then M.parts_forget(goal) end
   end
 
-  -- Paused: taken up again where it was (M.take_up). A farm lets go of its tower.
-  function M.pause(goal)
-    goal.paused_from, goal.status = goal.status, "PAUSED"
+  -- Paused (or `status`, PAUSED_BY_OWNER): taken up again where it was (M.take_up). A farm lets go of its tower.
+  function M.pause(goal, status)
+    goal.paused_from, goal.status = goal.status, status or "PAUSED"
     if goal.farm and M.farm_release then M.farm_release(goal) end
   end
 

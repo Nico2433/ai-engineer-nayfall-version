@@ -1,4 +1,5 @@
 -- Settings, research, surfaces, forces and the owner dying (split out of control.lua; one registration per event, in one file only: a later one replaces the earlier).
+local parts = require("scripts.production.parts")
 local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
 local autopilot = require("scripts.auto.autopilot")
@@ -53,7 +54,7 @@ end)
 -- A deleted or cleared surface's cached world facts go (its map is gone or new).
 script.on_event(defines.events.on_pre_surface_deleted, function(event)
   local surface = game.get_surface(event.surface_index)
-  if surface then ship.forget_surface(surface.name) end -- (what the engineers kept per surface)
+  if surface then ship.forget_surface(surface.name); parts.forget_surface(surface.name) end -- (what the engineers kept per surface)
 end)
 script.on_event({defines.events.on_surface_deleted, defines.events.on_surface_cleared}, function(event)
   world.forget_surface(event.surface_index)

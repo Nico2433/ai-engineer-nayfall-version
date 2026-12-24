@@ -343,12 +343,12 @@ async fn fluid_upkeep(world: &World<'_>) -> R<String> {
     world
         .lua(&on(r#"local c = s.find_entities_filtered{name = "wooden-chest", position = F.chest, radius = 0.6}[1] c.get_inventory(defines.inventory.chest).set_bar() rcon.print(1)"#))
         .await?;
-    // A pipe the owner mined (control.lua's mined handler: goals.part_removed, called here as a player's mining would) isn't put
+    // A pipe the owner mined (control.lua's mined handler: parts.taken, called here as a player's mining would) isn't put
     // back: said once, the line down until it's back.
     let removed = world
         .lua(&on(concat!(
             r#"local p = F.pipes[#F.pipes] local x = s.find_entities_filtered{name = "pipe", position = p, radius = 0.6}[1] "#,
-            r#"mod('goals').part_removed(x) x.destroy() rcon.print(serpent.line(p))"#,
+            r#"mod('parts').taken(x.unit_number) x.destroy() rcon.print(serpent.line(p))"#,
         )))
         .await?;
     let owner = Regex::new("^OWNER_REMOVED: the owner removed the pipe at .*; the line is down until it's back or the goal is cancelled")

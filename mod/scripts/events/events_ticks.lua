@@ -27,6 +27,8 @@ local warm = require("scripts.knowledge.warm")
 local travel_ride = require("scripts.job.travel_ride")
 local block_build = require("scripts.production.block_build")
 
+local parts = require("scripts.production.parts")
+
 local M = {}
 
 -- The periodic jobs, each run by on_tick when (tick + offset) % period == 0. `script.on_nth_tick` fires every job at tick % period == 0,
@@ -59,6 +61,7 @@ M.SLOTS = {
   {period = 30, offset = 0, run = keep_busy},
   {period = 90, offset = 10, run = function() memory.tick() replace.tick() keep_fed.tick(replace.busy) end},
   {period = 120, offset = 20, run = respawn},
+  {period = 60, offset = 15, run = parts.tick},
   {period = defense.UPKEEP_TICKS, offset = 5, run = upkeep},
 }
 

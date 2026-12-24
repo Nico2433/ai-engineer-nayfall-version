@@ -352,6 +352,8 @@ function P.init(M, shared)
       local key = tostring(code) .. (extra and ":retry" or "")
       if F.told ~= key then
         F.told = key
+        -- (What a player took out is said by parts.lua, once.)
+        if code == "OWNER_REMOVED" then return end
         h.tell(rec, "The " .. goal.item .. " fluid line: " .. text .. (extra or (code == "MISSING_PART" and "; putting it back." or ".")))
       end
     end

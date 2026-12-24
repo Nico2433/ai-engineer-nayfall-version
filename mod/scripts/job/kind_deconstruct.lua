@@ -3,6 +3,7 @@
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
+local parts = require("scripts.production.parts")
 local engineer = require("scripts.crew.engineer")
 local kind_pickup = require("scripts.job.kind_pickup").kind_pickup
 local kind_mine = require("scripts.job.kind_mine")
@@ -73,6 +74,7 @@ local kind_unmark = {
       if not target.valid or not target.to_be_deconstructed() then
         -- (Gone: mined by us, or by a robot; unmarked meanwhile: nothing to do.)
         if not target.valid then
+          parts.taken(cur.unit) -- (marked, and taken down on somebody's order: a goal's part is taken out)
           job.removed[cur.name] = (job.removed[cur.name] or 0) + 1
           job.total = job.total + 1
         end

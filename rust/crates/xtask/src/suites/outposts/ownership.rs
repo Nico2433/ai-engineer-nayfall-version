@@ -255,7 +255,8 @@ pub(super) async fn reserve(w: &World<'_>) -> R<String> {
 pub(super) const DRILL_COUNT: &str =
     r#"rcon.print(s.count_entities_filtered{name = O.drill.entity, force = "player"})"#;
 
-/// The owner takes a part of a running outpost away: PAUSED_BY_OWNER naming it, nothing rebuilt, until a goal resume.
+/// The owner takes parts of a running outpost away: one drill of two stays out and the other goes on; both gone, the goal
+/// pauses; a resume has them put back.
 pub(super) async fn owner(w: &World<'_>) -> R<String> {
     let c = "outposts/owner";
     let (x, y) = block_with_kits(w).await?;
@@ -273,58 +274,62 @@ pub(super) async fn owner(w: &World<'_>) -> R<String> {
         show(&g["status"]),
         show(&g["reason"])
     );
-    // A drill mined "by a player" (control.lua's mined handler calls outpost.part_mined; the game can't raise that event from a
+    // A drill mined "by a player" (control.lua's mined handler calls parts.taken; the game can't raise that event from a
     // script), then taken out of the world as the mining does.
-    let mined = in_goal(
-        w,
-        &id,
-        concat!(
-            r#"local d = s.find_entities_filtered{name = O.drill.entity, position = O.drills[1], radius = 0.6}[1] local at = serpent.line({d.position.x, d.position.y}) "#,
-            r#"local M = {} M.O = mod('outpost') M.O.part_mined(d) d.destroy() rcon.print(at)"#,
-        ),
-        &[],
-    )
-    .await?;
-    println!("  mined drill at {mined}");
+    let take = concat!(
+        r#"local d = s.find_entities_filtered{name = O.drill.entity, force = "player", position = O.drills[@i@], radius = 0.6}[1] "#,
+        r#"mod('parts').taken(d.unit_number) d.destroy() rcon.print(1)"#,
+    );
+    let drills = async || -> R<f64> { Ok(number(&in_goal(w, &id, DRILL_COUNT, &[]).await?)) };
+    let pass = async || -> R<()> {
+        w.lua("game.speed=20").await?;
+        tokio::time::sleep(Duration::from_secs(8)).await;
+        w.lua("game.speed=1").await?;
+        Ok(())
+    };
+    let taken = in_goal(w, &id, take, &[("i", &"1")]).await?;
+    check!(c, taken.trim() == "1", "drill 1 taken: {taken}");
+    pass().await?;
+    let n = drills().await?;
+    let one = status(w, &id).await?;
+    check!(c, n == 1.0, "the drill taken out stays out ({n} drills)");
+    check!(
+        c,
+        one["status"] == "COMPLETE",
+        "one drill goes on: {} {}",
+        show(&one["status"]),
+        show(&one["reason"])
+    );
+    let taken = in_goal(w, &id, take, &[("i", &"2")]).await?;
+    check!(c, taken.trim() == "1", "drill 2 taken: {taken}");
     let paused = status(w, &id).await?;
     check!(
         c,
         paused["status"] == "PAUSED_BY_OWNER",
-        "{} {}",
+        "no drill left: {} {}",
         show(&paused["status"]),
         show(&paused["reason"])
     );
     check_match!(
         c,
         text(&paused["reason"]),
-        r"the burner-mining-drill at \(.*\) was mined by a player",
+        r"the burner-mining-drill at \(.*\) was taken out",
         "the part is named"
     );
-    w.lua("game.speed=20").await?;
-    tokio::time::sleep(Duration::from_secs(8)).await;
-    w.lua("game.speed=1").await?;
-    let n = number(&in_goal(w, &id, DRILL_COUNT, &[]).await?);
-    check!(
-        c,
-        n == 1.0,
-        "nothing rebuilt while paused by the owner ({n} drills)"
-    );
-    check!(
-        c,
-        status(w, &id).await?["status"] == "PAUSED_BY_OWNER",
-        "still paused"
-    );
+    pass().await?;
+    let n = drills().await?;
+    check!(c, n == 0.0, "nothing rebuilt while paused ({n} drills)");
     goal_action(w, "resume", &id).await?;
     wait_for(
         w,
-        "the drill put back after the explicit resume",
+        "the drills put back after the explicit resume",
         240.0,
-        async || Ok((number(&in_goal(w, &id, DRILL_COUNT, &[]).await?) == 2.0).then_some(())),
+        async || Ok((drills().await? == 2.0).then_some(())),
     )
     .await?;
     let back = status(w, &id).await?;
     Ok(format!(
-        "an owner-mined drill paused the goal ({}), nothing rebuilt, rebuilt after the explicit resume ({})",
+        "a drill taken out stayed out and the other went on; both taken paused the goal ({}), rebuilt after the resume ({})",
         cut(text(&paused["reason"]), 80),
         show(&back["status"])
     ))

@@ -9,6 +9,7 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - What you take out of its work yourself now stays out: it says once what is gone and goes on with the rest, and pauses the goal only when nothing comes of it. Ask for it again or resume the goal to have it back. What enemies destroy is still rebuilt.
     - Fix: iron plates you sent it to take were spent on light armor of its own before you could use them.
     - Fix: on foot it counts shields properly, so it no longer backs away from groups it can get through.
     - Fix: it brings enough turrets and magazines for a siege's front line.

@@ -8,6 +8,7 @@ local farm = require("scripts.production.farm")
 local salvage = require("scripts.production.salvage")
 local outpost = require("scripts.production.outpost")
 local supply_goals = require("scripts.production.supply_goals")
+local parts = require("scripts.production.parts")
 local piped = require("scripts.production.piped_column")
 
 local P = {}
@@ -85,6 +86,8 @@ function P.init(M, shared)
         end
         -- All picked up: the goal is built again from scratch, where the bus finds it room.
         s.moved[goal.id] = true
+        -- (The tiles it left aren't its parts any more.)
+        parts.forget(goal)
         goal.block, goal.parts_checked = nil, nil
         goals.take_up(rec.id, goal)
         goal.samples = {}

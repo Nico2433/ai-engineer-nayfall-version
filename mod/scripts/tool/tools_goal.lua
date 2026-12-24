@@ -121,8 +121,10 @@ tools.goal = function(rec, args)
   if action == "pause" and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
     goals.pause(goal)
   elseif action == "resume" and (goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER") then
-    -- (PAUSED_BY_OWNER, an outpost whose part the owner took away: only an explicit resume puts it back.)
-    goals.take_up(rec.id, goal)
+    -- (PAUSED_BY_OWNER, a goal a part was taken out of: only an explicit resume, or asking again, puts it back.)
+    goals.asked_again(rec.id, goal)
+  elseif action == "resume" and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and goals.parts_removed(goal) > 0 then
+    goals.asked_again(rec.id, goal)
   elseif action == "resume" and goal.status == "BLOCKED" and goal.hung then
     -- (Before the next: a block's own error is EXECUTOR_ERROR too, and marking its goal alone left the block where it was.)
     if block_build.resume(goal) then goals.take_up(rec.id, goal) end

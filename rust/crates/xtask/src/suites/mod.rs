@@ -44,6 +44,7 @@ pub mod multi_engineer;
 pub mod opening;
 pub mod order;
 pub mod outposts;
+pub mod parts_column;
 pub mod planet_goals;
 pub mod planets;
 pub mod pollution;
@@ -130,6 +131,7 @@ registry! {
     "models" => models,
     "multi-engineer" => multi_engineer,
     "opening" => opening,
+    "parts-column" => parts_column,
     "roster" => roster,
     "route" => route,
     "stash" => stash,

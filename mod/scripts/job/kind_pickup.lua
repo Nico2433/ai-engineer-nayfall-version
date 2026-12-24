@@ -9,6 +9,7 @@ local marks = require("scripts.crew.marks")
 local engineer = require("scripts.crew.engineer")
 local deaths = require("scripts.crew.deaths")
 local compat = require("scripts.compat.loader")
+local parts = require("scripts.production.parts")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_find = require("scripts.job.jobs_find")
@@ -55,13 +56,15 @@ local kind_pickup = {
             or "to get things out of it use take (item, count); to mine the chest itself anyway: force true"))
       end
     end
-    return {target = target, name = target.name, unit = target.unit_number, describe = "picking up " .. target.name}
+    return {target = target, name = target.name, unit = target.unit_number, ordered = args.external, describe = "picking up " .. target.name}
   end,
   tick = function(rec, job)
     local e = rec.entity
     if not job.target.valid then
       engineer.halt(rec)
       compat.removed(job.unit) -- (a mod's helper entities for it, like Obsidiax's heater)
+      -- (Mined on somebody's order: taken out, as if their own hand had. The engineer's own moves aren't.)
+      if job.ordered then parts.taken(job.unit) end
       return {picked_up = job.name}
     end
     if job.target.type == "character-corpse" then
