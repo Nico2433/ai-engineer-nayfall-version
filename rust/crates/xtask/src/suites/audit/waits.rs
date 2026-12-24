@@ -152,6 +152,14 @@ pub(super) async fn starved_maker(server: &Server) -> R<()> {
         cable.products_finished = 3
         a, why = ask()
         assert(not a and why:find("waiting for copper-cable", 1, true), "the maker has finished some: " .. serpent.line({a, why}))
+        -- (A full maker finishes nothing either, and isn't starved: what it holds is taken, one craft's worth, and no more is made.)
+        cable.get_output_inventory().insert{name = "copper-cable", count = 10}
+        age()
+        a, why = ask()
+        local put_in = 0
+        for _, st in ipairs(a and a.args.steps or {}) do if st.action == "insert" then put_in = put_in + st.count end end
+        assert(put_in == 3 and not serpent.line(a):find("copper-plate", 1, true), "a maker holding cable is taken for starved: " .. serpent.line({a, why}))
+        cable.get_output_inventory().clear()
         age()
         a, why = ask()
         assert(a and serpent.line(a):find("copper-plate", 1, true), "the maker finishes nothing and nothing is fetched: " .. serpent.line({a, why}))

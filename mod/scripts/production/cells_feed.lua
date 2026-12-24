@@ -201,9 +201,13 @@ function P.init(M, shared)
     local stalled = {}
     for _, item in ipairs(order) do
       if makes[item] or not gatherable[item] then
-        local done = 0
-        for _, m in ipairs(makes[item] or {}) do done = done + m.products_finished end
-        if not h.still_coming(rec, "cell:" .. goal.id .. ":" .. item, done) then stalled[item] = true end
+        -- (A maker at work, or holding some, isn't starved: a full one finishes nothing either.)
+        local done, live = 0, false
+        for _, m in ipairs(makes[item] or {}) do
+          done = done + m.products_finished
+          live = live or m.status == defines.entity_status.working or m.status == defines.entity_status.low_power or output_count(m, item) > 0
+        end
+        if not h.still_coming(rec, "cell:" .. goal.id .. ":" .. item, done) and not live then stalled[item] = true end
       end
     end
     -- (A trip's worth of it then, not the one craft the inserter was to bring.)
