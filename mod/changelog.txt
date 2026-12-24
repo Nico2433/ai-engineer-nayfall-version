@@ -12,6 +12,7 @@ Version: 0.2.81
     - A copy of the app that runs from a folder no longer updates itself: download the single file (AppImage or .exe) from the releases page. The AppImage and the Windows file update as before.
     - Fix: on planets without wood, or with mods that take the wooden chest or small pole away, goals pick an inserter, chest and pole that can be had there, and say which part to bring when none can.
     - Fix: the engineer no longer waits for good for plates to smelt when nothing is making them any more.
+    - Fix: a save loads again after a mod is taken out whose vehicle or chest the engineer remembered.
     - Fix: a machine that waits for parts from one that has stopped making them gets them from the engineer after a few minutes.
     - Fix: a stone drill that couldn't be planned yet is planned later, not given up.
     - Fix: the engineer no longer lays a power pole where the drill, chest, belt or engine it is about to build goes.
