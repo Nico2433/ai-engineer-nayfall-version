@@ -1,5 +1,6 @@
 -- The lab on a pole and the red science line: lab_spot/powered_lab, science_spot, science_plan, science, more_science, feed_science.
 
+local pole_facts = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local crafts_queue = require("scripts.job.crafts")
 local power = require("scripts.knowledge.power")
@@ -57,7 +58,7 @@ local M = P -- (replaced by the facade in init: its hooks are read at call time)
 -- first), then along it, and toward the water last.
 local MAX_LAB_POLES = 12
 local function lab_spot(e, engine, room, home, growth)
-  local reach, wire = prototypes.entity[POLE].get_supply_area_distance(), wire_reach()
+  local reach, wire = pole_facts.supply_of(POLE), wire_reach()
   local lab_half = prototypes.entity[LAB].collision_box.right_bottom.x
   local engine_box, keep = engine.bounding_box, grow(room, 1)
   local c = engine.position
@@ -153,7 +154,7 @@ local function grid_lab_spot(rec, taken)
     return a.unit_number < b.unit_number
   end)
   local half = prototypes.entity[LAB].collision_box.right_bottom.x
-  local reach, wire = prototypes.entity[POLE].get_supply_area_distance(), wire_reach()
+  local reach, wire = pole_facts.supply_of(POLE), wire_reach()
   local function clear(box)
     for _, t in ipairs(taken) do
       if overlaps(box, t) then return false end
@@ -194,7 +195,7 @@ local function grid_lab_spot(rec, taken)
         return nil, "looking for a clear spot for a lab by the power poles", false
       end
       tried = tried + 1
-      local lab = lab_under(pole.position, pole.prototype.get_supply_area_distance(pole.quality))
+      local lab = lab_under(pole.position, pole_facts.supply_of(pole.name, pole.quality))
       if lab then return {}, lab end
       for _, o in ipairs(offsets()) do
         local q = {x = math.floor(pole.position.x) + o[1] + 0.5, y = math.floor(pole.position.y) + o[2] + 0.5}

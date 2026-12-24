@@ -50,7 +50,8 @@ function P.init(M, shared)
 
   local overlaps = geometry.overlaps
 
-  local function wire_reach() return poles.wire_of(POLE) end
+  -- (`pole`: the one the line is laid with, the goal kit's where it places those; by default the small pole.)
+  local function wire_reach(pole) return poles.wire_of(pole or POLE) end
 
   -- The powered network's poles nearest `near` (knowledge/poles.lua), with what counts as its power here.
   local function network_poles(e, near) return poles.network(e, near) end

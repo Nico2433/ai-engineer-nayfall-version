@@ -31,7 +31,7 @@ const PORT: u16 = ports::FLUID_LINES;
 const HOLDER: &str = "storage.test_goals[1]";
 
 /// (name, planet, optional), in the TS order.
-const CASES: [(&str, &str, bool); 33] = [
+const CASES: [(&str, &str, bool); 34] = [
     ("planner", "nauvis", false),
     ("wrongbox", "nauvis", false),
     ("saveload", "nauvis", false),
@@ -43,6 +43,7 @@ const CASES: [(&str, &str, bool); 33] = [
     ("offsets-desync", "nauvis", false),
     ("slices", "nauvis", false),
     ("boxes", "nauvis", false),
+    ("short-pole", "nauvis", false),
     ("neighbours", "nauvis", false),
     ("combined", "nauvis", false),
     ("acid", "nauvis", false),
@@ -613,6 +614,7 @@ async fn run_case(cx: &Cx<'_>, name: &str) -> R<Done> {
         "fulgora-underground" => Box::pin(planner::fulgora_underground(cx)).await,
         "slices" => Box::pin(planner::slices(cx)).await,
         "boxes" => Box::pin(planner::boxes(cx)).await,
+        "short-pole" => Box::pin(planner::short_pole(cx)).await,
         "neighbours" => Box::pin(planner::neighbours(cx)).await,
         "combined" => Box::pin(planner::combined(cx)).await,
         "acid" => Box::pin(oil::acid(cx)).await,
@@ -646,6 +648,9 @@ async fn one(session: &Session, name: &str, planet: &str) -> R<String> {
     let mut options = planets::options(planet, PORT)?;
     // (row-many has an agricultural tower built: Space Age's.)
     options.space_age |= name == "row-many";
+    if name == "short-pole" {
+        options.fixture_mods = vec![planner::short_pole_mod()];
+    }
     session
         .server(options, async |server: &Server| {
             let cx = Cx {

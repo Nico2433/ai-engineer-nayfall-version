@@ -1,6 +1,7 @@
 -- Labs and research: lab chains, science rate, growing and filling labs.
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local pole_facts = require("scripts.knowledge.poles")
 local research_own = require("scripts.production.research_own")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
@@ -482,8 +483,7 @@ function P.init(M, shared)
   -- Where one small pole gives `lab` power: its supply reaching the lab, within wire reach of a pole on a network that
   -- already feeds a lab near by. Nil when no one pole will do.
   local function pole_spot(e, lab, name)
-    local proto = prototypes.entity[name]
-    local supply, wire = proto.get_supply_area_distance(), proto.get_max_wire_distance()
+    local supply, wire = pole_facts.supply_of(name), pole_facts.wire_of(name)
     local live = {}
     for _, other in ipairs(e.surface.find_entities_filtered{type = "lab", force = e.force, position = lab.position, radius = 24}) do
       if other.electric_network_id then live[other.electric_network_id] = true end

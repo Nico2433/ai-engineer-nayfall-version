@@ -314,7 +314,7 @@ function P.init(M, shared)
       local avoid = {L.core}
       for _, a in ipairs(S.avoid) do avoid[#avoid + 1] = a end
       local why
-      chosen, why = choose_poles(surface, force, O, L, C.wire_reach() - 0.5, avoid, kits.of(O).pole)
+      chosen, why = choose_poles(surface, force, O, L, C.wire_reach(kits.of(O).pole) - 0.5, avoid, kits.of(O).pole)
       -- (A better pole that may take fewer: it's laid out and counted in a call of its own. `field` only says from the
       -- area that it may.)
       local better = poles.field(poles.usable(e, rec), kits.of(O).pole, L.core.right_bottom.x - L.core.left_top.x,
@@ -336,7 +336,7 @@ function P.init(M, shared)
       if alt and #alt <= better.ready then
         for _, p in ipairs(alt) do p.item, p.wire = better.item, better.wire end
         local function total(list)
-          local extra = list and join_poles(e, C, L, list, avoid)
+          local extra = list and join_poles(e, C, L, list, avoid, kits.of(O).pole)
           return extra and #list + #extra or math.huge
         end
         if total(alt) < total(chosen_) then chosen_ = alt end
