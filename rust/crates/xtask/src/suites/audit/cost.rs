@@ -80,11 +80,12 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
 
-    // Twenty goals looked at in one tick, with a hundred furnaces about.
+    // Twenty goals looked at in one tick, with a hundred furnaces about. (6.7 ms, 9 on a busy machine; walking every goal's cells
+    // for each furnace, five goals alone took 86.)
     timed(
         server,
         "goals_cost",
-        8.0,
+        25.0,
         r#"local list, made, was = {}, {}, rec.built
         rec.built = {}
         local function add(n, x, y) local m = put(n, x, y) made[#made + 1] = m rec.built[m.unit_number] = m return m end
