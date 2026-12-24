@@ -105,7 +105,14 @@ local function add_entry(rec, kind, text, key, by)
   local n, oldest, from_guests = 0, nil, 0
   for i, e in ipairs(m.entries) do
     if e.kind == kind then
-      if e.text == text then return e end
+      if e.text == text then
+        -- (Repeated by the owner, a guest's becomes the owner's: it stays when the guest may not talk to it any more.)
+        if e.by and not by then
+          e.by, e.by_index = nil, nil
+          changed(rec)
+        end
+        return e
+      end
       n, oldest = n + 1, oldest or i
       if e.by then from_guests = from_guests + 1 end
     end
