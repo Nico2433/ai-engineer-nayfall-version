@@ -66,6 +66,7 @@ pub const SUITES: &[Suite] = &[
     s("engineer-ids", ""),
     s("multi-engineer", ""),
     s("roster", ""),
+    s("players", ""),
     s("models", ""),
     s("lines", "SPEED"),
     s("lines-race", ""),
