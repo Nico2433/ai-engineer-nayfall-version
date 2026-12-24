@@ -7,7 +7,7 @@
 use super::{Run, tick_of, tool};
 use crate::game::Game;
 use crate::server::Server;
-use crate::suites::travel_flight::{BY_SILO, silo_and_ship, silo_ready};
+use crate::suites::travel_flight::{SCHEDULE, SHIP, silo_ready};
 use crate::suites::util::{modj, space_age};
 use crate::{R, check};
 use serde_json::{Value, json};
@@ -104,9 +104,23 @@ async fn hand(a: &Server, id: i64, at: (f64, f64)) -> R<Game> {
 
 /// A ship over Nauvis, a silo by it, and an engineer that rides up and is sent to Vulcanus.
 async fn set_off(a: &Server) -> R<()> {
-    a.lua("game.speed = 10 rcon.print(1)").await?;
-    silo_and_ship(a).await?;
-    let app = hand(a, 35, BY_SILO).await?;
+    let built = a
+        .lua(
+            &[
+                "local s = game.surfaces[1] local f = game.forces.player f.research_all_technologies() game.speed = 10 ",
+                "for _, e in pairs(s.find_entities_filtered{area = {{40, -110}, {90, -60}}}) do if e.type ~= 'character' then e.destroy() end end ",
+                "local t = {} for x = 40, 90 do for y = -110, -60 do t[#t + 1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(t) ",
+                "local eei = s.create_entity{name = 'electric-energy-interface', position = {60, -68}, force = f} eei.power_production = 100000000 / 60 eei.electric_buffer_size = 1000000000 ",
+                "s.create_entity{name = 'substation', position = {60, -74}, force = f} s.create_entity{name = 'rocket-silo', position = {70, -82}, force = f} ",
+                SHIP,
+                SCHEDULE,
+                "rcon.print(th.valid and p.hub.valid and 'ok' or 'no ship')",
+            ]
+            .concat(),
+        )
+        .await?;
+    check!("join/setup", built.trim() == "ok", "the ship: {built}");
+    let app = hand(a, 35, (56.0, -82.0)).await?;
     // (A new one's starting things would have to be stowed before it boards: none.)
     modj(
         a,

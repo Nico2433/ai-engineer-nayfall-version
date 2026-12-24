@@ -103,13 +103,13 @@ async fn ship_state(server: &Server) -> R<Value> {
 }
 
 /// The ship: a thruster at the southern edge, the hub and the thruster unbreakable (`p` the platform, `th` its thruster; `f` is the force).
-const SHIP: &str = concat!(
+pub(super) const SHIP: &str = concat!(
     "local p=f.create_space_platform{name='Flyer', planet='nauvis', starter_pack='space-platform-starter-pack'} p.apply_starter_pack() local ps=p.surface ",
     "local tt={} for x=-9,9 do for y=-12,10 do tt[#tt+1]={name='space-platform-foundation',position={x,y}} end end ps.set_tiles(tt) ",
     "local th=ps.create_entity{name='thruster',position={0,8},direction=defines.direction.north,force=f} th.destructible=false p.hub.destructible=false storage.th=th ",
 );
 /// Its own schedule: at Nauvis for an hour.
-const SCHEDULE: &str = "local sch=p.get_schedule() sch.add_record{station='nauvis', wait_conditions={{type='time', ticks=216000}}} sch.set_stopped(false) ";
+pub(super) const SCHEDULE: &str = "local sch=p.get_schedule() sch.add_record{station='nauvis', wait_conditions={{type='time', ticks=216000}}} sch.set_stopped(false) ";
 
 fn setup() -> String {
     [
@@ -142,35 +142,6 @@ pub(super) async fn silo_ready(server: &Server) -> R<()> {
         })
         .await
 }
-
-/// A silo with its power on cleared grass north-east of the start, and a ship over Nauvis (`SHIP`), for suites with no world of their
-/// own for a flight.
-pub(super) async fn silo_and_ship(server: &Server) -> R<()> {
-    let built = server
-        .lua(
-            &[
-                "local s = game.surfaces[1] local f = game.forces.player f.research_all_technologies() s.request_to_generate_chunks({65, -85}, 2) s.force_generate_chunk_requests() ",
-                "for _, e in pairs(s.find_entities_filtered{area = {{40, -110}, {90, -60}}}) do if e.type ~= 'character' then e.destroy() end end ",
-                "local t = {} for x = 40, 90 do for y = -110, -60 do t[#t + 1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(t) ",
-                "local eei = s.create_entity{name = 'electric-energy-interface', position = {60, -68}, force = f} eei.power_production = 100000000 / 60 eei.electric_buffer_size = 1000000000 ",
-                "s.create_entity{name = 'substation', position = {60, -74}, force = f} s.create_entity{name = 'rocket-silo', position = {70, -82}, force = f} ",
-                SHIP,
-                SCHEDULE,
-                "rcon.print(th.valid and p.hub.valid and 'ok' or 'no ship')",
-            ]
-            .concat(),
-        )
-        .await?;
-    check!(
-        "travel-flight/setup",
-        built.trim() == "ok",
-        "the ship: {built}"
-    );
-    Ok(())
-}
-
-/// Where an engineer stands to ride up from `silo_and_ship`'s silo.
-pub(super) const BY_SILO: (f64, f64) = (56.0, -82.0);
 
 async fn up(server: &Server, id: i64) -> R<()> {
     silo_ready(server).await?;
