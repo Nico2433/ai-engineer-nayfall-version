@@ -35,10 +35,6 @@ pub(super) async fn state(server: &Server) -> R<()> {
         server,
         "during",
         r##"local util, cells, A = mod('core.util'), mod('production.cells'), mod('auto.autopilot')
-        local t = {k = 1}
-        local ok, err = pcall(util.during, t, "k", 2, function(x) assert(t.k == 2 and x == 3) error({message = "no"}) end, 3)
-        assert(not ok and err.message == "no" and t.k == 1, "put back, and the same error: " .. serpent.line(err))
-        assert(select("#", util.during(t, "k", 2, function() return nil, nil end)) == 2, "every result")
         storage.goals, storage.ai_turn = {}, nil
         G.add(rec, "iron-gear-wheel", 30, "PLAYER")
         rec.auto, rec.job, rec.crafting = nil, nil, nil
@@ -49,7 +45,11 @@ pub(super) async fn state(server: &Server) -> R<()> {
         assert(ok2, tostring(err2))
         assert(rec.auto.status and rec.auto.status:find("boom"), "it didn't raise in the decision: " .. tostring(rec.auto.status))
         assert(A.deciding == nil, "left behind by the error")
-        rec.auto, storage.goals = nil, {}"##,
+        rec.auto, storage.goals = nil, {}
+        local t = {k = 1}
+        local ok, err = pcall(util.during, t, "k", 2, function(x) assert(t.k == 2 and x == 3) error({message = "no"}) end, 3)
+        assert(not ok and err.message == "no" and t.k == 1, "put back, and the same error: " .. serpent.line(err))
+        assert(select("#", util.during(t, "k", 2, function() return nil, nil end)) == 2, "every result")"##,
     )
     .await?;
     // An index of what goals reserve is made a few goals a call, by their place in the list: one pruned meanwhile makes it skip no other.

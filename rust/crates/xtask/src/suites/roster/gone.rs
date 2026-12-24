@@ -22,7 +22,7 @@ T.add(id, "walk_to", {x = 100, y = 0}, "a", "owner")
 gui.log(id, "Going", "hello")
 mod("core.util").emit(id, "reminder", {})
 for _, key in ipairs({"keep_busy", "ai_turn", "status", "event_lost", "msg_tick", "request_since"}) do put(key, id, 1) end
-for _, key in ipairs({"hands_off", "readings", "request_points", "mark_ticks", "own_tags"}) do put(key, id, {}) end
+for _, key in ipairs({"hands_off", "request_points", "mark_ticks", "own_tags"}) do put(key, id, {}) end
 put("grants", id, {[5] = true})
 put("pings", id, {{by = "x", index = 5, x = 1, y = 1, surface = s.name, tick = 1, force = "player"}})
 put("placed_pings", #(storage.placed_pings or {}) + 1, {id = id, surface = s.name, x = 1, y = 1, tick = game.tick, force = "player"})
@@ -38,7 +38,7 @@ rcon.print(helpers.table_to_json({ok = ok ~= nil, before = before, left = left(i
 
 /// A player with an entry in everything kept by player, whose one engineer can't be emptied when they are removed.
 const PLAYER: &str = r#"
-local p, id = 876543, 987655
+local p, id = 64987, 987655
 local rec = E.create(p, s, f, {x = 9, y = 6}, {1, 1, 1}, "Stuck", id)
 rec.entity.insert{name = "iron-plate", count = 5}
 local other = E.create(78, s, f, {x = 12, y = 6}, {1, 1, 1}, "Other", 987656)
