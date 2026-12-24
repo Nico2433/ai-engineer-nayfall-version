@@ -2,7 +2,8 @@
 //! copper fields, the ore lines are planned and built at once (by script, not by the engineer), and everything reaching the end of
 //! the bus's plate rows is taken away (loaders into infinity chests that delete it). The furnaces then run flat out, so grow_smelting
 //! adds two furnaces to a column and makes its field longer to match; a copper drill whose ore is used up is picked up and replaced
-//! further up its line. Those growth jobs are the engineer's own to carry out, by the mod's job engine.
+//! further up its line. Those growth jobs are the engineer's own to carry out, by the mod's job engine. Then parts of the lines are
+//! destroyed and put back (auto/autopilot_rebuild.lua), but for one a player took out; nothing is planned on ground that waits for a part.
 use super::util::list;
 use crate::case::number;
 use crate::harness::with_server;
@@ -45,19 +46,23 @@ async fn counts(server: &Server) -> R<Value> {
     serde_json::from_str(&t).map_err(|e| format!("not JSON ({e}): {t}"))
 }
 
-/// Calls grow_smelting until it has nothing more to do, the engineer carrying out each job (walking, reach, items, the steps'
-/// order: the mod's own job engine); returns what they were.
+/// Calls grow_smelting until it has nothing more to do; returns what its jobs were.
 async fn grow(server: &Server) -> R<Vec<String>> {
+    work(server, "ap.grow_smelting(rec, ap.survey(rec), false)").await
+}
+
+/// Calls `next` until it has nothing more to do, the engineer carrying out each job (walking, reach, items, the steps' order: the
+/// mod's own job engine); returns what they were.
+async fn work(server: &Server, next: &str) -> R<Vec<String>> {
     let mut done: Vec<String> = vec![];
     for _ in 0..40 {
         let text = m(
             server,
             &format!(
-                "{MODS}{}",
+                "{MODS}local job, why = {next} {}",
                 concat!(
-                    "local job, why = ap.grow_smelting(rec, ap.survey(rec), false) ",
                     "if not job then rcon.print(helpers.table_to_json({why=why or \"\", growing=st.growing and st.growing.describe or \"\", blocked=st.grow_blocked, samples=st.grow_samples and st.grow_samples.samples or 0})) return end ",
-                    "storage.events={} mod('jobs').start(rec, job.kind, job.args) rec.job.describe=job.describe rcon.print(helpers.table_to_json({describe=job.describe}))",
+                    "storage.events={} mod('jobs').start(rec, job.kind, job.args, job.info) rec.job.describe=job.describe rec.auto.status=nil storage.grow_auto=job.info and rec.job or nil rcon.print(helpers.table_to_json({describe=job.describe}))",
                 )
             ),
         )
@@ -65,7 +70,7 @@ async fn grow(server: &Server) -> R<Vec<String>> {
         let r: Value =
             serde_json::from_str(&text).map_err(|e| format!("not JSON ({e}): {text}"))?;
         let Some(describe) = r["describe"].as_str() else {
-            println!("  grow_smelting: nothing more {r}");
+            println!("  nothing more {r}");
             if r["growing"].as_str().is_some_and(|g| !g.is_empty()) {
                 return Err(format!(
                     "growing stopped with {} under way: {}",
@@ -76,7 +81,7 @@ async fn grow(server: &Server) -> R<Vec<String>> {
         };
         let end = server
             .until(&format!("'{describe}' to end"), 300.0, async || {
-                let t = m(server, "for _,ev in ipairs(storage.events) do if ev.kind=='job_done' or ev.kind=='job_failed' then rcon.print(ev.kind..' '..serpent.line(ev.data)) return end end").await?;
+                let t = m(server, "local rec = storage.engineers[0] if rec.job == storage.grow_auto and rec.job then return end if storage.grow_auto then rcon.print((rec.auto.status or ''):find('failed', 1, true) and 'job_failed ' .. rec.auto.status or 'job_done') return end for _,ev in ipairs(storage.events) do if ev.kind=='job_done' or ev.kind=='job_failed' then rcon.print(ev.kind..' '..serpent.line(ev.data)) return end end").await?;
                 Ok((!t.trim().is_empty()).then_some(t))
             })
             .await?;
@@ -293,6 +298,144 @@ async fn body(server: &Server) -> R<()> {
     );
     let gone = m(server, &format!("{MODS}rcon.print(s.count_entities_filtered{{name=\"electric-mining-drill\",position={{{dried}}},radius=0.5}})")).await?;
     check_eq!("grow/dry-drill", gone.trim(), "0", "the dry drill is gone");
+    rebuilt(server).await?;
     println!("GROW TEST PASSED");
+    Ok(())
+}
+
+const REBUILD: &str = "mod('autopilot_rebuild').rebuild(rec, ap.survey(rec))";
+
+/// What died of the ore lines is put back, poles first; what a player took out isn't, and is said once.
+async fn rebuilt(server: &Server) -> R<()> {
+    const C: &str = "grow/rebuild";
+    // (A first look makes the works' holder: everything stands, but what the copper drill's ore took with it.)
+    work(server, REBUILD).await?;
+    let known = m(server, &format!("{MODS}local n, on = 0, 0 for _, p in pairs(st.works.parts) do n = n + 1 if p.unit then on = on + 1 end end rcon.print(n .. ' ' .. on)")).await?;
+    println!("works: {}", known.trim());
+    // One of each kind dies, each by its event, but one belt a player takes; a radar of the engineer's goes where one more pole was.
+    let hit = m(
+        server,
+        &format!(
+            "{MODS}{}",
+            concat!(
+                "local parts = mod('parts') local seen, keys = {}, {} storage.t = {died = {}} ",
+                "for key, p in pairs(st.works.parts) do keys[#keys+1] = key end table.sort(keys) ",
+                "for _, key in ipairs(keys) do local p = st.works.parts[key] local x = p.unit and rec.built[p.unit] ",
+                "if x and p.type == 'transport-belt' and seen[p.type] and not storage.t.taken then storage.t.taken = {name = p.name, x = p.x, y = p.y} parts.taken(p.unit) x.destroy() ",
+                "elseif x and not seen[p.type] then seen[p.type] = true storage.t.died[#storage.t.died+1] = {name = p.name, type = p.type, x = p.x, y = p.y, dir = p.dir, belt = p.belt_type} x.die('enemy') end end ",
+                "storage.t.lost = #parts.lost(st.works) rcon.print(helpers.table_to_json(storage.t))",
+            )
+        ),
+    )
+    .await?;
+    println!("hit: {}", hit.trim());
+    let v: Value = serde_json::from_str(&hit).map_err(|e| format!("not JSON ({e}): {hit}"))?;
+    let died = list(&v["died"]);
+    check!(C, died.len() >= 6, "one of each kind died: {hit}");
+    for kind in ["underground-belt", "splitter", "electric-pole"] {
+        check!(
+            C,
+            died.iter().any(|d| d["type"] == kind),
+            "a {kind} among them: {hit}"
+        );
+    }
+    check_eq!(
+        C,
+        number(&v["lost"].to_string()) as usize,
+        died.len(),
+        "all that died is known, the taken belt isn't of it"
+    );
+    let clash = m(server, &format!("{MODS}local n = 0 for _, d in ipairs(storage.t.died) do if not mod('claims').free(mod('claims').keep_out(rec), mod('geometry').box_around(d, 0.4)) then n = n + 1 end end rcon.print(n)")).await?;
+    check_eq!(
+        C,
+        clash.trim(),
+        died.len().to_string(),
+        "their ground stays theirs meanwhile"
+    );
+    let first = m(server, &format!("{MODS}local job = {REBUILD} local out = {{}} for _, x in ipairs(job.args.steps) do out[#out+1] = tostring(x.item) end rcon.print(table.concat(out, ' '))")).await?;
+    check!(
+        C,
+        first.contains("small-electric-pole") && !first.contains("furnace"),
+        "power and fuel first: {first}"
+    );
+    work(server, REBUILD).await?;
+    let back = m(server, &format!("{MODS}local bad = {{}} for _, d in ipairs(storage.t.died) do local x = s.find_entities_filtered{{name = d.name, position = d, radius = 0.4}}[1] \
+        if not x or (d.type ~= 'electric-pole' and x.type ~= 'furnace' and x.direction ~= d.dir) or (d.belt and x.belt_to_ground_type ~= d.belt) then bad[#bad+1] = d.name end end \
+        local t = storage.t.taken rcon.print(table.concat(bad, ' ') .. '|' .. s.count_entities_filtered{{name = t.name, position = t, radius = 0.4}})")).await?;
+    check_eq!(
+        C,
+        back.trim(),
+        "|0",
+        "each back as it was, the taken belt still out"
+    );
+    m(server, "game.speed = 1 rcon.print(1)").await?;
+    let said = m(server, &format!("{MODS}st.works.parts_news.tick = 0 local a, b = mod('parts').works_news(st.works), mod('parts').works_news(st.works) rcon.print(tostring(a) .. '|' .. tostring(b))")).await?;
+    println!("said: {}", said.trim());
+    check!(
+        C,
+        said.contains("1 transport-belt") && said.trim().ends_with("|nil"),
+        "said once: {said}"
+    );
+    m(
+        server,
+        &format!("{MODS}mod('parts').restore(st.works) game.speed = 20 rcon.print(1)"),
+    )
+    .await?;
+    work(server, REBUILD).await?;
+    let there = m(server, &format!("{MODS}local t = storage.t.taken rcon.print(s.count_entities_filtered{{name = t.name, position = t, radius = 0.4}})")).await?;
+    check_eq!(C, there.trim(), "1", "back once asked for");
+
+    // A pole's spot taken by something of the engineer's that stays: a pole beside it, not three failures.
+    let spot = m(server, &format!("{MODS}for _, p in pairs(st.works.parts) do local x = p.type == 'electric-pole' and p.unit and rec.built[p.unit] \
+        if x and s.count_entities_filtered{{area = {{{{p.x - 2.4, p.y - 2.4}}, {{p.x + 2.4, p.y + 2.4}}}}, force = 'player'}} == 1 then x.die('enemy') \
+        local lab = s.create_entity{{name = 'radar', position = {{p.x, p.y}}, force = 'player'}} rec.built[lab.unit_number] = lab storage.t.pole = {{x = p.x, y = p.y}} rcon.print('ok') return end end rcon.print('none')")).await?;
+    if spot.trim() == "ok" {
+        work(server, REBUILD).await?;
+        let by = m(server, &format!("{MODS}rcon.print(s.count_entities_filtered{{type = 'electric-pole', position = storage.t.pole, radius = 3}} .. ' ' .. #mod('parts').lost(st.works))")).await?;
+        check_eq!(C, by.trim(), "1 0", "a pole beside what took its spot");
+    } else {
+        println!("  no pole standing free: the taken spot is not tried");
+    }
+
+    // Turrets keep off a coal belt that is planned and not built yet.
+    let turret = m(server, &format!("{MODS}{}", concat!(
+        "local places = {} for x = -20, 20 do for _, y in ipairs({89, 91}) do places[#places+1] = {'transport-belt', {position = {x = x + 0.5, y = y + 0.5}, direction = 1}} end end ",
+        "st.coal_line = {places = places, surface = s.name} st.attacks = {{position = {x = 0, y = 91}, tick = game.tick}} rec.entity.insert{name = 'gun-turret', count = 4} rec.entity.insert{name = 'firearm-magazine', count = 60} ",
+        "local job = mod('autopilot_defend').defend(rec, ap.survey(rec)) local n, on = 0, 0 for _, x in ipairs(job and job.args.steps or {}) do if x.action == 'place' then n = n + 1 ",
+        "for _, pl in ipairs(places) do local q = pl[2].position if math.abs(q.x - x.x) < 1.5 and math.abs(q.y - x.y) < 1.5 then on = on + 1 end end end end st.coal_line, st.attacks = nil, nil rcon.print(n .. ' ' .. on)"))).await?;
+    check_eq!(
+        C,
+        turret.trim(),
+        "2 0",
+        "two turrets, none on the planned belt"
+    );
+
+    // Nor on a goal's part that was destroyed right there.
+    let bitten = m(server, &format!("{MODS}{}", concat!(
+        "local goal = {id = 'g999', status = 'COMPLETE', surface = s.name, item = 'x', origin = 'AUTONOMOUS'} storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {list = {}} table.insert(storage.goals[0].list, goal) ",
+        "local belt = s.create_entity{name = 'transport-belt', position = {0.5, 100.5}, force = 'player'} mod('parts').bind(0, goal, belt) belt.die('enemy') st.attacks = {{position = {x = 0.5, y = 100.5}, tick = game.tick}} ",
+        "local job = mod('autopilot_defend').defend(rec, ap.survey(rec)) local n, on = 0, 0 for _, x in ipairs(job and job.args.steps or {}) do if x.action == 'place' then n = n + 1 ",
+        "if math.abs(0.5 - x.x) < 1.5 and math.abs(100.5 - x.y) < 1.5 then on = on + 1 end end end st.attacks = nil goal.status = 'CANCELLED' rcon.print(n .. ' ' .. on .. ' ' .. tostring(goal.lost))"))).await?;
+    check_eq!(
+        C,
+        bitten.trim(),
+        "2 0 true",
+        "two turrets, none where the goal's belt goes back"
+    );
+
+    // The lab's planned pole where an engine stands now: planned again at once.
+    let lab = m(server, &format!("{MODS}{}", concat!(
+        "local engine = s.find_entities_filtered{name = 'steam-engine'}[1] rec.built[engine.unit_number] = engine local p = engine.position ",
+        "local old = {poles = {{x = p.x + 0.5, y = p.y + 0.5}}, lab = {x = p.x + 6.5, y = p.y + 0.5}} st.lab_spot = old rec.entity.insert{name = 'lab', count = 1} ",
+        "local sci = mod('autopilot_science') local w = ap.survey(rec) w.engine = engine local a, why = sci.powered_lab(rec, w) local b = sci.powered_lab(rec, w) ",
+        "rcon.print(tostring(a) .. ' | ' .. tostring(why) .. ' | ' .. tostring(b and b.describe) .. ' | ' .. tostring(st.lab_spot ~= old))"))).await?;
+    println!("lab: {}", lab.trim());
+    check!(
+        C,
+        lab.starts_with("nil | lab: planned again")
+            && lab.contains("| building a lab")
+            && lab.trim().ends_with("true"),
+        "planned anew: {lab}"
+    );
     Ok(())
 }

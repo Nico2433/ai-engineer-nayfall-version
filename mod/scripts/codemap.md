@@ -189,7 +189,7 @@ To add a job kind:
 | `production/goals_index.lua` | The ground goals have reserved, by chunk: boxes, fluid claims, pairs' lanes, outlets |
 | `production/goals_ledger.lua` | The ledger of goals, the one reader of `storage.goals` (`list`: all of an engineer's; `here`: those of the surface it stands on, what a decision reads; `each`: every engineer's), the ground each holds and its fuel chests. Requires `core/` alone |
 | `production/claims.lua` | Whose ground is this: every plan on a surface, for every search that looks for room |
-| `production/parts.lua` | The parts of goals: bound, taken out by a player, lost, and what a build leaves out |
+| `production/parts.lua` | The parts of goals and of keep-busy's own works: bound, taken out by a player, lost, and what a build leaves out |
 | `production/mined_out.lua` | A goal's drills with no ore left: one rule, told once |
 | `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again |
 | `production/goals_measure.lua` | Measuring the rate |
@@ -276,6 +276,7 @@ To add a job kind:
 | `auto/autopilot_actions.lua` | The jobs it starts |
 | `auto/autopilot_place.lua` | Placing a step's parts |
 | `auto/autopilot_layout.lua` | Where they fit |
+| `auto/autopilot_rebuild.lua` | What enemies destroyed of keep-busy's own lines, power and labs, put back |
 | `auto/autopilot_footprint.lua` | What a part occupies and may clear |
 | `auto/autopilot_claims.lua` | Ground it has planned |
 | `auto/autopilot_build.lua` | Drills with their furnaces; putting back what was destroyed |

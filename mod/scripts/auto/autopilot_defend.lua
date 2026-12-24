@@ -84,6 +84,7 @@ local function turret_spot(e, proto, near, planned, rec)
   local cx, cy = math.floor(near.x) + shift, math.floor(near.y) + shift
   local round = geometry.box_around(near, 12 + wide)
   local taken = rec and claims.round(claims.keep_out(rec, {without_plan = true}), round) or {}
+  for _, box in ipairs(rec and claims.waiting(e.surface.name) or {}) do taken[#taken + 1] = box end
   local function free(p)
     if not claims.free(taken, geometry.box_around(p, half)) then return false end
     for x = math.floor(p.x - half), math.ceil(p.x + half) - 1 do
@@ -107,12 +108,11 @@ local function no_room(rec, at)
   tell(rec, "There's no room for gun turrets near " .. serpent.line(util.pos(at)) .. ": the ground there is taken or built on.")
 end
 
--- The tiles of the ore lines' parts while they're still to be built ("x,y"). (On M: this file is at Lua's
+-- The tiles of the planned parts still to be built (claims.unbuilt) ("x,y"). (On M: this file is at Lua's
 -- limit of local names.)
 function P.planned_tiles(s)
   local out = {}
-  local plan = s.ore_plan
-  for _, pl in ipairs(plan and not plan.done and plan.places or {}) do
+  for _, pl in ipairs(claims.unbuilt(s)) do
     local box = footprint(prototypes.item[pl[1]].place_result.name, pl[2].position, pl[2].direction or NORTH)
     for x = math.floor(box[1][1] + 0.05), math.ceil(box[2][1] - 0.05) - 1 do
       for y = math.floor(box[1][2] + 0.05), math.ceil(box[2][2] - 0.05) - 1 do out[x .. "," .. y] = true end

@@ -148,6 +148,8 @@ local function later_steps(rec, w)
   end
   local action, why = research(rec, w)
   if action or why then return action, why end
+  -- (Running: what is built is known by the works, its plan claims no ground any more.)
+  if (w.count.coal_belt or 0) > 0 and s.coal_line then s.coal_line.done = true end
   if (w.count.coal_belt or 0) == 0 and not s.skipped.coal_belt then
     local stuck
     action, why, stuck = coal_belt(rec, w)

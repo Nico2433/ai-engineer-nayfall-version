@@ -30,6 +30,9 @@ Version: 0.2.81
     - Fix: power from a generator built as an electric energy interface (some mods') no longer reads as all in use, which stopped it adding electric drills and furnaces.
     - Fix: a solar base no longer reads as all in use while its accumulators charge.
     - What you take out of its work yourself now stays out: it says once what is gone and goes on with the rest, and pauses the goal only when nothing comes of it. Ask for it again or resume the goal to have it back. What enemies destroy is still rebuilt.
+    - Fix: on autopilot, belts, drills, poles and power machines that biters destroy are now put back, power and fuel first. The ore lines, the coal belt and the power plant stayed broken for good. What you take out of them yourself stays out, and it says so once.
+    - Fix: turrets no longer go up on the ground planned for the coal belt, which then was given up.
+    - Fix: a lab, science or coal belt plan whose spot was taken meanwhile is planned again instead of tried three times and skipped.
     - Fix: in the window, a provider with a single model couldn't be chosen.
     - Fix: help and world showed nothing in a window on another player's engineer when you had one of your own.
     - Fix: hurt while lightning strikes, the engineer goes under cover and stays there until it is healed, instead of walking back out into the storm. Where lightning strikes it carries a rod or two as soon as it can make them.
