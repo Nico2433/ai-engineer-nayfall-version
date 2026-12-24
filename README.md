@@ -23,7 +23,7 @@ It is a beta, and a fork of [AI Engineer](https://github.com/jhacc/ai-engineer) 
 ## Talking to it
 
 - `/ai <message>` from the chat. The reply comes back in the chat.
-- The **AI Engineer** button on the shortcut bar, or Ctrl+Shift+E, opens the window: the conversation, its tasks and goals, the engineers, the models and the Stop button.
+- The **AI Engineer** button on the shortcut bar, or Ctrl+Shift+E, opens the window: the conversation, its tasks and goals, the engineers, the models and the Stop button. The game uses those keys for its prototype explorer, and the mod takes them over: if you use the explorer, give it other keys in Settings > Controls.
 - **Point at things:** ping the map or paste a `[gps]` link in the message. "The gear is in these chests", "clear this nest". `x,y` works too.
 
 | Command | What it does |

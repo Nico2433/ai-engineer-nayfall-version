@@ -13,6 +13,7 @@ use std::time::Duration;
 mod two;
 
 const APP: &str = "app-ann";
+const OTHER: &str = "aie-test-same-keys";
 /// Where the mod's shortcut button and the window's X are on a 1280x720 screen.
 const SHORTCUT: (f64, f64) = (818.0, 690.0);
 const CLOSE: (f64, f64) = (863.0, 167.0);
@@ -23,9 +24,32 @@ pub async fn run() -> R<()> {
     }
     let options = StartOptions {
         unwatched: true,
+        fixture_mods: vec![same_keys_mod()],
         ..StartOptions::port(ports::PLAYERS)
     };
     with_server("players", options, body).await
+}
+
+/// Another mod with a shortcut on the mod's keys, counting its presses.
+fn same_keys_mod() -> (String, Vec<(String, String)>) {
+    let info = json!({"name": OTHER, "version": "1.0.0", "title": OTHER, "author": "test", "factorio_version": "2.1",
+        "dependencies": ["base"]});
+    let data = format!(
+        "data:extend({{{{type = 'custom-input', name = '{OTHER}', key_sequence = 'CONTROL + SHIFT + E', consuming = 'none'}}}})"
+    );
+    let control = format!(
+        "script.on_event('{OTHER}', function() storage.presses = (storage.presses or 0) + 1 end) \
+         remote.add_interface('{OTHER}', {{presses = function() return storage.presses or 0 end}})"
+    );
+    let files = [
+        ("info.json", info.to_string()),
+        ("data.lua", data),
+        ("control.lua", control),
+    ];
+    (
+        OTHER.to_string(),
+        files.map(|(f, text)| (f.to_string(), text)).into(),
+    )
 }
 
 async fn body(server: &Server) -> R<()> {
@@ -77,6 +101,8 @@ async fn cases(server: &Server, clients: &mut Vec<Client>) -> R<()> {
     follow(server, ann, &mut feed, id).await?;
     step(server, ann, "give and come")?;
     give(server, ann, &mut feed, id).await?;
+    step(server, ann, "the hotkey")?;
+    hotkey(server, ann).await?;
     step(server, ann, "mine and rebuild a part, rotate")?;
     world(server, ann, id).await?;
     step(server, ann, "camera, leave, join")?;
@@ -396,6 +422,70 @@ async fn give(server: &Server, ann: &mut Client, feed: &mut Feed, id: i64) -> R<
     .await?;
     check!(C, near == "true", "it came to ann");
     Ok(())
+}
+
+/// The mouse over a chest at the middle of the screen selects it: nothing is drawn over the world there.
+async fn world_in_reach(server: &Server, ann: &mut Client, what: &str) -> R<()> {
+    let (x, y) = pixel(2.0, 0.0);
+    ann.point(x, y + 200.0).await?;
+    ann.point(x, y).await?;
+    server
+        .until(what, 15.0, async || {
+            let s = server
+                .lua(&format!(
+                    "local s = game.get_player({}).selected rcon.print(s and s.name or 'nothing')",
+                    ann.index
+                ))
+                .await?;
+            Ok((s.trim() == "wooden-chest").then_some(()))
+        })
+        .await
+}
+
+/// A press of the hotkey is the window's alone (`consuming = "game-only"`): the game's prototype explorer, on the same keys, doesn't
+/// open with it, and another mod's shortcut on them still fires.
+async fn hotkey(server: &Server, ann: &mut Client) -> R<()> {
+    const C: &str = "players/hotkey";
+    place(server, ann, 0.0, 0.0).await?;
+    server
+        .lua("game.surfaces[1].create_entity{name = 'wooden-chest', position = {2, 0}, force = 'player'} rcon.print(1)")
+        .await?;
+    let presses = format!("remote.call('{OTHER}', 'presses')");
+    let window = format!("game.get_player({}).gui.screen.aie_panel ~= nil", ann.index);
+    let before = server.lua(&format!("rcon.print({presses})")).await?;
+    ann.key("CONTROL+SHIFT+E").await?;
+    wait(
+        server,
+        "the hotkey to close the window",
+        &format!("not ({window})"),
+    )
+    .await?;
+    world_in_reach(
+        server,
+        ann,
+        "the world after the press that closed the window (is the game's explorer over it?)",
+    )
+    .await?;
+    ann.key("CONTROL+SHIFT+E").await?;
+    wait(server, "the hotkey to open the window", &window).await?;
+    // (Its X is under the explorer when that opened too.)
+    toggle_window(server, ann, false).await?;
+    world_in_reach(
+        server,
+        ann,
+        "the world after the press that opened the window (is the game's explorer over it?)",
+    )
+    .await?;
+    let after = server.lua(&format!("rcon.print({presses})")).await?;
+    check!(
+        C,
+        before.trim() == "0" && after.trim() == "2",
+        "the other mod's shortcut fired on both presses: {before} then {after}"
+    );
+    server
+        .lua("game.surfaces[1].find_entity('wooden-chest', {2, 0}).destroy() rcon.print(1)")
+        .await?;
+    toggle_window(server, ann, true).await
 }
 
 /// What the player does to the world: mines a goal's part (it is out), builds it again (it is the goal's once more, on_built_entity),
