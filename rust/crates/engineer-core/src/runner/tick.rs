@@ -42,6 +42,12 @@ impl Runner {
         if self.inner.borrow().closed {
             return Ok(());
         }
+        if std::mem::take(&mut self.inner.borrow_mut().crashed) {
+            self.game
+                .say(CRASHED, false)
+                .await
+                .map_err(RoundError::Own)?;
+        }
         let saved = if self.inner.borrow().started {
             None
         } else {

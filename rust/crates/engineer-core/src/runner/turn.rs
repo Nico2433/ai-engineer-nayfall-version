@@ -417,6 +417,11 @@ impl Runner {
         }
         let me = self.clone();
         tokio::task::spawn_local(async move {
+            let mut guard = TurnGuard {
+                runner: me.clone(),
+                latch,
+                ended: false,
+            };
             let result = me
                 .clone()
                 .run_turn_task(
@@ -477,8 +482,7 @@ impl Runner {
             me.flush_notes();
             // Still the running turn until its last status write is done: nothing else starts (or shuts down) before.
             let _ = me.set_status("").await;
-            me.inner.borrow_mut().turn = None;
-            latch.finish();
+            guard.ended = true;
         });
     }
 

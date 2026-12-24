@@ -54,6 +54,7 @@ Version: 0.2.81
     - Setup only offers programs a run will accept, and opencode status lists only providers you are signed in to.
     - Fix: with several engineers, one whose files can't be written no longer disconnects the others from the game.
     - Fix: a message that couldn't be saved is no longer asked twice, and a cleared chat stays cleared after a restart.
+    - Fix: if the app breaks in the middle of a turn, the engineer says so and answers the next message, instead of staying "Thinking..." for ever.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

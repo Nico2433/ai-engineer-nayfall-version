@@ -211,3 +211,38 @@ async fn a_state_that_could_not_be_written_is_written_at_the_next_round() {
     })
     .await;
 }
+
+/// A model whose first request is a bug in the app.
+struct Panics(Rc<FakeApi>);
+
+#[async_trait::async_trait(?Send)]
+impl MessagesApi for Panics {
+    async fn create(
+        &self,
+        request: &Value,
+        signal: &engineer_core::api::Signal,
+    ) -> Result<Value, engineer_core::api::ApiError> {
+        let answer = self.0.create(request, signal).await;
+        assert!(self.0.request_count() > 1, "a bug in the app (this test's)");
+        answer
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_turn_that_panics_is_over_said_and_the_next_one_starts() {
+    local(async {
+        let r = rig(Rc::new(Panics(FakeApi::new(vec![end("x"), end("hello")]))));
+        r.round().await.unwrap();
+        r.game.push("message", json!({"text": "one"}));
+        r.runner.tick().await.unwrap();
+        let over = tokio::time::timeout(std::time::Duration::from_secs(5), r.runner.idle()).await;
+        assert!(over.is_ok(), "the turn never ended");
+        r.round().await.unwrap();
+        assert_eq!(r.game.said_texts(), [CRASHED]);
+        r.game.push("message", json!({"text": "two"}));
+        r.round().await.unwrap();
+        assert_eq!(r.game.said_texts(), [CRASHED, "hello"]);
+        assert!(!r.runner.busy());
+    })
+    .await;
+}

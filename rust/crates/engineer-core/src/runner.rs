@@ -79,6 +79,9 @@ fn fire<F: Future<Output = Result<(), String>> + 'static>(fut: F) {
     }
 }
 
+/// What the player is told when a turn ended by a bug in the app (the details are in its log).
+pub const CRASHED: &str = "Something broke inside my app and I lost what I was doing. Ask me again; if it keeps happening, send the app's log to its author.";
+
 /// A one-shot "this turn is over" signal many callers can wait on.
 #[derive(Default)]
 struct Latch {
@@ -99,6 +102,30 @@ impl Latch {
     fn finish(&self) {
         self.done.set(true);
         self.notify.notify_waiters();
+    }
+}
+
+/// The running turn: over when this is dropped, however the turn ended.
+struct TurnGuard {
+    runner: Rc<Runner>,
+    latch: Rc<Latch>,
+    /// It reached its end: only a panic leaves it false.
+    ended: bool,
+}
+
+impl Drop for TurnGuard {
+    fn drop(&mut self) {
+        if let Ok(mut i) = self.runner.inner.try_borrow_mut() {
+            i.abort = None;
+            i.turn = None;
+            if !self.ended {
+                // (Not asked again by itself: the same words would break it again.)
+                i.in_flight = None;
+                i.awaiting = None;
+                i.crashed = true;
+            }
+        }
+        self.latch.finish();
     }
 }
 
@@ -132,6 +159,8 @@ struct Inner {
     closed: bool,
     auto_turns: i64,
     turn: Option<Rc<Latch>>,
+    /// The last turn never got to its end (a panic): said at the next round.
+    crashed: bool,
     abort: Option<Signal>,
     last_status: Option<String>,
     /// Lines noted for the chat window and not sent yet.
@@ -219,6 +248,7 @@ impl Runner {
                 closed: false,
                 auto_turns: 0,
                 turn: None,
+                crashed: false,
                 abort: None,
                 last_status: None,
                 notes: vec![],
