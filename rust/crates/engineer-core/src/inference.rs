@@ -4,8 +4,8 @@
 //! request that is cancelled (its turn aborted: the engineer was removed, the chat cleared, the app paired again) leaves the
 //! queue at once. Hosted APIs aren't gated: they keep their own rate and spend limits.
 use crate::api::{ApiError, MessagesApi, Signal};
+use crate::backend::Backend;
 use crate::config::{AgentConfig, LOCAL_URL, server_identity};
-use crate::runner::Backend;
 use async_trait::async_trait;
 use serde_json::Value;
 use std::cell::{Cell, RefCell};

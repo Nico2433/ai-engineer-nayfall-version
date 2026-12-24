@@ -667,14 +667,10 @@ impl DetectDeps for RealDeps {
     }
 
     async fn key(&self, config: &Config, p: &StoredProfile) -> Result<Option<String>, ConfigError> {
-        let profile = crate::catalog::Profile::Stored {
-            label: String::new(),
-            profile: p.clone(),
-        };
         // (The credential store may take its time.)
-        let (config, options) = (config.clone(), self.options.clone());
+        let (config, profile, options) = (config.clone(), p.clone(), self.options.clone());
         tokio::task::spawn_blocking(move || {
-            crate::catalog::profile_key(&config, &profile, &options)
+            crate::profiles::stored_key(&config, &profile, &options)
         })
         .await
         .unwrap_or_else(|e| Err(ConfigError::Invalid(e.to_string())))

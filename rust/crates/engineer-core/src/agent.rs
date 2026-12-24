@@ -2,6 +2,7 @@
 //! Anthropic's format, so the requests and the conversation file keep the bytes earlier versions wrote. Lengths use
 //! UTF-16 units (`wire::len`), as those files do.
 use crate::api::{ApiError, MessagesApi, Signal};
+pub use crate::backend::Format;
 pub use crate::cli::driver::CliHandle;
 use crate::compaction::{self, Compaction};
 pub use crate::compaction::{local_history, recent_turns};
@@ -140,21 +141,6 @@ impl AgentError {
         match self {
             AgentError::Api(ApiError::Failed(f)) => f.wait,
             _ => None,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Format {
-    Claude,
-    Plain,
-}
-
-impl Format {
-    fn as_str(self) -> &'static str {
-        match self {
-            Format::Claude => "claude",
-            Format::Plain => "plain",
         }
     }
 }

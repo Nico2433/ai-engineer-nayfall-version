@@ -77,6 +77,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `fsx.rs` | The only code that writes to disk: private, atomic, no links |
 | `winacl.rs` | Windows permissions |
 | `wire.rs` | The number and text formats of the saved conversations |
+| `backend.rs` | A model ready to use, as the catalog builds it and the runner plays it |
 | `applog.rs` | The log file |
 | `instance.rs` | One copy of the app at a time |
 | `integration.rs` | The launcher and icons on Linux |

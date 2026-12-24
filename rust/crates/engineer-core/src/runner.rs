@@ -2,7 +2,7 @@
 //! Single-threaded: the turn is a local task sharing the runner through `Rc`, so a tick can run while a turn waits on a
 //! tool. Run it inside a `tokio::task::LocalSet`.
 use crate::agent::*;
-use crate::api::{MessagesApi, Signal};
+use crate::api::Signal;
 use crate::config::redact_url;
 use crate::game::{Game, Poll, PollItem, PollOptions};
 use crate::prompt::{WorldFacts, by_priority, world_facts, world_key};
@@ -19,8 +19,9 @@ use std::task::Context;
 use tokio::sync::Notify;
 
 mod models;
+pub use crate::backend::Backend;
 pub use models::{
-    Backend, CatalogEntry, MODELS_PER_PROVIDER, MODELS_TOTAL, ProfileSwitcher, bound_catalog,
+    CatalogEntry, MODELS_PER_PROVIDER, MODELS_TOTAL, ProfileSwitcher, SavedChange, bound_catalog,
     models_payload_with,
 };
 mod state;
