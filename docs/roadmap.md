@@ -133,6 +133,11 @@ All for the next version (owner). From the app's log, the conversation file and 
 - (open, next version, found 2026-12-23) **From nothing on Nauvis the general route is behind the opening** (26 technologies against 30 at game minute 204): between minutes 145 and 215 it researched two. Find what held it before the opening is retired.
 - (open, found 2026-12-23) **A `give` order takes the first recipe when the answer isn't known yet.**
 - (open, next version, found 2026-12-23) **`had_here`'s first look** still costs up to 10.6 ms in one tick in a big pack (5 of 2,545 questions in an hour over 3 ms).
+- (open, found 2026-12-23) **A goal fed by hand could hang from the bus.** When a main bus carries what a standing hand-fed goal takes, the goal's answer mentions the bus; moving it there is still asked for by hand (cancel, then ask at the bus).
+- (open, found 2026-12-23) **With the base's production off, a goal says nothing about the bus.** The bus near home isn't looked for then, and the answer doesn't tell why the usual column was chosen.
+- (open, measured 2026-12-23) **Worst ticks of 142 to 236 ms** in a late world with many mods, not yet traced to one owner. Trace them before the next release.
+- (open, found 2026-12-23) **A half-used magazine counts as a full one** in the kit, the arm bill and the fight estimate.
+- (open, found 2026-12-23) **Someone else's pipe diagonal to a gap stops the repair of a fluid line's own pipe.** Only pipes that would join it should.
 - (open, next version, from the audit of 2026-12-22) **Central systems, what is left.** Read from the code, no case reproduced yet.
   - The list of 2026-12-23, with who does what and in which order: [plans/one-owner.md](plans/one-owner.md).
   - **Spare power.** `autopilot_electric` looks at all engines near home, the lab placement at one network, and goals at nothing: on a grid at 97% the lab is refused and a goal's five machines still go on it. One `power.serves(pole)` in `knowledge/power.lua`, asked by all three. The lab placement moves out of the fixed route with it.
