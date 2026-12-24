@@ -266,7 +266,7 @@ function M.tasks_view(id)
   local q = tasks.list(id)
   local gs = {}
   for _, goal in ipairs(goals.list(id)) do
-    if goal.status ~= "CANCELLED" then gs[#gs + 1] = goals.describe(goal) end
+    if goal.status ~= "CANCELLED" then gs[#gs + 1] = goals.describe(goal, nil, rec) end
   end
   return {now = now and now.doing or (rec and rec.crafting and "crafting") or nil, paused = q.paused, tasks = q.tasks, goals = gs}
 end

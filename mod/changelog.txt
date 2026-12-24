@@ -16,6 +16,7 @@ Version: 0.2.81
     - Fix: a queued task you stop, cancel or replace while the engineer is fighting, fetching its gear or refuelling really stops, and nothing stays marked as running. If the engineer dies, its task waits at the front of the paused queue and you are told what was left undone.
     - Fix: a save no longer stops with an error when a mod was removed whose items, ores or planet the engineer had to do with. It says what it can't do any more and goes on with the rest.
     - Fix: when the ore under its drills runs out it says so once, shows no old rate, and asked for again it looks for another patch.
+    - Fix: it also says so while the goal is paused or the engineer is away, and keep-busy plans its own line again once all its drills are dry.
     - Fix: asked to take things down, it leaves standing and names the chests it wouldn't pick up (yours, full ones, ones with a job) unless you name them or insist. You hear what a guest had marked.
     - Taking down many things, or marking a wide area over ore, no longer stutters the game.
     - Fix: power from a generator built as an electric energy interface (some mods') no longer reads as all in use, which stopped it adding electric drills and furnaces.
@@ -68,6 +69,19 @@ Version: 0.2.81
     - Fix: after a long talk was summed up, the app's own refusals were remembered as things the game refused.
     - Setup says when the context length typed is too small, instead of quietly keeping the default.
     - Setup only offers programs a run will accept, and opencode status lists only providers you are signed in to.
+    - Fix: the app's Stop button ends the turn an engineer is in. It used to go on building and spending, and Start then set a second one to the same conversation.
+    - Fix: in the app's window, Stop, Quit and Save no longer wait for a slow check that is under way.
+    - Fix: `ai-engineer stop` closes the window too.
+    - Fix: when the app fails inside, its window says so instead of going on showing "Running".
+    - Fix: humor, effort and the game's address saved in the app reach the running engineers: humor and effort from their next turn, the address by connecting there. They needed Stop and Start before.
+    - Fix: the Effort setting also applies to Claude Code and Codex. OpenCode keeps the one of its own profile.
+    - Fix: a server or key saved while the app runs adds its models to the game's list at once.
+    - Fix: finding Claude Code, Codex or OpenCode, or a slow keyring, no longer stops everything else the app does.
+    - Fix: a mistake in config.json is shown with its file and line; it no longer looks like a first start.
+    - Fix: a conversation or settings file that can't be read is kept under another name and you are told; it was replaced without a word.
+    - Fix: what a newer version of the app saved stays when an older one saves.
+    - Fix: moving a switch in the app no longer empties what you were typing in another form.
+    - Fix: after Stop, Status no longer shows engineers at work.
     - Fix: with several engineers, one whose files can't be written no longer disconnects the others from the game.
     - Fix: a message that couldn't be saved is no longer asked twice, and a cleared chat stays cleared after a restart.
     - Fix: if the app breaks in the middle of a turn, the engineer says so and answers the next message, instead of staying "Thinking..." for ever.

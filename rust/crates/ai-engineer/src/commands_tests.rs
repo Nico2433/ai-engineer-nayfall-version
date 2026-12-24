@@ -544,13 +544,13 @@ fn choosing_a_model_edits_behaviour_and_the_overview_follows() {
         engineer_core::settings::set_humor(c, 3).map(|_| "ok".into())
     })
     .unwrap();
-    assert_eq!(overview(&fx.opts(), &found).unwrap().humor, 3);
+    assert_eq!(overview(&fx.opts(), &found).unwrap().manner.level(), 3);
     assert!(
         edit_config(&fx.opts(), |c, _| engineer_core::settings::set_humor(c, 9)
             .map(|_| "ok".into()))
         .is_err()
     );
-    assert_eq!(overview(&fx.opts(), &found).unwrap().humor, 3);
+    assert_eq!(overview(&fx.opts(), &found).unwrap().manner.level(), 3);
 }
 
 /// Settings with something in every field, one the app doesn't know among them.

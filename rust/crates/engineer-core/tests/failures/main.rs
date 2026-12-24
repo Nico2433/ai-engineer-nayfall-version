@@ -1,6 +1,7 @@
 //! What a failure leaves behind: files that can't be written, turns that end badly, models that don't answer.
 #[path = "../common/mod.rs"]
 mod common;
+mod ended;
 #[path = "../common/http.rs"]
 mod http;
 mod model;
@@ -9,15 +10,16 @@ use common::TempDir;
 use common::fakes::*;
 use engineer_core::agent::*;
 use engineer_core::api::{ApiError, MessagesApi, Signal};
-use engineer_core::config::LocalModel;
+use engineer_core::config::{LocalModel, Manner};
 use engineer_core::runner::*;
 use serde_json::{Value, json};
+use std::cell::Cell;
 use std::rc::Rc;
 
 fn claude() -> AgentConfig {
     AgentConfig {
         model: "opus".into(),
-        effort: "medium".into(),
+        manner: Manner::new("medium", None),
         ..Default::default()
     }
 }

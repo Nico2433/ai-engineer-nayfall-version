@@ -12,7 +12,7 @@ use std::rc::Rc;
 fn claude() -> AgentConfig {
     AgentConfig {
         model: "opus".into(),
-        effort: "medium".into(),
+        manner: engineer_core::config::Manner::new("medium", None),
         ..Default::default()
     }
 }

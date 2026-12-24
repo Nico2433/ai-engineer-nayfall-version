@@ -9,7 +9,6 @@ use engineer_core::profiles::{active_name, attach, detach, materialize};
 use engineer_core::settings::*;
 use engineer_core::setup::settings_from;
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 /// A settings file read without touching any credential (none is read, nothing is migrated or written).
@@ -51,7 +50,6 @@ pub enum KeyState {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Overview {
     pub configured: bool,
-    pub config_path: PathBuf,
     /// No model can be used yet: the first run, or an active Claude model without its key.
     pub needs_setup: bool,
     pub active_profile: String,
@@ -61,8 +59,7 @@ pub struct Overview {
     pub providers: Vec<ProviderView>,
     pub keys: Vec<(Slot, KeyState)>,
     pub game: Option<(String, i64)>,
-    pub humor: i64,
-    pub effort: String,
+    pub manner: Manner,
     /// The active model's own switches (None: it has none of that kind).
     pub cheats: Option<bool>,
     pub think: Option<bool>,
@@ -84,6 +81,30 @@ pub struct ServerView {
     pub think: bool,
     /// OpenAI's `reasoning_effort` (low, medium, high); None: none is sent.
     pub effort: Option<String>,
+}
+
+impl Overview {
+    /// What is shown while nothing is known of the settings.
+    pub fn empty() -> Overview {
+        Overview {
+            configured: false,
+            needs_setup: false,
+            active_profile: String::new(),
+            active_provider_id: String::new(),
+            active_provider: String::new(),
+            active_model: String::new(),
+            providers: vec![],
+            keys: vec![],
+            game: None,
+            manner: Manner::new("medium", Some(DEFAULT_HUMOR)),
+            cheats: None,
+            think: None,
+            server: None,
+            openai: None,
+            updates: UpdatePolicy::default(),
+            start_with_os: false,
+        }
+    }
 }
 
 fn key_state(config: &Config, slot: Slot, env: &Env) -> KeyState {
@@ -123,24 +144,11 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
     let app = load_app_settings(opts);
     let Some(config) = load_plain(opts)? else {
         return Ok(Overview {
-            configured: false,
-            config_path: config_path(opts)?,
             needs_setup: true,
-            active_profile: String::new(),
-            active_provider_id: String::new(),
-            active_provider: String::new(),
-            active_model: String::new(),
             providers: group(&choices_found(&Config::default(), &env, found)),
-            keys: vec![],
-            game: None,
-            humor: DEFAULT_HUMOR,
-            effort: "medium".into(),
-            cheats: None,
-            think: None,
-            server: None,
-            openai: None,
             updates: app.updates,
             start_with_os: start_with_os_state(opts) == Autostart::Enabled,
+            ..Overview::empty()
         });
     };
     let list = choices_found(&config, &env, found);
@@ -224,7 +232,6 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
     }
     Ok(Overview {
         configured: true,
-        config_path: config_path(opts)?,
         needs_setup,
         active_profile: active,
         active_provider_id: current.map(|c| c.provider.clone()).unwrap_or_default(),
@@ -235,8 +242,7 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
         providers,
         keys,
         game: config.rcon.as_ref().map(|r| (r.host.clone(), r.port)),
-        humor: config.humor.unwrap_or(DEFAULT_HUMOR).clamp(0, 3),
-        effort: config.effort.clone(),
+        manner: config.manner.clone(),
         cheats,
         think,
         server,
@@ -619,7 +625,7 @@ pub fn wizard_finish(
     }
     let mut changes: HashMap<Slot, Change> = HashMap::new();
     let mut config = settings_from(saved);
-    config.humor = Some(input.humor);
+    config.manner.humor = Some(input.humor);
     let mut cli_active: Option<String> = None;
     match &input.brain {
         Brain::Claude { key, model } => {
@@ -649,7 +655,10 @@ pub fn wizard_finish(
                 {
                     let listed = engineer_core::cli::resolve::resolve_cli(
                         *kind,
-                        &engineer_core::cli::resolve::ResolveOptions::default(),
+                        &engineer_core::cli::resolve::ResolveOptions {
+                            path: opts.cli_path.clone(),
+                            ..Default::default()
+                        },
                     )
                     .map(|f| {
                         engineer_core::cli::resolve::opencode_listed(std::path::Path::new(&f.path))

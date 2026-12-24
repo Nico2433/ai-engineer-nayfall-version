@@ -25,3 +25,5 @@ uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 engineer-core = { path = "../engineer-core", features = ["testing"] }
+# (Tests move the clock past the long waits: a pairing code is asked again after nine minutes.)
+tokio = { version = "1", features = ["test-util"] }

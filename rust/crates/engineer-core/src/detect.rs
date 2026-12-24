@@ -48,13 +48,21 @@ pub struct Detection {
 /// What Claude Code's `--model` accepts as an alias.
 pub const CLAUDE_CODE_MODELS: [&str; 3] = [MODEL_KEYS[0], MODEL_KEYS[2], MODEL_KEYS[1]];
 
-/// The base of an OpenAI-compatible server's API: the address, with `/v1` added when it names no path of its own.
+/// The base of an OpenAI-compatible server's API: the address, with `/v1` added unless its path already names a
+/// version (`/v1`, `/api/paas/v4`, `/v1beta/openai`).
 pub fn api_base(url: &str) -> String {
     let base = trim_url(url);
-    if url::Url::parse(&base).is_ok_and(|u| u.has_host() && u.path() == "/") {
-        format!("{base}/v1")
-    } else {
+    let version = |segment: &str| {
+        let number = segment.strip_prefix('v').unwrap_or("");
+        let after = number.trim_start_matches(|c: char| c.is_ascii_digit());
+        after.len() < number.len()
+            && (after.is_empty() || after.starts_with("alpha") || after.starts_with("beta"))
+    };
+    let versioned = url::Url::parse(&base).is_ok_and(|u| u.path().split('/').any(version));
+    if versioned {
         base
+    } else {
+        format!("{base}/v1")
     }
 }
 
@@ -361,6 +369,8 @@ pub trait DetectionSource {
     fn ready(&self) -> bool {
         true
     }
+    /// The settings were changed: the next look is about these.
+    fn follow(&self, _config: &Config) {}
 }
 
 /// A fixed detection (tests).
@@ -444,7 +454,9 @@ pub fn merge_probes(
 /// The cached detection: `snapshot()` never waits; `refresh()` looks again (once at a time) and `stale()` says a look is
 /// due. A new look replaces the cache only when it ends, so a slow program or server never holds anything up.
 pub struct ModelCatalog {
-    config: Config,
+    config: RefCell<Config>,
+    /// The servers or keys changed since the last look began.
+    changed: Cell<bool>,
     deps: Rc<dyn DetectDeps>,
     now: Box<dyn Fn() -> u64>,
     found: RefCell<Rc<Detection>>,
@@ -465,7 +477,8 @@ impl ModelCatalog {
         now: Box<dyn Fn() -> u64>,
     ) -> Rc<ModelCatalog> {
         Rc::new(ModelCatalog {
-            config,
+            config: RefCell::new(config),
+            changed: Cell::new(false),
             deps,
             now,
             found: RefCell::new(Rc::new(Detection::default())),
@@ -506,12 +519,22 @@ impl ModelCatalog {
             .as_ref()
             .is_some_and(|f| f() != self.seen_trigger.get());
         !self.running.get()
-            && (changed || (self.now)().saturating_sub(self.at.get()) > DETECT_TTL_MS)
+            && (changed
+                || self.changed.get()
+                || (self.now)().saturating_sub(self.at.get()) > DETECT_TTL_MS)
     }
 
-    /// Starts a look unless one is running; resolves when it ends (never fails).
+    /// Takes the settings as they are now; the look is due at once when the servers it asks, or their keys, are others.
+    pub fn follow(&self, config: &Config) {
+        let before = self.config.replace(config.clone());
+        if asked_of(&before) != asked_of(config) {
+            self.changed.set(true);
+        }
+    }
+
+    /// Starts a look unless one is running about the same settings; resolves when it ends (never fails).
     pub async fn refresh(&self) {
-        if self.running.get() {
+        while self.running.get() {
             while self.running.get() {
                 let waiting = self.done.notified();
                 if !self.running.get() {
@@ -519,13 +542,17 @@ impl ModelCatalog {
                 }
                 waiting.await;
             }
-            return;
+            if !self.changed.get() {
+                return;
+            }
         }
         self.running.set(true);
+        self.changed.set(false);
         if let Some(f) = self.trigger.borrow().as_ref() {
             self.seen_trigger.set(f());
         }
-        if let Ok(found) = detect(&self.config, self.deps.as_ref()).await {
+        let config = self.config.borrow().clone();
+        if let Ok(found) = detect(&config, self.deps.as_ref()).await {
             let before = self.found.borrow().clone();
             let merged = merge_probes(&before, found, &mut self.misses.borrow_mut(), (self.now)());
             *self.found.borrow_mut() = Rc::new(merged);
@@ -537,12 +564,31 @@ impl ModelCatalog {
     }
 }
 
+/// What of the settings a look depends on (which keys, by their bindings: a value held in memory changes nothing).
+fn asked_of(config: &Config) -> Config {
+    let mut asked = Config {
+        provider: config.provider.clone(),
+        local: config.local.clone(),
+        openai: config.openai.clone(),
+        profiles: config.profiles.clone(),
+        credentials: config.credentials.clone(),
+        ..Default::default()
+    };
+    for slot in crate::credentials::SLOTS {
+        set_secret(&mut asked, slot, None);
+    }
+    asked
+}
+
 impl DetectionSource for Rc<ModelCatalog> {
     fn snapshot(&self) -> Rc<Detection> {
         self.found.borrow().clone()
     }
     fn ready(&self) -> bool {
         self.looked.get()
+    }
+    fn follow(&self, config: &Config) {
+        ModelCatalog::follow(self, config);
     }
     /// A look in the background when one is due; returns at once.
     fn maybe_refresh(&self) {
@@ -571,7 +617,7 @@ impl DetectDeps for RealDeps {
             .options
             .cli_path
             .clone()
-            .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default());
+            .unwrap_or_else(crate::paths::process_path);
         Ok(which(command, &path).map(|p| p.to_string_lossy().into_owned()))
     }
 
@@ -635,6 +681,12 @@ impl DetectDeps for RealDeps {
             label: String::new(),
             profile: p.clone(),
         };
-        crate::catalog::profile_key(config, &profile, &self.options)
+        // (The credential store may take its time.)
+        let (config, options) = (config.clone(), self.options.clone());
+        tokio::task::spawn_blocking(move || {
+            crate::catalog::profile_key(&config, &profile, &options)
+        })
+        .await
+        .unwrap_or_else(|e| Err(ConfigError::Invalid(e.to_string())))
     }
 }

@@ -4,7 +4,7 @@ use crate::cmd::{Out, run_with};
 use async_trait::async_trait;
 use engineer_core::applog;
 use engineer_core::config::*;
-use engineer_core::instance::{Claim, claim_instance_with};
+use engineer_core::instance::Claim;
 use engineer_core::store::SecretStore;
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
@@ -331,8 +331,7 @@ fn stop_asks_the_running_copy_with_its_token_and_says_so_when_nothing_runs() {
         "{}",
         nothing.text
     );
-    let token = engineer_core::settings::make_stop_token(&fx.opts).unwrap();
-    let Claim::Held(guard) = claim_instance_with(0, Some(token)) else {
+    let Claim::Held(guard) = engineer_core::settings::claim_app(&fx.opts, 0) else {
         panic!("no claim")
     };
     let hooks = Hooks {

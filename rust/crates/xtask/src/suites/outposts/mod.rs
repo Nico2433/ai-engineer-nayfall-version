@@ -30,7 +30,7 @@ use output::*;
 use ownership::*;
 use support::*;
 /// The cases in the TS order, with their planet.
-const CASES: [(&str, &str); 21] = [
+const CASES: [(&str, &str); 25] = [
     ("diagonal", "nauvis"),
     ("half", "nauvis"),
     ("electric", "nauvis"),
@@ -51,6 +51,10 @@ const CASES: [(&str, &str); 21] = [
     ("owner", "nauvis"),
     ("mined", "nauvis"),
     ("mined-verifying", "nauvis"),
+    ("mined-again", "nauvis"),
+    ("mined-electric", "nauvis"),
+    ("mined-paused", "nauvis"),
+    ("mined-away", "nauvis"),
     ("scrap", "fulgora"),
 ];
 const PORT: u16 = ports::OUTPOSTS;
@@ -134,6 +138,10 @@ async fn one(session: &Session, name: &str, planet: &str) -> R<String> {
                 "owner" => Box::pin(owner(w)).await,
                 "mined" => Box::pin(mined(w)).await,
                 "mined-verifying" => Box::pin(mined_verifying(w)).await,
+                "mined-again" => Box::pin(mined_again(w)).await,
+                "mined-electric" => Box::pin(mined_electric(w)).await,
+                "mined-paused" => Box::pin(mined_paused(w)).await,
+                "mined-away" => Box::pin(mined_away(w)).await,
                 "scrap" => Box::pin(scrap(w)).await,
                 other => Err(format!("no outposts case {other}")),
             }?;

@@ -87,10 +87,9 @@ pub(crate) use rx;
 pub struct AgentConfig {
     pub provider: Option<String>,
     pub model: String,
-    pub effort: String,
+    pub manner: Manner,
     pub local: Option<LocalModel>,
     pub openai: Option<LocalModel>,
-    pub humor: Option<i64>,
     /// The profile's own cheats setting (any backend); a local or OpenAI-compatible one's block says the same.
     pub cheats: Option<bool>,
 }
@@ -353,6 +352,8 @@ pub struct Agent {
     file: PathBuf,
     key: String,
     pub catalog: Catalog,
+    /// Said when the saved conversation couldn't be read: where it was kept.
+    pub lost: Option<String>,
     /// The app stopped in the middle of a turn last time (tool calls were left unanswered).
     pub interrupted: bool,
     /// Whether the engineer had a job running at the last poll (set by the runner).
@@ -455,6 +456,7 @@ impl Agent {
             file,
             key,
             catalog,
+            lost: None,
             interrupted: false,
             job_running: Cell::new(false),
             no_think: Cell::new(false),
@@ -464,11 +466,12 @@ impl Agent {
         };
         let notes = agent.fit_notes(world.as_ref());
         agent.st.borrow_mut().world = notes;
-        if agent.file.exists()
-            && let Some(saved) = std::fs::read_to_string(&agent.file)
-                .ok()
-                .and_then(|t| wire::parse(&t).ok())
-        {
+        let (saved, lost) = crate::fsx::read_or_set_aside(&agent.file, |t| {
+            let saved = wire::parse(t).ok()?;
+            (saved.is_array() || saved["messages"].is_array()).then_some(saved)
+        })?;
+        agent.lost = lost;
+        if let Some(saved) = saved {
             agent.load(saved, &config)?;
         }
         agent.interrupted = agent.repair()?;
@@ -649,6 +652,11 @@ impl Agent {
 
     pub fn config(&self) -> AgentConfig {
         self.st.borrow().config.clone()
+    }
+
+    /// The owner's humor and effort as saved now. Only call between turns (a request's prompt stays one through a turn).
+    pub fn take_manner(&self, manner: &Manner) {
+        self.st.borrow_mut().config.manner = manner.clone();
     }
 
     /// Sets what the map allows (the runner, from every poll).

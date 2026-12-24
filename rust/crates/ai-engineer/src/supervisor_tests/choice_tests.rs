@@ -581,3 +581,38 @@ fn a_choice_made_before_the_first_look_at_the_machine_waits_unacknowledged_then_
         );
     });
 }
+
+#[test]
+fn a_choice_made_while_the_one_before_it_is_being_prepared_is_the_one_that_counts() {
+    run(async {
+        let r = rig("choice-meanwhile", &TWO);
+        r.start().await;
+        let ready = Rc::new(Notify::new());
+        // The default: `big` is being prepared when the owner goes back to `small`.
+        *r.profiles.slow.borrow_mut() = Some(ready.clone());
+        r.sup.request_model("big", None);
+        let meanwhile = async {
+            settle().await;
+            r.sup.request_model("small", None);
+            ready.notify_one();
+        };
+        let (round, ()) = tokio::join!(r.sup.tick(), meanwhile);
+        round.unwrap();
+        r.sup.tick().await.unwrap();
+        assert_eq!(*r.profiles.committed.borrow(), ["small"]);
+        // One engineer's own: the same.
+        *r.profiles.slow.borrow_mut() = Some(ready.clone());
+        r.sup.request_engineer_model(Who::Number(1), "big").unwrap();
+        let meanwhile = async {
+            settle().await;
+            r.sup.follow_default(Who::Number(1)).unwrap();
+            ready.notify_one();
+        };
+        let (round, ()) = tokio::join!(r.sup.tick(), meanwhile);
+        round.unwrap();
+        r.sup.tick().await.unwrap();
+        let first = &r.sup.rows()[0];
+        assert_eq!((first.model.as_str(), first.own_model), ("small", false));
+        assert_eq!(first.switching, None);
+    });
+}

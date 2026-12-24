@@ -6,6 +6,20 @@ use std::path::Path;
 
 /// (the text, the files that may hold it, what to use instead). Paths are under `rust/crates`.
 const RULES: &[(&str, &[&str], &str)] = &[
+    // (A test must not reach the owner's own folders: `paths` sees to it.)
+    (
+        "env::vars",
+        &["engineer-core/src/paths.rs"],
+        "paths::process_vars",
+    ),
+    ("env::home_dir", &[], "paths::home_dir"),
+    (
+        "env::var(\"PATH\"",
+        &["engineer-core/src/paths.rs"],
+        "paths::process_path",
+    ),
+    ("env::var(\"HOME\"", &[], "paths::home_dir"),
+    ("env::var(\"XDG_", &[], "paths::process_var"),
     (
         "\"auth\", \"list\"",
         &["engineer-core/src/cli/auth.rs"],
