@@ -374,11 +374,12 @@ pub(super) async fn arm_far(server: &Server) -> R<()> {
     );
     modl(server, "storage.engineers[0].defense=nil for _,m in pairs(storage.arm_far or {}) do m.tick=m.tick-3600 end rcon.print(1)").await?;
     let later = modl(server, target).await?;
-    check_eq!(
+    // (The nest's units stand a few tiles round it.)
+    let x: f64 = later.split(' ').next().unwrap_or("").parse().unwrap_or(0.0);
+    check!(
         case,
-        later.trim(),
-        "250 the nearest enemies",
-        "looked for again after it"
+        (240.0..=260.0).contains(&x),
+        "looked for again after it: {later}"
     );
     modl(server, &place(100.5)).await?;
     let near = modl(server, target).await?;

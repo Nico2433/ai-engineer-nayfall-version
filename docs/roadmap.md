@@ -235,6 +235,7 @@ All for the next version (owner). From the app's log, the conversation file and 
 - (open) **After shelling.** Check `outmatched` before `clear_job` sends `stages.hunt` outside turret cover. Once in about 50 runs it walked 50 tiles out and died to 17 small biters. Wait under cover or report survivors.
 - (open) Continue turret creep with spares when all deployed turrets are destroyed.
 - (blocked on the game API) Empty cars and tanks can't fire by remote. `shooting_state` needs a character and their guns don't fire on their own (`defense`, `CASE=remote-engine`).
+- (measured, left as it is) **One `arm` a minute can cost about 5 ms in one tick** when nothing is within 150 tiles: the search for the nearest group within 800 (2.2 ms, then remembered for a minute) on top of the arming itself (3.1 ms at the minimum on the owner's game, 226 mods).
 - (open) Test water-only vehicles and forward-only guns.
 - (open) Feed turrets by belt or inserter. Run trains with artillery wagons, not just fire guns already in range.
 - (open) Test clearing nests beyond Nauvis, Lignumis and Gleba.
