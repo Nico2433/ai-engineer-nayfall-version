@@ -16,6 +16,7 @@ local autopilot = require("scripts.auto.autopilot")
 local goals = require("scripts.production.goals")
 local director = require("scripts.ui.director")
 local marks = require("scripts.crew.marks")
+local block_build = require("scripts.production.block_build")
 local M = {}
 
 local MAX_NAME = 30
@@ -220,6 +221,7 @@ function M.remove_engineer(id, forced)
   end
   -- (Whatever its body, dead or alive: the drills it paused for the nests start again, its job and orders go.)
   pollution.release(rec)
+  block_build.release(id)
   rec.remind, rec.starter, rec.held_order = nil, nil, nil
   -- Whoever films it is let go first (a viewer in spectator mode gets their character back).
   director.engineer_removed(id)

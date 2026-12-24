@@ -4,6 +4,7 @@
 //! furnaces far to one side, one engineer who builds the block by hand. Measured: the science that reaches the chests, the
 //! side it stands on, and every line still carrying to its end.
 mod room;
+mod state;
 mod taps;
 
 use room::sited;
@@ -940,6 +941,7 @@ pub async fn run() -> R<()> {
             .await?;
         }
         taps::cases(s, only.as_deref()).await?;
+        state::cases(s, only.as_deref()).await?;
         if only.as_deref().is_none_or(|o| "walled".contains(o)) {
             println!("south walled off");
             s.server(

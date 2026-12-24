@@ -96,6 +96,21 @@ function M.cancel(goal)
   if rec and b.goal_id and M.released then M.released(rec, b.goal_id) end
 end
 
+-- What belongs to an engineer (or a surface, by index) goes with it: its blocks, their ghosts not yet built, and so their
+-- share of the bus.
+function M.release(engineer, surface)
+  local list = store().list
+  for _, id in ipairs(sorted.keys(list)) do
+    local b = list[id]
+    if b.engineer == engineer or (surface and b.bus and b.bus.surface == surface) then
+      for _, g in ipairs(b.ghosts or {}) do
+        if g.valid then g.destroy{raise_destroy = true} end
+      end
+      list[id] = nil
+    end
+  end
+end
+
 -- The place somebody pointed at for a goal's block, or nil (none named: the bus was looked for).
 function M.pointed(goal)
   local b = goal.hung and store().list[goal.hung.block]
@@ -133,12 +148,26 @@ function M.resume(goal)
   return true
 end
 
--- What our blocks not yet tapped will take off the lines.
+-- Whether `o`'s bus is `b`'s: the same force, surface and direction, a line of it running where one of b's does.
+local function same_bus(b, o)
+  local a, c = b.bus, o.bus
+  if not c or o.force ~= b.force or c.surface ~= a.surface or c.dir ~= a.dir then return false end
+  for _, l in ipairs(c.lines) do
+    local from, y = bus_read.tile_of(a, bus_read.center(c, l.from, l.y))
+    local to = bus_read.tile_of(a, bus_read.center(c, l.to, l.y))
+    for _, m in ipairs(a.lines) do
+      if m.y == y and from <= m.to and to >= m.from then return true end
+    end
+  end
+  return false
+end
+
+-- What our blocks not yet tapped will take off the lines of `self`'s bus.
 local function promised(self)
   local out = {}
   for _, id in ipairs(sorted.keys(store().list)) do
     local b = store().list[id]
-    if b ~= self and b.takes and not over(b) and b.phase ~= "cancel" and b.phase ~= "cancelled" and b.phase ~= "measure" then
+    if b ~= self and b.takes and same_bus(self, b) and not over(b) and b.phase ~= "cancel" and b.phase ~= "cancelled" and b.phase ~= "measure" then
       for item, rate in pairs(b.takes) do out[item] = (out[item] or 0) + rate end
     end
   end
@@ -150,8 +179,7 @@ local function our_taps(b)
   local out = {}
   for _, id in ipairs(sorted.keys(store().list)) do
     local o = store().list[id]
-    if o ~= b and o.site and o.site.taps and o.phase ~= "cancel" and o.phase ~= "cancelled"
-        and o.bus.surface == b.bus.surface and o.bus.dir == b.bus.dir then
+    if o ~= b and o.site and o.site.taps and o.phase ~= "cancel" and o.phase ~= "cancelled" and same_bus(b, o) then
       for _, branch in ipairs(o.site.taps.branches) do
         if branch.splitter then
           local i, j = bus_read.tile_of(b.bus, bus_read.center(o.bus, branch.splitter, branch.y))
