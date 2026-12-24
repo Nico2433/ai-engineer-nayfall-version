@@ -64,15 +64,12 @@ impl DetectDeps for Machine {
             .cloned()
             .flatten()
     }
-    async fn fetch_json(&self, url: &str, key: Option<&str>) -> Result<Value, String> {
+    async fn fetch_json(&self, url: &str, key: Option<&str>) -> Result<Value, FetchError> {
         self.calls.borrow_mut().push(format!(
             "GET {url}{}",
             if key.is_some() { " with key" } else { "" }
         ));
-        self.servers
-            .get(url)
-            .cloned()
-            .ok_or_else(|| "down".to_string())
+        self.servers.get(url).cloned().ok_or(FetchError::NoAnswer)
     }
     async fn key(&self, _: &Config, p: &StoredProfile) -> Result<Option<String>, ConfigError> {
         (self.keys)(p)
@@ -682,20 +679,12 @@ fn only_a_transient_failure_keeps_the_last_look_and_only_for_three_looks_or_thir
 
 #[test]
 fn http_statuses_and_errors_are_told_apart_into_answers_and_failures_that_say_nothing() {
-    for transient in [
-        "down",
-        "timed out",
-        "error sending request",
-        "500",
-        "503",
-        "429",
-        "408",
-        "expected value at line 1",
-    ] {
-        assert!(transient_failure(transient), "{transient}");
+    use FetchError::{NoAnswer, Status};
+    for transient in [NoAnswer, Status(500), Status(503), Status(429), Status(408)] {
+        assert!(transient_failure(transient), "{transient:?}");
     }
-    for answer in ["401", "403", "404", "400", "410"] {
-        assert!(!transient_failure(answer), "{answer}");
+    for answer in [401, 403, 404, 400, 410] {
+        assert!(!transient_failure(Status(answer)), "{answer}");
     }
 }
 

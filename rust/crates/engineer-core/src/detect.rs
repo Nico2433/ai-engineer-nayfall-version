@@ -157,7 +157,7 @@ pub trait DetectDeps {
     fn which(&self, command: &str) -> Result<Option<String>, String>;
     /// Runs a program (own home, short timeout) and returns its output, or None when it failed.
     async fn run(&self, path: &str, args: &[&str], kind: CliKind) -> Option<String>;
-    async fn fetch_json(&self, url: &str, key: Option<&str>) -> Result<Value, String>;
+    async fn fetch_json(&self, url: &str, key: Option<&str>) -> Result<Value, FetchError>;
     /// A stored profile's key: Err(Credential) when the settings expect one that can't be read.
     async fn key(&self, config: &Config, p: &StoredProfile) -> Result<Option<String>, ConfigError>;
     fn exists(&self, path: &str) -> bool {
@@ -296,7 +296,7 @@ async fn ask_server(
             Ok(body) => body,
             // A refusal (401, 403, 404…) is an answer too; a timeout, a connection that failed or a server error says nothing.
             Err(e) => {
-                transient |= transient_failure(&e);
+                transient |= transient_failure(e);
                 continue;
             }
         };
@@ -386,12 +386,21 @@ impl DetectionSource for Detection {
     }
 }
 
-/// A failure that says nothing about what is there: no HTTP status at all (a timeout, a refused connection, an answer that
-/// wasn't JSON), a server error, a timeout status or a rate limit. Any other status (401, 403, 404…) is the server's answer.
-pub fn transient_failure(error: &str) -> bool {
-    match error.trim().parse::<u16>() {
-        Ok(status) => status >= 500 || status == 408 || status == 429,
-        Err(_) => true,
+/// Why a server's model list didn't come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FetchError {
+    /// The server's HTTP status.
+    Status(u16),
+    /// None at all: a timeout, a refused connection, or an answer that wasn't JSON.
+    NoAnswer,
+}
+
+/// A failure that says nothing about what is there: no answer, a server error, a timeout status or a rate limit. Any other
+/// status (401, 403, 404…) is the server's answer.
+pub fn transient_failure(error: FetchError) -> bool {
+    match error {
+        FetchError::Status(status) => status >= 500 || status == 408 || status == 429,
+        FetchError::NoAnswer => true,
     }
 }
 
@@ -670,17 +679,20 @@ impl DetectDeps for RealDeps {
         }
     }
 
-    async fn fetch_json(&self, url: &str, key: Option<&str>) -> Result<Value, String> {
+    async fn fetch_json(&self, url: &str, key: Option<&str>) -> Result<Value, FetchError> {
         let client = crate::http::no_redirect_client();
         let mut req = client.get(url).timeout(Duration::from_secs(8));
         if let Some(k) = key {
             req = req.header("authorization", format!("Bearer {k}"));
         }
-        let response = req.send().await.map_err(|e| e.without_url().to_string())?;
+        let response = req.send().await.map_err(|_| FetchError::NoAnswer)?;
         if !response.status().is_success() {
-            return Err(response.status().as_u16().to_string());
+            return Err(FetchError::Status(response.status().as_u16()));
         }
-        response.json::<Value>().await.map_err(|e| e.to_string())
+        response
+            .json::<Value>()
+            .await
+            .map_err(|_| FetchError::NoAnswer)
     }
 
     async fn key(&self, config: &Config, p: &StoredProfile) -> Result<Option<String>, ConfigError> {
