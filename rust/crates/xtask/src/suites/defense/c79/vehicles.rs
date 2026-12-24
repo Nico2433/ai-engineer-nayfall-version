@@ -454,10 +454,11 @@ pub(super) async fn c79_drive(server: &Server, feed: &mut Feed) -> R<()> {
         "rcon.print(game.surfaces[1].count_entities_filtered{name='steel-chest',force='player'})",
     )
     .await?;
+    let at = modl(server, "rcon.print(math.floor(storage.c79_t.position.y))").await?;
     check!(
         "defense/c79-drive",
-        chests == 5.0,
-        "the tank left from under the chests without destroying one: {chests} of 5 stand"
+        chests == 5.0 && number(at.trim()) <= -65.0,
+        "the tank left from under the chests without destroying one: {chests} of 5 stand, it is at y {at} (sent to -80)"
     );
 
     // An empty spidertron 95 tiles away is called to the engineer by remote (no remote item, nobody in it).

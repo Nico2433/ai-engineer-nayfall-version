@@ -280,16 +280,22 @@ pub(super) async fn artyhold(server: &Server) -> R<()> {
     })
     .await?;
     server.lua("game.speed=1 rcon.print(1)").await?;
-    let jumps = num(
-        server,
+    let stood = server.lua(
         "local s=game.surfaces[1] local w=s.find_entities_filtered{name='stone-wall',force='player'} table.sort(w,function(a,b) return math.atan2(a.position.y,a.position.x)<math.atan2(b.position.y,b.position.x) end) \
-         local n=0 for i=2,#w do local d=math.sqrt((w[i].position.x-w[i-1].position.x)^2+(w[i].position.y-w[i-1].position.y)^2) if d>2.9 then n=n+1 end end rcon.print(n)",
+         local n=0 for i=2,#w do local d=math.sqrt((w[i].position.x-w[i-1].position.x)^2+(w[i].position.y-w[i-1].position.y)^2) if d>2.9 then n=n+1 end end rcon.print(n..' '..#w)",
     )
     .await?;
+    let stood: Vec<f64> = stood
+        .split_whitespace()
+        .filter_map(|v| v.parse().ok())
+        .collect();
     check!(
         "defense/artyhold",
-        jumps <= 1.0,
-        "the walls that could be had stand in one stretch, nothing scattered ({jumps} breaks)"
+        feed.count("job_failed") == failed
+            && stood.len() == 2
+            && stood[0] <= 1.0
+            && stood[1] >= 30.0,
+        "the walls that could be had stand, in one stretch, nothing scattered (breaks, walls of 40: {stood:?})"
     );
 
     // 8. The owner's case: a base of size 19, 206 units expected (the attack remembered), 12 turrets and plenty of wall: many turrets by

@@ -7,9 +7,9 @@
 //!
 //! Compared (`snap` below, as serpent of each part, so a difference names its part): the engineers' identity (`id owner number name`),
 //! each one's `memory` (chests, vehicles, places, entries), `pings`, `keep_busy`, the goals' identity (`id item origin`) and the task
-//! queue's (`id title tool`). Right after the load every part must be equal. After the 5,000 ticks the parts the game legitimately
-//! advances are allowed to differ: tasks and goals may have finished (the remaining ones must be among the saved ones, with the same
-//! identity; a goal keep-busy planned by itself since the load is no fault, two standing goals of one key are), pings may have been answered or aged (only compared right after the load); the engineers, their memory and keep-busy
+//! queue's (`id title tool status`). Right after the load every part must be equal. After the 5,000 ticks the parts the game legitimately
+//! advances are allowed to differ: tasks and goals may have finished (all of the save's are still there, at least one task has moved on,
+//! and no task is new; a goal keep-busy planned by itself since the load is no fault, two standing goals of one key are), pings may have been answered or aged (only compared right after the load); the engineers, their memory and keep-busy
 //! must still be the same. Everything else in `storage` (events, apps, caches, turn state, `rec.job`, `rec.auto`) moves with the game
 //! and is not compared.
 use super::util::{FLAT, LUA_OBJ, LUA_OWN_GOALS, PRELUDE, errors_in};
@@ -37,7 +37,7 @@ const SNAP: &str = concat!(
     // (The [Memory] text is rendered from the rest and again after an update, so its wording may differ.)
     "mem[key] = {} for mk, mv in pairs(r.memory or {}) do if mk ~= 'text' then mem[key][mk] = mv end end ",
     "local gk = r.id or k goals[key] = pick(own_goals((storage.goals or {})[gk]), {'id', 'item', 'origin'}) ",
-    "tasks[key] = pick(((storage.tasks or {})[gk] or {}).list, {'id', 'title', 'tool'}) end ",
+    "tasks[key] = pick(((storage.tasks or {})[gk] or {}).list, {'id', 'title', 'tool', 'status'}) end ",
     "out[#out + 1] = line('engineers', eng) out[#out + 1] = line('memory', mem) out[#out + 1] = line('pings', storage.pings or {}) ",
     "out[#out + 1] = line('keep_busy', storage.keep_busy or {}) out[#out + 1] = line('goals', goals) out[#out + 1] = line('tasks', tasks) ",
     "rcon.print(game.tick .. '\\n' .. table.concat(out, '\\n'))",
@@ -181,24 +181,43 @@ fn differences(label: &str, before: &Parts, after: &Parts, only: &[&str]) -> Vec
         .collect()
 }
 
-/// Every id in `now`'s `part` is one of `before`'s (a task or goal that finished is gone; none appears from nowhere).
-fn subset(before: &Parts, now: &Parts, part: &str) -> Option<String> {
+/// The first id of `from`'s `part` that `in_`'s doesn't have.
+fn missing(from: &Parts, in_: &Parts, part: &str) -> Option<String> {
     let ids = |s: &str| -> Vec<String> {
         s.split("id = ")
             .skip(1)
             .map(|r| r.split([',', '}']).next().unwrap_or("").to_string())
             .collect()
     };
-    let saved = ids(&before[part]);
-    ids(&now[part])
-        .into_iter()
-        .find(|i| !saved.contains(i))
-        .map(|i| {
+    let there = ids(&in_[part]);
+    ids(&from[part]).into_iter().find(|i| !there.contains(i))
+}
+
+/// No task appears from nowhere, and none of the save's goals or tasks has vanished: a finished one stays, with its status.
+fn kept(before: &Parts, now: &Parts) -> Vec<String> {
+    [
+        ("tasks", missing(now, before, "tasks"), "wasn't in the save"),
+        (
+            "tasks",
+            missing(before, now, "tasks"),
+            "of the save is gone",
+        ),
+        (
+            "goals",
+            missing(before, now, "goals"),
+            "of the save is gone",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(part, id, what)| {
+        id.map(|i| {
             format!(
-                "{part}: id {i} wasn't in the save\n    saved: {}\n    now:   {}",
+                "{part}: id {i} {what}\n    saved: {}\n    now:   {}",
                 before[part], now[part]
             )
         })
+    })
+    .collect()
 }
 
 /// The goals that weren't in the save, but for what keep-busy planned by itself after the load (at tick `t0`), and any that stands twice
@@ -301,7 +320,13 @@ async fn check_load(server: &Server, reference: &str, saved: &Parts) -> R<()> {
         &after,
         &["engineers", "memory", "keep_busy"],
     ));
-    bad.extend(subset(saved, &after, "tasks"));
+    bad.extend(kept(saved, &after));
+    if after["tasks"] == saved["tasks"] {
+        bad.push(format!(
+            "no task moved on in {TICKS} ticks: {}",
+            after["tasks"]
+        ));
+    }
     bad.extend(goals_from_nowhere(server, saved, t0).await?);
     let errors = errors_in(&server.log());
     if !errors.is_empty() {

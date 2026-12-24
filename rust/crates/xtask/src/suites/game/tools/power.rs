@@ -361,8 +361,8 @@ pub(in super::super::super) async fn started_is_said(c: &Ctx<'_>) -> R<()> {
     // (tool, args, whether it must start a job here: None, either way)
     let samples: &[(&str, Value, Option<bool>)] = &[
         ("walk_to", json!({"x": 40, "y": 40}), Some(true)),
-        ("come_to_me", json!({}), None),
-        ("follow_me", json!({}), None),
+        ("come_to_me", json!({"player": "Pal"}), Some(true)),
+        ("follow_me", json!({"player": "Pal"}), Some(true)),
         ("mine", json!({"name": "wood", "count": 50}), Some(true)),
         (
             "place",
@@ -380,7 +380,11 @@ pub(in super::super::super) async fn started_is_said(c: &Ctx<'_>) -> R<()> {
             json!({"x": 6, "y": 6, "item": "coal", "count": 1}),
             None,
         ),
-        ("give", json!({"item": "coal", "count": 1}), None),
+        (
+            "give",
+            json!({"item": "coal", "count": 1, "player": "Pal"}),
+            Some(true),
+        ),
         ("recover_corpse", json!({"forget": true}), Some(false)),
         (
             "steps",
@@ -418,6 +422,11 @@ pub(in super::super::super) async fn started_is_said(c: &Ctx<'_>) -> R<()> {
     c.server
         .mod_lua("for _, x in ipairs(game.surfaces[1].find_entities_filtered{force = 'enemy'}) do x.destroy() end local e = storage.engineers[0].entity e.health = e.max_health rcon.print(1)")
         .await?;
+    // (Someone to go to, far enough off that going is a job: no real player exists here, and a made-up one is nobody's owner, so
+    // everyone may talk to the engineer meanwhile.)
+    c.server
+        .mod_lua("settings.global['ai-engineer-access'] = {value = 'everyone'} local e = storage.engineers[0].entity e.insert{name = 'coal', count = 5} storage.test_players = storage.test_players or {} storage.test_players[88] = {index = 88, name = 'Pal', connected = true, valid = true, surface = e.surface, force = e.force, position = {x = e.position.x + 40, y = e.position.y}} rcon.print(1)")
+        .await?;
     for (name, args, must) in samples {
         c.tool("stop", json!({})).await?;
         let r = c.game.tool(name, args.clone()).await?;
@@ -446,5 +455,8 @@ pub(in super::super::super) async fn started_is_said(c: &Ctx<'_>) -> R<()> {
         "{again}"
     );
     c.tool("stop", json!({})).await?;
+    c.server
+        .mod_lua("storage.test_players[88] = nil settings.global['ai-engineer-access'] = {value = 'owner'} rcon.print(1)")
+        .await?;
     Ok(())
 }
