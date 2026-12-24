@@ -19,6 +19,25 @@ local P = {}
 
 local PICKUP_TICKS = 10 * 60
 
+-- Whose a chest is when nobody said to mine it: a function of a chest that gives the reason it isn't the engineer's to take down, or nil (one it
+-- placed itself, empty, with no role and no ping of who asks on it). `pick_up` and `deconstruct` both ask.
+function P.kept_chests(rec)
+  local built, roles = rec.built or {}, {}
+  for _, role in ipairs({"kit", "build", "storage", "ammo"}) do
+    for _, c in ipairs(memory.chests(rec, role)) do roles[c.unit_number] = role end
+  end
+  local pings = marks.current(rec.id)
+  return function(chest)
+    if not built[chest.unit_number] then return "one you did not place yourself" end
+    local inv = chest.get_inventory(defines.inventory.chest)
+    if inv and not inv.is_empty() then return "one with things in it" end
+    if roles[chest.unit_number] then return "your " .. roles[chest.unit_number] .. " chest" end
+    for _, p in ipairs(pings) do
+      if p.surface == chest.surface.name and util.distance(p, chest.position) <= 4 then return "one at a ping of your owner's" end
+    end
+  end
+end
+
 local kind_pickup = {
   start = function(rec, args)
     -- Not wreckage: a destroyed building's remnants are a corpse, which a character can't mine.
@@ -32,23 +51,7 @@ local kind_pickup = {
       util.fail("That " .. target.name .. " is its owner's (automation may not touch it): I don't mine it")
     end
     if args.external and not args.force and containers.is_chest(target.type) then
-      local reason
-      local mine = rec.built and target.unit_number and rec.built[target.unit_number]
-      if not mine then reason = "one you did not place yourself"
-      else
-        local inv = target.get_inventory(defines.inventory.chest)
-        if inv and not inv.is_empty() then reason = "one with things in it" end
-      end
-      if not reason then
-        for _, role in ipairs({"kit", "build", "storage", "ammo"}) do
-          for _, c in ipairs(memory.chests(rec, role)) do if c == target then reason = "your " .. role .. " chest" end end
-        end
-      end
-      if not reason then
-        for _, p in ipairs(marks.current(rec.id)) do
-          if p.surface == rec.entity.surface.name and util.distance(p, target.position) <= 4 then reason = "one at a ping of your owner's" end
-        end
-      end
+      local reason = P.kept_chests(rec)(target)
       if reason then
         local inv = target.get_inventory(defines.inventory.chest)
         util.fail("That " .. target.name .. " at " .. geometry.short_text(target.position) .. " is " .. reason .. ": " ..

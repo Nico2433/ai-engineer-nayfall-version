@@ -136,7 +136,7 @@
     "job_actions": [
       "clear"
     ],
-    "description": "Mark things for deconstruction for your force's construction robots, or cancel those marks; mark and cancel don't do the work, the robots do. action mark (default), cancel, or clear: take down by hand everything marked there (anyone's marks), nearest first, items into your inventory, as a job (you'll get a job_done or job_failed event); if construction robots cover all of it, they do it and nothing starts, unless by_hand true. Where: area (x1, y1, x2, y2) or x, y with radius (default 16), else this request's ping, else where you stand; at most 200 tiles a side. It marks your force's buildings and belts, never yourself, characters or other forces' things. Trees and rocks only with trees true or rocks true (or when name or type names them). name: only that entity; type: only that entity type. Returns the counts by name.",
+    "description": "Mark things for deconstruction for your force's construction robots, or cancel those marks; mark and cancel don't do the work, the robots do. action mark (default), cancel, or clear: take down by hand everything marked there (anyone's marks), nearest first, items into your inventory, as a job (you'll get a job_done or job_failed event); if construction robots cover all of it, they do it and nothing starts, unless by_hand true. Where: area (x1, y1, x2, y2) or x, y with radius (default 16), else this request's ping, else where you stand; at most 200 tiles a side. It marks your force's buildings and belts, never yourself, characters or other forces' things. Trees and rocks only with trees true or rocks true (or when name or type names them). name: only that entity; type: only that entity type. A chest pick_up would refuse (one you didn't place, one with things in it, with a role or at a ping) is left out and listed unless name names it or force is true: force only when whoever asked means those chests too. Returns the counts by name.",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -213,6 +213,9 @@
           "type": "boolean"
         },
         "rocks": {
+          "type": "boolean"
+        },
+        "force": {
           "type": "boolean"
         }
       },

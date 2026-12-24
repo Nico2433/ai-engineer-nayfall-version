@@ -109,7 +109,7 @@ async fn body(server: &Server) -> R<()> {
     // 2. Dies beside a worm: it doesn't go back, and says why once. (Each case is a fight of its own: a death soon after another is folded.)
     mod_ctx(server, RESET).await?;
     server.lua(&format!("local c={ENGINEER} c.teleport({{60,0}}) c.insert{{name=\"copper-plate\",count=30}} c.die()")).await?;
-    server.lua("storage.test_worm=game.surfaces[1].create_entity{name=\"medium-worm-turret\",position={70,0},force=\"enemy\"} storage.test_worm.active=false").await?;
+    server.lua("storage.test_worm=game.surfaces[1].create_entity{name=\"medium-worm-turret\",position={70,0},force=\"enemy\"} storage.test_worm.disabled_by_script=true").await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.until(server, "the corpse_unsafe notice", 30.0, |f| {
         f.count("corpse_unsafe") > 0
@@ -225,7 +225,7 @@ async fn body(server: &Server) -> R<()> {
         .await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     server
-        .lua("local s=game.surfaces[1] storage.test_spawner=s.create_entity{name='biter-spawner', position={138,100}, force='enemy'} storage.test_spawner.active=false for _, u in pairs(s.find_entities_filtered{type='unit', force='enemy'}) do u.destroy() end rcon.print(1)")
+        .lua("local s=game.surfaces[1] storage.test_spawner=s.create_entity{name='biter-spawner', position={138,100}, force='enemy'} storage.test_spawner.disabled_by_script=true for _, u in pairs(s.find_entities_filtered{type='unit', force='enemy'}) do u.destroy() end rcon.print(1)")
         .await?;
     // (A new spawner puts a unit out within a moment: those are cleared, so it is a quiet one.)
     tokio::time::sleep(Duration::from_millis(1500)).await;

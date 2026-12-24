@@ -6,7 +6,6 @@ local ap_layout = require("scripts.auto.autopilot_layout")
 local ap_acquire = require("scripts.auto.autopilot_acquire")
 local ap_place = require("scripts.auto.autopilot_place")
 local ap_steam = require("scripts.auto.autopilot_steam")
-local ap_claims = require("scripts.auto.autopilot_claims")
 local ap_science = require("scripts.auto.autopilot_science")
 local state = ap_core.state
 local tell = ap_core.tell
