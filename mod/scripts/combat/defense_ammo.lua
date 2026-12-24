@@ -1,5 +1,6 @@
 -- Defense helpers: the ammo/turret numbers and timings, owned buildings, hand-crafting (the choices themselves are arms.lua's).
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
+local techs = require("scripts.knowledge.tech")
 local handcraft = require("scripts.core.handcraft")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
@@ -74,14 +75,8 @@ local function why_not(e, name)
   local recipe = handcraft.named(e, name)
   if not recipe then return name .. " doesn't exist in this game" end
   if not recipe.enabled then
-    local techs = {}
-    for tname, tech in pairs(e.force.technologies) do
-      for _, effect in ipairs(tech.prototype.effects or {}) do
-        if effect.type == "unlock-recipe" and effect.recipe == name then techs[#techs + 1] = tname end
-      end
-    end
-    table.sort(techs)
-    return name .. " isn't researched" .. (techs[1] and (": research " .. techs[1]) or "")
+    local tech = techs.opening(e.force, name)
+    return name .. " isn't researched" .. (tech and (": research " .. techs.text(tech)) or "")
   end
   local short = {}
   for _, i in ipairs(recipe.ingredients) do

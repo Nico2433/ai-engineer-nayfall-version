@@ -99,6 +99,12 @@ impl Log {
         Some(self.redacted(said))
     }
 
+    /// What an ended process printed, its last lines included: its exit can be seen before the pipes have been read to their end.
+    pub(super) async fn of_ended(&self) -> String {
+        self.drained(READ_OUT).await;
+        self.get()
+    }
+
     /// Waits until the game's output has been read to its end (it has, once its processes are gone), at most `wait`.
     pub(super) async fn drained(&self, wait: Duration) {
         let end = Instant::now() + wait;
@@ -174,6 +180,9 @@ impl Log {
         tail_of(&self.get(), n).to_string()
     }
 }
+
+/// How long the report of an ended process waits for the rest of its output (something it started may hold the pipe).
+pub(super) const READ_OUT: Duration = Duration::from_secs(2);
 
 pub(super) fn pump<T: tokio::io::AsyncRead + Unpin + Send + 'static>(mut from: T, log: Arc<Log>) {
     log.open.fetch_add(1, Ordering::SeqCst);
@@ -350,10 +359,11 @@ pub(super) async fn boot(
     while !rcon.connected() {
         let gone = child.has_exited();
         if gone || Instant::now() > deadline {
-            if gone {
-                tokio::time::sleep(Duration::from_millis(200)).await; // (the output still being read)
-            }
-            let text = log.get();
+            let text = if gone {
+                log.of_ended().await
+            } else {
+                log.get()
+            };
             if gone && bind_collision(&text) {
                 return Boot::PortTaken;
             }

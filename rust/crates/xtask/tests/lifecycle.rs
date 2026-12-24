@@ -60,6 +60,26 @@ fn stub(name: &str, flags: &str, before: &str) -> PathBuf {
     path
 }
 
+/// Shell for a stub: a writer in a session of its own (the harness's group kill doesn't reach it) holds the game's pipes, does
+/// `until` ("$1": the stub's folder, "$2": the game's pid), then writes its last words late and in two pieces, and goes on
+/// holding the pipes. `end_writer` ends it.
+fn last_words(until: &str) -> String {
+    format!(
+        "d=${{0%/*}}; setsid sh -c 'echo $$ > \"$1/writer\"; {until}; printf \"the last \"; sleep 0.1; echo words; exec sleep 30' x \"$d\" $$ & \
+         while [ ! -s \"$d/writer\" ]; do sleep 0.01; done"
+    )
+}
+
+fn end_writer(binary: &std::path::Path) {
+    let file = binary.with_file_name("writer");
+    let pid = std::fs::read_to_string(file)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    unsafe { libc::kill(pid, libc::SIGKILL) };
+}
+
 fn options(binary: PathBuf, port: u16) -> StartOptions {
     StartOptions {
         port: Some(port),
@@ -143,6 +163,60 @@ async fn a_failed_map_creation_is_an_error_with_the_log_and_leaves_nothing_behin
             && e.contains("creating the map failed on purpose"),
         "{e}"
     );
+    cleanup.finish().await.unwrap();
+    nothing_left(&[port]).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_process_that_ended_is_reported_with_the_last_it_said() {
+    let _t = turn().await;
+    for (name, when, said) in [
+        ("late-create", "--create", "Creating the test map failed:"),
+        (
+            "late-boot",
+            "--start-server",
+            "Factorio server didn't start:",
+        ),
+    ] {
+        let port = port();
+        let words = last_words("sleep 0.5");
+        let before = format!(r#"case "$*" in *{when}*) {words}; exit 3;; esac"#);
+        let binary = stub(name, "", &before);
+        let started = Instant::now();
+        let (cleanup, r) = start(options(binary.clone(), port)).await;
+        end_writer(&binary);
+        let e = r.err().expect("must fail");
+        assert!(e.starts_with(said) && e.contains("the last words"), "{e}");
+        // (The writer still held the pipes: the wait for their end is a short one.)
+        assert!(started.elapsed() < Duration::from_secs(20), "{name}");
+        cleanup.finish().await.unwrap();
+        nothing_left(&[port]).await;
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_server_that_dies_under_a_suite_leaves_its_last_lines_in_the_log() {
+    let _t = turn().await;
+    let port = port();
+    let words =
+        last_words(r#"while [ ! -e "$1/die" ]; do sleep 0.05; done; kill -KILL "$2"; sleep 1"#);
+    let before = format!(r#"case "$*" in *--start-server*) {words};; esac"#);
+    let binary = stub("late-death", "", &before);
+    let (cleanup, r) = start(options(binary.clone(), port)).await;
+    let server = r.expect("starts");
+    std::fs::write(binary.with_file_name("die"), "").unwrap();
+    let end = Instant::now() + Duration::from_secs(10);
+    while server.command_raw("/sc rcon.print(1)").await.is_ok() {
+        assert!(Instant::now() < end, "the server didn't die");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // (What the harness does when a suite fails: it asks for the faults, then shows the log's tail.)
+    let e = server.faults().await.expect_err("it ended by itself");
+    let tail = server.log_tail(3000);
+    end_writer(&binary);
+    assert!(e.contains("ended by itself"), "{e}");
+    assert!(tail.contains("the last words"), "{tail}");
+    server.stop().await.unwrap();
     cleanup.finish().await.unwrap();
     nothing_left(&[port]).await;
 }

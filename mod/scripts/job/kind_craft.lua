@@ -24,6 +24,7 @@ local kind_craft = {
       note = "only had ingredients for " .. count .. " of " .. args.count .. (#out > 0 and (": short of " .. table.concat(out, ", ")) or "")
     end
     local order = crafts.order(rec, {recipe = args.recipe, count = count, by = "request", quiet = true})
+    if not order then util.fail("Couldn't start crafting " .. count .. " " .. args.recipe) end
     local seconds = handcraft.seconds(e, handcraft.named(e, args.recipe), count)
     return {order = order, item = args.recipe, count = count, note = note,
       describe = "crafting " .. count .. " " .. args.recipe .. (seconds > 60 and (", " .. handcraft.about(seconds)) or "")}
@@ -42,7 +43,12 @@ local kind_craft = {
       end
       return nil
     end
-    return {crafted = job.count, item = job.item, note = job.note}
+    -- (An order that is gone isn't one that is made.)
+    local short = job.order and crafts.shortfall(rec, job.order)
+    if not short then return {crafted = job.count, item = job.item, note = job.note} end
+    local why = "short of " .. short.short_of
+    if short.count >= job.count then util.fail("Couldn't craft " .. short.count .. " " .. job.item .. ": " .. why) end
+    return {crafted = job.count - short.count, item = job.item, note = "only " .. (job.count - short.count) .. " of " .. job.count .. ": " .. why}
   end,
 }
 
