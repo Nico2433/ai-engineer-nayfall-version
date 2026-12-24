@@ -260,6 +260,8 @@ All for the next version (owner). From the app's log, the conversation file and 
 ## Players and memory
 
 - (open) **Overlapping requests.** The mod keeps the turn's asker, but the app can pass a new guest message to the model in the owner's running turn. In a mixed batch the app prioritizes the owner's words while the mod uses the first guest's permissions. Match the request, permissions and points across both sides.
+- (open) **Older save, waiting guest.** A save loaded while the app still holds a guest's message may not have that guest bound, so the turn can run with the owner's rights (`runner/tick.rs` `guest_waits`, `core/access.lua` `bind_speaker`).
+- (open) **Silent coding CLI turn.** One that starts a job without a word leaves its input last in the conversation: a guest's counts as unanswered, and the owner's next turn has the guest's rights once (`agent.rs` `guest_unanswered`, `agent/cli_turn.rs`).
 - (open) Offer standing orders to replace destroyed chests, as for vehicles.
 - (blocked on the owner's game) Try travel with a player aboard, modded platforms and following a player onto a ship.
 - (blocked on the owner's game) Lignumis's rocket with real players: a player launching their own after the engineer has used one, and a first arrival that sets Nauvis up.
