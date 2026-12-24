@@ -67,6 +67,40 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         .concat(),
     )
     .await?;
+    // Solar panels are power as much as engines are: how much of it is spare is the network's own figure.
+    let solar = [
+        PATCH,
+        r#"for _, at in ipairs({{0.5, 0.5}, {0.5, -2.5}, {0.5, 3.5}, {4.5, -2.5}}) do put("solar-panel", at[1], at[2]) end
+        put("small-electric-pole", 2.5, 0.5) put("assembling-machine-1", 4.5, 0.5)
+        storage.t_day, s.always_day = s.always_day, true"#,
+    ]
+    .concat();
+    case(server, "solar_load", &solar).await?;
+    case(
+        server,
+        "solar_load",
+        r#"s.always_day, storage.t_day = storage.t_day, nil
+        assert(G.has_power(s, f, {x = 0, y = 0}), "no power found")
+        local load = mod('autopilot_electric').power_load(e, {x = 0, y = 0})
+        assert(load and load < 0.6, "a solar base has no spare power to report: " .. tostring(load))"#,
+    )
+    .await?;
+    // Every planner finds the same powered networks: a fusion generator feeds one as much as an engine does.
+    if std::env::var("TEST_SPACE_AGE").is_ok_and(|v| v == "1") {
+        case(
+            server,
+            "sources",
+            &[
+                PATCH,
+                r#"local made = put("fusion-generator", 0.5, 0.5) local pole = put("small-electric-pole", 3.5, 0.5)
+        assert(made.electric_network_id and made.electric_network_id == pole.electric_network_id, "the pole is wired to the generator")
+        assert(G.has_power(s, f, {x = 0, y = 0}), "no power found beside a fusion generator")
+        assert(#mod('poles').network(e, {x = 0, y = 0}, G.power_sources(s, f, {x = 0, y = 0})) == 1, "no powered pole found")"#,
+            ]
+            .concat(),
+        )
+        .await?;
+    }
     // (The ground as the cases after these expect it.)
     super::super::util::modl(
         server,

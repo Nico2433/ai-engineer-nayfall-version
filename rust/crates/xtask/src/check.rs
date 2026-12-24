@@ -252,6 +252,22 @@ fn supply_outside_owner(shown: &str, line: &str) -> bool {
         .is_match(code)
 }
 
+/// Whether a Lua line writes its own list of what makes electricity (`knowledge/poles.lua` SOURCES).
+fn sources_outside_owner(shown: &str, line: &str) -> bool {
+    // (block_build is another lane's file: listed in docs/plans/one-owner.md.)
+    if [
+        "mod/scripts/knowledge/poles.lua",
+        "mod/scripts/production/block_build.lua",
+    ]
+    .contains(&shown)
+    {
+        return false;
+    }
+    let code = line.split("--").next().unwrap_or("");
+    crate::js_regex!(r#""(generator|solar-panel|burner-generator|electric-energy-interface)",\s*"(solar-panel|burner-generator|electric-energy-interface)""#)
+        .is_match(code)
+}
+
 /// The `local function`s whose name stands nowhere else in the file: (line, name). A mention in a comment or a string counts
 /// as a use, so nothing live is ever named.
 fn unused_local_functions(text: &str) -> Vec<(usize, String)> {
@@ -447,6 +463,12 @@ pub fn mod_rules() -> R<()> {
         let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
         let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
         for (i, line) in text.lines().enumerate() {
+            if sources_outside_owner(&shown, line) {
+                bad.push(format!(
+                    "{shown}:{}: what makes electricity is one list, knowledge/poles.lua SOURCES",
+                    i + 1
+                ));
+            }
             if supply_outside_owner(&shown, line) {
                 bad.push(format!(
                     "{shown}:{}: whether a pole supplies something is knowledge/poles.lua's (supplies / supplier)",

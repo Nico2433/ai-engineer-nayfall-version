@@ -81,23 +81,8 @@ local function epair_spot(rec, w, pair)
   end
 end
 
--- How much of the steam engines' power is in use (0 to 1), or nil without engines.
--- (Not LuaElectricNetwork.flow_last_tick: it answers a different question. Its maximum_production counts solar output (swinging with
--- the day) and accumulators, so the thresholds below, tuned on engines, would move with the clock; and a pole picked near home may be on
--- an outpost's own network, not the plant's, with no key to say which. Engines' own energy_generated_last_tick over their maximum is
--- this exact load. Audit A6, decided not to switch.)
--- With `network` (an electric network's id), the engines on that one.
-local function power_load(e, home, network)
-  local made, max = 0, 0
-  for _, engine in ipairs(e.surface.find_entities_filtered{type = "generator", force = e.force, position = home, radius = 256}) do
-    if not network or engine.electric_network_id == network then
-      made = made + engine.energy_generated_last_tick
-      max = max + engine.prototype.get_max_power_output()
-    end
-  end
-  if max == 0 then return nil end
-  return made / max
-end
+-- How much of what the power near `home` can produce is drawn (power.load); nil when nothing there produces.
+local function power_load(e, home) return power.load(e.surface, e.force, home) end
 
 -- More drills only while the engines have room for them (each electric drill takes 90 kW).
 local MAX_LOAD = 0.6
@@ -112,7 +97,7 @@ ap_build.build_electric = function(rec, w, goal)
   local s, e = state(rec), rec.entity
   local load = power_load(e, s.home or e.position)
   if not load then return nil, "electric drills: waiting for power" end
-  if load > MAX_LOAD then return nil, "electric drills: waiting for spare power (engines at " .. math.floor(load * 100) .. "%)" end
+  if load > MAX_LOAD then return nil, "electric drills: waiting for spare power (power at " .. math.floor(load * 100) .. "%)" end
   local anchor = w.first[key(goal)]
   if not anchor then
     local bases = util.enemy_bases(e.surface, s.home, 256 + util.NEST_CLEARANCE)

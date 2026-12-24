@@ -45,7 +45,7 @@ local SIDES = ap_claims.SIDES
 local grow = ap_claims.grow
 local keep_clear = ap_claims.keep_clear
 local plan_changed = ap_claims.plan_changed
-local power_load, FULL_LOAD = ap_electric.power_load, ap_electric.FULL_LOAD
+local FULL_LOAD = ap_electric.FULL_LOAD
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
@@ -128,23 +128,13 @@ end
 
 -- How far from home a power network is looked for, and how many of its poles are tried for a spot.
 local GRID_REACH, GRID_POLES = 128, 40
--- A network that delivers less of what is drawn than this is short of power.
-local SATISFIED = 0.99
-
 -- Whether the network of `pole` can take a lab: what draws from it got its power last tick and its engines, if any, aren't at
 -- full load. With nothing drawing, something has to be producing; nil for a bare line of poles. (Not by the machines' status:
 -- an idle lab on a dead network says it has no research, not that it has no power.)
-local function serves(e, home, pole)
-  local net = pole.electric_network
-  if not net then return nil end
-  local flow = net.parent_network.flow_last_tick
-  if flow.maximum_consumption <= 0 then
-    if flow.maximum_production <= 0 then return nil end
-  elseif flow.consumption_satisfaction < SATISFIED then
-    return false
-  end
-  local load = power_load(e, home, pole.electric_network_id)
-  return not (load and load >= FULL_LOAD)
+local function serves(pole)
+  local load = power.pole_load(pole)
+  if not load then return nil end
+  return load < FULL_LOAD
 end
 
 -- A lab on the force's power where the engineer has no engine of its own: under a standing pole, else beside one new pole
@@ -180,7 +170,7 @@ local function grid_lab_spot(rec, taken)
   local short, tried, verdicts = nil, 0, {}
   for _, pole in ipairs(poles) do
     local id = pole.electric_network_id
-    if verdicts[id] == nil then verdicts[id] = {serves(e, home, pole)} end
+    if verdicts[id] == nil then verdicts[id] = {serves(pole)} end
     local ok = verdicts[id][1]
     if ok then
       tried = tried + 1

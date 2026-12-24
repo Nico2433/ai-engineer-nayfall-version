@@ -1,7 +1,45 @@
 -- Finding water and laying out steam power by it (find water and the build order both use this).
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
+local poles = require("scripts.knowledge.poles")
 local M = {}
+
+-- How much of what `nets` can produce is drawn (0 to 1), by their own statistics of the last tick: 1 when what draws from
+-- them goes short, nil when nothing produces and nothing draws (a bare line, or solar at night).
+local function load_of(nets)
+  local made, drawn, short = 0, 0, false
+  for _, net in ipairs(nets) do
+    local flow = net.flow_last_tick
+    made, drawn = made + flow.maximum_production, drawn + flow.maximum_consumption
+    short = short or flow.maximum_consumption > 0 and flow.consumption_satisfaction < 0.99
+  end
+  if short then return 1 end
+  if made <= 0 then return nil end
+  return math.min(1, drawn / made)
+end
+
+-- The same of one network: the one `pole` is on.
+function M.pole_load(pole)
+  local sub = pole.electric_network
+  return sub and load_of({sub.parent_network})
+end
+
+-- That for the networks fed near `near`: engines, solar panels and every other source count alike.
+function M.load(surface, force, near)
+  local nets, seen = {}, {}
+  for _, source in ipairs(surface.find_entities_filtered(poles.source_filter(force, near))) do
+    local id = source.electric_network_id
+    if id and not seen[id] then
+      seen[id] = true
+      local sub = source.electric_network
+      local net = sub and sub.parent_network
+      local known = false
+      for _, other in ipairs(nets) do known = known or other == net end
+      if net and not known then nets[#nets + 1] = net end
+    end
+  end
+  return load_of(nets)
+end
 
 -- Water-like tiles (colliding as water_tile, so they make shores) by what they hold: the tile's fluid
 -- (water, lava on Obsidiax, heavy-oil on Fulgora), or "water-like tile" when it has none. Built once per

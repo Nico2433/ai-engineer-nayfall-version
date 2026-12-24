@@ -50,6 +50,8 @@ The owner's rule (2026-12-23): every engine (search, planning, routes, combat, b
 
 Settled, one owner each:
 - **Does this pole supply that**: `knowledge/poles.lua` (`supplies`, `supplier`, `fed` for "on a powered network"). `check` refuses the supply arithmetic written elsewhere (an inflated supply distance, a supply square overlapped by hand).
+- **What makes a network powered**: the list is `poles.SOURCES` (`check` refuses another), the powered poles round a point are `poles.network_step` (`poles.network` runs it to its end). A circle of 256 tiles for the sources: what every other "within 256 tiles" here means; the squares were only how the search was sliced.
+- **How much power is spare**: `power.load` / `power.pole_load`, from the networks' own statistics.
 
-Still to call it, in files other lanes hold: `combat/arms.lua` `M.powered` (a pole in reach plus 0.9, no size of the turret, no live network) and `production/block_poles.lua` `covers`.
+Still to call it, in files other lanes hold: `combat/arms.lua` `M.powered` (a pole in reach plus 0.9, no size of the turret, no live network) `production/block_poles.lua` `covers`, and `production/block_build.lua` `SOURCES` (to `poles.SOURCES`).
 

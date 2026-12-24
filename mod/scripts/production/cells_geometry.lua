@@ -50,10 +50,9 @@ function P.init(M, shared)
   local overlaps = geometry.overlaps
 
   local function wire_reach() return poles.wire_of(POLE) end
-  shared.pole_before = poles.before
 
   -- The powered network's poles nearest `near` (knowledge/poles.lua), with what counts as its power here.
-  local function network_poles(e, near) return poles.network(e, near, goals.power_sources(e.surface, e.force, near)) end
+  local function network_poles(e, near) return poles.network(e, near) end
 
 
   -- The direction (0-3) whose inserter drops toward (vx, vy): east is (1, 0), south (0, 1).

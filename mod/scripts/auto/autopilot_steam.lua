@@ -240,7 +240,9 @@ end
 -- boilers, which burn coal and pollute.
 local function more_power(rec, w, load, limited)
   local s, e = state(rec), rec.entity
-  if load < GROW_LOAD or game.tick < (s.power_retry or 0) or (s.fails.power or 0) >= MAX_FAILS or not (s.plant and s.plant.room) or not w.engine then
+  if load < GROW_LOAD or game.tick < (s.power_retry or 0) or (s.fails.power or 0) >= MAX_FAILS or not (s.plant and s.plant.room) or not w.engine
+      -- (Short for want of steam, not of engines: more engines wouldn't help.)
+      or w.engine.status == defines.entity_status.no_input_fluid then
     return nil
   end
   s.pole_moves = nil
@@ -287,7 +289,7 @@ local function more_power(rec, w, load, limited)
   local action, waiting, steps = place_all(rec, w, places, boiler and {{"coal", 20}} or nil, "more steam power")
   if not steps then return action, waiting end
   if boiler then steps[#steps + 1] = {action = "insert", item = "coal", count = 20, x = boiler.x, y = boiler.y} end
-  return {kind = "steps", args = {steps = steps}, describe = "adding to the power plant (engines at " .. math.floor(load * 100) .. "%)",
+  return {kind = "steps", args = {steps = steps}, describe = "adding to the power plant (power at " .. math.floor(load * 100) .. "%)",
     fix = "power", grow_power = true}
 end
 
@@ -297,7 +299,7 @@ local function upgrade(rec, w)
   if not (recipe and recipe.enabled) or s.skipped.upgrade or #w.burner_pairs == 0 then return nil end
   local load = power_load(e, s.home or e.position)
   if not load then return nil end
-  if load > MAX_LOAD then return nil, "electric drills: waiting for spare power (engines at " .. math.floor(load * 100) .. "%)" end
+  if load > MAX_LOAD then return nil, "electric drills: waiting for spare power (power at " .. math.floor(load * 100) .. "%)" end
   s.upgrades = s.upgrades or {}
   for _, pair in ipairs(w.burner_pairs) do
     local unit = pair.drill.unit_number
