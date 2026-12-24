@@ -276,8 +276,16 @@ pub(super) async fn build_list(server: &Server) -> R<()> {
             Ok((!t.trim().is_empty()).then_some(t))
         })
         .await?;
-    modl(server, &format!("{HEAD} e.character_crafting_speed_modifier = 0 rcon.print('')")).await?;
-    check!("audit", held.trim() == "1 pipe, 1 engine", "build_list: {held}");
+    modl(
+        server,
+        &format!("{HEAD} e.character_crafting_speed_modifier = 0 rcon.print('')"),
+    )
+    .await?;
+    check!(
+        "audit",
+        held.trim() == "1 pipe, 1 engine",
+        "build_list: {held}"
+    );
     println!("ok build_list");
     Ok(())
 }
@@ -317,7 +325,13 @@ pub(super) async fn given_up(server: &Server) -> R<()> {
     check!("audit", said.trim() == "ok", "given_up: {said}");
     server
         .until("the electric drill to stand", 90.0, async || {
-            let n = modl(server, &format!("{HEAD} rcon.print(s.count_entities_filtered{{name = 'electric-mining-drill'}})")).await?;
+            let n = modl(
+                server,
+                &format!(
+                    "{HEAD} rcon.print(s.count_entities_filtered{{name = 'electric-mining-drill'}})"
+                ),
+            )
+            .await?;
             Ok((n.trim() == "1").then_some(()))
         })
         .await?;

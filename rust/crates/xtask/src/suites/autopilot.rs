@@ -194,7 +194,9 @@ async fn body(server: &Server) -> R<()> {
             Value::Null
         };
         let order = engineer["build_order"].clone();
-        if let Some(said) = order["doing"].as_str().filter(|d| d.contains("steps failed: "))
+        if let Some(said) = order["doing"]
+            .as_str()
+            .filter(|d| d.contains("steps failed: "))
             && !failed.iter().any(|x| x == said)
         {
             failed.push(said.to_string());
