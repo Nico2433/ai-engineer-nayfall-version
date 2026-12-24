@@ -87,7 +87,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `job/kind_mine.lua` | Hand-mining outside tower crops; `got` lists positive inventory changes by item |
 | `job/kind_craft.lua` | Hand-crafting |
 | `job/kind_fetch_craft.lua` | A craft short of materials while the base is being looked through |
-| `job/craft_gather.lua` | What a `craft` request fetches first: missing raw materials from supply, or the ore for them and their smelting, as one steps job, reserved for the request |
+| `job/craft_gather.lua` | What a `craft` request fetches first: missing raw materials from supply, or the ore for them and their smelting, as one steps job, reserved for the request; a craft the owner asked for also takes from the chests given for gear (the kit chest) |
 | `job/crafts.lua` | The one hand-crafting queue: priorities, interruption, `crafting_done`, request reservations and the hold on automatic crafts |
 | `job/kind_place.lua` | Placing a building |
 | `job/kind_pickup.lua` | Picking one up |
@@ -223,7 +223,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/salvage_sort.lua` | The sorting cell: scrap in, gears, structures and copper plates out, built and run for a recycle goal |
 | `production/base_supply.lua` | Opt-in force production: machine and tower outputs, inserter- or drill-fed chests, belt ends; reservations and withdrawal |
 | `production/base_supply_scan.lua` | Its incremental scan of the map in cells, with the cache's pruning |
-| `production/base_supply_view.lua` | Its per-engineer views and the queries on them (find, available, surplus) |
+| `production/base_supply_view.lua` | Its per-engineer views and the queries on them (find, available, surplus), far chests one at a time or several that together hold enough |
 | `production/base_supply_pads.lua` | Cargo landing pads: taken from like the base's production, wherever they stand |
 | `production/supply.lua` | `find` over own stock, given chests and opt-in force production; `craft` and lab orders search all three |
 | `production/supply_given.lua` | Given chests from `allowed_chests` and saved places, without the kit; a chest only a place brings is never a sibling's (`rec.given_view`) |

@@ -186,3 +186,92 @@ pub(super) async fn turret_ammo(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// `craft` and where its materials come from: the kit chest for the owner's order (not for a craft of its own), several far
+/// chests that only together hold enough, and a chest it may not take from, named with why.
+pub(super) async fn craft_sources(server: &Server) -> R<()> {
+    let case = "defense/craftsources";
+    let mut feed = world(server).await?;
+    modl(
+        server,
+        &format!(
+            "settings.global['ai-engineer-use-force-production']={{value=true}} local r=storage.engineers[0] r.adopted=true local e={E} e.clear_items_inside() \
+             local c=e.surface.create_entity{{name='steel-chest',position={{4.5,0.5}},force='player'}} c.insert{{name='wood',count=100}} \
+             mod('memory').designate(r,c,'kit',{{name='materials'}}) storage.kit_chest=c rcon.print(1)"
+        ),
+    )
+    .await?;
+    let own = modl(server, "local r=storage.engineers[0] local steps=mod('craft_gather').plan(r, r.entity.force.recipes['wooden-chest'], 20, true) rcon.print(tostring(steps==nil))").await?;
+    check_eq!(
+        case,
+        own.trim(),
+        "true",
+        "a craft nobody asked for leaves the kit chest"
+    );
+    let done = craft_done(server, &mut feed, 20).await?;
+    check!(
+        case,
+        done.contains("40 wood from the kit chest"),
+        "the owner's craft takes from the kit chest and says so: {done}"
+    );
+    // Two fed chests a hundred tiles off, neither holding enough alone.
+    modl(
+        server,
+        &format!(
+            "storage.kit_chest.destroy() local r=storage.engineers[0] r.memory=nil local e={E} e.clear_items_inside() local s=e.surface \
+             storage.far={{}} for i,y in ipairs({{0.5,12.5}}) do s.create_entity{{name='transport-belt',position={{98.5,y}},force='player'}} \
+             s.create_entity{{name='burner-inserter',position={{99.5,y}},direction=defines.direction.west,force='player'}} \
+             local c=s.create_entity{{name='steel-chest',position={{100.5,y}},force='player'}} c.insert{{name='wood',count=150}} storage.far[i]=c end rcon.print(1)"
+        ),
+    )
+    .await?;
+    let done = craft_done(server, &mut feed, 100).await?;
+    let made = num(
+        server,
+        &format!("rcon.print({E}.get_item_count('wooden-chest'))"),
+    )
+    .await?;
+    check!(
+        case,
+        made == 100.0 && done.contains("2 far chests"),
+        "all made from the two far chests, said: {made} made, {done}"
+    );
+    // A hand-filled chest of nobody's role: left alone, and the answer says where it is and why.
+    modl(
+        server,
+        &format!(
+            "local e={E} e.clear_items_inside() for _,c in ipairs(storage.far) do c.destroy() end \
+             local c=e.surface.create_entity{{name='steel-chest',position={{-100.5,0.5}},force='player'}} c.insert{{name='wood',count=500}} rcon.print(1)"
+        ),
+    )
+    .await?;
+    let done = craft_done(server, &mut feed, 30).await?;
+    check!(
+        case,
+        done.contains("-100") && done.contains("nothing of the base"),
+        "the refusal names the chest and why: {done}"
+    );
+    Ok(())
+}
+
+/// `craft` of `count` wooden chests, and all it said: the answer, and the event its job ended with.
+async fn craft_done(server: &Server, feed: &mut Feed, count: u32) -> R<String> {
+    feed.events.clear();
+    let asked = feed
+        .game
+        .tool("craft", json!({"recipe": "wooden-chest", "count": count}))
+        .await?;
+    let mut said = format!("{} {}", asked.result, asked.error);
+    if asked.ok && asked.result["started"].is_string() {
+        feed.until(server, "the craft", 180.0, |f| {
+            f.count("job_done") + f.count("job_failed") > 0
+        })
+        .await?;
+        for kind in ["job_done", "job_failed"] {
+            for event in feed.of(kind) {
+                said.push_str(&format!(" {}", event["data"]));
+            }
+        }
+    }
+    Ok(said)
+}

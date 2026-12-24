@@ -274,22 +274,24 @@ local function craft(rec, args)
   local wanted = args.count or 1
   local can = handcraft.count(e, args.recipe)
   -- Short of materials: fetch them first (own, given, then the force's production), as one job that then crafts.
-  local short, scanning
+  local short, scanning, told
+  local ordered = select(2, util.asking(rec)) == "owner"
   if can < wanted then
     -- (An autopilot job gives way, as to any job asked for: it says nothing when done, so there'd be nothing to wait for.)
     local busy = rec.job and not rec.job.auto
     local steps
-    steps, short, scanning = gather.plan(rec, recipe, wanted, busy)
+    steps, short, scanning, told = gather.plan(rec, recipe, wanted, busy, ordered)
     local looking = scanning and next(scanning) ~= nil
     if (steps or looking) and busy then
       util.fail("A job is running (" .. (rec.job.describe or rec.job.kind or "job") .. "): call craft again after its job_done, it then fetches what " .. args.recipe .. " needs")
     elseif steps or looking then
       local started = steps and jobs.start(rec, "steps", {steps = steps, describe = "fetching what " .. args.recipe .. " needs, then crafting " .. wanted})
-        or jobs.start(rec, "fetch_craft", {recipe = args.recipe, count = wanted})
+        or jobs.start(rec, "fetch_craft", {recipe = args.recipe, count = wanted, ordered = ordered})
       started.recipe, started.asked = args.recipe, wanted
       local seconds = handcraft.seconds(e, recipe, wanted)
       started.craft_time = seconds > 60 and handcraft.about(seconds) or nil
-      started.note = "It lacked materials: fetching them, then crafting, as one job. Wait for its job_done; start nothing else."
+      started.note = "It lacked materials: fetching them, then crafting, as one job. Wait for its job_done; start nothing else." ..
+        (steps and told and (" " .. told) or "")
       return started
     end
   end
@@ -316,13 +318,14 @@ local function craft(rec, args)
         missing[1] = item .. " (short " .. short[item] .. "; " .. how_to_get(rec, item, ctx) .. ")"
       end
     end
-    util.fail("Can't craft " .. args.recipe .. ": missing " .. (#missing > 0 and table.concat(missing, ", ") or "intermediate items"))
+    util.fail("Can't craft " .. args.recipe .. ": missing " .. (#missing > 0 and table.concat(missing, ", ") or "intermediate items") ..
+      (told and (". " .. told) or ""))
   end
   -- (Not quiet: the AI's crafting always reports back.)
   local seconds = handcraft.seconds(e, recipe, math.min(wanted, can)) -- (before the order takes the ingredients)
   local _, started = crafts.order(rec, {recipe = args.recipe, count = math.min(wanted, can), by = "request"})
   return {crafting = started, recipe = args.recipe, asked = wanted, craft_time = seconds > 60 and handcraft.about(seconds) or nil,
-    note = started < wanted and "Only had ingredients for " .. started or nil}
+    note = started < wanted and "Only had ingredients for " .. started .. (told and (". " .. told) or "") or nil}
 end
 tools.craft = function(rec, args)
   local better = weaker_ammo(rec, args) -- (before the craft spends anything)

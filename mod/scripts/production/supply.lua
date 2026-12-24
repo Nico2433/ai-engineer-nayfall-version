@@ -49,6 +49,13 @@ local function nearest(rec, list, id, skip, ok)
   return best, best_n, best_inv
 end
 
+-- (Tiers 3 and 4 never count an own or given building: the shared sum leaves them out.)
+local function apart(rec, skip)
+  for _, c in ipairs(supply_given.list(rec)) do skip[c.unit_number] = true end
+  local own = rec.built or {}
+  return setmetatable(skip, {__index = function(_, unit) return own[unit] ~= nil end})
+end
+
 -- The source to take `need` (a hint: the nearest holding any is chosen) of `item` from, or nil, or "scanning" while only tier 3's
 -- view is being made. {tier, entity, inv, avail, x, y, unit, kind (tier 3: base_supply's), entry}. `opts`: exclude (a unit number or
 -- a set: never taken from), max_tier (default 3). Tier 3 is asked only with base_supply's setting on; its finds are withdrawn by it.
@@ -73,10 +80,7 @@ function P.find(rec, item, quality, need, opts)
     if m then return pack(2, m, n, m.get_inventory(defines.inventory.chest)) end
   end
   if max < 3 or not base_supply.on() then return nil end
-  -- (Tiers 3 and 4 never count an own or given building: the shared sum leaves them out.)
-  for _, c in ipairs(supply_given.list(rec)) do skip[c.unit_number] = true end
-  local own = rec.built or {}
-  setmetatable(skip, {__index = function(_, unit) return own[unit] ~= nil end})
+  apart(rec, skip)
   local src, why = base_supply.find(rec, item, quality, need or 1, skip)
   if src then
     src.tier = 3
@@ -114,14 +118,24 @@ end
 
 local SOURCES = 12 -- most sources one item is taken from
 
--- Appends to `steps` the takes that bring `left` more of `item`. Returns what no source has, how many the steps bring, and
--- whether the base is still being looked through (not a shortage yet).
+-- Appends to `steps` the takes that bring `left` more of `item`. Returns what no source has, how many the steps bring,
+-- whether the base is still being looked through (not a shortage yet), why the nearest chest holding it was refused, and from
+-- how many far chests together the rest comes (nil: none).
 function P.take_steps(rec, item, left, steps)
   local used, fetched = {}, 0
   for _ = 1, SOURCES do
     if left <= 0 then break end
-    local src = P.find(rec, item, "normal", left, {exclude = used})
-    if type(src) ~= "table" then return left, fetched, src == "scanning" end
+    local src, why = P.find(rec, item, "normal", left, {exclude = used})
+    if type(src) ~= "table" then
+      local several = src ~= "scanning" and base_supply.on() and base_supply.far_several(rec, item, left, jobs_supply.siblings,
+        apart(rec, skipped(used)))
+      if not several then return left, fetched, src == "scanning", why end
+      for _, c in ipairs(several) do
+        local p = c.entity.position
+        steps[#steps + 1] = {action = "collect", item = item, count = c.avail, from = {x = p.x, y = p.y, unit = c.unit}}
+      end
+      return 0, fetched + left, false, nil, #several
+    end
     used[src.unit] = true
     local n = math.min(src.avail or left, left)
     if src.tier >= 3 then
