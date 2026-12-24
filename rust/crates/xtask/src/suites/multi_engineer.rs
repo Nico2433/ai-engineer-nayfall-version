@@ -364,6 +364,7 @@ async fn coal_first(server: &Server) -> R<()> {
         })
         .await?;
     let after = mj(server, "local a, A = storage.engineers[11], mod('autopilot') local st = mod('autopilot_core').state(a) local base_done, route = st.base_done, st.route st.base_done, st.route = true, 'vanilla' \
+        local pair = mod('autopilot').survey(a).burner_pairs[1].drill pair.get_fuel_inventory().clear() pair.burner.remaining_burning_fuel = 0 st.upkeep_after = nil \
         a.entity.insert{name = 'coal', count = 10} local w = A.survey(a) local act = mod('autopilot_decide').decide(a, w, true) st.base_done, st.route = base_done, route \
         rcon.print(helpers.table_to_json({loops = w.count['loop:coal'], next = act and act.describe}))").await?;
     check_eq!(
