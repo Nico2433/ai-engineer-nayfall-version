@@ -478,6 +478,33 @@ const APART: &str = r#"local function apart(a)
 /// no furnace back there.
 pub(super) async fn plan_poles(server: &Server) -> R<()> {
     // (Only the small pole: a better one would reach without a line.)
+    // A farm's line too keeps off its own tower, inserter and chest (the tower is Space Age's).
+    if std::env::var("TEST_SPACE_AGE").is_ok_and(|v| v == "1") {
+        case(
+            server,
+            "farm_line",
+            &[PATCH, r#"put("small-electric-pole", 1.5, -13.5) put("electric-energy-interface", 0, -15)
+        put("wooden-chest", 3.5, -13.5) -- (the line's first way round is taken: the other turns where the tower goes)
+        local goal = {id = "g1", item = "wood", surface = s.name, farm = {entity = "agricultural-tower", plant = "tree-plant", electric = true,
+          pole = "small-electric-pole", inserter = "inserter", chest = "wooden-chest", home = {x = 0.5, y = 0.5}}}
+        local got, why
+        for _ = 1, 50 do
+          local a, w, looking = mod('farm').find_site(rec, goal, mod('autopilot_helpers').H, mod('cells'))
+          got, why = a, w
+          if not looking then break end
+          storage.tick_budget, storage.outpost_turn = nil, nil
+        end
+        assert(got and got.line and #got.line > 0, "no site with a line: " .. tostring(why) .. " " .. serpent.line(got))
+        for _, p in ipairs(got.line) do
+          for at, half in pairs({[got.tower] = 1.5, [got.inserter] = 0.5, [got.chest] = 0.5}) do
+            assert(math.abs(p.x - at.x) >= half + 0.5 or math.abs(p.y - at.y) >= half + 0.5, "a pole on the farm: " .. serpent.line(got))
+          end
+        end"#].concat(),
+        )
+        .await?;
+    } else {
+        skip("farm_line", "needs TEST_SPACE_AGE=1");
+    }
     let rec = r#"for _, n in ipairs({"medium-electric-pole", "big-electric-pole", "substation"}) do f.recipes[n].enabled = false end
         local was = rec.auto
         rec.auto = {fails = {}, skip = {}, skipped = {}}
