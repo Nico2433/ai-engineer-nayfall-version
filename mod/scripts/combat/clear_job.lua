@@ -1,6 +1,7 @@
 -- Clear job: the last stages (drive, combat, leave, hunt), the `clear` job kind, the sizer and the tool.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
+local arms = require("scripts.combat.arms")
 local geometry = require("scripts.core.geometry")
 local marks = require("scripts.crew.marks")
 local enemies = require("scripts.core.enemies")
@@ -289,7 +290,8 @@ function stages.hunt(rec, job)
   if hurt(rec, job) then return end
   local gun = e.selected_gun_index or 1
   local ap = e.get_inventory(defines.inventory.character_guns)[gun]
-  local range = ap.valid_for_read and gunproto.attack(ap.prototype).range or 15
+  local loaded = e.get_inventory(defines.inventory.character_ammo)[gun]
+  local range = ap.valid_for_read and arms.range_with(gunproto.attack(ap.prototype), loaded.valid_for_read and loaded.name or nil) or 15
   local nearest, nd
   for _, u in ipairs(units) do
     local d = util.distance(e.position, u.position)
@@ -365,6 +367,7 @@ jobs.kinds.clear = {
         return finish(job, "falling back: " .. why, rec)
       end
     end
+    if job.turrets then clear_walk.tally(job) end
     return stages[job.stage](rec, job)
   end,
 }

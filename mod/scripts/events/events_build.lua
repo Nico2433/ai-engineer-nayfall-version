@@ -3,11 +3,11 @@ local compat = require("scripts.compat.loader")
 local goals = require("scripts.production.goals")
 local util = require("scripts.core.util")
 local base_supply = require("scripts.production.base_supply")
-local outpost = require("scripts.production.outpost")
+local parts = require("scripts.production.parts")
 
 -- A building mined by a player or robot: a compat pack's helpers for it go at once (Obsidiax's heater under one
 -- of our buildings, which would otherwise stop the next building on that spot getting Obsidiax's own).
--- A part of a goal's fluid line mined by a player or robot is the owner's choice: not put back (goals.part_removed).
+-- A goal's part mined by a player or robot is the owner's choice: not put back (parts.taken).
 -- (The engineer's own pickups aren't these events: it has no player.)
 -- A player who puts a part of their own fluid line back where it was (same item, as planned, safe) restores it: it is bound to the
 -- line and the removal they made is cleared (goals.part_rebuilt).
@@ -22,17 +22,22 @@ local function tower_built(event)
 end
 script.on_event(defines.events.on_built_entity, function(event)
   if event.entity and event.entity.valid then goals.part_rebuilt(event.entity, event.player_index) end
+  parts.built(event.entity)
   tower_built(event)
 end)
-script.on_event({defines.events.on_robot_built_entity, defines.events.script_raised_built, defines.events.script_raised_revive}, tower_built)
+script.on_event(defines.events.on_robot_built_entity, function(event)
+  parts.built(event.entity)
+  tower_built(event)
+end)
+script.on_event({defines.events.script_raised_built, defines.events.script_raised_revive}, tower_built)
+script.on_event(defines.events.on_marked_for_deconstruction, function(event) parts.marked(event.entity, event.player_index) end)
 script.on_event(defines.events.script_raised_destroy, function(event) util.stir() goals.outlet_event(event.entity) base_supply.pads_changed(event.entity) end)
 -- A pump or an underground end turned toward a tank changes what is connected to it.
 script.on_event({defines.events.on_player_rotated_entity, defines.events.on_player_flipped_entity}, function(event) goals.outlet_event(event.entity) end)
 script.on_event({defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity}, function(event)
   util.stir()
   compat.removed(event.entity.unit_number)
-  goals.part_removed(event.entity)
   goals.outlet_event(event.entity)
-  outpost.part_mined(event.entity)
+  parts.taken(event.entity.unit_number, event.player_index)
   base_supply.pads_changed(event.entity)
 end)

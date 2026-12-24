@@ -34,7 +34,7 @@ local function held_report(rec, v, gun, slot, group, load)
       if n > 0 then
         local hit, blast, why = arms.blast_hit(e, a.name, v.position, v), threat.blast(a.name), nil
         if hit then why = "its blast (" .. blast .. " tiles) reaches your " .. hit.name
-        elseif blast > 0 and standoff(ap.range, 0, ap.min_range) < blast + 2 then
+        elseif blast > 0 and standoff(arms.range_with(ap, a.name), 0, ap.min_range) < blast + 2 then
           why = "its blast (" .. blast .. " tiles) is wider than the distance the " .. route.name(v) .. " fights from"
         elseif group then
           local stats = threat.shot_stats(e.force, ap, a.name)
@@ -74,14 +74,15 @@ local function vehicle_gun(rec, group, v, fighting, load, shared)
     local gun, slot = guns[i], held_in(inv, i, load)
     -- (An area gun only when its blast stays clear of the vehicle at the distance it fights from.)
     local blast = gun and slot and threat.blast(slot.name) or 0
-    if gun and slot and (blast == 0 or standoff(gunproto.attack(gun).range, 0, gunproto.attack(gun).min_range) >= blast + 2) then
+    if gun and slot and (blast == 0 or standoff(arms.range_with(gunproto.attack(gun), slot.name), 0, gunproto.attack(gun).min_range) >= blast + 2) then
       local ap = gunproto.attack(gun)
+      local range = arms.range_with(ap, slot.name)
       local stats = threat.shot_stats(e.force, ap, slot.name)
       local rate, mult = stats.rate, stats.mult
       local seconds, incoming = fight(foes(e, group), slot.name, rate, mult, threat.resistances(v.prototype))
       if seconds then
         -- (It works the group from the outside in: only the spawners' units and the worms that cover the worst edge position reach it.)
-        local _, edge = fight(foes(e, clear_edge.worst_edge(group, ap.range, ap.min_range)), slot.name, rate, mult, threat.resistances(v.prototype))
+        local _, edge = fight(foes(e, clear_edge.worst_edge(group, range, ap.min_range)), slot.name, rate, mult, threat.resistances(v.prototype))
         incoming = edge or incoming
       end
       if not seconds then why = incoming .. " resists " .. slot.name
@@ -98,7 +99,7 @@ local function vehicle_gun(rec, group, v, fighting, load, shared)
       elseif not fighting and seconds * rate * 1.5 > usable_rounds(held_report(rec, v, gun, slot, nil, load)) then
         why = "not enough " .. slot.name .. " for the " .. route.name(v) .. " (" .. held_text(held_report(rec, v, gun, slot, group, load)) .. ")"
       elseif not best or seconds < best.seconds then
-        best = {vehicle = v, range = ap.range, ammo = slot.name, gun = i, seconds = seconds, min = ap.min_range or 0, blast = blast,
+        best = {vehicle = v, range = range, ammo = slot.name, gun = i, seconds = seconds, min = ap.min_range or 0, blast = blast,
           loss = incoming * seconds / 2 / v.health, rate = rate,
           rounds = shared and usable_rounds(held_report(rec, v, gun, slot, nil, load)) or nil}
       end

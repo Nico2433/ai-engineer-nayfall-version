@@ -33,6 +33,7 @@ mod kitchests;
 mod layout;
 mod natives;
 mod perf;
+mod reach;
 mod remote;
 mod sally;
 mod siege;
@@ -60,6 +61,7 @@ use kitchests::*;
 use layout::*;
 use natives::*;
 use perf::*;
+use reach::*;
 use remote::*;
 use sally::*;
 use siege::*;
@@ -532,6 +534,9 @@ async fn body(server: &Server) -> R<()> {
     }
     if wanted("sallytime") {
         sally_time(server).await?;
+    }
+    if wanted("reach") {
+        reach(server, &mut feed).await?;
     }
     if wanted("loadedonce") {
         loaded_once(server).await?;

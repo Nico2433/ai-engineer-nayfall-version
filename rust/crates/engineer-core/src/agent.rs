@@ -198,7 +198,7 @@ const FAILED_JOBS: usize = 4;
 const MAX_REFUSED_JOBS: usize = 2;
 const REASON_CHARS: isize = 400;
 /// Tools that change nothing: a failed job fails the same way after them.
-const LOOKUPS: [&str; 9] = [
+pub const LOOKUPS: [&str; 9] = [
     "observe",
     "find",
     "marks",

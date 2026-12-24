@@ -143,7 +143,7 @@ function P.init(M, shared)
     local key_ = "mine:" .. res.name .. ":" .. surface.name .. ":" .. (args.x and (math.floor(args.x) .. "," .. math.floor(args.y)) or "-") .. ":" .. mode
     for _, goal in ipairs(goals.list(rec.id)) do
       if goal.key == key_ and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED" then
-        if goal.status == "PAUSED" then goals.take_up(rec.id, goal) end
+        goals.asked_again(rec.id, goal)
         return goal, true
       end
       -- (A blocked one is planned again: the world may have changed.)

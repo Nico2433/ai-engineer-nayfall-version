@@ -125,7 +125,7 @@ pub const UNDERGROUND_10: &str = r#"@FL@local g = storage.test_goals[1] local F 
 pub const UNDERGROUND_11: &str = r#"@FL@local g = storage.test_goals[1] local F = g.block.fluid local gr = F.grounds[1] s.find_entities_filtered{name = F.ground.entity, position = gr.b, radius = 0.4}[1].destroy() F.verdict, F.sweep = nil, nil local c1, w1 = FL.diagnose(rec, g, true) for _, e in pairs(s.find_entities_filtered{name = "pipe-to-ground", position = {(gr.a.x + gr.b.x) / 2, (gr.a.y + gr.b.y) / 2}, radius = 1.2}) do if e.position.x > gr.a.x and e.position.x < gr.b.x then e.destroy() end end F.verdict, F.sweep = nil, nil local c2, w2 = FL.diagnose(rec, g, true) rcon.print(helpers.table_to_json({with_foreign = c1, without = c2, text = w1}))"#;
 
 /// TS line 417.
-pub const UNDERGROUND_12: &str = r#"@FL@local g = storage.test_goals[1] local F = g.block.fluid local gr = F.grounds[1] table.insert(storage.goals[0].list, g) local ent = s.find_entities_filtered{name = F.ground.entity, position = gr.a, radius = 0.4}[1] G.part_removed(ent) ent.destroy() table.remove(storage.goals[0].list) F.verdict, F.sweep = nil, nil local code, why = FL.diagnose(rec, g, true) rcon.print(helpers.table_to_json({code = code or "none", why = why or ""}))"#;
+pub const UNDERGROUND_12: &str = r#"@FL@local g = storage.test_goals[1] local F = g.block.fluid local gr = F.grounds[1] table.insert(storage.goals[0].list, g) local ent = s.find_entities_filtered{name = F.ground.entity, position = gr.a, radius = 0.4}[1] mod('parts').bind(0, g, ent) mod('parts').taken(ent.unit_number) ent.destroy() table.remove(storage.goals[0].list) F.verdict, F.sweep = nil, nil local code, why = FL.diagnose(rec, g, true) rcon.print(helpers.table_to_json({code = code or "none", why = why or ""}))"#;
 
 /// TS line 423.
 pub const UNDERGROUND_13: &str = r#"@FL@for y = math.floor(o.y) - 12, math.floor(o.y) + 12 do local x = math.floor(o.x) + 40 + 10 if s.can_place_entity{name = "pipe-to-ground", position = {x + 0.5, y + 0.5}, force = f} then s.create_entity{name = "pipe-to-ground", position = {x + 0.5, y + 0.5}, direction = defines.direction.east, force = f} end end for _, e in pairs(s.find_entities_filtered{name = {"offshore-pump", "chemical-plant", "pipe", "wooden-chest", "inserter"}}) do e.destroy() end storage.test_goals = {fake("u2")} rcon.print(1)"#;
@@ -160,7 +160,7 @@ pub const FULGORA_UNDERGROUND_13: &str =
     r#"@GOAL@rcon.print(s.count_entities_filtered{name = F.ground.entity, force = f})"#;
 
 /// TS line 491.
-pub const FULGORA_UNDERGROUND_15: &str = r#"@GOAL@local ent = s.find_entities_filtered{name = F.ground.entity, position = F.grounds[1].a, radius = 0.4}[1] G.part_removed(ent) ent.destroy() goal.evaluated = nil rcon.print(1)"#;
+pub const FULGORA_UNDERGROUND_15: &str = r#"@GOAL@local ent = s.find_entities_filtered{name = F.ground.entity, position = F.grounds[1].a, radius = 0.4}[1] mod('parts').bind(0, goal, ent) mod('parts').taken(ent.unit_number) ent.destroy() goal.evaluated = nil rcon.print(1)"#;
 
 /// TS line 502.
 pub const FULGORA_UNDERGROUND_20: &str = r#"@GOAL@rcon.print(s.count_entities_filtered{name = F.ground.entity, position = F.grounds[1].a, radius = 0.4})"#;
@@ -504,7 +504,7 @@ pub const ADVANCED_OIL_27: &str = r#"@GOAL@local plant, chest for _, F in ipairs
 pub const ADVANCED_OIL_29: &str = r#"@GOAL@local B = storage.test_bal local plant, chest B.samples = B.samples + 1 for _, F in ipairs(Fs) do if not F.net_only then local m = FL.find(s, F.machine.entity, F.machine.position, f, F) if m then local nm = F.stage .. ":" .. tostring((storage.test_sn or (function() local t = {} for k, v in pairs(defines.entity_status) do t[v] = k end storage.test_sn = t return t end)())[m.status]) B.names[nm] = (B.names[nm] or 0) + 1 end if m then B.made = B.made or {} B.made[F.stage] = m.products_finished end if m and m.status == defines.entity_status.full_output then B.full[F.stage] = (B.full[F.stage] or 0) + 1 end if m then for _, n in ipairs({"fluid_ingredient_shortage", "no_input_fluid", "low_input_fluid", "item_ingredient_shortage", "no_ingredients", "no_fuel"}) do if defines.entity_status[n] and m.status == defines.entity_status[n] then B.starved[F.stage] = (B.starved[F.stage] or 0) + 1 break end end end if F.final == true then plant = m chest = s.find_entities_filtered{type = "container", position = F.chest, radius = 0.4}[1] end end end rcon.print(helpers.table_to_json({dt = game.tick - B.t0, samples = B.samples, full = B.full, names = B.names, m0 = B.m0, made = B.made, crafts = plant.products_finished - B.made0, chest = chest.get_item_count("plastic-bar") - B.chest0}))"#;
 
 /// TS line 1256.
-pub const ADVANCED_OIL_31: &str = r#"@GOAL@local F = Fs[@ownerIdx@] local p = F.pipes[math.max(1, math.floor(#F.pipes / 2))] local ent = s.find_entities_filtered{name = "pipe", position = p, radius = 0.4}[1] storage.test_mined = {x = p.x, y = p.y} G.part_removed(ent) ent.destroy() goal.evaluated = nil rcon.print(1)"#;
+pub const ADVANCED_OIL_31: &str = r#"@GOAL@local F = Fs[@ownerIdx@] local p = F.pipes[math.max(1, math.floor(#F.pipes / 2))] local ent = s.find_entities_filtered{name = "pipe", position = p, radius = 0.4}[1] storage.test_mined = {x = p.x, y = p.y} mod('parts').bind(0, goal, ent) mod('parts').taken(ent.unit_number) ent.destroy() goal.evaluated = nil rcon.print(1)"#;
 
 /// TS line 1261.
 pub const ADVANCED_OIL_33: &str = r#"@GOAL@local code, _, structural = FL.diagnose(rec, goal, true) rcon.print(helpers.table_to_json({code = code or "none", structural = structural == true}))"#;
@@ -635,7 +635,7 @@ pub const FULGORA_REPAIR_1: &str = r#"@FL@local goal for _, x in pairs(storage.g
 pub const FULGORA_REPAIR_6: &str = r#"@GOAL@rcon.print(helpers.table_to_json({code = goal.fluid_diag and goal.fluid_diag.code or "none", pipes = (function() local n = 0 for _, p in ipairs(F.pipes) do if pipe_at(p) then n = n + 1 end end return n end)(), total = #F.pipes}))"#;
 
 /// TS line 1524.
-pub const FULGORA_REPAIR_7: &str = r#"@GOAL@local p = F.pipes[2] local ent = pipe_at(p) G.part_removed(ent) ent.destroy() goal.fluid_diag = {code = "MISSING_PART", text = "stale", structural = true, tick = game.tick} rcon.print(1)"#;
+pub const FULGORA_REPAIR_7: &str = r#"@GOAL@local p = F.pipes[2] local ent = pipe_at(p) mod('parts').bind(0, goal, ent) mod('parts').taken(ent.unit_number) ent.destroy() goal.fluid_diag = {code = "MISSING_PART", text = "stale", structural = true, tick = game.tick} rcon.print(1)"#;
 
 /// TS line 1530.
 pub const FULGORA_REPAIR_8: &str = r#"@GOAL@local ent = s.create_entity{name = F.pipe, position = F.pipes[2], force = f} FL.bound(F, goal.block.kit, ent) goal.evaluated = nil rcon.print(1)"#;
@@ -766,7 +766,7 @@ pub const ROW_NAUVIS_10: &str =
     r#"@GOAL@rec.auto.pause_until = game.tick + 10000000 rcon.print(1)"#;
 
 /// TS line 1771.
-pub const ROW_NAUVIS_11: &str = r#"@GOAL@for _, p in ipairs(F2.pipes) do local ent = pipe_at(p) if ent then G.part_removed(ent) ent.destroy() end end goal.evaluated = nil FL.machine(rec, FL.slots(goal)[2]).clear_fluid_inside() local code, why, st = diag() local before = made() rcon.print(helpers.table_to_json({code = code, why = why, structural = st, before = before}))"#;
+pub const ROW_NAUVIS_11: &str = r#"@GOAL@for _, p in ipairs(F2.pipes) do local ent = pipe_at(p) if ent then mod('parts').bind(0, goal, ent) mod('parts').taken(ent.unit_number) ent.destroy() end end goal.evaluated = nil FL.machine(rec, FL.slots(goal)[2]).clear_fluid_inside() local code, why, st = diag() local before = made() rcon.print(helpers.table_to_json({code = code, why = why, structural = st, before = before}))"#;
 
 /// TS line 1775.
 pub const ROW_NAUVIS_12: &str = r#"@GOAL@rec.auto.pause_until = nil rcon.print(1)"#;

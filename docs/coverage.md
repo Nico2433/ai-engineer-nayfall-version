@@ -48,6 +48,10 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Lists usable alternative recipes and says when the line needs hand feeding | Goal report | `production/goals_view.lua` | `game/planner`; `audit/fed` | tested |
 | Moves a half-built column if its site is taken | Column placement | `production/cells_build.lua` | `audit/half`, `audit/moved`; buses, drill and fluid lines don't move | tested |
 | Looks for room beside poles across the network | Site search | `production/cells_search.lua` | `audit/edge`: the inner poles crowded | tested |
+| Keeps a machine column's part out once a person takes it (branch `next-place`): said once, paused if nothing more comes, back on by hand, kept across a load | Mining, deconstruction, `pick_up` | `production/parts.lua` | `parts-column`; `audit/part_*` | tested |
+| The same for an outpost's drills (branch `next-place`) | Mining | `production/parts.lua` | `outposts/owner` | tested |
+| The same for a fluid line's pipes (branch `next-place`) | Mining | `production/parts.lua` | `planet-goals`, `fluid-lines` removal cases | tested |
+| The same for a farm, a belt line, two players, and a fluid line's part upgraded to another tier (branch `next-place`) | Mining, upgrade | `production/parts.lua` | no case with a built one; a hung block doesn't call it yet | not proven |
 
 ## Research
 

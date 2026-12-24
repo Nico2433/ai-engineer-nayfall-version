@@ -2,6 +2,7 @@
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local threat = require("scripts.combat.threat")
 local util = require("scripts.core.util")
+local arms = require("scripts.combat.arms")
 local sorted = require("scripts.core.sorted")
 local jobs = require("scripts.job.jobs")
 local route = require("scripts.combat.vehicle_route")
@@ -269,7 +270,6 @@ function stages.reload(rec, job)
   if not there then return end
   local inv = target.get_inventory(defines.inventory.turret_ammo)
   local put = util.move_from(e, inv, plan.ammo, nil, plan.each - inv.get_item_count())
-  job.loaded = job.loaded + put
   job.reloaded = (job.reloaded or 0) + put
 end
 function stages.recover(rec, job)
@@ -279,13 +279,11 @@ function stages.recover(rec, job)
   if why then return finish(job, why) end
   if not there then return end
   local e, plan = rec.entity, job.plan
-  local left = 0
+  clear_walk.tally(job)
+  job.seen = nil -- (what comes back to the pack with a turret wasn't fired; one that can't be picked up is watched again)
   for _, t in ipairs(standing(job)) do
-    left = left + t.get_inventory(defines.inventory.turret_ammo).get_item_count()
-    if e.mine_entity(t) then job.recovered = job.recovered + 1
-    else left = left - t.get_inventory(defines.inventory.turret_ammo).get_item_count() end
+    if e.mine_entity(t) then job.recovered = job.recovered + 1 end
   end
-  job.ammo_used = job.ammo_used + job.loaded - left
   standing(job) -- (the ones picked up are gone from the list)
   job.lost = job.placed - job.recovered - #job.turrets
   if (job.stalled or 0) >= 2 then return finish(job, "the turrets stopped making headway with " .. plan.ammo) end
@@ -399,7 +397,8 @@ function stages.fight(rec, job)
     end
     if job.close then
       gun = plan.alt
-      range = gunproto.attack(e.get_inventory(defines.inventory.character_guns)[gun].prototype).range
+      local loaded = e.get_inventory(defines.inventory.character_ammo)[gun]
+      range = arms.range_with(gunproto.attack(e.get_inventory(defines.inventory.character_guns)[gun].prototype), loaded.valid_for_read and loaded.name or nil)
     end
   end
   e.selected_gun_index = gun

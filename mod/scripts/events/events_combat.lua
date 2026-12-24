@@ -1,4 +1,5 @@
 -- Deaths and damage: our buildings, the engineer, vehicles, storms (split out of control.lua; one registration per event, in one file only: a later one replaces the earlier).
+local parts = require("scripts.production.parts")
 local util = require("scripts.core.util")
 local crafts = require("scripts.job.crafts")
 local jobs = require("scripts.job.jobs")
@@ -24,6 +25,7 @@ for _, t in ipairs({"logistic-container", "car", "spider-vehicle", "cargo-landin
 script.on_event(defines.events.on_entity_died, function(event)
   local entity = event.entity
   if entity.force.name ~= "enemy" and entity.force.name ~= "neutral" then util.stir() end
+  parts.died(entity)
   if entity.type == "car" or entity.type == "spider-vehicle" then
     compat.removed(entity.unit_number)
     memory.vehicle_died(entity) -- (only a destroyed one is replaced: auto/replace.lua)

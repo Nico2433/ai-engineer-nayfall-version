@@ -170,6 +170,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/goals_farms.lua` | Farm, seed, recycling and sorting plans; at a tower, seeds that fit its cells, preferring those at hand |
 | `production/goals_index.lua` | The ground goals have reserved |
 | `production/claims.lua` | Whose ground is this: every plan on a surface, for every search that looks for room |
+| `production/parts.lua` | The parts of goals: bound, taken out by a player, lost, and what a build leaves out |
 | `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again |
 | `production/goals_measure.lua` | Measuring the rate |
 | `production/goals_supply.lua` | What the base makes without the engineer's hands, shared between goals; what a goal is short of |
