@@ -126,17 +126,10 @@ function M.goes_alone(rec, args)
   return v ~= nil and M.by_remote(rec, v, args)
 end
 
--- Fuel from the pack into an empty burner vehicle; ammo into its gun slots. Returns what was put in, for the result.
--- The fuel categories the vehicle's burner takes (read from its prototype), or nil.
-local function fuel_categories(v)
-  local ok, b = pcall(function() return v.prototype.burner_prototype end)
-  return ok and b and b.fuel_categories or nil
-end
-
--- The best fuel the engineer carries for the vehicle (the most energy in its categories), or nil.
+-- The best fuel the engineer carries for the vehicle (the most energy in its categories) and its quality, or nil.
 local function carried_fuel(e, v)
-  local cats = fuel_categories(v)
-  return cats and defense.fuel_for(e.get_main_inventory(), cats) or nil
+  local cats = defense.fuel_categories(v)
+  if cats then return defense.fuel_for(e.get_main_inventory(), cats) end
 end
 
 -- What the vehicle needs that the engineer doesn't carry and the chests it may take from hold (jobs.allowed_chests: the owner's role
@@ -160,13 +153,14 @@ local function wanted_from_chests(rec, v)
     return best
   end
   local fuel = v.get_fuel_inventory()
-  local cats = fuel_categories(v)
+  local cats = defense.fuel_categories(v)
   if fuel and fuel.is_empty() and cats and not carried_fuel(e, v) then
-    local f = best_in(function(name)
-      local item = prototypes.item[name]
-      if (item.fuel_value or 0) <= 0 then return nil end
-      return proto.burns(item, cats) and item.fuel_value or nil
-    end)
+    local names = {}
+    for _, c in ipairs(chests) do
+      for _, s in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do names[#names + 1] = s.name end
+    end
+    local pick = defense.best_fuel(names, cats)
+    local f = pick and best_in(function(name) return name == pick and 1 or nil end)
     if f then out[#out + 1] = {chest = f.chest, item = f.item, count = math.min(f.count, FUEL_FILL)} end
   end
   local inv = containers.ammo_of(v)
@@ -195,9 +189,9 @@ end
 local function fuel_up(e, v)
   local fuel = v.get_fuel_inventory()
   if fuel and fuel.is_empty() then
-    local name = carried_fuel(e, v)
-    if name and fuel.can_insert{name = name, count = 1} then
-      local n = util.move_items(e.get_main_inventory(), fuel, name, nil, FUEL_FILL)
+    local name, quality = carried_fuel(e, v)
+    if name and fuel.can_insert{name = name, quality = quality, count = 1} then
+      local n = util.move_items(e.get_main_inventory(), fuel, name, quality, FUEL_FILL)
       if n > 0 then return "fuel " .. name .. " x" .. n end
     end
   end
