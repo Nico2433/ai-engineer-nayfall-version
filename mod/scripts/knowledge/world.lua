@@ -8,9 +8,8 @@
 -- - static: facts of the planet, from what the surface's map generation places (never from what's near
 --   home, never counts): resources, nature, the fluids of its tiles, what its items spoil into. The same
 --   whatever is researched, mined or where home is. `brief` (in the system prompt) is made from these only.
--- - dynamic: facts that change as the force researches and mines, around home: patches, tile fluids and
---   nature near home with counts, what's makeable now (machines, materials, fuels, which fluids a pump
---   gives), imports, research by doing. `status` is made from these.
+-- - dynamic: facts that change as the force researches and mines, around home: what's makeable now (machines,
+--   materials, fuels, which fluids a pump gives), planting, imports, research by doing. `status` is made from these.
 -- Every list is sorted and capped by count (no time cut-offs), so the same game gives the same text.
 --
 -- A facade over world_facts (indexes, map facts, frontier), world_profile (the decision walk, frontier_facts, profile), world_text

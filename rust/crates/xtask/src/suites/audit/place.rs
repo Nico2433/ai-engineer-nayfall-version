@@ -4,6 +4,7 @@ use super::case;
 use crate::R;
 use crate::case::skip;
 use crate::server::Server;
+use crate::suites::util::wait_ticks;
 
 /// An empty patch round the origin with the engineer in its corner; `coal(x0, y0, x1, y1)` lays coal on those tiles.
 const PATCH: &str = r#"e.teleport({-18, -18}) storage.goals = {}
@@ -86,6 +87,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(load and load < 0.6, "a solar base has no spare power to report: " .. tostring(load))"#,
     )
     .await?;
+    spare_power(server).await?;
     // Every planner finds the same powered networks: a fusion generator feeds one as much as an engine does.
     if std::env::var("TEST_SPACE_AGE").is_ok_and(|v| v == "1") {
         case(
@@ -193,4 +195,43 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
     Ok(())
+}
+
+/// Lua of the `spare_power` steps: the load of the network of the pole at x, asked both ways; `near(a, b)`.
+const LOADS: &str = r#"local P = mod('power') local function near(a, b) return a and math.abs(a - b) < 0.001 end
+    local function pole(x) return s.find_entities_filtered{name = "medium-electric-pole", position = {x, 0.5}, radius = 0.6}[1] end
+    local function on(x) return P.pole_load(pole(x), P.interfaces(s, f, {x = 0, y = 0})) end
+    local iface = s.find_entities_filtered{type = "electric-energy-interface", position = {-14, -2}, radius = 1}[1]
+    "#;
+
+/// An electric energy interface is a source whose statistics only count what it delivered: how much is spare has to add what it
+/// could. A radar (300 kW) on a 50 MW one, the same short, a steam engine beside it, and accumulators, which are never spare.
+async fn spare_power(server: &Server) -> R<()> {
+    let step = async |code: &str| -> R<()> {
+        case(server, "spare_power", &[LOADS, code].concat()).await?;
+        // (A network's statistics are of the last tick; an engine takes a few to start.)
+        // (The interface is refilled by hand after its starved step: what charges its buffer counts as drawn, until it is full.)
+        wait_ticks(server, 90).await
+    };
+    step(&[
+        PATCH,
+        r#"local i = put("electric-energy-interface", -14, -2) i.power_production = 50000000 / 60 i.electric_buffer_size = 500000000
+        put("medium-electric-pole", -12.5, 0.5) put("radar", -10.5, 2.5)
+        local a = put("accumulator", 10, -2) a.energy = a.electric_buffer_size put("medium-electric-pole", 12.5, 0.5) put("assembling-machine-1", 14.5, 2.5)"#,
+    ]
+    .concat())
+    .await?;
+    step(r#"assert(near(on(-12.5), 0.006), "300 kW of 50 MW reads " .. tostring(on(-12.5)))
+        local all = P.load(s, f, {x = 0, y = 0}) assert(all and all < 0.02, "the networks near home read " .. tostring(all))
+        assert(on(12.5) == 1, "an accumulator's charge was taken for spare power: " .. tostring(on(12.5)))
+        iface.power_production = 200000 / 60"#)
+    .await?;
+    step(r#"assert(on(-12.5) == 1, "200 kW for a 300 kW radar reads " .. tostring(on(-12.5)))
+        iface.power_production = 50000000 / 60 iface.energy = iface.electric_buffer_size
+        put("steam-engine", -14.5, 2.5) put("infinity-pipe", -14.5, 5.5).set_infinity_pipe_filter{name = "steam", percentage = 1, temperature = 165}"#)
+    .await?;
+    step(r#"local engine = s.find_entities_filtered{name = "steam-engine", position = {-14.5, 2.5}, radius = 1}[1]
+        assert(engine.energy_generated_last_tick > 0, "the engine beside the interface generates")
+        assert(near(on(-12.5), 300 / 50900), "300 kW of a 900 kW engine and 50 MW reads " .. tostring(on(-12.5)))"#)
+    .await
 }

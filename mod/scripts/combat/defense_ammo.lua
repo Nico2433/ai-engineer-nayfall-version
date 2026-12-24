@@ -63,7 +63,7 @@ local function owned(rec, types)
   local out = {}
   for t in pairs(types) do
     for _, entity in pairs(by_type.of(rec, t)) do
-      if entity.valid and entity.surface == rec.entity.surface then out[#out + 1] = entity end
+      if entity.valid then out[#out + 1] = entity end
     end
   end
   table.sort(out, function(a, b) return a.unit_number < b.unit_number end)

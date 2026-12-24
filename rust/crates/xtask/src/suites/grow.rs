@@ -2,7 +2,7 @@
 //! copper fields, the ore lines are planned and built at once (by script, not by the engineer), and everything reaching the end of
 //! the bus's plate rows is taken away (loaders into infinity chests that delete it). The furnaces then run flat out, so grow_smelting
 //! adds two furnaces to a column and makes its field longer to match; a copper drill whose ore is used up is picked up and replaced
-//! further up its line. Its jobs are carried out by script too.
+//! further up its line. Those growth jobs are the engineer's own to carry out, by the mod's job engine.
 use super::util::list;
 use crate::case::number;
 use crate::harness::with_server;
@@ -18,15 +18,6 @@ pub async fn run() -> R<()> {
 const MODS: &str = concat!(
     "local ap, bus = mod('autopilot'), mod('bus') ",
     "local rec=storage.engineers[0] local s=rec.entity.surface local st=rec.auto ",
-);
-
-// Carries out a job's steps at once: places what it places (registered as the engineer's), picks up what it picks up.
-const RUN: &str = concat!(
-    "local function run(job) local out={} for _,step in ipairs(job.args.steps) do ",
-    "if step.action==\"place\" then local name=prototypes.item[step.item].place_result.name ",
-    "local e=s.create_entity{name=name,position={step.x,step.y},direction=step.direction and step.direction*4 or nil,type=step.belt_type,force=\"player\",raise_built=false} if e and step.recipe then e.set_recipe(step.recipe) end ",
-    "if e then rec.built[e.unit_number]=e rec.entity.remove_item{name=step.item,count=1} else out[#out+1]=\"couldn't place \"..step.item..\" at \"..step.x..\",\"..step.y end ",
-    "elseif step.action==\"pick_up\" then for _,e in pairs(s.find_entities_filtered{position={step.x,step.y},radius=0.3}) do if e.type~=\"resource\" then e.destroy() end end end end return out end ",
 );
 
 // The ore lines' furnaces and drills, by ore.
@@ -54,18 +45,19 @@ async fn counts(server: &Server) -> R<Value> {
     serde_json::from_str(&t).map_err(|e| format!("not JSON ({e}): {t}"))
 }
 
-/// Calls grow_smelting until it has nothing more to do, carrying out its jobs; returns what they were.
+/// Calls grow_smelting until it has nothing more to do, the engineer carrying out each job (walking, reach, items, the steps'
+/// order: the mod's own job engine); returns what they were.
 async fn grow(server: &Server) -> R<Vec<String>> {
     let mut done: Vec<String> = vec![];
     for _ in 0..40 {
         let text = m(
             server,
             &format!(
-                "{MODS}{RUN}{}",
+                "{MODS}{}",
                 concat!(
                     "local job, why = ap.grow_smelting(rec, ap.survey(rec), false) ",
                     "if not job then rcon.print(helpers.table_to_json({why=why or \"\", growing=st.growing and st.growing.describe or \"\", blocked=st.grow_blocked, samples=st.grow_samples and st.grow_samples.samples or 0})) return end ",
-                    "local fails = run(job) rcon.print(helpers.table_to_json({describe=job.describe, fails=fails}))",
+                    "storage.events={} mod('jobs').start(rec, job.kind, job.args) rec.job.describe=job.describe rcon.print(helpers.table_to_json({describe=job.describe}))",
                 )
             ),
         )
@@ -82,11 +74,16 @@ async fn grow(server: &Server) -> R<Vec<String>> {
             }
             break;
         };
-        check_eq!(
+        let end = server
+            .until(&format!("'{describe}' to end"), 300.0, async || {
+                let t = m(server, "for _,ev in ipairs(storage.events) do if ev.kind=='job_done' or ev.kind=='job_failed' then rcon.print(ev.kind..' '..serpent.line(ev.data)) return end end").await?;
+                Ok((!t.trim().is_empty()).then_some(t))
+            })
+            .await?;
+        check!(
             "grow/jobs",
-            list(&r["fails"]),
-            Vec::<Value>::new(),
-            "every part of '{describe}' placed"
+            end.starts_with("job_done"),
+            "'{describe}' carried out: {end}"
         );
         if !done.iter().any(|d| d == describe) {
             done.push(describe.to_string());

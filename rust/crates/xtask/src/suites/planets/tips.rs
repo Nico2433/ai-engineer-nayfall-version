@@ -206,7 +206,6 @@ pub(super) async fn check_placeholders(w: &World<'_>) -> R<()> {
 pub(super) async fn check_categories(w: &World<'_>) -> R<String> {
     let case = "planets/categories";
     let (multi, hand) = ("gleba-reborn-iron-ore-precipitation", "iron-bacteria");
-    let wh = json!({"surface": w.surface, "position": {"x": 0, "y": 0}});
     let cats = w
         .lua(&format!(r#"rcon.print(table.concat(prototypes.recipe["{multi}"].categories, ",") .. "|" .. table.concat(prototypes.recipe["{hand}"].categories, ","))"#))
         .await?;
@@ -216,26 +215,16 @@ pub(super) async fn check_categories(w: &World<'_>) -> R<String> {
         "hand-crafting,advanced-crafting,organic|organic,crafting",
         "{multi}'s and {hand}'s categories"
     );
-    let craftable = async || -> R<i64> {
-        let v = w.game.world(wh.clone()).await?;
-        v["world"]["dynamic"]["hand_craftable"]
-            .as_i64()
-            .ok_or_else(|| format!("[{case}] no hand_craftable count"))
-    };
-    let before = craftable().await?;
-    // (Enabling a recipe isn't research: the cached dynamic facts are dropped by hand.)
-    w.lua(&format!(
-        r#"game.forces.player.recipes["{hand}"].enabled = true"#
-    ))
-    .await?;
-    w.lua("__ai-engineer-nayfall__ storage.world_dynamic = {} rcon.print(1)")
+    let by_hand = w
+        .lua(&format!(
+            r#"__ai-engineer-nayfall__ rcon.print(tostring(mod('handcraft').by_hand(game.forces.player.recipes["{hand}"], prototypes.entity.character.crafting_categories)))"#
+        ))
         .await?;
-    let after = craftable().await?;
     check_eq!(
         case,
-        after,
-        before + 1,
-        "{hand} hand-craftable once enabled (world op: {before} -> {after})"
+        by_hand,
+        "true",
+        "{hand} is crafted by hand by its second category"
     );
     let got = w
         .lua(&tpl(

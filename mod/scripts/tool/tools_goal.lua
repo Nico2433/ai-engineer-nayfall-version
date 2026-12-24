@@ -51,8 +51,8 @@ tools.goal = function(rec, args)
     local goal, existing, not_hung
     -- (A pack whose goal here is COMPLETE already: asking again is more of it, not the next pack.)
     local done_before
-    for _, g in ipairs(goals.list(rec.id)) do
-      if g.item == args.item and g.status == "COMPLETE" and g.surface == rec.entity.surface.name then done_before = g.id end
+    for _, g in ipairs(goals.here(rec)) do
+      if g.item == args.item and g.status == "COMPLETE" then done_before = g.id end
     end
     if args.item == "mall" then goal, existing = goals.add_mall(rec, "PLAYER")
     else

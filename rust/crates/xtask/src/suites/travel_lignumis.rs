@@ -376,6 +376,22 @@ local n = inv.get_item_count() for i = 1, #inv do if inv[i].valid_for_read then 
         .await?;
     lua(server, r#"game.speed = 10 rcon.print("{}")"#).await?;
 
+    // A worm near where it would land: risky is refused unless forced (then the pack check is next), deadly always.
+    for (reach, level, forced) in [
+        (1.25, "risky", "nowhere to leave the rest"),
+        (0.5, "deadly", "deadly"),
+    ] {
+        lua(server, &format!(r#"local n = game.surfaces.nauvis local at = f.get_spawn_position(n) local w = n.create_entity{{name = "medium-worm-turret", position = {{at.x + 200, at.y}}, force = "enemy"}} local d = {reach} * mod("enemies").reach(w, 8) w.destroy() n.create_entity{{name = "medium-worm-turret", position = {{at.x + d, at.y}}, force = "enemy"}}.disabled_by_script = true rcon.print("{{}}")"#)).await?;
+        refusal(server, level).await?;
+        let got = say(server, r#"go(a, {to = "nauvis", force = true})"#).await?;
+        check!(
+            T,
+            got.contains(forced),
+            "a {level} landing with force: {got}"
+        );
+        lua(server, r#"for _, w in pairs(game.surfaces.nauvis.find_entities_filtered{type = "turret", force = "enemy"}) do w.destroy() end rcon.print("{}")"#).await?;
+    }
+
     refusal(server, "nowhere to leave the rest").await?;
     lua(server, r##"local c = s.create_entity{name = "steel-chest", position = {-8.5, 0.5}, force = f} mod("memory").designate(a, c, "storage") local c2 = s.create_entity{name = "steel-chest", position = {-8.5, 2.5}, force = f} mod("memory").designate(b, c2, "storage") rcon.print("{}")"##).await?;
 

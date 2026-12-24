@@ -1,6 +1,7 @@
 -- An owner's standing order to make a new vehicle when theirs is destroyed (memory.lua's order with `replace`):
 -- while the engineer is free it gets one (held, crafted or gathered), places it, and fills it with fuel, ammo and
 -- equipment from what it carries. What it can't get is said once and the order stays pending.
+local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local crafts = require("scripts.job.crafts")
@@ -40,7 +41,7 @@ end
 
 -- A building of the engineer's was placed (jobs' on_placed): the vehicle a pending order asked for.
 function M.placed(rec, entity)
-  if not (entity.valid and (entity.type == "car" or entity.type == "spider-vehicle")) then return end
+  if not (entity.valid and containers.is_vehicle(entity.type)) then return end
   local order = memory.replacing(rec)
   if not order or order.pending.type ~= entity.type then return end
   fill(rec, entity)
