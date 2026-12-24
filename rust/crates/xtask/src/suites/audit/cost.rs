@@ -84,6 +84,19 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
 
+    // The question before each building put down by hand, on flat ground with a few machines about.
+    timed(
+        server,
+        "shut_cost",
+        3.0,
+        r#"local made = {} e.teleport({0, 0})
+        for i = 0, 3 do made[#made + 1] = put("stone-furnace", -8 + i * 4, 6) end
+        local S, box = mod('shut_in'), {left_top = {x = 2, y = -1}, right_bottom = {x = 4, y = 1}}
+        go = function() assert(S.would_shut(e, box) == nil) end
+        clean = function() for _, m in ipairs(made) do m.destroy() end end"#,
+    )
+    .await?;
+
     // Ten seconds of choosing the gun in hand, one of its guns with nothing loaded and an enemy in reach: what could be crafted
     // isn't asked. Who reports the roles does ask, and says what the empty gun is.
     case(
