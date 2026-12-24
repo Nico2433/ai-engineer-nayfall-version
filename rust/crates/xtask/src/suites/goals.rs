@@ -28,9 +28,7 @@ pub async fn run() -> R<()> {
         )
         .await?;
     }
-    if want("goals-rates") {
-        super::goals_rates::run().await?;
-    }
+    super::goals_rates::run_if(want("goals-rates")).await?;
     if want("goals-fresh") {
         with_server(
             "goals-fresh",
@@ -451,7 +449,6 @@ async fn body(server: &Server) -> R<()> {
         .await?;
     let mut after = game.poll(0).await?["seq"].as_i64().unwrap_or(0);
     server.lua(&format!("game.speed={speed}")).await?;
-
     let goal = tool(
         &game,
         "goal",

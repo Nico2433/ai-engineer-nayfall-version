@@ -8,7 +8,14 @@ use crate::{R, check};
 use serde_json::{Value, json};
 use std::time::Duration;
 
-pub async fn run() -> R<()> {
+pub async fn run_if(wanted: bool) -> R<()> {
+    if wanted {
+        run().await?;
+    }
+    Ok(())
+}
+
+async fn run() -> R<()> {
     with_server("goals-rates", StartOptions::port(ports::GOALS), body).await
 }
 
@@ -101,7 +108,16 @@ async fn body(server: &Server) -> R<()> {
              for _ = 1, 4 do b.get_module_inventory().insert{name = 'productivity-module-3', count = 1} end \
              b.insert{name = 'iron-plate', count = 40} storage.rates_b = b game.speed = 10 rcon.print(1)")
         .await?;
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    // (Until it has worked through its plates: a loaded machine runs slower than the sleep allows for.)
+    for _ in 0..60 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let busy = server
+            .mod_lua("rcon.print(tostring(storage.rates_b.is_crafting()))")
+            .await?;
+        if busy.trim() == "false" {
+            break;
+        }
+    }
     let bonus = server
         .mod_lua(
             "game.speed = 1 local b = storage.rates_b \

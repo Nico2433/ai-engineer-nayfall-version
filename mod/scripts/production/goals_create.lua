@@ -190,7 +190,15 @@ function P.init(M, shared)
     -- Wild plants that won't cover the goal's raw input (the horizon check): a farm goal for it, planned first so its tower goes up first, then
     -- the plan again with that farm counted. Only where a tower can be used now (farm_plan); else the blocker stays.
     local made_farm, fed_by = false, {}
-    local watch = wild_short(g, p)
+    -- (Wild plants are a finite stock that building and research take from too, which the rate leaves out: what they cover is
+    -- judged on the demand without productivity.)
+    local bonus, bare = g.bonus, p
+    if bonus then
+      g.bonus = nil
+      bare = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, farmed = farmed})
+      g.bonus = bonus
+    end
+    local watch = wild_short(g, bare)
     for _, short in ipairs(watch) do
       if short.short and not farmed[short.item] then
         local fg = M.ensure_farm(rec, short.item, short.rate, origin)
