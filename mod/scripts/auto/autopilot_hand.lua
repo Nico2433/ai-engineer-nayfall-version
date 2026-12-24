@@ -556,7 +556,9 @@ function P.obtain(rec, w, item, count)
     if from then return from end
     -- (An owned drill into a chest that works makes it: waited for, never mined beside; a recurring ask gets one.)
     if M.outlet_productive(rec, item) then return nil, "waiting for " .. item .. " from the drill" end
-    return M.recurring_outlet(rec, w, item) or M.mine_near(rec, item, count - held)
+    local outlet, looking = M.recurring_outlet(rec, w, item)
+    if outlet or looking then return outlet, looking end
+    return M.mine_near(rec, item, count - held)
   end
   for _, from in ipairs(M.reach.spoils_into(item)) do
     if M.obtainable(rec, from, 1, true) then

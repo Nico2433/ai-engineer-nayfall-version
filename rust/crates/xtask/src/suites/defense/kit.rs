@@ -170,7 +170,7 @@ pub(super) async fn kit(server: &Server, feed: &mut Feed) -> R<()> {
              storage.plates_before=e.get_item_count('iron-plate')..'/'..e.get_item_count('copper-plate') rcon.print(storage.plates_before..' craftable='..e.get_craftable_count('repair-pack'))"
         ))
         .await?;
-    tokio::time::sleep(std::time::Duration::from_secs(25)).await;
+    wait_ticks(server, 7500).await?;
     let after = server
         .lua(&format!("local e={E} rcon.print(e.get_item_count('iron-plate')..'/'..e.get_item_count('copper-plate')..' packs='..e.get_item_count('repair-pack')..' queue='..e.crafting_queue_size..' before='..storage.plates_before)"))
         .await?;
@@ -200,7 +200,7 @@ pub(super) async fn kit(server: &Server, feed: &mut Feed) -> R<()> {
         ))
         .await?;
     server.mod_lua("local r=storage.engineers[0] r.auto=r.auto or {} r.auto.saving_plates={till=game.tick+1000000} r.entity.insert{name='submachine-gun',count=1} rcon.print(1)").await?;
-    tokio::time::sleep(std::time::Duration::from_secs(25)).await;
+    wait_ticks(server, 7500).await?;
     let held = server
         .lua(&format!("local e={E} rcon.print(e.get_item_count('iron-plate')..' queue='..e.crafting_queue_size)"))
         .await?;
@@ -331,7 +331,7 @@ pub(super) async fn crafted(server: &Server, feed: &mut Feed) -> R<()> {
     let s = tool(feed, "defense", json!({})).await?;
     println!("crafted kit: {}", s["kit"]);
     // It stops at its targets: it doesn't craft until the materials are gone.
-    tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+    wait_ticks(server, 12000).await?;
     let iron = num(
         server,
         &format!("local e={E} rcon.print(e.get_item_count('iron-plate'))"),

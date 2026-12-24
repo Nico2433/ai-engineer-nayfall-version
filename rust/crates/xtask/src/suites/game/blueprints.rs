@@ -638,12 +638,12 @@ async fn ghosts_for_robots(c: &Ctx<'_>) -> R<()> {
     setup(c, r###"for _,q in pairs(e.grid.equipment) do if q.type=="roboport-equipment" then q.energy=q.max_energy end end"###).await?;
     let r = done(c, case, 180_000).await?;
     let res = &r["data"]["result"];
+    // (Only `left_to_robots` is the hand-over: robots in range build a ghost on their own too (`built_by_robots`) while the
+    // engineer goes on by hand.)
     check!(
         case,
-        res["left_to_robots"].is_number()
-            || res["built_by_robots"].is_array()
-            || res["built"].is_array(),
-        "the recharged roboport takes the rest (or the work was done): {r}"
+        res["left_to_robots"].is_number(),
+        "the recharged roboport takes the rest: {r}"
     );
     setup(c, r###"e.get_inventory(defines.inventory.character_armor).clear() e.remove_item{name="construction-robot",count=100}"###).await?;
     setup(c, &format!("{SITE}")).await?;

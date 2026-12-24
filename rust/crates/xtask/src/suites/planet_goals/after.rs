@@ -14,6 +14,7 @@ use std::time::Duration;
 pub enum After {
     LignumisLine,
     Belt(BeltOpts),
+    /// The farm's site search timed, then the farm emptied of plants and seeds (empty_farm.rs).
     MeasureFarmSearch,
     FluidUpkeep,
     ManyConsumers,
@@ -35,7 +36,11 @@ pub async fn check(
     match after {
         After::LignumisLine => lignumis_line(world, created, last, log).await,
         After::Belt(opts) => belt_line(opts, world, created, last, log, state.belt_hand).await,
-        After::MeasureFarmSearch => measure_farm_search(world).await,
+        After::MeasureFarmSearch => Ok(format!(
+            "{}; {}",
+            measure_farm_search(world).await?,
+            super::empty_farm::check(world).await?
+        )),
         After::FluidUpkeep => fluid_upkeep(world).await,
         After::ManyConsumers => many_consumers(world, created).await,
         After::PeatDrillAndScienceRate => peat_drill_and_science_rate(world).await,

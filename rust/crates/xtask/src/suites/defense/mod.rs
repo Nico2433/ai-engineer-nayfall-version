@@ -3,7 +3,7 @@
 //! ammo upkeep reloads a drained turret (and says so when it can't get ammo); artillery switches mode and a manual flare makes it fire;
 //! a car and a spidertron take the engineer 60+ tiles around a lake and it gets out when asked. `CASE=arm,fortify,biters,upkeep,
 //! artillery,vehicle,loadout,audit` runs some (the later ones need the earlier fortify).
-use super::util::{Feed, flat, modj, modl};
+use super::util::{Feed, flat, modj, modl, tick, wait_ticks};
 use crate::case::{Selection, filter, number, select, skip};
 use crate::harness::{Session, with_session};
 use crate::planets;

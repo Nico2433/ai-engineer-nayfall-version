@@ -313,7 +313,7 @@ local function run(eid, rec, keep_busy)
     partial = action.partial, upgrade = action.upgrade, grow_power = action.grow_power, mine = action.mine, turrets = action.turrets,
     guard_turrets = action.guard_turrets}
   if action.starter_order then info.starter_order = true end
-  info.what, info.essential = action.describe, action.essential
+  info.what, info.essential, info.for_goal = action.describe, action.essential, action.for_goal
   local ok, err = pcall(jobs.start, rec, action.kind, action.args, info)
   if not ok then util.unexpected("job " .. action.kind, err) end
   if not ok then M.finished(rec, {auto = info, describe = action.describe}, false, type(err) == "table" and err.message or tostring(err)) end
@@ -327,7 +327,8 @@ function M.finished(rec, job, ok, result)
   if info.upkeep then s.upkeep_after = game.tick + math.min(M.UPKEEP_HOLD, game.tick - info.upkeep) end
   if info.order_supply then return end
   -- (A goal's jobs too, each by what it does: the goal's own count starts over with any of its jobs that goes through.)
-  if not info.goal and (ok or not tostring(result):find("still growing", 1, true)) then
+  local known = info.works and M.rebuild.finished(rec, job, ok, result)
+  if not info.goal and not known and (ok or not tostring(result):find("still growing", 1, true)) then
     P_core.tally(rec, info.what or job.describe, ok, result, info.upkeep or info.held_order or info.essential)
   end
   -- A refueling trip during an order: the order carries on (unless the owner stopped it meanwhile).

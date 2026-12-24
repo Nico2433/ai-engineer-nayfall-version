@@ -19,7 +19,8 @@ local TOWER_REACH = 512
 function M.place_box(pl)
   local proto = prototypes.entity[prototypes.item[pl[1]].place_result.name]
   local hw, hh = (proto.tile_width or 1) / 2, (proto.tile_height or 1) / 2
-  if pl[2].direction == defines.direction.east or pl[2].direction == defines.direction.west then hw, hh = hh, hw end
+  local dir = geometry.direction_arg(pl[2].direction) -- (a plan's 0-3)
+  if dir == defines.direction.east or dir == defines.direction.west then hw, hh = hh, hw end
   local p = pl[2].position
   return geometry.box(p.x - hw, p.y - hh, p.x + hw, p.y + hh)
 end
@@ -80,8 +81,9 @@ function M.planned(s, without_bus, surface, default)
   return out
 end
 
--- What the other engineers on `rec`'s surface have reserved but not built: their power plant's room and what keep-busy
--- planned, in engineer id order. A claim belongs to the surface it was made on and stays while the plan does: a dead
+-- What the other engineers on `rec`'s surface have reserved but not built: their power plant's room, what keep-busy planned and
+-- what their job is on its way to put up, in engineer id order. (Two of them deciding one after the other chose the same spot, the
+-- first one's parts still in its pack.) A claim belongs to the surface it was made on and stays while the plan does: a dead
 -- engineer's plan (no body: the surface it died on) still reserves. Another engineer's bus is always among them: `keep_out`'s
 -- `without_bus` (this engineer's own column going on its own bus) is about its own only.
 function M.others(rec)
@@ -95,6 +97,15 @@ function M.others(rec)
       local plant = os.plant
       if plant and plant.room and (plant.surface or where) == name then out[#out + 1] = power.growth_area(plant) end
       for _, box in ipairs(M.planned(os, false, name, where)) do out[#out + 1] = box end
+    end
+    -- (Also of a job set aside for a fight: it goes on afterwards.)
+    local job = other ~= rec and other.entity and other.entity.valid and where == name and other.job or nil
+    while job do
+      for i = math.max(job.index or 1, 1), #(job.steps or {}) do
+        local step = job.steps[i]
+        if step.action == "place" then out[#out + 1] = M.place_box({step.item, {position = step, direction = step.direction}}) end
+      end
+      job = job.aside
     end
   end
   return out

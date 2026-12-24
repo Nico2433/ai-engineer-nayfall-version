@@ -256,6 +256,8 @@ local function powered_lab(rec, w)
     s.lab_spot = nil
     return nil, "lab: planned again (" .. waiting .. ")", stuck
   end
+  local got, got_why, busy = ap_place.gather(rec, w, steps, POWERED_LAB.label)
+  if busy then return got, got_why end
   return {kind = "steps", describe = "building a " .. POWERED_LAB.label, goal = POWERED_LAB, args = {steps = steps}}
 end
 
@@ -429,6 +431,8 @@ local function science(rec, w, goal)
     plan_changed(rec)
     return nil, "red science: planned again (" .. waiting .. ")", stuck
   end
+  local got, got_why, busy = ap_place.gather(rec, w, steps, goal.label)
+  if busy then return got, got_why end
   return {kind = "steps", describe = "building a " .. goal.label, goal = goal, args = {steps = steps}}
 end
 

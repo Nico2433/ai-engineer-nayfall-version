@@ -217,6 +217,61 @@ pub(crate) async fn check_replan(w: &World<'_>) -> R<String> {
     ))
 }
 
+// The seed goal's research asks for a pump of iron plates that can't be had with the rock plants gone: blocked once, not unblocked and
+// blocked again at every re-planning, until there are plates.
+pub(crate) async fn check_no_flip(w: &World<'_>) -> R<String> {
+    let case = "planets/no-flip";
+    let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    tool(w, "stop", json!({})).await?;
+    w.lua(&format!(r##"{ai}for _, g in ipairs(storage.goals[0].list) do g.status = "CANCELLED" end f.technologies["obsidiax-welcome"].researched = true f.technologies["rocks-iron-copper"].researched = false e.remove_item{{name = "iron-plate", count = 100000}} for _, c in pairs(e.surface.find_entities_filtered{{type = "container"}}) do c.remove_item{{name = "iron-plate", count = 100000}} end for _, p in pairs(e.surface.find_entities_filtered{{type = "plant"}}) do p.destroy() end storage.sources_seen = {{}} storage.fuel_for = {{}} rcon.print(1)"##)).await?;
+    let id = tool(w, "goal", json!({"item": "copper-rock-seed"})).await?["result"]["id"].clone();
+    let state = format!(
+        r##"{ai}local said = 0 for _, ev in ipairs(storage.events or {{}}) do if ev.kind == "goal_blocked" and ev.data.goal == {id} then said = said + 1 end end for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then rcon.print(helpers.table_to_json({{status = x.status, reason = x.reason or "", said = said}})) end end"##
+    );
+    let again = format!(r##"{ai}mod("goals").research_changed(f) rcon.print(1)"##);
+    w.lua("game.speed = 10 rcon.print(1)").await?;
+    let budget = GameWait::start(w, 5).await?;
+    let mut now = parse(&w.lua(&state).await?)?;
+    while now["status"] != "BLOCKED" && budget.left(w).await? {
+        sleep(Duration::from_millis(500)).await;
+        now = parse(&w.lua(&state).await?)?;
+    }
+    budget.done(w, case).await?;
+    check!(
+        case,
+        now["status"] == "BLOCKED"
+            && now["reason"]
+                .as_str()
+                .is_some_and(|r| r.contains("iron-plate")),
+        "blocked for want of the plate ({now})"
+    );
+    for _ in 0..3 {
+        w.lua(&again).await?;
+        sleep(Duration::from_secs(3)).await;
+    }
+    let later = parse(&w.lua(&state).await?)?;
+    check!(
+        case,
+        later["status"] == "BLOCKED" && later["said"] == 1,
+        "re-planning leaves it blocked, said once ({later})"
+    );
+    w.lua(&format!(
+        r##"{ai}e.insert{{name = "iron-plate", count = 200}} rcon.print(1)"##
+    ))
+    .await?;
+    w.lua(&again).await?;
+    sleep(Duration::from_secs(2)).await;
+    let back = parse(&w.lua(&state).await?)?;
+    check!(
+        case,
+        back["status"] != "BLOCKED",
+        "with plates there it is planned again ({back})"
+    );
+    w.lua("game.speed = 1 rcon.print(1)").await?;
+    tool(w, "goal", json!({"action": "cancel", "id": id})).await?;
+    Ok(format!("no flip: {}", now["reason"]))
+}
+
 pub(crate) async fn check_burner_science(w: &World<'_>) -> R<String> {
     let case = "planets/burner-science";
     let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
