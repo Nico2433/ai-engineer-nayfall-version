@@ -30,7 +30,7 @@ local function can_have(e, recipe)
     local have = e.get_item_count(i.name)
     if have < i.amount then
       missing[#missing + 1] = i.name .. " (have " .. have .. ", need " .. i.amount .. ")"
-      if i.type == "item" and #sources_of(i.name) > 0 then raw[#raw + 1] = {item = i.name, count = i.amount} end
+      if i.type == "item" and sources.hand_near(e.surface, i.name, e.position) then raw[#raw + 1] = {item = i.name, count = i.amount} end
     end
   end
   if #raw < #missing then return false, missing end
