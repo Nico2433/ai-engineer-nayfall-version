@@ -6,6 +6,7 @@ use crate::{R, check, check_eq, check_match};
 use regex::Regex;
 use serde_json::{Value, json};
 
+mod beside;
 mod lines;
 
 fn codes(p: &Value) -> Vec<Value> {
@@ -471,6 +472,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         looped["recipes"]
     );
     lines::lines(c).await?;
+    beside::beside(c).await?;
     super::fluid::fluid_lines_and_goals(c).await
 }
 
