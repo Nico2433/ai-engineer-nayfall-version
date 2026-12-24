@@ -252,6 +252,9 @@ function M.ammo_inventory(entity)
 end
 -- The turrets that defend where they stand (artillery fires at the far side of the map, not at what comes).
 M.DEFENDER_TYPES = {"ammo-turret", "electric-turret", "fluid-turret"}
+-- (The same as a set, for the lists kept by type.)
+M.DEFENDER_SET = {}
+for _, t in ipairs(M.DEFENDER_TYPES) do M.DEFENDER_SET[t] = true end
 -- Whether the turret `t` of DEFENDER_TYPES can fire now: ammo in it, or charge, or fluid.
 function M.can_fire(t)
   if t.type == "ammo-turret" then

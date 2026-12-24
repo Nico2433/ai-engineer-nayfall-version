@@ -118,8 +118,8 @@ pub(super) fn describe_event(item: &PollItem) -> String {
                 word("what").map(|w| format!("{w} was hit")),
             ];
             let turrets = word("turrets").map(|n| {
-                let loaded =
-                    word("turrets_loaded").map_or(String::new(), |l| format!(" ({l} loaded)"));
+                let loaded = word("turrets_loaded")
+                    .map_or(String::new(), |l| format!(" ({l} ready to fire)"));
                 format!("You have {n} turret(s){loaded}")
             });
             let own = [turrets, armed];

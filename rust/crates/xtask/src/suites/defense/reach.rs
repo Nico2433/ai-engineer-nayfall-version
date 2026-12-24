@@ -1,5 +1,5 @@
-//! What a loaded weapon reaches, and what counts as a turret there: a tank holds off by what its shell carries; the engineer
-//! falls back to every turret of ours that can fire (a laser one, one it didn't build), and no empty one. `CASE=reach`.
+//! What a loaded weapon reaches, and what counts as a turret there: a tank holds off by what its shell carries; the engineer falls
+//! back to, and counts, every turret of ours that can fire (a laser one, one it didn't build), and no empty one. `CASE=reach`.
 
 use super::*;
 
@@ -8,7 +8,7 @@ const BARE: &str = "local r=storage.engineers[0] local e=r.entity local s=e.surf
      for _,x in pairs(s.find_entities_filtered{area={{-120,-120},{120,120}}}) do if x.valid and x~=e and x.type~='character' and (x.force.name=='enemy' or x.force==e.force) then x.destroy() end end \
      e.clear_items_inside() e.teleport({0,0}) e.health=e.max_health ";
 
-pub(super) async fn reach(server: &Server, _feed: &mut Feed) -> R<()> {
+pub(super) async fn reach(server: &Server, feed: &mut Feed) -> R<()> {
     let tank = server
         .mod_lua(&format!(
             "{BARE} local v=s.create_entity{{name='tank',position={{6,0}},force=e.force}} v.get_fuel_inventory().insert{{name='coal',count=50}} \
@@ -44,6 +44,47 @@ pub(super) async fn reach(server: &Server, _feed: &mut Feed) -> R<()> {
         "the powered laser turret, not the empty gun turret nearer by"
     );
 
+    // Its own: a powered laser turret and an empty gun turret. Status and the word of an attack count both, one of them ready.
+    server
+        .mod_lua(&format!(
+            "{BARE} r.defense={{kit_on=false}} local b=mod('build_site') \
+             for _,n in ipairs({{{{'laser-turret',8}},{{'gun-turret',-8}}}}) do e.insert{{name=n[1],count=1}} local t=b.place(r,{{name=n[1],position={{n[2],6}},force=e.force}},{{item=n[1]}}) \
+              if n[1]=='laser-turret' then t.energy=1e9 end end rcon.print(1)"
+        ))
+        .await?;
+    let status = tool(feed, "defense", json!({})).await?;
+    check_eq!(
+        "defense/reach",
+        (
+            status["turrets"]["mine"].as_u64(),
+            status["turrets"]["loaded"].as_u64()
+        ),
+        (Some(2), Some(1)),
+        "status: {}",
+        status["turrets"]
+    );
+    let told = feed.of("base_attacked").len();
+    server
+        .mod_lua(
+            "local r=storage.engineers[0] r.defense.told=nil local s=r.entity.surface local w=s.create_entity{name='stone-wall',position={0.5,12.5},force='player'} \
+             local u=s.create_entity{name='small-biter',position={0.5,14},force='enemy'} u.disabled_by_script=true w.damage(1,game.forces.enemy,'physical',u) rcon.print(1)",
+        )
+        .await?;
+    feed.until(server, "word of the attack", 20.0, |f| {
+        f.of("base_attacked").len() > told
+    })
+    .await?;
+    let data = feed
+        .of("base_attacked")
+        .last()
+        .map(|e| e["data"].clone())
+        .unwrap_or_default();
+    check_eq!(
+        "defense/reach",
+        (data["turrets"].as_u64(), data["turrets_loaded"].as_u64()),
+        (Some(2), Some(1)),
+        "the word of the attack: {data}"
+    );
     server
         .mod_lua(&format!("{BARE} storage.sally=nil rcon.print(1)"))
         .await?;
