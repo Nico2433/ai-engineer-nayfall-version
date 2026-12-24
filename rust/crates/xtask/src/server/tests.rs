@@ -196,6 +196,19 @@ fn a_reply_that_says_the_command_didnt_run_is_an_error() {
 }
 
 #[test]
+fn a_script_crash_is_told_with_why() {
+    let log = Log::default();
+    log.push("   1.000 Error Util.cpp:81: The mod x caused a non-recoverable error.\n");
+    log.push("Error while running event x::on_save()\n");
+    // (In a later chunk, as the game's output arrives.)
+    log.push("\nx: a function in storage\n   1.001 Info Main.cpp:1: Quitting.\nnot part of it\n");
+    assert_eq!(
+        log.take_faults().unwrap(),
+        "the game's log has errors:\n     1.000 Error Util.cpp:81: The mod x caused a non-recoverable error.\n  Error while running event x::on_save()\n    x: a function in storage"
+    );
+}
+
+#[test]
 fn faults_are_counted_as_lines_arrive_and_an_expected_one_only_by_its_text() {
     let log = Log::default();
     log.set_secret("s3cret-pw");

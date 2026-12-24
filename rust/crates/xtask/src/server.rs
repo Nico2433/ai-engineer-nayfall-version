@@ -406,6 +406,7 @@ impl Server {
 
     /// Closes the server and waits for it: stops the watcher and the RCON connection, ends the process's whole group and waits
     /// until no member remains, then removes the folder. Everything that went wrong is reported.
+    /// (The game saves as it is ended, so a function the mod or a suite left in `storage` always shows here, as `on_save()`.)
     pub async fn stop(self) -> R<()> {
         self.stopped.store(true, Ordering::SeqCst);
         self.cleanup.abort_tasks().await; // (the watcher: aborted and joined before the connection closes)
