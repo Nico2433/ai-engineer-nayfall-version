@@ -13,6 +13,7 @@ local crafts = require("scripts.job.crafts")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
+local poles = require("scripts.knowledge.poles")
 local copies = require("scripts.core.copy")
 local locate = require("scripts.core.where")
 local reach = require("scripts.knowledge.reach")
@@ -235,9 +236,14 @@ local function build(c, step, lab)
   if looking then return nil, nil, "planning the recycler's site" end
   if not tile then return nil, nil, "no room near home for the recycler, its pole and its power", "NO_PLACEMENT" end
   -- (Pole, power source and accumulator: any near the recycler stands for them, a hand-placed one is used, not built over.)
-  local near = {pole = "electric-pole", power = false, accumulator = "accumulator"}
+  local near = {power = false, accumulator = "accumulator"}
   local function standing(key)
     if util.standing(e.surface, e.force, parts[key].entity, at(tile, key), 0.3) then return true end
+    -- (A pole stands for the site's when it supplies the recycler.)
+    if key == "pole" then
+      local body = geometry.footprint(prototypes.entity[parts.machine.entity], at(tile, "machine"), 0, 0)
+      return poles.supplier(e.surface, e.force, body) ~= nil
+    end
     if near[key] ~= nil then
       local filter = {position = at(tile, "machine"), radius = 5, force = e.force, limit = 1}
       if near[key] then filter.type = near[key] else filter.name = parts[key].entity end

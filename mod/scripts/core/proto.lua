@@ -50,6 +50,17 @@ function M.item_names(want)
   return out
 end
 
+-- The names of the items that place an entity of `type`, hidden ones left out, sorted (the game's own filter: a walk over every
+-- item read each one's place_result, 2-5 ms cold).
+function M.placing(type)
+  local out = {}
+  for name, item in pairs(prototypes.get_item_filtered{{filter = "place-result", elem_filters = {{filter = "type", type = type}}}}) do
+    if not item.hidden then out[#out + 1] = name end
+  end
+  table.sort(out)
+  return out
+end
+
 -- How likely a product entry (a recipe's, or what mining gives) comes out at all: its own roll (`independent_probability`; a test's
 -- recipe may say `probability`) and its range of a roll the recipe's products share (`shared_probability`).
 function M.chance(product)
@@ -208,10 +219,17 @@ function M.recipes_making_raw(item)
   return index.made_by[item] or NONE
 end
 
+-- The technologies `tech` asks for first that aren't researched yet, sorted.
+function M.missing_prerequisites(tech)
+  local out = {}
+  for name, pre in pairs(tech.prerequisites) do if not pre.researched then out[#out + 1] = name end end
+  table.sort(out)
+  return out
+end
+
 -- Whether everything a technology asks for first is researched.
 function M.prerequisites_done(tech)
-  for _, pre in pairs(tech.prerequisites) do if not pre.researched then return false end end
-  return true
+  return #M.missing_prerequisites(tech) == 0
 end
 
 -- A field that may not exist for this type of prototype (the API raises instead of returning nil).

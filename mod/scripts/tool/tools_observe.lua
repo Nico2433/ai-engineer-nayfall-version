@@ -1,4 +1,6 @@
 -- Tools that look: observe (with its machine and ghost summaries), find, marks, memory, inventory.
+local access = require("scripts.core.access")
+local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local route = require("scripts.combat.vehicle_route")
 local smelter = require("scripts.core.smelter")
@@ -34,6 +36,7 @@ local FURTHER_RADIUS = common.FURTHER_RADIUS
 local FURTHER_TYPES = common.FURTHER_TYPES
 local off_world = common.off_world
 local advice = require("scripts.tool.tools_advice")
+local fluid_line = require("scripts.production.fluid_line")
 local plant_note = advice.plant_note
 local nearest_water, shore_next_to, power_spot = power.nearest_water, power.shore_next_to, power.spot
 
@@ -56,7 +59,7 @@ local function machine_details(entity)
   if fuel then d.fuel = util.contents(fuel) end
   if entity.type == "mining-drill" and not util.gives_fluid(entity) then
     local target = util.drill_target(entity)
-    d.feeds = target and (target.name .. " at " .. serpent.line(util.pos(target.position))) or "nothing (drops on the ground)"
+    d.feeds = target and (target.name .. " at " .. geometry.short_text(target.position)) or "nothing (drops on the ground)"
     d.outlet = jobs.drill_outlet_state(entity, target)
   end
   if containers.is_chest(entity.type) then
@@ -193,8 +196,7 @@ local function people_near(rec, radius)
     local other = storage.engineers[id]
     local body = other.entity
     if other ~= rec and body and body.valid and body.surface == e.surface and body.force == e.force then
-      local owner = other.owner > 0 and util.find_player(other.owner)
-      add({name = other.name, kind = "engineer", id = id, owner = owner and owner.name or other.owner}, body.position)
+      add({name = other.name, kind = "engineer", id = id, owner = access.name_of(other.owner, other.owner)}, body.position)
     end
   end
   table.sort(out, function(a, b)
@@ -206,7 +208,7 @@ end
 
 tools.observe = function(rec, args)
   local e = rec.entity
-  local radius = math.min(math.max(args.radius or 24, 8), 64)
+  local radius = args.radius or 24
   local result = {
     engineer = {position = util.pos(e.position), health = math.floor(e.health), surface = e.surface.name,
       weapons = weapons(e), equipment = defense.equipment(rec), under_attack = defense.attack_state(rec), kit = kit.line(rec),
@@ -399,7 +401,7 @@ local function natural(rec, args)
   local towers = site.tower_areas(e.surface, e.position, 512)
   for _, names in pairs(kinds) do
     local skip = {}
-    for _ = 1, math.min(args.limit or 3, 10) do
+    for _ = 1, args.limit or 3 do
       local entity, d = jobs.nearest(e.surface, names, e.position, skip, 512, nil, nil, nil, towers)
       if not entity then break end
       skip[entity.position.x .. "," .. entity.position.y] = true
@@ -458,7 +460,13 @@ tools.find = function(rec, args)
     local water, d = nearest_water(e.surface, e.position, 512, args.name)
     if not water then util.fail("No " .. args.name .. " tiles found within 512 tiles") end
     local shore = shore_next_to(e.surface, water, e.position)
-    local result = args.name == "water" and power_spot(e.surface, e.force, water, e.position) or {}
+    local result = {}
+    if args.name == "water" then
+      -- (The shore round that water, to its end at once: one near ring.)
+      local holder, pumps = {}, nil
+      repeat pumps = fluid_line.pump_step(holder, "pumps", e.surface, e.force, {pump = "offshore-pump", fluid = "water", home = water, shore_reach = 16}) until pumps
+      result = power_spot(e.surface, e.force, pumps, e.position) or result
+    end
     result.name, result.position, result.distance = args.name, util.pos(water), math.floor(d)
     result.shore = shore and util.pos(shore)
     return {found = {result}}
@@ -511,7 +519,7 @@ tools.memory = function(rec, args)
     -- (Every chest the point covers, as the ping's "N of your chests" counts them: a ping is never exactly on one.)
     local done = memory.designate_at(rec, at, args.role, {name = args.name, instead = args.instead == true, by = by})
     local chest, c = done[1].entity, done[1].entry
-    local what = #done > 1 and (#done .. " chests round " .. serpent.line(util.pos(at))) or ("the " .. chest.name .. " at " .. serpent.line(util.pos(chest.position)))
+    local what = #done > 1 and (#done .. " chests round " .. geometry.short_text(at)) or ("the " .. chest.name .. " at " .. geometry.short_text(chest.position))
     memory.told(rec, by, "gave me " .. what .. " as my " .. c.role .. " chest" .. (#done > 1 and "s" or ""))
     local same = memory.count(rec, c.role)
     local out = {remembered = c.role .. " chest", id = c.id, name = c.name, chest = chest.name, position = util.pos(chest.position),
@@ -549,7 +557,7 @@ tools.memory = function(rec, args)
   if action == "place" then
     if type(args.name) ~= "string" then util.fail("place needs name") end
     local p = memory.set_place(rec, args.name, spot() or rec.entity.position, rec.entity.surface.name, by, tonumber(args.radius))
-    memory.told(rec, by, "named a place \"" .. p.name .. "\" at " .. serpent.line(util.pos(p)))
+    memory.told(rec, by, "named a place \"" .. p.name .. "\" at " .. geometry.short_text(p))
     return {remembered = p.name, id = p.id, position = util.pos(p), surface = p.surface}
   end
   if action == "order" or action == "note" then
@@ -558,8 +566,8 @@ tools.memory = function(rec, args)
     local keep, text = nil, args.text
     if action == "order" and args.keep then
       local at = spot() or locate.home_or_spawn(rec)
-      keep = {what = args.keep, x = at.x, y = at.y, r = math.min(math.max(tonumber(args.radius) or 60, 5), 100)}
-      text = text or ("keep the " .. (args.keep == "both" and "labs and burners" or args.keep) .. " fed within " .. keep.r .. " tiles of " .. serpent.line(util.pos(at)))
+      keep = {what = args.keep, x = at.x, y = at.y, r = math.max(args.radius or 60, 5)}
+      text = text or ("keep the " .. (args.keep == "both" and "labs and burners" or args.keep) .. " fed within " .. keep.r .. " tiles of " .. geometry.short_text(at))
     end
     local e = memory.add(rec, action, text, args.name, args.replace, action == "order" and by or nil, keep)
     if action == "order" then memory.told(rec, by, "gave me a standing order: " .. e.text) end
@@ -569,7 +577,7 @@ tools.memory = function(rec, args)
     local at = spot()
     if args.id == nil and args.name == nil and not at then util.fail("forget needs id (from the list), name, or x, y (a chest)") end
     if not memory.forget(rec, args.id, args.name, at) then util.fail("Nothing remembered with that id, name or position; see memory action list") end
-    memory.told(rec, by, "made me forget " .. (args.name and ("\"" .. args.name .. "\"") or (args.id and ("entry #" .. args.id)) or ("the chest at " .. serpent.line(at))))
+    memory.told(rec, by, "made me forget " .. (args.name and ("\"" .. args.name .. "\"") or (args.id and ("entry #" .. args.id)) or ("the chest at " .. geometry.short_text(at))))
     return {forgotten = args.id or args.name or at}
   end
   util.fail("action must be list, get, chest, vehicle, place, order, note, ship or forget")

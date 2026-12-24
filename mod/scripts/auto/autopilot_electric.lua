@@ -20,6 +20,8 @@ local key = ap_core.key
 local CHEST = ap_core.CHEST
 local FURNACE = ap_core.FURNACE
 local poles = require("scripts.knowledge.poles")
+local claims = require("scripts.production.claims")
+local geometry = require("scripts.core.geometry")
 local POLE = ap_core.POLE
 local NORTH = ap_core.NORTH
 local SOUTH = ap_core.SOUTH
@@ -59,13 +61,19 @@ local function epair_spot(rec, w, pair)
   local usable = poles.usable(e, rec)
   local network = cells.network_poles(e, pair.drill.position)
   if #network == 0 then return nil end
-  local avoid = M.planned_all(rec, false)
-  if s.plant then avoid[#avoid + 1] = power.growth_area(s.plant) end
+  local avoid = claims.keep_out(rec)
   local bases = util.enemy_bases(e.surface, pair.drill.position, 30 + util.NEST_CLEARANCE)
   local ax, ay = math.floor(pair.drill.position.x), math.floor(pair.drill.position.y)
+  -- (The candidates lie within 20 of the drill, their parts a few tiles past that.)
+  local taken = claims.round(avoid, geometry.box_around(pair.drill.position, 26))
+  local function unclaimed(p)
+    local parts = epair_parts(p, pair.kind)
+    return claims.free(taken, geometry.box_around(parts.drill, 1.5)) and claims.free(taken, geometry.box_around(parts.pole, 0.5))
+      and claims.free(taken, geometry.box_around(parts.chest or parts.furnace, parts.chest and 0.5 or 1))
+  end
   for _, o in ipairs(offsets()) do
     local p = {x = ax + o[1] + 0.5, y = ay + o[2] + 0.5}
-    if not s.skip[p.x .. "," .. p.y] and not util.base_near(bases, p) and epair_fits(e.surface, e.force, pair.ore, p, pair.kind)
+    if not s.skip[p.x .. "," .. p.y] and not util.base_near(bases, p) and epair_fits(e.surface, e.force, pair.ore, p, pair.kind) and unclaimed(p)
       and owner_clear(e.surface, e.force, p) then
       local parts = epair_parts(p, pair.kind)
       local nearest = network[1]
@@ -81,23 +89,8 @@ local function epair_spot(rec, w, pair)
   end
 end
 
--- How much of the steam engines' power is in use (0 to 1), or nil without engines.
--- (Not LuaElectricNetwork.flow_last_tick: it answers a different question. Its maximum_production counts solar output (swinging with
--- the day) and accumulators, so the thresholds below, tuned on engines, would move with the clock; and a pole picked near home may be on
--- an outpost's own network, not the plant's, with no key to say which. Engines' own energy_generated_last_tick over their maximum is
--- this exact load. Audit A6, decided not to switch.)
--- With `network` (an electric network's id), the engines on that one.
-local function power_load(e, home, network)
-  local made, max = 0, 0
-  for _, engine in ipairs(e.surface.find_entities_filtered{type = "generator", force = e.force, position = home, radius = 256}) do
-    if not network or engine.electric_network_id == network then
-      made = made + engine.energy_generated_last_tick
-      max = max + engine.prototype.get_max_power_output()
-    end
-  end
-  if max == 0 then return nil end
-  return made / max
-end
+-- How much of what the power near `home` can produce is drawn (power.load); nil when nothing there produces.
+local function power_load(e, home) return power.load(e.surface, e.force, home) end
 
 -- More drills only while the engines have room for them (each electric drill takes 90 kW).
 local MAX_LOAD = 0.6
@@ -112,7 +105,7 @@ ap_build.build_electric = function(rec, w, goal)
   local s, e = state(rec), rec.entity
   local load = power_load(e, s.home or e.position)
   if not load then return nil, "electric drills: waiting for power" end
-  if load > MAX_LOAD then return nil, "electric drills: waiting for spare power (engines at " .. math.floor(load * 100) .. "%)" end
+  if load > MAX_LOAD then return nil, "electric drills: waiting for spare power (power at " .. math.floor(load * 100) .. "%)" end
   local anchor = w.first[key(goal)]
   if not anchor then
     local bases = util.enemy_bases(e.surface, s.home, 256 + util.NEST_CLEARANCE)

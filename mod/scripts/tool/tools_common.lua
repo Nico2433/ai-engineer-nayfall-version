@@ -62,7 +62,6 @@ local function off_world(rec, item, chk, count)
 end
 
 -- A remembered place's name (memory.lua) where x, y are taken: read as them, unless given too.
-local PLACED = {walk_to = true, drive = true, fortify = true, clear = true, marks = true, blueprint = true}
 local function at_place(rec, args)
   if type(args.place) ~= "string" or args.x ~= nil or args.y ~= nil then return args end
   local c = copies.shallow(args)
@@ -77,6 +76,5 @@ M.weapons = weapons
 M.FURTHER_RADIUS = FURTHER_RADIUS
 M.FURTHER_TYPES = FURTHER_TYPES
 M.off_world = off_world
-M.PLACED = PLACED
 M.at_place = at_place
 return M

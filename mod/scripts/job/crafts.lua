@@ -131,6 +131,17 @@ local function let_go(rec)
   tidy(rec)
 end
 
+-- The ghosts job's hold for another kind than `key`, let go once none of its crafts waits.
+local function drop_own(rec, key)
+  local c = rec.crafts
+  if not (c and c.build and c.build.label == "ghosts" and c.build.key ~= key) then return end
+  for _, o in ipairs(c.list or {}) do
+    if o.build then return end
+  end
+  c.build = nil
+  tidy(rec)
+end
+
 -- Sets aside what `need` is, under `key`. False when it holds nothing: nothing to craft, another build's turn, or given up lately.
 -- One build holds at a time. One given up leaves a minute for anyone's feeding, then another may hold; itself only after HOLD.
 local function hold(rec, key, need, list)
@@ -175,6 +186,9 @@ function M.for_builds(gather)
       if item and item.place_result then placed[#placed + 1] = x[1] end
     end
     local key = table.concat(placed, ",")
+    -- (A ghosts job goes from kind to kind as they stand: its own hold for the last one, with nothing of it left to craft,
+    -- kept it waiting for plates that nobody else was after.)
+    if label == "ghosts" and key ~= "" then drop_own(rec, key) end
     local need = takes(rec.entity, list)
     if key == "" or not hold(rec, key, need, list) then
       local h = set_aside(rec)
@@ -188,6 +202,7 @@ function M.for_builds(gather)
       return gather(rec, w, list, label, opts)
     end
     building = true
+    rec.crafts.build.label = label
     local ok, action, why, busy = pcall(gather, rec, w, list, label, opts)
     building = false
     if not ok then error(action, 0) end

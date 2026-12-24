@@ -74,6 +74,16 @@ function M.enabled_for(force, item)
   end
 end
 
+-- The item `force` can make that places an entity of `type`: the one of that very name (the base game's pipe is "pipe"), else the
+-- first by name. nil: none.
+function M.part(force, type)
+  local own = prototypes.item[type]
+  if own and own.place_result and own.place_result.type == type and M.enabled_for(force, type) then return type end
+  for _, name in ipairs(proto.placing(type)) do
+    if M.enabled_for(force, name) then return name end
+  end
+end
+
 -- What `name` means where a recipe is asked for: the recipe of that name, else (an item made only under other names) the one
 -- M.recipe_for picks. nil: neither.
 function M.named(e, name)
@@ -154,11 +164,13 @@ function M.expand(e, list, opts)
     if n <= 0 or (opts.leaf and opts.leaf(name, n, depth)) then return end
     local recipe = e.force.recipes[name]
     -- (An item whose own recipe is a hand's: which recipe is M.recipe_for's. One smelted or made only otherwise stays raw.)
-    if depth < limit and not path[name] and recipe and M.by_hand(recipe, e.prototype.crafting_categories) then
+    if not opts.any and depth < limit and not path[name] and recipe and M.by_hand(recipe, e.prototype.crafting_categories) then
       local chosen, unknown = M.recipe_for(e, name, n)
       recipe, out.unknown = chosen or recipe, out.unknown or unknown
     end
-    local makes = depth < limit and not path[name] and M.can(e, recipe) and M.sure(recipe, name) or 0
+    -- (`opts.any`: every recipe of the force's, researched or not and whatever crafts it: what a thing takes, not what can be
+    -- made of it now.)
+    local makes = depth < limit and not path[name] and (opts.any and recipe ~= nil or M.can(e, recipe)) and M.sure(recipe, name) or 0
     if makes <= 0 then
       out.raw[name] = (out.raw[name] or 0) + n
       return

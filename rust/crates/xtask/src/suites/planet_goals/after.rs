@@ -232,8 +232,9 @@ async fn fluid_upkeep(world: &World<'_>) -> R<String> {
         Duration::from_millis(1000),
     );
     let s0 = state().await?;
+    // (At the suite's speed a pipe can be back between two looks: the break is watched at the game's own.)
     let gone = world
-        .lua(&on(r#"local p = F.pipes[math.ceil(#F.pipes / 2)] s.find_entities_filtered{name = "pipe", position = p, radius = 0.6}[1].destroy() rcon.print(serpent.line(p))"#))
+        .lua(&on(r#"storage.test_speed = game.speed game.speed = 1 local p = F.pipes[math.ceil(#F.pipes / 2)] s.find_entities_filtered{name = "pipe", position = p, radius = 0.6}[1].destroy() rcon.print(serpent.line(p))"#))
         .await?;
     println!(
         "  upkeep: made {}, chest cubes {}; destroyed the pipe at {gone}",
@@ -248,12 +249,10 @@ async fn fluid_upkeep(world: &World<'_>) -> R<String> {
             Ok(missing.is_match(&text).then_some(st))
         })
         .await?;
-    let said = ["problem", "told"]
-        .iter()
-        .map(|k| &named[*k])
-        .find(|v| truthy(v))
-        .map(s)
-        .unwrap_or_default();
+    world
+        .lua(&on("game.speed = storage.test_speed rcon.print(1)"))
+        .await?;
+    let said = format!("{} {}", s(&named["problem"]), s(&named["told"]));
     println!("  upkeep: named \"{said}\"");
     let back = server
         .until_every("the pipe put back", 300.0, half, async || {

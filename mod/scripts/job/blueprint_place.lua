@@ -39,7 +39,7 @@ function M.bill(rec, cost)
       if quality ~= "normal" then
         why = "needs " .. quality .. " " .. c.name .. ", and none is held"
       else
-        ctx = ctx or {}
+        ctx = ctx or {counted = true}
         why = jobs_ghost_rules.ghost_unobtainable(rec, c.name, row.short, ctx)
       end
       if why then cannot[#cannot + 1] = {item = c.name, quality = row.quality, short = row.short, why = why} end

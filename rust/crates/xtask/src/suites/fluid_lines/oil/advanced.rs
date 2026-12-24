@@ -1,0 +1,397 @@
+//! Advanced oil processing.
+use super::*;
+
+pub(in super::super::super) async fn advanced_oil(cx: &Cx<'_>) -> R<String> {
+    cx.lua(l::ADVANCED_OIL_1).await?;
+    let r = cx
+        .start_goal(json!({"item": "plastic-bar", "per_second": 0.2}))
+        .await?;
+    println!("  goal: {}", cut(&r.to_string(), 400));
+    cx.set_goal(l::ADVANCED_OIL_2);
+    // The planned topology: four machines (refinery, heavy cracker, light cracker, plant) and five nets (the water of each of
+    // the first three, the two merges).
+    let shape = cx.json(l::ADVANCED_OIL_3).await?;
+    println!("  graph: {shape}");
+    check_eq!(
+        &cx.id,
+        shape["stages"],
+        json!([
+            "advanced-oil-processing",
+            "heavy-oil-cracking",
+            "light-oil-cracking",
+            "plastic-bar"
+        ]),
+        "four machines in dependency order: {shape}"
+    );
+    let ordered = |v: &Value| {
+        let mut s: Vec<String> = list(v).iter().map(d).collect();
+        s.sort();
+        s
+    };
+    check_eq!(
+        &cx.id,
+        ordered(&shape["kinds"]),
+        [
+            "join:light-oil",
+            "join:petroleum-gas",
+            "pump:water",
+            "pump:water",
+            "pump:water"
+        ]
+        .map(String::from)
+        .to_vec(),
+        "three pumped water nets and two merges: {}",
+        shape["kinds"]
+    );
+    check!(
+        &cx.id,
+        truthy(&shape["graph"])
+            && ordered(&shape["outs"]).join(",") == "heavy-oil,light-oil,petroleum-gas",
+        "the refinery pipes three fluids on: {}",
+        shape["outs"]
+    );
+    cx.lua(l::ADVANCED_OIL_4).await?;
+    let planned = cx
+        .plan(
+            PLASTIC_HOLDER,
+            "graph: refinery, crackers, plant, nets",
+            600,
+            "nil",
+        )
+        .await?;
+    cx.lua(l::ADVANCED_OIL_6).await?;
+    println!(
+        "  graph planned: {} calls, worst {:.2} ms",
+        planned.calls, planned.worst
+    );
+    println!("  graph log: {}", cx.last(l::ADVANCED_OIL_7).await?);
+    let g = cx
+        .until_or(&r["id"], "at the failure", l::ADVANCED_OIL_8)
+        .await?;
+    cx.complete(&g)?;
+    let st = cx.json(l::ADVANCED_OIL_9).await?;
+    println!("  graph: {st}");
+    check!(
+        &cx.id,
+        st["slots"] == 9 && st["machines"] == 4 && st["nets"] == 5,
+        "four machines and five nets: {st}"
+    );
+    check!(
+        &cx.id,
+        entries(&st["made"]).iter().all(|(_, n)| num(n) > 0.0),
+        "every machine of the chain crafted: {}",
+        st["made"]
+    );
+    // (Right after the line completes, only the start-up's own words are allowed: a machine still filling its fluid. Over the
+    // five minutes below, starvation is counted.)
+    // (OUTPUT_FULL only as the last stage's: the plant waiting on its output inserter; a refinery or cracker with a full output
+    // is the chain out of balance.)
+    check!(
+        &cx.id,
+        !truthy(&st["structural"])
+            && (st["code"] == "none"
+                || st["code"] == "FLUID_STARVED"
+                || (st["code"] == "OUTPUT_FULL" && truthy(&st["dfinal"]))),
+        "the whole graph is whole and its nets reach their ports ({}: {})",
+        d(&st["code"]),
+        d(&st["why"])
+    );
+    check!(
+        &cx.id,
+        st["final"] == 1 && st["tanks"] == 0,
+        "only the plant is the product's, no tank: {st}"
+    );
+    check!(
+        &cx.id,
+        num(&st["measured"]) >= 12.0 * 0.9,
+        "measured at the plant's chest, within the goal's own tolerance of the 12 a minute asked (the verify minute includes the start-up): {}",
+        d(&st["measured"])
+    );
+    // Pumps of the line: counted by force and by the area the line was built in, not by name over the whole surface.
+    // (The plan's own area: the box round every part of the layout and the pumps' tiles, two tiles of margin; the test world
+    // has a lake of its own with no pump on it.)
+    let pumps = cx.number(l::ADVANCED_OIL_10).await?;
+    let at = cx.last(l::ADVANCED_OIL_11).await?;
+    check_eq!(
+        &cx.id,
+        pumps,
+        3.0,
+        "three offshore pumps of the engineer's, one per water net (pumps at {at})"
+    );
+    // One net per fluid edge: the seven nets (crude, three waters, heavy, light, petroleum gas) have seven distinct fluid
+    // segments; a merge is in the segment of the net it joins.
+    let segs = cx.json(l::ADVANCED_OIL_12).await?;
+    println!("  segments: {segs}");
+    let slots = list(&segs["slots"]);
+    check!(
+        &cx.id,
+        slots.iter().all(|x| x["id"] != -1),
+        "every slot's pipes have a segment: {segs}"
+    );
+    check_eq!(
+        &cx.id,
+        segs["distinct"],
+        json!(7),
+        "seven isolated nets (a merge shares the net it joins): {segs}"
+    );
+    for j in slots.iter().filter(|x| truthy(&x["join"])) {
+        let target = slots
+            .iter()
+            .find(|x| !truthy(&x["join"]) && x["stage"] == j["stage"] && x["fluid"] == j["fluid"]);
+        check!(
+            &cx.id,
+            target.is_some_and(|t| t["id"] == j["id"]),
+            "the {} merge is on the net of stage {}: {}",
+            d(&j["fluid"]),
+            d(&j["stage"]),
+            json!([j, target])
+        );
+    }
+    // A foreign pipe beside a pumped net and beside a merge: EDGE_SHARED, naming that slot (and gone again afterwards: whole).
+    let slot_of = async |join: bool| {
+        cx.number(&tpl(l::ADVANCED_OIL_13, &[("join", &join)]))
+            .await
+    };
+    let settle = async || -> R<()> {
+        cx.speed(20).await?;
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        cx.speed(1).await
+    };
+    for join in [false, true] {
+        let what = if join { "merge" } else { "pumped net" };
+        let idx = slot_of(join).await?;
+        check!(&cx.id, idx > 4.0, "a {what} slot exists ({idx})");
+        cx.lua(&tpl(l::ADVANCED_OIL_14, &[("idx", &idx)])).await?;
+        settle().await?;
+        let probe = cx.json(l::ADVANCED_OIL_17).await?;
+        println!(
+            "  a pipe beside the {what}: {}",
+            cut(&probe.to_string(), 300)
+        );
+        check!(
+            &cx.id,
+            truthy(&probe["made"]) && probe["code"] == "EDGE_SHARED",
+            "a foreign pipe on a {what} is named: {probe}"
+        );
+        settle().await?;
+        let after = cx.json(l::ADVANCED_OIL_20).await?;
+        check!(
+            &cx.id,
+            !truthy(&after["structural"]),
+            "the line is whole again once the pipe is gone (no structural verdict; starvation while it refills isn't one): {after}"
+        );
+    }
+    // A destroyed pipe of a net is put back (the engineer repairs it) and the line is whole again.
+    let repair = slot_of(false).await?;
+    let before = cx.number(l::ADVANCED_OIL_21).await?;
+    cx.lua(&tpl(l::ADVANCED_OIL_22, &[("repairIdx", &repair)]))
+        .await?;
+    cx.wait(
+        "the destroyed net pipe is put back",
+        240.0,
+        600,
+        async || {
+            cx.nudge().await;
+            cx.speed(20).await?;
+            let n = cx.number(l::ADVANCED_OIL_24).await?;
+            let v = cx.json(l::ADVANCED_OIL_25).await?;
+            Ok((n == before && !truthy(&v["structural"])).then_some(()))
+        },
+    )
+    .await?;
+    cx.speed(1).await?;
+    // Heavy and light balance: over game minutes the refinery is never backed up for long (a full heavy or light output stops
+    // it and every product with it) and the plant keeps its rate, with the coal supplier's chest standing in for the base.
+    cx.lua(l::ADVANCED_OIL_27).await?;
+    cx.speed(30).await?;
+    const WINDOW_TICKS: f64 = 5.0 * 3600.0;
+    let bal = cx
+        .wait("five game minutes of the chain", 400.0, 500, async || {
+            cx.nudge().await;
+            let v = cx.json(l::ADVANCED_OIL_29).await?;
+            Ok((num(&v["dt"]) >= WINDOW_TICKS).then_some(v))
+        })
+        .await?;
+    cx.speed(1).await?;
+    println!("  balance: {bal}");
+    let (dt, crafts, samples) = (num(&bal["dt"]), num(&bal["crafts"]), num(&bal["samples"]));
+    let bars = (crafts * 2.0) / (dt / 3600.0);
+    check!(
+        &cx.id,
+        bars >= 12.0 * 0.9,
+        "the plant kept its rate over {} game minutes: {bars:.1} bars a minute",
+        dt / 3600.0
+    );
+    // (Every machine of the chain, the refinery and both crackers included: a full heavy or light output stops it and everything
+    // after.)
+    // (The plant, the last stage, waits for its output inserter by the plastic it makes: its chest filling is checked below, the
+    // heavy and light balance is the other three's.)
+    // (Backed up, a share of the samples, over 33 runs of this test: the refinery median 0.09, p90 0.21, 32 of 33 under 0.40
+    // (one run, the chain out of balance, 0.86); the heavy cracker never; the light cracker 0.04 at most but in that same run
+    // (0.41). So the refinery may be backed up for under 40% of the samples, a cracker for under 25%.)
+    for (stage, n) in entries(&bal["full"])
+        .into_iter()
+        .filter(|(k, _)| number(k) < 4.0)
+    {
+        let limit = if number(&stage) == 1.0 { 0.4 } else { 0.25 };
+        check!(
+            &cx.id,
+            num(n) <= samples * limit,
+            "stage {stage} wasn't backed up for long (heavy and light balanced; it crafts in the window, below): {} of {samples} samples, limit {limit}",
+            d(n)
+        );
+    }
+    // (A machine waiting for its fluid is the chain running at what the well gives: the refinery and both crackers wait on crude
+    // oil and on each other most of the time, the plant on its inserter. What mustn't happen is an item, fuel or power shortage
+    // in more than a quarter of the samples, or a machine that never crafts.)
+    let short = re("item_ingredient_shortage|no_ingredients|no_fuel|no_power|low_power");
+    for (k, n) in entries(&bal["names"]) {
+        if short.is_match(&k) {
+            check!(
+                &cx.id,
+                num(n) <= samples * 0.25,
+                "{k} in {} of {samples} samples",
+                d(n)
+            );
+        }
+    }
+    let made = entries(&bal["made"]);
+    for (stage, m0) in entries(&bal["m0"]) {
+        let now = made.iter().find(|(k, _)| *k == stage).map(|(_, v)| *v);
+        check!(
+            &cx.id,
+            now.map_or(0.0, num) > num(m0),
+            "stage {stage} crafted in the window: {} -> {}",
+            d(m0),
+            wire::display(now)
+        );
+    }
+    let chest = num(&bal["chest"]);
+    check!(
+        &cx.id,
+        crafts > 0.0 && chest >= crafts * 2.0 * 0.8,
+        "the plant's chest grew with what it made: +{chest} bars for {crafts} crafts (at least 80% of {})",
+        crafts * 2.0
+    );
+    // An owner mines a pipe of a net: said (OWNER_REMOVED), never put back.
+    let owner = slot_of(false).await?;
+    cx.lua(&tpl(l::ADVANCED_OIL_31, &[("ownerIdx", &owner)]))
+        .await?;
+    cx.speed(20).await?;
+    let mined = cx
+        .wait(
+            "OWNER_REMOVED is said for the net's pipe",
+            90.0,
+            400,
+            async || {
+                cx.nudge().await;
+                let v = cx.json(l::ADVANCED_OIL_33).await?;
+                Ok((v["code"] == "OWNER_REMOVED").then_some(v))
+            },
+        )
+        .await?;
+    tokio::time::sleep(Duration::from_millis(4000)).await;
+    cx.speed(1).await?;
+    let back = cx.number(l::ADVANCED_OIL_35).await?;
+    check_eq!(
+        &cx.id,
+        back,
+        0.0,
+        "the pipe the owner mined is not put back ({})",
+        d(&mined["code"])
+    );
+    Ok(format!(
+        "advanced oil -> cracking -> plastic by one goal: 4 machines, 5 nets, measured {}/min, {bars:.1} bars a minute over {:.1} game minutes, the line repaired and isolated",
+        d(&st["measured"]),
+        dt / 3600.0
+    ))
+}
+
+pub(in super::super::super) async fn advanced_oil_row(cx: &Cx<'_>) -> R<String> {
+    cx.lua(l::ADVANCED_OIL_ROW_1).await?;
+    let r = cx
+        .start_goal(json!({"item": "plastic-bar", "per_second": 2}))
+        .await?;
+    println!("  goal: {}", cut(&r.to_string(), 300));
+    cx.set_goal(l::ADVANCED_OIL_ROW_2);
+    let shape = cx.json(l::ADVANCED_OIL_ROW_3).await?;
+    println!("  graph: {shape}");
+    let stages = |recipe: &str| {
+        list(&shape["stages"])
+            .iter()
+            .filter(|x| **x == recipe)
+            .count()
+    };
+    check_eq!(
+        &cx.id,
+        stages("advanced-oil-processing"),
+        2,
+        "the refinery stage is two machines: {}",
+        shape["stages"]
+    );
+    check!(
+        &cx.id,
+        stages("plastic-bar") >= 2,
+        "the plant stage is a row: {}",
+        shape["stages"]
+    );
+    cx.lua(l::ADVANCED_OIL_ROW_4).await?;
+    let planned = cx
+        .plan(
+            PLASTIC_HOLDER,
+            "graph row: refineries, crackers, plants, nets",
+            5000,
+            "nil",
+        )
+        .await?;
+    cx.lua(l::ADVANCED_OIL_ROW_6).await?;
+    println!(
+        "  graph row planned: {} calls, worst {:.2} ms",
+        planned.calls, planned.worst
+    );
+    println!("  graph log: {}", cx.last(l::ADVANCED_OIL_ROW_7).await?);
+    let g = cx
+        .until_or(&r["id"], "at the failure", l::ADVANCED_OIL_ROW_8)
+        .await?;
+    cx.complete(&g)?;
+    let st = cx.json(l::ADVANCED_OIL_ROW_9).await?;
+    println!("  graph row: {st}");
+    check!(
+        &cx.id,
+        num(&st["machines"]) >= 7.0 && num(&st["nets"]) >= 9.0,
+        "seven machines and nets for each: {st}"
+    );
+    check!(
+        &cx.id,
+        list(&st["made"]).iter().all(|n| num(n) > 0.0),
+        "every machine of the rows crafted: {}",
+        st["made"]
+    );
+    check!(
+        &cx.id,
+        !truthy(&st["structural"]),
+        "whole: {} {}",
+        d(&st["code"]),
+        d(&st["why"])
+    );
+    check!(
+        &cx.id,
+        num(&st["distinct"]) >= 8.0,
+        "the nets are apart: crude, a water each, heavy, light and petroleum gas ({} fluid segments)",
+        d(&st["distinct"])
+    );
+    check!(
+        &cx.id,
+        num(&st["finals"]) >= 2.0 && num(&st["measured"]) >= 120.0 * 0.8,
+        "measured at the plants' chests at least 80% of the 120 a minute asked: {}",
+        d(&st["measured"])
+    );
+    Ok(format!(
+        "advanced oil at 2 bars a second: {} machines in rows ({} plants), {} nets, {} fluid segments, measured {}/min",
+        d(&st["machines"]),
+        d(&st["finals"]),
+        d(&st["nets"]),
+        d(&st["distinct"]),
+        d(&st["measured"])
+    ))
+}

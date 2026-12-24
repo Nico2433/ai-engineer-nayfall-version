@@ -271,8 +271,9 @@ pub fn materialize(config: &mut Config) {
 }
 
 pub fn is_claude(config: &Config) -> bool {
-    config.provider.as_deref() != Some("local")
-        && config.provider.as_deref() != Some("openai")
+    ProviderKind::of(config.provider.as_deref())
+        .server()
+        .is_none()
         && cli_active(config).is_none()
 }
 
@@ -284,11 +285,8 @@ pub fn active_name(config: &Config) -> String {
     if is_claude(config) {
         return claude_name(&config.model);
     }
-    let backend = if config.provider.as_deref() == Some("local") {
-        Backend::Local
-    } else {
-        Backend::Openai
-    };
+    let provider = ProviderKind::of(config.provider.as_deref());
+    let backend = provider.server().unwrap_or(Backend::Openai);
     let block = legacy_block(config, backend);
     let mut copy = config.clone();
     materialize(&mut copy);
@@ -332,6 +330,35 @@ pub fn detach(config: &mut Config) {
             && binding.is_some_and(|b| b.endpoint == trim_url(&s.url))
         {
             s.credential = binding.cloned();
+        }
+    }
+}
+
+#[cfg(test)]
+mod block_tests {
+    use super::*;
+
+    #[test]
+    fn a_profile_made_the_running_block_and_read_back_loses_no_setting() {
+        for backend in [Backend::Local, Backend::Openai] {
+            let profile = StoredProfile {
+                name: String::new(),
+                backend,
+                local_api: LocalApi::ChatCompletions,
+                url: "http://h:1/v1".into(),
+                model: "m".into(),
+                context: 12345,
+                think: false,
+                cheats: Some(true),
+                effort: (backend == Backend::Openai).then(|| "low".into()),
+                credential: None,
+            };
+            let mut config = Config::default();
+            match backend {
+                Backend::Local => config.local = Some(profile.block(None)),
+                Backend::Openai => config.openai = Some(profile.block(None)),
+            }
+            assert_eq!(legacy_block(&config, backend), Some(profile));
         }
     }
 }

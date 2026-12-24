@@ -36,6 +36,12 @@ local function loose(e, center, radius)
 end
 local HUNT_RADIUS = 80        -- from the site, how far loose units are looked for
 local HUNT_TICKS = 4 * 60 * 60
+-- The job that hunts the `n` loose units near `center` (`clear`'s own, and a sally's).
+local function hunt_job(center, n)
+  return {groups = {}, all = {}, total = 0, spawners = 0, stage = "hunt", methods = {["on foot"] = true}, placed = 0, recovered = 0,
+    lost = 0, ammo_used = 0, flares = 0, since = game.tick, hunt_from = center,
+    describe = "hunting " .. n .. " enemy units near " .. serpent.line(util.pos(center))}
+end
 -- (clear_fleet.lua fills these in: what each of its spidertrons lost, as a list and as words.)
 local fleets = {}
 local function report(job, stopped)
@@ -66,6 +72,13 @@ local function report(job, stopped)
 end
 local function finish(job, stopped, rec)
   if rec then settle(rec, job) end
+  -- (A sally says what it did itself, once: its end is otherwise quiet, as a fight that resumes what was set aside is.)
+  local place = job.sally and storage.sally and storage.sally[job.sally]
+  if place then place.done = game.tick end
+  if job.sally and rec then
+    util.emit(rec.id, "job_done", {job = job.describe,
+      result = {units_killed = job.killed or 0, units_left = job.units_left, stopped = stopped, then_back_to = job.aside and job.aside.describe}})
+  end
   if job.siege and job.siege.filtered then defense.clear_target_filter(job.siege.filtered) job.siege.filtered = nil end
   if stopped and job.total == #alive(job.all) and job.placed == 0 and job.flares == 0 then util.fail("Not cleared: " .. stopped .. (job.fleet and fleets.words(job) or "")) end
   return report(job, stopped)
@@ -192,7 +205,7 @@ end
 -- (The plain walk under it.)
 function walk_raw(rec, job, to, check, dashing, radius, loose)
   local sub = job.current
-  if not sub or util.distance(sub.target, to) > 2 then sub = {target = {x = to.x, y = to.y}, radius = radius or 2, loose = loose}; job.current = sub end
+  if not sub or util.distance(sub.target, to) > 2 then sub = {target = {x = to.x, y = to.y}, radius = radius or 2, loose = loose, urgent = job.urgent}; job.current = sub end
   if jobs.kinds.walk.tick(rec, sub) then job.current = nil; engineer.halt(rec); return true end
   local path = sub.walk and sub.walk.path
   if check and path and sub.checked ~= path then
@@ -302,4 +315,4 @@ local function move(rec, job)
 end
 local stages = {}
 
-return {fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, walk = walk}
+return {fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, walk = walk}

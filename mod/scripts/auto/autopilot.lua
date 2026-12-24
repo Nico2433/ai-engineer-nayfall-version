@@ -64,6 +64,7 @@ M.lines_make = P_acquire.lines_make
 M.outlet_productive = P_acquire.outlet_productive
 M.outlets = P_acquire.outlets
 M.producing = P_acquire.producing
+M.to_hand = P_acquire.to_hand
 local P_build = require("scripts.auto.autopilot_build")
 local build = P_build.build
 local P_steam = require("scripts.auto.autopilot_steam")
@@ -71,11 +72,9 @@ P_steam.init(M)
 M.belt_drill_spot = P_steam.belt_drill_spot
 local P_claims = require("scripts.auto.autopilot_claims")
 P_claims.init(M)
-M.claims = P_claims.claims
 M.footprint_clash = P_claims.footprint_clash
 M.place_box = P_claims.place_box
 M.plan_changed = P_claims.plan_changed
-M.planned_all = P_claims.planned_all
 local P_science = require("scripts.auto.autopilot_science")
 P_science.init(M)
 local P_coal = require("scripts.auto.autopilot_coal")
@@ -197,7 +196,7 @@ function M.idle_stamp(rec)
 end
 
 -- What a decision says while a search it asked for still goes on: these exact phrases, a new one is added here.
-local SEARCHING = {"planning the ", "looking for a clear spot", "looking through the base for "}
+local SEARCHING = {"planning the ", "looking for a clear spot", "looking for a shore", "looking through the base for "}
 
 local function searching(rec, why)
   for _, phrase in ipairs(why and SEARCHING or {}) do
@@ -404,10 +403,7 @@ jobs.on_auto_finished = M.finished
 -- Goals tell the owner when they're done or blocked; the owner's own goals also wake the AI to report.
 goals.on_change = function(rec, goal, text)
   tell(rec, text:sub(1, 1):upper() .. text:sub(2) .. ".")
-  if goal.origin == "PLAYER" then
-    util.emit(rec.id, goal.status == "COMPLETE" and "goal_done" or "goal_blocked", {goal = goal.id, item = goal.item, result = text,
-      ask_owner = goal.status ~= "COMPLETE" and goal.ask_owner or nil})
-  end
+  goals.news(rec.id, goal, text, goal.status == "COMPLETE")
 end
 
 goals.on_unblocked = function(rec, goal)

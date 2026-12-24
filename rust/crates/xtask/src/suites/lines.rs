@@ -52,6 +52,17 @@ async fn body(server: &Server) -> R<()> {
         println!("plates: {got} drills into furnaces: {drills}");
         check!("lines/drills", drills >= 1.0, "drills drop into the furnaces");
         check!("lines/no-carrying", !seen.iter().any(|t| t.contains("feeding the iron-plate machines")), "nobody carries ore to the furnaces");
+        // Its own drills feed it: the main bus coming up doesn't take its furnaces away (they were picked up and put back for ever).
+        let moved = server
+            .mod_lua(concat!(
+                "local cells,goals=mod('cells'),mod('goals') local rec for _,r in pairs(storage.engineers) do rec=r end ",
+                "local g for _,x in ipairs(goals.runnable(rec,false)) do if x.line then g=x end end ",
+                "local was=g.status g.status='COMPLETE' local s={bus_slots={},fails={}} ",
+                "local a=cells.move_to_bus(rec,{science={},inserters={}},{state=function() return s end,tell=function() end},false) ",
+                "g.status=was rcon.print((a and a.describe or 'stays')..' '..tostring(s.moved and next(s.moved)))"
+            ))
+            .await?;
+        check_eq!("lines/bus", moved.trim(), "stays nil", "a line fed by its own drills isn't moved to the bus");
         println!("Lines test passed.");
         Ok(())
     }

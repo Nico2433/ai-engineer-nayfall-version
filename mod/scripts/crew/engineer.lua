@@ -24,6 +24,7 @@ M.first_of = body.first_of
 M.owner_of = body.owner_of
 M.may_use = body.may_use
 M.talk_target = body.talk_target
+M.selected = body.selected
 M.ids = body.ids
 M.require = body.require
 M.decorate = body.decorate

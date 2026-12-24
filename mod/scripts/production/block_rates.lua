@@ -26,19 +26,28 @@ function M.put(f, lane, other)
   return math.max(0, math.min(f.rate * share, math.min(lane - other, 0.8 * lane) * f.stack))
 end
 
--- The inserters for one edge: of `list` (slowest first) with `reach`, the first kind whose rate_of covers `need` with a
--- margin; else two of the first kind whose pair does (`second_of(f, first)`: what the other adds). Nil: none does.
+-- Whether choice `a` ({inserter, count, cost}) is the better buy than `b`: cheaper, else fewer, else drawing less power.
+function M.cheaper(a, b)
+  if not b then return true end
+  if math.abs(a.cost - b.cost) > 1e-9 then return a.cost < b.cost end
+  if a.count ~= b.count then return a.count < b.count end
+  return (a.inserter.power or 0) < (b.inserter.power or 0)
+end
+
+-- The inserters for one edge: of `list` with `reach`, the cheapest that covers `need` with a margin, as one of a kind whose
+-- rate_of does, or two of a kind whose pair does (`second_of(f, first)`: what the other adds; nil: no room for a second).
+-- Among equals the first in `list`. Nil: none does.
 function M.pick(list, reach, need, rate_of, second_of)
+  local best
   for _, f in ipairs(list) do
-    if f.reach == reach and rate_of(f) >= need * MARGIN then return {inserter = f, count = 1, rate = rate_of(f)} end
-  end
-  for _, f in ipairs(list) do
-    if f.reach == reach and second_of then
-      local one = rate_of(f)
-      local both = one + second_of(f, one)
-      if both >= need * MARGIN then return {inserter = f, count = 2, rate = both} end
+    if f.reach == reach then
+      local rate, count = rate_of(f), 1
+      if rate < need * MARGIN and second_of then rate, count = rate + second_of(f, rate), 2 end
+      local got = {inserter = f, count = count, rate = rate, cost = (f.price or 0) * count}
+      if rate >= need * MARGIN and M.cheaper(got, best) then best = got end
     end
   end
+  return best
 end
 
 -- The machines a rate of the product takes: {[item] = {machines, rate}}, what is taken {[item] = items a second}, the total.

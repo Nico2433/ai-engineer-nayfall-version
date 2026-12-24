@@ -35,6 +35,7 @@ mod layout;
 mod natives;
 mod perf;
 mod remote;
+mod sally;
 mod siege;
 mod targets;
 mod vehammo;
@@ -62,6 +63,7 @@ use layout::*;
 use natives::*;
 use perf::*;
 use remote::*;
+use sally::*;
 use siege::*;
 use targets::*;
 use vehammo::*;
@@ -311,6 +313,22 @@ pub async fn run() -> R<()> {
                 skip("siege", "set FACTORIO_MODS");
             }
         }
+        if wanted("siegeshort") {
+            if std::env::var_os("FACTORIO_MODS").is_some() {
+                let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_SIEGE)?;
+                session.server(o, siege_short).await?;
+            } else {
+                skip("siegeshort", "set FACTORIO_MODS");
+            }
+        }
+        if wanted("turretsized") {
+            if std::env::var_os("FACTORIO_MODS").is_some() {
+                let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_SIEGE)?;
+                session.server(o, turrets_sized).await?;
+            } else {
+                skip("turretsized", "set FACTORIO_MODS");
+            }
+        }
         if wanted("layers") {
             if std::env::var_os("FACTORIO_MODS").is_some() {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_LAYERS)?;
@@ -379,6 +397,7 @@ pub async fn run() -> R<()> {
             "c79-tune",
             "c79-trunk",
             "c79-refusal",
+            "c79-line",
         ]
         .iter()
         .any(|c| wanted(c))
@@ -538,6 +557,27 @@ async fn body(server: &Server) -> R<()> {
     }
     if wanted("scripted") {
         scripted_damage(server, &mut feed).await?;
+    }
+    if wanted("attacknote") {
+        attack_note(server, &mut feed).await?;
+    }
+    if wanted("comesthrough") {
+        comes_through(server).await?;
+    }
+    if wanted("spiderleft") {
+        spider_left(server).await?;
+    }
+    if wanted("sally") {
+        sally(server, &mut feed).await?;
+    }
+    if wanted("sallytwo") {
+        sally_two(server, &mut feed).await?;
+    }
+    if wanted("sallytime") {
+        sally_time(server).await?;
+    }
+    if wanted("loadedonce") {
+        loaded_once(server).await?;
     }
     if wanted("kit") {
         kit(server, &mut feed).await?;

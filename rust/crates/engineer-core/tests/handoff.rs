@@ -176,7 +176,7 @@ async fn a_compatible_history_is_reused_as_it_is_claude_to_claude_local_to_opena
         SwitchOutcome::Reused
     );
     run(&t.agent, "[Your owner says] hi").await;
-    assert_eq!(a.request(0)["model"], "claude-sonnet-5-5");
+    assert_eq!(a.request(0)["model"], "claude-sonnet-5-6");
     assert_eq!(
         a.request(0)["messages"].as_array().unwrap().len(),
         claude_history().len() + 1

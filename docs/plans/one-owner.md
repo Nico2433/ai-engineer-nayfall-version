@@ -16,13 +16,15 @@ One lane a row; no two rows own the same file.
 |---|---|---|
 | Ground and power (`next-place`) | does this pole supply that (pl A2); what makes a network powered, and is any spare (pl A3-4, wo A2-3, pn P13); whose ground is this (pl A1, wo A1); where a pump goes (pl A7) | a drill or inserter counts as powered by a pole that doesn't reach it; solar or fusion alone is "no power"; plans over each other's ground |
 | Rates and recipes (`next-rates`) | what a craft gives (re A2, A4, A11, pn P1, st A12); machines for a rate, with productivity (re A1, A10); a drill's rate, with research (re A3, pn P17); which technology opens a recipe (re A5, pn P2-3, P19); which recipe makes an item (re A8-9, pn P5-6); fuel used and which fuel (re A6, pn P4, P16, st A2-3, A13); packs the labs use (re A7) | goals ask for 3 machines where blocks ask for 2; more drills than needed; the status names one technology and the goal researches another |
-| Words (`next-words`) | what an event carries (pe A1); what an argument may be, unknown ones dropped (pe A2); which ping "there" is and what it names (pe A3, mo A4); a goal's news (pe A4); a position in words (mo A19) | "hit you at undefined, you are unarmed"; a call may set flags of the mod's own; one ping means a chest to one tool and not to the next |
+| Words (`next-words`) | what is left for files outside it: the older ping said by the tools that take (`marks.pointed`, `marks.older_text`: take, pick up, which vehicle) and the two margins (`marks.names(rec, thing, marks.VEHICLE_MARGIN or POINT_MARGIN)`); positions written by hand in `auto/`, `job/`, `production/`, `combat/`, `events/` (`geometry.short_text`) | with only an earlier ping, `take` doesn't say where it was; one place reads differently from line to line |
 | What a threat is (`next-threat`) | what an enemy's attack hits for (co A1); how far a gun reaches with its ammo (co A4); rounds to kill (co A7); a turret's ammo (co A8); a turret that can defend (co A6); the better gun (co A9); radii and windows with names (co A12-15) | a medium spitter weighs less than a small biter; a tank stands closer than its shells need; laser turrets don't count as cover |
 | Fights (`fight-next`) | rounds at hand (co A3, st A1); turrets a fight takes (co A5, st A5); do I come through on foot (co A2, A10); leaving a vehicle (mo A1); time in a worm's reach, faster than us (mo A2-3) | a fight taken with half the ammo; `arm` fetches 3 turrets and `clear` asks for 6 |
 | Gear (`kit-next`) | how much is loaded (co A11, st A6); a vehicle's fuel (co A22, st A2-3); what I carry, in words (co A21) | a slot is filled to 40 and then to 100; the wrong fuel is brought |
 | App (`next-app`) | the files over 800 lines, then: one model server, one refusal of `take all`, one list of models, one parser of sign-ins | two engineers on one local model at once; a coding CLI may empty a chest |
 
-Settled since:
+Settled in Words, each with its owner: what an event carries (`core/event_queue` `M.FIELDS`, held by the test `events.rs`); what an argument may be (`tool/tool_args`); where "there" is and what a ping names (`crew/marks`); a goal's news, said once (`production/goals_measure` `news`, `once`, `over`); a position in words (`core/geometry.short_text`); a player's name (`core/access.name_of`); the engineer a viewer addresses (`crew/engineer_body.selected`); science packs (`core/labs`); unmet prerequisites (`core/proto`); what each tool is (`net/catalog` `TRAITS`); vehicle types (`core/containers.is_vehicle`, its call sites in wave 2).
+
+Settled in Doing:
 
 - From an item down to its ore, stock counted (pn P14-15): the sum is `handcraft.ore_for`; what is in store and what has to be mined is `jobs_making.raw_source` (`give`, ghosts and, with `furnace_steps`, `craft`). The build order keeps its own pick of smelting recipe (hand-fed machines), with the same sum.
 - A machine that stopped (pn clocks a-c): `core/smelter` - `patience` (two crafts, at least 30 s), `LIMIT` (5 min, only where ore is taken back out and for a whole line), `cause`. `util.DIG_TICKS` and `util.RETRY_TICKS` are the one number each; `autopilot_steam` still writes its own five minutes (its lane's).
@@ -30,13 +32,14 @@ Settled since:
 - Free for work (pn P20): two questions, kept apart. `crafts.free_hands` is "idle" (keep-busy, a replacement order); `tasks.tick` asks whether the owner's order may start, and the build order's job gives way to it, on purpose (case `tasks/over-own`).
 - Which chests may be named (st A4, A7, A9): `jobs_chests.may_name` for a search that only names one (`supply.stocked`, the line's chest hint); `allowed_chests` without an item when the quality matters; takes in order are `containers.take_from`. `combat/arm_better.stored` still has its own filter (combat lane); `from_drills`, `get_coal` and the autopilot's fetch differ on purpose.
 - A goal's output chests (pl A17, pn P11): `goals.output_spots`; `supply_for` and the gathering filter their own way (`item_sources` takes only product and harvest chests, on purpose).
-- Pausing and asking again (pn P9-10): `goals.pause`, `take_up`, `cancel`; the `goal` tool still writes the pause itself (tool lane). The places that reuse, take up or plan anew a goal asked again differ on purpose; an owner-paused outpost waits for a resume.
+- Pausing and asking again (pn P9-10): `goals.pause`, `take_up`, `cancel`. The places that reuse, take up or plan anew a goal asked again differ on purpose; an owner-paused outpost waits for a resume.
 
 ### Wave 2: when wave 1 is joined
 
 - **Mechanical, one lane alone, since it touches every file:** the nearest of a list, sorting by distance, middle, snapping, boxes, chunk, tile key, "home" (mo A5-A14, A18, A20), box of a planned part (pl A8), what stands at a spot (wo A13), type lists of chests and vehicles (pe A7), rounding up (re A14), at most 20 steps (pn P24). No change of behaviour, `core/geometry.lua` split if it passes the limit.
+- Written twice word for word (six lines or more, found by a script on 2026-12-23): placing an electric drill with its pole and furnace (`autopilot_electric`, `autopilot_steam`); checking a fitted belt row (`belt_line`, twice); a line's pipes read tile by tile (`fluid_line_outlets`, twice); a step of the route search (`fluid_line_search`, twice); a goal that takes a blocked one's place (`goals_create`, twice); the start of a farm's block (`goals_farms`, twice); the walk over every owner's fluid lines (`goals_index`, twice). `check` has that search as a step now (`twice.rs`), so a join can't leave a block twice word for word. It wouldn't have caught `autopilot_acquire` (two engineers after the same plates): there the join left two versions written differently, three identical lines at most; what stands is in `rust/crates/xtask/twice.txt`. It lists no block for `belt_line`: its two are five counted lines.
 - What feeds a machine or a chest, one finder of arms, loaders and drills, each caller keeping its verdict (wo A4-A6); why a machine stands (wo A8).
-- A part someone mined (pl A16): one binding of a goal's parts, and one behaviour (the owner's answer is awaited).
+- A part someone mined (pl A16): one binding of a goal's parts, and one behaviour, [decided](../decisions.md): what a player took out is never put back unasked.
 - Keeping a chest or burner fuelled (pl A15, pn P26); feeding labs (pn P18).
 - Section C below: the shared search core, one kit, one belt walker, one budget a tick.
 
@@ -92,3 +95,15 @@ Its rules were compared one by one with the general ones (planning report). With
 - `defense_arm.armor_value`: with damage expected it is `threat.armor_saves`; its own sum is for when there is none to weigh against, which `threat` has no answer for.
 - A kit chest: supply on its own leaves it for arming, an order of the owner's (`allowed_chests`) may take from it.
 - A ping near a chest names it, another engineer's only by a ping on it (or its group): a spot on the ground or the bus says nothing of their chests. A mark for a direct pickup is on the chest, and names it.
+
+## Ground and power (0.2.81 audit, `next-place`)
+
+Settled, one owner each:
+- **Does this pole supply that**: `knowledge/poles.lua` (`supplies`, `supplier`, `fed` for "on a powered network"). `check` refuses the supply arithmetic written elsewhere (an inflated supply distance, a supply square overlapped by hand).
+- **What makes a network powered**: the list is `poles.SOURCES` (`check` refuses another), the powered poles round a point are `poles.network_step` (`poles.network` runs it to its end). A circle of 256 tiles for the sources: what every other "within 256 tiles" here means; the squares were only how the search was sliced.
+- **How much power is spare**: `power.load` / `power.pole_load`, from the networks' own statistics.
+- **Whose ground is this**: `production/claims.lua` (`keep_out`; `without_bus`, `without_plan`, `without_plant`, `near`), and one reading of a goal's boxes in `goals_index` (`boxes_of`). `check` refuses another list made from the goals' areas. `util.can_build` still knows none of it.
+- **Where an offshore pump goes**: the fluid line's stepped shore search (`fluid_line.pump_step`: warm, off claimed ground); `power.spot` / `power.plant` lay a steam plant on its spots, `unlock` builds on them. `check` refuses another shore search.
+
+Still to call it, in files other lanes hold: `combat/arms.lua` `M.powered` (a pole in reach plus 0.9, no size of the turret, no live network) `production/block_poles.lua` `covers`, and `production/block_build.lua` `SOURCES` (to `poles.SOURCES`). For claims: `production/block_site.lua` `rectangle` (`autopilot.claims`, goals and other engineers only: no plant, own plan or towers), and `combat/*` (fortify, turret drops, siege, walls, storm rods ask nothing).
+

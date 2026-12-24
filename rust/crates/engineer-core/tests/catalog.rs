@@ -163,9 +163,9 @@ fn the_public_projection_is_the_name_and_label_only() {
     assert_eq!(
         payload,
         vec![
-            ("claude-sonnet".to_string(), "Claude Sonnet 5.5".to_string()),
+            ("claude-sonnet".to_string(), "Claude Sonnet 5.6".to_string()),
             ("claude-haiku".into(), "Claude Haiku 5.5".into()),
-            ("claude-opus".into(), "Claude Opus 5.5".into()),
+            ("claude-opus".into(), "Claude Opus 5.6".into()),
             ("openai-other".into(), "m (OpenAI-compatible API)".into()),
             ("local-qwen3-4b".into(), "qwen3:4b (local)".into()),
             (
@@ -191,7 +191,7 @@ fn each_backend_gets_its_adapter_with_paid_free_context_effort_and_cheats() {
     let claude = create_backend(
         &Profile::Claude {
             name: "claude-opus".into(),
-            label: "Claude Opus 5.5".into(),
+            label: "Claude Opus 5.6".into(),
             model: "opus".into(),
             cheats: None,
         },

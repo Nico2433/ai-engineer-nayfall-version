@@ -158,8 +158,9 @@ function M.struck(character)
       end
       if game.tick - (rec.storm.told or -3600) >= 3600 then
         rec.storm.told = game.tick
+        local guns = e.get_inventory(defines.inventory.character_guns)
         util.emit(rec.id, "engineer_attacked", {attacker = "lightning", health = math.floor(e.health), max_health = math.floor(e.max_health),
-          attackers = 0, reaction = "sheltering", armed = true,
+          position = util.pos(e.position), attackers = 0, reaction = "sheltering", armed = guns and not guns.is_empty() or false,
           note = "Lightning at night: putting up a lightning rod or going under one; the current job waits and goes on afterwards."})
       end
     end

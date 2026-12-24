@@ -22,6 +22,8 @@ local drill_fed, raw_for, raw_source, supplied, wait_for_drills = jobs_making.dr
 local chest_stock, in_store = jobs_making.chest_stock, jobs_making.in_store
 local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
 local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHOST_TRIES, GHOST_TYPES, GHOST_WAIT, ghost_refusal, ghost_unobtainable = jobs_ghost_rules.GHOST_CHECKS, jobs_ghost_rules.GHOST_JOB_TICKS, jobs_ghost_rules.GHOST_MAKING, jobs_ghost_rules.GHOST_RETRY, jobs_ghost_rules.GHOST_TICKS, jobs_ghost_rules.GHOST_TRIES, jobs_ghost_rules.GHOST_TYPES, jobs_ghost_rules.GHOST_WAIT, jobs_ghost_rules.ghost_refusal, jobs_ghost_rules.ghost_unobtainable
+local SOURCES = 6 -- sources one errand for a part goes round
+local TRIPS = 200 -- errands for one kind of part that may not count against its tries
 
 local GHOST_HANDOVER_TICKS = 120 -- how often a by-hand job asks whether robots can take the rest now
 
@@ -110,7 +112,8 @@ end
 -- The owner's HAND_MAX rule for a ghost job: more than that of ore, coal or stone isn't hand-mined. When the
 -- items missing for all these ghosts take more and nothing in the base makes it, the drills for it come first
 -- (wait_for_drills, as give and insert do), then the job starts again by itself.
--- `keep` (a blueprint's job): {only = its ghosts, blueprint = its record} copied into the order that starts again after the drills.
+-- `keep` (a blueprint's job): {only = its ghosts, blueprint = its record, goal = the goal it builds for} copied into the order
+-- that starts again after the drills.
 function M.ghost_preflight(rec, list, center, radius, name, keep)
   local e = rec.entity
   local need, by_player = {}, {}
@@ -120,7 +123,7 @@ function M.ghost_preflight(rec, list, center, radius, name, keep)
     -- An entry with no `ghost` is a plain need.)
     local ghost = g.ghost
     -- (Ghosts left to the robots take nothing of the engineer's.)
-    if g.item and not g.robots and (not ghost or (ghost.valid and M.ghost_allowed(rec, ghost, by_player) and not M.ghost_reserved(rec, ghost))) then
+    if g.item and not g.robots and (not ghost or (ghost.valid and M.ghost_allowed(rec, ghost, by_player) and not M.ghost_reserved(rec, ghost, keep and keep.goal))) then
       buildable = buildable + 1
       if g.quality == "normal" then need[g.item] = (need[g.item] or 0) + g.per end
     end
@@ -141,7 +144,7 @@ function M.ghost_preflight(rec, list, center, radius, name, keep)
   table.sort(starter, function(a, b) return a.ore < b.ore end)
   if #starter > 0 then
     local order = {x = center.x, y = center.y, radius = radius, name = name, item = "ghost buildings", count = buildable}
-    if keep then order.only, order.blueprint = keep.only, keep.blueprint end
+    if keep then order.only, order.blueprint, order.goal = keep.only, keep.blueprint, keep.goal end
     local names = {}
     for _, s in ipairs(starter) do names[#names + 1] = s.ore end
     wait_for_drills(rec, "the ghosts take more " .. table.concat(names, " and ") .. " than is mined by hand (over " ..
@@ -227,13 +230,13 @@ local kind_ghosts = {
     end
     -- The owner's HAND_MAX rule first (M.ghost_preflight).
     local job = {todo = list, index = 1, built = {}, skipped = {}, cant = {}, tries = {}, mined = {}, requests = {},
-      safe = {}, by_robots = {}, by_hand = args.by_hand, started = game.tick, blueprint = args.blueprint,
+      safe = {}, by_robots = {}, by_hand = args.by_hand, started = game.tick, blueprint = args.blueprint, goal = args.goal,
       robots_lack = lacking,
       describe = (args.blueprint and ("building blueprint '" .. args.blueprint.name .. "' (" .. #list .. " ghosts)")
         or ("building " .. #list .. " ghost" .. (#list == 1 and "" or "s"))) ..
         (lacking and ("; the construction robots lack " .. table.concat(lacking, ", ")) or "")}
     if not args.drills_ready then
-      local keep = args.only and {only = args.only, blueprint = args.blueprint} or nil
+      local keep = args.only and {only = args.only, blueprint = args.blueprint, goal = args.goal} or nil
       -- (With base_supply's setting on, the force's production is looked through before drills are
       -- ordered: while that's still being scanned, the check waits for it in the job's first ticks.)
       if base_supply.on() and not base_supply.ready(rec) then
@@ -278,7 +281,18 @@ local kind_ghosts = {
         done = true
       end
       if not ok or done then
-        job.making, job.walk = nil, nil
+        -- (An errand that brought something is progress, not a failed try: a base that holds three gears at a time takes
+        -- thirty trips for a row of machines. Bounded, should two errands ever undo each other.)
+        if job.before and key and job.tries[key] then
+          job.trips = job.trips or {}
+          for _, c in ipairs(e.get_main_inventory().get_contents()) do
+            if c.count > (job.before[c.name .. "/" .. c.quality] or 0) and (job.trips[key] or 0) < TRIPS then
+              job.trips[key], job.tries[key] = (job.trips[key] or 0) + 1, job.tries[key] - 1
+              break
+            end
+          end
+        end
+        job.making, job.walk, job.before = nil, nil, nil
         engineer.halt(rec)
       end
       return nil
@@ -309,12 +323,14 @@ local kind_ghosts = {
         g = nil
       elseif not g.checked then
         local why = ghost_refusal(rec, job, g.ghost)
+        -- (A kind already found wanting is skipped with the one reason.)
+        why = why or job.cant[g.item .. "/" .. g.quality]
         if why then skip(g, why); g = nil else g.checked = true end
       elseif job.cant[g.item .. "/" .. g.quality] then
         skip(g, job.cant[g.item .. "/" .. g.quality]); g = nil
       else
         -- (Reservations are asked live: a goal may have been planned there since the check.)
-        local reserved = M.ghost_reserved(rec, g.ghost)
+        local reserved = M.ghost_reserved(rec, g.ghost, job.goal)
         if reserved then skip(g, reserved.why); g = nil end
       end
       if g then break end
@@ -394,6 +410,15 @@ local kind_ghosts = {
       local stock = stocked(rec)
       local why = not (stock and stock(g.item) >= per - have) and ghost_unobtainable(rec, g.item, want - have, job.ctx) or nil
       if why then
+        -- (Not all of them: as many as what there is makes, then the rest is told by what is short.)
+        local low, high = 0, want - have - 1
+        while low < high do
+          local mid = math.ceil((low + high) / 2)
+          if ghost_unobtainable(rec, g.item, mid, job.ctx) then high = mid - 1 else low = mid end
+        end
+        if low >= per - have then want, why = have + low, nil end
+      end
+      if why then
         job.cant[key] = why
         return nil
       end
@@ -437,7 +462,11 @@ local kind_ghosts = {
       end
       -- An errand to the force's production stops once the ghost is gone, and takes no plates while a goal
       -- saves them (checked again on arrival).
-      if action and action.kind == "supply" then action.args.ghost, action.args.plates = g.ghost, plates end
+      if action and action.kind == "supply" then
+        action.args.ghost, action.args.plates = g.ghost, plates
+        -- (One errand round the sources, not a walk there and back for what one of them holds.)
+        if action.args.all then action.args.count, action.args.trips = action.args.all, SOURCES end
+      end
       if action then
         local started, sub = pcall(kinds[action.kind].start, rec, action.args)
         if not started then util.unexpected("ghosts: " .. action.kind, sub) end
@@ -448,7 +477,11 @@ local kind_ghosts = {
         sub.kind = action.kind
         -- (A trip to collect from the engineer's own drills' chests is progress, not a failed try: the drills make it slowly, a trip at a time.)
         if action.kind == "steps" and tostring(action.describe or ""):find("collecting ", 1, true) then job.tries[key] = job.tries[key] - 1 end
-        job.making, job.making_since, job.walk, job.waiting_since = sub, game.tick, nil, nil
+        job.making, job.making_since, job.walk, job.waiting_since, job.before = sub, game.tick, nil, nil, nil
+        if action.kind == "supply" then
+          job.before = {}
+          for _, c in ipairs(e.get_main_inventory().get_contents()) do job.before[c.name .. "/" .. c.quality] = c.count end
+        end
         return nil
       end
       -- Crafts queued (looked at next tick), or waiting on something (smelting, drills): looked at again later.

@@ -7,6 +7,7 @@ local ap_core = require("scripts.auto.autopilot_core")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_layout = require("scripts.auto.autopilot_layout")
 local ap_claims = require("scripts.auto.autopilot_claims")
+local poles = require("scripts.knowledge.poles")
 local POLE = ap_core.POLE
 local EAST = ap_core.EAST
 local NORTH = ap_core.NORTH
@@ -78,9 +79,9 @@ local function pole_swap(e, old, avoid)
       local ok = d > 0 and (not best_d or d < best_d) and can_place(surface, force, POLE, p, NORTH)
       for _, a in ipairs(ok and avoid or {}) do if inside(pbox, a) then ok = false end end
       for _, x in ipairs(ok and powered or {}) do
-        local covered = overlaps(box_at(p, reach), x.bounding_box)
+        local covered = poles.supplies(p, reach, x.bounding_box)
         for _, q in ipairs(others) do
-          if not covered and overlaps(box_at(q.position, reach), x.bounding_box) then covered = true end
+          if not covered and poles.supplies(q.position, reach, x.bounding_box) then covered = true end
         end
         if not covered then ok = false end
       end

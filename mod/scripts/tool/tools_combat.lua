@@ -1,4 +1,5 @@
 -- Defense and vehicle tools: defense, fortify, drive (wraps the drive job's start), clear, recover_corpse.
+local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local route = require("scripts.combat.vehicle_route")
 local copies = require("scripts.core.copy")
@@ -20,8 +21,8 @@ tools.fortify = function(rec, args)
   local other = type(args.x) == "number" and type(args.y) == "number" and rec.place_told ~= asked and marks.other_point(rec, args)
   if other then
     rec.place_told = asked
-    util.fail(string.format("Not started: (%g, %g) is where your owner's chests are (I take what I need from them by myself), and they pointed at (%g, %g) too. " ..
-      "If that is the place, call fortify with x %g y %g; call again as you did only if they want the chests fortified", args.x, args.y, other.x, other.y, other.x, other.y))
+    util.fail(string.format("Not started: %s is where your owner's chests are (I take what I need from them by myself), and they pointed at %s too. " ..
+      "If that is the place, call fortify with x %g y %g; call again as you did only if they want the chests fortified", geometry.short_text(args), geometry.short_text(other), other.x, other.y))
   end
   return defense.fortify_tool(rec, args)
 end
@@ -34,7 +35,7 @@ jobs.kinds.drive.start = function(rec, args)
   if known and not job.remote then
     job.vehicle = known.entity
     job.stage = rec.entity.vehicle == known.entity and "drive" or "approach"
-    job.describe = "driving the " .. known.entity_name .. " to " .. serpent.line({args.x, args.y})
+    job.describe = "driving the " .. known.entity_name .. " to " .. geometry.short_text(args)
   end
   if job.vehicle then memory.drove(rec, job.vehicle) end
   return job

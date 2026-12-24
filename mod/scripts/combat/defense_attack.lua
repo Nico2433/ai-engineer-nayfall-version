@@ -94,6 +94,7 @@ end
 -- Biters hit something of the force's: remembered (where the engineer defends next) and told to the app, at most every 30 s.
 function M.note_attack(entity)
   if not (entity and entity.valid and entity.force) then return end
+  if M.sally then M.sally.on_bite(entity) end
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     local e = rec.entity
@@ -118,7 +119,7 @@ function M.note_attack(entity)
         util.emit(rec.id, "base_attacked", {position = util.pos(entity.position), what = entity.name,
           attackers = d.last.attackers,
           turrets = #turrets, turrets_loaded = loaded, armed = guns and not guns.is_empty() or false,
-          note = "Call fortify (urgent true, x, y) to arm and put loaded turrets there, or without urgent for a bigger ring."})
+          note = M.hunt_note(rec, entity) or "Call fortify (urgent true, x, y) to arm and put loaded turrets there, or without urgent for a bigger ring."})
       end
     end
   end

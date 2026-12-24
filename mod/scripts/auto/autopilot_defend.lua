@@ -14,7 +14,6 @@
 
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
-local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
 local pollution = require("scripts.auto.pollution")
@@ -28,6 +27,9 @@ local ap_place = require("scripts.auto.autopilot_place")
 local ap_claims = require("scripts.auto.autopilot_claims")
 local ap_footprint = require("scripts.auto.autopilot_footprint")
 local by_type = require("scripts.core.built")
+local claims = require("scripts.production.claims")
+local geometry = require("scripts.core.geometry")
+local pole_rules = require("scripts.knowledge.poles")
 local footprint = ap_footprint.footprint
 local POLE = ap_core.POLE
 local NORTH = ap_core.NORTH
@@ -73,13 +75,17 @@ function P.attacked(entity)
   end
 end
 
--- Two turret spots near `near` for the turret `proto`, off the tiles in `planned` ("x,y": the ore lines' parts not built yet).
-local function turret_spot(e, proto, near, planned)
+-- Two turret spots near `near` for the turret `proto`, off claimed ground and off the tiles in `planned` ("x,y": the ore lines'
+-- parts not built yet; turrets may stand between them, so the engineer's own planned boxes aren't kept out of as a whole).
+local function turret_spot(e, proto, near, planned, rec)
   local box = proto.selection_box
   local wide = math.ceil(box.right_bottom.x - box.left_top.x)
   local half, shift = wide / 2, (wide % 2) / 2
   local cx, cy = math.floor(near.x) + shift, math.floor(near.y) + shift
+  local round = geometry.box_around(near, 12 + wide)
+  local taken = rec and claims.round(claims.keep_out(rec, {without_plan = true}), round) or {}
   local function free(p)
+    if not claims.free(taken, geometry.box_around(p, half)) then return false end
     for x = math.floor(p.x - half), math.ceil(p.x + half) - 1 do
       for y = math.floor(p.y - half), math.ceil(p.y + half) - 1 do if planned[x .. "," .. y] then return false end end
     end
@@ -91,6 +97,14 @@ local function turret_spot(e, proto, near, planned)
       if free(a) and free(b) then return a, b end
     end
   end
+end
+
+-- Said once: a place that wants turrets has no ground for them.
+local function no_room(rec, at)
+  local s = state(rec)
+  if s.turret_room_told then return end
+  s.turret_room_told = true
+  tell(rec, "There's no room for gun turrets near " .. serpent.line(util.pos(at)) .. ": the ground there is taken or built on.")
 end
 
 -- The tiles of the ore lines' parts while they're still to be built ("x,y"). (On M: this file is at Lua's
@@ -165,9 +179,11 @@ local function defend(rec, w)
     local covered = #arms.defenders(e.surface, force, a.position, TURRET_COVER, 1) > 0
     if covered or game.tick - a.tick > ATTACK_MEMORY then
       table.remove(s.attacks, i)
-    else
-      local p, q = turret_spot(e, proto, a.position, M.planned_tiles(s))
+    elseif not ap_core.sally_holds(e.surface.index, force.index, a.position) then
+      -- (Not where somebody goes to kill what bites: turrets only if it bites on after that, or nobody can.)
+      local p, q = turret_spot(e, proto, a.position, M.planned_tiles(s), rec)
       if not p then
+        no_room(rec, a.position)
         table.remove(s.attacks, i)
       else
         return turrets_at(p, q, "putting up gun turrets where biters attacked", "turrets")
@@ -178,7 +194,8 @@ local function defend(rec, w)
   for _, guard in ipairs(threatened and game.tick >= (s.guard_retry or 0) and p.guards or {}) do
     local a, b
     if #arms.defenders(e.surface, force, guard, TURRET_COVER, 1) == 0 then
-      a, b = turret_spot(e, proto, guard, M.planned_tiles(s))
+      a, b = turret_spot(e, proto, guard, M.planned_tiles(s), rec)
+      if not a then no_room(rec, guard) end
     end
     if a then return turrets_at(a, b, "putting up gun turrets toward the nest pollution is spreading to", "guard_turrets") end
   end
@@ -224,9 +241,7 @@ local function radar(rec, w)
     end
     if n == 0 then return nil end
     local middle = {x = sx / n, y = sy / n}
-    local keep = M.planned_all(rec, false)
-    if s.plant and s.plant.room then keep[#keep + 1] = power.growth_area(s.plant) end
-    for _, box in ipairs(goals.areas_on(rec.entity.surface.name)) do keep[#keep + 1] = box end
+    local keep = claims.keep_out(rec)
     local reach = prototypes.entity[POLE].get_supply_area_distance()
     for _, pole in ipairs(cells.network_poles(e, middle)) do
       local c = pole.position
@@ -234,7 +249,7 @@ local function radar(rec, w)
         if math.abs(o[1]) <= 4 and math.abs(o[2]) <= 4 then
           local p = {x = math.floor(c.x) + o[1] + 0.5, y = math.floor(c.y) + o[2] + 0.5}
           local box = box_at(p, 1.5)
-          local ok = overlaps(box, box_at(c, reach)) and can_place(e.surface, e.force, RADAR, p, NORTH)
+          local ok = pole_rules.supplies(c, reach, box) and can_place(e.surface, e.force, RADAR, p, NORTH)
           for _, k in ipairs(ok and keep or {}) do
             if overlaps(box, k) then ok = false end
           end

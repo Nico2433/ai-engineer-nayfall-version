@@ -9,13 +9,15 @@ local frame = require("scripts.core.frame")
 local geometry = require("scripts.core.geometry")
 local bus_read = require("scripts.production.bus_read")
 local bus_taps = require("scripts.production.bus_taps")
+local bus_planned = require("scripts.production.bus")
+local goals = require("scripts.production.goals")
 local site = require("scripts.production.site")
-local autopilot = require("scripts.auto.autopilot")
+local claims = require("scripts.production.claims")
 
 local M = {}
 
 local ALONG = 64 -- tiles past the mark tried on each side
-local CHECKS = 15 -- entities checked against the ground a step
+local CHECKS = 7 -- entities checked against the ground a step
 
 -- The entity a block element becomes.
 function M.entity_name(e, names)
@@ -52,19 +54,21 @@ local function lines_for(bus, block, side)
         best = l.y
       end
     end
-    if not best then return nil, "no line of the bus carries only " .. branch.item end
+    if not best then return nil, "no line of the bus carries only " .. branch.item .. ". " .. bus_read.describe(bus) end
     out[k] = best
   end
   return out
 end
 
--- The search for a site by `mark` (a map position).
-function M.start(bus, block, names, mark)
+-- The search for a site by `mark` (a map position). `before`: the splitter of ours furthest up these lines, if any. A tap
+-- gets what passes the taps further down, so a block above ours takes nothing from them: it is looked for there first.
+function M.start(bus, block, names, mark, before)
   local i, j = bus_read.tile_of(bus, mark)
   local first, last = bus.lines[1].y, bus.lines[#bus.lines].y
-  local side
-  if j > last then side = 1
-  elseif j < first then side = -1
+  -- A mark clearly beside the bus asks for that side; one on it (or a tile off) leaves the side to the room there is.
+  local side, asked
+  if j > last + 1 then side, asked = 1, true
+  elseif j < first - 1 then side, asked = -1, true
   else
     local function room(list)
       local least = math.huge
@@ -75,12 +79,33 @@ function M.start(bus, block, names, mark)
     end
     side = room(bus.clear.right) >= room(bus.clear.left) and 1 or -1
   end
-  return {bus = bus, block = block, names = names, mark = i, sides = {side, -side}, s = 1, k = 0}
+  -- The places along the bus, in the order they are tried.
+  local places = {}
+  if before then
+    local from = math.min(i, before - block.w - 1)
+    for k = 0, ALONG do places[#places + 1] = from - k end
+  end
+  for k = 0, ALONG do places[#places + 1] = i + k end
+  return {bus = bus, block = block, names = names, places = places, sides = {side, -side}, asked = asked, s = 1, k = 1}
 end
 
 local function frame_of(bus, side, x0)
   local edge = side == 1 and bus.lines[#bus.lines].y or bus.lines[1].y
   return {m = frame.make(bus.dir, side == -1), o = frame.at(bus.m, bus.o, x0, side == 1 and edge or edge + 1), x0 = x0, side = side}
+end
+
+-- Whether `bus` is the engineer's own planned one (keep-busy's: a line of it runs through the ground that bus holds). Its
+-- area is where the columns on it go, so it isn't kept from a block hung from it; the plans and goals in there still are.
+-- Another engineer's planned bus stays kept out, this one or not (claims.keep_out).
+local function own_bus(rec, bus)
+  local plan = rec.auto and rec.auto.ore_plan
+  local g = plan and bus_planned.geometry(plan, true)
+  if not g then return false end
+  local area = bus_planned.area(g)
+  for _, line in ipairs(bus.lines) do
+    if site.overlaps(area, frame.box(bus.m, bus.o, line.from, line.y, line.to + 1, line.y + 1)) then return true end
+  end
+  return false
 end
 
 -- What is wrong with the rectangle of the block at `at`, or nil: what stands there and what is planned there.
@@ -95,8 +120,9 @@ local function rectangle(search, rec, at)
   if found then return found.name .. " at " .. geometry.short_text(found.position) end
   -- (Two free tiles to a neighbour: a walking player and a pole line.)
   local apart = frame.box(at.m, at.o, -2, 1, block.w + 2, block.h + 2)
-  for _, claim in ipairs(autopilot.claims(rec)) do
-    if site.overlaps(apart, claim) then return "ground another plan or goal holds" end
+  -- (What every goal's search keeps out of, this engineer's own plant room and plans too: only what reaches `apart`.)
+  if not claims.free(claims.keep_out(rec, {without_bus = own_bus(rec, search.bus), near = apart}), apart) then
+    return "ground another plan or goal holds"
   end
 end
 
@@ -130,25 +156,31 @@ local function taps(search, rec, at)
   at.lines, at.at, at.taps = lines, splitters, plan
 end
 
+local function side_text(search, n) return bus_read.side_name(search.bus, search.sides[n]) .. " of the bus" end
+
+local function no_room(search)
+  return "NO_ROOM: the block needs " .. search.block.w .. " by " .. search.block.h .. " tiles beside the bus and its taps on the lines. "
+end
+
 local function next_place(search, why)
   search.trying = nil
   search.why = search.why or {}
   search.why[search.s] = search.why[search.s] or why
   search.k = search.k + 1
-  if search.k <= ALONG then return false end
-  search.k, search.s = 0, search.s + 1
+  if search.k <= #search.places then return false end
+  search.k, search.s = 1, search.s + 1
   if search.s <= #search.sides then return false end
-  local block = search.block
-  local function side(n) return search.sides[n] == 1 and "right of the flow" or "left of the flow" end
   search.done = true
-  search.refusal = "NO_ROOM: the block needs " .. block.w .. " by " .. block.h .. " tiles beside the bus and its taps on the lines. " ..
-    side(1) .. ": " .. tostring(search.why[1]) .. "; " .. side(2) .. ": " .. tostring(search.why[2])
+  local first = side_text(search, 1) .. (search.asked and " (the side you marked): " or ": ") .. tostring(search.why[1])
+  search.refusal = no_room(search) .. first .. "; " .. side_text(search, 2) .. ": " .. tostring(search.why[2])
   return true
 end
 
 -- A step. True when over: search.site, or search.refusal.
 function M.step(search, rec)
   if search.done then return true end
+  -- (The index of the goals' ground, on a cold cache a few goals a step: asked whole it would be built in one tick.)
+  if not goals.layout_ready(rec.entity.surface.name) then return false end
   local at = search.trying
   if at and not at.taps then
     local why = taps(search, rec, at)
@@ -163,10 +195,17 @@ function M.step(search, rec)
     -- (Another engineer's block may have taken the ground while this one was checked.)
     local since = rectangle(search, rec, at)
     if since then return next_place(search, since) end
-    search.trying, search.done, search.site = nil, true, at
+    search.trying, search.done = nil, true
+    -- (The side that was asked for has no room: the other one is told, not taken.)
+    if search.asked and search.s > 1 then
+      search.refusal = no_room(search) .. side_text(search, 1) .. " (the side you marked): " .. tostring(search.why[1]) ..
+        ". There is room " .. side_text(search, 2) .. ": mark there, or on the bus itself, and ask again"
+      return true
+    end
+    search.site = at
     return true
   end
-  at = frame_of(search.bus, search.sides[search.s], search.mark + search.k)
+  at = frame_of(search.bus, search.sides[search.s], search.places[search.k])
   local why = rectangle(search, rec, at)
   if why then return next_place(search, why) end
   search.trying = at

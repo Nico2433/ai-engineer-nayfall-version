@@ -4,6 +4,7 @@ pub mod case;
 pub mod check;
 pub mod cleanup;
 pub mod commands;
+pub mod copies;
 pub mod diag;
 pub mod docs;
 pub mod eval;
@@ -17,10 +18,12 @@ pub mod modzip;
 pub mod planets;
 pub mod prune;
 pub mod server;
+pub mod size;
 pub mod smoke;
 mod smoke_settings;
 pub mod suites;
 pub mod timing;
+pub mod twice;
 pub mod zipread;
 
 /// Every harness function fails with a message (a case label first, when an assertion made it).

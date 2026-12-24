@@ -165,6 +165,11 @@ async fn body(server: &Server) -> R<()> {
     engineer_charts_the_map(&ctx).await?;
     ai_message_without_window(&ctx).await?;
     stop_said(&ctx).await?;
+    hit_in_a_vehicle(&ctx).await?;
+    arguments_fit_the_schema(&ctx).await?;
+    an_older_ping(&ctx).await?;
+    one_form_of_position(&ctx).await?;
+    accents_stay_whole(&ctx).await?;
     tools::started_is_said(&ctx).await?;
     crafting::run(&ctx).await?;
     println!("ALL GAME TESTS PASSED");
@@ -578,6 +583,190 @@ async fn stop_said(c: &Ctx<'_>) -> R<()> {
         json!({"error": "none", "stops": ["Guest chat", "Guest button"], "Owner": 1, "Guest": 1}),
         "{r}"
     );
+    Ok(())
+}
+
+/// The engineer in an armed vehicle is hit: the event names the place, the attackers near and whether it can shoot back.
+async fn hit_in_a_vehicle(c: &Ctx<'_>) -> R<()> {
+    let r = modj(
+        c.server,
+        &r#"local E = mod("engineer") local defense = mod("defense") local s = game.surfaces[1]
+        local rec = E.create(79, s, game.forces.player, {x = 300, y = 300}, {1, 1, 1}, "Hit test", 781)
+        local car = s.create_entity{name = "car", position = {x = 303, y = 300}, force = game.forces.player}
+        car.get_inventory(defines.inventory.car_ammo).insert{name = "firearm-magazine", count = 5}
+        car.set_driver(rec.entity)
+        local biter = s.create_entity{name = "small-biter", position = {x = 310, y = 300}, force = game.forces.enemy}
+        local seq = storage.seq
+        defense.ride_hit(car, {cause = biter})
+        local out = {} for _, e in ipairs(storage.events) do if e.id > seq and e.kind == "engineer_attacked" then out = e.data end end
+        out.at_car = out.position ~= nil and util_distance(out.position, car.position) < 1
+        biter.destroy() car.destroy() rec.entity.destroy() storage.engineers[781] = nil
+        rcon.print(helpers.table_to_json(out))"#
+            .replace("util_distance", "mod(\"util\").distance")
+            .replace('\n', " "),
+    )
+    .await?;
+    check!(
+        "game/hit-vehicle",
+        r["at_car"] == json!(true) && r["attackers"] == json!(1) && r["armed"] == json!(true),
+        "{r}"
+    );
+    Ok(())
+}
+
+/// A call's arguments are held to the schema before the handler sees them: numbers to their bounds (said), lengths cut,
+/// and what the schema doesn't list dropped, in `steps` and queued tasks too, so no call sets the mod's own flags.
+async fn arguments_fit_the_schema(c: &Ctx<'_>) -> R<()> {
+    let r = modj(
+        c.server,
+        &r#"local A = mod("tool_args") local out = {notes = {}}
+        out.mine = A.check("mine", {name = "iron-ore", count = 5, targets = 500, home = {x = 9, y = 9}}, nil, out.notes)
+        out.wide = A.check("memory", {action = "place", name = "base", radius = 100000}, nil, out.notes)
+        out.steps = A.check("steps", {describe = "x", steps = {{action = "place", item = "wooden-chest", x = 1, y = 2, farm_chest = true}}}, nil, out.notes)
+        out.queued = A.check("queue", {tool = "give", args = {item = "coal", count = 2.5, made = true}}, nil, out.notes)
+        local function refused(name, args) return not pcall(A.check, name, args) end
+        out.refused = {refused("take", {x = 1, y = 1, item = "coal", count = 2.5}), refused("craft", {recipe = "iron-gear-wheel", count = 0}),
+          refused("blueprint", {pick = 0}), refused("walk_to", {x = 2000000, y = 0})}
+        rcon.print(helpers.table_to_json(out))"#
+            .replace('\n', " "),
+    )
+    .await?;
+    check_eq!(
+        "game/args",
+        r["mine"],
+        json!({"name": "iron-ore", "count": 5}),
+        "{r}"
+    );
+    check_eq!("game/args", r["wide"]["radius"], json!(100), "{r}");
+    check_eq!(
+        "game/args",
+        r["steps"],
+        json!({"steps": [{"action": "place", "item": "wooden-chest", "x": 1, "y": 2}]}),
+        "{r}"
+    );
+    check_eq!(
+        "game/args",
+        r["queued"]["args"],
+        json!({"item": "coal", "count": 2}),
+        "{r}"
+    );
+    check_eq!(
+        "game/args",
+        r["refused"],
+        json!([true, true, true, true]),
+        "{r}"
+    );
+    let said = r["notes"].to_string();
+    check!(
+        "game/args",
+        said.contains("radius 100000 is taken as 100") && said.contains("count 2.5 is taken as 2"),
+        "{r}"
+    );
+    let answer = c
+        .tool(
+            "remind_me",
+            json!({"seconds": 2000, "note": "later", "surplus": true}),
+        )
+        .await?;
+    check!(
+        "game/args",
+        answer["remind_in_seconds"] == json!(600)
+            && answer["read_as"]
+                .as_str()
+                .is_some_and(|s| s.contains("2000 is taken as 600")),
+        "{answer}"
+    );
+    Ok(())
+}
+
+/// A ping from before this request: what takes things down says where it was and does nothing (it used to work round the
+/// engineer instead); a blueprint goes there.
+async fn an_older_ping(c: &Ctx<'_>) -> R<()> {
+    let r = modj(
+        c.server,
+        &r#"local E = mod("engineer") local marks = mod("marks") local tools = mod("tools") local s = game.surfaces[1] local out = {}
+        local rec = E.create(0, s, game.forces.player, {x = -300, y = -300}, {1, 1, 1}, "Ping test", 782)
+        local chest = s.create_entity{name = "wooden-chest", position = {x = -280, y = -300}, force = game.forces.player}
+        marks.record({index = 0, name = "Owner", force = game.forces.player, surface = s}, "[gps=-280,-300," .. s.name .. "]", 782)
+        local function points() local p, older = marks.pointed(rec) return {n = #p, older = older} end
+        out.now = points()
+        storage.request_since = storage.request_since or {} storage.request_since[782] = game.tick
+        out.later = points()
+        local ok, err = pcall(tools.run, 782, "deconstruct", {})
+        out.ok, out.said, out.marked = ok, not ok and (err.message or tostring(err)) or "", chest.to_be_deconstructed()
+        chest.destroy() rec.entity.destroy() storage.engineers[782] = nil storage.pings[782] = nil
+        rcon.print(helpers.table_to_json(out))"#
+            .replace('\n', " "),
+    )
+    .await?;
+    check_eq!(
+        "game/older-ping",
+        r["now"],
+        json!({"n": 1, "older": false}),
+        "{r}"
+    );
+    check_eq!(
+        "game/older-ping",
+        r["later"],
+        json!({"n": 1, "older": true}),
+        "{r}"
+    );
+    check!(
+        "game/older-ping",
+        r["ok"] == json!(false)
+            && r["marked"] == json!(false)
+            && r["said"]
+                .as_str()
+                .is_some_and(|s| s.contains("(-280,-300)")),
+        "{r}"
+    );
+    Ok(())
+}
+
+/// A position is said one way, the real one (a tile's corner used to be rounded to another place).
+async fn one_form_of_position(c: &Ctx<'_>) -> R<()> {
+    let r = modj(
+        c.server,
+        &r#"local G = mod("geometry") local p = {x = -3.5, y = 10.5}
+        rcon.print(helpers.table_to_json({G.short_text(p), G.text(p), G.tile_text(p)}))"#
+            .replace('\n', " "),
+    )
+    .await?;
+    check_eq!(
+        "game/position",
+        r,
+        json!(["(-3.5,10.5)", "(-3.5,10.5)", "(-3.5,10.5)"]),
+        "{r}"
+    );
+    Ok(())
+}
+
+/// The owner writes Spanish: a reminder and a task title longer than their room are cut between letters, never inside one.
+async fn accents_stay_whole(c: &Ctx<'_>) -> R<()> {
+    let r = modj(
+        c.server,
+        &r#"local E = mod("engineer") local tools = mod("tools") local s = game.surfaces[1]
+        local rec = E.create(0, s, game.forces.player, {x = -300, y = 300}, {1, 1, 1}, "Accent test", 783)
+        local long = "x" .. string.rep("ñ", 200)
+        tools.run(783, "remind_me", {seconds = 60, note = long})
+        tools.run(783, "queue", {tool = "walk_to", args = {x = -290, y = 300}, title = long})
+        local out = {note = rec.remind.note, title = storage.tasks[783].list[1].title}
+        rec.entity.destroy() storage.engineers[783] = nil storage.tasks[783] = nil
+        rcon.print(helpers.table_to_json(out))"#
+            .replace('\n', " "),
+    )
+    .await?;
+    for (key, most) in [("note", 200), ("title", 80)] {
+        let text = r[key].as_str().unwrap_or_default();
+        check!(
+            "game/accents",
+            text.starts_with('x')
+                && text.len() <= most
+                && text.len() + 2 > most
+                && text.chars().skip(1).all(|c| c == 'ñ'),
+            "{key}: {r}"
+        );
+    }
     Ok(())
 }
 

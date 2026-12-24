@@ -16,6 +16,7 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 - **The mod owns the logic, the app relays** (2026-11-28): Lua has no network, so an outside process is unavoidable, and it stays as dumb as possible. What is still in the app: [minimal-relay.md](minimal-relay.md).
 - **A small local model is the target** (owner, 2026-11-30): every feature must work with a 9B model; a bigger one just does better.
 - **One adaptive system on every planet** (owner, 2026-12-22): what is planned from the game's own recipes, technologies and map prevails over any preset order. The fixed opening keep-busy follows on Nauvis comes from the original mod. Since 0.2.80 it is for a start only: in a base without the opening's own ore lines, once a technology that takes two packs is researched, or where something the opening needs can't be had, the general route runs (measured on two copies of the owner's saves over 60 game minutes: 5 technologies against none, 4 against 3). Where its lines stand the opening goes on: from nothing it did better (30 technologies against 26 at game minute 204, one run each). The opening is to be retired after 0.2.80, once the general route also does at least as well from nothing ([roadmap](roadmap.md#next-after-0280)). New work goes into the general route, never into the fixed one.
+- **On most planets the simplest default is a main bus** (owner, 2026-12-23): it is what keep-busy should set up where nothing speaks against it. Where space or something else rules it out, the logistic network. Not built; [how it could choose](plans/bus-blocks.md#later-keep-busy-chooses-a-bus).
 - **A branch of the bus sustains itself or adds to it** (owner, 2026-12-23): it makes its own parts from base plates, or it puts an intermediate (steel, gears) on the bus as one more line instead of each branch making its own.
 
 ## Who may do what
@@ -60,6 +61,7 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 - **Its own HTTP client, no provider SDK** (owner, 2026-12-03): the SDKs tried follow redirects, which could send a key to another server.
 - **Keep keys out of `config.json`, the map and mod settings** (owner, 2026-11-30). Every player receives the map settings. Use the system credential store by default; [fallbacks](../README.md#is-the-app-safe).
 - **The engineer only waits on a machine for what passes by itself** (2026-12-22): a craft under way or power that comes back. No fuel, frozen or no power connection is said; after five minutes without progress its own machine gives the input back, or the reason is said. One rule, `core/smelter.lua`.
+- **What a player takes out by hand stays out** (owner, 2026-12-23): the engineer never puts back a part of its work that a player mined. It says so once and goes on with what still works; if production stands without the part, the goal pauses until told to put it back. What enemies destroy is always rebuilt. The same for lines, columns, outposts, farms, fluid lines and blocks.
 
 ## Project
 

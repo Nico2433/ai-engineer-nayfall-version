@@ -132,12 +132,7 @@ ops.say = function(req)
   gui.log(id, name, text, req.progress)
   -- Replies (not progress notes) also go to the game chat in its own color, else the owner's chat color: shown to the
   -- owner and to every player the map settings let talk to the engineer.
-  if not req.progress then
-    local line = {"", "[color=" .. util.chat_color(storage.engineers[id], player.chat_color) .. "]" .. name .. ":[/color] ", text}
-    for _, p in pairs(game.connected_players) do
-      if util.may_use(storage.engineers[id], p) then p.print(line) end
-    end
-  end
+  if not req.progress then util.say(storage.engineers[id], text, player.chat_color) end
   return {}
 end
 

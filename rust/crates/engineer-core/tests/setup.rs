@@ -463,3 +463,13 @@ fn a_config_ini_that_cannot_be_written_is_an_error_and_leaves_the_ini_and_no_bac
     );
     assert!(!folder.join("config.ini.ai-engineer-backup").exists());
 }
+
+#[test]
+fn a_context_below_the_minimum_is_refused_aloud_and_the_default_kept() {
+    let fx = Fx::new();
+    let (mut h, script) = host(&["2", "", "1", "", "4096", "", "", "", "", "", "pw-rcon"]);
+    let config = run_setup(&mut h, None, &save_options(&fx)).unwrap();
+    assert_eq!(config.local.unwrap().context, Some(LOCAL_CONTEXT));
+    let said = script.lock().unwrap().said.join("\n");
+    assert!(said.contains("at least 8192 tokens"), "{said}");
+}
