@@ -4,6 +4,7 @@ pub mod case;
 pub mod check;
 pub mod cleanup;
 pub mod commands;
+pub mod copies;
 pub mod diag;
 pub mod docs;
 pub mod eval;

@@ -237,8 +237,5 @@ impl Host {
 }
 
 pub(super) fn session_key(session: &str) -> String {
-    session
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-        .collect()
+    engineer_core::paths::file_safe(session)
 }
