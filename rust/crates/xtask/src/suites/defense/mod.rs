@@ -28,6 +28,7 @@ mod clear;
 mod combatfix;
 mod fights;
 mod fortify;
+mod ground;
 mod kit;
 mod kitchests;
 mod layout;
@@ -56,6 +57,7 @@ use clear::*;
 use combatfix::*;
 use fights::*;
 use fortify::*;
+use ground::*;
 use kit::*;
 use kitchests::*;
 use layout::*;
@@ -534,6 +536,9 @@ async fn body(server: &Server) -> R<()> {
     }
     if wanted("sallytime") {
         sally_time(server).await?;
+    }
+    if wanted("ground") {
+        ground(server, &mut feed).await?;
     }
     if wanted("reach") {
         reach(server, &mut feed).await?;

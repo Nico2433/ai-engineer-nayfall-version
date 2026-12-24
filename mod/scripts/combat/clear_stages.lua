@@ -115,7 +115,7 @@ function stages.guard(rec, job)
     if nd < 30 and not job.guard_turrets then
       local had = {}
       for unit in pairs(rec.built or {}) do had[unit] = true end
-      for _ = 1, 2 do H.drop_turrets(rec, nearest.position) end
+      for _ = 1, 2 do H.drop_turrets(rec, nearest.position, true) end
       job.guard_turrets = {}
       for unit, t in pairs(rec.built or {}) do if not had[unit] then job.guard_turrets[#job.guard_turrets + 1] = t end end
       table.sort(job.guard_turrets, function(a, b) return a.unit_number < b.unit_number end)

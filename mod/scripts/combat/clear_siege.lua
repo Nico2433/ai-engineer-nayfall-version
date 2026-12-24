@@ -1,6 +1,8 @@
 -- Clear job stages of the siege (support turrets, target filters) and the atomic plan.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
+local claims = require("scripts.production.claims")
+local geometry = require("scripts.core.geometry")
 local crafts = require("scripts.job.crafts")
 local build_site = require("scripts.job.build_site")
 local engineer = require("scripts.crew.engineer")
@@ -74,10 +76,12 @@ local function fortify_siege(rec, job)
   if made == 0 then return false end
   local walls = 0
   if prototypes.entity["stone-wall"] then
+    -- (The walls stay after the siege: not on claimed ground. Its turrets are picked up again and may stand there.)
+    local claimed = claims.claimed_in(rec, geometry.box_around(at, 12))
     for k = -4, 4 do
       if e.get_item_count("stone-wall") == 0 then break end
       local p = {x = at.x + ux * 4.5 - uy * k * 1.0, y = at.y + uy * 4.5 + ux * k * 1.0}
-      if util.can_build(e.surface, e.force, "stone-wall", p, 0) and util.distance(p, first) > util.distance(at, first) - 6 then
+      if not claimed(prototypes.entity["stone-wall"], p) and util.can_build(e.surface, e.force, "stone-wall", p, 0) and util.distance(p, first) > util.distance(at, first) - 6 then
         if build_site.place(rec, {name = "stone-wall", position = p, force = e.force}) then walls = walls + 1 end
       end
     end

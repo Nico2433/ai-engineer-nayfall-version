@@ -1,6 +1,8 @@
 -- Defense fortify: the turret and wall ring (spots, turret choice) and the result hooks of the tolerant jobs.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local claims = require("scripts.production.claims")
+local geometry = require("scripts.core.geometry")
 local handcraft = require("scripts.core.handcraft")
 local jobs = require("scripts.job.jobs")
 local jobs_chests = require("scripts.job.jobs_chests")
@@ -58,12 +60,12 @@ local function overlaps(p, proto, planned)
   return false
 end
 -- A spot for `name` near `ideal`, within `slack` of the shape's curve (`dev(p)`: how far a point is from it), clear of what is already
--- planned; nil when none.
-local function find_spot(e, name, ideal, dev, planned, slack)
+-- planned; nil when none. `claimed` (claims.claimed_in), optional: off claimed ground.
+local function find_spot(e, name, ideal, dev, planned, slack, claimed)
   local proto = prototypes.entity[name]
   for _, o in ipairs(OFFSETS) do
     local p = snap(proto, {x = ideal.x + o[1], y = ideal.y + o[2]})
-    if dev(p) <= slack and not overlaps(p, proto, planned)
+    if dev(p) <= slack and not overlaps(p, proto, planned) and not (claimed and claimed(proto, p))
       and util.can_build(e.surface, e.force, name, p, 0) and (not arms.needs_power(proto) or arms.powered(e, p, proto))
       and burning(hazards_at(e.surface, p, 6), p, 2) == 0 then
       return p
@@ -219,7 +221,8 @@ local function wall_steps(c, size)
     -- (A unit the enemy here really sends: the biggest of the wave, else what the nearest nest sends, else the first unit prototype by name.)
     local unit_name = expected.biggest and expected.biggest.name or expected.sends
     if not unit_name then unit_name = sorted.keys(prototypes.get_entity_filtered{{filter = "type", type = "unit"}})[1] end
-    local ctx = {surface = e.surface, force = e.force, wall = wall_entity, unit = prototypes.entity[unit_name]}
+    local ctx = {surface = e.surface, force = e.force, wall = wall_entity, unit = prototypes.entity[unit_name],
+      claimed = function(p) return c.claimed(wall_proto, p) end}
     local wp = walls.plan(ctx, shape, rw, layers, gate_tile)
     wall_needed = wp.need
     local n = math.min(afford, WALL_MAX)
@@ -239,7 +242,8 @@ local function wall_steps(c, size)
       end
       if gate_tile and gate_item then
         local gate_entity = prototypes.item[gate_item].place_result.name
-        if not overlaps(gate_tile, prototypes.entity[gate_entity], planned) and util.can_build(e.surface, e.force, gate_entity, gate_tile, 0) then
+        if not overlaps(gate_tile, prototypes.entity[gate_entity], planned) and not c.claimed(prototypes.entity[gate_entity], gate_tile)
+          and util.can_build(e.surface, e.force, gate_entity, gate_tile, 0) then
           local ang = math.atan2(gate_tile.y - center.y, gate_tile.x - center.x)
           local horizontal = math.abs(math.sin(ang)) > 0.7 or (shape_name == "square" and math.abs(gate_tile.y - center.y) > math.abs(gate_tile.x - center.x))
           steps[#steps + 1] = {action = "place", item = gate_item, x = gate_tile.x, y = gate_tile.y, direction = horizontal and "east" or "north", tag = "gate", bundle = #steps + 1}
@@ -523,16 +527,34 @@ function M.fortify(rec, args)
   end
 
   local spots, spot_kind, spot_band = {}, {}, {}
-  for _, sl in ipairs(slots) do
-    local p = find_spot(e, sl.kind.entity, sl.ideal, sl.dev, planned, RING_SLACK)
-    if p then
-      local box = prototypes.entity[sl.kind.entity]
-      planned[#planned + 1] = {x = p.x, y = p.y, w = box.tile_width, h = box.tile_height}
-      spots[#spots + 1] = p
-      spot_kind[#spots] = sl.kind
-      spot_band[#spots] = sl.band
-    else
-      skipped_plan[#skipped_plan + 1] = {tag = "turret", near = util.pos(sl.ideal), why = "no free spot within " .. RING_SLACK .. " tiles of the " .. shape_name}
+  -- (Whose ground: turrets and walls stay, so they keep off what is planned or reserved. With no spot outside it for any turret and
+  -- none standing, it defends all the same and says so.)
+  local claimed = claims.claimed_in(rec, geometry.box_around(center, RADIUS_MAX + 24))
+  local function place_slots(avoid)
+    for _, sl in ipairs(slots) do
+      local p = find_spot(e, sl.kind.entity, sl.ideal, sl.dev, planned, RING_SLACK, avoid)
+      if p then
+        local box = prototypes.entity[sl.kind.entity]
+        planned[#planned + 1] = {x = p.x, y = p.y, w = box.tile_width, h = box.tile_height}
+        spots[#spots + 1] = p
+        spot_kind[#spots] = sl.kind
+        spot_band[#spots] = sl.band
+      else
+        skipped_plan[#skipped_plan + 1] = {tag = "turret", near = util.pos(sl.ideal),
+          why = "no free spot within " .. RING_SLACK .. " tiles of the " .. shape_name .. (avoid and ", off planned ground" or "")}
+      end
+    end
+  end
+  place_slots(claimed)
+  if #spots == 0 and #existing == 0 then
+    skipped_plan = {}
+    place_slots(nil)
+    for si, p in ipairs(spots) do
+      if claimed(prototypes.entity[spot_kind[si].entity], p) then
+        notes[#notes + 1] = "there was no room outside planned ground: turrets stand on it"
+        claims.say_taken(rec, spot_kind[si].entity, p)
+        break
+      end
     end
   end
   local blocked_ammo = {}
@@ -583,7 +605,7 @@ function M.fortify(rec, args)
     end
   end
 
-  ctx.steps, ctx.planned = steps, planned
+  ctx.steps, ctx.planned, ctx.claimed = steps, planned, claimed
   local wall_item = size.wall_item
   local wall_count, gates, gate_item, wall_report = wall_steps(ctx, size)
   local thickness = wall_thickness(expected, size)

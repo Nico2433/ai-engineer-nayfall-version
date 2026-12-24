@@ -173,6 +173,33 @@ pub(super) async fn storm(server: &Server) -> R<()> {
         f[0] > 0.0 && f[1] == 0.0,
         "no strike reaches it beside the rod: {soak}"
     );
+    // (Open ground all round: the spot it was struck on is mostly ruins and oil.)
+    server
+        .mod_lua("local e=storage.engineers[0].entity local s=e.surface local p=e.position for _,x in pairs(s.find_entities_filtered{position=p,radius=16}) do if x~=e and x.type~='character' then x.destroy() end end local tiles={} for dx=-14,14 do for dy=-14,14 do tiles[#tiles+1]={name='fulgoran-rock',position={math.floor(p.x)+dx,math.floor(p.y)+dy}} end end s.set_tiles(tiles) rcon.print(1)")
+        .await?;
+    // The rod stays: with the very spot it would take planned for a goal, it goes up elsewhere; with everything round planned it
+    // still goes up, and says so.
+    for (half, want_on, said) in [(1, "0", "false"), (9, "1", "true")] {
+        let got = server
+            .mod_lua(&format!(
+                "local r=storage.engineers[0] local e=r.entity local s=e.surface mod('jobs').cancel(r) r.job=nil \
+                 local function rods() return s.find_entities_filtered{{position=e.position,radius=12,name='lightning-rod'}} end \
+                 local function put() for _,a in pairs(rods()) do a.destroy() end r.defense={{}} e.clear_items_inside() e.insert{{name='lightning-rod',count=1}} mod('storm').put_rod(r) return rods()[1] end \
+                 storage.goals={{}} local p=put().position local area={{left_top={{x=p.x-{half},y=p.y-{half}}},right_bottom={{x=p.x+{half},y=p.y+{half}}}}} \
+                 storage.goals={{[0]={{next=101,list={{{{id='g100',item='iron-gear-wheel',status='ACTIVE',surface=s.name,origin='PLAYER',trace={{}},tasks={{}},hung={{boxes={{area}}}}}}}}}}}} \
+                 mod('goals').touch(storage.goals[0].list[1],0) local rod=put() \
+                 local on=rod and math.abs(rod.position.x-p.x)<{half} and math.abs(rod.position.y-p.y)<{half} \
+                 rcon.print((on and 1 or 0)..' '..#rods()..' '..tostring(r.defense.on_planned~=nil)) storage.goals={{}}"
+            ))
+            .await?;
+        // (9 tiles each way takes in every spot it tries.)
+        check_eq!(
+            "defense/storm",
+            got.trim(),
+            format!("{want_on} 1 {said}"),
+            "a rod with its spot planned, {half} each way (on it, put up, said)"
+        );
+    }
     check!(
         "defense/storm",
         seen > 0.0,

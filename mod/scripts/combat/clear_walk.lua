@@ -258,6 +258,7 @@ function safe_spot(rec, job)
   local len = math.max(math.sqrt(ux * ux + uy * uy), 0.1)
   return ground(e, {x = e.position.x + ux / len * 40, y = e.position.y + uy / len * 40})
 end
+-- (Whose ground isn't asked: the clear picks these turrets up again, and seconds matter in a fight.)
 local function place(rec, job, plan)
   local e = rec.entity
   local at, toward = job.at, job.first
