@@ -69,6 +69,13 @@ Its rules were compared one by one with the general ones (planning report). With
 - How far a loaded weapon reaches: `arms.range_with`. Rounds to kill and their margin: `threat.rounds_to_kill`, `threat.KILL_MARGIN`. A turret's ammo context: `arms.turret_ctx`. A turret that can defend: `arms.can_fire`, `arms.defenders`. Which gun is better: `arms.gun_value`. An ammo's category and a turret's ammo slot: `threat.category`, `arms.ammo_inventory`. How far enemies are read: `threat.AT_VEHICLE`, `AT_TURRET`, `AROUND`, `ARMING`; `threat.MELEE_RANGE`.
 - Stay apart: an attack under way (10 s), fortify's memory of one (`defense_expect.RECALL_TICKS`) and keep-busy's turrets where it was attacked (an hour); attackers counted round a building (40 tiles) and whether enemies are still near it (60); whether any enemy is left near a vehicle of a group (30); a shell that reads no damage counted as 6 tiles for friendly fire, and 3 as the least for grouping targets; the margin round an atomic rocket (6) and round any blast (`arms.BLAST_MARGIN`).
 
+## Who may cut the job it is at (M7, done)
+
+- One place answers, `jobs.may_break` (`job/jobs_break.lua`), for a hit, lightning, a reload, a sally, a queued step and a block; the table is in [decisions](../decisions.md#combat). Eight places asked by themselves and gave twelve different answers; `test tasks` CASE=cuts tries every kind of job against each of them and holds the twelve.
+- Ending a job: `jobs.drop_where` finds it wherever it waits; `drop_task` and `drop_goal` are that. `goals_lifecycle` ends a stopped goal's step through it.
+- `check` (`check/breaks.rs`) refuses a job asked for its kind or tag by name anywhere else (what stood is in `breaks.txt`, which only shrinks) and a tick kept by a job that `jobs.resume` doesn't know.
+- Stay apart: whether an order is worth a refuelling trip (`autopilot_decide`: what it waits on, how much fuel is left), and `crafts.free_hands`, whether it is idle.
+
 ## B. Blocks on the bus, on `busn-ask`
 
 - The ground of a block: the claims' owner (`next-place`), not "anyone else's plans" (seen; a block could stand on the engineer's own planned ground).

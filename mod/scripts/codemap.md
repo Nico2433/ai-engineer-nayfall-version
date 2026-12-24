@@ -80,6 +80,8 @@ To add a job kind:
 3. Something set on the world (a filter, a schedule stop) goes back in `jobs.release`, or in the owner's own sweep.
 4. A queued task's id is on the order itself (`job.task`), never on the arming or the evade before it. `jobs.give_task` puts it there. Every end takes care of it: done or failed (`finish`), replaced, cancelled, stopped (`jobs.stop`), the task alone cancelled (`jobs.drop_task`), the body gone (`jobs.lost`). The `tasks` suite's `chain` case tries every end on every place; add yours there when it can wait in a new way.
 5. Names of items, entities or recipes it keeps go under the usual field names (`item`, `entity`, `recipe`: `core/gone.lua`), so that a job about something gone ends when its mod is removed.
+6. A kind that may not be cut like any order (a fight, a trip, something at a gun) has a place in `job/jobs_break.lua`, `KINDS` (or `TAGS`, by its `defense` tag), and a row in the `tasks` suite's `cuts` case. What wants the engineer asks `jobs.may_break(rec, why)`. (`check`, forgotten: "asks a job whether it is ...".)
+7. A field that holds a tick has a word in `jobs.lua`'s `CLOCKS`: what a cut does to it. (`check`, forgotten: "holds a tick and jobs.lua's CLOCKS doesn't say".) What the job took off a list in `rec.defense` when it began is in `job.owed`, so that a cut gives it back.
 
 | File | What it does |
 |---|---|

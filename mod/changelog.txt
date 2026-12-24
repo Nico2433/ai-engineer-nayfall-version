@@ -145,6 +145,17 @@ Version: 0.2.81
     - Fix: a goal whose last wild plants are cut adds the farm instead of blocking for the missing ingredient.
     - Fix: a refresh of the model list pressed while the app was still looking for models could show nothing new.
     - Fix: when a goal is cancelled, paused, blocked or taken over by a block on the bus, the engineer now also stops what it was doing for it.
+    - Fix: "stop following me", a cancelled goal and keep-busy switched off now also hold when the engineer is fighting or sheltering at that moment; it used to go back to the old job afterwards.
+    - Fix: struck by lightning in the middle of a fight, the engineer fights on instead of running for cover.
+    - Fix: it no longer leaves its lightning shelter hurt, or a vehicle it is driving, to reload a turret, nor the turrets it is putting up round an artillery gun to hunt biters.
+    - Biters at your buildings: it now also goes when your order is waiting for machines or fuel, and returns to the order.
+    - Fix: an attack in the middle of a job no longer counts against the job's time, so a chest, tree or ore isn't given up on because biters came by.
+    - Fix: when you interrupt it, it still fetches later what it had put into a chest for a fight, and still repairs what was damaged.
+    - Fix: asked to craft while it restocks its kit or builds a block, it told you to wait for something that never came.
+    - Fix: told to follow or come while it was arming and got attacked, it dropped the arming; asked again for the same mining, it started over.
+    - Fix: told to take everything from a chest while it is still arming, it asks first, as it does right after arming.
+    - A queued step now goes before the engineer's own work on a block at the bus.
+    - Sitting in a vehicle, it stays there when you told it to get in, while you ride along and while the vehicle moves. It loads the turrets it can reach from the seat.
     - The model list is there sooner, most of all on Windows: the servers are asked at the same time, not one after the other.
     - Fix: with big mod packs, asking for some items (rocket fuel, light or heavy oil, tungsten plates and others) failed with an error instead of a plan.
 ---------------------------------------------------------------------------------------------------

@@ -43,6 +43,21 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 - **`defense`, `fortify` and `drive` are separate tools** (2026-12-11). Status is immediate; fetching gear, firing a volley, fortifying and driving can start jobs. A fortification reports gaps rather than failing the whole job.
 - **Guard the gun before shelling a group** (owner, 2026-12-19). `defense` sizes the guard for the counterattack unless `hold` is false. `force` can override a refusal. `clear` shares the volley logic, not the guard setup. Volleys target standing nests and worms and account for shells in flight.
 - **A vehicle the owner named is never swapped for another unasked** (owner, 2026-12-19).
+- **Who may cut the job the engineer is at** (2026-12-24): `jobs.may_break` in `job/jobs_break.lua` answers, nobody else. "Kept" is set aside and goes on after; a player's own words always cut, and what they cut is dropped and named.
+
+| What wants the engineer | It leaves alone | The cut job |
+|---|---|---|
+| A hit on its body, an enemy in reach | a fight; it sits in a vehicle | kept |
+| A hit on the vehicle it sits in | a fight, a drive | kept |
+| Lightning, while hurt | a fight, the shelter, a vehicle's seat | kept |
+| A turret under attack nearly dry | a fight, the shelter, a seat, the arming, another reload | kept |
+| Something of ours bitten (a sally) | a fight, the shelter, a seat, a drive, a trip, the arming, a gun and the turrets round it | kept, also an order that is refuelled or waits for its drills |
+| A queued step | an order, what it does for itself, an order that waits | a goal's or a block's job, decided again |
+| A hung block's job | the same, another block's job, a queued step | a goal's job, decided again |
+| Keep-busy, the goals, upkeep, the kit | everything | nothing |
+
+- **A cut isn't a try** (2026-12-24): one rule, `jobs.resume`. A wait starts again, a limit doesn't count the time away, and what a job of its own had to do is still to be done, except after "stop".
+- **Its own work leaves it in a vehicle** (2026-12-24): only keep-busy's and the goals' jobs, or a turret with nothing left that the seat can't reach, take it out, and not while somebody rides with it, the vehicle moves or it was told to get in or stay. What a player asks for does.
 
 ## Memory and conversation
 

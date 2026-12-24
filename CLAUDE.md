@@ -44,7 +44,7 @@ Items, building and production
 
 Combat
 - Nothing is fired whose blast reaches the engineer, players or own buildings.
-- A job cut by an attack is set aside (`jobs.set_aside`) and resumed, not lost.
+- A job cut by an attack is set aside (`jobs.over`) and resumed, not lost. Who may cut it is asked of `jobs.may_break` only ([table](docs/decisions.md#combat)); whoever ends one looks for it wherever it waits (`jobs.drop_where`).
 - Results say what is hand-placed and hand-fed; never call it automated.
 
 ## App and models
