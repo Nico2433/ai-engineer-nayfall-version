@@ -15,7 +15,7 @@ const RING: &str = concat!(
 // (Four drills along a belt of thirty tiles; at its far end an inserter feeds a furnace. The least that ever lay there is kept.)
 const LINE: &str = concat!(
     "for x=18,32 do for y=18,24 do s.create_entity{name='coal',position={x+0.5,y+0.5},amount=5000} end end local D=defines.direction ",
-    "put('electric-energy-interface',14,14) put('medium-electric-pole',16.5,18.5) put('medium-electric-pole',22.5,18.5) put('medium-electric-pole',28.5,18.5) ",
+    "put('electric-energy-interface',14,18) put('medium-electric-pole',16.5,18.5) put('medium-electric-pole',22.5,18.5) put('medium-electric-pole',28.5,18.5) ",
     "for i=0,3 do put('electric-mining-drill',20.5+3*i,21.5,D.south) end for i=0,29 do put('transport-belt',18.5+i,23.5,D.east) end ",
     "put('burner-inserter',47.5,24.5,D.north).insert{name='coal',count=5} put('stone-furnace',47,26).insert{name='iron-ore',count=50} ",
     "LEAST=nil local jobs=mod('job/jobs') local tick=COAL_TICK or jobs.tick COAL_TICK=tick ",
@@ -91,7 +91,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         "backed up, it is one ({full})"
     );
     server
-        .lua("LEAST=1000 rcon.print(1)")
+        .lua("__ai-engineer-nayfall__ LEAST=1000 rcon.print(1)")
         .await?;
     let line = errand(server, 20).await?;
     println!("coal, taken off the belt: {line}");

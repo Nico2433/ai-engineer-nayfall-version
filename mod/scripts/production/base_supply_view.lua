@@ -4,6 +4,7 @@
 local util = require("scripts.core.util")
 local containers = require("scripts.core.containers")
 local geometry = require("scripts.core.geometry")
+local working_stock = require("scripts.job.working_stock")
 
 return function(M, H)
 local data, key_of, cell_key, item_key = H.data, H.key_of, H.cell_key, H.item_key
@@ -368,9 +369,19 @@ end
 
 M.FAR_TICKS = 600 -- an engineer looks for an item this often at most
 M.FAR_TRIES = 40 -- chests holding enough that are looked at, nearest first
--- A walk is worth it up to this many tiles for each item taken (twenty wood from trees is about a 100-tile walk's time).
+-- A walk is worth it up to this many tiles for each item brought back (twenty wood from trees is about a 100-tile walk's time).
 M.FAR_TILES = 5
 M.FAR_TOLD = 36000 -- a refused item is said again after this long (ten minutes)
+
+-- How many of `item` a walk of `d` tiles to a chest or drill with `have` to give brings, for something short of `need`: that or
+-- the working stock (`full`: working_stock.load with no end to what lies there), out of half; nil when it isn't worth the walk.
+-- What no hand digs or smelts counts as a stack: there is no other way to it.
+function M.worth(item, need, full, have, d)
+  if have < need then return nil end
+  local n = math.max(need, math.min(full, math.floor(have / 2)))
+  local counted = working_stock.raw(item) and n or math.max(n, prototypes.item[item].stack_size)
+  return d <= M.FAR_TILES * counted and n or nil
+end
 
 -- Why `chest` may not be taken from, or nil.
 local function refusal(rec, chest, res, theirs)
@@ -398,7 +409,7 @@ function M.far_several(rec, item, need, theirs, skip)
   if not M.on() then return nil end
   local e, floor_kept = rec.entity, M.FLOOR.chest
   local res, found = M.reservations(e.surface), {}
-  for _, chest in ipairs(e.surface.find_entities_filtered{type = "container", force = e.force}) do
+  for _, chest in ipairs(M.standing(e.surface, e.force, "container")) do
     local have = chest.get_item_count(item) - floor_kept
     if have > 0 and not (skip and skip[chest.unit_number]) then
       found[#found + 1] = {entity = chest, unit = chest.unit_number, have = have, d = util.distance(chest.position, e.position)}
@@ -423,9 +434,9 @@ function M.far_several(rec, item, need, theirs, skip)
   return left <= 0 and out or nil
 end
 
--- The nearest chest of the force on the surface that may be taken from and holds `need` of `item` past its floor, near enough
--- to be worth the walk: {entity, unit, kind, avail}, `avail` a stock of up to two stacks. Else nil and, when it looked afresh,
--- why the nearest one holding it was refused. `theirs(rec, chest)`: whether it is another engineer's; `skip`: unit numbers
+-- The nearest chest of the force on the surface (or burner drill in a ring) that may be taken from and holds `need` of `item`
+-- past its floor, near enough to be worth the walk: {entity, unit, kind, avail}, `avail` what it would bring (M.worth). Else nil
+-- and, when it looked afresh, why the nearest chest holding it was refused. `theirs(rec, chest)`: whether it is another engineer's; `skip`: unit numbers
 -- left out.
 function M.far(rec, item, need, theirs, skip)
   if not M.on() then return nil end
@@ -436,15 +447,13 @@ function M.far(rec, item, need, theirs, skip)
   d_.far_look[rec.id] = looks
   local key = e.surface.index .. "|" .. item
   local last = looks[key]
-  local stack = 2 * prototypes.item[item].stack_size
-  local here, floor_kept = e.position, M.FLOOR.chest
-  -- (The source and how far it is, for a chest with `count` of the item in it.)
+  local here, full = e.position, working_stock.load(rec, item, need, math.huge)
+  -- (The source and how far it is, for a chest or drill with `count` of the item in it.)
   local function source(chest, count)
-    local have = count - floor_kept
-    if have < need then return nil end
-    local n, d = math.min(have, math.max(need, stack)), util.distance(chest.position, here)
-    if d > M.FAR_TILES * n then return nil end
-    return {entity = chest, unit = chest.unit_number, kind = "chest", avail = n}, d
+    local kind = chest.type == "mining-drill" and "ring" or "chest"
+    local d = util.distance(chest.position, here)
+    local n = M.worth(item, need, full, count - M.FLOOR[kind], d)
+    return n and {entity = chest, unit = chest.unit_number, kind = kind, avail = n} or nil, d
   end
   local res = M.reservations(e.surface)
   if last and now - last.tick < M.FAR_TICKS then
@@ -459,13 +468,17 @@ function M.far(rec, item, need, theirs, skip)
   last = {tick = now, need = need}
   looks[key] = last
   local found = {}
-  for _, chest in ipairs(e.surface.find_entities_filtered{type = "container", force = e.force}) do
-    local count = chest.get_item_count(item)
-    if count > floor_kept and not (skip and skip[chest.unit_number]) then
-      local src, d = source(chest, count)
-      if src then found[#found + 1] = {src = src, d = d} end
+  local function consider(list)
+    for _, chest in ipairs(list) do
+      local count = chest.get_item_count(item)
+      if count > 0 and not (skip and skip[chest.unit_number]) then
+        local src, d = source(chest, count)
+        if src then found[#found + 1] = {src = src, d = d} end
+      end
     end
   end
+  consider(M.standing(e.surface, e.force, "container"))
+  if prototypes.item[item].fuel_value > 0 then consider(M.standing(e.surface, e.force, "mining-drill")) end
   table.sort(found, function(a, b)
     if a.d ~= b.d then return a.d < b.d end
     return a.src.unit < b.src.unit
@@ -478,7 +491,7 @@ function M.far(rec, item, need, theirs, skip)
       last.chest = src.entity
       return src
     end
-    if not refused then refused, why = src.entity, no end
+    if not refused and src.kind == "chest" then refused, why = src.entity, no end
   end
   if not refused then return nil end
   return nil, "The chest at " .. geometry.short_text(refused.position) .. " has " .. refused.get_item_count(item) .. " " .. item .. ": " .. why .. "."

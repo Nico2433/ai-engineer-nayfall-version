@@ -10,7 +10,7 @@ pub(super) const FIELD: &str = concat!(
     "local s=game.surfaces[1] local f=game.forces.player local rec=storage.engineers[0] local e=rec.entity ",
     "for _,g in ipairs(mod('goals').list(rec.id)) do g.status='CANCELLED' end ",
     "for _,x in pairs(s.find_entities_filtered{area={{-700,-100},{200,100}}}) do if x.type~='character' then x.destroy() end end ",
-    "rec.memory=nil rec.job=nil rec.crafts=nil rec.starter=nil rec.given_view=nil rec.own_view=nil rec.auto=nil storage.base_supply=nil storage.keep_busy={} ",
+    "rec.memory=nil rec.job=nil rec.crafts=nil rec.starter=nil rec.given_view=nil rec.own_view=nil rec.auto=nil storage.base_supply=nil storage.pads=nil storage.keep_busy={} ",
     "storage.sources_seen=nil storage.events={} e.clear_items_inside() e.teleport({0,0}) ",
     "local function put(name,x,y,dir) local b=s.create_entity{name=name,position={x,y},direction=dir,force=f} assert(b,name) return b end ",
     "local function fed(x,y,item,n) put('transport-belt',x-2,y) put('burner-inserter',x-1,y,defines.direction.west) ",
@@ -34,7 +34,7 @@ const VISITS: &str = concat!(
 
 // (A chest it was given to build from, `FEEDS` beside it an inserter into a machine that uses the plates.)
 const GIVEN: &str = concat!(
-    "local c=put('steel-chest',20.5,0.5) c.insert{name='iron-plate',count=1000} mod('memory').designate(rec,c,'build') ",
+    "local c=put('steel-chest',20.5,0.5) c.insert{name='iron-plate',count=2000} mod('memory').designate(rec,c,'build') ",
     "if FEEDS then put('burner-inserter',21.5,0.5,defines.direction.west) local m=put('assembling-machine-1',23.5,0.5) m.set_recipe('iron-gear-wheel') end rcon.print(1)",
 );
 
@@ -50,7 +50,7 @@ async fn craft_gears(server: &Server, setup: &str) -> R<(u64, u64)> {
             .await?;
         for _ in 0..20 {
             wait_ticks(server, 120).await?;
-            held = server.lua_json("__ai-engineer-nayfall__ local e=storage.engineers[0].entity rcon.print(helpers.table_to_json({gears=e.get_item_count('iron-gear-wheel'),plates=e.get_item_count('iron-plate')}))").await?;
+            held = server.lua_json("__ai-engineer-nayfall__ local e=storage.engineers[0].entity rcon.print(helpers.table_to_json({gears=e.get_item_count('iron-gear-wheel'),left=game.surfaces[1].find_entity('steel-chest',{20.5,0.5}).get_item_count('iron-plate')}))").await?;
             if held["gears"].as_u64() >= Some(2 * (turn + 1)) {
                 break;
             }
@@ -62,10 +62,10 @@ async fn craft_gears(server: &Server, setup: &str) -> R<(u64, u64)> {
             "the gears are made"
         );
         if turn == 0 {
-            first = held["plates"].as_u64().unwrap_or(0);
+            first = held["left"].as_u64().unwrap_or(0);
         }
     }
-    Ok((first, held["plates"].as_u64().unwrap_or(0)))
+    Ok((first, held["left"].as_u64().unwrap_or(0)))
 }
 
 pub(super) async fn cases(server: &Server) -> R<()> {
@@ -81,7 +81,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     }
     check!(
         "far-stock/working",
-        !raw.contains(&json!("electronic-circuit")) && raw.len() < 12,
+        !raw.contains(&json!("electronic-circuit")) && raw.len() < 10,
         "few are: {raw:?}"
     );
     for (what, want) in [
@@ -103,25 +103,25 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     }
     let fed = "fed(20.5,0.5,'iron-plate',2000) rcon.print(1)".to_string();
     for (label, setup, want) in [
-        ("the base's chest", fed, (96, 92)),
+        ("the base's chest", fed, (1900, 1900)),
         (
             "a given chest",
             GIVEN.replace("FEEDS", "false"),
-            (96, 92),
+            (1900, 1900),
         ),
         (
             "a given chest that feeds a machine",
             GIVEN.replace("FEEDS", "true"),
-            (0, 0),
+            (1980, 1980),
         ),
     ] {
         let seen = craft_gears(server, &setup).await?;
         println!("working stock, {label}: {seen:?}");
-        check_eq!(
+        // (The machine that is fed takes a few for itself.)
+        check!(
             "far-stock/working",
-            seen,
-            want,
-            "{label}: the plates left after the first two gears and after the next two"
+            seen == want || label.ends_with("machine") && seen.1 >= want.1,
+            "{label}: what lies there after the first two gears and after the next two: one trip, unless a machine lives on it ({seen:?})"
         );
     }
     Ok(())

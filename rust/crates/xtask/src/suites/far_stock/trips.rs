@@ -1,0 +1,87 @@
+//! A far chest against what lies nearer: with coal ore at its feet the engineer digs rather than cross 600 tiles, and goes 200 for a
+//! stack of it; trees beside it beat a chest of wood 400 tiles off. A chest of its own at an outpost counts by how far it is too, not only within the hundred tiles round the base.
+use super::super::util::wait_ticks;
+use super::working::FIELD;
+use crate::server::Server;
+use crate::{R, check, check_eq};
+use serde_json::json;
+
+// (What gathering 10 `ITEM` by hand comes to with a fed chest of a thousand `FAR` tiles off, and what a craft would find.)
+const FAR: &str = concat!(
+    "for x=2,6 do for y=2,6 do s.create_entity{name='coal',position={x+0.5,y+0.5},amount=5000} end end ",
+    "for i=0,5 do s.create_entity{name='tree-01',position={-2.5-2*(i%3),3+2*math.floor(i/3)}} end ",
+    "s.request_to_generate_chunks({-FAR,0},2) s.force_generate_chunk_requests() ",
+    "local t={} for x=-FAR-6,-FAR+6 do for y=-6,6 do t[#t+1]={name='grass-1',position={x,y}} end end s.set_tiles(t) ",
+    "for _,x in pairs(s.find_entities_filtered{area={{-FAR-6,-6},{-FAR+6,6}}}) do if x.type~='character' then x.destroy() end end CHEST ",
+    "local ap=mod('autopilot') rec.auto=nil local A=mod('auto/autopilot_actions') ap.deciding=rec local a ",
+    // (The look at the base round it ends first: nothing there has any.)
+    "local src=mod('production/supply').find(rec,'ITEM','normal',10) a=A.mine('ITEM',10,'mining') ap.deciding=nil ",
+    "local o={found=type(src)=='table' and {tier=src.tier,avail=src.avail,own=src.own} or src or 'nothing',kind=a and a.kind,count=a and a.args.count,first=a and a.args.steps and a.args.steps[1].action} rcon.print(helpers.table_to_json(o))",
+);
+
+async fn ask(server: &Server, item: &str, far: u32, chest: &str, on: bool) -> R<serde_json::Value> {
+    let field = FIELD.replace(
+        "force-production']={value=true}",
+        &format!("force-production']={{value={on}}}"),
+    );
+    let act = FAR
+        .replace("CHEST", chest)
+        .replace("ITEM", item)
+        .replace("FAR", &far.to_string());
+    server.lua(&format!("{field}rcon.print(1)")).await?;
+    if on {
+        // (Its view of the empty base is made, so that no answer is "scanning".)
+        server.lua("__ai-engineer-nayfall__ mod('base_supply').ready(storage.engineers[0]) rcon.print(1)").await?;
+        wait_ticks(server, 300).await?;
+    }
+    let field = field.replace("storage.base_supply=nil ", "");
+    server.lua_json(&format!("{field}{act}")).await
+}
+
+pub(super) async fn cases(server: &Server) -> R<()> {
+    let base = "fed(-FAR+0.5,0.5,'ITEM',1000)";
+    let near = ask(server, "coal", 200, base, true).await?;
+    println!("trips, 200 tiles: {near}");
+    // (A digger needs two seconds a coal, a walk of 400 there and back 45 seconds for the stack of fifty.)
+    check!(
+        "far-stock/trips",
+        near["kind"] == "supply" && near["found"]["avail"] == json!(50),
+        "200 tiles for a stack of coal beat digging it, and a stack is what it brings ({near})"
+    );
+    let far = ask(server, "coal", 600, base, true).await?;
+    println!("trips, 600 tiles: {far}");
+    check_eq!(
+        "far-stock/trips",
+        far["kind"],
+        json!("mine"),
+        "600 tiles for ten coal with the ore at its feet: it digs ({far})"
+    );
+    let wood = ask(server, "wood", 400, base, true).await?;
+    println!("trips, wood 400 tiles off: {wood}");
+    check!(
+        "far-stock/trips",
+        wood["kind"] == "mine" && wood["found"]["tier"] == json!(4),
+        "a stack of wood would be worth the walk, but the trees beside it are less effort ({wood})"
+    );
+    let own = "local c=put('steel-chest',-FAR+0.5,0.5) c.insert{name='coal',count=1000} rec.built={[c.unit_number]=c} rec.built_index=nil";
+    for on in [true, false] {
+        let seen = ask(server, "coal", 150, own, on).await?;
+        println!("trips, its own outpost, production {on}: {seen}");
+        check!(
+            "far-stock/trips",
+            seen["found"]["own"] == json!(true) && seen["first"] == "take",
+            "production {on}: its own chest 150 tiles off is a source ({seen})"
+        );
+    }
+    let off = ask(server, "coal", 600, own, false).await?;
+    check_eq!(
+        "far-stock/trips",
+        off["kind"],
+        json!("mine"),
+        "its own is left as well when digging is less ({off})"
+    );
+    server
+        .lua("__ai-engineer-nayfall__ storage.engineers[0].built={} settings.global['ai-engineer-use-force-production']={value=true} rcon.print(1)")
+        .await?;
+    Ok(())
+}

@@ -273,8 +273,10 @@ local function drill_source(drill)
   if to.type == "mining-drill" then
     if not drill.burner then return nil, 1 end
     local ring, cost = in_ring(drill)
-    if not ring or engineers(drill) then return nil, cost + 1 end
-    return entry_of("ring", drill, drill.get_fuel_inventory()), cost + 1
+    local fuel = ring and not engineers(drill) and drill.get_fuel_inventory()
+    -- (Not for one or two coal: as many to give as it keeps, like the engineer's own loops.)
+    if not fuel or fuel.get_item_count() < 2 * M.FLOOR.ring then return nil, cost + 1 end
+    return entry_of("ring", drill, fuel), cost + 1
   end
   if to.type ~= "transport-belt" or drill.status ~= defines.entity_status.waiting_for_space_in_destination then return nil, 1 end
   if engineers(to) then return nil, 2 end

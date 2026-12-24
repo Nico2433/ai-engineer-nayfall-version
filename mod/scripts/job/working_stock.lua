@@ -2,6 +2,7 @@
 -- (`load`), and storage (auto/stash.lua) puts away only what is past the same number (`keep`). It never goes anywhere for this.
 local proto = require("scripts.core.proto")
 local enemies = require("scripts.core.enemies")
+local jobs = require("scripts.job.jobs_shared").facade
 local sources = require("scripts.knowledge.sources")
 
 local M = {}
@@ -11,7 +12,7 @@ M.KEEP = {["iron-ore"] = 0, ["copper-ore"] = 0, ["stone"] = 100, ["wood"] = 100,
 -- Below this many empty slots storage puts things away: filling up leaves them free.
 M.MIN_FREE = 6
 
-local RECIPES = 6 -- going into this many recipes, a material is one a base always needs
+local RECIPES = 4 -- going into this many recipes, a material is one a base always needs
 local DANGER = 48 -- an enemy, a nest or a worm this near: it takes what it came for and goes on (tiles)
 local ALARM = 1800 -- so it does this long after it was last hit (ticks)
 local SMELTING = {smelting = true}
@@ -37,8 +38,8 @@ function M.keep(item) return M.KEEP[item] or 2 * prototypes.item[item].stack_siz
 
 local function alarmed(rec)
   local hit = (rec.defense or {}).hit
-  local e, job = rec.entity, rec.job
-  return rec.fall_back ~= nil or (hit and game.tick - hit.tick < ALARM) or (job and job.kind == "clear")
+  local e = rec.entity
+  return rec.fall_back ~= nil or (hit and game.tick - hit.tick < ALARM) or jobs.at_fight(rec)
     or enemies.any_near(e.surface, e.force, e.position, DANGER)
 end
 
