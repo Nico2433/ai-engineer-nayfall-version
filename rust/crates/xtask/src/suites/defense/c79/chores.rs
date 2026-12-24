@@ -234,7 +234,12 @@ pub(super) async fn c79_audit(server: &Server, _feed: &mut Feed) -> R<()> {
         "local j=storage.engineers[0].job if j and j.current and j.index==1 then j.watched_since=game.tick-20000 rcon.print('aged') else rcon.print(serpent.line(j)) end",
     )
     .await?;
-    check_eq!("defense/c79-audit", aged.trim(), "aged", "the first walk is under way");
+    check_eq!(
+        "defense/c79-audit",
+        aged.trim(),
+        "aged",
+        "the first walk is under way"
+    );
     wait_ticks(server, 30).await?;
     let skipped = modj(
         server,
