@@ -97,7 +97,8 @@ function P.init(M, shared)
   -- for it but not from what is here, 1 or 2 once researched, 3 never. `tiers`: a table the caller may keep.
   function M.part_tier(force, rctx, has, by_hand, tiers)
     tiers = tiers or {}
-    local here = rctx and (by_hand and function(item) return reach.makeable(rctx, item) end or M.had_here(force, rctx))
+    -- (`by_hand`: true, what can be made from what is here; or the caller's own test of it.)
+    local here = type(by_hand) == "function" and by_hand or rctx and (by_hand and function(item) return reach.makeable(rctx, item) end or M.had_here(force, rctx))
     -- (A recipe the force has and may use: goals plan with no hidden one.)
     local function open(item)
       local r = handcraft.enabled_for(force, item)

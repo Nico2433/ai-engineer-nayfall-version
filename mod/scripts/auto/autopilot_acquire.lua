@@ -203,6 +203,30 @@ function P.supplied(rec, plate, wanted)
   if coming and goal and goals.takes_supply(goal) then return nil, "waiting for " .. plate .. " from its supply goal" end
 end
 
+-- THE answer to whether `rec`'s getting has a way to the raw thing `item` besides what its chests and the base hold
+-- (jobs.to_hand): the ways `acquire` below goes. Asked while planning (jobs.bill_lacks, the ghosts job) and where
+-- `acquire` gives up, so the two can't differ. (Not reach.makeable, which asks what a factory could make: a furnace line
+-- takes a smelt of two things, the engineer by hand one.)
+-- `left(name)`: how many of `name` are still free for a smelt, in the pack and the chests (a bill's other parts take
+-- theirs first); nil: all of them.
+function P.can_gather(rec, item, n, left, depth)
+  depth = depth or 0
+  if M.minable_near(rec, item) or goals.farms_of(rec, item)[1] then return true end
+  if ORE_OF[item] and M.ore_patch_near(rec, ORE_OF[item]) then return true end -- (drill and furnace pairs)
+  if M.outlets(rec, item)[1] then return true end
+  local chests, coming = goals.supply_chests(rec, item)
+  if chests[1] or coming then return true end
+  for _, from in ipairs(M.reach.spoils_into(item)) do
+    if M.obtainable(rec, from, depth + 1) then return true end
+  end
+  -- (Smelted by hand: enough of what it's smelted from, held or in the chests, or a way to that. One plate held isn't forty.)
+  local recipe = depth < 4 and M.smelt_recipe(rec, item, 0, true)
+  if not recipe then return false end
+  local ingredient, count = handcraft.ore_for(recipe, item, n)
+  count = count - (left and left(ingredient) or rec.entity.get_item_count(ingredient) + M.to_hand(rec)(ingredient))
+  return count <= 0 or M.can_gather(rec, ingredient, count, left, depth + 1)
+end
+
 -- One job toward the missing raw materials, or nil and what it's waiting for.
 local function acquire(rec, w, raw)
   local s, e = state(rec), rec.entity
@@ -301,6 +325,9 @@ local function acquire(rec, w, raw)
     end
   end
   local other = rest[1] or next(raw)
+  for _, name in ipairs(rest) do
+    if not M.can_gather(rec, name, raw[name]) then other = name break end
+  end
   -- (A fuel that only a machine burning it makes: that cycle, with the one thing that starts it.)
   local c = rec.fuel_cycle
   if c and game.tick - c.tick < 600 and raw[c.item] then return nil, c.text end

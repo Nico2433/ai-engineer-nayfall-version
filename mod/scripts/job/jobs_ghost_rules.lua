@@ -1,11 +1,11 @@
 -- Job part, ghost rules: which ghosts the build job may take, their items, footprint, refusals.
+local base_ready = require("scripts.job.jobs_own_stock").base_ready
 local handcraft = require("scripts.core.handcraft")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local goals = require("scripts.production.goals")
-local reach = require("scripts.knowledge.reach")
 local site = require("scripts.production.site")
 local jobs_walking = require("scripts.job.jobs_walking")
 local check_safe = jobs_walking.check_safe
@@ -95,17 +95,26 @@ local function ghost_refusal(rec, job, ghost)
   if job.safe[chunk] ~= true then return job.safe[chunk] or "too dangerous there (enemies)" end
 end
 
+-- How many of each item an expansion left free for a smelt (jobs.can_gather): the pack's rest (`avail`), and the chests'
+-- less what it took of them (`used`).
+local function free(rec, to_hand, avail, used)
+  return function(name)
+    return (avail[name] or rec.entity.get_item_count(name)) + to_hand(name) - (used[name] or 0)
+  end
+end
+
 -- What making `n` more of `item` lacks that neither the pack, the chests it takes from (jobs.to_hand) nor this surface has,
 -- in words. `ctx.counted`: `n` is already past what those chests hold of the item itself. Nil when nothing.
 local function lacking(rec, item, n, ctx)
-  local to_hand = M.to_hand(rec)
-  local x = handcraft.expand(rec.entity, {{item, n}}, {depth = 9, avail = {[item] = 0}, stock = function(name, used)
+  local to_hand, avail = M.to_hand(rec), {[item] = 0}
+  local x = handcraft.expand(rec.entity, {{item, n}}, {depth = 9, avail = avail, stock = function(name, used)
     if used then return end
     return (ctx.counted and name == item) and 0 or to_hand(name)
   end})
+  local left = free(rec, to_hand, avail, x.used)
   local short = {}
   for _, name in ipairs(sorted.keys(x.raw)) do
-    if not reach.makeable(ctx.reach, name) then short[#short + 1] = name == item and "" or (math.ceil(x.raw[name]) .. " more " .. name) end
+    if not M.can_gather(rec, name, math.ceil(x.raw[name]), left) then short[#short + 1] = name == item and "" or (math.ceil(x.raw[name]) .. " more " .. name) end
   end
   if #short > 0 then return table.concat(short, ", ") end
 end
@@ -116,14 +125,15 @@ function M.bill_lacks(rec, bill)
   local e, to_hand = rec.entity, M.to_hand(rec)
   local want = {}
   for _, name in ipairs(sorted.keys(bill)) do want[#want + 1] = {name, bill[name]} end
-  local x = handcraft.expand(e, want, {depth = 9, stock = function(name, used)
+  local avail = {}
+  local x = handcraft.expand(e, want, {depth = 9, avail = avail, stock = function(name, used)
     if used then return end
     return to_hand(name)
   end})
-  local ctx = reach.context(e.force, e.surface, home_of(rec))
+  local left = free(rec, to_hand, avail, x.used)
   local short = {}
   for _, name in ipairs(sorted.keys(x.raw)) do
-    if not reach.makeable(ctx, name) then short[#short + 1] = math.ceil(x.raw[name]) .. " " .. name end
+    if not M.can_gather(rec, name, math.ceil(x.raw[name]), left) then short[#short + 1] = math.ceil(x.raw[name]) .. " " .. name end
   end
   if #short > 0 then return table.concat(short, ", ") end
 end
@@ -132,9 +142,9 @@ end
 local function ghost_unobtainable(rec, item, n, ctx)
   local note = M.import_note and M.import_note(rec, item, n)
   if note then return note end
-  local e = rec.entity
-  ctx.reach = ctx.reach or reach.context(e.force, e.surface, home_of(rec))
-  if reach.makeable(ctx.reach, item) then return nil end
+  -- (Nothing is judged before the force's production has been looked at: it reads as empty until then.)
+  ctx.since = ctx.since or game.tick
+  if not base_ready(rec, ctx.since) then return nil end
   local short = lacking(rec, item, n, ctx)
   if not short then return nil end
   return "no " .. item .. " to be had here (not makeable or found near home" .. (short ~= "" and ("; " .. short .. " needed") or "") .. ")"
