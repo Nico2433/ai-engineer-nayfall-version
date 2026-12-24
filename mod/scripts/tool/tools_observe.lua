@@ -507,7 +507,7 @@ tools.memory = function(rec, args)
     if args.name == nil and args.id == nil then util.fail("get needs name (or role, or id)") end
     return memory.get(rec, args.name or args.role, args.id)
   end
-  local sets = action == "chest" or action == "vehicle" or action == "place" or action == "order" or action == "forget"
+  local sets = action == "chest" or action == "vehicle" or action == "place" or action == "order" or action == "note" or action == "forget"
     or (action == "ship" and type(args.name) == "string")
   local by, state = util.asker_name(rec)
   if sets and state == "lapsed" then
@@ -561,7 +561,7 @@ tools.memory = function(rec, args)
     return {remembered = p.name, id = p.id, position = util.pos(p), surface = p.surface}
   end
   if action == "order" or action == "note" then
-    -- (An order keeps who gave it; a note is the engineer's own.)
+    -- (An order and a note keep who asked: a guest's words stay theirs in later turns.)
     -- (`keep`: a standing order to keep the labs and/or burners round x, y (home by default) fed: auto/autopilot_keep.lua.)
     local keep, text = nil, args.text
     if action == "order" and args.keep then
@@ -569,7 +569,7 @@ tools.memory = function(rec, args)
       keep = {what = args.keep, x = at.x, y = at.y, r = math.max(args.radius or 60, 5)}
       text = text or ("keep the " .. (args.keep == "both" and "labs and burners" or args.keep) .. " fed within " .. keep.r .. " tiles of " .. geometry.short_text(at))
     end
-    local e = memory.add(rec, action, text, args.name, args.replace, action == "order" and by or nil, keep)
+    local e = memory.add(rec, action, text, args.name, args.replace, by, keep)
     if action == "order" then memory.told(rec, by, "gave me a standing order: " .. e.text) end
     return {remembered = e.text, id = e.id}
   end
