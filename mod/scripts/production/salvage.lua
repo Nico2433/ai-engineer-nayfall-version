@@ -7,6 +7,7 @@
 -- The site is rec.auto.salvage[surface] (the pole's tile); it's found again from the engineer's own recycler.
 --
 -- Module state: `SCRAP`, built once per load from prototypes only, in name order (as reach's tables).
+local research_own = require("scripts.production.research_own")
 local labs = require("scripts.core.labs")
 local techs = require("scripts.knowledge.tech")
 local util = require("scripts.core.util")
@@ -480,7 +481,7 @@ function M.advance(rec, w, intent, h, unlock)
   end
   local lab = e.surface.find_entities_filtered{type = "lab", position = at(tile, "lab"), radius = 0.3}[1]
   if not lab or (rec.built or {})[lab.unit_number] ~= lab then return nil end
-  if not e.force.current_research then e.force.add_research(tech.name) end
+  research_own.queue(rec, e.force.technologies[tech.name])
   if e.force.current_research and e.force.current_research.name ~= tech.name then return nil, "waiting: " .. e.force.current_research.name .. " is being researched" end
   local left = math.ceil(tech.research_unit_count * (1 - (e.force.current_research and e.force.research_progress or 0)))
   local steps, list = {}, {}

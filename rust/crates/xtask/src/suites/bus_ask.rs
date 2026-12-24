@@ -54,7 +54,7 @@ async fn ask(server: &Server) -> R<()> {
     if keep {
         println!("{}", modl(server, &format!("local rec = storage.engineers[storage.who] \
             for _, g in ipairs(mod('goals').list(storage.who)) do if g.item == '{item}' and g.status ~= 'CANCELLED' then g.status = 'CANCELLED' rcon.print('cancelled in the copy: ' .. g.id .. ' of ' .. g.origin) end end \
-            local g = mod('goals').add_custom(rec, {{kind = 'automate', item = '{item}', rate = 60, origin = 'AUTONOMOUS', surface = 'nauvis', force = rec.entity.force.name, key = 'test:{item}', status = 'ACTIVE', trace = {{}}, created = game.tick, samples = {{}}, units = {{}}, made = 0, block = {{placed = true}}, tasks = {{{{kind = 'VERIFY', target = '{item}', rate = 60}}}}}}) \
+            local g = mod('goals').add(rec, '{item}', 60, 'AUTONOMOUS') \
             mod('bridge_chat').set_busy(storage.who, true) rcon.print('keep-busy on, hand-fed goal ' .. g.id)")).await?.trim());
     } else if std::env::var_os("ASK_NOASK").is_none() {
         let said = modj(server, &format!("rcon.print(helpers.table_to_json(mod('tools').run(storage.who, 'goal', {{action = 'add', item = '{item}'}})))")).await?;

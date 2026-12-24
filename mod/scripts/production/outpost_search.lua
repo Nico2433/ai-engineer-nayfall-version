@@ -13,7 +13,6 @@ local layout = require("scripts.core.layout")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
 local lines = require("scripts.production.lines")
-local sources = require("scripts.knowledge.sources")
 local block_facts = require("scripts.production.block_facts")
 local plan = require("scripts.knowledge.plan")
 local fluid_line = require("scripts.production.fluid_line")
@@ -293,7 +292,7 @@ function P.init(M, shared)
   end
 
   -- Second half: the kit, the belt, the sizes (from what the first half picked).
-  local function kit_stage(rec, goal, C)
+  local function kit_stage(rec, goal)
     local O, e = goal.outpost, rec.entity
     local surface, force = e.surface, e.force
     local res = prototypes.entity[O.resource]

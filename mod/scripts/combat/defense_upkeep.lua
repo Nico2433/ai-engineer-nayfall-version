@@ -6,10 +6,8 @@ local ammo_upgrade = require("scripts.combat.ammo_upgrade")
 local sorted = require("scripts.core.sorted")
 local locate = require("scripts.core.where")
 local ship = require("scripts.crew.ship")
-local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local autopilot = require("scripts.auto.autopilot")
-local threat = require("scripts.combat.threat")
 local M = require("scripts.combat.defense_shared")
 local arms = require("scripts.combat.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
@@ -128,7 +126,7 @@ local function upkeep(rec, e)
   if rec.job or rec.starter or rec.held_order then return end -- (crafting goes on while it walks: ammo goes first in the queue)
   if game.tick < (d.next_upkeep or 0) then return end
   -- Held ammo, then ammo in the engineer's own chests, then crafting.
-  local steps, loaded_by, need_craft = {}, {}, {}
+  local steps, need_craft = {}, {}
   local chests = {}
   for _, c in ipairs(owned(rec, {container = true})) do chests[#chests + 1] = c end
   -- (The kit chest too: ammo for the turrets is kept there.)
@@ -228,7 +226,7 @@ function M.tick()
     -- (No ground to work aboard, and a trip empties the pack and the ammo slots on purpose: nothing is placed, loaded, restocked or crafted until it lands.)
     if e and (locate.aboard(rec) or ship.traveling(rec)) then e = nil end
     if e and e.valid then upkeep(rec, e) end
-    if e and e.valid then repairs(rec, e) end
+    if e and e.valid then repairs(rec) end
     -- (Its own guns are topped up from the pack between shots while enemies are near, whatever it is doing: nothing is crafted or swapped.)
     -- (Also a gun with nothing loaded while the pack holds ammo for it - area ammo kept out beside the base is loaded once it is clear of it.)
     -- (Not while a job holds the gun in hand with its rocket loaded - clear's atomic fire: unloading it would read as "fired".)

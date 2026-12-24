@@ -5,7 +5,6 @@
 -- request (job/crafts.lua), so the automatic crafts can't spend it before the craft runs. What none of them has but can be
 -- smelted from ore they do have is smelted first, as `give` does (jobs_making); `craft` doesn't mine.
 local sorted = require("scripts.core.sorted")
-local handcraft = require("scripts.core.handcraft")
 local crafts = require("scripts.job.crafts")
 local supply = require("scripts.production.supply")
 local acquire = require("scripts.auto.autopilot_acquire")

@@ -163,7 +163,7 @@ local function detour_via(rec, job, to, dashing)
       if util.distance(from, c) > c.r then circles[#circles + 1] = c end
     end
   end
-  local function clear_of(a, b, margin)
+  local function clear_of(a, b)
     for _, c in ipairs(circles) do if seg_dist(c, a, b) < c.r + DETOUR_PAD * 0.5 then return false end end
     return true
   end
@@ -179,7 +179,7 @@ local function detour_via(rec, job, to, dashing)
           local v = {x = c.x + px * side * off, y = c.y + py * side * off}
           local inside = false
           for _, o in ipairs(circles) do if util.distance(v, o) < o.r then inside = true end end
-          if not inside and clear_of(from, v, margin) and clear_of(v, to, margin) then
+          if not inside and clear_of(from, v) and clear_of(v, to) then
             local total = util.distance(from, v) + util.distance(v, to)
             if not best_len or total < best_len then best, best_len = v, total end
           end
@@ -197,7 +197,7 @@ local walk_raw, safe_spot
 -- when there is no way round.
 local function walk(rec, job, to, check, dashing, radius, loose)
   -- (A walk to a spot the job never set - the safe one of a hunt - goes to one found now, kept for the job.)
-  if not to then to = safe_spot(rec, job); job.safe = job.safe or to end
+  if not to then to = safe_spot(rec); job.safe = job.safe or to end
   local d = job.detour
   if d and util.distance(d.to, to) > 2 then d, job.detour = nil, nil end
   if d then
@@ -248,7 +248,7 @@ local away = geometry.toward
 -- A spot to fall back to when the job has none (a hunt of loose units has no nest group to take a side of): 40 tiles from the middle of the
 -- hostiles near, away from them; bent toward home when the way home also leads away from them (never toward them: they would follow it
 -- to the chests). Where `ground` finds room to stand.
-function safe_spot(rec, job)
+function safe_spot(rec)
   local e = rec.entity
   local cx, cy, n = 0, 0, 0
   for _, u in ipairs(defense.hostile_near(e, 60)) do

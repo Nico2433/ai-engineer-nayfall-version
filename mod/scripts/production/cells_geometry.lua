@@ -2,7 +2,6 @@
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local handcraft = require("scripts.core.handcraft")
-local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
 local geometry = require("scripts.core.geometry")
 local poles = require("scripts.knowledge.poles")
