@@ -191,6 +191,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/bus_budget.lua` | What a bus's lines have left: made less taken, stepped |
 | `production/block_site.lua` | Where a block stands beside its bus, stepped |
 | `production/block_build.lua` | The request to the last tap: a phase a tick, in the save; taps all in one tick |
+| `production/block_parts.lua` | What a block's build gets and places: its ghosts' retries and its taps' parts |
 | `production/block_goal.lua` | `goal add` hung from a bus: whether it is, its goal record, falling back to the column |
 | `production/block_plan.lua` | What the shape is given: the planner's recipes with the bus's lines supplied |
 | `production/bus_find.lua` | The main buses near home, for a request that names no place, stepped |
