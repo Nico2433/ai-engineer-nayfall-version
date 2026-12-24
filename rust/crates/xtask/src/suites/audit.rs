@@ -22,19 +22,19 @@ pub async fn run() -> R<()> {
         space_age: std::env::var("TEST_SPACE_AGE").is_ok_and(|v| v == "1"),
         ..StartOptions::port(ports::AUDIT)
     };
-    let _ = ONLY.set(select("ONLY", &CASES)?);
+    let _ = ONLY.set(select("ONLY", CASES)?);
     with_server("audit", options, body).await
 }
 
 /// Every case's name: what `ONLY` takes.
 #[rustfmt::skip]
-const CASES: [&str; 64] = [
+const CASES: &[&str] = &[
     "raises", "during", "pruned", "names", "logged", "kept", "why_no_farm",
     "args", "goals", "sources", "pollution", "prune", "idle", "column", "edge", "moved", "fed", "half", "part", "replan",
     "turns", "farm", "cancel", "stale", "emptied", "built_farm", "refuel", "drill_supply", "boiler_supply", "solar_load",
     "claimed_drill", "hung_ground", "claimed_shore", "poles", "powered", "pair-line", "way", "build_list", "given_up", "fails_apart", "feed_eaten", "not_here", "held_plate", "long_wait", "not_yet", "part_taken", "part_died", "part_vital",
     "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "had_here", "shut_cost",
-    "lab_spot_cost", "gun_slot", "kit_look", "goals_cost", "spare_power", "kinds", "kinds_ground", "kinds_view", "plan_walks",
+    "lab_spot_cost", "gun_slot", "kit_look", "hand_once", "goals_cost", "spare_power", "kinds", "kinds_ground", "kinds_view", "plan_walks",
 ];
 
 static ONLY: OnceLock<Selection> = OnceLock::new();
