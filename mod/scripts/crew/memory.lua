@@ -26,7 +26,6 @@ M.NOTE_TTL = 3 * 60 * 60 * 60 -- (three game hours)
 -- A place links to a goal whose site is this near, else to ore this near it.
 local LINK_GOAL, LINK_ORE, MOVED = 32, 8, 8
 local CHECKS = 4 -- places checked a turn
-local VEHICLE_TYPES = {"car", "spider-vehicle"}
 
 local function peek(rec) return rec.memory end
 local function store(rec)
@@ -217,8 +216,19 @@ end
 -- One goal's site, or nil while it has none.
 local function site_of(goal) return goal and goal.status ~= "CANCELLED" and ledger.site(goal) or nil end
 
--- A place against what it stands for: it follows its goal (or a newer goal for the same item), and is flagged
--- when the goal or the ore is gone. True when something changed.
+-- Whether a building of the engineer's force stands at a place. (Without a body there is no telling: as it was.)
+local function built_up(rec, p)
+  local e, surface = rec.entity, game.surfaces[p.surface]
+  if not (e and e.valid) then return not p.gone end
+  if not surface then return false end
+  for _, x in ipairs(surface.find_entities_filtered{position = {p.x, p.y}, radius = p.radius or marks.CHEST_RADIUS, force = e.force}) do
+    if x.prototype.is_building then return true end
+  end
+  return false
+end
+
+-- A place against what it stands for: it follows its goal (or a newer goal for the same item), and is flagged when the goal is gone and
+-- nothing of ours stands there (the goal was the one nearest: it may be another thing its owner named), or the ore is. True when something changed.
 local function check_place(rec, p)
   local link = p.link
   if not link then return false end
@@ -230,7 +240,7 @@ local function check_place(rec, p)
       for _, other in ipairs(ledger.list(rec.id)) do
         if other.item == link.item and other.surface == p.surface and other.status ~= "CANCELLED" and ledger.site(other) then goal = other end
       end
-      if goal then link.goal = goal.id else why = "the " .. link.item .. " production there was cancelled" end
+      if goal then link.goal = goal.id elseif not built_up(rec, p) then why = "the " .. link.item .. " production there was cancelled" end
     end
     local site = site_of(goal)
     if site and util.distance(site, link.site) > MOVED then
@@ -656,7 +666,7 @@ end
 
 require("scripts.crew.memory_chests").init(M, {peek = peek, changed = changed})
 require("scripts.crew.memory_vehicles").init(M, {peek = peek, store = store, changed = changed, new_id = new_id, clip = clip, key_of = key_of, at = at,
-  max = MAX.vehicles, max_name = MAX_NAME, types = VEHICLE_TYPES})
+  max = MAX.vehicles, max_name = MAX_NAME, types = containers.VEHICLE_TYPES})
 require("scripts.crew.memory_stores").init(M)
 
 return M

@@ -18,6 +18,17 @@ local function cut(text, max)
   return #text > max and text:sub(1, max - 3) .. "..." or text
 end
 
+-- A drop-down's rows and the one selected: the one in use, else a first row asking to choose, standing for `false`. A row already
+-- selected raises no event when picked, so a row stands selected only when it is what's in use; the list is never empty.
+-- `items` are the captions, `values` what the rows stand for.
+local function choose_rows(items, values, in_use, prompt)
+  if #values == 0 then return items, values, 0 end
+  for i, v in ipairs(values) do if v == in_use then return items, values, i end end
+  table.insert(items, 1, prompt)
+  table.insert(values, 1, false)
+  return items, values, 1
+end
+
 -- Fills the model drop-down with the models of the provider at `provider_index` (names in the tags, so a choice is
 -- read by name, never by a row that may have changed); the active one selected when it is among them.
 local function fill_model_list(list, view, provider_index)
@@ -26,11 +37,11 @@ local function fill_model_list(list, view, provider_index)
   for i, e in ipairs(provider and provider.entries or {}) do
     items[i], names[i] = cut(e.model_label, CAPTION_MAX), e.name
   end
+  local selected
+  items, names, selected = choose_rows(items, names, view.active, {"ai-engineer-gui.choose-model"})
   list.items = items
   list.tags = {names = names}
-  -- (The active model when it is among them, else the first: never an empty selection.)
-  list.selected_index = #names > 0 and 1 or 0
-  for i, n in ipairs(names) do if n == view.active then list.selected_index = i end end
+  list.selected_index = selected
 end
 
 -- Fills the owner's two lists: the providers, then the models of the provider shown (the active model's, at first);
@@ -101,5 +112,6 @@ end
 M.PROVIDER_WIDTH = PROVIDER_WIDTH
 M.MODEL_MIN_WIDTH = MODEL_MIN_WIDTH
 M.fill_models = fill_models
+M.choose_rows = choose_rows
 
 return M

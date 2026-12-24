@@ -4,7 +4,6 @@
 
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
-local sorted = require("scripts.core.sorted")
 local built = require("scripts.core.built")
 local group = require("scripts.core.group")
 local plan = require("scripts.knowledge.plan")
@@ -12,6 +11,7 @@ local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
 local base_supply = require("scripts.production.base_supply")
 local lines = require("scripts.production.lines")
+local ledger = require("scripts.production.goals_ledger")
 
 local P = {}
 
@@ -21,7 +21,6 @@ local BELTS = {["transport-belt"] = true, ["underground-belt"] = true, splitter 
   ["linked-belt"] = true}
 
 function P.init(M, shared)
-  local ledger = shared.ledger
   local VERIFY_SHARE = shared.VERIFY_SHARE
 
   -- Whether `g` is a goal added to feed others.
@@ -181,7 +180,7 @@ function P.init(M, shared)
   function M.supply_short(rec, goal)
     if not M.takes_supply(goal) then return {} end
     local claimed = {}
-    for _, g in ipairs(ledger(rec.id).list) do
+    for _, g in ipairs(ledger.book(rec.id).list) do
       if g == goal then break end
       if M.takes_supply(g) and g.surface == goal.surface and (g.status == "ACTIVE" or (g.status == "COMPLETE" and g.block)) then
         for _, t in ipairs(g.tasks) do

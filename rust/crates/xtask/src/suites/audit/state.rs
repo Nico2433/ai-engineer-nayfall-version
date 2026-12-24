@@ -182,7 +182,7 @@ async fn logged(server: &Server) -> R<()> {
         want(told and told:find("boom", 1, true), "the owner of the vehicle: " .. tostring(told))
         -- A blocked goal planned again.
         local goal = G.add(rec, "iron-gear-wheel", 30, "PLAYER")
-        goal.status, goal.reason = "BLOCKED", "NOT_MADE: a test"
+        G.blocked(goal, {{code = "NOT_MADE", text = "a test"}})
         storage.goals[0].replan_at, storage.goals[0].replan_cursor = 0, nil
         with(util, "turn", function() return true end, function()
           with(util, "budget_left", function() return 1000 end, function() with(G, "add", boom("a goal"), function() G.replan_tick(rec) end) end)

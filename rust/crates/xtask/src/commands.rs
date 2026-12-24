@@ -75,6 +75,7 @@ pub const SUITES: &[Suite] = &[
     s("players", ""),
     s("models", ""),
     s("lines", "SPEED"),
+    s("belts", ""),
     s("lines-race", ""),
     s(
         "startup",
@@ -126,6 +127,10 @@ pub const SUITES: &[Suite] = &[
     s(
         "opening",
         "a test mod whose burner drill takes what Nauvis lacks",
+    ),
+    s(
+        "long-run",
+        "RUN_OUT, RUN_HOURS (3), ENGINEERS, MAP_SEED, TEST_SPACE_AGE",
     ),
     s("soak", "SOAK_MINUTES (30), SPEED (30); long"),
     s(

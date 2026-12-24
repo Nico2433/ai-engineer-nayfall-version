@@ -63,6 +63,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `crew/marks.lua` | Pings, map tags and message links; what stands at a charted point; the asker's current and recalled pings |
 | `crew/deaths.lua` | Its corpses in the world; repeated deaths told once |
 | `crew/corpse.lua` | Going back for them when the way is safe |
+| `crew/left_pack.lua` | Its pack left in chests before a trip: which chests, and how much in them is its own |
 | `crew/chart.lua` | Reveals the map around it, as a player does |
 | `crew/pins.lua` | Players' pins on an engineer, put back after a trip or a death |
 | `crew/by_planet.lua` | What of an engineer's record stays with the planet it leaves and what goes along: every field of `rec` and `rec.defense` is on one of its lists |
@@ -155,6 +156,7 @@ To add a job kind:
 | File | What it does |
 |---|---|
 | `knowledge/plan.lua` | The `plan` tool: what to research and how many machines, from the tech tree |
+| `knowledge/belts.lua` | Following standing belts: what is ahead of and behind one, and the walk along them |
 | `knowledge/tech.lua` | Which technology opens a recipe, the first to research on the way, how a trigger unlocks |
 | `knowledge/poles.lua` | Which electric pole for a use (powering machines, a long way), from prototype facts and what's at hand |
 | `knowledge/reach.lua` | What the force can really make where it stands |

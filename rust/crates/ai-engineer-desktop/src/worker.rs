@@ -353,9 +353,10 @@ impl Worker {
         self.push_logs();
     }
 
-    /// Looks at the machine again in the background; the overview follows when it ends.
+    /// Looks at the machine again in the background, after the look under way if there is one; the overview follows when it ends.
     fn refresh_models(self: &Rc<Self>) {
         self.catalog.follow(&plain_config(&self.opts));
+        self.catalog.look_again();
         let me = self.clone();
         tokio::task::spawn_local(async move {
             me.catalog.refresh().await;

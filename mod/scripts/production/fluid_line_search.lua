@@ -639,6 +639,15 @@ function P.init(M, shared)
   -- The output inserter and chest on the first side that fits (south, east, west, north of the machine), with, for an
   -- electric machine, a pole beside the inserter and a line from the network whose poles keep off every planned part
   -- and stay warm. Nil, and whether a power line was what failed.
+  -- Side `v4` of a `w` by `h` machine: its direction, how far it lies from the centre, and the offsets of the tiles along
+  -- it, the middle one first.
+  local function side_of(v4, w, h)
+    local v = VEC[v4]
+    local ks = {0}
+    for k = 1, math.floor((((v[1] ~= 0) and h or w) - 1) / 2) do ks[#ks + 1] = -k; ks[#ks + 1] = k end
+    return v, ((v[1] ~= 0) and w or h) / 2, ks
+  end
+
   local function find_out_parts(S, ctx, data, B)
     local o = S.o
     local R = memo(S)
@@ -658,11 +667,7 @@ function P.init(M, shared)
     local free = B.free
     local unpowered = false
     for _, v4 in ipairs({2, 1, 3, 0}) do
-      local v = VEC[v4]
-      local half = (v[1] ~= 0) and w / 2 or h / 2
-      local span = (v[1] ~= 0) and h or w
-      local ks = {0}
-      for k = 1, math.floor((span - 1) / 2) do ks[#ks + 1] = -k; ks[#ks + 1] = k end
+      local v, half, ks = side_of(v4, w, h)
       for _, k in ipairs(ks) do
         -- (Enough asked of the map for one call: the rest next time, what is known remembered.)
         if (S.eng or 0) >= ENGINE_LIMIT then S.yield = true return nil, false end
@@ -710,11 +715,7 @@ function P.init(M, shared)
     for _ = 1, o.inputs do
       local got
       for _, v4 in ipairs({0, 3, 1, 2}) do
-        local v = VEC[v4]
-        local half = (v[1] ~= 0) and w / 2 or h / 2
-        local span = (v[1] ~= 0) and h or w
-        local ks = {0}
-        for k = 1, math.floor((span - 1) / 2) do ks[#ks + 1] = -k; ks[#ks + 1] = k end
+        local v, half, ks = side_of(v4, w, h)
         for _, k in ipairs(ks) do
           if got then break end
           if (S.eng or 0) >= ENGINE_LIMIT then S.yield = true return nil end

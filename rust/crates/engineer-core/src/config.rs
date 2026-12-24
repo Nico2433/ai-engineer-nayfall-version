@@ -348,6 +348,36 @@ impl Manner {
     }
 }
 
+impl RconSettings {
+    /// What a connection is made with. Err: the saved port is no port (another one mustn't be tried in its place).
+    pub fn options(&self) -> Result<crate::rcon::RconOptions, String> {
+        let port = u16::try_from(self.port).ok().filter(|p| *p > 0);
+        let port = port.ok_or_else(|| {
+            format!(
+                "The saved RCON port, {}, isn't a port (1 to 65535). Restart the app with --setup and enter the right one.",
+                self.port
+            )
+        })?;
+        Ok(crate::rcon::RconOptions::new(
+            &self.host,
+            port,
+            self.password.expose(),
+        ))
+    }
+}
+
+/// What the agent reads of the settings: `provider` is "cli" for a coding CLI (never in config.json).
+#[derive(Clone, Debug, Default)]
+pub struct AgentConfig {
+    pub provider: Option<String>,
+    pub model: String,
+    pub manner: Manner,
+    pub local: Option<LocalModel>,
+    pub openai: Option<LocalModel>,
+    /// The profile's own cheats setting (any backend); a local or OpenAI-compatible one's block says the same.
+    pub cheats: Option<bool>,
+}
+
 /// config.json in memory. Credentials (`api_key`, `local.api_key`, `openai.api_key`, `rcon.password`) are only in
 /// memory: they live in the OS credential store, not in config.json.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

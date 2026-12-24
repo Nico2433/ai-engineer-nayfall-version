@@ -267,6 +267,22 @@ async fn first(server: &Server) -> R<String> {
         text.contains("iron production (gone: ask your owner)"),
         "flagged, kept: {text}"
     );
+    // (The goal nearest a place needn't be what its owner named: while something of ours stands there, it is a place yet.)
+    for (what, code) in [
+        (
+            "with a drill of ours there",
+            "storage.memory_drill = s.create_entity{name = 'burner-mining-drill', position = {24, 36}, force = rec.entity.force}",
+        ),
+        ("with the drill gone", "storage.memory_drill.destroy()"),
+    ] {
+        lua(server, &format!("{code} M.check(rec) rcon.print('ok')")).await?;
+        let now = memory(&app, json!({"action": "get", "name": "iron production"})).await?;
+        check!(
+            "memory/flag",
+            now["invalid"].is_null() == what.starts_with("with a drill"),
+            "{what}: {now}"
+        );
+    }
     lua(server, concat!(
         "G.add_custom(rec, {kind = 'automate', item = 'iron-plate', status = 'PAUSED', surface = 'nauvis', origin = 'PLAYER', tasks = {}, ",
         "outpost = {boxes = {{left_top = {x = 50, y = 38}, right_bottom = {x = 56, y = 42}}}}}) M.check(rec) rcon.print('ok')",

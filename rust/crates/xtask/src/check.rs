@@ -721,6 +721,7 @@ pub fn all() -> R<()> {
     crate::copies::check()?;
     crate::twice::check()?;
     crate::layers::check()?;
+    crate::knot::check()?;
     crate::docs::check()?;
     run_step(
         "cargo fmt --all -- --check",

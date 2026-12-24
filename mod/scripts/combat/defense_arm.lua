@@ -135,6 +135,7 @@ local function unloaded_text(e, gun)
 end
 local function weapons_text(e)
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  if not (guns and ammo) then return nil end
   local out = {}
   for i = 1, #guns do
     if guns[i].valid_for_read then

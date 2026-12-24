@@ -9,6 +9,7 @@
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
+local belts = require("scripts.knowledge.belts")
 local bus = require("scripts.production.bus")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_steps = require("scripts.auto.autopilot_steps")
@@ -110,15 +111,15 @@ local function line_belts(rec, plan, ore)
       if b then break end
     end
   end
-  local out, seen = {}, {}
-  while b and b.type ~= "splitter" and not seen[b.unit_number] and table_size(seen) < 200 do
-    seen[b.unit_number] = true
-    if b.type == "transport-belt" then out[#out + 1] = {position = b.position, direction = b.direction / 4} end
-    if b.type == "underground-belt" and b.belt_to_ground_type == "input" then b = b.underground_belt_neighbour
-    else b = b.belt_neighbours.outputs[1] end
-  end
+  local out = {}
+  -- (One way on, to the first splitter, no more than 200 belts.)
+  belts.walk(b, function(x) return {belts.ahead(x)[1]} end, function(x) return x.type ~= "splitter" end, function(x)
+    if x.type == "transport-belt" then out[#out + 1] = {position = x.position, direction = x.direction / 4} end
+  end, nil, 200)
   return out
 end
+
+P.line_belts = line_belts -- (test belts)
 
 -- A field's line one step longer upstream (where its belt starts): a drill either side that fits, each
 -- with its pole, and the four belts past them. The places and the step, or nil.

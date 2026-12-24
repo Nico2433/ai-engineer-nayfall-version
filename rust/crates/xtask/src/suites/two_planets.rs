@@ -23,14 +23,15 @@ const HEAD: &str = r#"local G, A, S, B = mod('goals'), mod('autopilot'), mod('sh
       storage.goals, storage.keep_busy = {}, {} rec.auto, rec.auto_by_surface, rec.left_by_surface, rec.defense, rec.defense_by_surface = nil, nil, nil, nil, nil
       e.clear_items_inside() clear() go(old) rec.auto = nil end
     local function goal(id, s, more) local g = {id = id, kind = "automate", item = "iron-gear-wheel", recipe = "iron-gear-wheel", rate = 30, surface = s.name, force = f.name,
-        origin = "PLAYER", status = "ACTIVE", created = game.tick, trace = {}, made = 0, units = {}, samples = {}, tasks = {}}
+        origin = "PLAYER", status = "ACTIVE", created = game.tick, trace = {}, made = 0, units = {}, samples = {},
+        tasks = {{id = "verify", kind = "VERIFY", target = "iron-gear-wheel", rate = 30, status = "BLOCKED"}}} -- (every goal has its last task: the game runs on between two cases, and looks)
       for k, v in pairs(more or {}) do g[k] = v end
       storage.goals[0] = storage.goals[0] or {next = 9, list = {}} table.insert(storage.goals[0].list, g) return g end "#;
 
 /// Every case's name: what `ONLY` takes.
 #[rustfmt::skip]
-const CASES: [&str; 17] = [
-    "home", "goal_left_behind", "goal_told", "task_told", "pollution", "full_chest", "next_pack", "radar", "same_place", "remembered", "drills_restarted",
+const CASES: [&str; 19] = [
+    "home", "goal_left_behind", "goal_told", "task_told", "pack_left", "nothing_left", "pollution", "full_chest", "next_pack", "radar", "same_place", "remembered", "drills_restarted",
     "back", "older_index", "home_mended", "lists", "surface_gone", "cost",
 ];
 
@@ -202,6 +203,30 @@ async fn landed(c: &Cases<'_>) -> R<()> {
     )
     .await?;
 
+    // The pack it left in a chest there: only its own of what the chest holds, by count, whatever somebody takes out or puts in, and also
+    // when the chest was swapped for another. On the other planet it is nobody's.
+    c.run(
+        "pack_left",
+        r#"forget() rec.pack_left = nil local L, mag = mod("left_pack"), "firearm-magazine" local c = there(old, "iron-chest", 6.5, 6.5) c.insert{name = mag, count = 30}
+        local function mine(want, what) local h = L.here(rec)[1] local n = h and h.get_item_count({name = mag, quality = "normal"}) or 0 assert(n == want, what .. ": " .. n .. " instead of " .. want) end
+        L.add(rec, c, mag, 10) L.add(rec, c, "iron-plate", 5) mine(10, "ten of the thirty") assert(L.text(rec):find("^on old: 10 items in the chest at"), "told: " .. tostring(L.text(rec)))
+        go(nauvis) mine(0, "on the other planet") go(old) mine(10, "back there") c.remove_item{name = mag, count = 24} mine(6, "somebody took the most") c.insert{name = mag, count = 40} mine(6, "and put others in")
+        c.destroy() c = there(old, "steel-chest", 6.5, 6.5) c.insert{name = mag, count = 50} mine(6, "in the chest that took its place") L.taken(rec, c, mag, 4) mine(2, "less what it took")
+        c.destroy() mine(0, "gone with its chest") assert(rec.pack_left == nil, "and forgotten")"#,
+    )
+    .await?;
+
+    // Keep-busy with nothing left says so once for each reason: not again after every research, but again when its owner turns it on anew.
+    c.run(
+        "nothing_left",
+        r#"forget() go(nauvis) storage.milestones = {} local MS = mod("milestones") local r = MS.record(0, nauvis)
+        local function said(why) storage.events = {} A.settle(rec, r, "nothing_left", why) for _, x in ipairs(storage.events) do if x.kind == "keep_busy_done" then return true end end return false end
+        assert(said("nothing left (left: a)"), "said once") for i = 1, 3 do r.woken = nil assert(not said("nothing left (left: a)"), "the same again, after research " .. i) end
+        r.woken = nil assert(said("nothing left (left: b)"), "another reason is news") MS.forget(0, true) assert(said("nothing left (left: b)"), "turned on anew, it is asked for")
+        storage.milestones, storage.events = nil, {}"#,
+    )
+    .await?;
+
     // The cloud nears a nest on this planet: the drills of the other are left on, and turrets go up by this planet's buildings.
     c.run(
         "pollution",
@@ -281,7 +306,7 @@ async fn landed(c: &Cases<'_>) -> R<()> {
         assert(G.cell_recipe(rec, furnace) == nil, "the furnace is taken for the goal's") assert(G.cell_lookup(rec)(furnace.position) == nil, "and in the survey")
         assert(A.to_hand(rec)("iron-gear-wheel") == 0, "the chest is taken for the goal's") assert(not G.in_farm_area(rec, {x = 35, y = 35}), "the ground is taken for the farm's")
         go(old) there(old, "wooden-chest", 20.5, 20.5).insert{name = "iron-gear-wheel", count = 7}
-        assert(G.cell_lookup(rec)(at) == "steel-plate" and A.to_hand(rec)("iron-gear-wheel") == 7 and G.in_farm_area(rec, {x = 35, y = 35}), "there they are the goal's")"#,
+        assert(G.cell_lookup(rec)(at) == "steel-plate" and A.to_hand(rec)("iron-gear-wheel") == 7 and G.in_farm_area(rec, {x = 35, y = 35}), "there they are the goal's") storage.goals = {}"#,
     )
     .await?;
 

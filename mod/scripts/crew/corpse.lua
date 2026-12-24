@@ -40,13 +40,13 @@ function M.post_died(event)
   end
 end
 
--- Why the way to `c` isn't safe now, or nil: hostile units near the corpse or the way first (short segments of the route), and only
+-- Why the way to its things at `position` (a corpse, a chest) isn't safe now, or nil: hostile units near them or the way first (short segments of the route), and only
 -- when there are none danger's own assessment of the route.
-local function unsafe(e, c)
-  local n = enemies.near_route(e.surface, e.force, e.position, c.entity.position, ENEMY_NEAR)
+function M.unsafe(e, position)
+  local n = enemies.near_route(e.surface, e.force, e.position, position, ENEMY_NEAR)
   -- (Danger's own count calls a few roaming units risky only, and looks 30 tiles; a herd 40 tiles off the corpse is no way in either.)
   if n > 0 then return {level = "deadly", reasons = {n .. " hostile units near the corpse or on the way (within " .. ENEMY_NEAR .. " tiles)"}} end
-  local a = danger.assess_route(e.surface, e.position, c.entity.position, e.force)
+  local a = danger.assess_route(e.surface, e.position, position, e.force)
   if a.level ~= "safe" then return a end
 end
 
@@ -69,7 +69,7 @@ function M.tick()
       local list = deaths.ranked(deaths.corpses(rec), e.surface, e.position)
       for i, c in ipairs(list) do
         if game.tick >= (c.next_check or 0) then
-          local a = unsafe(e, c)
+          local a = M.unsafe(e, c.entity.position)
           if not a then
             local ok, err = pcall(jobs.start, rec, "recover", {quiet = true, corpse = c.entity})
             if not ok then util.unexpected("job recover", err) end
