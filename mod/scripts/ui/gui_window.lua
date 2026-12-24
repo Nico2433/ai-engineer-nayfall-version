@@ -487,7 +487,6 @@ M.panel = panel
 M.shown = shown
 M.add_line = add_line
 M.fill_log = fill_log
-M.switch = switch
 M.apply_size = apply_size
 
 return M

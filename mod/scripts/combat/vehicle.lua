@@ -30,7 +30,6 @@ local BOARD_REACH = 40   -- a vehicle this near is boarded without a judgement o
 local REMOTE_FROM = 8    -- a vehicle this near the engineer isn't sent by remote on its own: the engineer stands where its path starts
 local RIDE_NEAR = 20     -- the arm's ride takes a vehicle this near as it stands; a farther one that can be called is brought
 local FUEL_FILL = 20
-local KINDS = {"car", "spider-vehicle"}
 local PINGED = 8 -- tiles: a ping this near a vehicle means it
 
 -- A place the vehicle is driven to: refused when danger.assess says deadly (worms by their real reach, a spawner with its units out within
@@ -49,7 +48,7 @@ end
 local function candidates(rec, name, anywhere)
   local e, out = rec.entity, {}
   for _, v in ipairs(e.surface.find_entities_filtered{position = not anywhere and e.position or nil, radius = not anywhere and SEARCH or nil,
-    force = e.force, type = KINDS}) do
+    force = e.force, type = containers.VEHICLE_TYPES}) do
     if (not name or route.is_kind(v, name)) and route.free_for(rec, v) then out[#out + 1] = v end
   end
   table.sort(out, function(a, b)
@@ -233,7 +232,7 @@ defense.arm_vehicle = function(rec, name)
     local busy = {}
     if not v then
       for _, x in ipairs(e.surface.find_entities_filtered{position = e.position, radius = name and SEARCH or defense_equipment.REACH,
-        force = e.force, type = KINDS}) do
+        force = e.force, type = containers.VEHICLE_TYPES}) do
         if not name or M.is_named(rec, x, name) then busy[#busy + 1] = route.taken(rec, x) end
       end
     end
@@ -276,7 +275,7 @@ local function blocked(v, p, margin)
   end
   local wide = half + (margin or 1.5)
   for _, o in ipairs(v.surface.find_entities_filtered{area = {{p.x - wide, p.y - wide}, {p.x + wide, p.y + wide}}, force = v.force}) do
-    if o ~= v and o.type ~= "character" and o.type ~= "corpse" and o.type ~= "spider-leg" and o.type ~= "car" and o.type ~= "spider-vehicle"
+    if o ~= v and o.type ~= "character" and o.type ~= "corpse" and o.type ~= "spider-leg" and not containers.is_vehicle(o.type)
       and o.type ~= "entity-ghost" and threat.collides(v.prototype, o.prototype) then return true end
   end
   return false
@@ -406,7 +405,7 @@ jobs.kinds.drive = {
       v = find_vehicle(rec, e, args.vehicle, args.remembered, not args.enter and target or nil)
       if not v then
         local busy = {}
-        for _, o in ipairs(e.surface.find_entities_filtered{force = e.force, type = KINDS}) do
+        for _, o in ipairs(e.surface.find_entities_filtered{force = e.force, type = containers.VEHICLE_TYPES}) do
           if not args.vehicle or route.is_kind(o, args.vehicle) then busy[#busy + 1] = route.taken(rec, o) end
           if #busy >= 3 then break end
         end
