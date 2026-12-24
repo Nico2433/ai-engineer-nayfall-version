@@ -311,5 +311,66 @@ async fn same_spot(server: &Server) -> R<()> {
     // (A splitter lying across takes two tiles that way.)
     let box_ = ml(server, "local o = {} for d = 0, 3 do local b = mod('claims').place_box({'splitter', {position = {x = 0, y = 0}, direction = d}}) o[#o+1] = (b.right_bottom.x - b.left_top.x) .. 'x' .. (b.right_bottom.y - b.left_top.y) end rcon.print(table.concat(o, ' '))").await?;
     check_eq!(C, box_.trim(), "2x1 1x2 2x1 1x2", "a planned part's box");
+    one_opening(server).await?;
+    coal_first(server).await
+}
+
+/// The drill and furnace pairs of the opening are counted together by engineers in keep-busy mode at one base.
+async fn one_opening(server: &Server) -> R<()> {
+    let next = mj(server, "local a, b = storage.engineers[11], storage.engineers[21] local s = mod('autopilot_core').state(a) \
+        local own = {['pair:iron-ore'] = 4, ['pair:copper-ore'] = 1, ['loop:coal'] = 4, ['ring:coal'] = 1, ['chest:stone'] = 1} \
+        local function ask() local g = mod('autopilot_build_order').next_goal(b, {count = own}) return g and g.ore or 'done' end \
+        storage.keep_busy = storage.keep_busy or {} local was = storage.keep_busy[11] storage.keep_busy[11] = true \
+        s.stands = {surface = 'nauvis', force = 'player', count = {['pair:iron-ore'] = 6, ['pair:copper-ore'] = 1}} local out = {together = ask()} \
+        s.stands.count['pair:iron-ore'] = 5 out.one_short = ask() s.stands.count['pair:iron-ore'] = 6 \
+        s.stands.force = 'enemy' out.other_force = ask() s.stands.force = 'player' s.stands.surface = 'elsewhere' out.elsewhere = ask() s.stands.surface = 'nauvis' \
+        storage.keep_busy[11] = nil out.resting = ask() storage.keep_busy[11] = was s.stands = nil rcon.print(helpers.table_to_json(out))").await?;
+    check_eq!(
+        "multi/one-opening",
+        next,
+        json!({"together": "done", "one_short": "iron-ore", "other_force": "iron-ore", "elsewhere": "iron-ore", "resting": "iron-ore"}),
+        "ten iron pairs between the two"
+    );
+    Ok(())
+}
+
+/// The base is up and its coal loops are gone: the loop goes up before the machines that ran dry are refueled, and one coal stays for it.
+async fn coal_first(server: &Server) -> R<()> {
+    const C: &str = "multi/coal-first";
+    let out = mj(server, "local s, A = game.surfaces[1], mod('autopilot') for x = 100, 111 do for y = -80, -69 do s.create_entity{name = 'coal', position = {x + 0.5, y + 0.5}, amount = 1000} end end \
+        local a = storage.engineers[11] local st, e = mod('autopilot_core').state(a), a.entity e.clear_items_inside() e.insert{name = 'burner-mining-drill', count = 2} e.insert{name = 'coal', count = 10} \
+        for _, b in pairs(a.built) do if b.valid and b.get_fuel_inventory() then b.get_fuel_inventory().clear() if b.burner then b.burner.remaining_burning_fuel = 0 end end end \
+        local base_done, route = st.base_done, st.route st.base_done, st.route = true, 'vanilla' local out = {} \
+        local function decide() local act = mod('autopilot_decide').decide(a, A.survey(a), true) return act and act.describe or 'nothing', act end \
+        local function fed() local n, act = 0, mod('autopilot_upkeep').maintenance(a, A.survey(a)) for _, x in ipairs(act.args.steps or {}) do if x.action == 'insert' then n = n + x.count end end return n end \
+        out.fed = fed() local act out.first, act = decide() mod('jobs').start(a, act.kind, act.args, {what = act.describe}) \
+        st.base_done, st.route = base_done, route rcon.print(helpers.table_to_json(out))").await?;
+    check_eq!(
+        C,
+        out,
+        json!({"fed": 9, "first": "building a coal loop"}),
+        "the loop before the refueling, one of ten coal kept for it"
+    );
+    server
+        .until("the loop", 60.0, async || {
+            Ok((ml(
+                server,
+                "rcon.print(tostring(storage.engineers[11].job == nil))",
+            )
+            .await?
+            .trim()
+                == "true")
+                .then_some(()))
+        })
+        .await?;
+    let after = mj(server, "local a, A = storage.engineers[11], mod('autopilot') local st = mod('autopilot_core').state(a) local base_done, route = st.base_done, st.route st.base_done, st.route = true, 'vanilla' \
+        a.entity.insert{name = 'coal', count = 10} local w = A.survey(a) local act = mod('autopilot_decide').decide(a, w, true) st.base_done, st.route = base_done, route \
+        rcon.print(helpers.table_to_json({loops = w.count['loop:coal'], next = act and act.describe}))").await?;
+    check_eq!(
+        C,
+        after,
+        json!({"loops": 2, "next": "refueling machines"}),
+        "and with the loop running the machines get theirs"
+    );
     Ok(())
 }
