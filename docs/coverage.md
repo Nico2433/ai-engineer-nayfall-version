@@ -73,7 +73,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 |---|---|---|---|---|
 | Uses the force's automated output only when enabled; leaves stock behind | Take from the force's production | `production/base_supply.lua` | `game/base`: withdrawals, reserves and switch-off | tested |
 | Checks distant chests on the same surface before gathering by hand | Supply search | `production/supply.lua` | `far-stock/chest`, `far-stock/off`, `far-stock/refused` | tested |
-| Directs one pickup for a pending order to a chest | `/ai supply` | `job/jobs_chests.lua` | `direct_supply`; no guest pickup case found | not proven |
+| Directs one pickup for a pending order to a chest | `/ai supply` | `job/jobs_chests.lua` | `order-directed` (suite `order`): the owner's and a let-in guest's (stand-in players) pickup, a stranger refused, a guest no longer let in before taking | tested |
 | Fetches plates from a given chest and crafts in one job | `craft` | `job/craft_gather.lua` | `game/craft-gathers`: iron chest made | tested |
 | Interrupts gears for urgent magazines, then finishes the gears | Hand crafting | `job/crafts.lua` | `game/crafting-urgent`: both counts, nothing spilled | tested |
 | Finishes a long fetch-and-craft order | `craft` | `job/kind_steps.lua` | `tasks/long-craft-made`: all 30 made | tested |
