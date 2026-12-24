@@ -20,6 +20,8 @@ local key = ap_core.key
 local CHEST = ap_core.CHEST
 local FURNACE = ap_core.FURNACE
 local poles = require("scripts.knowledge.poles")
+local claims = require("scripts.production.claims")
+local geometry = require("scripts.core.geometry")
 local POLE = ap_core.POLE
 local NORTH = ap_core.NORTH
 local SOUTH = ap_core.SOUTH
@@ -59,13 +61,19 @@ local function epair_spot(rec, w, pair)
   local usable = poles.usable(e, rec)
   local network = cells.network_poles(e, pair.drill.position)
   if #network == 0 then return nil end
-  local avoid = M.planned_all(rec, false)
-  if s.plant then avoid[#avoid + 1] = power.growth_area(s.plant) end
+  local avoid = claims.keep_out(rec)
   local bases = util.enemy_bases(e.surface, pair.drill.position, 30 + util.NEST_CLEARANCE)
   local ax, ay = math.floor(pair.drill.position.x), math.floor(pair.drill.position.y)
+  -- (The candidates lie within 20 of the drill, their parts a few tiles past that.)
+  local taken = claims.round(avoid, geometry.box_around(pair.drill.position, 26))
+  local function unclaimed(p)
+    local parts = epair_parts(p, pair.kind)
+    return claims.free(taken, geometry.box_around(parts.drill, 1.5)) and claims.free(taken, geometry.box_around(parts.pole, 0.5))
+      and claims.free(taken, geometry.box_around(parts.chest or parts.furnace, parts.chest and 0.5 or 1))
+  end
   for _, o in ipairs(offsets()) do
     local p = {x = ax + o[1] + 0.5, y = ay + o[2] + 0.5}
-    if not s.skip[p.x .. "," .. p.y] and not util.base_near(bases, p) and epair_fits(e.surface, e.force, pair.ore, p, pair.kind)
+    if not s.skip[p.x .. "," .. p.y] and not util.base_near(bases, p) and epair_fits(e.surface, e.force, pair.ore, p, pair.kind) and unclaimed(p)
       and owner_clear(e.surface, e.force, p) then
       local parts = epair_parts(p, pair.kind)
       local nearest = network[1]

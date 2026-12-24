@@ -268,6 +268,23 @@ fn sources_outside_owner(shown: &str, line: &str) -> bool {
         .is_match(code)
 }
 
+/// Whether a Lua line puts together its own claims on the ground from the goals' areas (`production/claims.lua` keep_out).
+fn claims_outside_owner(shown: &str, line: &str) -> bool {
+    // (autopilot_claims' list is block_site's, another lane's file.)
+    if [
+        "mod/scripts/production/claims.lua",
+        "mod/scripts/production/goals_index.lua",
+        "mod/scripts/auto/autopilot_claims.lua",
+    ]
+    .contains(&shown)
+    {
+        return false;
+    }
+    let code = line.split("--").next().unwrap_or("");
+    // (With cancelled ones, `true`, is another question: whose buildings stand there.)
+    (code.contains("areas_on(") || code.contains("areas_near(")) && !code.contains(", true)")
+}
+
 /// The `local function`s whose name stands nowhere else in the file: (line, name). A mention in a comment or a string counts
 /// as a use, so nothing live is ever named.
 fn unused_local_functions(text: &str) -> Vec<(usize, String)> {
@@ -463,6 +480,12 @@ pub fn mod_rules() -> R<()> {
         let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
         let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
         for (i, line) in text.lines().enumerate() {
+            if claims_outside_owner(&shown, line) {
+                bad.push(format!(
+                    "{shown}:{}: whose ground is taken is production/claims.lua's (keep_out)",
+                    i + 1
+                ));
+            }
             if sources_outside_owner(&shown, line) {
                 bad.push(format!(
                     "{shown}:{}: what makes electricity is one list, knowledge/poles.lua SOURCES",

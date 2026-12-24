@@ -499,8 +499,8 @@ async fn first(server: &Server, save: &std::path::Path) -> R<(Value, Value)> {
         concat!(
             "local ap, cells = mod('autopilot'), mod('cells') local a, b = storage.engineers[11], storage.engineers[12] ",
             "local plan = {site = {x = 300, y = 300}, chests = {{x = 307.5, y = 300}, {x = 307.5, y = 312}}, done = true} b.auto.ore_plan = plan ",
-            "local out = {} plan.surface = 'aie-second' out.made_elsewhere = #cells.sibling_areas(a, false, ap.H.planned_areas) plan.surface = 'nauvis' out.made_here = #cells.sibling_areas(a, false, ap.H.planned_areas) ",
-            "b.entity.teleport({0, 0}, game.surfaces['aie-second']) out.body_elsewhere = #cells.sibling_areas(a, false, ap.H.planned_areas) b.entity.teleport({0, 10}, game.surfaces[1]) b.auto.ore_plan = nil ",
+            "local out = {} plan.surface = 'aie-second' out.made_elsewhere = #mod('claims').others(a, false) plan.surface = 'nauvis' out.made_here = #mod('claims').others(a, false) ",
+            "b.entity.teleport({0, 0}, game.surfaces['aie-second']) out.body_elsewhere = #mod('claims').others(a, false) b.entity.teleport({0, 10}, game.surfaces[1]) b.auto.ore_plan = nil ",
             "local places = {{'steam-engine', {position = {x = 312, y = 298}}}} b.auto.ore_plan = {site = {x = 295, y = 295}, chests = {{x = 302.5, y = 295}, {x = 302.5, y = 307}}, done = true, surface = 'nauvis'} out.clash = ap.footprint_clash(a, places) or '' ",
             "b.auto.ore_plan = nil out.free = ap.footprint_clash(a, {{'steam-engine', {position = {x = 900, y = 900}}}}) or '' rcon.print(helpers.table_to_json(out))",
         ),
@@ -534,8 +534,8 @@ async fn first(server: &Server, save: &std::path::Path) -> R<(Value, Value)> {
         concat!(
             "local ap, cells, E = mod('autopilot'), mod('cells'), mod('engineer') local a, b = storage.engineers[11], storage.engineers[12] ",
             "b.auto.ore_plan = {site = {x = 300, y = 300}, chests = {{x = 307.5, y = 300}, {x = 307.5, y = 312}}, done = true} local out = {} ",
-            "out.here = #cells.sibling_areas(a, false, ap.H.planned_areas) b.entity.teleport({0, 0}, game.surfaces['aie-second']) out.moved = #cells.sibling_areas(a, false, ap.H.planned_areas) ",
-            "E.tag_plans() out.tag = b.auto.ore_plan.surface b.entity.teleport({0, 10}, game.surfaces[1]) out.back = #cells.sibling_areas(a, false, ap.H.planned_areas) b.auto.ore_plan = nil rcon.print(helpers.table_to_json(out))",
+            "out.here = #mod('claims').others(a, false) b.entity.teleport({0, 0}, game.surfaces['aie-second']) out.moved = #mod('claims').others(a, false) ",
+            "E.tag_plans() out.tag = b.auto.ore_plan.surface b.entity.teleport({0, 10}, game.surfaces[1]) out.back = #mod('claims').others(a, false) b.auto.ore_plan = nil rcon.print(helpers.table_to_json(out))",
         ),
     )
     .await?;
@@ -593,7 +593,7 @@ async fn first(server: &Server, save: &std::path::Path) -> R<(Value, Value)> {
         concat!(
             "local ap, cells, bus = mod('autopilot'), mod('cells'), mod('bus') local a, b = storage.engineers[11], storage.engineers[12] ",
             "local plan = {site = {x = 300, y = 300}, chests = {{x = 307.5, y = 300}, {x = 307.5, y = 312}}, done = true} b.auto = b.auto or {} b.auto.ore_plan = plan ",
-            "local out = {with = #cells.sibling_areas(a, false, ap.H.planned_areas), without = #cells.sibling_areas(a, true, ap.H.planned_areas), claims = #ap.claims(a)} ",
+            "local out = {with = #mod('claims').others(a, false), without = #mod('claims').others(a, true), claims = #ap.claims(a)} ",
             "local mine = {site = {x = 500, y = 500}, chests = {{x = 507.5, y = 500}, {x = 507.5, y = 512}}, box = {left_top = {x = 500, y = 500}, right_bottom = {x = 506, y = 512}}, places = {}, done = true} ",
             "local c2 = bus.area(bus.geometry(mine, true)) out.before = tostring(ap.lines_clash(a, {plan = mine})) ",
             "table.insert(storage.goals[12].list, {id = 'g99', item = 'race', surface = 'nauvis', status = 'PAUSED', origin = 'PLAYER', block = {area = {left_top = {x = c2.right_bottom.x - 3, y = c2.left_top.y + 2}, right_bottom = {x = c2.right_bottom.x - 1, y = c2.left_top.y + 4}}}}) ",
@@ -626,7 +626,7 @@ async fn first(server: &Server, save: &std::path::Path) -> R<(Value, Value)> {
                 "local ap, cells = mod('autopilot'), mod('cells') local a, b = storage.engineers[11], storage.engineers[12] ",
                 "local plan = {site = {x = 300, y = 300}, chests = {{x = 307.5, y = 300}, {x = 307.5, y = 312}}, box = {left_top = {x = 300, y = 300}, right_bottom = {x = 306, y = 312}}, places = {}, done = true} ",
                 "b.auto.ore_plan = {site = plan.site, chests = plan.chests, done = true, box = plan.box} ",
-                "rcon.print(helpers.table_to_json({valid = b.entity.valid, areas = #cells.sibling_areas(a, false, ap.H.planned_areas), clash = tostring(ap.lines_clash(a, {plan = plan}))}))",
+                "rcon.print(helpers.table_to_json({valid = b.entity.valid, areas = #mod('claims').others(a, false), clash = tostring(ap.lines_clash(a, {plan = plan}))}))",
             ),
         )
         .await

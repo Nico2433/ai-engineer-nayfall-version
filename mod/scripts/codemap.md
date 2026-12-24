@@ -169,6 +169,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/goals_fluid.lua` | Fluid rows, chains and graphs of machines: their shapes, tank and refusals |
 | `production/goals_farms.lua` | Farm, seed, recycling and sorting plans; at a tower, seeds that fit its cells, preferring those at hand |
 | `production/goals_index.lua` | The ground goals have reserved |
+| `production/claims.lua` | Whose ground is this: every plan on a surface, for every search that looks for room |
 | `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again |
 | `production/goals_measure.lua` | Measuring the rate |
 | `production/goals_supply.lua` | What the base makes without the engineer's hands, shared between goals; what a goal is short of |
@@ -178,7 +179,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/cells.lua` | Facade: a goal's column of machines |
 | `production/cells_geometry.lua` | Where its machines, inserters and poles go |
 | `production/cells_search.lua` | Column site search over ticks; an explicit `goal.site` takes precedence over the bus and home |
-| `production/cells_sites.lua` | What to keep clear of; pole lines; lanes to the bus |
+| `production/cells_sites.lua` | Pole lines, anchors, lanes to the bus |
 | `production/cells_build.lua` | Building it |
 | `production/cells_feed.lua` | Feeding it by hand |
 | `production/cells_labs.lua` | Labs, and science brought to them |

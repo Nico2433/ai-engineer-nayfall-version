@@ -40,18 +40,26 @@ function P.init(M, shared)
   -- each farm's planting area (from when its site is chosen: its tower may not stand yet). Cancelled ones aside
   -- unless `cancelled` (their buildings stay: stash keeps out of them too).
   -- With `surface` (a name), only that surface's goals'.
+  -- The boxes of ground one goal holds: its column or fluid line, farm, outpost and hung block. The one reading of it, for the
+  -- lists below and for the index.
+  local function boxes_of(goal)
+    local out = {}
+    -- (A fluid line's block has a box per part and run of pipe, and its pairing lanes' ends; older ones, one box.)
+    if goal.block and goal.block.boxes then
+      for _, box in ipairs(goal.block.boxes) do out[#out + 1] = box end
+    elseif goal.block and goal.block.area then out[#out + 1] = goal.block.area end
+    if goal.farm and goal.farm.area then out[#out + 1] = goal.farm.area end
+    -- (An outpost: its parts' box, and each pole of its connecting line on its own.)
+    for _, box in ipairs(goal.outpost and goal.outpost.boxes or {}) do out[#out + 1] = box end
+    -- (A block hung from a bus: its ground and its taps' tiles.)
+    for _, box in ipairs(goal.hung and goal.hung.boxes or {}) do out[#out + 1] = box end
+    return out
+  end
+
   local function add_areas(out, list, cancelled, surface)
     for _, goal in ipairs(list) do
       if (cancelled or goal.status ~= "CANCELLED") and (not surface or goal.surface == surface) then
-        -- (A fluid line's block has a box per part and run of pipe, and its pairing lanes' ends; older ones, one box.)
-        if goal.block and goal.block.boxes then
-          for _, box in ipairs(goal.block.boxes) do out[#out + 1] = box end
-        elseif goal.block and goal.block.area then out[#out + 1] = goal.block.area end
-        if goal.farm and goal.farm.area then out[#out + 1] = goal.farm.area end
-        -- (An outpost: its parts' box, and each pole of its connecting line on its own.)
-        for _, box in ipairs(goal.outpost and goal.outpost.boxes or {}) do out[#out + 1] = box end
-        -- (A block hung from a bus: its ground and its taps' tiles.)
-        for _, box in ipairs(goal.hung and goal.hung.boxes or {}) do out[#out + 1] = box end
+        for _, box in ipairs(boxes_of(goal)) do out[#out + 1] = box end
       end
     end
   end
@@ -204,13 +212,8 @@ function P.init(M, shared)
 
   -- What a goal reserves, the way add_areas, fluid_claims and lanes_on read it: its boxes, its fluid line's claimed tiles, its pairs' lanes.
   local function goal_parts(goal)
-    local boxes, claims, lanes, outlets = {}, {}, {}, {}
+    local boxes, claims, lanes, outlets = boxes_of(goal), {}, {}, {}
     local b = goal.block
-    if b and b.boxes then
-      for _, box in ipairs(b.boxes) do boxes[#boxes + 1] = box end
-    elseif b and b.area then boxes[#boxes + 1] = b.area end
-    if goal.farm and goal.farm.area then boxes[#boxes + 1] = goal.farm.area end
-    for _, box in ipairs(goal.outpost and goal.outpost.boxes or {}) do boxes[#boxes + 1] = box end
     if b and b.fluid then
       for slot, F in ipairs(fluid_line.fluids(b)) do
         -- (A tank's body and the tiles its connections open onto: what an entity built, turned or removed there changes.)
@@ -300,7 +303,7 @@ function P.init(M, shared)
   end
 
   -- The index is versioned: a save from before it, or one with another shape (0.2.24's), is dropped and made again.
-  local INDEX_VERSION = 3
+  local INDEX_VERSION = 4
 
   local function current(idx)
     return idx and idx.version == INDEX_VERSION and idx.by_goal and idx.boxes and idx.claims and idx.lanes and idx.outlets and idx or nil

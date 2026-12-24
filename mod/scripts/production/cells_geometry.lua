@@ -340,7 +340,6 @@ function P.init(M, shared)
 
   -- Areas a new column must stay out of: the power plant's room and other goals' columns (with their growth
   -- room), and the bus's area unless `without_bus` (columns on the bus go there).
-  local TOWER_REACH = 256
 
   -- The steps that take `entities` down: inserters first, so they don't grab anything meanwhile, and a chest emptied before
   -- it's picked up.
@@ -376,7 +375,6 @@ function P.init(M, shared)
   shared.PASSABLE = PASSABLE
   shared.POLE = POLE
   shared.STARVED = STARVED
-  shared.TOWER_REACH = TOWER_REACH
   shared.arrange = arrange
   shared.belt_makeable = belt_makeable
   shared.box = box

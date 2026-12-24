@@ -14,6 +14,7 @@ local ap_place = require("scripts.auto.autopilot_place")
 local ap_claims = require("scripts.auto.autopilot_claims")
 local ap_electric = require("scripts.auto.autopilot_electric")
 local pole_rules = require("scripts.knowledge.poles")
+local claims = require("scripts.production.claims")
 local CHEST = ap_core.CHEST
 local PACK = ap_core.PACK
 local POLE = ap_core.POLE
@@ -207,9 +208,7 @@ local function powered_lab(rec, w)
       if not poles then return nil, "there's no room for a lab outside the power plant's area", true end
     else
       local taken = goals.areas_on(e.surface.name, true)
-      for _, list in ipairs({ap_claims.claims(rec), ap_claims.planned_all(rec)}) do
-        for _, box in ipairs(list) do taken[#taken + 1] = box end
-      end
+      for _, box in ipairs(claims.keep_out(rec)) do taken[#taken + 1] = box end
       poles, lab = grid_lab_spot(rec, taken)
       if not poles then return nil, lab, true end
     end
@@ -352,11 +351,12 @@ local function science_plan(rec, w)
   if spot and spot.lab == lab.unit_number and spot.places and spot.units then return spot end
   local room = w.engine and keep_clear(s, w.engine)
   local why
-  local claims = M.claims(rec)
-  spot, why = science_spot(e, lab, w.poles, room, w.assembler, SCIENCE_UNITS, claims)
+  -- (Not the engineer's own plans: the unit being planned again stands on its own old ground.)
+  local taken = claims.keep_out(rec, {without_plan = true, without_plant = true})
+  spot, why = science_spot(e, lab, w.poles, room, w.assembler, SCIENCE_UNITS, taken)
   if not spot then
     note(rec, "red science: no room by the lab for " .. SCIENCE_UNITS .. " units (" .. tostring(why) .. "), planning one")
-    spot = science_spot(e, lab, w.poles, room, w.assembler, 1, claims)
+    spot = science_spot(e, lab, w.poles, room, w.assembler, 1, taken)
   end
   if not spot then return nil end
   spot.lab = lab.unit_number

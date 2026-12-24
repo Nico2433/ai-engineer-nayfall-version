@@ -101,6 +101,44 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         )
         .await?;
     }
+    // Ground a goal has reserved is taken for the build order's own drills too.
+    case(
+        server,
+        "claimed_drill",
+        &[
+            PATCH,
+            r#"coal(-2, 0, 2, 4)
+        put("small-electric-pole", 3.5, 2.5) put("electric-energy-interface", 5, 3)
+        local box = {left_top = {x = -1, y = 1}, right_bottom = {x = 2, y = 4}}
+        storage.goals = {[0] = {next = 101, list = {{id = "g100", item = "iron-gear-wheel", status = "ACTIVE", surface = s.name,
+          origin = "PLAYER", trace = {}, tasks = {}, block = {boxes = {box}}}}}}
+        G.touch(storage.goals[0].list[1], rec.id)
+        assert(G.reservation(rec, s.name, box), "the ground is reserved")
+        local spot = mod('autopilot').belt_drill_spot(e, {{position = {x = 0.5, y = 0.5}, direction = 1}}, "coal", nil, nil, nil, rec)
+        assert(not spot, "a drill on a goal's ground: " .. serpent.line(spot))
+        storage.goals = {}"#,
+        ]
+        .concat(),
+    )
+    .await?;
+    // A block hung from a bus reserves its ground like any other goal's part.
+    case(
+        server,
+        "hung_ground",
+        &[
+            PATCH,
+            r#"local box = {left_top = {x = 4, y = 4}, right_bottom = {x = 9, y = 8}}
+        storage.goals = {[0] = {next = 102, list = {{id = "g101", item = "iron-gear-wheel", status = "ACTIVE", surface = s.name,
+          origin = "PLAYER", trace = {}, tasks = {}, hung = {boxes = {box}}}}}}
+        G.touch(storage.goals[0].list[1], rec.id)
+        assert(#G.areas_on(s.name) == 1, "the block's ground is a goal's")
+        assert(G.reservation(rec, s.name, box), "nothing says the block's ground is reserved")
+        assert(#G.areas_near(s.name, box) == 1, "a search near it doesn't see it")
+        storage.goals = {}"#,
+        ]
+        .concat(),
+    )
+    .await?;
     // (The ground as the cases after these expect it.)
     super::super::util::modl(
         server,

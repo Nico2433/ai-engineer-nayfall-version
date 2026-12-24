@@ -14,6 +14,7 @@ local jobs = require("scripts.job.jobs")
 local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
+local claims = require("scripts.production.claims")
 local bus = require("scripts.production.bus")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_steps = require("scripts.auto.autopilot_steps")
@@ -46,7 +47,6 @@ local place_all = ap_place.place_all
 local overlaps = ap_claims.overlaps
 local grow = ap_claims.grow
 local plan_changed = ap_claims.plan_changed
-local planned_areas = ap_claims.planned_areas
 local power_load = ap_electric.power_load
 local MAX_LOAD = ap_electric.MAX_LOAD
 local P = {}
@@ -374,12 +374,8 @@ do
       l.anchor = {x = anchor.x, y = anchor.y}
       center.x, center.y = center.x + anchor.x / #lines, center.y + anchor.y / #lines
     end
-    local keep = {}
-    if s.plant and s.plant.room then keep[#keep + 1] = power.growth_area(s.plant) end
-    -- (Goals' areas taken while this is planned are checked for when it's done, M.lines_clash.)
-    for _, box in ipairs(goals.areas_on(rec.entity.surface.name)) do keep[#keep + 1] = box end
-    -- (Other engineers' plans too: their plant room, science unit, ore plan and bus.)
-    for _, box in ipairs(cells.sibling_areas(rec, false, planned_areas)) do keep[#keep + 1] = box end
+    -- (Claims taken while this is planned are checked for when it's done, M.lines_clash.)
+    local keep = claims.keep_out(rec, {without_plan = true})
     for _, pl in ipairs(s.science_spot and s.science_spot.places or {}) do keep[#keep + 1] = tile_box(pl[2].position, 2.5) end
     local nest = rec.pollution and rec.pollution.nearest
     work.lines, work.center, work.keep, work.nest = lines, center, keep, nest and {x = nest.x, y = nest.y}
@@ -419,16 +415,14 @@ do
   end
 
   -- Whether a finished plan still fits, right before it's published (s.ore_plan): until then nothing else
-  -- keeps out of it (planned_areas), so a goal's column may have taken its place meanwhile, or something
+  -- keeps out of it (claims.planned), so a goal's column may have taken its place meanwhile, or something
   -- got built on it. (Every stage keeps out of the goals' areas known when it started, so any overlap is
   -- one taken since.) Why not, or nil.
   function P.lines_clash(rec, work)
     local e, plan = rec.entity, work.plan
     local prof = helpers.create_profiler()
     local why
-    local areas = goals.areas_on(rec.entity.surface.name)
-    -- (And what other engineers published meanwhile: a sibling's ore plan or science unit planned over the same ground.)
-    for _, box in ipairs(cells.sibling_areas(rec, false, planned_areas)) do areas[#areas + 1] = box end
+    local areas = claims.keep_out(rec, {without_plan = true})
     for _, a in ipairs(plan.box and areas or {}) do
       if overlaps(a, plan.box) then why = "a goal's machines went where the smelting area goes while it was planned"; break end
     end

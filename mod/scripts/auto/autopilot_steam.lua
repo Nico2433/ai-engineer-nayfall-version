@@ -15,6 +15,7 @@
 
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
+local claims = require("scripts.production.claims")
 local handcraft = require("scripts.core.handcraft")
 local jobs = require("scripts.job.jobs")
 local power = require("scripts.knowledge.power")
@@ -97,8 +98,7 @@ local function steam(rec, w)
         end
       end
     end
-    -- (planned_areas isn't declared yet here: the shared claims helper reads it when called.)
-    for _, box in ipairs(M.claims(rec)) do fluid_areas[#fluid_areas + 1] = box end
+    for _, box in ipairs(claims.keep_out(rec, {without_plan = true, without_plant = true})) do fluid_areas[#fluid_areas + 1] = box end
     spot = power.plant(e.surface, e.force, water, s.home, (unlocked(e.force, {"pipe"})), fluid_areas)
     if spot then spot.surface = e.surface.name end -- (no room: spot is nil and the check below says so)
     s.plant = spot
@@ -313,6 +313,10 @@ local function upgrade(rec, w)
       if not (plan and (util.standing(e.surface, e.force, EDRILL, plan.drill) or can_place(e.surface, e.force, EDRILL, plan.drill, SOUTH))) then
         plan = epair_spot(rec, w, pair)
         s.upgrades[unit] = plan
+        if not plan and not s.upgrade_room_told then
+          s.upgrade_room_told = true
+          tell(rec, "There's no free ground with power for an electric drill to replace the burner one near " .. serpent.line(util.pos(pair.drill.position)) .. ".")
+        end
       end
       if plan then
         local places = {}
@@ -356,12 +360,14 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
   for _, b in ipairs(belts) do on_belt[math.floor(b.position.x) .. "," .. math.floor(b.position.y)] = true end
   local tiles = {}
   for _, b in ipairs(belts) do tiles[#tiles + 1] = {position = b.position, direction = b.direction, new = 0} end
+  local taken = rec and claims.keep_out(rec) or {}
   local first = belts[1]
   local back = SIDES[(first.direction + 2) % 4]
   local added = {}
   for j = 1, extend or 0 do
     local p = {x = first.position.x + j * back[1], y = first.position.y + j * back[2]}
-    if (room and overlaps(box_at(p, 0.5), room)) or not can_place(surface, force, BELT, p, first.direction, removable) then break end
+    if (room and overlaps(box_at(p, 0.5), room)) or not claims.free(taken, box_at(p, 0.5))
+        or not can_place(surface, force, BELT, p, first.direction, removable) then break end
     added[j] = {position = p, direction = first.direction}
     on_belt[math.floor(p.x) .. "," .. math.floor(p.y)] = true
     tiles[#tiles + 1] = {position = p, direction = first.direction, new = j}
@@ -386,7 +392,7 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
       local counts = jobs.drill_resources(surface, proto, c)
       local drill_box = box_at(c, 1.5)
       if math.floor(c.x + vx) == math.floor(t.x) and math.floor(c.y + vy) == math.floor(t.y)
-        and (counts[ore] or 0) >= MIN_COAL and table_size(counts) == 1 and not (room and overlaps(drill_box, room))
+        and (counts[ore] or 0) >= MIN_COAL and table_size(counts) == 1 and not (room and overlaps(drill_box, room)) and claims.free(taken, drill_box)
         -- (can_place allows a drill where one stands: it would only be turned.)
         and not util.standing(surface, e.force, EDRILL, c) and can_place(surface, force, EDRILL, c, dir, removable) and owner_clear(surface, force, c) then
         local body = geometry.footprint(proto, c, dir, 0)
@@ -396,7 +402,7 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
             local p = {x = math.floor(c.x) + o[1] + 0.5, y = math.floor(c.y) + o[2] + 0.5}
             local pbox = box_at(p, 0.5)
             if not overlaps(pbox, drill_box) and poles.supplies(p, reach, body) and not on_belt[math.floor(p.x) .. "," .. math.floor(p.y)]
-              and not (room and overlaps(pbox, room)) and can_place(surface, force, POLE, p, NORTH) then
+              and not (room and overlaps(pbox, room)) and claims.free(taken, pbox) and can_place(surface, force, POLE, p, NORTH) then
               local nearest = network[1]
               for _, pole in ipairs(network) do
                 if util.distance(pole.position, p) < util.distance(nearest.position, p) then nearest = pole end
@@ -524,17 +530,23 @@ local function coal_mine(rec, w)
     local network = cells.network_poles(e, anchor)
     local usable = poles.usable(e, rec)
     local ax, ay = math.floor(anchor.x), math.floor(anchor.y)
+    local avoid = claims.keep_out(rec)
+    local taken = claims.round(avoid, geometry.box_around(anchor, 26))
+    local function unclaimed(p)
+      local parts = mine_parts(p)
+      return claims.free(taken, geometry.box_around(parts.drill, 1.5)) and claims.free(taken, geometry.box_around(parts.chest, 0.5))
+        and claims.free(taken, geometry.box_around(parts.pole, 0.5))
+    end
     for _, o in ipairs(offsets()) do
       local p = {x = ax + o[1] + 0.5, y = ay + o[2] + 0.5}
-      if not s.skip[p.x .. "," .. p.y] and mine_fits(e.surface, e.force, p) and owner_clear(e.surface, e.force, p) then
+      if not s.skip[p.x .. "," .. p.y] and mine_fits(e.surface, e.force, p) and unclaimed(p) and owner_clear(e.surface, e.force, p) then
         local parts = mine_parts(p)
         local nearest = network[1]
         for _, pole in ipairs(network) do
           if util.distance(pole.position, parts.pole) < util.distance(nearest.position, parts.pole) then nearest = pole end
         end
         if nearest then
-          parts.line, parts.line_item = poles.way(e, usable, POLE, nearest.position, nearest.prototype.get_max_wire_distance(), parts.pole,
-            {s.plant and s.plant.room})
+          parts.line, parts.line_item = poles.way(e, usable, POLE, nearest.position, nearest.prototype.get_max_wire_distance(), parts.pole, avoid)
         end
         if parts.line then
           plan = parts
@@ -544,7 +556,7 @@ local function coal_mine(rec, w)
     end
     if not plan then
       s.skipped.coal_mine = true
-      tell(rec, "There's no room for electric drills on the coal near " .. serpent.line(util.pos(anchor)) .. " with power to them.")
+      tell(rec, "There's no room for electric drills on the coal near " .. serpent.line(util.pos(anchor)) .. " with power to them, off ground that's taken.")
       return nil
     end
     s.mine_plan, s.mine_anchor = plan, plan.drill

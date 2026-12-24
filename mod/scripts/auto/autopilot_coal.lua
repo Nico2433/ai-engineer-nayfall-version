@@ -14,6 +14,7 @@ local ap_layout = require("scripts.auto.autopilot_layout")
 local ap_place = require("scripts.auto.autopilot_place")
 local ap_claims = require("scripts.auto.autopilot_claims")
 local pole_rules = require("scripts.knowledge.poles")
+local claims = require("scripts.production.claims")
 local POLE = ap_core.POLE
 local NORTH = ap_core.NORTH
 local state = ap_core.state
@@ -534,7 +535,7 @@ local function coal_belt(rec, w)
     end
     work.tick = game.tick
     -- (Water or ore in that strip: just the room.)
-    local avoid = not work.S.stage and M.planned_all(rec, false) or nil
+    local avoid = not work.S.stage and claims.keep_out(rec, {without_plant = true}) or nil
     plan, why, pending = coal_line_plan(e, w, work.S, work.along and power.grown(s.plant, room) or room,
       work.along and power.grown(s.plant, lane) or lane, avoid)
     if pending then return nil, "planning the coal belt" end
