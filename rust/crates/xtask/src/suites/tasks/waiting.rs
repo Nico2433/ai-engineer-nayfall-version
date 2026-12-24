@@ -279,3 +279,71 @@ pub(super) async fn made_for_insert(server: &Server, feed: &mut Feed) -> R<()> {
     );
     Ok(())
 }
+
+/// Two orders that count on the same plates: the first eats them. The second, which can't start when its turn comes, isn't made:
+/// the job that ordered it says what it is short of, and a player's order is told.
+const TWO_ON_ONE_PLATE: &str = "local _, rec = next(storage.engineers) local e = rec.entity e.teleport({0, 0}) e.clear_items_inside() \
+    e.insert{name = 'iron-plate', count = 20} e.insert{name = 'stone', count = 150} e.force.recipes['iron-stick'].enabled = true \
+    e.surface.create_entity{name = 'wooden-chest', position = {20.5, 0.5}, force = e.force} game.speed = 1 \
+    local crafts = mod('job/crafts') crafts.resume(rec) crafts.order(rec, {recipe = 'stone-furnace', count = 30, by = 'request', quiet = true}) \
+    crafts.order(rec, {recipe = 'iron-stick', count = 20, by = 'request', quiet = true}) ";
+
+pub(super) async fn short_orders(server: &Server, feed: &mut Feed) -> R<()> {
+    for players in [false, true] {
+        feed.game.tool("stop", json!({"crafting": true})).await?;
+        server.lua(&flat(120, true)).await?;
+        feed.game.tool("stop", json!({})).await?;
+        let (failed, told) = (feed.count("job_failed"), feed.count("crafting_done"));
+        let third = if players {
+            "crafts.order(rec, {recipe = 'iron-gear-wheel', count = 10, by = 'request'}) rcon.print(1)"
+        } else {
+            "rcon.print(1)"
+        };
+        server
+            .mod_lua(&format!("{TWO_ON_ONE_PLATE}{third}"))
+            .await?;
+        if players {
+            feed.until(server, "the orders to end", 120.0, |f| {
+                f.count("crafting_done") > told
+            })
+            .await?;
+            let said = feed
+                .of("crafting_done")
+                .last()
+                .map(|e| e.to_string())
+                .unwrap_or_default();
+            check_match!(
+                "tasks/short-told",
+                said,
+                "Not made: 10 iron-gear-wheel \\(short of iron-plate\\)",
+                "{said}"
+            );
+        } else {
+            let r = feed
+                .game
+                .tool(
+                    "insert",
+                    json!({"x": 20, "y": 0, "item": "iron-gear-wheel", "count": 10}),
+                )
+                .await?;
+            check!("tasks/short-starts", r.ok, "{}", r.error);
+            feed.until(server, "the insert to fail", 120.0, |f| {
+                f.count("job_failed") > failed
+            })
+            .await?;
+            let why = feed
+                .of("job_failed")
+                .last()
+                .map(|e| e.to_string())
+                .unwrap_or_default();
+            check_match!(
+                "tasks/short-job",
+                why,
+                "10 iron-gear-wheel.*short of iron-plate",
+                "{why}"
+            );
+        }
+    }
+    feed.game.tool("stop", json!({"crafting": true})).await?;
+    Ok(())
+}
