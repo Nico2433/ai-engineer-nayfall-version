@@ -42,7 +42,7 @@ pub async fn check(
         After::BlockedDedupe => dedupe::blocked_dedupe(world, log).await,
         After::OwnerGoal => owner_goal(world).await,
         After::CancelStays => cancel_stays(world, log).await,
-        After::IdleDecision => idle_decision(world, log).await,
+        After::IdleDecision => dedupe::idle_decision(world, log).await,
     }
 }
 
@@ -482,31 +482,6 @@ async fn cancel_stays(world: &World<'_>, log: &[String]) -> R<String> {
     );
     Ok(format!(
         "cancelled goal {added} stays cancelled; {}",
-        dedupe::blocked_dedupe(world, log).await?
-    ))
-}
-
-async fn idle_decision(world: &World<'_>, log: &[String]) -> R<String> {
-    let prof = world
-        .lua(
-            &(modlua(r#"M.MS = mod('milestones') M.A = mod('autopilot') M.G = mod('goals')"#)
-                + concat!(
-                    r#"local rec = storage.engineers[0] local c = M.A.search_center(rec) M.MS.current(rec, c, M.G.list(0)) "#,
-                    r#"local p = helpers.create_profiler() local _, read = M.MS.current(rec, c, M.G.list(0)) p.stop() rcon.print({"", read and "read " or "cached ", p})"#,
-                )),
-        )
-        .await?;
-    let ms = Regex::new(r"([\d.]+)ms")
-        .map_err(|e| e.to_string())?
-        .captures(&prof)
-        .map_or(f64::NAN, |m| number(&m[1]));
-    check!(
-        "planet-goals/idle-decision",
-        prof.starts_with("cached") && ms < 1.0,
-        "an unchanged idle decision reuses the cached choice, cheaply ({prof})"
-    );
-    Ok(format!(
-        "idle decision: {prof}; {}",
         dedupe::blocked_dedupe(world, log).await?
     ))
 }

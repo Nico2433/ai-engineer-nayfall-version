@@ -1,8 +1,8 @@
-//! What a run checks of a blocked keep-busy.
+//! What a run checks of a blocked keep-busy and of an idle decision.
 use super::cases::{blocked_state, kb_probe};
 use super::{lua_json, modlua, s, sleep_ms};
 use crate::planets::World;
-use crate::{R, check, check_eq};
+use crate::{R, check, check_eq, timing};
 use engineer_core::wire;
 
 /// A blocked run: more decisions tell nothing new and wake nothing more. A run that ends with work left is brought there:
@@ -75,5 +75,34 @@ pub(super) async fn blocked_dedupe(world: &World<'_>, log: &[String]) -> R<Strin
         s(&after["state"]),
         s(&after["reason"]),
         wire::stringify(&after["events"])
+    ))
+}
+
+pub(super) async fn idle_decision(world: &World<'_>, log: &[String]) -> R<String> {
+    // (`STICK` ms: the yardstick's one piece, for a call under a millisecond.)
+    const STICK: f64 = 0.67;
+    let prof = world
+        .lua(
+            &(modlua(r#"M.MS = mod('milestones') M.A = mod('autopilot') M.G = mod('goals')"#)
+                + &timing::yard(STICK)
+                + concat!(
+                    r#"local rec = storage.engineers[0] local c = M.A.search_center(rec) M.MS.current(rec, c, M.G.list(0)) "#,
+                    r#"local p = helpers.create_profiler() local _, read = M.MS.current(rec, c, M.G.list(0)) p.stop() rcon.print({"", read and "read " or "cached ", p})"#,
+                )),
+        )
+        .await?;
+    let samples = timing::sections(&prof, "cached ").concat();
+    let ms = timing::paced("planet-goals idle decision", STICK, &samples)
+        .first()
+        .copied()
+        .unwrap_or(f64::NAN);
+    check!(
+        "planet-goals/idle-decision",
+        ms < 1.0,
+        "an unchanged idle decision reuses the cached choice, cheaply ({prof})"
+    );
+    Ok(format!(
+        "idle decision: cached, {ms:.3} ms; {}",
+        blocked_dedupe(world, log).await?
     ))
 }
