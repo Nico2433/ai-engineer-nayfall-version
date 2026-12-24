@@ -1,4 +1,5 @@
-//! What a loaded weapon reaches: a tank holds off by what its shell carries. `CASE=reach`.
+//! What a loaded weapon reaches, and what counts as a turret there: a tank holds off by what its shell carries; the engineer
+//! falls back to every turret of ours that can fire (a laser one, one it didn't build), and no empty one. `CASE=reach`.
 
 use super::*;
 
@@ -26,6 +27,21 @@ pub(super) async fn reach(server: &Server, _feed: &mut Feed) -> R<()> {
         "defense/reach",
         gun > 0.0 && planned > gun * 1.2,
         "a tank with shells that carry farther than its cannon holds off by their reach ({tank})"
+    );
+
+    // A laser turret somebody else put up, powered: there is a turret to fall back to.
+    let back = server
+        .mod_lua(&format!(
+            "{BARE} local t=s.create_entity{{name='laser-turret',position={{20,0}},force=e.force}} t.energy=1e9 \
+             s.create_entity{{name='gun-turret',position={{-10,0}},force=e.force}} \
+             local found=mod('defense_reaction').loaded_turret(r,60) rcon.print(found and found.name or 'none')"
+        ))
+        .await?;
+    check_eq!(
+        "defense/reach",
+        back.trim(),
+        "laser-turret",
+        "the powered laser turret, not the empty gun turret nearer by"
     );
 
     server
