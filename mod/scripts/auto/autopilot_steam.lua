@@ -102,7 +102,7 @@ local function steam(rec, w)
     for _, box in ipairs(claims.keep_out(rec, {without_plan = true, without_plant = true})) do fluid_areas[#fluid_areas + 1] = box end
     local pumps = fluid_line.pump_step(s, "pump_search", e.surface, e.force, {pump = "offshore-pump", fluid = "water", home = s.home,
       avoid = fluid_areas})
-    if not pumps then return nil, "steam power: looking for a place for the offshore pump" end
+    if not pumps then return nil, "steam power: looking for a shore for the offshore pump" end
     spot = power.plant(e.surface, e.force, pumps, s.home, (unlocked(e.force, {"pipe"})), fluid_areas)
     if spot then spot.surface = e.surface.name end -- (no room: spot is nil and the check below says so)
     s.plant = spot

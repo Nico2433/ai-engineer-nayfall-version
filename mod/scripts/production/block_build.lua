@@ -18,6 +18,7 @@ local block_plan = require("scripts.production.block_plan")
 local block_shape = require("scripts.production.block_shape")
 local block_site = require("scripts.production.block_site")
 local goals = require("scripts.production.goals")
+local poles = require("scripts.knowledge.poles")
 local gui = require("scripts.ui.gui")
 local tasks = require("scripts.job.tasks")
 local rates = require("scripts.production.block_rates")
@@ -280,8 +281,7 @@ function phases.plan(b, rec)
   local pole = prototypes.entity[b.names.pole]
   local spec, why = block_plan.spec{item = b.goal, bus = b.left, force = e.force, surface = e.surface, center = b.mark,
     belt = b.names.belt, rate = b.rate, found = b.found,
-    pole = {name = pole.name, w = pole.tile_width, h = pole.tile_height, supply = pole.get_supply_area_distance("normal"),
-      wire = pole.get_max_wire_distance("normal")}}
+    pole = poles.facts(pole, "normal")}
   if not spec then return M.no_shape(b, rec, why) end
   b.shape = block_shape.start(spec)
   b.phase = "shape"
@@ -379,14 +379,11 @@ function phases.shape(b, rec)
   b.phase = "site"
 end
 
-local SOURCES = {"generator", "burner-generator", "solar-panel", "electric-energy-interface", "fusion-generator",
-  "lightning-attractor"}
-
 -- Poles from the nearest one with a power source on its network to the block's, when none of the block's is within wire
 -- reach of such a one: {position}, or nil and why.
 local function power(b, rec)
   local e, at = rec.entity, b.site
-  local reach = prototypes.entity[b.names.pole].get_max_wire_distance("normal")
+  local reach = poles.facts(prototypes.entity[b.names.pole], "normal").wire
   local ours = {}
   for _, element in ipairs(b.block.entities) do
     if element.kind == "pole" then ours[#ours + 1] = block_site.place_of(at, element) end
@@ -396,15 +393,11 @@ local function power(b, rec)
     area.left_top = {x = math.min(area.left_top.x, p.x - POWER_FAR), y = math.min(area.left_top.y, p.y - POWER_FAR)}
     area.right_bottom = {x = math.max(area.right_bottom.x, p.x + POWER_FAR), y = math.max(area.right_bottom.y, p.y + POWER_FAR)}
   end
-  local powered = {}
-  for _, source in ipairs(e.surface.find_entities_filtered{type = SOURCES}) do
-    local network = source.electric_network_id
-    if network then powered[network] = true end
-  end
+  local fed = poles.fed(e.surface.find_entities_filtered{type = poles.SOURCES})
   local from, to, best
   for _, pole in ipairs(e.surface.find_entities_filtered{type = "electric-pole", force = e.force, area = area}) do
-    if powered[pole.electric_network_id or 0] then
-      local wire = math.min(reach, pole.prototype.get_max_wire_distance(pole.quality))
+    if fed(pole) then
+      local wire = math.min(reach, poles.facts(pole.prototype, pole.quality).wire)
       for _, p in ipairs(ours) do
         local d = util.distance(pole.position, p)
         if d <= wire then return {} end

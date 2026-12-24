@@ -35,6 +35,8 @@
 --   filter     function(name) -> bool: only these;   score  function(name) -> number: replaces the value
 --   room       the widest blast (radius + margin) that fits where the turret stands (`blast_room`); with `turret` named and no room given,
 --              what its own body leaves (a turret never fires ammo whose blast reaches the dead zone's edge)
+local geometry = require("scripts.core.geometry")
+local poles = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
@@ -500,13 +502,14 @@ end
 ---------------------------------------------------------------------------
 -- Turrets and walls to place
 
--- Whether an electric pole of the force supplies `p` (where a turret that needs power can work).
-function M.powered(e, p)
-  for _, pole in ipairs(e.surface.find_entities_filtered{position = p, radius = 24, type = "electric-pole", force = e.force}) do
-    local reach = pole.prototype.get_supply_area_distance(pole.quality) + 0.9
-    if math.abs(pole.position.x - p.x) <= reach and math.abs(pole.position.y - p.y) <= reach then return true end
-  end
-  return false
+-- Whether a `proto` placed at `p` would have power (where a turret that needs it can work): a pole of the force supplies the
+-- ground it takes and has a power source on its network. (The sources are only looked for once a pole supplies it.)
+function M.powered(e, p, proto)
+  local fed
+  return poles.supplier(e.surface, e.force, geometry.footprint(proto, p, 0), function(pole)
+    fed = fed or poles.fed(e.surface.find_entities_filtered(poles.source_filter(e.force, p)))
+    return fed(pole)
+  end) ~= nil
 end
 function M.needs_power(proto)
   local ok, source = pcall(function() return proto.electric_energy_source_prototype end)
@@ -602,7 +605,7 @@ local function candidates(force, entity_type, held_of, e, at, expect)
   local out, why = {}, {}
   for _, it in ipairs(placing_items(entity_type)) do
     local n = it.name
-    if not it.power or (at and e and M.powered(e, at)) then
+    if not it.power or (at and e and M.powered(e, at, it.proto)) then
       local recipe = handcraft.enabled_for(force, n)
       local held = held_of(n) > 0
       if held or (recipe and recipe.enabled) then

@@ -269,7 +269,7 @@ function M.column(rec, goal, why, at)
   elseif goals.on_change then goals.on_change(rec, goal, said) end
 end
 
--- (Keep-busy reaches this through autopilot_core: requiring it would go round in a circle, by block_site's claims.)
+-- (Keep-busy reaches this through autopilot_core.)
 -- Off for now: on a copy of the owner's base it made less with it (docs/plans/bus-blocks.md, "Keep-busy hangs its own goals").
 local BY_ITSELF = false
 ap_core.bus_goal = BY_ITSELF and M or {auto = function() end, offer = function() end}

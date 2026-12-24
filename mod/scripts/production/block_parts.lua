@@ -71,7 +71,7 @@ function P.build(b, rec)
     end
     b.tries, b.tried, b.left_at = b.tries + 1, game.tick, #left
     local at = left[1].position
-    return start_job(b, rec, "ghosts", {x = at.x, y = at.y, radius = 64, only = left, blueprint = {name = b.goal, ghosts = #left}})
+    return start_job(b, rec, "ghosts", {x = at.x, y = at.y, radius = 64, only = left, goal = b.goal_id, blueprint = {name = b.goal, ghosts = #left}})
   end
   -- Every ghost is gone: built, or taken away.
   local surface = rec.entity.surface

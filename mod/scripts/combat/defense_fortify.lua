@@ -64,7 +64,7 @@ local function find_spot(e, name, ideal, dev, planned, slack)
   for _, o in ipairs(OFFSETS) do
     local p = snap(proto, {x = ideal.x + o[1], y = ideal.y + o[2]})
     if dev(p) <= slack and not overlaps(p, proto, planned)
-      and util.can_build(e.surface, e.force, name, p, 0) and (not arms.needs_power(proto) or arms.powered(e, p))
+      and util.can_build(e.surface, e.force, name, p, 0) and (not arms.needs_power(proto) or arms.powered(e, p, proto))
       and burning(hazards_at(e.surface, p, 6), p, 2) == 0 then
       return p
     end

@@ -72,7 +72,6 @@ P_steam.init(M)
 M.belt_drill_spot = P_steam.belt_drill_spot
 local P_claims = require("scripts.auto.autopilot_claims")
 P_claims.init(M)
-M.claims = P_claims.claims
 M.footprint_clash = P_claims.footprint_clash
 M.place_box = P_claims.place_box
 M.plan_changed = P_claims.plan_changed
@@ -145,7 +144,6 @@ M.hand_made_static = P_hand.hand_made_static
 M.hand_smelt = P_hand.hand_smelt
 M.hand_spot = P_hand.hand_spot
 M.is_hand_machine = P_hand.is_hand_machine
-M.keep_out = P_hand.keep_out
 M.machine_fuel = P_hand.machine_fuel
 M.machine_list = P_hand.machine_list
 M.makes = P_hand.makes
@@ -198,7 +196,7 @@ function M.idle_stamp(rec)
 end
 
 -- What a decision says while a search it asked for still goes on: these exact phrases, a new one is added here.
-local SEARCHING = {"planning the ", "looking for a clear spot", "looking through the base for "}
+local SEARCHING = {"planning the ", "looking for a clear spot", "looking for a shore", "looking through the base for "}
 
 local function searching(rec, why)
   for _, phrase in ipairs(why and SEARCHING or {}) do

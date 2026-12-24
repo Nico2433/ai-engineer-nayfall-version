@@ -69,8 +69,8 @@ local function ghost_foot(ghost)
 end
 
 -- The goal reservation the ghost is in (goals.reservation), read live, or nil.
-function M.ghost_reserved(rec, ghost)
-  return goals.reservation(rec, rec.entity.surface.name, ghost_foot(ghost))
+function M.ghost_reserved(rec, ghost, own)
+  return goals.reservation(rec, rec.entity.surface.name, ghost_foot(ghost), own)
 end
 
 -- Why a ghost can't be built here whatever the engineer holds (owner's intent and the planet), else nil.
@@ -79,7 +79,7 @@ local function ghost_refusal(rec, job, ghost)
   if not M.ghost_allowed(rec, ghost) then return "placed by a player who can't use this engineer" end
   local e, p = rec.entity, ghost.position
   if not M.ghost_item(ghost) then return "no item places it" end
-  local reserved = M.ghost_reserved(rec, ghost)
+  local reserved = M.ghost_reserved(rec, ghost, job.goal)
   if reserved then return reserved.why end
   if ghost.type == "entity-ghost" then
     local proto, dir = ghost.ghost_prototype, util.direction_index(ghost.direction) or 0

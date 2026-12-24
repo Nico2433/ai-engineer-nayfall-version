@@ -600,11 +600,22 @@ pub(super) async fn check_trigger_exec(name: &str, w: &World<'_>) -> R<String> {
             v["scrap"]
         ));
         let t = "oil-processing";
-        let b = advance(
+        let mut b = advance(
             t,
             &format!(r##"local t = f.technologies["{t}"] for _, p in pairs(t.prerequisites) do p.research_recursive() end t.researched = false rec.auto = rec.auto or {{fails = {{}}, skip = {{}}, skipped = {{}}}} rec.auto.unlock_site = nil e.insert{{name = "offshore-pump", count = 1}} "##),
         )
         .await?;
+        // (The shores are read a slice a call.)
+        let mut calls = 1;
+        while calls < 400
+            && b["why"]
+                .as_str()
+                .is_some_and(|y| y.contains("looking for a shore"))
+        {
+            b = advance(t, "").await?;
+            calls += 1;
+        }
+        println!("  the pump's shore found in {calls} calls");
         check_eq!(
             case,
             b["kind"],

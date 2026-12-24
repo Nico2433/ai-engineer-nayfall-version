@@ -1,5 +1,6 @@
 -- What the prototypes and a force's research say, as plain tables for the pure planners (block_rates.lua and the check).
 -- The one owner of an inserter's rate and of what a belt's lane carries. No names: by type and prototype field.
+local poles = require("scripts.knowledge.poles")
 local sorted = require("scripts.core.sorted")
 local proto = require("scripts.core.proto")
 local handcraft = require("scripts.core.handcraft")
@@ -142,7 +143,8 @@ function M.entity(e, o)
     out.kind = "chest"
   elseif e.type == "electric-pole" then
     out.kind, out.w, out.h = "pole", box, proto.tile_height
-    out.supply, out.wire = proto.get_supply_area_distance("normal"), proto.get_max_wire_distance("normal")
+    local pole = poles.facts(proto, "normal")
+    out.supply, out.wire = pole.supply, pole.wire
   else return nil end
   return out
 end
