@@ -1,5 +1,5 @@
--- The parts of the engineer's goals, and what becomes of one that goes, for lines, columns, outposts, farms and
--- fluid lines. What a player takes out stays out (docs/decisions.md): it is never put back, their owner is told
+-- The parts of the engineer's goals and of keep-busy's own works, and what becomes of one that goes, for lines, columns,
+-- outposts, farms, fluid lines and blocks hung from a bus. What a player takes out stays out (docs/decisions.md): it is never put back, their owner is told
 -- once, and the goal pauses only when nothing can come of it without the part. What died is built again, as before.
 -- This file alone decides "taken out by a person", "destroyed" and "put back". Outposts, fluid lines and farms keep
 -- unit tables of their own to verify what stands (and a fluid line `F.removed`, written from here): they follow.
@@ -9,7 +9,11 @@
 -- before) when a build of the goal finds its own building standing on a planned spot.
 -- `storage.parts.units[unit_number]` and `storage.parts.tiles[surface][tile]` list who has that part, so that an event
 -- looks up and never walks goals or parts. `storage.parts.watch` lists the goals with something out: `goal.parts_news`
--- is what hasn't been said yet, `goal.parts_out` when the goal last gave something.
+-- is what hasn't been said yet, `goal.parts_out` when the goal last gave something, `goal.lost` that a part may be down.
+--
+-- Keep-busy's own works (ore lines, coal belt, power plant, labs, every pole it puts up) have one holder of the same shape per
+-- surface, `rec.auto.works` (`works = true`): what died of it is put back from here, without its plan (auto/autopilot_rebuild.lua).
+-- Its parts also keep `recipe`, `belt_type` and `fuel` (a belt that carried some), and what the engineer moves itself is forgotten.
 
 local util = require("scripts.core.util")
 local ledger = require("scripts.production.goals_ledger")
@@ -22,7 +26,14 @@ M.goals = nil
 local QUIET = 60 -- ticks after the last part taken before it is said: an area taken down is one message
 local WAIT = 2 * 3600 -- ticks a goal with a part out may give nothing before it is paused
 
+local CHECK = 36000 -- ticks between two looks for works that went without an event, as often as a finished goal is looked at
+-- What of the build order's own steps are works: by the step (autopilot_steps' `count`) or the `fix` of the job. (Not its burner
+-- drills and furnaces, which are counted and built again one by one.)
+local WORKS = {steam = true, lab = true, science = true, science_gears = true, coal_belt = true, power = true, feed_boilers = true,
+  coal_mine = true, ore_lines = true, grow = true, more_science = true}
+
 local function tile_key(p) return math.floor(p.x) .. "," .. math.floor(p.y) end
+M.tile_key = tile_key
 
 local function store()
   storage.parts = storage.parts or {units = {}, tiles = {}, watch = {}, marked = {}}
@@ -57,6 +68,24 @@ local function index(owner, goal, key, part)
   if part.unit then refs_add(P.units, part.unit, ref) end
 end
 
+-- What putting `entity` back takes besides its name and spot.
+local function note(part, entity)
+  if entity.type == "assembling-machine" then
+    local recipe = entity.get_recipe()
+    part.recipe = recipe and recipe.name or part.recipe
+  elseif entity.type == "underground-belt" then
+    part.belt_type = entity.belt_to_ground_type
+  end
+  if not (entity.type == "transport-belt" or entity.type == "underground-belt" or entity.type == "splitter") then return end
+  for i = 1, entity.get_max_transport_line_index() do
+    for _, x in ipairs(entity.get_transport_line(i).get_contents()) do
+      if prototypes.item[x.name].fuel_value > 0 then part.fuel = true return end
+    end
+  end
+end
+
+M.key = tile_key
+
 -- `entity` is goal's part now.
 function M.bind(owner, goal, entity)
   if not (entity and entity.valid and entity.unit_number) or goal.surface ~= entity.surface.name then return end
@@ -66,15 +95,82 @@ function M.bind(owner, goal, entity)
   if old and old.unit and old.unit ~= entity.unit_number then store().units[old.unit] = nil end
   local part = {name = entity.name, type = entity.type, x = entity.position.x, y = entity.position.y,
     dir = entity.direction, unit = entity.unit_number}
+  if goal.works then note(part, entity) end
   goal.parts[key] = part
   index(owner, goal, key, part)
 end
 
 -- jobs' place (jobs.on_placed): what the engineer builds for a goal is that goal's part.
 function M.placed(rec, entity)
-  local id = rec.job and rec.job.auto and rec.job.auto.goal_id
-  local goal = id and M.goals.get(rec.id, id)
+  local info = rec.job and rec.job.auto
+  if not info then return end
+  local goal
+  if info.goal_id then goal = M.goals.get(rec.id, info.goal_id)
+  -- (A block's job names no goal: its poles are its goal's, not the works'.)
+  elseif not info.block and entity.type ~= "ammo-turret" and (info.works or WORKS[info.goal or info.fix] or entity.type == "electric-pole") then
+    goal = rec.auto and rec.auto.works
+  end
   if goal then M.bind(rec.id, goal, entity) end
+end
+
+-- A part of `works` planned ({item, {position, direction 0-3, recipe, belt_type}}) and not standing: put back like one that died, or
+-- with `out` (a save from before the works were kept, nothing left of the part) taken for taken out by a player.
+function M.plan(owner, works, pl, out)
+  local at, proto = pl[2], prototypes.item[pl[1]].place_result
+  local key = tile_key(at.position)
+  if works.parts[key] then return end
+  local part = {name = proto.name, type = proto.type, x = at.position.x, y = at.position.y, dir = (at.direction or 0) * 4,
+    recipe = at.recipe, belt_type = at.belt_type}
+  works.parts[key], works.lost = part, true
+  index(owner, works, key, part)
+  if not out then return end
+  part.removed = true
+  local news = works.parts_news or {counts = {}, before = true}
+  works.parts_news, news.tick = news, game.tick
+  news.counts[part.name] = (news.counts[part.name] or 0) + 1
+end
+
+-- The parts of `works` (or of a goal) that are down and to be put back: {key, part}, in the order of their keys. Now and then all of the
+-- works are looked at, for one that went without a word.
+function M.lost(works)
+  if works.works and game.tick >= (works.check_at or 0) then
+    works.check_at = game.tick + CHECK
+    local built = storage.engineers[works.owner].built or {}
+    for _, part in pairs(works.parts) do
+      local x = part.unit and built[part.unit]
+      if part.unit and not (x and x.valid) and not util.standing(game.surfaces[works.surface], nil, part.name, part) then part.unit, works.lost = nil, true end
+    end
+  end
+  local out = {}
+  if not works.lost then return out end
+  for key, part in pairs(works.parts) do
+    if not part.unit and not part.removed then out[#out + 1] = {key, part} end
+  end
+  table.sort(out, function(a, b) return a[1] < b[1] end)
+  works.lost = #out > 0 or nil
+  return out
+end
+
+-- `works` has no part at `key` any more: the engineer took it away itself, or its spot is something else's now.
+function M.drop(works, key) works.parts[key] = nil end
+
+-- The engineer picked up `unit` for a reason of its own (in the way, its ore gone): no part of the works any more.
+function M.moved(unit)
+  for _, x in ipairs(live(storage.parts and storage.parts.units[unit])) do
+    if x[1].goal.works and x[2].unit == unit then M.drop(x[1].goal, x[1].key) end
+  end
+end
+
+-- What a player took out of `works`, in words, once it has been quiet for a moment; else nil.
+function M.works_news(works)
+  local news = works.parts_news
+  if not news or game.tick - news.tick < QUIET then return nil end
+  works.parts_news = nil
+  local n = 0
+  for _, c in pairs(news.counts) do n = n + c end
+  return M.counts_text(news.counts) .. " of the base's own lines and power " .. (n == 1 and "was" or "were") ..
+    (news.before and " missing before this version kept count, so I take it for taken out by hand" or
+      " taken out" .. (news.by and (" by " .. news.by) or " by hand")) .. ": not put back, the rest goes on. To have it back, put it back or turn autopilot off and on"
 end
 
 -- What a build of `goal` may place of `places` ({item, {position, ...}}, autopilot_place.place_all): nothing a player
@@ -85,6 +181,8 @@ function M.filter(rec, goal, places)
   for _, pl in ipairs(places) do
     local key = tile_key(pl[2].position)
     local part = goal.parts and goal.parts[key]
+    -- (On the works' ground another kind of thing may be planned where one was.)
+    if part and goal.works and part.type ~= prototypes.item[pl[1]].place_result.type then part = nil end
     if not part then
       local ent = util.standing(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position)
       if ent and (rec.built or {})[ent.unit_number] then M.bind(rec.id, goal, ent) end
@@ -148,22 +246,21 @@ local function running(goal) return goal.status == "ACTIVE" or goal.status == "C
 
 local function pause(owner, goal, why)
   local _, by_name = M.removed(goal)
-  M.goals.pause(goal, "PAUSED_BY_OWNER")
+  M.goals.pause(owner, goal, "PAUSED_BY_OWNER")
   goal.parts_paused = true
   goal.reason = "PAUSED_BY_OWNER: " .. why .. "; nothing of it is built or fed until the goal is resumed"
   goal.evaluated = nil
-  local rec = storage.engineers[owner]
-  if rec and rec.job and rec.job.auto and rec.job.auto.goal_id == goal.id then M.cancel_job(rec) end
   return by_name
 end
 
-local function counts_text(by_name)
+function M.counts_text(by_name)
   local names, out = {}, {}
   for name in pairs(by_name) do names[#names + 1] = name end
   table.sort(names)
   for _, name in ipairs(names) do out[#out + 1] = by_name[name] .. " " .. name end
   return table.concat(out, ", ")
 end
+local counts_text = M.counts_text
 
 -- A player's hand took `entity` (player_index: theirs, when known): it mined it, or robots did what it marked, or the
 -- engineer did it on its order.
@@ -178,7 +275,7 @@ function M.taken(unit, player_index)
     if part.unit == unit then
       part.unit, part.removed = nil, true
       if goal.fluid then M.fluid_taken(goal, part) end
-      if not (goal.parts_news or goal.parts_out) then P.watch[#P.watch + 1] = {owner = ref.owner, goal = goal} end
+      if not (goal.works or goal.parts_news or goal.parts_out) then P.watch[#P.watch + 1] = {owner = ref.owner, goal = goal} end
       local news = goal.parts_news or {counts = {}}
       goal.parts_news = news
       news.tick = game.tick
@@ -189,7 +286,8 @@ function M.taken(unit, player_index)
         for _, id in ipairs(util.engineer_ids(player_index)) do own = own or id == ref.owner end
         if not own then news.by = player.name end
       end
-      goal.parts_out = {tick = game.tick, at = progress(goal)}
+      -- (A block on the bus counts nothing as made: its own watch says when it gives too little.)
+      if not (goal.works or goal.hung) then goal.parts_out = {tick = game.tick, at = progress(goal)} end
       if running(goal) and vital(goal, part) then pause(ref.owner, goal, "the " .. part.name .. " at (" .. part.x .. "," .. part.y .. ") was taken out") end
     end
   end
@@ -219,7 +317,11 @@ end
 function M.died(entity)
   if not (entity and entity.valid and entity.unit_number and storage.parts) then return end
   for _, x in ipairs(live(storage.parts.units[entity.unit_number])) do
-    if x[2].unit == entity.unit_number then x[2].unit = nil end
+    if x[2].unit == entity.unit_number then
+      x[2].unit = nil
+      if x[1].goal.works then note(x[2], entity) end
+      x[1].goal.lost = true
+    end
   end
   storage.parts.units[entity.unit_number] = nil
 end
@@ -281,6 +383,7 @@ function M.restore(goal)
   for _, part in pairs(goal.parts or {}) do
     if part.removed then
       part.removed = nil
+      if goal.works or goal.hung then goal.lost = true end
       if goal.farm and part.type == "agricultural-tower" then goal.farm.unit, goal.farm.at = nil, nil end
     end
   end
@@ -308,9 +411,21 @@ function M.forget(goal)
   goal.parts = nil
 end
 
+function M.forget_engineer(rec)
+  local states = {rec.auto}
+  for _, state in pairs(rec.auto_by_surface or {}) do states[#states + 1] = state end
+  for _, state in ipairs(states) do
+    if state.works then M.forget(state.works) end
+  end
+end
+
 function M.forget_surface(_, name)
   local P = storage.parts
   if not P then return end
+  for _, id in ipairs(util.engineer_order()) do
+    local works = (storage.engineers[id].auto or {}).works
+    if works and works.surface == name then works.parts, works.lost = {}, nil end
+  end
   for unit, list in pairs(P.units) do
     if list[1] and list[1].goal.surface == name then P.units[unit] = nil end
   end

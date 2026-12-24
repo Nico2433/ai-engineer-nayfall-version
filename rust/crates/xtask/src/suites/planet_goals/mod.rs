@@ -5,6 +5,8 @@
 mod after;
 mod belt;
 mod cases;
+mod dedupe;
+mod empty_farm;
 
 use crate::case::{ensure, falsy, filter, number};
 use crate::harness::{Session, with_session};
@@ -502,7 +504,8 @@ async fn run_case(
         for l in p["build_log"].as_array().into_iter().flatten() {
             build_after = build_after.max(l["n"].as_i64().unwrap_or(0));
             let text = s(&l["text"]);
-            if text == last {
+            // (A request told again, even back to back, is kept: a check counts them.)
+            if text == last && !text.starts_with("I need something") {
                 continue;
             }
             last = text.clone();

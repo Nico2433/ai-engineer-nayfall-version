@@ -38,6 +38,7 @@ local get_items = ap_acquire.get_items
 local unlocked = ap_place.unlocked
 local unlock_hint = ap_place.unlock_hint
 local place_all = ap_place.place_all
+local cleared = require("scripts.auto.autopilot_footprint").cleared
 local overlaps = ap_claims.overlaps
 local box_at = ap_claims.box_at
 local rotate = ap_claims.rotate
@@ -213,6 +214,13 @@ local function grid_lab_spot(rec, taken)
   return nil, "there's no electric network of ours within " .. GRID_REACH .. " tiles of home: a power plant there would give one", true
 end
 
+function P.lab_places(spot)
+  local places = {}
+  for _, p in ipairs(spot.poles) do places[#places + 1] = {POLE, {position = p}} end
+  places[#places + 1] = {LAB, {position = spot.lab}}
+  return places
+end
+
 local function powered_lab(rec, w)
   local s, e = state(rec), rec.entity
   local ok, missing = unlocked(e.force, {LAB, POLE})
@@ -234,15 +242,22 @@ local function powered_lab(rec, w)
     spot = {poles = poles, lab = lab}
     s.lab_spot = spot
   end
-  local places = {}
-  for _, p in ipairs(spot.poles) do places[#places + 1] = {POLE, {position = p}} end
-  places[#places + 1] = {LAB, {position = spot.lab}}
-  local action, waiting, steps = place_all(rec, w, places, nil, POWERED_LAB.label)
+  local places = P.lab_places(spot)
+  local action, waiting, steps = place_all(rec, w, places, nil, POWERED_LAB.label, s.works)
   if not steps then return action, waiting end
   if #steps == 0 then
+    if steps.out then return nil, steps.out end
     s.lab_spot = nil
     return nil, "the lab and its poles are placed but the lab has no power", true
   end
+  local stuck
+  steps, waiting, stuck = cleared(rec, steps, places, POWERED_LAB.count)
+  if not steps then
+    s.lab_spot = nil
+    return nil, "lab: planned again (" .. waiting .. ")", stuck
+  end
+  local got, got_why, busy = ap_place.gather(rec, w, steps, POWERED_LAB.label)
+  if busy then return got, got_why end
   return {kind = "steps", describe = "building a " .. POWERED_LAB.label, goal = POWERED_LAB, args = {steps = steps}}
 end
 
@@ -401,13 +416,23 @@ local function science(rec, w, goal)
   for _, pl in ipairs(spot.places) do
     if not pl.extra then places[#places + 1] = pl end
   end
-  local action, waiting, steps = place_all(rec, w, places, nil, goal.label)
+  local action, waiting, steps = place_all(rec, w, places, nil, goal.label, s.works)
   if not steps then return action, waiting end
   if #steps == 0 then
+    if steps.out then return nil, steps.out, true end
     s.science_spot = nil
     plan_changed(rec)
     return nil, "the science assemblers are placed but don't feed the lab", true
   end
+  local stuck
+  steps, waiting, stuck = cleared(rec, steps, places, goal.count)
+  if not steps then
+    s.science_spot = nil
+    plan_changed(rec)
+    return nil, "red science: planned again (" .. waiting .. ")", stuck
+  end
+  local got, got_why, busy = ap_place.gather(rec, w, steps, goal.label)
+  if busy then return got, got_why end
   return {kind = "steps", describe = "building a " .. goal.label, goal = goal, args = {steps = steps}}
 end
 
@@ -435,7 +460,7 @@ local function more_science(rec, w)
     spot = science_plan(rec, w)
   end
   if not spot or spot.units <= 1 or (w.count.science_units or 0) >= spot.units then return nil end
-  local action, waiting, steps = place_all(rec, w, spot.places, nil, "more red science")
+  local action, waiting, steps = place_all(rec, w, spot.places, nil, "more red science", s.works)
   if not steps then return action, waiting end
   if #steps == 0 then
     s.skipped.more_science = true

@@ -17,7 +17,6 @@ local goals = require("scripts.production.goals")
 local sources = require("scripts.knowledge.sources")
 local triggers = require("scripts.job.triggers")
 local jobs = require("scripts.job.jobs")
-local reach = require("scripts.knowledge.reach")
 local claims = require("scripts.production.claims")
 local fluid_line = require("scripts.production.fluid_line")
 local snapped = require("scripts.job.jobs_place_spot").snapped -- (where jobs' place puts a building asked for at a point)
@@ -97,26 +96,14 @@ local function craft(rec, w, tech, trigger, h)
   if remaining <= 0 then return nil, "crafting " .. item .. " to unlock " .. tech.name end
   local times = math.ceil(remaining / math.max(makes(recipe, item), 0.001))
   local list = {}
-  local ctx, in_hand
+  local ctx = {}
   for _, i in ipairs(recipe.ingredients) do
     if i.type ~= "item" then return nil, recipe.name .. " needs " .. i.name .. ", which isn't hand-crafted (" .. tech.name .. ")", "NO_RECIPE" end
     list[#list + 1] = {i.name, i.amount * times}
     -- (An ingredient this surface can't give now, and too few held: given up on, not waited for.)
-    if e.get_item_count(i.name) < i.amount * times then
-      ctx = ctx or reach.context(e.force, e.surface, h.search_center(rec))
-      ctx.farmed = goals.farmed_items(rec)
-      local had = reach.makeable(ctx, i.name)
-      -- (What is in hand is asked only once the world has said no.)
-      if not had then
-        if not in_hand then
-          in_hand = reach.context(e.force, e.surface, h.search_center(rec))
-          in_hand.farmed, in_hand.held = ctx.farmed, goals.outside.holdings(rec)
-        end
-        had = reach.makeable(in_hand, i.name)
-      end
-      if not had then
-        return nil, recipe.name .. " needs " .. i.name .. ", which can't be had here now (" .. tech.name .. ")", "NO_INGREDIENT"
-      end
+    if e.get_item_count(i.name) < i.amount * times and not goals.can_have(rec, i.name, h.search_center(rec), ctx) then
+      rec.unlock_short = {item = i.name, tick = game.tick}
+      return nil, recipe.name .. " needs " .. i.name .. ", which can't be had here now (" .. tech.name .. ")", "NO_INGREDIENT"
     end
   end
   local action, waiting, busy = h.get_items(rec, w, list, "unlocking " .. tech.name)

@@ -21,12 +21,12 @@ local handcraft = require("scripts.core.handcraft")
 local jobs = require("scripts.job.jobs")
 local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
+local ledger = require("scripts.production.parts")
 local cells = require("scripts.production.cells")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_steps = require("scripts.auto.autopilot_steps")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
-local ap_acquire = require("scripts.auto.autopilot_acquire")
 local ap_place = require("scripts.auto.autopilot_place")
 local ap_claims = require("scripts.auto.autopilot_claims")
 local ap_science = require("scripts.auto.autopilot_science")
@@ -35,7 +35,6 @@ local ap_electric = require("scripts.auto.autopilot_electric")
 local ap_footprint = require("scripts.auto.autopilot_footprint")
 local footprint = ap_footprint.footprint
 local CHEST = ap_core.CHEST
-local FURNACE = ap_core.FURNACE
 local poles = require("scripts.knowledge.poles")
 local POLE = ap_core.POLE
 local NORTH = ap_core.NORTH
@@ -51,7 +50,6 @@ local xy = ap_actions.xy
 local can_place = ap_layout.can_place
 local owner_clear = ap_layout.owner_clear
 local offsets = ap_layout.offsets
-local get_items = ap_acquire.get_items
 local unlocked = ap_place.unlocked
 local unlock_hint = ap_place.unlock_hint
 local place_all = ap_place.place_all
@@ -62,6 +60,7 @@ local SIDES = ap_claims.SIDES
 local inserter_toward = ap_science.inserter_toward
 local MIN_COAL = ap_coal.MIN_COAL
 local epair_spot = ap_electric.epair_spot
+local epair_build = ap_electric.epair_build
 local power_load = ap_electric.power_load
 local MAX_LOAD = ap_electric.MAX_LOAD
 local GROW_LOAD = ap_electric.GROW_LOAD
@@ -74,8 +73,43 @@ local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
 P.PLANT = {"offshore-pump", "boiler", "steam-engine"}
 
+-- The plant's start: pump, pipes, boiler and engine as planned.
+function P.first_places(spot)
+  local places = {{P.PLANT[1], spot.offshore_pump}}
+  for _, p in ipairs(spot.pipes) do places[#places + 1] = {"pipe", {position = p}} end
+  places[#places + 1] = {P.PLANT[2], spot.boiler}
+  places[#places + 1] = {P.PLANT[3], spot.steam_engine}
+  return places
+end
+
 -- An offshore pump at the water nearest home, piped inland to a boiler and steam engine where there's room
 -- to add more later (right by the water when there's no such room), the boiler fueled.
+-- What a plant's pipes keep off: the fluid lines' blocks, a tile round (a steam pipe beside a line's would join the two), of every engineer's
+-- goals on this surface, and everything the others have planned, not just this one's.
+local function fluid_claims(rec)
+  local e, out = rec.entity, {}
+  for _, id in ipairs(util.engineer_order()) do
+    for _, goal in ipairs(goals.list(id)) do
+      local a = goal.status ~= "CANCELLED" and goal.surface == e.surface.name and goal.block and goal.block.fluid and goal.block.area
+      if a then
+        out[#out + 1] = {left_top = {x = a.left_top.x - 1, y = a.left_top.y - 1},
+          right_bottom = {x = a.right_bottom.x + 1, y = a.right_bottom.y + 1}}
+      end
+    end
+  end
+  for _, box in ipairs(claims.keep_out(rec, {without_plan = true, without_plant = true})) do out[#out + 1] = box end
+  return out
+end
+
+-- One step of looking for the first plant's shore; the pump's spots once it's over (kept until the plant is planned). Asked by `run` too,
+-- from the moment the base is up: a step a decision, between refueling trips, it took minutes with the plant's parts in the pack.
+function P.shore(rec)
+  local s, e = state(rec), rec.entity
+  s.pump_spots = s.pump_spots or fluid_line.pump_step(s, "pump_search", e.surface, e.force, {pump = "offshore-pump", fluid = "water", home = s.home,
+    avoid = not s.pump_search and fluid_claims(rec) or nil})
+  return s.pump_spots
+end
+
 local function steam(rec, w)
   local s, e = state(rec), rec.entity
   local items = P.PLANT
@@ -87,40 +121,25 @@ local function steam(rec, w)
   local spot = s.plant
   if not (spot and (util.standing(e.surface, e.force, "boiler", spot.boiler.position)
       or can_place(e.surface, e.force, "boiler", spot.boiler.position, spot.boiler.direction))) then
-    -- (Out of fluid lines' blocks, a tile round: a steam pipe beside a line's would join the two.)
-    -- (Every engineer's fluid goals on this surface, and everything the others have planned, not just this one's.)
-    local fluid_areas = {}
-    for _, id in ipairs(util.engineer_order()) do
-      for _, goal in ipairs(goals.list(id)) do
-        local a = goal.status ~= "CANCELLED" and goal.surface == e.surface.name and goal.block and goal.block.fluid and goal.block.area
-        if a then
-          fluid_areas[#fluid_areas + 1] = {left_top = {x = a.left_top.x - 1, y = a.left_top.y - 1},
-            right_bottom = {x = a.right_bottom.x + 1, y = a.right_bottom.y + 1}}
-        end
-      end
-    end
-    for _, box in ipairs(claims.keep_out(rec, {without_plan = true, without_plant = true})) do fluid_areas[#fluid_areas + 1] = box end
-    local pumps = fluid_line.pump_step(s, "pump_search", e.surface, e.force, {pump = "offshore-pump", fluid = "water", home = s.home,
-      avoid = fluid_areas})
+    local pumps = P.shore(rec)
     if not pumps then return nil, "steam power: looking for a shore for the offshore pump" end
-    spot = power.plant(e.surface, e.force, pumps, s.home, (unlocked(e.force, {"pipe"})), fluid_areas)
+    s.pump_spots = nil
+    spot = power.plant(e.surface, e.force, pumps, s.home, (unlocked(e.force, {"pipe"})), fluid_claims(rec))
     if spot then spot.surface = e.surface.name end -- (no room: spot is nil and the check below says so)
     s.plant = spot
     goals.bump(e.surface.name) -- (a plant's room is reserved: a row's check reads it)
   end
   if not (spot and spot.boiler) then return nil, "there's no room by the water near " .. serpent.line(util.pos(water)), true end
-  local places = {{items[1], spot.offshore_pump}}
-  for _, p in ipairs(spot.pipes) do places[#places + 1] = {"pipe", {position = p}} end
-  places[#places + 1] = {items[2], spot.boiler}
-  places[#places + 1] = {items[3], spot.steam_engine}
+  local places = P.first_places(spot)
   -- The whole footprint against every claim as it stands now (a plan kept from before may sit on what was claimed since).
   local clash = M.footprint_clash(rec, places)
   if clash then
     s.plant = nil
     return nil, "steam power: the planned plant " .. clash .. "; planning it again", true
   end
-  local action, waiting, steps = place_all(rec, w, places, {{"coal", 20}}, STEAM.label)
+  local action, waiting, steps = place_all(rec, w, places, {{"coal", 20}}, STEAM.label, s.works)
   if not steps then return action, waiting end
+  if #steps == 0 and steps.out then return nil, steps.out end
   steps[#steps + 1] = {action = "insert", item = "coal", count = 20, x = spot.boiler.position.x, y = spot.boiler.position.y}
   return {kind = "steps", describe = "building a " .. STEAM.label, goal = STEAM, args = {steps = steps}}
 end
@@ -182,7 +201,7 @@ local function power_parts(rec, s)
   local function missing(parts)
     local out = {}
     for _, part in ipairs(parts) do
-      if not util.standing(surface, e.force, prototypes.item[part[1]].place_result.name, part[2]) then out[#out + 1] = part end
+      if not util.standing(surface, e.force, prototypes.item[part[1]].place_result.name, part[2]) and not (s.works and ledger.removed_at(s.works, part[2])) then out[#out + 1] = part end
     end
     return out
   end
@@ -240,7 +259,7 @@ local function power_parts(rec, s)
   return nil, why
 end
 
--- `limited`: pollution is near a nest, so only steam engines are added (a boiler's second engine), no
+-- `limited`: what pollutes is held back (pollution.hold), so only steam engines are added (a boiler's second engine), no
 -- boilers, which burn coal and pollute.
 local function more_power(rec, w, load, limited)
   local s, e = state(rec), rec.entity
@@ -267,19 +286,23 @@ local function more_power(rec, w, load, limited)
   if s.pole_moves then
     local places = {}
     for _, m in ipairs(s.pole_moves) do places[#places + 1] = {POLE, {position = m.to}} end
-    local action, waiting, steps = place_all(rec, w, places, nil, "moving a pole for the power plant")
+    local action, waiting, steps = place_all(rec, w, places, nil, "moving a pole for the power plant", s.works)
     if not steps then return action, waiting end
     for _, m in ipairs(s.pole_moves) do steps[#steps + 1] = {action = "pick_up", x = m.from.x, y = m.from.y} end
     return {kind = "steps", args = {steps = steps}, describe = "moving a pole out of the power plant's way", fix = "power"}
   end
-  local places = {}
+  local places, avoid = {}, {}
+  for _, part in ipairs(parts) do
+    local b = footprint(prototypes.item[part[1]].place_result.name, part[2], part[3] or NORTH)
+    avoid[#avoid + 1] = geometry.box(b[1][1], b[1][2], b[2][1], b[2][2])
+  end
   -- The step's first pole joins the network (the plant's own poles, or the line to the lab).
   for _, part in ipairs(parts) do
     if part[1] == POLE then
       local network = cells.network_poles(e, part[2])
       local line, item
       if network[1] then
-        line, item = poles.way(e, poles.usable(e, rec), POLE, network[1].position, network[1].prototype.get_max_wire_distance(), part[2], {})
+        line, item = poles.way(e, poles.usable(e, rec), POLE, network[1].position, network[1].prototype.get_max_wire_distance(), part[2], avoid)
       end
       for _, p in ipairs(line or {}) do places[#places + 1] = {item, {position = p}} end
       break
@@ -290,7 +313,7 @@ local function more_power(rec, w, load, limited)
     places[#places + 1] = {part[1], {position = part[2], direction = part[3]}}
     if part[1] == "boiler" then boiler = part[2] end
   end
-  local action, waiting, steps = place_all(rec, w, places, boiler and {{"coal", 20}} or nil, "more steam power")
+  local action, waiting, steps = place_all(rec, w, places, boiler and {{"coal", 20}} or nil, "more steam power", s.works)
   if not steps then return action, waiting end
   if boiler then steps[#steps + 1] = {action = "insert", item = "coal", count = 20, x = boiler.x, y = boiler.y} end
   return {kind = "steps", args = {steps = steps}, describe = "adding to the power plant (power at " .. math.floor(load * 100) .. "%)",
@@ -323,15 +346,8 @@ local function upgrade(rec, w)
         end
       end
       if plan then
-        local places = {}
-        for _, p in ipairs(plan.line) do places[#places + 1] = {plan.line_item or POLE, {position = p}} end
-        places[#places + 1] = {POLE, {position = plan.pole}}
-        places[#places + 1] = {EDRILL, {position = plan.drill, direction = SOUTH}}
-        if plan.chest then places[#places + 1] = {CHEST, {position = plan.chest}}
-        else places[#places + 1] = {FURNACE, {position = plan.furnace}} end
-        local action, waiting, steps = place_all(rec, w, places, plan.furnace and {{"coal", 5}} or nil, "electric drill on " .. pair.ore)
+        local action, waiting, steps = epair_build(rec, w, plan, "electric drill on " .. pair.ore)
         if not steps then return action, waiting end
-        if plan.furnace then steps[#steps + 1] = {action = "insert", item = "coal", count = 5, x = plan.furnace.x, y = plan.furnace.y} end
         local dx, dy = xy(pair.drill)
         steps[#steps + 1] = {action = "pick_up", x = dx, y = dy}
         local out = pair.furnace or pair.chest
@@ -413,7 +429,10 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
               end
               local line, item
               if nearest then
-                line, item = poles.way(e, usable, POLE, nearest.position, nearest.prototype.get_max_wire_distance(), p, {room})
+                -- (Off the drill's own ground and the belts it makes the line longer by.)
+                local avoid = {drill_box, room}
+                for j = 1, b.new do table.insert(avoid, 2, box_at(added[j].position, 0.5)) end
+                line, item = poles.way(e, usable, POLE, nearest.position, nearest.prototype.get_max_wire_distance(), p, avoid)
               end
               if line then return {drill = c, dir = dir, pole = p, line = line, line_item = item, belts = new_belts(b.new)} end
             end
@@ -424,7 +443,7 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
   end
 end
 
--- `limited`: pollution is near a nest, so no more drills (inserters still go in).
+-- `limited`: what pollutes is held back (pollution.hold), so no more drills (inserters still go in).
 local function feed_boilers(rec, w, limited)
   local s, e = state(rec), rec.entity
   if not (w.count.coal_belt and s.plant and s.plant.room and s.coal_line) or (s.fails.feed_boilers or 0) >= MAX_FAILS then return nil end
@@ -471,20 +490,14 @@ local function feed_boilers(rec, w, limited)
       or "adding an electric drill to the coal belt") .. " (" .. (w.belt_boilers or 0) .. " boilers on it)"
   end
   if #places == 0 then return nil end
-  local action, waiting, steps = place_all(rec, w, places, nil, describe)
+  local action, waiting, steps = place_all(rec, w, places, nil, describe, s.works)
   if not steps then return action, waiting end
   if #steps == 0 then
     s.belt_drill = nil
     return nil
   end
   steps = M.clear_way(rec, steps, places)
-  -- (Bypass poles are gathered too, as for the ore lines.)
-  local counts, list = {}, {}
-  for _, step in ipairs(steps) do
-    if step.action == "place" then counts[step.item] = (counts[step.item] or 0) + 1 end
-  end
-  for item, n in pairs(counts) do list[#list + 1] = {item, n} end
-  local got, got_why, busy = get_items(rec, w, list, describe)
+  local got, got_why, busy = ap_place.gather(rec, w, steps, describe)
   if busy then return got, got_why end
   while #steps > 20 do table.remove(steps) end
   return {kind = "steps", args = {steps = steps}, describe = describe, fix = "feed_boilers"}
@@ -550,7 +563,11 @@ local function coal_mine(rec, w)
           if util.distance(pole.position, parts.pole) < util.distance(nearest.position, parts.pole) then nearest = pole end
         end
         if nearest then
+          -- (The way there stays off the ground the mine's own drill and chest are about to take.)
+          local n = #avoid
+          avoid[n + 1], avoid[n + 2] = geometry.box_around(parts.drill, 1.5), geometry.box_around(parts.chest, 0.5)
           parts.line, parts.line_item = poles.way(e, usable, POLE, nearest.position, nearest.prototype.get_max_wire_distance(), parts.pole, avoid)
+          avoid[n + 1], avoid[n + 2] = nil, nil
         end
         if parts.line then
           plan = parts
@@ -570,7 +587,7 @@ local function coal_mine(rec, w)
   places[#places + 1] = {POLE, {position = plan.pole}}
   places[#places + 1] = {EDRILL, {position = plan.drill, direction = SOUTH}}
   places[#places + 1] = {CHEST, {position = plan.chest}}
-  local action, waiting, steps = place_all(rec, w, places, nil, "coal mine")
+  local action, waiting, steps = place_all(rec, w, places, nil, "coal mine", s.works)
   if not steps then return action, waiting end
   if #steps == 0 then
     s.mine_plan = nil

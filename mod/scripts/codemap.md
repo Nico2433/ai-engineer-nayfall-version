@@ -172,6 +172,19 @@ To add a job kind:
 
 ## production: goals and what they build
 
+**A goal's kind** is the field its engine keeps its state in (`goal.farm`, `goal.outpost`); a goal with none is a plain one: a recipe, its machines, a measured rate. Nobody lists kinds: what differs is asked of the kind, `goal_kinds.of(goal)`, and each answer left out is a plain goal's.
+
+To add a goal kind (say `kiln`), with an engine of its own:
+
+1. `production/goal_kinds.lua`: `kiln` in `ORDER`, before `line` and `fluid`. Its header lists every answer. (`check`, forgotten: "goal kind `kiln` has no place in goal_kinds.lua's ORDER"; the game doesn't load either.)
+2. `production/kiln.lua`, the engine: it makes the goal, `goals.add_custom(rec, {kind = "kiln", item, rate, origin, root_origin, status = "ACTIVE", created, surface, force, trace, tasks, kiln = {...}})`, and at its end says its answers, `goal_kinds.add("kiln", {...})`. `decide`, `measure`, `view` and `task` are its work and its words; `boxes`, `fuel_at` and `reserves` its ground; `holds` if it stays in the ledger once cancelled; `drop` for a search it keeps on the goal, `release` for what it must not leave stopped, `again` for a blocked one that can go on once what it lacked is there. Then the flags, each true only where it isn't as with a plain goal. (`check`, forgotten: "`kiln` is in ORDER and no engine says its answers".)
+3. `control.lua` requires the engine, so that every load has it. (`check` doesn't see this one: the first goal of the kind would be taken for a plain one.)
+4. This file: a line for the engine. (`check`, forgotten: the file isn't listed.)
+5. What starts it: the tool, or `auto/`. (Nothing says so when forgotten: no such goal is ever made.)
+6. `rust/crates/xtask/src/suites/audit/kinds.rs`: a row in each table, `ROWS` (what the flags decide), `GROUND` and `VIEW`. (Nothing says so when forgotten.)
+
+No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`, `goals_index`, `base_supply` ask the kind. A line that names three kinds again is refused by `check` ("a list of goal kinds"). Names of items, entities and recipes in the kind's state go under the usual field names (`core/gone.lua`). A new way to feed a plain goal (as `line` and `fluid` are) is no engine of its own: it says its flags the same way, and its building and upkeep are steps in `cells_build` and `cells_upkeep`.
+
 | File | What it does |
 |---|---|
 | `production/goals.lua` | Facade: goals with tasks, kept in the save, done when measured |
@@ -186,13 +199,13 @@ To add a job kind:
 | `production/goals_capabilities.lua` | What can be built: power, machines, the cell kit, fuel |
 | `production/goals_fluid.lua` | Fluid rows, chains and graphs of machines: their shapes, tank and refusals |
 | `production/goals_farms.lua` | Farm, seed, recycling and sorting plans; at a tower, seeds that fit its cells, preferring those at hand |
-| `production/goal_kinds.lua` | What kind a goal is (the field its engine keeps its state in) and what each kind answers: its ground, its fuel chests, what it reserves, whether it is kept once cancelled. Each engine adds its own; requires nothing |
+| `production/goal_kinds.lua` | What kind a goal is (the field its engine keeps its state in) and what each kind answers for itself: its next job, its measure, its words, its ground, and where it isn't as a plain goal. Each engine adds its own; requires nothing |
 | `production/goals_index.lua` | The ground goals have reserved, by chunk: boxes, fluid claims, pairs' lanes, outlets |
 | `production/goals_ledger.lua` | The ledger of goals, the one reader of `storage.goals` (`list`: all of an engineer's; `here`: those of the surface it stands on, what a decision reads; `each`: every engineer's), the ground each holds and its fuel chests. Requires `core/` and `goal_kinds` alone |
 | `production/claims.lua` | Whose ground is this: every plan on a surface, for every search that looks for room |
-| `production/parts.lua` | The parts of goals: bound, taken out by a player, lost, and what a build leaves out |
+| `production/parts.lua` | The parts of goals and of keep-busy's own works: bound, taken out by a player, lost, and what a build leaves out |
 | `production/mined_out.lua` | A goal's drills with no ore left: one rule, told once |
-| `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again |
+| `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again, cancelled, paused: blocking, cancelling and pausing end the engineer's step for the goal |
 | `production/goals_measure.lua` | Measuring the rate |
 | `production/goals_supply.lua` | What the base makes without the engineer's hands, shared between goals; what a goal is short of |
 | `production/goals_shared.lua` | A part another goal already makes: what is spare of it, and the chests it comes from |
@@ -278,6 +291,7 @@ To add a job kind:
 | `auto/autopilot_actions.lua` | The jobs it starts |
 | `auto/autopilot_place.lua` | Placing a step's parts |
 | `auto/autopilot_layout.lua` | Where they fit |
+| `auto/autopilot_rebuild.lua` | What enemies destroyed of keep-busy's own lines, power and labs, put back |
 | `auto/autopilot_footprint.lua` | What a part occupies and may clear |
 | `auto/autopilot_claims.lua` | Ground it has planned |
 | `auto/autopilot_build.lua` | Drills with their furnaces; putting back what was destroyed |
@@ -294,7 +308,7 @@ To add a job kind:
 | `auto/autopilot_defend.lua` | Turrets where it was attacked, radar, scouting |
 | `auto/milestones.lua` | What comes next on other planets; expiring skips and outstanding import requests |
 | `auto/unlock.lua` | Research done by doing something |
-| `auto/pollution.lua` | Keeps the cloud away from nests |
+| `auto/pollution.lua` | How near the cloud is to nests, where turrets go for it (`guards`), and `hold`: why nothing that pollutes is built now, asked by both routes (`held`: for one job) |
 | `auto/stash.lua` | Puts away what it doesn't use |
 | `auto/replace.lua` | The order to replace a destroyed vehicle |
 

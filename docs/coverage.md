@@ -20,7 +20,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Starts Nauvis with drill/furnace pairs and a four-drill coal ring | Build order | `auto/autopilot_build.lua` | `autopilot/base`, `autopilot/coal-loop` | tested |
 | Replaces the pairs with electric drills and belted smelting rows | Ore lines | `auto/autopilot_ore_lines.lua` | `autopilot/ore-lines`: plates reach chests | tested |
 | Moves from the first red science setup to labs on a belt | Science | `auto/autopilot_science.lua` | `autopilot/science`, `autopilot/bus-science` | tested |
-| Slows production as pollution approaches nests | Keep pollution away from nests | `auto/pollution.lua` | `pollution/pause`: drills paused, not removed | tested |
+| Guards the side where pollution nears a nest, and holds back what pollutes while it isn't guarded | Keep pollution away from nests | `auto/pollution.lua` | `pollution/turrets`, `pollution/hold`, `pollution/lost`: turrets first, drills paused, not removed, and back once it is safe | tested |
 | Puts loaded turrets where biters attacked | Build order | `auto/autopilot_defend.lua` | `autopilot/turrets` | tested |
 | Leaves the Nauvis opening for the general route past two-pack science where its ore lines don't stand, or where the opening can't be built | Keep-busy | `auto/autopilot_routes.lua` | `opening`: each case, said once | tested |
 | Moves machines fed by hand onto the main bus once it can be built, on either route | Keep-busy | `production/cells_upkeep.lua` | `bus/gears-off-bus`, then on it | tested |
@@ -33,11 +33,12 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Plans circuits at a requested rate without duplicating the same goal | `goal add` | `production/goals_create.lua` | `game/goals`: 15/min becomes 0.25/s | tested |
 | Makes cable and circuits with autopilot off; collects circuits in a chest | `goal` | `production/cells_build.lua` | `goals/built`, `goals/circuits` | tested |
 | Smelts steel and bricks and makes military science | `goal` | `production/cells_build.lua` | `goals/military`: brick feed and packs in a chest | tested |
-| Drops ore straight from burner drills into furnaces | Plate goal | `production/lines.lua` | `lines/drills`: drill output and ten plates | tested |
+| Drops ore straight from burner drills into furnaces | Plate goal | `production/lines.lua` | `lines/drills`: every drill drops into its furnace; ten plates | tested |
 | Shows measured output against the target, not just buildings placed | Goals panel | `production/goals_measure.lua` | `autopilot/green`: per second over a minute | tested |
 | Pauses a finished line's upkeep and resumes it without losing completion | `goal pause`, `resume` | `tool/tools_goal.lua` | `goals/pause` | tested |
+| Stops what it was doing for a goal once the goal is paused, cancelled, blocked or taken over | Any of them | `production/goals_lifecycle.lua` | `goals/stop` (in `goals-fresh`) | tested |
 | Asks for a supply line if growing smelting columns aren't covering a shortage | Supply goals | `production/supply_goals.lua` | `goals/supply-columns`: planning decision | tested |
-| Mines to a chest and reports when it fills, even after completion | `mine_patch` | `production/outpost_run.lua` | `outposts/output` | tested |
+| Mines to a chest and reports when it fills, even after completion | `mine_patch` | `production/outpost_run.lua` | `outposts/output`: also carries no fuel while the chest is full, and refuels once drained | tested |
 | Pipes sulfuric acid into a tank and measures it there | Fluid goal | `production/fluid_line_outlets.lua` | `fluid-lines/acid` | tested |
 | Makes belts, underground belts, inserters and assemblers | `goal` for `mall` | `production/bus.lua` | `bus/mall`: products made, not stock levels | tested |
 | Feeds red and green packs to labs on separate lanes of its bus | Science belt | `production/bus.lua` | `bus/science` | tested |

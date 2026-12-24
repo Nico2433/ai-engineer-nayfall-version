@@ -14,7 +14,9 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 mod green;
+mod stop;
 use green::green;
+use stop::goal_job_stops;
 
 pub async fn run() -> R<()> {
     // Its own ports, so it can run alongside test:autopilot. `ONLY=<name>` runs one of them (goals, goals-rates, goals-fresh, goals-steamed, goals-green).
@@ -216,6 +218,7 @@ async fn fresh(server: &Server) -> R<()> {
         .lua("game.surfaces[1].peaceful_mode=true for _,e in pairs(game.surfaces[1].find_entities_filtered{force=\"enemy\"}) do e.destroy() end")
         .await?;
     game.test_spawn(None, None, None).await?;
+    goal_job_stops(server, &game).await?;
     tool(
         &game,
         "goal",

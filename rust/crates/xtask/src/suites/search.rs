@@ -154,7 +154,7 @@ async fn body(server: &Server) -> R<()> {
         let built = server.mod_lua(&bench(count)).await?;
         check_eq!("search/bench", built.trim(), count.to_string(), "built");
         for what in ["iron-gear-wheel", "iron-plate"] {
-            cost(server, count, what).await?;
+            measure_cost(server, count, what).await?;
         }
         // (A base this big answers "scanning" first: asked again until it has it, as the model would.)
         let r = server
@@ -193,7 +193,7 @@ const LATE: &str = "local _, rec = next(storage.engineers) local e = rec.entity 
     for _ = 1, 100000 do if data then break end I.tick() data = I.get(s, e.force) end \
     rcon.print(#data.machines['iron-gear-wheel'])";
 
-async fn cost(server: &Server, count: u32, what: &str) -> R<()> {
+async fn measure_cost(server: &Server, count: u32, what: &str) -> R<()> {
     let (mut first, mut answer, mut ticks) = (0.0, 0.0, Vec::new());
     for batch in 0.. {
         let code = COST

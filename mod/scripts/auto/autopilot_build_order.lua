@@ -1,5 +1,6 @@
 -- The build order's next step: research (what the lab researches next), next_goal, later_steps, progress (the one number the log shows) and the gear crafting between steps.
 
+local util = require("scripts.core.util")
 local research_own = require("scripts.production.research_own")
 local techs = require("scripts.knowledge.tech")
 local ap_core = require("scripts.auto.autopilot_core")
@@ -86,12 +87,30 @@ end
 
 ---------------------------------------------------------------------------
 
-local function next_goal(rec, w, limited)
+-- How many of `goal` stand for this engineer: its own, and of the drill and furnace pairs the opening grows by also those of the force's
+-- other engineers in keep-busy mode at this base, whoever owns them, as each last counted them. (Each put up all ten: twice the drills to
+-- refuel, twice the pollution, and power no sooner. The first of each kind, the coal and the stone stay each one's own: nobody takes from
+-- another's.)
+local function shared(rec, w, goal)
+  local n, s = w.count[key(goal)] or 0, state(rec)
+  if goal.kind ~= "pair" then return n end
+  for _, id in ipairs(util.engineer_order()) do
+    local other = storage.engineers[id]
+    local o = other ~= rec and (storage.keep_busy or {})[id] and other.auto
+    if o and o.stands and o.stands.surface == rec.entity.surface.name and o.stands.force == rec.entity.force.name and o.home and s.home
+        and util.distance(o.home, s.home) <= M.sources.REACH then
+      n = n + (o.stands.count[key(goal)] or 0)
+    end
+  end
+  return n
+end
+
+local function next_goal(rec, w)
   local s = state(rec)
   local base = true
   -- Burner coal drills are done with once the coal belt runs (repair picks them up).
-  local function met(goal)
-    return (w.count[key(goal)] or 0) >= goal.target or (goal.ore == "coal" and w.count.coal_belt ~= nil)
+  local function met(goal, n)
+    return (n or w.count[key(goal)] or 0) >= goal.target or (goal.ore == "coal" and w.count.coal_belt ~= nil)
       -- Iron and copper pairs are done with once ore lines are planned, or being planned (they replace them,
       -- on the same fields), unless building them was given up before they were done (M.lines_given_up):
       -- then pairs moved out of their way are built again, or those plates stop.
@@ -108,11 +127,10 @@ local function next_goal(rec, w, limited)
     s.base_done = true
     tell(rec, "The base is up: no more hand mining, coal and stone come from the drills now.")
   end
-  -- No more drills while pollution is held back from the nests.
-  if limited then return nil end
   local best, best_r
   for _, goal in ipairs(GROWTH) do
-    local r = met(goal) and 1 or (w.count[key(goal)] or 0) / goal.target
+    local n = shared(rec, w, goal)
+    local r = met(goal, n) and 1 or n / goal.target
     if r < 1 and not s.skipped[id(goal)] and (not goal.without or s.skipped[goal.without]) and (not best_r or r < best_r) then
       best, best_r = goal, r
     end
@@ -120,6 +138,15 @@ local function next_goal(rec, w, limited)
   return best
 end
 P.next_goal = next_goal -- (for test:lines-race)
+
+-- The coal loop to put up before any machine is refueled, or nil: the base is up and nothing mines coal for it any more (biters took the
+-- loops). Refueling first burnt what was dug by hand for the loop, again and again, and it never went up.
+function P.coal_first(rec, w)
+  local s = state(rec)
+  if not s.base_done or s.route ~= "vanilla" or #w.loop_drills > 0 or w.count.coal_belt or w.mine_chests then return nil end
+  local goal = next_goal(rec, w)
+  return goal and goal.kind == "loop" and goal or nil
+end
 
 -- After the drills: steam power, the lab, then research, with a science assembler once automation is in.
 -- Returns the action or why it waits; done is true once all of it is.
@@ -149,6 +176,8 @@ local function later_steps(rec, w)
   end
   local action, why = research(rec, w)
   if action or why then return action, why end
+  -- (Running: what is built is known by the works, its plan claims no ground any more.)
+  if (w.count.coal_belt or 0) > 0 and s.coal_line then s.coal_line.done = true end
   if (w.count.coal_belt or 0) == 0 and not s.skipped.coal_belt then
     local stuck
     action, why, stuck = coal_belt(rec, w)

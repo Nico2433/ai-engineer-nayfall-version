@@ -28,6 +28,7 @@ M.unlockers = proto.unlockers
 M.categories = proto.categories
 M.crafted_by = proto.crafted_by
 M.drill_target = proto.drill_target
+M.drop_belt = proto.drop_belt
 M.gives_fluid = proto.gives_fluid
 M.energy_kind = proto.energy_kind
 M.status_name = proto.status_name
@@ -132,8 +133,9 @@ function M.warm_ok() return true end
 -- only once the spot is placeable (nearly nothing on a planet where nothing freezes).
 function M.can_place_cold(surface, force, name, p, dir, removable, adjacent, own_tower)
   if not M.tower_ok(surface, name, p, dir, adjacent, own_tower) then return false end
+  -- (The game would turn the same building standing there, a turret that swung round to shoot too: that spot is taken, unless it goes first.)
   if surface.can_place_entity{name = name, position = p, direction = M.direction_arg(dir), force = force,
-    build_check_type = defines.build_check_type.manual} then return true end
+    build_check_type = defines.build_check_type.manual} and not surface.find_entity(name, p) then return true end
   local foot = geometry.footprint(prototypes.entity[name], p, dir)
   local area = {{foot.left_top.x, foot.left_top.y}, {foot.right_bottom.x, foot.right_bottom.y}}
   if surface.count_tiles_filtered{area = area, collision_mask = "water_tile"} > 0 then return false end

@@ -416,8 +416,8 @@ async fn body(server: &Server) -> R<()> {
     );
     check!(
         "autopilot/science",
-        max_gears > 0.0,
-        "gears are crafted in free time"
+        max_gears >= 50.0,
+        "a stock of gears is crafted in free time (most held: {max_gears})"
     );
     // The lab and its assembler stay out of the power plant's room to grow, on poles.
     check!(
@@ -628,8 +628,11 @@ async fn body(server: &Server) -> R<()> {
     // With no stone outlet standing and all it takes in the pack but the stone, planning it must not recurse (build -> get_items ->
     // acquire stone -> recurring_outlet -> build): the call returns the outlet's job and the planning flag is cleared. As before the
     // coal belt runs: the electric outlet built after it needs no stone, so it can't recurse.
+    // (With the base in use the first asks may only be "looking through the base": asked again until it has been.)
     let recursion = server
-        .mod_lua(concat!(
+        .until("the stone outlet asked with the base looked through", 30.0, async || {
+            let text = server
+                .mod_lua(concat!(
             "for _,d in pairs(game.surfaces[1].find_entities_filtered{type=\"mining-drill\"}) do local t=d.drop_target ",
             "if t and t.type==\"container\" then t.destroy() d.destroy() end end ",
             "local ch=game.surfaces[1].find_entities_filtered{type=\"character\"}[1] ",
@@ -637,12 +640,14 @@ async fn body(server: &Server) -> R<()> {
             "for _,n in ipairs({\"iron-plate\",\"iron-gear-wheel\",\"wood\",\"coal\"}) do ch.insert{name=n,count=50} end ",
             "local AP = mod('autopilot') ",
             "local rec=storage.engineers[0] rec.auto=rec.auto or {fails={},skip={},skipped={}} rec.crafts=nil rec.auto.hand_mined={stone=3} rec.auto.outlet_planning=nil rec.auto.outlet_fails=nil rec.auto.skipped={} ",
-            "local ok,res=pcall(function() local w=AP.survey(rec) w.count.coal_belt=nil return AP.recurring_outlet(rec,w,\"stone\",5) end) ",
-            "rcon.print(helpers.table_to_json({ok=ok,err=(not ok) and tostring(res):sub(1,200) or \"\",kind=type(res)==\"table\" and (res.describe or res.kind) or \"nil\",planning=rec.auto.outlet_planning==true}))",
+            "local ok,res=pcall(function() local w=AP.survey(rec) w.count.coal_belt=nil local a,why=AP.recurring_outlet(rec,w,\"stone\",5) return a or why end) ",
+            "rcon.print(helpers.table_to_json({ok=ok,err=(not ok) and tostring(res):sub(1,200) or \"\",kind=type(res)==\"table\" and (res.describe or res.kind) or \"nil\",planning=rec.auto.outlet_planning==true,looking=type(res)==\"string\" and res:find(\"looking through the base\")~=nil}))",
         ))
+                .await?;
+            let v: Value = serde_json::from_str(&text).map_err(|e| format!("not JSON ({e}): {text}"))?;
+            Ok((v["looking"] != json!(true)).then_some(v))
+        })
         .await?;
-    let recursion: Value =
-        serde_json::from_str(&recursion).map_err(|e| format!("not JSON ({e}): {recursion}"))?;
     check!(
         "autopilot/regressions",
         recursion["ok"] == json!(true),
@@ -666,13 +671,15 @@ async fn body(server: &Server) -> R<()> {
         "the planning flag is cleared after the call"
     );
     println!("recurring stone outlet with no stone in the pack: {recursion}");
-    // keep-busy's science scaling runs without a nil call (it once called a deleted helper): reconcile for a tech with no pack goal does
-    // nothing, and the autonomous total of a pack with no goal is 0.
+    // keep-busy's science scaling runs without a nil call (it once called a deleted helper), and reconcile for a tech whose pack no goal
+    // makes adds none.
     let reconcile = server
         .mod_lua(concat!(
             "local AP = mod('autopilot') ",
-            "local rec=storage.engineers[0] local ok,err=pcall(function() AP.reconcile_science(rec,AP.survey(rec),game.forces.player.technologies[\"logistic-science-pack\"]) end) ",
-            "rcon.print(helpers.table_to_json({ok=ok,err=(not ok) and tostring(err):sub(1,200) or \"\",total=AP.autonomous_total(rec,\"no-such-pack\")}))",
+            "local rec=storage.engineers[0] local list=storage.goals[rec.id].list ",
+            "local ok,err=pcall(function() AP.reconcile_science(rec,AP.survey(rec),game.forces.player.technologies[\"logistic-science-pack\"]) end) ",
+            "local before=#list if ok then ok,err=pcall(function() AP.reconcile_science(rec,AP.survey(rec),{name=\"fake-tech\",research_unit_energy=3600,research_unit_ingredients={{name=\"space-science-pack\",amount=1}}}) end) end ",
+            "rcon.print(helpers.table_to_json({ok=ok,err=(not ok) and tostring(err):sub(1,200) or \"\",added=#list-before}))",
         ))
         .await?;
     let reconcile: Value =
@@ -685,9 +692,9 @@ async fn body(server: &Server) -> R<()> {
     );
     check_eq!(
         "autopilot/regressions",
-        reconcile["total"],
+        reconcile["added"],
         json!(0),
-        "no autonomous rate for a pack with no goal"
+        "reconcile_science adds no goal for a pack with no goal"
     );
     // Two packs the labs use that no goal can make here (both scale goals end up BLOCKED): however often reconcile runs, the goals added
     // stay bounded by the backoff (at most 6 tries a pack, each replacing the pending blocked goal). The marks are moved back in time

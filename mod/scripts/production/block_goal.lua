@@ -29,6 +29,17 @@ goal_kinds.add("hung", {
     for _, box in ipairs(goal.hung.boxes or {}) do area(box, true) end
   end,
   holds = function() return true end,
+  -- (block_build.lua does its work and measures it.)
+  decide = function(_, _, goal) return nil, goal.status == "ACTIVE" and goal.hung.doing or nil end,
+  measure = function() end,
+  view = function(goal, d)
+    d.fed = "from the bus's lines, by a block of machines hung beside it"
+    d.now = goal.status == "ACTIVE" and goal.hung.doing or nil
+    d.warning, d.problem = goal.hung.warning, goal.hung.short
+  end,
+  task = function(t)
+    if t.kind == "BUILD" then return "hang a block making " .. t.item .. " from the bus" .. (t.rate > 0 and (" (" .. util.rate_text(t.rate) .. ")") or "") end
+  end,
 })
 
 local NEAR = 8 -- tiles from a bus's outer lines that still mean that bus
@@ -179,10 +190,11 @@ end
 function M.measured(rec, hung)
   local n = 0
   for _, g in ipairs(goals.list(rec.id)) do
-    -- (One paused with keep-busy off too: it mustn't start again when it's turned on.)
+    -- (One paused with keep-busy off too: it mustn't start again when it's turned on. A blocked one too, the dry bus may
+    -- have starved it: planned again later, it would be fed beside the block.)
     if g ~= hung and hand_fed(g) and g.item == hung.item and g.surface == hung.surface and not g.superseded
-        and (g.status == "ACTIVE" or g.status == "COMPLETE" or (g.status == "PAUSED" and g.paused_from)) then
-      if g.status ~= "PAUSED" then g.paused_from, g.status = g.status, "PAUSED" end
+        and (g.status == "ACTIVE" or g.status == "COMPLETE" or g.status == "BLOCKED" or (g.status == "PAUSED" and g.paused_from)) then
+      if g.status ~= "PAUSED" then goals.pause(rec.id, g) end
       g.superseded, g.reason_before, g.reason = hung.id, g.reason, "the block on the bus makes it now"
       goals.touch(g, rec.id)
       n = n + 1
@@ -219,9 +231,9 @@ function M.try(rec, item, at, rate)
       return there, true
     end
     before = block_build.pointed(there)
+    block_build.cancel(there) -- (first: it reads which parts a player took, which cancel forgets)
     goals.cancel(rec.id, there)
     there.owner_cancelled = nil
-    block_build.cancel(there)
   end
   if not at then
     for _, p in ipairs(marks.recalled(rec)) do

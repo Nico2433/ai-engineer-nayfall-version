@@ -212,13 +212,13 @@ pub(crate) async fn check_cube_fuel(w: &World<'_>) -> R<String> {
     let state = format!(
         r##"{ai}local g for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end end local o = {{status = g.status, reason = g.reason or "", waiting = g.waiting and g.waiting.text or "", cubes_held = e.get_item_count("obsidiax-obsidian-cube"), hand = 0, hand_cubes = 0, ice = 0, ice_fuelled = 0, frozen = 0, made = 0}} for _, m in pairs(e.surface.find_entities_filtered{{force = f, name = {{"obsidiax-foundry", "obsidiax-ice-foundry"}}}}) do local rc = m.get_recipe() if m.name == "obsidiax-foundry" then o.hand = o.hand + 1 if rc and rc.name:find("bacteria%-basic") then o.hand_cubes = o.hand_cubes + m.products_finished end else o.ice = o.ice + 1 if not m.get_fuel_inventory().is_empty() or m.status == defines.entity_status.working then o.ice_fuelled = o.ice_fuelled + 1 end if rc and rc.name == "automation-science-pack" then o.made = o.made + m.products_finished end end if m.frozen then o.frozen = o.frozen + 1 end end rcon.print(helpers.table_to_json(o))"##
     );
-    w.lua("game.speed = 10 rcon.print(1)").await?;
+    w.lua("game.speed = 30 rcon.print(1)").await?;
     let budget = GameWait::start(w, 23).await?;
     let mut now = parse(&w.lua(&state).await?)?;
     let mut waited = String::new();
     let mut max_hand = 0.0f64;
     while now["status"] != "COMPLETE" && now["status"] != "BLOCKED" && budget.left(w).await? {
-        sleep(Duration::from_millis(1000)).await;
+        sleep(Duration::from_millis(333)).await;
         now = parse(&w.lua(&state).await?)?;
         max_hand = max_hand.max(num(&now["hand_cubes"]));
         if waited.is_empty() && now["waiting"].as_str().is_some_and(|t| !t.is_empty()) {
@@ -231,10 +231,8 @@ pub(crate) async fn check_cube_fuel(w: &World<'_>) -> R<String> {
         tool(w, "goal", json!({"action": "status", "id": id})).await?["result"].to_string();
     check!(
         case,
-        now["status"] == "COMPLETE"
-            || now["waiting"].as_str().is_some_and(|t| !t.is_empty())
-            || !waited.is_empty(),
-        "the goal ran to measured packs, or says what it waits for ({now} {finished})"
+        now["status"] != "BLOCKED" && num(&now["made"]) >= 1.0,
+        "the goal makes its packs in the ice foundry and isn't blocked ({now}; first wait: {waited}; {finished})"
     );
     check!(
         case,
@@ -324,14 +322,14 @@ pub(crate) async fn check_cube_cycle(w: &World<'_>, keep: u32, in_tower: bool) -
     );
     let id = r["result"]["id"].clone();
     let state = format!(
-        r##"{ai}local g for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end end rcon.print(helpers.table_to_json({{status = g.status, reason = g.reason or "", waiting = g.waiting and g.waiting.text or "", cubes = e.get_item_count("obsidiax-obsidian-cube"), plates = e.get_item_count("iron-plate"), job = rec.job and rec.job.description or ""}}))"##
+        r##"{ai}local g for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end end rcon.print(helpers.table_to_json({{status = g.status, reason = g.reason or "", waiting = g.waiting and g.waiting.text or "", cubes = e.get_item_count("obsidiax-obsidian-cube"), plates = e.get_item_count("iron-plate"), job = rec.job and rec.job.describe or ""}}))"##
     );
-    w.lua("game.speed = 10 rcon.print(1)").await?;
+    w.lua("game.speed = 30 rcon.print(1)").await?;
     let budget = GameWait::start(w, 28).await?;
     let mut now = parse(&w.lua(&state).await?)?;
     let mut seen: Vec<String> = vec![];
     while now["status"] != "BLOCKED" && now["status"] != "COMPLETE" && budget.left(w).await? {
-        sleep(Duration::from_millis(1000)).await;
+        sleep(Duration::from_millis(333)).await;
         now = parse(&w.lua(&state).await?)?;
         for k in ["waiting", "job"] {
             if let Some(t) = now[k].as_str().filter(|t| !t.is_empty()) {
@@ -410,11 +408,11 @@ pub(crate) async fn check_far_lava(w: &World<'_>) -> R<String> {
     let state = format!(
         r##"{ai}local g for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end end local o = {{status = g.status, reason = g.reason or "", placed = g.block ~= nil, frozen = 0, ice = 0}} for _, m in pairs(e.surface.find_entities_filtered{{force = f, name = "obsidiax-ice-foundry"}}) do o.ice = o.ice + 1 if m.frozen then o.frozen = o.frozen + 1 end end rcon.print(helpers.table_to_json(o))"##
     );
-    w.lua("game.speed = 10 rcon.print(1)").await?;
+    w.lua("game.speed = 30 rcon.print(1)").await?;
     let budget = GameWait::start(w, 20).await?;
     let mut now = parse(&w.lua(&state).await?)?;
     while now["status"] != "BLOCKED" && now["placed"] != json!(true) && budget.left(w).await? {
-        sleep(Duration::from_millis(1000)).await;
+        sleep(Duration::from_millis(333)).await;
         now = parse(&w.lua(&state).await?)?;
     }
     budget.done(w, case).await?;
@@ -424,7 +422,7 @@ pub(crate) async fn check_far_lava(w: &World<'_>) -> R<String> {
         if now["status"] == "BLOCKED" || num(&now["ice"]) >= 2.0 {
             break;
         }
-        sleep(Duration::from_millis(1000)).await;
+        sleep(Duration::from_millis(333)).await;
         now = parse(&w.lua(&state).await?)?;
     }
     w.lua("game.speed = 1 rcon.print(1)").await?;
@@ -437,8 +435,8 @@ pub(crate) async fn check_far_lava(w: &World<'_>) -> R<String> {
     );
     check!(
         case,
-        num(&now["frozen"]) == 0.0,
-        "nothing built froze ({now})"
+        num(&now["frozen"]) == 0.0 && (num(&now["ice"]) >= 1.0 || now["placed"] != json!(true)),
+        "nothing built froze, and where the column is placed something is built ({now})"
     );
     tool(w, "goal", json!({"action": "cancel", "id": id})).await?;
     Ok(format!("far lava ({moved}): {now}"))

@@ -1,10 +1,10 @@
 //! The block on the owner's own bus: a copy of their save with a copy of their mods, both from private copies. Red then
 //! green science asked for as `goal add` does, built and measured, with what the owner's machines got before and meanwhile. Skipped without OWNER_SAVE (the save) and OWNER_MODS (its mods folder).
 use super::util::modj;
-use crate::R;
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
+use crate::{R, check};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -108,6 +108,27 @@ fn ticks(server: &Server, from: usize) {
     }
 }
 
+/// Ground for a refused block, taken from this copy of the save: of the places beside its bus from the mark on, on either
+/// side, the one with the fewest buildings, never water or an earlier block of ours. Resources stay. `none`: no place
+/// with at most 60 buildings, so nothing is taken.
+const MAKE_ROOM: &str = "local frame, geometry, bus_read, B = mod('frame'), mod('geometry'), mod('bus_read'), mod('block_build') local b = B.get(storage.block) local bus, block = b.bus, b.block \
+    local s = game.surfaces.nauvis local ours = {} for _, o in pairs(storage.blocks.list) do for _, list in ipairs({o.todo or {}, o.tap_parts or {}}) do for _, t in ipairs(list) do \
+      local x = s.find_entity(t.name, t.position) if x and x.unit_number then ours[x.unit_number] = true end end end end \
+    local i = bus_read.tile_of(bus, b.mark) local best \
+    for _, k in ipairs({0, 20, 40}) do for _, side in ipairs({1, -1}) do \
+      local edge = side == 1 and bus.lines[#bus.lines].y or bus.lines[1].y \
+      local box = frame.box(frame.make(bus.dir, side == -1), frame.at(bus.m, bus.o, i + k, side == 1 and edge or edge + 1), -2, 1, block.w + 2, block.h + 2) \
+      local found, buildings, bad = {}, 0, s.count_tiles_filtered{area = box, collision_mask = 'water_tile'} > 0 \
+      for _, x in ipairs(s.find_entities_filtered{area = box, type = geometry.PASSABLE, invert = true}) do \
+        if x.type ~= 'resource' then found[#found + 1] = x if x.unit_number and ours[x.unit_number] then bad = true end \
+          if not (x.type == 'tree' or x.type == 'simple-entity') then buildings = buildings + 1 end end end \
+      if not bad and buildings <= 60 and (not best or buildings < best.buildings) then best = {found = found, buildings = buildings, side = side, along = k, box = box} end \
+    end end \
+    if not best then rcon.print(helpers.table_to_json({none = true})) return end \
+    local taken = {} for _, x in ipairs(best.found) do if x.valid then taken[x.name] = (taken[x.name] or 0) + 1 x.destroy{raise_destroy = true} end end \
+    local g = mod('goals').get(storage.survey, storage.goal) if B.resume(g) then mod('goals').take_up(storage.survey, g) end \
+    rcon.print(helpers.table_to_json({side = bus_read.side_name(bus, best.side), along = best.along, buildings = best.buildings, box = best.box, taken = taken}))";
+
 async fn hang(server: &Server, goal: &str) -> R<()> {
     println!("\n== {goal}");
     let from = server.script_output("ticks.txt").lines().count();
@@ -123,11 +144,10 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
     ))
     .await?;
     println!("goal add: {added}");
-    if added["id"].is_null() {
-        return Ok(());
-    }
+    check!(T, !added["id"].is_null(), "the block is refused: {added}");
     let mut given = false;
     let mut last = String::new();
+    let mut made_room = false;
     let end = server
         .until_every("the taps", 540.0, Duration::from_secs(1), async || {
             let s = modj(server, "local b = mod('block_build').get(storage.block) local left = 0 for _, g in ipairs(b.ghosts or {}) do if g.valid then left = left + 1 end end \
@@ -149,12 +169,19 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
                 println!("  {line} (ghosts {}/{})", s["left"], s["all"]);
                 last = line;
             }
+            if !made_room && s["phase"] == serde_json::json!("blocked") && s["why"].as_str().is_some_and(|w| w.starts_with("NO_ROOM")) {
+                made_room = true;
+                println!("room made on this copy: {}", modj(server, MAKE_ROOM).await?);
+                return Ok(None);
+            }
             Ok(["measure", "done", "blocked", "cancelled"].iter().any(|p| s["phase"] == serde_json::json!(p)).then_some(s))
         })
         .await?;
-    if end["phase"] != serde_json::json!("measure") && end["phase"] != serde_json::json!("done") {
-        return Ok(());
-    }
+    check!(
+        T,
+        end["phase"] == serde_json::json!("measure") || end["phase"] == serde_json::json!("done"),
+        "the block ends blocked or cancelled: {end}"
+    );
     println!(
         "tapped {:.1} game minutes after the request",
         (end["tick"].as_f64().unwrap_or(0.0) - end["started"].as_f64().unwrap_or(0.0)) / 3600.0
@@ -170,8 +197,7 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
             })
             .await?;
         ticks(server, from);
-        println!("goal: {}", modj(server, "local g = mod('goals').get(storage.survey, storage.goal) rcon.print(helpers.table_to_json({status = g.status, reason = g.reason}))").await?);
-        return Ok(());
+        return complete(server).await;
     }
     takers(server, 10800).await?;
     let a = modj(server, chest).await?;
@@ -184,7 +210,18 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
     println!("in the block: {}", inside(server).await?);
     println!("the machines that stood before, crafts a minute: {during}");
     println!("on the lines: {}", meter(server).await?);
-    println!("goal: {}", modj(server, "local g = mod('goals').get(storage.survey, storage.goal) rcon.print(helpers.table_to_json({status = g.status, reason = g.reason, short = g.short}))").await?);
+    complete(server).await
+}
+
+/// The goal's end, which has to be a finished one.
+async fn complete(server: &Server) -> R<()> {
+    let got = modj(server, "local g = mod('goals').get(storage.survey, storage.goal) rcon.print(helpers.table_to_json({status = g.status, reason = g.reason, short = g.short}))").await?;
+    println!("goal: {got}");
+    check!(
+        T,
+        got["status"] == serde_json::json!("COMPLETE"),
+        "the goal isn't complete: {got}"
+    );
     Ok(())
 }
 

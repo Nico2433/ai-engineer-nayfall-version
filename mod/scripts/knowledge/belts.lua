@@ -9,10 +9,13 @@ function M.ahead(b)
   return b.belt_neighbours.outputs
 end
 
--- What feeds `b`: an underground exit its entrance.
+-- What feeds `b`: whatever goes or side-loads into it, and an underground exit its entrance too.
 function M.behind(b)
-  if b.type == "underground-belt" and b.belt_to_ground_type == "output" then return {b.underground_belt_neighbour} end
-  return b.belt_neighbours.inputs
+  local back = b.belt_neighbours.inputs
+  if b.type == "underground-belt" and b.belt_to_ground_type == "output" and b.underground_belt_neighbour then
+    back[#back + 1] = b.underground_belt_neighbour
+  end
+  return back
 end
 
 -- The belts from `start` on, breadth first along `next_of` (M.ahead, M.behind or a caller's pick of them), as a list in the

@@ -1,6 +1,39 @@
 use super::*;
 
 /// (c) with too little it refuses and says what it needs; (b) loaded artillery does it from range; (d) a spidertron does it.
+/// The ammo the estimate on foot asks for is for what a nest sends as well as for the nest: it never sets out with fewer rounds
+/// than killing both takes.
+async fn foot_ammo(server: &Server) -> R<()> {
+    let out = server
+        .mod_lua(
+            "local r=storage.engineers[0] local e=r.entity local s=e.surface local m='piercing-rounds-magazine' local threat=mod('threat') \
+             for _,x in pairs(s.find_entities_filtered{force='enemy'}) do x.destroy() end game.forces.enemy.set_evolution_factor(0.45,s) \
+             e.clear_items_inside() e.teleport({0,0}) e.character_health_bonus=100000 e.health=e.max_health \
+             e.insert{name='submachine-gun'} e.insert{name=m,count=1} \
+             local nest=s.create_entity{name='biter-spawner',position={60,0},force='enemy'} \
+             local ammo=e.get_inventory(defines.inventory.character_ammo)[1] local least=0 \
+             for n=1,200 do ammo.set_stack{name=m,count=n} if mod('clear_estimate').choose(r,{foot_only=true},{nest}) then least=n break end end \
+             local info=threat.ammo(m) local shots,units=0,0 \
+             local stats=threat.shot_stats(e.force,mod('gun_proto').attack(prototypes.item['submachine-gun']),m) \
+             for _,f in ipairs(mod('clear_scan').foes(e,{nest})) do \
+               shots=shots+f.n*f.proto.get_max_health()/threat.per_shot(info,threat.resistances(f.proto),stats.mult) \
+               if f.proto.type=='unit' then units=units+f.n end end \
+             nest.destroy() e.character_health_bonus=0 e.clear_items_inside() \
+             rcon.print(least..' '..math.ceil(shots/prototypes.item[m].magazine_size)..' '..units)",
+        )
+        .await?;
+    let v: Vec<f64> = out
+        .split_whitespace()
+        .filter_map(|n| n.parse().ok())
+        .collect();
+    check!(
+        "defense/clear",
+        v.len() == 3 && v[2] > 0.0 && v[0] >= v[1],
+        "on foot it sets out with rounds for the nest and what it sends (magazines taken as enough, needed to kill both, units): {out}"
+    );
+    Ok(())
+}
+
 pub(super) async fn clear(server: &Server) -> R<()> {
     let mut feed = Feed::new(server.game("defense-clear"));
     server.lua("rcon.print(1)").await?;
@@ -12,6 +45,7 @@ pub(super) async fn clear(server: &Server) -> R<()> {
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
     set_kit(server, false).await?;
+    foot_ammo(server).await?;
     // A fresh engineer at the middle with `items`, and the nest.
     let stage = |items: &str| {
         format!(
@@ -528,8 +562,8 @@ pub(super) async fn clear(server: &Server) -> R<()> {
         .collect();
     check!(
         "defense/clear",
-        still.len() == 3 && still[0] < 60.0,
-        "the spidertron keeps moving while it fights (longest still, ticks fighting, lowest health: {rode})"
+        still.len() == 3 && still[1] >= 10.0 && still[0] * 10.0 < still[1],
+        "the spidertron keeps moving while it fights: never still for a tenth of the fight (longest still, ticks fighting, lowest health: {rode})"
     );
     check!(
         "defense/clear",

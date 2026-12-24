@@ -7,6 +7,7 @@ mod parts;
 mod place;
 mod poles;
 mod state;
+mod waits;
 
 use super::util::{flat, modl};
 use crate::case::{Selection, select, skip};
@@ -21,19 +22,19 @@ pub async fn run() -> R<()> {
         space_age: std::env::var("TEST_SPACE_AGE").is_ok_and(|v| v == "1"),
         ..StartOptions::port(ports::AUDIT)
     };
-    let _ = ONLY.set(select("ONLY", &CASES)?);
+    let _ = ONLY.set(select("ONLY", CASES)?);
     with_server("audit", options, body).await
 }
 
 /// Every case's name: what `ONLY` takes.
 #[rustfmt::skip]
-const CASES: [&str; 57] = [
+const CASES: &[&str] = &[
     "raises", "during", "pruned", "names", "logged", "kept", "why_no_farm",
     "args", "goals", "sources", "pollution", "prune", "idle", "column", "edge", "moved", "fed", "half", "part", "replan",
     "turns", "farm", "cancel", "stale", "emptied", "built_farm", "refuel", "drill_supply", "boiler_supply", "solar_load",
-    "claimed_drill", "hung_ground", "claimed_shore", "poles", "powered", "pair-line", "way", "build_list", "given_up", "part_taken", "part_died", "part_vital",
+    "claimed_drill", "hung_ground", "claimed_shore", "poles", "powered", "pair-line", "way", "build_list", "given_up", "fails_apart", "feed_eaten", "not_here", "held_plate", "long_wait", "not_yet", "mine_line", "belt_line", "plant_line", "planned_spot", "farm_line", "part_taken", "part_died", "part_vital",
     "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "had_here", "shut_cost",
-    "lab_spot_cost", "gun_slot", "kit_look", "goals_cost", "spare_power", "kinds", "kinds_ground", "plan_walks",
+    "lab_spot_cost", "gun_slot", "kit_look", "hand_once", "goals_cost", "spare_power", "kinds", "kinds_ground", "kinds_view", "plan_walks",
 ];
 
 static ONLY: OnceLock<Selection> = OnceLock::new();
@@ -246,6 +247,13 @@ async fn body(server: &Server) -> R<()> {
     cost::cases(server).await?;
     place::build_list(server).await?;
     place::given_up(server).await?;
+    place::fails_apart(server).await?;
+    place::feed_eaten(server).await?;
+    place::not_here(server).await?;
+    waits::held_plate(server).await?;
+    waits::long_wait(server).await?;
+    waits::not_yet(server).await?;
+    place::plan_poles(server).await?;
     // A dense base: the nearest poles all stand in one built-up block, and the open ground is beside the outer ones. The
     // column is found there; with no room at all the answer says what the owner can do.
     case(
@@ -301,8 +309,8 @@ async fn body(server: &Server) -> R<()> {
           local places = 0
           for _, st in ipairs(a.args.steps) do
             if st.action == "place" then
-              places = places + 1
               if st.item:find("assembling") then
+                places = places + 1
                 assert(not on_belt(st.x, st.y), "a machine is put on the belt again at " .. st.x .. "," .. st.y)
                 assert(math.abs(st.x - 10) < 25 and math.abs(st.y - 14) < 25, "far from the named site: " .. st.x .. "," .. st.y)
               end
@@ -507,10 +515,10 @@ async fn body(server: &Server) -> R<()> {
           plant = "tree-01", site = {tower = {x = 20.5, y = -23.5}, chest = {x = 20.5, y = -20.5}, inserter = {x = 20.5, y = -21.5}}}
         local goal = {id = "g60", item = "iron-plate", status = "ACTIVE", surface = s.name, origin = "PLAYER", farm = F, tasks = {{id = "g60/v", kind = "VERIFY"}}}
         storage.goals = {[0] = {next = 61, list = {goal}}}
-        G.evaluate_farm(rec, goal)
+        mod('farm').evaluate(rec, goal)
         assert(chest.get_item_count("stone") == 800, "the owner's chest lost " .. (800 - chest.get_item_count("stone")))
         rec.built = rec.built or {} rec.built[chest.unit_number] = chest
-        goal.evaluated = nil G.evaluate_farm(rec, goal)
+        goal.evaluated = nil mod('farm').evaluate(rec, goal)
         assert(chest.get_item_count("stone") == 800, "items removed by script")
         storage.goals = {}"#,
     )
@@ -559,7 +567,7 @@ async fn stale(server: &Server) -> R<()> {
         local F = {chest = 'wooden-chest', inserter = 'burner-inserter', tower = 'wooden-chest', seed = 'wood', plant = 'tree-plant', force = f.name,
           chest_base = 3, chest_max = 5, harvested = 5, site = {chest = c.position, inserter = {x = 40.5, y = 45.5}, tower = {x = 45.5, y = 45.5}}}
         local g = {id = 'g1', item = 'wood', status = 'PAUSED', surface = s.name, farm = F, trace = {}, tasks = {{kind = 'BUILD'}, {kind = 'VERIFY'}}}
-        G.evaluate_farm(rec, g) assert(F.chest_max == 5, 'counted twice: ' .. F.chest_max)
+        mod('farm').evaluate(rec, g) assert(F.chest_max == 5, 'counted twice: ' .. F.chest_max)
         local L = mod('fluid_line') local old = game.tick - 10000
         local b = {fluid = {fresh_at = old, fresh_asked = old, swept = old, sweep = {i = 1, n = 1}, verdict = {code = 'OLD', tick = old + 10}}}
         assert(not L.sweeping(b), 'an abandoned check counts as under way')
@@ -597,7 +605,7 @@ async fn emptied(server: &Server) -> R<()> {
         .until_every("the emptied outpost measured", 60.0, std::time::Duration::from_millis(100), async || {
             let out = modl(
                 server,
-                &format!("{HEAD}local g = storage.goals[0].list[1] G.evaluate_outpost(rec, g) rcon.print(g.status == 'COMPLETE' and g.outpost.measured or -1)"),
+                &format!("{HEAD}local g = storage.goals[0].list[1] mod('outpost').evaluate(rec, g) rcon.print(g.status == 'COMPLETE' and g.outpost.measured or -1)"),
             )
             .await?;
             Ok(out.trim().parse::<f64>().ok().filter(|n| *n >= 0.0))

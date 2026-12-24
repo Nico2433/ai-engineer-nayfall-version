@@ -29,12 +29,14 @@ local owner_clear = ap_layout.owner_clear
 local unlocked = ap_place.unlocked
 local unlock_hint = ap_place.unlock_hint
 local place_all = ap_place.place_all
+local cleared = require("scripts.auto.autopilot_footprint").cleared
 local overlaps = ap_claims.overlaps
 local box_at = ap_claims.box_at
 local rotate = ap_claims.rotate
 local wire_reach = ap_claims.wire_reach
 local SIDES = ap_claims.SIDES
 local plant_room = ap_claims.plant_room
+local plan_changed = ap_claims.plan_changed
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
@@ -139,7 +141,7 @@ local function coal_grid(e, w, S, room, lane, avoid)
   end
   S.x0, S.y0, S.x1, S.y1, S.room, S.lane, S.blocked, S.straight = x0, y0, x1, y1, room, lane, {}, {}
   local idx, inside, open, in_room = grid_of(S)
-  local blocked = {}
+  local blocked = S.blocked
   local function block(box)
     for x = math.floor(box.left_top.x + 0.01), math.ceil(box.right_bottom.x - 0.01) - 1 do
       for y = math.floor(box.left_top.y + 0.01), math.ceil(box.right_bottom.y - 0.01) - 1 do
@@ -510,6 +512,18 @@ local function coal_line_poles(e, w, plan)
   end
 end
 
+-- What the coal belt planned as `plan` (s.coal_line) is made of, in building order; kept with it.
+function P.coal_places(plan)
+  if plan.places then return plan.places end
+  local places = {}
+  for _, p in ipairs(plan.poles) do places[#places + 1] = {POLE, {position = p}} end
+  places[#places + 1] = {INSERTER, {position = plan.inserter, direction = plan.inserter_dir}}
+  for k = #plan.belts, 1, -1 do places[#places + 1] = {BELT, plan.belts[k]} end
+  for _, d in ipairs(plan.drills) do places[#places + 1] = {EDRILL, d} end
+  plan.places = places
+  return places
+end
+
 local function coal_belt(rec, w)
   local s, e = state(rec), rec.entity
   local ok, missing = unlocked(e.force, {EDRILL, BELT, INSERTER, POLE})
@@ -523,6 +537,7 @@ local function coal_belt(rec, w)
   local first = plan and plan.drills[1]
   if not (plan and (util.standing(e.surface, e.force, EDRILL, first.position) or can_place(e.surface, e.force, EDRILL, first.position, first.direction))) then
     local why, pending
+    s.coal_line = nil -- (its ground is free for the new plan)
     -- Without a planned room (an older save, or the plant had to go at the shore) the belt goes wherever.
     -- The plant's room and the strip it grows into, with the fuel lane running on through that strip.
     local room = plant_room(s, w.engine)
@@ -549,23 +564,29 @@ local function coal_belt(rec, w)
     plan.poles = coal_line_poles(e, w, plan)
     if not plan.poles then return nil, "there's no way to run poles along the coal belt", true end
     plan.taken, plan.blocked = nil, nil
+    plan.surface = e.surface.name
     s.coal_line = plan
+    plan_changed(rec)
   end
-  local places = {}
-  for _, p in ipairs(plan.poles) do places[#places + 1] = {POLE, {position = p}} end
-  places[#places + 1] = {INSERTER, {position = plan.inserter, direction = plan.inserter_dir}}
-  for k = #plan.belts, 1, -1 do places[#places + 1] = {BELT, plan.belts[k]} end
-  for _, d in ipairs(plan.drills) do places[#places + 1] = {EDRILL, d} end
-  local action, waiting, steps = place_all(rec, w, places, nil, COAL_BELT.label)
+  local places = P.coal_places(plan)
+  local action, waiting, steps = place_all(rec, w, places, nil, COAL_BELT.label, s.works)
   if not steps then return action, waiting end
   if #steps == 0 then
+    if steps.out then return nil, steps.out, true end
     s.coal_line = nil
     return nil, "the coal belt is built but no coal reaches the boiler", true
   end
   -- A steps job holds at most 20; the rest follow in the next one.
-  local partial = #steps > 20
-  for k = #steps, 21, -1 do steps[k] = nil end
-  return {kind = "steps", describe = "building a " .. COAL_BELT.label, goal = COAL_BELT, args = {steps = steps}, partial = partial}
+  local all, stuck
+  steps, all, stuck = cleared(rec, steps, places, COAL_BELT.count)
+  if not steps then
+    s.coal_line = nil
+    plan_changed(rec)
+    return nil, "coal belt: planned again (" .. all .. ")", stuck
+  end
+  local got, got_why, busy = ap_place.gather(rec, w, steps, COAL_BELT.label)
+  if busy then return got, got_why end
+  return {kind = "steps", describe = "building a " .. COAL_BELT.label, goal = COAL_BELT, args = {steps = steps}, partial = not all}
 end
 
 function P.init(facade) M = facade end
