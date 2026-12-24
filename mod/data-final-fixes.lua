@@ -64,6 +64,14 @@ for name, chain in pairs(data.raw["chain-active-trigger"] or {}) do
 end
 data:extend({{type = "mod-data", name = "ai-engineer-chains", data_type = "ai-engineer.chains", data = chains}})
 
+-- Which forces a flying projectile can hit (`force_condition`) has no runtime field either: scripts/combat/threat.lua reads it from here, so
+-- that a bullet that flies past our own things isn't held back for them. Only the projectiles that set one are listed.
+local flights = {}
+for name, projectile in pairs(data.raw["projectile"] or {}) do
+  if projectile.force_condition then flights[name] = projectile.force_condition end
+end
+data:extend({{type = "mod-data", name = "ai-engineer-projectiles", data_type = "ai-engineer.projectiles", data = flights}})
+
 -- Whether a vehicle can be driven from the map (`allow_remote_driving`: the base tank and spidertron, a mod's tanks and buggies) has no
 -- runtime field either: scripts/core/proto.lua's `remote_driving` reads it from here. Only the vehicles that set it are listed.
 local remote = {}
@@ -92,6 +100,26 @@ for name, smoke in pairs(data.raw["smoke-with-trigger"] or {}) do
   clouds[name] = {duration = smoke.duration, cooldown = smoke.action_cooldown or 30, harm = acc.harm or nil, radius = acc.radius}
 end
 data:extend({{type = "mod-data", name = "ai-engineer-clouds", data_type = "ai-engineer.clouds", data = clouds}})
+
+-- What the ground a fire leaves does to what stands in it (`on_damage_tick_effect`: a spit's puddle burns through this, its
+-- `damage_per_tick` being 0) has no runtime field either: scripts/combat/threat.lua reads it from here.
+local fires = {}
+local function damages(t, out, depth)
+  if type(t) ~= "table" or depth > 10 then return end
+  if t.type == "damage" and type(t.damage) == "table" and t.damage.type then out[#out + 1] = {type = t.damage.type, amount = t.damage.amount or 0} end
+  for _, v in pairs(t) do if type(v) == "table" then damages(v, out, depth + 1) end end
+end
+for name, fire in pairs(data.raw["fire"] or {}) do
+  local hits = {}
+  damages(fire.on_damage_tick_effect, hits, 0)
+  if #hits > 0 then
+    fires[name] = {hits = hits, max = fire.maximum_damage_multiplier or 1, step = fire.damage_multiplier_increase_per_added_fuel or 0,
+      decay = fire.damage_multiplier_decrease_per_tick or 0,
+      -- (A mask keeps it off what isn't a target of that kind: the game's acid burns ground units, not buildings.)
+      units_only = fire.on_damage_tick_effect.trigger_target_mask ~= nil}
+  end
+end
+data:extend({{type = "mod-data", name = "ai-engineer-fires", data_type = "ai-engineer.fires", data = fires}})
 
 -- Compat packs that need prototypes of their own.
 require("scripts.compat.lignumis_data")

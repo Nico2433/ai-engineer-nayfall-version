@@ -144,8 +144,10 @@ local function defend(rec, w)
   local turret = arms.item_for(force, "ammo-turret", function(n) return e.get_item_count(n) end, e)
   if not turret then return nil end
   local proto = prototypes.item[turret].place_result
-  local ammo = arms.supply{e = e, holder = e, cats = arms.categories(gunproto.attack(proto)), force = force, ap = gunproto.attack(proto),
-    turret = proto.name, enemies = {}, recipe = true}
+  local ctx = arms.turret_ctx(force, proto, {enemies = function() return threat.enemies(e.surface, force, e.position, threat.AT_TURRET) end})
+  if not ctx then return nil end
+  ctx.e, ctx.holder, ctx.recipe = e, e, true
+  local ammo = arms.supply(ctx)
   if not ammo then return nil end
   -- Two turrets with a few magazines each.
   local function turrets_at(a, b, describe, flag)
@@ -160,7 +162,7 @@ local function defend(rec, w)
   -- Turrets where we were attacked.
   for i = #(s.attacks or {}), 1, -1 do
     local a = s.attacks[i]
-    local covered = e.surface.count_entities_filtered{type = "ammo-turret", force = force, position = a.position, radius = TURRET_COVER, limit = 1} > 0
+    local covered = #arms.defenders(e.surface, force, a.position, TURRET_COVER, 1) > 0
     if covered or game.tick - a.tick > ATTACK_MEMORY then
       table.remove(s.attacks, i)
     elseif not ap_core.sally_holds(e.surface.index, force.index, a.position) then
@@ -176,7 +178,7 @@ local function defend(rec, w)
   -- Pollution nearing a nest: turrets by our buildings on that side, before any attack.
   for _, guard in ipairs(threatened and game.tick >= (s.guard_retry or 0) and p.guards or {}) do
     local a, b
-    if e.surface.count_entities_filtered{type = "ammo-turret", force = force, position = guard, radius = TURRET_COVER, limit = 1} == 0 then
+    if #arms.defenders(e.surface, force, guard, TURRET_COVER, 1) == 0 then
       a, b = turret_spot(e, proto, guard, M.planned_tiles(s))
     end
     if a then return turrets_at(a, b, "putting up gun turrets toward the nest pollution is spreading to", "guard_turrets") end

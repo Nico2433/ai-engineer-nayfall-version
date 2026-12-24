@@ -27,6 +27,11 @@ Version: 0.2.81
     - Waiting at a machine now ends the same way everywhere (30 s with nothing finished), and it says why the machine stopped: no fuel, no power, full output.
     - Fix: with only ore in a chest it may use, asking it to craft something that needs plates now smelts them; giving and ghost building count that ore too, instead of mining more or building drills.
     - Fix: smelting a few plates by hand takes just the ore for them.
+    - Fix: it now counts the full damage of spitters and worms, the acid they leave included, when picking targets and armor.
+    - Fix: from a vehicle it fires as far as its shells carry.
+    - Fix: turrets fortified after the biters have left get enough ammo for the wave.
+    - Fix: laser and flame turrets now count as cover; an empty turret no longer does.
+    - Fix: fortify still faces the side of an attack up to half an hour old.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

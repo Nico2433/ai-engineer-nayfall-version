@@ -51,6 +51,12 @@ Its rules were compared one by one with the general ones (planning report). With
 - `check` refuses a source file over about 800 lines (those still over stand in a list that only shrinks) and, where a text search can tell, a copy of an owner's rule.
 - Before every test build: the search again over what changed since the last one, from the function lists of this one.
 
+## What a threat is (`next-threat`, done)
+
+- What an enemy's attack does: `threat.bite` (damage modifier before the resistances, the acid a spit leaves: both measured, `test defense` CASE=bites). Priority, armor and turret toughness read it. `unit_dps(proto, resist)` stays the tuned figure the fight estimates charge a body on the move; `unit_dps(proto, resist, true)` is what one who stands in it takes. Acid burns what walks, not buildings.
+- How far a loaded weapon reaches: `arms.range_with`. Rounds to kill and their margin: `threat.rounds_to_kill`, `threat.KILL_MARGIN`. A turret's ammo context: `arms.turret_ctx`. A turret that can defend: `arms.can_fire`, `arms.defenders`. Which gun is better: `arms.gun_value`. An ammo's category and a turret's ammo slot: `threat.category`, `arms.ammo_inventory`. How far enemies are read: `threat.AT_VEHICLE`, `AT_TURRET`, `AROUND`, `ARMING`; `threat.MELEE_RANGE`.
+- Stay apart: an attack under way (10 s), fortify's memory of one (`defense_expect.RECALL_TICKS`) and keep-busy's turrets where it was attacked (an hour); attackers counted round a building (40 tiles) and whether enemies are still near it (60); whether any enemy is left near a vehicle of a group (30); a shell that reads no damage counted as 6 tiles for friendly fire, and 3 as the least for grouping targets; the margin round an atomic rocket (6) and round any blast (`arms.BLAST_MARGIN`).
+
 ## B. Blocks on the bus, on `busn-ask`
 
 - The ground of a block: the claims' owner (`next-place`), not "anyone else's plans" (seen; a block could stand on the engineer's own planned ground).

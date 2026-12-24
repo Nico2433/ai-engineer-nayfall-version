@@ -8,6 +8,7 @@ local jobs_policy = require("scripts.job.jobs_policy")
 local engineer = require("scripts.crew.engineer")
 local crafts = require("scripts.job.crafts")
 local gunproto = require("scripts.core.gun_proto")
+local arms = require("scripts.combat.arms")
 local defense = require("scripts.combat.defense")
 local clear_estimate = require("scripts.combat.clear_estimate")
 local clear_walk = require("scripts.combat.clear_walk")
@@ -23,7 +24,6 @@ local RADIUS = 30                -- round the place: what is met, and no nest
 local TURRET_REACH = 48
 -- (A fight, a ride or a trip is not left for it.)
 local BUSY = {clear = true, evade = true, drive = true, travel = true, ride = true, shelter = true, volley = true}
-local TURRETS = {"ammo-turret", "electric-turret", "fluid-turret"}
 
 local M = {}
 
@@ -48,20 +48,11 @@ function M.on_bite(entity)
   s.surface, s.force = entity.surface.index, entity.force.index
 end
 
--- Loaded turrets of ours reach the place: they are given a while to deal with it.
+-- Turrets of ours that can fire reach the place: they are given a while to deal with it.
 local function covered(s)
-  local surface = game.surfaces[s.surface]
-  for _, t in ipairs(surface.find_entities_filtered{position = s.position, radius = TURRET_REACH, force = game.forces[s.force], type = TURRETS}) do
+  for _, t in ipairs(arms.defenders(game.surfaces[s.surface], game.forces[s.force], s.position, TURRET_REACH)) do
     local ap = gunproto.attack(t.prototype)
-    if ap and util.distance(t.position, s.position) <= (ap.range or 0) then
-      if t.type == "ammo-turret" then
-        if defense.h.ammo_count(t) > 0 then return true end
-      elseif t.type == "fluid-turret" then
-        if next(t.get_fluid_contents()) then return true end
-      elseif t.energy > 0 then
-        return true
-      end
-    end
+    if ap and util.distance(t.position, s.position) <= (ap.range or 0) then return true end
   end
   return false
 end

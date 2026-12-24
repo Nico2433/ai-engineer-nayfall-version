@@ -4,6 +4,7 @@ local enemies = require("scripts.core.enemies")
 local containers = require("scripts.core.containers")
 local gunproto = require("scripts.core.gun_proto")
 local threat = require("scripts.combat.threat")
+local arms = require("scripts.combat.arms")
 local M = {}
 local F -- (the engineer facade: its hooks shoot_guard, wear_best, select_gun, use_capsules are read through it when called)
 function M.init(facade) F = facade end
@@ -19,7 +20,7 @@ function M.vehicle_range(v)
   for i = 1, #inv do
     local gun, slot = guns[i], inv[i]
     if gun and slot.valid_for_read then
-      local range = gunproto.attack(gun).range or 0
+      local range = arms.range_with(gunproto.attack(gun), slot.name)
       if range > best then best, ammo_name = range, slot.name end
     end
   end
@@ -60,7 +61,7 @@ function M.defend(rec)
   local ammo = index and e.get_inventory(defines.inventory.character_ammo)[index]
   local target
   if gun and gun.valid_for_read and ammo and ammo.valid_for_read then
-    local range = gunproto.attack(gun.prototype).range
+    local range = arms.range_with(gunproto.attack(gun.prototype), ammo.name)
     local best_d
     -- Anything mobile of a force that is an enemy of ours (the biters' force, a mod's natives): by type, not by force name.
     -- (Worms too while it is being attacked: nests and worms are left alone otherwise.)

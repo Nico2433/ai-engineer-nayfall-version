@@ -15,6 +15,13 @@ local DEPTH = 30
 -- Effects that spread over an area without saying how far (flames, gas clouds, fire, stickers): treated as this wide.
 M.SPREAD_RADIUS = 3
 M.MIN_AREA = 1.5 -- a damaging area narrower than this hits what it is aimed at
+-- How far enemies are read for what is being asked (`enemies`, the radius):
+M.AT_VEHICLE = 40     -- the group a vehicle is loaded for
+M.AT_TURRET = 60      -- what comes at one turret, or at the engineer for what it throws
+M.AROUND = 100        -- what a place being defended has round it: the wave, the turrets to build there
+M.ARMING = 150        -- the place the engineer's own gear is chosen for
+-- An enemy whose attack reaches less than this bites (it has to touch); from this on it shoots: a wall doesn't stop it.
+M.MELEE_RANGE = 4
 
 local walk
 
@@ -25,7 +32,7 @@ function M.cloud(name)
   return data and data.data[name] or nil
 end
 
-local function blank() return {damage = {}, hits = {}, dot = {}, radius = 0, own = 0, scatter = 0, forces = {}, areas = {}, stickers = {}} end
+local function blank() return {damage = {}, hits = {}, dot = {}, ground = {}, radius = 0, own = 0, scatter = 0, forces = {}, areas = {}, stickers = {}} end
 
 -- A periodic damage (a fire, a cloud, a sticker): counted per second on what stays in it, not per shot.
 local function over_time(acc, kind, amount, interval)
@@ -56,6 +63,8 @@ local function created(name, acc, radius, scatter, safe, depth, seen, times)
   if proto.type == "fire" then
     local tick = get("damage_per_tick")
     if tick then over_time(acc, tick.type, tick.amount, 1) end
+    local data = prototypes.mod_data["ai-engineer-fires"]
+    if data and data.data[name] then acc.ground[#acc.ground + 1] = data.data[name] end
     area()
   elseif proto.type == "smoke-with-trigger" then
     -- (Its action repeats every action_cooldown while it lasts.)
@@ -73,6 +82,15 @@ local function created(name, acc, radius, scatter, safe, depth, seen, times)
     acc.cloud = {radius = widest, duration = cloud and cloud.duration or 1200}
     area()
   else
+    -- (What it can hit of the shooter's own on its way: the layers it collides with, unless it spares its own force.)
+    if proto.type == "projectile" then
+      acc.flies = true
+      local forces = prototypes.mod_data["ai-engineer-projectiles"]
+      if not OWN_SAFE[forces and forces.data[name] or "all"] then
+        acc.strikes = acc.strikes or {}
+        for layer in pairs((get("hit_collision_mask") or {}).layers or {}) do acc.strikes[layer] = true end
+      end
+    end
     -- (A stream, like a worm's spit, keeps its effects in initial_action.)
     for _, field in ipairs({"attack_result", "final_attack_result", "initial_action"}) do
       local results = get(field)
@@ -174,8 +192,9 @@ function M.ammo(name)
     out = analyse(ammo_type.action)
     -- (How far a gun or turret that fires it reaches: its own range times this.)
     out.range_mod = ammo_type.range_modifier or 1
-    -- Fired in a direction (a shotgun's pellets), not at the target: whatever stands in the way is hit.
-    out.line = ammo_type.target_type == "direction"
+    -- Fired in a direction (a shotgun's pellets), not at the target: what stands in the way is hit, if it collides with one of `strikes`
+    -- (nil: anything). Projectiles that spare the shooter's force (a modpack's rifle rounds) fly past what is ours.
+    out.line = ammo_type.target_type == "direction" and (out.strikes ~= nil or not out.flies)
   end
   ammo_cache[name] = out
   return out
@@ -226,14 +245,43 @@ function M.over_time(info, resist, mult)
   for _, d in ipairs(info.dot or {}) do sum = sum + M.after(d.amount * (mult or 1), resist[d.type]) * 60 / d.interval end
   return sum
 end
--- What one unit deals a second to a body with `resist`: its hit every cooldown (a spit's no oftener than every 90 ticks: its cooldown
--- says nothing of how often it lands) and what burns on after.
-local SPIT_TICKS = 90
-function M.unit_dps(proto, resist)
+-- The one reading of an enemy's own attack, as it lands (each rule measured on the game, `test defense` CASE=bites): the
+-- prototype's damage_modifier goes into every hit before the resistances; a spit leaves ground that burns what stands in it every
+-- FIRE_TICKS by the same modifier, more the more often it is spat on, up to the fire's maximum; a unit's spit comes every cooldown and
+-- warmup, a worm's about every two seconds whatever its cooldown says (1.8 to 2.9 s measured).
+local FIRE_TICKS, SPIT_TICKS, WHOLE_SPIT_TICKS = 10, 90, 130
+local bites = {}
+function M.bite(proto)
+  local known = bites[proto.name]
+  if known then return known end
   local ok, ap = pcall(function() return gunproto.attack(proto) end)
-  if not (ok and ap) then return 0 end
+  if not (ok and ap) then return {hits = {}, dot = {}, ground = {}, period = 60, stream_floor = 60} end
   local attack, mult = M.attack(proto), ap.damage_modifier or 1
-  return M.per_shot(attack, resist, mult) * 60 / math.max(ap.cooldown or 60, ap.type == "stream" and SPIT_TICKS or 1) + M.over_time(attack, resist, mult)
+  local stream = ap.type == "stream"
+  local out = {hits = {}, dot = {}, ground = {},
+    period = stream and math.max((ap.cooldown or 60) + (ap.warmup or 0), WHOLE_SPIT_TICKS) or math.max(ap.cooldown or 60, 1),
+    -- (The rate the estimates of a body on the move were tuned on: a spit no oftener than SPIT_TICKS.)
+    stream_floor = math.max(ap.cooldown or 60, stream and SPIT_TICKS or 1)}
+  for _, h in ipairs(attack.hits) do out.hits[#out.hits + 1] = {type = h.type, amount = h.amount * mult, count = h.count} end
+  for _, d in ipairs(attack.dot) do out.dot[#out.dot + 1] = {type = d.type, amount = d.amount * mult, interval = d.interval} end
+  for _, f in ipairs(attack.ground) do
+    local piled = out.period * f.decay < f.step and math.max(f.max - f.decay * out.period / 2, 1) or 1
+    for _, h in ipairs(f.hits) do
+      out.ground[#out.ground + 1] = {type = h.type, amount = h.amount * mult * piled, units_only = f.units_only}
+    end
+  end
+  bites[proto.name] = out
+  return out
+end
+
+-- What one enemy deals a second to a body with `resist`. `standing`: all of it, to one who stays where it is spat at - the hits and the
+-- ground they leave. Without it: the hits alone at the tuned rate, what the estimates charge a body that keeps moving (their margins
+-- were measured with this figure; a walker was measured to take about twice it, mostly from the ground it crosses).
+function M.unit_dps(proto, resist, standing)
+  local bite = M.bite(proto)
+  local sum = M.per_shot(bite, resist) * 60 / (standing and bite.period or bite.stream_floor) + M.over_time(bite, resist)
+  for _, g in ipairs(standing and bite.ground or {}) do sum = sum + M.after(g.amount, resist[g.type]) * 60 / FIRE_TICKS end
+  return sum
 end
 
 -- Damage per hit against `enemies` (a list of {resist = {...}, weight = n}): the mean over them by weight (a second of what
@@ -269,8 +317,20 @@ function M.entry(proto, n)
   local okd, death = pcall(M.death, proto)
   if not okd then util.unexpected("death effect of " .. proto.name, death) end
   local splash = math.max(attack.radius or 0, okd and death and (death.radius or 0) or 0)
-  return {name = proto.name, resist = M.resistances(proto), attack = attack, weight = n or 1, health = proto.get_max_health(),
+  return {name = proto.name, resist = M.resistances(proto), attack = attack, bite = M.bite(proto), weight = n or 1, health = proto.get_max_health(),
     range = ok and ap and ap.range or 0, splash = splash}
+end
+
+-- How many rounds of `info` (an ammo, damage times `mult`) kill everything in `entries` (M.entry's: resist, health, weight), whole
+-- hits after each one's resistances. Who asks adds KILL_MARGIN for the shots that miss or go past the dead.
+M.KILL_MARGIN = 1.5
+function M.rounds_to_kill(entries, info, mult)
+  local sum = 0
+  for _, en in ipairs(entries) do
+    local per = M.per_shot(info, en.resist, mult) + M.over_time(info, en.resist, mult)
+    sum = sum + en.weight * en.health / math.max(per, 0.1)
+  end
+  return sum
 end
 
 -- The widest splash among the enemies expected (0: all melee or single-target: turrets can stand tight).
@@ -297,10 +357,11 @@ function M.value_vs(force, ap, ammo, enemies, turret_name)
   return hp / math.max(time, 1e-9)
 end
 
--- How much punishment a body with `max_health` and `resist` takes from the group's attacks, as a multiple of its health (higher: tougher).
+-- How much punishment a body with `max_health` and `resist` takes from the group's attacks, as a multiple of its health (higher:
+-- tougher). A building's: the ground a spit leaves doesn't burn it.
 function M.toughness(max_health, resist, enemies)
   local sum, taken = 0, 0
-  for _, h in ipairs(M.incoming(enemies or {})) do
+  for _, h in ipairs(M.incoming(enemies or {}, true)) do
     sum = sum + h.weight * h.amount
     taken = taken + h.weight * M.after(h.amount, resist[h.type])
   end
@@ -325,11 +386,18 @@ function M.enemies(surface, force, center, radius)
   return list
 end
 
--- The hits the enemies deal ({type, amount, weight}: how often among them).
-function M.incoming(enemies)
+-- The hits the enemies deal, as they land ({type, amount, weight: how many of them a second, all together}). `building`: without what
+-- only burns units.
+function M.incoming(enemies, building)
   local out = {}
+  local function add(h, weight) out[#out + 1] = {type = h.type, amount = h.amount, weight = weight} end
   for _, enemy in ipairs(enemies) do
-    for _, h in ipairs(enemy.attack.hits) do out[#out + 1] = {type = h.type, amount = h.amount, weight = h.count * enemy.weight} end
+    local bite, n = enemy.bite, enemy.weight
+    for _, h in ipairs(bite.hits) do add(h, h.count * n * 60 / bite.period) end
+    for _, d in ipairs(bite.dot) do add(d, n * 60 / d.interval) end
+    for _, g in ipairs(bite.ground) do
+      if not (building and g.units_only) then add(g, n * 60 / FIRE_TICKS) end
+    end
   end
   return out
 end
@@ -361,12 +429,23 @@ local function reach_of(category)
   return reach_cache[category]
 end
 
+-- An ammo item's category name (nil: no such ammo). The one reader of it.
+local categories = {} -- (prototype-only: a name's category, or false)
+function M.category(ammo_name)
+  local known = categories[ammo_name]
+  if known == nil then
+    local ok, c = pcall(function() return prototypes.item[ammo_name].ammo_category.name end)
+    known = ok and c or false
+    categories[ammo_name] = known
+  end
+  return known or nil
+end
+
 -- Ammo whose own blast is wider than half the reach of the weapons that fire it (the blast of a nuclear bomb dwarfs any safe
 -- distance): never a loadout. Read from the blast radius and the weapons' ranges, never from a name.
 function M.too_big(ammo_name)
-  local item = prototypes.item[ammo_name]
-  local ok, cat = pcall(function() return item.ammo_category and item.ammo_category.name end)
-  local reach = ok and cat and reach_of(cat)
+  local cat = M.category(ammo_name)
+  local reach = cat and reach_of(cat)
   local own = M.ammo(ammo_name).own or 0
   return own > 0 and reach ~= nil and reach > 0 and own * 2 > reach
 end
@@ -452,8 +531,6 @@ end
 -- modifier and the force's research on the ammo's category, plus the turret research when `turret_name` is a turret) and the shots a
 -- second (cooldown and the gun-speed research), the reach. The one place the research bonuses are read: everything that estimates
 -- a shot (kit roles, target priority, the nest estimate, turret ammo) uses it.
--- (Prototype-only, rebuilt on load: an ammo item's category name, or false.)
-local ammo_category_of = {}
 -- (The force's research bonuses are read on every call: a script or a research can change them within a tick, and a memo would
 -- answer the old value for the rest of that tick.)
 local function bonuses(force, category, turret_name)
@@ -461,16 +538,7 @@ local function bonuses(force, category, turret_name)
     turret = turret_name and force.get_turret_attack_modifier(turret_name) or nil}
 end
 function M.shot_stats(force, ap, ammo_name, turret_name)
-  local category
-  if ammo_name then
-    local known = ammo_category_of[ammo_name]
-    if known == nil then
-      local ok, c = pcall(function() return prototypes.item[ammo_name].ammo_category.name end)
-      known = ok and c or false
-      ammo_category_of[ammo_name] = known
-    end
-    category = known or nil
-  end
+  local category = ammo_name and M.category(ammo_name)
   -- (An electric turret - laser, tesla - has no ammo item: its category is the one its attack names.)
   if not category and ap then
     local ok, c = pcall(function()
@@ -484,14 +552,6 @@ function M.shot_stats(force, ap, ammo_name, turret_name)
   if turret_name then mult = mult * (1 + b.turret) end
   local rate = 60 / math.max(ap and ap.cooldown or 60, 1) * (1 + b.speed)
   return {mult = mult, rate = rate, range = ap and ap.range or 0, category = category}
-end
-
--- What an enemy prototype deals a second to a body with `resist`: its attack's hits and over-time damage at its own rate.
-function M.dps_of(proto, resist)
-  local ok, ap = pcall(function() return gunproto.attack(proto) end)
-  local cooldown = ok and ap and ap.cooldown or 60
-  local info = M.attack(proto)
-  return M.per_shot(info, resist or {}) * 60 / math.max(cooldown, 1) + M.over_time(info, resist or {})
 end
 
 -- A thrown capsule read whole: where it lands (the projectile), how far, how often, and what it does there, from the prototypes:
@@ -614,7 +674,7 @@ function M.priority(list, at, resist, held, range)
       if not k then
         local proto = en.prototype
         local ok, ap = pcall(function() return gunproto.attack(proto) end)
-        k = {dps = M.dps_of(proto, resist), reach = ok and ap and ap.range or 1, speed = math.max(proto.speed or 0.2, 0.02)}
+        k = {dps = M.unit_dps(proto, resist, true), reach = ok and ap and ap.range or 1, speed = math.max(proto.speed or 0.2, 0.02)}
         kinds[name] = k
       end
       local score = (k.dps + 0.05 * en.health) / (1 + math.max(d - k.reach, 0) / k.speed / 60 / 4)

@@ -91,6 +91,43 @@ pub(super) async fn shotgun(server: &Server) -> R<()> {
         "false true",
         "a wall in the line of fire stops the shotgun, not a bullet"
     );
+    // Rounds that spare their own force go past the wall; the same rounds without that don't.
+    let rounds = "local E=mod('engineer') local r=storage.engineers[0] local p={x=r.entity.position.x+11,y=r.entity.position.y} rcon.print(tostring(E.shoot_guard(r,'c79-sparing-magazine',p))..' '..tostring(E.shoot_guard(r,'c79-plain-magazine',p)))";
+    let own = modl(server, rounds).await?;
+    check_eq!(
+        "defense/line-of-fire",
+        own.trim(),
+        "true false",
+        "rounds that can't hurt our own things aren't held back for a wall"
+    );
+    // A game with friendly fire off: nothing of ours is hurt, so the wall ahead holds nothing back.
+    server
+        .lua("game.forces.player.friendly_fire=false rcon.print(1)")
+        .await?;
+    let off = modl(server, guard).await?;
+    server
+        .lua("game.forces.player.friendly_fire=true rcon.print(1)")
+        .await?;
+    check_eq!(
+        "defense/line-of-fire",
+        off.trim(),
+        "true true",
+        "with friendly fire off a wall holds no shot"
+    );
+    // Its own robots over the line: a pellet passes under them.
+    stage(server, at, "{'shotgun',1},{'shotgun-shell',20}").await?;
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} for i=3,8 do s.create_entity{{name='construction-robot',position={{e.position.x+i,e.position.y}},force='player'}} end rcon.print(1)"
+        ))
+        .await?;
+    let robots = modl(server, guard).await?;
+    check_eq!(
+        "defense/line-of-fire",
+        robots.trim(),
+        "true true",
+        "robots in the air don't stop the shotgun"
+    );
     server.lua("game.speed=5 rcon.print(1)").await?;
     Ok(())
 }
