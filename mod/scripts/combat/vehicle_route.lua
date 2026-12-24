@@ -4,6 +4,7 @@
 local util = require("scripts.core.util")
 local threat = require("scripts.combat.threat")
 local compat = require("scripts.compat.loader")
+local built = require("scripts.core.built")
 local M = {}
 
 M.ARRIVE = 4             -- a vehicle this close to the target has arrived
@@ -154,6 +155,18 @@ remote.add_interface("ai-engineer-vehicles", {on_entity_replaced = function(data
   local old, new = data.old_entity, data.new_entity
   if not (old and old.valid and new and new.valid) or (new.type ~= "car" and new.type ~= "spider-vehicle") then return end
   local seen = {}
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    if rec.built and rec.built[old.unit_number] then
+      built.remove(rec, old.unit_number)
+      built.add(rec, new)
+      rec.own_view = nil
+    end
+    -- (Its buildings, thousands and each about five times, needn't be walked.)
+    for _, key in ipairs({"built", "built_index", "built_info", "own_view"}) do
+      if rec[key] then seen[rec[key]] = true end
+    end
+  end
   swap(storage.engineers, old, new, seen)
   if storage.pilots then swap(storage.pilots, old, new, seen) end
   for _, r in ipairs(storage.pilots or {}) do
