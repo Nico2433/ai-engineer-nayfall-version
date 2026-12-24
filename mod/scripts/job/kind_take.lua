@@ -5,6 +5,7 @@ local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
 local geometry = require("scripts.core.geometry")
 local engineer = require("scripts.crew.engineer")
+local left_pack = require("scripts.crew.left_pack")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_policy = require("scripts.job.jobs_policy")
@@ -90,7 +91,10 @@ local kind_take = {
     local taken = {}
     for _, stack in ipairs(wanted) do
       local kept = take_out(e, job.target, stack.name, stack.count, stack.quality)
-      if kept > 0 then taken[#taken + 1] = {name = stack.name, count = kept} end
+      if kept > 0 then
+        taken[#taken + 1] = {name = stack.name, count = kept}
+        if (stack.quality or "normal") == "normal" then left_pack.taken(rec, job.target, stack.name, kept) end
+      end
     end
     if #taken == 0 then
       local blocked = job.item and output_blocked(job.target, job.item)

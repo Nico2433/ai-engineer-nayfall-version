@@ -419,6 +419,9 @@ async fn body(server: &Server) -> R<()> {
     server
         .lua("local p for _,x in pairs(game.forces.player.platforms) do p=x end p.get_schedule().add_record{station='vulcanus', wait_conditions={{type='time', ticks=1234}}} rcon.print(1)")
         .await?;
+    server
+        .lua("game.surfaces[1].find_entities_filtered{name='steel-chest'}[1].insert{name='firearm-magazine', count=5} rcon.print(1)")
+        .await?;
     let e11 = job_ends(server, 11, "#11 to land on Nauvis", n11).await?;
     let e12 = job_ends(server, 12, "#12 to land on Nauvis", n12).await?;
     println!("both down: {e11} {e12}");
@@ -433,12 +436,27 @@ async fn body(server: &Server) -> R<()> {
         let s = me(server, id).await?;
         check!(
             T,
-            s["surface"] == json!("nauvis")
-                && s["main_empty"] == json!(true)
-                && s["token"].is_null(),
+            s["surface"] == json!("nauvis") && s["token"].is_null(),
             "#{id} on Nauvis: {s}"
         );
     }
+    // Each takes back the ten magazines it left in the shared chest (#11 makes more of the plates it left there too); #13's ten stay, and so do
+    // the five somebody put there since.
+    let held = "local o = {chest = game.surfaces[1].find_entities_filtered{name='steel-chest'}[1].get_item_count('firearm-magazine')} \
+                for _, id in ipairs({11, 12}) do o['m' .. id] = storage.engineers[id].entity.get_item_count('firearm-magazine') end rcon.print(helpers.table_to_json(o))";
+    let fetched = server
+        .until("#11 and #12 to fetch what they left", 60.0, async || {
+            let h = m(server, held).await?;
+            let has = |k: &str| h[k].as_i64().is_some_and(|n| n >= 10);
+            Ok((has("m11") && has("m12")).then_some(()))
+        })
+        .await;
+    let h = m(server, held).await?;
+    check!(
+        T,
+        fetched.is_ok() && h["chest"] == json!(15),
+        "back on Nauvis their gear stays in the chest, or they took what isn't theirs: {h}"
+    );
     let after = schedule(server).await?;
     let mut expected = s_own["records"].as_array().cloned().unwrap_or_default();
     expected.push(json!(["vulcanus", "kept", "time:1234"]));

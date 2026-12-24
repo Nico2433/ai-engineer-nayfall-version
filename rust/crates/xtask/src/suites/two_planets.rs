@@ -29,8 +29,8 @@ const HEAD: &str = r#"local G, A, S, B = mod('goals'), mod('autopilot'), mod('sh
 
 /// Every case's name: what `ONLY` takes.
 #[rustfmt::skip]
-const CASES: [&str; 17] = [
-    "home", "goal_left_behind", "goal_told", "task_told", "pollution", "full_chest", "next_pack", "radar", "same_place", "remembered", "drills_restarted",
+const CASES: [&str; 18] = [
+    "home", "goal_left_behind", "goal_told", "task_told", "pack_left", "pollution", "full_chest", "next_pack", "radar", "same_place", "remembered", "drills_restarted",
     "back", "older_index", "home_mended", "lists", "surface_gone", "cost",
 ];
 
@@ -199,6 +199,19 @@ async fn landed(c: &Cases<'_>) -> R<()> {
         local t = mod("tools").run(0, "queue", {action = "list"}).tasks assert(t[1].on == "old" and t[2].on == nil, "the queue: " .. serpent.line(t))
         t = mod("bridge_chat").tasks_view(0).tasks assert(t[1].on == "old" and not t[2].on, "the panel: " .. serpent.line(t))
         Q.act(0, "clear") for _, x in ipairs(Q.list(0).tasks) do assert(not x.on, "over: nothing to wait for") end storage.tasks = {}"#,
+    )
+    .await?;
+
+    // The pack it left in a chest there: only its own of what the chest holds, by count, whatever somebody takes out or puts in, and also
+    // when the chest was swapped for another. On the other planet it is nobody's.
+    c.run(
+        "pack_left",
+        r#"forget() rec.pack_left = nil local L, mag = mod("left_pack"), "firearm-magazine" local c = there(old, "iron-chest", 6.5, 6.5) c.insert{name = mag, count = 30}
+        local function mine(want, what) local h = L.here(rec)[1] local n = h and h.get_item_count({name = mag, quality = "normal"}) or 0 assert(n == want, what .. ": " .. n .. " instead of " .. want) end
+        L.add(rec, c, mag, 10) L.add(rec, c, "iron-plate", 5) mine(10, "ten of the thirty") assert(L.text(rec):find("^on old: 10 items in the chest at"), "told: " .. tostring(L.text(rec)))
+        go(nauvis) mine(0, "on the other planet") go(old) mine(10, "back there") c.remove_item{name = mag, count = 24} mine(6, "somebody took the most") c.insert{name = mag, count = 40} mine(6, "and put others in")
+        c.destroy() c = there(old, "steel-chest", 6.5, 6.5) c.insert{name = mag, count = 50} mine(6, "in the chest that took its place") L.taken(rec, c, mag, 4) mine(2, "less what it took")
+        c.destroy() mine(0, "gone with its chest") assert(rec.pack_left == nil, "and forgotten")"#,
     )
     .await?;
 

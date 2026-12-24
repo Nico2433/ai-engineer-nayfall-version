@@ -16,6 +16,7 @@ local M = {}
 local LOOK = 64          -- attractors looked for around a spot (no attractor reaches farther)
 local SHELTER_LIMIT = 3 * 3600
 local HEALED = 0.9
+M.KIT_RODS = 2           -- rods the kit carries where lightning strikes
 local QUIET = 600        -- ticks without a strike before going back to work
 
 function M.stormy(surface)
@@ -43,6 +44,11 @@ function M.rod_items()
     items = proto.item_names(function(_, placed) return placed and placed.type == "lightning-attractor" end)
   end
   return items
+end
+
+function M.is_rod(name)
+  local placed = prototypes.item[name] and prototypes.item[name].place_result
+  return placed ~= nil and placed.type == "lightning-attractor"
 end
 
 local function held_rod(e)

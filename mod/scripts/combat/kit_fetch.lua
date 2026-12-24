@@ -13,6 +13,7 @@ local M = require("scripts.combat.kit_shared")
 local kit_roles = require("scripts.combat.kit_roles")
 local proto = require("scripts.core.proto")
 local gunproto = require("scripts.core.gun_proto")
+local storm = require("scripts.combat.storm")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local heal_names = kit_roles.heal_names
 local robot_items = kit_roles.robot_items
@@ -40,11 +41,12 @@ function M.kit_chests(rec)
 end
 -- What `arm` takes from the chests for its loadout: {item, count, x, y, unit} per chest, in walking order. The best armor, the
 -- equipment its grid plan wants, a gun and a couple of stacks of ammo per role, and the kit's stock (turrets, ammo, repairs...).
--- `more`: {turrets, turret_ammo} a job wants beyond the standing stock (`clear`).
-function M.fetch_plan(rec, more, named)
+-- `more`: {turrets, turret_ammo} a job wants beyond the standing stock (`clear`). `from`: these chests instead (crew/left_pack.lua), for the
+-- standing loadout only.
+function M.fetch_plan(rec, more, named, from)
   local e = rec.entity
   local main = e.get_main_inventory()
-  local chests = chests_near(rec)
+  local chests = from or chests_near(rec)
   local total = {}
   for _, c in ipairs(chests) do
     for _, s in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do
@@ -82,7 +84,7 @@ function M.fetch_plan(rec, more, named)
   local seen = threat.enemies(e.surface, e.force, at, 150)
   M.note_priority(e, seen)
   -- (A nest there: turrets and their ammo come along, what the clear that will follow needs.)
-  if not more and enemies.any_near(e.surface, e.force, at, 60, enemies.BASE_TYPES) then
+  if not (more or from) and enemies.any_near(e.surface, e.force, at, 60, enemies.BASE_TYPES) then
     more = {turrets = 12, turret_ammo = 10, sizer = defense.job_sizer and defense.job_sizer(rec, at) or nil}
   end
   local sizer = more and more.sizer
@@ -272,6 +274,7 @@ function M.fetch_plan(rec, more, named)
     need(capsule, sizer.capsules - e.get_item_count(capsule))
     if (want[capsule] or 0) > before then sized[#sized + 1] = capsule .. " x" .. want[capsule] .. ": about one for every 3 of the " .. sizer.units .. " units" end
   end
+  if storm.stormy(e.surface) then top(storm.rod_items(), nil, storm.KIT_RODS) end
   if roboport then
     -- (As many as the fitted roboports keep, at most two stacks; the best the chests hold by what a robot does.)
     local robot = top(robot_items(), robot_score, math.max(t.robots, math.min(port_limit, ROBOTS_MAX)))
