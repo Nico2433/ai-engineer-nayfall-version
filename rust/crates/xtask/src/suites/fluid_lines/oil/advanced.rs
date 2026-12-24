@@ -1,5 +1,6 @@
 //! Advanced oil processing.
 use super::*;
+use crate::suites::util::wait_ticks;
 
 pub(in super::super::super) async fn advanced_oil(cx: &Cx<'_>) -> R<String> {
     cx.lua(l::ADVANCED_OIL_1).await?;
@@ -290,7 +291,8 @@ pub(in super::super::super) async fn advanced_oil(cx: &Cx<'_>) -> R<String> {
             },
         )
         .await?;
-    tokio::time::sleep(Duration::from_millis(4000)).await;
+    // (80 game seconds: time for a repair to put it back.)
+    wait_ticks(cx.w.server, 4800).await?;
     cx.speed(1).await?;
     let back = cx.number(l::ADVANCED_OIL_35).await?;
     check_eq!(

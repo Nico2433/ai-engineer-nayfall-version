@@ -426,12 +426,15 @@ pub(in super::super::super) async fn check_next_pack(w: &World<'_>) -> R<String>
 pub(in super::super::super) async fn check_gold_outlet(w: &World<'_>) -> R<String> {
     let case = "planets/gold-outlet";
     let out = w
-        .lua(r##"__ai-engineer-nayfall__ local A = mod('autopilot') local rec = storage.engineers[0] rec.auto = rec.auto or {fails = {}, skip = {}, skipped = {}} local s = rec.auto s.hand_mined = s.hand_mined or {} local was = s.hand_mined["gold-ore"] s.hand_mined["gold-ore"] = 3 local ok, r = pcall(A.recurring_outlet, rec, {count = {}}, "gold-ore", 5) s.hand_mined["gold-ore"] = was rcon.print(helpers.table_to_json({ok = ok, r = tostring(r)}))"##)
+        .lua(r##"__ai-engineer-nayfall__ local A = mod('autopilot') local rec = storage.engineers[0] rec.auto = rec.auto or {fails = {}, skip = {}, skipped = {}} local s = rec.auto s.hand_mined = s.hand_mined or {} local was = s.hand_mined["gold-ore"] s.hand_mined["gold-ore"] = 3 local ok, r = pcall(A.recurring_outlet, rec, {count = {}}, "gold-ore", 5) s.hand_mined["gold-ore"] = was rcon.print(helpers.table_to_json({ok = ok, r = tostring(r), patch = A.ore_patch_near(rec, "gold-ore") and true or false, starter = mod('jobs').from_patch("gold-ore", rec) and true or false}))"##)
         .await?;
     let got = parse(&out)?;
     check!(
         case,
-        got["ok"] == json!(true) && got["r"] == json!("nil"),
+        got["ok"] == json!(true)
+            && got["r"] == json!("nil")
+            && got["patch"] == json!(true)
+            && got["starter"] == json!(false),
         "no outlet and no error for gold-ore ({out})"
     );
     Ok("gold outlet: the deep gold patch gets no by-hand drill and chest, and no error".into())

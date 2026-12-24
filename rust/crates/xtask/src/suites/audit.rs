@@ -304,8 +304,8 @@ async fn body(server: &Server) -> R<()> {
           local places = 0
           for _, st in ipairs(a.args.steps) do
             if st.action == "place" then
-              places = places + 1
               if st.item:find("assembling") then
+                places = places + 1
                 assert(not on_belt(st.x, st.y), "a machine is put on the belt again at " .. st.x .. "," .. st.y)
                 assert(math.abs(st.x - 10) < 25 and math.abs(st.y - 14) < 25, "far from the named site: " .. st.x .. "," .. st.y)
               end
