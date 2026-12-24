@@ -26,6 +26,7 @@ local next_stage = clear_walk.next_stage
 local place = clear_walk.place
 local stages = clear_walk.stages
 local standing = clear_walk.standing
+local turret_spot = clear_walk.turret_spot
 local walk = clear_walk.walk
 
 local CLOSE_TILES = 8    -- short of the gun's reach by no more than this, it walks the rest itself
@@ -93,7 +94,7 @@ local function fortify_siege(rec, job)
     for i = 1, sup.n do
       if e.get_item_count(sup.item) == 0 then break end
       local want = {x = job.stand.x - ux * 3 - uy * (i - 2) * 3, y = job.stand.y - uy * 3 + ux * (i - 2) * 3}
-      local spot = e.surface.find_non_colliding_position(sup.proto, want, 5, 0.5, true)
+      local spot = turret_spot(e, sup.proto, want)
       if spot then
         local t = build_site.place(rec, {name = sup.proto, position = spot, force = e.force,
           direction = util.facing(prototypes.entity[sup.proto], ux, uy)}, {item = sup.item})

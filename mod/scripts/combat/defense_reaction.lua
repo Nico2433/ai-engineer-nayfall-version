@@ -77,10 +77,11 @@ local function attackers(hostile)
   for _, en in ipairs(hostile) do if en.type ~= "unit-spawner" then out[#out + 1] = en end end
   return out
 end
+-- A carried turret that can be put down in a fight and has ammo held. None with a minimum range: what is on the engineer is inside it.
 local function carried_turret(e)
   for _, stack in ipairs(e.get_main_inventory().get_contents()) do
     local placed = prototypes.item[stack.name].place_result
-    if placed and placed.type == "ammo-turret" and arms.pick{holder = e, cats = arms.proto_categories(placed)} then return stack.name, placed end
+    if placed and placed.type == "ammo-turret" and (gunproto.attack(placed).min_range or 0) == 0 and arms.pick{holder = e, cats = arms.proto_categories(placed)} then return stack.name, placed end
   end
 end
 -- What to do about these attackers: "retreating" (unarmed, badly hurt or swamped), "to turrets" (melee enemies faster than it,

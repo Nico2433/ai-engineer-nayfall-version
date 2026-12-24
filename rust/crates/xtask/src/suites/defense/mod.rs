@@ -39,6 +39,7 @@ mod remote;
 mod sally;
 mod siege;
 mod targets;
+mod turrets;
 mod vehammo;
 mod vehicle;
 
@@ -68,6 +69,7 @@ use remote::*;
 use sally::*;
 use siege::*;
 use targets::*;
+use turrets::*;
 use vehammo::*;
 use vehicle::*;
 
@@ -120,6 +122,11 @@ pub async fn run() -> R<()> {
             let mut o = StartOptions::port(ports::DEFENSE_THREAT);
             o.space_age = true;
             session.server(o, damage_reading).await?;
+        }
+        if wanted("turrets") {
+            let mut o = StartOptions::port(ports::DEFENSE_THREAT);
+            o.space_age = true;
+            session.server(o, turrets).await?;
         }
         if wanted("bites") {
             session
