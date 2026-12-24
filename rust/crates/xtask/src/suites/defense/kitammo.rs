@@ -23,7 +23,7 @@ pub(super) async fn upgrade_holds(server: &Server) -> R<()> {
             server,
             &format!(
                 "local r=storage.engineers[0] local e={E} local d=r.defense mod('jobs').cancel(r) \
-                 local up=mod('combat.ammo_upgrade') d.choice=nil d.smelting_till=nil d.next_better=0 up.upgrade(r,e,storage.weak) if d.choice then d.next_better=0 up.upgrade(r,e,storage.weak) end \
+                 local up=mod('combat.ammo_upgrade') d.choice=nil d.smelting_till=nil d.next_better=0 up.upgrade(r,e,storage.weak) for _=1,2 do if d.choice then d.next_better=0 up.upgrade(r,e,storage.weak) end end \
                  local out=r.job and tostring(r.job.describe) or (e.crafting_queue_size>0 and 'crafting') or 'nothing' \
                  mod('jobs').cancel(r) while e.crafting_queue_size>0 do e.cancel_crafting{{index=1,count=1000}} end r.crafts=nil \
                  rcon.print(tostring(r.auto.ammo_waits)..' | '..out)"

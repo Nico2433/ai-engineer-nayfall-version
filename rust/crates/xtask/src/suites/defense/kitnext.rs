@@ -611,7 +611,7 @@ pub(super) async fn upgrade_ahead(server: &Server) -> R<()> {
                 "local r=storage.engineers[0] local e=r.entity game.forces.enemy.set_evolution_factor({evolution},e.surface) \
                  mod('jobs').cancel(r) storage.keep_busy=storage.keep_busy or {{}} storage.keep_busy[0]=true r.auto={{}} \
                  local d=r.defense d.next_better=0 d.smelting_till=nil d.evo_mark=nil d.choice=nil \
-                 local up=mod('combat.ammo_upgrade') up.upgrade(r,e,storage.weak) if d.choice then d.next_better=0 up.upgrade(r,e,storage.weak) end \
+                 local up=mod('combat.ammo_upgrade') up.upgrade(r,e,storage.weak) for _=1,2 do if d.choice then d.next_better=0 up.upgrade(r,e,storage.weak) end end \
                  local out=r.job and tostring(r.job.describe) or (e.crafting_queue_size>0 and 'crafting') or 'nothing' \
                  mod('jobs').cancel(r) while e.crafting_queue_size>0 do e.cancel_crafting{{index=1,count=1000}} end r.crafts=nil \
                  storage.keep_busy[0]=nil r.auto=nil rcon.print(out)"
