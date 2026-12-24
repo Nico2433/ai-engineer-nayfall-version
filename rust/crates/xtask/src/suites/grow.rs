@@ -241,6 +241,15 @@ async fn body(server: &Server) -> R<()> {
         "nearly every furnace works ({working} of {total})"
     );
 
+    // (Counted while the drill that is about to run dry still has its ore.)
+    let copper_count = |v: &Value| {
+        if v["drills"]["copper-ore"].is_null() {
+            0.0
+        } else {
+            count(v, "drills", "copper-ore")
+        }
+    };
+    let copper = copper_count(&counts(server).await?);
     // A copper drill runs out: it's picked up, and the copper line gets one further up.
     let dried = m(
         server,
@@ -260,14 +269,6 @@ async fn body(server: &Server) -> R<()> {
         dried != "none",
         "found a copper drill to run dry"
     );
-    let copper_count = |v: &Value| {
-        if v["drills"]["copper-ore"].is_null() {
-            0.0
-        } else {
-            count(v, "drills", "copper-ore")
-        }
-    };
-    let copper = copper_count(&counts(server).await?);
     run_for(server, 3).await?;
     let replaced = grow(server).await?;
     println!("after the copper ran out: {}", json!(replaced));

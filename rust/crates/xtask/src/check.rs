@@ -1,7 +1,8 @@
 //! `cargo xtask check` / `check-version`: the fast, non-interactive gate. No Factorio, model, credentials or personal mods folder.
 //! Builds run `-j 2`, tests serially, each cargo step under a 4G memory cap (two rustc at once pass 2G on a build from nothing) with no swap (outside Cargo, see limits.rs).
 use crate::{R, limits, server::root};
-use std::process::Command;
+use std::io::Write;
+use std::process::{Command, Stdio};
 use std::time::Instant;
 
 fn run_step(name: &str, cmd: R<Command>) -> R<()> {
@@ -43,19 +44,17 @@ const FINDER_FILES: &[&str] = &[
 ];
 
 pub(crate) fn files_under(dir: &std::path::Path, ext: &str, out: &mut Vec<std::path::PathBuf>) {
-    let Ok(rd) = std::fs::read_dir(dir) else {
+    let Ok(entries) = crate::disk::entries(dir) else {
         return;
     };
-    let mut entries: Vec<_> = rd.flatten().map(|e| e.path()).collect();
-    entries.sort();
-    for p in entries {
-        if p.is_dir() {
+    for (p, folder) in entries.iter() {
+        if *folder {
             if p.file_name().is_some_and(|n| n == "target") {
                 continue;
             }
-            files_under(&p, ext, out);
+            files_under(p, ext, out);
         } else if p.extension().is_some_and(|e| e == ext) {
-            out.push(p);
+            out.push(p.clone());
         }
     }
 }
@@ -218,6 +217,33 @@ fn hidden_modules(text: &str, modules: &[(String, String)]) -> Vec<(usize, Strin
         }
     }
     out
+}
+
+/// `luac -l -p` of a file, from the text already read.
+fn compile(luac: &str, file: &std::path::Path) -> R<std::process::Output> {
+    let failed = |e: std::io::Error| format!("{luac}: {e}");
+    let source = crate::disk::bytes(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let mut child = Command::new(luac)
+        .args(["-l", "-p", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(failed)?;
+    // (It reads the whole text before it says anything. One that stopped early says why itself.)
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(&source);
+    }
+    child.wait_with_output().map_err(failed)
+}
+
+/// A file as Lua names it in an error: the end of a long path (LUA_IDSIZE).
+fn chunk_name(file: &std::path::Path) -> String {
+    let path = file.display().to_string();
+    match path.len() {
+        0..=59 => path,
+        n => format!("...{}", String::from_utf8_lossy(&path.as_bytes()[n - 56..])),
+    }
 }
 
 /// Factorio's Lua is 5.2: another version's compiler passes what the game can't load (`a // 2`) and refuses what it can, so only
@@ -414,7 +440,7 @@ pub fn mod_rules() -> R<()> {
         if FINDER_FILES.contains(&shown.as_str()) {
             continue;
         }
-        let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
+        let text = crate::disk::text(&f).map_err(|e| format!("{shown}: {e}"))?;
         for (number, line) in crate::text_views::shipped_lines(&shown, &text) {
             // (`package.loaded.__perf` is the perf harness's own data, not a module lookup.)
             let line = crate::text_views::lua_in_rust(line)
@@ -487,7 +513,7 @@ pub fn mod_rules() -> R<()> {
     };
     for f in all {
         let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
-        let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
+        let text = crate::disk::text(&f).map_err(|e| format!("{shown}: {e}"))?;
         for (line, what) in crate::text_views::requires(&text, known) {
             bad.push(format!("{shown}:{line}: {what}"));
         }
@@ -496,7 +522,7 @@ pub fn mod_rules() -> R<()> {
     // (d) no dead local functions.
     for f in &lua {
         let shown = f.strip_prefix(&repo).unwrap_or(f).display().to_string();
-        let text = std::fs::read_to_string(f).map_err(|e| format!("{shown}: {e}"))?;
+        let text = crate::disk::text(f).map_err(|e| format!("{shown}: {e}"))?;
         for (line, name) in unused_local_functions(&text) {
             bad.push(format!(
                 "{shown}:{line}: local function {name} is never used"
@@ -506,7 +532,7 @@ pub fn mod_rules() -> R<()> {
 
     // (e) player-facing text is a locale key: every `{"ai-engineer….key"}` the scripts use is in locale.cfg, and the window's parts
     // (ui/gui_*.lua) set no literal caption or tooltip (symbols such as "+" are fine).
-    let cfg = std::fs::read_to_string(repo.join("mod/locale/en/locale.cfg"))
+    let cfg = crate::disk::text(&repo.join("mod/locale/en/locale.cfg"))
         .map_err(|e| format!("mod/locale/en/locale.cfg: {e}"))?;
     let mut keys: std::collections::BTreeSet<String> = Default::default();
     let mut section = String::new();
@@ -523,7 +549,7 @@ pub fn mod_rules() -> R<()> {
     all_lua.dedup();
     for f in all_lua {
         let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
-        let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
+        let text = crate::disk::text(&f).map_err(|e| format!("{shown}: {e}"))?;
         for (line, key) in crate::text_views::locale_keys(&text) {
             if !keys.contains(&key) {
                 bad.push(format!(
@@ -541,7 +567,7 @@ pub fn mod_rules() -> R<()> {
     files_under(&repo.join("mod"), "lua", &mut mod_lua);
     for f in mod_lua {
         let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
-        let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
+        let text = crate::disk::text(&f).map_err(|e| format!("{shown}: {e}"))?;
         let radii = supply_names(&crate::text_views::lua_lines(&text));
         for (i, line) in crate::text_views::lua_lines(&text).iter().enumerate() {
             if shore_outside_owner(&shown, line) {
@@ -601,13 +627,13 @@ pub fn mod_rules() -> R<()> {
         files_under(&repo.join("mod"), "lua", &mut files);
         for f in files {
             let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
-            let out = Command::new(luac)
-                .args(["-l", "-p"])
-                .arg(&f)
-                .output()
-                .map_err(|e| format!("{luac}: {e}"))?;
+            let out = compile(luac, &f)?;
             if !out.status.success() {
-                bad.push(String::from_utf8_lossy(&out.stderr).trim().to_string());
+                let said = String::from_utf8_lossy(&out.stderr);
+                bad.push(
+                    said.trim()
+                        .replacen("stdin:", &format!("{}:", chunk_name(&f)), 1),
+                );
             }
             for (line, name) in unknown_globals(&String::from_utf8_lossy(&out.stdout)) {
                 bad.push(format!(
@@ -628,7 +654,7 @@ pub fn mod_rules() -> R<()> {
                 .into_iter()
                 .map(|f| {
                     let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
-                    let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
+                    let text = crate::disk::text(&f).map_err(|e| format!("{shown}: {e}"))?;
                     Ok((name(shown), text))
                 })
                 .collect()
@@ -642,7 +668,7 @@ pub fn mod_rules() -> R<()> {
     suites.retain(|(p, _)| !p.ends_with("lua_fields.rs"));
     bad.extend(crate::lua_fields::missing(&modules, &suites));
     // (The recorded surface: a key that is meant to go leaves the record with `cargo xtask mod-api --write`.)
-    let recorded = std::fs::read_to_string(repo.join("rust/crates/xtask/fixtures/mod-api.json"))
+    let recorded = crate::disk::text(&repo.join("rust/crates/xtask/fixtures/mod-api.json"))
         .map_err(|e| format!("mod-api.json: {e}"))?;
     let recorded = serde_json::from_str(&recorded).map_err(|e| format!("mod-api.json: {e}"))?;
     bad.extend(
@@ -661,14 +687,8 @@ pub fn mod_rules() -> R<()> {
         }
     }
     // (j) no conflict markers of a half-done merge, in any tracked text file.
-    let tracked = std::process::Command::new("git")
-        .args(["grep", "-nIE", "^(<{7}|>{7}) "])
-        .current_dir(&repo)
-        .output();
-    if let Ok(out) = tracked {
-        for line in String::from_utf8_lossy(&out.stdout).lines() {
-            bad.push(format!("merge marker left in {line}"));
-        }
+    for line in crate::disk::merge_markers(&repo)? {
+        bad.push(format!("merge marker left in {line}"));
     }
     if !bad.is_empty() {
         return Err(format!(

@@ -60,7 +60,7 @@ pub async fn run() -> R<()> {
     let text = std::fs::read_to_string(root().join(BLUEPRINT))
         .or_else(|_| std::fs::read_to_string(root().join("../..").join(BLUEPRINT)));
     let Ok(text) = text else {
-        println!("(the owner's blueprint isn't here: skipped)");
+        crate::case::skip("block-check: the owner's blueprint", "it isn't here");
         return Ok(());
     };
     with_session(T, async |s: &Session| {

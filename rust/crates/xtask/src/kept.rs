@@ -25,8 +25,7 @@ fn levels(text: &str) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
-/// The keys a line makes of a surface's index, as the list writes them ("surface|force", "force|surface|*"). Seen where the key is put
-/// together or used, not where it comes out of a function.
+/// The keys a line makes of a surface's index, as the list writes them ("surface|force", "force|surface|*").
 fn by_surface(line: &str) -> Vec<String> {
     let line = code(line);
     let mut made: Vec<String> = crate::js_regex!(r"\[(?:[\w.]+\.)?surface[._]index\]")
@@ -66,16 +65,63 @@ fn by_surface(line: &str) -> Vec<String> {
     made
 }
 
-/// The keys made of a surface's index that the list doesn't have as such, for the file or one that is a part of it (`x` and `x_view`).
+/// The functions of a file that return such a key: (name, the key).
+fn key_makers(text: &str) -> Vec<(String, String)> {
+    let mut made = vec![];
+    // (The function a line is in, by the indentation its `end` has.)
+    let mut open: Vec<(usize, String)> = vec![];
+    for line in text.lines() {
+        let depth = line.len() - line.trim_start().len();
+        if !line.trim().is_empty() {
+            open.retain(|(d, _)| *d < depth);
+        }
+        if let Some(c) =
+            crate::js_regex!(r"\bfunction (?:\w+\.)?(\w+)\(|\b(\w+) = function\(").captures(line)
+        {
+            let name = c.get(1).or(c.get(2)).map_or("", |m| m.as_str());
+            open.push((depth, name.to_string()));
+        }
+        if let (Some((_, name)), Some((_, value))) = (open.last(), code(line).split_once("return "))
+            && !line.contains(NOT_SAVED)
+        {
+            // (`t[surface.index]` alone is what is kept there, not a key.)
+            let keys = by_surface(value).into_iter().filter(|s| s != "surface");
+            made.extend(keys.map(|s| (name.clone(), s)));
+        }
+    }
+    made
+}
+
+/// The keys made of a surface's index that the list doesn't have as such, for the file or one that is a part of it (`x` and `x_view`). Seen
+/// where a key is put together or used, and where a function that returns one is called from another module, one that requires its file.
+/// Not seen: such a function under another name (`local k = x.key_of`) or handed over in a table, one that returns a key it was given or
+/// kept in a local, and a second table with the same kind of key in one module. Those need the Lua read as a program, not line by line.
 fn unlisted_surfaces(files: &[(String, String)], levels: &[(String, Vec<String>)]) -> Vec<String> {
     let mut bad = vec![];
+    let makers: Vec<(&String, String, String)> = files
+        .iter()
+        .flat_map(|(f, text)| key_makers(text).into_iter().map(move |(n, s)| (f, n, s)))
+        .collect();
     for (file, text) in files.iter().filter(|(f, _)| f != KEPT) {
+        let near: Vec<_> = makers
+            .iter()
+            .filter(|(f, ..)| text.contains(&format!("\"scripts.{}\"", f.replace('/', "."))))
+            .collect();
         for (i, line) in text
             .lines()
             .enumerate()
             .filter(|(_, l)| !l.contains(NOT_SAVED))
         {
-            for shape in by_surface(line) {
+            let mut shapes = by_surface(line);
+            for (_, name, shape) in &near {
+                let called = code(line)
+                    .split(|c: char| !c.is_alphanumeric() && c != '_' && c != '(')
+                    .any(|w| w.split('(').rev().skip(1).any(|n| n == name.as_str()));
+                if called && !shapes.contains(shape) {
+                    shapes.push(shape.clone());
+                }
+            }
+            for shape in shapes {
                 let part = format!("{file}_");
                 let has = |(owner, by): &(String, Vec<String>)| {
                     (owner == file || owner.starts_with(&part)) && by.contains(&shape)
@@ -248,14 +294,14 @@ pub fn check() -> R<()> {
             continue;
         };
         // (A file removed and not yet staged is still listed.)
-        if let Ok(text) = std::fs::read_to_string(repo.join(&path)) {
+        if let Ok(text) = crate::disk::text(&repo.join(&path)) {
             files.push((name.to_string(), text));
         }
     }
     let kept = files.iter().find(|(f, _)| f == KEPT);
     let list = kept.map_or("", |(_, text)| text);
     let keys = keys(list);
-    let text = std::fs::read_to_string(repo.join(LIST)).map_err(|e| format!("{LIST}: {e}"))?;
+    let text = crate::disk::text(&repo.join(LIST)).map_err(|e| format!("{LIST}: {e}"))?;
     let mut bad = problems(&files, &keys, &listed(&text)?);
     bad.extend(unlisted_surfaces(&files, &levels(list)));
     if !bad.is_empty() {
@@ -369,6 +415,40 @@ mod tests {
         assert_eq!(bad("combat/arm", line), 0, "a part of it has the table");
         assert_eq!(bad("job/b", line), 1);
         assert_eq!(bad("job/b", &format!("{line} -- {NOT_SAVED}")), 0);
+    }
+
+    #[test]
+    fn a_key_out_of_a_function_of_another_file_is_seen_where_it_is_called() {
+        let maker = "local function key_of(s, f, p)\n  if not p then return nil end\n  return s.surface.index .. \"|\" .. f.force.index\nend\n\
+             local function other(x)\n  return x .. \",\"\nend\nM.key_of = key_of\n";
+        assert_eq!(
+            key_makers(maker),
+            vec![("key_of".to_string(), "surface|force".to_string())]
+        );
+        assert!(key_makers("function M.at(s)\n  return t[s.surface.index]\nend\n").is_empty());
+        let one = "function M.key_of(e) return e.surface.index .. \"|\" .. e.force.index end\n";
+        assert_eq!(key_makers(one), key_makers(maker));
+        let listed = "  a = {\"job/a\", \"surface|force\"},\n";
+        let bad = |name: &str, text: &str, list: &str| {
+            let files = [file("job/a", maker), file(name, text)];
+            unlisted_surfaces(&files, &levels(&format!("{listed}{list}")))
+        };
+        let user = "local a = require(\"scripts.job.a\")\nstorage.b[a.key_of(s, f)] = 1\n";
+        let told = bad("job/b", user, "");
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("job/b.lua:2") && told[0].contains("surface|force"));
+        assert!(bad("job/b", user, "  b = {\"job/b\", \"surface|force\"},\n").is_empty());
+        assert!(
+            bad(
+                "job/b",
+                &user.replace("] = 1", &format!("] = 1 -- {NOT_SAVED}")),
+                ""
+            )
+            .is_empty()
+        );
+        // (Another file's own `key_of` is another one.)
+        assert!(bad("job/c", "t[key_of(s, f)] = 1\n", "").is_empty());
+        assert!(bad("job/b", &user.replace("a.key_of", "a.key_of_it"), "").is_empty());
     }
 
     #[test]
