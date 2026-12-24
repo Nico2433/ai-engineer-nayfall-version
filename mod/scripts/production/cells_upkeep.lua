@@ -242,18 +242,16 @@ function P.init(M, shared)
   -- blocks the goal.
   function M.watch_piped(rec, keep_busy, h)
     for _, goal in ipairs(goals.runnable(rec, keep_busy)) do
-      local cut = piped.watch(rec, goal, h.tell)
-      if cut then goals.block(rec, goal, "NO_FLUID", cut) end
+      local ok, cut = pcall(piped.watch, rec, goal, h.tell)
+      if not ok then util.unexpected("watching the pipes of " .. goal.item, cut) end
+      if ok and cut then goals.block(rec, goal, "NO_FLUID", cut) end
     end
   end
 
   -- The goal's next job, or nil and what it waits for; what it waits for is kept on the goal (goals.note_waiting) so its status says it.
   function M.decide(rec, w, goal, h)
     supply_goals.step(rec, goal, h.tell)
-    rec.deciding_goal = goal
-    local ok, action, why = pcall(decide_goal, rec, w, goal, h)
-    rec.deciding_goal = nil
-    if not ok then error(action, 0) end
+    local action, why = util.during(rec, "deciding_goal", goal, decide_goal, rec, w, goal, h)
     -- (Nothing to do, and a machine of the engineer's short of a fuel nothing gives it now: that is what the goal waits for.)
     -- (Short of a plant's product the wild plants no longer give: a farm goal for it, once; the goal waits for its harvest.)
     if goal.status == "ACTIVE" and goal.watch then goals.watch_wild(rec, goal) end

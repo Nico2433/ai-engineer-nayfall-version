@@ -1,4 +1,5 @@
 -- What older saves need: engineer ids (schema 2, once), and homes that are of another planet.
+local kept = require("scripts.core.kept")
 local util = require("scripts.core.util")
 local body = require("scripts.crew.engineer_body")
 local built = require("scripts.core.built")
@@ -7,9 +8,6 @@ local M = {}
 -- Saves: `storage.schema` 2 is this layout (one record per engineer under its own id, `rec.number`, events addressed by
 -- engineer). 0.2.40 and earlier kept the record, and everything else an engineer has, under its owner's player index.
 M.SCHEMA = 2
-
--- The tables whose keys are engineer ids (goals' ledgers, task queues, milestones, pings, chat, keep-busy, the AI's turns, status).
-local BY_ENGINEER = {"goals", "tasks", "milestones", "pings", "chat_log", "keep_busy", "ai_turn", "status"}
 
 -- Plans made before they carried their surface get it: the one their engineer's body stands on, or died on.
 function M.tag_plans()
@@ -75,8 +73,8 @@ function M.migrate()
     top = math.max(top, rec.id)
   end
   -- (An id is never given again: not one whose leftovers a ledger or a chat still holds.)
-  for _, name in ipairs(BY_ENGINEER) do
-    for key in pairs(storage[name] or {}) do
+  for name, spec in pairs(kept.KEYS) do
+    for key in pairs(spec[2] == "engineer" and storage[name] or {}) do
       if type(key) == "number" then top = math.max(top, key) end
     end
   end

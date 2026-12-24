@@ -8,8 +8,10 @@ local crafts = require("scripts.job.crafts")
 local sorted = require("scripts.core.sorted")
 local memory = require("scripts.crew.memory")
 local engineer = require("scripts.crew.engineer")
+local body = require("scripts.crew.engineer_body")
 local by_planet = require("scripts.crew.by_planet")
 local names = require("scripts.core.names")
+local chain = require("scripts.core.job_chain")
 local M = {}
 
 local function status_name(entity)
@@ -165,10 +167,13 @@ function M.switch_surface(rec, from, to)
   engineer.decorate(rec)
 end
 
--- A surface that was deleted: what was kept for it goes.
-function M.forget_surface(name)
+-- The surface the engineer is on, or was last, is deleted or cleared: its home and plans there with it. (Those of the other surfaces it
+-- was on: core/kept.lua.)
+function M.forget_surface(_, name)
   for _, id in ipairs(util.engineer_order()) do
-    by_planet.forget(storage.engineers[id], name)
+    local rec = storage.engineers[id]
+    local e = rec.entity
+    if (rec.auto_at or e and e.valid and e.surface.name or rec.died_on) == name then by_planet.forget_here(rec) end
   end
 end
 
@@ -261,12 +266,7 @@ end
 
 -- Whether a travel job is the engineer's, or set aside for a moment under another (evade, upkeep): its schedule stop is still wanted then.
 function M.traveling(rec)
-  local j = rec.job
-  while j do
-    if j.kind == "travel" then return true end
-    j = j.aside or j.aside_upkeep
-  end
-  return false
+  return chain.find(rec, function(job) return job.kind == "travel" end) ~= nil
 end
 
 -- Every stop of the ship it asked for is put back (a trip ended, its body died or was removed).
@@ -289,8 +289,8 @@ function M.lost(rec)
   if not t then return false end
   M.release(rec)
   rec.travel = nil
-  local dropped = rec.job
-  rec.job, rec.died_on = nil, t.from
+  local dropped = body.lost_job(rec)
+  rec.died_on = t.from
   crafts.reset(rec)
   -- (What was kept for the planet it comes back to is there again; the ship's goes with the ship.)
   local at = rec.auto_at or t.at
@@ -298,7 +298,7 @@ function M.lost(rec)
     by_planet.switch(rec, at, t.from)
     by_planet.forget(rec, at)
   end
-  if dropped and dropped.describe and not dropped.auto and not dropped.quiet then
+  if dropped then
     util.emit(rec.id, "job_failed", {job = dropped.describe, reason = "The ship " .. tostring(t.name) .. " was lost with the engineer aboard: nothing it was doing is done."})
   end
   rec.auto_at = t.from

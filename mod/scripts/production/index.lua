@@ -136,10 +136,6 @@ function M.chunk_made(surface, position)
   if ground then add_chunk(ground, position.x, position.y) end
 end
 
-function M.forget_surface(index)
-  if storage.ground then storage.ground[index] = nil end
-end
-
 function M.list_surface(surface)
   if surface then ground_of(surface) end
 end

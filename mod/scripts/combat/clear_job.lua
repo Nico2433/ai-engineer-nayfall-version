@@ -482,7 +482,7 @@ function M.adopt(rec, job, t)
   local group = groups(fresh, e.position)[1]
   local ok, plan, why = pcall(choose, rec, job, group)
   if not ok then util.unexpected("clear plan", plan) end
-  if not (ok and plan) then job.blocker_why = ok and why or tostring(plan) return false end
+  if not (ok and plan) then job.blocker_why = ok and why or util.words(plan) return false end
   table.insert(job.groups, 1, group)
   for _, m in ipairs(group) do job.all[#job.all + 1] = m end
   local spawners = counts(group)

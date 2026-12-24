@@ -308,6 +308,7 @@ impl Server {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(1.0);
+        self.watch.lock().unwrap().on = true;
         println!(
             "  (to watch this test: Multiplayer > Connect to address 127.0.0.1:{}; same mods as the test)",
             self.port - 1

@@ -739,7 +739,7 @@ jobs.on_defense_finished = function(rec, job, ok, result)
     -- (A step that can't be done waits longer each time in a row, up to a minute: never the same walk every few seconds for ever.)
     d.skips = job.skipped and #job.skipped > 0 and (d.skips or 0) + 1 or nil
     if d.skips then d.next_upkeep = game.tick + math.min(600 * 2 ^ (d.skips - 1), 3600) end
-    if job.aside_upkeep and rec.job == nil then jobs.resume(rec, job.aside_upkeep) end
+    jobs.go_on(rec, job.aside_upkeep)
     return true
   end
   -- The kit's restocking from chests: quiet; a failure waits a while.
@@ -750,17 +750,17 @@ jobs.on_defense_finished = function(rec, job, ok, result)
   -- A job that armed first (`clear`) goes on once the loadout is fetched.
   if job.defense == "arm" and job.then_job and ok then
     job.then_job.armed = job.arm_report and job.arm_report.equipped
-    if rec.job == nil then jobs.resume(rec, job.then_job) end
+    jobs.go_on(rec, job.then_job)
     -- (A clear says it all itself; a follow or a come would lose the arm's result - the gear it missed - so that is told.)
     return job.then_job.kind == "clear"
   end
   -- An arm that failed while another job waited for it: that job is named as lost, not left to vanish.
   if job.defense == "arm" and job.then_job and not ok then
-    util.emit(rec.id, "job_failed", {job = job.then_job.describe or "the job that waited for the arming", reason = "arming failed first: " .. tostring(type(result) == "table" and result.message or result)})
+    jobs.fail_waiting(rec, job.then_job, "arming failed first: " .. tostring(type(result) == "table" and result.message or result))
   end
   -- Fended off (or given up on): what it was doing goes on from where it was.
   if job.defense == "evade" then
-    if job.aside and rec.job == nil then jobs.resume(rec, job.aside) end
+    jobs.go_on(rec, job.aside)
     return true
   end
   -- Repairs are quiet; what was done is in the status.

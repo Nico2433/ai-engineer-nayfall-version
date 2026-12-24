@@ -13,10 +13,12 @@
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local triggers = require("scripts.job.triggers")
+local gone = require("scripts.core.gone")
+local gui = require("scripts.ui.gui")
 local M = {}
 local HOLD = 3 * 60 * 60
 local GAP = 60 * 60
-local building = false -- (true only inside one call: the gathering, or a craft order, of the build that holds)
+local within = {building = false} -- (true only inside one call: the gathering, or a craft order, of the build that holds)
 
 local AUTOMATIC = {kit = true, upkeep = true, autopilot = true}
 local PRIORITY = {care = 5, upkeep = 4, request = 3, autopilot = 2, kit = 1}
@@ -90,7 +92,7 @@ local function set_aside(rec)
     tidy(rec)
     return nil
   end
-  if building or game.tick >= h.till then return nil end
+  if within.building or game.tick >= h.till then return nil end
   return h
 end
 
@@ -179,7 +181,7 @@ end
 -- A list that would craft from what is set aside for another waits.
 function M.for_builds(gather)
   return function(rec, w, list, label, opts)
-    if building then return gather(rec, w, list, label, opts) end
+    if within.building then return gather(rec, w, list, label, opts) end
     local placed = {}
     for _, x in ipairs(list) do
       local item = prototypes.item[x[1]]
@@ -201,11 +203,8 @@ function M.for_builds(gather)
       end
       return gather(rec, w, list, label, opts)
     end
-    building = true
     rec.crafts.build.label = label
-    local ok, action, why, busy = pcall(gather, rec, w, list, label, opts)
-    building = false
-    if not ok then error(action, 0) end
+    local action, why, busy = util.during(within, "building", true, gather, rec, w, list, label, opts)
     local c = rec.crafts
     if not busy and c and c.build and c.build.key == key then
       c.build.done = true
@@ -225,29 +224,32 @@ function M.free(rec, item, task)
   return math.max(0, held - (h and h.items[item] or 0))
 end
 
+-- Whether a part of `count` crafts of `recipe` that it carries is set aside for something else.
+local function spoken_for(rec, recipe, count)
+  if not (live(rec) or set_aside(rec)) then return false end
+  -- (Only what is carried but spoken for: a part it doesn't carry is made on the way, of what is free.)
+  local e, parts = rec.entity, {}
+  for _, i in ipairs(prototypes.recipe[recipe].ingredients) do
+    if i.type == "item" then parts[#parts + 1] = {i.name, i.amount * count} end
+  end
+  local need = takes(e, parts)
+  for _, x in ipairs(parts) do need[x[1]] = (need[x[1]] or 0) + math.min(x[2], e.get_item_count(x[1])) end
+  for item, n in pairs(need) do
+    local free = M.free(rec, item)
+    if free < n and free < e.get_item_count(item) then return true end
+  end
+  return false
+end
+
 -- Whether an automatic kind may not craft this: crafting was stopped, or the batch's ingredients are set aside (for a request, or
 -- for a build, `own` being true for that build's crafts).
 local function refused(rec, recipe, count, by, own)
   if not AUTOMATIC[by] then return false end
   if M.held(rec) then return true end
   -- (upkeep is survival, like care: turrets are low, reservations don't hold it back)
-  local short, was = false, building
-  building = was or own or false
-  if by ~= "upkeep" and (live(rec) or set_aside(rec)) then
-    -- (Only what is carried but spoken for: a part it doesn't carry is made on the way, of what is free.)
-    local e, parts = rec.entity, {}
-    for _, i in ipairs(prototypes.recipe[recipe].ingredients) do
-      if i.type == "item" then parts[#parts + 1] = {i.name, i.amount * count} end
-    end
-    local need = takes(e, parts)
-    for _, x in ipairs(parts) do need[x[1]] = (need[x[1]] or 0) + math.min(x[2], e.get_item_count(x[1])) end
-    for item, n in pairs(need) do
-      local free = M.free(rec, item)
-      if free < n and free < e.get_item_count(item) then short = true break end
-    end
-  end
-  building = was
-  return short
+  -- (upkeep is survival, like care: turrets are low, reservations don't hold it back)
+  if by == "upkeep" then return false end
+  return util.during(within, "building", within.building or own or false, spoken_for, rec, recipe, count)
 end
 
 -- The game's queue as {recipe = crafts left}: what triggers.lua counts finished crafts from.
@@ -466,9 +468,9 @@ function M.order(rec, args)
   if order then
     order.count = order.count + count
     order.quiet = order.quiet and args.quiet or nil
-    order.build = order.build or building or nil
+    order.build = order.build or within.building or nil
   else
-    order = {id = new_id(), recipe = recipe, count = count, by = by, quiet = args.quiet or nil, build = building or nil}
+    order = {id = new_id(), recipe = recipe, count = count, by = by, quiet = args.quiet or nil, build = within.building or nil}
     c.list[#c.list + 1] = order
   end
   local id, quiet = order.id, order.quiet
@@ -635,6 +637,33 @@ function M.cancel(rec, index)
   sync(rec)
   tidy(rec)
   return cancelled
+end
+
+-- After a change of mods: the orders for a recipe that is gone are dropped (the game emptied its own queue of them), the owner told once,
+-- and what was set aside of things that are gone.
+function M.forget_missing()
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local c, dropped = rec.crafts, {}
+    for i = #(c and c.list or {}), 1, -1 do
+      if not prototypes.recipe[c.list[i].recipe] then
+        if c.list[i].by == "request" then table.insert(dropped, 1, c.list[i].count .. " " .. c.list[i].recipe) end
+        table.remove(c.list, i)
+      end
+    end
+    if c then
+      for item in pairs(c.build and c.build.items or {}) do
+        if gone.is(item) then c.build = nil break end
+      end
+      for _, r in pairs(c.reserved or {}) do gone.drop_keys(r.items) end
+      sync(rec)
+      tidy(rec)
+    end
+    gone.drop_keys(rec.queued)
+    if dropped[1] then
+      gui.log(id, rec.name or "Engineer", "I can't craft " .. table.concat(dropped, ", ") .. " any more: the mod that made it possible was removed or changed.")
+    end
+  end
 end
 
 -- `stop crafting`: the queue emptied and automatic crafting held until resume. Returns how many entries were cancelled.

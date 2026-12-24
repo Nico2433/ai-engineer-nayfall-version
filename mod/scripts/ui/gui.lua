@@ -44,7 +44,6 @@ M.toggle_follow = chat.toggle_follow
 M.toggle_log_lines = chat.toggle_log_lines
 M.refit = window.refit
 M.migrate = window.migrate
-M.player_removed = window.player_removed
 M.toggle_view = tasks.toggle_view
 M.showing_tasks = tasks.showing_tasks
 M.show_tasks = tasks.show_tasks
