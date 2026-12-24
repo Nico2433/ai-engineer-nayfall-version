@@ -163,7 +163,8 @@ function M.lost(rec)
   end_all(rec, true)
   return asked
 end
-require("scripts.crew.engineer_body").lost_job = M.lost
+local engineer_body = require("scripts.crew.engineer_body")
+engineer_body.lost_job = M.lost
 
 -- `waiting`: a job that needs this one done first (it goes on after it).
 function M.start(rec, kind, args, auto, waiting)

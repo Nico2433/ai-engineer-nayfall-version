@@ -1,11 +1,8 @@
 //! Cases from the audit of auto/ and production/, each a few calls of the mod's own functions on flat grass: no tool call is a raw
-//! Lua error, a goal counts its own
-//! machines only, a cached list drops what was destroyed, no pollution watch on a map with no nests, cancelled goals are pruned, an
-//! idle engineer looks less often until something changes, a column's search gives the same spot in slices, one replan a tick.
-//! an order waiting on refueling trips gets done, one search that can't run doesn't
-//! hold the others, a farm takes nothing by script, and cancelling frees what a goal held.
-//! `ONLY=<name>` runs one (args, raises, during, pruned, names, goals, sources, pollution, prune, idle, column, poles, way, drill_supply, boiler_supply, solar_load, sources (TEST_SPACE_AGE=1), claimed_drill, hung_ground, claimed_shore, part_taken, part_died, part_vital, part_stops_all, part_upgraded, part_marked, part_adopted, edge, moved, half, fed, part, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
-//! built_farm needs TEST_SPACE_AGE=1).
+//! Lua error, a goal counts its own machines only, a cached list drops what was destroyed, no pollution watch on a map with no nests,
+//! cancelled goals are pruned, an idle engineer looks less often until something changes, a column's search gives the same spot in
+//! slices, one replan a tick, an order waiting on refueling trips gets done, one search that can't run doesn't hold the others, a farm
+//! takes nothing by script, and cancelling frees what a goal held. `ONLY=<name>,...` runs those of `CASES`.
 mod parts;
 mod place;
 mod poles;
