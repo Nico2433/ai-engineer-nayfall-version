@@ -349,7 +349,10 @@ pub(super) fn ask_cli(host: &mut dyn Host, kind: CliKind, previous: Option<&Conf
     let effort_question = if kind == CliKind::OpenCode {
         "Effort (OpenCode takes it as a model variant, provider/model#effort, which only some models have; none otherwise)".to_string()
     } else {
-        format!("{}'s reasoning effort", kind.label())
+        format!(
+            "{}'s own reasoning effort; none: the one in the app's settings",
+            kind.label()
+        )
     };
     let effort = ask_reasoning(
         host,

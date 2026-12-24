@@ -359,13 +359,12 @@ mod tests {
         let mut local = AgentConfig {
             provider: Some("local".into()),
             model: "m".into(),
-            effort: "high".into(),
+            manner: Default::default(),
             local: Some(crate::config::LocalModel {
                 url: Some("http://127.0.0.1:11434/".into()),
                 ..Default::default()
             }),
             openai: None,
-            humor: None,
             cheats: None,
         };
         assert_eq!(
@@ -400,13 +399,12 @@ mod tests {
             QueueSet::endpoint_of(&AgentConfig {
                 model: "m".into(),
                 provider: Some("local".into()),
-                effort: "high".into(),
+                manner: Default::default(),
                 local: Some(crate::config::LocalModel {
                     url: Some(url.into()),
                     ..Default::default()
                 }),
                 openai: None,
-                humor: None,
                 cheats: None,
             })
             .unwrap()

@@ -36,7 +36,7 @@ impl Worker {
                     .save(move |opts| commands::choose_model(opts, Rc::new(found), &chosen))
                     .await;
                 // (A running app makes it its default now: engineers without a model of their own follow.)
-                if saved {
+                if saved && self.commands.borrow().is_some() {
                     self.say_to_app(&format!("model ={name}"));
                 }
             }
@@ -227,7 +227,14 @@ impl Worker {
                 match saved {
                     Ok(_) => {
                         self.send(Update::WizardDone);
-                        self.notice(Ok("Settings saved.".into()));
+                        // (A running app takes them by itself.)
+                        let playing = self.commands.borrow().is_some();
+                        self.notice(Ok(if playing {
+                            "Settings saved: the running app takes them as each engineer's turn ends."
+                        } else {
+                            "Settings saved."
+                        }
+                        .into()));
                         self.refresh_models();
                         self.push_overview();
                         if start {

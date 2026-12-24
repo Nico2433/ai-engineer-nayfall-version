@@ -203,7 +203,7 @@ async fn the_humor_setting_adds_a_personality_to_the_system_prompt_for_claude_an
     let t = setup(
         vec![done()],
         AgentConfig {
-            humor: Some(3),
+            manner: engineer_core::config::Manner::new("medium", Some(3)),
             ..claude_config("sonnet")
         },
     );
@@ -218,7 +218,7 @@ async fn the_humor_setting_adds_a_personality_to_the_system_prompt_for_claude_an
     let l = setup(
         vec![done()],
         AgentConfig {
-            humor: Some(0),
+            manner: engineer_core::config::Manner::new("medium", Some(0)),
             ..local_config("qwen3:4b-instruct", 16384, false)
         },
     );

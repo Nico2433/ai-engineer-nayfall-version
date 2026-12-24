@@ -20,6 +20,8 @@ pub struct Profiles {
     pub(super) pinned: RefCell<HashMap<String, Profile>>,
     /// Profiles a merge of the saved settings changed, until `reload_saved` reports them.
     pub(super) unreported: RefCell<Vec<String>>,
+    /// The settings file as last taken (a digest: it may hold a key), so an unchanged one isn't read into settings again.
+    pub(super) taken: RefCell<String>,
     /// The merge changed something (the active profile may have moved).
     pub(super) changed_active: std::cell::Cell<bool>,
 }
@@ -29,16 +31,7 @@ pub(super) const SHOWN_MAX: usize = 600;
 
 impl Profiles {
     pub fn new(config: Config, options: ConfigOptions) -> Rc<Profiles> {
-        Rc::new(Profiles {
-            config: RefCell::new(config),
-            options,
-            found: None,
-            shown: RefCell::new(HashMap::new()),
-            round: std::cell::Cell::new(0),
-            pinned: RefCell::new(HashMap::new()),
-            unreported: RefCell::new(vec![]),
-            changed_active: std::cell::Cell::new(false),
-        })
+        Profiles::made(config, options, None)
     }
 
     pub fn with_detection(
@@ -46,14 +39,23 @@ impl Profiles {
         options: ConfigOptions,
         found: Rc<dyn crate::detect::DetectionSource>,
     ) -> Rc<Profiles> {
+        Profiles::made(config, options, Some(found))
+    }
+
+    fn made(
+        config: Config,
+        options: ConfigOptions,
+        found: Option<Rc<dyn crate::detect::DetectionSource>>,
+    ) -> Rc<Profiles> {
         Rc::new(Profiles {
             config: RefCell::new(config),
             options,
-            found: Some(found),
+            found,
             shown: RefCell::new(HashMap::new()),
             round: std::cell::Cell::new(0),
             pinned: RefCell::new(HashMap::new()),
             unreported: RefCell::new(vec![]),
+            taken: RefCell::new(String::new()),
             changed_active: std::cell::Cell::new(false),
         })
     }
@@ -200,7 +202,13 @@ impl Profiles {
     /// in memory only; a server's key stays with its address) comes from the file, so a changed provider, active profile,
     /// model, server block, saved profile or coding CLI profile is taken. A file that can't be read (torn, empty) changes nothing.
     /// Called before every prepare, commit and reload; what it changed is reported by the next `reload_saved`.
-    pub(super) fn merge_saved(&self) {
+    pub fn merge_saved(&self) {
+        let now = (self.options.config_file(false).ok())
+            .and_then(|f| std::fs::read(f).ok())
+            .map(|text| crate::wire::digest16(&[&String::from_utf8_lossy(&text)]));
+        if now.as_ref() == Some(&*self.taken.borrow()) {
+            return;
+        }
         let Some(mut next) = load_config(&ConfigOptions {
             read_only: true,
             slots: Some(vec![]),
@@ -210,6 +218,7 @@ impl Profiles {
         .flatten() else {
             return;
         };
+        *self.taken.borrow_mut() = now.unwrap_or_default();
         let mut config = self.config.borrow_mut();
         // A key held in memory (set in this process, not in the store) stays only while its slot's credential is the one in the file.
         let same = |slot: Slot| {
@@ -261,6 +270,7 @@ impl Profiles {
         (moved || !changed.is_empty()).then(|| SavedChange {
             active: active_name(&self.config.borrow()),
             changed,
+            manner: self.config.borrow().manner.clone(),
         })
     }
 
@@ -343,14 +353,12 @@ impl Profiles {
     }
 }
 
-/// The runner's switcher over `Profiles`; `after` runs once the agent uses the new backend (a local model's warm-up),
-/// `committed` is told the backend now in use (a reconnect keeps it).
+/// The runner's switcher over `Profiles`; `after` runs once the agent uses the new backend (a local model's warm-up).
 #[allow(clippy::type_complexity)]
 pub struct ProfileSwitch {
     pub profiles: Rc<Profiles>,
     pub settings_path: String,
     pub after: Box<dyn Fn(&Ready, &Rc<crate::agent::Agent>)>,
-    pub committed: Box<dyn Fn(&Ready)>,
     pub seen: RefCell<HashSet<String>>,
 }
 
@@ -360,9 +368,7 @@ impl ProfileSwitcher for ProfileSwitch {
         self.profiles.prepare_sync(name)
     }
     async fn commit(&self, backend: &Ready) -> Result<(), String> {
-        self.profiles.commit_sync(backend)?;
-        (self.committed)(backend);
-        Ok(())
+        self.profiles.commit_sync(backend)
     }
     fn switched(&self, backend: &Ready, agent: &Rc<crate::agent::Agent>) {
         (self.after)(backend, agent);

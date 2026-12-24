@@ -22,7 +22,7 @@ fn the_window_keeps_one_catalog_while_the_settings_are_the_same_and_watches_the_
     );
     assert_eq!(made.get(), 1);
     let changed = Config {
-        effort: "high".into(),
+        manner: Manner::new("high", None),
         ..Default::default()
     };
     let (_, other) = reused_or_made(Some(&current), &changed, make);

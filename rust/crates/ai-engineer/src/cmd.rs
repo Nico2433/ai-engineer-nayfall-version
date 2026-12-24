@@ -128,8 +128,8 @@ fn status(opts: &ConfigOptions, json_out: bool, port: u16) -> Out {
             "provider": config.provider,
             "model": config.model,
             "activeProfile": active,
-            "effort": config.effort,
-            "humor": config.humor.unwrap_or(DEFAULT_HUMOR),
+            "effort": config.manner.effort,
+            "humor": config.manner.level(),
             "rcon": rcon,
             "keys": k,
         })

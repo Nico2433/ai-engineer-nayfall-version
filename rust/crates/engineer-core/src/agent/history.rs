@@ -89,7 +89,7 @@ impl Agent {
             .map(|c| Compaction::from_value(c, &s.messages))
             .unwrap_or_default();
         let stale = fingerprint.as_deref()
-            != Some(prompt_fingerprint(config.humor, &self.catalog, &s.world).as_str());
+            != Some(prompt_fingerprint(config.manner.humor, &self.catalog, &s.world).as_str());
         let has = !s.messages.is_empty();
         drop(s);
         if stale && has {
@@ -364,7 +364,7 @@ impl Agent {
         saved.insert(
             "fingerprint".into(),
             json!(prompt_fingerprint(
-                s.config.humor,
+                s.config.manner.humor,
                 &self.offered_for(&s),
                 &s.world
             )),

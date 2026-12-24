@@ -29,7 +29,7 @@ fn settings() -> Config {
             ..Default::default()
         }),
         model: "sonnet".into(),
-        effort: "medium".into(),
+        manner: engineer_core::config::Manner::new("medium", None),
         rcon: Some(RconSettings {
             host: "127.0.0.1".into(),
             port: 27015,

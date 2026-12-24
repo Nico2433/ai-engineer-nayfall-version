@@ -321,7 +321,7 @@ pub(super) fn backend(name: &str, model: Rc<Model>) -> Backend {
     let settings = AgentConfig {
         provider: Some("local".into()),
         model: name.into(),
-        effort: "medium".into(),
+        manner: engineer_core::config::Manner::new("medium", None),
         local: Some(LocalModel {
             url: Some(ENDPOINT.into()),
             model: Some(name.into()),

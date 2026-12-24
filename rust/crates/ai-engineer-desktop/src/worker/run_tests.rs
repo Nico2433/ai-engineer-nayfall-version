@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 #[path = "../../../engineer-core/tests/common/fake_game.rs"]
 mod fake_game;
-use fake_game::*;
+pub(super) use fake_game::*;
 
 /// What the app says goes to one sink for the process: these tests take turns.
 static TURN: Mutex<()> = Mutex::new(());

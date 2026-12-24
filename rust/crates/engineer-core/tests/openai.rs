@@ -113,7 +113,7 @@ async fn an_agent_on_an_openai_compatible_api_runs_tools_and_counts_as_paid_only
         let server = serve(replies).await;
         let dir = TempDir::new("openai");
         let model = LocalModel { url: Some(format!("{}/v1", server.url)), model: Some("m".into()), context: Some(16384), think: Some(false), ..Default::default() };
-        let cfg = |m: LocalModel| AgentConfig { provider: Some("openai".into()), model: "sonnet".into(), effort: "medium".into(), openai: Some(m), ..Default::default() };
+        let cfg = |m: LocalModel| AgentConfig { provider: Some("openai".into()), model: "sonnet".into(), manner: engineer_core::config::Manner::new("medium", None), openai: Some(m), ..Default::default() };
         let api: Rc<dyn MessagesApi> = Rc::new(OpenAiApi::new(&format!("{}/v1", server.url), None, None));
         let agent = Agent::new(api, cfg(model.clone()), dir.path(), "s", catalog(), None, None).unwrap();
         assert!(!agent.paid());

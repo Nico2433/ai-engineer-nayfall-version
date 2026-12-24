@@ -59,11 +59,13 @@ pub(super) fn keep_key(next: &mut Option<LocalModel>, held: &Option<LocalModel>)
     }
 }
 
-/// What taking the saved settings changed: the active profile's name now and the names of the profiles whose settings differ.
+/// What taking the saved settings changed: the active profile's name now, the names of the profiles whose settings differ, and the
+/// humor and effort as they are now.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SavedChange {
     pub active: String,
     pub changed: Vec<String>,
+    pub manner: Manner,
 }
 
 /// The context and reply size of the local model `model` (its id on the server) at `url`, only when the config states
@@ -245,8 +247,7 @@ pub fn create_backend_in(
             let settings = AgentConfig {
                 provider: Some("cli".into()),
                 model: base.model.clone(),
-                effort: base.effort.clone(),
-                humor: base.humor,
+                manner: base.manner.clone(),
                 cheats: profile.cheats.filter(|c| *c),
                 ..Default::default()
             };
@@ -269,8 +270,7 @@ pub fn create_backend_in(
             let settings = AgentConfig {
                 provider: Some("anthropic".into()),
                 model: model.clone(),
-                effort: base.effort.clone(),
-                humor: base.humor,
+                manner: base.manner.clone(),
                 cheats: cheats.filter(|c| *c),
                 ..Default::default()
             };
@@ -300,8 +300,7 @@ pub fn create_backend_in(
             let settings = AgentConfig {
                 provider: Some(profile.backend.as_str().into()),
                 model: base.model.clone(),
-                effort: base.effort.clone(),
-                humor: base.humor,
+                manner: base.manner.clone(),
                 local,
                 openai,
                 cheats: None,

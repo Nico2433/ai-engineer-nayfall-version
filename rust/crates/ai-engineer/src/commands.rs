@@ -61,8 +61,7 @@ pub struct Overview {
     pub providers: Vec<ProviderView>,
     pub keys: Vec<(Slot, KeyState)>,
     pub game: Option<(String, i64)>,
-    pub humor: i64,
-    pub effort: String,
+    pub manner: Manner,
     /// The active model's own switches (None: it has none of that kind).
     pub cheats: Option<bool>,
     pub think: Option<bool>,
@@ -133,8 +132,7 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
             providers: group(&choices_found(&Config::default(), &env, found)),
             keys: vec![],
             game: None,
-            humor: DEFAULT_HUMOR,
-            effort: "medium".into(),
+            manner: Manner::new("medium", Some(DEFAULT_HUMOR)),
             cheats: None,
             think: None,
             server: None,
@@ -235,8 +233,7 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
         providers,
         keys,
         game: config.rcon.as_ref().map(|r| (r.host.clone(), r.port)),
-        humor: config.humor.unwrap_or(DEFAULT_HUMOR).clamp(0, 3),
-        effort: config.effort.clone(),
+        manner: config.manner.clone(),
         cheats,
         think,
         server,
@@ -619,7 +616,7 @@ pub fn wizard_finish(
     }
     let mut changes: HashMap<Slot, Change> = HashMap::new();
     let mut config = settings_from(saved);
-    config.humor = Some(input.humor);
+    config.manner.humor = Some(input.humor);
     let mut cli_active: Option<String> = None;
     match &input.brain {
         Brain::Claude { key, model } => {

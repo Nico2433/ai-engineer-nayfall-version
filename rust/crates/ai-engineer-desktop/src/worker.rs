@@ -525,4 +525,6 @@ fn open_folder(dir: &std::path::Path) {
 #[cfg(test)]
 mod run_tests;
 #[cfg(test)]
+mod saved_tests;
+#[cfg(test)]
 mod tests;

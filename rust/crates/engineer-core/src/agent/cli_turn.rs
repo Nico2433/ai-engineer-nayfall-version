@@ -199,7 +199,7 @@ impl Agent {
             let s = self.st.borrow();
             format!(
                 "{}{CLI_NOTES}",
-                system_prompt(&s.world, s.config.humor, cheats_now)
+                system_prompt(&s.world, s.config.manner.humor, cheats_now)
             )
         };
         let game = CliTurn {
@@ -222,7 +222,9 @@ impl Agent {
             fresh_prompt: Some(with_summary),
             conversation: self.key.clone(),
             session,
-            effort: None,
+            // (For a profile without an effort of its own. OpenCode's is a variant only some models have: its profile's only.)
+            effort: (kind != CliKind::OpenCode.as_str())
+                .then(|| self.st.borrow().config.manner.effort.clone()),
             signal,
             game: &game,
         };

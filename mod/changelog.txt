@@ -56,6 +56,8 @@ Version: 0.2.81
     - Fix: in the app's window, Stop, Quit and Save no longer wait for a slow check that is under way.
     - Fix: `ai-engineer stop` closes the window too.
     - Fix: when the app fails inside, its window says so instead of going on showing "Running".
+    - Fix: humor, effort and the game's address saved in the app reach the running engineers: humor and effort from their next turn, the address by connecting there. They needed Stop and Start before.
+    - Fix: the Effort setting also applies to Claude Code and Codex. OpenCode keeps the one of its own profile.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

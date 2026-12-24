@@ -43,6 +43,9 @@ impl Supervisor {
         let Some(change) = self.switcher.reload() else {
             return;
         };
+        if self.switcher.take_manner(&change.manner) {
+            self.say("humor and effort: changed; each engineer takes them as its turn ends");
+        }
         let default = self.switcher.default_name();
         // Another model chosen as the active one becomes the default the usual way (its followers switch with it).
         let default_moves = change.active != default;
@@ -157,7 +160,11 @@ impl Supervisor {
     /// history and settings, and says why. The game's request is acknowledged only now.
     pub(super) async fn drive_hosts(&self) {
         let hosts: Vec<Rc<Host>> = self.hosts.borrow().values().cloned().collect();
+        let manner = self.switcher.current.borrow().settings.manner.clone();
         for h in hosts {
+            if !h.runner.busy() {
+                h.agent.take_manner(&manner);
+            }
             let Some(mut sw) = h.switch.borrow().clone() else {
                 continue;
             };

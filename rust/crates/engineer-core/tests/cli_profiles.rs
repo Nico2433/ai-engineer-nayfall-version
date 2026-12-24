@@ -285,7 +285,7 @@ fn cli_runner(
     let config = AgentConfig {
         provider: Some("cli".into()),
         model: "opus".into(),
-        effort: "medium".into(),
+        manner: engineer_core::config::Manner::new("medium", None),
         ..Default::default()
     };
     let handle: Rc<dyn CliHandle> = cli;

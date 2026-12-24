@@ -147,7 +147,7 @@ pub async fn run(mut args: Vec<String>) {
             config
         }
     };
-    let humor = HUMOR_LABELS[config.humor.unwrap_or(DEFAULT_HUMOR).clamp(0, 3) as usize]
+    let humor = HUMOR_LABELS[config.manner.level()]
         .split(':')
         .next()
         .unwrap_or("");

@@ -52,6 +52,14 @@ impl SharedSwitcher {
         Ok(backend)
     }
 
+    /// The owner's humor and effort as saved now, for the engineers made from here on; whether they changed.
+    pub(super) fn take_manner(&self, manner: &Manner) -> bool {
+        let held = &mut self.current.borrow_mut().settings.manner;
+        let changed = held != manner;
+        *held = manner.clone();
+        changed
+    }
+
     /// The name of the default model.
     pub fn default_name(&self) -> String {
         self.current.borrow().name.clone()

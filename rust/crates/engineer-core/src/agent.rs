@@ -83,10 +83,9 @@ pub(crate) use rx;
 pub struct AgentConfig {
     pub provider: Option<String>,
     pub model: String,
-    pub effort: String,
+    pub manner: Manner,
     pub local: Option<LocalModel>,
     pub openai: Option<LocalModel>,
-    pub humor: Option<i64>,
     /// The profile's own cheats setting (any backend); a local or OpenAI-compatible one's block says the same.
     pub cheats: Option<bool>,
 }
@@ -599,6 +598,11 @@ impl Agent {
 
     pub fn config(&self) -> AgentConfig {
         self.st.borrow().config.clone()
+    }
+
+    /// The owner's humor and effort as saved now. Only call between turns (a request's prompt stays one through a turn).
+    pub fn take_manner(&self, manner: &Manner) {
+        self.st.borrow_mut().config.manner = manner.clone();
     }
 
     /// Sets what the map allows (the runner, from every poll).

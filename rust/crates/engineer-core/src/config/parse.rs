@@ -54,11 +54,11 @@ pub(super) fn normalize(p: &mut Parsed, options: &ConfigOptions) {
     if !MODEL_KEYS.contains(&config.model.as_str()) {
         config.model = DEFAULT_MODEL.into();
     }
-    if config.effort.is_empty() {
-        config.effort = "medium".into();
+    if config.manner.effort.is_empty() {
+        config.manner.effort = "medium".into();
     }
-    if !config.humor.is_some_and(|h| (0..4).contains(&h)) {
-        config.humor = Some(DEFAULT_HUMOR);
+    if !config.manner.humor.is_some_and(|h| (0..4).contains(&h)) {
+        config.manner.humor = Some(DEFAULT_HUMOR);
     }
     if let Some(raw) = &p.raw_cheats {
         let known: Vec<String> = MODEL_KEYS.iter().map(|k| format!("claude-{k}")).collect();

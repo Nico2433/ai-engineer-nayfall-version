@@ -124,8 +124,7 @@ fn overview() -> Overview {
             (Slot::Rcon, KeyState::Saved),
         ],
         game: Some(("127.0.0.1".into(), 27015)),
-        humor: 2,
-        effort: "medium".into(),
+        manner: engineer_core::config::Manner::new("medium", Some(2)),
         cheats: Some(false),
         think: Some(true),
         server: Some(ServerView {

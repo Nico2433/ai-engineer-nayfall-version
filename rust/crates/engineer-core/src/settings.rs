@@ -24,16 +24,16 @@ pub fn set_humor(config: &mut Config, level: i64) -> Result<(), String> {
     if !(0..=3).contains(&level) {
         return Err("Humor is a number from 0 (all business) to 3 (constant banter).".into());
     }
-    config.humor = Some(level);
+    config.manner.humor = Some(level);
     Ok(())
 }
 
-/// How much the Claude models and the coding CLIs reason by default.
+/// How much the Claude models, Claude Code and Codex reason (a coding CLI's profile may say its own).
 pub fn set_effort(config: &mut Config, value: &str) -> Result<(), String> {
     if !is_effort(value) {
         return Err("Effort is low, medium or high.".into());
     }
-    config.effort = value.into();
+    config.manner.effort = value.into();
     Ok(())
 }
 
@@ -111,13 +111,13 @@ pub fn set_profile_flag(
 
 /// What `settings show` prints: no secret, no address.
 pub fn behaviour_lines(config: &Config, env: &Env) -> Vec<String> {
-    let humor = config.humor.unwrap_or(DEFAULT_HUMOR).clamp(0, 3);
+    let humor = config.manner.level();
     let mut lines = vec![
         format!(
             "humor: {humor} ({})",
-            HUMOR_LABELS[humor as usize].split(':').next().unwrap_or("")
+            HUMOR_LABELS[humor].split(':').next().unwrap_or("")
         ),
-        format!("effort: {}", config.effort),
+        format!("effort: {}", config.manner.effort),
     ];
     let onoff = |b: Option<bool>| if b == Some(true) { "on" } else { "off" };
     for p in list_profiles(config, env) {

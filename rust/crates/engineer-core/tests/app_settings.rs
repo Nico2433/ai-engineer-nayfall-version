@@ -29,12 +29,12 @@ fn keyed() -> Env {
 fn humor_and_effort_take_only_their_values() {
     let mut c = config();
     set_humor(&mut c, 0).unwrap();
-    assert_eq!(c.humor, Some(0));
+    assert_eq!(c.manner.humor, Some(0));
     assert!(set_humor(&mut c, 4).is_err() && set_humor(&mut c, -1).is_err());
     set_effort(&mut c, "high").unwrap();
-    assert_eq!(c.effort, "high");
+    assert_eq!(c.manner.effort, "high");
     assert!(set_effort(&mut c, "max").is_err());
-    assert_eq!(c.effort, "high");
+    assert_eq!(c.manner.effort, "high");
 }
 
 #[test]
@@ -123,7 +123,7 @@ fn a_saved_change_comes_back_after_a_reload_without_secrets() {
     assert_eq!(disk["humor"], 3);
     expect_secret_free(&fx.on_disk(), &[]);
     let again = load_config(&opts).unwrap().unwrap();
-    assert_eq!(again.humor, Some(3));
+    assert_eq!(again.manner.humor, Some(3));
 }
 
 #[test]

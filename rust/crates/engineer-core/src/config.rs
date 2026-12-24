@@ -321,6 +321,31 @@ pub struct RconSettings {
     pub password: Secret,
 }
 
+/// How the engineer works and talks, whichever model plays it: the settings that change nothing else, so an engineer takes
+/// them between two turns as it is.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Manner {
+    /// How much it reasons, where the model takes a level: one of `EFFORTS`.
+    #[serde(default)]
+    pub effort: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub humor: Option<i64>,
+}
+
+impl Manner {
+    pub fn new(effort: &str, humor: Option<i64>) -> Manner {
+        Manner {
+            effort: effort.into(),
+            humor,
+        }
+    }
+
+    /// The humor as an index in `HUMOR_LABELS`.
+    pub fn level(&self) -> usize {
+        self.humor.unwrap_or(DEFAULT_HUMOR).clamp(0, 3) as usize
+    }
+}
+
 /// config.json in memory. Credentials (`api_key`, `local.api_key`, `openai.api_key`, `rcon.password`) are only in
 /// memory: they live in the OS credential store, not in config.json.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -357,10 +382,8 @@ pub struct Config {
     pub credentials: Option<IndexMap<Slot, Binding>>,
     #[serde(default)]
     pub model: String,
-    #[serde(default)]
-    pub effort: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub humor: Option<i64>,
+    #[serde(flatten)]
+    pub manner: Manner,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rcon: Option<RconSettings>,
     #[serde(default, rename = "appId")]

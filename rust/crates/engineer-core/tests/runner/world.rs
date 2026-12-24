@@ -37,7 +37,7 @@ async fn off_nauvis_the_request_carries_no_nauvis_playbook_on_nauvis_the_pack_ha
         async fn run(surface: &str, brief: &str, patches: bool) -> String {
             let t = setup_with(
                 vec![end("I've put the stone into the chest."), end("ok"), end("Mined 5 stone."), end("ok"), end("Here you go."), end("ok")],
-                AgentConfig { humor: Some(3), ..local_cfg("qwen3:4b-instruct", 32768, false, false) },
+                AgentConfig { manner: engineer_core::config::Manner::new("medium", Some(3)), ..local_cfg("qwen3:4b-instruct", 32768, false, false) },
             );
             {
                 let mut s = t.game.s.borrow_mut();
@@ -54,7 +54,7 @@ async fn off_nauvis_the_request_carries_no_nauvis_playbook_on_nauvis_the_pack_ha
         }
         // Claude with keep-busy on, woken idle (the idle notice).
         async fn idle(surface: &str, brief: &str, patches: bool) -> String {
-            let t = setup_with(vec![end("ok")], AgentConfig { humor: Some(3), ..claude() });
+            let t = setup_with(vec![end("ok")], AgentConfig { manner: engineer_core::config::Manner::new("medium", Some(3)), ..claude() });
             {
                 let mut s = t.game.s.borrow_mut();
                 s.surface = Some(surface.into());

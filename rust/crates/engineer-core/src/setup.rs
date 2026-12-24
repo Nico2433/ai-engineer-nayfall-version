@@ -180,8 +180,8 @@ pub fn settings_from(previous: Option<&Config>) -> Config {
     detach(&mut kept);
     config.profiles = kept.profiles;
     config.active_profile = None;
-    if config.effort.is_empty() {
-        config.effort = "medium".into();
+    if config.manner.effort.is_empty() {
+        config.manner.effort = "medium".into();
     }
     if config.model.is_empty() {
         config.model = DEFAULT_MODEL.into();
@@ -262,9 +262,13 @@ pub fn run_setup(
         config.openai = Some(ask_openai(host, &env, previous.as_ref(), &mut changes));
     }
     if claude {
-        config.effort = ask_effort(host, previous.as_ref().map(|p| p.effort.as_str()));
+        config.manner.effort =
+            ask_effort(host, previous.as_ref().map(|p| p.manner.effort.as_str()));
     }
-    config.humor = Some(ask_humor(host, previous.as_ref().and_then(|p| p.humor)));
+    config.manner.humor = Some(ask_humor(
+        host,
+        previous.as_ref().and_then(|p| p.manner.humor),
+    ));
     config.rcon = Some(ask_rcon(host, &env, previous.as_ref(), &mut changes));
     if let Some(c) = &cli {
         config.cli_profiles = Some(c.profiles.clone());

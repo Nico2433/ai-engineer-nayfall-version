@@ -74,7 +74,7 @@ impl Agent {
         // The tools and system prompt never change, so they're cached for an hour.
         request.insert(
             "system".into(),
-            json!([{"type": "text", "text": system_prompt(&world, config.humor, self.cheats()), "cache_control": {"type": "ephemeral", "ttl": "1h"}}]),
+            json!([{"type": "text", "text": system_prompt(&world, config.manner.humor, self.cheats()), "cache_control": {"type": "ephemeral", "ttl": "1h"}}]),
         );
         request.insert(
             "tools".into(),
@@ -85,7 +85,10 @@ impl Agent {
             Value::Array(self.with_handoff(self.seen().0)),
         );
         request.insert("thinking".into(), Value::Object(thinking));
-        request.insert("output_config".into(), json!({"effort": config.effort}));
+        request.insert(
+            "output_config".into(),
+            json!({"effort": config.manner.effort}),
+        );
         // The growing conversation uses the default 5-minute cache (it must come after the 1-hour one).
         request.insert("cache_control".into(), json!({"type": "ephemeral"}));
         // Every request resends the whole conversation, so summarize it well before the 150K default.
@@ -101,7 +104,7 @@ impl Agent {
     pub(super) fn local_request(&self, local: &LocalModel) -> Value {
         let (humor, world) = {
             let s = self.st.borrow();
-            (s.config.humor, s.world.clone())
+            (s.config.manner.humor, s.world.clone())
         };
         let mut request = prefix_value(&local_prefix(
             local,
@@ -167,7 +170,7 @@ impl Agent {
         }?;
         let (humor, world) = {
             let s = self.st.borrow();
-            (s.config.humor, s.world.clone())
+            (s.config.manner.humor, s.world.clone())
         };
         let mut request = prefix_value(&local_prefix(
             &local,
@@ -209,7 +212,7 @@ impl Agent {
     }
 
     pub fn local_room_with(&self, local: &LocalModel, world: &str) -> i64 {
-        let humor = self.st.borrow().config.humor;
+        let humor = self.st.borrow().config.manner.humor;
         let p = local_prefix(local, humor, &self.offered(), world, self.cheats());
         local.context.unwrap_or(LOCAL_CONTEXT)
             - p.max_tokens
