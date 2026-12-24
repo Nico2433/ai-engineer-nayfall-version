@@ -77,7 +77,7 @@ function P.init(M, shared)
         if not (r ~= nil and r.enabled) then why[#why + 1] = name .. "'s recipe is locked"
         elseif not reach.surface_ok(proto, surface) then why[#why + 1] = name .. " doesn't work here"
         elseif kind ~= "burner" and kind ~= "heat" and kind ~= "void" then
-          if name ~= "lab" then why[#why + 1] = name .. " needs " .. (kind == "electric" and "power (only the lab gets poles)" or ("a " .. tostring(kind) .. " supply")) end
+          if name ~= "lab" then why[#why + 1] = name .. " needs " .. (kind == "electric" and "power (only the lab gets poles: place one on power yourself and the engineer fills it)" or ("a " .. tostring(kind) .. " supply")) end
         -- (Around the same center M.burner_lab asks about, so what's chosen here gets built there.)
         elseif kind == "burner" and not reach.fuel_for(proto, surface, force, h.search_center(rec)) then why[#why + 1] = name .. " has no fuel here"
         else return name end
@@ -304,8 +304,9 @@ function P.init(M, shared)
   end
 
   -- Labs one gap (one tile) apart in a row or a column pass packs on by an inserter in the gap (inserters take packs out of a lab into the
-  -- next). Neighbours in a fixed order: east, south, west, north, 4 tiles from a lab's center.
+  -- next). Neighbours in a fixed order: east, south, west, north, `step` tiles from a lab's center.
   local NEIGHBOURS = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}}
+  local function step(lab, v) return (v[1] ~= 0 and lab.prototype.tile_width or lab.prototype.tile_height) + 1 end
 
   -- The labs of the group as chains from `head` (breadth first): `order` (head first) and each `edge` {from, to, mid, v, perp, inserter, blocked}:
   -- the inserter in the gap when there is one (`blocked`: something else stands there), and `tails`: the labs an inserter from another lab of the
@@ -334,7 +335,7 @@ function P.init(M, shared)
     while order[i] and #order < 16 do
       local from = order[i]
       for _, v in ipairs(NEIGHBOURS) do
-        local x, y = from.position.x + 4 * v[1], from.position.y + 4 * v[2]
+        local x, y = from.position.x + step(from, v) * v[1], from.position.y + step(from, v) * v[2]
         local to = by_tile[math.floor(x * 2 + 0.5) .. "," .. math.floor(y * 2 + 0.5)]
         if to and not seen[to.unit_number] then
           seen[to.unit_number] = true
@@ -368,7 +369,7 @@ function P.init(M, shared)
     for _, edge in ipairs(chain.edges) do
       if not edge.inserter and not edge.blocked then
         local powered = edge.from.is_connected_to_electric_network() and edge.to.is_connected_to_electric_network()
-        local K = goals.cell_kit(e.force, powered)
+        local K = goals.cell_kit(e.force, powered, reach.context(e.force, e.surface, e.position))
         local mid = edge.mid
         local dir = inserter_toward(edge.v[1], edge.v[2])
         local pole_at
@@ -412,10 +413,11 @@ function P.init(M, shared)
     local surface, force = tail.surface, tail.force
     local powered = tail.is_connected_to_electric_network()
     for _, v in ipairs(dirs) do
-      local at = {x = tail.position.x + 4 * v[1], y = tail.position.y + 4 * v[2]}
-      local mid = {x = tail.position.x + 2 * v[1], y = tail.position.y + 2 * v[2]}
+      local d = step(tail, v)
+      local at = {x = tail.position.x + d * v[1], y = tail.position.y + d * v[2]}
+      local mid = {x = tail.position.x + d / 2 * v[1], y = tail.position.y + d / 2 * v[2]}
       local perp = {v[2] ~= 0 and 1 or 0, v[1] ~= 0 and 1 or 0}
-      local K = goals.cell_kit(force, powered)
+      local K = goals.cell_kit(force, powered, reach.context(force, surface, at))
       local pole_at = powered and K and K.pole and {x = mid.x + perp[1], y = mid.y + perp[2]} or nil
       if K and K.inserter and util.can_build(surface, force, tail.name, at, defines.direction.north)
           and util.can_build(surface, force, K.inserter, mid, inserter_toward(v[1], v[2]))
@@ -544,7 +546,7 @@ function P.init(M, shared)
     local lab, belted = choose()
     -- A lab without power at the chain's head (or its own only lab): connected, when one pole will do.
     local dark = dark_lab(own, tech, lab)
-    local K = dark and goals.cell_kit(force, true)
+    local K = dark and goals.cell_kit(force, true, reach.context(force, e.surface, e.position))
     local spot = K and K.pole and pole_spot(e, dark, K.pole)
     if spot then
       local action, waiting, steps = h.place_all(rec, own, {{K.pole, {position = spot}}}, nil, "lab power")

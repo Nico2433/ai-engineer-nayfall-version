@@ -22,6 +22,7 @@ use std::time::Instant;
 mod advice;
 mod late;
 mod lignumis;
+mod machines;
 mod peat;
 mod site;
 mod steam;
@@ -217,6 +218,10 @@ async fn one(name: &str, brief_of: &RefCell<BTreeMap<String, String>>, server: &
     if name == "fulgora" {
         println!("  {}", late::check_delivery(&w).await?);
         println!("  {}", late::check_recycle_step(&w).await?);
+    }
+    // (Last: it researches everything.)
+    if name == "fulgora" {
+        println!("  {}", machines::check_fallback(&w).await?);
     }
     let copy = if name == "obsidiax" {
         " (fixture copy)"
@@ -450,6 +455,21 @@ pub async fn run() -> R<()> {
             if let Err(e) = r {
                 failed += 1;
                 eprintln!("obsidiax seed loop: FAILED {e}");
+            }
+        }
+        if names.iter().any(|n| n == "nauvis") {
+            let mut o = options("nauvis", ports::PLANETS)?;
+            o.space_age = true;
+            let r = session
+                .server(o, async |server: &Server| {
+                    let w = start_planet(server, "nauvis", None).await?;
+                    println!("  {}", machines::check_only_big(&w).await?);
+                    Ok(())
+                })
+                .await;
+            if let Err(e) = r {
+                failed += 1;
+                eprintln!("nauvis with Space Age: FAILED {e}");
             }
         }
         if names.iter().any(|n| n == "obsidiax") {

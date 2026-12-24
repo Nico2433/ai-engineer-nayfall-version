@@ -3,7 +3,8 @@
 //! on made-up recipe graphs, fluid line layouts, goals and plans from the real game data, every tool in turn (observe, find, mine,
 //! craft, place, take, insert, steps, ghosts, steam power, enemies), then using the base, items keeping their state, and the scripted
 //! model through the production agent. `TEST_SPACE_AGE=1` adds the DLC, `PERF_REPORT_ONLY=1` reports the timings without asserting
-//! their 95th percentiles and longest ticks.
+//! their 95th percentiles and longest ticks. `CASE=a,b` runs only those cases (`CASES`).
+use crate::case::{Selection, select};
 use crate::game::Game;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
@@ -28,13 +29,18 @@ mod presence;
 use presence::owner_presence_and_sources;
 
 pub async fn run() -> R<()> {
+    let asked = select("CASE", CASES)?;
     with_server(
         "game",
         StartOptions {
             space_age: space_age(),
             ..Default::default()
         },
-        async |server: &Server| tokio::task::LocalSet::new().run_until(body(server)).await,
+        async |server: &Server| {
+            tokio::task::LocalSet::new()
+                .run_until(body(server, &asked))
+                .await
+        },
     )
     .await
 }
@@ -64,7 +70,10 @@ impl Ctx<'_> {
     /// Waits for an event of one of `kinds` (time spent watching the test doesn't count: the game runs slower meanwhile). The cursor
     /// moves past each event looked at up to and including the one returned, as the TS does.
     pub async fn wait_for(&self, kinds: &[&str], timeout_ms: u64) -> R<Value> {
-        self.server
+        // (Only watching until the event comes: the game gets there sooner, in the same ticks.)
+        self.lua("game.speed = 10 rcon.print(1)").await?;
+        let event = self
+            .server
             .until_every(
                 &kinds.join("/"),
                 timeout_ms as f64 / 1000.0,
@@ -80,7 +89,9 @@ impl Ctx<'_> {
                     Ok(None)
                 },
             )
-            .await
+            .await;
+        self.lua("game.speed = 1 rcon.print(1)").await?;
+        event
     }
 
     pub async fn wait(&self, kinds: &[&str]) -> R<Value> {
@@ -143,7 +154,15 @@ pub fn timed(what: &str, p95: f64, median: f64, limit: f64, longest: Option<(f64
     Ok(())
 }
 
-async fn body(server: &Server) -> R<()> {
+/// Every case's name, in the order they run: what `CASE` takes. The shared world (`world::prepare_and_protocol`) is always made
+/// first; after it each case sets up its own ground.
+#[rustfmt::skip]
+const CASES: &[&str] = &[
+    "planner", "tools", "blueprints", "deconstruct", "robots", "builds", "base", "nested-walk", "respawn", "stop-dead", "presence",
+    "corpse-grab", "chart", "ai-command", "stop-said", "hit-vehicle", "args", "older-ping", "position", "accents", "started", "crafting",
+];
+
+async fn body(server: &Server, asked: &Selection) -> R<()> {
     let ctx = Ctx {
         server,
         game: server.game("test-app"),
@@ -153,30 +172,38 @@ async fn body(server: &Server) -> R<()> {
     ctx.lua("rcon.print(\"ok\")").await?;
     ctx.lua("rcon.print(\"ok\")").await?;
     world::prepare_and_protocol(&ctx).await?;
-    planner::run(&ctx).await?;
-    tools::run(&ctx).await?;
-    blueprints::run(&ctx).await?;
-    deconstruct::run(&ctx).await?;
-    robots::run(&ctx).await?;
-    builds::run(&ctx).await?;
-    base::run(&ctx).await?;
-    nested_walk_gets_its_path(&ctx).await?;
-    respawn_in_any_controller(&ctx).await?;
-    stop_while_dead(&ctx).await?;
-    owner_presence_and_sources(&ctx).await?;
-    corpse_grabbed_under_attack(&ctx).await?;
-    engineer_charts_the_map(&ctx).await?;
-    ai_message_without_window(&ctx).await?;
-    stop_said(&ctx).await?;
-    hit_in_a_vehicle(&ctx).await?;
-    arguments_fit_the_schema(&ctx).await?;
-    an_older_ping(&ctx).await?;
-    one_form_of_position(&ctx).await?;
-    accents_stay_whole(&ctx).await?;
-    tools::started_is_said(&ctx).await?;
-    crafting::run(&ctx).await?;
-    println!("ALL GAME TESTS PASSED");
-    let _ = json!(null);
+    macro_rules! case {
+        ($name:literal, $run:expr) => {
+            if asked.take($name) {
+                $run.await?;
+            }
+        };
+    }
+    case!("planner", planner::run(&ctx));
+    case!("tools", tools::run(&ctx));
+    case!("blueprints", blueprints::run(&ctx));
+    case!("deconstruct", deconstruct::run(&ctx));
+    case!("robots", robots::run(&ctx));
+    case!("builds", builds::run(&ctx));
+    case!("base", base::run(&ctx));
+    case!("nested-walk", nested_walk_gets_its_path(&ctx));
+    case!("respawn", respawn_in_any_controller(&ctx));
+    case!("stop-dead", stop_while_dead(&ctx));
+    case!("presence", owner_presence_and_sources(&ctx));
+    case!("corpse-grab", corpse_grabbed_under_attack(&ctx));
+    case!("chart", engineer_charts_the_map(&ctx));
+    case!("ai-command", ai_message_without_window(&ctx));
+    case!("stop-said", stop_said(&ctx));
+    case!("hit-vehicle", hit_in_a_vehicle(&ctx));
+    case!("args", arguments_fit_the_schema(&ctx));
+    case!("older-ping", an_older_ping(&ctx));
+    case!("position", one_form_of_position(&ctx));
+    case!("accents", accents_stay_whole(&ctx));
+    case!("started", tools::started_is_said(&ctx));
+    case!("crafting", crafting::run(&ctx));
+    if asked.all() {
+        println!("ALL GAME TESTS PASSED");
+    }
     Ok(())
 }
 

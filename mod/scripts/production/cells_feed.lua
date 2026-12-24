@@ -187,7 +187,7 @@ function P.init(M, shared)
           -- what the engineer has, this goal's machines made or a chest holds (not an owner's goal's output),
           -- never gathered; then the inserter's.
           local want = i.amount - have
-          short[#short + 1] = {machine = m, item = i.name, want = want}
+          short[#short + 1] = {machine = m, item = i.name, want = want, top = full - have}
           if not need[i.name] then need[i.name] = 0; order[#order + 1] = i.name end
           need[i.name] = need[i.name] + want
           stocked[m.unit_number] = true
@@ -196,6 +196,24 @@ function P.init(M, shared)
     end
     goal.starved = starved
     if #short == 0 then return nil end
+    -- What another cell should pass on (by inserter, or carried from its output) and whose maker has finished nothing
+    -- for as long as any wait is believed: got like anything else, or one starved maker stops this cell for good.
+    local stalled = {}
+    for _, item in ipairs(order) do
+      if makes[item] or not gatherable[item] then
+        -- (A maker at work, or holding some, isn't starved: a full one finishes nothing either.)
+        local done, live = 0, false
+        for _, m in ipairs(makes[item] or {}) do
+          done = done + m.products_finished
+          live = live or m.status == defines.entity_status.working or m.status == defines.entity_status.low_power or output_count(m, item) > 0
+        end
+        if not h.still_coming(rec, "cell:" .. goal.id .. ":" .. item, done) and not live then stalled[item] = true end
+      end
+    end
+    -- (A trip's worth of it then, not the one craft the inserter was to bring.)
+    for _, sh in ipairs(short) do
+      if stalled[sh.item] and sh.top then need[sh.item], sh.want = need[sh.item] + sh.top - sh.want, sh.top end
+    end
     -- The output chests of the owner's other goals (not the mall's): never emptied for an input from stock.
     local owners
     local function owners_output(chest)
@@ -247,7 +265,8 @@ function P.init(M, shared)
             available[item] = available[item] + n
           end
         end
-      elseif available[item] < need[item] and gatherable[item] then
+      end
+      if available[item] < need[item] and (stalled[item] or gatherable[item] and not makes[item]) then
         gather[#gather + 1] = {item, need[item]}
       end
     end
@@ -261,7 +280,9 @@ function P.init(M, shared)
     local held = {}
     for _, item in ipairs(order) do held[item] = crafts_queue.free(rec, item) end
     for _, item in ipairs(order) do
-      if not gatherable[item] and available[item] < need[item] and not crafts_queue.busy(rec) then
+      -- (A stalled one is left to the gathering below, after the machines have had what is carried: crafted here it would
+      -- take the plates its own maker waits for, over and over.)
+      if not gatherable[item] and not stalled[item] and available[item] < need[item] and not crafts_queue.busy(rec) then
         local raw, crafts = h.plan_crafts(e, {{item, need[item] - available[item] + e.get_item_count(item)}})
         if not next(raw) then
           for _, c in ipairs(crafts) do h.craft(rec, c[1], c[2]); crafting = true end
@@ -298,7 +319,7 @@ function P.init(M, shared)
     if #inserts == 0 then
       if crafting then return nil, "waiting for crafting for the " .. goal.item .. " machines" end
       -- (Only inputs from stock, and none to hand: the inserters bring them.)
-      if next(gatherable) == nil then
+      if next(gatherable) == nil and next(stalled) == nil then
         return nil, "waiting for " .. table.concat(order, ", ") .. " for the " .. goal.item .. " machines"
       end
       -- Nothing on hand to bring: gather the base's materials, or wait for the cells upstream.
@@ -337,6 +358,7 @@ function P.init(M, shared)
   end
 
   shared.feed = feed
+  M.feed = feed -- (tests)
 end
 
 return P
