@@ -1,6 +1,7 @@
 -- The pure rules of hand-crafting (no storage, no queue: job/crafts.lua has those): whether the engineer can make a recipe by
 -- hand, how many it can make now, what a craft makes, and the walk down a recipe tree.
 local proto = require("scripts.core.proto")
+local util = require("scripts.core.util")
 
 local M = {}
 
@@ -21,10 +22,21 @@ function M.can(e, recipe)
   return recipe ~= nil and recipe.enabled and M.by_hand(recipe, e.prototype.crafting_categories)
 end
 
--- How many crafts of `recipe` (a name or a LuaRecipe) can be made now from what `e` holds.
+-- How many crafts of `recipe` (a name or a LuaRecipe) can be made now from what `e` holds. The game walks the recipe's tree each time
+-- (0.07 ms in a big pack), so within M.look each is counted once.
 function M.count(e, recipe)
-  if not M.can(e, recipe) then return 0 end
-  return e.get_craftable_count(type(recipe) == "string" and M.named(e, recipe).name or recipe.name)
+  local name = type(recipe) == "string" and recipe or recipe.name
+  local known = M.looking and M.looking.e == e and M.looking.counts or {}
+  if not known[name] then
+    known[name] = M.can(e, recipe) and e.get_craftable_count(type(recipe) == "string" and M.named(e, recipe).name or name) or 0
+  end
+  return known[name]
+end
+
+-- `fn(...)`, which only looks: nothing in it changes what `e` holds or can make (one within another shares its counts).
+function M.look(e, fn, ...)
+  if M.looking and M.looking.e == e then return fn(...) end
+  return util.during(M, "looking", {e = e, counts = {}}, fn, ...)
 end
 
 -- How many of `item` one craft of `recipe` (a prototype or LuaRecipe) makes, on average.
@@ -106,7 +118,7 @@ function M.recipe_for(e, item, n)
   if #list < 2 then return list[1] end
   local function times(r) return math.ceil((n or 1) / math.max(M.makes(r, item), 1e-6)) end
   for _, r in ipairs(list) do
-    if e.get_craftable_count(r.name) >= times(r) then return r end
+    if M.count(e, r) >= times(r) then return r end
   end
   local had, unknown = M.had_here and M.had_here(e), nil
   for _, r in ipairs(had and list or {}) do

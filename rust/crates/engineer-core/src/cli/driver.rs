@@ -743,8 +743,20 @@ impl CliDriver {
     }
 }
 
+/// A coding CLI that plays the engineer instead of the API.
 #[async_trait(?Send)]
-impl crate::agent::CliHandle for CliDriver {
+pub trait CliHandle {
+    fn kind(&self) -> &str;
+    /// Runs one turn; Err when the CLI failed.
+    async fn run(&self, run: CliRun<'_>) -> Result<CliOutcome, CliError>;
+    /// Removes the CLI's private homes of a conversation (the owner cleared the chat).
+    fn forget(&self, conversation: &str);
+    /// The concrete driver (tests look at how it was configured).
+    fn as_any(&self) -> &dyn std::any::Any;
+}
+
+#[async_trait(?Send)]
+impl CliHandle for CliDriver {
     fn kind(&self) -> &str {
         self.kind.as_str()
     }

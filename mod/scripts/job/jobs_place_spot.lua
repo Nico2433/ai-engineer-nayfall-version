@@ -5,7 +5,7 @@ local M = shared.facade
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
 local containers = require("scripts.core.containers")
-local goals = require("scripts.production.goals")
+local ledger = require("scripts.production.goals_ledger")
 local jobs_find = require("scripts.job.jobs_find")
 local SMELTING = jobs_find.SMELTING
 
@@ -36,7 +36,7 @@ local function next_in_the_way(e, job, rec)
       type = {"tree", "simple-entity", "item-entity", "plant"}}) do
     -- (A grown rock plant (Obsidiax's) in the way is harvested like a tree, but never a crop of one of the engineer's own farms' towers.)
     if thing.valid and thing.type == "plant" and not job.own_tower and not FARM_PARTS[prototypes.entity[job.entity].type]
-        and rec and goals.in_farm_area(rec, thing.position) then
+        and rec and ledger.in_farm_area(rec, thing.position) then
       -- (left standing)
     elseif thing.valid and thing.type == "item-entity" then
       -- (What fits, with its state; the rest stays on the ground. By script, as the game itself hands a builder what lies where it

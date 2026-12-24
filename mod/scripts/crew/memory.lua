@@ -12,7 +12,7 @@ local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
 local gui = require("scripts.ui.gui")
 local marks = require("scripts.crew.marks")
-local goals = require("scripts.production.goals")
+local ledger = require("scripts.production.goals_ledger")
 local M = {}
 
 M.ROLES = {kit = "combat gear", build = "building materials", storage = "general surplus", ammo = "ammunition"}
@@ -215,7 +215,7 @@ function M.destroyed()
 end
 
 -- One goal's site, or nil while it has none.
-local function site_of(goal) return goal and goal.status ~= "CANCELLED" and goals.site(goal) or nil end
+local function site_of(goal) return goal and goal.status ~= "CANCELLED" and ledger.site(goal) or nil end
 
 -- Whether a building of the engineer's force stands at a place. (Without a body there is no telling: as it was.)
 local function built_up(rec, p)
@@ -235,11 +235,11 @@ local function check_place(rec, p)
   if not link then return false end
   local why
   if link.goal then
-    local goal = goals.get(rec.id, link.goal)
+    local goal = ledger.get(rec.id, link.goal)
     if not goal or goal.status == "CANCELLED" then
       goal = nil
-      for _, other in ipairs(goals.list(rec.id)) do
-        if other.item == link.item and other.surface == p.surface and other.status ~= "CANCELLED" and goals.site(other) then goal = other end
+      for _, other in ipairs(ledger.list(rec.id)) do
+        if other.item == link.item and other.surface == p.surface and other.status ~= "CANCELLED" and ledger.site(other) then goal = other end
       end
       if goal then link.goal = goal.id elseif not built_up(rec, p) then why = "the " .. link.item .. " production there was cancelled" end
     end
@@ -421,7 +421,7 @@ function M.set_place(rec, name, position, surface, by, radius)
     radius = radius or (i and m.places[i].radius) or marks.CHEST_RADIUS}
   -- What it stands for: the goal working nearest, else the ore there.
   local near
-  for _, goal in ipairs(goals.list(rec.id)) do
+  for _, goal in ipairs(ledger.list(rec.id)) do
     local site = goal.surface == surface and site_of(goal)
     local d = site and util.distance(site, position)
     if d and d <= LINK_GOAL and (not near or d < near) then
@@ -641,7 +641,7 @@ function M.get(rec, name, id)
   for _, p in ipairs(m.places) do
     if p.id == id or (key and key_of(p.name) == key) then
       local link = p.link
-      local goal = link and link.goal and goals.get(rec.id, link.goal)
+      local goal = link and link.goal and ledger.get(rec.id, link.goal)
       return {name = p.name, by = p.by, position = util.pos(p), surface = p.surface, invalid = p.gone,
         goal = goal and {id = goal.id, item = goal.item, status = goal.status} or nil, ore = link and link.ore or nil}
     end

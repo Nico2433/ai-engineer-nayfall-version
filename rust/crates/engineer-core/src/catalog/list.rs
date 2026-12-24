@@ -1,5 +1,6 @@
 //! The models the owner can choose, saved and detected, and picking one by words.
 use super::*;
+pub use crate::opencode_model::opencode_free;
 
 /// A profile the owner can run: a Claude model, a stored local/OpenAI-compatible model, or a coding CLI.
 #[derive(Clone, Debug, PartialEq)]
@@ -128,13 +129,6 @@ pub struct Choice {
     pub model: String,
     pub model_label: String,
     pub saved: bool,
-}
-
-/// An OpenCode model that runs on the free quota every anonymous user shares (it runs out; a signed-in plan's models don't
-/// use it): the ids ending in `-free`, and OpenCode's own `big-pickle`.
-pub fn opencode_free(id: &str) -> bool {
-    let (provider, model) = id.split_once('/').unwrap_or(("opencode", id));
-    provider == "opencode" && (model.ends_with("-free") || model == "big-pickle")
 }
 
 /// The id a name is judged by: the model's own id, or when it is an address or a token (kept app-side) its opaque key, which is
@@ -371,7 +365,7 @@ pub fn choices_with_legacy(
                 let Some(address) = server_profile(key).map(|p| trim_url(&p.url)) else {
                     continue;
                 };
-                let base = crate::detect::api_base(&address);
+                let base = crate::openai::api_base(&address);
                 for id in models {
                     offers.push(Offer {
                         model: Some(format!("local/{id}")),
