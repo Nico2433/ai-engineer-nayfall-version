@@ -10,11 +10,12 @@ use crate::suites::ports;
 use crate::{R, check};
 use serde_json::{Value, json};
 
-pub(super) const NAMES: [&str; 4] = [
+pub(super) const NAMES: [&str; 5] = [
     "another bus and a removed engineer",
     "a tap that fails",
     "a tap that raises",
     "quiet jobs",
+    "a goal that stood",
 ];
 
 /// Each of them in a world of its own, those `only` picks.
@@ -28,6 +29,7 @@ pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
                     "a tap that fails" => tap(server, false).await,
                     "a tap that raises" => tap(server, true).await,
                     "quiet jobs" => quiet(server).await,
+                    "a goal that stood" => stood(server).await,
                     _ => forgotten(server).await,
                 },
             )
@@ -139,6 +141,38 @@ async fn quiet(server: &Server) -> R<()> {
         T,
         got["why"].is_string() && got["n"] == json!(0),
         "the block learns why its job failed, and only the block: {got}"
+    );
+    Ok(())
+}
+
+/// No block makes it: asked for from the bus, the goal that already makes it stays, and the new one says so.
+async fn stood(server: &Server) -> R<()> {
+    stage(server).await?;
+    modj(server, "mod('block_plan').step = function() return false, 'no shape for the test' end rcon.print('{}')").await?;
+    let item = CASES[0].goal;
+    let usual = async |args: Value| -> R<Value> {
+        let id = goal(server, args).await?["id"].clone();
+        server
+            .until("the usual way", 200.0, async || {
+                let v = modj(server, &format!("local g = mod('goals').get(storage.who, {id}) rcon.print(helpers.table_to_json(g and {{id = g.id, hung = g.hung ~= nil, status = g.status, reason = g.reason}} or {{gone = true}}))")).await?;
+                Ok((v["hung"] != json!(true)).then_some(v))
+            })
+            .await
+    };
+    let first = usual(json!({"item": item})).await?;
+    let (x, y) = mark(&CASES[0]);
+    let second = usual(json!({"item": item, "x": x, "y": y})).await?;
+    let id = &first["id"];
+    let still = modj(server, &format!("local g = mod('goals').get(storage.who, {id}) rcon.print(helpers.table_to_json({{status = g and g.status}}))")).await?;
+    let name = id.as_str().unwrap_or("?");
+    check!(
+        T,
+        still["status"] == json!("ACTIVE")
+            && second["status"] == json!("CANCELLED")
+            && second["reason"]
+                .to_string()
+                .contains(&format!("goal {name} ")),
+        "the goal that stood stays and is named: {first}, {still}, then {second}"
     );
     Ok(())
 }
