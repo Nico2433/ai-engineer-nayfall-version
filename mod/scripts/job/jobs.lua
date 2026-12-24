@@ -189,7 +189,7 @@ function M.start(rec, kind, args, whose, waiting)
   end_all(rec, false, auto ~= nil)
   engineer.halt(rec)
   job.then_job = waiting
-  job.kind, job.block = kind, block
+  job.kind, job.block, job.begun = kind, block, game.tick
   if auto then
     job.auto = auto
     job.describe = "build order: " .. job.describe

@@ -160,12 +160,14 @@ end
 -- (A copy marked `external`: kinds.take asks a count for a chest too, for one that wasn't there yet when the call was sent.)
 local function external_take(rec, args, where)
   local why
-  local d = rec.defense
+  -- (While it arms, and for five minutes after.)
+  local d, arming = rec.defense, chain.find(rec, function(job) return job.defense == "arm" end)
+  local armed = arming and (arming.begun or game.tick) or d and d.arm_done and game.tick - d.arm_done < 5 * 3600 and d.arm_done
   if args.all then
     if args.item ~= nil or args.count ~= nil then why = "all=true takes everything: leave out item and count"
     -- Right after arm, what its plan uses is already on it: emptying a chest then takes armors, capsules and ammo it has no use for. The
     -- owner's word after it is their answer.
-    elseif d and d.arm_done and game.tick - d.arm_done < 5 * 3600 and not util.owner_since(rec, d.arm_done) then
+    elseif armed and not util.owner_since(rec, armed) then
       why = "defense arm just took what the plan uses; take with all=true would empty the chest of gear you don't need. Name the items with item and count, or ask your owner if they want everything: once they say yes, call it again."
     end
   elseif not args.item then

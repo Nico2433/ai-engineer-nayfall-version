@@ -5,7 +5,6 @@ use crate::suites::util::{modj, modl};
 
 /// Rows that are wrong still: each goes with the change that puts it right.
 const KNOWN: &[&str] = &[
-    "take all while it is arming",
     "a cut trip for what the kit put away is made later",
     "a cut repair is taken up later",
     CUT_PICKUP_ENDS,
@@ -218,6 +217,14 @@ row("take all while it is arming", function(rec, e)
   put(rec, "steel-chest", 9, 6).insert{name = "heavy-armor", count = 5}
   local ok, r = pcall(tools.run, rec.id, "take", {x = 9.5, y = 6.5, all = true})
   return not ok and rec.job == arm, at(rec) .. (ok and "" or " (" .. tostring(type(r) == "table" and r.message or r):sub(1, 80) .. ")")
+end)
+row("take all while it is arming, the owner having written since", function(rec, e)
+  local arm = arming(rec)
+  arm.begun = game.tick - 60
+  rec.owner_wrote = game.tick - 30
+  put(rec, "steel-chest", 9, 6).insert{name = "heavy-armor", count = 5}
+  tools.run(rec.id, "take", {x = 9.5, y = 6.5, all = true})
+  return rec.job.kind == "take"
 end)
 row("a cut trip for what the kit put away is made later", function(rec, e)
   put(rec, "wooden-chest", 9, 6).insert{name = "pipe", count = 20}
