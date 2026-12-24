@@ -2,7 +2,7 @@
 -- kill it. Healthy, it goes on working through it; what it does about it:
 --   * its kit has a rod or two there (kit_stock.lua `rods`), and working in the open while lightning strikes it puts one beside itself;
 --   * hurt while it strikes - by a bolt or anything else - it sets its job aside and takes cover until healed: a rod in hand goes up,
---     where there is ground for it, else it walks under the nearest attractor within REACH, else it stays where it is.
+--     where there is ground for it, else it walks under the nearest attractor within REACH, else it stays where it is and makes a rod if it can.
 -- Coverage is the attractor's own range (prototype); which planets have lightning, and when, is copied from the data stage.
 local util = require("scripts.core.util")
 local claims = require("scripts.production.claims")
@@ -162,10 +162,8 @@ jobs.kinds.shelter = {
     end
     if game.tick - job.started > SHELTER_LIMIT or not M.strikes(surface) then return {sheltered = covered, health = math.floor(e.health)} end
     if not covered then
-      -- A rod beats a walk. (Looked for every half second: also on the way.)
+      -- A rod in hand beats a walk, a walk beats making one out in the storm. (Looked for every half second: also on the way.)
       if looked and M.put_rod(rec) then job.covered = nil; return nil end
-      if looked then job.making = start_crafting_rod(rec) end
-      if job.making then return nil end
       local at, what
       if looked and not job.current then at, what = cover(e) end
       if at then
@@ -180,8 +178,10 @@ jobs.kinds.shelter = {
         if done then job.current = nil end
         return nil
       end
-      -- (Nothing in reach to go under: it stays where it is until healed.)
-      if looked then job.describe = "hurt, with lightning about and nothing to go under in reach: healing before I go on" end
+      -- (Nothing in reach to go under: it stays where it is until healed, and makes a rod there if it can.)
+      if looked and not start_crafting_rod(rec) then
+        job.describe = "hurt, with lightning about and nothing to go under in reach: healing before I go on"
+      end
     elseif job.current then
       job.current = nil
       engineer.halt(rec)
