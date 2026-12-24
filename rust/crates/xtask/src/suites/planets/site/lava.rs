@@ -322,7 +322,7 @@ pub(crate) async fn check_cube_cycle(w: &World<'_>, keep: u32, in_tower: bool) -
     );
     let id = r["result"]["id"].clone();
     let state = format!(
-        r##"{ai}local g for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end end rcon.print(helpers.table_to_json({{status = g.status, reason = g.reason or "", waiting = g.waiting and g.waiting.text or "", cubes = e.get_item_count("obsidiax-obsidian-cube"), plates = e.get_item_count("iron-plate"), job = rec.job and rec.job.description or ""}}))"##
+        r##"{ai}local g for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end end rcon.print(helpers.table_to_json({{status = g.status, reason = g.reason or "", waiting = g.waiting and g.waiting.text or "", cubes = e.get_item_count("obsidiax-obsidian-cube"), plates = e.get_item_count("iron-plate"), job = rec.job and rec.job.describe or ""}}))"##
     );
     w.lua("game.speed = 10 rcon.print(1)").await?;
     let budget = GameWait::start(w, 28).await?;
