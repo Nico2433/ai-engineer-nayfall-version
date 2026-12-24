@@ -46,6 +46,9 @@ const BUILD: &str = concat!(
     r#"belt(10, 105, E) belt(9, 105, E) put("splitter", 8.5, 105, E) belt(7, 104, E) "#,
     r#"for x = 0, 230 do belt(x, 115, E) end belt(0, 113, S) belt(0, 114, S) "#,
     r#"assert(s.find_entity("transport-belt", {10.5, 96.5})).get_transport_line(1).insert_at_back({name = "iron-plate", count = 1}) "#,
+    // A maker on the line past an underground pair, and one whose belt side-loads the pair's exit.
+    r#"ground(1, 70, E, "input") ground(3, 70, E, "output") belt(0, 70, E) for x = 4, 8 do belt(x, 70, E) end machine(6, 67, "iron-gear-wheel") arm(6, 69, N) "#,
+    r#"for y = 71, 73 do belt(3, y, N) end machine(0, 73, "iron-gear-wheel") arm(2, 73, W) "#,
     r#"rcon.print("built")"#,
 );
 
@@ -59,6 +62,12 @@ const GROUP: &str = concat!(
     r#"for _, x in ipairs(r.block and r.block.sources or {}) do sources[#sources + 1] = (x.x + r.o.x) .. "," .. (x.y + r.o.y) .. "/" .. x.lane .. " " .. x.item end "#,
     r#"out[#out + 1] = "steps " .. steps .. "; members " .. table.concat(members, " ") .. "; belts " .. table.concat(belts, " ") .. "; sources " .. table.concat(sources, " ") .. (r.why and ("; why " .. r.why) or "") end "#,
     r#"rcon.print(table.concat(out, "\n"))"#,
+);
+
+const SIDE: &str = concat!(
+    r#"local G = mod("group_read") local s = game.surfaces["aie-belts"] local r = G.start(s, game.forces.player, {x = 6.5, y = 67.5}) local steps = 0 "#,
+    r#"repeat steps = steps + 1 until G.step(r) or steps > 1000 local members = {} "#,
+    r#"for _, m in ipairs(r.members or {}) do members[#members + 1] = m.position.x .. "," .. m.position.y end table.sort(members) rcon.print(table.concat(members, " "))"#,
 );
 
 const LINE: &str = concat!(
@@ -101,6 +110,13 @@ async fn body(server: &Server) -> R<()> {
     check_eq!("belts/built", built.trim(), "built", "the fixture stands");
     let group = server.mod_lua(GROUP).await?;
     println!("group:\n{group}");
+    let side = server.mod_lua(SIDE).await?;
+    check_eq!(
+        "belts/side",
+        side.trim(),
+        "0.5,73.5 6.5,67.5",
+        "what side-loads an underground exit feeds the belt"
+    );
     let line = server.mod_lua(LINE).await?;
     println!("line:\n{line}");
     let branch = server.mod_lua(BRANCH).await?;
