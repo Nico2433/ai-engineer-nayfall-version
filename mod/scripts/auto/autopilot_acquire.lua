@@ -8,6 +8,7 @@ local crafts_queue = require("scripts.job.crafts")
 local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
 local supply_given = require("scripts.production.supply_given")
+local supply = require("scripts.production.supply")
 local chest_spare = require("scripts.production.chest_spare")
 local stash = require("scripts.auto.stash")
 local ap_survey = require("scripts.auto.autopilot_survey")
@@ -450,7 +451,11 @@ local function get_items(rec, w, list, label, opts)
       if not next(want) then break end
     end
   end
-  for _, t in ipairs(trips) do todo[#todo + 1] = take(t.chest, t.item, planned[t.key]) end
+  for _, t in ipairs(trips) do
+    local visit = take(t.chest, t.item, planned[t.key])
+    visit.step.upto = supply.upto(rec, t.chest, t.item)
+    todo[#todo + 1] = visit
+  end
   if #todo > 0 then
     local job = route(rec, todo, "taking what's needed from the mall and storage")
     job.describe = label .. ": " .. job.describe

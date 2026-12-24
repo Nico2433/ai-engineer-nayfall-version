@@ -5,6 +5,7 @@ mod named;
 mod ore;
 mod quality;
 mod walks;
+mod working;
 
 use crate::game::Game;
 use crate::harness::with_server;
@@ -326,6 +327,7 @@ async fn body(server: &Server) -> R<()> {
     ore::cases(server).await?;
     named::cases(server).await?;
     walks::cases(server).await?;
+    working::cases(server).await?;
     if space_age() {
         quality::cases(server).await?;
     } else {

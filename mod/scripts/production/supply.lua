@@ -5,11 +5,14 @@
 -- own: tier 1 and 3 keep theirs (rec.own_view, base_supply's views), tier 2 rec.given_view.
 -- Who owns what: tier 1's own_ok and tier 2's jobs_chests.allowed_chests decide what may be taken; tier 3's rules are base_supply's.
 local util = require("scripts.core.util")
+local containers = require("scripts.core.containers")
 local goals = require("scripts.production.goals")
 local base_supply = require("scripts.production.base_supply")
 local memory = require("scripts.crew.memory")
 local supply_given = require("scripts.production.supply_given")
 local jobs_supply = require("scripts.job.jobs_supply")
+local working_stock = require("scripts.job.working_stock")
+local chest_spare = require("scripts.production.chest_spare")
 local may_name = require("scripts.job.jobs_chests").may_name
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
 
@@ -118,6 +121,14 @@ function P.stocked(rec, item)
   return best
 end
 
+-- How many a take of `item` from `m` may bring once it is there, its working stock included (kind_take), or nil: half of what a
+-- machine has ready, or of what a chest has to spare.
+function P.upto(rec, m, item)
+  if not working_stock.raw(item) then return nil end
+  if containers.is_chest(m.type) then return chest_spare.half(rec, m, item) end
+  return math.floor(holding(m, {name = item, quality = "normal"}) / 2)
+end
+
 local SOURCES = 12 -- most sources one item is taken from
 
 -- Appends to `steps` the takes that bring `left` more of `item`. Returns what no source has, how many the steps bring,
@@ -146,7 +157,8 @@ function P.take_steps(rec, item, left, steps)
       steps[#steps + 1] = {action = "collect", item = item, count = left, from = src.tier == 4 and {x = src.x, y = src.y, unit = src.unit} or nil}
       n = left
     else
-      steps[#steps + 1] = {action = "take", item = item, count = n, x = src.x, y = src.y, expect_unit = src.unit}
+      steps[#steps + 1] = {action = "take", item = item, count = n, x = src.x, y = src.y, expect_unit = src.unit,
+        upto = P.upto(rec, src.entity, item)}
     end
     left, fetched = left - n, fetched + n
   end

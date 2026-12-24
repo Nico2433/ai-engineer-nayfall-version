@@ -23,6 +23,7 @@
 -- "scanning" and asks for the scan; nothing here waits on production.
 local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
+local working_stock = require("scripts.job.working_stock")
 local ledger = require("scripts.production.goals_ledger")
 local goal_kinds = require("scripts.production.goal_kinds")
 
@@ -380,7 +381,7 @@ local function describe(entry)
   return "the " .. entry.entity.name
 end
 
--- Takes up to `need` of `item` from the source `src` (from find), the engineer beside it. Everything is
+-- Takes up to `need` of `item` (or its working stock of it) from the source `src` (from find), the engineer beside it. Everything is
 -- checked again first (the setting, the same building, force, surface, how it's fed, reservations of it
 -- and of a belt tile's chest, stock); returns {taken, left, receipt}, or nil and why when anything changed
 -- (the caller looks again).
@@ -402,7 +403,9 @@ function M.withdraw(rec, src, item, quality, need)
   if cached then M.set_snapshot(cached, item_key(item, quality), have) end
   local floor = M.FLOOR[entry.kind]
   if entry.kind == "pad" then floor = M.pad_keep(ent, item) end
-  local want = math.min(need, have - floor)
+  -- (Beside it anyway, it fills up with a raw material: out of the half of what lies there past the floor.)
+  local load = quality == "normal" and working_stock.load(rec, item, need, math.floor((have - floor) / 2)) or need
+  local want = math.min(load, have - floor)
   local main = e.get_main_inventory()
   local id = {name = item, quality = quality}
   if main then want = math.min(want, main.get_insertable_count(id)) end

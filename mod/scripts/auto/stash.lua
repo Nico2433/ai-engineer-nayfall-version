@@ -7,13 +7,12 @@ local util = require("scripts.core.util")
 local copies = require("scripts.core.copy")
 local geometry = require("scripts.core.geometry")
 local memory = require("scripts.crew.memory")
+local working_stock = require("scripts.job.working_stock")
 local M = {}
 
 M.CHEST = "iron-chest"
--- Below this many empty slots, things are put away.
-local MIN_FREE = 6
--- How many of each to keep on hand (the rest is put away).
-local KEEP = {["iron-ore"] = 0, ["copper-ore"] = 0, ["stone"] = 100, ["wood"] = 100, ["coal"] = 200}
+-- (Below how many empty slots things are put away, and how many of each stay on hand: job/working_stock.lua.)
+local MIN_FREE, KEEP = working_stock.MIN_FREE, working_stock.KEEP
 local MAX_STEPS = 20
 
 local box = geometry.box_around
