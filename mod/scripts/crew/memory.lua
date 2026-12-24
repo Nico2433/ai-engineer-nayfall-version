@@ -26,7 +26,6 @@ M.NOTE_TTL = 3 * 60 * 60 * 60 -- (three game hours)
 -- A place links to a goal whose site is this near, else to ore this near it.
 local LINK_GOAL, LINK_ORE, MOVED = 32, 8, 8
 local CHECKS = 4 -- places checked a turn
-local VEHICLE_TYPES = {"car", "spider-vehicle"}
 
 local function peek(rec) return rec.memory end
 local function store(rec)
@@ -624,7 +623,7 @@ end
 
 require("scripts.crew.memory_chests").init(M, {peek = peek, changed = changed})
 require("scripts.crew.memory_vehicles").init(M, {peek = peek, store = store, changed = changed, new_id = new_id, clip = clip, key_of = key_of, at = at,
-  max = MAX.vehicles, max_name = MAX_NAME, types = VEHICLE_TYPES})
+  max = MAX.vehicles, max_name = MAX_NAME, types = containers.VEHICLE_TYPES})
 require("scripts.crew.memory_stores").init(M)
 
 return M
