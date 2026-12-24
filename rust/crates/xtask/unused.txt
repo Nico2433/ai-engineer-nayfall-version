@@ -12,7 +12,6 @@ mod/scripts/auto/autopilot_survey.lua unit
 mod/scripts/combat/arm_better.lua ammo
 mod/scripts/combat/arm_better.lua proto
 mod/scripts/combat/capsule.lua now
-mod/scripts/combat/clear_estimate.lua useconds
 mod/scripts/combat/clear_job.lua SIGHT
 mod/scripts/combat/clear_job.lua hostile
 mod/scripts/combat/clear_walk.lua job

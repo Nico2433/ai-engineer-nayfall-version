@@ -260,7 +260,8 @@ local function foot_plan(rec, group, explicit)
           why = "on foot: " .. numbers .. (explicit and ": more than it can take. " or " (not asked for on foot, so under 60% of what it can take): ") ..
             string.format("what would make it possible: %d more health, shield or healing (better armor or shields), or a gun that reaches past the worms (%d tiles)",
               math.ceil(cost - limit), math.floor(reach))
-        elseif rounds < seconds * rate * 1.5 then why = "on foot: not enough " .. slot.name
+        -- (The rounds are for what the nests send as well. The damage above counts their time apart: the factor on it was measured so.)
+        elseif rounds < (seconds + useconds) * rate * 1.5 then why = "on foot: not enough " .. slot.name
         elseif not best or cost < best.expected then
           best = {gun = i, range = reach, ammo = slot.name, seconds = seconds, blast = blast, alt = blast > 0 and alt or nil, expected = cost, budget = budget,
             estimate = {method = "on foot", gun = gun.name, ammo = slot.name, expected_damage = math.floor(cost), seconds = math.floor(seconds), budget = math.floor(budget), numbers = numbers}}
