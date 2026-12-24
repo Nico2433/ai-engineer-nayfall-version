@@ -58,7 +58,7 @@ local kind_take = {
     -- (A take with no tag is the model's or the owner's own, on purpose: the gear it brings is not given back by arm or the idle give-back for a
     -- while. The ones of arm, the kit, fortify and the like carry a tag.)
     return {target = target, item = args.item, count = args.count, only = belt and args.belt_only or nil, describe = "taking from " .. target.name,
-      on_purpose = args.tag == nil or nil, external = args.external, optional = args.optional}
+      on_purpose = args.tag == nil or nil, external = args.external, optional = args.optional, quality = args.quality}
   end,
   tick = function(rec, job)
     local e = rec.entity
@@ -81,7 +81,8 @@ local kind_take = {
     end
     local wanted = {}
     if job.item then
-      wanted[1] = {name = job.item, count = math.min(job.count or math.huge, job.target.get_item_count(job.item))}
+      wanted[1] = {name = job.item, quality = job.quality,
+        count = math.min(job.count or math.huge, job.target.get_item_count({name = job.item, quality = job.quality or "normal"}))}
     else
       local output = job.target.get_output_inventory() or job.target.get_inventory(defines.inventory.chest)
       for _, stack in ipairs(output and output.get_contents() or {}) do wanted[#wanted + 1] = {name = stack.name, count = stack.count, quality = stack.quality} end
@@ -93,7 +94,9 @@ local kind_take = {
     end
     if #taken == 0 then
       local blocked = job.item and output_blocked(job.target, job.item)
-      local cause = job.item and not blocked and smelter.cause(job.target)
+      -- (What a furnace is short of says more than its status: `cause` speaks only when that has nothing to say.)
+      local lacks = job.item and not blocked and short_input(job.target, job.item)
+      local cause = job.item and not blocked and not lacks and smelter.cause(job.target)
       -- (In a list of takes a machine with none ready yet doesn't stop the rest; kind_steps says at the end which.)
       -- (With a count only in a round over several machines: a lone counted take is what the next steps count on.)
       if job.listed and job.external and job.item and (not job.count or job.round) and not CHESTS[job.target.type]
@@ -122,10 +125,10 @@ local kind_take = {
       util.fail("Nothing to take" .. (job.item and (" (" .. job.item .. ")") or "") .. " from the " .. job.target.name .. holds .. elsewhere ..
         (blocked and (": its output is blocked by " .. blocked .. ", so no " .. job.item .. " can come out. Take that out first " ..
           "(take with that item's name), then it goes on")
+        or (lacks and ": " .. lacks .. ", nothing is being made")
         or (cause and ": it " .. cause .. ", so nothing comes of it until that is seen to")
         or (job.item and making(job.target, job.item) and (" yet: it's still making the first one; take with a count (item " ..
           job.item .. ", count N) waits for N"))
-        or (job.item and short_input(job.target, job.item) and ": " .. short_input(job.target, job.item) .. ", nothing is being made")
         or ". take moves items out of a building; to put items in, use insert"))
     end
     if job.on_purpose then
@@ -137,12 +140,14 @@ local kind_take = {
     end
     local you_have = job.item and e.get_item_count(job.item) or nil
     local blocked = job.item and output_blocked(job.target, job.item)
+    local lacks = job.item and short_input(job.target, job.item)
+    local cause = job.item and not lacks and smelter.cause(job.target)
     local note = job.item and short_note(taken[1].count, job.count, job.item,
       blocked and ("its output is blocked by " .. blocked .. ": take that out too and it goes on") or
       job.still_made and "that's what was in it; the rest is still being made there, take it later" or
-      smelter.cause(job.target) and "that's all it had: it " .. smelter.cause(job.target) or
+      lacks or cause and "that's all it had: it " .. cause or
       making(job.target, job.item) and "the rest are still being made there, but too slowly to wait for; take them later" or
-      job.item and short_input(job.target, job.item) or "that's all it had")
+      "that's all it had")
     -- Combat gear: better armor goes on at once (not inside a steps job, which may be fetching it to give away), and `arm` is named.
     local gear
     for _, t in ipairs(taken) do

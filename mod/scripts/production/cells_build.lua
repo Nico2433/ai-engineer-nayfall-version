@@ -160,19 +160,6 @@ function P.init(M, shared)
     return nil, false, {}
   end
 
-  -- Take steps from `chests` for up to `want` of `item`, and how many.
-  local function chest_takes(chests, item, want)
-    local takes, got = {}, 0
-    for _, c in ipairs(chests) do
-      local n = math.min(c.get_item_count(item), want - got)
-      if n > 0 then
-        takes[#takes + 1] = {action = "take", item = item, count = n, x = c.position.x, y = c.position.y}
-        got = got + n
-      end
-    end
-    return takes, got
-  end
-
   -- A goal with a fluid line (fluid_line.lua): a pump on a shore near home piped to its one machine, an inserter
   -- and chest for the output. Laid out once (kept in goal.block), built with the usual place steps, the machine
   -- primed with its fuel. Fourth result: the code when it can't be laid out (NO_FLUID_SITE, NO_PIPE_ROUTE,
@@ -211,7 +198,7 @@ function P.init(M, shared)
       if fuel and e.get_item_count(fuel) < FLUID_FUEL then
         if made then extra = {{fuel, FLUID_FUEL}}
         else
-          local takes = chest_takes(chests, fuel, FLUID_FUEL - e.get_item_count(fuel))
+          local takes = containers.take_from(chests, fuel, FLUID_FUEL - e.get_item_count(fuel))
           if #takes > 0 then
             return {kind = "steps", describe = "taking " .. fuel .. " for the " .. F.machine.entity .. " from the starter chest",
               args = {steps = takes}, info = {label = goal.item .. " fluid line"}}
@@ -328,7 +315,7 @@ function P.init(M, shared)
           if held < want then
             for _, c in ipairs(supply_for(rec, goal, inp.item)) do
               if got + held < want then
-                local takes, n = chest_takes({c}, inp.item, want - held - got)
+                local takes, n = containers.take_from({c}, inp.item, want - held - got)
                 for _, st in ipairs(takes) do st.expect_unit = c.unit_number; steps[#steps + 1] = st end
                 got = got + n
               end
@@ -388,7 +375,7 @@ function P.init(M, shared)
               local action, waiting, busy = h.get_items(rec, w, {{fuel, FLUID_FUEL}}, goal.item .. " fluid line")
               if busy then return action, waiting end
             end
-            local takes, got = chest_takes(chests, fuel, math.max(0, FLUID_FUEL - held))
+            local takes, got = containers.take_from(chests, fuel, math.max(0, FLUID_FUEL - held))
             for _, st in ipairs(takes) do steps[#steps + 1] = st end
             if held + got > 0 then
               steps[#steps + 1] = {action = "insert", item = fuel, count = math.min(FLUID_FUEL, held + got), x = m.position.x, y = m.position.y}

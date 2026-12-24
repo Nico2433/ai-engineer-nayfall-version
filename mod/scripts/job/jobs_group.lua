@@ -2,13 +2,13 @@
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
-local containers = require("scripts.core.containers")
 local geometry = require("scripts.core.geometry")
 local group = require("scripts.core.group")
 local smelter = require("scripts.core.smelter")
 local engineer = require("scripts.crew.engineer")
 local goals = require("scripts.production.goals")
 local base_supply = require("scripts.production.base_supply")
+local may_name = require("scripts.job.jobs_chests").may_name
 local jobs_supply = require("scripts.job.jobs_supply")
 local marks = require("scripts.crew.marks")
 local jobs_walking = require("scripts.job.jobs_walking")
@@ -84,8 +84,7 @@ local function chest_hint(rec, job)
   for _, c in ipairs(e.surface.find_entities_filtered{type = {"container", "logistic-container"}, force = e.force,
       position = job.group[1].position, radius = NEAR}) do
     local n = c.get_item_count(job.item)
-    if n > 0 and not containers.hands_off(c) and not base_supply.reserved(c, res) and not goals.fuel_chest(c)
-        and not jobs_supply.siblings(rec, c) then
+    if n > 0 and may_name(rec, c, res) then
       total, chests = total + n, chests + 1
       local d = util.distance(c.position, e.position)
       if not nd or d < nd then nearest, nd = c, d end

@@ -69,11 +69,18 @@ function P.init(M, shared)
   -- A maker blocked this long won't be back soon.
   local GONE_TICKS = util.RETRY_TICKS -- (a blocked goal is planned again this often)
 
-  local function outputs(g)
-    local b = g.block
-    local spots = {b.fluid and b.fluid.chest}
-    for _, u in ipairs(b.direct and b.direct.units or {}) do spots[#spots + 1] = u.chest end
-    for _, o in ipairs(b.outputs or {}) do spots[#spots + 1] = o.chest end
+  -- Where goal `g`'s output chests are (positions, each once): THE one list - its outpost's chest, its fluid line's, its
+  -- drill-and-furnace line's (one a unit) and its block's.
+  function M.output_spots(g)
+    local b, spots, seen = g.block, {}, {}
+    local function add(p)
+      local key = p and ((p.x or p[1]) .. "," .. (p.y or p[2]))
+      if key and not seen[key] then seen[key], spots[#spots + 1] = true, p end
+    end
+    add(g.outpost and g.outpost.chest)
+    add(b and b.fluid and b.fluid.chest)
+    for _, u in ipairs(b and b.direct and b.direct.units or {}) do add(u.chest) end
+    for _, o in ipairs(b and b.outputs or {}) do add(o.chest) end
     return spots
   end
 
@@ -96,7 +103,7 @@ function P.init(M, shared)
           if game.tick - (g.finished or game.tick) < GONE_TICKS then return nil end
           return "goal " .. id .. " is blocked (" .. tostring(g.reason) .. ")"
         end
-        if g.block and g.block.placed and next(outputs(g)) and not chests_at(e, outputs(g))[1] then
+        if g.block and g.block.placed and next(M.output_spots(g)) and not chests_at(e, M.output_spots(g))[1] then
           return "goal " .. id .. " has lost its output chest"
         end
         return nil
@@ -144,7 +151,7 @@ function P.init(M, shared)
         local b = g.id == c.goal and makes_it(g, want[1], e.surface.name) and g.block
         if b then
           local held = 0
-          for _, chest in ipairs(chests_at(e, outputs(g))) do out[#out + 1] = chest; held = held + chest.get_item_count(want[1]) end
+          for _, chest in ipairs(chests_at(e, M.output_spots(g))) do out[#out + 1] = chest; held = held + chest.get_item_count(want[1]) end
           -- (It runs: what it makes comes. Not built or stopped: made by hand like any other part.)
           if held == 0 and b.placed and not g.waiting then wait = wait or ("waiting for " .. want[1] .. " from goal " .. g.id) end
         end
