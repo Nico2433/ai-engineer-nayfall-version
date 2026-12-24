@@ -3,6 +3,18 @@ use crate::wire;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 
+pub type ToolOutcome = Result<ToolResult, String>;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ToolResult {
+    Ok(Value),
+    Err(String),
+}
+
+pub(crate) fn unknown_tool(name: &str) -> String {
+    format!("Unknown tool {name}")
+}
+
 /// The tools the mod offers, as it described them when the app connected.
 #[derive(Clone, Debug)]
 pub struct Catalog {
@@ -149,7 +161,7 @@ impl Catalog {
     /// Check tool input against its schema (types, required, bounds). Returns an error or None.
     pub fn validate(&self, name: &str, input: &Value) -> Option<String> {
         let Some(tool) = self.find(name) else {
-            return Some(crate::agent::unknown_tool(name));
+            return Some(unknown_tool(name));
         };
         let Some(values) = input.as_object() else {
             return Some("Input must be an object".into());
@@ -310,4 +322,14 @@ impl Catalog {
         }
         None
     }
+}
+
+/// How the result of a tool call the game never answered begins.
+pub(crate) const NO_ANSWER: &str = "The game didn't respond";
+
+/// What a model is told when a tool call got no answer: the game may have run it.
+pub(crate) fn no_answer(why: &str) -> String {
+    format!(
+        "{NO_ANSWER}: {why}. It may have run: check with observe or goal status before repeating it."
+    )
 }

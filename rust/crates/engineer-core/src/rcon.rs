@@ -9,11 +9,18 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct RconError(pub String);
+pub enum RconError {
+    /// The game refused the password: asking again with it changes nothing.
+    Password,
+    Other(String),
+}
 
 impl std::fmt::Display for RconError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(match self {
+            RconError::Password => "Factorio rejected the RCON password",
+            RconError::Other(why) => why,
+        })
     }
 }
 
@@ -39,20 +46,6 @@ impl RconOptions {
             password: Secret::new(password),
             timeout: Duration::from_secs(10),
         }
-    }
-}
-
-impl crate::config::RconSettings {
-    /// What a connection is made with. Err: the saved port is no port (another one mustn't be tried in its place).
-    pub fn options(&self) -> Result<RconOptions, String> {
-        let port = u16::try_from(self.port).ok().filter(|p| *p > 0);
-        let port = port.ok_or_else(|| {
-            format!(
-                "The saved RCON port, {}, isn't a port (1 to 65535). Restart the app with --setup and enter the right one.",
-                self.port
-            )
-        })?;
-        Ok(RconOptions::new(&self.host, port, self.password.expose()))
     }
 }
 
@@ -157,8 +150,8 @@ impl Rcon {
         let address = (self.options.host.as_str(), self.options.port);
         let stream = tokio::time::timeout(self.options.timeout, TcpStream::connect(address))
             .await
-            .map_err(|_| RconError("no answer".into()))?
-            .map_err(|e| RconError(e.to_string()))?;
+            .map_err(|_| RconError::Other("no answer".into()))?
+            .map_err(|e| RconError::Other(e.to_string()))?;
         self.stream = Some(stream);
         self.buffer.clear();
         self.auth_id = self.next_id;
@@ -199,7 +192,7 @@ impl Rcon {
         timeout: Duration,
     ) -> Result<String, RconError> {
         if self.stream.is_none() {
-            return Err(RconError("RCON is not connected".into()));
+            return Err(RconError::Other("RCON is not connected".into()));
         }
         let id = self.next_id;
         self.next_id += 1;
@@ -210,13 +203,13 @@ impl Rcon {
                 .unwrap()
                 .write_all(&packet)
                 .await
-                .map_err(|e| RconError(e.to_string()))?;
+                .map_err(|e| RconError::Other(e.to_string()))?;
             self.wait_for(id).await
         })
         .await;
         match result {
             Ok(r) => r,
-            Err(_) => Err(RconError("Factorio didn't answer in time".into())),
+            Err(_) => Err(RconError::Other("Factorio didn't answer in time".into())),
         }
     }
 
@@ -225,7 +218,7 @@ impl Rcon {
             while let Some(p) = self.take_packet()? {
                 if p.id == -1 {
                     self.close();
-                    return Err(RconError("Factorio rejected the RCON password".into()));
+                    return Err(RconError::Password);
                 }
                 // While authenticating, only the auth response (type 2) counts.
                 if p.id == self.auth_id && p.kind != 2 {
@@ -240,12 +233,14 @@ impl Rcon {
                 Some(s) => s
                     .read(&mut chunk)
                     .await
-                    .map_err(|e| RconError(e.to_string()))?,
-                None => return Err(RconError("RCON is not connected".into())),
+                    .map_err(|e| RconError::Other(e.to_string()))?,
+                None => return Err(RconError::Other("RCON is not connected".into())),
             };
             if n == 0 {
                 self.close();
-                return Err(RconError("Factorio closed the RCON connection".into()));
+                return Err(RconError::Other(
+                    "Factorio closed the RCON connection".into(),
+                ));
             }
             self.buffer.extend_from_slice(&chunk[..n]);
         }
@@ -261,7 +256,7 @@ impl Rcon {
         let size = i32::from_le_bytes(self.buffer[0..4].try_into().unwrap());
         if size < 10 || size as usize > MAX_FRAME {
             self.close();
-            return Err(RconError(
+            return Err(RconError::Other(
                 "The RCON server sent a packet that isn't valid; it was disconnected".into(),
             ));
         }

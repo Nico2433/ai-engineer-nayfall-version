@@ -133,14 +133,14 @@ fn copies(file: &str, text: &str) -> Vec<String> {
 }
 
 fn walk(dir: &Path, base: &Path, bad: &mut Vec<String>) -> R<()> {
-    for entry in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
-        let path = entry.map_err(|e| e.to_string())?.path();
-        if path.is_dir() {
-            walk(&path, base, bad)?;
+    let entries = crate::disk::entries(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for (path, folder) in entries.iter() {
+        if *folder {
+            walk(path, base, bad)?;
         } else if path.extension().is_some_and(|e| e == "rs") {
-            let name = path.strip_prefix(base).unwrap_or(&path);
+            let name = path.strip_prefix(base).unwrap_or(path);
             let name = name.to_string_lossy().replace('\\', "/");
-            let text = std::fs::read_to_string(&path).map_err(|e| format!("{name}: {e}"))?;
+            let text = crate::disk::text(path).map_err(|e| format!("{name}: {e}"))?;
             bad.extend(copies(&name, &text));
         }
     }

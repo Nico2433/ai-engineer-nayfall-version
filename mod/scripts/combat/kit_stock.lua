@@ -111,7 +111,7 @@ function M.vehicle_ammo(rec)
   end
   return out
 end
-function M.surplus(rec)
+local function surplus(rec)
   local e = rec.entity
   local main = e.get_main_inventory()
   -- The ammo categories something it holds fires.
@@ -184,6 +184,7 @@ function M.surplus(rec)
   end
   return steps
 end
+function M.surplus(rec) return handcraft.look(rec.entity, surplus, rec) end
 -- Where the pack's spare gear goes, as steps: {{item, count}} through memory.store_plan over the tiers (`args.kit`: the kit chests first),
 -- the owner's storage chests, the chests at a ping, else (none of those exist) the nearest chests of its own. Returns the steps, what no
 -- chest took, and who took it ("the kit chest", ...).
@@ -314,7 +315,7 @@ local function leaves(e, items, crafts)
   return handcraft.expand(e, list, {fresh = true, depth = 6}).raw
 end
 -- The kit as it stands against its targets: one entry per thing, what is held, the target, and where it can come from.
-local function inventory(rec, e)
+local function read_stock(rec, e)
   local t = M.targets(rec)
   local main = e.get_main_inventory()
   local k = {t = t}
@@ -378,6 +379,7 @@ local function inventory(rec, e)
   table.sort(k.leaves, function(a, b) return a.item < b.item end)
   return k
 end
+local function inventory(rec, e) return handcraft.look(e, read_stock, rec, e) end
 local function deficits(k)
   local out = {}
   for _, key in ipairs({"rods", "packs", "turret", "heals", "roboport", "robots", "capsules", "turret_ammo"}) do
@@ -435,11 +437,12 @@ local function restock_from_chests(rec, e, k)
   jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "kit", describe = "restocking my kit from my chests"})
   return true
 end
--- Whether enemies are on the engineer (roaming units within 40 tiles; a quiet nest or worm doesn't count): a fetch or a restock toward the
+-- Whether enemies are on the engineer (roaming units within CHASE_RADIUS; a quiet nest or worm doesn't count): a fetch or a restock toward the
 -- chests then leads them to the chests, so none starts. The one test the arm/kit fetch and the vehicle lane's top-ups share.
+M.CHASE_RADIUS = 40
 function M.chased(rec)
   local e = rec.entity
-  return e and e.valid and enemies.any_near(e.surface, e.force, e.position, 40, enemies.ROAMING_TYPES) or false
+  return e and e.valid and enemies.any_near(e.surface, e.force, e.position, M.CHASE_RADIUS, enemies.ROAMING_TYPES) or false
 end
 
 -- Items the owner's standing orders name (any order text with the item's name in it): gear kept whatever the loadout says.
@@ -452,7 +455,7 @@ end
 -- The combat gear beyond the loadout's targets, as {item, count}: what surplus() says is no part of it, and what is kept but past its target - ammo
 -- past two stacks for each role's gun (the best turret's ammo past what its turrets take), turrets past the target, the best capsule past
 -- its target. What the vehicle in use fires, the kit's repair packs and healing, and anything an order names stay.
-function M.hoard(rec)
+local function hoard(rec)
   local e = rec.entity
   local main = e.get_main_inventory()
   local t = M.targets(rec)
@@ -485,6 +488,7 @@ function M.hoard(rec)
   table.sort(out, function(a, b) return a.item < b.item end)
   return out
 end
+function M.hoard(rec) return handcraft.look(rec.entity, hoard, rec) end
 local GIVE_BACK_IDLE = 3600      -- ticks idle before gear beyond the loadout goes back
 local GIVE_BACK_ATTACK = 5 * 3600 -- ticks since the base was last attacked
 local GIVE_BACK_CLEAR = 3 * 3600  -- ticks since a clear was last sent: two clears in a row keep their gear
@@ -609,6 +613,7 @@ end
 local REFRESH = 5 * 3600
 -- The parts of one pass, one a tick (together they cost tens of ms with many mods). Each returns true to end the pass there.
 local STAGES = {
+  function(rec) M.targets(rec) end, -- (every five minutes it goes through all technologies)
   function(rec, e, d, run)
     run.hoard = d.hoard_looked
     return give_back_idle(rec, e, d)

@@ -1,5 +1,6 @@
 //! One turn of a coding CLI, its tool calls, and the running of any call.
 use super::*;
+use crate::tools::unknown_tool;
 
 /// `JSON.stringify(input)` of a tool call's input; a missing one prints as `undefined`.
 pub(super) fn stringify_input(v: &Value) -> String {

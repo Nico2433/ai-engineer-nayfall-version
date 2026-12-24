@@ -17,12 +17,14 @@ mod check;
 mod load;
 mod models;
 mod parse;
+mod provider;
 mod save;
 mod slots;
 pub use check::*;
 pub use load::*;
 pub use models::*;
 pub use parse::*;
+pub use provider::*;
 pub use save::*;
 pub use slots::*;
 
@@ -244,7 +246,7 @@ pub struct StoredProfile {
     pub credential: Option<Binding>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum CliKind {
     #[serde(rename = "claude-code")]
     ClaudeCode,
@@ -344,6 +346,36 @@ impl Manner {
     pub fn level(&self) -> usize {
         self.humor.unwrap_or(DEFAULT_HUMOR).clamp(0, 3) as usize
     }
+}
+
+impl RconSettings {
+    /// What a connection is made with. Err: the saved port is no port (another one mustn't be tried in its place).
+    pub fn options(&self) -> Result<crate::rcon::RconOptions, String> {
+        let port = u16::try_from(self.port).ok().filter(|p| *p > 0);
+        let port = port.ok_or_else(|| {
+            format!(
+                "The saved RCON port, {}, isn't a port (1 to 65535). Restart the app with --setup and enter the right one.",
+                self.port
+            )
+        })?;
+        Ok(crate::rcon::RconOptions::new(
+            &self.host,
+            port,
+            self.password.expose(),
+        ))
+    }
+}
+
+/// What the agent reads of the settings: `provider` is "cli" for a coding CLI (never in config.json).
+#[derive(Clone, Debug, Default)]
+pub struct AgentConfig {
+    pub provider: Option<String>,
+    pub model: String,
+    pub manner: Manner,
+    pub local: Option<LocalModel>,
+    pub openai: Option<LocalModel>,
+    /// The profile's own cheats setting (any backend); a local or OpenAI-compatible one's block says the same.
+    pub cheats: Option<bool>,
 }
 
 /// config.json in memory. Credentials (`api_key`, `local.api_key`, `openai.api_key`, `rcon.password`) are only in

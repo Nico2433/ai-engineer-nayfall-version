@@ -1,5 +1,6 @@
 //! Setup's questions about the model, the provider and a coding CLI.
 use super::*;
+pub use crate::cli::resolve::managed_settings;
 
 pub(super) fn ask_model(host: &mut dyn Host, previous: Option<&str>) -> String {
     let keys = MODEL_KEYS;
@@ -56,56 +57,41 @@ pub enum Provider {
 
 pub(super) fn ask_provider(host: &mut dyn Host, previous: Option<&Config>) -> Provider {
     host.say("\nWho should play your engineer?");
-    for line in [
-        "  1. Claude, through your Anthropic API key (recommended)",
-        "  2. A local model on this computer, through Ollama or llama.cpp's llama-server (free, much less capable)",
-        "  3. Any OpenAI-compatible API (OpenAI, OpenRouter, llama.cpp, vLLM, LM Studio...)",
-        "  4. Claude Code, on your own login (no API key; it uses your subscription)",
-        "  5. Codex, on your own login (no API key)",
-        "  6. OpenCode, on your own login (no API key)",
-    ] {
-        host.say(line);
+    for (i, row) in API_PROVIDERS.iter().enumerate() {
+        host.say(&format!("  {}. {}", i + 1, row.menu));
+    }
+    // The coding CLIs follow.
+    let first_cli = API_PROVIDERS.len() + 1;
+    for (i, kind) in CLI_KINDS.iter().enumerate() {
+        let uses = match kind {
+            CliKind::ClaudeCode => "; it uses your subscription",
+            CliKind::Codex | CliKind::OpenCode => "",
+        };
+        host.say(&format!(
+            "  {}. {}, on your own login (no API key{uses})",
+            first_cli + i,
+            kind.label()
+        ));
     }
     let cli = previous.and_then(cli_active);
-    let fallback = match (cli, previous.and_then(|p| p.provider.as_deref())) {
-        (Some(c), _) => (4 + CLI_KINDS.iter().position(|k| *k == c.backend).unwrap()).to_string(),
-        (None, Some("local")) => "2".into(),
-        (None, Some("openai")) => "3".into(),
-        _ => "1".into(),
-    };
-    let choice = ask(host, &format!("Choose 1-6 [{fallback}]: "), &fallback);
-    match choice.as_str() {
-        "2" => Provider::Api("local"),
-        "3" => Provider::Api("openai"),
-        _ => match pick(&CLI_KINDS, number(&choice), 4) {
-            Some(k) => Provider::Cli(k),
-            None => Provider::Api("anthropic"),
-        },
+    let fallback = match cli {
+        Some(c) => first_cli + CLI_KINDS.iter().position(|k| *k == c.backend).unwrap(),
+        None => {
+            let saved = previous.and_then(|p| p.provider.as_deref());
+            let row = API_PROVIDERS.iter().position(|row| Some(row.id) == saved);
+            1 + row.unwrap_or(0)
+        }
     }
-}
-
-/// Machine-wide settings a CLI reads whatever its home is (the machine administrator's policy).
-pub fn managed_settings(kind: CliKind, exists: &dyn Fn(&str) -> bool) -> Vec<String> {
-    let program_data = std::env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".into());
-    let join = |dir: &str| format!("{program_data}\\{dir}");
-    let candidates: Vec<String> = match kind {
-        CliKind::ClaudeCode => vec![
-            "/etc/claude-code/managed-settings.json".into(),
-            "/etc/claude-code/managed-settings.d".into(),
-            "/etc/claude-code/managed-mcp.json".into(),
-            "/etc/claude-code".into(),
-            "/Library/Application Support/ClaudeCode".into(),
-            join("ClaudeCode"),
-            "C:\\Program Files\\ClaudeCode".into(),
-        ],
-        CliKind::Codex => vec!["/etc/codex".into(), join("codex")],
-        CliKind::OpenCode => vec![
-            "/etc/opencode".into(),
-            "/Library/Application Support/opencode".into(),
-            join("opencode"),
-        ],
-    };
-    candidates.into_iter().filter(|p| exists(p)).collect()
+    .to_string();
+    let last = API_PROVIDERS.len() + CLI_KINDS.len();
+    let choice = ask(host, &format!("Choose 1-{last} [{fallback}]: "), &fallback);
+    let choice = number(&choice);
+    if let Some(k) = pick(&CLI_KINDS, choice, first_cli as i64) {
+        return Provider::Cli(k);
+    }
+    // (Anything else is the first: Claude.)
+    let ids = API_PROVIDERS.each_ref().map(|p| p.id);
+    Provider::Api(pick(&ids, choice, 1).unwrap_or(ids[0]))
 }
 
 pub(super) struct CliChoice {

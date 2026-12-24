@@ -20,6 +20,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `runner/tick.rs` | One poll: what is new in the game and whether a turn starts |
 | `runner/turn.rs` | A turn: its input, what its hooks do, how it ends |
 | `runner/state.rs` | What is kept across restarts: queued, awaited and in-flight work |
+| `runner/words.rs` | What the game's chat is told when a model didn't answer |
 | `runner/pause.rs` | The wait after a turn that failed: longer each time, said once |
 | `runner/models.rs` | The models as the app and the game know them: the switcher and what is published |
 | `agent.rs` | The conversation's state and settings: what an agent is |
@@ -59,6 +60,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `config/load.rs` | Loading, and moving an older version's keys out of the file |
 | `config/models.rs` | The Claude models and their prices |
 | `config/parse.rs` | `config.json` read into settings: defaults filled in and each key looked up |
+| `config/provider.rs` | The API providers, one row each: what every surface says of them |
 | `config/save.rs` | Saving: the file and the keys, all or nothing |
 | `config/slots.rs` | Addresses, and which key slot a setting uses |
 | `settings.rs` | The settings both programs change |
@@ -75,6 +77,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `fsx.rs` | The only code that writes to disk: private, atomic, no links |
 | `winacl.rs` | Windows permissions |
 | `wire.rs` | The number and text formats of the saved conversations |
+| `backend.rs` | A model ready to use, as the catalog builds it and the runner plays it |
 | `applog.rs` | The log file |
 | `instance.rs` | One copy of the app at a time |
 | `integration.rs` | The launcher and icons on Linux |
@@ -160,7 +163,7 @@ Its design rules are in [docs/design.md](../docs/design.md).
 ## xtask
 
 - `commands.rs` lists the suites (`tools/xtask.sh list`); `suites/` runs them, including `cold`, `travel` and `travel-flight`. `suites/mod_catalog.json` is the tool snapshot.
-- `check.rs` runs without Factorio. `copies.rs` refuses an app rule written again outside its owner (a table of texts and the one file that may hold each); `size.rs` is its 800-line limit; `file_sizes.txt` lists the files still over it, which may only shrink. `twice.rs` refuses a block written twice (six counted lines in Lua, eight in Rust; tests and suites aren't looked at); `twice.txt` lists the ones that stand, which may only shrink. `layers.rs` holds three rules of how the mod's files lean on each other, each with a list that may only shrink: who may require whom (`layers.txt`, the order of the folders), which one file sets a field of another folder's module (`hooks.txt`), and that a job started outside `tool/` and `job/` says whose it is (`starts.txt`). `docs.rs` checks codemap rows, local links and mentions of docs. `lua_fields.rs` is its rule for a read of a module field that nothing defines, in the mod and in the suites' Lua; `lua_fields/planets.rs` asks of every field of an engineer's record whether it stays with a planet it leaves.
+- `check.rs` runs without Factorio. `copies.rs` refuses an app rule written again outside its owner (a table of texts and the one file that may hold each); `size.rs` is its 800-line limit; `file_sizes.txt` lists the files still over it, which may only shrink. `twice.rs` refuses a block written twice (six counted lines in Lua, eight in Rust; tests and suites aren't looked at); `twice.txt` lists the ones that stand, which may only shrink. `layers.rs` holds three rules of how the mod's files lean on each other, each with a list that may only shrink: who may require whom (`layers.txt`, the order of the folders), which one file sets a field of another folder's module (`hooks.txt`), and that a job started outside `tool/` and `job/` says whose it is (`starts.txt`). `knot.rs` refuses a ring of more than four of the core's modules that all reach each other. `docs.rs` checks codemap rows, local links and mentions of docs. `lua_fields.rs` is its rule for a read of a module field that nothing defines, in the mod and in the suites' Lua; `lua_fields/planets.rs` asks of every field of an engineer's record whether it stays with a planet it leaves.
 - `server.rs` starts a throwaway headless server (`server/` has its mods, its process, the launch and `client.rs` with `client_driver.py`: a real game client in a `bwrap` box with a private X server, for suites that need a real player). `game.rs` speaks the protocol. `harness.rs`, `cleanup.rs` and `limits.rs` manage runs, processes, the lock and memory caps. `timing.rs` handles timing on a busy PC.
 - `planets.rs` sets up planet starts. `diag.rs` looks into a copy of a save. `fixtures/` holds saves and recordings of older versions.
 - `smoke.rs` runs the real app against a test server. `smoke_settings.rs` sets up live settings changes and an older save.

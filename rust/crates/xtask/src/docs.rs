@@ -50,21 +50,16 @@ fn plain(path: &Path) -> PathBuf {
 }
 
 fn tracked(repo: &Path) -> R<Vec<String>> {
-    let out = std::process::Command::new("git")
-        .args(["ls-files", "--cached", "--others", "--exclude-standard"])
-        .current_dir(repo)
-        .output()
-        .map_err(|e| format!("git ls-files: {e}"))?;
-    Ok(String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter(|f| repo.join(f).is_file())
-        .map(str::to_string)
+    Ok(crate::disk::listed(repo)?
+        .iter()
+        .filter(|(_, f)| repo.join(f).is_file())
+        .map(|(_, f)| f.clone())
         .collect())
 }
 
 pub fn problems(repo: &Path) -> R<Vec<String>> {
     let files = tracked(repo)?;
-    let read = |f: &str| std::fs::read_to_string(repo.join(f)).map_err(|e| format!("{f}: {e}"));
+    let read = |f: &str| crate::disk::text(&repo.join(f)).map_err(|e| format!("{f}: {e}"));
     let mut bad = vec![];
 
     let lua = files
