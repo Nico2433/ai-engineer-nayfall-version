@@ -9,6 +9,7 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: in keep-busy mode, a power pole on the way to a new electric drill is no longer put where the drill goes.
     - Fix: when you repeat a guest's standing order, it becomes yours and stays when the guest loses access.
     - Fix: when a surface is deleted or cleared, the goals and queued tasks there end with the reason and you are told once; when one is renamed, its goals, home and plans follow. When teams are merged or you change yours, the engineer's goals go with it.
     - Fix: right after arming it no longer empties a chest of gear it has no use for when that is one step of a list or a queued task. Tell it you want everything and it takes it.
