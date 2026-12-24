@@ -27,6 +27,7 @@ impl Session {
         let cleanup = Cleanup::new();
         self.cleanups.lock().unwrap().push(cleanup.clone());
         let server = Server::start(options, &cleanup).await?;
+        crate::case::server_started();
         let result = match AssertUnwindSafe(body(&server)).catch_unwind().await {
             Ok(r) => r,
             Err(p) => Err(format!("panicked: {}", panic_text(&p))),

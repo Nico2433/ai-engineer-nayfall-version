@@ -243,6 +243,8 @@ async fn body(server: &Server) -> R<()> {
     named::cases(server).await?;
     if space_age() {
         quality::cases(server).await?;
+    } else {
+        crate::case::skip("far-stock: quality", "needs TEST_SPACE_AGE=1");
     }
     println!("FAR STOCK TEST PASSED");
     Ok(())

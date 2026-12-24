@@ -147,9 +147,10 @@ async fn given(server: &Server) -> R<()> {
 
 pub async fn run() -> R<()> {
     with_session(T, async |s: &Session| {
-        let only = std::env::var("GHOST_ORDER_CASE").ok();
-        for name in ["with robots", "plates short", "plates given"] {
-            if only.as_deref().is_none_or(|o| name.contains(o)) {
+        let names = ["with robots", "plates short", "plates given"];
+        let only = crate::case::filter_part("GHOST_ORDER_CASE", &names)?;
+        for name in names {
+            if only.picks(name) {
                 println!("{name}");
                 s.server(
                     StartOptions::port(ports::BLOCK_BUS),
