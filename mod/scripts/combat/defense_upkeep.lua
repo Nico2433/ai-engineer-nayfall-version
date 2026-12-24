@@ -15,7 +15,6 @@ local arms = require("scripts.combat.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_reaction = require("scripts.combat.defense_reaction")
 local defense_vehicle = require("scripts.combat.defense_vehicle")
-local gunproto = require("scripts.core.gun_proto")
 local AMMO_FILL = defense_ammo.AMMO_FILL
 local AMMO_LOW = defense_ammo.AMMO_LOW
 local ARTILLERY_TYPES = defense_ammo.ARTILLERY_TYPES
@@ -35,15 +34,14 @@ local repairs = defense_vehicle.repairs
 -- from what `holder` carries (`need`: how many it must have), the kind already in the turret kept unless another does 15% more
 -- (arms.pick: the one rule every writer of ammo shares). nil when the turret has no attack parameters to weigh.
 local function turret_ctx(holder, t, need, fill)
-  local ok, ap = pcall(function() return gunproto.attack(t.prototype) end)
-  if not (ok and ap) then return nil end
-  local inv = t.get_inventory(defines.inventory.turret_ammo)
+  local ctx = arms.turret_ctx(t.force, t.prototype, {surface = t.surface, at = t.position, self = t})
+  if not ctx then return nil end
+  local inv = arms.ammo_inventory(t)
   local slot = inv and inv[1]
-  -- (`room`: the widest blast that fits where it stands - its dead zone's edge less its neighbours: arms.blast_room.)
-  return {cats = arms.categories(ap), holder = holder, least = need, force = t.force, ap = ap, turret = t.name,
-    enemies = threat.enemies(t.surface, t.force, t.position, 60), loaded = slot and slot.valid_for_read and slot.name or nil, keep_held = true,
-    loaded_n = slot and slot.valid_for_read and slot.count or nil, fill = fill,
-    room = arms.blast_room(t.prototype, t.position, arms.neighbours(t.surface, t.force, t.position, (ap.range or 0) + 4, t))}
+  local loaded = slot and slot.valid_for_read
+  ctx.holder, ctx.least, ctx.keep_held, ctx.fill = holder, need, true, fill
+  ctx.loaded, ctx.loaded_n = loaded and slot.name or nil, loaded and slot.count or nil
+  return ctx
 end
 M.turret_ctx = turret_ctx -- (combat/ammo_upgrade.lua)
 local function reload_ammo(holder, t, need, fill)
@@ -53,7 +51,7 @@ local function reload_ammo(holder, t, need, fill)
 end
 -- Whether the turret holds a kind other than `name`: it then has to come out for `name` to go in (its slot takes one).
 local function holds_other(t, name)
-  local inv = t.get_inventory(defines.inventory.turret_ammo)
+  local inv = arms.ammo_inventory(t)
   return inv and inv[1] and inv[1].valid_for_read and inv[1].name ~= name or false
 end
 -- In a fight the turrets round the engineer are loaded by none of its jobs (evade and clear load their own): the ones within reach that are
@@ -69,7 +67,7 @@ local function fight_topup(e, low)
       local name, have = reload_ammo(e, l.t, 1, l.fill)
       if name and have and have > 0 then
         local swap = holds_other(l.t, name)
-        if swap then util.move_stack(l.t.get_inventory(defines.inventory.turret_ammo)[1], e.get_main_inventory()) end
+        if swap then util.move_stack(arms.ammo_inventory(l.t)[1], e.get_main_inventory()) end
         if util.move_from(e, l.t, name, nil, math.min(l.fill - (swap and 0 or l.n), have)) > 0 then given = given + 1 end
       end
     end
@@ -88,7 +86,7 @@ local function upkeep(rec, e)
     -- full): the turret then counts as empty, and is loaded with the ammo that fits.
     local unsafe = arms.turret_unsafe_ammo(t)
     if unsafe then
-      local inv = t.get_inventory(defines.inventory.turret_ammo)
+      local inv = arms.ammo_inventory(t)
       local stack = inv[unsafe.slot]
       if stack.valid_for_read then util.move_stack(stack, e.get_main_inventory()) end
     end
@@ -247,4 +245,4 @@ M.UPKEEP_TICKS = UPKEEP_TICKS
 ---------------------------------------------------------------------------
 -- Artillery
 
-return {fight_topup = fight_topup, reload_ammo = reload_ammo}
+return {fight_topup = fight_topup, reload_ammo = reload_ammo, turret_ctx = turret_ctx}

@@ -17,7 +17,9 @@ One lane a row; no two rows own the same file.
 | Ground and power (`next-place`) | does this pole supply that (pl A2); what makes a network powered, and is any spare (pl A3-4, wo A2-3, pn P13); whose ground is this (pl A1, wo A1); where a pump goes (pl A7) | a drill or inserter counts as powered by a pole that doesn't reach it; solar or fusion alone is "no power"; plans over each other's ground |
 | Rates and recipes (`next-rates`) | what a craft gives (re A2, A4, A11, pn P1, st A12); machines for a rate, with productivity (re A1, A10); a drill's rate, with research (re A3, pn P17); which technology opens a recipe (re A5, pn P2-3, P19); which recipe makes an item (re A8-9, pn P5-6); fuel used and which fuel (re A6, pn P4, P16, st A2-3, A13); packs the labs use (re A7) | goals ask for 3 machines where blocks ask for 2; more drills than needed; the status names one technology and the goal researches another |
 | Words (`next-words`) | what an event carries (pe A1); what an argument may be, unknown ones dropped (pe A2); which ping "there" is and what it names (pe A3, mo A4); a goal's news (pe A4); a position in words (mo A19) | "hit you at undefined, you are unarmed"; a call may set flags of the mod's own; one ping means a chest to one tool and not to the next |
-| Fighting (`fight-next`, `kit-next`) | rounds at hand (st A1); turrets for a fight (st A5); how much is loaded (st A6); leaving a vehicle (mo A1); time in a worm's reach (mo A2); faster than us (mo A3); the combat part's own | a fight taken with half the ammo; `arm` fetches 3 turrets and `clear` asks for 6 |
+| What a threat is (`next-threat`) | what an enemy's attack hits for (co A1); how far a gun reaches with its ammo (co A4); rounds to kill (co A7); a turret's ammo (co A8); a turret that can defend (co A6); the better gun (co A9); radii and windows with names (co A12-15) | a medium spitter weighs less than a small biter; a tank stands closer than its shells need; laser turrets don't count as cover |
+| Fights (`fight-next`) | rounds at hand (co A3, st A1); turrets a fight takes (co A5, st A5); do I come through on foot (co A2, A10); leaving a vehicle (mo A1); time in a worm's reach, faster than us (mo A2-3) | a fight taken with half the ammo; `arm` fetches 3 turrets and `clear` asks for 6 |
+| Gear (`kit-next`) | how much is loaded (co A11, st A6); a vehicle's fuel (co A22, st A2-3); what I carry, in words (co A21) | a slot is filled to 40 and then to 100; the wrong fuel is brought |
 | App (`next-app`) | the files over 800 lines, then: one model server, one refusal of `take all`, one list of models, one parser of sign-ins | two engineers on one local model at once; a coding CLI may empty a chest |
 
 Settled since:
@@ -46,6 +48,12 @@ Its rules were compared one by one with the general ones (planning report). With
 
 - `check` refuses a source file over about 800 lines (those still over stand in a list that only shrinks) and, where a text search can tell, a copy of an owner's rule.
 - Before every test build: the search again over what changed since the last one, from the function lists of this one.
+
+## What a threat is (`next-threat`, done)
+
+- What an enemy's attack does: `threat.bite` (damage modifier before the resistances, the acid a spit leaves: both measured, `test defense` CASE=bites). Priority, armor and turret toughness read it. `unit_dps(proto, resist)` stays the tuned figure the fight estimates charge a body on the move; `unit_dps(proto, resist, true)` is what one who stands in it takes. Acid burns what walks, not buildings.
+- How far a loaded weapon reaches: `arms.range_with`. Rounds to kill and their margin: `threat.rounds_to_kill`, `threat.KILL_MARGIN`. A turret's ammo context: `arms.turret_ctx`. A turret that can defend: `arms.can_fire`, `arms.defenders`. Which gun is better: `arms.gun_value`. An ammo's category and a turret's ammo slot: `threat.category`, `arms.ammo_inventory`. How far enemies are read: `threat.AT_VEHICLE`, `AT_TURRET`, `AROUND`, `ARMING`; `threat.MELEE_RANGE`.
+- Stay apart: an attack under way (10 s), fortify's memory of one (`defense_expect.RECALL_TICKS`) and keep-busy's turrets where it was attacked (an hour); attackers counted round a building (40 tiles) and whether enemies are still near it (60); whether any enemy is left near a vehicle of a group (30); a shell that reads no damage counted as 6 tiles for friendly fire, and 3 as the least for grouping targets; the margin round an atomic rocket (6) and round any blast (`arms.BLAST_MARGIN`).
 
 ## B. Blocks on the bus, on `busn-ask`
 

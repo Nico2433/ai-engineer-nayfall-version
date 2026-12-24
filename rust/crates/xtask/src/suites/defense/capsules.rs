@@ -100,6 +100,20 @@ pub(super) async fn shotgun(server: &Server) -> R<()> {
         "true false",
         "rounds that can't hurt our own things aren't held back for a wall"
     );
+    // A game with friendly fire off: nothing of ours is hurt, so the wall ahead holds nothing back.
+    server
+        .lua("game.forces.player.friendly_fire=false rcon.print(1)")
+        .await?;
+    let off = modl(server, guard).await?;
+    server
+        .lua("game.forces.player.friendly_fire=true rcon.print(1)")
+        .await?;
+    check_eq!(
+        "defense/line-of-fire",
+        off.trim(),
+        "true true",
+        "with friendly fire off a wall holds no shot"
+    );
     // Its own robots over the line: a pellet passes under them.
     stage(server, at, "{'shotgun',1},{'shotgun-shell',20}").await?;
     server

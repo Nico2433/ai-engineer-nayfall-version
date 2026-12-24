@@ -135,17 +135,24 @@ function M.gun_rank(name)
   return gun_ranks[name]
 end
 
+-- How far a gun or turret with `ap` reaches with `ammo_name` in it (nil: none): a shell may carry it farther than the weapon's own
+-- range (the ammo's range modifier). Every reach asked of a loaded weapon is this.
+function M.range_with(ap, ammo_name)
+  local range = ap and ap.range or 0
+  return ammo_name and range * (threat.ammo(ammo_name).range_mod or 1) or range
+end
+
 -- Of the guns (a LuaInventory of them), the slot of the one that takes `ammo_name` and reaches farthest with it (the first on a tie),
 -- and that reach.
 function M.launcher(guns, ammo_name)
-  local ok, cat = pcall(function() return prototypes.item[ammo_name].ammo_category.name end)
-  if not (ok and cat) then return nil end
+  local cat = threat.category(ammo_name)
+  if not cat then return nil end
   local pick, pick_range
   for i = 1, #guns do
     if guns[i].valid_for_read then
       local ap = gunproto.attack(guns[i].prototype)
       if M.categories(ap)[cat] then
-        local r = (ap.range or 0) * (threat.ammo(ammo_name).range_mod or 1)
+        local r = M.range_with(ap, ammo_name)
         if not pick_range or r > pick_range then pick, pick_range = i, r end
       end
     end
@@ -224,6 +231,49 @@ function M.turret_room(name)
   end
   return room_cache[name] or nil
 end
+-- The one context for choosing a turret's ammo (`pick` and `supply` take it; the caller adds what is its own: who holds it, how much,
+-- what is loaded): a turret of `proto` of `force`, by what each ammo does against the enemies, with the widest blast that fits.
+-- `opts`: `surface` and `at` where it stands or will stand (`self`: the standing one itself), `enemies` (else read around `at`),
+-- `room` (else by the neighbours at `at`; by its body alone without a place). nil when the turret has no attack of its own.
+function M.turret_ctx(force, proto, opts)
+  local ap = attack_of(proto)
+  if not ap then return nil end
+  local surface, at = opts.surface, opts.at
+  local placed = surface and at
+  return {cats = M.categories(ap), force = force, ap = ap, turret = proto.name,
+    enemies = opts.enemies or (placed and threat.enemies(surface, force, at, threat.AT_TURRET)) or {},
+    room = opts.room or M.blast_room(proto, at, placed and M.neighbours(surface, force, at, (ap.range or 0) + 4, opts.self) or nil)}
+end
+
+-- Where a turret or an artillery piece keeps its ammo (nil: it has none).
+function M.ammo_inventory(entity)
+  return entity.get_inventory(defines.inventory.turret_ammo) or entity.get_inventory(defines.inventory.artillery_turret_ammo)
+    or entity.get_inventory(defines.inventory.artillery_wagon_ammo)
+end
+-- The turrets that defend where they stand (artillery fires at the far side of the map, not at what comes).
+M.DEFENDER_TYPES = {"ammo-turret", "electric-turret", "fluid-turret"}
+-- Whether the turret `t` of DEFENDER_TYPES can fire now: ammo in it, or charge, or fluid.
+function M.can_fire(t)
+  if t.type == "ammo-turret" then
+    local inv = M.ammo_inventory(t)
+    return inv ~= nil and not inv.is_empty()
+  end
+  if t.type == "electric-turret" then return t.energy > 0 end
+  return t.get_fluid_count() > 0
+end
+-- The turrets of `force` (whoever built them) within `radius` of `at` that can fire: what "there are turrets there" means.
+-- `most`: stop at so many (1 asks whether there is any).
+function M.defenders(surface, force, at, radius, most)
+  local out = {}
+  for _, t in ipairs(surface.find_entities_filtered{position = at, radius = radius, force = force, type = M.DEFENDER_TYPES}) do
+    if M.can_fire(t) then
+      out[#out + 1] = t
+      if #out == most then break end
+    end
+  end
+  return out
+end
+
 -- Whether a gun of the engineer has nothing loaded though its pack holds ammo of its kind (it was kept out beside own buildings, or never put in).
 function M.slot_unloaded(e)
   local guns, ammo, main = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo), e.get_main_inventory()
@@ -231,9 +281,8 @@ function M.slot_unloaded(e)
     if guns[i].valid_for_read and not ammo[i].valid_for_read then
       local cats = M.categories(gunproto.attack(guns[i].prototype))
       for _, st in ipairs(main.get_contents()) do
-        local item = prototypes.item[st.name]
-        local ok, cat = pcall(function() return item.type == "ammo" and item.ammo_category and item.ammo_category.name end)
-        if ok and cat and cats[cat] then return true end
+        local cat = threat.category(st.name)
+        if cat and cats[cat] then return true end
       end
     end
   end
@@ -241,14 +290,15 @@ function M.slot_unloaded(e)
 end
 -- Ammo loaded in a standing turret that blows beyond its room (its body, neighbours and walls round it): {ammo, room} or nil.
 function M.turret_unsafe_ammo(t)
-  local inv = t.get_inventory(defines.inventory.turret_ammo)
+  local inv = M.ammo_inventory(t)
   if not inv then return nil end
   -- (Only ammo that blasts can be unsafe: plain ammo - almost all of it - costs no search for neighbours.)
   local blasts = false
   for i = 1, #inv do if inv[i].valid_for_read and threat.blast(inv[i].name) > 0 then blasts = true break end end
   if not blasts then return nil end
   local ap = attack_of(t.prototype)
-  local room = M.blast_room(t.prototype, t.position, M.neighbours(t.surface, t.force, t.position, (ap and ap.range or 0) + 4, t))
+  local loaded = inv[1] and inv[1].valid_for_read and inv[1].name or nil
+  local room = M.blast_room(t.prototype, t.position, M.neighbours(t.surface, t.force, t.position, M.range_with(ap, loaded) + 4, t))
   for i = 1, #inv do
     if inv[i].valid_for_read and too_wide(inv[i].name, room) then return {ammo = inv[i].name, room = room, slot = i} end
   end
@@ -288,6 +338,32 @@ function M.value(name, ctx)
   if ctx.ap and ctx.force then return threat.value_vs(ctx.force, ctx.ap, name, enemies, ctx.turret) end
   if #enemies > 0 then return threat.effective(threat.ammo(name), enemies) end
   return M.rank(name)
+end
+
+-- What the gun item `gun` does a second for `force` against `enemies` (threat entries; none: against nothing in particular) with
+-- `ammo` in it, or with the best ammo there is for it: the one answer to "which gun is better", for arming, the roles and a gun seen
+-- in a chest. Resistances and research are counted as the game applies them, and a shot is worth no more than what it hits has left
+-- (a rocket on a small biter). Who has the ammo, and how much, is the caller's to weigh. 0: nothing goes into it.
+function M.gun_value(force, gun, enemies, ammo)
+  local ap = attack_of(prototypes.item[gun])
+  if not ap then return 0 end
+  local function with_ammo(name)
+    local st, info = threat.shot_stats(force, ap, name), threat.ammo(name)
+    if not (enemies and #enemies > 0) then return threat.per_shot(info, {}, st.mult) * st.rate + threat.over_time(info, {}, st.mult) end
+    local hp, time = 0, 0
+    for _, en in ipairs(enemies) do
+      local dps = math.min(threat.per_shot(info, en.resist, st.mult), en.health) * st.rate + threat.over_time(info, en.resist, st.mult)
+      local w = en.weight * en.health
+      hp, time = hp + w, time + w / math.max(dps, 0.01)
+    end
+    return hp / math.max(time, 1e-9)
+  end
+  if ammo then return with_ammo(ammo) end
+  local cats, best = M.categories(ap), 0
+  for _, x in ipairs(M.ammo_list()) do
+    if cats[x.category] then best = math.max(best, with_ammo(x.name)) end
+  end
+  return best
 end
 
 local function counter(ctx)
@@ -339,8 +415,7 @@ function M.pick(ctx)
       or (c.tier == best.tier and (c.v > best.v or (c.v == best.v and M.rank(c.name) > M.rank(best.name)))) then best = c end
   end
   if loaded and loaded ~= best.name then
-    local ok, cat = pcall(function() return prototypes.item[loaded].ammo_category.name end)
-    if ok and ctx.cats[cat] then
+    if ctx.cats[threat.category(loaded) or ""] then
       local n = count(loaded)
       local tier = ctx.tier and ctx.tier(loaded, n) or 0
       if (not ctx.keep_held or n >= least) and tier >= best.tier and not M.blast_hit(ctx.e, loaded, ctx.at, ctx.ignore) and not too_wide(loaded, room) then
@@ -503,9 +578,9 @@ local function turret_value(force, e, proto, held_of, expect)
     end
   end
   if best_v <= 0 then return nil end
-  local range = (ap.range or 0) * (best_ammo and threat.ammo(best_ammo).range_mod or 1)
+  local range = M.range_with(ap, best_ammo)
   local worm = 0
-  for _, en in ipairs(enemies) do if (en.range or 0) > 5 and en.weight > 0 then worm = math.max(worm, en.range) end end
+  for _, en in ipairs(enemies) do if (en.range or 0) >= threat.MELEE_RANGE and en.weight > 0 then worm = math.max(worm, en.range) end end
   -- (For the creep plan (`expect.reach_first`) a turret the worms out-range can't be placed and left to fire, whatever it does in damage: the
   -- plan refuses it. So there the reach outweighs the damage a second.)
   local reach = worm > 0 and (range > worm and (expect.reach_first and 3 or 1.4) or 0.7) or 1
@@ -562,7 +637,7 @@ local function candidates(force, entity_type, held_of, e, at, expect)
 end
 local function expecting(entity_type, e, at, expect)
   if entity_type == "ammo-turret" and not expect then
-    return {enemies = e and threat.enemies(e.surface, e.force, at or e.position, 100) or {}}
+    return {enemies = e and threat.enemies(e.surface, e.force, at or e.position, threat.AROUND) or {}}
   end
   return expect
 end

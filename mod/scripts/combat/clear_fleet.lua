@@ -32,7 +32,7 @@ local WAY_HOME = 90 * 60     -- ticks given to get back
 -- (What no prototype says, measured with a vanilla one and taken on the slow side; test spider-clear CASE=9 holds the estimate to it.)
 local WALK = 0.2             -- tiles a tick a spidertron walks (0.26 at full speed)
 local FLIGHT = 90            -- ticks the last rocket needs to get there
-local SPIT = 90              -- ticks between a worm's spits (as threat.unit_dps counts them)
+local SPIT = 90              -- ticks between a worm's spits (as threat.unit_dps counts a moving body's)
 local M = {}
 
 local function switch(m, on)
@@ -202,7 +202,7 @@ local function worst(rec, group, plan, from)
     if w.ticks > 0 then
       local proto = w.entity.prototype
       local ap = gunproto.attack(proto)
-      local spit = most(function(resist) return threat.per_shot(threat.attack(proto), resist, ap.damage_modifier or 1) end)
+      local spit = most(function(resist) return threat.per_shot(threat.bite(proto), resist) end)
       damage = damage + spit * (1 + math.ceil(w.ticks / math.max(ap.cooldown or SPIT, SPIT)))
     end
   end
@@ -369,7 +369,7 @@ function M.start(rec, args, job)
     else
       ready[#ready + 1] = v
       -- (Within reach it is loaded from the pack and its trunk, as by hand; farther off it takes what is in its slots.)
-      if e.can_reach_entity(v) then defense.load_vehicle(rec, v, threat.enemies(e.surface, e.force, job.groups[1][1].position, 40)) end
+      if e.can_reach_entity(v) then defense.load_vehicle(rec, v, threat.enemies(e.surface, e.force, job.groups[1][1].position, threat.AT_VEHICLE)) end
     end
   end
   local names = {}
