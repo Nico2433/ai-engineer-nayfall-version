@@ -33,11 +33,15 @@ impl Server {
                     std::fs::copy(&src, mods.join(&name)).map_err(|e| io(&src, e))?;
                 }
             }
-            std::fs::write(
-                mods.join(engineer_core::modinstall::zip_name()),
-                engineer_core::modinstall::MOD_ZIP,
-            )
-            .map_err(|e| io(&mods, e))?;
+            if let Some(ours) = &options.mod_dir {
+                copy_dir(ours, &mods.join("ai-engineer-nayfall"))?;
+            } else {
+                std::fs::write(
+                    mods.join(engineer_core::modinstall::zip_name()),
+                    engineer_core::modinstall::MOD_ZIP,
+                )
+                .map_err(|e| io(&mods, e))?;
+            }
         } else if options.mod_dir.is_some() || options.mod_version.is_some() {
             let from = options.mod_dir.clone().unwrap_or_else(tree_mod);
             copy_dir(&from, &mods.join("ai-engineer-nayfall"))?;

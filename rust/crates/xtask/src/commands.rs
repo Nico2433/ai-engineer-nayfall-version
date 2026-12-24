@@ -124,7 +124,7 @@ pub const SUITES: &[Suite] = &[
     s("soak", "SOAK_MINUTES (30), SPEED (30); long"),
     s(
         "bus-proof",
-        "OWNER_SAVE, OWNER_MODS, PROOF_MINUTES (60), PROOF_OFF",
+        "OWNER_SAVE, OWNER_MODS, PROOF_MINUTES (60), PROOF_AS_IS, PROOF_WRAP, PROOF_LUA, PROOF_MOD, PROOF_KEEP, PROOF_OFF",
     ),
     s(
         "bus-ask",

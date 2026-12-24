@@ -1,6 +1,10 @@
 //! Keep-busy with and without its own goals hung from a standing bus (production/block_goal.lua), on a copy of a save with a
 //! copy of its mods: technologies researched, packs made, minutes idle and at each kind of work, and the slowest tick over
-//! PROOF_MINUTES (60) game minutes. PROOF_OFF=1 stubs the two hooks. Skipped without OWNER_SAVE and OWNER_MODS.
+//! PROOF_MINUTES (60) game minutes. PROOF_OFF=1 stubs the two hooks. PROOF_AS_IS=1 leaves keep-busy and the force's production as the
+//! save has them. PROOF_WRAP=1 names who made each slow tick (slower itself: compare whole ticks without it). PROOF_LUA=<file> runs in
+//! the mod before the game goes on, and what it writes to `proof_lua.txt` is printed. PROOF_MOD=<folder>
+//! runs another copy of the mod, PROOF_KEEP=<folder> gets what the game wrote (a trace of PROOF_LUA's, to compare two copies). Skipped without OWNER_SAVE and OWNER_MODS.
+use super::slow_ticks;
 use super::util::{modj, modl};
 use crate::R;
 use crate::harness::{Session, with_session};
@@ -13,7 +17,8 @@ const T: &str = "bus-proof";
 
 /// In front of the mod's tick: each tick timed to a file, and every second what each engineer is at.
 const WATCH: &str = "local h = script.get_event_handler(defines.events.on_tick) storage.proof = {jobs = {}, paused = {}} \
-    script.on_event(defines.events.on_tick, function(event) local prof = helpers.create_profiler() h(event) prof.stop() \
+    script.on_event(defines.events.on_tick, function(event) local N = package.loaded.__perf if N then N.at = -1 end \
+    local prof = helpers.create_profiler() h(event) prof.stop() if N then N.flush(event.tick, prof) end \
     helpers.write_file('proof_ticks.txt', {'', prof, '\\n'}, true) \
     if event.tick % 60 == 0 then local P = storage.proof for _, id in ipairs(mod('util').engineer_order()) do local rec = storage.engineers[id] local j = rec.job \
     for _, g in ipairs(mod('goals').list(id)) do if g.superseded and g.status == 'PAUSED' then local k = g.id .. ' ' .. g.item P.paused[k] = (P.paused[k] or 0) + 1 end end \
@@ -25,14 +30,31 @@ const COUNT: &str = "local f = game.forces.player local out = {tick = game.tick,
     local labs = {} for _, l in pairs(prototypes.get_entity_filtered{{filter = 'type', type = 'lab'}}) do for _, i in ipairs(l.lab_inputs) do labs[i] = true end end \
     for name in pairs(labs) do local n, u = 0, 0 for _, s in pairs(game.surfaces) do local st = f.get_item_production_statistics(s) n = n + st.get_input_count(name) u = u + st.get_output_count(name) end \
     if n > 0 then out.packs[name] = n end if u > 0 then out.used[name] = u end end \
-    for id in pairs(storage.engineers) do for _, g in ipairs(mod('goals').list(id)) do out.goals[#out.goals + 1] = g.id .. ' ' .. tostring(g.item) .. ' ' .. tostring(g.origin) .. (g.hung and ' hung ' or ' ') .. g.status .. (g.superseded and ' (superseded)' or '') .. ': ' .. tostring(g.reason):sub(1, 200) end end \
+    for id, rec in pairs(storage.engineers) do local a = rec.auto or {} \
+    out.goals[#out.goals + 1] = '- keep-busy of ' .. id .. ' says ' .. tostring(a.status) .. ' (route ' .. tostring(a.route) .. ')' \
+    for _, g in ipairs(mod('goals').list(id)) do out.goals[#out.goals + 1] = g.id .. ' ' .. tostring(g.item) .. ' ' .. tostring(g.origin) .. (g.hung and ' hung ' or ' ') .. g.status .. (g.superseded and ' (superseded)' or '') .. ': ' .. tostring(g.reason):sub(1, 200) end end \
     rcon.print(helpers.table_to_json(out))";
 
+/// What the save has set, then what the run needs of it (nothing with PROOF_AS_IS).
+fn ready_lua(as_is: bool) -> String {
+    let set = if as_is {
+        ""
+    } else {
+        "settings.global['ai-engineer-use-force-production'] = {value = true} for _, id in ipairs(ids) do mod('bridge_chat').set_busy(id, true) end"
+    };
+    format!(
+        "local ids, was = {{}}, {{}} for _, id in ipairs(mod('util').engineer_order()) do local r = storage.engineers[id] local e = r.entity \
+        if e and e.valid then ids[#ids + 1] = id was[#was + 1] = r.name .. ' (' .. id .. ') on ' .. e.surface.name .. ', keep-busy ' .. tostring(storage.keep_busy[id]) end end \
+        if #ids == 0 then rcon.print('none') return end local on = mod('base_supply').on() {set} \
+        rcon.print(#ids .. ' engineer(s): ' .. table.concat(was, '; ') .. '; use-force-production was ' .. tostring(on))"
+    )
+}
+
 async fn survey(server: &Server, minutes: f64, off: bool) -> R<()> {
+    let as_is = std::env::var_os("PROOF_AS_IS").is_some();
+    let wrap = std::env::var_os("PROOF_WRAP").is_some();
     server.lua("rcon.print(1)").await?;
-    let ready = modl(server, "local ids = {} for _, id in ipairs(mod('util').engineer_order()) do local r = storage.engineers[id] if r.entity and r.entity.valid then ids[#ids + 1] = id end end \
-        if #ids == 0 then rcon.print('none') return end local was = mod('base_supply').on() settings.global['ai-engineer-use-force-production'] = {value = true} \
-        for _, id in ipairs(ids) do mod('bridge_chat').set_busy(id, true) end rcon.print(#ids .. ' engineer(s); use-force-production was ' .. tostring(was))").await?;
+    let ready = modl(server, &ready_lua(as_is)).await?;
     println!("{}", ready.trim());
     if ready.trim() == "none" {
         server.game(T).test_spawn(None, None, None).await?;
@@ -40,6 +62,17 @@ async fn survey(server: &Server, minutes: f64, off: bool) -> R<()> {
     }
     if off {
         modj(server, "local B = mod('block_goal') B.auto = function() return nil end B.offer = function() end rcon.print('{}')").await?;
+    }
+    if let Some(file) = std::env::var_os("PROOF_LUA") {
+        let code = std::fs::read_to_string(&file).map_err(|e| format!("{file:?}: {e}"))?;
+        println!(
+            "{}",
+            modl(server, &slow_ticks::one_line(&code)).await?.trim()
+        );
+        println!("{}", server.script_output("proof_lua.txt").trim());
+    }
+    if wrap {
+        slow_ticks::wrap(server).await?;
     }
     modj(server, WATCH).await?;
     let before = modj(server, COUNT).await?;
@@ -120,6 +153,12 @@ async fn survey(server: &Server, minutes: f64, off: bool) -> R<()> {
             ticks.iter().filter(|x| **x > 10.0).count()
         );
     }
+    if wrap {
+        slow_ticks::print(server).await?;
+    }
+    if let Some(to) = std::env::var_os("PROOF_KEEP") {
+        crate::server::copy_dir(&server.script_output_path(""), &PathBuf::from(to))?;
+    }
     for g in after["goals"].as_array().into_iter().flatten() {
         println!("goal {}", g.as_str().unwrap_or(""));
     }
@@ -143,6 +182,7 @@ pub async fn run() -> R<()> {
         let mut o = StartOptions::port(ports::BUS_PROOF);
         o.save = Some(save.clone());
         o.mods_from = Some(mods.clone());
+        o.mod_dir = std::env::var_os("PROOF_MOD").map(PathBuf::from);
         o.ready_timeout = Some(Duration::from_secs(600));
         s.server(o, async |server: &Server| {
             survey(server, minutes, off).await
