@@ -125,6 +125,16 @@ async fn body(server: &Server) -> R<()> {
             "game.forces.player.research_all_technologies() rcon.print(\"ok\")",
         ))
         .await?;
+    // Mining productivity is taken off, so that the field has to grow with its column. The 6 iron furnaces become 8 and use 8 / 3.2 =
+    // 2.5 ore/s; the field's 4 electric drills mine 4 * 0.5 = 2.0, so it wants 5 (6 in pairs). With everything researched the drills
+    // mine a part more, `4 * 0.5 * (1 + bonus)`, and 4 are enough from a bonus of 0.25 up: the field is then rightly left as it is.
+    println!(
+        "mining productivity researched, taken off: {}",
+        server
+            .lua("local f=game.forces.player rcon.print(f.mining_drill_productivity_bonus) f.mining_drill_productivity_bonus=0")
+            .await?
+            .trim()
+    );
     game.test_spawn(Some((-60.0, 90.0)), None, None).await?;
 
     // Plan the ore lines a step at a time.
