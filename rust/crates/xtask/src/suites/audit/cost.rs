@@ -223,6 +223,30 @@ pub(super) async fn cases(server: &Server) -> R<()> {
 
     // Twenty goals looked at in one tick, with a hundred furnaces about. (5.6 ms here with a core to itself, 6.7 beside other
     // servers; the same work done twice over reads 12.9 and fails.)
+    // Planning a late pack asks of every locked recipe whether its technology can be had: counted, not timed. The tree is walked once for the
+    // whole plan (each technology read once for it, and once a question), never again for each recipe: a big mod pack's plan took 16 seconds that way.
+    case(
+        server,
+        "plan_walks",
+        r#"local T, fresh = mod("tech"), game.create_force("plan-walks")
+        fresh.reset_technologies() fresh.reset()
+        local saved, calls, asked, read = {}, {}, 0, 0
+        for name, f in pairs(T) do if type(f) == "function" then
+          saved[name], calls[name] = f, 0
+          T[name] = function(...) calls[name] = calls[name] + 1 return f(...) end
+        end end
+        T.can_open = function(name, state, known) asked = asked + 1
+          return saved.can_open(name, function(n) read = read + 1 return state(n) end, known) end
+        local ok, p = pcall(function() return G.resolve(G.game_graph(fresh, s, {x = 0, y = 0}), "utility-science-pack", 10, {}) end)
+        for name, f in pairs(saved) do T[name] = f end
+        game.merge_forces(fresh, "player")
+        assert(ok, tostring(p))
+        local techs = #prototypes.technology
+        assert(#p.research > 20 and asked > 20, "a pack far up the tree: " .. #p.research .. " technologies, " .. asked .. " questions")
+        assert(read <= techs + asked, read .. " technologies read for " .. asked .. " questions of a tree of " .. techs)
+        for name, n in pairs(calls) do assert(n == 0 or name == "trigger_text", "tech." .. name .. " is called " .. n .. " times in a plan") end"#,
+    )
+    .await?;
     timed(
         server,
         "goals_cost",

@@ -31,6 +31,7 @@ M.site = require("scripts.production.site")
 M.built = require("scripts.core.built")
 M.milestones = require("scripts.auto.milestones")
 M.unlock = require("scripts.auto.unlock")
+M.parts = require("scripts.production.parts")
 M.salvage = require("scripts.production.salvage")
 M.base = require("scripts.production.base_supply")
 local P_core = require("scripts.auto.autopilot_core")
@@ -110,6 +111,7 @@ local turrets_first = P_defend.turrets_first
 P_defend.init(M)
 M.attacked = P_defend.attacked
 M.planned_tiles = P_defend.planned_tiles
+M.rebuild = require("scripts.auto.autopilot_rebuild")
 local P_helpers = require("scripts.auto.autopilot_helpers")
 P_helpers.init(M)
 M.H = P_helpers.H
@@ -242,6 +244,7 @@ local function run(eid, rec, keep_busy)
     if P_core.on_nauvis(rec) then
       pollution.manage(rec, s.home or rec.entity.position, function(text) tell(rec, text) end)
       turrets_first(rec)
+      M.rebuild.news(rec)
     end
     -- (The engineer reveals the map around it as it goes: chart.lua, whatever keep-busy does.)
     if vanilla then
@@ -323,7 +326,8 @@ function M.finished(rec, job, ok, result)
   -- (After an upkeep trip the goals get as long as it took before the next: refuelling never takes the whole day.)
   if info.upkeep then s.upkeep_after = game.tick + math.min(M.UPKEEP_HOLD, game.tick - info.upkeep) end
   if info.order_supply then return end
-  if not (info.goal_id or info.goal) and (ok or not tostring(result):find("still growing", 1, true)) then
+  -- (A goal's jobs too, each by what it does: the goal's own count starts over with any of its jobs that goes through.)
+  if not info.goal and (ok or not tostring(result):find("still growing", 1, true)) then
     P_core.tally(rec, info.what or job.describe, ok, result, info.upkeep or info.held_order or info.essential)
   end
   -- A refueling trip during an order: the order carries on (unless the owner stopped it meanwhile).
@@ -478,6 +482,7 @@ function M.reset(rec, on)
   s.idle = nil
   goals.keep_busy_changed(rec, on)
   if on then goals.retry_blocked(rec) end
+  if on and s.works then M.parts.restore(s.works) end
   if not on and rec.job and rec.job.auto and rec.job.auto.origin ~= "PLAYER" then jobs.cancel(rec) end
   -- Nothing restarts drills paused for pollution while it's off.
   if not on then pollution.release(rec, function(text) tell(rec, text) end) end
@@ -498,7 +503,7 @@ function M.active(eid, rec)
   local st = M.keep_busy_state(eid, rec)
   if st then return st == "working" or st == "waiting" end
   -- Holding back for pollution is work too: the AI isn't woken to build more.
-  if rec.entity and rec.entity.valid and pollution.limited(rec, where.home(rec)) then return true end
+  if rec.entity and rec.entity.valid and pollution.hold(rec, where.home(rec)) then return true end
   return not (rec.auto and rec.auto.complete) or rec.auto.researching_more == true
 end
 

@@ -176,11 +176,14 @@ local function next_place(search, why)
   return true
 end
 
--- A step. True when over: search.site, or search.refusal.
-function M.step(search, rec)
+-- A step, in the engineer's turn and share of the tick's budget. True when over: search.site, or search.refusal. `clock`
+-- (tests) stands in for game.tick.
+function M.step(search, rec, clock)
   if search.done then return true end
   -- (The index of the goals' ground, on a cold cache a few goals a step: asked whole it would be built in one tick.)
   if not goals.layout_ready(rec.entity.surface.name) then return false end
+  if not util.turn(rec.id .. ":block", clock, util.budget_left(clock) >= util.SEARCH_UNITS) then return false end
+  util.take(util.SEARCH_UNITS, clock)
   local at = search.trying
   if at and not at.taps then
     local why = taps(search, rec, at)

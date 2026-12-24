@@ -186,10 +186,11 @@ To add a job kind:
 | `production/goals_capabilities.lua` | What can be built: power, machines, the cell kit, fuel |
 | `production/goals_fluid.lua` | Fluid rows, chains and graphs of machines: their shapes, tank and refusals |
 | `production/goals_farms.lua` | Farm, seed, recycling and sorting plans; at a tower, seeds that fit its cells, preferring those at hand |
+| `production/goal_kinds.lua` | What kind a goal is (the field its engine keeps its state in) and what each kind answers: its ground, its fuel chests, what it reserves, whether it is kept once cancelled. Each engine adds its own; requires nothing |
 | `production/goals_index.lua` | The ground goals have reserved, by chunk: boxes, fluid claims, pairs' lanes, outlets |
-| `production/goals_ledger.lua` | The ledger of goals, the one reader of `storage.goals` (`list`: all of an engineer's; `here`: those of the surface it stands on, what a decision reads; `each`: every engineer's), the ground each holds and its fuel chests. Requires `core/` alone |
+| `production/goals_ledger.lua` | The ledger of goals, the one reader of `storage.goals` (`list`: all of an engineer's; `here`: those of the surface it stands on, what a decision reads; `each`: every engineer's), the ground each holds and its fuel chests. Requires `core/` and `goal_kinds` alone |
 | `production/claims.lua` | Whose ground is this: every plan on a surface, for every search that looks for room |
-| `production/parts.lua` | The parts of goals: bound, taken out by a player, lost, and what a build leaves out |
+| `production/parts.lua` | The parts of goals and of keep-busy's own works: bound, taken out by a player, lost, and what a build leaves out |
 | `production/mined_out.lua` | A goal's drills with no ore left: one rule, told once |
 | `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again |
 | `production/goals_measure.lua` | Measuring the rate |
@@ -277,6 +278,7 @@ To add a job kind:
 | `auto/autopilot_actions.lua` | The jobs it starts |
 | `auto/autopilot_place.lua` | Placing a step's parts |
 | `auto/autopilot_layout.lua` | Where they fit |
+| `auto/autopilot_rebuild.lua` | What enemies destroyed of keep-busy's own lines, power and labs, put back |
 | `auto/autopilot_footprint.lua` | What a part occupies and may clear |
 | `auto/autopilot_claims.lua` | Ground it has planned |
 | `auto/autopilot_build.lua` | Drills with their furnaces; putting back what was destroyed |
@@ -293,7 +295,7 @@ To add a job kind:
 | `auto/autopilot_defend.lua` | Turrets where it was attacked, radar, scouting |
 | `auto/milestones.lua` | What comes next on other planets; expiring skips and outstanding import requests |
 | `auto/unlock.lua` | Research done by doing something |
-| `auto/pollution.lua` | Keeps the cloud away from nests |
+| `auto/pollution.lua` | How near the cloud is to nests, where turrets go for it (`guards`), and `hold`: why nothing that pollutes is built now, asked by both routes (`held`: for one job) |
 | `auto/stash.lua` | Puts away what it doesn't use |
 | `auto/replace.lua` | The order to replace a destroyed vehicle |
 

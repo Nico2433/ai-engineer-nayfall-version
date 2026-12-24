@@ -274,7 +274,7 @@ function P.grow_smelting(rec, w, limited)
   if not job then return nil end
   local load = power_load(e, s.home or e.position)
   if not load or load > MAX_LOAD then return nil, "growing the smelting area: waiting for spare power" end
-  local action, waiting, steps = place_all(rec, w, job.places, nil, "smelting area")
+  local action, waiting, steps = place_all(rec, w, job.places, nil, "smelting area", s.works)
   if not steps then return action, waiting end
   if #steps > 0 then
     local partial = #steps > 20

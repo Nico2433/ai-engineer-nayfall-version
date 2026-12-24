@@ -18,6 +18,16 @@ pub(super) async fn sited(server: &Server, id: &Value) -> R<Value> {
         .await
 }
 
+/// Lua: the block's search run twice over, the second time with its first tick's budget spent by another.
+const SPENT: &str = "local util = mod('util') local bs = mod('block_site') local b = mod('block_build').get(storage.block) \
+    local rec = storage.engineers[storage.who] local t = game.tick + 100000 \
+    local function run(s) local n = 0 repeat n = n + 1 t = t + 1 until bs.step(s, rec, t) or n > 2000 \
+      return {n = n, x0 = s.site and s.site.x0, side = s.site and s.site.side, refusal = s.refusal} end \
+    local free, held = bs.start(b.bus, b.block, b.names, b.mark), bs.start(b.bus, b.block, b.names, b.mark) \
+    local a = run(free) t = t + 1 util.take(1000, t) \
+    local waited = bs.step(held, rec, t) == false and held.k == 1 and held.s == 1 and not held.trying \
+    rcon.print(helpers.table_to_json({waited = waited, free = a, held = run(held)}))";
+
 /// South of the bus walled off: a mark there is refused saying there is room north; a mark on the bus goes north.
 pub(super) async fn walled(server: &Server) -> R<()> {
     let case = &CASES[0];
@@ -56,6 +66,13 @@ pub(super) async fn walled(server: &Server) -> R<()> {
         T,
         got["side"] == json!(-1),
         "with no side asked, the side with room: {got}"
+    );
+    let spent = modj(server, SPENT).await?;
+    println!("  a tick another has spent: {spent}");
+    check!(
+        T,
+        spent["waited"] == json!(true) && spent["free"] == spent["held"],
+        "with the tick's budget spent the search waits, then ends the same: {spent}"
     );
     Ok(())
 }

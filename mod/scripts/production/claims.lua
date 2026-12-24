@@ -6,6 +6,8 @@ local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local bus = require("scripts.production.bus")
 local site = require("scripts.production.site")
+local parts = require("scripts.production.parts")
+local ledger = require("scripts.production.goals_ledger")
 
 local M = {}
 local overlaps = geometry.overlaps
@@ -37,19 +39,39 @@ local function places_box(places)
   return box
 end
 
+-- A part of the ledger (production/parts.lua) as a planned one.
+local function part_place(part)
+  return {prototypes.entity[part.name].items_to_place_this[1].name, {position = {x = part.x, y = part.y}, direction = part.dir / 4}}
+end
+
+-- The parts the build order with state `s` has planned one by one and not built yet, {item, {position, direction}}: the ore lines', the
+-- coal belt's (its `places`, until it runs or is given up), and what was destroyed of its works and is to be put back.
+function M.unbuilt(s, here)
+  here = here or function() return true end
+  local out = {}
+  local plan, coal, works = s.ore_plan, s.coal_line, s.works
+  for _, list in ipairs({plan and not plan.done and here(plan) and plan.places or {},
+    coal and not coal.done and not (s.skipped or {}).coal_belt and here(coal) and coal.places or {}}) do
+    for _, pl in ipairs(list) do out[#out + 1] = pl end
+  end
+  for _, x in ipairs(works and works.lost and here(works) and parts.lost(works) or {}) do
+    out[#out + 1] = part_place(x[2])
+  end
+  return out
+end
+
 -- What the build order with state `s` has planned but maybe not built: the science unit, the smelting area, and the main bus
--- with its sub-factories (unless `without_bus`: they're what's built there). Until the ore lines are built, also each of
--- their parts outside the smelting area (field belts, drills, poles and the belts to the trunk), or a goal's column can go up
--- across a planned belt. With `surface` (a name): only the plans made on it (one without, from an older save, is on `default`).
+-- with its sub-factories (unless `without_bus`: they're what's built there). Also each part still to build outside the smelting
+-- area (M.unbuilt: field belts, drills, poles, the coal belt), or a goal's column can go up across a planned belt. With `surface` (a name): only the plans made on it (one without, from an older save, is on `default`).
 function M.planned(s, without_bus, surface, default)
   local out = {}
   local function here(plan) return not (surface and plan) or (plan.surface or default or surface) == surface end
   if s.science_spot and s.science_spot.places and here(s.science_spot) then out[#out + 1] = places_box(s.science_spot.places) end
   if s.ore_plan and s.ore_plan.box and here(s.ore_plan) then out[#out + 1] = s.ore_plan.box end
-  local plan = here(s.ore_plan) and s.ore_plan
-  for _, pl in ipairs(plan and not plan.done and plan.box and plan.places or {}) do
-    local p, sb = pl[2].position, plan.box
-    if not (p.x > sb.left_top.x and p.x < sb.right_bottom.x and p.y > sb.left_top.y and p.y < sb.right_bottom.y) then
+  local sb = here(s.ore_plan) and s.ore_plan and s.ore_plan.box
+  for _, pl in ipairs(M.unbuilt(s, here)) do
+    local p = pl[2].position
+    if not (sb and p.x > sb.left_top.x and p.x < sb.right_bottom.x and p.y > sb.left_top.y and p.y < sb.right_bottom.y) then
       out[#out + 1] = M.place_box(pl)
     end
   end
@@ -122,10 +144,23 @@ function M.free(boxes, box)
   return true
 end
 
+-- Where a part of a goal on `surface_name` was destroyed and is to go back up, as boxes: a turret goes where something was bitten, and
+-- would stand right on it. (A part may lie outside its goal's ground: a belt from the bus.)
+function M.waiting(surface_name)
+  local out = {}
+  for goal in ledger.each(surface_name) do
+    for _, x in ipairs(goal.lost and goal.parts and parts.lost(goal) or {}) do
+      out[#out + 1] = M.place_box(part_place(x[2]))
+    end
+  end
+  return out
+end
+
 -- For what defence puts down on `rec`'s surface and leaves standing: a test of whether a `proto` placed at `p` would be on claimed
 -- ground. `area`: where it will ask (nil: anywhere).
 function M.claimed_in(rec, area)
   local boxes = M.keep_out(rec, {near = area})
+  for _, box in ipairs(M.waiting(rec.entity.surface.name)) do boxes[#boxes + 1] = box end
   if area then boxes = M.round(boxes, area) end
   return function(proto, p) return not M.free(boxes, geometry.footprint(proto, p, 0)) end
 end
