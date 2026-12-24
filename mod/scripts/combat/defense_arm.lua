@@ -322,17 +322,19 @@ function M.arm(rec, args)
         if not alt_v or av > alt_v then alt, alt_v = a.name, av end
       end
     end
-    if name and (not slot.valid_for_read or slot.name ~= name) then
-      local stack = main.find_item_stack(name)
+    if name then
+      -- (The amount every writer of a gun's slot loads: the kit's.)
+      local per = M.kit.targets(rec).ammo
+      if slot.valid_for_read and slot.name ~= name then util.move_stack(slot, main) end
+      local held = slot.valid_for_read and slot.name == name and slot.count or 0
+      local stack = held < per and main.find_item_stack(name)
       if stack then
-        if slot.valid_for_read then slot.swap_stack(stack) else slot.transfer_stack(stack) end
+        if slot.valid_for_read and slot.name ~= name then slot.swap_stack(stack) -- (no room in the pack for what was in it)
+        else slot.transfer_stack(stack, math.min(stack.count, per - held)) end
       end
     end
-    if slot.valid_for_read and slot.name == name then
-      local top = 40 - slot.count
-      if top > 0 then util.move_items(main, ammo, slot.name, nil, top) end
-    end
-    local have = (slot.valid_for_read and slot.count or 0)
+    -- (In the slot and in the pack: a slot holds only the kit's amount.)
+    local have = slot.valid_for_read and slot.count + main.get_item_count(slot.name) or 0
     if have < 20 then
       local make = arms.craftable(e, {cats = cats, enemies = enemies})
       if make then
