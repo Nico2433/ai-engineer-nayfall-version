@@ -183,8 +183,6 @@ impl UpdatePolicy {
 pub struct AppSettings {
     #[serde(default)]
     pub updates: UpdatePolicy,
-    #[serde(default, rename = "startWithOs")]
-    pub start_with_os: bool,
 }
 
 pub fn app_settings_path(options: &ConfigOptions) -> Result<PathBuf, String> {

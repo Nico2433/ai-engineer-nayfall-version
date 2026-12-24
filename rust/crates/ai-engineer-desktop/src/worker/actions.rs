@@ -118,15 +118,11 @@ impl Worker {
                 set_profile_flag(c, env, &name, Flag::Think(on))
             }),
             Action::SetStartWithOs(on) => {
-                let r = set_start_with_os(&opts, on).and_then(|s| {
-                    let mut app = load_app_settings(&opts);
-                    app.start_with_os = s == Autostart::Enabled;
-                    save_app_settings(&opts, &app).map(|_| {
-                        format!(
-                            "Start with the computer: {}.",
-                            if on { "on" } else { "off" }
-                        )
-                    })
+                let r = set_start_with_os(&opts, on).map(|_| {
+                    format!(
+                        "Start with the computer: {}.",
+                        if on { "on" } else { "off" }
+                    )
                 });
                 self.notice(r);
                 self.push_overview();

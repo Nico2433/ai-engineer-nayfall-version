@@ -73,7 +73,6 @@ pub fn empty_overview() -> Overview {
 fn overview() -> Overview {
     Overview {
         configured: true,
-        config_path: "/fixture/config.json".into(),
         needs_setup: false,
         active_profile: "local-qwen3-4b".into(),
         active_provider_id: "local".into(),
