@@ -7,7 +7,7 @@ local ledger = require("scripts.production.goals_ledger")
 
 local P = {}
 
-function P.init(M, shared)
+function P.init(M)
 
   local function makes_it(g, item)
     return g.item == item and g.kind == "automate" and not (g.products or g.farm or g.recycle)
