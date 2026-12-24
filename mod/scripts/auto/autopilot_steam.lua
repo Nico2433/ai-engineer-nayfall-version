@@ -27,7 +27,6 @@ local ap_core = require("scripts.auto.autopilot_core")
 local ap_steps = require("scripts.auto.autopilot_steps")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
-local ap_acquire = require("scripts.auto.autopilot_acquire")
 local ap_place = require("scripts.auto.autopilot_place")
 local ap_claims = require("scripts.auto.autopilot_claims")
 local ap_science = require("scripts.auto.autopilot_science")
@@ -51,7 +50,6 @@ local xy = ap_actions.xy
 local can_place = ap_layout.can_place
 local owner_clear = ap_layout.owner_clear
 local offsets = ap_layout.offsets
-local get_items = ap_acquire.get_items
 local unlocked = ap_place.unlocked
 local unlock_hint = ap_place.unlock_hint
 local place_all = ap_place.place_all
@@ -479,13 +477,7 @@ local function feed_boilers(rec, w, limited)
     return nil
   end
   steps = M.clear_way(rec, steps, places)
-  -- (Bypass poles are gathered too, as for the ore lines.)
-  local counts, list = {}, {}
-  for _, step in ipairs(steps) do
-    if step.action == "place" then counts[step.item] = (counts[step.item] or 0) + 1 end
-  end
-  for item, n in pairs(counts) do list[#list + 1] = {item, n} end
-  local got, got_why, busy = get_items(rec, w, list, describe)
+  local got, got_why, busy = ap_place.gather(rec, w, steps, describe)
   if busy then return got, got_why end
   while #steps > 20 do table.remove(steps) end
   return {kind = "steps", args = {steps = steps}, describe = describe, fix = "feed_boilers"}
