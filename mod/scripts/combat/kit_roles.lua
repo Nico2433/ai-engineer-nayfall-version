@@ -13,19 +13,7 @@ local M = require("scripts.combat.kit_shared")
 local proto = require("scripts.core.proto")
 local gunproto = require("scripts.core.gun_proto")
 
--- An item the engineer holds, or failing that one it has an enabled recipe for, from `names` by `score` (higher first, then name).
-local function pick(e, names, score)
-  local best, best_key
-  for _, n in ipairs(names) do
-    local recipe = handcraft.enabled_for(e.force, n)
-    local held = e.get_item_count(n) > 0
-    if held or (recipe and recipe.enabled) then
-      local key = (held and 1e6 or 0) + (score and score(n) or 0)
-      if not best_key or key > best_key then best, best_key = n, key end
-    end
-  end
-  return best
-end
+local pick = handcraft.pick
 local sorted_items = proto.item_names
 local cache = {}
 local function roboport_items()
