@@ -2,6 +2,7 @@
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local threat = require("scripts.combat.threat")
 local util = require("scripts.core.util")
+local built = require("scripts.core.built")
 local arms = require("scripts.combat.arms")
 local sorted = require("scripts.core.sorted")
 local jobs = require("scripts.job.jobs")
@@ -112,10 +113,10 @@ function stages.guard(rec, job)
     job.survivors = job.survivors or {turrets_put_down = 0}
     if nd < 30 and not job.guard_turrets then
       local had = {}
-      for unit in pairs(rec.built or {}) do had[unit] = true end
+      for unit in pairs(built.here(rec)) do had[unit] = true end
       for _ = 1, 2 do H.drop_turrets(rec, nearest.position) end
       job.guard_turrets = {}
-      for unit, t in pairs(rec.built or {}) do if not had[unit] then job.guard_turrets[#job.guard_turrets + 1] = t end end
+      for unit, t in pairs(built.here(rec)) do if not had[unit] then job.guard_turrets[#job.guard_turrets + 1] = t end end
       table.sort(job.guard_turrets, function(a, b) return a.unit_number < b.unit_number end)
       job.survivors.turrets_put_down = #job.guard_turrets
     end

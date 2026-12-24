@@ -27,6 +27,7 @@ local M = {}
 M.sources = require("scripts.knowledge.sources") -- (on M: this file is at Lua's limit of 200 locals)
 M.reach = require("scripts.knowledge.reach")
 M.site = require("scripts.production.site")
+M.built = require("scripts.core.built")
 M.milestones = require("scripts.auto.milestones")
 M.unlock = require("scripts.auto.unlock")
 M.salvage = require("scripts.production.salvage")
@@ -138,7 +139,6 @@ M.FUEL_START = P_hand.FUEL_START
 M.burner_lab = P_hand.burner_lab
 M.free_for = P_hand.free_for
 M.fuel_sitting = P_hand.fuel_sitting
-M.hand_furnace_spot = P_hand.hand_furnace_spot
 M.hand_machine = P_hand.hand_machine
 M.hand_made = P_hand.hand_made
 M.hand_made_static = P_hand.hand_made_static
@@ -207,7 +207,7 @@ local function searching(rec, why)
     local mine = tostring(x[1]):match("^(%d+):(.*)$")
     if mine and tonumber(mine) == rec.id and x[1] ~= rec.id .. ":lines" then return true end
   end
-  for _, goal in ipairs(goals.list(rec.id)) do
+  for _, goal in ipairs(goals.here(rec)) do
     if goal.status == "ACTIVE" and (goal.column_search or goal.fluid_search) then return true end
     if (goal.status == "ACTIVE" or goal.status == "COMPLETE") and fluid_line.sweeping(goal.block) then return true end
   end
@@ -272,8 +272,9 @@ local function run(eid, rec, keep_busy)
   end
   if not rec.adopted then adopt(rec) end
   if not s.home then
-    local _, first = next(rec.built or {})
-    s.home = first and first.valid and first.position or rec.entity.position
+    -- (Its first building on this planet: the ones it left elsewhere say nothing of where it lives here.)
+    local first = M.built.first(rec)
+    s.home = first and first.position or rec.entity.position
   end
   -- (Asked again now that the base is known: the first answer had nothing to look at.)
   s.route = M.route(rec)

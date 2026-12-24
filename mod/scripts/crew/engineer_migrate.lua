@@ -1,7 +1,8 @@
--- The one-time migration of saves to engineer ids (schema 2).
+-- What older saves need: engineer ids (schema 2, once), and homes that are of another planet.
 local kept = require("scripts.core.kept")
 local util = require("scripts.core.util")
 local body = require("scripts.crew.engineer_body")
+local built = require("scripts.core.built")
 local M = {}
 
 -- Saves: `storage.schema` 2 is this layout (one record per engineer under its own id, `rec.number`, events addressed by
@@ -18,6 +19,39 @@ function M.tag_plans()
         if stored and stored.surface == nil then stored.surface = name end
       end
     end
+  end
+end
+
+-- A home that isn't of its planet: until 0.3.0 the first building an engineer had ever made, on whichever planet, became its home on the
+-- next one too. It is one where a building of another planet stands and none of this one's, or (that building gone since) one with none of
+-- its buildings here within HOME_REACH though it built here and elsewhere. Its first building on this planet is its home then; with none,
+-- the next decision finds one. A right home is left as it is, so this can run at every change of the mods.
+local HOME_REACH = 256
+
+local function mend_home(rec, state, name)
+  local surface, home = game.surfaces[name or ""], state and state.home
+  if not (surface and home) then return end
+  local here, there, near, elsewhere = false, false, false, false
+  for _, entity in pairs(built.everywhere(rec)) do
+    if entity.valid then
+      local away = util.distance(entity.position, home)
+      if entity.surface == surface then
+        here, near = here or away < 0.1, near or away <= HOME_REACH
+      else
+        there, elsewhere = there or away < 0.1, true
+      end
+    end
+  end
+  if here or not (there or (elsewhere and not near)) then return end
+  local first = built.first(rec, surface.index)
+  -- (Nothing built here and nothing of elsewhere at that spot: where it stood.)
+  if first or there then state.home = first and util.pos(first.position) or nil end
+end
+
+function M.mend_homes()
+  for _, rec in pairs(storage.engineers) do
+    mend_home(rec, rec.auto, rec.auto_at or (rec.entity and rec.entity.valid and rec.entity.surface.name) or rec.died_on)
+    for name, state in pairs(rec.auto_by_surface or {}) do mend_home(rec, state, name) end
   end
 end
 
@@ -69,6 +103,7 @@ function M.migrate()
     end
   end
   M.tag_plans()
+  M.mend_homes()
   storage.schema = M.SCHEMA
 end
 

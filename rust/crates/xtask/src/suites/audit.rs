@@ -1,8 +1,7 @@
-//! Cases from the audit of auto/ and production/, each a few calls of the mod's own functions on flat grass: no tool call is a raw
-//! Lua error, a goal counts its own machines only, a cached list drops what was destroyed, no pollution watch on a map with no nests,
-//! cancelled goals are pruned, an idle engineer looks less often until something changes, a column's search gives the same spot in
-//! slices, one replan a tick, an order waiting on refueling trips gets done, one search that can't run doesn't hold the others, a farm
-//! takes nothing by script, and cancelling frees what a goal held. `ONLY=<name>,...` runs those of `CASES`.
+//! Cases from the audit of auto/ and production/, each a few calls of the mod's own functions on flat grass, said at each. Among them: no
+//! tool call is a raw Lua error, a goal counts its own machines only, a cached list drops what was destroyed, an idle engineer looks less
+//! often, one search that can't run doesn't hold the others. `ONLY=<name>,...` runs those of `CASES`.
+mod cost;
 mod parts;
 mod place;
 mod poles;
@@ -27,12 +26,12 @@ pub async fn run() -> R<()> {
 
 /// Every case's name: what `ONLY` takes.
 #[rustfmt::skip]
-const CASES: [&str; 40] = [
+const CASES: [&str; 42] = [
     "raises", "during", "pruned", "names",
     "args", "goals", "sources", "pollution", "prune", "idle", "column", "edge", "moved", "fed", "half", "part", "replan",
     "turns", "farm", "cancel", "stale", "emptied", "built_farm", "refuel", "drill_supply", "boiler_supply", "solar_load",
     "claimed_drill", "hung_ground", "claimed_shore", "poles", "powered", "way", "part_taken", "part_died", "part_vital",
-    "part_stops_all", "part_upgraded", "part_marked", "part_adopted",
+    "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "goals_cost",
 ];
 
 static ONLY: OnceLock<Selection> = OnceLock::new();
@@ -271,6 +270,7 @@ async fn body(server: &Server) -> R<()> {
     poles::cases(server).await?;
     place::cases(server).await?;
     parts::cases(server).await?;
+    cost::cases(server).await?;
     // A dense base: the nearest poles all stand in one built-up block, and the open ground is beside the outer ones. The
     // column is found there; with no room at all the answer says what the owner can do.
     case(

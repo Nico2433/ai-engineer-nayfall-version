@@ -624,5 +624,30 @@ pub(super) async fn part_two(server: &Server) -> R<()> {
         json!(true),
         "back on nauvis, its attack spot is there again"
     );
+
+    // An attack on this planet and the eighty damaged buildings it left say nothing of the next one: no wave is expected there by them, and
+    // what is damaged there is marked for repair.
+    let war = m(
+        server,
+        &format!(
+            r#"local r, D, W = {REC}, mod('defense'), mod('defense_expect') local e, aux = r.entity, game.surfaces.aux
+            local kept = r.defense r.defense = {{worst = {{attackers = 40, tick = game.tick, kinds = {{}}}}, shelled = {{x = 0, y = 0, tick = game.tick, units = 30, unit = 'small-biter'}}, repairs = {{[1] = e}}, repairs_n = 80}}
+            local out = {{here = W.wave(r, {{x = 0, y = 0}}).n}} e.teleport({{0, 0}}, aux) mod('ship').sweep()
+            local box = aux.create_entity{{name = 'iron-chest', position = {{6.5, 6.5}}, force = e.force}} box.health = 10 D.mark_damaged(box)
+            out.there, out.marked = W.wave(r, {{x = 0, y = 0}}).n, r.defense.repairs ~= nil and r.defense.repairs[box.unit_number] == box
+            box.destroy() e.teleport({{0, 0}}, game.surfaces[1]) mod('ship').sweep()
+            out.back, out.count = W.wave(r, {{x = 0, y = 0}}).n, r.defense.repairs_n r.defense = kept rcon.print(helpers.table_to_json(out))"#
+        ),
+    )
+    .await?;
+    check!(
+        T,
+        war["here"].as_f64().is_some_and(|n| n >= 40.0)
+            && war["there"] == json!(0)
+            && war["marked"] == json!(true)
+            && war["back"] == war["here"]
+            && war["count"] == json!(80),
+        "what it remembers of attacks stays with the planet: {war}"
+    );
     Ok(())
 }

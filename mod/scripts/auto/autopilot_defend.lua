@@ -236,7 +236,7 @@ local function radar(rec, w)
   if not (spot and (util.standing(e.surface, e.force, RADAR, spot) or can_place(e.surface, e.force, RADAR, spot, NORTH))) then
     spot = nil
     local sx, sy, n = 0, 0, 0
-    for _, entity in pairs(rec.built or {}) do
+    for _, entity in pairs(by_type.here(rec)) do
       if entity.valid then sx, sy, n = sx + entity.position.x, sy + entity.position.y, n + 1 end
     end
     if n == 0 then return nil end

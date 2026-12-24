@@ -436,7 +436,7 @@ function P.init(M, shared)
 
   -- Whether `p` is in the planting area of a tower of the engineer's farm goals (the crops there are the farm's, never cleared for a building).
   function M.in_farm_area(rec, p)
-    for _, goal in ipairs(ledger(rec.id).list) do
+    for _, goal in ipairs(M.here(rec)) do
       local a = goal.farm and goal.status ~= "CANCELLED" and goal.farm.area
       if a and geometry.inside(p, a) then return true end
     end
@@ -472,9 +472,9 @@ function P.init(M, shared)
   -- The engineer's farm goals (not cancelled, on its surface) whose plant gives `item`, or something that spoils into it (in the harvest chest).
   function M.farms_of(rec, item)
     local out = {}
-    for _, goal in ipairs(ledger(rec.id).list) do
+    for _, goal in ipairs(M.here(rec)) do
       local F = goal.farm
-      if F and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED" and goal.surface == rec.entity.surface.name then
+      if F and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED" then
         local gives = F.product == item
         for _, x in ipairs(F.products or {}) do gives = gives or x == item end
         -- (Only the product a goal asked for: the seed and by-products it also gives aren't what the goal farms.)
@@ -488,9 +488,9 @@ function P.init(M, shared)
   -- The items some farm goal of the engineer's gives: set. (What the wild plants' horizon check isn't the only source of.)
   function M.farmed_items(rec)
     local out = {}
-    for _, goal in ipairs(ledger(rec.id).list) do
+    for _, goal in ipairs(M.here(rec)) do
       local F = goal.farm
-      if F and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED" and goal.surface == rec.entity.surface.name then
+      if F and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED" then
         for _, x in ipairs(F.products or {}) do out[x] = true end
         if F.product then
           out[F.product] = true
@@ -518,15 +518,15 @@ function P.init(M, shared)
 
   -- The engineer's goal making `seed` (a fluid line: Obsidiax's seeds from lava in the ice foundry), not cancelled, on its surface.
   function M.seed_goal(rec, seed)
-    for _, goal in ipairs(ledger(rec.id).list) do
-      if goal.kind == "automate" and goal.item == seed and goal.status ~= "CANCELLED" and goal.surface == rec.entity.surface.name then return goal end
+    for _, goal in ipairs(M.here(rec)) do
+      if goal.kind == "automate" and goal.item == seed and goal.status ~= "CANCELLED" then return goal end
     end
   end
 
   -- What the output chests of the goals making `seed` hold, and those chests.
   function M.seed_stock(rec, seed)
     local n, chests = 0, {}
-    for _, goal in ipairs(ledger(rec.id).list) do
+    for _, goal in ipairs(M.here(rec)) do
       local at = goal.kind == "automate" and goal.item == seed and goal.status ~= "CANCELLED" and goal.block and goal.block.fluid and goal.block.fluid.chest
       local chest = at and rec.entity.surface.find_entities_filtered{type = "container", force = rec.entity.force, position = at, radius = 0.5}[1]
       if chest then

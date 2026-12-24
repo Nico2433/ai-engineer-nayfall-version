@@ -42,6 +42,7 @@ kept.owners = {
   memory,
   world,
   milestones,
+  require("scripts.core.built"),
 }
 
 local function init_storage()

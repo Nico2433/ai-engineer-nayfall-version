@@ -55,8 +55,10 @@ M.KEYS = {
   drill_ore = {"auto/autopilot_survey"}, -- by unit number; goes with its drill (core/built.lua)
   engineer_order = {"core/event_queue", engineers = true},
   engineers = {"crew/engineer_body", "engineer", always = true}, -- {id, owner (player index), entity, name, job, ...}
-  ["engineers.*.auto_by_surface"] = {"crew/ship", "surface_name"},
-  ["engineers.*.defense_by_surface"] = {"crew/ship", "surface_name"},
+  ["engineers.*.auto_by_surface"] = {"crew/by_planet", "surface_name"},
+  ["engineers.*.built_index.on"] = {"core/built", "surface"},
+  ["engineers.*.defense_by_surface"] = {"crew/by_planet", "surface_name"},
+  ["engineers.*.left_by_surface"] = {"crew/by_planet", "surface_name"},
   event_lost = {"core/event_queue", "engineer"},
   events = {"core/event_queue", "#engineer=engineer", always = true},
   find_index = {"production/index", "surface|force", mods = true},
@@ -107,6 +109,7 @@ M.KEYS = {
   ["parts.tiles"] = {"production/parts", "surface_name"},
   path_requests = {"job/jobs_walking", "*", "=engineer", always = true},
   pilots = {"combat/vehicle_route"},
+  pollution_read = {"auto/pollution"}, -- the tick one was read: one a tick
   pings = {"crew/marks", "engineer", "#index=player,surface=surface_name"},
   placed_pings = {"crew/marks", "#id=engineer,surface=surface_name"},
   readings = {"production/group_judge", "engineer", mods = true},

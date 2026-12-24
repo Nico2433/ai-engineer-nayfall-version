@@ -293,10 +293,10 @@ function P.seed_pending(rec)
   local d = rec.deciding_goal
   if d and d.for_farm then return false end
   local harvested = 0
-  for _, g in ipairs(goals.list(rec.id)) do
+  for _, g in ipairs(goals.here(rec)) do
     if g.farm and g.status ~= "CANCELLED" then harvested = harvested + (g.farm.harvested or 0) end
   end
-  for _, goal in ipairs(goals.list(rec.id)) do
+  for _, goal in ipairs(goals.here(rec)) do
     -- (Bounded: the harvest rots to stone in its chest in five minutes, so the reservation lasts SEED_HOLD ticks from the first harvest that
     -- came while the seed goal was still unbuilt; after that the goal that can use it takes it, whatever the seed goal is doing.)
     if harvested > 0 and not goal.reserve_since then goal.reserve_since = game.tick end

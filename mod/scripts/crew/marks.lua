@@ -1,7 +1,7 @@
 -- Map pings and chart tags the engineer can see. A player's map ping (the "Ping a map location" control) posts
 -- a chat message carrying [gps=x,y,surface]; so does any message with a location link. Public chat
 -- (on_console_chat) is kept for every engineer whose owner sent it or who lets that player talk to it
--- (util.may_talk), on the player's force; a message sent to one engineer (/ai, its chat window) only for that
+-- (access.may_talk), on the player's force; a message sent to one engineer (/ai, its chat window) only for that
 -- engineer. Only links on the engineer's own surface are kept, the last KEEP per engineer:
 -- storage.pings[engineer id] = {{by, index, force, x, y, surface, tick}, ...}, oldest first. Each is checked again
 -- when read (same force, still allowed), so a force or permission change drops old pings.

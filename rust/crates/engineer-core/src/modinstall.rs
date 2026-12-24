@@ -23,17 +23,7 @@ pub fn mods_dir() -> Result<PathBuf, String> {
     if let Some(p) = std::env::var_os("FACTORIO_MODS").filter(|p| !p.is_empty()) {
         return Ok(PathBuf::from(p));
     }
-    let normal = crate::paths::factorio_dir()?.join("mods");
-    #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        let flatpak = crate::paths::home_dir()?
-            .join(".var/app/com.valvesoftware.Steam/.factorio")
-            .join("mods");
-        if !normal.exists() && flatpak.exists() {
-            return Ok(flatpak);
-        }
-    }
-    Ok(normal)
+    Ok(crate::paths::factorio_dir()?.join("mods"))
 }
 
 /// `x.y.z` with each part one or more ASCII digits, exactly.
@@ -529,7 +519,7 @@ pub fn downloads_dir() -> Result<PathBuf, String> {
     Ok(if d.is_dir() { d } else { home })
 }
 
-/// Whether a Factorio game is running here (Linux only; elsewhere unknown, so false).
+/// Whether a Factorio game is running here. A look that can't be made answers no.
 pub fn factorio_running() -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -542,9 +532,23 @@ pub fn factorio_running() -> bool {
             })
             .unwrap_or(false)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
     {
-        false
+        crate::cli::proc::background("tasklist")
+            .args(["/FI", "IMAGENAME eq factorio.exe", "/NH"])
+            .output()
+            .is_ok_and(|o| {
+                String::from_utf8_lossy(&o.stdout)
+                    .to_lowercase()
+                    .contains("factorio.exe")
+            })
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        std::process::Command::new("pgrep")
+            .args(["-x", "factorio"])
+            .output()
+            .is_ok_and(|o| o.status.success())
     }
 }
 

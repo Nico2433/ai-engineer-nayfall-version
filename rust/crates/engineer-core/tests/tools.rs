@@ -264,3 +264,22 @@ fn the_mod_says_which_tools_only_read_and_whose_newest_answer_replaces_the_older
     );
     assert_eq!(sorted(&c.latest), "inventory observe");
 }
+
+#[test]
+fn an_argument_whose_schema_names_no_type_the_app_knows_is_left_to_the_mod() {
+    let c = Catalog::new(&[
+        json!({"name": "later", "input_schema": {"type": "object", "properties": {
+            "enum": {"enum": ["a", "b"]},
+            "either": {"anyOf": [{"type": "string"}, {"type": "integer"}]},
+            "list": {"type": "array"},
+            "new": {"type": "null"},
+            "count": {"type": "integer"},
+        }}}),
+    ]);
+    let input = json!({"enum": "a", "either": "x", "list": ["x", 2, {}], "new": null});
+    assert_eq!(c.validate("later", &input), None);
+    assert_eq!(
+        c.validate("later", &json!({"count": "x"})).as_deref(),
+        Some("count must be a number")
+    );
+}
