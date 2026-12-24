@@ -49,10 +49,12 @@ end
 
 data:extend({{type = "mod-data", name = "ai-engineer-tips", data_type = "ai-engineer.tips", data = tips}})
 
--- Planets with lightning (no runtime field says so): scripts/combat/storm.lua keeps the engineer out from under it.
+-- Planets with lightning, and how much of it by day and by night (no runtime field says so): scripts/combat/storm.lua keeps the engineer out
+-- from under it.
 local storms = {}
 for name, planet in pairs(data.raw["planet"] or {}) do
-  if planet.lightning_properties then storms[name] = {search_radius = planet.lightning_properties.search_radius or 10} end
+  local l = planet.lightning_properties
+  if l then storms[name] = {day = l.lightning_multiplier_at_day or 0, night = l.lightning_multiplier_at_night or 1} end
 end
 data:extend({{type = "mod-data", name = "ai-engineer-storms", data_type = "ai-engineer.storms", data = storms}})
 

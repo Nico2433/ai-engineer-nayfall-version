@@ -327,7 +327,7 @@ local function inventory(rec, e)
   k.turret = entry(arms.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end, e), t.turrets)
   k.roboport = entry(pick(e, roboport_items(), roboport_score), 1)
   -- Where lightning strikes, a couple of rods to put up beside itself (storm.lua).
-  k.rods = entry(storm.stormy(e.surface) and pick(e, storm.rod_items()) or nil, storm.KIT_RODS)
+  k.rods = entry(storm.kit_rod(e), storm.KIT_RODS)
   -- (The best robot there is to be had by what it does, not the one already held: held ones count only as available.)
   do
     local best, best_score
@@ -669,9 +669,11 @@ local STAGES = {
       local name = def.item
       local recipe = handcraft.enabled_for(e.force, name)
       -- (A roboport item is fitted by arm's grid pass; robots are made only with a roboport worn or held.)
-      if recipe and recipe.enabled and H.can_craft(e, name) and H.surplus_ok(rec, name) then
+      -- (Rods keep it alive here: made as soon as they can be, not only from what is spare, but never of what was just fetched for a job.)
+      local may = def.key == "rods" and not H.uses_fetched(rec, name) or H.surplus_ok(rec, name)
+      if recipe and recipe.enabled and H.can_craft(e, name) and may then
         -- (A few at a time: a long queue would keep the kit, and the engineer's hands, busy for minutes.)
-        local n = math.max(1, math.min(def.want - def.have, handcraft.count(e, name) - 1, 5))
+        local n = math.max(1, math.min(def.want - def.have, handcraft.count(e, name) - (def.key == "rods" and 0 or 1), 5))
         if H.craft(rec, name, n, true, "kit") > 0 then return true end
       end
     end
@@ -734,10 +736,11 @@ function M.tick(rec, e)
   rec.defense = d
   if d.kit_on == false then return end
   if swap_back(rec, e) then return end
-  -- On once there is something to defend with (a turret item held or its recipe enabled), or once the engineer was told to defend or
+  -- On once there is something to defend with (a turret item held or its recipe enabled), a rod to be had where lightning
+  -- strikes, or once the engineer was told to defend or
   -- was attacked (defense.lua turns it on); before that the early game is left alone.
   if d.kit_on == nil then
-    if not arms.available(e.force, "ammo-turret", function(n) return e.get_item_count(n) end) then return end
+    if not (arms.available(e.force, "ammo-turret", function(n) return e.get_item_count(n) end) or storm.kit_rod(e)) then return end
   end
   if not crafts.free_hands(rec) then d.busy_at = game.tick return end
   if d.kit_run or game.tick < (d.kit_next or 0) then return end

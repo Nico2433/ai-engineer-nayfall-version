@@ -3229,7 +3229,6 @@
   },
   "storm": {
     "covered": "function",
-    "night": "function",
     "put_rod": "function",
     "rod_items": "function",
     "stormy": "function",
