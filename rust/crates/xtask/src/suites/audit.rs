@@ -26,12 +26,12 @@ pub async fn run() -> R<()> {
 
 /// Every case's name: what `ONLY` takes.
 #[rustfmt::skip]
-const CASES: [&str; 47] = [
+const CASES: [&str; 48] = [
     "raises", "during", "pruned", "names", "logged", "kept", "why_no_farm",
     "args", "goals", "sources", "pollution", "prune", "idle", "column", "edge", "moved", "fed", "half", "part", "replan",
     "turns", "farm", "cancel", "stale", "emptied", "built_farm", "refuel", "drill_supply", "boiler_supply", "solar_load",
     "claimed_drill", "hung_ground", "claimed_shore", "poles", "powered",
-    "pair-line", "way", "part_taken", "part_died", "part_vital",
+    "pair-line", "way", "build_list", "part_taken", "part_died", "part_vital",
     "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "goals_cost",
     "spare_power",
 ];
@@ -113,6 +113,42 @@ async fn case(server: &Server, name: &str, code: &str) -> R<()> {
     .await?;
     check!("audit", out.trim() == "ok", "{name}: {out}");
     println!("ok {name}");
+    Ok(())
+}
+
+/// A build's list crafted by hand: an item one of the others is made of (a pipe, for a steam engine) is still in the pack when
+/// all of it is made, so the step that places it finds it.
+async fn build_list(server: &Server) -> R<()> {
+    if !wanted("build_list") {
+        return Ok(());
+    }
+    let said = modl(
+        server,
+        &format!(
+            "{HEAD} mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside() \
+             e.insert{{name = 'iron-plate', count = 100}} e.character_crafting_speed_modifier = 100 \
+             local _, why = mod('autopilot_acquire').get_items(rec, {{count = {{}}}}, {{{{'pipe', 1}}, {{'steam-engine', 1}}}}, 'test') \
+             rcon.print(why or (e.crafting_queue_size > 0 and 'ok' or 'nothing queued'))"
+        ),
+    )
+    .await?;
+    check!("audit", said.trim() == "ok", "build_list: {said}");
+    let held = server
+        .until("the list to be crafted", 60.0, async || {
+            let t = modl(
+                server,
+                &format!(
+                    "{HEAD} if e.crafting_queue_size > 0 or (rec.crafts and rec.crafts.list and #rec.crafts.list > 0) then rcon.print('') return end \
+                     rcon.print(e.get_item_count('pipe') .. ' pipe, ' .. e.get_item_count('steam-engine') .. ' engine')"
+                ),
+            )
+            .await?;
+            Ok((!t.trim().is_empty()).then_some(t))
+        })
+        .await?;
+    modl(server, &format!("{HEAD} e.character_crafting_speed_modifier = 0 rcon.print('')")).await?;
+    check!("audit", held.trim() == "1 pipe, 1 engine", "build_list: {held}");
+    println!("ok build_list");
     Ok(())
 }
 
@@ -273,6 +309,7 @@ async fn body(server: &Server) -> R<()> {
     place::cases(server).await?;
     parts::cases(server).await?;
     cost::cases(server).await?;
+    build_list(server).await?;
     // A dense base: the nearest poles all stand in one built-up block, and the open ground is beside the outer ones. The
     // column is found there; with no room at all the answer says what the owner can do.
     case(
