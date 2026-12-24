@@ -29,12 +29,12 @@ fn keyed() -> Env {
 fn humor_and_effort_take_only_their_values() {
     let mut c = config();
     set_humor(&mut c, 0).unwrap();
-    assert_eq!(c.humor, Some(0));
+    assert_eq!(c.manner.humor, Some(0));
     assert!(set_humor(&mut c, 4).is_err() && set_humor(&mut c, -1).is_err());
     set_effort(&mut c, "high").unwrap();
-    assert_eq!(c.effort, "high");
+    assert_eq!(c.manner.effort, "high");
     assert!(set_effort(&mut c, "max").is_err());
-    assert_eq!(c.effort, "high");
+    assert_eq!(c.manner.effort, "high");
 }
 
 #[test]
@@ -123,7 +123,7 @@ fn a_saved_change_comes_back_after_a_reload_without_secrets() {
     assert_eq!(disk["humor"], 3);
     expect_secret_free(&fx.on_disk(), &[]);
     let again = load_config(&opts).unwrap().unwrap();
-    assert_eq!(again.humor, Some(3));
+    assert_eq!(again.manner.humor, Some(3));
 }
 
 #[test]
@@ -134,14 +134,14 @@ fn the_apps_own_settings_default_and_round_trip() {
         load_app_settings(&o),
         AppSettings {
             updates: UpdatePolicy::Notify,
-            start_with_os: false
+            ..Default::default()
         }
     );
     save_app_settings(
         &o,
         &AppSettings {
             updates: UpdatePolicy::Off,
-            start_with_os: true,
+            ..Default::default()
         },
     )
     .unwrap();
@@ -149,7 +149,7 @@ fn the_apps_own_settings_default_and_round_trip() {
         load_app_settings(&o),
         AppSettings {
             updates: UpdatePolicy::Off,
-            start_with_os: true
+            ..Default::default()
         }
     );
     // A damaged file is the defaults, not a crash.
@@ -306,19 +306,25 @@ fn the_log_file_rotates_tails_and_tells_the_latest_runs_activity() {
 fn a_second_copy_stops_the_running_one_only_with_its_token() {
     let fx = Fx::new();
     let o = fx.opts();
-    let token = make_stop_token(&o).unwrap();
-    assert_eq!(read_stop_token(&o).as_deref(), Some(token.as_str()));
-    #[cfg(unix)]
-    assert_eq!(mode(&stop_token_path(&o).unwrap()), 0o600);
-    let Claim::Held(guard) = claim_instance_with(0, Some(token.clone())) else {
+    let Claim::Held(guard) = claim_app(&o, 0) else {
         panic!("no claim")
     };
     let port = guard.port();
+    let token = read_stop_token(&o).unwrap();
+    #[cfg(unix)]
+    assert_eq!(mode(&stop_token_path(&o).unwrap()), 0o600);
+    // A second start finds it running, and the running copy can still be asked afterwards.
+    assert!(matches!(claim_app(&o, port), Claim::Other));
+    let (tell, told) = std::sync::mpsc::channel();
+    guard.on_stop(move || tell.send(()).unwrap());
     assert!(running(port));
     assert!(request_stop(port, "wrong-token").is_err());
     assert!(!guard.stop_requested());
-    assert_eq!(request_stop(port, &token), Ok(true));
+    let read = read_stop_token(&o).unwrap();
+    assert_eq!(request_stop(port, &read), Ok(true));
     assert!(guard.stop_requested());
+    let wait = std::time::Duration::from_secs(10);
+    assert_eq!(told.recv_timeout(wait), Ok(()), "what ends the app runs");
     // A plain greeting (the other copy's start-up check) doesn't stop anything.
     let Claim::Held(second) = claim_instance_with(0, Some("t".into())) else {
         panic!("no claim")
@@ -326,6 +332,43 @@ fn a_second_copy_stops_the_running_one_only_with_its_token() {
     assert!(running(second.port()) && !second.stop_requested());
     drop(guard);
     assert_eq!(request_stop(port, &token), Ok(false));
+}
+
+#[test]
+fn an_app_settings_file_that_cant_be_read_is_kept_aside_and_said_and_a_newer_ones_fields_stay() {
+    let dir = TempDir::new("app-settings-bad");
+    let said = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+    let sink = said.clone();
+    let o = ConfigOptions {
+        data_dir: Some(dir.path().into()),
+        warn: Some(std::sync::Arc::new(move |l: &str| {
+            sink.lock().unwrap().push(l.to_string())
+        })),
+        ..Default::default()
+    };
+    let file = app_settings_path(&o).unwrap();
+    std::fs::write(
+        &file,
+        r#"{"updates":"off","startWithOs":true,"theme":"dark"}"#,
+    )
+    .unwrap();
+    let mut app = load_app_settings(&o);
+    app.updates = UpdatePolicy::Auto;
+    save_app_settings(&o, &app).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("theme") && text.contains("auto"), "{text}");
+    assert!(said.lock().unwrap().is_empty());
+    std::fs::write(&file, "{ torn").unwrap();
+    assert_eq!(load_app_settings(&o), AppSettings::default());
+    save_app_settings(&o, &app).unwrap();
+    let said = said.lock().unwrap();
+    assert_eq!(said.len(), 1, "{said:?}");
+    let kept = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| said[0].contains(&p.display().to_string()) && *p != file)
+        .expect("the line names the file it was kept as");
+    assert_eq!(std::fs::read_to_string(kept).unwrap(), "{ torn");
 }
 
 #[cfg(target_os = "linux")]

@@ -8,6 +8,7 @@
 //! turn boundary (each history handed over by its own agent), and the profile is committed once.
 use async_trait::async_trait;
 use engineer_core::agent::Agent;
+use engineer_core::config::Manner;
 use engineer_core::fsx;
 use engineer_core::game::{Bridge, EngineerGame, Game, Roster, RosterEntry, is_foreign_engineer};
 use engineer_core::inference::QueueSet;
@@ -80,8 +81,6 @@ pub struct Supervisor {
     deferred_since: Cell<Option<std::time::Instant>>,
     pub(crate) defer_limit: Cell<std::time::Duration>,
     pending_model: RefCell<Option<String>>,
-    /// Rounds so far: the saved settings are looked at every tenth.
-    rounds: Cell<u32>,
     /// The pairing an in-game request was made under (kept across a reconnect: a request is dropped under another pairing).
     pending_pairing: Cell<Option<i64>>,
     pending_session: RefCell<Option<String>>,
@@ -113,7 +112,6 @@ impl Supervisor {
             deferred_since: Cell::new(None),
             defer_limit: Cell::new(std::time::Duration::from_secs(30)),
             pending_model: RefCell::new(None),
-            rounds: Cell::new(0),
             pending_pairing: Cell::new(None),
             pending_session: RefCell::new(None),
             published: RefCell::new(String::new()),
@@ -185,6 +183,11 @@ impl Supervisor {
         }
     }
 
+    /// The backend of the default model as it is now.
+    pub(crate) fn default_backend(&self) -> Backend {
+        self.switcher.current.borrow().clone()
+    }
+
     /// Whether any engineer is in a turn.
     pub fn busy(&self) -> bool {
         self.hosts.borrow().values().any(|h| h.runner.busy())
@@ -201,6 +204,8 @@ impl Supervisor {
         self.follow(&roster).await;
         self.reconcile(&roster).await;
         self.sync_models(&roster).await;
+        // What the window saved meanwhile: taken between turns, like a switch.
+        self.apply_saved_settings().await;
         // A new default is made, and the engineers that follow it are held, before any runner ticks: a message queued in the same
         // round must not start a turn on the model that is going.
         self.drive_default().await;
@@ -226,11 +231,6 @@ impl Supervisor {
             *self.offered.borrow_mut() = None;
             self.taken_request.set(None);
             return Ok(());
-        }
-        // What Model & keys saved meanwhile (every tenth round, 5 seconds): taken between turns, like a switch.
-        self.rounds.set(self.rounds.get().wrapping_add(1));
-        if self.rounds.get() % 10 == 0 {
-            self.apply_saved_settings().await;
         }
         // Each engineer's own switch, at its turn boundary.
         self.drive_hosts().await;

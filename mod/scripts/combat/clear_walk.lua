@@ -119,11 +119,19 @@ local function path_threat(rec, job, path, dashing)
     from = to
   end
   local others = {}
-  for _, t in ipairs(targets(e, e.position, far + 50)) do if not mine[t.unit_number] then others[#others + 1] = t end end
+  -- (Each nest and worm read once, not for every point of the way.)
+  local here = e.position
+  for _, t in ipairs(targets(e, here, far + 50)) do
+    if not mine[t.unit_number] then
+      local at = t.position
+      others[#others + 1] = {entity = t, position = at, reach = reach_of(t) + 2, from_here = util.distance(here, at) - 4}
+    end
+  end
   for _, p in ipairs(points) do
-    for _, t in ipairs(others) do
-      local d = util.distance(p, t.position)
-      if d < reach_of(t) + 2 and d < util.distance(e.position, t.position) - 4 then
+    for _, o in ipairs(others) do
+      local d = util.distance(p, o.position)
+      if d < o.reach and d < o.from_here then
+        local t = o.entity
         return "the way there passes within reach of the " .. t.name .. " at " .. serpent.line(util.pos(t.position)) .. ": clear it first", t
       end
     end
@@ -258,6 +266,16 @@ function safe_spot(rec, job)
   local len = math.max(math.sqrt(ux * ux + uy * uy), 0.1)
   return ground(e, {x = e.position.x + ux / len * 40, y = e.position.y + uy / len * 40})
 end
+-- Where a turret put down in a fight goes, near `ideal`: free, buildable (not a farm's ground, not frozen) and not burning. Where the
+-- spot itself is in a cloud a dying unit left or on burning ground (the turret would stand in it the whole fight), the nearest
+-- ground outside it: a few tiles to each side. nil: none.
+local function turret_spot(e, name, ideal)
+  for _, o in ipairs({{0, 0}, {5, 0}, {-5, 0}, {0, 5}, {0, -5}, {7, 7}, {-7, 7}, {7, -7}, {-7, -7}}) do
+    local p = e.surface.find_non_colliding_position(name, {x = ideal.x + o[1], y = ideal.y + o[2]}, 4, 0.5, true)
+    if p and util.can_build(e.surface, e.force, name, p, 0) and H.burning(H.hazards_at(e.surface, p, 6), p, 2) == 0 then return p end
+  end
+end
+-- (Whose ground isn't asked: the clear picks these turrets up again, and seconds matter in a fight.)
 local function place(rec, job, plan)
   local e = rec.entity
   local at, toward = job.at, job.first
@@ -271,13 +289,7 @@ local function place(rec, job, plan)
     local gap = plan.gap or 2.2
     local side, row = (i % per_row - (per_row - 1) / 2) * gap, math.floor(i / per_row) * -gap
     local ideal = {x = at.x - uy * side + ux * row, y = at.y + ux * side + uy * row}
-    -- (Not in a cloud a dying unit left, or burning ground: the turret would stand in it for the whole fight. Where the ideal spot is
-    -- in one, the nearest ground outside it: a few tiles to each side.)
-    local spot
-    for _, o in ipairs({{0, 0}, {5, 0}, {-5, 0}, {0, 5}, {0, -5}, {7, 7}, {-7, 7}, {7, -7}, {-7, -7}}) do
-      local p = e.surface.find_non_colliding_position(plan.proto, {x = ideal.x + o[1], y = ideal.y + o[2]}, 4, 0.5, true)
-      if p and util.can_build(e.surface, e.force, plan.proto, p, 0) and H.burning(H.hazards_at(e.surface, p, 6), p, 2) == 0 then spot = p break end
-    end
+    local spot = turret_spot(e, plan.proto, ideal)
     if spot then
       -- (Facing what it is to shoot: a turret with a narrow arc can't turn round.)
       -- (The nearest of the 4, 8 or 16 directions the turret's prototype can face: a mod's diagonal turrets.)
@@ -333,4 +345,4 @@ local function move(rec, job)
 end
 local stages = {}
 
-return {fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, walk = walk}
+return {fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}

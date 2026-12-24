@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
-pub const HARNESS_PROTOCOL: i64 = 8;
+pub const HARNESS_PROTOCOL: i64 = engineer_core::game::PROTOCOL;
 const ENGINEER_OPS: [&str; 8] = [
     "poll", "tool", "world", "tips", "say", "status", "log", "model",
 ];

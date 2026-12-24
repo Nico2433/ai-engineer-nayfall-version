@@ -190,14 +190,7 @@ pub fn autostart(args: &[&str], opts: &ConfigOptions) -> Out {
             state(start_with_os_state(opts))
         )),
         [word @ ("on" | "off")] => match set_start_with_os(opts, *word == "on") {
-            Ok(s) => {
-                let mut app = load_app_settings(opts);
-                app.start_with_os = s == Autostart::Enabled;
-                match save_app_settings(opts, &app) {
-                    Ok(()) => ok(format!("start with the OS: {}", state(s))),
-                    Err(e) => fail(e),
-                }
-            }
+            Ok(s) => ok(format!("start with the OS: {}", state(s))),
             Err(e) => fail(e),
         },
         _ => fail("Usage: ai-engineer autostart [status|on|off]"),

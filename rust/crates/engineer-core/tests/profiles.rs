@@ -29,7 +29,7 @@ fn settings() -> Config {
             ..Default::default()
         }),
         model: "sonnet".into(),
-        effort: "medium".into(),
+        manner: engineer_core::config::Manner::new("medium", None),
         rcon: Some(RconSettings {
             host: "127.0.0.1".into(),
             port: 27015,
@@ -246,7 +246,9 @@ fn valid_profiles_are_saved_field_by_field_one_invalid_in_memory_fails_the_save(
     )
     .unwrap();
     let disk = fx.on_disk();
-    assert!(!disk.contains("SENTINEL") && !disk.contains("extra") && !disk.contains("junk"));
+    // (A field this version doesn't know stays, for the version that made it; a key typed here never does.)
+    assert!(!disk.contains("SENTINEL") && !disk.contains("junk"));
+    assert_eq!(fx.disk_json()["profiles"][0]["extra"], json!({"x": 1}));
     assert_eq!(
         fx.disk_json()["profiles"][0]["credential"],
         json!({"endpoint": OTHER, "source": "saved", "id": "g1"})
@@ -433,6 +435,17 @@ fn model_lists_are_read_from_v1_models_and_codexs_catalog_from_its_json() {
         ("http://h:1/", "http://h:1/v1"),
         ("http://h:1/v1/", "http://h:1/v1"),
         ("https://h/api/v3", "https://h/api/v3"),
+        // A path that names no version got `/v1` before too: a saved address keeps working.
+        ("https://openrouter.ai/api", "https://openrouter.ai/api/v1"),
+        ("http://h:1/openai/", "http://h:1/openai/v1"),
+        // A segment that is a version, wherever it stands: nothing is added.
+        ("https://h/api/paas/v4", "https://h/api/paas/v4"),
+        ("https://h/v1beta/openai", "https://h/v1beta/openai"),
+        ("https://h/openai/v1", "https://h/openai/v1"),
+        ("https://h/v2alpha1", "https://h/v2alpha1"),
+        // (Words that only look like one.)
+        ("https://h/vllm", "https://h/vllm/v1"),
+        ("https://h/v", "https://h/v/v1"),
     ] {
         assert_eq!(models_url(saved), format!("{base}/models"), "{saved}");
         assert_eq!(

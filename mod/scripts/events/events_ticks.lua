@@ -29,12 +29,14 @@ local travel_ride = require("scripts.job.travel_ride")
 local block_build = require("scripts.production.block_build")
 
 local parts = require("scripts.production.parts")
+local goals = require("scripts.production.goals")
+local mined_out = require("scripts.production.mined_out")
 
 local M = {}
 
 -- The periodic jobs, each run by on_tick when (tick + offset) % period == 0. `script.on_nth_tick` fires every job at tick % period == 0,
 -- so the 30, 90, 120 and 150 jobs all landed on one tick every 1800 ticks; the offsets put them on different residues mod 30
--- (0, 20, 10, 25), so no two ever share a tick. Each keeps its own period. Slots depend on the tick only (the same on every peer, after a load).
+-- (0, 20, 10, 15, 5, 25), so no two ever share a tick. Each keeps its own period. Slots depend on the tick only (the same on every peer, after a load).
 local function keep_busy() -- (the corpse first, then the task queue, then keep-busy's build order)
   chart.tick()
   corpse.tick()
@@ -64,6 +66,7 @@ M.SLOTS = {
   {period = 90, offset = 10, run = function() memory.tick() replace.tick() keep_fed.tick(replace.busy) end},
   {period = 120, offset = 20, run = respawn},
   {period = 60, offset = 15, run = parts.tick},
+  {period = 600, offset = 25, run = function() mined_out.tick(goals) end},
   {period = defense.UPKEEP_TICKS, offset = 5, run = upkeep},
 }
 

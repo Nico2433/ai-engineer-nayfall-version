@@ -125,6 +125,7 @@ impl Drop for TurnGuard {
                 // (Not asked again by itself: the same words would break it again.)
                 i.in_flight = None;
                 i.awaiting = None;
+                i.pause = None;
                 i.crashed = true;
             }
         }
@@ -418,14 +419,19 @@ impl Runner {
         }
     }
 
-    /// Stops this runner for good (the connection dropped, before the next session opens): aborts the running turn and
-    /// waits for it and its finalizer, then applies a clear the mod already reported. A pending model switch stays in
-    /// `pending_model` for the next runner.
-    pub async fn shutdown(&self) -> Result<(), String> {
+    /// No turn starts any more and the running one is told to end (`shutdown` waits for it).
+    pub fn close(&self) {
         self.inner.borrow_mut().closed = true;
         if let Some(a) = self.inner.borrow().abort.clone() {
             a.abort();
         }
+    }
+
+    /// Stops this runner for good (the connection dropped, before the next session opens): aborts the running turn and
+    /// waits for it and its finalizer, then applies a clear the mod already reported. A pending model switch stays in
+    /// `pending_model` for the next runner.
+    pub async fn shutdown(&self) -> Result<(), String> {
+        self.close();
         self.idle().await;
         self.flush_notes();
         // The first poll never answered: nothing was loaded, so nothing is saved over what's there.

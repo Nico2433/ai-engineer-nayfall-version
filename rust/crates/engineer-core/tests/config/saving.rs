@@ -496,3 +496,34 @@ fn unknown_fields_and_profiles_survive_a_load_and_save() {
     let _: Value = saved;
     let _: Option<Arc<MemStore>> = None;
 }
+
+#[test]
+fn what_a_newer_version_keeps_in_a_profile_or_with_the_game_survives_a_save() {
+    let fx = Fx::filled();
+    let mut c = migrated();
+    c["profiles"] = json!([
+        {"name": "a", "backend": "local", "url": "http://localhost:8080", "model": "m", "speed": {"tier": 2}},
+        {"name": "b", "backend": "local", "url": "http://localhost:8081", "model": "m"},
+    ]);
+    c["cliProfiles"] = json!([{"name": "codex", "backend": "codex", "sandbox": "strict"}]);
+    c["rcon"]["tls"] = json!(true);
+    c["profileCheats"] = json!({"claude-sonnet": true, "claude-verse": true});
+    fx.write(&c);
+    let mut config = load(&fx).unwrap().unwrap();
+    // One profile is removed, another changed: what isn't known goes with the first and stays with the second.
+    config.profiles.as_mut().unwrap()[0].context = 65536;
+    config.profiles.as_mut().unwrap().remove(1);
+    config.manner.humor = Some(0);
+    save_config(&mut config.clone(), &save_opts(&fx, &config, &[])).unwrap();
+    let saved = fx.disk_json();
+    assert_eq!(saved["profiles"].as_array().unwrap().len(), 1);
+    assert_eq!(saved["profiles"][0]["speed"], json!({"tier": 2}));
+    assert_eq!(saved["profiles"][0]["context"], 65536);
+    assert_eq!(saved["cliProfiles"][0]["sandbox"], "strict");
+    assert_eq!(saved["rcon"]["tls"], true);
+    assert!(saved["rcon"].get("password").is_none());
+    assert_eq!(
+        saved["profileCheats"],
+        json!({"claude-sonnet": true, "claude-verse": true})
+    );
+}

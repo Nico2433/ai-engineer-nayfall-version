@@ -33,25 +33,53 @@ local function targets(e, center, radius, charted, polluted)
   end
   return out
 end
--- Groups of targets linked by LINK, the nearest to `from` first.
+-- Groups of targets linked by LINK, the nearest to `from` first (`list` is sorted so). Each place is read once, and a target's
+-- neighbours are looked for only in the squares of LINK round it: every pair compared took 36 ms at 500 nests, 150 ms at 1,000.
 local function groups(list, from)
-  table.sort(list, function(a, b)
-    local da, db = util.distance(a.position, from), util.distance(b.position, from)
-    if da ~= db then return da < db end
-    return a.unit_number < b.unit_number
+  local at = {}
+  for i, t in ipairs(list) do
+    local p = t.position
+    at[i] = {t = t, x = p.x, y = p.y, id = t.unit_number, d = util.distance(p, from)}
+  end
+  table.sort(at, function(a, b)
+    if a.d ~= b.d then return a.d < b.d end
+    return a.id < b.id
   end)
+  local floor = math.floor
+  local cells = {}
+  for i, v in ipairs(at) do
+    list[i] = v.t
+    v.cx, v.cy = floor(v.x / LINK), floor(v.y / LINK)
+    local column = cells[v.cx]
+    if not column then column = {}; cells[v.cx] = column end
+    local cell = column[v.cy]
+    if not cell then cell = {}; column[v.cy] = cell end
+    cell[#cell + 1] = i
+  end
   local used, out = {}, {}
-  for i, first in ipairs(list) do
+  for i = 1, #at do
     if not used[i] then
       used[i] = true
-      local group = {first}
+      local group = {i}
       local k = 1
       while group[k] do
-        for j, other in ipairs(list) do
-          if not used[j] and util.distance(group[k].position, other.position) <= LINK then used[j] = true; group[#group + 1] = other end
+        local a, found = at[group[k]], {}
+        for cx = a.cx - 1, a.cx + 1 do
+          for cy = a.cy - 1, a.cy + 1 do
+            local cell = cells[cx] and cells[cx][cy]
+            if cell then
+              for _, j in ipairs(cell) do
+                local b = at[j]
+                if not used[j] and (a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 <= LINK * LINK then used[j] = true; found[#found + 1] = j end
+              end
+            end
+          end
         end
+        table.sort(found)
+        for _, j in ipairs(found) do group[#group + 1] = j end
         k = k + 1
       end
+      for n, j in ipairs(group) do group[n] = at[j].t end
       out[#out + 1] = group
     end
   end

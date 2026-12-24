@@ -317,6 +317,7 @@ To add a job kind:
 | `combat/defense_cover.lua` | Where the turrets go, so that every stretch of wall is covered |
 | `combat/defense_walls.lua` | Walls that really close, round what is in the way |
 | `combat/defense_fortify.lua` | Building it |
+| `combat/defense_result.lua` | What a finished fortify or arm job reports |
 | `combat/defense_artillery.lua` | Places and loads artillery, checks the guard and orders fire |
 | `combat/defense_volley.lua` | Group fire for artillery and `clear`: aim, shells in flight, reload walks and mode restoration |
 | `combat/defense_attack.lua` | Records base attacks, marks repairs and checks trips away from the fight |

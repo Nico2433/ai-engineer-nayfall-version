@@ -65,7 +65,7 @@ local function free(rec, s)
   if e.vehicle or locate.aboard(rec) or e.health < e.max_health * 0.5 or rec.fall_back then return false end
   if (rec.defense and rec.defense.kit_on == false) or crafts.held(rec) or rec.starter or rec.held_order then return false end
   local job = rec.job
-  if job and (BUSY[job.kind] or job.defense == "arm" or job.defense == "artillery" or job.defense == "evade") then return false end
+  if job and (BUSY[job.kind] or job.defense == "arm" or job.defense == "arty" or job.defense == "evade") then return false end
   if util.distance(e.position, s.position) > NEAR then return false end
   if job and job.kind == "follow" then
     local them = jobs_policy.person(rec, job.player)
@@ -155,13 +155,22 @@ function M.coming(entity)
   return running(s) or (not spent(s) and wanted(s) and can(s) == true)
 end
 
+-- The hunt there is over without being fought: what was set aside for it goes on.
+local function abandon(s)
+  jobs.abandon(storage.engineers[s.by])
+end
+
 -- One place a pass: the due one with most at stake; the others wait for the next.
 function M.tick()
   local all = storage.sally
   if not all then return end
   local first
   for key, s in pairs(all) do
-    if game.tick - s.last > AGAIN then
+    -- (A platform or a mod's surface can be deleted, a force merged away: whatever was to be done there is over.)
+    if not (game.surfaces[s.surface] and game.forces[s.force]) then
+      if running(s) then abandon(s) end
+      all[key] = nil
+    elseif game.tick - s.last > AGAIN then
       all[key] = nil
     elseif game.tick - s.last <= RECENT and not running(s) and not spent(s) and (not s.judged or game.tick - s.judged >= JUDGE_EVERY) then
       -- (What is at stake there: what of ours stands round it.)

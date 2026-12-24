@@ -459,3 +459,53 @@ pub(super) async fn basedrive(server: &Server) -> R<()> {
     tool(&feed, "stop", json!({})).await.ok();
     Ok(())
 }
+
+/// The vehicle it rides is hit (a `ride` step): it breaks off to get away, and still arrives. `CASE=ridehit`.
+pub(super) async fn ride_hit(server: &Server, feed: &mut Feed) -> R<()> {
+    let case = "defense/ride-hit";
+    server
+        .mod_lua(
+            "local r=storage.engineers[0] local e=r.entity local s=e.surface mod('jobs').cancel(r) r.defense={kit_on=false} storage.sally=nil \
+             for _,x in pairs(s.find_entities_filtered{area={{-120,-120},{120,120}}}) do if x.valid and x~=e and x.type~='character' and (x.force.name=='enemy' or x.force==e.force) then x.destroy() end end \
+             local t={} for x=-90,90 do for y=-90,90 do t[#t+1]={name='grass-1',position={x,y}} end end s.set_tiles(t) \
+             for _,x in pairs(s.find_entities_filtered{area={{-90,-90},{90,90}},type={'tree','simple-entity','cliff'}}) do x.destroy() end \
+             e.clear_items_inside() e.teleport({-40,-40}) e.health=e.max_health \
+             local k=s.create_entity{name='tank',position={-44,-40},force=e.force} k.insert{name='coal',count=30} storage.rt=k \
+             mod('jobs').start(r,'steps',{steps={{action='ride',x=50,y=50,vehicle='tank'}},tolerant=true}) rcon.print(1)",
+        )
+        .await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    server
+        .until("the ride under way", 60.0, async || {
+            let moved = server
+                .mod_lua("local k=storage.rt rcon.print((k.get_driver()~=nil and k.position.x>-20) and 1 or 0)")
+                .await?;
+            Ok((moved.trim() == "1").then_some(()))
+        })
+        .await?;
+    let broke = server
+        .mod_lua(
+            "local k=storage.rt local u=game.surfaces[1].create_entity{name='small-biter',position={k.position.x+4,k.position.y-4},force='enemy'} \
+             u.disabled_by_script=true k.damage(10,game.forces.enemy,'physical',u) local j=storage.engineers[0].job u.destroy() rcon.print(j and j.kind or 'none')",
+        )
+        .await?;
+    check_eq!(case, broke.trim(), "evade", "the hit breaks the ride off");
+    feed.until(server, "the ride ending after the hit", 240.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    let at = server
+        .mod_lua("local p=storage.engineers[0].entity.position rcon.print(math.floor(math.sqrt((p.x-50)^2+(p.y-50)^2)))")
+        .await?;
+    let result = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"].to_string())
+        .unwrap_or_default();
+    check!(
+        case,
+        feed.count("job_failed") == failed && at.trim().parse::<f64>().unwrap_or(999.0) <= 12.0,
+        "it arrives all the same ({at} tiles off): {result}"
+    );
+    Ok(())
+}

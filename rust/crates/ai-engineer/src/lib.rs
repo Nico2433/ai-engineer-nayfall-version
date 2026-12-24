@@ -13,6 +13,8 @@ pub mod host;
 pub mod opencode;
 pub mod opencode_api;
 pub mod session;
+#[cfg(test)]
+mod session_tests;
 pub mod supervisor;
 #[cfg(test)]
 mod supervisor_tests;
