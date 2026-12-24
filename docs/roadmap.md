@@ -274,6 +274,7 @@ All for the next version (owner). From the app's log, the conversation file and 
 
 ## App
 
+- A Responses API adapter for OpenAI's own API: `gpt-6.1-*` and `gpt-6-astra` take no tool calls over Chat Completions, and `gpt-5.x`/`gpt-6` only without reasoning.
 - (done for 0.2.81, owner 2026-12-23) **A person's turn never ends in silence.** After tools with no words and nothing started (job or goal), the model is asked once more with no tool to call, else the app says one line itself; the log says how each turn ended and that it was stopped. Open: the mod's `stop` event should carry who stopped and how (`{by, via}`), which the app already logs.
 - (blocked until 0.2.80 is published) Try a signed self-update from 0.2.79.
 - (open) **Turn end for `craft`.** The app's one-job guard doesn't recognize a fetch-and-craft job. A craft queued directly from inventory still needs no job.

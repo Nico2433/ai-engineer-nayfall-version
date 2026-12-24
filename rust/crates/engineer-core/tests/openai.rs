@@ -188,10 +188,15 @@ async fn an_unreachable_server_is_a_connection_error_and_the_owner_is_told_which
             .unwrap_err();
         assert_eq!(error.kind(), FailureKind::Unreachable);
         assert!(
-            friendly(&AgentError::Api(error.clone()), Some(&url), Front::Window)
-                .contains(&format!("at {url}"))
+            friendly(
+                &AgentError::Api(error.clone()),
+                Some(&url),
+                None,
+                Front::Window
+            )
+            .contains(&format!("at {url}"))
         );
-        assert!(!friendly(&AgentError::Api(error), None, Front::Window).contains("Ollama"));
+        assert!(!friendly(&AgentError::Api(error), None, None, Front::Window).contains("Ollama"));
     })
     .await;
 }
