@@ -246,13 +246,10 @@ local function running(goal) return goal.status == "ACTIVE" or goal.status == "C
 
 local function pause(owner, goal, why)
   local _, by_name = M.removed(goal)
-  M.goals.pause(goal, "PAUSED_BY_OWNER")
+  M.goals.pause(owner, goal, "PAUSED_BY_OWNER")
   goal.parts_paused = true
   goal.reason = "PAUSED_BY_OWNER: " .. why .. "; nothing of it is built or fed until the goal is resumed"
   goal.evaluated = nil
-  local rec = storage.engineers[owner]
-  local auto = rec and rec.job and rec.job.auto
-  if auto and (auto.goal_id or auto.for_goal) == goal.id then M.cancel_job(rec) end
   return by_name
 end
 

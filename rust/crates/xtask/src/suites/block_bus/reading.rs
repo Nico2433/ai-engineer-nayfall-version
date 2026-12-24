@@ -14,6 +14,8 @@ pub(super) async fn shapes(server: &Server) -> R<()> {
     let case = &CASES[0];
     server.lua("rcon.print(1)").await?;
     modj(server, &world(case)).await?;
+    // (Each shape waits a game minute for the lines to fill: a minute of the clock too at speed 1.)
+    modj(server, "game.speed = 30 rcon.print('{}')").await?;
     let read = "local s = game.surfaces[1] local f = game.forces.player local R = mod('bus_read') local b, why = R.read(s, f, {x = 0.5, y = 0.5}) \
         local out = {why = why, lines = {}} if b then out.said = R.describe(b) for _, l in ipairs(b.lines) do out.lines[#out.lines + 1] = {from = l.from + b.o.x, to = l.to + b.o.x, row = l.y + b.o.y} end end rcon.print(helpers.table_to_json(out))";
     let build = "local s = game.surfaces[1] local f = game.forces.player local function make(name, x, y, dir) return assert(s.create_entity{name = name, position = {x, y}, direction = dir or defines.direction.east, force = f}, name) end \

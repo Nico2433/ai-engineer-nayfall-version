@@ -194,7 +194,7 @@ function M.measured(rec, hung)
     -- have starved it: planned again later, it would be fed beside the block.)
     if g ~= hung and hand_fed(g) and g.item == hung.item and g.surface == hung.surface and not g.superseded
         and (g.status == "ACTIVE" or g.status == "COMPLETE" or g.status == "BLOCKED" or (g.status == "PAUSED" and g.paused_from)) then
-      if g.status ~= "PAUSED" then g.paused_from, g.status = g.status, "PAUSED" end
+      if g.status ~= "PAUSED" then goals.pause(rec.id, g) end
       g.superseded, g.reason_before, g.reason = hung.id, g.reason, "the block on the bus makes it now"
       goals.touch(g, rec.id)
       n = n + 1
