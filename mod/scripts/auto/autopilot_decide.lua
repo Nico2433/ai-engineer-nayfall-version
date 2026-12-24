@@ -153,6 +153,8 @@ local function choose(rec, w, keep_busy, held)
     return open(rec, a)
   end
   local action = essential(keep_fed.action(rec)) or essential(M.line_fuel_drill(rec, w))
+  local loop = not action and nauvis and M.coal_first(rec, w)
+  if loop then action = open(rec, (build(rec, w, loop))) end
   if not action and not held then
     action = open(rec, maintenance(rec, w))
     if action then action.info = action.info or {upkeep = game.tick} end
