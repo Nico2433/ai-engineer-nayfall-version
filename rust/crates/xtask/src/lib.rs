@@ -22,6 +22,7 @@ pub mod size;
 pub mod smoke;
 mod smoke_settings;
 pub mod suites;
+mod text_views;
 pub mod timing;
 pub mod twice;
 pub mod zipread;

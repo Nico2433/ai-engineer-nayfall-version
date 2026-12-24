@@ -6,21 +6,21 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, PartialEq)]
-enum Kind {
+pub(crate) enum Kind {
     Name,
     Str,
     Sym,
 }
 
-struct Token {
-    kind: Kind,
-    text: String,
-    line: usize,
+pub(crate) struct Token {
+    pub(crate) kind: Kind,
+    pub(crate) text: String,
+    pub(crate) line: usize,
     /// The first thing on its line (so what an assignment can start with).
     first: bool,
 }
 
-fn tokens(src: &str) -> Vec<Token> {
+pub(crate) fn tokens(src: &str) -> Vec<Token> {
     let chars: Vec<char> = src.chars().collect();
     let (mut out, mut i, mut line, mut first) = (Vec::new(), 0, 1, true);
     let at = |i: usize| chars.get(i).copied().unwrap_or('\0');

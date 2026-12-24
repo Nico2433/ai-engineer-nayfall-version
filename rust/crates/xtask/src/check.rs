@@ -213,7 +213,8 @@ fn luac() -> Option<&'static str> {
         })
 }
 
-/// Whether a Lua line (outside the queue's two modules, outside a `--` comment) uses the hand-crafting queue directly.
+/// Whether a Lua line (of `lua_lines`, outside the queue's two modules) uses the hand-crafting queue directly. (The rules below
+/// read the same lines.)
 fn crafting_outside_owner(shown: &str, line: &str) -> bool {
     if [
         "mod/scripts/job/crafts.lua",
@@ -223,7 +224,7 @@ fn crafting_outside_owner(shown: &str, line: &str) -> bool {
     {
         return false;
     }
-    let code = line.split("--").next().unwrap_or("");
+    let code = line;
     // (As members: a result field named `crafting_queue` is fine.)
     [
         concat!(".begin", "_crafting"),
@@ -237,7 +238,7 @@ fn crafting_outside_owner(shown: &str, line: &str) -> bool {
 }
 
 /// Whether a Lua line works out for itself whether a pole supplies something (`knowledge/poles.lua` supplies / supplier).
-fn supply_outside_owner(shown: &str, line: &str) -> bool {
+fn supply_outside_owner(shown: &str, code: &str, radii: &[String]) -> bool {
     // (The last two are other lanes' files: listed in docs/plans/one-owner.md until they call the owner.)
     if [
         "mod/scripts/knowledge/poles.lua",
@@ -248,9 +249,31 @@ fn supply_outside_owner(shown: &str, line: &str) -> bool {
     {
         return false;
     }
-    let code = line.split("--").next().unwrap_or("");
-    crate::js_regex!(r"get_supply_area_distance\([^)]*\)\s*\+|overlaps\(.*box_(at|around)\([^()]*,\s*(reach|supply)\)|math\.abs\(.*<=?\s*\(?[\w.]*supply")
+    // (The radius read on one line and measured against on another.)
+    radii.iter().any(|name| {
+        regex::Regex::new(&format!(r"math\.abs\(.*<=?\(*{name}\b"))
+            .is_ok_and(|re| re.is_match(code))
+    }) || crate::js_regex!(r"get_supply_area_distance\([^)]*\)\s*\+|overlaps\(.*box_(at|around)\([^()]*,\s*(reach|supply)\)|math\.abs\(.*<=?\s*\(?[\w.]*supply")
         .is_match(code)
+}
+
+/// The names a file gives a pole's supply radius.
+fn supply_names(lines: &[String]) -> Vec<String> {
+    let read = crate::js_regex!(r"^(?:local )?([\w,]+)=(.*)get_supply_area_distance");
+    lines
+        .iter()
+        .filter_map(|l| read.captures(l))
+        .filter_map(|c| {
+            let mut names = c[1].split(',');
+            // (`local ok, radius = pcall(…)`: the answer comes last.)
+            if c[2].contains("pcall(") {
+                names.next_back()
+            } else {
+                names.next()
+            }
+            .map(str::to_string)
+        })
+        .collect()
 }
 
 /// Whether a Lua line writes its own list of what makes electricity (`knowledge/poles.lua` SOURCES).
@@ -264,9 +287,11 @@ fn sources_outside_owner(shown: &str, line: &str) -> bool {
     {
         return false;
     }
-    let code = line.split("--").next().unwrap_or("");
-    crate::js_regex!(r#""(generator|solar-panel|burner-generator|electric-energy-interface)",\s*"(solar-panel|burner-generator|electric-energy-interface)""#)
-        .is_match(code)
+    let power = r#""(generator|solar-panel|burner-generator|electric-energy-interface)""#;
+    static PAIR: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let pair = PAIR
+        .get_or_init(|| regex::Regex::new(&format!("{power},{power}")).expect("a fixed pattern"));
+    pair.captures_iter(line).any(|c| c[1] != c[2])
 }
 
 /// Whether a Lua line puts together its own claims on the ground from the goals' areas (`production/claims.lua` keep_out).
@@ -281,29 +306,18 @@ fn claims_outside_owner(shown: &str, line: &str) -> bool {
     {
         return false;
     }
-    let code = line.split("--").next().unwrap_or("");
     // (With cancelled ones, `true`, is another question: whose buildings stand there.)
-    (code.contains("areas_on(") || code.contains("areas_near(")) && !code.contains(", true)")
+    (line.contains("areas_on(") || line.contains("areas_near(")) && !line.contains(",true)")
 }
 
 /// Whether a Lua line looks for a shore for an offshore pump by itself (`fluid_line.pump_step`).
 fn shore_outside_owner(shown: &str, line: &str) -> bool {
-    !shown.starts_with("mod/scripts/production/fluid_line")
-        && line
-            .split("--")
-            .next()
-            .unwrap_or("")
-            .contains(".fluid_source_offset")
+    !shown.starts_with("mod/scripts/production/fluid_line") && line.contains(".fluid_source_offset")
 }
 
 /// Whether a Lua line pauses a goal over a part a player took out by itself (parts.lua decides that).
 fn parts_outside_owner(shown: &str, line: &str) -> bool {
-    shown != "mod/scripts/production/parts.lua"
-        && line
-            .split("--")
-            .next()
-            .unwrap_or("")
-            .contains(", \"PAUSED_BY_OWNER\"")
+    shown != "mod/scripts/production/parts.lua" && line.contains(",\"PAUSED_BY_OWNER\"")
 }
 
 /// The `local function`s whose name stands nowhere else in the file: (line, name). A mention in a comment or a string counts
@@ -334,11 +348,10 @@ pub fn mod_rules() -> R<()> {
     // (a) the harness finds modules with `mod("name")` only.
     let loaded = concat!("package", ".loaded");
     let finds = [
-        concat!("k:find(\"scripts", ""),
-        concat!("k:find('scripts", ""),
-        concat!("k:match(\"scripts", ""),
-        concat!("k:match('scripts", ""),
+        concat!("k:find(\"", "scripts"),
+        concat!("k:match(\"", "scripts"),
     ];
+    let require = concat!("require(\"", "scripts.");
     let mut rs = vec![];
     files_under(&repo.join("rust/crates"), "rs", &mut rs);
     for f in rs {
@@ -351,22 +364,19 @@ pub fn mod_rules() -> R<()> {
             continue;
         }
         let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
-        for (i, line) in text.lines().enumerate() {
+        for (number, line) in crate::text_views::shipped_lines(&shown, &text) {
             // (`package.loaded.__perf` is the perf harness's own data, not a module lookup.)
-            let line = &line.replace(concat!("package", ".loaded.__perf"), "");
+            let line = crate::text_views::lua_in_rust(line)
+                .replace(concat!("package", ".loaded.__perf"), "");
             if line.contains(loaded) || finds.iter().any(|n| line.contains(n)) {
                 bad.push(format!(
-                    "{shown}:{}: a hand-written module lookup (use mod(\"name\"))",
-                    i + 1
+                    "{shown}:{number}: a hand-written module lookup (use mod(\"name\"))"
                 ));
             }
             // (Lua sent to a running game can't `require`: Factorio allows it only while control.lua loads.)
-            if line.contains(concat!("require(\"scripts", "."))
-                || line.contains(concat!("require('scripts", "."))
-            {
+            if line.contains(require) {
                 bad.push(format!(
-                    "{shown}:{}: require in Lua run in a running game (use mod(\"name\"))",
-                    i + 1
+                    "{shown}:{number}: require in Lua run in a running game (use mod(\"name\"))"
                 ));
             }
         }
@@ -399,43 +409,36 @@ pub fn mod_rules() -> R<()> {
     }
 
     // (c) requires.
-    let re = crate::js_regex!(r#"\brequire\s*(\(?)\s*(["'])([^"']+)["']"#);
     let mut all = lua.clone();
     files_under(&repo.join("mod"), "lua", &mut all);
     all.sort();
     all.dedup();
+    let known = |name: &str| {
+        if CORE_MODULES.contains(&name) {
+            return None;
+        }
+        let Some(path) = name.strip_prefix("scripts.") else {
+            return Some(format!(
+                "require(\"{name}\") is neither scripts.<path> nor a core module ({})",
+                CORE_MODULES.join(", ")
+            ));
+        };
+        let dotted = !path.is_empty()
+            && path.split('.').all(|s| {
+                !s.is_empty() && s.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            });
+        if !dotted {
+            Some(format!("require(\"{name}\") is not scripts.<dotted.path>"))
+        } else {
+            (!scripts.join(path.replace('.', "/") + ".lua").is_file())
+                .then(|| format!("require(\"{name}\"): no such file under mod/scripts"))
+        }
+    };
     for f in all {
         let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
         let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
-        for (i, line) in text.lines().enumerate() {
-            if line.trim_start().starts_with("--") {
-                continue;
-            }
-            for c in re.captures_iter(line) {
-                let name = &c[3];
-                let at = format!("{shown}:{}", i + 1);
-                if &c[1] != "(" {
-                    bad.push(format!("{at}: require without parentheses"));
-                } else if CORE_MODULES.contains(&name) {
-                } else if let Some(path) = name.strip_prefix("scripts.") {
-                    let ok = !path.is_empty()
-                        && path.split('.').all(|s| {
-                            !s.is_empty()
-                                && s.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-                        });
-                    if !ok {
-                        bad.push(format!(
-                            "{at}: require(\"{name}\") is not scripts.<dotted.path>"
-                        ));
-                    } else if !scripts.join(path.replace('.', "/") + ".lua").is_file() {
-                        bad.push(format!(
-                            "{at}: require(\"{name}\"): no such file under mod/scripts"
-                        ));
-                    }
-                } else {
-                    bad.push(format!("{at}: require(\"{name}\") is neither scripts.<path> nor a core module ({})", CORE_MODULES.join(", ")));
-                }
-            }
+        for (line, what) in crate::text_views::requires(&text, known) {
+            bad.push(format!("{shown}:{line}: {what}"));
         }
     }
 
@@ -463,8 +466,6 @@ pub fn mod_rules() -> R<()> {
             keys.insert(format!("{section}.{}", k.trim()));
         }
     }
-    let key_re = crate::js_regex!(r#"\{\s*"(ai-engineer[a-z-]*\.[a-z0-9-]+)""#);
-    let literal_re = crate::js_regex!(r#"\b(caption|tooltip)\s*=\s*"[^"+\-]"#);
     let mut all_lua = lua.clone();
     files_under(&repo.join("mod"), "lua", &mut all_lua);
     all_lua.sort();
@@ -472,26 +473,16 @@ pub fn mod_rules() -> R<()> {
     for f in all_lua {
         let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
         let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
-        let in_gui = shown.starts_with("mod/scripts/ui/gui_");
-        for (i, line) in text.lines().enumerate() {
-            if line.trim_start().starts_with("--") {
-                continue;
-            }
-            for c in key_re.captures_iter(line) {
-                if !keys.contains(&c[1]) {
-                    bad.push(format!(
-                        "{shown}:{}: locale key {} is not in locale.cfg",
-                        i + 1,
-                        &c[1]
-                    ));
-                }
-            }
-            if in_gui && literal_re.is_match(line) {
+        for (line, key) in crate::text_views::locale_keys(&text) {
+            if !keys.contains(&key) {
                 bad.push(format!(
-                    "{shown}:{}: literal caption/tooltip (use a locale key)",
-                    i + 1
+                    "{shown}:{line}: locale key {key} is not in locale.cfg"
                 ));
             }
+        }
+        let gui = shown.starts_with("mod/scripts/ui/gui_");
+        for (line, what) in crate::text_views::literal_texts(&text, gui) {
+            bad.push(format!("{shown}:{line}: {what}"));
         }
     }
     // (f) the hand-crafting queue has one owner: job/crafts.lua.
@@ -500,7 +491,8 @@ pub fn mod_rules() -> R<()> {
     for f in mod_lua {
         let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
         let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
-        for (i, line) in text.lines().enumerate() {
+        let radii = supply_names(&crate::text_views::lua_lines(&text));
+        for (i, line) in crate::text_views::lua_lines(&text).iter().enumerate() {
             if shore_outside_owner(&shown, line) {
                 bad.push(format!(
                     "{shown}:{}: where an offshore pump goes is fluid_line.pump_step's",
@@ -525,7 +517,7 @@ pub fn mod_rules() -> R<()> {
                     i + 1
                 ));
             }
-            if supply_outside_owner(&shown, line) {
+            if supply_outside_owner(&shown, line, &radii) {
                 bad.push(format!(
                     "{shown}:{}: whether a pole supplies something is knowledge/poles.lua's (supplies / supplier)",
                     i + 1
@@ -654,80 +646,4 @@ pub fn all() -> R<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{crafting_outside_owner, hidden_modules, unknown_globals, unused_local_functions};
-
-    #[test]
-    fn a_local_function_nothing_names_is_told() {
-        let lua = "local function a() end\nlocal function ab() return a() end\n  local function c() return c() end\n";
-        assert_eq!(unused_local_functions(lua), [(2, "ab".to_string())]);
-    }
-
-    #[test]
-    fn a_name_nothing_declares_is_told_with_its_line() {
-        let listing = "\t12\t[43]\tGETTABUP \t12 0 5\t; _ENV \"own_chest\"\n\t13\t[44]\tGETTABUP \t12 0 5\t; _ENV \"game\"\n\t14\t[45]\tSETTABUP \t0 1 2\t; _ENV \"count\"\n";
-        assert_eq!(
-            unknown_globals(listing),
-            [
-                ("43".to_string(), "own_chest".to_string()),
-                ("45".to_string(), "count".to_string())
-            ]
-        );
-    }
-
-    #[test]
-    fn a_name_that_hides_a_module_then_used_through_it_is_told() {
-        let modules = [(
-            "scripts.poles".to_string(),
-            "local M = {}\nfunction M.way() end\nM.usable = 1\nreturn M\n".to_string(),
-        )];
-        let bug = "local poles = require(\"scripts.poles\")\nlocal function step(e)\n  local u = poles.usable\n  local poles = {}\n  if u then\n    return poles.way(e, u)\n  end\nend\n";
-        assert_eq!(
-            hidden_modules(bug, &modules),
-            [(4, "poles".to_string(), "way".to_string())]
-        );
-        // The same name for something else, the module before and after it, and in a string or a comment.
-        let harmless = "local poles = require(\"scripts.poles\")\nfunction M.a(poles)\n  return poles.name -- poles.way\nend\nlocal function b()\n  for _, poles in pairs({}) do\n    print(\"poles.way\", poles.x, b.poles.way)\n  end\n  return poles.way()\nend\n";
-        assert_eq!(hidden_modules(harmless, &modules), []);
-    }
-
-    #[test]
-    fn hand_crafting_calls_belong_to_crafts_lua() {
-        let call = concat!("e.begin", "_crafting{recipe = r}");
-        assert!(crafting_outside_owner(
-            "mod/scripts/job/kind_craft.lua",
-            call
-        ));
-        assert!(crafting_outside_owner(
-            "mod/scripts/crew/roster.lua",
-            concat!("e.cancel", "_crafting{index = 1}")
-        ));
-        assert!(!crafting_outside_owner("mod/scripts/job/crafts.lua", call));
-        for code in [
-            concat!("if e.crafting", "_queue_size > 0 then"),
-            concat!("e.get_craftable", "_count(n)"),
-            "rec.crafting = true",
-            "rec.job, rec.crafting, rec.died_on = nil, false, x",
-        ] {
-            assert!(
-                crafting_outside_owner("mod/scripts/combat/storm.lua", code),
-                "{code}"
-            );
-        }
-        for code in [
-            "if rec.crafting == true then",
-            "crafting = (rec and rec.crafting) or nil,",
-            "crafting_queue = crafts.size(rec),",
-        ] {
-            assert!(
-                !crafting_outside_owner("mod/scripts/net/bridge_ops.lua", code),
-                "{code}"
-            );
-        }
-        let comment = concat!("-- queued with begin", "_crafting");
-        assert!(!crafting_outside_owner(
-            "mod/scripts/job/kind_craft.lua",
-            comment
-        ));
-    }
-}
+mod tests;

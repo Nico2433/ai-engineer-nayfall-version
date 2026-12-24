@@ -1,0 +1,144 @@
+use super::{
+    claims_outside_owner, crafting_outside_owner, hidden_modules, parts_outside_owner,
+    shore_outside_owner, sources_outside_owner, supply_names, supply_outside_owner,
+    unknown_globals, unused_local_functions,
+};
+use crate::text_views::lua_lines;
+
+#[test]
+fn a_local_function_nothing_names_is_told() {
+    let lua = "local function a() end\nlocal function ab() return a() end\n  local function c() return c() end\n";
+    assert_eq!(unused_local_functions(lua), [(2, "ab".to_string())]);
+}
+
+#[test]
+fn a_name_nothing_declares_is_told_with_its_line() {
+    let listing = "\t12\t[43]\tGETTABUP \t12 0 5\t; _ENV \"own_chest\"\n\t13\t[44]\tGETTABUP \t12 0 5\t; _ENV \"game\"\n\t14\t[45]\tSETTABUP \t0 1 2\t; _ENV \"count\"\n";
+    assert_eq!(
+        unknown_globals(listing),
+        [
+            ("43".to_string(), "own_chest".to_string()),
+            ("45".to_string(), "count".to_string())
+        ]
+    );
+}
+
+#[test]
+fn a_name_that_hides_a_module_then_used_through_it_is_told() {
+    let modules = [(
+        "scripts.poles".to_string(),
+        "local M = {}\nfunction M.way() end\nM.usable = 1\nreturn M\n".to_string(),
+    )];
+    let bug = "local poles = require(\"scripts.poles\")\nlocal function step(e)\n  local u = poles.usable\n  local poles = {}\n  if u then\n    return poles.way(e, u)\n  end\nend\n";
+    assert_eq!(
+        hidden_modules(bug, &modules),
+        [(4, "poles".to_string(), "way".to_string())]
+    );
+    // The same name for something else, the module before and after it, and in a string or a comment.
+    let harmless = "local poles = require(\"scripts.poles\")\nfunction M.a(poles)\n  return poles.name -- poles.way\nend\nlocal function b()\n  for _, poles in pairs({}) do\n    print(\"poles.way\", poles.x, b.poles.way)\n  end\n  return poles.way()\nend\n";
+    assert_eq!(hidden_modules(harmless, &modules), []);
+}
+
+#[test]
+fn hand_crafting_calls_belong_to_crafts_lua() {
+    let call = concat!("e.begin", "_crafting{recipe = r}");
+    assert!(crafting_outside_owner(
+        "mod/scripts/job/kind_craft.lua",
+        &read(call)
+    ));
+    assert!(crafting_outside_owner(
+        "mod/scripts/crew/roster.lua",
+        concat!("e.cancel", "_crafting{index = 1}")
+    ));
+    assert!(!crafting_outside_owner(
+        "mod/scripts/job/crafts.lua",
+        &read(call)
+    ));
+    for code in [
+        concat!("if e.crafting", "_queue_size > 0 then"),
+        concat!("e.get_craftable", "_count(n)"),
+        "rec.crafting = true",
+        "rec.job, rec.crafting, rec.died_on = nil, false, x",
+    ] {
+        assert!(
+            crafting_outside_owner("mod/scripts/combat/storm.lua", code),
+            "{code}"
+        );
+    }
+    for code in [
+        "if rec.crafting == true then",
+        "crafting = (rec and rec.crafting) or nil,",
+        "crafting_queue = crafts.size(rec),",
+    ] {
+        assert!(
+            !crafting_outside_owner("mod/scripts/net/bridge_ops.lua", code),
+            "{code}"
+        );
+    }
+    let comment = concat!("-- queued with begin", "_crafting");
+    assert!(!crafting_outside_owner(
+        "mod/scripts/job/kind_craft.lua",
+        &read(comment)
+    ));
+}
+
+/// One line of Lua as the rules get it.
+fn read(line: &str) -> String {
+    lua_lines(line).concat()
+}
+
+/// The rows of the audit's table (R16): what each rule let through, and what it refused though it keeps the rule.
+#[test]
+fn a_rule_is_neither_got_round_nor_tripped_by_quotes_spacing_or_comments() {
+    let other = "mod/scripts/combat/storm.lua";
+    let radii = supply_names(&lua_lines(
+        "local reach = p.get_supply_area_distance()\nlocal ok, around = pcall(function() return p.get_supply_area_distance() end)\n",
+    ));
+    assert_eq!(radii, ["reach", "around"]);
+    assert!(supply_outside_owner(
+        other,
+        &read("if math.abs(dx) <= reach + 0.5 then"),
+        &radii
+    ));
+    assert!(!supply_outside_owner(
+        other,
+        &read("if poles.supplies(p, reach, box) then"),
+        &radii
+    ));
+    assert!(sources_outside_owner(
+        other,
+        &read("local from = {\"solar-panel\", \"generator\"}")
+    ));
+    assert!(sources_outside_owner(
+        other,
+        &read("local from = {'generator', 'burner-generator'}")
+    ));
+    assert!(!sources_outside_owner(
+        other,
+        &read("local x = {\"generator\", \"generator\"}")
+    ));
+    assert!(crafting_outside_owner(
+        other,
+        &read("log(\"--\") e[\"crafting_queue\"] = nil")
+    ));
+    assert!(shore_outside_owner(
+        other,
+        &read("local o = p[\"fluid_source_offset\"]")
+    ));
+    assert!(!claims_outside_owner(
+        other,
+        &read("local a = G.areas_on(s, true )")
+    ));
+    assert!(claims_outside_owner(
+        other,
+        &read("local a = G.areas_on(s)")
+    ));
+    assert!(parts_outside_owner(
+        other,
+        &read("pause(g,   'PAUSED_BY_OWNER')")
+    ));
+    assert!(!parts_outside_owner(
+        other,
+        &read("-- pause(g, \"PAUSED_BY_OWNER\")")
+    ));
+}
