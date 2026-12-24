@@ -61,6 +61,7 @@ Version: 0.2.81
     - Fix: after the model declined one message, it no longer declines everything you write after it.
     - Fix: some OpenAI-compatible servers made the engineer mix up the results of its own actions in a long conversation.
     - Fix: after Stop or a cleared chat the engineer is no longer held to what was asked before.
+    - A hosted model behind an OpenAI-compatible address (OpenRouter and the like) is no longer treated as a small local one: it isn't held back by rules made for those, and in keep-busy mode it finds itself something to do again when the build order is done.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

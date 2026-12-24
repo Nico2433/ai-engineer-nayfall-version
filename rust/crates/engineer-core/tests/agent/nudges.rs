@@ -699,3 +699,43 @@ async fn after_a_stop_or_a_clear_no_nudge_is_about_the_old_request() {
         }
     }
 }
+
+/// A hosted OpenAI-compatible model is a capable one: it takes plain requests, and none of a small model's rules hold it back.
+#[tokio::test(flavor = "current_thread")]
+async fn a_hosted_model_is_not_held_to_a_small_models_rules() {
+    let config = |url: &str| AgentConfig {
+        provider: Some("openai".into()),
+        local: None,
+        openai: Some(LocalModel {
+            url: Some(url.into()),
+            ..local_model("gpt-5", 200_000, false)
+        }),
+        ..local_config("", 0, false)
+    };
+    let replies = || {
+        vec![
+            reply(
+                "tool_use",
+                vec![call(
+                    "t1",
+                    "place",
+                    json!({"item": "gun-turret", "x": 1, "y": 1}),
+                )],
+            ),
+            reply("end_turn", vec![text("I'll look at the ore next.")]),
+            reply("end_turn", vec![text("Done.")]),
+            reply("end_turn", vec![text("Done.")]),
+        ]
+    };
+    for (url, small) in [
+        ("https://openrouter.ai/api/v1", false),
+        ("http://192.168.1.20:8000/v1", true),
+    ] {
+        let t = setup(replies(), config(url));
+        t.run("[Your owner says] defend the mine at 10,10").await;
+        assert_eq!(t.api.request(0)["model"], "gpt-5");
+        let all = json!(t.agent.history()).to_string();
+        assert_eq!(all.contains("fortify"), small, "{url}: {all}");
+        assert_eq!(t.api.request_count() > 2, small, "{url}: {all}");
+    }
+}

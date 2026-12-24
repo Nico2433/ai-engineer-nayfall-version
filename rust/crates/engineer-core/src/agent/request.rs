@@ -44,7 +44,7 @@ pub(super) fn local_prefix(
 impl Agent {
     /// The request the next response is asked for (what the provider receives).
     pub fn request(&self) -> Value {
-        if let Some(local) = self.local() {
+        if let Some(local) = self.plain_model() {
             return self.local_request(&local);
         }
         let (config, world) = {
@@ -160,11 +160,9 @@ impl Agent {
 
     /// Loads a local model on this computer's server and caches its prompt and tools; None for other backends.
     pub fn warm_up_request(&self) -> Option<Value> {
-        let local = if self.provider().as_deref() == Some("local") {
-            self.local()
-        } else {
-            None
-        }?;
+        let local = self
+            .plain_model()
+            .filter(|_| self.small_model() && !self.paid())?;
         let (humor, world) = {
             let s = self.st.borrow();
             (s.config.humor, s.world.clone())
@@ -198,7 +196,7 @@ impl Agent {
     /// The model says `request` is too long: its tokens are taken to be more than estimated from now on. The shorter request, or
     /// None when nothing more can be left out.
     pub(super) fn shorter(&self, request: &Value) -> Option<Value> {
-        self.local()?;
+        self.plain_model()?;
         for _ in 0..4 {
             self.dense.set(self.dense.get() * 1.4);
             let next = self.request();
@@ -211,14 +209,14 @@ impl Agent {
 
     /// (room, context) of a local model whose room for the conversation is small (room.rs); None for any other backend.
     pub fn small_room(&self) -> Option<(i64, i64)> {
-        let context = self.local()?.context.unwrap_or(LOCAL_CONTEXT);
+        let context = self.plain_model()?.context.unwrap_or(LOCAL_CONTEXT);
         let room = self.local_room();
         room::is_small(room, context).then_some((room.max(0), context))
     }
 
     /// The estimated room for the conversation, which can be tiny or negative with a small context and thinking on.
     pub fn local_room(&self) -> i64 {
-        match self.local() {
+        match self.plain_model() {
             Some(l) => self.local_room_with(&l, &self.world_text()),
             None => i64::MAX,
         }

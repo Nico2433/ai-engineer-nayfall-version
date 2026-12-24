@@ -51,7 +51,7 @@ impl Runner {
         drop(i);
         let server = self
             .agent
-            .local()
+            .plain_model()
             .and_then(|l| l.url)
             .map(|u| redact_url(&u));
         let mut words = friendly(error, server.as_deref(), Front::current());

@@ -353,9 +353,9 @@ impl Runner {
             if running || pending {
                 i.idle_nudges = 0;
             }
-            // A small local model woken with nothing to do improvises, so only Claude is.
+            // A small local model woken with nothing to do improvises, so only a capable one is.
             if !i.keep_busy
-                || self.agent.local().is_some()
+                || self.agent.small_model()
                 || i.turn.is_some()
                 || i.reset_pending
                 || running

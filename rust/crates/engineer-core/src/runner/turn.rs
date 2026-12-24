@@ -490,7 +490,7 @@ impl Runner {
         let keep_busy = self.inner.borrow().keep_busy;
         if let Some(b) = &busy_notice {
             parts.push(format!("[Setting] {b}"));
-        } else if !messages.is_empty() && !keep_busy && self.agent.local().is_some() {
+        } else if !messages.is_empty() && !keep_busy && self.agent.small_model() {
             parts.push(format!("[Setting] {REQUESTS_ONLY}"));
         }
         // A companion notices when its human has been at it a long time.
@@ -551,7 +551,7 @@ impl Runner {
             owner_spoke: Cell::new(!messages.is_empty()),
             // A local model told only "hello" with keep-busy off isn't allowed to start work (it tends to).
             greeted_only: Cell::new(
-                self.agent.local().is_some()
+                self.agent.small_model()
                     && !keep_busy
                     && busy_notice.is_none()
                     && !messages.is_empty()
@@ -645,10 +645,10 @@ impl Runner {
         }
     }
 
-    /// The chat window's status, with the estimated spend for this save (local models are free: no spend shown).
+    /// The chat window's status, with the estimated spend for this save (only Claude has a price here: no spend shown for others).
     pub(super) async fn set_status(&self, base: &str) -> Result<(), String> {
         let spent = self.inner.borrow().spent;
-        let text = if self.agent.local().is_some() || self.agent.uses_cli() {
+        let text = if self.agent.plain_model().is_some() || self.agent.uses_cli() {
             base.to_string()
         } else if !base.is_empty() {
             format!("{base} · {}", dollars(spent))

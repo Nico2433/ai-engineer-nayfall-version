@@ -302,7 +302,7 @@ impl Agent {
         if handoff.is_empty() {
             return String::new();
         }
-        let chars = match self.local() {
+        let chars = match self.plain_model() {
             Some(local) => MIN_HANDOFF_CHARS.max(
                 LOCAL_HANDOFF_CHARS.min(self.local_room_with(&local, &self.world_text()) / 4 * 3),
             ),

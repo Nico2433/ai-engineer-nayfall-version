@@ -65,9 +65,13 @@ struct Rig {
 }
 
 fn rig(api: Rc<dyn MessagesApi>) -> Rig {
+    rig_with(api, claude())
+}
+
+fn rig_with(api: Rc<dyn MessagesApi>, config: AgentConfig) -> Rig {
     let dir = TempDir::new("failures");
     let (game, store) = (FakeGame::new(), MemoryStore::new());
-    let agent = agent(api, &dir);
+    let agent = Rc::new(Agent::new(api, config, dir.path(), "s", catalog(), None, None).unwrap());
     let runner = Runner::new(
         game.clone(),
         agent.clone(),
@@ -789,4 +793,33 @@ async fn events_nobody_takes_are_kept_to_the_newest_and_the_rest_counted() {
         assert!(sent.contains("160 older events"), "{sent}");
     })
     .await;
+}
+
+/// Keep-busy with a hosted model: woken when nothing runs, like Claude (it stood still for good after the build order).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn keep_busy_wakes_a_hosted_model_when_nothing_runs() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            for (url, woken) in [
+                ("https://openrouter.ai/api/v1", true),
+                ("http://127.0.0.1:8000/v1", false),
+            ] {
+                let config = AgentConfig {
+                    provider: Some("openai".into()),
+                    openai: Some(LocalModel {
+                        url: Some(url.into()),
+                        model: Some("gpt-5".into()),
+                        context: Some(200_000),
+                        ..Default::default()
+                    }),
+                    ..claude()
+                };
+                let api = FakeApi::new((0..9).map(|_| end("ok")).collect());
+                let r = rig_with(api.clone(), config);
+                r.game.s.borrow_mut().keep_busy = true;
+                play(&r, 600).await;
+                assert_eq!(api.request_count() > 0, woken, "{url}");
+            }
+        })
+        .await;
 }

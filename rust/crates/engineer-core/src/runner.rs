@@ -497,7 +497,7 @@ impl Runner {
 
 /// What to tell the owner when a local model's context leaves too little room for the conversation, or None.
 pub fn room_warning(agent: &Agent, settings: &str) -> Option<String> {
-    let think = agent.local()?.think == Some(true);
+    let think = agent.plain_model()?.think == Some(true);
     let (room, context) = agent.small_room()?;
     Some(crate::room::warning(room, context, think, settings))
 }

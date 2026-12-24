@@ -164,7 +164,7 @@ fn cheats_are_never_offered_to_a_cli_backend_whatever_the_map_allows() {
     assert!(!agent.cheats());
     assert!(agent.uses_cli());
     assert!(!agent.paid());
-    assert!(agent.local().is_none());
+    assert!(agent.plain_model().is_none());
 }
 
 fn remember(fx: &Fx, slot: Slot, endpoint: &str, value: &str) {

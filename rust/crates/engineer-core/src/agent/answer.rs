@@ -159,9 +159,9 @@ impl Agent {
     async fn ask_for_words(&self, hooks: &dyn Hooks, signal: &Signal) -> Result<(), AgentError> {
         self.append(json!({"role": "user", "content": [{"type": "text", "text": ANSWER_NUDGE}]}))
             .map_err(AgentError::Other)?;
-        let local = self.local().is_some();
+        let plain = self.plain_model().is_some();
         // (A local model's reasoning is what makes it slow, and what ran out before.)
-        self.no_think.set(local);
+        self.no_think.set(plain);
         let mut request = self.request();
         self.no_think.set(false);
         request["tool_choice"] = json!({"type": "none"});
@@ -177,7 +177,7 @@ impl Agent {
             message["usage"]["output_tokens"].as_u64().unwrap_or(0),
         );
         let mut content = message["content"].as_array().cloned().unwrap_or_default();
-        if local {
+        if plain {
             content = without_reasoning(&content);
         } else {
             let config = self.st.borrow().config.clone();

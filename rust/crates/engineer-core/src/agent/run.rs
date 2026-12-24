@@ -152,8 +152,8 @@ impl Agent {
             }
             let usage_tokens = message["usage"]["output_tokens"].as_u64().unwrap_or(0);
             hooks.timing(started.elapsed().as_secs_f64(), usage_tokens);
-            let is_local = self.local().is_some();
-            if is_local {
+            let (plain, small) = (self.plain_model().is_some(), self.small_model());
+            if plain {
                 let content: Vec<Value> =
                     message["content"].as_array().cloned().unwrap_or_default();
                 message["content"] = Value::Array(text_tool_call(
@@ -179,7 +179,7 @@ impl Agent {
                 .then(|| content.last().filter(|b| b["type"] == "tool_use"))
                 .flatten()
                 .map(|b| b["id"].clone());
-            let (content, ignored) = limit_tool_calls(&content, is_local.then_some(MAX_TOOL_CALLS));
+            let (content, ignored) = limit_tool_calls(&content, small.then_some(MAX_TOOL_CALLS));
             let cut_id = cut_id.filter(|id| {
                 content
                     .iter()
@@ -196,7 +196,7 @@ impl Agent {
             for block in &content {
                 // A local model's thinking is its full raw reasoning, far too long for the chat window.
                 if block["type"] == "thinking"
-                    && !is_local
+                    && !plain
                     && let Some(t) = block["thinking"]
                         .as_str()
                         .map(str::trim)
@@ -215,14 +215,14 @@ impl Agent {
                     .any(|b| text_of(b).is_some_and(|t| !t.trim().is_empty()));
                 if !spoke && message["stop_reason"] == "max_tokens" {
                     // Qwen3.5-9B once spent all its output on reasoning: try once more, shorter.
-                    if is_local && !cut_retried && !signal.aborted() {
+                    if plain && !cut_retried && !signal.aborted() {
                         cut_retried = true;
                         self.append(json!({"role": "user", "content": [{"type": "text", "text": CUT_NUDGE}]}))
                             .map_err(other)?;
                         continue;
                     }
                     // Cut again with the owner's request still open: one more try with thinking off for this request.
-                    if is_local
+                    if plain
                         && !self.no_think.get()
                         && !signal.aborted()
                         && (unanswered || self.st.borrow().asked.open_request.is_some())
@@ -313,7 +313,7 @@ impl Agent {
                     None
                 };
                 // One nudge per reply streak without a tool call, a few per turn.
-                if is_local
+                if small
                     && !nudged
                     && nudges < MAX_NUDGES
                     && !signal.aborted()
@@ -358,7 +358,7 @@ impl Agent {
                 }
                 // Qwen3.5-9B made things by hand for 36 calls instead of adding the goal, never replying so as to be
                 // nudged. Refused once, like the goal below.
-                if is_local && matches!(name, "craft" | "mine") {
+                if small && matches!(name, "craft" | "mine") {
                     let refusal = match &mut self.st.borrow_mut().asked.automate {
                         Some(a) if a.hand_refusals < MAX_HAND_REFUSALS => {
                             a.hand_refusals += 1;
@@ -374,8 +374,7 @@ impl Agent {
                 }
                 // Qwen3.5-9B hand-placed a foundry away from the lava, then crafted boilers, never adding the goal.
                 // Refused a few times while no goal for the request exists.
-                if is_local && (name == "place" || (name == "steps" && steps_by_hand(&tool_input)))
-                {
+                if small && (name == "place" || (name == "steps" && steps_by_hand(&tool_input))) {
                     let refusal = match &mut self.st.borrow_mut().asked.automate {
                         Some(a) if !a.goal_tried && a.place_refusals < MAX_PLACE_REFUSALS => {
                             a.place_refusals += 1;
@@ -394,7 +393,7 @@ impl Agent {
                 if name == "fortify" {
                     self.st.borrow_mut().asked.defend = None;
                 }
-                if is_local && defence_by_hand(name, &tool_input) {
+                if small && defence_by_hand(name, &tool_input) {
                     let refused = {
                         let mut s = self.st.borrow_mut();
                         match s.asked.defend {
@@ -412,7 +411,7 @@ impl Agent {
                 }
                 // Small local models automate "make me 10 bricks" instead of making them. Refused once, and kept out of
                 // `failed` so that insisting goes through.
-                if is_local && let Some(item) = goal_add_item(name, &tool_input) {
+                if small && let Some(item) = goal_add_item(name, &tool_input) {
                     let refused = self
                         .st
                         .borrow_mut()
@@ -426,7 +425,7 @@ impl Agent {
                 }
                 // Qwen3.5-9B cancelled its goal 30 seconds after adding it, and added it again. Refused once per goal; the
                 // goal the owner asked for, a few times.
-                if is_local && name == "goal" && tool_input["action"] == "cancel" {
+                if small && name == "goal" && tool_input["action"] == "cancel" {
                     let refusal = {
                         let s = &mut *self.st.borrow_mut();
                         let goal_id = tool_input["id"].as_str().unwrap_or("");
@@ -465,7 +464,7 @@ impl Agent {
                 // Small local models resend a failed job unchanged every time its job_failed wakes them. Capable models
                 // don't, and may know the game changed, so they're left alone.
                 let job_key = call_key(name, &tool_input);
-                if is_local && is_job {
+                if small && is_job {
                     let mut s = self.st.borrow_mut();
                     let before = s.jobs.failed.iter().find(|(k, _)| *k == job_key);
                     if let Some(reason) = before.map(|(_, r)| r.clone()) {
@@ -709,7 +708,7 @@ impl Agent {
             }
             // A local model's turn is sent whole, except for the looks a newer one replaced: one that has filled most of its
             // context has those shortened in one batch (what is sent is what is counted), and ends only if that isn't enough.
-            if let Some(local) = self.local() {
+            if let Some(local) = self.plain_model() {
                 let limit = (self.local_budget(&local) as f64 * 0.8) as i64;
                 let (mut used, batch) = {
                     let s = self.st.borrow();

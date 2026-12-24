@@ -10,6 +10,7 @@ use crate::handoff::HANDOFF_ENTRIES;
 pub use crate::handoff::{
     Detail, HandoffEntry, Spoken, completion, handoff_entries, handoff_entries_with, handoff_text,
 };
+use crate::inference::small_model;
 use crate::prompt::*;
 use crate::rewound::Rewound;
 use crate::room;
@@ -518,7 +519,7 @@ impl Agent {
     /// first (last ones first); the planet's pack and the brief stay.
     fn fit_notes(&self, facts: Option<&WorldFacts>) -> String {
         let mut notes = world_notes(facts);
-        let Some(local) = self.local() else {
+        let Some(local) = self.plain_model() else {
             return notes;
         };
         let Some(facts) = facts.filter(|f| f.tips.as_ref().is_some_and(|t| !t.is_empty())) else {
@@ -621,13 +622,19 @@ impl Agent {
         );
     }
 
-    /// The model sent plain requests (no Anthropic extensions), when the owner chose one instead of Claude.
-    pub fn local(&self) -> Option<LocalModel> {
+    /// The model that takes plain requests (no Anthropic extensions), its own context and no known price: any but Claude and the
+    /// coding CLIs, wherever it runs. What it can be trusted with is `small_model`.
+    pub fn plain_model(&self) -> Option<LocalModel> {
         let s = self.st.borrow();
         match ProviderKind::of(s.config.provider.as_deref()).server()? {
             Backend::Local => s.config.local.clone(),
             Backend::Openai => s.config.openai.clone(),
         }
+    }
+
+    /// A small model on the owner's own computers: it needs the rules, refusals and nudges a capable one is only held back by.
+    pub fn small_model(&self) -> bool {
+        small_model(&self.st.borrow().config)
     }
 
     pub fn provider(&self) -> Option<String> {
@@ -651,7 +658,7 @@ impl Agent {
     /// The active profile's own setting (off unless the owner turned cheats on for it in setup).
     pub fn cheats_setting(&self) -> bool {
         let own = self.st.borrow().config.cheats;
-        own.or_else(|| self.local().and_then(|l| l.cheats))
+        own.or_else(|| self.plain_model().and_then(|l| l.cheats))
             .unwrap_or(false)
     }
 
@@ -685,7 +692,7 @@ impl Agent {
     }
 
     fn offered_for(&self, s: &State) -> Catalog {
-        if s.config.provider.as_deref() == Some("local") {
+        if small_model(&s.config) {
             self.catalog
                 .hiding(&hidden_tools_now(s.facts.as_ref(), &s.unavailable_now))
         } else {
