@@ -101,7 +101,9 @@ put("trigger_progress", "gone-team/x", 1)
 put("research_rev", lost.index, 7)
 storage.test_gone = {gone = game.surfaces["gone-place"].index, cleared = game.surfaces["cleared-place"].index, team = lost.index,
   rev = (storage.research_rev or {})[f.index] or 0}
-storage.chat_log[id] = {}
+storage.test_gone.said = {}
+GONE_SAID = GONE_SAID or G.on_surface_gone
+G.on_surface_gone = function(rec, name, items) table.insert(storage.test_gone.said, name .. ": " .. #items) return GONE_SAID and GONE_SAID(rec, name, items) end
 game.surfaces["old-place"].name = "new-place"
 game.surfaces["cleared-place"].clear()
 game.delete_surface("gone-place")
@@ -112,10 +114,10 @@ rcon.print(1)
 const PLACES_AFTER: &str = r#"
 local id, was = 987657, storage.test_gone
 storage.test_gone = nil
-local rec, out = storage.engineers[id], {goals = {}, tasks = {}, said = 0}
+local rec, out = storage.engineers[id], {goals = {}, tasks = {}, said = was.said}
+G.on_surface_gone, GONE_SAID = GONE_SAID, nil
 for _, g in ipairs(G.list(id)) do out.goals[g.item] = {status = g.status, reason = g.reason, surface = g.surface, key = g.key, force = g.force, probe = g.probe and g.probe.force} end
 for _, t in ipairs(storage.tasks[id].list) do out.tasks[t.title] = {status = t.status, reason = t.reason, surface = t.surface} end
-for _, line in ipairs(storage.chat_log[id] or {}) do if type(line.text) == "string" and line.text:find("isn't there any more, with", 1, true) then out.said = out.said + 1 end end
 out.moved = rec.auto_by_surface["new-place"] ~= nil and (storage.layout_revs or {})["new-place"] ~= nil
 out.left = {}
 for _, at in ipairs(left("gone-place", "cleared-place", "old-place", "gone-team")) do
@@ -215,7 +217,15 @@ pub(super) async fn gone(server: &Server) -> R<()> {
             t,
         );
     }
-    want("each place told once", r["said"] == json!(2), &r["said"]);
+    want(
+        "each place told once",
+        {
+            let mut said = list(&r["said"]);
+            said.sort_by_key(|x| x.to_string());
+            said == [json!("cleared-place: 1"), json!("gone-place: 1")]
+        },
+        &r["said"],
+    );
     let g = &r["goals"]["iron-stick"];
     want(
         "a goal follows its surface's new name",
