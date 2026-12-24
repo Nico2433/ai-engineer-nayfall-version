@@ -68,6 +68,7 @@ pub mod travel;
 pub mod travel_flight;
 pub mod travel_lignumis;
 pub mod turret_ammo;
+pub mod two_planets;
 pub mod util;
 pub mod vehicle_seat;
 
@@ -143,6 +144,7 @@ registry! {
     "turret-ammo" => turret_ammo,
     "travel-flight" => travel_flight,
     "travel" => travel,
+    "two-planets" => two_planets,
     "spider-group" => spider_group,
     "spider-clear" => spider_clear,
     "spider-mods" => spider_mods,

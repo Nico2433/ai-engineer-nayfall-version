@@ -100,6 +100,7 @@ pub const SUITES: &[Suite] = &[
     s("block-check", "the owner's Krastorio 2 mods"),
     s("improve", "the owner's Krastorio 2 mods"),
     s("travel", "Space Age"),
+    s("two-planets", "ONLY=<case>"),
     s("vehicle-seat", ""),
     s("spider-group", ""),
     s("spider-clear", ""),
