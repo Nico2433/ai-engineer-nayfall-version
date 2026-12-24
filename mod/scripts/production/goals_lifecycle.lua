@@ -6,6 +6,8 @@ local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
 local ledger = require("scripts.production.goals_ledger")
 local goal_kinds = require("scripts.production.goal_kinds")
+local reach = require("scripts.knowledge.reach")
+local locate = require("scripts.core.where")
 
 local P = {}
 
@@ -51,7 +53,8 @@ function P.init(M, shared)
       text = text .. "; " .. c.text
     end
     goal.trace[#goal.trace + 1] = "blocked: " .. code .. ": " .. text
-    M.blocked(goal, {{code = code, text = text}})
+    local short = rec.unlock_short
+    M.blocked(goal, {{code = code, text = text, item = code == "NO_INGREDIENT" and short and short.tick == game.tick and short.item or nil}})
     finish(rec, goal, "BLOCKED", goal.reason)
   end
 
@@ -223,6 +226,22 @@ function P.init(M, shared)
   -- every engineer asks at once.
   M.REPLAN_UNITS = 16
 
+  -- Whether `item` can be had as things are: from the world around `center` (home without it), a farm's chest, or what is in hand.
+  -- `ctx`: an empty table kept between asks of one decision.
+  function M.can_have(rec, item, center, ctx)
+    local e = rec.entity
+    center, ctx = center or locate.home(rec), ctx or {}
+    ctx.world = ctx.world or reach.context(e.force, e.surface, center)
+    ctx.world.farmed = ctx.world.farmed or M.farmed_items(rec)
+    if reach.makeable(ctx.world, item) then return true end
+    -- (What is in hand is asked only once the world has said no.)
+    if not ctx.hand then
+      ctx.hand = reach.context(e.force, e.surface, center)
+      ctx.hand.farmed, ctx.hand.held = ctx.world.farmed, M.outside.holdings(rec)
+    end
+    return reach.makeable(ctx.hand, item)
+  end
+
   -- An empty farm's goal (NO_SEED) is taken up again once a seed can be got or its plants are back (M.farm_dead). Whether it was.
   function M.reseed(rec, goal)
     if goal.status ~= "BLOCKED" or goal.surface ~= rec.entity.surface.name or not M.blocked_by(goal, "NO_SEED") or M.farm_dead(rec, goal) then
@@ -238,10 +257,12 @@ function P.init(M, shared)
   -- What the world may change.
   local REPLAN_CODES = {NO_FUEL = true, NO_SOURCE = true, NEEDS_IMPORT = true, NOT_MADE = true, NO_MATERIAL = true, NO_INGREDIENT = true}
 
-  local function replannable(goal)
+  local function replannable(rec, goal)
     if goal.status ~= "BLOCKED" or goal_kinds.of(goal).not_again or goal.lost_outside then return false end
     -- One of those in the way, or a trip the owner could spare it by bringing something: only space travel alone is final.
     for _, b in ipairs(goal.blockers or {}) do
+      -- (Blocked for want of an item that still can't be had, `b.item`: planned again it would only be refused again.)
+      if b.item and not M.can_have(rec, b.item) then return false end
       if REPLAN_CODES[b.code] or b.bring then return true end
     end
     return false
@@ -398,7 +419,7 @@ function P.init(M, shared)
       if goal.origin ~= "AUTONOMOUS" and revive(goal) then M.touch(goal, rec.id) end
       M.reseed(rec, goal)
       -- (Only the goals of the surface it stands on: planning again from another planet would move the goal there.)
-      if replannable(goal) and goal.surface == rec.entity.surface.name and (not goal.force or goal.force == team) then
+      if replannable(rec, goal) and goal.surface == rec.entity.surface.name and (not goal.force or goal.force == team) then
         if not util.turn(rec.id .. ":replan", nil, util.budget_left() >= M.REPLAN_UNITS) then return end
         util.take(M.REPLAN_UNITS)
         book.replan_cursor = book.replan_cursor + 1
