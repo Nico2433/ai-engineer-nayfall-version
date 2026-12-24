@@ -1,8 +1,9 @@
 //! An engineer with work on two planets: what it built, planned and remembers on the one it left is never taken for the one it stands on,
 //! and is there again when it comes back. The planet it left is the surface `old`, the one it lands on is Nauvis; a save is made between
-//! the two and the way back is made in the loaded game. Every case runs and what failed is said at the end; `ONLY=<name>` runs one.
+//! the two and the way back is made in the loaded game. Every case runs and what failed is said at the end; `ONLY=<name>,…` runs those.
 use super::util::{flat, modl};
 use crate::R;
+use crate::case::{Selection, select};
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions, root};
 use crate::suites::ports;
@@ -26,16 +27,24 @@ const HEAD: &str = r#"local G, A, S, B = mod('goals'), mod('autopilot'), mod('sh
       for k, v in pairs(more or {}) do g[k] = v end
       storage.goals[0] = storage.goals[0] or {next = 9, list = {}} table.insert(storage.goals[0].list, g) return g end "#;
 
+/// Every case's name: what `ONLY` takes.
+#[rustfmt::skip]
+const CASES: [&str; 15] = [
+    "home", "goal_left_behind", "pollution", "full_chest", "next_pack", "radar", "same_place", "remembered", "drills_restarted",
+    "back", "older_index", "home_mended", "lists", "surface_gone", "cost",
+];
+
 struct Cases<'a> {
     server: &'a Server,
+    only: &'a Selection,
     failed: &'a RefCell<Vec<String>>,
 }
 
 impl Cases<'_> {
     /// Runs the case's Lua, which prints "ok" or the failed assertion's text. False when it isn't one of `ONLY`.
     async fn run(&self, name: &str, code: &str) -> R<bool> {
-        let only = std::env::var("ONLY").unwrap_or_default();
-        if !only.is_empty() && only != name {
+        assert!(CASES.contains(&name), "two-planets: {name} isn't in CASES");
+        if !self.only.take(name) {
             return Ok(false);
         }
         let out = modl(
@@ -65,6 +74,7 @@ impl Cases<'_> {
 }
 
 pub async fn run() -> R<()> {
+    let only = select("ONLY", &CASES)?;
     with_session("two-planets", async |s: &Session| {
         let save = root().join(".local").join("two-planets-save.zip");
         std::fs::create_dir_all(save.parent().expect("a parent")).map_err(|e| e.to_string())?;
@@ -74,6 +84,7 @@ pub async fn run() -> R<()> {
             async |server: &Server| {
                 let c = Cases {
                     server,
+                    only: &only,
                     failed: &failed,
                 };
                 landed(&c).await?;
@@ -87,6 +98,7 @@ pub async fn run() -> R<()> {
             .server(again, async |server: &Server| {
                 let c = Cases {
                     server,
+                    only: &only,
                     failed: &failed,
                 };
                 back(&c).await
@@ -274,7 +286,7 @@ async fn landed(c: &Cases<'_>) -> R<()> {
 
     // Saved on the second planet, with work on both.
     c.run(
-        "left",
+        "back",
         r#"forget() put(old, "iron-chest", 30.5, 30.5) local d = put(old, "burner-mining-drill", 11, 11)
         rec.auto = {fails = {}, skip = {}, skipped = {}, home = {x = 30.5, y = 30.5}, radar_spot = {x = 40.5, y = 40.5}, plant = {boiler = 1, surface = "old"}} rec.farm_tried = {wood = 5}
         rec.defense = {last = {position = {x = 1, y = 2}, tick = game.tick, what = "x"}}
@@ -345,6 +357,9 @@ async fn back(c: &Cases<'_>) -> R<()> {
         .await?;
     }
     // What a look at one type costs with 4,000 buildings (printed, to compare with another tree's).
+    if !c.only.take("cost") {
+        return Ok(());
+    }
     let cost = modl(
         c.server,
         &format!(

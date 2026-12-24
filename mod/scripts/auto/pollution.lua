@@ -13,6 +13,7 @@ local geometry = require("scripts.core.geometry")
 local enemies = require("scripts.core.enemies")
 local by_type = require("scripts.core.built")
 local by_planet = require("scripts.crew.by_planet")
+local index = require("scripts.production.index")
 local ore_under = require("scripts.auto.autopilot_survey").ore_under
 local M = {}
 
@@ -52,14 +53,24 @@ local function buffer(p, force)
   return BUFFER + (p.sparse and 1 or 0) + ((recipe and recipe.enabled) and 0 or 1)
 end
 
--- The engineer's building nearest `to` (where biters coming for the cloud would hit first).
-local function nearest_built(rec, to)
-  local best, best_d
-  for _, entity in pairs(by_type.here(rec)) do
-    if entity.valid and entity.type ~= "electric-pole" then
-      local d = util.distance(entity.position, to)
-      if not best_d or d < best_d or (d == best_d and (entity.unit_number or 0) < (best.unit_number or 0)) then best, best_d = entity, d end
+-- Where the engineer's buildings here stand, poles left out: read once for all the nests of a reading.
+local function built_spots(rec)
+  local poles, out = by_type.of(rec, "electric-pole"), {}
+  for unit, entity in pairs(by_type.here(rec)) do
+    if not poles[unit] and entity.valid then
+      local at = entity.position
+      out[#out + 1] = {x = at.x, y = at.y, unit = unit}
     end
+  end
+  return out
+end
+
+-- The one of `spots` nearest `to` (where biters coming for the cloud would hit first), and how far.
+local function nearest_spot(spots, to)
+  local best, best_d
+  for _, spot in ipairs(spots) do
+    local d = util.distance(spot, to)
+    if not best_d or d < best_d or (d == best_d and spot.unit < best.unit) then best, best_d = spot, d end
   end
   return best, best_d
 end
@@ -93,7 +104,7 @@ end
 local function measure(rec, home, last)
   local e = rec.entity
   local surface = e.surface
-  local p = {next = game.tick + CHECK_TICKS}
+  local p = {next = game.tick + CHECK_TICKS, surface = surface.index}
   -- The map setting turns the whole watch off, as if the map had no pollution (paused drills restart).
   if not (game.map_settings.pollution.enabled and surface.pollutant_type) or surface.peaceful_mode
     or not settings.global["ai-engineer-respect-pollution"].value then
@@ -162,33 +173,37 @@ local function measure(rec, home, last)
   -- EDGE_BUFFER chunks from its edge. Before that (prepare_at chunks), the engineer scouts the edge nearest
   -- the cloud (p.scout), revealing more and looking for nests again.
   if not p.nests then
-    -- (Where the last reading stopped, and what the round going on has found so far; `done`: the last whole round's.)
+    -- (Where the last reading stopped in the surface's regions, and what the round going on has found so far; `done`: the last
+    -- whole round's.)
     local was = last and last.walk or {at = 0}
     local walk = {at = was.at, gap = was.gap, scout = was.scout, done = was.done}
-    local checked, i, looked, ended = 0, 0, 0, true
-    for chunk in surface.get_chunks() do
-      i = i + 1
-      if i > was.at and (checked >= MAX_EDGE_CHUNKS or looked >= M.MAX_WALK) then ended = false break end
-      if i > was.at then looked = looked + 1 end
-      if i > was.at and revealed(chunk.x, chunk.y) and amount(chunk.x, chunk.y) > POLLUTED then
-        checked = checked + 1
-        for d = 0, p.prepare_at do
-          local found
-          for dx = -d, d do
-            local r = d - math.abs(dx)
-            for _, dy in ipairs(r > 0 and {r, -r} or {0}) do
-              if not found and not revealed(chunk.x + dx, chunk.y + dy) then found = {chunk.x + dx, chunk.y + dy} end
-            end
+    local regions, side = index.regions(surface), index.REGION
+    local checked, looked = 0, 0
+    local function look(x, y)
+      if not (revealed(x, y) and amount(x, y) > POLLUTED) then return end
+      checked = checked + 1
+      for d = 0, p.prepare_at do
+        local found
+        for dx = -d, d do
+          local r = d - math.abs(dx)
+          for _, dy in ipairs(r > 0 and {r, -r} or {0}) do
+            if not found and not revealed(x + dx, y + dy) then found = {x + dx, y + dy} end
           end
-          if found then
-            if not walk.gap or d < walk.gap then walk.gap, walk.scout = d, chunk_center(found[1], found[2]) end
-            break
-          end
+        end
+        if found then
+          if not walk.gap or d < walk.gap then walk.gap, walk.scout = d, chunk_center(found[1], found[2]) end
+          return
         end
       end
     end
-    if ended then walk.done, walk.at, walk.gap, walk.scout = {gap = walk.gap, scout = walk.scout}, 0, nil, nil
-    else walk.at = i - 1 end
+    while regions[walk.at + 1] and checked < MAX_EDGE_CHUNKS and looked < M.MAX_WALK do
+      local x0, y0 = regions[walk.at + 1] * side, regions[walk.at + 2] * side
+      for x = x0, x0 + side - 1 do
+        for y = y0, y0 + side - 1 do look(x, y) end
+      end
+      walk.at, looked = walk.at + 3, looked + side * side
+    end
+    if not regions[walk.at + 1] then walk.done, walk.at, walk.gap, walk.scout = {gap = walk.gap, scout = walk.scout}, 0, nil, nil end
     p.walk = walk
     -- (The nearer of the last round's and this one's.)
     p.edge_gap, p.scout = walk.done and walk.done.gap, walk.done and walk.done.scout
@@ -204,25 +219,27 @@ local function measure(rec, home, last)
   else p.level = "prepare" end
   -- Where turrets go: by the engineer's building nearest each threatened nest, toward it (one spot per building).
   p.guards = {}
-  local used = {}
+  local used, spots = {}, p.threats[1] and built_spots(rec)
   for _, t in ipairs(p.threats) do
-    local b, d = nearest_built(rec, t.position)
-    if b and d >= 1 and not used[b.unit_number or 0] and #p.guards < 4 then
-      used[b.unit_number or 0] = true
+    if #p.guards == 4 then break end
+    local b, d = nearest_spot(spots, t.position)
+    if b and d >= 1 and not used[b.unit] then
+      used[b.unit] = true
       local ahead = math.max(0, math.min(GUARD_AHEAD, d - util.NEST_CLEARANCE - 4))
-      local dx, dy = (t.position.x - b.position.x) / d, (t.position.y - b.position.y) / d
-      p.guards[#p.guards + 1] = {x = b.position.x + dx * ahead, y = b.position.y + dy * ahead}
+      local dx, dy = (t.position.x - b.x) / d, (t.position.y - b.y) / d
+      p.guards[#p.guards + 1] = {x = b.x + dx * ahead, y = b.y + dy * ahead}
     end
   end
   return p
 end
 
--- The latest measurement (taken again every 30 seconds).
+-- The latest measurement of the surface it is on (taken again every 30 seconds, one engineer's a tick).
 function M.status(rec, home)
   local p = rec.pollution
-  if p and game.tick < p.next then return p end
+  if p and p.surface ~= rec.entity.surface_index then p = nil end -- (another planet's says nothing of this one)
+  if p and (game.tick < p.next or storage.pollution_read == game.tick) then return p end
   p = measure(rec, home, p)
-  rec.pollution = p
+  rec.pollution, storage.pollution_read = p, game.tick
   return p
 end
 
