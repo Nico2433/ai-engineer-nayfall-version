@@ -526,7 +526,6 @@ pub(super) async fn fights(server: &Server) -> R<()> {
         &format!("local e={E} rcon.print(e and e.health or -1)"),
     )
     .await?;
-    let gaps: Vec<f64> = throws.windows(2).map(|w| w[1] - w[0]).collect();
     println!(
         "fights slowdown: throws at {throws:?} (sticker {sticker_ticks} ticks), most units stuck {stuck}, closest to turret {closest:.1}, health {health:.0}"
     );
@@ -537,18 +536,51 @@ pub(super) async fn fights(server: &Server) -> R<()> {
     );
     check!(
         "defense/fights",
-        gaps.iter().all(|g| *g
-            >= if sticker_ticks > 0.0 {
-                sticker_ticks * 0.5
-            } else {
-                200.0
-            }),
-        "no second slowdown while the first sticker lives: gaps {gaps:?} (sticker {sticker_ticks})"
-    );
-    check!(
-        "defense/fights",
         health > 0.0 && closest <= 14.5,
         "it gets to its loaded turret and lives: closest {closest:.1}, health {health:.0}"
+    );
+
+    // 3. While the sticker holds no second one is thrown: a group that can't die and an engineer that can't move or be hurt, so that
+    // nothing but the sticker stands between it and a second throw.
+    stage(server, at, "{'slowdown-capsule',6}").await?;
+    server
+        .mod_lua("local r=storage.engineers[0] r.capsule_sent=nil r.capsule_next=nil r.capsule_thrown=0 r.capsule_last=nil r.history=nil rcon.print(1)")
+        .await?;
+    server
+        .lua(&format!(
+            "local e={E} e.disabled_by_script=true e.destructible=false rcon.print(1)"
+        ))
+        .await?;
+    num_mod(server, &group(8, 20)).await?;
+    server
+        .mod_lua("for _,u in ipairs(storage.units) do u.destructible=false end rcon.print(1)")
+        .await?;
+    // (From when to when most of the group was stuck, and the throws by then.)
+    let (mut since, mut held_for, mut thrown) = (None, 0.0, 0.0);
+    for _ in 0..120 {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        let s = modj(server, "local n=0 for _,u in ipairs(storage.units) do if u.stickers and #u.stickers>0 then n=n+1 end end rcon.print(helpers.table_to_json({thrown=storage.engineers[0].capsule_thrown or 0,tick=game.tick,stuck=n}))").await?;
+        thrown = s["thrown"].as_f64().unwrap_or(0.0);
+        if s["stuck"].as_f64().unwrap_or(0.0) >= 4.0 {
+            let tick = s["tick"].as_f64().unwrap_or(0.0);
+            held_for = tick - *since.get_or_insert(tick);
+        }
+        if held_for >= 600.0 {
+            break;
+        }
+    }
+    server
+        .lua(&format!(
+            "local e={E} e.disabled_by_script=false e.destructible=true rcon.print(1)"
+        ))
+        .await?;
+    server
+        .mod_lua("for _,u in ipairs(storage.units) do u.destroy() end rcon.print(1)")
+        .await?;
+    check!(
+        "defense/fights",
+        held_for >= 600.0 && thrown == 1.0,
+        "no second slowdown while the first holds: {thrown} thrown, most of the group stuck for {held_for} ticks"
     );
 
     // 4. A creep turret that runs low inside a clear is reloaded from the pack. Up to three fights: with all but one turret emptied, the nest
