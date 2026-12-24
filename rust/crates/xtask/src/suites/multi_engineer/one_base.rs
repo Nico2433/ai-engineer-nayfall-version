@@ -467,7 +467,7 @@ pub(super) async fn first(server: &Server, save: &std::path::Path) -> R<(Value, 
         concat!(
             "local ap, cells, bus = mod('autopilot'), mod('cells'), mod('bus') local a, b = storage.engineers[11], storage.engineers[12] ",
             "local plan = {site = {x = 300, y = 300}, chests = {{x = 307.5, y = 300}, {x = 307.5, y = 312}}, done = true} b.auto = b.auto or {} b.auto.ore_plan = plan ",
-            "local out = {with = #mod('claims').others(a, false), without = #mod('claims').others(a, true), claims = #ap.claims(a)} ",
+            "local out = {with = #mod('claims').others(a, false), without = #mod('claims').others(a, true), claims = #mod('claims').keep_out(a)} ",
             "local mine = {site = {x = 500, y = 500}, chests = {{x = 507.5, y = 500}, {x = 507.5, y = 512}}, box = {left_top = {x = 500, y = 500}, right_bottom = {x = 506, y = 512}}, places = {}, done = true} ",
             "local c2 = bus.area(bus.geometry(mine, true)) out.before = tostring(ap.lines_clash(a, {plan = mine})) ",
             "table.insert(storage.goals[12].list, {id = 'g99', item = 'race', surface = 'nauvis', status = 'PAUSED', origin = 'PLAYER', block = {area = {left_top = {x = c2.right_bottom.x - 3, y = c2.left_top.y + 2}, right_bottom = {x = c2.right_bottom.x - 1, y = c2.left_top.y + 4}}}}) ",
