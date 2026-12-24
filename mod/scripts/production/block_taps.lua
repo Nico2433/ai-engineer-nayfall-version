@@ -9,6 +9,7 @@ local gui = require("scripts.ui.gui")
 local jobs = require("scripts.job.jobs")
 local build_site = require("scripts.job.build_site")
 local block_site = require("scripts.production.block_site")
+local belts = require("scripts.knowledge.belts")
 
 local T = {}
 local blocked, doing, goal_of -- (block_build's, given by init)
@@ -49,26 +50,25 @@ local function fed(surface, bus, point, dir, item)
     if l.lanes.left == item or l.lanes.right == item then lines[l.y] = true end
   end
   -- (`via`: which of the belts into the join each one was reached through.)
-  local queue, via = {head}, {[head.unit_number] = head}
-  local n = 1
-  while queue[n] and n <= UPSTREAM do
-    local e = queue[n]
-    local x, y = bus_read.tile_of(bus, e.position)
-    -- (A splitter's centre is on the edge between its two rows.)
-    local y_other = e.type == "splitter" and y - 1 or y
-    if lines[y] or lines[y_other] then return {at = via[e.unit_number].position, x = x, y = lines[y] and y or y_other} end
+  local via, on = {[head.unit_number] = head}, nil
+  local queue = belts.walk(head, function(e)
+    -- (Every way in, what side-loads an underground exit too.)
     local back = e.belt_neighbours.inputs
     if e.type == "underground-belt" and e.belt_to_ground_type == "output" and e.underground_belt_neighbour then
       back[#back + 1] = e.underground_belt_neighbour
     end
-    for _, from in ipairs(back) do
-      if not via[from.unit_number] then
-        via[from.unit_number] = e == head and from or via[e.unit_number]
-        queue[#queue + 1] = from
-      end
+    for _, from in ipairs(back) do via[from.unit_number] = via[from.unit_number] or (e == head and from or via[e.unit_number]) end
+    return back
+  end, function() return true end, function(e)
+    local x, y = bus_read.tile_of(bus, e.position)
+    -- (A splitter's centre is on the edge between its two rows.)
+    local y_other = e.type == "splitter" and y - 1 or y
+    if lines[y] or lines[y_other] then
+      on = {at = via[e.unit_number].position, x = x, y = lines[y] and y or y_other}
+      return "stop"
     end
-    n = n + 1
-  end
+  end, nil, UPSTREAM)
+  if on then return on end
   if queue[2] then
     for lane = 1, 2 do
       if head.get_transport_line(lane).get_item_count(item) > 0 then return {at = queue[2].position} end
