@@ -16,7 +16,7 @@ local REC_ALONG = [[adopted aim aimed ammo_swap armor_again ate_at blueprint_vie
   crafts deaths deciding_goal died_on discharge_next discharged dying engage entity escape fall_back given_view healed held_order held_stock history id
   job keep_at keep_held kit_given kit_told label last_end left_behind legacy machine_waits marker marker_name memory model name number outside_chests own_research
   owner owner_wrote paused_told pins place_told queued recall_token remind respawn_note ride shooting speaker speaker_next starter stay_in storm task_asker
-  travel turn_stamp unlocked velocity world_surface]]
+  travel turn_stamp unlock_short unlocked velocity world_surface]]
 local DEFENSE_ALONG = [[aim arm_done busy_at calm_until had_turn hit hit_by_vehicle hit_told kit kit_next kit_on kit_run kite taken]]
 -- Kept here by surface name: `auto` and what the lists above say stays.
 local REC_KEPT = [[auto auto_at auto_by_surface defense defense_by_surface left_by_surface]]

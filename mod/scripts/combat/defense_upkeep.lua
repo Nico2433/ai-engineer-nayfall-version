@@ -253,4 +253,4 @@ M.UPKEEP_TICKS = UPKEEP_TICKS
 ---------------------------------------------------------------------------
 -- Artillery
 
-return {fight_topup = fight_topup, reload_ammo = reload_ammo, turret_ctx = turret_ctx}
+return {topup = topup, reload_ammo = reload_ammo, turret_ctx = turret_ctx}
