@@ -16,6 +16,7 @@ Version: 0.2.81
     - Fix: a note it takes on a guest's request is marked as theirs, keeps the cheats shut like their standing order, and is set aside when they may no longer talk to it.
     - Fix: it reads the words of a map tag only from itself and from players who may talk to it. Others' tags are just an icon and a place to it.
     - Fix: a guest's request still waiting for its answer (while the model was switching or not answering) could run with your rights once you wrote too. It now keeps the guest's.
+    - Once another player has written to it, cheats work only when your own message asks for them, not after a job or on autopilot. A new chat lifts this.
     - Fix: iron plates you sent it to take were spent on light armor of its own before you could use them.
     - Fix: on foot it counts shields properly, so it no longer backs away from groups it can get through.
     - Fix: it brings enough turrets and magazines for a siege's front line.
