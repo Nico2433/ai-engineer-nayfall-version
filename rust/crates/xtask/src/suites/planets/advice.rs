@@ -614,6 +614,11 @@ pub(super) async fn check_liquids(name: &str, w: &World<'_>) -> R<String> {
             water["result"]["found"][0]["distance"]
         ));
     } else {
+        check!(
+            case,
+            !["nauvis", "gleba", "gleba-reborn", "lignumis"].contains(&name),
+            "{name}: find water finds its water ({water})"
+        );
         out.push("no water".into());
     }
     let other = w

@@ -304,8 +304,9 @@ pub(crate) async fn check_tower_soil(w: &World<'_>) -> R<String> {
     );
     check!(
         case,
-        gf.contains("gold-stromatolite-seed") && goal_has_path(&gold_goal)
-            || gold_goal["ok"] != json!(true),
+        gold_goal["ok"] == json!(true)
+            && gf.contains("gold-stromatolite-seed")
+            && goal_has_path(&gold_goal),
         "goal carries the path ({gold_text})"
     );
     let on_plant = parse(&w.lua(&tpl(r##"@AI@local c = {x = @X@ + 6, y = @Y@ + 6} s.create_entity{name = "gold-stromatolite", position = c} e.insert{name = "burner-mining-drill", count = 1} rcon.print(helpers.table_to_json(c))"##, &[("AI", &ai), ("X", &spots[2]["x"]), ("Y", &spots[2]["y"])])).await?)?;
