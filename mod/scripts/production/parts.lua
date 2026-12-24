@@ -1,5 +1,5 @@
 -- The parts of the engineer's goals and of keep-busy's own works, and what becomes of one that goes, for lines, columns,
--- outposts, farms and fluid lines. What a player takes out stays out (docs/decisions.md): it is never put back, their owner is told
+-- outposts, farms, fluid lines and blocks hung from a bus. What a player takes out stays out (docs/decisions.md): it is never put back, their owner is told
 -- once, and the goal pauses only when nothing can come of it without the part. What died is built again, as before.
 -- This file alone decides "taken out by a person", "destroyed" and "put back". Outposts, fluid lines and farms keep
 -- unit tables of their own to verify what stands (and a fluid line `F.removed`, written from here): they follow.
@@ -84,6 +84,8 @@ local function note(part, entity)
   end
 end
 
+M.key = tile_key
+
 -- `entity` is goal's part now.
 function M.bind(owner, goal, entity)
   if not (entity and entity.valid and entity.unit_number) or goal.surface ~= entity.surface.name then return end
@@ -104,7 +106,8 @@ function M.placed(rec, entity)
   if not info then return end
   local goal
   if info.goal_id then goal = M.goals.get(rec.id, info.goal_id)
-  elseif entity.type ~= "ammo-turret" and (info.works or WORKS[info.goal or info.fix] or entity.type == "electric-pole") then
+  -- (A block's job names no goal: its poles are its goal's, not the works'.)
+  elseif not info.block and entity.type ~= "ammo-turret" and (info.works or WORKS[info.goal or info.fix] or entity.type == "electric-pole") then
     goal = rec.auto and rec.auto.works
   end
   if goal then M.bind(rec.id, goal, entity) end
@@ -248,7 +251,8 @@ local function pause(owner, goal, why)
   goal.reason = "PAUSED_BY_OWNER: " .. why .. "; nothing of it is built or fed until the goal is resumed"
   goal.evaluated = nil
   local rec = storage.engineers[owner]
-  if rec and rec.job and rec.job.auto and rec.job.auto.goal_id == goal.id then M.cancel_job(rec) end
+  local auto = rec and rec.job and rec.job.auto
+  if auto and (auto.goal_id or auto.for_goal) == goal.id then M.cancel_job(rec) end
   return by_name
 end
 
@@ -285,7 +289,8 @@ function M.taken(unit, player_index)
         for _, id in ipairs(util.engineer_ids(player_index)) do own = own or id == ref.owner end
         if not own then news.by = player.name end
       end
-      if not goal.works then goal.parts_out = {tick = game.tick, at = progress(goal)} end
+      -- (A block on the bus counts nothing as made: its own watch says when it gives too little.)
+      if not (goal.works or goal.hung) then goal.parts_out = {tick = game.tick, at = progress(goal)} end
       if running(goal) and vital(goal, part) then pause(ref.owner, goal, "the " .. part.name .. " at (" .. part.x .. "," .. part.y .. ") was taken out") end
     end
   end
@@ -381,7 +386,7 @@ function M.restore(goal)
   for _, part in pairs(goal.parts or {}) do
     if part.removed then
       part.removed = nil
-      if goal.works then goal.lost = true end
+      if goal.works or goal.hung then goal.lost = true end
       if goal.farm and part.type == "agricultural-tower" then goal.farm.unit, goal.farm.at = nil, nil end
     end
   end
