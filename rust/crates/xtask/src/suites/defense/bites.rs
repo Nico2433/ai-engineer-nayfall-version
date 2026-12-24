@@ -39,7 +39,8 @@ pub(super) async fn bites(server: &Server) -> R<()> {
                  local u=s.create_entity{{name='{enemy}',position={{{distance},0}},force='enemy'}} if u.commandable then u.commandable.set_command{{type=defines.command.attack,target=d,distraction=defines.distraction.none}} end rcon.print(1)"
             ))
             .await?;
-        tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+        // (Game time: the window measured starts 900 ticks after the first hit.)
+        wait_ticks(server, 4800).await?;
         let got = server
             .lua("local h=storage.hits local sum,kinds=0,{} if #h==0 then rcon.print('0 0 none') return end local from=h[1].t+900 for _,x in ipairs(h) do if x.t>=from then sum=sum+x.a end local k=x.k..' '..string.format('%.2f of %.2f',x.a,x.o) kinds[k]=(kinds[k] or 0)+1 end \
                   local o={} for k,n in pairs(kinds) do o[#o+1]=k..' x'..n end table.sort(o) local secs=(game.tick-from)/60 rcon.print(string.format('%.2f %.0f ',sum/secs,secs)..table.concat(o,'; '))")

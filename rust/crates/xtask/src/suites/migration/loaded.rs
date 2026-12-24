@@ -512,7 +512,7 @@ pub(super) async fn check(server: &Server, ctx: &Ctx, built: &Built) -> R<(Value
 
     same_goals_and_chat(before, &snapshot(server).await?)?;
     server
-        .lua("game.tick_paused=false game.speed=1 rcon.print('ok')")
+        .lua("game.tick_paused=true game.speed=1 rcon.print('ok')")
         .await?;
     server.keep_save(&ctx.save2).await?;
     let snap = snapshot(server).await?;
@@ -528,17 +528,8 @@ pub(super) async fn check(server: &Server, ctx: &Ctx, built: &Built) -> R<(Value
 // 3. Loading the result again under another version changes nothing.
 pub(super) async fn again(server: &Server, ctx: &Ctx, first: &Value, ident: &Value) -> R<()> {
     server.lua("rcon.print(1)").await?;
-    // Static state only: the engineers keep working while the game runs, so compare right away and ignore inventories.
-    let mut second = snapshot(server).await?;
-    for o in first["engineers"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .map(|(k, _)| k.clone())
-    {
-        second["engineers"][&o]["kit"] = first["engineers"][&o]["kit"].clone();
-        second["engineers"][&o]["unit"] = first["engineers"][&o]["unit"].clone();
-    }
+    // (The save is a paused one: nothing runs between the load and this look, so bodies and what they carry are compared as they are.)
+    let second = snapshot(server).await?;
     same_static(first, &second, "second configuration change")?;
     // The roster, keys and record shapes themselves are the migration's business: the code under test says so.
     let shape = modl(server, "local o = {} for k, r in pairs(storage.engineers) do o[#o + 1] = {key = k, id = r.id, owner = r.owner} end table.sort(o, function(x, y) return x.key < y.key end) rcon.print(helpers.table_to_json(o))").await?;

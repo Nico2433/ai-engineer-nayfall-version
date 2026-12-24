@@ -411,13 +411,10 @@ async fn measure(server: &Server, feed: &mut Feed) -> R<()> {
         modl(server, &stage(n, 200, &format!("{tech}{more}"))).await?;
         modl(server, WATCH).await?;
         let before = jobs(feed);
-        let started = match begun(feed, name, json!({"all": true})).await {
-            Ok(v) => v,
-            Err(e) => {
-                println!("MEASURE {name}: refused: {e}");
-                continue;
-            }
-        };
+        // (Every scene is taken on: a refused one would leave its estimate unmeasured.)
+        let started = begun(feed, name, json!({"all": true}))
+            .await
+            .map_err(|e| format!("{name}: refused: {e}"))?;
         let ev = ended(server, feed, name, before).await?;
         let lost: Vec<i64> = ev["data"]["result"]["spidertrons"]
             .as_array()

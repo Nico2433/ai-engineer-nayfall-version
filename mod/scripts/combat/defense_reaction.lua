@@ -388,9 +388,9 @@ jobs.kinds.evade = {
             job.dropped = drop_turrets(rec, nearest and nearest.position)
           elseif turret or job.stance == "retreating" then
             local at, where = refuge(rec)
-            -- (Home or the turrets on the threat's own side are no way out: away from it, then.)
+            -- (Home near the threat would lead it there; home or a turret nearer the threat than it stands is no way out: away, then.)
             local near = nearest_of(e, list)
-            if near and (util.distance(at, near.position) < util.distance(e.position, near.position) or util.distance(at, near.position) < 30) then
+            if near and (util.distance(at, near.position) < util.distance(e.position, near.position) or (not turret and util.distance(at, near.position) < 30)) then
               local dx, dy = e.position.x - near.position.x, e.position.y - near.position.y
               local len = math.max(math.sqrt(dx * dx + dy * dy), 0.1)
               at, where = {x = e.position.x + dx / len * 40, y = e.position.y + dy / len * 40}, "away from them (home is on their side)"

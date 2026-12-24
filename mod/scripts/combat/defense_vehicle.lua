@@ -262,6 +262,8 @@ local function repairs(rec)
   if not (d and d.repairs and next(d.repairs)) then return end
   if not crafts.free_hands(rec) then return end
   if d.low or game.tick < (d.next_repair or 0) then return end
+  -- (No pack held and none that can be made yet: the buildings stay remembered for when there is.)
+  if not handcraft.pick(rec.entity, items_of_type("repair-tool")) then return end
   local ok, err = pcall(jobs.start, rec, "repair", {defense = "repair"})
   if not ok then util.unexpected("job repair", err) end
   if not ok then d.next_repair = game.tick + 1800 end

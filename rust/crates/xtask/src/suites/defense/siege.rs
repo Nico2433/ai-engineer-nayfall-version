@@ -227,8 +227,8 @@ pub(super) async fn mixed(server: &Server) -> R<()> {
     );
     check!(
         "defense/mixed",
-        in_cloud == 0.0,
-        "no turret stands in a death cloud ({turrets} placed)"
+        turrets >= 1.0 && in_cloud == 0.0,
+        "turrets are put down, none in a death cloud ({turrets} placed, {in_cloud} in a cloud)"
     );
     tool(&feed, "stop", json!({})).await?;
     // The owner's question: Crucible's personal laser mk2 against the vanilla one. Damage a second against a medium biter and the power
