@@ -1,4 +1,4 @@
--- Shared by the tool handler files: number_arg, waiting_output, weapons, off_world, at_place (a remembered place's x, y) and the one tools table every handler file fills.
+-- Shared by the tool handler files: number_arg, waiting_output, off_world, at_place (a remembered place's x, y) and the one tools table every handler file fills.
 local util = require("scripts.core.util")
 local copies = require("scripts.core.copy")
 local locate = require("scripts.core.where")
@@ -33,20 +33,6 @@ local function waiting_output(e, radius)
   return found
 end
 
--- Guns with their loaded ammo ("pistol with 10 firearm-magazine"), or nil when unarmed.
-local function weapons(e)
-  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
-  if not (guns and ammo) then return nil end
-  local out = {}
-  for i = 1, #guns do
-    if guns[i].valid_for_read then
-      local a = ammo[i]
-      out[#out + 1] = guns[i].name .. (a.valid_for_read and (" with " .. a.count .. " " .. a.name) or " (no ammo)")
-    end
-  end
-  return #out > 0 and out or nil
-end
-
 -- Machines observe lists even when they're beyond its radius (the nearest 15).
 local FURTHER_RADIUS = 256
 local FURTHER_TYPES = {"mining-drill", "furnace", "assembling-machine", "lab", "boiler", "generator", "offshore-pump", "container",
@@ -72,7 +58,6 @@ end
 
 M.number_arg = number_arg
 M.waiting_output = waiting_output
-M.weapons = weapons
 M.FURTHER_RADIUS = FURTHER_RADIUS
 M.FURTHER_TYPES = FURTHER_TYPES
 M.off_world = off_world

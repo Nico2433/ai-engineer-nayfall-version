@@ -259,6 +259,7 @@ function stages.hunt(rec, job)
     cease(e)
     job.stage, job.after_hunt, job.units_start, job.units_left, job.killed, job.move, job.biting, job.hunt_seen =
       job.after_hunt, nil, nil, nil, nil, nil, nil, nil
+    job.sweep_short = nil
     return
   end
   job.units_left = #units
@@ -302,7 +303,11 @@ function stages.hunt(rec, job)
   local ammo = e.get_inventory(defines.inventory.character_ammo)
   local armed = false
   for i = 1, #ammo do armed = armed or ammo[i].valid_for_read end
-  if not armed then cease(e) return finish(job, "no loaded gun to hunt the " .. #units .. " units left", rec) end
+  if not armed then
+    cease(e)
+    return finish(job, "no loaded gun to hunt the " .. #units .. " units left: " .. table.concat(H.weapons_text(e) or {"no gun held"}, ", ") ..
+      (job.sweep_short and ("; " .. job.sweep_short) or ""), rec)
+  end
   if hurt(rec, job) then return end
   local gun = e.selected_gun_index or 1
   local ap = e.get_inventory(defines.inventory.character_guns)[gun]
