@@ -132,3 +132,4 @@ pub const JOIN_2: u16 = 34490;
 pub const SEARCH: u16 = 34492;
 pub const TWO_PLANETS: u16 = 34547;
 pub const TWO_PLANETS_2: u16 = 34549;
+pub const KEEP_FED: u16 = 34551;

@@ -4,8 +4,7 @@
 //! idle engineer looks less often until something changes, a column's search gives the same spot in slices, one replan a tick.
 //! an order waiting on refueling trips gets done, one search that can't run doesn't
 //! hold the others, a farm takes nothing by script, and cancelling frees what a goal held.
-//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, poles, way, drill_supply, boiler_supply, solar_load, sources (TEST_SPACE_AGE=1), claimed_drill, hung_ground, claimed_shore, part_taken, part_died, part_vital, part_stops_all, part_upgraded, part_marked, part_adopted, edge, moved, half, fed, part, replan, turns, farm, cancel, emptied, stale, built_farm, refuel, pollution_surface, goals_cost;
-//! built_farm needs TEST_SPACE_AGE=1).
+//! `ONLY=<name>` runs one of `CASES` (sources and built_farm need TEST_SPACE_AGE=1).
 mod cost;
 mod parts;
 mod place;
@@ -30,11 +29,12 @@ pub async fn run() -> R<()> {
 
 /// Every case's name: what `ONLY` takes.
 #[rustfmt::skip]
-const CASES: [&str; 38] = [
+const CASES: [&str; 39] = [
     "args", "goals", "sources", "pollution", "prune", "idle", "column", "edge", "moved", "fed", "half", "part", "replan",
     "turns", "farm", "cancel", "stale", "emptied", "built_farm", "refuel", "drill_supply", "boiler_supply", "solar_load",
     "claimed_drill", "hung_ground", "claimed_shore", "poles", "powered", "way", "part_taken", "part_died", "part_vital",
     "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "goals_cost",
+    "spare_power",
 ];
 
 static ONLY: OnceLock<Selection> = OnceLock::new();
