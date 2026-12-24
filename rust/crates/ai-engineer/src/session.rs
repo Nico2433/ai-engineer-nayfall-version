@@ -13,7 +13,7 @@ use engineer_core::detect::DetectionSource;
 use engineer_core::failure::Front;
 use engineer_core::game::{Bridge, RconGame, is_not_paired, new_pairing_code, protocol_mismatch};
 use engineer_core::inference::{DEFAULT_SLOTS, QueueSet};
-use engineer_core::rcon::{Rcon, stale_listener, waiting_line};
+use engineer_core::rcon::{Rcon, RconError, stale_listener, waiting_line};
 use engineer_core::runner::{Backend, ProfileSwitcher};
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
@@ -352,7 +352,7 @@ async fn connect(r: &RconSettings, quiet: bool) -> Result<Rcon, Ended> {
                 return Ok(rcon);
             }
             Err(e) => {
-                if e.0.to_lowercase().contains("password") {
+                if let RconError::Password = e {
                     return Err(Ended::Fatal(format!(
                         "Factorio rejected the RCON password. Enter the right one {}.",
                         Front::current().game_settings()

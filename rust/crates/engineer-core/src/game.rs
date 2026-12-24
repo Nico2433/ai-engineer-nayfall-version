@@ -378,7 +378,7 @@ impl RconGame {
         } else {
             rcon.command(&text).await
         }
-        .map_err(|e| e.0);
+        .map_err(|e| e.to_string());
         if scope.is_some_and(|s| s.get()) {
             return Err(SENT_UNHEARD.into());
         }
