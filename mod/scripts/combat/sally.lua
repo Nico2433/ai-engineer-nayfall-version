@@ -15,7 +15,7 @@ local ap_core = require("scripts.auto.autopilot_core")
 
 local CELL = 32                  -- bites this close are one place
 local RECENT = 180               -- ticks: bites that stopped longer ago than this need nobody
-local COVERED_AFTER = 360        -- where loaded turrets reach: only if the bites go on this long
+local COVERED_AFTER = 240        -- where loaded turrets reach: only if the bites go on this long (seen at the next weighing)
 local JUDGE_EVERY = 300          -- a place is weighed at most this often
 local AGAIN = 2 * 3600           -- and not gone to again this soon, unless the last time killed something
 local NEAR = 100                 -- tiles: nobody comes from farther
@@ -38,11 +38,14 @@ function M.on_bite(entity)
   local key = key_of(entity.surface.index, entity.force.index, entity.position)
   local s = all[key]
   if not s then s = {}; all[key] = s end
-  if not s.last or game.tick - s.last > RECENT then s.first = game.tick end
+  if not s.last or game.tick - s.last > RECENT then
+    s.first = game.tick
+    -- (Whose it is, read once a wave: not every kind of thing has an owner to ask for.)
+    local ok, user = pcall(function() return entity.last_user end)
+    s.user = ok and user and user.index or nil
+  end
   s.key, s.last, s.position, s.what = key, game.tick, util.pos(entity.position), entity.name
   s.surface, s.force = entity.surface.index, entity.force.index
-  local ok, user = pcall(function() return entity.last_user end)
-  if ok and user then s.user = user.index end
 end
 
 -- Loaded turrets of ours reach the place: they are given a while to deal with it.
@@ -100,6 +103,9 @@ local function pick(s, taken)
   return best, units and #units or 0
 end
 
+-- Not left to the turrets that reach it: none do, or the bites have gone on.
+local function wanted(s) return s.last - s.first >= COVERED_AFTER or not covered(s) end
+
 local function running(s)
   local rec = s.by and storage.engineers[s.by]
   return rec ~= nil and s.job ~= nil and rec.job == s.job
@@ -111,12 +117,9 @@ end
 
 local function announce(rec, job)
   if not job.aside then return end -- (idle: it just goes)
-  local text = {"", "Biters at the ", prototypes.entity[job.sally_what].localised_name, ": going, then back to: " .. tostring(job.aside.describe)}
-  for _, p in pairs(game.connected_players) do
-    if util.may_use(rec, p) then
-      p.print({"", "[color=" .. util.chat_color(rec, p.chat_color) .. "]" .. (rec.name or "Engineer") .. ":[/color] ", text})
-    end
-  end
+  local owner = locate.owner_player(rec)
+  util.say(rec, {"", "Biters at the ", prototypes.entity[job.sally_what].localised_name, ": going, then back to: " .. tostring(job.aside.describe)},
+    owner and owner.chat_color)
 end
 
 local function go(rec, s, n)
@@ -149,7 +152,7 @@ end
 function M.coming(entity)
   local s = (storage.sally or {})[key_of(entity.surface.index, entity.force.index, entity.position)]
   if not s then return false end
-  return running(s) or (not spent(s) and pick(s) ~= nil)
+  return running(s) or (not spent(s) and wanted(s) and pick(s) ~= nil)
 end
 
 function M.tick()
@@ -160,7 +163,8 @@ function M.tick()
     if game.tick - s.last > AGAIN then
       all[key] = nil
     elseif game.tick - s.last <= RECENT and not running(s) and not spent(s) and (not s.judged or game.tick - s.judged >= JUDGE_EVERY) then
-      if s.last - s.first >= COVERED_AFTER or not covered(s) then
+      s.judged = game.tick
+      if wanted(s) then
         -- (What is at stake there: what of ours stands round it.)
         s.stake = game.surfaces[s.surface].count_entities_filtered{position = s.position, radius = 10, force = game.forces[s.force], limit = 50}
         due[#due + 1] = s
@@ -174,7 +178,6 @@ function M.tick()
   local taken = {}
   for _, s in ipairs(due) do
     local rec, n = pick(s, taken)
-    s.judged = game.tick
     if rec then
       taken[rec.id] = true
       go(rec, s, n)

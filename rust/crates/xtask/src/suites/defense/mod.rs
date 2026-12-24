@@ -519,6 +519,12 @@ async fn body(server: &Server) -> R<()> {
     if wanted("sally") {
         sally(server, &mut feed).await?;
     }
+    if wanted("sallytwo") {
+        sally_two(server, &mut feed).await?;
+    }
+    if wanted("sallytime") {
+        sally_time(server).await?;
+    }
     if wanted("loadedonce") {
         loaded_once(server).await?;
     }

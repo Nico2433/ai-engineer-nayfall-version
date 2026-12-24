@@ -173,4 +173,13 @@ function M.chat_color(rec, other)
   return string.format("%.2f,%.2f,%.2f", r + (1 - r) * k, g + (1 - g) * k, b + (1 - b) * k)
 end
 
+-- `text` said in engineer `rec`'s name in the game chat, to everyone who may use it; with no colour of its own, in `other` (a player's).
+function M.say(rec, text, other)
+  for _, p in pairs(game.connected_players) do
+    if M.may_use(rec, p) then
+      p.print({"", "[color=" .. (M.chat_color(rec, other) or "1,1,1") .. "]" .. (rec.name or "Engineer") .. ":[/color] ", text})
+    end
+  end
+end
+
 return M
