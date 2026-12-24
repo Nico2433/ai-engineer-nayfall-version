@@ -338,3 +338,120 @@ pub(super) async fn given_up(server: &Server) -> R<()> {
     println!("ok given_up");
     Ok(())
 }
+
+/// A goal's job that keeps failing is set aside though other jobs of the goal go through (a fetch of copper cable failed 38
+/// times in a row, each successful feeding in between starting the count over); its own success takes it up again.
+pub(super) async fn fails_apart(server: &Server) -> R<()> {
+    case(
+        server,
+        "fails_apart",
+        r#"local A, core = mod('autopilot'), mod('autopilot_core')
+        local was = rec.auto rec.auto = nil
+        local function done(describe, ok, why) A.finished(rec, {auto = {goal_id = 'g9', label = 'feeding', what = describe}, describe = describe}, ok, why) end
+        local cable, plates = 'taking 4 copper-cable from the chest at (1, 2)', 'taking 9 iron-plate to the mall'
+        for n = 1, 3 do
+          done(cable, false, 'no copper-cable in the chest')
+          done(plates, true)
+        end
+        local aside = not core.open(rec, {describe = cable})
+        local other = core.open(rec, {describe = plates}) ~= nil
+        done(cable, true)
+        local again = core.open(rec, {describe = cable}) ~= nil
+        rec.auto = was
+        assert(aside, 'the job that always fails is still tried')
+        assert(other, 'the job that goes through was set aside too')
+        assert(again, 'its own success did not take it up again')"#,
+    )
+    .await
+}
+
+/// Every item a feeding plans to put into a machine is still carried once the crafts it queued for another input have taken
+/// their ingredients (what was counted for one machine went into the craft queued for the next, and the insert then set out
+/// to fetch it from the world: copper cable into electronic circuits, iron plates into gears).
+pub(super) async fn feed_eaten(server: &Server) -> R<()> {
+    case(
+        server,
+        "feed_eaten",
+        r#"local cells, h = mod('cells'), mod('autopilot_helpers').H
+        for _, x in pairs(s.find_entities_filtered{area = {{-40, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end
+        mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()
+        rec.built, rec.auto, storage.goals = {}, nil, {} e.teleport({-12, 0})
+        put("small-electric-pole", 6.5, 0.5) put("electric-energy-interface", 5, -2)
+        local function stock() for _, n in ipairs({"assembling-machine-1", "assembling-machine-2", "assembling-machine-3", "inserter",
+          "long-handed-inserter", "small-electric-pole", "wooden-chest", "iron-chest", "steel-chest", "transport-belt", "iron-gear-wheel"}) do e.insert{name = n, count = 60} end end
+        stock()
+        local goal = G.add(rec, "inserter", 30, "PLAYER")
+        local function job()
+          for _ = 1, 600 do
+            local a, why = cells.decide(rec, {}, goal, h)
+            if a then return a end
+            assert(goal.status == "ACTIVE" or goal.status == "COMPLETE", goal.status .. " " .. tostring(goal.reason or why))
+          end
+          error("no job: " .. goal.status)
+        end
+        local feeding
+        for _ = 1, 40 do
+          local a = job()
+          local placing = false
+          for _, st in ipairs(a.args and a.args.steps or {}) do
+            if st.action == "place" then
+              placing = true
+              local proto = prototypes.item[st.item].place_result
+              local m = s.create_entity{name = proto.name, position = {st.x, st.y}, direction = st.direction, force = f, recipe = st.recipe, type = st.belt_type}
+              if m then rec.built[m.unit_number] = m end
+            end
+          end
+          if not placing then
+            mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()
+            e.insert{name = "iron-plate", count = 120}
+            feeding = job()
+            break
+          end
+          stock()
+        end
+        assert(feeding, "the column was never built")
+        local want = {}
+        for _, st in ipairs(feeding.args.steps or {}) do
+          if st.action == "insert" then want[st.item] = (want[st.item] or 0) + st.count end
+        end
+        local queued = e.crafting_queue_size > 0 and e.crafting_queue[1].recipe or "nothing"
+        for name, n in pairs(want) do
+          assert(e.get_item_count(name) >= n, "planned " .. n .. " " .. name .. ", carries " .. e.get_item_count(name) .. " (crafting " .. queued .. "): " .. serpent.line(feeding.args.steps))
+        end
+        assert(queued ~= "nothing", "nothing was crafted: the case shows nothing; " .. serpent.line(feeding.args.steps))
+        storage.goals = {} mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil"#,
+    )
+    .await
+}
+
+/// Something another planet's ruins give (copper cable, with Space Age) isn't gone to fetch where there are none: it is
+/// made. Without Space Age nothing gives it by hand and the case only crafts.
+pub(super) async fn not_here(server: &Server) -> R<()> {
+    if !wanted("not_here") {
+        return Ok(());
+    }
+    let said = modl(
+        server,
+        &format!(
+            "{HEAD} for _, x in pairs(s.find_entities_filtered{{area = {{{{-40, -40}}, {{40, 40}}}}}}) do if x ~= e then x.destroy() end end \
+             mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside() e.teleport({{0, 0}}) \
+             e.insert{{name = 'copper-plate', count = 50}} local m = put('assembling-machine-1', 3.5, 0.5) m.set_recipe('electronic-circuit') \
+             mod('jobs').start(rec, 'steps', {{steps = {{{{action = 'insert', item = 'copper-cable', count = 4, x = 3.5, y = 0.5}}}}}}, {{}}) rcon.print('ok')"
+        ),
+    )
+    .await?;
+    check!("audit", said.trim() == "ok", "not_here: {said}");
+    let got = server
+        .until("the insert to end", 90.0, async || {
+            let t = modl(
+                server,
+                &format!("{HEAD} if rec.job then rcon.print('') return end rcon.print(s.find_entities_filtered{{name = 'assembling-machine-1'}}[1].get_item_count('copper-cable') .. ' ' .. serpent.line(rec.last_end))"),
+            )
+            .await?;
+            Ok((!t.trim().is_empty()).then_some(t))
+        })
+        .await?;
+    check!("audit", got.starts_with("4 "), "not_here: {got}");
+    println!("ok not_here");
+    Ok(())
+}
