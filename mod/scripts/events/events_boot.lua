@@ -29,7 +29,7 @@ local KEEP_NAMES = {
 }
 
 -- Who has more to do than drop entries when an engineer, a player or a surface goes (core/kept.lua), in this order: what is put back in the
--- world and the queue first, the goals before what they are looked up by.
+-- world and the queue first, what is said of the goals before they end, the goals before what they are looked up by.
 kept.owners = {
   require("scripts.auto.pollution"),
   require("scripts.ui.director"),
@@ -37,6 +37,7 @@ kept.owners = {
   tasks,
   require("scripts.crew.ship"),
   parts,
+  require("scripts.auto.autopilot"),
   goals,
   memory,
   world,

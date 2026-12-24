@@ -312,10 +312,9 @@ function P.init(M, shared)
     end
   end
 
-  -- A surface deleted or cleared: nothing of its goals stands any more. They end with the reason, told once for each engineer.
+  -- A surface deleted or cleared: nothing of its goals stands any more. They end with the reason (auto/autopilot tells the owner).
   function M.forget_surface(_, name)
     for _, id in ipairs(util.engineer_order()) do
-      local rec, items = storage.engineers[id], {}
       for _, goal in ipairs(ledger(id).list) do
         if goal.surface == name then
           let_go(goal)
@@ -323,12 +322,10 @@ function P.init(M, shared)
             goal.reason = "SURFACE_GONE: " .. name .. " was removed, with everything on it"
             goal.trace[#goal.trace + 1] = "ended: " .. goal.reason
             goal.status = "CANCELLED"
-            items[#items + 1] = goal.item .. " (" .. goal.id .. ")"
           end
           M.touch(goal, id)
         end
       end
-      if #items > 0 and M.on_surface_gone then M.on_surface_gone(rec, name, items) end
     end
   end
 

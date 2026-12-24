@@ -416,8 +416,17 @@ goals.on_change = function(rec, goal, text)
   goals.news(rec.id, goal, text, goal.status == "COMPLETE")
 end
 
-goals.on_surface_gone = function(rec, name, items)
-  tell(rec, name .. " isn't there any more, with everything on it. My goals there ended: " .. table.concat(items, ", ") .. ".")
+-- A surface was deleted or cleared: each engineer says once which of its goals end with it (the goals end them right after).
+function M.forget_surface(_, name)
+  for _, id in ipairs(util.engineer_order()) do
+    local items = {}
+    for _, goal in ipairs(goals.list(id)) do
+      if goal.surface == name and goal.status ~= "CANCELLED" then items[#items + 1] = goal.item .. " (" .. goal.id .. ")" end
+    end
+    if #items > 0 then
+      tell(storage.engineers[id], name .. " isn't there any more, with everything on it. My goals there ended: " .. table.concat(items, ", ") .. ".")
+    end
+  end
 end
 
 goals.on_unblocked = function(rec, goal)

@@ -139,9 +139,6 @@ M.KEYS = {
   world_static = {"knowledge/world_cache", "surface", always = true},
 }
 
--- The modules with a function of their own for what goes, in the order they are called (set by events/events_boot.lua).
-M.owners = {}
-
 -- Whether `value` names what goes by `pattern`: `ids` is {kind = id}. Second, with `to`, the value it gets instead.
 local function match(value, pattern, ids, to)
   local sep = pattern:match("[|:/ ]")
@@ -225,6 +222,7 @@ local function all(ids, to)
   return n
 end
 
+-- (M.owners: the modules with a function of their own for what goes, in the order they are called: set by events/events_boot.lua, there only.)
 local function ask(name, ...)
   for _, owner in ipairs(M.owners) do
     if owner[name] then owner[name](...) end

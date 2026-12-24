@@ -108,9 +108,6 @@ put("trigger_progress", "gone-team/x", 1)
 put("research_rev", lost.index, 7)
 storage.test_gone = {gone = game.surfaces["gone-place"].index, cleared = game.surfaces["cleared-place"].index, team = lost.index,
   rev = (storage.research_rev or {})[f.index] or 0}
-storage.test_gone.said = {}
-GONE_SAID = GONE_SAID or G.on_surface_gone
-G.on_surface_gone = function(rec, name, items) table.insert(storage.test_gone.said, name .. ": " .. #items) return GONE_SAID and GONE_SAID(rec, name, items) end
 game.surfaces["old-place"].name = "new-place"
 game.surfaces["cleared-place"].clear()
 game.delete_surface("gone-place")
@@ -121,8 +118,11 @@ rcon.print(1)
 const PLACES_AFTER: &str = r#"
 local id, was = 987657, storage.test_gone
 storage.test_gone = nil
-local rec, out = storage.engineers[id], {goals = {}, tasks = {}, said = was.said}
-G.on_surface_gone, GONE_SAID = GONE_SAID, nil
+local rec, out = storage.engineers[id], {goals = {}, tasks = {}, said = {}}
+for _, line in ipairs(rec.auto and rec.auto.log or {}) do
+  local place, ended = tostring(line.text):match("^(%S+) isn't there any more.* ended: (.*)$")
+  if place then out.said[#out.said + 1] = place .. ": " .. ended end
+end
 for _, g in ipairs(G.list(id)) do out.goals[g.item] = {status = g.status, reason = g.reason, surface = g.surface, key = g.key, force = g.force, probe = g.probe and g.probe.force} end
 for _, t in ipairs(storage.tasks[id].list) do out.tasks[t.title] = {status = t.status, reason = t.reason, surface = t.surface} end
 out.moved = rec.auto_by_surface["new-place"] ~= nil and (storage.layout_revs or {})["new-place"] ~= nil
@@ -234,7 +234,13 @@ pub(super) async fn gone(server: &Server) -> R<()> {
         {
             let mut said = list(&r["said"]);
             said.sort_by_key(|x| x.to_string());
-            said == [json!("cleared-place: 1"), json!("gone-place: 1")]
+            said.len() == 2
+                && said[0].as_str().is_some_and(|s| {
+                    s.starts_with("cleared-place: copper-cable (") && !s.contains(", ")
+                })
+                && said[1].as_str().is_some_and(|s| {
+                    s.starts_with("gone-place: iron-gear-wheel (") && !s.contains(", ")
+                })
         },
         &r["said"],
     );
