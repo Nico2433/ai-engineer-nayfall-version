@@ -112,6 +112,17 @@ pub async fn run() -> R<()> {
             parts::taken,
         )
         .await?;
+        with_server(
+            "goals-parts-lacking",
+            StartOptions {
+                space_age: true,
+                port: Some(ports::GOALS),
+                fixture_mods: vec![parts::no_medium_pole_mod()],
+                ..Default::default()
+            },
+            parts::lacking,
+        )
+        .await?;
     }
     Ok(())
 }

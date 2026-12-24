@@ -73,3 +73,43 @@ pub(super) async fn taken(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// A mod that takes the medium pole away, on Vulcanus: the only pole for a column is made of wood, which isn't there.
+pub(super) fn no_medium_pole_mod() -> (String, Vec<(String, String)>) {
+    let info = r#"{"name":"no-medium-pole-fixture","version":"0.0.1","title":"no medium pole","author":"test","factorio_version":"2.1","dependencies":["base","space-age"]}"#;
+    let data = r#"data.raw.recipe["medium-electric-pole"].enabled = false
+data.raw.recipe["medium-electric-pole"].hidden = true
+"#;
+    (
+        "no-medium-pole-fixture".to_string(),
+        vec![
+            ("info.json".to_string(), info.to_string()),
+            ("data-final-fixes.lua".to_string(), data.to_string()),
+        ],
+    )
+}
+
+pub(super) async fn lacking(server: &Server) -> R<()> {
+    let case = "goals/parts-lacking";
+    ready(server).await?;
+    server
+        .lua(
+            "__ai-engineer-nayfall__ local s=game.planets['vulcanus'].create_surface() s.request_to_generate_chunks({0,0},3) s.force_generate_chunk_requests() \
+             local r=storage.engineers[0] local e=r.entity e.clear_items_inside() e.teleport(s.find_non_colliding_position('character',{0,0},40,1),s) rcon.print(1)",
+        )
+        .await?;
+    let said = server
+        .lua(
+            "__ai-engineer-nayfall__ local g=mod('goals').add(storage.engineers[0],'iron-gear-wheel',30,'PLAYER') local k={} \
+             for _,b in ipairs(g.blockers or {}) do k[#k+1]=b.code end rcon.print(g.status..' '..table.concat(k,',')..' | '..tostring(g.reason))",
+        )
+        .await?;
+    check!(
+        case,
+        said.starts_with("BLOCKED")
+            && said.contains("NEEDS_IMPORT")
+            && said.contains("small-electric-pole"),
+        "the goal says which part can't be had there: {said}"
+    );
+    Ok(())
+}

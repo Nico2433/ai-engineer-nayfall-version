@@ -267,7 +267,9 @@ function P.init(M, shared)
     local electric_machines = false
     -- (A recipe with no machine is blocked already: it says nothing about which parts the goal needs.)
     for _, entry in ipairs(p.recipes) do if entry.machine and electric(entry.machine) then electric_machines = true end end
-    local kit = M.cell_kit(e.force, electric_machines, g.rctx)
+    -- (Held, or standing where it may take from.)
+    local function has(name) return M.outside.have(rec, name) > 0 end
+    local kit = M.cell_kit(e.force, electric_machines, g.rctx, nil, has)
     local parts = kit_items(kit)
     for _, entry in ipairs(p.recipes) do
       if entry.machine then
@@ -421,6 +423,14 @@ function P.init(M, shared)
     for _, line_ in ipairs(shared_lines) do goal.trace[#goal.trace + 1] = line_ end
     local short = M.outside and M.outside.planned(rec, goal, p)
     if short then blockers[#blockers + 1] = short end
+    -- (The best part there is may still take something this surface doesn't give. A locked one is said by its research.)
+    local here = M.had_here(e.force, g.rctx)
+    for _, part in ipairs(kit_items(kit)) do
+      if handcraft.enabled_for(e.force, part) and not has(part) and not here(part) then
+        local planets = g.elsewhere(part)
+        blockers[#blockers + 1] = {code = "NEEDS_IMPORT", what = part, item = part, planets = planets, text = imports.ask_text(part, g.planet, "some", planets)}
+      end
+    end
     for _, b in ipairs(blockers) do
       if b.code == "NEEDS_IMPORT" and prototypes.item[b.item] then
         goal.awaits = goal.awaits or {}
