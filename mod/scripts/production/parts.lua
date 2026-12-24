@@ -386,7 +386,7 @@ function M.restore(goal)
       if goal.farm and part.type == "agricultural-tower" then goal.farm.unit, goal.farm.at = nil, nil end
     end
   end
-  goal.parts_paused, goal.parts_news, goal.parts_out = nil, nil, nil
+  goal.parts_paused, goal.parts_news, goal.parts_out, goal.parts_checked = nil, nil, nil, nil -- (A column or line is looked at now.)
   if M.fluid_restore then M.fluid_restore(goal) end
 end
 

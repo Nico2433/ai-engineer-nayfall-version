@@ -7,6 +7,7 @@ mod belt;
 mod cases;
 mod dedupe;
 mod empty_farm;
+mod taken;
 
 use crate::case::{ensure, falsy, filter, number};
 use crate::harness::{Session, with_session};

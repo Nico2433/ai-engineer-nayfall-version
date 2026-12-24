@@ -35,12 +35,14 @@ pub async fn check(
 ) -> R<String> {
     match after {
         After::LignumisLine => lignumis_line(world, created, last, log).await,
-        After::Belt(opts) => belt_line(opts, world, created, last, log, state.belt_hand).await,
-        After::MeasureFarmSearch => Ok(format!(
-            "{}; {}",
-            measure_farm_search(world).await?,
-            super::empty_farm::check(world).await?
-        )),
+        After::Belt(opts) => {
+            let seen = belt_line(opts, world, created, last, log, state.belt_hand).await?;
+            super::taken::belt(opts, world, created).await?;
+            Ok(seen)
+        }
+        After::MeasureFarmSearch => {
+            super::taken::farm_runs(world, measure_farm_search(world).await?).await
+        }
         After::FluidUpkeep => fluid_upkeep(world).await,
         After::ManyConsumers => many_consumers(world, created).await,
         After::PeatDrillAndScienceRate => peat_drill_and_science_rate(world).await,
