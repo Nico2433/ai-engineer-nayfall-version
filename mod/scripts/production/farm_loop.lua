@@ -8,6 +8,7 @@ local geometry = require("scripts.core.geometry")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
 local site = require("scripts.production.site")
+local ledger = require("scripts.production.goals_ledger")
 
 local P = {}
 
@@ -262,11 +263,9 @@ function P.init(M, shared)
 
   -- control.lua's on_research_finished: what a loop needs may be there now.
   function M.research_changed(force)
-    for _, book in pairs(storage.goals or {}) do
-      for _, goal in ipairs(book.list) do
-        local F = goal.farm
-        if F and F.at and F.force == force.name then F.loop_at = nil end
-      end
+    for goal in ledger.each(nil, true) do
+      local F = goal.farm
+      if F and F.at and F.force == force.name then F.loop_at = nil end
     end
   end
 

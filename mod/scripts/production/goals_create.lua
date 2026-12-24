@@ -12,6 +12,7 @@ local imports = require("scripts.knowledge.imports")
 local salvage = require("scripts.production.salvage")
 
 local mined_out = require("scripts.production.mined_out")
+local ledger = require("scripts.production.goals_ledger")
 local P = {}
 
 function P.init(M, shared)
@@ -25,7 +26,6 @@ function P.init(M, shared)
   local append_unique = shared.append_unique
   local electric = shared.electric
   local kit_items = shared.kit_items
-  local ledger = shared.ledger
   local recycler_blocker = shared.recycler_blocker
   local tank_item = shared.tank_item
   local tasks_for = shared.tasks_for
@@ -100,7 +100,7 @@ function P.init(M, shared)
   end
 
   -- Whether a goal of engineer `id`'s was planned this tick: the costly part of a decision, so keep-busy leaves the rest for its next one.
-  function M.planned_now(id) return ((storage.goals or {})[id] or {}).planned_at == game.tick end
+  function M.planned_now(id) return (ledger.peek(id) or {}).planned_at == game.tick end
 
   -- Whether `goal` is what an asking for `rate` gets: not when it is blocked or all its drills are dry (cancelled, to
   -- be planned again: the world may have changed), nor when a player asked (`asked`) and its drills with ore are too
@@ -129,7 +129,7 @@ function P.init(M, shared)
     rate = rate or DEFAULT_RATE
     -- (`tag`: a stable identity of keep-busy's own extra goals for the same item and rate, so they never collapse into another goal with that rate.)
     local key = "automate:" .. item .. ":" .. rate .. ":" .. e.surface.name .. (recipe and (":" .. recipe) or "") .. (tag and ("#" .. tag) or "")
-    local book = ledger(rec.id)
+    local book = ledger.book(rec.id)
     book.planned_at = game.tick
     -- (Sources count around home, where the build order's mine jobs search from.)
     local home = locate.home(rec)
@@ -406,7 +406,7 @@ function P.init(M, shared)
           end
         end
       end
-      blockers[#blockers + 1] = {code = "NEEDS_SPACE_TRAVEL", what = tech, text = why .. ", which means travelling to " ..
+      blockers[#blockers + 1] = {code = "NEEDS_SPACE_TRAVEL", what = tech, bring = bring, text = why .. ", which means travelling to " ..
         tostring(place) .. " first; that's beyond what the engineer can do by itself" ..
         (bring and (", or: " .. imports.ask_text(bring.item, g.planet, bring.count, bring.planets or {}) ..
           (M.outside and M.outside.far_note(rec, bring.item, bring.count / IMPORT_MINUTES) or "")) or "")}
@@ -427,10 +427,7 @@ function P.init(M, shared)
       -- Said first (observe cuts a long reason): what here only a recycler gives.
       local step = recycler_blocker(rec, p, item, home)
       if step then table.insert(blockers, 1, step) end
-      goal.status = "BLOCKED"
-      local texts = {}
-      for _, b in ipairs(blockers) do texts[#texts + 1] = b.code .. ": " .. b.text end
-      goal.reason = table.concat(texts, "; ")
+      M.blocked(goal, blockers)
       goal.trace[#goal.trace + 1] = "blocked: " .. goal.reason
     end
     goal.beside = beside[1]
@@ -444,7 +441,7 @@ function P.init(M, shared)
   function M.add_mall(rec, origin)
     local e = rec.entity
     local key = "mall:" .. e.surface.name
-    local book = ledger(rec.id)
+    local book = ledger.book(rec.id)
     local had = standing(rec, book, key, origin, false, 0, {})
     if had then return had, true end
     local g = M.game_graph(e.force, e.surface, locate.home(rec))
@@ -477,11 +474,7 @@ function P.init(M, shared)
     book.next = book.next + 1
     local tasks, blockers = tasks_for(goal, merged)
     goal.tasks = tasks
-    if #blockers > 0 then
-      local texts = {}
-      for _, b in ipairs(blockers) do texts[#texts + 1] = b.code .. ": " .. b.text end
-      goal.status, goal.reason = "BLOCKED", table.concat(texts, "; ")
-    end
+    if #blockers > 0 then M.blocked(goal, blockers) end
     book.list[#book.list + 1] = goal
     M.touch(goal, rec.id)
     return goal, false

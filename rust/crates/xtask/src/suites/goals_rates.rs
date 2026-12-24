@@ -259,5 +259,28 @@ async fn body(server: &Server) -> R<()> {
         later.trim() == "NO_INGREDIENT nil",
         "ore put into its furnace after the walk: {later}"
     );
+    // Keep-busy's science goal sized for one lab, then four are there before anything of it is built: one line at the whole
+    // rate, not a second small one beside it. Once it is built, what more is needed is a line of its own.
+    let sized = server
+        .mod_lua(
+            "local A, G = mod('autopilot'), mod('goals') local rec = storage.engineers[0] local e = rec.entity local f = e.force \
+             for _, g in ipairs(G.list(rec.id)) do G.cancel(rec.id, g) end rec.auto = {fails = {}, skip = {}, skipped = {}} \
+             f.research_all_technologies() local t = f.technologies['logistic-science-pack'] \
+             local labs = {} for i = 1, 6 do labs[i] = e.surface.create_entity{name = 'lab', position = {-40 + 4 * i, 30}, force = f} end \
+             local function w(n) local out = {labs = {}} for i = 1, n do out.labs[i] = labs[i] end return out end \
+             local pack = 'automation-science-pack' local base = G.add(rec, pack, A.autonomous_rate(rec, w(1), t, pack), 'AUTONOMOUS') \
+             local function said() local out = {} for _, g in ipairs(G.list(rec.id)) do if g.item == pack and g.status ~= 'CANCELLED' then out[#out + 1] = g.rate end end return table.concat(out, '+') end \
+             local first = said() A.reconcile_science(rec, w(4), t) local unbuilt = said() \
+             for _, g in ipairs(G.list(rec.id)) do if g.item == pack and g.status ~= 'CANCELLED' then g.block = {cells = {}} end end \
+             A.reconcile_science(rec, w(6), t) local built = said() \
+             for _, g in ipairs(G.list(rec.id)) do g.block = nil G.cancel(rec.id, g) end for _, l in ipairs(labs) do l.destroy() end \
+             rcon.print(first .. ' | ' .. unbuilt .. ' | ' .. built)",
+        )
+        .await?;
+    check!(
+        "goals-rates/science-one-line",
+        sized.trim() == "42 | 168 | 168+84",
+        "keep-busy's red science a minute, goal by goal: {sized}"
+    );
     Ok(())
 }

@@ -3,6 +3,7 @@ pub mod agent;
 pub mod anthropic;
 pub mod api;
 pub mod applog;
+pub mod backend;
 pub mod catalog;
 pub mod cli;
 pub mod compaction;

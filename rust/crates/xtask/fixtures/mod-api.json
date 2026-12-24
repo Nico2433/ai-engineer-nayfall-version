@@ -1886,6 +1886,8 @@
     "arrived": "function",
     "asked_again": "function",
     "block": "function",
+    "blocked": "function",
+    "blocked_by": "function",
     "bump": "function",
     "burner_fuel": "function",
     "bus_release": "function",
@@ -2732,8 +2734,6 @@
   },
   "marks": {
     "CHEST_RADIUS": "number",
-    "POINT_MARGIN": "number",
-    "VEHICLE_MARGIN": "number",
     "annotate": "function",
     "chests_at": "function",
     "current": "function",

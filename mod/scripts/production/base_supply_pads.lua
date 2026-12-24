@@ -1,7 +1,6 @@
 -- Cargo landing pads: the force's stock brought from elsewhere, taken from like its production, wherever on the surface the pad
 -- stands (the views' radius is no bound: nothing else brings these). Every pad on the surface is read, by type: mods allow more
 -- than one. A pad's cargo bays are part of its inventory. Part of base_supply (installed on its facade).
-local containers = require("scripts.core.containers")
 
 local TYPE = "cargo-landing-pad"
 local REFRESH = 36000 -- ticks a list is kept at most (a script may build one without raising an event): the search is the

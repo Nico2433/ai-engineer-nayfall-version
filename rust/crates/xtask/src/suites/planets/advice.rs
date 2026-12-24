@@ -394,11 +394,12 @@ pub(super) async fn check_advice(name: &str, w: &World<'_>) -> R<String> {
             json!({"steps": [{"action": "mine", "name": "stone", "count": 11}]}),
         )
         .await?;
-        for r in [direct, stepped] {
+        // (Inside `steps` the refusal names the step, as every step's error does.)
+        for (r, step) in [(direct, ""), (stepped, "Step 1: ")] {
             check_eq!(
                 case,
                 und(&r, "error"),
-                json!(NAUVIS_HAND_RULE),
+                json!(format!("{step}{NAUVIS_HAND_RULE}")),
                 "Nauvis keeps the hand-mining rule, word for word"
             );
         }

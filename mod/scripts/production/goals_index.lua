@@ -1,5 +1,5 @@
 -- The spatial layout index (areas, lanes, fluid claims, reservations, part events).
--- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
+-- Part of goals (facade): this file's functions are installed on the facade table by init(M).
 
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
@@ -11,7 +11,7 @@ local parts = require("scripts.production.parts")
 
 local P = {}
 
-function P.init(M, shared)
+function P.init(M)
   -- (The ledger's own, for who asks `goals`.)
   M.list, M.here, M.get = ledger.list, ledger.here, ledger.get
   M.site, M.areas, M.areas_on = ledger.site, ledger.areas, ledger.areas_on
@@ -31,26 +31,31 @@ function P.init(M, shared)
     return goal
   end
 
+  -- `visit(F)` for each fluid of every owner's fluid lines on `surface` (a name), the cancelled ones only when asked.
+  local function each_fluid(surface, cancelled, visit)
+    for goal in ledger.each(surface, cancelled) do
+      local b = goal.block
+      if b and b.fluid then
+        for _, F in ipairs(fluid_line.fluids(b)) do visit(F) end
+      end
+    end
+  end
+
   -- The underground pairs' lanes of every owner's fluid lines on `surface` (a name), not cancelled: {axis, line, lo, hi,
   -- cat}, what a new pair keeps off (a compatible end on the same line within reach would pair with it).
   function M.lanes_on(surface, cancelled, near)
     if near and not cancelled then return M.lanes_near(surface, near) end
     local out = {}
-    for goal in ledger.each(surface, cancelled) do
-      local b = goal.block
-      if b and b.fluid then
-        for _, F in ipairs(fluid_line.fluids(b)) do
-          for _, g in ipairs(F.grounds or {}) do
-            -- (With `near` ({x0, y0, x1, y1}, tiles): the lanes whose line and span reach it.)
-            local x = g.axis == "x"
-            if not near or ((x and g.line >= near.y0 and g.line <= near.y1 and g.hi >= near.x0 and g.lo <= near.x1)
-                or (not x and g.line >= near.x0 and g.line <= near.x1 and g.hi >= near.y0 and g.lo <= near.y1)) then
-              out[#out + 1] = {axis = g.axis, line = g.line, lo = g.lo, hi = g.hi, cat = g.cat, cats = g.cats or {g.cat}}
-            end
-          end
+    each_fluid(surface, cancelled, function(F)
+      for _, g in ipairs(F.grounds or {}) do
+        -- (With `near` ({x0, y0, x1, y1}, tiles): the lanes whose line and span reach it.)
+        local x = g.axis == "x"
+        if not near or ((x and g.line >= near.y0 and g.line <= near.y1 and g.hi >= near.x0 and g.lo <= near.x1)
+            or (not x and g.line >= near.x0 and g.line <= near.x1 and g.hi >= near.y0 and g.lo <= near.y1)) then
+          out[#out + 1] = {axis = g.axis, line = g.line, lo = g.lo, hi = g.hi, cat = g.cat, cats = g.cats or {g.cat}}
         end
       end
-    end
+    end)
     return out
   end
 
@@ -58,14 +63,9 @@ function P.init(M, shared)
   function M.fluid_claims(surface, cancelled, near)
     if near and not cancelled then return M.claims_near(surface, near) end
     local out = {}
-    for goal in ledger.each(surface, cancelled) do
-      local b = goal.block
-      if b and b.fluid then
-        for _, F in ipairs(fluid_line.fluids(b)) do
-          for _, k in ipairs(fluid_line.claims(F, near)) do out[#out + 1] = k end
-        end
-      end
-    end
+    each_fluid(surface, cancelled, function(F)
+      for _, k in ipairs(fluid_line.claims(F, near)) do out[#out + 1] = k end
+    end)
     return out
   end
 
@@ -533,20 +533,23 @@ function P.init(M, shared)
 
   -- A save from before this version: the index is dropped (made again, stepped), and a baseline of the old shape (a number) is dropped
   -- with the tanks marked as needing a new one. `from`: the version it was saved with. Until 0.2.79 keep-busy left alone what the owner had
-  -- cancelled a goal for, by who had asked for it: the mark it goes by since is put on those.
+  -- cancelled a goal for, by who had asked for it: the mark it goes by since is put on those. A blocked goal saved with only the words of
+  -- why gets the list of kinds (M.blocked) read off them, this once.
   function M.migrate(from)
     storage.layout_index = nil
     local unmarked = from and helpers.compare_versions(from, "0.2.80") < 0
     for goal in ledger.each(nil, true) do
       if unmarked and goal.status == "CANCELLED" and goal.origin == "PLAYER" and not goal.replaced then goal.owner_cancelled = true end
+      if goal.status == "BLOCKED" and goal.reason and not goal.blockers then
+        goal.blockers = {}
+        for code in goal.reason:gmatch("(%u[%u_]+): ") do goal.blockers[#goal.blockers + 1] = {code = code} end
+      end
       local b = goal.block
       for _, F in ipairs(b and b.fluid and fluid_line.fluids(b) or {}) do
         if F.outlet and type(F.outlet.last) ~= "table" then F.outlet.last, F.outlet.dirty = nil, true end
       end
     end
   end
-
-  shared.ledger = ledger.book
 end
 
 return P

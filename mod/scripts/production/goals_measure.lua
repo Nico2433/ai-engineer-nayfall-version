@@ -200,6 +200,20 @@ function P.init(M, shared)
     if goal.told then goal.told[key] = nil end
   end
 
+  -- Why a goal is blocked: each reason's kind (`code`) kept as a list beside the words made of them. What decides anything asks the
+  -- list (M.blocked_by), never the words. (`bring`: what the owner could bring instead of the trip, on NEEDS_SPACE_TRAVEL.)
+  function M.blocked(goal, blockers)
+    local list, texts = {}, {}
+    for i, b in ipairs(blockers) do list[i], texts[i] = {code = b.code, bring = b.bring}, b.code .. ": " .. b.text end
+    goal.status, goal.reason, goal.blockers = "BLOCKED", table.concat(texts, "; "), list
+  end
+
+  function M.blocked_by(goal, code)
+    for _, b in ipairs(goal.blockers or {}) do
+      if b.code == code then return b end
+    end
+  end
+
   local function finish(rec, goal, status, text)
     goal.status, goal.reason = status, text
     goal.finished = game.tick
