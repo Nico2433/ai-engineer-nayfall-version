@@ -5,10 +5,12 @@ local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
 local tasks = require("scripts.job.tasks")
 local jobs = require("scripts.job.jobs")
+local gui = require("scripts.ui.gui")
+local parts = require("scripts.production.parts")
 
 local P = {}
-local blocked, doing -- (block_build's, given by init)
-function P.init(hooks) blocked, doing = hooks.blocked, hooks.doing end
+local blocked, doing, goal_of -- (block_build's, given by init)
+function P.init(hooks) blocked, doing, goal_of = hooks.blocked, hooks.doing, hooks.goal_of end
 
 P.TRIES = 5 -- jobs started again for what one left unbuilt
 local TRIES = P.TRIES
@@ -46,6 +48,12 @@ end
 
 local ordered, start_job = P.ordered, P.start_job
 
+-- What a built one of `b.todo` still needs.
+local function dress(built, t)
+  if built.type == "container" then built.get_inventory(defines.inventory.chest).set_bar(CHEST_SLOTS + 1) end
+  if t.recipe then built.set_recipe(t.recipe) end
+end
+
 -- The `build` phase: the ghosts built by hand, then each machine given its recipe.
 function P.build(b, rec)
   if ordered(rec) then return end -- ours, or an order that came in between: the ghosts wait
@@ -70,15 +78,71 @@ function P.build(b, rec)
     return start_job(b, rec, "ghosts", {x = at.x, y = at.y, radius = 64, only = left, goal = b.goal_id, blueprint = {name = b.goal, ghosts = #left}})
   end
   -- Every ghost is gone: built, or taken away.
-  local surface = rec.entity.surface
+  local surface, goal = rec.entity.surface, goal_of(b)
   for _, t in ipairs(b.todo) do
     local built = surface.find_entity(t.name, t.position)
     if not built then return blocked(b, "the " .. t.name .. " at " .. geometry.short_text(t.position) .. " isn't there: its ghost was taken away") end
-    if built.type == "container" then built.get_inventory(defines.inventory.chest).set_bar(CHEST_SLOTS + 1) end
-    if t.recipe then built.set_recipe(t.recipe) end
+    dress(built, t)
+    if goal then parts.bind(b.engineer, goal, built) end -- (from here on they are the goal's parts)
   end
   b.ghosts, b.tries, b.tried, b.job_error = nil, 0, nil, nil
   b.phase = "taps"
+end
+
+-- A done block's parts that were destroyed, or that a resume wants back (parts.lua sets `goal.lost`): built again by
+-- hand, as the block was.
+function P.mend(b, rec, goal)
+  if ordered(rec) or (rec.job and rec.job.auto and rec.job.auto.block == b.id) then return end
+  local down = {}
+  for _, x in ipairs(parts.lost(goal)) do down[x[1]] = true end
+  local e = rec.entity
+  local surface, lost = e.surface, {}
+  for _, t in ipairs(b.todo) do
+    if down[parts.key(t.position)] then
+      local built = surface.find_entity(t.name, t.position)
+      if built then
+        dress(built, t)
+        parts.bind(b.engineer, goal, built)
+      else lost[#lost + 1] = t end
+    end
+  end
+  if not lost[1] then b.mend = nil return end
+  local m = b.mend or {tries = 0, at = -RETRY}
+  b.mend = m
+  if m.left and #lost < m.left then m.tries, m.told = 0, nil end
+  -- (Given up on for now: said once, and tried again much later.)
+  if game.tick - m.at < ((m.told and m.tries == 0) and PARTS_WAIT or RETRY) then return end
+  m.at = game.tick
+  if m.tries >= TRIES then
+    if not m.told then
+      gui.note(rec.id, b.goal .. " block: " .. #lost .. " of its destroyed parts aren't built again" ..
+        (b.job_error and (" (" .. b.job_error .. ")") or "") .. ". Bring them to a chest you give me")
+    end
+    m.tries, m.told = 0, true
+    return
+  end
+  m.tries, m.left = m.tries + 1, #lost
+  local ghosts = {}
+  for _, t in ipairs(lost) do
+    local ghost = surface.find_entities_filtered{ghost_name = t.name, position = t.position, force = e.force}[1]
+    if not ghost and util.can_build(surface, e.force, t.name, t.position, t.dir) then
+      ghost = surface.create_entity{name = "entity-ghost", inner_name = t.name, force = e.force, position = t.position,
+        direction = t.dir * 4, raise_built = true}
+    end
+    if ghost then
+      if t.recipe then ghost.set_recipe(t.recipe) end
+      ghosts[#ghosts + 1] = ghost
+    end
+  end
+  if ghosts[1] then
+    local at = ghosts[1].position
+    start_job(b, rec, "ghosts", {x = at.x, y = at.y, radius = 64, only = ghosts, goal = b.goal_id, blueprint = {name = b.goal, ghosts = #ghosts}})
+  end
+end
+
+-- Whether the taps' parts were short and aren't to be looked for again yet: nothing of the taps is planned until then.
+function P.awaiting(b)
+  return b.waiting ~= nil and b.tried ~= nil and game.tick - b.tried < PARTS_RETRY
 end
 
 -- What the taps are made of, got as a ghost's part is: held, crafted, from the given chests or the base. True while some is missing.

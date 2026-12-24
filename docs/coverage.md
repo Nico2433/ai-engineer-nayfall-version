@@ -36,6 +36,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Drops ore straight from burner drills into furnaces | Plate goal | `production/lines.lua` | `lines/drills`: drill output and ten plates | tested |
 | Shows measured output against the target, not just buildings placed | Goals panel | `production/goals_measure.lua` | `autopilot/green`: per second over a minute | tested |
 | Pauses a finished line's upkeep and resumes it without losing completion | `goal pause`, `resume` | `tool/tools_goal.lua` | `goals/pause` | tested |
+| Stops what it was doing for a goal once the goal is paused or cancelled | `goal pause`, `cancel` | `tool/tools_goal.lua` | `goals/stop` (in `goals-fresh`) | tested |
 | Asks for a supply line if growing smelting columns aren't covering a shortage | Supply goals | `production/supply_goals.lua` | `goals/supply-columns`: planning decision | tested |
 | Mines to a chest and reports when it fills, even after completion | `mine_patch` | `production/outpost_run.lua` | `outposts/output` | tested |
 | Pipes sulfuric acid into a tank and measures it there | Fluid goal | `production/fluid_line_outlets.lua` | `fluid-lines/acid` | tested |

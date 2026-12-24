@@ -190,9 +190,10 @@ end
 function M.measured(rec, hung)
   local n = 0
   for _, g in ipairs(goals.list(rec.id)) do
-    -- (One paused with keep-busy off too: it mustn't start again when it's turned on.)
+    -- (One paused with keep-busy off too: it mustn't start again when it's turned on. A blocked one too, the dry bus may
+    -- have starved it: planned again later, it would be fed beside the block.)
     if g ~= hung and hand_fed(g) and g.item == hung.item and g.surface == hung.surface and not g.superseded
-        and (g.status == "ACTIVE" or g.status == "COMPLETE" or (g.status == "PAUSED" and g.paused_from)) then
+        and (g.status == "ACTIVE" or g.status == "COMPLETE" or g.status == "BLOCKED" or (g.status == "PAUSED" and g.paused_from)) then
       if g.status ~= "PAUSED" then g.paused_from, g.status = g.status, "PAUSED" end
       g.superseded, g.reason_before, g.reason = hung.id, g.reason, "the block on the bus makes it now"
       goals.touch(g, rec.id)
