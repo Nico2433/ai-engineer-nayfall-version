@@ -367,6 +367,7 @@ jobs.kinds.clear = {
         return finish(job, "falling back: " .. why, rec)
       end
     end
+    if job.turrets then clear_walk.tally(job) end
     return stages[job.stage](rec, job)
   end,
 }

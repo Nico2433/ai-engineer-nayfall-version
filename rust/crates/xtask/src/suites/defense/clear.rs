@@ -129,9 +129,24 @@ pub(super) async fn clear(server: &Server) -> R<()> {
                  c.insert{{name='iron-plate',count=900}} c.insert{{name='copper-plate',count=300}} mod('memory').designate(storage.engineers[0],c,'storage') storage.engineers[0].own_view=nil if {finished}>0 then local m=game.surfaces[1].create_entity{{name='steel-chest',position={{-4.5,-5.5}},force='player'}} m.insert{{name='firearm-magazine',count={finished}}} mod('memory').designate(storage.engineers[0],m,'storage') end rcon.print(1)"
             ))
             .await?;
-        run_at(server, &mut feed, json!({"x": 60, "y": 0}))
+        // (And, once, more magazines put into each of its turrets by somebody else: what it says it fired stays what was fired.)
+        server
+            .lua(
+                "storage.fed={} script.on_nth_tick(1,function() for _,t in ipairs(game.surfaces[1].find_entities_filtered{name='gun-turret'}) do \
+                 if not storage.fed[t.unit_number] and t.get_item_count()>0 then storage.fed[t.unit_number]=true t.insert{name='firearm-magazine',count=30} end end end) rcon.print(1)",
+            )
+            .await?;
+        let result = run_at(server, &mut feed, json!({"x": 60, "y": 0}))
             .await
             .map_err(|e| format!("[defense/clear-makes] {what}: {e}"))?;
+        server
+            .lua("script.on_nth_tick(1,nil) rcon.print(1)")
+            .await?;
+        check!(
+            "defense/clear-spent",
+            result["ammo_used"].as_i64().is_some_and(|n| n > 0),
+            "{what}: magazines were fired, whatever else went into the turrets: {result}"
+        );
         check_eq!(
             "defense/clear-makes",
             server.lua(LEFT).await?.trim(),

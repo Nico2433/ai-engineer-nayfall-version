@@ -1,6 +1,7 @@
 -- Clear job: finishing, walking under threat (detours), placing and moving the turrets.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
+local arms = require("scripts.combat.arms")
 local enemies = require("scripts.core.enemies")
 local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
@@ -22,7 +23,24 @@ local function stock(rec, job)
   local v = job.plan.vehicle
   return rec.entity.get_item_count(job.plan.ammo) + (v and v.valid and v.get_item_count(job.plan.ammo) or 0)
 end
+-- Magazines gone from the job's turrets (fired, or lost with one), added to `ammo_used` as they are seen to go: whoever puts some
+-- in (its reload, the fight's top-up, a player) is never taken for firing in reverse. Every tick: a few inventories, no search.
+local function tally(job)
+  local seen = job.seen or {}
+  job.seen = seen
+  for _, t in ipairs(job.turrets or {}) do
+    if t.valid and not seen[t.unit_number] then seen[t.unit_number] = {t = t, n = 0} end
+  end
+  for unit, s in pairs(seen) do
+    local inv = s.t.valid and arms.ammo_inventory(s.t)
+    local n = inv and inv.get_item_count() or 0
+    if n < s.n then job.ammo_used = job.ammo_used + s.n - n end
+    s.n = n
+    if not s.t.valid then seen[unit] = nil end
+  end
+end
 local function settle(rec, job)
+  if job.turrets then tally(job) end
   if job.stock then job.ammo_used = job.ammo_used + math.max(job.stock - stock(rec, job), 0) end
   job.stock = nil
 end
@@ -246,7 +264,7 @@ local function place(rec, job, plan)
   local ux, uy = toward.x - at.x, toward.y - at.y
   local len = math.max(math.sqrt(ux * ux + uy * uy), 0.1)
   ux, uy = ux / len, uy / len
-  job.turrets, job.loaded = {}, 0
+  job.turrets = {}
   local per_row = math.ceil(plan.n / 2)
   for i = 0, plan.n - 1 do
     if e.get_item_count(plan.turret) == 0 then break end
@@ -269,7 +287,7 @@ local function place(rec, job, plan)
         job.turrets[#job.turrets + 1] = t
         job.placed = job.placed + 1
         local inv = t.get_inventory(defines.inventory.turret_ammo)
-        job.loaded = job.loaded + util.move_from(e, inv, plan.ammo, nil, plan.each)
+        util.move_from(e, inv, plan.ammo, nil, plan.each)
       end
     end
   end
@@ -315,4 +333,4 @@ local function move(rec, job)
 end
 local stages = {}
 
-return {fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, walk = walk}
+return {fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, walk = walk}
