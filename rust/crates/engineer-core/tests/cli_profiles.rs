@@ -10,6 +10,7 @@ use engineer_core::catalog::*;
 use engineer_core::cli::driver::*;
 use engineer_core::config::*;
 use engineer_core::credentials::{Env, Slot, credential_name};
+use engineer_core::failure::FailureKind;
 use engineer_core::profiles::active_name;
 use engineer_core::runner::{AUTO_TURNS, Runner, RunnerOptions};
 use serde_json::{Value, json};
@@ -382,7 +383,8 @@ async fn a_rate_limited_free_opencode_model_is_said_plainly_in_the_game_other_fa
         let dir = TempDir::new("clilimit");
         let error = CliError {
             message: "OpenCode failed: Free usage limit reached".into(),
-            chat: Some(RATE_LIMIT_CHAT.into()),
+            kind: FailureKind::FreeLimit,
+            cli: Some(CliKind::OpenCode),
             ..Default::default()
         };
         let cli = Rc::new(Instant {
@@ -395,11 +397,12 @@ async fn a_rate_limited_free_opencode_model_is_said_plainly_in_the_game_other_fa
         game.push("message", json!({"text": "hi"}));
         runner.tick().await.unwrap();
         runner.idle().await;
-        assert_eq!(game.said_texts(), [RATE_LIMIT_CHAT]);
+        let said = game.said_texts();
+        assert_eq!(said.len(), 1);
         assert!(
-            RATE_LIMIT_CHAT.contains("free quota is used up")
-                && RATE_LIMIT_CHAT.contains("opencode login"),
-            "{RATE_LIMIT_CHAT}"
+            said[0].starts_with("OpenCode's free quota is used up")
+                && said[0].contains("opencode login"),
+            "{said:?}"
         );
     })
     .await;

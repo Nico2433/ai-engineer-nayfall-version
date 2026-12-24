@@ -5,6 +5,7 @@ use crate::api::{ApiError, MessagesApi, Signal};
 use crate::compaction::{self, Compaction};
 pub use crate::compaction::{local_history, recent_turns};
 use crate::config::*;
+use crate::failure::FailureKind;
 use crate::handoff::HANDOFF_ENTRIES;
 pub use crate::handoff::{
     Detail, HandoffEntry, Spoken, completion, handoff_entries, handoff_entries_with, handoff_text,
@@ -153,6 +154,24 @@ impl std::fmt::Display for AgentError {
 }
 
 impl std::error::Error for AgentError {}
+
+impl AgentError {
+    pub fn kind(&self) -> FailureKind {
+        match self {
+            AgentError::Api(e) => e.kind(),
+            AgentError::Cli(e) => e.kind,
+            AgentError::Other(_) => FailureKind::Other,
+        }
+    }
+
+    /// How long the provider asks to be left alone.
+    pub fn wait(&self) -> Option<Duration> {
+        match self {
+            AgentError::Api(ApiError::Failed(f)) => f.wait,
+            _ => None,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -342,6 +361,8 @@ pub struct Agent {
     map_cheats: Cell<bool>,
     /// The log line of the last time the conversation was shortened, until the turn loop takes it.
     shortened: RefCell<Option<String>>,
+    /// How many times more tokens this model counted than estimated, as far as its refusals tell (1: none).
+    dense: Cell<f64>,
 }
 
 mod turns;
@@ -444,6 +465,7 @@ impl Agent {
             no_think: Cell::new(false),
             map_cheats: Cell::new(false),
             shortened: RefCell::new(None),
+            dense: Cell::new(1.0),
         };
         let notes = agent.fit_notes(world.as_ref());
         agent.st.borrow_mut().world = notes;
@@ -568,15 +590,28 @@ impl Agent {
             .map(String::from)
     }
 
-    /// The turn whose input is already the history's last message (`unanswered`), not appended again.
+    /// Whether the conversation ends with something the model hasn't answered: an input, or the results of its calls.
+    pub fn unfinished(&self) -> bool {
+        self.st.borrow().messages.last().is_some_and(is_user)
+    }
+
+    /// The turn the conversation ends in the middle of (`unfinished`): nothing is appended again.
     pub fn begin_resume(&self) -> Result<TurnStart, String> {
-        let input = self
-            .unanswered()
-            .ok_or_else(|| "There's no unanswered input to resume.".to_string())?;
+        if !self.unfinished() {
+            return Err("There's no unanswered input to resume.".into());
+        }
+        // (Past its first calls its input has been read: nothing in it is asked for anew.)
+        let input = self.unanswered().unwrap_or_default();
+        let started = self
+            .st
+            .borrow()
+            .messages
+            .iter()
+            .rposition(compaction::starts_turn);
         Ok(TurnStart {
             shown: input.clone(),
             input,
-            turn_start: self.history_len() - 1,
+            turn_start: started.unwrap_or(0),
         })
     }
 

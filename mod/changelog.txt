@@ -55,6 +55,9 @@ Version: 0.2.81
     - Fix: with several engineers, one whose files can't be written no longer disconnects the others from the game.
     - Fix: a message that couldn't be saved is no longer asked twice, and a cleared chat stays cleared after a restart.
     - Fix: if the app breaks in the middle of a turn, the engineer says so and answers the next message, instead of staying "Thinking..." for ever.
+    - When its model can't answer (a used-up plan or credit, a wrong key, a server that is down, a talk that got too long), the engineer says what is wrong and what you can do, once, and goes on by itself when it can. A message from you makes it try at once.
+    - Fix: a short failure of the model's service is tried again a few times before anything is said, whichever provider it is.
+    - Fix: the window no longer tells you to restart with --setup: it names its own Model & keys.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

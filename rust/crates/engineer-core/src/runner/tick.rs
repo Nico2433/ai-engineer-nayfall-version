@@ -244,6 +244,7 @@ impl Runner {
                     ));
                     i.owner_asked_last = from.is_none();
                     i.auto_turns = AUTO_TURNS;
+                    i.pause = None;
                 }
                 "stop" => self.stop(&item.data),
                 // Where it stands in the batch: everything queued before it (this batch's earlier items too) goes, what follows stays.
@@ -355,6 +356,7 @@ impl Runner {
             Some("needs_owner") | Some("nothing_left")
         );
         let running = poll.busy || poll.crafting || poll.autopilot || told;
+        let paused = self.paused();
         {
             let mut i = self.inner.borrow_mut();
             let pending = !i.messages.is_empty() || i.events.iter().any(|e| e.wake);
@@ -368,6 +370,7 @@ impl Runner {
                 || i.reset_pending
                 || running
                 || pending
+                || paused
                 || poll.alive == Some(false)
             {
                 i.idle_since = None;
@@ -388,9 +391,10 @@ impl Runner {
                 }
             }
         }
-        let (waking, no_turn, reset_pending, resume_pending) = {
+        let (asked, waking, no_turn, reset_pending, resume_pending) = {
             let i = self.inner.borrow();
             (
+                !i.messages.is_empty(),
                 i.events.iter().any(|e| e.wake),
                 i.turn.is_none(),
                 i.reset_pending,
@@ -399,11 +403,15 @@ impl Runner {
         };
         if no_turn && !reset_pending && self.held.get() {
             // (Held for a model switch: events wait in the queue.)
-        } else if no_turn && !reset_pending && resume_pending {
+        } else if no_turn && paused {
+            // (The last turn failed: what comes meanwhile waits with it.)
+        } else if no_turn
+            && !reset_pending
+            && (resume_pending || (!waking && !asked && self.asks_again()))
+        {
             self.inner.borrow_mut().resume_pending = false;
             self.start_turn(true);
         } else if no_turn && !reset_pending {
-            let asked = !self.inner.borrow().messages.is_empty();
             // Automatic turns are limited per owner message to bound API costs, except in keep-busy mode, which the owner
             // chose. A model without a key is free.
             let unlimited = self.inner.borrow().keep_busy || !self.agent.metered();

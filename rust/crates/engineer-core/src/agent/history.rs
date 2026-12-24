@@ -201,6 +201,7 @@ impl Agent {
                 s.config = config;
                 s.cli = cli;
             }
+            self.dense.set(1.0);
             let facts = self.facts();
             let notes = self.fit_notes(facts.as_ref());
             if notes != self.st.borrow().world {

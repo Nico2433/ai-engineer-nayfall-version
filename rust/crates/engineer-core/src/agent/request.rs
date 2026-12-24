@@ -189,8 +189,24 @@ impl Agent {
 
     /// The tokens a local model has for the conversation, never under MIN_ROOM.
     pub(super) fn local_budget(&self, local: &LocalModel) -> i64 {
-        self.local_room_with(local, &self.world_text())
-            .max(MIN_ROOM)
+        let context = local.context.unwrap_or(LOCAL_CONTEXT);
+        let window = (context - local_output_tokens(context, local.think != Some(false))) as f64;
+        let over = window - window / self.dense.get();
+        (self.local_room_with(local, &self.world_text()) - over as i64).max(MIN_ROOM)
+    }
+
+    /// The model says `request` is too long: its tokens are taken to be more than estimated from now on. The shorter request, or
+    /// None when nothing more can be left out.
+    pub(super) fn shorter(&self, request: &Value) -> Option<Value> {
+        self.local()?;
+        for _ in 0..4 {
+            self.dense.set(self.dense.get() * 1.4);
+            let next = self.request();
+            if next["messages"] != request["messages"] {
+                return Some(next);
+            }
+        }
+        None
     }
 
     /// (room, context) of a local model whose room for the conversation is small (room.rs); None for any other backend.

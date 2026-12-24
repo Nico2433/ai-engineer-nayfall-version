@@ -40,6 +40,8 @@ pub fn reply(stop_reason: &str, content: Vec<Value>) -> Value {
 pub struct FakeApi {
     pub responses: RefCell<VecDeque<Value>>,
     pub requests: RefCell<Vec<Value>>,
+    /// While set, every request fails with it.
+    pub fail: RefCell<Option<ApiError>>,
 }
 
 impl FakeApi {
@@ -47,6 +49,7 @@ impl FakeApi {
         Rc::new(FakeApi {
             responses: RefCell::new(responses.into()),
             requests: RefCell::new(vec![]),
+            fail: RefCell::new(None),
         })
     }
     pub fn request_count(&self) -> usize {
@@ -61,6 +64,9 @@ impl FakeApi {
 impl MessagesApi for FakeApi {
     async fn create(&self, request: &Value, signal: &Signal) -> Result<Value, ApiError> {
         self.requests.borrow_mut().push(request.clone());
+        if let Some(e) = self.fail.borrow().clone() {
+            return Err(e);
+        }
         let response = self.responses.borrow_mut().pop_front();
         let n = self.requests.borrow().len();
         tokio::time::sleep(std::time::Duration::from_millis(1)).await;

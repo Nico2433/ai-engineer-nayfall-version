@@ -16,6 +16,8 @@ impl Agent {
         let mut json_retries = 0;
         let mut nudged = false;
         let mut cut_retried = false;
+        // The request made shorter after the model called it too long: tried once a turn.
+        let (mut shorter, mut cut_down) = (None, false);
         self.no_think.set(false);
         let mut nudges = 0;
         // This turn's calls that worked and failed, and how often one was repeated anyway.
@@ -106,7 +108,7 @@ impl Agent {
                 return Ok(End::Done);
             }
             let started = std::time::Instant::now();
-            let request = self.request();
+            let request = shorter.take().unwrap_or_else(|| self.request());
             if let Some(line) = self.take_shortened() {
                 hooks.log(&line);
             }
@@ -121,8 +123,15 @@ impl Agent {
                     if signal.aborted() {
                         return Ok(End::Done);
                     }
+                    if error.kind() == FailureKind::TooLong && !cut_down {
+                        cut_down = true;
+                        shorter = self.shorter(&request);
+                        if shorter.is_some() {
+                            continue;
+                        }
+                    }
                     // A tool input that isn't valid JSON rejects the stream before anything was appended.
-                    let retry = !error.is_api() && {
+                    let retry = matches!(error, ApiError::Other(_)) && {
                         json_retries += 1;
                         json_retries - 1 < 2
                     };

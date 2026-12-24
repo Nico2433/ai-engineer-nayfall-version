@@ -2,7 +2,7 @@
 //! Single-threaded: the turn is a local task sharing the runner through `Rc`, so a tick can run while a turn waits on a
 //! tool. Run it inside a `tokio::task::LocalSet`.
 use crate::agent::*;
-use crate::api::{ApiError, MessagesApi, Signal};
+use crate::api::{MessagesApi, Signal};
 use crate::config::redact_url;
 use crate::game::{Game, Poll, PollItem, PollOptions};
 use crate::prompt::{WorldFacts, by_priority, world_facts, world_key};
@@ -26,9 +26,12 @@ pub use models::{
 mod state;
 use state::*;
 pub use state::{FileStore, StateStore};
+mod pause;
+use pause::Pause;
+pub use pause::{PAUSE_FIRST, PAUSE_LAST};
 mod turn;
+pub use turn::current_request;
 use turn::*;
-pub use turn::{current_request, friendly};
 
 mod tick;
 
@@ -161,6 +164,8 @@ struct Inner {
     turn: Option<Rc<Latch>>,
     /// The last turn never got to its end (a panic): said at the next round.
     crashed: bool,
+    /// The last turn failed: nothing starts by itself for a while (pause.rs).
+    pause: Option<Pause>,
     abort: Option<Signal>,
     last_status: Option<String>,
     /// Lines noted for the chat window and not sent yet.
@@ -183,6 +188,7 @@ impl Inner {
         self.in_flight = None;
         self.awaiting = None;
         self.resume_pending = false;
+        self.pause = None;
     }
 }
 
@@ -249,6 +255,7 @@ impl Runner {
                 auto_turns: 0,
                 turn: None,
                 crashed: false,
+                pause: None,
                 abort: None,
                 last_status: None,
                 notes: vec![],
@@ -351,6 +358,7 @@ impl Runner {
         }
         self.flush_notes();
         self.inner.borrow_mut().last_status = None;
+        self.end_wait();
     }
 
     pub fn busy(&self) -> bool {
@@ -450,6 +458,7 @@ impl Runner {
     /// and a coding CLI's session, which saw it, is dropped once the turn is over.
     fn older_save_found(&self) {
         let abort = self.inner.borrow().abort.clone();
+        self.inner.borrow_mut().pause = None;
         if let Some(a) = abort {
             a.abort();
             self.inner.borrow_mut().cli_stale = true;
