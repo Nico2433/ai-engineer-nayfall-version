@@ -89,7 +89,6 @@ local function epair_spot(rec, w, pair)
   end
 end
 
--- How much of what the power near `home` can produce is drawn (power.load); nil when nothing there produces.
 -- place_all's answer for an electric pair `plan` (epair_spot's), its furnace's coal among the steps.
 local function epair_build(rec, w, plan, label)
   local places = {}
@@ -103,6 +102,7 @@ local function epair_build(rec, w, plan, label)
   return action, waiting, steps
 end
 
+-- How much of what the power near `home` can produce is drawn (power.load); nil when nothing there produces.
 local function power_load(e, home) return power.load(e.surface, e.force, home) end
 
 -- More drills only while the engines have room for them (each electric drill takes 90 kW).
