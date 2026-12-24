@@ -415,8 +415,9 @@ fn a_cli_profiles_effort_and_cheats_reach_its_driver_and_agent_settings() {
 #[tokio::test(flavor = "current_thread")]
 async fn a_coding_cli_the_cheat_tools_are_on_the_mcp_server_only_in_turns_where_theyre_allowed_and_the_lock_down_treats_them_as_game_tools()
  {
-    use engineer_core::cli::backends::{CliEvent, game_tool, parse_line};
+    use engineer_core::cli::backends::game_tool;
     use engineer_core::cli::driver::{CliDriver, CliOptions};
+    use engineer_core::cli::events::{CliEvent, parse_line};
     local(async {
         let (dir, root) = (TempDir::new("cli-cheat"), TempDir::new("cli-cheat-root"));
         let report = root.join("r.json");

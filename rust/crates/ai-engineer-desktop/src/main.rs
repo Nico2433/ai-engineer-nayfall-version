@@ -20,6 +20,7 @@ mod worker;
 
 use eframe::egui;
 use engineer_core::config::ConfigOptions;
+use engineer_core::failure::Front;
 use engineer_core::instance::{Claim, InstanceGuard, PORT};
 use model::*;
 use std::sync::Arc;
@@ -337,11 +338,24 @@ fn exit_after() -> Option<u64> {
         .and_then(|s| s.parse().ok())
 }
 
+/// The newer version to start in this one's place: saved by an earlier run, with updates on automatic.
+fn saved_newer(opts: &ConfigOptions) -> Option<std::path::PathBuf> {
+    use engineer_core::settings::{UpdatePolicy, load_app_settings};
+    use engineer_core::updater_appimage::{running_single_file, saved_for_start};
+    if load_app_settings(opts).updates != UpdatePolicy::Auto {
+        return None;
+    }
+    let (running, kind) = running_single_file()?;
+    let key = engineer_core::updater::UPDATE_PUBLIC_KEY;
+    saved_for_start(kind, key, &running, engineer_core::VERSION)
+}
+
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(console_args) = console_mode::wanted(&args) {
         console_mode::run(console_args);
     }
+    Front::Window.set();
     let fixture = fixtures::from_env();
     let live = fixture.is_none();
     let opts = ConfigOptions::default();
@@ -375,6 +389,21 @@ fn main() -> eframe::Result {
             Claim::Held(g) => guard = Some(g),
             Claim::Foreign => {}
         }
+    }
+    if live && let Some(newer) = saved_newer(&opts) {
+        // (The new one takes the single-instance place.)
+        drop(guard.take());
+        let vars: Vec<(String, String)> = std::env::vars().collect();
+        if engineer_core::updater_appimage::relaunch_command(&newer, &vars)
+            .spawn()
+            .is_ok()
+        {
+            return Ok(());
+        }
+    }
+    // The login start follows the version that is running (not a development build's, under target/).
+    if live && !cfg!(debug_assertions) {
+        engineer_core::settings::renew_start_with_os(&opts);
     }
     // Linux: the launcher and icons a Wayland taskbar finds the icon from (not for a development build, which would
     // register a path under target/; `ai-engineer integrate` does it on demand).

@@ -12,12 +12,18 @@ enum Kind {
     Sym,
 }
 
-struct Token {
+pub(crate) struct Token {
     kind: Kind,
-    text: String,
-    line: usize,
+    pub text: String,
+    pub line: usize,
     /// The first thing on its line (so what an assignment can start with).
-    first: bool,
+    pub first: bool,
+}
+
+impl Token {
+    pub fn is_text(&self) -> bool {
+        self.kind == Kind::Str
+    }
 }
 
 fn tokens(src: &str) -> Vec<Token> {
@@ -99,19 +105,19 @@ fn tokens(src: &str) -> Vec<Token> {
     out
 }
 
-fn is(t: &[Token], i: usize, text: &str) -> bool {
+pub(crate) fn is(t: &[Token], i: usize, text: &str) -> bool {
     t.get(i)
         .is_some_and(|x| x.kind != Kind::Str && x.text == text)
 }
 
-fn name(t: &[Token], i: usize) -> Option<&str> {
+pub(crate) fn name(t: &[Token], i: usize) -> Option<&str> {
     t.get(i)
         .filter(|x| x.kind == Kind::Name)
         .map(|x| x.text.as_str())
 }
 
 /// `require("a.b")` starting at `i`: the module and the token after the `)`.
-fn require_at(t: &[Token], i: usize) -> Option<(String, usize)> {
+pub(crate) fn require_at(t: &[Token], i: usize) -> Option<(String, usize)> {
     if !(is(t, i, "require") && is(t, i + 1, "(") && is(t, i + 3, ")")) {
         return None;
     }
@@ -134,7 +140,7 @@ fn name_list(t: &[Token], mut i: usize) -> (Vec<&str>, usize) {
 }
 
 /// How many times each name is bound: a `local`, a parameter, a loop variable.
-fn bindings(t: &[Token]) -> BTreeMap<&str, usize> {
+pub(crate) fn bindings(t: &[Token]) -> BTreeMap<&str, usize> {
     let mut out = BTreeMap::new();
     for i in 0..t.len() {
         let names = if (is(t, i, "local") && !is(t, i + 1, "function")) || is(t, i, "for") {
@@ -154,7 +160,7 @@ fn bindings(t: &[Token]) -> BTreeMap<&str, usize> {
 
 /// The name at `i` can start an assignment: it, or the first of the targets listed before it (`a.x, b.y`), doesn't stand where an
 /// expression is wanted. (The suites' Lua puts statements after one another on a line, so a line start is not asked for.)
-fn starts(t: &[Token], mut i: usize) -> bool {
+pub(crate) fn starts(t: &[Token], mut i: usize) -> bool {
     while i >= 2 && is(t, i - 1, ",") && name(t, i - 2).is_some() {
         i -= 2;
         while i >= 2 && is(t, i - 1, ".") {
@@ -168,7 +174,7 @@ fn starts(t: &[Token], mut i: usize) -> bool {
 }
 
 /// What follows the name chain at `i` is `=`: it is assigned (alone or in `a.x, b.y = …`).
-fn assigned(t: &[Token], mut i: usize) -> bool {
+pub(crate) fn assigned(t: &[Token], mut i: usize) -> bool {
     loop {
         if is(t, i, "=") {
             return true;
@@ -183,10 +189,10 @@ fn assigned(t: &[Token], mut i: usize) -> bool {
     }
 }
 
-struct Module {
-    tokens: Vec<Token>,
+pub(crate) struct Module {
+    pub tokens: Vec<Token>,
     /// Top-level `local X = require("…")`: X and the module.
-    requires: Vec<(String, String)>,
+    pub requires: Vec<(String, String)>,
     /// The name after the last `return`.
     returns: Option<String>,
 }
@@ -274,6 +280,97 @@ impl Tables {
     }
 }
 
+/// The mod's modules, and which module's table each name in a file stands for.
+pub(crate) struct Mod {
+    pub modules: BTreeMap<String, Module>,
+    /// Module -> name -> table: what it requires, its own table, and the one a part is installed on.
+    pub names: BTreeMap<String, BTreeMap<String, String>>,
+    /// A shared module whose `.facade` one module gives back -> that module.
+    pub facades: BTreeMap<String, String>,
+}
+
+impl Mod {
+    /// `files`: module name, `a.b`, to source.
+    pub fn read(files: &[(String, String)]) -> Mod {
+        let modules: BTreeMap<String, Module> = files
+            .iter()
+            .map(|(n, src)| (n.clone(), module(src)))
+            .collect();
+        // A shared module whose `.facade` one module gives back, and the parts installed on a table by `require(part).init(M, …)`.
+        let (mut facades, mut installs) = (BTreeMap::new(), BTreeMap::new());
+        for (m, x) in &modules {
+            let t = &x.tokens;
+            for i in 0..t.len() {
+                if is(t, i, "local")
+                    && is(t, i + 2, "=")
+                    && name(t, i + 1).is_some_and(|n| Some(n) == x.returns.as_deref())
+                    && is(t, i + 4, ".")
+                    && is(t, i + 5, "facade")
+                    && let Some(shared) = name(t, i + 3)
+                    && let Some((_, path)) = x.requires.iter().find(|(n, _)| n == shared)
+                {
+                    facades.insert(path.clone(), m.clone());
+                }
+                if let Some((part, mut after)) = require_at(t, i) {
+                    if is(t, after, ".") {
+                        after += 2;
+                    }
+                    if is(t, after, "(") && is(t, after + 1, "M") {
+                        installs.insert(part, table_of(&modules, m).to_string());
+                    }
+                }
+            }
+        }
+        let mut tree = Mod {
+            modules,
+            names: BTreeMap::new(),
+            facades,
+        };
+        for (m, x) in &tree.modules {
+            let t = &x.tokens;
+            let mut names = tree.required(m);
+            if let Some(own) = &x.returns {
+                names.insert(own.clone(), tree.table_of(m).to_string());
+            }
+            if let Some(table) = installs.get(m) {
+                names.insert("M".into(), table.clone());
+            }
+            // `local M = shared.facade`
+            for (local, path) in &x.requires {
+                let Some(owner) = tree.facades.get(path) else {
+                    continue;
+                };
+                for i in 3..t.len() {
+                    if is(t, i, local)
+                        && is(t, i + 1, ".")
+                        && is(t, i + 2, "facade")
+                        && is(t, i - 1, "=")
+                        && let Some(alias) = name(t, i - 2)
+                    {
+                        names.insert(alias.to_string(), owner.clone());
+                    }
+                }
+            }
+            tree.names.insert(m.clone(), names);
+        }
+        tree
+    }
+
+    /// The module whose table `m` gives back.
+    pub fn table_of<'a>(&'a self, m: &'a str) -> &'a str {
+        table_of(&self.modules, m)
+    }
+
+    /// The names of the modules `m` requires, each with the table it stands for.
+    fn required(&self, m: &str) -> BTreeMap<String, String> {
+        let requires = self.modules[m].requires.iter();
+        requires
+            .filter(|(_, path)| self.modules.contains_key(path))
+            .map(|(n, path)| (n.clone(), self.table_of(path).to_string()))
+            .collect()
+    }
+}
+
 /// The string literals of a Rust source that hold Lua asking for a module, each with the line it starts on.
 fn lua_literals(rust: &str) -> Vec<(usize, &str)> {
     let re = crate::js_regex!(r##"(?s)r(#*)"|//[^\n]*|'(?:\\.|[^\\'\n])'|""##);
@@ -335,76 +432,30 @@ fn reads(
 
 /// `mod` (module name, `a.b`, to source) and `suites` (path to Rust source): every read of a field no module defines.
 pub fn missing(mod_files: &[(String, String)], suites: &[(String, String)]) -> Vec<String> {
-    let modules: BTreeMap<String, Module> = mod_files
-        .iter()
-        .map(|(n, src)| (n.clone(), module(src)))
-        .collect();
-    // A shared module whose `.facade` one module gives back, and the parts installed on a table by `require(part).init(M, …)`.
-    let (mut facades, mut installs) = (BTreeMap::new(), BTreeMap::new());
-    for (m, x) in &modules {
-        let t = &x.tokens;
-        for i in 0..t.len() {
-            if is(t, i, "local")
-                && is(t, i + 2, "=")
-                && name(t, i + 1).is_some_and(|n| Some(n) == x.returns.as_deref())
-                && is(t, i + 4, ".")
-                && is(t, i + 5, "facade")
-                && let Some(shared) = name(t, i + 3)
-                && let Some((_, path)) = x.requires.iter().find(|(n, _)| n == shared)
-            {
-                facades.insert(path.clone(), m.clone());
-            }
-            if let Some((part, mut after)) = require_at(t, i) {
-                if is(t, after, ".") {
-                    after += 2;
-                }
-                if is(t, after, "(") && is(t, after + 1, "M") {
-                    installs.insert(part, table_of(&modules, m).to_string());
-                }
-            }
-        }
-    }
+    let tree = Mod::read(mod_files);
+    let modules = &tree.modules;
     let mut tables = Tables::default();
-    let mut required = BTreeMap::new(); // module -> its `require` names for tables
-    for (m, x) in &modules {
+    for (m, x) in modules {
         let t = &x.tokens;
-        let mut names = BTreeMap::new();
+        // `shared.facade.f = …`
         for (local, path) in &x.requires {
-            if modules.contains_key(path) {
-                names.insert(local.clone(), table_of(&modules, path).to_string());
-            }
-        }
-        required.insert(m, names.clone());
-        if let Some(own) = &x.returns {
-            names.insert(own.clone(), table_of(&modules, m).to_string());
-        }
-        if let Some(table) = installs.get(m) {
-            names.insert("M".into(), table.clone());
-        }
-        // `local M = shared.facade`, and `shared.facade.f = …`.
-        for (local, path) in &x.requires {
-            let Some(owner) = facades.get(path) else {
+            let Some(owner) = tree.facades.get(path) else {
                 continue;
             };
             for i in 0..t.len() {
-                if is(t, i, local) && is(t, i + 1, ".") && is(t, i + 2, "facade") {
-                    if i >= 3
-                        && is(t, i - 1, "=")
-                        && let Some(alias) = name(t, i - 2)
-                    {
-                        names.insert(alias.to_string(), owner.clone());
-                    }
-                    if is(t, i + 3, ".")
-                        && let Some(field) = name(t, i + 4)
-                        && (is(t, i.wrapping_sub(1), "function") || assigned(t, i + 5))
-                    {
-                        let fields = tables.fields.entry(owner.clone()).or_default();
-                        fields.insert(field.to_string());
-                    }
+                if is(t, i, local)
+                    && is(t, i + 1, ".")
+                    && is(t, i + 2, "facade")
+                    && is(t, i + 3, ".")
+                    && let Some(field) = name(t, i + 4)
+                    && (is(t, i.wrapping_sub(1), "function") || assigned(t, i + 5))
+                {
+                    let fields = tables.fields.entry(owner.clone()).or_default();
+                    fields.insert(field.to_string());
                 }
             }
         }
-        tables.take(t, &names);
+        tables.take(t, &tree.names[m]);
         // `return {a = …, b = …}` at the end of a file.
         let last = (0..t.len())
             .rev()
@@ -421,9 +472,9 @@ pub fn missing(mod_files: &[(String, String)], suites: &[(String, String)]) -> V
         }
     }
     let mut out = BTreeSet::new();
-    for (m, x) in &modules {
+    for (m, x) in modules {
         let bound = bindings(&x.tokens);
-        let mut names = required[m].clone();
+        let mut names = tree.required(m);
         names.retain(|n, _| bound.get(n.as_str()) == Some(&1));
         let shown = format!("mod/{}.lua", m.replace('.', "/"));
         reads(&mut out, &shown, &x.tokens, &names, 1, &tables);
@@ -435,7 +486,7 @@ pub fn missing(mod_files: &[(String, String)], suites: &[(String, String)]) -> V
             .keys()
             .filter(|m| m.starts_with("scripts.") && m.ends_with(&wanted));
         match (hits.next(), hits.next()) {
-            (Some(m), None) => Some(table_of(&modules, m).to_string()),
+            (Some(m), None) => Some(tree.table_of(m).to_string()),
             _ => None,
         }
     };

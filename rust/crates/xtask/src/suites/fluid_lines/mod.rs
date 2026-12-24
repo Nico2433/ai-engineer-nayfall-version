@@ -3,7 +3,7 @@
 //! a fake goal through `fluid_line.step` (the real stepper, timed call by call with a profiler); the end-to-end ones run the
 //! `goal` tool and watch the parts get built. Also `SPEED`, `MINUTES`, `WALL`, `FIRST_BUILD`, `BATCH_LIMIT`, `GC_MODE`,
 //! `PLAN_DEBUG`, `PLAN_REPORT`. The Lua is in `lua.rs`, byte for byte as the TS sent it.
-use crate::case::number;
+use crate::case::{filter, number, ran, select};
 use crate::game::ToolResult;
 use crate::harness::{Session, with_session};
 use crate::planets::{self, World, start_planet};
@@ -216,11 +216,7 @@ impl Cx<'_> {
 
     async fn lua(&self, code: &str) -> R<String> {
         let code = fill(code, &self.goal.borrow());
-        let out = self.w.lua(&code).await?;
-        if matches(r"(?m)Cannot execute command|^\s*\S*\.lua:\d+:", &out) {
-            return Err(format!("Lua error: {}", cut(&out, 600)));
-        }
-        Ok(out)
+        self.w.lua(&code).await
     }
 
     async fn last(&self, code: &str) -> R<String> {
@@ -675,24 +671,18 @@ async fn one(session: &Session, name: &str, planet: &str) -> R<String> {
 }
 
 pub async fn run() -> R<()> {
+    let planets = filter("PLANET", &["nauvis", "fulgora"])?;
+    let only = select("CASE", &CASES.map(|c| c.0))?;
     with_session("fluid-lines", async |session: &Session| {
-        let planets: Vec<String> = env_set("PLANET")
-            .unwrap_or_else(|| "nauvis,fulgora".into())
-            .split(',')
-            .map(|p| p.trim().to_string())
-            .collect();
-        let only: Option<Vec<String>> =
-            env_set("CASE").map(|c| c.split(',').map(|p| p.trim().to_string()).collect());
         let mut table = vec![];
         let mut failed = 0;
         for (name, planet, optional) in CASES {
-            let picked = match &only {
-                Some(only) => only.iter().any(|c| c == name),
-                None => !optional,
-            };
-            if !picked || !planets.iter().any(|p| p == planet) {
+            // (An optional case runs only by name.)
+            let picked = only.picks(name) && (!optional || only.names(name));
+            if !picked || !planets.picks(planet) {
                 continue;
             }
+            ran(name);
             println!("\n=== {planet}: {name} ===");
             let started = Instant::now();
             match timing::retrying(async || one(session, name, planet).await).await {

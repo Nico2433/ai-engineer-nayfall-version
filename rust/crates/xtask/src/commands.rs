@@ -54,7 +54,7 @@ pub const SUITES: &[Suite] = &[
     s("corpse", ""),
     s(
         "defense",
-        "CASE=arm,fortify,biters,upkeep,artillery,vehicle (later ones need fortify)",
+        "CASE=arm,fortify,biters,upkeep,artillery,vehicle (later ones need fortify); vehammo, perf, perfchart, keepwait, kitetrace only by CASE",
     ),
     s("tasks", ""),
     s("search", ""),
@@ -107,10 +107,7 @@ pub const SUITES: &[Suite] = &[
         "spider-mods",
         "FACTORIO_MODS with SpidertronPatrols, Big-Monsters, mferrari_lib",
     ),
-    s(
-        "route-bench",
-        "ROUTE=base,straight,goal,curve, ROUTE_WHO=aai",
-    ),
+    s("route-bench", "ROUTE_WHO=aai"),
     s("target-score", "BENCH=1"),
     s("travel-flight", "Space Age; a ship that really flies"),
     s(

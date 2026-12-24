@@ -42,7 +42,7 @@ const FINDER_FILES: &[&str] = &[
     "xtask/src/check.rs",
 ];
 
-fn files_under(dir: &std::path::Path, ext: &str, out: &mut Vec<std::path::PathBuf>) {
+pub(crate) fn files_under(dir: &std::path::Path, ext: &str, out: &mut Vec<std::path::PathBuf>) {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
     };
@@ -621,6 +621,7 @@ pub fn all() -> R<()> {
     crate::size::check()?;
     crate::copies::check()?;
     crate::twice::check()?;
+    crate::layers::check()?;
     crate::docs::check()?;
     run_step(
         "cargo fmt --all -- --check",

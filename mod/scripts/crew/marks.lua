@@ -1,7 +1,7 @@
 -- Map pings and chart tags the engineer can see. A player's map ping (the "Ping a map location" control) posts
 -- a chat message carrying [gps=x,y,surface]; so does any message with a location link. Public chat
 -- (on_console_chat) is kept for every engineer whose owner sent it or who lets that player talk to it
--- (util.may_talk), on the player's force; a message sent to one engineer (/ai, its chat window) only for that
+-- (access.may_talk), on the player's force; a message sent to one engineer (/ai, its chat window) only for that
 -- engineer. Only links on the engineer's own surface are kept, the last KEEP per engineer:
 -- storage.pings[engineer id] = {{by, index, force, x, y, surface, tick}, ...}, oldest first. Each is checked again
 -- when read (same force, still allowed), so a force or permission change drops old pings.
@@ -189,6 +189,15 @@ function M.annotate(id, index, text, default)
   return plain .. " " .. table.concat(notes, " ")
 end
 
+-- This engineer's lasting map tags still on the map, on every surface (storage.own_tags[id]: LuaCustomChartTag; a removed one is dropped).
+local function own_tags(rec)
+  storage.own_tags = storage.own_tags or {}
+  local live = {}
+  for _, t in ipairs(storage.own_tags[rec.id] or {}) do if t.valid then live[#live + 1] = t end end
+  storage.own_tags[rec.id] = live
+  return live
+end
+
 -- The marks tool: recent pings and the force's chart tags on this surface near the engineer, nearest first.
 function M.list(rec)
   local e = rec.entity
@@ -204,10 +213,17 @@ function M.list(rec)
   end
   local tags = {}
   local area = {{here.x - TAG_RADIUS, here.y - TAG_RADIUS}, {here.x + TAG_RADIUS, here.y + TAG_RADIUS}}
+  local mine = {}
+  for _, t in ipairs(own_tags(rec)) do mine[t.tag_number] = true end
   for _, t in ipairs(e.force.find_chart_tags(e.surface, area)) do
+    -- A tag's words are read only from the engineer itself and from a player who may use it (the pings' rule): anyone else's, and a
+    -- script's (no author), is an icon at a place.
+    local user = not mine[t.tag_number] and t.last_user or nil
+    local by = mine[t.tag_number] and "you" or (user and util.may_use(rec, user) and user.name) or nil
+    local text = by and names.cut(names.clean(t.text, true), TEXT_MAX) or ""
     local icon = t.icon
-    tags[#tags + 1] = {text = t.text ~= "" and t.text or nil, icon = icon and icon.name or nil, position = util.pos(t.position),
-      distance = math.floor(util.distance(t.position, here))}
+    tags[#tags + 1] = {text = text ~= "" and text or nil, by = text ~= "" and by or nil, icon = icon and icon.name or nil,
+      position = util.pos(t.position), distance = math.floor(util.distance(t.position, here))}
   end
   table.sort(tags, function(a, b)
     if a.distance ~= b.distance then return a.distance < b.distance end
@@ -226,15 +242,6 @@ function M.list(rec)
   table.sort(pings, function(a, b) return a.seconds_ago < b.seconds_ago end)
   return {pings = #pings > 0 and pings or nil, tags = #tags > 0 and tags or nil, more_tags = more > 0 and more or nil,
     note = (#pings == 0 and #tags == 0) and ("No pings from players you listen to and no map tags within " .. TAG_RADIUS .. " tiles") or nil}
-end
-
--- This engineer's lasting map tags still on the map, on every surface (storage.own_tags[id]: LuaCustomChartTag; a removed one is dropped).
-local function own_tags(rec)
-  storage.own_tags = storage.own_tags or {}
-  local live = {}
-  for _, t in ipairs(storage.own_tags[rec.id] or {}) do if t.valid then live[#live + 1] = t end end
-  storage.own_tags[rec.id] = live
-  return live
 end
 
 -- The marks tool's placing: args.action "ping" or "tag" at args.x, args.y with args.text (short, cleaned), or "untag" there.

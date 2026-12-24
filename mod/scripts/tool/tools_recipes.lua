@@ -6,6 +6,7 @@ local core_proto = require("scripts.core.proto")
 local locate = require("scripts.core.where")
 local crafts = require("scripts.job.crafts")
 local gather = require("scripts.job.craft_gather")
+local ammo_upgrade = require("scripts.combat.ammo_upgrade")
 local jobs = require("scripts.job.jobs")
 jobs.plan_fetch = gather.plan
 jobs.plan_gather = gather.plan_list -- (clear's: what its plan is short of)
@@ -237,7 +238,20 @@ tools.items = function(rec, args)
   return {groups = order}
 end
 
-tools.craft = function(rec, args)
+-- Said with a craft of ammo when a better one for the same guns is held or can be had.
+local function weaker_ammo(rec, args)
+  local e = rec.entity
+  local recipe = e.force.recipes[args.recipe]
+  for _, p in ipairs(recipe and recipe.products or {}) do
+    local item = p.type == "item" and prototypes.item[p.name]
+    if item and item.type == "ammo" then
+      local ctx = {cats = {[item.ammo_category.name] = true}, force = e.force, e = e, at = e.position}
+      local better = ammo_upgrade.better_ammo(rec, ctx, p.name, (args.count or 1) * (p.amount or 1))
+      if better then return better .. " does more than " .. p.name .. " in the same guns and can be had: craft that unless your owner wants " .. p.name .. "." end
+    end
+  end
+end
+local function craft(rec, args)
   local e = rec.entity
   local recipe = e.force.recipes[args.recipe]
   if not recipe then util.fail("Unknown recipe " .. args.recipe .. "." .. util.did_you_mean(args.recipe)) end
@@ -260,24 +274,27 @@ tools.craft = function(rec, args)
       (util.crafted_by(recipe, {smelting = true}) and ". To get some for your owner, call give with the item and count: it smelts them in a furnace first" or ""))
   end
   local wanted = args.count or 1
+  crafts.unslot(e, args.recipe, wanted)
   local can = handcraft.count(e, args.recipe)
   -- Short of materials: fetch them first (own, given, then the force's production), as one job that then crafts.
-  local short, scanning
+  local short, scanning, told
+  local ordered = select(2, util.asking(rec)) == "owner"
   if can < wanted then
     -- (An autopilot job gives way, as to any job asked for: it says nothing when done, so there'd be nothing to wait for.)
     local busy = rec.job and not rec.job.auto
     local steps
-    steps, short, scanning = gather.plan(rec, recipe, wanted, busy)
+    steps, short, scanning, told = gather.plan(rec, recipe, wanted, busy, ordered)
     local looking = scanning and next(scanning) ~= nil
     if (steps or looking) and busy then
       util.fail("A job is running (" .. (rec.job.describe or rec.job.kind or "job") .. "): call craft again after its job_done, it then fetches what " .. args.recipe .. " needs")
     elseif steps or looking then
       local started = steps and jobs.start(rec, "steps", {steps = steps, describe = "fetching what " .. args.recipe .. " needs, then crafting " .. wanted})
-        or jobs.start(rec, "fetch_craft", {recipe = args.recipe, count = wanted})
+        or jobs.start(rec, "fetch_craft", {recipe = args.recipe, count = wanted, ordered = ordered})
       started.recipe, started.asked = args.recipe, wanted
       local seconds = handcraft.seconds(e, recipe, wanted)
       started.craft_time = seconds > 60 and handcraft.about(seconds) or nil
-      started.note = "It lacked materials: fetching them, then crafting, as one job. Wait for its job_done; start nothing else."
+      started.note = "It lacked materials: fetching them, then crafting, as one job. Wait for its job_done; start nothing else." ..
+        (steps and told and (" " .. told) or "")
       return started
     end
   end
@@ -304,11 +321,18 @@ tools.craft = function(rec, args)
         missing[1] = item .. " (short " .. short[item] .. "; " .. how_to_get(rec, item, ctx) .. ")"
       end
     end
-    util.fail("Can't craft " .. args.recipe .. ": missing " .. (#missing > 0 and table.concat(missing, ", ") or "intermediate items"))
+    util.fail("Can't craft " .. args.recipe .. ": missing " .. (#missing > 0 and table.concat(missing, ", ") or "intermediate items") ..
+      (told and (". " .. told) or ""))
   end
   -- (Not quiet: the AI's crafting always reports back.)
   local seconds = handcraft.seconds(e, recipe, math.min(wanted, can)) -- (before the order takes the ingredients)
   local _, started = crafts.order(rec, {recipe = args.recipe, count = math.min(wanted, can), by = "request"})
   return {crafting = started, recipe = args.recipe, asked = wanted, craft_time = seconds > 60 and handcraft.about(seconds) or nil,
-    note = started < wanted and "Only had ingredients for " .. started or nil}
+    note = started < wanted and "Only had ingredients for " .. started .. (told and (". " .. told) or "") or nil}
+end
+tools.craft = function(rec, args)
+  local better = weaker_ammo(rec, args) -- (before the craft spends anything)
+  local out = craft(rec, args)
+  if better and type(out) == "table" then out.better_ammo = better end
+  return out
 end

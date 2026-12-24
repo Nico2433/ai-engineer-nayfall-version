@@ -56,6 +56,26 @@ const REWORDINGS: &[(&str, &str)] = &[
     ),
 ];
 
+/// What the engineer says itself, reworded: (what the TS app said, what is said now).
+#[allow(dead_code)] // (Only parity.rs has what the engineer said.)
+const SAID: &[(&str, &str)] = &[
+    // A failure says what to do, never the error's own text (failure.rs).
+    (
+        "Something went wrong: No scripted response left",
+        "My model answered with something I can't use. Ask me again; the app's log has the details.",
+    ),
+];
+
+/// The app's own words as they are now.
+#[allow(dead_code)]
+pub fn revise_said(said: &mut serde_json::Value) {
+    for line in said.as_array_mut().into_iter().flatten() {
+        if let Some((_, new)) = SAID.iter().find(|(old, _)| line[0] == *old) {
+            line[0] = (*new).into();
+        }
+    }
+}
+
 /// Only Nauvis had the obsolete bare-take example.
 pub fn revise_world_notes(text: &str) -> String {
     if text.starts_with("\n\nOn Nauvis:\n") {

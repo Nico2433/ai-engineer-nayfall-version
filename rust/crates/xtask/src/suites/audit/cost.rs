@@ -53,6 +53,48 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
 
+    // The same reason again waits longer; a change wakes it at once.
+    case(
+        server,
+        "idle",
+        r#"local A, util = mod('autopilot'), mod('util')
+        local st = mod('autopilot_core').state(rec)
+        st.idle = nil
+        local waits = {}
+        for i = 1, 6 do A.back_off(rec, "waiting for " .. i .. " iron-plate") waits[i] = st.idle.wait end
+        assert(table.concat(waits, ",") == "30,60,120,240,300,300", table.concat(waits, ","))
+        A.back_off(rec, "something else") assert(st.idle.wait == 30, "a new reason starts over")
+        A.back_off(rec, "planning the iron-plate belt line") assert(st.idle == nil, "a search never waits")
+        A.back_off(rec, "steam power: looking for a shore for the offshore pump") assert(st.idle == nil, "the pump's search never waits")
+        local function woken(what, change)
+          local was = A.idle_stamp(rec) change() assert(A.idle_stamp(rec) ~= was, what .. " doesn't wake it")
+        end
+        woken("research", function() f.technologies["automation"].researched = false f.technologies["automation"].researched = true end)
+        woken("a goal", function() G.touch({id = "g1", surface = s.name, status = "CANCELLED"}, 0) end)
+        storage.keep_busy = {[0] = true} storage.ai_turn = {}
+        st.idle = {kind = "x", wait = 300, till = game.tick + 300, stamp = A.idle_stamp(rec)} st.status, st.pause_until = "sentinel", nil
+        A.tick()
+        assert(st.status == "sentinel", "it decided while waiting")
+        util.stir() A.tick()
+        assert(st.status ~= "sentinel", "a change didn't make it decide")
+        -- A building: only on its own surface, for its own force, and two seconds after its last look.
+        local other = game.create_surface("aie-idle", {width = 64, height = 64}) other.request_to_generate_chunks({0, 0}, 1) other.force_generate_chunk_requests()
+        local function decides(looked, on, force)
+          st.idle, st.status = nil, "sentinel" A.back_off(rec, "x")
+          st.idle.till, st.idle.looked, st.pause_until = game.tick + 300, game.tick - looked, nil
+          local chest = on.create_entity{name = "wooden-chest", position = {5.5, -8.5}, force = force, raise_built = true} assert(chest)
+          A.tick() chest.destroy()
+          return st.status ~= "sentinel"
+        end
+        assert(not decides(200, other, f), "a building on another surface woke it")
+        assert(not decides(200, s, "neutral"), "a building of others woke it")
+        assert(not decides(119, s, f), "a building woke it at once")
+        assert(decides(120, s, f), "a building on its surface didn't wake it")
+        game.delete_surface(other)
+        storage.keep_busy = {} st.idle = nil"#,
+    )
+    .await?;
+
     // What can be had is answered for the square asked from, never with another square's answer; a question that raises ends
     // there, and one for a square left behind isn't looked at.
     case(

@@ -5,6 +5,29 @@ mod on_foot;
 use from_vehicle::fight;
 use on_foot::{SETUPS, foot_cost, foot_fight};
 
+/// What `VA` takes: the vehicle cases and the fights on foot.
+fn names() -> Vec<&'static str> {
+    let vehicles = [
+        "spider-few-plain",
+        "spider-few-explosive",
+        "spider-trunk",
+        "wide-spider",
+        "wide-tank",
+        "spider-owner",
+        "huge-spider",
+        "spider-unusable",
+        "foot-300",
+        "adopt",
+        "atomic-slot2",
+        "tank-home",
+        "tank-mixed",
+    ];
+    vehicles
+        .into_iter()
+        .chain(SETUPS.iter().map(|f| f.name))
+        .collect()
+}
+
 /// What a vehicle's guns do with the several ammos the engineer holds (0.2.79): a big nest against a spidertron with a few plain
 /// rockets and many explosive ones (and the reverse), ammo that can't be used (the refusal names it and why), and a tank with mixed
 /// shells. `CASE=vehammo`, `VA=<name,name>` runs some.
@@ -24,8 +47,9 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
     set_kit(server, false).await?;
-    let only = std::env::var("VA").ok();
-    let want = |n: &str| only.as_deref().is_none_or(|v| v.split(',').any(|c| c == n));
+    // (`VA=a,b`: only those; spider-owner, huge-spider and foot-300 only that way.)
+    let va = filter("VA", &names())?;
+    let want = |n: &str| va.picks(n);
     // (arms.pick judges the plain rocket the better one against this nest, so it goes first; the explosive ones carry on when it is
     // spent. In the reverse stock the few explosive ones stay: the best kind at each refill is what is fired.)
     for (name, items, must) in [
@@ -144,7 +168,7 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             );
         }
     }
-    if only.is_some() && want("spider-owner") {
+    if va.names("spider-owner") {
         // The owner's report (conversation 6fe5ff4d): what the estimate says to 119 spawners and 9 behemoth worms against a spidertron with
         // a fitted grid and 200 plain or 200 explosive rockets, then the same fight forced (`wreck_limit` high), three times each.
         OWNER_NEST.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -211,7 +235,7 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
         .await?;
         OWNER_NEST.store(false, std::sync::atomic::Ordering::SeqCst);
     }
-    if only.is_some() && want("huge-spider") {
+    if va.names("huge-spider") {
         let f = fight(
             server,
             &mut feed,
@@ -274,7 +298,7 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             }
         }
     }
-    if only.is_some() && want("foot-300") {
+    if va.names("foot-300") {
         foot_cost(server).await?;
     }
     if want("adopt") {
@@ -432,9 +456,12 @@ async fn atomic_slot2(server: &Server, feed: &mut Feed) -> R<()> {
         "atomic-slot2 started: ok {} {} {}",
         started.ok, started.error, started.result
     );
-    if !started.ok {
-        return Ok(());
-    }
+    check!(
+        "defense/vehammo",
+        started.ok,
+        "atomic-slot2: the clear is started ({})",
+        started.error
+    );
     server.lua("game.speed=5 rcon.print(1)").await?;
     let _ = feed
         .until(server, "the atomic clear", 300.0, |f| {

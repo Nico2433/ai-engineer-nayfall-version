@@ -2,6 +2,7 @@
 pub mod auth;
 pub mod backends;
 pub mod driver;
+pub mod events;
 #[cfg(windows)]
 mod job_windows;
 pub mod mcp;

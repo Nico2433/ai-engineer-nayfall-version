@@ -253,6 +253,13 @@ All for the next version (owner). From the app's log, the conversation file and 
 - (open) **After shelling.** Check `outmatched` before `clear_job` sends `stages.hunt` outside turret cover. Once in about 50 runs it walked 50 tiles out and died to 17 small biters. Wait under cover or report survivors.
 - (open) Continue turret creep with spares when all deployed turrets are destroyed.
 - (blocked on the game API) Empty cars and tanks can't fire by remote. `shooting_state` needs a character and their guns don't fire on their own (`defense`, `CASE=remote-engine`).
+- (measured, left as it is) **One `arm` a minute can cost about 5 ms in one tick** when nothing is within 150 tiles: the search for the nearest group within 800 (2.2 ms, then remembered for a minute) on top of the arming itself (3.1 ms at the minimum on the owner's game, 226 mods).
+- (designed, not built) **`defense arm` with `upgrade=true`**: the best kit that can be had now (armor, guns, ammo, grid, robots, repair, healing, spare turrets), found by a small model from "upgrade your kit" or "equip yourself better"; plain `arm` stays cheap and says in one line that an upgrade exists.
+  - One job: take from the chests first, then craft ingredients-first in one queue, put on, stow what was replaced; it only plans (`combat/arm_upgrade.lua`), and takes and crafts through `craft_gather` and `crafts`.
+  - Takes only what the engineer may and respects what builds and goals set aside; what is unfinished stays in the pack; under attack it is set aside once and resumes.
+  - Before starting, one line says what it makes and uses and how long; it asks nothing it can decide. It ends saying what changed and what is missing, and why.
+  - Never a worse swap by the numbers `arm` uses; quality counts; equipment fitted in a grid is not lost when the armor changes. The grid comes from `plan_grid`.
+- (open) **A second roboport.** Both robot limits and charging pads add up: fit as many as the robots kept and the grid's power call for, after measuring in game what two add. Extra generators only if something draws more than there is.
 - (open) Test water-only vehicles and forward-only guns.
 - (open) Feed turrets by belt or inserter. Run trains with artillery wagons, not just fire guns already in range.
 - (open) Test clearing nests beyond Nauvis, Lignumis and Gleba.
@@ -260,6 +267,8 @@ All for the next version (owner). From the app's log, the conversation file and 
 ## Players and memory
 
 - (open) **Overlapping requests.** The mod keeps the turn's asker, but the app can pass a new guest message to the model in the owner's running turn. In a mixed batch the app prioritizes the owner's words while the mod uses the first guest's permissions. Match the request, permissions and points across both sides.
+- (open) **Older save, waiting guest.** A save loaded while the app still holds a guest's message may not have that guest bound, so the turn can run with the owner's rights (`runner/tick.rs` `guest_waits`, `core/access.lua` `bind_speaker`).
+- (open) **Silent coding CLI turn.** One that starts a job without a word leaves its input last in the conversation: a guest's counts as unanswered, and the owner's next turn has the guest's rights once (`agent.rs` `guest_unanswered`, `agent/cli_turn.rs`).
 - (open) Offer standing orders to replace destroyed chests, as for vehicles.
 - (blocked on the owner's game) Try travel with a player aboard, modded platforms and following a player onto a ship.
 - (blocked on the owner's game) Lignumis's rocket with real players: a player launching their own after the engineer has used one, and a first arrival that sets Nauvis up.

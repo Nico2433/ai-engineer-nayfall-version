@@ -137,7 +137,6 @@ M.FUEL_START = P_hand.FUEL_START
 M.burner_lab = P_hand.burner_lab
 M.free_for = P_hand.free_for
 M.fuel_sitting = P_hand.fuel_sitting
-M.hand_furnace_spot = P_hand.hand_furnace_spot
 M.hand_machine = P_hand.hand_machine
 M.hand_made = P_hand.hand_made
 M.hand_made_static = P_hand.hand_made_static

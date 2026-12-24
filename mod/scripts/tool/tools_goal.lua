@@ -65,7 +65,7 @@ tools.goal = function(rec, args)
       else
         -- (Hung from a bus when one stands at the place named, or under the asker's ping.)
         if not args.recipe then goal, existing, not_hung = block_goal.try(rec, args.item, at, rate) end
-        if not goal then goal, existing = goals.add(rec, args.item, rate, "PLAYER", args.recipe) end
+        if not goal then goal, existing = goals.add(rec, args.item, rate, "PLAYER", args.recipe, nil, true) end
       end
       if at and not goal.farm and not goal.hung then goal.site = at end
     end
@@ -165,7 +165,7 @@ tools.mine_patch = function(rec, args)
   if args.per_second then rate_s = args.per_second
   elseif args.per_minute then rate_s = args.per_minute / 60
   elseif not (args.drills or args.whole) then rate_s = 1 end
-  local goal, existing = outpost.add(rec, {resource = args.resource, rate_s = rate_s, drills = args.drills,
+  local goal, existing = outpost.add(rec, {resource = args.resource, rate_s = rate_s, drills = args.drills, asked = true,
     whole = args.whole == true or nil, x = args.x and number_arg(args, "x") or nil, y = args.y and number_arg(args, "y") or nil})
   goals.evaluate(rec, goal)
   local d = goals.describe(goal)

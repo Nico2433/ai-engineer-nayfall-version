@@ -80,7 +80,7 @@ It reads items, recipes, enemies and equipment from the loaded game, including m
 
 - **Who may talk to your engineer** is a map setting: only you (the default), a whitelist, or everyone. `/ai assign <id> <player>` also grants access under Owner only. The blacklist overrides all guest access.
 - Guests share the conversation. They can stop the engineer, direct a pickup, send it on a trip and set what it remembers. You get a notice for stops, trips and memory changes.
-- Guests share three standing orders per engineer. Your orders take priority. Revoking access puts that guest's orders on hold, including vehicle replacement and feeding machines. Restoring access makes them count again.
+- Guests share three standing orders per engineer. Your orders take priority. Revoking access puts that guest's orders on hold, including vehicle replacement and feeding machines. Restoring access makes them count again. A note it takes on a guest's request is marked as theirs and is set aside the same way.
 - **Take turns when sharing an engineer.** The game uses the asker's pings and permissions for the turn. The model can see another player's message before the turn ends, while those permissions still apply. If messages arrive together, the game uses the first guest's permissions.
 - **Only you** choose the model, allow cheats, turn on autopilot, clear the chat, edit the queue and goals in the window, and manage engineers.
 - With a paid model, you pay for everybody's messages.
@@ -97,7 +97,7 @@ Settings → Mod settings → Map:
 | Take from the force's production: nearby furnace, assembler and agricultural tower outputs, plain chests fed by inserters or drills, and belt ends feeding those chests. Chests you give it don't need this setting | Off |
 | Keep pollution away from nests, with autopilot on | On |
 | Chart the map around engineers | On |
-| Allow cheats: also has to be on for that model in the app. Only for your requests, with no active guest orders | Off |
+| Allow cheats: also has to be on for that model in the app. Only for your requests, with no active guest orders or notes | Off |
 
 ## Models
 

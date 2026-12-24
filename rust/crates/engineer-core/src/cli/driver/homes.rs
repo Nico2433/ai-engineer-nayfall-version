@@ -81,12 +81,8 @@ pub async fn codex_catalog(
     Ok(text)
 }
 
-pub(super) static LOGIN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)log ?in|logged in|auth|credential|unauthori[sz]ed|(?-u:\b)401(?-u:\b)|api key")
-        .unwrap()
-});
-
-pub(super) fn login_hint(kind: CliKind) -> &'static str {
+/// The command that signs a CLI in.
+pub fn login_hint(kind: CliKind) -> &'static str {
     match kind {
         CliKind::ClaudeCode => "claude",
         CliKind::Codex => "codex login",
@@ -151,6 +147,16 @@ pub fn opencode_isolated(root: &Path) -> Result<(BTreeMap<String, String>, PathB
 /// Removes a conversation's homes (every CLI's): the owner cleared the chat.
 pub fn forget_conversation(conversation: &str, root: &Path) {
     let _ = std::fs::remove_dir_all(root.join("conv").join(key_of(conversation)));
+}
+
+/// Empties the temporary folder in a conversation's home (the next run makes it again).
+pub(super) fn empty_temporary(conversation: &str, kind: CliKind, root: &Path) {
+    let home = root
+        .join("conv")
+        .join(key_of(conversation))
+        .join(kind.as_str())
+        .join("home");
+    let _ = std::fs::remove_dir_all(home.join(".tmp"));
 }
 
 /// Makes a folder private (0700), with the folders above it up to `root`.
