@@ -238,7 +238,7 @@ function P.init(M, shared)
     if not ok then util.unexpected("goals.replan of " .. tostring(old.item), new) end
     local function drop(goal)
       for i = #book.list, 1, -1 do
-        if book.list[i] == goal then table.remove(book.list, i) end
+        if book.list[i] == goal then M.take_out(rec.id, i) end
       end
     end
     if ok and new and not dup and new ~= old and new.status ~= "CANCELLED" then
@@ -350,7 +350,7 @@ function P.init(M, shared)
         goal.cancelled_at = goal.cancelled_at or game.tick
         if game.tick - goal.cancelled_at >= M.PRUNE_TICKS then
           M.touch(goal, rec.id)
-          table.remove(book.list, i)
+          M.take_out(rec.id, i)
         end
       elseif goal.status ~= "CANCELLED" then
         goal.cancelled_at = nil

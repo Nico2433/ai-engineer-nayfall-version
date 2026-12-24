@@ -394,6 +394,14 @@ function P.init(M, shared)
     return false
   end
 
+  -- Takes goal number `i` out of `owner`'s list. (An index being made counts places in that list: those after it have moved up.)
+  function M.take_out(owner, i)
+    table.remove(ledger(owner).list, i)
+    for _, idx in pairs(storage.layout_index or {}) do
+      if idx.owners and idx.owners[idx.oi] == owner and idx.gi > i then idx.gi = idx.gi - 1 end
+    end
+  end
+
   -- The index, whole: one built in steps (layout_ready) by the planner before it asks; any other caller that finds it unfinished
   -- finishes it at once.
   function M.layout_index(surface)

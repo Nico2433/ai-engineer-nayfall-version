@@ -141,27 +141,32 @@ function P.init(M, shared)
     if cells_kit.pole then return nil, "a column that needs both power poles and " .. fluid .. " pipes isn't built yet" end
     local home = goal.site or s.home or e.position
     local S = goal.column_search
-    if not (S and S.piped) then S = {piped = true, i = 0}; goal.column_search = S end
+    if not (S and S.piped and S.at) then S = {piped = true, i = 0}; goal.column_search = S end
     local nets = pipe_net.nets(surface, force, fluid, home, piped.REACH)
-    local tries, short = {}, nil
+    -- (The pipes to try are listed once, by place: one taken up or laid between two steps moves no other's turn.)
+    local there, places, short = {}, {}, nil
     for _, net in ipairs(nets) do
       local added = piped.demand(machines, fluid, net.temperature)
       local taken = added and added + promised(rec, goal, net)
       if taken and pipe_net.spares(net, taken) then
         for _, pipe in ipairs(net.pipes) do
-          if pipe.type == "pipe" then tries[#tries + 1] = {pipe = pipe, net = net, added = added} end
+          if pipe.type == "pipe" then
+            local at = pipe.position.x .. "," .. pipe.position.y
+            there[at], places[#places + 1] = {pipe = pipe, net = net, added = added}, at
+          end
         end
       elseif added then
         short = short or (net.unknown and ("what the " .. net.unknown .. " on it takes can't be told")
           or ("it spares " .. util.per_s(math.max(0, net.made - net.taken) * 60) .. " of the " .. util.per_s(taken * pipe_net.MARGIN * 60) .. " a second wanted"))
       end
     end
-    if not tries[1] then
+    if not places[1] then
       goal.column_search = nil
       return nil, "no " .. fluid .. " line of yours near home to join" .. (short and (": " .. short) or "")
     end
     local sides, runs = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}}, piped.RUN
-    local total = #tries * #sides * runs * 2
+    S.at = S.at or places
+    local total = #S.at * #sides * runs * 2
     local avoid = keep_out(rec, s, h)
     local belt_ok = belt_makeable(force, surface, home, true)
     local down = CELL_STEP * (n - 1) + 2
@@ -170,11 +175,11 @@ function P.init(M, shared)
       if S.i >= total then break end
       local k = S.i
       S.i = k + 1
-      local try = tries[math.floor(k / (#sides * runs * 2)) + 1]
+      local try = there[S.at[math.floor(k / (#sides * runs * 2)) + 1]]
       local side = sides[math.floor(k / (runs * 2)) % #sides + 1]
       local len, mirror = math.floor(k / 2) % runs + 1, k % 2 == 1
-      local at = try.pipe.position
-      local item = try.pipe.prototype.items_to_place_this
+      local at = try and try.pipe.position
+      local item = try and try.pipe.prototype.items_to_place_this
       item = item and item[1] and item[1].name
       local run, ok = {}, item ~= nil
       -- (From the column's end out to the joint.)

@@ -51,5 +51,46 @@ pub(super) async fn state(server: &Server) -> R<()> {
         assert(A.deciding == nil, "left behind by the error")
         rec.auto, storage.goals = nil, {}"##,
     )
+    .await?;
+    // An index of what goals reserve is made a few goals a call, by their place in the list: one pruned meanwhile makes it skip no other.
+    case(
+        server,
+        "pruned",
+        r##"storage.goals, storage.layout_index = {}, nil
+        local items = {"iron-gear-wheel", "copper-cable", "iron-stick", "pipe", "stone-brick", "iron-chest", "stone-furnace", "wooden-chest", "transport-belt"}
+        for _, item in ipairs(items) do G.add(rec, item, 30, "PLAYER") end
+        local list = G.list(0)
+        for _, g in ipairs(list) do g.status = "ACTIVE" end
+        assert(#list >= 8, "goals: " .. #list)
+        list[2].status, list[2].cancelled_at, list[2].block, list[2].farm, list[2].outpost = "CANCELLED", game.tick - 6 * 3600, nil, nil, nil
+        local surface = rec.entity.surface.name
+        for _, g in ipairs(list) do g.surface = surface end
+        storage.layout_index, storage.layout_work = nil, nil
+        assert(not G.layout_ready(surface), "made at once: nothing to look at")
+        local n = #list
+        G.prune(rec, storage.goals[0])
+        assert(#list == n - 1, "one pruned")
+        local idx = G.layout_index(surface)
+        for _, g in ipairs(list) do assert(idx.by_goal["0:" .. g.id], g.id .. " of " .. #list .. " was skipped: " .. serpent.line(idx.by_goal, {maxlevel = 1})) end
+        storage.goals, storage.layout_index = {}, nil"##,
+    )
+    .await?;
+    // A player called "3" isn't player 3; the owner repeating a guest's order makes it theirs; no table's address is kept as a reason.
+    case(
+        server,
+        "names",
+        r##"local util, memory = mod('core.util'), mod('crew.memory')
+        local had, mem = storage.test_players, rec.memory
+        storage.test_players = {{name = "3", index = 99, connected = true}, {name = "Cy", index = 3, connected = true}}
+        assert(util.find_player(3).name == "Cy", "the number 3 found " .. util.find_player(3).name)
+        assert(util.find_player("3").index == 99 and util.find_player("cy").index == 3 and util.find_player("99").index == 99, "by a text")
+        rec.memory = nil
+        local e = memory.add(rec, "order", "keep the lamps lit", nil, nil, "Cy")
+        assert(rec.memory.entries[1].by_index == 3, "a guest's: " .. serpent.line(rec.memory.entries))
+        memory.add(rec, "order", "keep the lamps lit")
+        assert(#rec.memory.entries == 1 and rec.memory.entries[1].by == nil and memory.followed(rec, rec.memory.entries[1]), "the owner's now: " .. serpent.line(rec.memory.entries))
+        storage.test_players, rec.memory = had, mem
+        for _, x in ipairs({{status = "ACTIVE"}, {message = "no"}, "why"}) do assert(not util.words(x):find("table:", 1, true), util.words(x)) end"##,
+    )
     .await
 }
