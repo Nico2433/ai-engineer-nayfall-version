@@ -326,7 +326,7 @@ function M.fortify(rec, args)
   -- What it answers: the largest of what is in sight, the worst attack remembered, the nests just shelled or round it (defense_expect).
   -- The ammo is sized by that count, and the turrets are judged against the kinds in it as well as the worms and nests in sight.
   local expected = defense_expect.wave(rec, center, args.sendable, args.sendable_unit)
-  wave = math.max(wave or 0, expected.n)
+  wave = {n = math.max(wave or 0, expected.n), entries = expected.entries} -- (what the ammo is sized by: defense_ammo.ammo_for)
   do
     local merged = {}
     for _, en in ipairs(enemies) do
@@ -473,7 +473,7 @@ function M.fortify(rec, args)
   end
   -- The room each turret's ammo has for a blast (arms.blast_room): the dead zone's edge, the other turrets of the plan and standing ones.
   local others = {}
-  for _, t in ipairs(existing) do others[#others + 1] = {x = t.position.x, y = t.position.y, r = 1} end
+  for _, t in ipairs(existing) do others[#others + 1] = {x = t.position.x, y = t.position.y, r = util.body_radius(t.prototype)} end
   for _, sl in ipairs(slots) do others[#others + 1] = {x = sl.ideal.x, y = sl.ideal.y, r = util.body_radius(prototypes.entity[sl.kind.entity])} end
   local function room_of(kind, only)
     local room
@@ -494,9 +494,8 @@ function M.fortify(rec, args)
   -- whose blast doesn't fit in the room its turret has is never taken: the turrets stand where the enemies come.)
   local ammo, off_ammo
   if not electric then
-    local ctx = {e = e, cats = proto_categories(prototypes.entity[turret_entity]), force = e.force, ap = gunproto.attack(prototypes.entity[turret_entity]),
-      enemies = enemies, turret = turret_entity, full = {AMMO_START * math.max(to_place, 1), AMMO_START}, recipe = true, holder = {get_item_count = held},
-      room = primary_kind and room_of(primary_kind) or nil}
+    local ctx = arms.turret_ctx(e.force, prototypes.entity[turret_entity], {enemies = enemies, room = primary_kind and room_of(primary_kind) or nil})
+    ctx.e, ctx.full, ctx.recipe, ctx.holder = e, {AMMO_START * math.max(to_place, 1), AMMO_START}, true, {get_item_count = held}
     ammo = arms.supply(ctx)
     if not ammo then
       local _, _, _, off = arms.pick{cats = ctx.cats, count = function(n) return can_have(n) end, force = e.force, ap = ctx.ap, enemies = enemies,
@@ -509,8 +508,9 @@ function M.fortify(rec, args)
   -- weaker one) goes to the turrets of the attacked side as far as it goes, the rest get the plenty.
   local premium, premium_n, premium_each, premium_used = nil, 0, 0, 0
   if ammo and not electric then
-    local name = arms.pick{cats = proto_categories(prototypes.entity[turret_entity]), count = held, force = e.force, ap = gunproto.attack(prototypes.entity[turret_entity]),
-      enemies = enemies, turret = turret_entity, room = primary_kind and room_of(primary_kind) or nil, holder = false}
+    local pctx = arms.turret_ctx(e.force, prototypes.entity[turret_entity], {enemies = enemies, room = primary_kind and room_of(primary_kind) or nil})
+    pctx.count, pctx.holder = held, false
+    local name = arms.pick(pctx)
     if name and name ~= ammo and held(name) > 0 then
       premium = name
       premium_each = ammo_for(e, name, turret_entity, center, math.max(want, 1), wave)
@@ -526,7 +526,8 @@ function M.fortify(rec, args)
   for _, sl in ipairs(slots) do
     local p = find_spot(e, sl.kind.entity, sl.ideal, sl.dev, planned, RING_SLACK)
     if p then
-      planned[#planned + 1] = {x = p.x, y = p.y, w = 2, h = 2}
+      local box = prototypes.entity[sl.kind.entity]
+      planned[#planned + 1] = {x = p.x, y = p.y, w = box.tile_width, h = box.tile_height}
       spots[#spots + 1] = p
       spot_kind[#spots] = sl.kind
       spot_band[#spots] = sl.band
@@ -553,10 +554,8 @@ function M.fortify(rec, args)
     local kind_ammo, kind_each = ammo, each
     if premium and kind.item == turret and premium_used < premium_n then kind_ammo, kind_each, premium_used = premium, premium_each, premium_used + 1 end
     if kind.item ~= turret then
-      local kcats = proto_categories(prototypes.entity[kind.entity])
-      local kctx = {holder = {get_item_count = held}, cats = kcats, force = e.force, ap = gunproto.attack(prototypes.entity[kind.entity]), enemies = enemies, turret = kind.entity,
-        e = e, room = room_of(kind)}
-      kctx.least = AMMO_START
+      local kctx = arms.turret_ctx(e.force, prototypes.entity[kind.entity], {enemies = enemies, room = room_of(kind)})
+      kctx.holder, kctx.e, kctx.least = {get_item_count = held}, e, AMMO_START
       local name, _, _, off = arms.pick(kctx)
       kind_ammo = name
       if not kind_ammo then kctx.least = 1; kind_ammo, _, _, off = arms.pick(kctx) end
@@ -575,8 +574,8 @@ function M.fortify(rec, args)
   if ammo then
     for _, t in ipairs(existing) do
       local n = ammo_count(t)
-      local ap_ok, ap = pcall(function() return gunproto.attack(t.prototype) end)
-      local fits = not arms.too_wide(ammo, arms.blast_room(t.prototype, t.position, arms.neighbours(e.surface, e.force, t.position, (ap_ok and ap and ap.range or 0) + 4, t)))
+      local standing = arms.turret_ctx(e.force, t.prototype, {surface = e.surface, at = t.position, self = t, enemies = {}})
+      local fits = standing and not arms.too_wide(ammo, standing.room)
       if n < each and fits then
         steps[#steps + 1] = {action = "insert", item = ammo, count = each - n, x = t.position.x, y = t.position.y, tag = "ammo", bundle = #steps + 1}
         need_items[ammo] = (need_items[ammo] or 0) + (each - n)

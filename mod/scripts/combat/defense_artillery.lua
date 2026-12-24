@@ -70,8 +70,7 @@ local function take_steps(chests, item, have, need, steps)
   end
 end
 -- Shells it takes to destroy the nests and worms `targets` (volley.entries; units die of the blast and aren't counted): each one's health over
--- what one shell does to it after its resistances and the force's research, half again as margin. 2 when there are none.
-local MARGIN = 1.5
+-- what one shell does to it after its resistances and the force's research, with threat.KILL_MARGIN over. 2 when there are none.
 local function shells_needed(rec, targets, item, turret_name)
   local info = threat.ammo(item)
   local mult = threat.shot_stats(rec.entity.force, nil, item, turret_name).mult
@@ -85,7 +84,7 @@ local function shells_needed(rec, targets, item, turret_name)
     end
     total = total + each[name]
   end
-  return math.max(math.ceil(total * MARGIN), 2)
+  return math.max(math.ceil(total * threat.KILL_MARGIN), 2)
 end
 -- The shell item to use for guns taking `cats`: the best one on hand that is safe to fire, its count on hand.
 local function shell_choice(rec, cats, total)
@@ -281,8 +280,9 @@ local function turrets_to_hold_with(rec, total, at, target)
   local n = total(item) + handcraft.count(e, item)
   local placed = prototypes.item[item].place_result
   if placed and placed.type == "ammo-turret" then
-    local ammo = arms.supply{e = e, cats = arms.proto_categories(placed), force = e.force, ap = gunproto.attack(placed), enemies = expect.enemies,
-      turret = placed.name, full = defense_ammo.AMMO_START, recipe = true, holder = {get_item_count = total}}
+    local ctx = arms.turret_ctx(e.force, placed, {enemies = expect.enemies})
+    ctx.e, ctx.full, ctx.recipe, ctx.holder = e, defense_ammo.AMMO_START, true, {get_item_count = total}
+    local ammo = arms.supply(ctx)
     if not ammo then return 0, "no ammo for the " .. item .. " is held or can be made" end
   end
   return n

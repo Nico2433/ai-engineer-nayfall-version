@@ -5,6 +5,7 @@ Version: 0.2.81
   Changes:
     - Fix: it now counts the full damage of spitters and worms, the acid they leave included, when picking targets and armor.
     - Fix: from a vehicle it fires as far as its shells carry.
+    - Fix: turrets fortified after the biters have left get enough ammo for the wave.
     - Fix: outposts count what a bulk inserter really moves (it was taken for a plain one), and a full-size outpost takes no more drills than its belt carries.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80

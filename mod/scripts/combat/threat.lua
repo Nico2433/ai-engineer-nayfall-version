@@ -314,6 +314,18 @@ function M.entry(proto, n)
     range = ok and ap and ap.range or 0, splash = splash}
 end
 
+-- How many rounds of `info` (an ammo, damage times `mult`) kill everything in `entries` (M.entry's: resist, health, weight), whole
+-- hits after each one's resistances. Who asks adds KILL_MARGIN for the shots that miss or go past the dead.
+M.KILL_MARGIN = 1.5
+function M.rounds_to_kill(entries, info, mult)
+  local sum = 0
+  for _, en in ipairs(entries) do
+    local per = M.per_shot(info, en.resist, mult) + M.over_time(info, en.resist, mult)
+    sum = sum + en.weight * en.health / math.max(per, 0.1)
+  end
+  return sum
+end
+
 -- The widest splash among the enemies expected (0: all melee or single-target: turrets can stand tight).
 function M.splash(enemies)
   local widest = 0

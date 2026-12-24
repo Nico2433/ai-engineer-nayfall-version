@@ -36,28 +36,29 @@ local function ammo_count(entity)
   local inv = ammo_inventory(entity)
   return inv and inv.get_item_count() or 0
 end
--- How many magazines each of `n` turrets at `center` gets: what the enemies there (units near it, the attack group) need to be killed
--- after their resistances, a half again over, shared out, never below the floor (AMMO_START) and never above half a stack (a turret
--- that is lost takes its stack with it). Returns it and how many enemies it was reckoned for.
--- `wave`: how many more enemies are expected than stand near now (the last attack's attackers over the ones seen): each of them takes
--- what the average one near takes (or a medium biter's worth of health when none is near).
+-- How many magazines each of `n` turrets at `center` gets: what kills the enemies there (units near it) after their resistances,
+-- with threat.KILL_MARGIN over, shared out, never below the floor (AMMO_START) and never above half a stack (a turret that is lost
+-- takes its stack with it). Returns it and how many enemies were near.
+-- `wave`: what is expected ({n, entries}, defense_expect.wave): what of its `n` isn't near yet takes what one of it takes on average,
+-- so a turret put up after the biters left gets what they call for.
 local function ammo_for(e, ammo, turret_entity, center, n, wave)
   local item = prototypes.item[ammo]
   local floor_, cap = AMMO_START, math.max(math.floor(item.stack_size / 2), AMMO_START)
   local ap = gunproto.attack(prototypes.entity[turret_entity])
   local mult = threat.shot_stats(e.force, ap, ammo, turret_entity).mult
   local info, size = threat.ammo(ammo), math.max(item.magazine_size or 1, 1)
-  local needed, count = 0, 0
+  local near, count = {}, 0
   for _, u in ipairs(enemies.near(e.surface, e.force, center, 50, enemies.ROAMING_TYPES)) do
     count = count + 1
-    local per_mag = threat.per_shot(info, threat.resistances(u.prototype), mult) * size
-    needed = needed + u.prototype.get_max_health() / math.max(per_mag, 0.1)
+    near[count] = {resist = threat.resistances(u.prototype), health = u.prototype.get_max_health(), weight = 1}
   end
-  if wave and wave > count then
-    local avg = count > 0 and (needed / count) or (75 / math.max(threat.per_shot(info, {}, mult) * size, 0.1))
-    needed = needed + (wave - count) * avg
+  local needed = threat.rounds_to_kill(near, info, mult)
+  if wave and wave.n > count then
+    local of = 0
+    for _, en in ipairs(wave.entries) do of = of + en.weight end
+    if of > 0 then needed = needed + (wave.n - count) * threat.rounds_to_kill(wave.entries, info, mult) / of end
   end
-  local each = math.ceil(needed * 1.5 / math.max(n, 1))
+  local each = math.ceil(needed / size * threat.KILL_MARGIN / math.max(n, 1))
   return math.min(math.max(each, floor_), cap), count
 end
 -- The engineer's own buildings of some types on its surface, by unit number.

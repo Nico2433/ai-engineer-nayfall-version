@@ -231,6 +231,20 @@ function M.turret_room(name)
   end
   return room_cache[name] or nil
 end
+-- The one context for choosing a turret's ammo (`pick` and `supply` take it; the caller adds what is its own: who holds it, how much,
+-- what is loaded): a turret of `proto` of `force`, by what each ammo does against the enemies, with the widest blast that fits.
+-- `opts`: `surface` and `at` where it stands or will stand (`self`: the standing one itself), `enemies` (else read around `at`),
+-- `room` (else by the neighbours at `at`; by its body alone without a place). nil when the turret has no attack of its own.
+function M.turret_ctx(force, proto, opts)
+  local ap = attack_of(proto)
+  if not ap then return nil end
+  local surface, at = opts.surface, opts.at
+  local placed = surface and at
+  return {cats = M.categories(ap), force = force, ap = ap, turret = proto.name,
+    enemies = opts.enemies or (placed and threat.enemies(surface, force, at, 60)) or {},
+    room = opts.room or M.blast_room(proto, at, placed and M.neighbours(surface, force, at, (ap.range or 0) + 4, opts.self) or nil)}
+end
+
 -- Whether a gun of the engineer has nothing loaded though its pack holds ammo of its kind (it was kept out beside own buildings, or never put in).
 function M.slot_unloaded(e)
   local guns, ammo, main = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo), e.get_main_inventory()

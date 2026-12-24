@@ -40,13 +40,14 @@
     "own_near": "function",
     "pick": "function",
     "powered": "function",
-    "range_with": "function",
     "proto_categories": "function",
+    "range_with": "function",
     "rank": "function",
     "slot_unloaded": "function",
     "supply": "function",
     "too_wide": "function",
     "turret_categories": "function",
+    "turret_ctx": "function",
     "turret_room": "function",
     "turret_set": "function",
     "turret_unsafe_ammo": "function",
@@ -1279,7 +1280,8 @@
   },
   "defense_upkeep": {
     "fight_topup": "function",
-    "reload_ammo": "function"
+    "reload_ammo": "function",
+    "turret_ctx": "function"
   },
   "defense_vehicle": {
     "repairs": "function"
@@ -2690,6 +2692,7 @@
     "tick": "function"
   },
   "threat": {
+    "KILL_MARGIN": "number",
     "MIN_AREA": "number",
     "SPREAD_RADIUS": "number",
     "after": "function",
@@ -2715,6 +2718,7 @@
     "resistances": "function",
     "robot_context": "function",
     "robot_worth": "function",
+    "rounds_to_kill": "function",
     "shot_stats": "function",
     "splash": "function",
     "thrown": "function",

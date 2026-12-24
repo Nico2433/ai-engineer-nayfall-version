@@ -108,5 +108,14 @@ pub(super) async fn bites(server: &Server) -> R<()> {
         hurt.trim().parse::<f64>().unwrap_or(0.0) > 0.0,
         "it fires at what only the shell reaches: {hurt}"
     );
+    // A turret put up after the biters left gets what the wave asks: ten medium biters take 208 piercing rounds (75 health, 3.6 a
+    // round through them), half again over, in magazines of 10: 32 for one turret.
+    let loaded = modl(
+        server,
+        "local T=mod('threat') local e=storage.engineers[0].entity local wave={n=10,entries={T.entry(prototypes.entity['medium-biter'],10)}} \
+         rcon.print((mod('defense_ammo').ammo_for(e,'piercing-rounds-magazine','gun-turret',{x=40,y=-40},1,wave)))",
+    )
+    .await?;
+    check_eq!("defense/bites", loaded.trim(), "32", "magazines for the wave");
     Ok(())
 }
