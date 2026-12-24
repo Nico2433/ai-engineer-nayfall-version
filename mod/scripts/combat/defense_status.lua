@@ -147,7 +147,7 @@ function M.arm_up(rec, args)
       items[st.item] = (items[st.item] or 0) + st.count
       from[#from + 1] = {item = st.item, count = st.count, x = st.x, y = st.y}
     end
-    rec.defense.swapped = {items = items, from = from, tick = game.tick}
+    jobs.owe(rec, "swapped", {items = items, from = from, tick = game.tick})
   end
   for _, w in ipairs(wants) do
     steps[#steps + 1] = {action = "take", item = w.item, count = w.count, x = w.x, y = w.y, tag = "arm", expect_unit = w.unit}

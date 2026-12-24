@@ -66,6 +66,7 @@ local function unlock_research(g, recipe)
       best = {research = out, blockers = blockers, tech = tech}
     end
   end
+  if best then rank.far(best) end
   g.unlocked[recipe] = best or false
   return best
 end
@@ -246,7 +247,7 @@ local function weigh(ctx, name, f)
     plain = rank.plain(item, r.products)}
   local unlock = not g.enabled(name) and unlock_research(g, name)
   -- (What it surely costs, its own research: one already no better than the best is passed over before anything is merged.)
-  local least = unlock and {blockers = unlock.blockers, research = unlock.research, renamed = o.renamed, size = 1}
+  local least = unlock and {blockers = unlock.blockers, research = unlock.research, far = unlock.far, far_at = unlock.far_at, renamed = o.renamed, size = 1}
     or {blockers = g.enabled(name) and {} or {false}, research = {}, renamed = o.renamed, size = 1}
   least.plain = o.plain
   if not wins(f, least) then return nil end
@@ -266,6 +267,10 @@ local function weigh(ctx, name, f)
   elseif not machine and unfit and unfit.why == "fuel" then
     o.blockers[#o.blockers + 1] = {code = "NO_FUEL", what = unfit.name, text = "no machine for " .. r.category ..
       " recipes can run here: nothing obtainable here fuels the " .. unfit.name}
+  elseif not machine and unfit and unfit.why == "size" then
+    o.blockers[#o.blockers + 1] = {code = "UNKNOWN_CAPABILITY", ours = true, what = unfit.name, text = "only the " .. unfit.name .. " makes " ..
+      name .. ", and it is " .. unfit.size .. " where goals build machines up to 3x3: place one by hand, set its recipe to " .. name ..
+      " and feed it"}
   elseif not machine and unfit and unfit.why == "piped" then
     local fluid = unfit.fluid or "a fluid"
     o.blockers[#o.blockers + 1] = {code = "UNKNOWN_CAPABILITY", ours = true, what = unfit.name, text = "the " .. unfit.name .. " that makes " .. name ..

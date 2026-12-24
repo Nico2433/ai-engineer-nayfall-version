@@ -16,11 +16,12 @@ local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
 local where = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
+local engineer = require("scripts.crew.engineer")
 require("scripts.job.triggers")
 require("scripts.ui.gui")
 local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
-require("scripts.production.cells")
+local cells = require("scripts.production.cells")
 local fluid_line = require("scripts.production.fluid_line")
 local pollution = require("scripts.auto.pollution")
 require("scripts.production.bus")
@@ -201,7 +202,7 @@ M.IDLE_MIN, M.IDLE_MAX, M.BUILT_WAIT = 30, 300, 120
 
 function M.idle_stamp(rec)
   local surface = rec.entity.surface.name
-  return (storage.stir or 0) .. "|" .. surface .. "|" .. goals.layout_rev(surface)
+  return (storage.stir or 0) .. "|" .. surface .. "|" .. goals.layout_rev(surface) .. (rec.entity.vehicle and "|seated" or "")
 end
 
 -- What a decision says while a search it asked for still goes on: these exact phrases, a new one is added here.
@@ -250,21 +251,7 @@ local function run(eid, rec, keep_busy)
       M.rebuild.news(rec)
     end
     -- (The engineer reveals the map around it as it goes: chart.lua, whatever keep-busy does.)
-    if vanilla then
-      -- (An ore-line planning step takes its turn and a share of the tick's planning budget, with the fluid-line and
-      -- outpost searches: any number of engineers planning cost one slice a tick.)
-      local work = s.lines_work
-      if work and not work.done and util.turn(eid .. ":lines", nil, util.budget_left() >= M.LINES_UNITS) then
-        util.take(M.LINES_UNITS)
-        M.lines_step(rec)
-      end
-      if s.base_done and not (s.opened or s.plant or s.pump_spots)
-          and util.turn(eid .. ":shore", nil, util.budget_left() >= M.LINES_UNITS) then
-        util.take(M.LINES_UNITS)
-        M.shore(rec)
-      end
-      M.smelting_sample(rec)
-    end
+    if vanilla then M.smelting_sample(rec) end
   end
   local ai = (storage.ai_turn or {})[eid]
   if rec.job or rec.crafting or (ai and game.tick - ai < M.AI_QUIET_TICKS) then s.idle = nil end
@@ -311,6 +298,12 @@ local function run(eid, rec, keep_busy)
     if why and not why:find("%d") then note(rec, why) end
     s.status = why
     M.back_off(rec, why)
+    return
+  end
+  -- (An order that waits for its drills is a player's words: that gets it out.)
+  if not rec.starter and not engineer.may_get_out(rec) then
+    s.status = "staying in the vehicle I sit in; to do once I'm out: " .. action.describe
+    M.back_off(rec, s.status)
     return
   end
   s.idle = nil
@@ -458,6 +451,52 @@ goals.on_unblocked = function(rec, goal)
   tell(rec, "The " .. goal.item .. " goal (" .. goal.id .. ") isn't blocked any more: it can be planned now, and goes ahead.")
 end
 
+-- A goal's site search under way (goal.planning, cells_plan) goes on between the engineer's decisions.
+local function step_site(rec, goal)
+  local ok, done, why, stuck, code = pcall(cells.plan_site, rec, goal, M.H)
+  if not ok then
+    goal.planning = nil
+    util.unexpected("goal " .. goal.item, done)
+    goals.block(rec, goal, "EXECUTOR_ERROR", type(done) == "table" and tostring(done.message) or tostring(done))
+  elseif stuck then
+    goal.block = nil goals.touch(goal, rec.id)
+    goals.block(rec, goal, code or "NO_PLACEMENT", why)
+  end
+  -- (Found or given up: the engineer looks at once.)
+  if not goal.planning then state(rec).idle = nil end
+end
+
+-- Every tick but the decision's own: the searches under way get their shares of the tick's budget (util.turn: one a
+-- tick), whether the engineer is busy or not. A dead one's wait until it's back: they need where it stands.
+function M.step_searches()
+  for _, eid in ipairs(util.decision_order()) do
+    local rec = storage.engineers[eid]
+    local e = rec.entity
+    if e and e.valid and not where.aboard(rec) then
+      local keep_busy = (storage.keep_busy or {})[eid] == true
+      for _, goal in ipairs(goals.list(eid)) do
+        if goal.planning and goal.status == "ACTIVE" and goal.surface == e.surface.name and (keep_busy or goal.origin ~= "AUTONOMOUS") then
+          step_site(rec, goal)
+        end
+      end
+      local s = keep_busy and rec.auto
+      if s and s.route == "vanilla" then
+        local work = s.lines_work
+        if work and not work.done and util.turn(eid .. ":lines", nil, util.budget_left() >= M.LINES_UNITS) then
+          util.take(M.LINES_UNITS)
+          M.lines_step(rec)
+        end
+        if s.base_done and not (s.opened or s.plant or s.pump_spots)
+            and util.turn(eid .. ":shore", nil, util.budget_left() >= M.LINES_UNITS) then
+          util.take(M.LINES_UNITS)
+          local ok, err = pcall(M.shore, rec)
+          if not ok then util.unexpected("the shore search", err) end
+        end
+      end
+    end
+  end
+end
+
 function M.tick()
   -- (In the order of the decision turns, so the engineer served last is looked at last: util.decision_turn.)
   for _, eid in ipairs(util.decision_order()) do
@@ -493,7 +532,7 @@ function M.reset(rec, on)
   goals.keep_busy_changed(rec, on)
   if on then goals.retry_blocked(rec) end
   if on and s.works then M.parts.restore(s.works) end
-  if not on and rec.job and rec.job.auto and rec.job.auto.origin ~= "PLAYER" then jobs.cancel(rec) end
+  if not on then jobs.drop_where(rec, function(job) return job.auto ~= nil and job.auto.origin ~= "PLAYER" end) end
   -- Nothing restarts drills paused for pollution while it's off.
   if not on then pollution.release(rec, function(text) tell(rec, text) end) end
   -- (Off Nauvis the next milestone is chosen afresh, what was given up on and asked for tried again: an

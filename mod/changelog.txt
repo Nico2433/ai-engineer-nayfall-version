@@ -9,6 +9,7 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: on planets without wood, or with mods that take the wooden chest or small pole away, goals pick an inserter, chest and pole that can be had there, and say which part to bring when none can.
     - Fix: the engineer no longer waits for good for plates to smelt when nothing is making them any more.
     - Fix: a machine that waits for parts from one that has stopped making them gets them from the engineer after a few minutes.
     - Fix: a stone drill that couldn't be planned yet is planned later, not given up.
@@ -21,6 +22,7 @@ Version: 0.2.81
     - Fix: reading a group of machines now counts what side-loads into the exit of an underground belt; those machines were left out.
     - Fix: a burner drill dropping onto an underground belt or a splitter is kept fuelled and left alone; it was taken for one that feeds nothing and could be picked up.
     - Fix: a new order about replacing your vehicle now takes the old one's place, so one destroyed car is replaced once, not twice. A guest can't change your order this way.
+    - Outposts, belt lines, fluid lines and farms are planned far sooner: the search for a spot goes on all the time instead of a small step each time the engineer decides, also while it is busy. A small outpost that took a minute and a half to place takes a few seconds.
     - Fix: the engineer queues research by itself only when its science packs are there, and takes it out again when one is gone for good, so a research it can't feed no longer stands in front of yours.
     - Fix: arming and topping up load the same amount into a gun; arming could leave a whole stack where less is meant.
     - Fix: fuel of a higher quality in its pack now goes into an empty vehicle or a burner in its armor; it was chosen and then not loaded.
@@ -37,6 +39,7 @@ Version: 0.2.81
     - Fix: a save no longer stops with an error when a mod was removed whose items, ores or planet the engineer had to do with. It says what it can't do any more and goes on with the rest.
     - Fix: a goal blocked by several things, one of them a trip to another planet, is planned again when the others are put right. It stayed blocked for good, even with everything brought or replanted.
     - Fix: a farm with all its plants gone and no seed to be had now says it is empty and what would start it again, and goes on once there is a seed (it stayed as it was, saying nothing).
+    - Fix: a goal no longer puts a machine bigger than 3x3 (electromagnetic plant and such) into its column, where the parts around it couldn't be built. It takes the next machine that fits, or says which machine to place by hand. Big labs one tile apart now pass packs on.
     - Fix: a goal whose research needs a material that can't be had here now is reported blocked once, not unblocked and blocked again at every new try.
     - Fix: a science pack a mod adds for the lab now goes to the labs on the bus's science belt, as red does (it piled up in a chest).
     - Fix: when the ore under its drills runs out it says so once, shows no old rate, and asked for again it looks for another patch.
@@ -163,8 +166,20 @@ Version: 0.2.81
     - Fix: a goal whose last wild plants are cut adds the farm instead of blocking for the missing ingredient.
     - Fix: a refresh of the model list pressed while the app was still looking for models could show nothing new.
     - Fix: when a goal is cancelled, paused, blocked or taken over by a block on the bus, the engineer now also stops what it was doing for it.
+    - Fix: "stop following me", a cancelled goal and keep-busy switched off now also hold when the engineer is fighting or sheltering at that moment; it used to go back to the old job afterwards.
+    - Fix: struck by lightning in the middle of a fight, the engineer fights on instead of running for cover.
+    - Fix: it no longer leaves its lightning shelter hurt, or a vehicle it is driving, to reload a turret, nor the turrets it is putting up round an artillery gun to hunt biters.
+    - Biters at your buildings: it now also goes when your order is waiting for machines or fuel, and returns to the order.
+    - Fix: an attack in the middle of a job no longer counts against the job's time, so a chest, tree or ore isn't given up on because biters came by.
+    - Fix: when you interrupt it, it still fetches later what it had put into a chest for a fight, and still repairs what was damaged.
+    - Fix: asked to craft while it restocks its kit or builds a block, it told you to wait for something that never came.
+    - Fix: told to follow or come while it was arming and got attacked, it dropped the arming; asked again for the same mining, it started over.
+    - Fix: told to take everything from a chest while it is still arming, it asks first, as it does right after arming.
+    - A queued step now goes before the engineer's own work on a block at the bus.
+    - Sitting in a vehicle, it stays there when you told it to get in, while you ride along and while the vehicle moves. It loads the turrets it can reach from the seat.
     - The model list is there sooner, most of all on Windows: the servers are asked at the same time, not one after the other.
     - Fix: with big mod packs, asking for some items (rocket fuel, light or heavy oil, tungsten plates and others) failed with an error instead of a plan.
+    - Fix: plans with oil and its by-products could ask for more crude oil or water than they use, and for the wrong amount of what else those recipes take.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

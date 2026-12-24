@@ -29,7 +29,6 @@ function P.init(M, shared)
   local FARM_HORIZON = shared.FARM_HORIZON
   local IMPORT_MINUTES = shared.IMPORT_MINUTES
   local MALL_RATE = shared.MALL_RATE
-  local VANILLA_KIT = shared.VANILLA_KIT
   local add_farm = shared.add_farm
   local add_recycle = shared.add_recycle
   local append_unique = shared.append_unique
@@ -279,7 +278,9 @@ function P.init(M, shared)
     local electric_machines = false
     -- (A recipe with no machine is blocked already: it says nothing about which parts the goal needs.)
     for _, entry in ipairs(p.recipes) do if entry.machine and electric(entry.machine) then electric_machines = true end end
-    local kit = M.cell_kit(e.force, electric_machines, g.rctx)
+    -- (Held, or standing where it may take from.)
+    local function has(name) return M.outside.have(rec, name) > 0 end
+    local kit = M.cell_kit(e.force, electric_machines, g.rctx, nil, has)
     local parts = kit_items(kit)
     for _, entry in ipairs(p.recipes) do
       if entry.machine then
@@ -339,16 +340,17 @@ function P.init(M, shared)
       local machine = "assembling-machine-1"
       local function on(name) return handcraft.enabled_for(e.force, name) ~= nil end
       -- (Not unlocked yet: the goal first runs keep-busy's recycle steps for the research that unlocks them, salvage.prerequisite.)
-      local ready = on(item) and on(machine) and on(VANILLA_KIT.inserter) and on("recycler")
+      local sorter = M.cell_kit(e.force, true, rctx, nil, has).sorter
+      local ready = sorter and on(item) and on(machine) and on(sorter) and on("recycler")
       -- (Only where the cell can work: scrap to mine and lightning to power it.)
       local lightning = prototypes.entity[route and route.power or "lightning-rod"]
-      if salvage.sort_route(route, true) and reach.makeable(rctx, "scrap") and lightning and reach.surface_ok(lightning, e.surface) then
+      if sorter and salvage.sort_route(route, true) and reach.makeable(rctx, "scrap") and lightning and reach.surface_ok(lightning, e.surface) then
         for _, goal in ipairs(book.list) do
           if goal.recycle and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == item then
             M.cancel(rec.id, goal)
           end
         end
-        return M.add_sorting(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx), item, {machine = machine, recipe = item}, not ready and salvage.MAX_ACC or nil)
+        return M.add_sorting(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx, nil, has, true), item, {machine = machine, recipe = item}, not ready and salvage.MAX_ACC or nil)
       end
     end
     -- What only a recycler gives (and one can be run here now): a recycle goal; else the plan as it is (its blocker names the step).
@@ -360,9 +362,10 @@ function P.init(M, shared)
             M.cancel(rec.id, goal)
           end
         end
-        local sort = salvage.sort_route(route) and e.force.recipes[VANILLA_KIT.inserter] and e.force.recipes[VANILLA_KIT.inserter].enabled
-        if sort then return M.add_sorting(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx), item) end
-        return add_recycle(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx))
+        local sorter = salvage.sort_route(route) and M.cell_kit(e.force, true, g.rctx, nil, has).sorter
+        local sort = sorter and e.force.recipes[sorter] and e.force.recipes[sorter].enabled
+        if sort then return M.add_sorting(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx, nil, has, true), item) end
+        return add_recycle(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx, nil, has, true))
       end
     end
     -- (The line was planned on the first resolve's recipe: kept only while the parts didn't change it.)
@@ -433,6 +436,14 @@ function P.init(M, shared)
     for _, line_ in ipairs(shared_lines) do goal.trace[#goal.trace + 1] = line_ end
     local short = M.outside and M.outside.planned(rec, goal, p)
     if short then blockers[#blockers + 1] = short end
+    -- (The best part there is may still take something this surface doesn't give. A locked one is said by its research.)
+    local here = M.had_here(e.force, g.rctx)
+    for _, part in ipairs(kit_items(kit)) do
+      if handcraft.enabled_for(e.force, part) and not has(part) and not here(part) then
+        local planets = g.elsewhere(part)
+        blockers[#blockers + 1] = {code = "NEEDS_IMPORT", what = part, item = part, planets = planets, text = imports.ask_text(part, g.planet, "some", planets)}
+      end
+    end
     for _, b in ipairs(blockers) do
       if b.code == "NEEDS_IMPORT" and prototypes.item[b.item] then
         goal.awaits = goal.awaits or {}

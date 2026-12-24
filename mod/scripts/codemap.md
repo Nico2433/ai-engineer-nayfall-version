@@ -80,6 +80,8 @@ To add a job kind:
 3. Something set on the world (a filter, a schedule stop) goes back in `jobs.release`, or in the owner's own sweep.
 4. A queued task's id is on the order itself (`job.task`), never on the arming or the evade before it. `jobs.give_task` puts it there. Every end takes care of it: done or failed (`finish`), replaced, cancelled, stopped (`jobs.stop`), the task alone cancelled (`jobs.drop_task`), the body gone (`jobs.lost`). The `tasks` suite's `chain` case tries every end on every place; add yours there when it can wait in a new way.
 5. Names of items, entities or recipes it keeps go under the usual field names (`item`, `entity`, `recipe`: `core/gone.lua`), so that a job about something gone ends when its mod is removed.
+6. A kind that may not be cut like any order (a fight, a trip, something at a gun) has a place in `job/jobs_break.lua`, `KINDS` (or `TAGS`, by its `defense` tag), and a row in the `tasks` suite's `cuts` case. What wants the engineer asks `jobs.may_break(rec, why)`. (`check`, forgotten: "asks a job whether it is ...".)
+7. A field that holds a tick has a word in `jobs.lua`'s `CLOCKS`: what a cut does to it. (`check`, forgotten: "holds a tick and jobs.lua's CLOCKS doesn't say".) What the job took off a list in `rec.defense` when it began is in `job.owed`, so that a cut gives it back.
 
 | File | What it does |
 |---|---|
@@ -89,6 +91,7 @@ To add a job kind:
 | `job/jobs_walking.lua` | Paths, getting stuck, approaching, unsafe targets |
 | `job/shut_in.lua` | The engineer closed in by buildings: takes one or two down, walks out, puts them back |
 | `job/jobs_chests.lua` | Which chests it may take from (`allowed_chests`), chest groups, `/ai supply` |
+| `job/jobs_break.lua` | Who may cut the job it is at (`may_break`): danger, a reload, a sally, a queued step, a block; what the job then becomes |
 | `job/jobs_group.lua` | `take` round a line of machines until it has the count |
 | `job/jobs_find.lua` | Finding what to mine, the nearest source, the entity at a spot |
 | `job/jobs_gather.lua` | Mining what is missing before another job |
@@ -215,6 +218,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/cells_geometry.lua` | Where its machines, inserters and poles go |
 | `production/cells_search.lua` | Column site search over ticks; an explicit `goal.site` takes precedence over the bus and home |
 | `production/cells_sites.lua` | Pole lines, anchors, lanes to the bus |
+| `production/cells_plan.lua` | Finding a goal's site, a share a call: belt line, fluid line, outpost, farm (the decision, and every tick between) |
 | `production/cells_build.lua` | Building it |
 | `production/cells_feed.lua` | Feeding it by hand |
 | `production/cells_labs.lua` | Labs, and science brought to them |

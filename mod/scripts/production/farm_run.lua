@@ -349,36 +349,46 @@ function P.init(M, shared)
     return job(goal, steps, "carrying " .. name .. " from the " .. goal.item .. " farm's chest to storage")
   end
 
+  -- One share of the search for the farm's site (cells_plan): true once it's found, kept and said; else nil and what it
+  -- waits for (a farm with no place is blocked here).
+  function M.site_step(rec, goal, h, C)
+    local F = goal.farm
+    local s, why, looking
+    if F.at then s, why = M.existing_site(rec, goal) else s, why, looking = M.find_site(rec, goal, h, C) end
+    if looking then return nil, why end
+    if not s then
+      goals.block(rec, goal, "NO_PLACEMENT", why)
+      return nil, why
+    end
+    F.site, F.area = s, site.tower_box(prototypes.entity[F.entity], s.tower)
+    goals.touch(goal, rec.id)
+    if s.existing then
+      -- What runs by itself and what doesn't, said plainly.
+      h.tell(rec, "Farming " .. goal.item .. " with the " .. F.tower .. " at " .. serpent.line(util.pos(s.tower)) .. ": " .. s.cells ..
+        " of " .. s.total .. " cells can grow " .. F.seed .. ". Automated: planting, " .. (F.fuel and ("its " .. F.fuel .. ", ") or "") ..
+        "seeds while there are any, and the harvest into the chest at " .. serpent.line(util.pos(s.chest)) ..
+        (s.reused and " (its inserter and chest already there)" or "") .. ". Not automated yet: moving the harvest on to furnaces." ..
+        (F.loop and (" Building a seed loop too: a burner assembler makes " .. F.seed .. " from part of the " .. goal.item ..
+          " and returns it to this tower; I keep its " .. F.loop.fuel .. " chests stocked.")
+        or (F.no_loop and (" No seed loop: " .. F.no_loop .. ".") or "")))
+    else
+      h.tell(rec, "Farming " .. goal.item .. ": a " .. F.tower .. " at " .. serpent.line(util.pos(s.tower)) .. ", " .. s.cells ..
+        " of " .. s.total .. " cells plantable" .. (s.bonus > 0 and (" (planet preference +" .. s.bonus .. ")") or "") ..
+        ", the harvest into a chest; seeds: " .. (F.self_seeding and "self-seeding" or "finite") ..
+        (s.wild and ("; it also harvests the wild " .. table.concat(s.wild, ", ") .. " in its area") or "") .. ".")
+    end
+    return true
+  end
+
   -- The next job for a farm goal, or nil and what it waits for. `C` is cells.lua (keep-out areas, power lines).
   function M.decide(rec, w, goal, h, C)
     M.evaluate(rec, goal)
     if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return nil end
     local F, e = goal.farm, rec.entity
     if not F.site then
-      local s, why, looking
-      if F.at then s, why = M.existing_site(rec, goal) else s, why, looking = M.find_site(rec, goal, h, C) end
-      if looking then return nil, why end
-      if not s then
-        goals.block(rec, goal, "NO_PLACEMENT", why)
-        return nil, why
-      end
-      F.site, F.area = s, site.tower_box(prototypes.entity[F.entity], s.tower)
-      goals.touch(goal, rec.id)
-      if s.existing then
-        -- What runs by itself and what doesn't, said plainly.
-        h.tell(rec, "Farming " .. goal.item .. " with the " .. F.tower .. " at " .. serpent.line(util.pos(s.tower)) .. ": " .. s.cells ..
-          " of " .. s.total .. " cells can grow " .. F.seed .. ". Automated: planting, " .. (F.fuel and ("its " .. F.fuel .. ", ") or "") ..
-          "seeds while there are any, and the harvest into the chest at " .. serpent.line(util.pos(s.chest)) ..
-          (s.reused and " (its inserter and chest already there)" or "") .. ". Not automated yet: moving the harvest on to furnaces." ..
-          (F.loop and (" Building a seed loop too: a burner assembler makes " .. F.seed .. " from part of the " .. goal.item ..
-            " and returns it to this tower; I keep its " .. F.loop.fuel .. " chests stocked.")
-          or (F.no_loop and (" No seed loop: " .. F.no_loop .. ".") or "")))
-      else
-        h.tell(rec, "Farming " .. goal.item .. ": a " .. F.tower .. " at " .. serpent.line(util.pos(s.tower)) .. ", " .. s.cells ..
-          " of " .. s.total .. " cells plantable" .. (s.bonus > 0 and (" (planet preference +" .. s.bonus .. ")") or "") ..
-          ", the harvest into a chest; seeds: " .. (F.self_seeding and "self-seeding" or "finite") ..
-          (s.wild and ("; it also harvests the wild " .. table.concat(s.wild, ", ") .. " in its area") or "") .. ".")
-      end
+      -- (The site: cells_plan, a share now and every tick until it's found.)
+      local done, why = C.plan_site(rec, goal, h)
+      if not done then return nil, why end
     end
     local surface = e.surface
     local t = F.site.tower

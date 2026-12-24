@@ -37,7 +37,7 @@ function P.init(M, shared)
 
   -- `pins` (a job's, with sources.pinned set to them while the graph is used): the graph answers from them, so one built again from the
   -- same pins says the same.
-  function M.game_graph(force, surface, center, at_hand, pins)
+  function M.game_graph(force, surface, center, at_hand, pins, any_size)
     center = center or force.get_spawn_position(surface)
     local rctx = reach.context(force, surface, center, pins and {pins = pins, memo = pins.reach})
     local chk = imports.checker(force, surface, center, rctx)
@@ -96,8 +96,11 @@ function P.init(M, shared)
       return fluid ~= nil and supply_of(fluid) ~= nil
     end
     ctx.piped, hctx.piped = powered, powered
+    -- (Goals build columns; a block on a bus, `any_size`, takes a machine of any size.)
+    ctx.column, hctx.column = not any_size, not any_size
     -- The same without the fuel check, to tell "only unfuelable burners make this" (NO_FUEL) apart.
     local plain = plan.context(force, nil, nil, pins)
+    plain.column = not any_size
     local found, machines, unfit = {}, {}, {}
     local g = {rctx = rctx, planet = chk.planet, import = chk.import, native = chk.native, elsewhere = chk.elsewhere}
     g.kind = function(name) return not prototypes.item[name] and prototypes.fluid[name] and "fluid" or "item" end
@@ -359,6 +362,13 @@ function P.init(M, shared)
           elseif key ~= category then
             local any = plan.machine_for(plain, category)
             unfit[key] = any and {name = any.proto.name, why = "fluid"} or nil
+          end
+          -- (Only machines too big for a column make it.)
+          if not unfit[key] and plain.column and proto_r then
+            local big = plan.recipe_machine(plan.context(force, nil, nil, pins), proto_r)
+            if big and not plan.fits_column(big.proto) then
+              unfit[key] = {name = big.proto.name, why = "size", size = big.proto.tile_width .. "x" .. big.proto.tile_height}
+            end
           end
           -- (Only machines that run on piped steam make it: Lignumis's steam assembler.)
           if not unfit[key] then
