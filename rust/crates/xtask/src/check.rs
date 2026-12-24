@@ -358,6 +358,14 @@ fn shore_outside_owner(shown: &str, line: &str) -> bool {
     !shown.starts_with("mod/scripts/production/fluid_line") && line.contains(".fluid_source_offset")
 }
 
+/// Whether a line walks every building an engineer ever put up (`rec.built`), its other planets' too, instead of asking core/built.lua
+/// for those of the surface it stands on.
+fn buildings_outside_owner(shown: &str, line: &str) -> bool {
+    shown != "mod/scripts/core/built.lua"
+        && !line.trim_start().starts_with("--")
+        && crate::js_regex!(r"\b(pairs|next)\(\(?(rec|other)\.built\b").is_match(line)
+}
+
 /// Whether a Lua line pauses a goal over a part a player took out by itself (parts.lua decides that).
 fn parts_outside_owner(shown: &str, line: &str) -> bool {
     shown != "mod/scripts/production/parts.lua" && line.contains(",\"PAUSED_BY_OWNER\"")
@@ -548,6 +556,12 @@ pub fn mod_rules() -> R<()> {
                     i + 1
                 ));
             }
+            if buildings_outside_owner(&shown, line) {
+                bad.push(format!(
+                    "{shown}:{}: a walk over the buildings of every planet: core/built.lua gives this one's (here / of), or all by name (everywhere)",
+                    i + 1
+                ));
+            }
             if claims_outside_owner(&shown, line) {
                 bad.push(format!(
                     "{shown}:{}: whose ground is taken is production/claims.lua's (keep_out)",
@@ -636,6 +650,7 @@ pub fn mod_rules() -> R<()> {
             .into_iter()
             .map(|gone| format!("{gone} (meant to go? cargo xtask mod-api --write)")),
     );
+    bad.extend(crate::lua_fields::unlisted(&modules));
     // (i) no name that hides a required module the file then uses through it.
     for (module, text) in &modules {
         for (line, name, used) in hidden_modules(text, &modules) {
