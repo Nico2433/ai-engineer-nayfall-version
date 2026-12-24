@@ -164,9 +164,12 @@ pub(super) async fn guns(server: &Server) -> R<()> {
             ends.last().cloned().unwrap_or_default()
         );
         // (As many turrets as the nests can send units: all there are for forty nests, not for one.)
-        let built = ends
-            .last()
-            .and_then(|e| e["held"]["turrets_loaded"].as_i64());
+        // (A `fortify` asked for first places them itself, and the `clear` after it then has none to report.)
+        let built = ends.iter().rev().find_map(|e| {
+            e["held"]["turrets_loaded"]
+                .as_i64()
+                .or_else(|| e["turrets_loaded"].as_i64())
+        });
         if built.is_none() && (case.nests == 1 || case.nests == 40) {
             let what = format!("guns: the turret count of {}", case.name);
             crate::case::skip(&what, "the job's end reports no loaded turrets");
