@@ -60,11 +60,20 @@ pub(super) fn ask_provider(host: &mut dyn Host, previous: Option<&Config>) -> Pr
         "  1. Claude, through your Anthropic API key (recommended)",
         "  2. A local model on this computer, through Ollama or llama.cpp's llama-server (free, much less capable)",
         "  3. Any OpenAI-compatible API (OpenAI, OpenRouter, llama.cpp, vLLM, LM Studio...)",
-        "  4. Claude Code, on your own login (no API key; it uses your subscription)",
-        "  5. Codex, on your own login (no API key)",
-        "  6. OpenCode, on your own login (no API key)",
     ] {
         host.say(line);
+    }
+    // The coding CLIs follow, from 4 on.
+    for (i, kind) in CLI_KINDS.iter().enumerate() {
+        let uses = match kind {
+            CliKind::ClaudeCode => "; it uses your subscription",
+            CliKind::Codex | CliKind::OpenCode => "",
+        };
+        host.say(&format!(
+            "  {}. {}, on your own login (no API key{uses})",
+            4 + i,
+            kind.label()
+        ));
     }
     let cli = previous.and_then(cli_active);
     let fallback = match (cli, previous.and_then(|p| p.provider.as_deref())) {
@@ -73,7 +82,8 @@ pub(super) fn ask_provider(host: &mut dyn Host, previous: Option<&Config>) -> Pr
         (None, Some("openai")) => "3".into(),
         _ => "1".into(),
     };
-    let choice = ask(host, &format!("Choose 1-6 [{fallback}]: "), &fallback);
+    let last = 3 + CLI_KINDS.len();
+    let choice = ask(host, &format!("Choose 1-{last} [{fallback}]: "), &fallback);
     match choice.as_str() {
         "2" => Provider::Api("local"),
         "3" => Provider::Api("openai"),

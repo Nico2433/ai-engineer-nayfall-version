@@ -130,8 +130,6 @@ pub struct Choice {
     pub saved: bool,
 }
 
-pub(super) const PROVIDER_ORDER: [&str; 4] = ["claude", "claude-code", "codex", "opencode"];
-
 /// An OpenCode model that runs on the free quota every anonymous user shares (it runs out; a signed-in plan's models don't
 /// use it): the ids ending in `-free`, and OpenCode's own `big-pickle`.
 pub fn opencode_free(id: &str) -> bool {
@@ -516,18 +514,12 @@ pub fn choices_with_legacy(
         }
     }
 
-    let rank = |c: &Choice| {
-        PROVIDER_ORDER
-            .iter()
-            .position(|p| *p == c.provider)
-            .unwrap_or(
-                PROVIDER_ORDER.len()
-                    + if c.provider.starts_with("local") {
-                        0
-                    } else {
-                        1
-                    },
-            )
+    // Claude, then the coding CLIs, then the local servers, then the rest.
+    let rank = |c: &Choice| match CLI_KINDS.iter().position(|k| k.as_str() == c.provider) {
+        _ if c.provider == "claude" => 0,
+        Some(i) => 1 + i,
+        None if c.provider.starts_with("local") => 1 + CLI_KINDS.len(),
+        None => 2 + CLI_KINDS.len(),
     };
     // The game caps each provider's list. Give each endpoint under Local one slot before
     // a single server's long model list can use up the remaining slots.
