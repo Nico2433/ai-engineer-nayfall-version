@@ -3,6 +3,8 @@ Version: 0.2.81
   Features:
     - Automate an item from a standing main bus: ask for it at (or ping) the bus and the engineer builds a block of machines beside it, fed by the lines, and taps them last. The block only gets what the lines have over, so nothing further down the bus gets less. It says what to add when a line has too little. Items a block can't make yet (and vanilla red science) are built as before. Cancelling takes the taps out.
   Changes:
+    - Claude Sonnet and Opus are now 5.6, at the same prices. Opus 5.6 needs 30-day data retention on your Anthropic account, unless it is cleared for zero data retention.
+    - Fix: Sonnet's cached reads were counted at twice their price, so a spend limit stopped the engineer too early.
     - Fix: outposts count what a bulk inserter really moves (it was taken for a plain one), and a full-size outpost takes no more drills than its belt carries.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80

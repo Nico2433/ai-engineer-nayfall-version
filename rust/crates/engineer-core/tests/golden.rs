@@ -268,12 +268,12 @@ async fn a_refusal_stop_reason_reaches_the_agent_and_haiku_gets_no_betas_it_lack
 
 #[test]
 fn cost_totals_count_cache_reads_and_five_minute_and_one_hour_writes_from_the_versioned_table() {
-    assert_eq!(PRICES_VERSION, "2026-12-03");
+    assert_eq!(PRICES_VERSION, "2026-12-23");
     let usage = json!({"input_tokens": 1000, "output_tokens": 500, "cache_read_input_tokens": 2000, "cache_creation_input_tokens": 300,
         "cache_creation": {"ephemeral_5m_input_tokens": 200, "ephemeral_1h_input_tokens": 100}});
-    // Sonnet per million: input 2, output 10, read 0.2, 5-minute write 2.5, 1-hour write 4.
-    let expected = (1000.0 * 2.0 + 500.0 * 10.0 + 2000.0 * 0.2 + 200.0 * 2.5 + 100.0 * 4.0) / 1e6;
-    assert!((cost_of("claude-sonnet-5-5", "sonnet", Some(&usage)) - expected).abs() < 1e-12);
+    // Sonnet per million: input 2, output 10, read 0.1, 5-minute write 2.5, 1-hour write 4.
+    let expected = (1000.0 * 2.0 + 500.0 * 10.0 + 2000.0 * 0.1 + 200.0 * 2.5 + 100.0 * 4.0) / 1e6;
+    assert!((cost_of("claude-sonnet-5-6", "sonnet", Some(&usage)) - expected).abs() < 1e-12);
     // Haiku's long-prompt tier starts over 100K tokens counting reads and writes.
     let long = json!({"input_tokens": 50_000, "output_tokens": 0, "cache_read_input_tokens": 50_001, "cache_creation_input_tokens": 0});
     assert!(
@@ -359,4 +359,31 @@ async fn live_claude_answers_a_tiny_request_and_prices_it() {
         .unwrap();
     assert_eq!(reply["role"], "assistant");
     assert!(cost_of("claude-haiku-5-5", "haiku", Some(&reply["usage"])) > 0.0);
+}
+
+#[test]
+fn every_model_that_can_answer_is_priced_as_published() {
+    // (input, output, cache read, 5 minute write) per million, platform.claude.com, 2026-12-23.
+    for (model, price) in [
+        ("claude-sonnet-5-6", [2.0, 10.0, 0.1, 2.5]),
+        ("claude-sonnet-5-5", [2.0, 10.0, 0.1, 2.5]),
+        ("claude-sonnet-5", [2.0, 10.0, 0.2, 2.5]),
+        ("claude-opus-5-6", [4.0, 20.0, 0.2, 5.0]),
+        ("claude-opus-5-5", [4.0, 20.0, 0.2, 5.0]),
+        ("claude-opus-5", [5.0, 25.0, 0.5, 6.25]),
+        ("claude-opus-4-8", [5.0, 25.0, 0.5, 6.25]),
+    ] {
+        let fields = [
+            "input_tokens",
+            "output_tokens",
+            "cache_read_input_tokens",
+            "cache_creation_input_tokens",
+        ];
+        for (field, price) in fields.iter().zip(price) {
+            let usage = json!({ *field: 1_000_000 });
+            // (The configured model is the cheapest, so a reply priced by it shows.)
+            let cost = cost_of(model, "haiku", Some(&usage));
+            assert!((cost - price).abs() < 1e-9, "{model} {field}: {cost}");
+        }
+    }
 }

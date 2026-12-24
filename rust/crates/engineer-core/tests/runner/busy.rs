@@ -290,13 +290,13 @@ async fn polls_tell_the_mod_while_a_turn_runs_so_the_build_order_waits_for_it() 
 async fn the_estimated_cost_is_added_up_and_shown_in_the_status() {
     local(async {
         let t = setup(vec![json!({
-            "stop_reason": "end_turn", "content": [text("Hi")], "model": "claude-sonnet-5-5",
+            "stop_reason": "end_turn", "content": [text("Hi")], "model": "claude-sonnet-5-6",
             "usage": {"input_tokens": 1000, "output_tokens": 1000, "cache_read_input_tokens": 1_000_000, "cache_creation_input_tokens": 0}
         })]);
         t.tick().await;
         t.say("hi").await;
-        // 1000 * $2 + 1000 * $10 + 1M * $0.20, per million tokens = $0.212
-        assert_eq!(t.game.statuses().last().unwrap(), "$0.21 spent");
+        // 1000 * $2 + 1000 * $10 + 1M * $0.10, per million tokens = $0.112
+        assert_eq!(t.game.statuses().last().unwrap(), "$0.11 spent");
     })
     .await;
 }

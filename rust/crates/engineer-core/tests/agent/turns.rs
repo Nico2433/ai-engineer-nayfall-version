@@ -30,7 +30,7 @@ async fn a_turn_runs_tools_speaks_progress_and_final_text_and_keeps_history_appe
         ]
     );
     let (first, second) = (t.api.request(0), t.api.request(1));
-    assert_eq!(first["model"], "claude-opus-5-5");
+    assert_eq!(first["model"], "claude-opus-5-6");
     assert_eq!(
         first["thinking"],
         json!({"type": "adaptive", "display": "updates", "block_binding": {"prefix_mismatch_behavior": "drop_block"}})
