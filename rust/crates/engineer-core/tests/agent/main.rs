@@ -1,8 +1,8 @@
 //! Port of app/test/agent.test.ts.
 #[path = "../common/mod.rs"]
 mod common;
-use common::TempDir;
 use common::fakes::*;
+use common::{TempDir, latest};
 use engineer_core::agent::*;
 use engineer_core::api::Signal;
 use engineer_core::config::{LocalModel, cost_of};
@@ -12,6 +12,7 @@ use std::rc::Rc;
 
 mod context;
 mod guards;
+mod nested;
 mod nudges;
 mod turns;
 

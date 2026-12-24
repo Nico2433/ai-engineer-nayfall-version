@@ -4,6 +4,7 @@
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local goal_parts = require("scripts.production.parts")
+local mined_out = require("scripts.production.mined_out")
 
 local P = {}
 
@@ -154,6 +155,14 @@ function P.init(M, shared)
     end
     O.measured = rate or O.measured_before
     if rate then O.measured_before = rate end
+    local dry, blocked = mined_out.report(goals, rec, goal, O.placed)
+    if dry then
+      -- (Nothing comes of drills with nothing under them: no fuel is carried to a field wholly dry.)
+      O.measured, O.dry = nil, mined_out.look(surface, goal) == #O.drills
+      if blocked then O.operating = "MINED_OUT"; return end
+    else
+      O.dry = nil
+    end
     -- What's true now.
     local at = "(" .. math.floor(O.chest.x) .. "," .. math.floor(O.chest.y) .. ")"
     local op, problem
@@ -165,6 +174,8 @@ function P.init(M, shared)
         (#foreign > 1 and (" (and " .. (#foreign - 1) .. " more)") or "")
     elseif absent > 0 then
       op, problem = "PARTS_MISSING", "PARTS_MISSING: " .. absent .. " of the outpost's " .. #O.places .. " parts are gone; the engineer puts them back"
+    elseif dry then
+      op, problem = "MINED_OUT", "MINED_OUT: " .. dry
     elseif full then
       op = "OUTPUT_FULL"
       problem = full_text
@@ -214,7 +225,7 @@ function P.init(M, shared)
     local O = goal.outpost
     if not (O.placed and O.mode == "burner" and O.fuel) then return nil end
     -- (Nothing to burn while the chest is full: the drills have stopped, and a trip would fill chests for nothing.)
-    if O.full then O.fuel_problem = nil; set_problem(goal); return nil end
+    if O.full or O.dry then O.fuel_problem = nil; set_problem(goal); return nil end
     local e = rec.entity
     local surface = e.surface
     local fuel = O.fuel

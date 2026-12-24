@@ -3,11 +3,13 @@
 
 use super::spider_group::{STAGE, ended, jobs, walker_mod, world};
 use super::util::{Feed, modl, tool};
+use crate::case::{Selection, select};
 use crate::harness::with_session;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
 use crate::{R, check};
 use serde_json::{Value, json};
+use std::sync::OnceLock;
 
 fn options(save: Option<std::path::PathBuf>) -> StartOptions {
     let mut o = StartOptions::port(ports::TRAVEL);
@@ -17,6 +19,10 @@ fn options(save: Option<std::path::PathBuf>) -> StartOptions {
 }
 
 pub async fn run() -> R<()> {
+    let _ = ASKED.set(select(
+        "CASE",
+        &["1", "2", "3", "4", "5", "6", "7", "8", "9"],
+    )?);
     with_session("spider-clear", async |s| {
         let dir = crate::server::private_dir(&[".local", "spider-clear"])?;
         let save = dir.join("mid.zip");
@@ -32,8 +38,11 @@ pub async fn run() -> R<()> {
     .await
 }
 
+static ASKED: OnceLock<Selection> = OnceLock::new();
+
+/// `CASE=1,3` runs only those scenes.
 fn pick(case: &str) -> bool {
-    std::env::var("CASE").map_or(true, |v| v.split(',').any(|c| c == case))
+    ASKED.get().is_none_or(|a| a.take(case))
 }
 
 /// The owner's own targeting setting, told apart from what the job switches to (both on).

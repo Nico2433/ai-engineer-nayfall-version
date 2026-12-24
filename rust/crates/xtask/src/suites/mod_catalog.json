@@ -1,6 +1,8 @@
 [
   {
     "name": "observe",
+    "reads": true,
+    "latest": true,
     "description": "Report local sources, fluids, structures, threats, inventory and work in progress: the engineer's position, health, inventory (with free slots) and current job, your position, nearby resources and nature (with counts and nearest position), your machines (status, recipe, fuel, contents; nearest 30), finished items waiting in machines (ready_to_take, with where to take them from), machines further away, other structures (counts with the nearest one), enemies (with the nearest one's distance and threat), the nearest tile of each fluid on the ground (fluids) and ghosts to build (what can be built now, items missing).",
     "input_schema": {
       "type": "object",
@@ -17,6 +19,7 @@
   },
   {
     "name": "find",
+    "reads": true,
     "description": "Find nearby sources of a named item, entity or tile fluid within 512 tiles; report positions and kinds found. An item with several kinds of source lists the nearest of each. Also where the base makes (made) and stores (stored) it, and its ghosts.",
     "input_schema": {
       "type": "object",
@@ -40,6 +43,7 @@
   },
   {
     "name": "marks",
+    "reads": true,
     "description": "Map pings and map tags: recent pings from players you listen to and from other engineers (who, where, how long ago) and your force's map tags near you (text, icon, position), nearest first. Use it when a player says \"here\" or \"there\", pinged a spot, or names a map tag. To show a place on the map, only when asked to mark or show it or to point out something you found (an ore patch, a nest, a chest) instead of just giving coordinates: action ping (a ping like a player's, with x, y or place, and a short text; a few a minute), tag (a lasting map tag), untag (removes a tag you put).",
     "input_schema": {
       "type": "object",
@@ -78,6 +82,7 @@
   },
   {
     "name": "recipes",
+    "reads": true,
     "description": "Recipes that make an item: ingredients, whether it's researched, whether it can be crafted by hand, and how many can be crafted now.",
     "input_schema": {
       "type": "object",
@@ -96,6 +101,7 @@
   },
   {
     "name": "items",
+    "reads": true,
     "description": "Look up item names (every mod's). No arguments: the item groups with their subgroups and item counts. group: every item in that group, by subgroup. search: items whose name, type, subgroup or group contains one of the words (\"weapon\" finds guns, ammo, grenades and armor).",
     "input_schema": {
       "type": "object",
@@ -116,6 +122,8 @@
   },
   {
     "name": "inventory",
+    "reads": true,
+    "latest": true,
     "description": "The engineer's inventory, free and total slots, and crafting queue length.",
     "input_schema": {
       "type": "object",
@@ -236,6 +244,7 @@
   },
   {
     "name": "research",
+    "reads": true,
     "description": "Show current research, technologies available in labs and those unlocked by doing something (Factorio 2.0 trigger techs). With technology, start researching it.",
     "input_schema": {
       "type": "object",
@@ -251,6 +260,7 @@
   },
   {
     "name": "plan",
+    "reads": true,
     "description": "Plan an item or technology and report the next step, from the game's tech tree and recipes: the technologies to research in order (prerequisites first), the science packs they take, and the machines to build for them. goal: a technology or an item; without it, the next science pack you can't make yet, then the rocket silo. per_second: how many items a second of each science pack (and the goal item) to plan machines for, default 0.167 (per_minute is accepted too). Use it when autopilot has nothing left it can do.",
     "input_schema": {
       "type": "object",
@@ -390,6 +400,7 @@
   },
   {
     "name": "remind_me",
+    "reads": true,
     "description": "Get woken with a reminder event after some seconds (game time), e.g. to check work later. It runs alongside your jobs: set it, then go do something else useful. One reminder at a time; a new one replaces it.",
     "input_schema": {
       "type": "object",
