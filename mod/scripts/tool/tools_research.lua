@@ -5,6 +5,7 @@ local locate = require("scripts.core.where")
 local power = require("scripts.knowledge.power")
 local plan = require("scripts.knowledge.plan")
 local goals = require("scripts.production.goals")
+local research_own = require("scripts.production.research_own")
 local imports = require("scripts.knowledge.imports")
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
@@ -35,7 +36,11 @@ tools.research = function(rec, args)
       util.fail(args.technology .. " isn't researched in labs; it unlocks when you " .. trigger_text(trigger) ..
         (hint and (". " .. hint) or ""))
     end
-    if not force.add_research(tech) then util.fail("Can't start researching " .. args.technology) end
+    -- (Asked for: theirs from here, even where the engineer had queued it itself.)
+    research_own.theirs(force, args.technology)
+    local queued = false
+    for _, t in ipairs(force.research_queue) do queued = queued or t.name == args.technology end
+    if not (queued or force.add_research(tech)) then util.fail("Can't start researching " .. args.technology) end
   end
   local current = force.current_research
   local available, by_doing = {}, {}

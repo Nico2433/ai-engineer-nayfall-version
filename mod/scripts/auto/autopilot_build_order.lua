@@ -1,5 +1,6 @@
 -- The build order's next step: research (what the lab researches next), next_goal, later_steps, progress (the one number the log shows) and the gear crafting between steps.
 
+local research_own = require("scripts.production.research_own")
 local techs = require("scripts.knowledge.tech")
 local ap_core = require("scripts.auto.autopilot_core")
 local crafts = require("scripts.job.crafts")
@@ -60,7 +61,7 @@ local function research(rec, w)
   if not tech then return nil end
   if tech.prototype.research_trigger then return nil, "waiting for " .. tech.name .. " to unlock" end
   -- The owner's own research choice stands; packs go into the lab either way.
-  if not force.current_research then force.add_research(tech) end
+  research_own.queue(rec, tech)
   if s.researching ~= tech.name then
     s.researching = tech.name
     tell(rec, "Researching " .. tech.name .. ".")
