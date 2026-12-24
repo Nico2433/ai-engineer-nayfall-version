@@ -15,6 +15,8 @@ Version: 0.2.81
     - Fix: feeding machines no longer plans to put in parts that the crafting for another machine has just used up.
     - Fix: in keep-busy mode, a goal's job that keeps failing is left for a while, also when the goal's other jobs go through.
     - Fix: chased, it runs to a loaded turret of yours near by even when the biters are close to it, instead of away from it.
+    - Fix: reading a group of machines now counts what side-loads into the exit of an underground belt; those machines were left out.
+    - Fix: a burner drill dropping onto an underground belt or a splitter is kept fuelled and left alone; it was taken for one that feeds nothing and could be picked up.
     - Fix: the engineer queues research by itself only when its science packs are there, and takes it out again when one is gone for good, so a research it can't feed no longer stands in front of yours.
     - Fix: arming and topping up load the same amount into a gun; arming could leave a whole stack where less is meant.
     - Fix: fuel of a higher quality in its pack now goes into an empty vehicle or a burner in its armor; it was chosen and then not loaded.

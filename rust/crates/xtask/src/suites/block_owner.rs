@@ -108,6 +108,27 @@ fn ticks(server: &Server, from: usize) {
     }
 }
 
+/// Ground for a refused block, taken from this copy of the save: of the places beside its bus from the mark on, on either
+/// side, the one with the fewest buildings, never water or an earlier block of ours. Resources stay. `none`: no place
+/// with at most 60 buildings, so nothing is taken.
+const MAKE_ROOM: &str = "local frame, geometry, bus_read, B = mod('frame'), mod('geometry'), mod('bus_read'), mod('block_build') local b = B.get(storage.block) local bus, block = b.bus, b.block \
+    local s = game.surfaces.nauvis local ours = {} for _, o in pairs(storage.blocks.list) do for _, list in ipairs({o.todo or {}, o.tap_parts or {}}) do for _, t in ipairs(list) do \
+      local x = s.find_entity(t.name, t.position) if x and x.unit_number then ours[x.unit_number] = true end end end end \
+    local i = bus_read.tile_of(bus, b.mark) local best \
+    for _, k in ipairs({0, 20, 40}) do for _, side in ipairs({1, -1}) do \
+      local edge = side == 1 and bus.lines[#bus.lines].y or bus.lines[1].y \
+      local box = frame.box(frame.make(bus.dir, side == -1), frame.at(bus.m, bus.o, i + k, side == 1 and edge or edge + 1), -2, 1, block.w + 2, block.h + 2) \
+      local found, buildings, bad = {}, 0, s.count_tiles_filtered{area = box, collision_mask = 'water_tile'} > 0 \
+      for _, x in ipairs(s.find_entities_filtered{area = box, type = geometry.PASSABLE, invert = true}) do \
+        if x.type ~= 'resource' then found[#found + 1] = x if x.unit_number and ours[x.unit_number] then bad = true end \
+          if not (x.type == 'tree' or x.type == 'simple-entity') then buildings = buildings + 1 end end end \
+      if not bad and buildings <= 60 and (not best or buildings < best.buildings) then best = {found = found, buildings = buildings, side = side, along = k, box = box} end \
+    end end \
+    if not best then rcon.print(helpers.table_to_json({none = true})) return end \
+    local taken = {} for _, x in ipairs(best.found) do if x.valid then taken[x.name] = (taken[x.name] or 0) + 1 x.destroy{raise_destroy = true} end end \
+    local g = mod('goals').get(storage.survey, storage.goal) if B.resume(g) then mod('goals').take_up(storage.survey, g) end \
+    rcon.print(helpers.table_to_json({side = bus_read.side_name(bus, best.side), along = best.along, buildings = best.buildings, box = best.box, taken = taken}))";
+
 async fn hang(server: &Server, goal: &str) -> R<()> {
     println!("\n== {goal}");
     let from = server.script_output("ticks.txt").lines().count();
@@ -126,6 +147,7 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
     check!(T, !added["id"].is_null(), "the block is refused: {added}");
     let mut given = false;
     let mut last = String::new();
+    let mut made_room = false;
     let end = server
         .until_every("the taps", 540.0, Duration::from_secs(1), async || {
             let s = modj(server, "local b = mod('block_build').get(storage.block) local left = 0 for _, g in ipairs(b.ghosts or {}) do if g.valid then left = left + 1 end end \
@@ -146,6 +168,11 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
             if line != last {
                 println!("  {line} (ghosts {}/{})", s["left"], s["all"]);
                 last = line;
+            }
+            if !made_room && s["phase"] == serde_json::json!("blocked") && s["why"].as_str().is_some_and(|w| w.starts_with("NO_ROOM")) {
+                made_room = true;
+                println!("room made on this copy: {}", modj(server, MAKE_ROOM).await?);
+                return Ok(None);
             }
             Ok(["measure", "done", "blocked", "cancelled"].iter().any(|p| s["phase"] == serde_json::json!(p)).then_some(s))
         })

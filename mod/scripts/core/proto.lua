@@ -119,6 +119,14 @@ function M.drill_target(drill)
   end
 end
 
+-- The belt, underground end or splitter a drill drops onto, or nil.
+function M.drop_belt(drill)
+  local p = drill.drop_position
+  -- (By what covers the spot: a splitter's centre is between its two tiles.)
+  return drill.surface.find_entities_filtered{area = {{p.x - 0.01, p.y - 0.01}, {p.x + 0.01, p.y + 0.01}},
+    type = {"transport-belt", "underground-belt", "splitter"}, limit = 1}[1]
+end
+
 local status_names
 function M.status_name(status)
   if not status then return nil end
