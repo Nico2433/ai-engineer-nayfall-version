@@ -333,6 +333,64 @@ fn reads(
     }
 }
 
+/// The file with the lists of an engineer's fields: what stays with a planet it leaves, what goes along (crew/by_planet.lua).
+const PLANET_LISTS: &str = "scripts.crew.by_planet";
+
+/// The words of the long strings `by_planet` binds to the names that start with `of` (`REC_…`, `DEFENSE_…`).
+fn listed<'a>(t: &'a [Token], of: &str) -> BTreeSet<&'a str> {
+    (1..t.len())
+        .filter(|&i| name(t, i).is_some_and(|n| n.starts_with(of)) && is(t, i - 1, "local"))
+        .filter_map(|i| t.get(i + 2).filter(|x| x.kind == Kind::Str))
+        .flat_map(|x| x.text.split_whitespace())
+        .collect()
+}
+
+/// Every assignment to a field of an engineer's record (`rec.x`), or of its `rec.defense` (also through the name a file gives it,
+/// `local d = rec.defense`), that is on no list of `by_planet`: nobody has said whether it stays with the planet.
+pub fn unlisted(mod_files: &[(String, String)]) -> Vec<String> {
+    let Some((_, lists)) = mod_files.iter().find(|(m, _)| m == PLANET_LISTS) else {
+        return vec![format!("{PLANET_LISTS} is gone: the fields' lists")];
+    };
+    let lists = tokens(lists);
+    let (rec, defense) = (listed(&lists, "REC_"), listed(&lists, "DEFENSE_"));
+    let mut out = Vec::new();
+    for (module, src) in mod_files.iter().filter(|(m, _)| m != PLANET_LISTS) {
+        let t = tokens(src);
+        let aliases: BTreeSet<&str> = (0..t.len())
+            .filter(|&i| is(&t, i, "local") && is(&t, i + 2, "=") && is(&t, i + 4, "."))
+            .filter(|&i| is(&t, i + 5, "defense") && !is(&t, i + 6, ".") && !is(&t, i + 6, "("))
+            .filter_map(|i| name(&t, i + 1))
+            .collect();
+        for i in 0..t.len() {
+            if i > 0 && (is(&t, i - 1, ".") || is(&t, i - 1, ":")) || !is(&t, i + 1, ".") {
+                continue;
+            }
+            let (list, at, shown) =
+                if is(&t, i, "rec") && is(&t, i + 2, "defense") && is(&t, i + 3, ".") {
+                    (&defense, i + 4, "rec.defense")
+                } else if is(&t, i, "rec") {
+                    (&rec, i + 2, "rec")
+                } else if name(&t, i).is_some_and(|n| aliases.contains(n)) {
+                    (&defense, i + 2, "rec.defense")
+                } else {
+                    continue;
+                };
+            if let Some(field) = name(&t, at)
+                && starts(&t, i)
+                && assigned(&t, at + 1)
+                && !list.contains(field)
+            {
+                out.push(format!(
+                    "mod/{}.lua:{}: `{shown}.{field}` is on no list of mod/scripts/crew/by_planet.lua: say there whether it stays with the planet the engineer leaves",
+                    module.replace('.', "/"),
+                    t[i].line
+                ));
+            }
+        }
+    }
+    out
+}
+
 /// `mod` (module name, `a.b`, to source) and `suites` (path to Rust source): every read of a field no module defines.
 pub fn missing(mod_files: &[(String, String)], suites: &[(String, String)]) -> Vec<String> {
     let modules: BTreeMap<String, Module> = mod_files
@@ -531,6 +589,22 @@ mod tests {
         list.iter()
             .map(|(a, b)| (a.to_string(), b.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn a_field_nobody_said_stays_or_goes_is_found() {
+        let lists = "local REC_STAYS = [[pollution\n  farm_tried]]\nlocal REC_ALONG = [[job]]\nlocal DEFENSE_STAYS = [[last]]\n";
+        let code = "rec.job, rec.fresh = nil, 1\nif rec.other == 2 then rec.pollution = rec.gone end\n\
+            local d = rec.defense or {}\nd.last = 1\nd.count = (d.count or 0) + 1\nrec.defense.seen = true\nx.rec.free = 1\n";
+        let found = super::unlisted(&files(&[
+            ("scripts.crew.by_planet", lists),
+            ("scripts.a", code),
+        ]));
+        let fields: Vec<&str> = found.iter().filter_map(|f| f.split('`').nth(1)).collect();
+        assert_eq!(
+            fields,
+            ["rec.fresh", "rec.defense.count", "rec.defense.seen"]
+        );
     }
 
     #[test]

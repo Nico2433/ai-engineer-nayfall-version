@@ -12,6 +12,7 @@ local handcraft = require("scripts.core.handcraft")
 local geometry = require("scripts.core.geometry")
 local enemies = require("scripts.core.enemies")
 local by_type = require("scripts.core.built")
+local by_planet = require("scripts.crew.by_planet")
 local ore_under = require("scripts.auto.autopilot_survey").ore_under
 local M = {}
 
@@ -54,7 +55,7 @@ end
 -- The engineer's building nearest `to` (where biters coming for the cloud would hit first).
 local function nearest_built(rec, to)
   local best, best_d
-  for _, entity in pairs(rec.built or {}) do
+  for _, entity in pairs(by_type.here(rec)) do
     if entity.valid and entity.type ~= "electric-pole" then
       local d = util.distance(entity.position, to)
       if not best_d or d < best_d or (d == best_d and (entity.unit_number or 0) < (best.unit_number or 0)) then best, best_d = entity, d end
@@ -301,7 +302,7 @@ function M.manage(rec, home, tell)
     if not entity.valid then c.paused[unit] = nil end
   end
   if p.off then
-    if next(c.paused) then M.release(rec, tell) end
+    if next(c.paused) then M.release(rec, tell, true) end
     return
   end
   if p.level ~= c.told then
@@ -355,15 +356,17 @@ function M.manage(rec, home, tell)
   end
 end
 
--- Keep-busy turned off: every paused drill starts again (nothing would restart them otherwise).
-function M.release(rec, tell)
-  local c = rec.pollution_control
-  if not (c and next(c.paused)) then return end
+-- Keep-busy turned off: every paused drill starts again, on the planets it left too (nothing would restart them otherwise). With `here`
+-- only this planet's (nothing here threatens any more).
+function M.release(rec, tell, here)
   local n = 0
-  for _, entity in pairs(c.paused) do
-    if entity.valid then unpause(entity); n = n + 1 end
+  for _, at in ipairs(here and {rec} or by_planet.everywhere(rec, "pollution_control")) do
+    local paused = at.pollution_control and at.pollution_control.paused or {}
+    if next(paused) then at.pollution_control = nil end
+    for _, entity in pairs(paused) do
+      if entity.valid then unpause(entity); n = n + 1 end
+    end
   end
-  rec.pollution_control = nil
   if n > 0 and tell then tell("Restarted the " .. n .. " drill" .. (n == 1 and "" or "s") .. " paused for pollution.") end
 end
 

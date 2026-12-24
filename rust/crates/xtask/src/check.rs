@@ -296,6 +296,14 @@ fn shore_outside_owner(shown: &str, line: &str) -> bool {
             .contains(".fluid_source_offset")
 }
 
+/// Whether a line walks every building an engineer ever put up (`rec.built`), its other planets' too, instead of asking core/built.lua
+/// for those of the surface it stands on.
+fn buildings_outside_owner(shown: &str, line: &str) -> bool {
+    shown != "mod/scripts/core/built.lua"
+        && !line.trim_start().starts_with("--")
+        && crate::js_regex!(r"\b(pairs|next)\(\(?(rec|other)\.built\b").is_match(line)
+}
+
 /// Whether a Lua line pauses a goal over a part a player took out by itself (parts.lua decides that).
 fn parts_outside_owner(shown: &str, line: &str) -> bool {
     shown != "mod/scripts/production/parts.lua"
@@ -513,6 +521,12 @@ pub fn mod_rules() -> R<()> {
                     i + 1
                 ));
             }
+            if buildings_outside_owner(&shown, line) {
+                bad.push(format!(
+                    "{shown}:{}: a walk over the buildings of every planet: core/built.lua gives this one's (here / of), or all by name (everywhere)",
+                    i + 1
+                ));
+            }
             if claims_outside_owner(&shown, line) {
                 bad.push(format!(
                     "{shown}:{}: whose ground is taken is production/claims.lua's (keep_out)",
@@ -585,6 +599,7 @@ pub fn mod_rules() -> R<()> {
     let mut suites = source("rust/crates/xtask/src", "rs", &|p| p)?;
     suites.retain(|(p, _)| !p.ends_with("lua_fields.rs"));
     bad.extend(crate::lua_fields::missing(&modules, &suites));
+    bad.extend(crate::lua_fields::unlisted(&modules));
     // (i) no name that hides a required module the file then uses through it.
     for (module, text) in &modules {
         for (line, name, used) in hidden_modules(text, &modules) {
@@ -655,7 +670,10 @@ pub fn all() -> R<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{crafting_outside_owner, hidden_modules, unknown_globals, unused_local_functions};
+    use super::{
+        buildings_outside_owner, crafting_outside_owner, hidden_modules, unknown_globals,
+        unused_local_functions,
+    };
 
     #[test]
     fn a_local_function_nothing_names_is_told() {
@@ -689,6 +707,27 @@ mod tests {
         // The same name for something else, the module before and after it, and in a string or a comment.
         let harmless = "local poles = require(\"scripts.poles\")\nfunction M.a(poles)\n  return poles.name -- poles.way\nend\nlocal function b()\n  for _, poles in pairs({}) do\n    print(\"poles.way\", poles.x, b.poles.way)\n  end\n  return poles.way()\nend\n";
         assert_eq!(hidden_modules(harmless, &modules), []);
+    }
+
+    #[test]
+    fn walking_every_planets_buildings_is_built_luas() {
+        let walks = [
+            "for u, x in pairs(rec.built or {}) do",
+            "local _, x = next(other.built)",
+        ];
+        assert!(
+            walks
+                .iter()
+                .all(|l| buildings_outside_owner("mod/scripts/a.lua", l))
+        );
+        assert!(!buildings_outside_owner(
+            "mod/scripts/core/built.lua",
+            walks[0]
+        ));
+        assert!(!buildings_outside_owner(
+            "mod/scripts/a.lua",
+            "if (rec.built or {})[unit] == m then pairs(rec.built_info) end"
+        ));
     }
 
     #[test]
