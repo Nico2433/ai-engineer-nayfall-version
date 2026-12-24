@@ -32,7 +32,6 @@ local function enqueue(d, key, v, ch, first)
     d.scans[key] = scan
   end
   scan.asked = game.tick
-  if #scan.queue == 0 and not scan.cur then scan.round_start, scan.round_end = game.tick, nil end
   if scan.cur and scan.cur.k == ch.k then return end
   if scan.queued[ch.k] then
     -- (Queued at the back before it went missing: moved to the front, once.)

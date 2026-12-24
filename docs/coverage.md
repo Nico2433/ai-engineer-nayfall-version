@@ -219,7 +219,8 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Builds existing ghosts with their recipes, belt directions and floor tiles | `build_ghosts` | `job/kind_ghosts.lua` | `game/ghosts`: assembler, six belts and three tiles | tested |
 | Builds what the robots lack and leaves them their share | `build_ghosts` | `job/jobs_ghost_rules.lua` | `game/robots-lack`: three chests standing | tested |
 | Waits for personal robots before a long walk, not a short one | `walk_to` | `job/jobs_walking.lua` | `game/robots`: wait observed, not exact timeout | tested |
-| Marks and cancels deconstruction; includes trees when asked | `deconstruct` | `tool/tools_deconstruct.lua` | `game/deconstruct`: marks checked on the map | tested |
+| Marks and cancels deconstruction; includes trees and rocks when asked | `deconstruct` | `tool/tools_deconstruct.lua` | `game/deconstruct`: marks checked on the map | tested |
+| Leaves standing, and lists, the chests `pick_up` would refuse unless named or `force`; tells the owner what a guest had marked | `deconstruct` | `job/kind_pickup.lua`, `tool/tools_deconstruct.lua` | `game/deconstruct`: whose chests | tested |
 | Takes marked objects down by hand and collects the items | `deconstruct clear` | `job/kind_deconstruct.lua` | `game/deconstruct`: two chests and a tree | tested |
 | Saves its own lines as new blueprints | `blueprint` | `tool/tools_blueprint.lua` | [Roadmap](roadmap.md#production): uses existing plans only | not there |
 

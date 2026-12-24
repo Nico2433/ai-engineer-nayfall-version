@@ -53,7 +53,7 @@ pub(super) async fn shotgun(server: &Server) -> R<()> {
         .await?;
     for _ in 0..20 {
         server
-            .lua(&format!("local e={E} e.shooting_state={{state=defines.shooting.shooting_selected,position=storage.target.position}} rcon.print(1)"))
+            .lua(&format!("local e={E} if storage.target.valid then e.shooting_state={{state=defines.shooting.shooting_selected,position=storage.target.position}} end rcon.print(1)"))
             .await?;
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     }
@@ -636,7 +636,7 @@ pub(super) async fn grenades(server: &Server) -> R<()> {
         for run in 0..RUNS * 2 {
             let led = run % 2 == 0;
             revive(server).await?;
-            server.lua("local e=game.surfaces[1].find_entities_filtered{type='character'}[1] if e then e.active=true end rcon.print(1)").await?;
+            server.lua("local e=game.surfaces[1].find_entities_filtered{type='character'}[1] if e then e.disabled_by_script=false end rcon.print(1)").await?;
             // (A cloud works slowly and the group kills a gunless engineer meanwhile: poison is judged with a gun in hand, the same both ways.)
             let gun = if cloud {
                 format!("{SMG},")
@@ -654,7 +654,7 @@ pub(super) async fn grenades(server: &Server) -> R<()> {
             .await?;
             // (The engineer stands where it is: where it runs to when it retreats - toward its home, so toward the group - is another question
             // and in the way of measuring the throw.)
-            server.lua("local e=game.surfaces[1].find_entities_filtered{type='character'}[1] e.active=false rcon.print(1)").await?;
+            server.lua("local e=game.surfaces[1].find_entities_filtered{type='character'}[1] e.disabled_by_script=true rcon.print(1)").await?;
             num_mod(
                 server,
                 "local s=game.surfaces[1] local e=s.find_entities_filtered{type='character'}[1] storage.units={} for i=1,8 do local u=s.create_entity{name='medium-biter',position={e.position.x+30+(i%3)*1.2,e.position.y+math.floor(i/3)*1.2-2},force='enemy'} u.commandable.set_command{type=defines.command.attack,target=e,distraction=defines.distraction.none} storage.units[#storage.units+1]=u end rcon.print(#storage.units)",

@@ -209,9 +209,16 @@ pub(super) const RIDE_ALONG: [&str; 6] = [
     "task_done",
 ];
 
+/// Whether the text has a line of the owner's own.
+fn owners_words(text: &str) -> bool {
+    text.lines().any(|l| l.starts_with("[Your owner says]"))
+}
+
 /// What the turn's hooks track: whether the owner got anything, greetings-only, whether a job or reminder is under way.
 pub(super) struct TurnState {
     pub(super) owner_spoke: Cell<bool>,
+    /// The turn's input has the owner's own words (`owner_spoke`: anyone's).
+    pub(super) owner_wrote: Cell<bool>,
     pub(super) greeted_only: Cell<bool>,
     pub(super) continuing: Cell<bool>,
     pub(super) turn_cost: Cell<f64>,
@@ -255,8 +262,16 @@ impl Hooks for RunnerHooks {
         if self.turn.greeted_only.get() && calls_in(name, input).iter().any(works) {
             return Ok(ToolResult::Err(crate::agent::GREETING_ONLY.into()));
         }
-        if catalog.cheat_names.contains(name) && !r.inner.borrow().owner_asked_last {
-            return Ok(ToolResult::Err(crate::agent::CHEATS_NOT_THE_OWNERS.into()));
+        if catalog.cheat_names.contains(name) {
+            // Once a guest has written here, a turn takes cheats only on the owner's own words with no guest's beside them,
+            // one still unanswered included: a turn after a job may be going on with the guest's request.
+            if r.agent.guest_wrote() && (r.agent.guest_unanswered() || !self.turn.owner_wrote.get())
+            {
+                return Ok(ToolResult::Err(crate::agent::CHEATS_WITH_A_GUEST.into()));
+            }
+            if !r.inner.borrow().owner_asked_last {
+                return Ok(ToolResult::Err(crate::agent::CHEATS_NOT_THE_OWNERS.into()));
+            }
         }
         // What the engineer remembers is set on a person's word: anyone who may talk to it (the game checks who is asking and tells the owner when
         // it isn't them). An order or a forget needs somebody's message in this very turn, so the model never makes one up or drops one by itself;
@@ -289,6 +304,9 @@ impl Hooks for RunnerHooks {
         let taken: Vec<String> = std::mem::take(&mut self.runner.inner.borrow_mut().messages);
         if !taken.is_empty() {
             self.turn.owner_spoke.set(true);
+        }
+        if taken.iter().any(|m| owners_words(m)) {
+            self.turn.owner_wrote.set(true);
         }
         if !taken.iter().all(|m| is_greeting(m)) {
             self.turn.greeted_only.set(false);
@@ -557,6 +575,11 @@ impl Runner {
         let turn_started = std::time::Instant::now();
         let state = Rc::new(TurnState {
             owner_spoke: Cell::new(!messages.is_empty()),
+            // (A resumed turn's words are in the input it goes on with.)
+            owner_wrote: Cell::new(
+                messages.iter().any(|m| owners_words(m))
+                    || (resume && self.agent.unanswered().is_some_and(|i| owners_words(&i))),
+            ),
             // A local model told only "hello" with keep-busy off isn't allowed to start work (it tends to).
             greeted_only: Cell::new(
                 self.agent.small_model()

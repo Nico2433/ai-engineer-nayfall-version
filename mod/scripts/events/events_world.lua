@@ -13,6 +13,7 @@ local gui = require("scripts.ui.gui")
 local ship = require("scripts.crew.ship")
 local memory = require("scripts.crew.memory")
 local index = require("scripts.production.index")
+local built = require("scripts.core.built")
 
 -- Using the base switched off: its cache and scans go at once. (Switched on, an order still collecting the
 -- old way keeps only the engineer's own buildings from then on: jobs' `collected`.)
@@ -58,6 +59,7 @@ script.on_event(defines.events.on_pre_surface_deleted, function(event)
 end)
 script.on_event({defines.events.on_surface_deleted, defines.events.on_surface_cleared}, function(event)
   world.forget_surface(event.surface_index)
+  for _, rec in pairs(storage.engineers) do built.forget_surface(rec, event.surface_index) end
   index.forget_surface(event.surface_index)
   autopilot.milestones.forget_surface(event.surface_index)
   storage.fuel_for = {}

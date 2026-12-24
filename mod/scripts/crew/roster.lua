@@ -4,6 +4,7 @@
 -- locale key under [ai-engineer-roster].
 local util = require("scripts.core.util")
 local names = require("scripts.core.names")
+local proto = require("scripts.core.proto")
 local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
 local ship = require("scripts.crew.ship")
@@ -446,10 +447,26 @@ function M.gui_action(player, action, arg, id)
 end
 
 -- A chest of the body's force beside it, for what a removed player's engineer carries (made by script: whoever could build one is gone;
--- replaceable by tests). Nil when none fits.
+-- replaceable by tests): of the game's plain chests the one that holds most among those with room to stand. Nil when none has.
 function M.rescue_chest(e)
-  local pos = e.surface.find_non_colliding_position("steel-chest", e.position, 12, 0.5)
-  return pos and e.surface.create_entity{name = "steel-chest", position = pos, force = e.force} or nil
+  local chests = {}
+  for _, item in ipairs(proto.placing("container")) do chests[#chests + 1] = prototypes.item[item].place_result end
+  table.sort(chests, function(a, b)
+    local x, y = a.get_inventory_size(defines.inventory.chest) or 0, b.get_inventory_size(defines.inventory.chest) or 0
+    if x ~= y then return x > y end
+    return a.name < b.name
+  end)
+  for _, chest in ipairs(chests) do
+    local pos = e.surface.find_non_colliding_position(chest.name, e.position, 12, 0.5)
+    if pos then return e.surface.create_entity{name = chest.name, position = pos, force = e.force} end
+  end
+end
+
+-- Says that an engineer whose things could be put nowhere stays, and where (replaceable by tests).
+function M.stranded(rec)
+  local e = rec.entity
+  if not (e and e.valid) then return end
+  e.force.print(L("stranded", M.label(rec), "[gps=" .. math.floor(e.position.x) .. "," .. math.floor(e.position.y) .. "," .. e.surface.name .. "]"))
 end
 
 -- A removed player: their engineers go, by the same cleanup as a removal and in id order (what they carried is put down where it
@@ -466,7 +483,7 @@ function M.player_removed(index)
       if not chest then break end
       ok = M.remove_engineer(id, chest.get_inventory(defines.inventory.chest))
     end
-    if not ok then log("An engineer of a removed player couldn't be emptied anywhere: it stays, with its things, where it stands (id " .. id .. ").") end
+    if not ok then M.stranded(storage.engineers[id]) end
   end
   for _, who in pairs(storage.grants or {}) do who[index] = nil end
   for id, who in pairs(storage.grants or {}) do if next(who) == nil then storage.grants[id] = nil end end

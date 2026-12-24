@@ -8,6 +8,7 @@ local crafts = require("scripts.job.crafts")
 local sorted = require("scripts.core.sorted")
 local memory = require("scripts.crew.memory")
 local engineer = require("scripts.crew.engineer")
+local by_planet = require("scripts.crew.by_planet")
 local names = require("scripts.core.names")
 local M = {}
 
@@ -153,29 +154,12 @@ end
 -- rec.travel: from the launch until it stands on a planet again.
 --   {ship = platform index, name, from = surface it left, at = the surface its build-order state belongs to, stage = "pod" | "aboard"}
 
--- Its build-order state (rec.auto: home, plans, fails) is kept per surface: a base's home and ore plan are coordinates of that planet.
--- Places and buildings of one planet that the defense remembers: kept per surface, as rec.auto is (fortify with no x, y builds at "where it was last
--- attacked": that is a spot of the planet it was on).
-local POSITIONAL = {"last", "clear_target", "fortify", "swapped", "repairs"}
-
+-- What it has of the planet (its home, plans and fails, what it remembers of attacks, what it tried there) stays with the planet:
+-- crew/by_planet.lua says what does.
 function M.switch_surface(rec, from, to)
   rec.auto_at = to
   if from == to then return end
-  rec.auto_by_surface = rec.auto_by_surface or {}
-  if rec.auto then rec.auto.coal_work = nil end -- (a search's tables: not kept for a planet that was left)
-  rec.auto_by_surface[from] = rec.auto
-  rec.auto = rec.auto_by_surface[to]
-  rec.auto_by_surface[to] = nil
-  rec.defense_by_surface = rec.defense_by_surface or {}
-  local keep, d = {}, rec.defense
-  if d then for _, k in ipairs(POSITIONAL) do keep[k], d[k] = d[k], nil end end
-  rec.defense_by_surface[from] = keep
-  local back = rec.defense_by_surface[to]
-  if back then
-    rec.defense = rec.defense or {}
-    for k, v in pairs(back) do rec.defense[k] = v end
-    rec.defense_by_surface[to] = nil
-  end
+  by_planet.switch(rec, from, to)
   memory.changed_text(rec)
   -- (Its name above its head and its marker on the map are render objects of the body: they end when the body changes surface.)
   engineer.decorate(rec)
@@ -184,9 +168,7 @@ end
 -- A surface that was deleted: what was kept for it goes.
 function M.forget_surface(name)
   for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
-    if rec.auto_by_surface then rec.auto_by_surface[name] = nil end
-    if rec.defense_by_surface then rec.defense_by_surface[name] = nil end
+    by_planet.forget(storage.engineers[id], name)
   end
 end
 
@@ -310,17 +292,15 @@ function M.lost(rec)
   local dropped = rec.job
   rec.job, rec.died_on = nil, t.from
   crafts.reset(rec)
-  -- (What was kept for the planet it comes back to: the build order's state and the defence's places.)
-  local keep = rec.defense_by_surface and rec.defense_by_surface[t.from]
-  if keep then
-    rec.defense = rec.defense or {}
-    for k, v in pairs(keep) do rec.defense[k] = v end
-    rec.defense_by_surface[t.from] = nil
+  -- (What was kept for the planet it comes back to is there again; the ship's goes with the ship.)
+  local at = rec.auto_at or t.at
+  if at and at ~= t.from then
+    by_planet.switch(rec, at, t.from)
+    by_planet.forget(rec, at)
   end
   if dropped and dropped.describe and not dropped.auto and not dropped.quiet then
     util.emit(rec.id, "job_failed", {job = dropped.describe, reason = "The ship " .. tostring(t.name) .. " was lost with the engineer aboard: nothing it was doing is done."})
   end
-  if rec.auto_by_surface and rec.auto_by_surface[t.from] then rec.auto, rec.auto_by_surface[t.from] = rec.auto_by_surface[t.from], nil end
   rec.auto_at = t.from
   util.emit(rec.id, "engineer_died", {cause = "its ship " .. tostring(t.name) .. " was deleted or destroyed with it aboard",
     note = "Everything it carried was lost with the platform (no corpse). It respawns on " .. tostring(t.from) .. " where it left from."})

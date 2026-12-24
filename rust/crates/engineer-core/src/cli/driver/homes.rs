@@ -149,6 +149,16 @@ pub fn forget_conversation(conversation: &str, root: &Path) {
     let _ = std::fs::remove_dir_all(root.join("conv").join(key_of(conversation)));
 }
 
+/// Empties the temporary folder in a conversation's home (the next run makes it again).
+pub(super) fn empty_temporary(conversation: &str, kind: CliKind, root: &Path) {
+    let home = root
+        .join("conv")
+        .join(key_of(conversation))
+        .join(kind.as_str())
+        .join("home");
+    let _ = std::fs::remove_dir_all(home.join(".tmp"));
+}
+
 /// Makes a folder private (0700), with the folders above it up to `root`.
 pub(super) fn private_tree(root: &Path, path: &Path) -> std::io::Result<()> {
     create_private_dir(path)?;

@@ -62,9 +62,9 @@ function P.init(M, shared)
     for _, origin in ipairs({"PLAYER", "AUTONOMOUS"}) do
       -- (Goals added to feed others, and those making what a farm's finite seeds need, go first: the rest use what they make.)
       for _, first in ipairs({true, false}) do
-        for _, goal in ipairs(ledger(rec.id).list) do
+        for _, goal in ipairs(M.here(rec)) do
           if goal.origin == origin and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and not goal.spent and (goal.for_farm == true or M.is_supply(goal)) == first
-            and (origin == "PLAYER" or keep_busy) and goal.surface == rec.entity.surface.name then
+            and (origin == "PLAYER" or keep_busy) then
             out[#out + 1] = goal
           end
         end
@@ -82,7 +82,7 @@ function P.init(M, shared)
   end
 
   function M.any_player_goal(rec)
-    for _, goal in ipairs(ledger(rec.id).list) do
+    for _, goal in ipairs(M.here(rec)) do
       if goal.origin == "PLAYER" and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then return true end
     end
     return false
@@ -157,7 +157,7 @@ function P.init(M, shared)
     return true
   end
 
-  -- Keep-busy's next goal: the first science pack in LADDER it has no machine making yet. Nil when there's
+  -- Keep-busy's next goal on this planet: the first science pack in LADDER it has no machine making yet. Nil when there's
   -- nothing left it can plan (a blocked goal isn't tried again until keep-busy is turned on again, except
   -- one blocked by failing jobs, which carries on after a while).
   -- With `on_bus` (the main bus is up), a pack counts as made only by a goal's machines (packs made by the
@@ -166,19 +166,19 @@ function P.init(M, shared)
   -- by hand: the rest wait for the bus (true as the second result when that's why there's none). The third
   -- result is a blocked goal just taken up again.
   function M.next_autonomous(rec, on_bus, wait_for_bus)
-    local book = ledger(rec.id)
+    local here = M.here(rec)
     -- (Even while another is under way: a blocked bus goal may be what the rest wait on.)
-    for _, goal in ipairs(book.list) do
+    for _, goal in ipairs(here) do
       if goal.origin == "AUTONOMOUS" and revive(goal) then return nil, nil, goal end
     end
-    for _, goal in ipairs(book.list) do
+    for _, goal in ipairs(here) do
       -- (A block on the bus being built, and what one stands in for, hold nothing else up.)
       if goal.origin == "AUTONOMOUS" and (goal.status == "ACTIVE" or goal.status == "PAUSED") and not (goal.hung or goal.superseded) then
         return nil
       end
     end
     if wait_for_bus then
-      for _, goal in ipairs(book.list) do
+      for _, goal in ipairs(here) do
         if goal.block and not goal.block.bus and goal.status ~= "CANCELLED" then return nil, true end
       end
     end
@@ -187,15 +187,15 @@ function P.init(M, shared)
       if pack == "mall" then made = not on_bus -- (only once plates come by belt)
       elseif on_bus then
         made = false
-        for _, goal in ipairs(book.list) do
+        for _, goal in ipairs(here) do
           if goal.item == pack and goal.block and goal.status ~= "CANCELLED" then made = true end
         end
       else made = #cells_of(rec, pack) > 0 end
       if (pack == "mall" or prototypes.item[pack]) and not made then
         local tried = false
-        for _, goal in ipairs(book.list) do
+        for _, goal in ipairs(here) do
           -- (A goal the owner cancelled here is never planned again, the way autopilot_routes' automate does.)
-          if goal.item == pack and (goal.status ~= "CANCELLED" or (goal.owner_cancelled and goal.surface == rec.entity.surface.name)) then tried = true end
+          if goal.item == pack and (goal.status ~= "CANCELLED" or goal.owner_cancelled) then tried = true end
         end
         if not tried then return pack end
       end

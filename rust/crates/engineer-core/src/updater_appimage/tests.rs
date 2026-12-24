@@ -201,7 +201,8 @@ async fn a_signed_appimage_is_saved_next_to_the_running_one_executable_and_the_o
         .unwrap()
         .map(|e| e.unwrap().file_name())
         .collect();
-    assert_eq!(left.len(), 2, "no temp file is left: {left:?}");
+    // The old file, the new one and its signature.
+    assert_eq!(left.len(), 3, "no temp file is left: {left:?}");
 }
 
 #[tokio::test]
@@ -411,6 +412,8 @@ async fn a_signed_windows_exe_is_saved_next_to_the_running_one_under_its_version
     // An AppImage's signature (or any other kind's) doesn't pass for the Windows file, and an AppImage path isn't one for it.
     let wrong = trusted_comment("0.2.39", "0.2.19", false);
     let (rel, f) = fake_exe(&k, "0.2.39", b"new exe", &wrong);
+    // (The good copy saved above would be taken without a download.)
+    std::fs::remove_file(&path).unwrap();
     assert!(
         install_single(
             SingleFile::WindowsExe,
@@ -443,4 +446,47 @@ async fn a_signed_windows_exe_is_saved_next_to_the_running_one_under_its_version
     // A folder with a bundle record is a bundle, not a one-file install.
     std::fs::write(dir.join("bundle.json"), b"{}").unwrap();
     assert!(!windows_single_exe(&running));
+}
+
+#[tokio::test]
+async fn a_saved_file_that_still_verifies_is_not_downloaded_again() {
+    let (dir, file) = running("again");
+    let k = kp();
+    let pk = k.pk.to_base64();
+    let comment = trusted_comment("0.2.39", "0.2.19", false);
+    let (rel, f) = fake(&k, "0.2.39", b"new appimage", &comment);
+    let saved = dir.join(appimage_asset("0.2.39"));
+    install_appimage(&f, &pk, &rel, REPO, &file, "0.2.38")
+        .await
+        .unwrap();
+    // A later start: nothing can be fetched, and nothing has to be.
+    let nothing = Mem(HashMap::new());
+    let got = install_appimage(&nothing, &pk, &rel, REPO, &file, "0.2.38").await;
+    assert_eq!(got, Ok(("0.2.39".to_string(), saved.clone())));
+    // A file that no longer matches its signature is fetched again.
+    std::fs::write(&saved, b"tampered").unwrap();
+    install_appimage(&f, &pk, &rel, REPO, &file, "0.2.38")
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&saved).unwrap(), b"new appimage");
+}
+
+#[tokio::test]
+async fn the_next_start_hands_over_to_a_saved_newer_file_once() {
+    let (dir, file) = running("handover");
+    let k = kp();
+    let pk = k.pk.to_base64();
+    let kind = SingleFile::AppImage;
+    let next = || saved_for_start(kind, &pk, &file, "0.2.38");
+    assert_eq!(next(), None, "nothing saved");
+    let comment = trusted_comment("0.2.39", "0.2.19", false);
+    let (rel, f) = fake(&k, "0.2.39", b"new appimage", &comment);
+    install_appimage(&f, &pk, &rel, REPO, &file, "0.2.38")
+        .await
+        .unwrap();
+    // A file with a newer name and no signature of its own is nobody's.
+    std::fs::write(dir.join(appimage_asset("0.2.41")), b"unsigned").unwrap();
+    assert_eq!(next(), Some(dir.join(appimage_asset("0.2.39"))));
+    // Once: the old file stays the way back if the new one doesn't work.
+    assert_eq!(next(), None);
 }
