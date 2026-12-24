@@ -194,26 +194,23 @@ pub(super) fn mod_card(ui: &mut Ui, view: &ViewState, actions: &mut Vec<Action>)
     notice_line(ui, view);
 }
 
-/// Install / roll back, as far as this copy can update itself (else the reason, in words).
+/// Installing an update, when this copy can update itself (else why not, in words).
 pub(super) fn update_controls(ui: &mut Ui, view: &ViewState, actions: &mut Vec<Action>) {
     let su = &view.self_update;
     if let Some(v) = &su.available {
         ui.horizontal(|ui| {
             ui.label(RichText::new(format!("Version {v} is available.")).color(ACCENT));
-            let can = su.off.is_none() && su.staged.is_none() && su.restart.is_none();
-            if ui
-                .add_enabled_ui(can, |ui| accent_button(ui, "Install update"))
-                .inner
-                .clicked()
+            if su.off.is_none()
+                && ui
+                    .add_enabled_ui(su.restart.is_none(), |ui| {
+                        accent_button(ui, "Install update")
+                    })
+                    .inner
+                    .clicked()
             {
                 actions.push(Action::InstallUpdate);
             }
         });
-    }
-    if let Some(s) = &su.staged {
-        ui.label(
-            RichText::new(format!("Ready: {s} is installed when you quit the app.")).color(OK),
-        );
     }
     if let Some(path) = &su.restart {
         ui.horizontal(|ui| {
@@ -224,23 +221,7 @@ pub(super) fn update_controls(ui: &mut Ui, view: &ViewState, actions: &mut Vec<A
         });
         label_small(ui, &path.display().to_string());
     }
-    if su.interrupted {
-        ui.label(
-            RichText::new(
-                "An update was interrupted. Quit the app and run `ai-engineer update repair`.",
-            )
-            .color(WARN),
-        );
-    }
     if let Some(why) = &su.off {
-        label_small(ui, &format!("This copy doesn't update itself: {why}"));
-    }
-    if let Some(p) = &su.previous {
-        ui.horizontal(|ui| {
-            label_small(ui, &format!("The previous version ({p}) is kept."));
-            if su.staged.is_none() && button(ui, "Roll back").clicked() {
-                actions.push(Action::Rollback);
-            }
-        });
+        label_small(ui, why);
     }
 }

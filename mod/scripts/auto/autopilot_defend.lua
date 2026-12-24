@@ -21,7 +21,6 @@ local pollution = require("scripts.auto.pollution")
 local arms = require("scripts.combat.arms")
 local threat = require("scripts.combat.threat")
 local defense_expect = require("scripts.combat.defense_expect")
-local ammo_upgrade = require("scripts.combat.ammo_upgrade")
 local gather = require("scripts.job.craft_gather")
 local crafts_queue = require("scripts.job.crafts")
 local gunproto = require("scripts.core.gun_proto")
@@ -226,7 +225,7 @@ local function turret_ammo(rec, w)
 end
 
 -- What the engineer's own gun lacks against the group to come (defense_expect's) while pollution nears a nest: rounds of any kind that hurt
--- it, those that need no steel first. After power, fuel, rebuilding and guard turrets (ammo_upgrade.waits). A better kind than what does,
+-- it, those that need no steel first. After power, fuel, rebuilding and guard turrets (s.ammo_waits). A better kind than what does,
 -- or more of it, is a comfort: the standing kit makes that from what is spare, never this before the labs' packs.
 -- `carried`: only what the pack makes as it is, set aside for a build or not (survival, like the turrets' upkeep). That takes no trip, so it
 -- is asked first, whatever else is to do.
@@ -235,10 +234,7 @@ local function gun_ammo(rec, w, carried)
   local gun = e.get_inventory(defines.inventory.character_guns)[e.selected_gun_index or 1]
   if not (gun and gun.valid_for_read and pollution.threatened(rec, s.home or e.position)) then return nil end
   if game.tick < (s.gun_crafting_till or 0) then return nil end
-  if not carried then
-    local waits, only_work = ammo_upgrade.waits(rec)
-    if waits and not only_work then return nil end
-  end
+  if not carried and s.ammo_waits then return nil end
   local ap = gunproto.attack(gun.prototype)
   local cats, wave = arms.categories(ap), defense_expect.wave(rec, s.home or e.position)
   -- The magazines of `name` that kill it, within what is carried; nil: they can't hurt one of them (under half a point a shot).

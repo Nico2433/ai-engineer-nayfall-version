@@ -110,7 +110,7 @@ fn counted(path: &str, text: &str) -> Vec<(String, usize)> {
 fn hash(lines: &[&str]) -> u64 {
     lines
         .iter()
-        .flat_map(|l| l.bytes().chain([b'\n']))
+        .flat_map(|l| l.bytes().chain(*b"\n"))
         .fold(0xcbf2_9ce4_8422_2325, |h, b| {
             (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
         })

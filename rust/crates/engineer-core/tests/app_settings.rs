@@ -260,11 +260,6 @@ fn update_versions_compare_and_drafts_and_prereleases_are_never_offered() {
         releases_url("o/r"),
         "https://api.github.com/repos/o/r/releases/latest"
     );
-    let info = check(&rel("v1.0.0", json!({})), "0.2.19").unwrap();
-    assert!(
-        apply_message(Some(&info)).contains("https://github.com/Nico2433")
-            && apply_message(None).contains("isn't built yet")
-    );
 }
 
 #[test]

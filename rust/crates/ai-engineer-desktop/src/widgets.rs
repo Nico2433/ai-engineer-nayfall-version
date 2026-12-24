@@ -29,11 +29,14 @@ pub fn local_api_picker(ui: &mut Ui, api: &mut Option<LocalApi>) {
         });
 }
 
+/// The API and address a list of models was asked of, and what came back.
+type Reply = (Option<LocalApi>, String, Result<Vec<String>, String>);
+
 /// The reply belongs to the requested address and API, even if the form has since changed.
 #[derive(Clone, Default)]
 pub struct LocalModels {
     loading: bool,
-    reply: Option<(Option<LocalApi>, String, Result<Vec<String>, String>)>,
+    reply: Option<Reply>,
 }
 
 impl LocalModels {

@@ -640,10 +640,8 @@ pub(super) async fn turrets_sized(server: &Server) -> R<()> {
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     set_kit(server, false).await?;
     server
-        .lua(&format!(
-            "local s=game.surfaces[1] for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end game.forces.enemy.set_evolution_factor(0.3,s) \
-             for _,n in ipairs({{{{'medium-worm-turret',86,0}},{{'biter-spawner',96,2}}}}) do s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end rcon.print(1)"
-        ))
+        .lua("local s=game.surfaces[1] for _,x in pairs(s.find_entities_filtered{force='enemy'}) do x.destroy() end game.forces.enemy.set_evolution_factor(0.3,s) \
+             for _,n in ipairs({{'medium-worm-turret',86,0},{'biter-spawner',96,2}}) do s.create_entity{name=n[1],position={n[2],n[3]},force='enemy'} end rcon.print(1)")
         .await?;
     let out = server
         .mod_lua(
