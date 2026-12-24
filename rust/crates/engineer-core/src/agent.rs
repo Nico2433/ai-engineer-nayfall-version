@@ -270,6 +270,9 @@ struct State {
     /// The turns that didn't happen because an older save of the game was loaded after them (rewound.rs).
     rewound: Rewound,
     asked: Asked,
+    /// A guest's words the model has read or will read and no turn has got to its end since: whichever turn runs next may carry them
+    /// out, so it has the guest's rights. Kept with the conversation; a Stop doesn't take the words out of it.
+    guest_open: bool,
     jobs: JobMemory,
     /// Goals the model added that nothing has reported on since, by id, with when.
     fresh_goals: HashMap<String, Instant>,
@@ -452,6 +455,7 @@ impl Agent {
                 compaction: Compaction::default(),
                 rewound: Rewound::default(),
                 asked: Asked::default(),
+                guest_open: false,
                 jobs: JobMemory::default(),
                 fresh_goals: HashMap::new(),
                 cli_sessions: IndexMap::new(),
@@ -592,14 +596,16 @@ impl Agent {
             .map(String::from)
     }
 
-    /// Whether the conversation ends with input that holds a guest's words: no reply came to them.
+    /// Whether the conversation holds a guest's words that no turn has finished with (`guest_open`).
     pub fn guest_unanswered(&self) -> bool {
-        let s = self.st.borrow();
-        s.messages
-            .last()
-            .filter(|m| is_user(m))
-            .and_then(|m| m["content"].as_array())
-            .is_some_and(|c| c.iter().filter_map(text_of).any(guests_words))
+        self.st.borrow().guest_open
+    }
+
+    /// A turn got to its end by itself: what was asked before it is dealt with.
+    pub fn answered(&self) {
+        if std::mem::take(&mut self.st.borrow_mut().guest_open) {
+            let _ = self.save();
+        }
     }
 
     /// Whether the conversation ends with something the model hasn't answered: an input, or the results of its calls.

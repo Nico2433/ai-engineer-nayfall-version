@@ -26,6 +26,7 @@ impl Agent {
             _ => None,
         };
         if let Some(o) = object {
+            s.guest_open = o.get("guestOpen") == Some(&json!(true));
             if let Some(h) = o.get("handoff").and_then(Value::as_array) {
                 s.handoff = h
                     .iter()
@@ -132,6 +133,7 @@ impl Agent {
             s.compaction = Compaction::default();
             s.rewound.clear();
             s.asked = Asked::default();
+            s.guest_open = false;
             s.jobs = JobMemory::default();
             s.fresh_goals.clear();
             // The CLIs' own sessions, with their private homes, go with the conversation.
@@ -394,6 +396,9 @@ impl Agent {
             saved.insert("compaction".into(), c);
         }
         s.rewound.save_into(&mut saved);
+        if s.guest_open {
+            saved.insert("guestOpen".into(), json!(true));
+        }
         if !s.cli_sessions.is_empty() {
             saved.insert(
                 "cliSessions".into(),

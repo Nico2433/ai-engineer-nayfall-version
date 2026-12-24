@@ -417,6 +417,7 @@ impl Runner {
                 }
             } else if !abort.aborted() {
                 me.inner.borrow_mut().pause = None;
+                me.agent.answered();
             }
             // Finalizer
             me.inner.borrow_mut().abort = None;

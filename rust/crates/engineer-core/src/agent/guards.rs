@@ -147,6 +147,7 @@ pub(super) fn call_key(name: &str, input: &Value) -> String {
 impl State {
     /// What the owner's words in `input` settle about later calls (lines of nobody, or of others, settle nothing).
     pub(super) fn heard(&mut self, input: &str) {
+        self.guest_open |= guests_words(input);
         if let Some(cancels) = owner_cancels(input) {
             self.asked.owner_cancels = cancels;
         }
