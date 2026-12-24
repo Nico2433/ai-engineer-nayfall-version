@@ -191,18 +191,11 @@ function P.init(M, shared)
         ", planted and harvested by a " .. farm.tower .. " (" .. (farm.electric and "power" or ("burns " .. tostring(farm.fuel))) ..
         "), its harvest taken by a " .. farm.inserter .. " into a " .. farm.chest,
         "seed: " .. farm.seed_from .. (farm.self_seeding and " (the plant gives its seed back: self-seeding)" or " (finite: the plant doesn't give it back)")}}
-    book.next = book.next + 1
     goal.tasks = {
       {kind = "BUILD", target = farm.tower, item = farm.product, rate = rate, count = 1, machine = farm.entity, executor = "farm"},
       {kind = "VERIFY", target = farm.product, rate = rate, farm = true},
     }
-    for _, t in ipairs(goal.tasks) do
-      t.id = goal.id .. "/" .. t.kind:lower() .. ":" .. t.target
-      t.parent, t.status = goal.id, "AVAILABLE"
-    end
-    book.list[#book.list + 1] = goal
-    M.touch(goal, rec.id)
-    return goal, false
+    return M.add_custom(rec, goal), false
   end
 
   -- The seeds (by name) whose plant gives `item`: from the prototypes alone, worked out once.
@@ -358,18 +351,11 @@ function P.init(M, shared)
         "ends when " .. count .. " " .. item .. " are in its chest (" .. RECYCLE_MINUTES .. " minutes of the asked rate, " .. RECYCLE_MAX ..
         " at most), with the rate measured over the game time it took"}
     end
-    book.next = book.next + 1
     goal.tasks = {
       {kind = "BUILD", target = route.machine, item = item, rate = rate, count = 1, machine = route.machine, executor = sort and "sort" or "recycle", sci = sci ~= nil},
       {kind = "VERIFY", target = item, rate = rate, recycle = true},
     }
-    for _, t in ipairs(goal.tasks) do
-      t.id = goal.id .. "/" .. t.kind:lower() .. ":" .. t.target
-      t.parent, t.status = goal.id, "AVAILABLE"
-    end
-    book.list[#book.list + 1] = goal
-    M.touch(goal, rec.id)
-    return goal, false
+    return M.add_custom(rec, goal), false
   end
 
   -- A sorting-cell goal (salvage.lua) for `item` (copper plates, or red science packs with `sci`): blocked RATE_LIMIT before anything is
