@@ -211,7 +211,7 @@ fn a_failure_is_worded_for_the_program_the_player_has() {
     errors.push(AgentError::Api(ApiError::Other("SECRET-DETAIL".into())));
     for e in &errors {
         for server in [None, Some("http://localhost:1234")] {
-            let window = friendly(e, server, Front::Window);
+            let window = friendly(e, server, None, Front::Window);
             assert!(
                 !window.contains("--setup") && !window.contains("`ai-engineer"),
                 "{window}"
@@ -220,8 +220,8 @@ fn a_failure_is_worded_for_the_program_the_player_has() {
         }
     }
     let key = http(401);
-    assert!(friendly(&key, None, Front::Window).contains("Model & keys"));
-    assert!(friendly(&key, None, Front::Console).contains("--setup"));
+    assert!(friendly(&key, None, None, Front::Window).contains("Model & keys"));
+    assert!(friendly(&key, None, None, Front::Console).contains("--setup"));
 }
 
 fn fast() -> Retry {
@@ -336,4 +336,35 @@ async fn a_conversation_the_model_calls_too_long_is_shortened_and_asked_again() 
         );
     })
     .await;
+}
+
+#[test]
+fn a_model_that_is_gone_or_needs_the_responses_api_is_named_and_another_asked_for() {
+    let url = "https://api.openai.com/v1";
+    let gone = ApiError::answered(
+        Some(404),
+        r#"{"error": {"message": "The model `gpt-5-mini` does not exist or you do not have access to it.",
+            "type": "invalid_request_error", "code": "model_not_found"}}"#,
+        None,
+    );
+    let responses = ApiError::answered(
+        Some(400),
+        r#"{"error": {"message": "Function tools with reasoning_effort are not supported for gpt-6.1-terra in /v1/chat/completions. Please use /v1/responses instead.",
+            "type": "invalid_request_error", "code": null}}"#,
+        None,
+    );
+    for (error, model, words) in [
+        (gone, "gpt-5-mini", "wasn't found"),
+        (responses, "gpt-6.1-terra", "Responses API"),
+    ] {
+        assert_eq!(error.kind(), FailureKind::Model, "{error}");
+        let said = friendly(
+            &AgentError::Api(error),
+            Some(url),
+            Some(model),
+            Front::Window,
+        );
+        assert!(said.contains(model) && said.contains(words), "{said}");
+        assert!(said.contains("Model & keys"), "{said}");
+    }
 }

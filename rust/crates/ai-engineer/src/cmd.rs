@@ -4,7 +4,7 @@ use crate::commands::load_plain;
 use engineer_core::catalog::{Picked, Profiles, listing, pick};
 use engineer_core::config::*;
 use engineer_core::credentials::Slot;
-use engineer_core::rcon::{Rcon, RconOptions};
+use engineer_core::rcon::Rcon;
 use serde_json::json;
 use std::collections::HashMap;
 
@@ -265,11 +265,10 @@ async fn rcon_check(opts: &ConfigOptions) -> Out {
     let Some(r) = &config.rcon else {
         return fail("No RCON settings. Run --setup.");
     };
-    let mut rcon = Rcon::new(RconOptions::new(
-        &r.host,
-        r.port as u16,
-        r.password.expose(),
-    ));
+    let mut rcon = match r.options() {
+        Ok(options) => Rcon::new(options),
+        Err(e) => return fail(e),
+    };
     match rcon.connect().await {
         Ok(()) => ok(format!("RCON connected to {}:{}", r.host, r.port)),
         Err(e) => fail(format!("RCON: {e}")),
