@@ -18,6 +18,7 @@ M.text, M.tile_text = M.short_text, M.short_text
 
 -- walking_state takes one of 8 directions; y grows southward.
 local DIRECTIONS = {"east", "southeast", "south", "southwest", "west", "northwest", "north", "northeast"}
+M.DIRECTIONS = DIRECTIONS
 function M.direction_to(from, to)
   local angle = math.atan2(to.y - from.y, to.x - from.x)
   local index = math.floor(angle / (2 * math.pi) * 8 + 0.5) % 8

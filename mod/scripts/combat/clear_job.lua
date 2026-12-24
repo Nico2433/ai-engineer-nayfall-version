@@ -18,6 +18,7 @@ local engineer = require("scripts.crew.engineer")
 local clear_stages = require("scripts.combat.clear_stages")
 local clear_walk = require("scripts.combat.clear_walk")
 local volley = require("scripts.combat.defense_volley")
+local turret_need = require("scripts.combat.turret_need")
 local containers = require("scripts.core.containers")
 local gunproto = require("scripts.core.gun_proto")
 local remote = require("scripts.combat.vehicle_remote")
@@ -33,7 +34,6 @@ local standoff = clear_edge.standoff
 local BASE_RADIUS = clear_scan.BASE_RADIUS
 local CHEST_ROUNDS = clear_scan.CHEST_ROUNDS
 local GROUP_TICKS = clear_scan.GROUP_TICKS
-local MARGIN = clear_scan.MARGIN
 local POINT_RADIUS = clear_scan.POINT_RADIUS
 local SCAN = clear_scan.SCAN
 local SIGHT = clear_scan.SIGHT
@@ -45,7 +45,6 @@ local foes = clear_scan.foes
 local groups = clear_scan.groups
 local home = clear_scan.home
 local hostile = clear_scan.hostile
-local keeping_up = clear_scan.keeping_up
 local targets = clear_scan.targets
 local worm_range = clear_scan.worm_range
 local aim = clear_stages.aim
@@ -58,6 +57,7 @@ local away = clear_walk.away
 local finish = clear_walk.finish
 local loose = clear_walk.loose
 local next_stage = clear_walk.next_stage
+local walk = clear_walk.walk
 local stages = clear_walk.stages
 
 -- In a car or tank: driven (the drive job's own steering) until it is nearly in range, then it fights without stopping.
@@ -69,7 +69,7 @@ function stages.drive(rec, job)
   if e.vehicle == v then board_load(rec, job) end
   local _, target, td = aim(e, job, v.position, job.plan.range)
   if not target then
-    if e.vehicle == v then v.set_driver(nil) end
+    if e.vehicle == v then engineer.leave_vehicle(rec) end
     cease(e)
     next_stage(job, "pick")
     return
@@ -213,9 +213,33 @@ function stages.leave(rec, job)
   elseif v.health < (job.full or v.health) * 0.4 then
     job.left_vehicle = {vehicle = route.name(v), at = util.pos(v.position), why = "wrecked (" .. math.floor(v.health) .. " health left)"}
   end
-  if v.get_driver() == e then v.set_driver(nil) end
+  if v.get_driver() == e then engineer.leave_vehicle(rec) end
   if job.leave_why then return finish(job, job.leave_why, rec) end
   next_stage(job, "pick")
+end
+-- A sally's arming, from what is held, a tick each (a few ms apiece, and apart from the weighing that sent it): the gun, its ammo
+-- and the armor, then the other gun slots.
+function stages.sally_arm(rec, job)
+  defense.arm(rec, {unread = true, quiet = true})
+  next_stage(job, "sally_fill")
+end
+function stages.sally_fill(rec, job)
+  defense.kit.fill_guns(rec, rec.entity)
+  next_stage(job, "sally_go")
+end
+-- A sally's way there: walked (the hunt itself finds no path) until what bites is near, then hunted.
+function stages.sally_go(rec, job)
+  local units = loose(rec.entity, job.hunt_from, HUNT_RADIUS)
+  local near
+  for _, u in ipairs(units) do near = near or util.distance(rec.entity.position, u.position) <= 20 end
+  local there, why = false, nil
+  if not near and #units > 0 then there, why = walk(rec, job, job.hunt_from, false, false, 12, true) end
+  if why then return finish(job, why, rec) end
+  if near or there or #units == 0 then
+    job.current, job.since = nil, game.tick
+    engineer.halt(rec)
+    next_stage(job, "hunt")
+  end
 end
 -- After the last nest: what is left of it runs loose and would found a new one, so the job isn't done until the units are dead. A
 -- survivor that runs into another nest is followed there only when the same estimate says that nest can be beaten.
@@ -348,7 +372,6 @@ jobs.kinds.clear = {
 ---------------------------------------------------------------------------
 -- What the job needs fetched
 local GUN_MARGIN = 1.75    -- on the rounds the engineer's own gun needs for all the enemies' health, after their resistances
-local AMMO_MARGIN = 1.5    -- on the turrets' rounds
 local PACK_MARGIN = 1.5    -- on the damage the turrets are expected to take, in repair durability
 local PACKS_CAP, CAPSULES_CAP, ROBOTS_CAP = 30, 40, 20
 -- The sizes of the supplies an extermination of `list` (spawners and worms) takes, from what the enemies are (their health, what they
@@ -380,23 +403,19 @@ function M.sizer(rec, list)
     if not seconds then return nil end
     return math.ceil(seconds * st.rate * GUN_MARGIN / mag(ammo)), seconds
   end
-  -- Turrets: as turret_plan counts them, group by group (the most turrets any group takes, the rounds of all of them), so the ammo
-  -- is the job's, not a fixed floor.
+  -- Turrets: as the plan that judges the fight counts them (turret_need), group by group: the most turrets any group takes, the
+  -- magazines of all of them. Never fewer than a siege's front takes: which way a group is taken is only judged once it is armed.
   function sizer.turrets(proto, ammo)
     local stats = threat.shot_stats(e.force, gunproto.attack(proto), ammo, proto.name)
-    local n, rounds, damage = 2, 0, 0
+    local n, magazines, damage = turret_need.SIEGE_FRONT, 0, 0
     for _, g in ipairs(found) do
-      local seconds, incoming = fight(foes(e, g), ammo, stats.rate, stats.mult, threat.resistances(proto))
-      if not seconds then return nil end
-      local busy = keeping_up(e, g, ammo, stats.rate, stats.mult)
-      local k = math.max(math.ceil(math.sqrt(incoming * seconds / proto.get_max_health()) * MARGIN), math.ceil(busy * 2) + 1, 2)
-      k = math.min(k, TURRET_CAP)
-      seconds = seconds * k / math.max(k - busy, 0.5)
-      n = math.max(n, k)
-      rounds = rounds + seconds * stats.rate * AMMO_MARGIN
-      damage = damage + incoming * seconds / 2
+      local need = turret_need.need(e, g, foes(e, g), proto, ammo, stats)
+      if not need then return nil end
+      n = math.max(n, math.min(need.n, TURRET_CAP))
+      magazines = magazines + need.magazines
+      damage = damage + need.incoming * need.seconds / 2
     end
-    return {turrets = n, each = math.max(math.ceil(rounds / mag(ammo) / n), H.AMMO_START), damage = damage}
+    return {turrets = n, each = math.max(math.ceil(magazines / n), H.AMMO_START), damage = damage}
   end
   function sizer.packs(item, turrets, damage)
     -- (The documented accessor, LuaItemPrototype.get_durability; with none readable the damage doesn't count, only the turrets: never a
@@ -416,6 +435,21 @@ end
 defense.job_sizer = function(rec, at)
   local list = targets(rec.entity, at, 60)
   return #list > 0 and M.sizer(rec, list) or nil
+end
+-- (note_attack's: what to tell of a bite on `entity` - the hunt to call when the engineer comes through the enemies there with its own
+-- gun, else nil. Not offered with a nest inside the hunt's radius: `clear` would go for the nest.)
+local HUNT_CALL_RADIUS = 30
+defense.hunt_note = function(rec, entity)
+  if defense.sally and defense.sally.coming(entity) then
+    return "I go and hunt them myself (job_done says how it went, then I go back to what I was doing). Fortify only if more keep coming."
+  end
+  local e, at = rec.entity, entity.position
+  if e.vehicle or enemies.any_near(e.surface, e.force, at, HUNT_CALL_RADIUS, enemies.BASE_TYPES) then return nil end
+  local units = roamers(e, at, HUNT_CALL_RADIUS)
+  if #units == 0 or outmatched(rec, units) then return nil end
+  return string.format("I can take the %d there with my own gun: call clear (x %d, y %d, radius %d) to hunt them now (it replaces the job I'm on, " ..
+    "a queued task goes back to the queue; hand-crafting goes on). Fortify (urgent true, x, y) only if more keep coming.",
+    #units, math.floor(at.x), math.floor(at.y), HUNT_CALL_RADIUS)
 end
 -- Everything of one cluster round `list`: nests and worms within LINK of a member are the cluster's, inside the asked radius or not (a job
 -- narrowed to a radius would else leave a neighbour out, and its own walk would be refused for passing it).
@@ -526,10 +560,8 @@ function M.tool(rec, args)
       util.fail("No enemy nests, worms or units " .. (args.polluted and "that your pollution reaches " or "") .. "within " .. radius .. " tiles of " ..
         geometry.short_text(center) .. "." .. other)
     end
-    defense.arm_up(rec, {held_only = true})
-    local job = {groups = {}, all = {}, total = 0, spawners = 0, stage = "hunt", methods = {["on foot"] = true}, placed = 0, recovered = 0,
-      lost = 0, ammo_used = 0, flares = 0, since = game.tick, hunt_from = center,
-      describe = "hunting " .. #units .. " enemy units near " .. serpent.line(util.pos(center))}
+    defense.arm_up(rec, {held_only = true, unread = true})
+    local job = clear_walk.hunt_job(center, #units)
     local started = jobs.start(rec, "clear", job)
     started.units = #units
     started.automation = "I hunt them with my own gun, kiting; job_done says how many are left."
@@ -580,7 +612,7 @@ function M.tool(rec, args)
   else
     -- (Nothing to fetch, or the estimate passes with what is carried: it equips from the pack at once - a fetch job started here would be
     -- replaced by the clear in this very tick and the gear never put on.)
-    defense.arm_up(rec, {held_only = true, vehicle = args.vehicle})
+    defense.arm_up(rec, {held_only = true, unread = true, vehicle = args.vehicle})
   end
   local plan, why = choose(rec, job, found[1])
   if not plan then

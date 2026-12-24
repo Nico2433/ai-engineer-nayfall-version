@@ -318,6 +318,187 @@ pub(super) async fn scripted_damage(server: &Server, feed: &mut Feed) -> R<()> {
     Ok(())
 }
 
+/// What a bite on the base tells the model: one biter it can take with its own gun is named with the `clear` call that hunts it there
+/// (run as told: it kills it, hand-crafting going on, a nest farther off left alone); a swarm it can't meet keeps the turrets' wording.
+pub(super) async fn attack_note(server: &Server, feed: &mut Feed) -> R<()> {
+    server
+        .lua(&format!(
+            "game.speed=1 local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end \
+             for _,x in pairs(s.find_entities_filtered{{area={{{{-60,-60}},{{60,60}}}},force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
+             local e={E} e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
+             for _,i in ipairs({{{{'submachine-gun',1}},{{'firearm-magazine',100}},{{'light-armor',1}},{{'iron-plate',400}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+             s.create_entity{{name='transport-belt',position={{40.5,0.5}},force='player'}} s.create_entity{{name='biter-spawner',position={{150,0}},force='enemy'}} \
+             e.begin_crafting{{recipe='iron-gear-wheel',count=150}} rcon.print(1)"
+        ))
+        .await?;
+    set_kit(server, false).await?;
+    let bite = async |feed: &mut Feed, names: &str| -> R<Value> {
+        let before = feed.count("base_attacked");
+        server
+            .mod_lua("local r=storage.engineers[0] r.defense=r.defense or {} r.defense.told=nil rcon.print(1)")
+            .await?;
+        server
+            .lua(&format!(
+                "local s=game.surfaces[1] local first for i,n in ipairs({names}) do local u=s.create_entity{{name=n,position={{41.8+(i%4)*0.6,0.5+math.floor(i/4)*0.6}},force='enemy'}} u.disabled_by_script=true first=first or u end \
+                 s.find_entities_filtered{{name='transport-belt',position={{40.5,0.5}},radius=1}}[1].damage(10,game.forces.enemy,'physical',first) rcon.print(1)"
+            ))
+            .await?;
+        feed.until(server, "base_attacked", 30.0, |f| {
+            f.count("base_attacked") > before
+        })
+        .await?;
+        Ok(feed
+            .of("base_attacked")
+            .last()
+            .map(|e| e["data"].clone())
+            .unwrap_or_default())
+    };
+    feed.poll().await?;
+    let told = bite(feed, "{'small-biter'}").await?;
+    let note = told["note"].as_str().unwrap_or("").to_string();
+    check!(
+        "defense/attack-note",
+        note.contains("call clear (x 40, y 0, radius 30)")
+            && note.contains("only if more keep coming"),
+        "one biter: hunt it, no turrets first ({told})"
+    );
+    let queued = "rcon.print(game.surfaces[1].find_entities_filtered{type='character'}[1].crafting_queue_size > 0 and storage.engineers[0].entity.get_item_count('iron-gear-wheel') or -1)";
+    let gears = server.mod_lua(queued).await?;
+    let done = feed.count("job_done");
+    let started = tool(feed, "clear", json!({"x": 40, "y": 0, "radius": 30})).await?;
+    check!(
+        "defense/attack-note",
+        started["units"] == json!(1),
+        "the call hunts the biter there, the nest farther off left alone ({started})"
+    );
+    feed.until(server, "the hunt", 60.0, |f| f.count("job_done") > done)
+        .await?;
+    let after = server.mod_lua(queued).await?;
+    println!(
+        "hunt: {}",
+        feed.of("job_done")
+            .last()
+            .map(|e| e["data"].clone())
+            .unwrap_or_default()
+    );
+    let state = server
+        .mod_lua("local s=game.surfaces[1] rcon.print(s.count_entities_filtered{name='small-biter',position={40,0},radius=30} .. ' ' .. s.count_entities_filtered{name='biter-spawner'})")
+        .await?;
+    check!(
+        "defense/attack-note",
+        state.trim() == "0 1",
+        "the biter is dead, the nest untouched ({state})"
+    );
+    check!(
+        "defense/attack-note",
+        after.trim().parse::<i64>().unwrap_or(-1) > gears.trim().parse::<i64>().unwrap_or(-1),
+        "crafting by hand went on ({gears} then {after})"
+    );
+    server
+        .lua("for _,u in pairs(game.surfaces[1].find_entities_filtered{force='enemy',type='unit'}) do u.destroy() end rcon.print(1)")
+        .await?;
+    let swarm = bite(feed, "{'big-biter','big-biter','big-biter','big-biter','big-biter','big-biter','big-biter','big-biter','big-biter','big-biter'}").await?;
+    check!(
+        "defense/attack-note",
+        swarm["note"]
+            .as_str()
+            .is_some_and(|n| n.starts_with("Call fortify")),
+        "a swarm it can't meet: turrets, as before ({swarm})"
+    );
+    server
+        .lua("local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end for _,c in pairs(s.find_entities_filtered{name='transport-belt',position={40.5,0.5},radius=1}) do c.destroy() end game.surfaces[1].find_entities_filtered{type='character'}[1].clear_items_inside() rcon.print(1)")
+        .await?;
+    Ok(())
+}
+
+/// The magazine in the gun is one of the magazines it has, counted once: the same number of them gives the same "do I come through this
+/// on foot", all in the slot or one there and the rest in the pack.
+pub(super) async fn loaded_once(server: &Server) -> R<()> {
+    server
+        .lua(&format!(
+            "game.speed=1 local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end \
+             local e={E} e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health e.insert{{name='heavy-armor'}} e.insert{{name='submachine-gun'}} \
+             for i=1,30 do local u=s.create_entity{{name='small-biter',position={{20+i%6,i/6}},force='enemy'}} u.disabled_by_script=true end rcon.print(1)"
+        ))
+        .await?;
+    let answers = server
+        .mod_lua(
+            "local rec=storage.engineers[0] local e=rec.entity local out=mod('clear_estimate').outmatched local units=e.surface.find_entities_filtered{name='small-biter'} \
+             local slot=e.get_inventory(defines.inventory.character_ammo)[e.selected_gun_index] local pack=e.get_main_inventory() local seen={} local differ={} \
+             for n=1,40 do pack.remove{name='firearm-magazine',count=1000} slot.set_stack{name='firearm-magazine',count=n} local a=out(rec,units)==nil \
+              slot.set_stack{name='firearm-magazine',count=1} if n>1 then pack.insert{name='firearm-magazine',count=n-1} end local b=out(rec,units)==nil \
+              seen[tostring(b)]=true if a~=b then differ[#differ+1]=n end end \
+             for _,u in pairs(units) do u.destroy() end e.clear_items_inside() rcon.print(tostring(seen['true'])..' '..tostring(seen['false'])..' '..table.concat(differ,','))",
+        )
+        .await?;
+    check!(
+        "defense/loaded-once",
+        answers.trim() == "true true",
+        "it passes with enough and not with few, and the slot counts once (passes, fails, magazine counts answered differently: {answers})"
+    );
+    Ok(())
+}
+
+/// One answer to "do I come through this on foot": it doesn't run from nine small biters it would shrug off (and still runs from a
+/// swarm it can't meet), and worn shields count even while their charge is down.
+pub(super) async fn comes_through(server: &Server) -> R<()> {
+    server
+        .lua(&format!(
+            "game.speed=1 local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end \
+             local e={E} e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health rcon.print(1)"
+        ))
+        .await?;
+    let out = server
+        .mod_lua(
+            "local r=storage.engineers[0] local e=r.entity local s=e.surface r.job=nil r.fall_back=nil \
+             local function stance(name,n) for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end \
+              e.clear_items_inside() e.insert{name='heavy-armor'} e.insert{name='submachine-gun'} e.insert{name='firearm-magazine',count=100} e.health=e.max_health \
+              local first for i=1,n do local u=s.create_entity{name=name,position={9+i%5,-4+i/5},force='enemy'} u.disabled_by_script=true first=first or u end \
+              r.defense.calm_until=nil mod('defense').engaged(r,first) local got=r.job and r.job.stance or 'holds' r.job=nil return got end \
+             r.defense=r.defense or {} local few=stance('small-biter',9) local swarm=stance('big-biter',20) \
+             for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end \
+             local out=mod('clear_estimate').outmatched local shielded \
+             e.clear_items_inside() e.insert{name='modular-armor'} e.insert{name='submachine-gun'} e.insert{name='piercing-rounds-magazine',count=200} e.health=e.max_health \
+             local units={} for n=1,40 do units[n]=s.create_entity{name='medium-biter',position={20+n%8,-4+n/8},force='enemy'} units[n].disabled_by_script=true \
+              local grid=e.grid grid.clear() local bare=out(r,units)==nil grid.put{name='energy-shield-equipment'} grid.put{name='energy-shield-equipment'} \
+              if not bare and out(r,units)==nil then shielded=n end grid.clear() if shielded then break end end \
+             for _,u in pairs(units) do u.destroy() end e.clear_items_inside() rcon.print(few..' '..swarm..' '..tostring(shielded~=nil))",
+        )
+        .await?;
+    check!(
+        "defense/comes-through",
+        out.trim() != "retreating retreating false"
+            && !out.trim().starts_with("retreating")
+            && out.trim().ends_with("retreating true"),
+        "nine small biters don't scare it, a swarm does, and empty shields still count (nine small, a swarm, shields matter): {out}"
+    );
+    Ok(())
+}
+
+/// A clear job that gets its engineer out of a spidertron leaves it standing: it doesn't walk on to where it was last sent.
+pub(super) async fn spider_left(server: &Server) -> R<()> {
+    server
+        .lua(&format!(
+            "game.speed=1 local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end \
+             local e={E} e.clear_items_inside() e.teleport({{0,0}}) s.create_entity{{name='spidertron',position={{3,3}},force='player'}} rcon.print(1)"
+        ))
+        .await?;
+    let out = server
+        .mod_lua(
+            "local r=storage.engineers[0] local e=r.entity local v=e.surface.find_entities_filtered{name='spidertron'}[1] r.job=nil \
+             v.set_driver(e) v.autopilot_destination={40,40} \
+             mod('clear_walk').stages.drive(r,{group={},all={},plan={vehicle=v,range=20},stage='drive',loaded=v.unit_number}) \
+             rcon.print(tostring(e.vehicle==nil)..' '..#v.autopilot_destinations) v.destroy()",
+        )
+        .await?;
+    check!(
+        "defense/spider-left",
+        out.trim() == "true 0",
+        "out of it, and it goes nowhere (out, destinations left): {out}"
+    );
+    Ok(())
+}
+
 /// `on_entity_damaged` leaves at once for a thing of a force no engineer belongs to (a tree a car runs over, a biter under fire): no
 /// `defense.vehicle_hit`, `real_attack` or `note_attack` call for it; hits on our own things still reach them: a vehicle the engineer
 /// drives hitting a wall remembers it for repair, and a biter biting a wall is noted (`CASE=damagescope`).

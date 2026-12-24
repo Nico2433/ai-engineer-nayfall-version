@@ -163,7 +163,8 @@ local function defend(rec, w)
     local covered = e.surface.count_entities_filtered{type = "ammo-turret", force = force, position = a.position, radius = TURRET_COVER, limit = 1} > 0
     if covered or game.tick - a.tick > ATTACK_MEMORY then
       table.remove(s.attacks, i)
-    else
+    elseif not ap_core.sally_holds(e.surface.index, force.index, a.position) then
+      -- (Not where somebody goes to kill what bites: turrets only if it bites on after that, or nobody can.)
       local p, q = turret_spot(e, proto, a.position, M.planned_tiles(s))
       if not p then
         table.remove(s.attacks, i)
