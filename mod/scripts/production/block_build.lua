@@ -74,7 +74,8 @@ end
 -- The pole and chest of a block nobody named them for: the goals' (goals.cell_kit), of what can be had where `rec` stands.
 local function parts(rec, force)
   local e = rec and rec.entity
-  return goals.cell_kit(force, true, e and e.valid and can_have.context(force, e.surface, e.position) or nil)
+  if not (e and e.valid) then return goals.cell_kit(force, true) end
+  return goals.cell_kit(force, true, can_have.context(force, e.surface, e.position), nil, goals.outside.holdings(rec))
 end
 
 function M.start(rec, args)

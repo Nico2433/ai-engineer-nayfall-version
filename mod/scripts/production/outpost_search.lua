@@ -307,7 +307,7 @@ function P.init(M, shared)
     local kitb = O.kit_b
     if not kitb then
       O.kit_step = O.kit_step or {}
-      O.kit_b = goals.cell_kit(force, false, ctx, O.kit_step)
+      O.kit_b = goals.cell_kit(force, false, ctx, O.kit_step, goals.outside.holdings(rec))
       if O.kit_b then O.kit_step = nil end
       return "more"
     end
@@ -347,7 +347,7 @@ function P.init(M, shared)
       O.kit_ins = ins
       return "more"
     elseif mode == "electric" then
-      kit = {inserter = O.kit_ins, chest = kitb.chest, pole = goals.cell_kit(force, true, ctx).pole}
+      kit = {inserter = O.kit_ins, chest = kitb.chest, pole = goals.cell_kit(force, true, ctx, nil, goals.outside.holdings(rec)).pole}
       O.kit_ins = nil
     else
       if kitb.pole or not prototypes.entity[kitb.inserter].burner_prototype then
