@@ -266,7 +266,7 @@ function P.carry_out(rec, w, intent)
     if goal.origin == "PLAYER" then return nil, nil, "your goal for " .. intent.pack .. " is " .. goal.status:lower() .. "; left as it is" end
     -- (Blocked on something from another planet: the owner is asked, with the goal's item, count and source.)
     local a = goal.ask_owner
-    if a and tostring(goal.reason):find("NEEDS_IMPORT", 1, true) then
+    if a and goals.blocked_by(goal, "NEEDS_IMPORT") then
       return nil, nil, intent.pack .. " can't be automated yet: " .. tostring(goal.reason), "NEEDS_IMPORT",
         {items = prototypes.item[a.item] and {a.item} or {}, fluids = not prototypes.item[a.item] and {a.item} or nil,
           count = a.count, planets = a.planets, what = intent.pack .. " (goal " .. goal.id .. ")"}

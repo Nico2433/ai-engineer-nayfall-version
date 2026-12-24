@@ -114,6 +114,15 @@ pub(crate) async fn check_no_coal(w: &World<'_>) -> R<String> {
 // Obsidiax has no water for steam: with the assembling machines researched too, a red-science goal takes the burner ice foundry
 // (it crafts and burns obsidian cubes), plans no power, and builds its column where the lava keeps it warm, until it makes packs.
 // Run last: it researches.
+// check_brief_stable took every rock plant away: four of each kind stand by the engineer again, grown.
+async fn replant(w: &World<'_>, case: &str) -> R<()> {
+    let planted = w
+        .lua(r##"__ai-engineer-nayfall__ local e = storage.engineers[0].entity local n = 0 for _, name in ipairs({"iron-rock-tree", "copper-rock-tree", "wood-rock-tree"}) do for i = 1, 4 do local p = e.surface.find_non_colliding_position(name, {e.position.x + 12, e.position.y + 6 * i}, 30, 1) local t = p and e.surface.create_entity{name = name, position = p} if t then t.tick_grown = game.tick n = n + 1 end end end storage.sources_seen = {} rcon.print(n)"##)
+        .await?;
+    check_eq!(case, planted.trim(), "12", "the rock plants stand again");
+    Ok(())
+}
+
 /// Qwen3.5-9B added a goal before obsidiax-welcome was researched; it stayed BLOCKED for the whole run. A blocked goal is planned
 /// again when research finishes: the same goal goes ACTIVE (keeping its id) within a few seconds.
 pub(crate) async fn check_replan(w: &World<'_>) -> R<String> {
@@ -121,6 +130,9 @@ pub(crate) async fn check_replan(w: &World<'_>) -> R<String> {
     let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
     tool(w, "stop", json!({})).await?;
     w.lua(&format!(r##"{ai}for _, g in ipairs(storage.goals and storage.goals[0] and storage.goals[0].list or {{}}) do g.status = "CANCELLED" end f.technologies["obsidiax-welcome"].researched = false storage.fuel_for = {{}} rcon.print(1)"##)).await?;
+    // No rock plant stands and none is remembered, so there's no ore to plan with. (With one standing the engineer unlocks
+    // obsidiax-welcome itself by mining it, and nothing is blocked.)
+    w.lua(&format!(r##"{ai}for _, p in pairs(e.surface.find_entities_filtered{{type = "plant"}}) do p.destroy() end storage.sources_seen = {{}} rcon.print(1)"##)).await?;
     let r = tool(
         w,
         "goal",
@@ -139,12 +151,28 @@ pub(crate) async fn check_replan(w: &World<'_>) -> R<String> {
         json!("BLOCKED"),
         "blocked before obsidiax-welcome ({before})"
     );
+    // (A space route is one of the reasons beside the missing ore and coal: that one alone would be final.)
+    let reason = before["reason"].as_str().unwrap_or("");
+    check!(
+        case,
+        reason.contains("NEEDS_SPACE_TRAVEL") && reason.contains("NO_SOURCE"),
+        "a space route and missing ore both block it ({before})"
+    );
+    // A save from before the reasons were kept as a list: read off the words once.
+    let migrated = w
+        .lua(&format!(
+            r##"{ai}local goals = mod("goals") for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then x.blockers = nil goals.migrate("0.2.80") rcon.print((goals.blocked_by(x, "NO_SOURCE") and goals.blocked_by(x, "NEEDS_SPACE_TRAVEL")) and "both" or serpent.line(x.blockers)) end end"##
+        ))
+        .await?;
+    check_eq!(case, migrated.trim(), "both", "an old save's reasons");
+    replant(w, case).await?;
     w.lua(&format!(
         r##"{ai}f.technologies["obsidiax-welcome"].researched = true rcon.print(1)"##
     ))
     .await?;
     w.lua("game.speed = 10 rcon.print(1)").await?;
-    let budget = GameWait::start(w, 5).await?;
+    // (Under the periodic re-plan's five minutes: the research is what plans it again.)
+    let budget = GameWait::start(w, 1).await?;
     let mut now = parse(&w.lua(&state).await?)?;
     while now["status"] == "BLOCKED" && budget.left(w).await? {
         sleep(Duration::from_millis(500)).await;
@@ -158,6 +186,25 @@ pub(crate) async fn check_replan(w: &World<'_>) -> R<String> {
         now["status"] == "ACTIVE",
         "planned again once obsidiax-welcome is researched ({now}; it was {before})"
     );
+    // Only a space route stands in a heating tower's way: a finished research leaves it refused (planned again it would take a new number).
+    let far = tool(w, "goal", json!({"item": "heating-tower"})).await?["result"]["id"].clone();
+    let refused = format!(
+        r##"{ai}local b = storage.goals[0] for _, x in ipairs(b.list) do if x.id == {far} then local kinds = {{}} for _, r in ipairs(x.blockers or {{}}) do kinds[#kinds + 1] = r.code end rcon.print(x.status .. " " .. table.concat(kinds, ",") .. " next " .. b.next) end end"##
+    );
+    let was = w.lua(&refused).await?;
+    check!(
+        case,
+        was.trim().starts_with("BLOCKED NEEDS_SPACE_TRAVEL next "),
+        "a heating tower is blocked by the trip alone ({was})"
+    );
+    w.lua(&format!(
+        r##"{ai}f.technologies["automation"].researched = true game.speed = 10 rcon.print(1)"##
+    ))
+    .await?;
+    sleep(Duration::from_secs(2)).await;
+    w.lua("game.speed = 1 rcon.print(1)").await?;
+    check_eq!(case, w.lua(&refused).await?, was, "it stays refused");
+    tool(w, "goal", json!({"action": "cancel", "id": far})).await?;
     Ok(format!(
         "replan: BLOCKED before welcome ({}), ACTIVE within {:.0} game s of it",
         before["reason"]
@@ -175,13 +222,8 @@ pub(crate) async fn check_burner_science(w: &World<'_>) -> R<String> {
     let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
     tool(w, "stop", json!({})).await?;
     w.lua(&format!(r##"{ai}for _, g in ipairs(storage.goals and storage.goals[0] and storage.goals[0].list or {{}}) do g.status = "CANCELLED" end for _, t in ipairs({{"obsidiax-welcome", "rocks-iron-copper", "iron-bacteria-basic", "copper-bacteria-basic", "electronics", "steam-power", "automation-science-pack", "automation"}}) do f.technologies[t].researched = true end storage.fuel_for = {{}} for n, k in pairs({{["obsidiax-ice-foundry"] = 4, ["burner-inserter"] = 20, ["wooden-chest"] = 6, ["transport-belt"] = 60, ["obsidiax-obsidian-cube"] = 100, coal = 100, ["iron-plate"] = 200, ["copper-plate"] = 100}}) do e.insert{{name = n, count = k}} end rcon.print(1)"##)).await?;
-    // (check_brief_stable took every rock plant away: the cubes' recipes need their bacteria again.)
-    let planted = w.lua(&format!(r##"{ai}local n = 0 for _, name in ipairs({{"iron-rock-tree", "copper-rock-tree"}}) do for i = 1, 4 do local p = e.surface.find_non_colliding_position(name, {{e.position.x + 12, e.position.y + 6 * i}}, 30, 1) local t = p and e.surface.create_entity{{name = name, position = p}} if t then t.tick_grown = game.tick n = n + 1 end end end storage.sources_seen = {{}} rcon.print(n)"##)).await?;
-    check!(
-        case,
-        planted.trim() == "8",
-        "the rock plants stand again ({planted})"
-    );
+    // (The cubes' recipes need their bacteria again.)
+    replant(w, case).await?;
     // Before any recipe gives cubes: still the ice foundry (blocked on its fuel), never an electric assembler nothing can power.
     let cubes = |on: bool| {
         format!(

@@ -315,21 +315,13 @@ function M.current(id)
   return out
 end
 
--- How far a ping may lie from what it names: with no margin it must be on the thing (its selection box). A vehicle is
--- pointed at loosely (it moves), and a spot on the ground or a belt hardly at all.
-M.VEHICLE_MARGIN, M.POINT_MARGIN = 8, 0.6
-
--- Whether a point of the current request names `thing` (an entity, or with a `margin` anything with a surface and a
--- position): the one rule for "this ping means that".
-function M.names(rec, thing, margin)
-  local box = not margin and thing.selection_box
+-- Whether a point of the current request lies on `thing` (its selection box): the one rule for "this ping means that".
+function M.names(rec, thing)
+  local box = thing.selection_box
   for _, p in ipairs(M.current(rec.id)) do
-    if p.surface == thing.surface.name then
-      if margin then
-        if util.distance(p, thing.position) <= margin then return true end
-      elseif p.x >= box.left_top.x and p.x <= box.right_bottom.x and p.y >= box.left_top.y and p.y <= box.right_bottom.y then
-        return true
-      end
+    if p.surface == thing.surface.name and p.x >= box.left_top.x and p.x <= box.right_bottom.x
+      and p.y >= box.left_top.y and p.y <= box.right_bottom.y then
+      return true
     end
   end
   return false
