@@ -498,6 +498,28 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn each_keys_name_on_the_command_line_is_what_it_was() {
+        // (A key is saved for the address it is for, so each server has one.)
+        let mut config: serde_json::Value = serde_json::from_str(CLAUDE).unwrap();
+        config["openai"] = serde_json::json!({"url": "https://api.openai.com/v1", "model": "m"});
+        config["local"] = serde_json::json!({"url": "http://127.0.0.1:8080", "model": "m"});
+        let fx = Fx::new("keynames", Some(&config.to_string()));
+        for (given, told) in [
+            ("claude", "claude"),
+            ("Anthropic", "claude"),
+            ("openai", "openai"),
+            ("local", "local"),
+        ] {
+            let out = fx.run(&["key", "set", given], Some("sk-ant-TEST-0000000000000000"));
+            assert_eq!(out.code, 0, "{}", out.text);
+            let status = fx.run(&["key", "status"], None).text;
+            assert!(status.contains(&format!("{told}: saved")), "{status}");
+        }
+        // (The settings' own ids for the list aren't key names.)
+        assert_eq!(fx.run(&["key", "set", "nope"], Some("x")).code, 1);
+    }
+
+    #[test]
     fn model_list_names_the_active_model_and_unknown_choices_fail() {
         let fx = Fx::new("model", Some(CLAUDE));
         let out = fx.run(&["model", "list"], None);

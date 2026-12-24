@@ -617,3 +617,28 @@ fn the_menu_of_who_plays_reads_as_before_and_each_number_gives_its_cli() {
         );
     }
 }
+
+#[test]
+fn the_saved_provider_is_the_menus_default() {
+    for (provider, number) in [("anthropic", "1"), ("local", "2"), ("openai", "3")] {
+        let fx = Fx::new();
+        let block = |url: &str, model: &str| {
+            serde_json::from_value(
+                serde_json::json!({"url": url, "model": model, "context": 16384}),
+            )
+            .unwrap()
+        };
+        let saved = Config {
+            provider: Some(provider.into()),
+            api_key: KEY.into(),
+            local: Some(block("http://localhost:11434", "qwen3:4b")),
+            openai: Some(block("https://api.openai.com/v1", "gpt-a")),
+            ..Default::default()
+        };
+        let (mut h, script) = host(&["", "", "", "", "", "", "", "", "", "", "", "pw"]);
+        run_setup(&mut h, Some(&saved), &save_options(&fx)).unwrap();
+        let asked = script.lock().unwrap().questions[0].clone();
+        let expected = format!("Choose 1-6 [{number}]");
+        assert!(asked.starts_with(&expected), "{provider}: {asked}");
+    }
+}
