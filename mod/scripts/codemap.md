@@ -263,6 +263,7 @@ To add a job kind:
 |---|---|
 | `auto/autopilot.lua` | Facade: the build order on Nauvis |
 | `auto/autopilot_core.lua` | Its constants, state and log |
+| `auto/autopilot_again.lua` | What it gave up on, tried again after a growing wait, one thing at a time |
 | `auto/autopilot_helpers.lua` | Its helpers, lent to cells, stash and salvage |
 | `auto/autopilot_steps.lua` | The build order as tables |
 | `auto/autopilot_build_order.lua` | The next step and the next research |

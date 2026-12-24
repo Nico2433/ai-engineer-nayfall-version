@@ -260,7 +260,7 @@ local function radar(rec, w)
     end
     if not spot then
       s.skipped.radar = true
-      tell(rec, "There's no room for a radar by a power pole in the middle of the base.")
+      ap_core.tell_once(rec, "radar", "There's no room for a radar by a power pole in the middle of the base.")
       return nil
     end
     s.radar_spot = spot

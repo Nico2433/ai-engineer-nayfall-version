@@ -11,6 +11,9 @@ Version: 0.2.81
   Changes:
     - Fix: fuel of a higher quality in its pack now goes into an empty vehicle or a burner in its armor; it was chosen and then not loaded.
     - A gun with nothing in it: what it sees and a hunt it has to give up now both say which gun and why.
+    - In keep-busy mode, what the engineer gave up on is tried again after half an hour (later each time, up to two hours), one thing at a time, without telling you the same failure again.
+    - Fix: crafting for a build no longer uses up a part it still has to place (a pipe taken by the steam engine made after it).
+    - Fix: in keep-busy mode, a power pole on the way to a new electric drill is no longer put where the drill goes.
     - Fix: when you repeat a guest's standing order, it becomes yours and stays when the guest loses access.
     - Fix: when a surface is deleted or cleared, the goals and queued tasks there end with the reason and you are told once; when one is renamed, its goals, home and plans follow. When teams are merged or you change yours, the engineer's goals go with it.
     - Fix: right after arming it no longer empties a chest of gear it has no use for when that is one step of a list or a queued task. Tell it you want everything and it takes it.

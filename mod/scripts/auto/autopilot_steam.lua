@@ -526,7 +526,7 @@ local function coal_mine(rec, w)
       local coal = jobs.nearest(e.surface, {"coal"}, s.home or e.position, nil, 256, bases)
       if not coal then
         s.skipped.coal_mine = true
-        tell(rec, "No coal within 256 tiles that's safe from nests: the boilers get coal from the loops only.")
+        ap_core.tell_once(rec, "coal_mine", "No coal within 256 tiles that's safe from nests: the boilers get coal from the loops only.")
         return nil
       end
       anchor = coal.position
@@ -560,7 +560,7 @@ local function coal_mine(rec, w)
     end
     if not plan then
       s.skipped.coal_mine = true
-      tell(rec, "There's no room for electric drills on the coal near " .. serpent.line(util.pos(anchor)) .. " with power to them, off ground that's taken.")
+      ap_core.tell_once(rec, "coal_mine", "There's no room for electric drills on the coal near " .. serpent.line(util.pos(anchor)) .. " with power to them, off ground that's taken.")
       return nil
     end
     s.mine_plan, s.mine_anchor = plan, plan.drill
