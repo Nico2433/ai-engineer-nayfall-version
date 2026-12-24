@@ -124,6 +124,30 @@ pub fn run_switch(
     finish(Err("A copy of the app is still running.".into()))
 }
 
+/// The helper's arguments, as `spawn_switch` writes them.
+fn switch_args(pid: u32, bundle: &Path, work: &Path, repair: bool) -> Vec<std::ffi::OsString> {
+    let mut args: Vec<std::ffi::OsString> = vec![
+        "update-switch".into(),
+        pid.to_string().into(),
+        bundle.into(),
+        work.into(),
+    ];
+    if repair {
+        args.push("repair".into());
+    }
+    args
+}
+
+/// The same read back by the helper: the process to wait for, the bundle, its work folder, and whether it repairs.
+/// None: not a call of the updater's.
+pub fn parse_switch_args(args: &[String]) -> Option<(u32, PathBuf, PathBuf, bool)> {
+    let [mode, pid, bundle, work, rest @ ..] = args else {
+        return None;
+    };
+    let pid = (mode == "update-switch").then(|| pid.parse().ok())??;
+    Some((pid, bundle.into(), work.into(), rest == ["repair"]))
+}
+
 /// Starts the updater mode from `helper` and lets it go on by itself. Right before it runs, the install's folders are checked
 /// again and the helper is hashed again.
 pub fn spawn_switch(
@@ -138,16 +162,15 @@ pub fn spawn_switch(
         return Err("The helper changed after it was checked: not starting it.".into());
     }
     let mut cmd = std::process::Command::new(helper);
-    cmd.arg("update-switch")
-        .arg(std::process::id().to_string())
-        .arg(&layout.bundle)
-        .arg(&layout.work)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
-    if repair_mode {
-        cmd.arg("repair");
-    }
+    cmd.args(switch_args(
+        std::process::id(),
+        &layout.bundle,
+        &layout.work,
+        repair_mode,
+    ))
+    .stdin(std::process::Stdio::null())
+    .stdout(std::process::Stdio::null())
+    .stderr(std::process::Stdio::null());
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -204,4 +227,24 @@ pub fn secure_bundle(dir: &Path) -> Result<(), String> {
         return Err("This folder isn't an installed release bundle (no valid bundle.json): its permissions aren't changed.".into());
     }
     secure_install_dir(&dir)
+}
+
+#[cfg(test)]
+mod switch_tests {
+    use super::*;
+
+    #[test]
+    fn what_starts_the_switch_is_what_the_helper_reads() {
+        for repair in [false, true] {
+            let args: Vec<String> = switch_args(42, Path::new("/a b"), Path::new("/w"), repair)
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            assert_eq!(
+                parse_switch_args(&args),
+                Some((42, "/a b".into(), "/w".into(), repair))
+            );
+        }
+        assert_eq!(parse_switch_args(&["run".into()]), None);
+    }
 }

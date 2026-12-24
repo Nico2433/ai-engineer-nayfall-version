@@ -1,9 +1,12 @@
 -- What is there from outside on an engineer's surface, the one owner of it: what of an item stands where it may be taken (carried,
 -- its own and given chests, the force's production and landing pads), and what keeps coming to a pad from a platform, measured from
 -- the pods that landed, never promised. Nothing here starts a shipment.
+local by_type = require("scripts.core.built")
+local core_proto = require("scripts.core.proto")
 local geometry = require("scripts.core.geometry")
 local sorted = require("scripts.core.sorted")
 local util = require("scripts.core.util")
+local gone = require("scripts.core.gone")
 local handcraft = require("scripts.core.handcraft")
 local reach = require("scripts.knowledge.reach")
 local piped = require("scripts.production.piped_column")
@@ -49,6 +52,14 @@ function M.landed(event)
       list.platform = platform
       while list[1] and now - list[1].tick > M.WINDOW do table.remove(list, 1) end
     end
+  end
+end
+
+-- After a change of mods: what landed or was handed over of things that are gone.
+function M.forget_missing()
+  local d = storage.outside or {}
+  for _, by_place in ipairs({d.arrivals or {}, d.handed or {}}) do
+    for _, items in pairs(by_place) do gone.drop_keys(items) end
   end
 end
 
@@ -105,11 +116,11 @@ local function list_chests(rec, own, given)
 end
 
 -- How old a list may be: 0 but inside the watch and for a fuel, set and cleared within one call.
-local max_age = 0
+local within = {max_age = 0}
 
 local function stock_chests(rec)
   local kept = rec.outside_chests
-  if kept and kept.surface == rec.entity.surface.index and game.tick - kept.tick <= max_age then return kept end
+  if kept and kept.surface == rec.entity.surface.index and game.tick - kept.tick <= within.max_age then return kept end
   return list_chests(rec, jobs_own_stock.own_sources(rec), supply_given.list(rec))
 end
 
@@ -131,6 +142,48 @@ function M.have(rec, item)
     end
   end
   return n, locked
+end
+
+-- What the engineer has in hand, for reach's `ctx.held`: carried, or in a chest, furnace or crafting machine of its own (ore
+-- being smelted). What it carries is read every time; the rest is a walk over its machines (ms in a big base), so it is made
+-- only when asked, and kept until something is put into a machine or chest (core/inventory) or, as long as a "can't be had"
+-- answer stands, the goals' retry: 5 minutes.
+local HELD_TICKS = 5 * 60 * 60
+local CRAFTER = {defines.inventory.crafter_input, defines.inventory.crafter_output}
+local HOLDERS = {furnace = CRAFTER, ["assembling-machine"] = CRAFTER, container = {defines.inventory.chest},
+  ["logistic-container"] = {defines.inventory.chest}}
+
+local function held_now(rec, surface)
+  local set = {}
+  for type, inventories in pairs(HOLDERS) do
+    for _, m in pairs(by_type.of(rec, type)) do
+      if m.valid and m.surface == surface then
+        -- (A craft under way has taken its ore out of the slot: what it makes is what is in hand.)
+        local recipe = inventories == CRAFTER and m.is_crafting() and m.get_recipe()
+        for _, p in ipairs(recipe and recipe.products or {}) do set[p.name] = true end
+        for _, id in ipairs(inventories) do
+          local inv = m.get_inventory(id)
+          if inv and not inv.is_empty() then
+            for _, stack in ipairs(inv.get_contents()) do set[stack.name] = true end
+          end
+        end
+      end
+    end
+  end
+  return {set = set, surface = surface.index, tick = game.tick}
+end
+
+function M.holdings(rec)
+  return function(item)
+    local e = rec.entity
+    if e.get_item_count(item) > 0 then return true end
+    local kept = rec.held_stock
+    if not (kept and kept.surface == e.surface.index and game.tick - kept.tick < HELD_TICKS and kept.tick > (storage.put_at or -1)) then
+      kept = held_now(rec, e.surface)
+      rec.held_stock = kept
+    end
+    return kept.set[item] == true
+  end
 end
 
 -- What planning counts of `item` here: {have, rate, locked}.
@@ -202,14 +255,14 @@ function M.brought_fuel(rec, proto)
   if fuel_seen[key] == nil then
     local e, found = rec.entity, false
     if not goals.burner_fuel(proto, e.surface, e.force, e.position) then
-      local before = max_age
-      max_age = M.CHECK_TICKS
-      local g = goals.game_graph(e.force, e.surface, e.position)
-      for _, f in ipairs(reach.fuels()) do
-        if not found and reach.burns(burner, f.name) and not reach.makeable(g.rctx, f.name) and #g.elsewhere(f.name) > 0 and came(rec, f.name)
-            and (M.have(rec, f.name) > 0 or M.rate(rec, f.name) > 0) then found = f.name end
-      end
-      max_age = before
+      found = util.during(within, "max_age", M.CHECK_TICKS, function()
+        local g = goals.game_graph(e.force, e.surface, e.position)
+        for _, f in ipairs(reach.fuels()) do
+          if reach.burns(burner, f.name) and not reach.makeable(g.rctx, f.name) and #g.elsewhere(f.name) > 0 and came(rec, f.name)
+              and (M.have(rec, f.name) > 0 or M.rate(rec, f.name) > 0) then return f.name end
+        end
+        return false
+      end)
     end
     fuel_seen[key] = found
   end
@@ -226,7 +279,7 @@ end
 local function per_craft(goal)
   local n = 0
   for _, x in ipairs(prototypes.recipe[goal.recipe] and prototypes.recipe[goal.recipe].products or {}) do
-    if x.name == goal.item then n = n + (x.amount or 1) end
+    if x.name == goal.item then n = n + core_proto.average(x) end
   end
   return n > 0 and n or 1
 end
@@ -459,6 +512,16 @@ local function watched(goal)
   return (goal.status == "ACTIVE" or goal.status == "COMPLETE") and (goal.outside or goal.counts_on) ~= nil
 end
 
+-- One goal of the round.
+local function look(rec, book, goal)
+  if goal.status == "BLOCKED" then return waiting(rec, book, goal) end
+  if goal.outside then standing(rec, goal) end
+  if goal.counts_on and goal.status ~= "BLOCKED" then
+    local said = goals.check_makers(rec, goal)
+    if said then ap_core.tell(rec, said) end
+  end
+end
+
 -- Goals that wait for, or stand on, something from elsewhere or another goal's output (goals.replan_tick): one of them a
 -- call, a round starting at most every CHECK_TICKS.
 M.CHECK_TICKS, M.STOCK_TICKS = 300, 1800
@@ -487,17 +550,7 @@ function M.watch(rec, book)
     if goal.surface == rec.entity.surface.name and watched(goal) then
       book.watch_cursor = i + 1
       -- (The round's list serves all its goals.)
-      max_age = M.STOCK_TICKS
-      if goal.status == "BLOCKED" then
-        waiting(rec, book, goal)
-      else
-        if goal.outside then standing(rec, goal) end
-        if goal.counts_on and goal.status ~= "BLOCKED" then
-          local said = goals.check_makers(rec, goal)
-          if said then ap_core.tell(rec, said) end
-        end
-      end
-      max_age = 0
+      util.during(within, "max_age", M.STOCK_TICKS, look, rec, book, goal)
       return
     end
   end

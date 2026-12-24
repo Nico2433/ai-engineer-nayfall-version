@@ -29,7 +29,7 @@ local function seen(kind, surface, types, read, x0, y0, x1, y1)
   if scope then
     x0, y0 = math.floor(x0 / CELL), math.floor(y0 / CELL)
     x1, y1 = math.floor(x1 / CELL), math.floor(y1 / CELL)
-    key = surface.index .. ":" .. x0 .. "," .. y0 .. "," .. x1 .. "," .. y1
+    key = surface.index .. ":" .. x0 .. "," .. y0 .. "," .. x1 .. "," .. y1 -- (no key of the save)
     local known = scope[kind][key]
     if known then return known end
     x0, y0, x1, y1 = x0 * CELL, y0 * CELL, (x1 + 1) * CELL, (y1 + 1) * CELL
@@ -327,11 +327,11 @@ end
 local cold_of, cold_tick, heats = {}, -1, {}
 function M.cold(surface)
   if cold_tick ~= game.tick then cold_of, cold_tick = {}, game.tick end
-  local c = cold_of[surface.index]
+  local c = cold_of[surface.index] -- (no key of the save)
   if c == nil then
     local planet = surface.planet
     c = planet ~= nil and planet.prototype.entities_require_heating == true
-    cold_of[surface.index] = c
+    cold_of[surface.index] = c -- (no key of the save)
   end
   return c
 end

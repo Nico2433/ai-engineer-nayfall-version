@@ -42,6 +42,7 @@ function M.status(rec)
     last_attack = d.last and {position = d.last.position, seconds_ago = math.floor((game.tick - d.last.tick) / 60), what = d.last.what} or nil,
     under_attack = M.attack_state(rec),
     kit = M.kit and M.kit.summary(rec) or nil,
+    on_planned_ground = d.on_planned,
     repairs = (d.repairs and next(d.repairs)) and "buildings of yours are damaged and waiting for repair" or (d.last_repair and d.last_repair.ok and d.last_repair.result) or nil,
     ammo_shortage = d.short and {turrets_low = d.short.turrets_low, why = d.short.why} or nil,
     automation = "Turret ammo is carried by hand by me while idle; walls and turrets are hand-placed.",
@@ -186,6 +187,7 @@ local function beside_vehicle(rec, sub)
     return jobs.kinds.walk.tick(rec, sub.current)
   end)
   if not ok and type(done) == "table" and done.pending then error(done, 0) end
+  if not ok then util.unexpected("walking to the vehicle to equip it", done) end
   sub.beside = not ok or done ~= nil
   return sub.beside
 end

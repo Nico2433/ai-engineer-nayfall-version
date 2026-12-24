@@ -1,6 +1,8 @@
 -- The plan tool: works out from the game's own tech tree and recipes what to research next for a
 -- goal, which science packs that takes, and how many machines make them, so the progression comes from
 -- the game itself rather than a hand-written plan.
+local techs = require("scripts.knowledge.tech")
+local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
 local sorted = require("scripts.core.sorted")
@@ -18,16 +20,7 @@ local DEFAULT_RATE = 10 -- per minute, of each science pack (and the goal item)
 local RESEARCH_LIMIT = 25
 local MAX_DEPTH = 15
 
--- 2.0 unlocks early technologies by doing things (crafting, mining, building), not in labs.
-function M.trigger_text(trigger)
-  local function name(x) return type(x) == "table" and (x.name or x[1]) or x end
-  -- 2.x lists entities (`entities`, e.g. {"iron-ore"}); older prototypes had one `entity`.
-  local listed = type(trigger.entities) == "table" and trigger.entities[1] or nil
-  local what = name(trigger.item) or name(trigger.entity) or name(listed)
-  local verbs = {["craft-item"] = "craft", ["mine-entity"] = "mine", ["build-entity"] = "build",
-    ["craft-fluid"] = "produce", ["send-item-to-orbit"] = "launch", ["capture-spawner"] = "capture"}
-  return (verbs[trigger.type] or trigger.type) .. " " .. ((trigger.count or 1) > 1 and (trigger.count .. " ") or "") .. tostring(what or "")
-end
+M.trigger_text = techs.trigger_text -- (for the modules that only have plan)
 
 -- Recipes that are real ways to make things: not hidden, not recycling, not blueprint parameters,
 -- and not filling or emptying barrels (water and crude oil come from pumps).
@@ -306,17 +299,6 @@ local function proto_boxes(p)
   return out
 end
 
--- Whether entity prototype `p` works on `surface` (its surface_conditions; reach.surface_ok's rule: plan can't
--- require reach).
-local function works_on(p, surface)
-  local ok, conds = pcall(function() return p.surface_conditions end)
-  for _, c in ipairs(ok and conds or {}) do
-    local got, value = pcall(surface.get_property, c.property)
-    if got and value and ((c.min and value < c.min) or (c.max and value > c.max)) then return false end
-  end
-  return true
-end
-
 -- Whether machine prototype `p` burns a fluid (steam) piped into it: no crafting machine of base or Space Age does, Lignumis's
 -- steam assembler does. (pcall: prototype objects raise on unknown keys.)
 local piped_of = {}
@@ -378,7 +360,7 @@ local function machine_for(ctx, category, recipe)
       -- (A machine that runs on piped steam, Lignumis's steam assembler: nothing builds the boiler and pipes to it, so a plan
       -- with it would stand idle with "no input fluid" for good.)
       if (not M.steam_piped(p) or ctx.piped and ctx.piped(p))
-          and not (fl and not boxes_fit(proto_boxes(p), fl)) and not (ctx.surface and not works_on(p, ctx.surface)) then
+          and not (fl and not boxes_fit(proto_boxes(p), fl)) and not (ctx.surface and not core_proto.surface_ok(p, ctx.surface)) then
         all[#all + 1] = p
         if p.burner_prototype then burners[#burners + 1] = p end
       end
@@ -493,10 +475,13 @@ local function expand(ctx, item, rate, depth, stack)
     ctx.raw[item] = ctx.raw[item] + rate
     return
   end
-  local crafts = rate / math.max(makes(recipe, item), 0.001)
   local entry = ctx.made[recipe.name]
+  -- (Fewer crafts, and ingredients, with the productivity of the recipe and of the machine that would make it.)
+  local machine = not entry and recipe_machine(ctx, recipe)
+  local bonus = entry and entry.bonus or rates.bonus(ctx.force, recipe.name, machine and machine.proto)
+  local crafts = rate / math.max(rates.yield(recipe, item, bonus), 0.001)
   if not entry then
-    entry = {item = item, recipe = recipe, rate = 0, crafts = 0}
+    entry = {item = item, recipe = recipe, rate = 0, crafts = 0, bonus = bonus}
     ctx.made[recipe.name] = entry
     ctx.made_order[#ctx.made_order + 1] = recipe.name
   end
@@ -524,7 +509,7 @@ local function build_lines(ctx)
     local machine, category = recipe_machine(ctx, recipe)
     local text
     if machine then
-      local count = math.max(1, math.ceil(entry.crafts * recipe.energy / (60 * crafting_speed(machine.proto)) - 0.001))
+      local count = rates.count(entry.crafts * recipe.energy / (60 * crafting_speed(machine.proto)))
       text = count .. " " .. machine.proto.name .. (machine.built and "" or " (not unlocked yet)")
     else
       text = "a " .. category .. " machine"
@@ -556,8 +541,8 @@ local function build_lines(ctx)
       elseif resource.infinite_resource then
         text = text .. miner.name .. "s on " .. resource.name .. " (output depends on the field)"
       else
-        local per_drill = (miner.mining_speed or 0) / math.max(props.mining_time or 1, 0.001) * 60 * math.max(makes(props, item), 0.001)
-        local count = per_drill > 0 and math.max(1, math.ceil(rate / per_drill - 0.001)) or 1
+        local per_drill = rates.drill(miner, resource, item, ctx.force.mining_drill_productivity_bonus) * 60
+        local count = per_drill > 0 and rates.count(rate / per_drill) or 1
         text = text .. count .. " " .. miner.name .. (built and "" or " (not unlocked yet)") .. " on " .. resource.name
       end
     else
@@ -568,59 +553,19 @@ local function build_lines(ctx)
   return lines
 end
 
--- Unresearched technologies up to and including tech, prerequisites first.
-local function research_path(tech)
-  local order, seen = {}, {}
-  local function visit(t)
-    if t.researched or seen[t.name] then return end
-    seen[t.name] = true
-    local names = sorted.keys(t.prerequisites)
-    for _, name in ipairs(names) do visit(t.prerequisites[name]) end
-    order[#order + 1] = t
-  end
-  visit(tech)
-  return order
-end
-
 local ready = core_proto.prerequisites_done
 
--- What to research for recipe `name` (not unlocked yet): the technology with the fewest steps to it, then by
--- name, and how a trigger technology unlocks ("obsidiax-welcome (mine wood-rock-tree)"); nil when none does.
-local function recipe_unlock(ctx, name)
-  local best, best_len
-  for tname, tech in pairs(ctx.force.technologies) do
-    if tech.enabled and not tech.researched and not tech.prototype.hidden then
-      for _, effect in ipairs(tech.prototype.effects or {}) do
-        if effect.type == "unlock-recipe" and effect.recipe == name then
-          local len = #research_path(tech)
-          if not best or len < best_len or (len == best_len and tname < best.name) then best, best_len = tech, len end
-          break
-        end
-      end
-    end
-  end
-  if not best then return nil end
-  local trigger = best.prototype.research_trigger
-  return best.name .. (trigger and (" (" .. M.trigger_text(trigger) .. ")") or "")
-end
-
--- The unresearched technology that unlocks a recipe for item (with the fewest steps to it).
+-- The unresearched technology that unlocks a recipe for item (knowledge/tech's choice).
 local function unlocking_tech(ctx, item)
-  local best, best_len
-  for _, tech in pairs(ctx.force.technologies) do
-    if not tech.researched and tech.enabled then
-      for _, effect in ipairs(tech.prototype.effects or {}) do
-        local recipe = effect.type == "unlock-recipe" and prototypes.recipe[effect.recipe]
-        if recipe and usable(recipe) and makes(recipe, item) > 0 and not uses(recipe, item)
-            and not (ctx.here and not ctx.here.recipe_ok(recipe)) then
-          local len = #research_path(tech)
-          if not best_len or len < best_len then best, best_len = tech, len end
-          break
-        end
+  local names, seen = {}, {}
+  for _, recipe in ipairs(ctx.index[item] or {}) do
+    if usable(recipe) and makes(recipe, item) > 0 and not uses(recipe, item) and not (ctx.here and not ctx.here.recipe_ok(recipe)) then
+      for _, name in ipairs(util.unlockers(recipe.name)) do
+        if not seen[name] then seen[name] = true; names[#names + 1] = name end
       end
     end
   end
-  return best
+  return (techs.best(ctx.force, names))
 end
 
 local function tech_suggestions(force, goal)
@@ -681,7 +626,7 @@ local function research_line(tech)
 end
 
 -- For goals.lua, which plans from the same recipes.
-M.usable, M.makes, M.uses, M.crafting_speed, M.resource_for = usable, makes, uses, crafting_speed, resource_for
+M.recipe_for, M.usable, M.makes, M.uses, M.crafting_speed, M.resource_for = recipe_for, usable, makes, uses, crafting_speed, resource_for
 M.enabled = enabled
 M.machine_for, M.recipe_machine, M.miner_for, M.have_recipe_for = machine_for, recipe_machine, miner_for, have_recipe_for
 M.recipe_fluids, M.boxes_fit, M.proto_boxes, M.bind_boxes, M.live_order = recipe_fluids, boxes_fit, proto_boxes, bind_boxes, live_order
@@ -709,15 +654,17 @@ function M.run(rec, args, here)
   local tech, item, goal = resolve(ctx, args.goal)
   -- (Asked in items a second, or per minute: kept per minute inside.)
   local rate = args.per_second and args.per_second * 60 or args.per_minute or DEFAULT_RATE
-  local path = tech and research_path(tech) or {}
+  local path = tech and techs.path(tech) or {}
 
   -- Science packs the path needs, in total.
   local packs, pack_order = {}, {}
+  local standing = path[1] and e.surface.find_entities_filtered{type = "lab", force = force, limit = 1}[1]
+  local drain = labs.drain(standing and standing.prototype)
   for _, t in ipairs(path) do
     if not t.prototype.research_trigger then
       for _, i in ipairs(t.research_unit_ingredients) do
         if not packs[i.name] then packs[i.name] = 0; pack_order[#pack_order + 1] = i.name end
-        packs[i.name] = packs[i.name] + i.amount * t.research_unit_count
+        packs[i.name] = packs[i.name] + labs.packs(force, t.research_unit_count, i.amount, drain)
       end
     end
   end
@@ -740,7 +687,8 @@ function M.run(rec, args, here)
   for i = #ctx.made_order, 1, -1 do
     local name = ctx.made_order[i]
     if not force.recipes[name].enabled then
-      ctx.unlocks[name] = recipe_unlock(ctx, name)
+      local unlock = techs.opening(ctx.force, name)
+      ctx.unlocks[name] = unlock and techs.text(unlock)
       if ctx.unlocks[name] and not locked then locked = name end
     end
   end

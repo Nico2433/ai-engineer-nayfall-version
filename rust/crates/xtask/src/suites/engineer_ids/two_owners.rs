@@ -440,7 +440,7 @@ pub(super) async fn first(server: &Server, save: &std::path::Path) -> R<Value> {
             error_of(
                 &a,
                 op,
-                json!({"protocol": 8, "pairing": generation - 1, "session": session})
+                json!({"protocol": crate::game::HARNESS_PROTOCOL, "pairing": generation - 1, "session": session})
             )
             .await?,
             "^Stale pairing",
@@ -459,7 +459,7 @@ pub(super) async fn first(server: &Server, save: &std::path::Path) -> R<Value> {
         nobody
             .raw_call(
                 "roster",
-                json!({"protocol": 8, "pairing": 1, "session": session})
+                json!({"protocol": crate::game::HARNESS_PROTOCOL, "pairing": 1, "session": session})
             )
             .await?["ok"]
             == json!(false),
@@ -468,7 +468,10 @@ pub(super) async fn first(server: &Server, save: &std::path::Path) -> R<Value> {
     check_eq!(
         "ids/refusals",
         nobody
-            .raw_call("poll", json!({"protocol": 8, "session": session}))
+            .raw_call(
+                "poll",
+                json!({"protocol": crate::game::HARNESS_PROTOCOL, "session": session})
+            )
             .await?,
         json!({"ok": true, "paired": false}),
         "an unpaired app's poll says so"
@@ -526,7 +529,7 @@ pub(super) async fn first(server: &Server, save: &std::path::Path) -> R<Value> {
         "the newest are kept"
     );
     let calm = b
-        .raw_call("poll", json!({"protocol": 8, "session": session, "pairing": roster_b["pairing"], "engineer": 3, "after": 0}))
+        .raw_call("poll", json!({"protocol": crate::game::HARNESS_PROTOCOL, "session": session, "pairing": roster_b["pairing"], "engineer": 3, "after": 0}))
         .await?;
     check_eq!(
         "ids/overflow",

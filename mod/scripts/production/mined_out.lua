@@ -3,6 +3,7 @@
 -- unpowered are none of them mined out. (The ore lines' drills aren't a goal's: autopilot_ore_growth replaces them.)
 
 local status = require("scripts.core.status")
+local util = require("scripts.core.util")
 
 local M = {}
 
@@ -88,12 +89,35 @@ function M.report(goals, rec, goal, placed)
     goals.block(rec, goal, "MINED_OUT", text)
     return text, true
   end
-  if goal.status == "COMPLETE" then
+  if goal.status == "COMPLETE" or goal.paused_from == "COMPLETE" then
     goal.ran_reason = goal.ran_reason or goal.reason
     goal.reason = "MINED_OUT: " .. text
   end
   if first then goals.news(rec.id, goal, "MINED_OUT: " .. text) end
   return text
+end
+
+local LOOKED = {ACTIVE = true, COMPLETE = true, PAUSED = true, PAUSED_BY_OWNER = true}
+
+-- The slow look at every goal with drills of its own, whatever its engineer is at: paused (drills go on mining) or away
+-- on another surface, nothing else looks. And keep-busy's own line with all its drills dry is let go and planned anew
+-- (once: the new one has no drills yet), when its engineer is where it stood.
+function M.tick(goals)
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local here = rec.entity and rec.entity.valid and rec.entity.surface.name
+    for _, goal in ipairs(here and goals.list(id) or {}) do
+      if LOOKED[goal.status] and (goal.outpost or (goal.line and goal.block)) then
+        M.report(goals, rec, goal, (goal.outpost or goal.block).placed)
+      end
+      if goal.line and goal.origin == "AUTONOMOUS" and goal.operating == "MINED_OUT" and here == goal.surface
+          and (goal.status == "COMPLETE" or goal.status == "BLOCKED") and (storage.keep_busy or {})[id] and M.again(goal) == true then
+        goals.cancel(id, goal)
+        local ok, new = pcall(goals.add, rec, goal.item, goal.rate, "AUTONOMOUS")
+        if ok then new.key = goal.key else util.unexpected("goal " .. goal.item, new) end
+      end
+    end
+  end
 end
 
 return M

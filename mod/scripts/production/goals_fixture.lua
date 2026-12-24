@@ -1,6 +1,9 @@
 -- Graph of the world as it stands (game_graph) and of a test fixture (fixture_graph).
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local techs = require("scripts.knowledge.tech")
+local rates = require("scripts.core.rates")
+local core_proto = require("scripts.core.proto")
 local util = require("scripts.core.util")
 local plan = require("scripts.knowledge.plan")
 local sorted = require("scripts.core.sorted")
@@ -169,7 +172,7 @@ function P.init(M, shared)
     g.unlocks = function(name)
       local out = {}
       for _, t in ipairs(util.unlockers(name)) do
-        if tech_state(t) == 2 then out[#out + 1] = t end
+        if tech_state(t) == 2 and techs.can_open(force.technologies[t]) then out[#out + 1] = t end
       end
       return out
     end
@@ -253,7 +256,7 @@ function P.init(M, shared)
             local yield, temperature = 0, prototypes.fluid[fluid].default_temperature
             for _, x in ipairs(prototypes.recipe[name].products) do
               if x.name == fluid then
-                yield = x.amount or (x.amount_min + x.amount_max) / 2
+                yield = core_proto.average(x, rates.bonus(force, name, m.proto))
                 temperature = x.temperature or temperature
               end
             end
@@ -293,6 +296,11 @@ function P.init(M, shared)
         end
       end
       return have, later
+    end
+    -- The productivity recipe `name` has in the machine a goal would build for it (core/rates).
+    g.bonus = function(name)
+      local m = g.machine(g.recipe(name).category, name)
+      return rates.bonus(force, name, m and prototypes.entity[m.name])
     end
     g.machine = function(category, recipe)
       local proto_r = recipe and prototypes.recipe[recipe]

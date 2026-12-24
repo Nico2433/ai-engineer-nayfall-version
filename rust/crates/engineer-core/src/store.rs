@@ -35,6 +35,7 @@ impl SecretStore for NoStore {
 
 /// The real store for this platform under `service` (the app uses `credentials::SERVICE`).
 pub fn os_store(service: &str) -> Box<dyn SecretStore> {
+    crate::paths::never_in_a_test("credential store", "a `MemStore`");
     #[cfg(target_os = "linux")]
     {
         Box::new(linux::SecretServiceStore {

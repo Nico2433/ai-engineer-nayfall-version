@@ -254,6 +254,8 @@ pub(super) struct Profiles {
     pub(super) aliases: RefCell<Vec<(String, String)>>,
     /// Whether the first look at the machine is done.
     pub(super) ready: Cell<bool>,
+    /// The next preparation waits for this (a coding CLI that takes its time).
+    pub(super) slow: RefCell<Option<Rc<Notify>>>,
     /// What the next look at the saved settings finds.
     pub(super) saved: RefCell<Option<engineer_core::catalog::SavedChange>>,
 }
@@ -262,6 +264,10 @@ pub(super) struct Profiles {
 impl ProfileSwitcher for Profiles {
     async fn prepare(&self, name: &str) -> Result<Backend, String> {
         self.prepared.borrow_mut().push(name.into());
+        let slow = self.slow.borrow_mut().take();
+        if let Some(ready) = slow {
+            ready.notified().await;
+        }
         // (A name the live list lost can still be prepared if it was listed before: the real profiles' memory.)
         if self.hide.borrow().iter().any(|h| h == name)
             && !self.remembered.borrow().iter().any(|r| r == name)
@@ -322,7 +328,7 @@ pub(super) fn backend(name: &str, model: Rc<Model>) -> Backend {
     let settings = AgentConfig {
         provider: Some("local".into()),
         model: name.into(),
-        effort: "medium".into(),
+        manner: engineer_core::config::Manner::new("medium", None),
         local: Some(LocalModel {
             url: Some(ENDPOINT.into()),
             model: Some(name.into()),
@@ -404,6 +410,7 @@ fn rig_built(
         aliases: RefCell::new(vec![]),
         ready: Cell::new(true),
         remembered: RefCell::new(vec![]),
+        slow: RefCell::new(None),
         saved: RefCell::new(None),
     });
     let queues = QueueSet::new(1);

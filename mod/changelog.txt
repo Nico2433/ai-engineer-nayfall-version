@@ -9,17 +9,31 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: when you repeat a guest's standing order, it becomes yours and stays when the guest loses access.
+    - Fix: when a surface is deleted or cleared, the goals and queued tasks there end with the reason and you are told once; when one is renamed, its goals, home and plans follow. When teams are merged or you change yours, the engineer's goals go with it.
+    - Fix: when one goal runs into an error, that goal is blocked with the reason and the engineer goes on with the others, instead of standing still for good.
+    - Fix: science goals you cancelled in 0.2.79 or before stay cancelled after the update.
+    - Fix: a queued task you stop, cancel or replace while the engineer is fighting, fetching its gear or refuelling really stops, and nothing stays marked as running. If the engineer dies, its task waits at the front of the paused queue and you are told what was left undone.
+    - Fix: a save no longer stops with an error when a mod was removed whose items, ores or planet the engineer had to do with. It says what it can't do any more and goes on with the rest.
     - Fix: a science pack a mod adds for the lab now goes to the labs on the bus's science belt, as red does (it piled up in a chest).
     - Fix: when the ore under its drills runs out it says so once, shows no old rate, and asked for again it looks for another patch.
+    - Fix: it also says so while the goal is paused or the engineer is away, and keep-busy plans its own line again once all its drills are dry.
     - Fix: asked to take things down, it leaves standing and names the chests it wouldn't pick up (yours, full ones, ones with a job) unless you name them or insist. You hear what a guest had marked.
     - Taking down many things, or marking a wide area over ore, no longer stutters the game.
     - Fix: power from a generator built as an electric energy interface (some mods') no longer reads as all in use, which stopped it adding electric drills and furnaces.
     - What you take out of its work yourself now stays out: it says once what is gone and goes on with the rest, and pauses the goal only when nothing comes of it. Ask for it again or resume the goal to have it back. What enemies destroy is still rebuilt.
+    - Fix: Ctrl+Shift+E opens or closes the window only; it no longer opens the game's prototype explorer too.
     - Fix: a note it takes on a guest's request is marked as theirs, keeps the cheats shut like their standing order, and is set aside when they may no longer talk to it.
     - Fix: it reads the words of a map tag only from itself and from players who may talk to it. Others' tags are just an icon and a place to it.
     - Fix: a guest's request still waiting for its answer (while the model was switching or not answering) could run with your rights once you wrote too. It now keeps the guest's.
     - Once another player has written to it, cheats work only when your own message asks for them, not after a job or on autopilot. A new chat lifts this.
     - Fix: iron plates you sent it to take were spent on light armor of its own before you could use them.
+    - Fix: find gave a far too high rate for a machine whose product comes by chance (uranium 235).
+    - Fix: with mining productivity researched it plans and builds only as many drills as needed, and no longer calls a good well too low.
+    - Fix: it counts productivity (research, modules, built-in) when it plans machines and inputs, and in what it says they make. Goals already set keep their machines.
+    - Fix: it no longer tells you to research a disabled or hidden technology, or one behind a disabled one, and the status, the plan and goals name the same one.
+    - Fix: science pack counts include lab productivity, biolabs' slower pack use and lab speed research.
+    - Fix: it counts what it holds (pack, chests, machines) when it judges whether something can still be had, instead of giving up with the raw in hand.
     - Fix: on foot it counts shields properly, so it no longer backs away from groups it can get through.
     - Fix: it brings enough turrets and magazines for a siege's front line.
     - Fix: after a clear, a spidertron it left no longer keeps walking with nobody in it.
@@ -62,6 +76,19 @@ Version: 0.2.81
     - Fix: after a long talk was summed up, the app's own refusals were remembered as things the game refused.
     - Setup says when the context length typed is too small, instead of quietly keeping the default.
     - Setup only offers programs a run will accept, and opencode status lists only providers you are signed in to.
+    - Fix: the app's Stop button ends the turn an engineer is in. It used to go on building and spending, and Start then set a second one to the same conversation.
+    - Fix: in the app's window, Stop, Quit and Save no longer wait for a slow check that is under way.
+    - Fix: `ai-engineer stop` closes the window too.
+    - Fix: when the app fails inside, its window says so instead of going on showing "Running".
+    - Fix: humor, effort and the game's address saved in the app reach the running engineers: humor and effort from their next turn, the address by connecting there. They needed Stop and Start before.
+    - Fix: the Effort setting also applies to Claude Code and Codex. OpenCode keeps the one of its own profile.
+    - Fix: a server or key saved while the app runs adds its models to the game's list at once.
+    - Fix: finding Claude Code, Codex or OpenCode, or a slow keyring, no longer stops everything else the app does.
+    - Fix: a mistake in config.json is shown with its file and line; it no longer looks like a first start.
+    - Fix: a conversation or settings file that can't be read is kept under another name and you are told; it was replaced without a word.
+    - Fix: what a newer version of the app saved stays when an older one saves.
+    - Fix: moving a switch in the app no longer empties what you were typing in another form.
+    - Fix: after Stop, Status no longer shows engineers at work.
     - Fix: with several engineers, one whose files can't be written no longer disconnects the others from the game.
     - Fix: a message that couldn't be saved is no longer asked twice, and a cleared chat stays cleared after a restart.
     - Fix: if the app breaks in the middle of a turn, the engineer says so and answers the next message, instead of staying "Thinking..." for ever.
@@ -80,6 +107,7 @@ Version: 0.2.81
     - Fix: with a mod that removes the steel chest, removing a player could stop the game with an error.
     - Fix: with a mod that removes the stone furnace, smelting by hand stopped with an error; it now builds the fuel-burning furnace there is, or says it can't get one.
     - Fix: a big smelt with a single steel furnace in its pockets failed for want of a second one.
+    - Fix: a goal whose last wild plants are cut adds the farm instead of blocking for the missing ingredient.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

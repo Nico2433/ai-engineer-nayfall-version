@@ -19,9 +19,11 @@ use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 use tokio::sync::Mutex;
 
+mod client;
 mod launch;
 mod mods;
 mod process;
+pub use client::{Client, client_missing};
 pub use mods::*;
 pub use process::*;
 
@@ -141,6 +143,8 @@ pub async fn poll_until<T>(
 
 #[derive(Default)]
 struct WatchState {
+    /// The watcher runs: it takes any player for a person watching.
+    on: bool,
     watching: bool,
     wanted: f64,
     watched: Duration,

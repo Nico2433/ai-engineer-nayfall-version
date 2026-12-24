@@ -128,6 +128,7 @@ pub const IMPROVE: u16 = 34537;
 pub const BUS_PROOF: u16 = 34541;
 pub const PARTS: u16 = 34543;
 pub const PARTS_2: u16 = 34545;
+pub const PLAYERS: u16 = 34547;
 pub const TRAVEL_FLIGHT: u16 = 34486;
 pub const JOIN: u16 = 34488;
 pub const JOIN_2: u16 = 34490;

@@ -29,6 +29,7 @@ pub mod game;
 pub mod game_agent;
 pub mod ghost_order;
 pub mod goals;
+pub mod goals_rates;
 pub mod grow;
 pub mod imports;
 pub mod improve;
@@ -48,6 +49,7 @@ pub mod outposts;
 pub mod parts_column;
 pub mod planet_goals;
 pub mod planets;
+pub mod players;
 pub mod pollution;
 pub mod ports;
 pub mod reload;
@@ -139,6 +141,7 @@ registry! {
     "multi-engineer" => multi_engineer,
     "opening" => opening,
     "parts-column" => parts_column,
+    "players" => players,
     "roster" => roster,
     "route" => route,
     "stash" => stash,

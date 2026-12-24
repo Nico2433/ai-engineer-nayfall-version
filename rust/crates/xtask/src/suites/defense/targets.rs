@@ -114,6 +114,8 @@ pub(super) async fn roamers(server: &Server) -> R<()> {
         started.error
     );
     // 3. One that comes while it walks: the job ends and it falls back.
+    // (An earlier clear may have ended before it was stopped: its news is not this one's.)
+    feed.poll().await?;
     let failed = feed.count("job_failed");
     server
         .lua("local s=game.surfaces[1] local e=game.surfaces[1].find_entities_filtered{type='character'}[1] local b=s.create_entity{name='behemoth-biter',position={e.position.x+38,e.position.y},force='enemy'} b.commandable.set_command{type=defines.command.attack,target=e,distraction=defines.distraction.none} rcon.print(1)")

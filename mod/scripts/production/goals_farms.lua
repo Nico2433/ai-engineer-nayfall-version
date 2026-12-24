@@ -1,6 +1,7 @@
 -- Farm, seed, recycle and sorting plans of a goal.
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local plan = require("scripts.knowledge.plan")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
@@ -125,6 +126,7 @@ function P.init(M, shared)
     for k in pairs(supplies.held) do have.held[k] = true end
     for k in pairs(supplies.chest) do have.chest[k] = true end
     local powered = #power_sources(e.surface, e.force, home) > 0
+    -- (Not from what is in hand: a few bacteria would pass a chest and an inserter that are then never built.)
     local function obtainable_part(name)
       return have.held[name] or have.chest[name] or (obtainable(e.force, name) and reach.makeable(rctx, name))
     end
@@ -546,19 +548,13 @@ function P.init(M, shared)
     local tried = rec.seed_tried[F.seed]
     if tried and game.tick - tried < FARM_RETRY then return nil end
     rec.seed_tried[F.seed] = game.tick
-    local makes
-    local names = sorted.keys(prototypes.recipe)
-    for _, name in ipairs(names) do
-      local r = prototypes.recipe[name]
-      for _, pr in ipairs(r.products) do
-        if pr.name == F.seed and not r.hidden and not name:find("recycling", 1, true) then makes = makes or name end
-      end
-    end
+    local e = rec.entity
+    local recipe = plan.recipe_for(plan.context(e.force, e.surface, F.home or e.position), F.seed)
+    local makes = recipe and recipe.name
     if not makes then return nil end
     -- (The recipe pinned: asked for a seed no recipe enabled makes yet, the goal would be a farm of what it grows.)
     local ok, goal = pcall(M.add, rec, F.seed, 6, origin, makes)
     if not ok then util.unexpected("goal " .. F.seed, goal) end
-    if not ok then F.seed_err = tostring(goal) end
     if ok and goal and goal.kind == "automate" then goal.for_farm = true return goal, true end
     return nil
   end
@@ -668,7 +664,7 @@ function P.init(M, shared)
       M.seed_with_farm(rec, goal, origin)
       return goal
     end
-    rec.farm_why[item] = ok and goal and goal.reason or tostring(goal)
+    rec.farm_why[item] = ok and goal and not goal.reason and ("the goal for it (" .. goal.id .. ") isn't a farm") or util.words(goal)
     return nil, rec.farm_why[item]
   end
 

@@ -5,7 +5,7 @@ use crate::openai::OpenaiForm;
 use crate::theme::*;
 use crate::widgets::*;
 use crate::wizard::{self, Wizard};
-use ai_engineer::commands::{KeyState, ProviderView, ServerInput};
+use ai_engineer::commands::{KeyState, ProviderView, ServerInput, ServerView};
 use eframe::egui::{self, Color32, CornerRadius, Key, Margin, RichText, Stroke, Ui, Vec2};
 use engineer_core::config::{Backend, EFFORTS, HUMOR_LABELS, HUMOR_NAMES, LocalApi};
 use engineer_core::credentials::Slot;
@@ -62,8 +62,7 @@ pub struct UiState {
     /// For fixtures and captures: scroll an anchor into view once (`openai-actions`), open a dropdown once (`provider`).
     pub scroll_to: Option<String>,
     pub open_dropdown: Option<String>,
-    /// What the forms were last filled from: they refill when the saved settings change underneath.
-    synced_for: String,
+    synced: Synced,
     pub copied: bool,
     /// How far the page's content ran past the window's width last frame (tests: it never should).
     pub overflow_x: f32,
@@ -88,26 +87,24 @@ impl UiState {
             log_filter: LogFilter::All,
             scroll_to: None,
             open_dropdown: None,
-            synced_for: String::new(),
+            synced: Synced::default(),
             copied: false,
             overflow_x: 0.0,
             overflow_y: 0.0,
         }
     }
 
+    /// Fills each form again when the settings it shows were changed: only that form, so what is typed in the others stays.
     fn sync(&mut self, view: &ViewState) {
         let o = &view.overview;
-        let signature = format!(
-            "{:?}{:?}{:?}{}",
-            o.server, o.openai, o.game, o.active_provider_id
-        );
-        if signature == self.synced_for {
-            return;
-        }
-        // (The first look keeps a provider that was already picked, as a fixture does.)
-        let first = self.synced_for.is_empty() && !self.provider.is_empty();
-        self.synced_for = signature;
-        if let Some(s) = &o.server {
+        // (A server's switches are saved as they are moved, and are no field of its form.)
+        let fields = |s: &ServerView| ServerView {
+            think: false,
+            ..s.clone()
+        };
+        if let Some(s) = &o.server
+            && changed(&mut self.synced.server, fields(s))
+        {
             let same_address = engineer_core::config::trim_url(&self.server.url) == s.url;
             let local_api = self.server.local_api.filter(|_| same_address);
             let models = if same_address {
@@ -124,7 +121,9 @@ impl UiState {
                 models,
             };
         }
-        if let Some(s) = &o.openai {
+        if let Some(s) = &o.openai
+            && changed(&mut self.synced.openai, fields(s))
+        {
             let mut f = OpenaiForm::from_view(s);
             // (The list stays while the address is the same one it was asked at.)
             if f.url == self.openai.url {
@@ -132,17 +131,37 @@ impl UiState {
             }
             self.openai = f;
         }
-        if let Some((h, p)) = &o.game {
+        if let Some((h, p)) = &o.game
+            && changed(&mut self.synced.game, (h.clone(), *p))
+        {
             self.game = GameForm {
                 host: h.clone(),
                 port: p.to_string(),
                 password: String::new(),
             };
         }
-        if !first {
+        // (The first look keeps a provider that was already picked, as a fixture does.)
+        let first = self.synced.provider.is_none() && !self.provider.is_empty();
+        if changed(&mut self.synced.provider, o.active_provider_id.clone()) && !first {
             self.provider = o.active_provider_id.clone();
         }
     }
+}
+
+/// The settings each form was last filled from.
+#[derive(Default)]
+struct Synced {
+    server: Option<ServerView>,
+    openai: Option<ServerView>,
+    game: Option<(String, i64)>,
+    provider: Option<String>,
+}
+
+/// Notes `now` as what was last seen; true when it is something else than before.
+fn changed<T: PartialEq>(seen: &mut Option<T>, now: T) -> bool {
+    let new = seen.as_ref() != Some(&now);
+    *seen = Some(now);
+    new
 }
 
 impl Default for UiState {

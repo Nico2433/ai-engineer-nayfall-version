@@ -387,21 +387,9 @@ function M.older_text(p)
   return "the ping at " .. at(p.x, p.y) .. ", " .. math.floor((game.tick - p.tick) / 60) .. " s ago"
 end
 
--- A player forgotten: their pings go, and the pings kept for their engineers (control.lua's on_player_removed).
-function M.player_removed(index)
-  for id, list in pairs(storage.pings or {}) do
-    for i = #list, 1, -1 do if list[i].index == index then table.remove(list, i) end end
-    local rec = storage.engineers[id]
-    if rec and rec.owner == index then storage.pings[id] = nil end
-  end
-end
-
--- An engineer removed: its lasting map tags come off the map and its records go.
-function M.release(rec)
+-- An engineer removed: its lasting map tags come off the map.
+function M.forget_engineer(rec)
   for _, t in ipairs((storage.own_tags or {})[rec.id] or {}) do if t.valid then t.destroy() end end
-  for _, key in ipairs({"own_tags", "mark_ticks"}) do
-    if storage[key] then storage[key][rec.id] = nil end
-  end
 end
 
 return M

@@ -122,4 +122,20 @@ function M.free(boxes, box)
   return true
 end
 
+-- For what defence puts down on `rec`'s surface and leaves standing: a test of whether a `proto` placed at `p` would be on claimed
+-- ground. `area`: where it will ask (nil: anywhere).
+function M.claimed_in(rec, area)
+  local boxes = M.keep_out(rec, {near = area})
+  if area then boxes = M.round(boxes, area) end
+  return function(proto, p) return not M.free(boxes, geometry.footprint(proto, p, 0)) end
+end
+
+-- There was no room outside the claims and `name` stands at `at` on claimed ground all the same: said to whoever may hear the
+-- engineer, and kept for the defense status.
+function M.say_taken(rec, name, at)
+  rec.defense = rec.defense or {}
+  rec.defense.on_planned = {tick = game.tick, what = name, at = util.pos(at)}
+  util.say(rec, {"ai-engineer.on-planned-ground", prototypes.entity[name].localised_name})
+end
+
 return M

@@ -261,6 +261,7 @@ impl ViewState {
             }
             Event::Connecting => {
                 self.game = GameLink::Waiting;
+                self.nobody();
                 if self.run == RunState::Stopped {
                     self.run = RunState::Starting;
                 }
@@ -281,9 +282,7 @@ impl ViewState {
             }
             Event::Disconnected(why) => {
                 self.game = GameLink::Waiting;
-                self.engineers.clear();
-                self.paired = None;
-                self.pairing_code = None;
+                self.nobody();
                 self.error = Some(Banner {
                     time: now.into(),
                     text: if why.contains(engineer_core::game::NO_MOD) {
@@ -300,12 +299,7 @@ impl ViewState {
                 }
                 self.pairing_code = Some(code.clone());
             }
-            Event::Unpaired => {
-                self.paired = None;
-                self.pairing_code = None;
-                self.engineers.clear();
-                self.doing = None;
-            }
+            Event::Unpaired => self.nobody(),
             Event::Paired { owner, .. } => {
                 if self.error.as_ref().is_some_and(is_no_mod_banner) {
                     self.error = None;
@@ -330,10 +324,26 @@ impl ViewState {
     pub fn stopped(&mut self) {
         self.run = RunState::Stopped;
         self.game = GameLink::Disconnected;
+        self.waiting = None;
+        self.nobody();
+    }
+
+    /// No player is paired any more: none of what was theirs is shown.
+    fn nobody(&mut self) {
         self.paired = None;
         self.pairing_code = None;
-        self.waiting = None;
+        self.engineers.clear();
         self.doing = None;
+    }
+
+    /// The core ended by a bug: nothing runs, and nothing the owner asks is done.
+    pub fn core_gone(&mut self) {
+        self.stopped();
+        self.busy = None;
+        self.error = Some(Banner {
+            time: "now".into(),
+            text: "The app had an internal error and does nothing more: quit it and start it again. The log has the details.".into(),
+        });
     }
 
     /// The sentence under the state: the next thing to do, in words.

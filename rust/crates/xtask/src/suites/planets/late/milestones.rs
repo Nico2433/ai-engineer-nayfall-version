@@ -31,6 +31,7 @@ check("keeps current", C({current = "trigger:b-tech", triggers = {t("a-tech"), t
 check("current gone", C({current = "trigger:gone", triggers = {t("a-tech")}}).key, "trigger:a-tech")
 check("local before import", C({triggers = {t("a-tech", {ok = false, needs = {"coal"}}), t("z-tech")}}).key, "trigger:z-tech")
 check("local lab before import", C({triggers = {t("a-tech", {ok = false, needs = {"coal"}})}, labs = {l("z-lab", {"red"})}}).key, "automate:red")
+check("a fluid to import is named as a player reads it", C({labs = {l("b-lab", {"red"}, {needs = {"f:lava", "coal"}})}}).text, "import lava (fluid), coal -> b-lab")
 check("import when nothing local", C({triggers = {t("a-tech", {ok = false, needs = {"coal"}})}, labs = {l("b-lab", {"red"}, {needs = {"iron-ore"}})}}).text, "import coal -> a-tech")
 local grow = C({tick = 600, triggers = {t("a-tech", {type = "mine-entity", target = "rock-plant", ready_at = 1800})}})
 check("grow-wait chosen", grow.key, "trigger:a-tech")

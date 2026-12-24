@@ -28,17 +28,21 @@ mod clear;
 mod combatfix;
 mod fights;
 mod fortify;
+mod ground;
+mod hunt;
 mod kit;
 mod kitchests;
 mod kitnext;
 mod layout;
 mod natives;
 mod perf;
+mod powered;
 mod reach;
 mod remote;
 mod sally;
 mod siege;
 mod targets;
+mod turrets;
 mod vehammo;
 mod vehicle;
 
@@ -57,17 +61,21 @@ use clear::*;
 use combatfix::*;
 use fights::*;
 use fortify::*;
+use ground::*;
+use hunt::hunt;
 use kit::*;
 use kitchests::*;
 use kitnext::*;
 use layout::*;
 use natives::*;
 use perf::*;
+use powered::*;
 use reach::*;
 use remote::*;
 use sally::*;
 use siege::*;
 use targets::*;
+use turrets::*;
 use vehammo::*;
 use vehicle::*;
 
@@ -162,6 +170,11 @@ pub async fn run() -> R<()> {
             let mut o = StartOptions::port(ports::DEFENSE_THREAT);
             o.space_age = true;
             session.server(o, damage_reading).await?;
+        }
+        if wanted("turrets") {
+            let mut o = StartOptions::port(ports::DEFENSE_THREAT);
+            o.space_age = true;
+            session.server(o, turrets).await?;
         }
         if wanted("bites") {
             session
@@ -476,7 +489,7 @@ const CASES: &[&str] = &[
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
     "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
     "acid", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
-    "gridoffer", "kitfuel", "turretammo", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue",
+    "gridoffer", "kitfuel", "turretammo", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
 ];
 
 static ASKED: OnceLock<Selection> = OnceLock::new();
@@ -562,6 +575,18 @@ async fn body(server: &Server) -> R<()> {
     }
     if wanted("sallytime") {
         sally_time(server).await?;
+    }
+    if wanted("ground") {
+        ground(server, &mut feed).await?;
+    }
+    if wanted("ridehit") {
+        ride_hit(server, &mut feed).await?;
+    }
+    if wanted("powered") {
+        powered(server, &mut feed).await?;
+    }
+    if wanted("hunt") {
+        hunt(server).await?;
     }
     if wanted("reach") {
         reach(server, &mut feed).await?;

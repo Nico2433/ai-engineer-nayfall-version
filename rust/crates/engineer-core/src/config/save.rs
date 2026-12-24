@@ -54,38 +54,12 @@ pub fn save_config(config: &mut Config, options: &SaveOptions<'_>) -> Result<(),
 
     // Plaintext credentials still in config.json and not changed now: not stored anywhere else, so they stay.
     let mut plain: HashMap<Slot, Secret> = HashMap::new();
-    let mut on_disk: Option<Parsed> = None;
-    match std::fs::read_to_string(&file) {
-        Ok(text) => match serde_json::from_str::<Value>(&text) {
-            Err(_) => {
-                return Err(fail(
-                    "the current config.json can't be read (it isn't valid JSON)".into(),
-                    &staged,
-                ));
-            }
-            Ok(v) => match parse(v) {
-                Ok(Some(p)) => on_disk = Some(p),
-                _ => {
-                    return Err(fail(
-                        "the current config.json isn't a settings file".into(),
-                        &staged,
-                    ));
-                }
-            },
-        },
-        // Only a missing file is "no settings yet": anything else could hide credentials this save would lose.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => {
-            return Err(fail(
-                format!("the current config.json can't be read ({:?})", e.kind()),
-                &staged,
-            ));
-        }
-    }
+    // (Only a missing file is "no settings yet": anything else could hide what this save would lose.)
+    let on_disk = read_disk(o, true).map_err(|e| fail(e.to_string(), &staged))?;
     // Never drop a profile silently: one config.json has that can't be used stays until it's fixed by hand, and the
     // new settings' own must all be valid.
-    let disk_profiles = on_disk.as_ref().and_then(|d| d.raw_profiles.clone());
-    let kept = profile_problems(disk_profiles.as_ref());
+    let disk_profiles = on_disk.as_ref().and_then(|d| d.raw.get("profiles"));
+    let kept = profile_problems(disk_profiles);
     if !kept.is_empty() {
         return Err(fail(
             format!(
@@ -99,8 +73,8 @@ pub fn save_config(config: &mut Config, options: &SaveOptions<'_>) -> Result<(),
     if !own.is_empty() {
         return Err(fail(own.join("; "), &staged));
     }
-    let disk_cli = on_disk.as_ref().and_then(|d| d.raw_cli.clone());
-    let kept_cli = cli_problems(disk_cli.as_ref(), &[]);
+    let disk_cli = on_disk.as_ref().and_then(|d| d.raw.get("cliProfiles"));
+    let kept_cli = cli_problems(disk_cli, &[]);
     if !kept_cli.is_empty() {
         return Err(fail(
             format!(
@@ -283,7 +257,7 @@ pub fn save_config(config: &mut Config, options: &SaveOptions<'_>) -> Result<(),
 
     let mut next = config.clone();
     next.credentials = (!bindings.is_empty()).then(|| bindings.clone());
-    let text = match sanitized(&next, &plain) {
+    let text = match sanitized(&next, &plain, on_disk.as_ref()) {
         Ok(v) => pretty(&v),
         Err(e) => {
             return Err(fail(

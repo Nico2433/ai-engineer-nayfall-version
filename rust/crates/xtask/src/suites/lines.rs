@@ -8,7 +8,8 @@ use serde_json::json;
 use std::time::Duration;
 
 pub async fn run() -> R<()> {
-    with_server("lines", StartOptions::port(ports::LINES), body).await
+    with_server("lines", StartOptions::port(ports::LINES), body).await?;
+    with_server("lines", StartOptions::port(ports::LINES), keep_busy).await
 }
 
 async fn body(server: &Server) -> R<()> {
@@ -146,4 +147,78 @@ async fn body(server: &Server) -> R<()> {
         );
     }
     result
+}
+
+/// Keep-busy's own drill line: with one drill dry it takes it as it is; with all dry it plans the line anew, once.
+async fn keep_busy(server: &Server) -> R<()> {
+    let game = server.game("lines-keep-busy");
+    server.lua("for _,e in pairs(game.surfaces[1].find_entities_filtered{force=\"enemy\"}) do e.destroy() end rcon.print(1)").await?;
+    game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    let added = game
+        .tool("goal", json!({"item": "iron-plate", "per_minute": 30}))
+        .await?;
+    let id = added.result["id"].clone();
+    let status = async || {
+        Ok::<_, String>(
+            game.tool("goal", json!({"action":"status","id":id}))
+                .await?
+                .result,
+        )
+    };
+    server.lua("game.speed=20").await?;
+    server
+        .until_every(
+            "the line measured",
+            600.0,
+            Duration::from_secs(2),
+            async || Ok((status().await?["status"] == "COMPLETE").then_some(())),
+        )
+        .await?;
+    // (The line made keep-busy's own, as one it added to feed its science would be.)
+    server
+        .mod_lua("for _, g in ipairs(mod('goals').list(0)) do g.origin, g.root_origin = 'AUTONOMOUS', 'AUTONOMOUS' end rcon.print(1)")
+        .await?;
+    game.test_keep_busy(true).await?;
+    const PLATES: &str = "local n, live = 0, 0 for _, g in ipairs(mod('goals').list(0)) do if g.item == 'iron-plate' then n = n + 1 if g.status ~= 'CANCELLED' then live = live + 1 end end end rcon.print(n .. ' ' .. live)";
+    // (The line's own drills, the first `@n@` of them: keep-busy builds others.)
+    const DRAIN: &str = "local s=game.surfaces[1] for i,u in ipairs(mod('goals').list(0)[1].block.direct.units) do if i <= @n@ then local d=s.find_entities_filtered{type='mining-drill',position=u.drill,radius=0.5}[1] local p=d.position for _,r in pairs(s.find_entities_filtered{type='resource',area={{p.x-0.9,p.y-0.9},{p.x+0.9,p.y+0.9}}}) do r.amount=1 end end end rcon.print(1)";
+    server.mod_lua(&DRAIN.replace("@n@", "1")).await?;
+    server
+        .until_every("one drill dry", 120.0, Duration::from_secs(2), async || {
+            Ok((status().await?["operating"] == "MINED_OUT").then_some(()))
+        })
+        .await?;
+    // (Twenty seconds at 20 times: keep-busy decides every half second of game time.)
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    check_eq!(
+        "lines/keep-busy",
+        server.mod_lua(PLATES).await?.trim(),
+        "1 1",
+        "one drill dry: no new goal"
+    );
+    server.mod_lua(&DRAIN.replace("@n@", "99")).await?;
+    server
+        .until_every(
+            "the line planned anew",
+            120.0,
+            Duration::from_secs(2),
+            async || Ok((server.mod_lua(PLATES).await?.trim() == "2 1").then_some(())),
+        )
+        .await
+        .map_err(|e| format!("[lines/keep-busy-dry] {e}: {}", "keep-busy's line, all dry"))?;
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    check_eq!(
+        "lines/keep-busy-dry",
+        server.mod_lua(PLATES).await?.trim(),
+        "2 1",
+        "planned anew once, the dry one let go"
+    );
+    let old = status().await?;
+    check!(
+        "lines/keep-busy-dry",
+        old["status"] == "CANCELLED",
+        "the dry one: {old}"
+    );
+    println!("Lines keep-busy test passed.");
+    Ok(())
 }

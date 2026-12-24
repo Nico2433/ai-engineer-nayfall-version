@@ -15,6 +15,7 @@
 local world = require("scripts.knowledge.world")
 local sorted = require("scripts.core.sorted")
 local util = require("scripts.core.util")
+local gone = require("scripts.core.gone")
 local M = {}
 
 -- Recycling research of at most this many units is fed by hand (salvage.lua); bigger ones are asked of the owner.
@@ -57,6 +58,13 @@ local function recycle(tech, step, tier)
     text = "recycle " .. step.from .. " for " .. step.item .. " -> " .. tech}
 end
 
+-- What an import needs, as a player reads it (a fluid's key starts with "f:").
+local function named(needs)
+  local out = {}
+  for i, n in ipairs(needs) do out[i] = n:sub(1, 2) == "f:" and (n:sub(3) .. " (fluid)") or n end
+  return table.concat(out, ", ")
+end
+
 -- The candidates of a snapshot, in order: local triggers, then lab technologies (fewest packs not yet
 -- automated, cheapest, then name), then recycler steps (triggers' before labs'), then imports; hidden, travel, unsupported and skipped ones left out.
 local function candidates(snap)
@@ -73,7 +81,7 @@ local function candidates(snap)
         recycles[#recycles + 1] = recycle(t.tech, t.recycle, t.tier)
       elseif t.needs then
         imports[#imports + 1] = {kind = "import", key = "import:" .. t.tech, tech = t.tech, needs = t.needs,
-          text = "import " .. table.concat(t.needs, ", ") .. " -> " .. t.tech}
+          text = "import " .. named(t.needs) .. " -> " .. t.tech}
       end
     end
   end
@@ -85,7 +93,7 @@ local function candidates(snap)
         lab_recycles[#lab_recycles + 1] = c
       elseif l.needs then
         imports[#imports + 1] = {kind = "import", key = "import:" .. l.tech, tech = l.tech, needs = l.needs,
-          text = "import " .. table.concat(l.needs, ", ") .. " -> " .. l.tech}
+          text = "import " .. named(l.needs) .. " -> " .. l.tech}
       else
         local missing, seen = {}, {}
         for _, p in ipairs(l.packs or {}) do
@@ -305,6 +313,21 @@ function M.forget(id, retry)
   storage.milestones[id] = {records = records}
 end
 
+-- After a change of mods: the facts, the read of them under way and the choice made from them are made again; what the owner was asked to
+-- bring stays asked, but for what is gone.
+function M.forget_missing()
+  for _, cache in pairs(storage.milestones or {}) do
+    cache.job, cache.facts, cache.facts_key, cache.list, cache.intent, cache.key = nil, nil, nil, nil, nil, nil
+    for _, record in pairs(cache.records or {}) do
+      for key, asked in pairs(record.requests or {}) do
+        for _, item in ipairs(asked.items or {}) do
+          if gone.is(item) then record.requests[key] = nil break end
+        end
+      end
+    end
+  end
+end
+
 ---------------------------------------------------------------------------
 -- The milestone record (plan step 5): per engineer and surface, what keep-busy is after and how it stands,
 -- rendered in observe's build_order (base_progress, doing) and poll (keep_busy_state). Requests: what the
@@ -488,7 +511,7 @@ function M.current(rec, center, goal_list)
   end
   table.sort(names)
   -- (The place is the key, so the current target carries over a change of goals; the goals move the revision.)
-  local key = force.index .. ":" .. surface.index .. ":" .. math.floor(center.x) .. "," .. math.floor(center.y)
+  local key = force.index .. ":" .. surface.index .. ":" .. math.floor(center.x) .. "," .. math.floor(center.y) -- (no key of the save)
   local rev = M.research_rev(force) .. "/" .. world.rev(force, surface) .. "|" .. table.concat(names, ",")
   return M.next(cache_of(rec.id), key, rev, game.tick, automated,
     {force = force.index, surface = surface.index, center = {x = center.x, y = center.y}, sliced = true},

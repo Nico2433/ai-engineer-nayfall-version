@@ -328,8 +328,19 @@ async fn body(server: &Server) -> R<()> {
         .lua("local p for _,x in pairs(game.forces.player.platforms) do p=x end local sch=p.get_schedule() sch.set_records({{station='vulcanus', wait_conditions={{type='time', ticks=1800}}}}) sch.go_to_station(1) rcon.print(1)")
         .await?;
     let s1 = schedule(server).await?;
+    // (What a pack emptied on the way out leaves behind; one of the chests is gone by the time it lands.)
+    m(server, "local s = game.surfaces[1] local gone = s.create_entity{name='wooden-chest', position={-60,-60}, force='player'} storage.engineers[13].job.left_at = {{chest = s.find_entities_filtered{name='steel-chest'}[1], count = 8}, {chest = gone, count = 3}} gone.destroy() rcon.print('{}')").await?;
     let e = job_ends(server, 13, "#13 to reach Vulcanus", n).await?;
     println!("trip to vulcanus: {e}");
+    let left = e["done"][0]["result"]["left_in_chests"]
+        .as_str()
+        .unwrap_or("");
+    check!(
+        T,
+        left.starts_with("on nauvis: 8 items in the storage chest at ")
+            && left.ends_with("; 3 items in a chest that is gone"),
+        "where its pack is, told on landing too: {e}"
+    );
     check!(
         T,
         e["failed"].as_array().is_some_and(Vec::is_empty),

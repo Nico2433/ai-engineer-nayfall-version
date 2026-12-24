@@ -685,6 +685,7 @@ pub fn all() -> R<()> {
     version()?;
     mod_rules()?;
     crate::size::check()?;
+    crate::kept::check()?;
     crate::copies::check()?;
     crate::twice::check()?;
     crate::layers::check()?;

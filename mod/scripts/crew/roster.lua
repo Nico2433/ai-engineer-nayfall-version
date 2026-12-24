@@ -3,6 +3,7 @@
 -- `gui_action`, so they behave alike (and the game test can exercise them without a window). Everything it tells a player is a
 -- locale key under [ai-engineer-roster].
 local util = require("scripts.core.util")
+local kept = require("scripts.core.kept")
 local names = require("scripts.core.names")
 local proto = require("scripts.core.proto")
 local locate = require("scripts.core.where")
@@ -12,11 +13,6 @@ local crafts = require("scripts.job.crafts")
 local memory = require("scripts.crew.memory")
 local gui = require("scripts.ui.gui")
 local jobs = require("scripts.job.jobs")
-local pollution = require("scripts.auto.pollution")
-local autopilot = require("scripts.auto.autopilot")
-local goals = require("scripts.production.goals")
-local director = require("scripts.ui.director")
-local marks = require("scripts.crew.marks")
 local M = {}
 
 local MAX_NAME = 30
@@ -219,57 +215,18 @@ function M.remove_engineer(id, forced)
     if not summary then return nil, stuck end
     carried, spilled = summary.carried, summary.spilled
   end
-  -- (Whatever its body, dead or alive: the drills it paused for the nests start again, its job and orders go.)
-  pollution.release(rec)
-  rec.remind, rec.starter, rec.held_order = nil, nil, nil
-  -- Whoever films it is let go first (a viewer in spectator mode gets their character back).
-  director.engineer_removed(id)
-  marks.release(rec)
-  -- Its marks in the world and on the map.
+  jobs.stop(rec) -- (a dead one's order for its drills)
+  rec.remind = nil
+  -- Everything kept for it goes, whatever its body: its marks on the map, the drills it paused, its farms' arms and whoever films it first
+  -- (core/kept.lua), then its goals, queue, conversation and record.
+  kept.forget_engineer(rec)
   for _, key in ipairs({"label", "marker", "marker_name"}) do
     if rec[key] and rec[key].valid then rec[key].destroy() end
   end
   if e and e.valid then
-    if storage.slot_roles then storage.slot_roles[e.unit_number] = nil end -- (kit_roles' list for this body)
+    kept.forget_body(e.unit_number)
     e.destroy()
   end
-  -- Its farms' wood arms stay in the world: switched back on while their goals can still be read.
-  for _, goal in ipairs(goals.list(id)) do
-    if goal.farm and goals.farm_release then goals.farm_release(goal) end
-  end
-  -- The records of everything it had (its conversation, queue, goals, milestones, pings, keep-busy, turn and events).
-  for _, key in ipairs({"goals", "tasks", "milestones", "pings", "chat_log", "keep_busy", "ai_turn", "status", "grants", "event_lost", "request_points", "request_since", "msg_tick", "hands_off"}) do
-    if storage[key] then storage[key][id] = nil end
-  end
-  for _, key in ipairs({"far_look", "far_told"}) do
-    local kept = storage.base_supply and storage.base_supply[key]
-    if kept then kept[id] = nil end
-  end
-  local events = storage.events or {}
-  for i = #events, 1, -1 do
-    if events[i].engineer == id then table.remove(events, i) end
-  end
-  for req, r in pairs(storage.path_requests or {}) do
-    if r == rec then storage.path_requests[req] = nil end
-  end
-  local q = (storage.outpost_turn or {}).q or {}
-  for i = #q, 1, -1 do
-    if tostring(q[i][1]):match("^" .. id .. ":") then table.remove(q, i) end
-  end
-  for player, sel in pairs(storage.selected or {}) do if sel == id then storage.selected[player] = nil end end
-  for player, sel in pairs(storage.chat_guest or {}) do if sel == id then storage.chat_guest[player] = nil end end
-  for _, c in pairs((storage.world_dynamic or {})) do
-    for _, by_surface in pairs(c) do
-      for ckey in pairs(by_surface) do if ckey:match("|" .. id .. "$") then by_surface[ckey] = nil end end
-    end
-  end
-  storage.engineers[id] = nil
-  storage.engineer_order = nil
-  autopilot.milestones.forget(id)
-  -- Its reservations are gone: the layout index is made again and every surface's revision moves, so no cached box of its plans
-  -- is believed.
-  storage.layout_index = nil
-  for _, surface in pairs(game.surfaces) do goals.bump(surface.name) end
   changed()
   return {carried = carried, spilled = spilled}
 end
@@ -469,26 +426,34 @@ function M.stranded(rec)
   e.force.print(L("stranded", M.label(rec), "[gps=" .. math.floor(e.position.x) .. "," .. math.floor(e.position.y) .. "," .. e.surface.name .. "]"))
 end
 
--- A removed player: their engineers go, by the same cleanup as a removal and in id order (what they carried is put down where it
--- stood), what was assigned to them is taken back, their selection ends, and every window is drawn again.
-function M.player_removed(index)
-  for _, id in ipairs(util.engineer_ids(index)) do
-    local ok = M.remove_engineer(id)
-    -- Nothing could be put down: what it carries goes into a chest of its force at the body's spot (more of them while stacks
-    -- are left), verified like any hand-back; never cleared. If even that fails, the engineer stays, whole.
-    for _ = 1, 4 do
-      if ok then break end
-      local rec = storage.engineers[id]
-      local chest = rec and rec.entity and rec.entity.valid and M.rescue_chest(rec.entity)
-      if not chest then break end
-      ok = M.remove_engineer(id, chest.get_inventory(defines.inventory.chest))
-    end
-    if not ok then M.stranded(storage.engineers[id]) end
+-- An engineer whose player is gone, removed for good. When nothing it carries can be put down, that goes into a chest of its force at the
+-- body's spot (more of them while stacks are left), verified like any hand-back; never cleared. If even that fails it stays, whole, and is
+-- nobody's from then on (the index of a removed player is given to a new one): M.sweep tries again.
+local function remove_ownerless(id)
+  local rec = storage.engineers[id]
+  local ok = M.remove_engineer(id)
+  for _ = 1, 4 do
+    if ok then return end
+    local chest = rec.entity and rec.entity.valid and M.rescue_chest(rec.entity)
+    if not chest then break end
+    ok = M.remove_engineer(id, chest.get_inventory(defines.inventory.chest))
   end
-  for _, who in pairs(storage.grants or {}) do who[index] = nil end
-  for id, who in pairs(storage.grants or {}) do if next(who) == nil then storage.grants[id] = nil end end
-  if storage.selected then storage.selected[index] = nil end
-  if storage.remove_armed then storage.remove_armed[index] = nil end
+  if ok or rec.left_behind then return end
+  M.stranded(rec) -- (once, while its label still names the owner)
+  rec.owner, rec.left_behind = 0, true
+end
+
+function M.sweep()
+  for _, id in ipairs(util.engineer_order()) do
+    if storage.engineers[id].left_behind then remove_ownerless(id) return end
+  end
+end
+
+-- A removed player: their engineers go, by the same cleanup as a removal and in id order (what they carried is put down where it
+-- stood), whatever was kept for them goes (what was assigned to them, their selection), and every window is drawn again.
+function M.player_removed(index)
+  for _, id in ipairs(util.engineer_ids(index)) do remove_ownerless(id) end
+  kept.forget_player(index)
   gui.rebuild_all()
 end
 
