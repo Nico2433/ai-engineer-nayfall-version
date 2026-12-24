@@ -17,6 +17,7 @@ Version: 0.2.81
     - Fix: a queued task you stop, cancel or replace while the engineer is fighting, fetching its gear or refuelling really stops, and nothing stays marked as running. If the engineer dies, its task waits at the front of the paused queue and you are told what was left undone.
     - Fix: a save no longer stops with an error when a mod was removed whose items, ores or planet the engineer had to do with. It says what it can't do any more and goes on with the rest.
     - Fix: when the ore under its drills runs out it says so once, shows no old rate, and asked for again it looks for another patch.
+    - Fix: it also says so while the goal is paused or the engineer is away, and keep-busy plans its own line again once all its drills are dry.
     - Fix: asked to take things down, it leaves standing and names the chests it wouldn't pick up (yours, full ones, ones with a job) unless you name them or insist. You hear what a guest had marked.
     - Taking down many things, or marking a wide area over ore, no longer stutters the game.
     - Fix: power from a generator built as an electric energy interface (some mods') no longer reads as all in use, which stopped it adding electric drills and furnaces.
