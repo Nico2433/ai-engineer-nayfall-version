@@ -187,6 +187,9 @@ Version: 0.2.81
     - Fix: with big mod packs, asking for some items (rocket fuel, light or heavy oil, tungsten plates and others) failed with an error instead of a plan.
     - Fix: plans with oil and its by-products could ask for more crude oil or water than they use, and for the wrong amount of what else those recipes take.
     - A goal whose by-product has nowhere to go (lithium's chlorine in Krastorio) says before anything is built how little it gives and when it stops, and names that as the reason once it does.
+    - Fix: a fluid line that takes items (coal for plastic) takes them from your chest of them; it could miss the chest and mine by hand while the machine waited.
+    - Fix: a chain of fluid machines that backs up now names what holds it back, such as a full chest at the last machine, not just that the refinery's output is full.
+
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026
