@@ -67,17 +67,24 @@ local function blocked(b, why)
   end
 end
 
+-- What goals.part_tier and goals.cell_kit are told for a block, which is built by hand out of what `rec` holds, takes from
+-- its chests and makes from what is around: the build job's own test of that (jobs.bill_lacks).
+local function had(rec, force)
+  local e = rec and rec.entity
+  if not (e and e.valid) then return nil end
+  return can_have.context(force, e.surface, e.position), function(name) return not jobs.bill_lacks(rec, {[name] = 1}) end
+end
+
+-- The pole and chest of a block nobody named them for: the goals' (goals.cell_kit).
+local function parts(rec, force)
+  local ctx, has = had(rec, force)
+  return goals.cell_kit(force, true, ctx, nil, has, true)
+end
+
 -- `args`: {item, x, y (the mark; nil: the bus near home is looked for first), rate (items a second, or nil), pole, chest, belt (entity names, each with a default),
 -- room ({item = items a second}: what the caller says the lines have, instead of the budget's answer; no tool passes it),
 -- goal_id (its goal, block_goal.lua), auto (keep-busy's: any bus near home that will do, and no question to anyone)}.
 -- Returns the block's id.
--- The pole and chest of a block nobody named them for: the goals' (goals.cell_kit), of what can be had where `rec` stands.
-local function parts(rec, force)
-  local e = rec and rec.entity
-  if not (e and e.valid) then return goals.cell_kit(force, true) end
-  return goals.cell_kit(force, true, can_have.context(force, e.surface, e.position), nil, goals.outside.holdings(rec))
-end
-
 function M.start(rec, args)
   local kit = parts(rec, rec.entity.force)
   local all = store()
@@ -203,7 +210,7 @@ function M.resume(goal)
   local b = goal.hung and store().list[goal.hung.block]
   if not b then return false end
   local from = b.from
-  b.tries, b.tried, b.why, b.job_error, b.resited, b.short = 0, nil, nil, nil, nil, nil
+  b.tries, b.tried, b.why, b.job_error, b.resited, b.short, b.lacks = 0, nil, nil, nil, nil, nil, nil
   if from == "taps" or from == "measure" then b.phase = from
   elseif b.todo then b.phase, b.made, b.ghosts = "ghosts", 0, {}
   else b.phase = b.mark and "read" or "find" end
@@ -371,8 +378,12 @@ end
 function phases.plan(b, rec)
   local e = rec.entity
   local pole = prototypes.entity[b.names.pole]
+  local ctx, has = had(rec, e.force)
+  local tier = goals.part_tier(e.force, ctx, has, true)
+  local found
+  found, b.tier_note = block_plan.had(b.found, e.force, e.surface, tier)
   local spec, why = block_plan.spec{item = b.goal, bus = b.left, force = e.force, surface = e.surface, center = b.mark,
-    belt = b.names.belt, rate = b.rate, found = b.found,
+    belt = b.names.belt, rate = b.rate, found = found, can = function(name) return tier(name) == 0 end,
     pole = poles.facts(pole, "normal")}
   if not spec then return M.no_shape(b, rec, why) end
   b.shape = block_shape.start(spec)
@@ -458,7 +469,8 @@ function phases.shape(b, rec)
   b.takes = {}
   for _, branch in ipairs(b.block.branches) do b.takes[branch.item] = takes[branch.item] end
   b.shape = nil
-  b.warning = warning(b)
+  local worst = warning(b)
+  b.warning = b.tier_note and (b.tier_note .. (worst and (" " .. worst) or "")) or worst
   local goal = goal_of(b)
   if goal and goal.hung then
     goal.rate = b.block.rate * 60

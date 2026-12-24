@@ -14,6 +14,7 @@ local salvage = require("scripts.production.salvage")
 local mined_out = require("scripts.production.mined_out")
 local ledger = require("scripts.production.goals_ledger")
 local goal_kinds = require("scripts.production.goal_kinds")
+local copies = require("scripts.core.copy")
 local P = {}
 
 -- (Keep-busy's mall: many products, one goal.)
@@ -375,7 +376,8 @@ function P.init(M, shared)
     if line then p.recipes[1].count = line.units end
     local goal = {id = "g" .. book.next, key = key, kind = "automate", item = item, rate = rate, recipe = p.recipe, origin = origin,
       root_origin = origin, status = "ACTIVE", created = game.tick, surface = e.surface.name, force = e.force.name, trace = p.trace,
-      alternatives = p.alternatives, made = 0, units = {}, samples = {}, kit = kit, line = line, no_line = no_line,
+      -- (A copy: the plan's own list is the graph's cached one, and a table two goals share here is not shared on a joining peer.)
+      alternatives = p.alternatives and copies.shallow(p.alternatives), made = 0, units = {}, samples = {}, kit = kit, line = line, no_line = no_line,
       add_recipe = recipe, add_tag = tag, farm_fed = next(fed_by) and fed_by or nil,
       watch = #watch > 0 and watch or nil}
     -- The plants its raw inputs come from (or the goal's item itself, NOT_MADE): harvested, never planted.
@@ -391,6 +393,8 @@ function P.init(M, shared)
     end
     table.sort(harvests)
     goal.harvests = #harvests > 0 and harvests or nil
+    -- (Its by-product has nowhere to go: held to what it can give.)
+    if p.short then goal.rate, goal.capped, goal.held_back = p.short.rate, p.short.text, p.short.stopped end
     book.next = book.next + 1
     local tasks, more = tasks_for(goal, p)
     goal.tasks = tasks

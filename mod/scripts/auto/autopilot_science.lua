@@ -144,7 +144,7 @@ end
 -- A lab on the force's power where the engineer has no engine of its own: under a standing pole, else beside one new pole
 -- within wire reach, on a network that can take it (serves). Returns the new poles and the lab's spot, or nil, why and whether
 -- that is final (else it goes on from there next time: `lab_look`, how many poles were tried).
-local function grid_lab_spot(rec, taken)
+local function grid_lab_spot(rec, taken, name)
   local e, s = rec.entity, state(rec)
   local home = s.home or e.position
   local poles = e.surface.find_entities_filtered{type = "electric-pole", force = e.force, position = home, radius = GRID_REACH}
@@ -153,7 +153,10 @@ local function grid_lab_spot(rec, taken)
     if x ~= y then return x < y end
     return a.unit_number < b.unit_number
   end)
-  local half = prototypes.entity[LAB].collision_box.right_bottom.x
+  local proto = prototypes.entity[name]
+  local half = proto.collision_box.right_bottom.x
+  -- (A lab an odd number of tiles wide stands on a tile's middle, an even one on a corner.)
+  local shift = proto.tile_width % 2 == 1 and 0.5 or 0
   local reach, wire = pole_facts.supply_of(POLE), wire_reach()
   local function clear(box)
     for _, t in ipairs(taken) do
@@ -171,9 +174,9 @@ local function grid_lab_spot(rec, taken)
       if not column then column = {} fits[x] = column end
       for y = ay - 4, ay + 4 do
         if column[y] ~= false then
-          local lab = {x = x + 0.5, y = y + 0.5}
+          local lab = {x = x + shift, y = y + shift}
           local box = box_at(lab, half)
-          if column[y] == nil then column[y] = clear(box) and can_place(e.surface, e.force, LAB, lab, NORTH) or false end
+          if column[y] == nil then column[y] = clear(box) and can_place(e.surface, e.force, name, lab, NORTH) or false end
           if column[y] and pole_rules.supplies(at, supply, box) and not (new and overlaps(box, box_at(new, 0.5))) then return lab end
         end
       end
@@ -218,29 +221,32 @@ end
 function P.lab_places(spot)
   local places = {}
   for _, p in ipairs(spot.poles) do places[#places + 1] = {POLE, {position = p}} end
-  places[#places + 1] = {LAB, {position = spot.lab}}
+  local item = spot.name and prototypes.entity[spot.name].items_to_place_this[1].name
+  places[#places + 1] = {item or LAB, {position = spot.lab}}
   return places
 end
 
-local function powered_lab(rec, w)
+-- A lab `name` on power: the plain one, or another electric lab, which goes by a powered pole, never beside the engine.
+local function lab_on_power(rec, w, name)
   local s, e = state(rec), rec.entity
-  local ok, missing = unlocked(e.force, {LAB, POLE})
+  local ok, missing = unlocked(e.force, {prototypes.entity[name].items_to_place_this[1].name, POLE})
   if not ok then return nil, "lab: waiting for " .. unlock_hint(e.force, missing) end
   -- Planned once (kept while half built), like the power plant.
   local spot = s.lab_spot
-  if not (spot and (util.standing(e.surface, e.force, LAB, spot.lab) or can_place(e.surface, e.force, LAB, spot.lab, NORTH))) then
+  if not (spot and (spot.name or LAB) == name
+      and (util.standing(e.surface, e.force, name, spot.lab) or can_place(e.surface, e.force, name, spot.lab, NORTH))) then
     local poles, lab
-    if w.engine then
+    if w.engine and name == LAB then
       poles, lab = lab_spot(e, w.engine, keep_clear(s, w.engine), s.home, power.growth_dir(s.plant))
       if not poles then return nil, "there's no room for a lab outside the power plant's area", true end
     else
       local taken = goals.areas_on(e.surface.name, true)
       for _, box in ipairs(claims.keep_out(rec)) do taken[#taken + 1] = box end
       local final
-      poles, lab, final = grid_lab_spot(rec, taken)
+      poles, lab, final = grid_lab_spot(rec, taken, name)
       if not poles then return nil, lab, final end
     end
-    spot = {poles = poles, lab = lab}
+    spot = {poles = poles, lab = lab, name = name ~= LAB and name or nil}
     s.lab_spot = spot
   end
   local places = P.lab_places(spot)
@@ -519,7 +525,9 @@ local function feed_science(rec, w)
 end
 
 function P.init(facade) M = facade end
-P.powered_lab = powered_lab
+P.lab_on_power = lab_on_power
+-- The build order's step (called with the step's goal too, which is no lab's name).
+P.powered_lab = function(rec, w) return lab_on_power(rec, w, LAB) end
 P.inserter_toward = inserter_toward
 P.science = science
 P.more_science = more_science
