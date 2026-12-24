@@ -18,11 +18,8 @@ impl Agent {
         let mut cut_retried = false;
         self.no_think.set(false);
         let mut nudges = 0;
-        // This turn's failed calls (tool and input) with their errors, and how often one was repeated anyway.
-        let mut failed: HashMap<String, String> = HashMap::new();
-        let mut failure_counts: HashMap<String, usize> = HashMap::new();
-        // Calls that worked, by tool and input.
-        let mut succeeded: HashMap<String, usize> = HashMap::new();
+        // This turn's calls that worked and failed, and how often one was repeated anyway.
+        let mut repeated = Repeats::default();
         let mut repeats = 0;
         // Whether the owner got anything this turn: a give job finished (alone or as a steps job's step) or was started.
         let mut gave = input.contains("\"given\":");
@@ -341,7 +338,7 @@ impl Agent {
                 let id = &block["id"];
                 let tool_input = block.get("input").cloned().unwrap_or(Value::Null);
                 if job_started && self.catalog.is_job(name, &tool_input) {
-                    Self::push_tool_error(&mut results, id, "Not started: you already started a job in this response, and only one runs at a time. Start this one after its job_done.".into());
+                    Self::push_tool_error(&mut results, id, ONE_JOB_A_REPLY.into());
                     continue;
                 }
                 // Qwen3.5-9B made things by hand for 36 calls instead of adding the goal, never replying so as to be
@@ -351,10 +348,7 @@ impl Agent {
                         Some(a) if a.hand_refusals < MAX_HAND_REFUSALS => {
                             a.hand_refusals += 1;
                             let wanted = a.target.name();
-                            Some(format!(
-                                "Your owner asked to automate {wanted}: call goal with {} first (it researches, builds and feeds what {wanted} needs itself); don't make it by hand.",
-                                a.target.goal_with()
-                            ))
+                            Some(automate_by_hand(wanted, &a.target.goal_with(), false))
                         }
                         _ => None,
                     };
@@ -371,10 +365,7 @@ impl Agent {
                         Some(a) if !a.goal_tried && a.place_refusals < MAX_PLACE_REFUSALS => {
                             a.place_refusals += 1;
                             let wanted = a.target.name();
-                            Some(format!(
-                                "Your owner asked to automate {wanted}: call goal with {} first (it researches, builds, places and feeds what {wanted} needs itself); don't build it by hand.",
-                                a.target.goal_with()
-                            ))
+                            Some(automate_by_hand(wanted, &a.target.goal_with(), true))
                         }
                         _ => None,
                     };
@@ -400,7 +391,7 @@ impl Agent {
                         }
                     };
                     if refused {
-                        Self::push_tool_error(&mut results, id, "Your owner asked you to defend a place: call fortify with its x, y first (it plans the ring of turrets, loads them and puts walls in front; don't place turrets by hand).".into());
+                        Self::push_tool_error(&mut results, id, DEFEND_BY_HAND.into());
                         continue;
                     }
                 }
@@ -417,13 +408,7 @@ impl Agent {
                         .one_time
                         .take_if(|(_, wanted)| *wanted == item_name(item));
                     if let Some((count, wanted)) = refused {
-                        Self::push_tool_error(
-                            &mut results,
-                            id,
-                            format!(
-                                "Your owner asked for {count} {wanted} once, not automation: make them and hand them over with give (or insert into a chest), item and count."
-                            ),
-                        );
+                        Self::push_tool_error(&mut results, id, wanted_once(count, &wanted));
                         continue;
                     }
                 }
@@ -442,10 +427,10 @@ impl Agent {
                             Some(a) if a.goals.iter().any(|g| g == goal_id) => {
                                 (a.cancel_refusals < MAX_CANCEL_REFUSALS).then(|| {
                                     a.cancel_refusals += 1;
-                                    format!("That goal is what your owner asked for ({}); goals take minutes. Check it with goal status instead of cancelling; cancel only if your owner asks or it's BLOCKED.", a.target.name())
+                                    cancel_of_asked_goal(&a.target.name())
                                 })
                             }
-                            _ => fresh.then(|| "That goal was added moments ago and is still being planned and built; goals take minutes. Check it with goal status instead of cancelling; cancel only if your owner asks or it's BLOCKED.".to_string()),
+                            _ => fresh.then(|| CANCEL_OF_FRESH_GOAL.to_string()),
                         }
                     };
                     if let Some(refusal) = refusal {
@@ -459,34 +444,14 @@ impl Agent {
                     continue;
                 }
                 // A call that failed fails the same way again within a turn.
-                let key = format!("{name} {}", stringify_input(&tool_input));
-                if !self.catalog.is_job(name, &tool_input)
-                    && succeeded.get(&key).copied().unwrap_or(0) >= MAX_SAME_CALLS
-                {
-                    Self::push_tool_error(
-                        &mut results,
-                        id,
-                        format!(
-                            "You already called {name} with these arguments {MAX_SAME_CALLS} times this turn, and nothing has changed since: its result is above. Act on it (start a job, queue work) or reply to your owner."
-                        ),
-                    );
-                    repeats += 1;
-                    continue;
-                }
-                if let Some(before) = failed.get(&key) {
-                    Self::push_tool_error(
-                        &mut results,
-                        id,
-                        format!(
-                            "You already tried exactly this and it failed: {before} Don't repeat it: try something different, or tell your owner what's blocking you."
-                        ),
-                    );
+                let is_job = self.catalog.is_job(name, &tool_input);
+                if let Some(refusal) = repeated.refused(name, &tool_input, is_job) {
+                    Self::push_tool_error(&mut results, id, refusal);
                     repeats += 1;
                     continue;
                 }
                 // Small local models resend a failed job unchanged every time its job_failed wakes them. Capable models
                 // don't, and may know the game changed, so they're left alone.
-                let is_job = self.catalog.is_job(name, &tool_input);
                 let job_key = call_key(name, &tool_input);
                 if is_local && is_job {
                     let mut s = self.st.borrow_mut();
@@ -496,10 +461,7 @@ impl Agent {
                         Self::push_tool_error(
                             &mut results,
                             id,
-                            format!(
-                                "You already sent exactly this call and it failed: {}. Change the arguments (see the error) or do something else.",
-                                reason.trim_end_matches('.')
-                            ),
+                            already_sent(reason.trim_end_matches('.')),
                         );
                         if s.jobs.refused >= MAX_REFUSED_JOBS {
                             stuck = Some(reason);
@@ -553,7 +515,7 @@ impl Agent {
                     .is_some_and(|e| e == &Value::Bool(true));
                 // A stop changes what can work (a refusal for being busy): earlier failures are asked again.
                 if name == "stop" && !is_error {
-                    failed.clear();
+                    repeated.stopped();
                     self.st.borrow_mut().jobs = JobMemory::default();
                 }
                 // (The mod's result says whether a job began, whatever the catalog expected of the call.)
@@ -637,12 +599,11 @@ impl Agent {
                 }
                 if is_error && !unheard && result["content"].is_string() {
                     let text = result["content"].as_str().unwrap().to_string();
-                    failed.insert(key.clone(), text.clone());
-                    if let Some(more) = failure_guard(&mut failure_counts, name, &text) {
+                    if let Some(more) = repeated.failed(name, &tool_input, &text) {
                         result["content"] = json!(format!("{text}{more}"));
                     }
                 } else if !is_error {
-                    *succeeded.entry(key.clone()).or_insert(0) += 1;
+                    repeated.worked(name, &tool_input);
                 }
                 if started {
                     job_started = true;

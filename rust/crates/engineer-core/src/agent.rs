@@ -45,6 +45,10 @@ use request::*;
 mod answer;
 mod cli_turn;
 mod guards;
+use guards::*;
+pub(crate) use guards::{
+    CHEATS_NOT_THE_OWNERS, GREETING_ONLY, NOT_ASKED_TO_SAVE, is_refusal, unknown_tool,
+};
 mod run;
 pub use answer::ANSWER_NUDGE;
 use answer::End;
@@ -320,26 +324,6 @@ impl JobMemory {
             }
         }
     }
-}
-
-/// A call as text with its object keys sorted, so the same arguments in another order are the same call.
-fn call_key(name: &str, input: &Value) -> String {
-    fn sorted(v: &Value) -> Value {
-        match v {
-            Value::Array(a) => Value::Array(a.iter().map(sorted).collect()),
-            Value::Object(o) => {
-                let mut keys: Vec<&String> = o.keys().collect();
-                keys.sort();
-                Value::Object(
-                    keys.iter()
-                        .map(|k| ((*k).clone(), sorted(&o[*k])))
-                        .collect(),
-                )
-            }
-            other => other.clone(),
-        }
-    }
-    format!("{name} {}", stringify_input(&sorted(input)))
 }
 
 pub struct Agent {

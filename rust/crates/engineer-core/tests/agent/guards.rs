@@ -776,3 +776,20 @@ async fn a_call_the_game_never_answered_may_be_sent_again() {
             .contains("It may have run")
     );
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_same_arguments_in_another_order_are_the_same_call() {
+    let find = |id: &str, input: &str| {
+        let input: Value = serde_json::from_str(input).unwrap();
+        reply("tool_use", vec![call(id, "find", input)])
+    };
+    let t = claude(vec![
+        find("a", r#"{"name":"iron-ore","limit":2}"#),
+        find("b", r#"{"name":"iron-ore","limit":2}"#),
+        find("c", r#"{"limit":2,"name":"iron-ore"}"#),
+        reply("end_turn", vec![text("Done.")]),
+    ]);
+    *t.hooks.handler.borrow_mut() = Box::new(ok_tool);
+    t.run("[Your owner says] what's around?").await;
+    assert_eq!(t.hooks.tool_names().len(), 2);
+}

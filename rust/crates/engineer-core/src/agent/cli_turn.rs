@@ -12,9 +12,7 @@ pub(super) fn stringify_input(v: &Value) -> String {
 
 #[derive(Default)]
 pub(super) struct CliTurnState {
-    pub(super) failed: HashMap<String, String>,
-    pub(super) failure_counts: HashMap<String, usize>,
-    pub(super) succeeded: HashMap<String, usize>,
+    pub(super) repeated: Repeats,
     pub(super) job_started: bool,
     pub(super) after_job: usize,
 }
@@ -42,26 +40,26 @@ impl CliTurn<'_> {
         use crate::cli::mcp::McpResult;
         let error = |t: String| Ok(McpResult::error(t));
         if self.signal.aborted() {
-            return error("Stopped by your owner before this ran.".into());
+            return error(STOPPED.into());
         }
         if self.answer_only {
-            return error("No more tools this turn: answer your owner now, in words.".into());
+            return error(NO_MORE_TOOLS.into());
         }
         let catalog = &self.agent.catalog;
         if catalog.cheat_names.contains(name) && !self.cheats_now {
-            return error(format!("Unknown tool {name}"));
+            return error(unknown_tool(name));
         }
         let is_job = catalog.is_job(name, args);
         {
             let mut st = self.state.borrow_mut();
             if st.job_started && is_job {
-                return error("Not started: you already started a job in this turn, and only one runs at a time. Start this one after its job_done.".into());
+                return error(ONE_JOB_A_TURN.into());
             }
             if st.job_started {
                 let over = st.after_job >= 2;
                 st.after_job += 1;
                 if over {
-                    return error("Your turn is over: a job is running. Tell your owner what you started, in a sentence, and stop.".into());
+                    return error(TURN_OVER.into());
                 }
             }
         }
@@ -70,21 +68,10 @@ impl CliTurn<'_> {
             return error(refusal.into());
         }
         if let Some(invalid) = catalog.validate(name, args) {
-            return error(format!("Invalid input: {invalid}"));
+            return error(invalid_input(&invalid));
         }
-        let key = format!("{name} {}", stringify_input(args));
-        {
-            let st = self.state.borrow();
-            if !is_job && st.succeeded.get(&key).copied().unwrap_or(0) >= MAX_SAME_CALLS {
-                return error(format!(
-                    "You already called {name} with these arguments {MAX_SAME_CALLS} times this turn, and nothing has changed since: its result is above. Act on it (start a job, queue work) or reply to your owner."
-                ));
-            }
-            if let Some(before) = st.failed.get(&key) {
-                return error(format!(
-                    "You already tried exactly this and it failed: {before} Don't repeat it: try something different, or tell your owner what's blocking you."
-                ));
-            }
+        if let Some(refusal) = self.state.borrow().repeated.refused(name, args, is_job) {
+            return error(refusal);
         }
         let started;
         let mut text = match self.hooks.tool(name, args).await {
@@ -94,8 +81,7 @@ impl CliTurn<'_> {
             }
             Ok(ToolResult::Err(e)) => {
                 let mut st = self.state.borrow_mut();
-                st.failed.insert(key, e.clone());
-                let more = failure_guard(&mut st.failure_counts, name, &e).unwrap_or_default();
+                let more = st.repeated.failed(name, args, &e).unwrap_or_default();
                 return error(format!("{e}{more}"));
             }
             Err(caught) => return Err(caught),
@@ -103,9 +89,9 @@ impl CliTurn<'_> {
         {
             let mut st = self.state.borrow_mut();
             if name == "stop" {
-                st.failed.clear();
+                st.repeated.stopped();
             }
-            *st.succeeded.entry(key).or_insert(0) += 1;
+            st.repeated.worked(name, args);
             if started {
                 st.job_started = true;
                 text.push_str("\n[Job started: it runs in the game and you'll be woken with job_done or job_failed. Tell your owner what you started in one short sentence and stop.]");
@@ -281,17 +267,17 @@ impl Agent {
         let name = block["name"].as_str().unwrap_or("");
         let error = |content: String| json!({"type": "tool_result", "tool_use_id": id, "is_error": true, "content": content});
         if signal.aborted() {
-            return error("Stopped by your owner before this ran.".into());
+            return error(STOPPED.into());
         }
         if cut == Some(id) {
-            return error("Your tool call was cut off; try again with less text.".into());
+            return error(CUT_OFF.into());
         }
         if self.catalog.cheat_names.contains(name) && !self.cheats() {
-            return error(format!("Unknown tool {name}"));
+            return error(unknown_tool(name));
         }
         let input = block.get("input").cloned().unwrap_or(Value::Null);
         if let Some(invalid) = self.catalog.validate(name, &input) {
-            return error(format!("Invalid input: {invalid}"));
+            return error(invalid_input(&invalid));
         }
         match hooks.tool(name, &input).await {
             Ok(ToolResult::Ok(result)) => {

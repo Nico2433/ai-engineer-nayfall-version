@@ -258,10 +258,10 @@ impl Hooks for RunnerHooks {
                 || name == "craft"
                 || catalog.cheat_names.contains(name))
         {
-            return Ok(ToolResult::Err("Not started: that was only a greeting or thanks, not a request. Just reply briefly.".into()));
+            return Ok(ToolResult::Err(crate::agent::GREETING_ONLY.into()));
         }
         if catalog.cheat_names.contains(name) && !r.inner.borrow().owner_asked_last {
-            return Ok(ToolResult::Err("Cheats only work on your owner's requests, and the latest request is from another player. Do it the normal way.".into()));
+            return Ok(ToolResult::Err(crate::agent::CHEATS_NOT_THE_OWNERS.into()));
         }
         // What the engineer remembers is set on a person's word: anyone who may talk to it (the game checks who is asking and tells the owner when
         // it isn't them). An order or a forget needs somebody's message in this very turn, so the model never makes one up or drops one by itself;
@@ -269,7 +269,7 @@ impl Hooks for RunnerHooks {
         if name == "memory" {
             let action = input["action"].as_str().unwrap_or("list");
             if matches!(action, "order" | "forget") && !self.turn.owner_spoke.get() {
-                return Ok(ToolResult::Err("Not saved: an order or a forget has to be asked for in somebody's message this turn, not made on your own. A fact you learned goes in action note.".into()));
+                return Ok(ToolResult::Err(crate::agent::NOT_ASKED_TO_SAVE.into()));
             }
         }
         let result = r.game.tool(name, input).await?;

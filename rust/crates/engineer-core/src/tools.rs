@@ -137,7 +137,7 @@ impl Catalog {
     /// Check tool input against its schema (types, required, bounds). Returns an error or None.
     pub fn validate(&self, name: &str, input: &Value) -> Option<String> {
         let Some(tool) = self.find(name) else {
-            return Some(format!("Unknown tool {name}"));
+            return Some(crate::agent::unknown_tool(name));
         };
         let Some(values) = input.as_object() else {
             return Some("Input must be an object".into());
