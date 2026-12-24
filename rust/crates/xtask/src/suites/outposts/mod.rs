@@ -28,13 +28,14 @@ use output::*;
 use ownership::*;
 use support::*;
 /// The cases in the TS order, with their planet.
-const CASES: [(&str, &str); 18] = [
+const CASES: [(&str, &str); 19] = [
     ("diagonal", "nauvis"),
     ("half", "nauvis"),
     ("electric", "nauvis"),
     ("bigpoles", "nauvis"),
     ("blockers", "nauvis"),
     ("claims", "nauvis"),
+    ("two", "nauvis"),
     ("replaced", "nauvis"),
     ("output", "nauvis"),
     ("leak", "nauvis"),
@@ -124,6 +125,7 @@ async fn one(session: &Session, name: &str, planet: &str) -> R<String> {
                 "bigpoles" => Box::pin(bigpoles(w)).await,
                 "blockers" => Box::pin(blockers(w)).await,
                 "claims" => Box::pin(claims(w)).await,
+                "two" => Box::pin(two(w)).await,
                 "replaced" => Box::pin(replaced(w)).await,
                 "output" => Box::pin(output(w)).await,
                 "leak" => Box::pin(leak(w)).await,
