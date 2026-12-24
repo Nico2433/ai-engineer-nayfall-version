@@ -49,6 +49,22 @@ local function place_all(rec, w, places, extra, label, works)
   return nil, nil, steps
 end
 
+-- What the place steps of `steps` take, gathered: the action or why it waits and true while it isn't all held, else nil. Asked again after
+-- clear_way, whose bypass poles and moved turrets would else be crafted on the spot, or fail for want of plates.
+function P.gather(rec, w, steps, label)
+  local counts, list = {}, {}
+  for _, step in ipairs(steps) do
+    if step.action == "place" then
+      if not counts[step.item] then
+        counts[step.item] = {step.item, 0}
+        list[#list + 1] = counts[step.item]
+      end
+      counts[step.item][2] = counts[step.item][2] + 1
+    end
+  end
+  return get_items(rec, w, list, label)
+end
+
 P.unlocked = unlocked
 P.unlock_hint = unlock_hint
 P.place_all = place_all

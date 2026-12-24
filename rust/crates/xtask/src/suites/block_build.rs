@@ -243,6 +243,8 @@ pub async fn run() -> R<()> {
             check!(T, rate >= planned * 0.95, "built {rate:.3}/s of {planned:.3} planned");
             let was = before.borrow().clone();
             for key in ["gears_per_s", "cable_crafts_per_s"] {
+                // (Against nothing made before, "not starved" would say nothing.)
+                check!(T, was[key].as_f64().unwrap_or(0.0) > 0.0, "{key} ran before: {was}");
                 for (when, got) in [("while it was built", &during), ("after", &after)] {
                     check!(
                         T,
@@ -253,7 +255,7 @@ pub async fn run() -> R<()> {
             }
             let told = goal(server, json!({"action": "status", "id": modj(server, "rcon.print(helpers.table_to_json({id = storage.goal}))").await?["id"]})).await?;
             println!("told: {}", told);
-            check!(T, told["status"] == json!("COMPLETE") && told["verified"].is_string() || told["status"] == json!("COMPLETE"), "the goal completes: {told}");
+            check!(T, told["status"] == json!("COMPLETE") && told["verified"].is_string(), "the goal completes, verified: {told}");
 
             // A second engineer on the same bus, with more smelters by then: its block takes other ground.
             modj(server, "local s = game.surfaces[1] for k = 0, 39 do local m = s.create_entity{name = 'stone-furnace', position = {-40 + 2 * k, -46}, force = game.forces.player} m.insert{name = 'coal', count = 20} m.insert{name = 'iron-ore', count = 50} end rcon.print('{}')").await?;

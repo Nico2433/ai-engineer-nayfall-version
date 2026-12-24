@@ -17,7 +17,12 @@ local goal_kinds = require("scripts.production.goal_kinds")
 local P = {}
 
 -- (Keep-busy's mall: many products, one goal.)
-goal_kinds.add("products", {unsupplied = true, keeps_output = true, measures_itself = true, not_again = true})
+goal_kinds.add("products", {
+  unsupplied = true, keeps_output = true, measures_itself = true, not_again = true,
+  task = function(t)
+    if t.target == "mall" then return "check every mall item comes out" .. (t.measured and (", " .. t.measured .. " so far") or "") end
+  end,
+})
 
 function P.init(M, shared)
   local DEFAULT_RATE = shared.DEFAULT_RATE

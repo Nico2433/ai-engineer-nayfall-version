@@ -182,6 +182,7 @@ function T.taps(b, rec)
     local n = take_back(b, rec)
     if n > 0 then return blocked(b, "the block stands, the taps don't go in: " .. stuck(n)) end
   end
+  if block_parts.awaiting(b) then return end
   -- (A branch already fed is left as it stands.)
   local lines, at, hand = {}, {}, {}
   for k, branch in ipairs(site.taps.branches) do
