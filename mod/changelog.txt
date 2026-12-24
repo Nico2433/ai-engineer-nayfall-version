@@ -11,6 +11,8 @@ Version: 0.2.81
   Changes:
     - Fix: the engineer no longer waits for good for plates to smelt when nothing is making them any more.
     - Fix: a stone drill that couldn't be planned yet is planned later, not given up.
+    - Fix: the engineer no longer lays a power pole where the drill, chest, belt or engine it is about to build goes.
+    - Fix: a burner furnace moved out for the ore lines is no longer put back where their power pole goes.
     - Fix: the engineer no longer goes out to fetch what only another planet's ruins give, such as copper cable; it makes it.
     - Fix: feeding machines no longer plans to put in parts that the crafting for another machine has just used up.
     - Fix: in keep-busy mode, a goal's job that keeps failing is left for a while, also when the goal's other jobs go through.

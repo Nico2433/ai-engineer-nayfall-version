@@ -159,7 +159,10 @@ function P.init(M, shared)
         if poles[1] then
           local default = prototypes.item[F.pole].place_result.name
           local item
-          line, item = electric_poles.way(e, electric_poles.usable(e, rec), default, poles[1].position, nil, s.parts.pole, keep, 0)
+          -- (The way there keeps off the farm's own tower, inserter and chest too.)
+          local avoid = {geometry.box_around(s.tower, half_tiles), geometry.box_around(s.parts.inserter, 0.5),
+            geometry.box_around(s.parts.chest, 0.5), table.unpack(keep)}
+          line, item = electric_poles.way(e, electric_poles.usable(e, rec), default, poles[1].position, nil, s.parts.pole, avoid, 0)
           if line and item ~= default then for _, at in ipairs(line) do at.item = item end end
         end
       end
