@@ -53,6 +53,37 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
 
+    // What can be had is answered for the square asked from, never with another square's answer; a question that raises ends
+    // there, and one for a square left behind isn't looked at.
+    case(
+        server,
+        "had_here",
+        r#"local H, R = mod('handcraft'), mod('reach')
+        storage.had_here, storage.had_open, storage.had_budget = nil, nil, nil
+        local item, near = "stone", s.create_entity{name = "stone", position = {-4.5, -4.5}, amount = 500}
+        local function settled() for _ = 1, 100 do storage.had_budget = nil local had = H.had_here(e)(item) if had ~= nil then return had end end end
+        e.teleport({0, 0}) assert(settled() == true, "stone is had beside its ore")
+        assert(e.teleport({0, 3000}))
+        storage.had_budget = {tick = game.tick, left = 0}
+        local first = H.had_here(e)(item) assert(first ~= true, "3,000 tiles away it was told what the first place has")
+        assert(settled() == false, "and there is none there")
+        storage.had_budget = {tick = game.tick, left = 0}
+        e.teleport({0, 0}) assert(H.had_here(e)(item) == true, "the first place keeps its answer")
+        storage.had_budget = nil
+        storage.had_here.p = {tick = game.tick, surface = s.index, items = {}}
+        storage.had_open["p|stone"] = {place = "p", rev = 0, item = "stone", force = f.index, surface = s.index, at = {x = 16, y = 16}}
+        local makeable = R.makeable
+        R.makeable = function() error("raised by the test") end
+        local ok, err = pcall(R.had_tick) R.makeable = makeable
+        assert(ok, "a question that raises stops the tick: " .. tostring(err))
+        assert(not storage.had_open["p|stone"] and storage.had_here.p.items.stone.had == false, "it ends there, with a no")
+        storage.had_here.p.tick = game.tick - 601
+        storage.had_open["p|stone"] = {place = "p", rev = 1, item = "stone", force = f.index, surface = s.index, at = {x = 16, y = 16}}
+        R.had_tick() assert(not storage.had_open["p|stone"] and storage.had_here.p.items.stone.rev == 0, "a square left behind isn't looked at")
+        near.destroy() storage.had_here, storage.had_open = nil, nil"#,
+    )
+    .await?;
+
     // Ten seconds of choosing the gun in hand, one of its guns with nothing loaded and an enemy in reach: what could be crafted
     // isn't asked. Who reports the roles does ask, and says what the empty gun is.
     case(

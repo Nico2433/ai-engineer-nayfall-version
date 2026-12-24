@@ -391,9 +391,26 @@ fluid_makeable = function(ctx, fluid) return ask(ctx, "fluid:" .. fluid, fluid, 
 function M.makeable(ctx, item) return settle(ctx, item, item, answer_item) end
 
 -- What M.recipe_for in core/handcraft.lua asks: what can be had around `e` (looked at from the middle of its 32-tile square).
--- Hand-crafts are planned many times a second and a look at the map costs milliseconds, so an answer is kept until research
--- or the square changes (mods: events_boot), one wide search is made a tick for all of them (the rest by M.had_tick), and the
--- old answer is served meanwhile. Nil: not known yet. In storage, so every peer has the same answers.
+-- Hand-crafts are planned many times a second and a look at the map costs milliseconds, so an answer is kept for its square until
+-- research changes it (mods: events_boot), one wide search is made a tick for all of them (the rest by M.had_tick), and the
+-- square's old answer is served meanwhile. Nil: not known yet. In storage, so every peer has the same answers:
+-- had_here[force|surface|square] = {tick (last asked), surface, items = {[item] = {rev, had}}}.
+local ASKED_TICKS = 600
+local KEEP_PLACE = 36000 -- (a square nobody asked about for ten minutes is dropped, when another comes)
+
+local function place_of(key, surface)
+  local places = storage.had_here
+  local place = places[key]
+  if not place then
+    for k, p in pairs(places) do
+      if game.tick - (p.tick or 0) > KEEP_PLACE then places[k] = nil end
+    end
+    place = {surface = surface, items = {}}
+    places[key] = place
+  end
+  place.tick = game.tick
+  return place
+end
 
 -- One try at the question `q`, on the tick's search: its answer (kept, `q` no longer open), or nil when it needs more.
 local function look(q)
@@ -406,13 +423,18 @@ local function look(q)
   sources.cold_budget = budget
   local ok, had = pcall(M.makeable, M.context(game.forces[q.force], game.surfaces[q.surface], q.at), q.item)
   sources.cold_budget = before
-  if ok then
-    storage.had_here[q.key] = {stamp = q.stamp, had = had}
-    storage.had_open[q.key] = nil
-    return had
+  if not ok and had == sources.YIELD then
+    storage.had_open[q.place .. "|" .. q.item] = q
+    return nil
   end
-  if had ~= sources.YIELD then error(had, 0) end
-  storage.had_open[q.key] = q
+  -- (A bug here must not come back every tick and at every load, nor leave who asks waiting: it is logged, and the answer is no.)
+  if not ok then
+    util.unexpected("whether " .. q.item .. " can be had", had)
+    had = false
+  end
+  place_of(q.place, q.surface).items[q.item] = {rev = q.rev, had = had}
+  storage.had_open[q.place .. "|" .. q.item] = nil
+  return had
 end
 
 function M.had_tick()
@@ -423,22 +445,24 @@ function M.had_tick()
     if not first or key < first then first = key end -- (the same one on every peer)
   end
   local q = open[first]
-  if game.forces[q.force] and game.surfaces[q.surface] then look(q) else open[first] = nil end
+  -- (Its square left behind meanwhile, it would keep the others waiting: who comes back asks again.)
+  local place = storage.had_here[q.place or ""]
+  local wanted = place and game.tick - (place.tick or 0) < ASKED_TICKS
+  if wanted and game.forces[q.force] and game.surfaces[q.surface] then look(q) else open[first] = nil end
 end
 
 function handcraft.had_here(e)
   return function(item)
     local function mid(v) return math.floor(v / 32) * 32 + 16 end
     local at = {x = mid(e.position.x), y = mid(e.position.y)}
-    local key = e.force.index .. "|" .. e.surface.index .. "|" .. item
-    local stamp = at.x .. "," .. at.y .. "|" .. ((storage.research_rev or {})[e.force.index] or 0)
+    local key = e.force.index .. "|" .. e.surface.index .. "|" .. at.x .. "," .. at.y
+    local rev = (storage.research_rev or {})[e.force.index] or 0
     storage.had_here, storage.had_open = storage.had_here or {}, storage.had_open or {}
-    local hit = storage.had_here[key]
-    if hit and hit.stamp == stamp then return hit.had end
-    local had = look({key = key, stamp = stamp, force = e.force.index, surface = e.surface.index, at = at, item = item})
+    local hit = place_of(key, e.surface.index).items[item]
+    if hit and hit.rev == rev then return hit.had end
+    local had = look({place = key, rev = rev, force = e.force.index, surface = e.surface.index, at = at, item = item})
     if had ~= nil then return had end
-    if hit then return hit.had end
-    return nil
+    return hit and hit.had
   end
 end
 
