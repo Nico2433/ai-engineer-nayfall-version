@@ -55,15 +55,12 @@ tools.recipes = function(rec, args)
       local m = plan.recipe_machine(ctx.plan, recipe)
       machine = m and m.built and reach.surface_ok(m.proto, e.surface) and m.proto.name or nil
     end
-    local function amount(p)
-      return p.amount or (p.amount_min and p.amount_max and (p.amount_min == p.amount_max and p.amount_min or
-        (p.amount_min .. "-" .. p.amount_max))) or 1
-    end
+    -- (What one craft gives on average: a range's middle, a chance's share.)
     local makes
-    if product then makes = amount(product)
+    if product then makes = core_proto.average(product)
     else
       makes = {}
-      for _, p in ipairs(recipe.products) do makes[#makes + 1] = {name = p.name, amount = amount(p)} end
+      for _, p in ipairs(recipe.products) do makes[#makes + 1] = {name = p.name, amount = core_proto.average(p)} end
     end
     local o = {recipe = name, enabled = recipe.enabled, time = recipe.energy, ingredients = ingredients,
       makes = makes, handcraftable = hand,

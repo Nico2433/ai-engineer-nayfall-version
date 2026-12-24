@@ -43,7 +43,7 @@ Settled in Doing:
 - Science packs a research takes: `core/labs.packs` and `drain`.
 - What the engineer holds is a source until used up (pack, chests, machines): `outside.holdings`, given to reach as `ctx.held`.
 
-Still to call them: blocks (`block_facts`, `group_read`: `rates.yield` with `rates.standing_bonus`; `block_build.look`, `bus_budget`: the same bonus); jobs (`jobs_making`, `kind_ghosts`: `handcraft.ore_for` or `makes`; `jobs_machines`: `core/proto.average`); tools (`tools_recipes`, `tools_advice`: `proto.average`, `knowledge/tech`); combat (`defense_ammo`, `defense_arm`: `knowledge/tech`, `handcraft`).
+Called since (`audit/owners.rs`): blocks (`block_facts.step` and `standing_step`, which `group_read` shares; `block_watch`, `bus_budget`: `core/rates`), `jobs_machines` (`rates.yield` with the standing bonus), `tools_recipes` (`proto.average`), `tools_advice` and `defense_ammo` (`knowledge/tech`). Struck: `block_build.look` works out no yield or bonus of its own; `jobs_making` and `kind_ghosts` already count crafts by `handcraft.sure` and `ore_for`; `defense_arm` already asks `handcraft.can`, `arms.makeable` and, for why not, `defense_ammo`.
 
 ### Wave 2: when wave 1 is joined
 
