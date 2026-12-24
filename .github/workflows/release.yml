@@ -250,6 +250,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write # create the draft release
+    outputs:
+      sums: ${{ steps.files.outputs.sums }} # of SHA256SUMS.txt: `sign` signs only what it names
     env:
       VERSION: ${{ needs.check.outputs.version }}
       TAG: ${{ github.ref_name }}
@@ -280,6 +282,7 @@ jobs:
           EOF
 
       - name: Release files, SHA256SUMS.txt and notes
+        id: files
         shell: bash
         run: |
           set -euo pipefail
@@ -291,6 +294,9 @@ jobs:
           found="$(ls release-files | LC_ALL=C sort)"
           [[ "$found" == "$expected" ]] || { echo "::error::the release would carry other files than the expected ones"; diff <(echo "$expected") <(echo "$found"); exit 1; }
           (cd release-files && sha256sum -- * > ../SHA256SUMS.txt && mv ../SHA256SUMS.txt . && cat SHA256SUMS.txt)
+          sums="$(sha256sum release-files/SHA256SUMS.txt | cut -d' ' -f1)"
+          echo "sums=$sums" >> "$GITHUB_OUTPUT"
+          echo "SHA256SUMS.txt of this build: \`$sums\`" | tee -a "$GITHUB_STEP_SUMMARY"
           rust/tools/release-notes.sh > notes.md
           cat notes.md
 
@@ -354,6 +360,7 @@ jobs:
         env:
           MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
           NO_FETCH: "1"
+          SUMS_SHA256: ${{ needs.release.outputs.sums }}
         shell: bash
         run: |
           set +x

@@ -32,13 +32,13 @@ The release is made from `main`: `development` is merged into it once the owner 
 1. Bump `mod/info.json`, the only source of the version, and run `rust/tools/sync-version.sh`. Changelog entry, `check`, commit on `development`, `git push origin development`, then the pull request `development` → `main`, merged by the owner.
 2. `git tag -a vX.Y.Z -m "AI Engineer (Nayfall version) X.Y.Z" && git push origin vX.Y.Z`.
 3. `.github/workflows/release.yml` checks, builds the Linux and Windows files and makes a **draft** release with `SHA256SUMS.txt`. CI and the local release use `rust/tools/release-notes.sh` for the download links and the current changelog section.
-4. The job **sign** waits. The owner looks at the commit and the draft, then *Review deployments > release-signing > Approve and deploy*. It signs, publishes, and `portal.yml` uploads the mod to the Factorio portal.
+4. The job **sign** waits. The owner looks at the commit and the draft, then *Review deployments > release-signing > Approve and deploy*. It refuses a draft whose `SHA256SUMS.txt` isn't the one the `release` job made, then signs, publishes, and `portal.yml` uploads the mod to the Factorio portal.
 
 A run started by hand on a branch only checks and builds: use it to try the pipeline.
 
 **If it fails** before signing, there is at most a draft: fix, delete the draft and the tag, tag again, or re-run (a draft is replaced, a published release never). If it fails between signing and publishing, delete the draft's `.minisig` files and re-run.
 
-**Sign a CI draft locally:** `MINISIGN_KEY=~/.minisign/ai-engineer-update.key rust/tools/sign-release.sh vX.Y.Z` signs and publishes the draft from the owner's PC.
+**Sign a CI draft locally:** `MINISIGN_KEY=~/.minisign/ai-engineer-update.key rust/tools/sign-release.sh vX.Y.Z` signs and publishes the draft from the owner's PC. It prints the sha256 of the draft's `SHA256SUMS.txt`: before typing the key's password, compare it with the one in the summary of the tag's `release` job.
 
 **Without CI:** set `MINISIGN_KEY` for both runs of `rust/tools/release.sh`: `--dry-run` first, then `--reuse-build` at the same commit. Without the key the script can publish unsigned files. `--no-portal` or `--no-github` skips one destination. The portal key comes from `~/.config/factorio-mod-portal.key`.
 
