@@ -27,6 +27,11 @@ function M.turret_spare(e, name)
   if held == 0 or prototypes.item[name].type ~= "ammo" or not gun_slot(e, name) then return held end
   return math.max(held - M.GUN_PART, 0)
 end
+-- How many of `name` `e` has to hold for turrets to get `n`: the other way round, for what has to be made or fetched.
+function M.turret_total(e, name, n)
+  if prototypes.item[name].type == "ammo" and gun_slot(e, name) then return n + M.GUN_PART end
+  return n
+end
 -- The same as a holder, for arms.pick and its like.
 function M.for_turrets(e) return {get_item_count = function(name) return M.turret_spare(e, name) end} end
 
