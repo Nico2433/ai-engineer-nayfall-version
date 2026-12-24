@@ -42,7 +42,7 @@ pub(super) async fn output(w: &World<'_>) -> R<String> {
         let there = in_goal(
             w,
             &id,
-            r#"rcon.print(O.kit and O.chest and s.find_entities_filtered{name = O.kit.chest, position = O.chest, radius = 0.6}[1] and 1 or 0)"#,
+            r#"rcon.print(O.kit and s.find_entities_filtered{name = O.kit.chest, position = O.chest or {0, 0}, radius = 0.6}[1] and 1 or 0)"#,
             &[],
         )
         .await?;

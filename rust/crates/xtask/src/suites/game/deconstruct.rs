@@ -22,8 +22,11 @@ s.create_entity{name="tree-01",position={210.5,208.5}}
 local e=game.surfaces[1].find_entities_filtered{type="character"}[1] e.teleport({208,212}) rcon.print(1)"###;
     let left = r###"rcon.print(game.surfaces[1].count_entities_filtered{area={{200,200},{216,216}},type={"container","tree"}})"###;
     c.lua(remark).await?;
-    c.tool("deconstruct", json!({"area":area,"trees":true}))
-        .await?;
+    c.tool(
+        "deconstruct",
+        json!({"area":area,"trees":true,"force":true}),
+    )
+    .await?;
     let started = c
         .tool("deconstruct", json!({"action":"clear","area":area}))
         .await?;
@@ -63,8 +66,11 @@ local e=game.surfaces[1].find_entities_filtered{type="character"}[1] e.teleport(
     // Robots on the marks (they launch within a tick, so none are free any more): nothing starts, the note says the robots do it.
     c.lua(r###"local s=game.surfaces[1] local p=s.create_entity{name="roboport",position={208,222},force="player"} p.get_inventory(defines.inventory.roboport_robot).insert{name="construction-robot",count=2}
 local pole=s.create_entity{name="small-electric-pole",position={210.5,220.5},force="player"} local gen=s.create_entity{name="electric-energy-interface",position={212.5,220.5},force="player"} gen.power_production=1e6 gen.electric_buffer_size=1e9 gen.energy=1e9 rcon.print(1)"###).await?;
-    c.tool("deconstruct", json!({"area":area,"trees":true}))
-        .await?;
+    c.tool(
+        "deconstruct",
+        json!({"area":area,"trees":true,"force":true}),
+    )
+    .await?;
     let robots = c
         .tool("deconstruct", json!({"action":"clear","area":area}))
         .await?;
@@ -76,8 +82,11 @@ local pole=s.create_entity{name="small-electric-pole",position={210.5,220.5},for
     // The roboport and its robots gone, the marks made again: `by_hand` does it by hand.
     c.lua(r###"local s=game.surfaces[1] for _,o in pairs(s.find_entities_filtered{name={"roboport","small-electric-pole","electric-energy-interface","construction-robot"}}) do o.destroy() end rcon.print(1)"###).await?;
     c.lua(remark).await?;
-    c.tool("deconstruct", json!({"area":area,"trees":true}))
-        .await?;
+    c.tool(
+        "deconstruct",
+        json!({"area":area,"trees":true,"force":true}),
+    )
+    .await?;
     let hand = c
         .tool(
             "deconstruct",
@@ -96,6 +105,122 @@ local pole=s.create_entity{name="small-electric-pole",position={210.5,220.5},for
         json!(3),
         "by hand when asked: {r}"
     );
+    Ok(())
+}
+
+/// The test square emptied, and what `lua` puts there (`s`, `e`: its surface and the engineer's body).
+async fn square(c: &Ctx<'_>, lua: &str) -> R<()> {
+    c.modlua(&format!(
+        r#"local s=game.surfaces[1] for _,o in pairs(s.find_entities_filtered{{area={{{{200,200}},{{216,216}}}}}}) do if o.type~="character" then o.destroy() end end local rec=storage.engineers[0] local e=rec.entity e.teleport({{208,212}}) {lua}"#
+    ))
+    .await?;
+    Ok(())
+}
+
+/// Which chests `mark` takes: the engineer's own empty one; not one with things in it, nor a chest with a role, unless they are
+/// named or `force` is given. When a guest asked, their owner is told how much was marked.
+async fn kept(c: &Ctx<'_>, case: &str, area: &serde_json::Value) -> R<()> {
+    square(c, r#"for name, x in pairs({mine = 201.5, full = 203.5, stock = 213.5}) do local b = s.create_entity{name="wooden-chest",position={x,208.5},force="player"} mod("built").add(rec, b) if name=="full" then b.insert{name="iron-plate",count=5} end end"#).await?;
+    c.tool(
+        "memory",
+        json!({"action":"chest","x":213.5,"y":208.5,"role":"storage"}),
+    )
+    .await?;
+    c.modlua(r#"settings.global["ai-engineer-access"] = {value = "everyone"} storage.test_players = storage.test_players or {} storage.test_players[99] = {index = 99, name = "Stranger", connected = true, force = game.forces.player} storage.engineers[0].speaker = {index = 99, tick = game.tick}"#).await?;
+    let r = c.tool("deconstruct", json!({"area":area})).await?;
+    let why: Vec<&str> = r["left_out"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|l| text(&l["why"]))
+        .collect();
+    check!(
+        case,
+        r["total"] == json!(1) && why == ["one with things in it", "your storage chest"],
+        "only its own empty chest: {r}"
+    );
+    let told = c
+        .modlua(r#"local l = storage.chat_log[0] rcon.print(l[#l].text)"#)
+        .await?;
+    check!(
+        case,
+        told.contains("Stranger") && told.contains("mark 1 ") && told.contains("2 chests"),
+        "the owner is told what a guest had marked: {told}"
+    );
+    c.modlua(r#"settings.global["ai-engineer-access"] = {value = "owner"} storage.test_players[99] = nil storage.engineers[0].speaker = nil"#).await?;
+    let r = c
+        .tool("deconstruct", json!({"area":area,"name":"wooden-chest"}))
+        .await?;
+    check!(
+        case,
+        r["total"] == json!(2) && r["already_marked"] == json!(1) && r.get("left_out").is_none(),
+        "named, they are all marked: {r}"
+    );
+    c.tool("memory", json!({"action":"forget","x":213.5,"y":208.5}))
+        .await?;
+    Ok(())
+}
+
+/// Rocks are marked only when asked for.
+async fn rocks(c: &Ctx<'_>, case: &str, area: &serde_json::Value) -> R<()> {
+    square(
+        c,
+        r#"s.create_entity{name="big-rock",position={208.5,206.5}}"#,
+    )
+    .await?;
+    let r = c
+        .tool("deconstruct", json!({"area":area,"trees":true}))
+        .await?;
+    check_eq!(case, r["total"], json!(0), "a rock isn't a tree: {r}");
+    let r = c
+        .tool("deconstruct", json!({"area":area,"rocks":true}))
+        .await?;
+    check!(
+        case,
+        r["total"] == json!(1) && r["by_name"][0]["name"] == json!("big-rock"),
+        "the rock is marked when asked: {r}"
+    );
+    Ok(())
+}
+
+/// What goes while the engineer is on its way, unmarked or mined by somebody else, is passed over; a job saved by the version
+/// before (its list holds the things themselves) goes on.
+async fn stale(c: &Ctx<'_>, case: &str, area: &serde_json::Value) -> R<()> {
+    let four = r#"for i=0,3 do s.create_entity{name="wooden-chest",position={201.5+i*3,208.5},force="player"} end e.teleport({200,208})"#;
+    let chest = |x: &str| {
+        format!(
+            r#"local b = game.surfaces[1].find_entities_filtered{{name="wooden-chest",position={{{x},208.5}}}}[1] "#
+        )
+    };
+    for old in [false, true] {
+        square(c, four).await?;
+        c.tool("deconstruct", json!({"area":area,"force":true}))
+            .await?;
+        c.tool("deconstruct", json!({"action":"clear","area":area}))
+            .await?;
+        // (The second is unmarked and the third destroyed before it gets to them.)
+        c.modlua(&format!(
+            "do {}b.cancel_deconstruction(game.forces.player) end do {}b.destroy() end",
+            chest("204.5"),
+            chest("207.5")
+        ))
+        .await?;
+        if old {
+            c.modlua(r#"local j = storage.engineers[0].job local todo = {} for _, t in ipairs(j.targets or j.todo) do local e = t if t.valid == nil then e = t.entity end if e.valid then todo[#todo+1] = e end end j.todo, j.targets, j.current = todo, nil, nil"#).await?;
+        }
+        let r = done(c, case, 60_000).await?;
+        check!(
+            case,
+            r["data"]["result"]["total"] == json!(2) && r["data"]["result"]["left"].is_null(),
+            "the two still marked, taken down (old save: {old}): {r}"
+        );
+        check_eq!(
+            case,
+            marked(c, "container").await?,
+            0,
+            "nothing marked is left"
+        );
+    }
     Ok(())
 }
 
@@ -121,7 +246,20 @@ rcon.print(helpers.table_to_json({trees=s.count_entities_filtered{type="tree",ar
     );
     let area = json!({"x1":200,"y1":200,"x2":216,"y2":216});
 
+    // A chest the engineer didn't place itself is left standing, and said; `force` marks it.
     let r = c.tool("deconstruct", json!({"area":area})).await?;
+    check!(
+        case,
+        r["total"] == json!(0)
+            && r["left_standing"] == json!(3)
+            && text(&r["left_out"][0]["why"]).contains("did not place")
+            && r.get("hint").is_none(),
+        "somebody's chests are left, and said: {r}"
+    );
+    check_eq!(case, marked(c, "container").await?, 0, "none is marked");
+    let r = c
+        .tool("deconstruct", json!({"area":area,"force":true}))
+        .await?;
     check_eq!(case, r["total"], json!(3), "the chests are marked: {r}");
     check_eq!(
         case,
@@ -167,7 +305,11 @@ rcon.print(helpers.table_to_json({trees=s.count_entities_filtered{type="tree",ar
         "nothing is marked any more: {r}"
     );
 
-    println!("[{case}] marks ok, clearing");
+    println!("[{case}] marks ok, whose chests");
+    kept(c, case, &area).await?;
+    rocks(c, case, &area).await?;
+    stale(c, case, &area).await?;
+    println!("[{case}] clearing");
     clear(c, case, &area).await?;
     println!("[{case}] clear ok");
 

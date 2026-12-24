@@ -137,6 +137,17 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(#G.areas_on(s.name) == 1, "the block's ground is a goal's")
         assert(G.reservation(rec, s.name, box), "nothing says the block's ground is reserved")
         assert(#G.areas_near(s.name, box) == 1, "a search near it doesn't see it")
+        -- (Its machines are nobody's store, whoever built them; the chest its product ends in is, and so is an outpost's.)
+        local B = mod('base_supply')
+        local maker, out, mine = put("assembling-machine-1", 5.5, 5.5), put("wooden-chest", 8.5, 5.5), put("wooden-chest", 14.5, 5.5)
+        maker.set_recipe("iron-gear-wheel") maker.get_output_inventory().insert{name = "iron-gear-wheel", count = 20}
+        storage.goals[0].list[2] = {id = "g102", item = "iron-ore", status = "ACTIVE", surface = s.name, origin = "PLAYER", trace = {},
+          tasks = {}, outpost = {chest = {x = 14.5, y = 5.5}, boxes = {{left_top = {x = 12, y = 4}, right_bottom = {x = 17, y = 8}}}}}
+        local res = B.reservations(s, true)
+        assert(B.reserved(maker, res), "the block's own machine is taken for a source")
+        assert(not B.reserved(out, res), "the block's output chest isn't a source any more")
+        assert(not B.reserved(mine, res), "the outpost's chest isn't a source any more")
+        maker.destroy() out.destroy() mine.destroy()
         storage.goals = {}"#,
         ]
         .concat(),

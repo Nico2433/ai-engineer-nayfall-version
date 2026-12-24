@@ -293,12 +293,8 @@ function P.free_for(furnace, recipe, plate)
   return true
 end
 
--- A spot near home for a furnace fed by hand: off resources, out of goals' blocks and planned areas.
-function P.hand_furnace_spot(rec)
-  return M.hand_spot(rec, FURNACE)
-end
-
--- The same for any building `name` (a burner lab): a tile's margin round it; odd sizes centered on a tile.
+-- A spot near home for a building `name` fed by hand (a furnace, a burner lab): off resources, out of goals' blocks and planned
+-- areas, a tile's margin round it; odd sizes centered on a tile.
 local function hand_spot(rec, name)
   local s, e = state(rec), rec.entity
   local home = s.home or e.position

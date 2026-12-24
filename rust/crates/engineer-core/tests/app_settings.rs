@@ -327,3 +327,35 @@ fn a_second_copy_stops_the_running_one_only_with_its_token() {
     drop(guard);
     assert_eq!(request_stop(port, &token), Ok(false));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_login_entry_is_renewed_when_it_names_an_older_release_or_a_file_that_is_gone() {
+    use engineer_core::settings::renew_autostart;
+    let home = TempDir::new("renew");
+    let file = |v: &str| {
+        let p = home.path().join(format!("AI-Engineer-{v}-x86_64.AppImage"));
+        std::fs::write(&p, v).unwrap();
+        p
+    };
+    let (old, new) = (file("0.2.1"), file("0.3.0"));
+    let entry = home.path().join("autostart/ai-engineer.desktop");
+    let names = |p: &std::path::Path| {
+        std::fs::read_to_string(&entry)
+            .unwrap()
+            .contains(&format!("Exec=\"{}\"", p.display()))
+    };
+    // Off stays off.
+    assert!(!renew_autostart(home.path(), &new));
+    assert!(!entry.exists());
+    linux_autostart_set(home.path(), &old, true).unwrap();
+    assert!(renew_autostart(home.path(), &new));
+    assert!(names(&new));
+    // An older copy run by hand doesn't take it back.
+    assert!(!renew_autostart(home.path(), &old));
+    assert!(names(&new));
+    // The file it names is gone.
+    std::fs::remove_file(&new).unwrap();
+    assert!(renew_autostart(home.path(), &old));
+    assert!(names(&old));
+}

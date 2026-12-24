@@ -2,8 +2,6 @@
 require("scripts.core.util")
 require("scripts.core.where")
 require("scripts.core.enemies")
-require("scripts.combat.threat")
-require("scripts.job.triggers")
 require("scripts.ui.gui")
 require("scripts.knowledge.plan")
 require("scripts.knowledge.reach")

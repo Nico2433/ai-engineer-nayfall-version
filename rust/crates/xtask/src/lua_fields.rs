@@ -5,22 +5,31 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+mod planets;
+pub use planets::unlisted;
+
 #[derive(Debug, PartialEq)]
-enum Kind {
+pub(crate) enum Kind {
     Name,
     Str,
     Sym,
 }
 
-struct Token {
-    kind: Kind,
-    text: String,
-    line: usize,
+pub(crate) struct Token {
+    pub(crate) kind: Kind,
+    pub text: String,
+    pub line: usize,
     /// The first thing on its line (so what an assignment can start with).
-    first: bool,
+    pub first: bool,
 }
 
-fn tokens(src: &str) -> Vec<Token> {
+impl Token {
+    pub fn is_text(&self) -> bool {
+        self.kind == Kind::Str
+    }
+}
+
+pub(crate) fn tokens(src: &str) -> Vec<Token> {
     let chars: Vec<char> = src.chars().collect();
     let (mut out, mut i, mut line, mut first) = (Vec::new(), 0, 1, true);
     let at = |i: usize| chars.get(i).copied().unwrap_or('\0');
@@ -99,19 +108,19 @@ fn tokens(src: &str) -> Vec<Token> {
     out
 }
 
-fn is(t: &[Token], i: usize, text: &str) -> bool {
+pub(crate) fn is(t: &[Token], i: usize, text: &str) -> bool {
     t.get(i)
         .is_some_and(|x| x.kind != Kind::Str && x.text == text)
 }
 
-fn name(t: &[Token], i: usize) -> Option<&str> {
+pub(crate) fn name(t: &[Token], i: usize) -> Option<&str> {
     t.get(i)
         .filter(|x| x.kind == Kind::Name)
         .map(|x| x.text.as_str())
 }
 
 /// `require("a.b")` starting at `i`: the module and the token after the `)`.
-fn require_at(t: &[Token], i: usize) -> Option<(String, usize)> {
+pub(crate) fn require_at(t: &[Token], i: usize) -> Option<(String, usize)> {
     if !(is(t, i, "require") && is(t, i + 1, "(") && is(t, i + 3, ")")) {
         return None;
     }
@@ -134,7 +143,7 @@ fn name_list(t: &[Token], mut i: usize) -> (Vec<&str>, usize) {
 }
 
 /// How many times each name is bound: a `local`, a parameter, a loop variable.
-fn bindings(t: &[Token]) -> BTreeMap<&str, usize> {
+pub(crate) fn bindings(t: &[Token]) -> BTreeMap<&str, usize> {
     let mut out = BTreeMap::new();
     for i in 0..t.len() {
         let names = if (is(t, i, "local") && !is(t, i + 1, "function")) || is(t, i, "for") {
@@ -154,7 +163,7 @@ fn bindings(t: &[Token]) -> BTreeMap<&str, usize> {
 
 /// The name at `i` can start an assignment: it, or the first of the targets listed before it (`a.x, b.y`), doesn't stand where an
 /// expression is wanted. (The suites' Lua puts statements after one another on a line, so a line start is not asked for.)
-fn starts(t: &[Token], mut i: usize) -> bool {
+pub(crate) fn starts(t: &[Token], mut i: usize) -> bool {
     while i >= 2 && is(t, i - 1, ",") && name(t, i - 2).is_some() {
         i -= 2;
         while i >= 2 && is(t, i - 1, ".") {
@@ -168,7 +177,7 @@ fn starts(t: &[Token], mut i: usize) -> bool {
 }
 
 /// What follows the name chain at `i` is `=`: it is assigned (alone or in `a.x, b.y = …`).
-fn assigned(t: &[Token], mut i: usize) -> bool {
+pub(crate) fn assigned(t: &[Token], mut i: usize) -> bool {
     loop {
         if is(t, i, "=") {
             return true;
@@ -183,10 +192,10 @@ fn assigned(t: &[Token], mut i: usize) -> bool {
     }
 }
 
-struct Module {
-    tokens: Vec<Token>,
+pub(crate) struct Module {
+    pub tokens: Vec<Token>,
     /// Top-level `local X = require("…")`: X and the module.
-    requires: Vec<(String, String)>,
+    pub requires: Vec<(String, String)>,
     /// The name after the last `return`.
     returns: Option<String>,
 }
@@ -274,6 +283,97 @@ impl Tables {
     }
 }
 
+/// The mod's modules, and which module's table each name in a file stands for.
+pub(crate) struct Mod {
+    pub modules: BTreeMap<String, Module>,
+    /// Module -> name -> table: what it requires, its own table, and the one a part is installed on.
+    pub names: BTreeMap<String, BTreeMap<String, String>>,
+    /// A shared module whose `.facade` one module gives back -> that module.
+    pub facades: BTreeMap<String, String>,
+}
+
+impl Mod {
+    /// `files`: module name, `a.b`, to source.
+    pub fn read(files: &[(String, String)]) -> Mod {
+        let modules: BTreeMap<String, Module> = files
+            .iter()
+            .map(|(n, src)| (n.clone(), module(src)))
+            .collect();
+        // A shared module whose `.facade` one module gives back, and the parts installed on a table by `require(part).init(M, …)`.
+        let (mut facades, mut installs) = (BTreeMap::new(), BTreeMap::new());
+        for (m, x) in &modules {
+            let t = &x.tokens;
+            for i in 0..t.len() {
+                if is(t, i, "local")
+                    && is(t, i + 2, "=")
+                    && name(t, i + 1).is_some_and(|n| Some(n) == x.returns.as_deref())
+                    && is(t, i + 4, ".")
+                    && is(t, i + 5, "facade")
+                    && let Some(shared) = name(t, i + 3)
+                    && let Some((_, path)) = x.requires.iter().find(|(n, _)| n == shared)
+                {
+                    facades.insert(path.clone(), m.clone());
+                }
+                if let Some((part, mut after)) = require_at(t, i) {
+                    if is(t, after, ".") {
+                        after += 2;
+                    }
+                    if is(t, after, "(") && is(t, after + 1, "M") {
+                        installs.insert(part, table_of(&modules, m).to_string());
+                    }
+                }
+            }
+        }
+        let mut tree = Mod {
+            modules,
+            names: BTreeMap::new(),
+            facades,
+        };
+        for (m, x) in &tree.modules {
+            let t = &x.tokens;
+            let mut names = tree.required(m);
+            if let Some(own) = &x.returns {
+                names.insert(own.clone(), tree.table_of(m).to_string());
+            }
+            if let Some(table) = installs.get(m) {
+                names.insert("M".into(), table.clone());
+            }
+            // `local M = shared.facade`
+            for (local, path) in &x.requires {
+                let Some(owner) = tree.facades.get(path) else {
+                    continue;
+                };
+                for i in 3..t.len() {
+                    if is(t, i, local)
+                        && is(t, i + 1, ".")
+                        && is(t, i + 2, "facade")
+                        && is(t, i - 1, "=")
+                        && let Some(alias) = name(t, i - 2)
+                    {
+                        names.insert(alias.to_string(), owner.clone());
+                    }
+                }
+            }
+            tree.names.insert(m.clone(), names);
+        }
+        tree
+    }
+
+    /// The module whose table `m` gives back.
+    pub fn table_of<'a>(&'a self, m: &'a str) -> &'a str {
+        table_of(&self.modules, m)
+    }
+
+    /// The names of the modules `m` requires, each with the table it stands for.
+    fn required(&self, m: &str) -> BTreeMap<String, String> {
+        let requires = self.modules[m].requires.iter();
+        requires
+            .filter(|(_, path)| self.modules.contains_key(path))
+            .map(|(n, path)| (n.clone(), self.table_of(path).to_string()))
+            .collect()
+    }
+}
+
 /// The string literals of a Rust source that hold Lua asking for a module, each with the line it starts on.
 fn lua_literals(rust: &str) -> Vec<(usize, &str)> {
     let re = crate::js_regex!(r##"(?s)r(#*)"|//[^\n]*|'(?:\\.|[^\\'\n])'|""##);
@@ -333,178 +433,69 @@ fn reads(
     }
 }
 
-/// The file with the lists of an engineer's fields: what stays with a planet it leaves, what goes along (crew/by_planet.lua).
-const PLANET_LISTS: &str = "scripts.crew.by_planet";
-
-/// The words of the long strings `by_planet` binds to the names that start with `of` (`REC_…`, `DEFENSE_…`).
-fn listed<'a>(t: &'a [Token], of: &str) -> BTreeSet<&'a str> {
-    (1..t.len())
-        .filter(|&i| name(t, i).is_some_and(|n| n.starts_with(of)) && is(t, i - 1, "local"))
-        .filter_map(|i| t.get(i + 2).filter(|x| x.kind == Kind::Str))
-        .flat_map(|x| x.text.split_whitespace())
-        .collect()
-}
-
-/// The names a file gives an engineer's record besides `rec`: `x = storage.engineers[…]`, `x = engineer.rec(…)` or `.get(…)`, and
-/// `for …, x in pairs(storage.engineers)`.
-fn records(t: &[Token]) -> BTreeSet<&str> {
-    let mut out = BTreeSet::from(["rec"]);
-    for i in 2..t.len() {
-        let whole = is(t, i, "storage") && is(t, i + 1, ".") && is(t, i + 2, "engineers");
-        if whole && is(t, i + 3, "[") {
-            // (What follows the `]` that closes it: `.field`, `and …` or the next of several values is not the record of that name.)
-            let mut depth = 0;
-            let close = (i + 3..t.len()).find(|&k| {
-                depth += i32::from(is(t, k, "[")) - i32::from(is(t, k, "]"));
-                depth == 0
-            });
-            if is(t, i - 1, "=")
-                && close.is_some_and(|k| ![".", ",", "and"].iter().any(|x| is(t, k + 1, x)))
-            {
-                out.extend(name(t, i - 2));
-            }
-        } else if whole
-            && is(t, i - 1, "(")
-            && is(t, i - 2, "pairs")
-            && i >= 4
-            && is(t, i - 3, "in")
-        {
-            out.extend(name(t, i - 4));
-        } else if is(t, i, "engineer")
-            && is(t, i - 1, "=")
-            && is(t, i + 1, ".")
-            && is(t, i + 3, "(")
-        {
-            if is(t, i + 2, "rec") || is(t, i + 2, "get") {
-                out.extend(name(t, i - 2));
-            }
-        }
-    }
-    out
-}
-
-/// Every assignment to a field of an engineer's record (`rec.x`), or of its `rec.defense` (also through the name a file gives it,
-/// `local d = rec.defense`), that is on no list of `by_planet`: nobody has said whether it stays with the planet. (A record handed to a
-/// function under another name isn't seen here: the two-planets suite looks at a real record too.)
-pub fn unlisted(mod_files: &[(String, String)]) -> Vec<String> {
-    let Some((_, lists)) = mod_files.iter().find(|(m, _)| m == PLANET_LISTS) else {
-        return vec![format!("{PLANET_LISTS} is gone: the fields' lists")];
-    };
-    let lists = tokens(lists);
-    let (rec, defense) = (listed(&lists, "REC_"), listed(&lists, "DEFENSE_"));
-    let mut out = Vec::new();
-    for (module, src) in mod_files.iter().filter(|(m, _)| m != PLANET_LISTS) {
-        let t = tokens(src);
-        let aliases: BTreeSet<&str> = (0..t.len())
-            .filter(|&i| is(&t, i, "local") && is(&t, i + 2, "=") && is(&t, i + 4, "."))
-            .filter(|&i| is(&t, i + 5, "defense") && !is(&t, i + 6, ".") && !is(&t, i + 6, "("))
-            .filter_map(|i| name(&t, i + 1))
-            .collect();
-        let records = records(&t);
-        for i in 0..t.len() {
-            if i > 0 && (is(&t, i - 1, ".") || is(&t, i - 1, ":")) || !is(&t, i + 1, ".") {
-                continue;
-            }
-            let (list, at, shown) = if name(&t, i).is_some_and(|n| records.contains(n))
-                && is(&t, i + 2, "defense")
-                && is(&t, i + 3, ".")
-            {
-                (&defense, i + 4, "rec.defense")
-            } else if name(&t, i).is_some_and(|n| records.contains(n)) {
-                (&rec, i + 2, "rec")
-            } else if name(&t, i).is_some_and(|n| aliases.contains(n)) {
-                (&defense, i + 2, "rec.defense")
-            } else {
-                continue;
-            };
-            if let Some(field) = name(&t, at)
-                && starts(&t, i)
-                && assigned(&t, at + 1)
-                && !list.contains(field)
-            {
-                out.push(format!(
-                    "mod/{}.lua:{}: `{shown}.{field}` is on no list of mod/scripts/crew/by_planet.lua: say there whether it stays with the planet the engineer leaves",
-                    module.replace('.', "/"),
-                    t[i].line
-                ));
-            }
-        }
-    }
-    out
-}
-
-/// `mod` (module name, `a.b`, to source) and `suites` (path to Rust source): every read of a field no module defines.
-pub fn missing(mod_files: &[(String, String)], suites: &[(String, String)]) -> Vec<String> {
-    let modules: BTreeMap<String, Module> = mod_files
-        .iter()
-        .map(|(n, src)| (n.clone(), module(src)))
-        .collect();
-    // A shared module whose `.facade` one module gives back, and the parts installed on a table by `require(part).init(M, …)`.
-    let (mut facades, mut installs) = (BTreeMap::new(), BTreeMap::new());
-    for (m, x) in &modules {
-        let t = &x.tokens;
-        for i in 0..t.len() {
-            if is(t, i, "local")
-                && is(t, i + 2, "=")
-                && name(t, i + 1).is_some_and(|n| Some(n) == x.returns.as_deref())
-                && is(t, i + 4, ".")
-                && is(t, i + 5, "facade")
-                && let Some(shared) = name(t, i + 3)
-                && let Some((_, path)) = x.requires.iter().find(|(n, _)| n == shared)
-            {
-                facades.insert(path.clone(), m.clone());
-            }
-            if let Some((part, mut after)) = require_at(t, i) {
-                if is(t, after, ".") {
-                    after += 2;
-                }
-                if is(t, after, "(") && is(t, after + 1, "M") {
-                    installs.insert(part, table_of(&modules, m).to_string());
-                }
-            }
-        }
-    }
+/// The fields the mod's files give each table.
+fn tables(tree: &Mod) -> Tables {
+    let modules = &tree.modules;
     let mut tables = Tables::default();
-    let mut required = BTreeMap::new(); // module -> its `require` names for tables
-    for (m, x) in &modules {
+    for (m, x) in modules {
         let t = &x.tokens;
-        let mut names = BTreeMap::new();
+        // `shared.facade.f = …`
         for (local, path) in &x.requires {
-            if modules.contains_key(path) {
-                names.insert(local.clone(), table_of(&modules, path).to_string());
-            }
-        }
-        required.insert(m, names.clone());
-        if let Some(own) = &x.returns {
-            names.insert(own.clone(), table_of(&modules, m).to_string());
-        }
-        if let Some(table) = installs.get(m) {
-            names.insert("M".into(), table.clone());
-        }
-        // `local M = shared.facade`, and `shared.facade.f = …`.
-        for (local, path) in &x.requires {
-            let Some(owner) = facades.get(path) else {
+            let Some(owner) = tree.facades.get(path) else {
                 continue;
             };
             for i in 0..t.len() {
-                if is(t, i, local) && is(t, i + 1, ".") && is(t, i + 2, "facade") {
-                    if i >= 3
-                        && is(t, i - 1, "=")
-                        && let Some(alias) = name(t, i - 2)
-                    {
-                        names.insert(alias.to_string(), owner.clone());
-                    }
-                    if is(t, i + 3, ".")
-                        && let Some(field) = name(t, i + 4)
-                        && (is(t, i.wrapping_sub(1), "function") || assigned(t, i + 5))
-                    {
-                        let fields = tables.fields.entry(owner.clone()).or_default();
-                        fields.insert(field.to_string());
-                    }
+                if is(t, i, local)
+                    && is(t, i + 1, ".")
+                    && is(t, i + 2, "facade")
+                    && is(t, i + 3, ".")
+                    && let Some(field) = name(t, i + 4)
+                    && (is(t, i.wrapping_sub(1), "function") || assigned(t, i + 5))
+                {
+                    let fields = tables.fields.entry(owner.clone()).or_default();
+                    fields.insert(field.to_string());
                 }
             }
         }
-        tables.take(t, &names);
+        tables.take(t, &tree.names[m]);
+        // `local M = {a = …}`, the table the file gives back, and `require("…").a = …` into another module's.
+        for i in 0..t.len() {
+            if t[i].first
+                && is(t, i, "local")
+                && name(t, i + 1).is_some_and(|n| Some(n) == x.returns.as_deref())
+                && is(t, i + 2, "=")
+                && is(t, i + 3, "{")
+            {
+                let mut depth = 0;
+                for k in i + 3..t.len() {
+                    match t[k].text.as_str() {
+                        "{" if t[k].kind == Kind::Sym => depth += 1,
+                        "}" if t[k].kind == Kind::Sym => depth -= 1,
+                        "=" if depth == 1 && (is(t, k - 2, "{") || is(t, k - 2, ",")) => {
+                            if let Some(field) = name(t, k - 1) {
+                                let own = tree.table_of(m).to_string();
+                                tables.fields.entry(own).or_default().insert(field.into());
+                            }
+                        }
+                        _ => {}
+                    }
+                    if depth == 0 {
+                        break;
+                    }
+                }
+            }
+            if let Some((path, after)) = require_at(t, i)
+                && modules.contains_key(&path)
+            {
+                if is(t, after, ".")
+                    && let Some(field) = name(t, after + 1)
+                    && assigned(t, after + 2)
+                {
+                    let other = tree.table_of(&path).to_string();
+                    tables.fields.entry(other).or_default().insert(field.into());
+                }
+            }
+        }
         // `return {a = …, b = …}` at the end of a file.
         let last = (0..t.len())
             .rev()
@@ -520,10 +511,46 @@ pub fn missing(mod_files: &[(String, String)], suites: &[(String, String)]) -> V
             }
         }
     }
+    tables
+}
+
+/// The keys of the recorded surface (fixtures/mod-api.json: `basename -> {key: type}`, written from a running game by
+/// `mod-api --write`) that no file of the mod gives its module any more. `check`'s half of `mod-api --check`, which needs the
+/// game: types aren't looked at, and a module whose fields are made by a computed key is left alone.
+pub fn api_gone(
+    mod_files: &[(String, String)],
+    recorded: &BTreeMap<String, BTreeMap<String, String>>,
+) -> Vec<String> {
+    let tree = Mod::read(mod_files);
+    let (modules, tables) = (&tree.modules, tables(&tree));
+    let mut out = vec![];
+    for (base, keys) in recorded {
+        let found = modules
+            .keys()
+            .find(|m| m.starts_with("scripts.") && m.rsplit('.').next() == Some(base.as_str()));
+        let Some(m) = found else {
+            out.push(format!("mod-api: module {base} is gone"));
+            continue;
+        };
+        let table = tree.table_of(m);
+        for key in keys.keys().filter(|k| !k.starts_with('<')) {
+            if tables.lacks(table, key) {
+                out.push(format!("mod-api: {base}.{key} is missing"));
+            }
+        }
+    }
+    out
+}
+
+/// `mod` (module name, `a.b`, to source) and `suites` (path to Rust source): every read of a field no module defines.
+pub fn missing(mod_files: &[(String, String)], suites: &[(String, String)]) -> Vec<String> {
+    let tree = Mod::read(mod_files);
+    let modules = &tree.modules;
+    let mut tables = tables(&tree);
     let mut out = BTreeSet::new();
-    for (m, x) in &modules {
+    for (m, x) in modules {
         let bound = bindings(&x.tokens);
-        let mut names = required[m].clone();
+        let mut names = tree.required(m);
         names.retain(|n, _| bound.get(n.as_str()) == Some(&1));
         let shown = format!("mod/{}.lua", m.replace('.', "/"));
         reads(&mut out, &shown, &x.tokens, &names, 1, &tables);
@@ -535,7 +562,7 @@ pub fn missing(mod_files: &[(String, String)], suites: &[(String, String)]) -> V
             .keys()
             .filter(|m| m.starts_with("scripts.") && m.ends_with(&wanted));
         match (hits.next(), hits.next()) {
-            (Some(m), None) => Some(table_of(&modules, m).to_string()),
+            (Some(m), None) => Some(tree.table_of(m).to_string()),
             _ => None,
         }
     };
@@ -625,7 +652,7 @@ pub fn missing(mod_files: &[(String, String)], suites: &[(String, String)]) -> V
 
 #[cfg(test)]
 mod tests {
-    use super::missing;
+    use super::{api_gone, missing};
 
     fn files(list: &[(&str, &str)]) -> Vec<(String, String)> {
         list.iter()
@@ -634,26 +661,27 @@ mod tests {
     }
 
     #[test]
-    fn a_field_nobody_said_stays_or_goes_is_found() {
-        let lists = "local REC_STAYS = [[pollution\n  farm_tried]]\nlocal REC_ALONG = [[job]]\nlocal DEFENSE_STAYS = [[last]]\n";
-        let code = "rec.job, rec.fresh = nil, 1\nif rec.other == 2 then rec.pollution = rec.gone end\n\
-            local d = rec.defense or {}\nd.last = 1\nd.count = (d.count or 0) + 1\nrec.defense.seen = true\nx.rec.free = 1\n\
-            local own = storage.engineers[id]\nown.turned = 1\nlocal e = storage.engineers[ids[1]].entity\ne.health = 1\n\
-            for _, other in pairs(storage.engineers) do other.met = 1 end\nlocal kept = engineer.rec(id)\nif kept then kept.stamp = 1 end\n";
-        let found = super::unlisted(&files(&[
-            ("scripts.crew.by_planet", lists),
-            ("scripts.a", code),
-        ]));
-        let fields: Vec<&str> = found.iter().filter_map(|f| f.split('`').nth(1)).collect();
+    fn a_recorded_key_no_file_gives_any_more_is_told() {
+        let mods = files(&[
+            (
+                "scripts.a",
+                "local M = {LIMIT = 1, t = {inner = 2}}\nfunction M.here() end\nreturn M",
+            ),
+            (
+                "scripts.b",
+                "local M = {}\nfunction M.go() end\nrequire(\"scripts.a\").late = M.go\nreturn M",
+            ),
+        ]);
+        let recorded = serde_json::from_str(
+            r#"{"a": {"LIMIT": "number", "here": "function", "late": "function", "gone": "function", "inner": "number"}, "c": {}}"#,
+        )
+        .expect("a record");
         assert_eq!(
-            fields,
+            api_gone(&mods, &recorded),
             [
-                "rec.fresh",
-                "rec.defense.count",
-                "rec.defense.seen",
-                "rec.turned",
-                "rec.met",
-                "rec.stamp"
+                "mod-api: a.gone is missing",
+                "mod-api: a.inner is missing",
+                "mod-api: module c is gone"
             ]
         );
     }

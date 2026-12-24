@@ -127,7 +127,13 @@ impl Agent {
         let cap = compaction::summary_chars(context, room) / 3 + 1;
         // What didn't happen (an older save was loaded after it) is neither sent nor summarized.
         let (messages, spoken, done) = self.seen();
-        let batch = compaction::plan(&messages, self.st.borrow().compaction, budget, cap);
+        let batch = compaction::plan(
+            &messages,
+            self.st.borrow().compaction,
+            budget,
+            cap,
+            &self.catalog.latest,
+        );
         if let Some(b) = batch {
             self.st.borrow_mut().compaction = b.state;
             *self.shortened.borrow_mut() = Some(format!(
@@ -150,7 +156,10 @@ impl Agent {
             };
             compaction::shortened_summary(&messages, cut, &kept, context, room)
         };
-        Self::with_summary(compaction::window(&messages, state), summary)
+        Self::with_summary(
+            compaction::window(&messages, state, &self.catalog.latest),
+            summary,
+        )
     }
 
     /// The log line for the conversation having been shortened since the last call, if it was.

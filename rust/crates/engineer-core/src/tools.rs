@@ -14,6 +14,10 @@ pub struct Catalog {
     /// Tools that start a job only for some of their `action`s (blueprint build, defense arm).
     pub job_actions: HashMap<String, HashSet<String>>,
     pub cheat_names: HashSet<String>,
+    /// Tools the mod marks `reads`: they change nothing, so a job that failed fails the same way after them.
+    pub reads: HashSet<String>,
+    /// Tools the mod marks `latest`: a newer call's answer replaces an older one.
+    pub latest: HashSet<String>,
     /// Jobs a `steps` job can chain, from the steps schema.
     pub step_actions: Vec<String>,
 }
@@ -57,6 +61,12 @@ impl Catalog {
                 Some((name_of(t).to_string(), actions))
             })
             .collect();
+        let marked = |k: &str| -> HashSet<String> {
+            all.iter()
+                .filter(|t| flag(t, k))
+                .map(|t| name_of(t).to_string())
+                .collect()
+        };
         let cheat_names = cheats.iter().map(|t| name_of(t).to_string()).collect();
         let step_actions = all
             .iter()
@@ -78,6 +88,8 @@ impl Catalog {
             job_names,
             job_actions,
             cheat_names,
+            reads: marked("reads"),
+            latest: marked("latest"),
             step_actions,
         }
     }
@@ -154,97 +166,14 @@ impl Catalog {
             let Some(field) = schema["properties"].get(key) else {
                 return Some(format!("Unknown argument {key}"));
             };
-            match field["type"].as_str().unwrap_or("") {
-                "array" => {
-                    let Some(list) = value.as_array() else {
-                        return Some(format!("{key} must be a list"));
-                    };
-                    let (min, max) = (
-                        field.get("minItems").and_then(Value::as_f64),
-                        field.get("maxItems").and_then(Value::as_f64),
-                    );
-                    if min.is_some_and(|m| (list.len() as f64) < m)
-                        || max.is_some_and(|m| (list.len() as f64) > m)
-                    {
-                        return Some(format!(
-                            "{key} must have {} to {} entries",
-                            wire::show(field.get("minItems")),
-                            wire::show(field.get("maxItems"))
-                        ));
-                    }
-                    // Each step is checked against the schema of the tool it names.
-                    for (i, step) in list.iter().enumerate() {
-                        let Some(step) = step.as_object() else {
-                            return Some(format!("step {} must be an object", i + 1));
-                        };
-                        let action = step.get("action").and_then(Value::as_str);
-                        let listed =
-                            action.is_some_and(|a| self.step_actions.iter().any(|s| s == a));
-                        if !listed {
-                            return Some(format!(
-                                "step {}: action must be one of {}",
-                                i + 1,
-                                self.step_actions.join(", ")
-                            ));
-                        }
-                        let action = action.unwrap();
-                        let rest: Map<String, Value> = step
-                            .iter()
-                            .filter(|(k, _)| *k != "action")
-                            .map(|(k, v)| (k.clone(), v.clone()))
-                            .collect();
-                        if let Some(invalid) = self.validate(action, &Value::Object(rest)) {
-                            return Some(format!("step {} ({action}): {invalid}", i + 1));
-                        }
-                    }
-                }
-                "string" => {
-                    let max = field
-                        .get("maxLength")
-                        .and_then(Value::as_f64)
-                        .unwrap_or(100.0);
-                    let Some(s) = value.as_str().filter(|s| wire::len(s) >= 1) else {
-                        return Some(format!("{key} must be a text"));
-                    };
-                    if wire::len(s) as f64 > max {
-                        return Some(format!(
-                            "{key} must be at most {} characters",
-                            wire::show(field.get("maxLength").or(Some(&json!(100))))
-                        ));
-                    }
-                }
-                "object" => {
-                    if !value.is_object() {
-                        return Some(format!("{key} must be an object"));
-                    }
-                }
-                "boolean" => {
-                    if !value.is_boolean() {
-                        return Some(format!("{key} must be true or false"));
-                    }
-                }
-                kind => {
-                    let Some(n) = value.as_f64().filter(|f| f.is_finite()) else {
-                        return Some(format!("{key} must be a number"));
-                    };
-                    if kind == "integer" && !wire::is_integer(value) {
-                        return Some(format!("{key} must be a whole number"));
-                    }
-                    if field
-                        .get("minimum")
-                        .and_then(Value::as_f64)
-                        .is_some_and(|m| n < m)
-                    {
-                        return Some(format!("{key} is too small"));
-                    }
-                    if field
-                        .get("maximum")
-                        .and_then(Value::as_f64)
-                        .is_some_and(|m| n > m)
-                    {
-                        return Some(format!("{key} is too large"));
-                    }
-                }
+            let invalid = if name == "steps" && key == "steps" {
+                self.check_list(key, value, field)
+                    .or_else(|| self.check_steps(value))
+            } else {
+                self.check_value(key, value, field)
+            };
+            if invalid.is_some() {
+                return invalid;
             }
         }
         // A queued task's arguments are checked now against the tool it will run, not when its turn comes.
@@ -262,6 +191,122 @@ impl Catalog {
             if let Some(invalid) = self.validate(tool, &args) {
                 return Some(format!("args for {tool}: {invalid}"));
             }
+        }
+        None
+    }
+
+    fn check_list(&self, key: &str, value: &Value, field: &Value) -> Option<String> {
+        let Some(list) = value.as_array() else {
+            return Some(format!("{key} must be a list"));
+        };
+        let (min, max) = (
+            field.get("minItems").and_then(Value::as_f64),
+            field.get("maxItems").and_then(Value::as_f64),
+        );
+        if min.is_some_and(|m| (list.len() as f64) < m)
+            || max.is_some_and(|m| (list.len() as f64) > m)
+        {
+            return Some(format!(
+                "{key} must have {} to {} entries",
+                wire::show(field.get("minItems")),
+                wire::show(field.get("maxItems"))
+            ));
+        }
+        None
+    }
+
+    /// Each step is checked against the schema of the tool it names.
+    fn check_steps(&self, value: &Value) -> Option<String> {
+        let list = value.as_array()?;
+        for (i, step) in list.iter().enumerate() {
+            let Some(step) = step.as_object() else {
+                return Some(format!("step {} must be an object", i + 1));
+            };
+            let action = step.get("action").and_then(Value::as_str);
+            let listed = action.is_some_and(|a| self.step_actions.iter().any(|s| s == a));
+            if !listed {
+                return Some(format!(
+                    "step {}: action must be one of {}",
+                    i + 1,
+                    self.step_actions.join(", ")
+                ));
+            }
+            let action = action.unwrap();
+            let rest: Map<String, Value> = step
+                .iter()
+                .filter(|(k, _)| *k != "action")
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            if let Some(invalid) = self.validate(action, &Value::Object(rest)) {
+                return Some(format!("step {} ({action}): {invalid}", i + 1));
+            }
+        }
+        None
+    }
+
+    /// One value against its schema. `key`: what a message calls it.
+    fn check_value(&self, key: &str, value: &Value, field: &Value) -> Option<String> {
+        match field["type"].as_str().unwrap_or("") {
+            "array" => {
+                if let Some(invalid) = self.check_list(key, value, field) {
+                    return Some(invalid);
+                }
+                for (i, entry) in value.as_array()?.iter().enumerate() {
+                    let label = format!("{key} entry {}", i + 1);
+                    if let Some(invalid) = self.check_value(&label, entry, &field["items"]) {
+                        return Some(invalid);
+                    }
+                }
+            }
+            "string" => {
+                let max = field
+                    .get("maxLength")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(100.0);
+                let Some(s) = value.as_str().filter(|s| wire::len(s) >= 1) else {
+                    return Some(format!("{key} must be a text"));
+                };
+                if wire::len(s) as f64 > max {
+                    return Some(format!(
+                        "{key} must be at most {} characters",
+                        wire::show(field.get("maxLength").or(Some(&json!(100))))
+                    ));
+                }
+            }
+            "object" => {
+                if !value.is_object() {
+                    return Some(format!("{key} must be an object"));
+                }
+            }
+            "boolean" => {
+                if !value.is_boolean() {
+                    return Some(format!("{key} must be true or false"));
+                }
+            }
+            kind @ ("number" | "integer") => {
+                let Some(n) = value.as_f64().filter(|f| f.is_finite()) else {
+                    return Some(format!("{key} must be a number"));
+                };
+                if kind == "integer" && !wire::is_integer(value) {
+                    return Some(format!("{key} must be a whole number"));
+                }
+                if field
+                    .get("minimum")
+                    .and_then(Value::as_f64)
+                    .is_some_and(|m| n < m)
+                {
+                    return Some(format!("{key} is too small"));
+                }
+                if field
+                    .get("maximum")
+                    .and_then(Value::as_f64)
+                    .is_some_and(|m| n > m)
+                {
+                    return Some(format!("{key} is too large"));
+                }
+            }
+            // No type, or one the app doesn't know: the mod checks it.
+            _ => {}
         }
         None
     }

@@ -187,7 +187,8 @@ impl Server {
         let mut from = options.port.unwrap_or(34398);
         let mut started = None;
         for _ in 0..6 {
-            let port = free_ports(from)?;
+            let pair = claim_ports(from)?;
+            let port = pair.port;
             // (A fresh log for each launch: a collision is told from this launch's own output, never from an earlier one's.)
             attempt_log = Arc::new(Log::default());
             attempt_log.set_secret(&password);
@@ -222,7 +223,7 @@ impl Server {
             .await
             {
                 Boot::Ready(rcon) => {
-                    started = Some((port, rcon, child));
+                    started = Some((pair, rcon, child));
                     break;
                 }
                 Boot::PortTaken => {
@@ -235,15 +236,17 @@ impl Server {
                 }
             }
         }
-        let (port, mut rcon, child) = started.ok_or_else(|| {
+        let (pair, mut rcon, child) = started.ok_or_else(|| {
             format!(
                 "Factorio kept finding its ports taken:\n{}",
                 attempt_log.get()
             )
         })?;
+        let port = pair.port;
         let server = Server {
             root: root.to_path_buf(),
             port,
+            _ports: pair,
             rcon: Arc::new(Mutex::new(Rcon::new(RconOptions::new(
                 "127.0.0.1",
                 port,

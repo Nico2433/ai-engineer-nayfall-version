@@ -520,3 +520,71 @@ fn an_engineer_whose_state_cannot_be_written_does_not_end_the_round_of_the_other
         assert!(told.iter().all(|l| l.contains("Alpha")), "{told:?}");
     });
 }
+
+/// A CLI that only notes whose homes it was told to delete.
+#[derive(Default)]
+struct Homes(RefCell<Vec<String>>);
+
+#[async_trait::async_trait(?Send)]
+impl engineer_core::agent::CliHandle for Homes {
+    fn kind(&self) -> &str {
+        "opencode"
+    }
+    async fn run(
+        &self,
+        _: engineer_core::cli::driver::CliRun<'_>,
+    ) -> Result<engineer_core::cli::driver::CliOutcome, engineer_core::cli::driver::CliError> {
+        unreachable!("nobody says anything to it")
+    }
+    fn forget(&self, conversation: &str) {
+        self.0.borrow_mut().push(conversation.to_string());
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+
+#[test]
+fn a_removed_engineers_cli_homes_go_with_its_conversation() {
+    run(async {
+        let homes = Rc::new(Homes::default());
+        let r = rig_cli("homes", &TWO, homes.clone());
+        r.start().await;
+        r.modd.roster.borrow_mut().engineers.retain(|e| e.id != 12);
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(*homes.0.borrow(), vec![engineer_key("save1", 7, 12)]);
+        // Letting everyone go (the game was left) keeps the conversations, and so the homes.
+        r.sup.drop_all("left").await;
+        assert_eq!(homes.0.borrow().len(), 1);
+    });
+}
+
+#[test]
+fn an_engineer_that_cant_be_made_is_tried_less_and_less_often_and_said_once() {
+    run(async {
+        let r = rig("unmakeable", &[(11, 1, "Ada")]);
+        // A file where the conversations' folder should be.
+        std::fs::remove_dir_all(&r.dir).unwrap();
+        std::fs::write(&r.dir, "").unwrap();
+        for _ in 0..6 {
+            r.sup.tick().await.unwrap();
+        }
+        let attempts = || r.modd.scopes.borrow().len();
+        let told = || {
+            (r.log.borrow().iter())
+                .filter(|l| l.contains("couldn't start"))
+                .count()
+        };
+        assert_eq!((attempts(), told()), (1, 1));
+        // Later it is tried again, and it isn't said again.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        r.sup.tick().await.unwrap();
+        assert_eq!((attempts(), told()), (2, 1));
+        // Once it can be made, it is.
+        std::fs::remove_file(&r.dir).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(2100));
+        r.sup.tick().await.unwrap();
+        assert_eq!(r.sup.ids(), vec![11]);
+    });
+}
