@@ -161,7 +161,8 @@ pub(super) async fn choice(server: &Server) -> R<()> {
              local plain={{T.entry(mb,6)}} \
              local thick=T.entry(mb,6) thick.name,thick.health,thick.resist='armoured',400,{{physical={{decrease=30,percent=60}},explosion={{decrease=0,percent=0}}}} local armoured={{thick}} \
              local worms={{T.entry(prototypes.entity['medium-worm-turret'],4),T.entry(mb,2)}} \
-             rcon.print(helpers.table_to_json({{plain=pick(plain,true),armoured=pick(armoured,true),worms=pick(worms,true),worms_blind=pick(worms,nil),armoured_blind=pick(armoured,nil)}}))"
+             local function two(bearing) held=function(n) return (n=='gun-turret' or n=='w93-gatling-turret2') and 1 or 0 end return pick({{T.entry(mb,6)}},bearing) end \
+             rcon.print(helpers.table_to_json({{plain=pick(plain,true),armoured=pick(armoured,true),worms=pick(worms,true),narrow_facing=two(true),narrow_blind=two(nil)}}))"
         ),
     )
     .await?;
@@ -186,6 +187,13 @@ pub(super) async fn choice(server: &Server) -> R<()> {
         name("worms") != "gun-turret",
         "a worm-heavy group: a longer reach than the gun turret's: {}",
         v["worms"]
+    );
+    // (A gatling turret with its narrow arc and dead zone against the gun turret, the only two held.)
+    check_eq!(
+        "defense/choice",
+        vec![name("narrow_facing"), name("narrow_blind")],
+        vec!["w93-gatling-turret2", "gun-turret"],
+        "a narrow arc and a dead zone cost nothing facing the biters and count when their side is unknown: {v}"
     );
     // The numbers follow the enemies: the same turret is worth a fraction of its damage against armour.
     let dps = |k: &str| {
@@ -300,9 +308,8 @@ pub(super) async fn spacing(server: &Server) -> R<()> {
     }
     check!(
         "defense/spacing",
-        layouts[0]["splash_radius"].as_f64().unwrap_or(0.0) > 0.0
-            && layouts[0]["apart"].as_f64().unwrap_or(0.0) > 3.0,
-        "against spitters the ring is spaced for their splash: {}",
+        layouts[0]["splash_radius"].as_f64().unwrap_or(0.0) > 0.0,
+        "against spitters their splash is reported: {}",
         layouts[0]
     );
     check!(

@@ -617,9 +617,8 @@ pub(super) async fn aim_with(server: &Server, item: &str, what: &str) -> R<()> {
     Ok(())
 }
 
-/// Grenades and poison thrown at a group of 8 medium biters running at the engineer from 30 tiles, with the throw timed and led by the
-/// prediction (`lead_damage`) and, alternating, at the group where it is: how many were hurt (grenade) or the unit-seconds spent in the
-/// cloud (poison), the engineer's lowest health, and for each led throw why the ones before it were held back.
+/// Grenades thrown at a group of 8 medium biters running at the engineer from 30 tiles, with the throw timed and led by the
+/// prediction (`lead_damage`) and, alternating, at the group where it is: how many were hurt and the engineer's lowest health.
 pub(super) async fn grenades(server: &Server) -> R<()> {
     const RUNS: usize = 8;
     let mut feed = Feed::new(server.game("defense-grenades"));
@@ -629,101 +628,78 @@ pub(super) async fn grenades(server: &Server) -> R<()> {
     feed.poll().await?;
     set_kit(server, false).await?;
     let at = (-150.0, -150.0);
-    let mut verdict = vec![];
-    for item in ["grenade"] {
-        let cloud = item == "poison-capsule";
-        let (mut sums, mut lost, mut full) = ([0.0f64; 2], [0.0f64; 2], [0usize; 2]);
-        for run in 0..RUNS * 2 {
-            let led = run % 2 == 0;
-            revive(server).await?;
-            server.lua("local e=game.surfaces[1].find_entities_filtered{type='character'}[1] if e then e.disabled_by_script=false end rcon.print(1)").await?;
-            // (A cloud works slowly and the group kills a gunless engineer meanwhile: poison is judged with a gun in hand, the same both ways.)
-            let gun = if cloud {
-                format!("{SMG},")
-            } else {
-                String::new()
-            };
-            stage(server, at, &format!("{gun}{{'{item}',6}}")).await?;
-            server
+    let (mut sums, mut lost, mut full) = ([0.0f64; 2], [0.0f64; 2], [0usize; 2]);
+    for run in 0..RUNS * 2 {
+        let led = run % 2 == 0;
+        revive(server).await?;
+        server.lua("local e=game.surfaces[1].find_entities_filtered{type='character'}[1] if e then e.disabled_by_script=false end rcon.print(1)").await?;
+        stage(server, at, "{'grenade',6}").await?;
+        server
                 .mod_lua("local r=storage.engineers[0] r.capsule_sent=nil r.capsule_next=nil r.capsule_thrown=0 r.history=nil r.capsule_last=nil rcon.print(1)")
                 .await?;
-            modl(
-                server,
-                &format!("mod('capsule').lead_damage={led} rcon.print(1)"),
-            )
-            .await?;
-            // (The engineer stands where it is: where it runs to when it retreats - toward its home, so toward the group - is another question
-            // and in the way of measuring the throw.)
-            server.lua("local e=game.surfaces[1].find_entities_filtered{type='character'}[1] e.disabled_by_script=true rcon.print(1)").await?;
-            num_mod(
+        modl(
+            server,
+            &format!("mod('capsule').lead_damage={led} rcon.print(1)"),
+        )
+        .await?;
+        // (The engineer stands where it is: where it runs to when it retreats - toward its home, so toward the group - is another question
+        // and in the way of measuring the throw.)
+        server.lua("local e=game.surfaces[1].find_entities_filtered{type='character'}[1] e.disabled_by_script=true rcon.print(1)").await?;
+        num_mod(
                 server,
                 "local s=game.surfaces[1] local e=s.find_entities_filtered{type='character'}[1] storage.units={} for i=1,8 do local u=s.create_entity{name='medium-biter',position={e.position.x+30+(i%3)*1.2,e.position.y+math.floor(i/3)*1.2-2},force='enemy'} u.commandable.set_command{type=defines.command.attack,target=e,distraction=defines.distraction.none} storage.units[#storage.units+1]=u end rcon.print(#storage.units)",
             )
             .await?;
-            let (mut metric, mut low, mut thrown_at) = (0.0f64, 250.0f64, None);
-            for step in 0..120 {
-                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-                let s = modj(server, &format!("local r=storage.engineers[0] local e=game.surfaces[1].find_entities_filtered{{type='character'}}[1] local l=r.capsule_last local rad=mod('threat').capsule('{item}') rad=math.max(rad.info.radius,rad.cloud and rad.cloud.radius or 0) local n,left=0,0 for _,u in ipairs(storage.units) do if u.valid then left=left+1 if ({cloud} and l and math.sqrt((u.position.x-l.at.x)^2+(u.position.y-l.at.y)^2)<=rad) or (not {cloud} and u.health<u.max_health) then n=n+1 end end end rcon.print(helpers.table_to_json({{thrown=r.capsule_thrown or 0,n=n,left=left,health=e and e.health or 0}}))")).await?;
-                if s["thrown"].as_f64().unwrap_or(0.0) > 0.0 && thrown_at.is_none() {
-                    thrown_at = Some(step);
-                }
-                low = low.min(s["health"].as_f64().unwrap_or(0.0));
-                if cloud {
-                    if thrown_at.is_some() {
-                        metric += s["n"].as_f64().unwrap_or(0.0) * 0.25;
-                    }
-                } else {
-                    metric = metric.max(s["n"].as_f64().unwrap_or(0.0));
-                }
-                let window = if cloud { 80 } else { 10 };
-                if s["left"].as_f64() == Some(0.0)
-                    || s["health"].as_f64().unwrap_or(0.0) <= 0.0
-                    || thrown_at.is_some_and(|t| step > t + window)
-                {
-                    break;
-                }
+        let (mut metric, mut low, mut thrown_at) = (0.0f64, 250.0f64, None);
+        for step in 0..120 {
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            let s = modj(server, &format!("local r=storage.engineers[0] local e=game.surfaces[1].find_entities_filtered{{type='character'}}[1] local n,left=0,0 for _,u in ipairs(storage.units) do if u.valid then left=left+1 if u.health<u.max_health then n=n+1 end end end rcon.print(helpers.table_to_json({{thrown=r.capsule_thrown or 0,n=n,left=left,health=e and e.health or 0}}))")).await?;
+            if s["thrown"].as_f64().unwrap_or(0.0) > 0.0 && thrown_at.is_none() {
+                thrown_at = Some(step);
             }
-            let k = if led { 0 } else { 1 };
-            sums[k] += metric;
-            lost[k] += 250.0 - low;
-            if (cloud && metric >= 12.0) || (!cloud && metric >= 6.0) {
-                full[k] += 1;
+            low = low.min(s["health"].as_f64().unwrap_or(0.0));
+            metric = metric.max(s["n"].as_f64().unwrap_or(0.0));
+            if s["left"].as_f64() == Some(0.0)
+                || s["health"].as_f64().unwrap_or(0.0) <= 0.0
+                || thrown_at.is_some_and(|t| step > t + 10)
+            {
+                break;
             }
-            println!(
-                "grenades {item} run {run} ({}): {metric:.1}, engineer lowest {low:.0}; thrown {}",
-                if led { "led" } else { "old" },
-                thrown_at.is_some()
-            );
+        }
+        let k = if led { 0 } else { 1 };
+        sums[k] += metric;
+        lost[k] += 250.0 - low;
+        if metric >= 6.0 {
+            full[k] += 1;
         }
         println!(
-            "grenades {item}: led mean {:.1} ({} good runs, engineer lost {:.0}); at the group mean {:.1} ({} good, lost {:.0})",
-            sums[0] / RUNS as f64,
-            full[0],
-            lost[0] / RUNS as f64,
-            sums[1] / RUNS as f64,
-            full[1],
-            lost[1] / RUNS as f64
+            "grenades run {run} ({}): {metric:.1}, engineer lowest {low:.0}; thrown {}",
+            if led { "led" } else { "old" },
+            thrown_at.is_some()
         );
-        verdict.push((item, sums, lost, full));
     }
+    println!(
+        "grenades: led mean {:.1} ({} good runs, engineer lost {:.0}); at the group mean {:.1} ({} good, lost {:.0})",
+        sums[0] / RUNS as f64,
+        full[0],
+        lost[0] / RUNS as f64,
+        sums[1] / RUNS as f64,
+        full[1],
+        lost[1] / RUNS as f64
+    );
+
     modl(server, "mod('capsule').lead_damage=true rcon.print(1)")
         .await
         .ok();
-    for (item, sums, _lost, full) in verdict {
-        check!(
-            "defense/grenades",
-            if item == "grenade" {
-                full[0] >= 7 && sums[0] > sums[1] * 1.2
-            } else {
-                sums[0] >= sums[1] * 0.9
-            },
-            "{item} thrown early and led beats throwing at the group: led mean {:.1} with {} good runs against {:.1} with {}",
-            sums[0] / RUNS as f64,
-            full[0],
-            sums[1] / RUNS as f64,
-            full[1]
-        );
-    }
+    check!(
+        "defense/grenades",
+        full[0] >= 7 && sums[0] > sums[1] * 1.2,
+        "a grenade thrown early and led beats throwing at the group: led mean {:.1} with {} good runs against {:.1} with {}",
+        sums[0] / RUNS as f64,
+        full[0],
+        sums[1] / RUNS as f64,
+        full[1]
+    );
     Ok(())
 }
 

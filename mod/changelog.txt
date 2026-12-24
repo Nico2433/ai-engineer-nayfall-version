@@ -9,7 +9,9 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: on planets without wood, or with mods that take the wooden chest or small pole away, goals pick an inserter, chest and pole that can be had there, and say which part to bring when none can.
     - Fix: the engineer no longer waits for good for plates to smelt when nothing is making them any more.
+    - Fix: a machine that waits for parts from one that has stopped making them gets them from the engineer after a few minutes.
     - Fix: a stone drill that couldn't be planned yet is planned later, not given up.
     - Fix: the engineer no longer lays a power pole where the drill, chest, belt or engine it is about to build goes.
     - Fix: a burner furnace moved out for the ore lines is no longer put back where their power pole goes.
@@ -19,6 +21,7 @@ Version: 0.2.81
     - Fix: chased, it runs to a loaded turret of yours near by even when the biters are close to it, instead of away from it.
     - Fix: reading a group of machines now counts what side-loads into the exit of an underground belt; those machines were left out.
     - Fix: a burner drill dropping onto an underground belt or a splitter is kept fuelled and left alone; it was taken for one that feeds nothing and could be picked up.
+    - Fix: a new order about replacing your vehicle now takes the old one's place, so one destroyed car is replaced once, not twice. A guest can't change your order this way.
     - Fix: the engineer queues research by itself only when its science packs are there, and takes it out again when one is gone for good, so a research it can't feed no longer stands in front of yours.
     - Fix: arming and topping up load the same amount into a gun; arming could leave a whole stack where less is meant.
     - Fix: fuel of a higher quality in its pack now goes into an empty vehicle or a burner in its armor; it was chosen and then not loaded.
@@ -35,6 +38,7 @@ Version: 0.2.81
     - Fix: a save no longer stops with an error when a mod was removed whose items, ores or planet the engineer had to do with. It says what it can't do any more and goes on with the rest.
     - Fix: a goal blocked by several things, one of them a trip to another planet, is planned again when the others are put right. It stayed blocked for good, even with everything brought or replanted.
     - Fix: a farm with all its plants gone and no seed to be had now says it is empty and what would start it again, and goes on once there is a seed (it stayed as it was, saying nothing).
+    - Fix: a goal no longer puts a machine bigger than 3x3 (electromagnetic plant and such) into its column, where the parts around it couldn't be built. It takes the next machine that fits, or says which machine to place by hand. Big labs one tile apart now pass packs on.
     - Fix: a goal whose research needs a material that can't be had here now is reported blocked once, not unblocked and blocked again at every new try.
     - Fix: a science pack a mod adds for the lab now goes to the labs on the bus's science belt, as red does (it piled up in a chest).
     - Fix: when the ore under its drills runs out it says so once, shows no old rate, and asked for again it looks for another patch.
@@ -51,6 +55,9 @@ Version: 0.2.81
     - Fix: two engineers in keep-busy mode no longer set out to build on the same spot: each keeps off what the other is on its way to put up.
     - Fix: when biters take its coal drills, keep-busy puts new ones up before it refuels anything. It used to burn the coal it had dug for them, again and again.
     - Engineers in keep-busy mode at one base count their first iron and copper drills together, so two of them have power and a lab sooner than one.
+    - With a nest near its pollution, keep-busy stops at four iron drills for power, a lab and two loaded gun turrets, then goes on growing. Without one its first steps stay the same.
+    - Fix: keep-busy's ore lines dwindled to a drill or two when the ore under them ran out, with most of the field left beside them. A side belt with drills now runs into the line, over the ore beside it.
+    - Fix: an order that waited for a coal drill and chest put up drill after drill until there was no room left.
     - Keep-busy looks for a shore for the power plant while it builds the first drills, so power comes minutes sooner.
     - Fix: turrets no longer go up on the ground planned for the coal belt, which then was given up.
     - Fix: a lab, science or coal belt plan whose spot was taken meanwhile is planned again instead of tried three times and skipped.

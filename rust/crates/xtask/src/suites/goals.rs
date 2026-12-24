@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 mod green;
+mod parts;
 mod stop;
 use green::green;
 use stop::goal_job_stops;
@@ -27,6 +28,7 @@ pub async fn run() -> R<()> {
         "goals-steamed",
         "goals-supply",
         "goals-green",
+        "goals-parts",
     ];
     let only = select("ONLY", &names)?;
     let want = |name: &str| only.take(name);
@@ -90,6 +92,9 @@ pub async fn run() -> R<()> {
             green,
         )
         .await?;
+    }
+    if want("goals-parts") {
+        parts::run().await?;
     }
     Ok(())
 }

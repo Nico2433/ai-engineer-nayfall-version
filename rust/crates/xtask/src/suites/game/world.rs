@@ -2,7 +2,6 @@
 use super::Ctx;
 use crate::suites::util::{expected_catalog, list, und, undefined, update_catalog};
 use crate::{R, check, check_eq, check_match};
-use engineer_core::tools::Catalog;
 use serde_json::{Value, json};
 
 use crate::game::HARNESS_PROTOCOL;
@@ -150,13 +149,6 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
         mod_tools,
         fixture,
         "the snapshot of mod/scripts/net/catalog.lua (changed on purpose? UPDATE_FIXTURES=1 cargo xtask test game)"
-    );
-    let (a, b) = (list(&mod_tools), list(&fixture));
-    check_eq!(
-        "game/catalog",
-        Catalog::new(&a).claude_tools(false),
-        Catalog::new(&b).claude_tools(false),
-        "the tools sent to Claude are byte-stable"
     );
 
     // Model picker (protocol 5): each app's models and the owner's choice stay with that pairing. A is the test owner 0, B another

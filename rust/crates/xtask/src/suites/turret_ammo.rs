@@ -113,11 +113,13 @@ async fn cases(server: &Server) -> R<()> {
     let gun = modl(server, "local rec = storage.engineers[0] local e = rec.entity e.clear_items_inside() \
         e.insert{name = 'pistol', count = 1} e.insert{name = 'iron-plate', count = 200} local P = mod('pollution') local keep = P.threatened \
         P.threatened = function() return true, {guards = {}} end local a = mod('autopilot_defend').turret_ammo(rec, mod('autopilot').survey(rec)) \
-        P.threatened = keep rcon.print(tostring(a and a.describe) .. ' | ' .. tostring(rec.entity.crafting_queue_size > 0 or rec.crafting ~= nil))").await?;
+        P.threatened = keep local q, rounds = {}, false for _, c in ipairs(rec.entity.crafting_queue or {}) do q[#q + 1] = c.recipe \
+        local p = prototypes.item[c.recipe] if p and p.type == 'ammo' and p.ammo_category.name == 'bullet' then rounds = true end end \
+        rcon.print(tostring(a and a.describe) .. ' | ' .. (rounds and 'rounds' or 'no rounds') .. ': ' .. table.concat(q, ' '))").await?;
     println!("own gun: {}", gun.trim());
     check!(
         "turret-ammo",
-        gun.contains("ammo for my gun") || gun.trim().ends_with("true"),
+        gun.contains("| rounds:"),
         "ammo for its own gun while a nest is threatened: {gun}"
     );
     Ok(())

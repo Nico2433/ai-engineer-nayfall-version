@@ -112,6 +112,7 @@ local P_defend = require("scripts.auto.autopilot_defend")
 local turrets_first = P_defend.turrets_first
 P_defend.init(M)
 M.attacked = P_defend.attacked
+M.guard_first = P_defend.guard_first
 M.planned_tiles = P_defend.planned_tiles
 M.rebuild = require("scripts.auto.autopilot_rebuild")
 local P_helpers = require("scripts.auto.autopilot_helpers")
@@ -588,7 +589,9 @@ function M.starter(rec, w)
     return nil, why
   end
   for _, goal in ipairs(wanted) do
-    local met = (w.count[key(goal)] or 0) >= goal.target or (goal.ore == "coal" and goal.kind == "loop" and w.count.coal_belt ~= nil)
+    -- (An electric coal drill into a chest is the coal mine's to the survey: never counted, one after another went up until no room was left.)
+    local n = (w.count[key(goal)] or 0) + (goal.kind == "chest" and goal.ore == "coal" and w.mine_drills or 0)
+    local met = n >= goal.target or (goal.ore == "coal" and goal.kind == "loop" and w.count.coal_belt ~= nil)
     if not met then
       if s.skipped[id(goal)] then return give_up("the " .. goal.label .. " failed too often") end
       local action, why, stuck = build(rec, w, goal)

@@ -24,7 +24,7 @@ local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
 -- What cells.lua uses to work on goals.
-local H = {hand_made_static = function(item) return M.hand_made_static(item) end, state = state, tell = tell, offsets = offsets, get_items = get_items, to_hand = ap_acquire.to_hand, plan_crafts = plan_crafts, route = route, insert = insert, take = take,
+local H = {hand_made_static = function(item) return M.hand_made_static(item) end, state = state, tell = tell, offsets = offsets, get_items = get_items, to_hand = ap_acquire.to_hand, still_coming = ap_acquire.still_coming, plan_crafts = plan_crafts, route = route, insert = insert, take = take,
   place_all = place_all, craft = craft, steam = steam, powered_lab = powered_lab, feed_science = feed_science}
 P.H = H -- (tests)
 
