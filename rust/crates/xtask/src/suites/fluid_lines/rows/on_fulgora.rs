@@ -2,9 +2,6 @@
 use super::*;
 
 pub(in super::super::super) async fn fulgora_repair(cx: &Cx<'_>) -> R<String> {
-    // (Always day: Fulgora's lightning, at night, destroys pipes of the line, and where the night falls depends on how long the
-    // test took to get here.)
-    cx.lua("@FL@s.always_day = true rcon.print(1)").await?;
     cx.lua(&format!("@FL@{}", channel_fixture())).await?;
     let r = cx
         .start_goal(
