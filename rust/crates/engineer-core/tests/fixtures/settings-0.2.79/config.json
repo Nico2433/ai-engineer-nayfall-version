@@ -1,0 +1,92 @@
+{
+  "provider": "local",
+  "local": {
+    "localApi": "chat-completions",
+    "url": "http://127.0.0.1:8080",
+    "model": "qwen3-8b",
+    "context": 16384,
+    "think": true
+  },
+  "openai": {
+    "url": "https://openrouter.ai/api/v1",
+    "model": "vendor/model",
+    "context": 128000,
+    "think": false
+  },
+  "profiles": [
+    {
+      "name": "local-qwen3-8b",
+      "backend": "local",
+      "url": "http://127.0.0.1:8080",
+      "model": "qwen3-8b",
+      "context": 16384,
+      "think": true,
+      "cheats": true
+    },
+    {
+      "name": "openai-vendor-model",
+      "backend": "openai",
+      "url": "https://openrouter.ai/api/v1",
+      "model": "vendor/model",
+      "context": 128000,
+      "think": false
+    }
+  ],
+  "cliProfiles": [
+    {
+      "name": "codex",
+      "backend": "codex",
+      "model": "gpt-x",
+      "cheats": false,
+      "effort": "low"
+    },
+    {
+      "name": "opencode",
+      "backend": "opencode",
+      "model": "local/qwen3-8b",
+      "opencodeLocal": {
+        "url": "http://127.0.0.1:8080/v1"
+      }
+    },
+    {
+      "name": "claude-code",
+      "backend": "claude-code",
+      "allowManagedPolicy": true
+    }
+  ],
+  "profileCheats": {
+    "claude-sonnet": true
+  },
+  "activeProfile": "codex",
+  "appId": "00000000-0000-4000-8000-000000000001",
+  "credentials": {
+    "anthropic": {
+      "endpoint": "https://api.anthropic.com",
+      "source": "saved",
+      "id": "g0",
+      "envAllowed": true
+    },
+    "openai": {
+      "endpoint": "https://openrouter.ai/api/v1",
+      "source": "saved",
+      "id": "g0"
+    },
+    "local": {
+      "endpoint": "http://127.0.0.1:8080",
+      "source": "saved",
+      "id": "g0"
+    },
+    "rcon": {
+      "endpoint": "192.168.1.9:27015",
+      "source": "saved",
+      "id": "g0"
+    }
+  },
+  "model": "sonnet",
+  "effort": "high",
+  "humor": 3,
+  "rcon": {
+    "host": "192.168.1.9",
+    "port": 27015
+  }
+}
