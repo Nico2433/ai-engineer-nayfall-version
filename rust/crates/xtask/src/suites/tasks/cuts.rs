@@ -271,7 +271,8 @@ end
 local function idle_turret(rec, x, rounds)
   local t = put(rec, "gun-turret", x, 6)
   if rounds > 0 then t.insert{name = "firearm-magazine", count = rounds} end
-  rec.entity.insert{name = "firearm-magazine", count = 100}
+  -- (Into its own pack: inserted into a seated character they go to the vehicle's gun, and it would hold only the few its hand gun keeps.)
+  rec.entity.get_main_inventory().insert{name = "firearm-magazine", count = 100}
   rec.defense = {kit_on = false}
   return t
 end
@@ -301,7 +302,7 @@ row("a turret in reach is loaded from the seat", function(rec, e)
 end)
 row("better ammo waits till it is out of the vehicle", function(rec, e)
   seat(rec, e, "alone") idle_turret(rec, 40, 10)
-  e.insert{name = "piercing-rounds-magazine", count = 100}
+  e.get_main_inventory().insert{name = "piercing-rounds-magazine", count = 100}
   A.upkeep_turn(rec)
   return e.vehicle ~= nil and rec.job == nil
 end)

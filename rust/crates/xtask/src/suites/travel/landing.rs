@@ -1,5 +1,6 @@
 //! Part two, loaded: down to the spawn and the landing pad, and a platform lost.
 use super::*;
+use crate::suites::util::modl;
 
 pub(super) async fn part_two(server: &Server) -> R<()> {
     server.lua("rcon.print(1)").await?;
@@ -212,6 +213,13 @@ pub(super) async fn part_two(server: &Server) -> R<()> {
         Some(0),
         "the second trip up: {ends}"
     );
+    // (The kit is off for this landing: it sets off for the gear it left as soon as the engineer is down, and has walked on by the time
+    // the spot is read.)
+    modl(
+        server,
+        "storage.engineers[0].defense.kit_on=false rcon.print(1)",
+    )
+    .await?;
     server.lua("game.surfaces[1].create_entity{name='cargo-landing-pad',position={-30,30},force='player'} rcon.print(1)").await?;
     let n = count_ends(server).await?;
     tool_ok(server, "travel", json!({"to": "nauvis"})).await?;
@@ -235,6 +243,11 @@ pub(super) async fn part_two(server: &Server) -> R<()> {
         pad["surface"] == json!("nauvis") && near < 14.0,
         "beside the pad ({near} tiles): {pad}"
     );
+    modl(
+        server,
+        "storage.engineers[0].defense.kit_on=nil rcon.print(1)",
+    )
+    .await?;
 
     // ---- One rule for everything it remembers and every trip: whoever may talk to it (Gil, allowed by the setting) may send it, name its ship and
     // give it chests, vehicles, places and orders, forget the owner's; the owner is told each time and every entry says who. Revoked, his messages
