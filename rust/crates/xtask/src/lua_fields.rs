@@ -333,8 +333,14 @@ fn reads(
     }
 }
 
-/// `mod` (module name, `a.b`, to source) and `suites` (path to Rust source): every read of a field no module defines.
-pub fn missing(mod_files: &[(String, String)], suites: &[(String, String)]) -> Vec<String> {
+/// The modules of the mod, what each one's table has, and each module's `require` names for tables.
+type Read = (
+    BTreeMap<String, Module>,
+    Tables,
+    BTreeMap<String, BTreeMap<String, String>>,
+);
+
+fn read(mod_files: &[(String, String)]) -> Read {
     let modules: BTreeMap<String, Module> = mod_files
         .iter()
         .map(|(n, src)| (n.clone(), module(src)))
@@ -374,7 +380,7 @@ pub fn missing(mod_files: &[(String, String)], suites: &[(String, String)]) -> V
                 names.insert(local.clone(), table_of(&modules, path).to_string());
             }
         }
-        required.insert(m, names.clone());
+        required.insert(m.clone(), names.clone());
         if let Some(own) = &x.returns {
             names.insert(own.clone(), table_of(&modules, m).to_string());
         }
@@ -405,6 +411,44 @@ pub fn missing(mod_files: &[(String, String)], suites: &[(String, String)]) -> V
             }
         }
         tables.take(t, &names);
+        // `local M = {a = …}`, the table the file gives back, and `require("…").a = …` into another module's.
+        for i in 0..t.len() {
+            if t[i].first
+                && is(t, i, "local")
+                && name(t, i + 1).is_some_and(|n| Some(n) == x.returns.as_deref())
+                && is(t, i + 2, "=")
+                && is(t, i + 3, "{")
+            {
+                let mut depth = 0;
+                for k in i + 3..t.len() {
+                    match t[k].text.as_str() {
+                        "{" if t[k].kind == Kind::Sym => depth += 1,
+                        "}" if t[k].kind == Kind::Sym => depth -= 1,
+                        "=" if depth == 1 && (is(t, k - 2, "{") || is(t, k - 2, ",")) => {
+                            if let Some(field) = name(t, k - 1) {
+                                let own = table_of(&modules, m).to_string();
+                                tables.fields.entry(own).or_default().insert(field.into());
+                            }
+                        }
+                        _ => {}
+                    }
+                    if depth == 0 {
+                        break;
+                    }
+                }
+            }
+            if let Some((path, after)) = require_at(t, i)
+                && modules.contains_key(&path)
+            {
+                if is(t, after, ".")
+                    && let Some(field) = name(t, after + 1)
+                    && assigned(t, after + 2)
+                {
+                    let other = table_of(&modules, &path).to_string();
+                    tables.fields.entry(other).or_default().insert(field.into());
+                }
+            }
+        }
         // `return {a = …, b = …}` at the end of a file.
         let last = (0..t.len())
             .rev()
@@ -420,6 +464,39 @@ pub fn missing(mod_files: &[(String, String)], suites: &[(String, String)]) -> V
             }
         }
     }
+    (modules, tables, required)
+}
+
+/// The keys of the recorded surface (fixtures/mod-api.json: `basename -> {key: type}`, written from a running game by
+/// `mod-api --write`) that no file of the mod gives its module any more. `check`'s half of `mod-api --check`, which needs the
+/// game: types aren't looked at, and a module whose fields are made by a computed key is left alone.
+pub fn api_gone(
+    mod_files: &[(String, String)],
+    recorded: &BTreeMap<String, BTreeMap<String, String>>,
+) -> Vec<String> {
+    let (modules, tables, _) = read(mod_files);
+    let mut out = vec![];
+    for (base, keys) in recorded {
+        let found = modules
+            .keys()
+            .find(|m| m.starts_with("scripts.") && m.rsplit('.').next() == Some(base.as_str()));
+        let Some(m) = found else {
+            out.push(format!("mod-api: module {base} is gone"));
+            continue;
+        };
+        let table = table_of(&modules, m);
+        for key in keys.keys().filter(|k| !k.starts_with('<')) {
+            if tables.lacks(table, key) {
+                out.push(format!("mod-api: {base}.{key} is missing"));
+            }
+        }
+    }
+    out
+}
+
+/// `mod` (module name, `a.b`, to source) and `suites` (path to Rust source): every read of a field no module defines.
+pub fn missing(mod_files: &[(String, String)], suites: &[(String, String)]) -> Vec<String> {
+    let (modules, mut tables, required) = read(mod_files);
     let mut out = BTreeSet::new();
     for (m, x) in &modules {
         let bound = bindings(&x.tokens);
@@ -525,12 +602,38 @@ pub fn missing(mod_files: &[(String, String)], suites: &[(String, String)]) -> V
 
 #[cfg(test)]
 mod tests {
-    use super::missing;
+    use super::{api_gone, missing};
 
     fn files(list: &[(&str, &str)]) -> Vec<(String, String)> {
         list.iter()
             .map(|(a, b)| (a.to_string(), b.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn a_recorded_key_no_file_gives_any_more_is_told() {
+        let mods = files(&[
+            (
+                "scripts.a",
+                "local M = {LIMIT = 1, t = {inner = 2}}\nfunction M.here() end\nreturn M",
+            ),
+            (
+                "scripts.b",
+                "local M = {}\nfunction M.go() end\nrequire(\"scripts.a\").late = M.go\nreturn M",
+            ),
+        ]);
+        let recorded = serde_json::from_str(
+            r#"{"a": {"LIMIT": "number", "here": "function", "late": "function", "gone": "function", "inner": "number"}, "c": {}}"#,
+        )
+        .expect("a record");
+        assert_eq!(
+            api_gone(&mods, &recorded),
+            [
+                "mod-api: a.gone is missing",
+                "mod-api: a.inner is missing",
+                "mod-api: module c is gone"
+            ]
+        );
     }
 
     #[test]
