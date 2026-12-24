@@ -3,10 +3,10 @@
 //! runs in the background into a cache (`ModelCatalog`), never in the runner's tick; `catalog::choices_found` is the
 //! pure part that merges config and cache.
 use crate::cli::backends::{child_env, process_env};
+use crate::cli::resolve::managed_settings;
 use crate::cli::resolve::{parse_version, run_quiet, version_verdict, which};
 use crate::config::*;
 use crate::profiles::materialize;
-use crate::setup::managed_settings;
 use async_trait::async_trait;
 use indexmap::IndexMap;
 use serde_json::Value;

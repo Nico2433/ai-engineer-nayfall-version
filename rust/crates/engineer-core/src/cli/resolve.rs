@@ -5,7 +5,6 @@
 use super::auth::{auth_list_output, signed_in};
 use super::backends::{child_env, process_env};
 use crate::config::{CliKind, home_dir};
-use crate::setup::managed_settings;
 use regex::Regex;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -559,6 +558,30 @@ mod plan_tests {
         let (bin, env) = fake("bad", "garbage", "");
         assert!(opencode_plan(&bin, &env, bin.parent().unwrap()).is_none());
     }
+}
+
+/// Machine-wide settings a CLI reads whatever its home is (the machine administrator's policy).
+pub fn managed_settings(kind: CliKind, exists: &dyn Fn(&str) -> bool) -> Vec<String> {
+    let program_data = std::env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".into());
+    let join = |dir: &str| format!("{program_data}\\{dir}");
+    let candidates: Vec<String> = match kind {
+        CliKind::ClaudeCode => vec![
+            "/etc/claude-code/managed-settings.json".into(),
+            "/etc/claude-code/managed-settings.d".into(),
+            "/etc/claude-code/managed-mcp.json".into(),
+            "/etc/claude-code".into(),
+            "/Library/Application Support/ClaudeCode".into(),
+            join("ClaudeCode"),
+            "C:\\Program Files\\ClaudeCode".into(),
+        ],
+        CliKind::Codex => vec!["/etc/codex".into(), join("codex")],
+        CliKind::OpenCode => vec![
+            "/etc/opencode".into(),
+            "/Library/Application Support/opencode".into(),
+            join("opencode"),
+        ],
+    };
+    candidates.into_iter().filter(|p| exists(p)).collect()
 }
 
 #[cfg(test)]
