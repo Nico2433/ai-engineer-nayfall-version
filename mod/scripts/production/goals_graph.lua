@@ -1,6 +1,7 @@
 -- Recipe graph of a goal: how an item is made or supplied (resolve, suppliers, co-product balancing).
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
 local search = require("scripts.production.goals_search")
@@ -105,6 +106,8 @@ function P.init(M, shared)
   -- The graph is the loaded game's (game_graph) or a small made-up one for tests (fixture_graph), so the
   -- search itself never touches the game.
 
+  local function bonus_of(ctx, name) return ctx.g.bonus and ctx.g.bonus(name) or 0 end
+
   -- The entry of recipe `name` (making `item`, of `kind`) in ctx.made, made when it is not there yet.
   local function made_entry(ctx, name, item, kind)
     local entry = ctx.made[name]
@@ -123,7 +126,7 @@ function P.init(M, shared)
       else items_in = items_in + 1; items_list[#items_list + 1] = {name = i.name, amount = i.amount} end
     end
     for _, p in ipairs(r.products) do
-      local amount = core_proto.average(p)
+      local amount = core_proto.average(p, bonus_of(ctx, name))
       outs[#outs + 1] = {name = p.name, kind = p.type == "fluid" and "fluid" or "item", amount = amount}
       if p.type == "fluid" then fluid_out = true
       else out_items = out_items + amount end
@@ -151,7 +154,7 @@ function P.init(M, shared)
       return
     end
     local r = ctx.g.recipe(o.recipe)
-    local crafts = rate / math.max(plan.makes(r, item), 0.001)
+    local crafts = rate / math.max(rates.yield(r, item, bonus_of(ctx, o.recipe)), 0.001)
     stack[key] = true
     for _, i in ipairs(r.ingredients) do expand(ctx, i.name, crafts * i.amount, stack, i.type) end
     stack[key] = nil
@@ -274,7 +277,7 @@ function P.init(M, shared)
         e.machine = machine.name
         e.machine_type = machine.type
         e.exact = e.crafts * e.energy / (60 * machine.speed)
-        e.count = math.max(1, math.ceil(e.exact - 0.001))
+        e.count = rates.count(e.exact)
         if not machine.unlocked and machine.item then append_unique(research, seen, unlock_item(ctx, machine.item).research) end
       end
       recipes[#recipes + 1] = e

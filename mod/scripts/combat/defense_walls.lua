@@ -22,6 +22,7 @@ local function unkey(k) return math.floor(k / 65536) - OFFSET, k % 65536 - OFFSE
 -- What a tile is for a wall: "free" (a wall can be built), "wall" (a wall or gate of ours stands), "solid" (units can't cross it: a cliff,
 -- water, a building of ours or a neighbour's), "nature" (a tree or rock: cut it), or "blocked" (something units can walk over that keeps
 -- a wall off: a land mine, a belt) with the thing and its place. ctx: {surface, force, wall (entity name), unit (a unit prototype)}.
+-- `ctx.claimed(p)`, optional: a wall there would be on claimed ground ("blocked", "claimed").
 -- (With `ctx.index` - plan's one look at the area, entities by tile - the tile's list is read; else one find for the tile.)
 function M.state(ctx, p)
   local ents = ctx.index and (ctx.index[key(tile_of(p))] or {})
@@ -40,6 +41,7 @@ function M.state(ctx, p)
       end
     end
   end
+  if ctx.claimed and ctx.claimed(p) then return "blocked", "claimed" end
   if worst then return worst, why end
   if util.can_build(ctx.surface, ctx.force, ctx.wall, p, 0) then return "free" end
   -- (Nothing standing there and still not buildable: the ground itself - water, a cliff close by - which units don't cross either.)
@@ -168,7 +170,7 @@ function M.plan(ctx, shape, rw, layers, gate)
       if not bridged then
         for j = 0, len - 1 do
           local q, ent = loop[i + j], ents[i + j]
-          result.open[#result.open + 1] = {x = q.x, y = q.y, why = ent and ("a " .. ent.name .. " at " .. serpent.line(util.pos(ent.position)) ..
+          result.open[#result.open + 1] = {x = q.x, y = q.y, why = ent == "claimed" and "that ground is planned for a goal or a building" or ent and ("a " .. ent.name .. " at " .. serpent.line(util.pos(ent.position)) ..
             " keeps a wall off and units walk over it; no way round within " .. MAX_DETOUR .. " tiles") or "the ground there can't take a wall"}
         end
       end

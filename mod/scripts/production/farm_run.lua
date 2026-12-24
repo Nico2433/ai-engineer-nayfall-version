@@ -1,6 +1,7 @@
 -- Running a farm: supplying and keeping the loop, M.decide, harvest events, evaluation and upkeep.
 -- Part of farm (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local handcraft = require("scripts.core.handcraft")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local sorted = require("scripts.core.sorted")
@@ -42,8 +43,7 @@ function P.init(M, shared)
     if F.make_at and game.tick < F.make_at then return F.makeable end
     local e = rec.entity
     F.make_at = game.tick + MAKE_CHECK
-    local r = e.force.recipes[F.seed]
-    F.makeable = (r ~= nil and r.enabled or false) and reach.makeable(reach.context(e.force, e.surface, F.home or e.position), F.seed) or false
+    F.makeable = handcraft.enabled_for(e.force, F.seed) ~= nil and reach.makeable(reach.context(e.force, e.surface, F.home or e.position), F.seed) or false
     return F.makeable
   end
 

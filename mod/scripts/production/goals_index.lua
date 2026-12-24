@@ -319,7 +319,7 @@ function P.init(M, shared)
   end
 
   -- The index is versioned: a save from before it, or one with another shape (0.2.24's), is dropped and made again.
-  local INDEX_VERSION = 4
+  local INDEX_VERSION = 5
 
   local function current(idx)
     return idx and idx.version == INDEX_VERSION and idx.by_goal and idx.boxes and idx.claims and idx.lanes and idx.outlets and idx or nil

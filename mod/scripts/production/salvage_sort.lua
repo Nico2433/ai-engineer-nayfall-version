@@ -154,7 +154,8 @@ function P.init(M, shared)
     local per_scrap_recycler = watts * recipe.energy / proto.get_crafting_speed()
     local dp = prototypes.entity[d.entity]
     local ore = prototypes.entity["scrap"].mineable_properties
-    local per_scrap_drill = dp.energy_usage * 60 / (d.speed / (ore.mining_time or 1))
+    -- (Productivity gives more scrap for the same work.)
+    local per_scrap_drill = dp.energy_usage * 60 / (d.speed / (ore.mining_time or 1) * (1 + e.force.mining_drill_productivity_bonus))
     local scrap_s = M.UPTIME[acc] * watts / (per_scrap_recycler + per_scrap_drill)
     return scrap_s * 60 * chance * route.yield, acc, bare
   end

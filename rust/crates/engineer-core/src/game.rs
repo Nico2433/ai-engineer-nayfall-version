@@ -208,7 +208,6 @@ pub struct Roster {
     pub tick: Option<i64>,
     pub models_known: bool,
     /// The model new engineers start with (the app's, as it last published it).
-    pub default_model: Option<String>,
     /// The owner's choice of a new default, until the app acknowledges the id (`models` op).
     pub default_request: Option<(i64, String)>,
     pub cheats_allowed: bool,
@@ -246,7 +245,6 @@ impl Roster {
             session: v["session"].as_str().map(String::from),
             tick: v["tick"].as_i64(),
             models_known: v["models_known"] == Value::Bool(true),
-            default_model: v["default_model"].as_str().map(String::from),
             default_request: request_of(&v["default_request"]),
             cheats_allowed: v["cheats_allowed"] == Value::Bool(true),
         }

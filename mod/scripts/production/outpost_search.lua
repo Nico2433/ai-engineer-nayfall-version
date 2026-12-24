@@ -1,6 +1,7 @@
 -- Outpost planning: the patch's resource and seed, the stages that size the drills, the kit and the layout of a candidate, and its power poles.
 -- Part of outpost (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local rates = require("scripts.core.rates")
 local poles = require("scripts.knowledge.poles")
 local handcraft = require("scripts.core.handcraft")
 local util = require("scripts.core.util")
@@ -356,8 +357,7 @@ function P.init(M, shared)
     end
     end
     if not O.kit_tmp then O.kit_tmp = kit; return "more" end
-    local per = drill.speed / (props.mining_time or 1) * (sources.yield(O.resource, O.product) > 0 and sources.yield(O.resource, O.product) or 1)
-      * (1 + (force.mining_drill_productivity_bonus or 0))
+    local per = rates.drill(dp, res, O.product, force.mining_drill_productivity_bonus)
     local one = inserter_rate(kit.inserter, force)
     local cap = 2 * one
     local n

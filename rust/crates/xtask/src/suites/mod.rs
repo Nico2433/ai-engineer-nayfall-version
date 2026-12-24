@@ -30,6 +30,7 @@ pub mod game;
 pub mod game_agent;
 pub mod ghost_order;
 pub mod goals;
+pub mod goals_rates;
 pub mod grow;
 pub mod imports;
 pub mod improve;

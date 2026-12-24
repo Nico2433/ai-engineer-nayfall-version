@@ -41,6 +41,51 @@ pub(super) async fn sally(server: &Server, feed: &mut Feed) -> R<()> {
             })
             .count()
     };
+    // The surface of a bite goes (a platform, a mod's surface): the game goes on, and a sally there ends.
+    const GONE: &str = "local s=game.create_surface('gone') s.request_to_generate_chunks({0,0},3) s.force_generate_chunk_requests() \
+        local tiles={} for x=-20,60 do for y=-20,20 do tiles[#tiles+1]={name='grass-1',position={x,y}} end end s.set_tiles(tiles) \
+        for _,x in pairs(s.find_entities_filtered{area={{-60,-60},{70,60}}}) do if x.type~='character' then x.destroy() end end \
+        local b=s.create_entity{name='transport-belt',position={40.5,0.5},force='player'} ";
+    const BITE: &str = "local u=s.create_entity{name='small-biter',position={42,0.5},force='enemy'} u.disabled_by_script=true b.damage(1,game.forces.enemy,'physical',u) ";
+    ground("").await?;
+    server
+        .mod_lua(&format!("{GONE}{BITE}game.delete_surface(s) rcon.print(1)"))
+        .await?;
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    let kept = server
+        .mod_lua("rcon.print(storage.sally and table_size(storage.sally) or 0)")
+        .await?;
+    check_eq!(
+        "defense/sally",
+        kept.trim(),
+        "0",
+        "the bite's surface is gone"
+    );
+    // ...and one under way there, the engineer moved off it in the same tick.
+    ground("").await?;
+    server
+        .mod_lua(&format!(
+            "{GONE}storage.engineers[0].entity.teleport({{0,0}},s) {BITE}rcon.print(1)"
+        ))
+        .await?;
+    server
+        .until("it leaves for them there", 30.0, async || {
+            Ok((server.mod_lua(job).await?.trim() == "sally").then_some(()))
+        })
+        .await?;
+    server
+        .mod_lua("storage.engineers[0].entity.teleport({0,0},game.surfaces[1]) game.delete_surface('gone') rcon.print(1)")
+        .await?;
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    let now = server.mod_lua(job).await?;
+    check_eq!(
+        "defense/sally",
+        now.trim(),
+        "none",
+        "the sally ends with its surface"
+    );
+    feed.poll().await?;
+
     // Idle: it goes and kills them.
     ground("").await?;
     feed.poll().await?;
@@ -118,8 +163,22 @@ pub(super) async fn sally(server: &Server, feed: &mut Feed) -> R<()> {
             3,
         ),
         ("stopped", "", "small-biter", 3),
+        (
+            "setting up a gun",
+            "e.insert{name='artillery-turret',count=1}",
+            "small-biter",
+            3,
+        ),
     ] {
         ground(extra).await?;
+        if why == "setting up a gun" {
+            tool(
+                feed,
+                "fortify",
+                json!({"x": -40, "y": 0, "artillery": true}),
+            )
+            .await?;
+        }
         if why == "stopped" {
             server
                 .mod_lua("mod('crafts').stop(storage.engineers[0]) rcon.print(1)")

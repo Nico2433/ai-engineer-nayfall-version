@@ -1,6 +1,7 @@
 -- Defense reactions of the engineer under attack: hostile_near, stance, kiting, dropping turrets, the evade job.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local claims = require("scripts.production.claims")
 local build_site = require("scripts.job.build_site")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
@@ -76,10 +77,11 @@ local function attackers(hostile)
   for _, en in ipairs(hostile) do if en.type ~= "unit-spawner" then out[#out + 1] = en end end
   return out
 end
+-- A carried turret that can be put down in a fight and has ammo held. None with a minimum range: what is on the engineer is inside it.
 local function carried_turret(e)
   for _, stack in ipairs(e.get_main_inventory().get_contents()) do
     local placed = prototypes.item[stack.name].place_result
-    if placed and placed.type == "ammo-turret" and arms.pick{holder = e, cats = arms.proto_categories(placed)} then return stack.name, placed end
+    if placed and placed.type == "ammo-turret" and (gunproto.attack(placed).min_range or 0) == 0 and arms.pick{holder = e, cats = arms.proto_categories(placed)} then return stack.name, placed end
   end
 end
 -- What to do about these attackers: "retreating" (unarmed, badly hurt or swamped), "to turrets" (melee enemies faster than it,
@@ -262,22 +264,30 @@ function M.kite(rec, hostile)
 end
 -- Places up to two of the turrets it carries beside itself, on the enemy's side, each loaded: what a player does from the cursor
 -- (the item is used up, the spot is checked like any placement).
-local function drop_turrets(rec, toward)
+-- `taken_back`: whoever drops them picks them up again when the fight is over.
+local function drop_turrets(rec, toward, taken_back)
   local e = rec.entity
+  -- (Whose ground: one that stays keeps off claimed ground while there is room elsewhere. One taken back may stand on it: seconds matter.)
+  local claimed = not taken_back and claims.claimed_in(rec, geometry.box_around(e.position, 8))
   local placed = 0
   while placed < 2 do
     local item, proto = carried_turret(e)
     if not item then break end
     local base = toward and math.atan2(toward.y - e.position.y, toward.x - e.position.x) or 0
-    local spot
-    for _, r in ipairs({2.5, 3.5, 4.5}) do
-      for k = 0, 7 do
-        local a = base + (k % 2 == 0 and 1 or -1) * math.ceil(k / 2) * math.pi / 4
-        local p = {x = math.floor(e.position.x + r * math.cos(a) + 0.5), y = math.floor(e.position.y + r * math.sin(a) + 0.5)}
-        if util.can_build(e.surface, e.force, proto.name, p, 0) and burning(hazards_at(e.surface, p, 6), p, 2) == 0 then spot = p break end
+    local function search(avoid)
+      for _, r in ipairs({2.5, 3.5, 4.5}) do
+        for k = 0, 7 do
+          local a = base + (k % 2 == 0 and 1 or -1) * math.ceil(k / 2) * math.pi / 4
+          local p = {x = math.floor(e.position.x + r * math.cos(a) + 0.5), y = math.floor(e.position.y + r * math.sin(a) + 0.5)}
+          if not (avoid and avoid(proto, p)) and util.can_build(e.surface, e.force, proto.name, p, 0) and burning(hazards_at(e.surface, p, 6), p, 2) == 0 then
+            return p
+          end
+        end
       end
-      if spot then break end
     end
+    local spot = search(claimed)
+    local on_claims = false
+    if not spot and claimed then spot = search(); on_claims = spot ~= nil end
     if not spot then break end
     local ctx = arms.turret_ctx(e.force, proto, {surface = e.surface, at = spot})
     local ammo
@@ -285,6 +295,7 @@ local function drop_turrets(rec, toward)
     local turret = build_site.place(rec, {name = proto.name, position = spot, force = e.force,
       direction = toward and util.facing(proto, toward.x - spot.x, toward.y - spot.y) or nil}, {item = item})
     if not turret then break end
+    if on_claims then claims.say_taken(rec, proto.name, spot) end
     local inv = ammo_inventory(turret)
     -- (From the pack first, else out of its own gun's slot: a character keeps inserted magazines there.)
     if inv then util.move_from(e, inv, ammo, nil, (ammo_for(e, ammo, turret.name, e.position, 2))) end

@@ -17,9 +17,10 @@ mod green;
 use green::green;
 
 pub async fn run() -> R<()> {
-    // Its own ports, so it can run alongside test:autopilot. `ONLY=<name>` runs one of them (goals, goals-fresh, goals-steamed, goals-green).
+    // Its own ports, so it can run alongside test:autopilot. `ONLY=<name>` runs one of them (goals, goals-rates, goals-fresh, goals-steamed, goals-green).
     let names = [
         "goals",
+        "goals-rates",
         "goals-fresh",
         "goals-steamed",
         "goals-supply",
@@ -39,6 +40,7 @@ pub async fn run() -> R<()> {
         )
         .await?;
     }
+    super::goals_rates::run_if(want("goals-rates")).await?;
     if want("goals-fresh") {
         with_server(
             "goals-fresh",
@@ -134,7 +136,7 @@ async fn supply(server: &Server) -> R<()> {
             "local G,S=mod('goals'),mod('supply_goals') local r=storage.engineers[0] local g=G.add(r,'logistic-science-pack',10,'PLAYER') ",
             "local function supplies() local n=0 for _,x in ipairs(G.list(0)) do if G.is_supply(x) and x.status~='CANCELLED' then n=n+1 end end return n end ",
             "local told=0 local function tell() told=told+1 end ",
-            "storage.keep_busy=storage.keep_busy or {} storage.keep_busy[0]=true r.auto=r.auto or {} r.auto.route='vanilla' ",
+            "storage.keep_busy=storage.keep_busy or {} storage.keep_busy[0]=true r.auto=r.auto or {fails={},skip={},skipped={}} r.auto.route='vanilla' ",
             "r.auto.ore_plan={done=true,layout={},fields={['iron-ore']={},['copper-ore']={}}} ",
             "S.step(r,g,tell) local with=supplies()..' '..told..' '..tostring(g.short) ",
             "r.auto.ore_plan,storage.keep_busy[0],g.supply_at=nil,nil,nil S.step(r,g,tell) rcon.print(with..' | without '..supplies())",
@@ -328,7 +330,6 @@ async fn body(server: &Server) -> R<()> {
         .await?;
     let mut after = game.poll(0).await?["seq"].as_i64().unwrap_or(0);
     server.lua(&format!("game.speed={speed}")).await?;
-
     let goal = tool(
         &game,
         "goal",
@@ -463,7 +464,7 @@ async fn body(server: &Server) -> R<()> {
             "__ai-engineer-nayfall__ local AP,D,S,B=mod('autopilot'),mod('autopilot_decide'),mod('autopilot_survey'),mod('built') ",
             "local r=storage.engineers[0] local e=r.entity local at=e.surface.find_non_colliding_position('stone-furnace',{e.position.x+6,e.position.y},20,1,true) ",
             "local m=e.surface.create_entity{name='stone-furnace',position=at,force=e.force} B.add(r,m) e.insert{name='coal',count=20} ",
-            "local s=r.auto or {} r.auto=s local route,after=s.route,s.upkeep_after s.route,s.upkeep_after='general',game.tick+18000 ",
+            "local s=r.auto or {fails={},skip={},skipped={}} r.auto=s local route,after=s.route,s.upkeep_after s.route,s.upkeep_after='general',game.tick+18000 ",
             "local g=AP.general AP.general=function() return nil,'nothing' end local a=D.decide(r,S.survey(r),true) AP.general=g ",
             "s.route,s.upkeep_after=route,after B.remove(r,m.unit_number) m.destroy() rcon.print(a and (a.describe or a.kind) or 'none')",
         ))

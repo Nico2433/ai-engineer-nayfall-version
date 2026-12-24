@@ -90,11 +90,14 @@ function M.engineer_hit(character, event)
       local source = (event.cause and event.cause.valid and event.cause) or (event.source and event.source.valid and event.source) or nil
       d.hit = {tick = game.tick, attacker = source and source.name or (event.force and event.force.name) or "something",
         position = source and util.pos(source.position) or nil}
-      local hostile = hostile_near(e, 32)
-      local now = stance(rec, hostile)
       -- (Driving, it keeps driving: the vehicle is its way out.)
       if rec.job and rec.job.kind == "clear" then return end
-      if not (rec.job and rec.job.kind == "evade") and not e.vehicle then
+      local breaks_off = not (rec.job and rec.job.kind == "evade") and not e.vehicle
+      -- (Several bites a tick in a swarm: it looks round only when a hit changes something - breaking off, or telling.)
+      if not breaks_off and game.tick - (d.hit_told or -HIT_TOLD) < HIT_TOLD then return end
+      local hostile = hostile_near(e, 32)
+      local now = stance(rec, hostile)
+      if breaks_off then
         jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = now,
           describe = "under attack by " .. d.hit.attacker .. ": " .. now})
       end
@@ -259,7 +262,7 @@ local function repairs(rec, e)
   if not (d and d.repairs and next(d.repairs)) then return end
   if not crafts.free_hands(rec) then return end
   if d.low or game.tick < (d.next_repair or 0) then return end
-  local ok, err = pcall(jobs.start, rec, "repair", {})
+  local ok, err = pcall(jobs.start, rec, "repair", {defense = "repair"})
   if not ok then util.unexpected("job repair", err) end
   if not ok then d.next_repair = game.tick + 1800 end
 end

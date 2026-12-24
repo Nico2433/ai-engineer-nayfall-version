@@ -161,17 +161,7 @@ local function tables()
   return T
 end
 
--- Whether `proto` (a recipe, or a machine, drill, pump or plant entity) works on `surface`: its
--- surface_conditions against the surface's properties. Returns false and why when not.
-function M.surface_ok(proto, surface)
-  for _, c in ipairs(proto and proto.surface_conditions or NONE) do
-    local ok, value = pcall(surface.get_property, c.property)
-    if ok and value and ((c.min and value < c.min) or (c.max and value > c.max)) then
-      return false, c.property .. " is " .. value .. " on " .. surface.name
-    end
-  end
-  return true
-end
+M.surface_ok = core_proto.surface_ok -- (a recipe, or a machine, drill, pump or plant entity)
 
 -- A context for makeable questions: `center` is the search center (the engineer's home). `opts.fluids`
 -- also counts fluids (tile fluid plus a pump, or recipes): profile use only, lines stay item-only. `opts.pins` and `opts.memo`: a job's
@@ -335,6 +325,8 @@ local function answer_item(ctx, item)
   if sources.hand_near(ctx.surface, item, ctx.center) then return true end
   -- (`ctx.farmed`: items a farm goal of the engineer's gives, set by the caller that knows its goals: a harvest chest is a source.)
   if ctx.farmed and ctx.farmed[item] then return true end
+  -- (`ctx.held(item)`, set the same way: what is in hand is a source until it is used up (outside.holdings).)
+  if ctx.held and ctx.held(item) then return true end
   for _, s in ipairs(sources.of(item)) do
     if s.hand then
       -- (hand_near looked for the entity itself; here only an earlier stage of it.)

@@ -92,6 +92,12 @@ local function step_text(text)
   return text and (text:gsub("^%[[%a_ ]+%]%s*", "")) or nil
 end
 
+-- " · on Nauvis, waits there for its return": what is of a planet the engineer isn't on (its surface's name, or nil).
+local function held_on(on)
+  local place = on and prototypes.space_location[on]
+  return on and {"", " · ", {"ai-engineer-gui.held-on", place and place.localised_name or on}} or ""
+end
+
 -- Fills the tasks panel: `v` from bridge.tasks_view (now, paused, tasks, goals). A guest's (`readonly`) has
 -- no buttons: the queue and goals are the owner's to change.
 -- (Nothing changed since: the panel isn't built again. What it shows is kept on the pane, in the game's own state: a
@@ -120,7 +126,7 @@ function M.show_tasks(player, v, readonly)
     if t.status == "queued" or t.status == "running" then
       open = open + 1
       local row = card(pane, (t.status == "running" and "[img=utility/status_working] " or "") .. t.title,
-        {"", status_tag(t.status), t.by == "owner" and "" or {"", " · ", {"ai-engineer-gui.queued-by-ai"}}, " · ", t.tool}, t.tool)
+        {"", status_tag(t.status), held_on(t.on), t.by == "owner" and "" or {"", " · ", {"ai-engineer-gui.queued-by-ai"}}, " · ", t.tool}, t.tool)
       if t.status == "queued" then
         button(row, "utility/speed_up", {"ai-engineer-gui.do-next"}, {aie_task = t.id, act = "now"})
         button(row, "utility/collapse", {"ai-engineer-gui.move-up"}, {aie_task = t.id, act = "up"})
@@ -141,6 +147,7 @@ function M.show_tasks(player, v, readonly)
     section(pane, {"ai-engineer-gui.goals"})
     for _, g in ipairs(v.goals) do
       local detail = {"", status_tag(g.status), " · ", tostring(g.per_second or g.target_per_second), "/s",
+        held_on(g.on),
         g.measured_per_second and {"", " · ", {"ai-engineer-gui.goal-measured", tostring(g.measured_per_second)}} or "",
         g.fed and g.fed:find("^by hand") and {"", " · ", {"ai-engineer-gui.goal-fed-by-hand"}} or "",
         g.next and {"", " · ", {"ai-engineer-gui.goal-next", step_text(g.next)}} or "",

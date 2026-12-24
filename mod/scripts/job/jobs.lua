@@ -98,6 +98,16 @@ function M.go_on(rec, job)
   if job and rec.job == nil then M.resume(rec, job) end
 end
 
+-- The job it is at is dropped without a word, what it was for being gone; what waited under it goes on (with a body to do it).
+function M.abandon(rec)
+  local job = rec.job
+  M.release(job)
+  rec.job = nil
+  if not (rec.entity and rec.entity.valid) then return end
+  engineer.halt(rec)
+  M.go_on(rec, job.aside)
+end
+
 -- The order it is at is held while a refuelling trip for it runs, and taken back at the trip's end (returned, when there still is one).
 function M.hold_order(rec)
   rec.job, rec.held_order = nil, rec.job

@@ -58,6 +58,13 @@ local function recycle(tech, step, tier)
     text = "recycle " .. step.from .. " for " .. step.item .. " -> " .. tech}
 end
 
+-- What an import needs, as a player reads it (a fluid's key starts with "f:").
+local function named(needs)
+  local out = {}
+  for i, n in ipairs(needs) do out[i] = n:sub(1, 2) == "f:" and (n:sub(3) .. " (fluid)") or n end
+  return table.concat(out, ", ")
+end
+
 -- The candidates of a snapshot, in order: local triggers, then lab technologies (fewest packs not yet
 -- automated, cheapest, then name), then recycler steps (triggers' before labs'), then imports; hidden, travel, unsupported and skipped ones left out.
 local function candidates(snap)
@@ -74,7 +81,7 @@ local function candidates(snap)
         recycles[#recycles + 1] = recycle(t.tech, t.recycle, t.tier)
       elseif t.needs then
         imports[#imports + 1] = {kind = "import", key = "import:" .. t.tech, tech = t.tech, needs = t.needs,
-          text = "import " .. table.concat(t.needs, ", ") .. " -> " .. t.tech}
+          text = "import " .. named(t.needs) .. " -> " .. t.tech}
       end
     end
   end
@@ -86,7 +93,7 @@ local function candidates(snap)
         lab_recycles[#lab_recycles + 1] = c
       elseif l.needs then
         imports[#imports + 1] = {kind = "import", key = "import:" .. l.tech, tech = l.tech, needs = l.needs,
-          text = "import " .. table.concat(l.needs, ", ") .. " -> " .. l.tech}
+          text = "import " .. named(l.needs) .. " -> " .. l.tech}
       else
         local missing, seen = {}, {}
         for _, p in ipairs(l.packs or {}) do
