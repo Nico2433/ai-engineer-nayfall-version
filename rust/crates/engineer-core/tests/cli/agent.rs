@@ -364,3 +364,64 @@ async fn the_agent_clearing_the_chat_deletes_the_clis_homes() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_cli_is_refused_take_all_unless_the_owner_asked_for_everything_at_the_start_or_meanwhile()
+{
+    local(async {
+        let all = "[Your owner says] take everything from that chest";
+        // (What starts the turn, what arrives during it, whether the take reaches the game.)
+        for (n, (start, meanwhile, allowed)) in [
+            ("[Your owner says] take the iron plates", None, false),
+            (all, None, true),
+            ("[Your owner says] take the iron plates", Some(all), true),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (dir, root) = (TempDir::new("takeall"), TempDir::new("takeall-root"));
+            let r = root.join("r.json");
+            let env = [
+                ("FAKE_MODE", "take-all"),
+                ("FAKE_REPORT", r.to_str().unwrap()),
+            ];
+            // (The fixture's `take` predates `all`; the mod's declares it.)
+            let mut tools = catalog();
+            let take = tools
+                .tools
+                .iter_mut()
+                .find(|t| t["name"] == "take")
+                .unwrap();
+            take["input_schema"]["properties"]["all"] = json!({"type": "boolean"});
+            let handle: Rc<dyn CliHandle> = Rc::new(driver(root.path(), &env, |_| {}));
+            let agent = Agent::new(
+                FakeApi::new(vec![]),
+                cli_config(),
+                dir.path(),
+                "s",
+                tools,
+                None,
+                Some(handle),
+            )
+            .unwrap();
+            let hooks = TestHooks::new();
+            hooks.inbox.borrow_mut().extend(meanwhile.map(String::from));
+            agent
+                .run(start, &hooks, &no_signal(), TurnRecord::default())
+                .await
+                .unwrap();
+            let results = std::fs::read_to_string(format!("{}.results", r.display())).unwrap();
+            assert_eq!(
+                hooks.tool_names().contains(&"take".to_string()),
+                allowed,
+                "case {n}: {results}"
+            );
+            assert_eq!(
+                results.contains("ask you to take everything"),
+                !allowed,
+                "case {n}: {results}"
+            );
+        }
+    })
+    .await;
+}

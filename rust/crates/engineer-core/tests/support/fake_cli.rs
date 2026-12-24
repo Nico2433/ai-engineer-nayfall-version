@@ -264,6 +264,11 @@ fn main() {
             ("walk_to", json!({"x": 1, "y": 2})),
             ("walk_to", json!({"x": 3, "y": 4})),
         ]
+    } else if mode == "take-all" {
+        vec![
+            ("observe", json!({})),
+            ("take", json!({"x": 1, "y": 2, "all": true})),
+        ]
     } else {
         vec![("observe", json!({}))]
     };

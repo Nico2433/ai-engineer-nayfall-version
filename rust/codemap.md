@@ -28,6 +28,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `agent/request.rs` | What goes to the model; a local model's window and warm-up |
 | `agent/history.rs` | The conversation on disk and across models: load, save, hand-off, switch, repair |
 | `agent/words.rs` | The nudges and guards read from what was said |
+| `agent/guards.rs` | The refusals both the API loop and a CLI turn give, and what they are decided on |
 | `agent/blocks.rs` | Message and content block helpers |
 | `agent/turns.rs` | How a turn begins (its stamp, the older save found at a poll) and the conversation the model is shown |
 | `compaction.rs` | Batches older messages for a summary and shortens superseded observations mid-turn |

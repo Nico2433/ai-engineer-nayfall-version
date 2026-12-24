@@ -65,6 +65,10 @@ impl CliTurn<'_> {
                 }
             }
         }
+        let refusal = self.agent.st.borrow().refused_take_all(name, args);
+        if let Some(refusal) = refusal {
+            return error(refusal.into());
+        }
         if let Some(invalid) = catalog.validate(name, args) {
             return error(format!("Invalid input: {invalid}"));
         }
@@ -113,6 +117,7 @@ impl CliTurn<'_> {
             let mut s = self.agent.st.borrow_mut();
             let at = s.messages.len();
             for said in &news {
+                s.heard(said);
                 s.spoken.push(Spoken {
                     at,
                     text: said.clone(),
@@ -190,6 +195,7 @@ impl Agent {
         hooks: &dyn Hooks,
         signal: &Signal,
     ) -> Result<(), AgentError> {
+        self.st.borrow_mut().heard(input);
         let cheats_now = self.cheats();
         let summary = self.cli_summary(turn_start);
         let with_summary = if summary.is_empty() {

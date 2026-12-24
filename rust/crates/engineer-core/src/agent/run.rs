@@ -37,12 +37,7 @@ impl Agent {
         {
             let mut s = self.st.borrow_mut();
             s.jobs.woken(input);
-            if let Some(cancels) = owner_cancels(input) {
-                s.owner_cancels = cancels;
-            }
-            if let Some(all) = owner_takes_all(input) {
-                s.owner_takes_all = all;
-            }
+            s.heard(input);
             for line in input.lines() {
                 let done = line.strip_prefix("goal_done: ");
                 if let Some(event) = done.or_else(|| line.strip_prefix("goal_blocked: ")) {
@@ -458,15 +453,9 @@ impl Agent {
                         continue;
                     }
                 }
-                // `take` with all=true empties a chest: its own text says only when the owner explicitly asked. Qwen3.5-9B emptied a
-                // chest of armors, capsules and ammo it had no use for. Refused unless the owner's latest words ask for everything.
-                if name == "take" && tool_input["all"] == true && !self.st.borrow().owner_takes_all
-                {
-                    Self::push_tool_error(
-                        &mut results,
-                        id,
-                        "Your owner didn't ask you to take everything: name the items you need with item and count. To equip yourself, call defense arm: it takes what the plan uses by itself.".into(),
-                    );
+                let refusal = self.st.borrow().refused_take_all(name, &tool_input);
+                if let Some(refusal) = refusal {
+                    Self::push_tool_error(&mut results, id, refusal.into());
                     continue;
                 }
                 // A call that failed fails the same way again within a turn.
@@ -703,12 +692,7 @@ impl Agent {
                 let at = self.history_len();
                 let mut s = self.st.borrow_mut();
                 for text in &news {
-                    if let Some(cancels) = owner_cancels(text) {
-                        s.owner_cancels = cancels;
-                    }
-                    if let Some(all) = owner_takes_all(text) {
-                        s.owner_takes_all = all;
-                    }
+                    s.heard(text);
                     s.spoken.push(Spoken {
                         at,
                         text: text.clone(),
