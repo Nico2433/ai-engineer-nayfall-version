@@ -1,6 +1,8 @@
 -- What block_shape.lua is given for a goal hung from a bus: the recipes and machines the goal planner itself chooses
 -- (goals.resolve, goals_rank) with the bus's lines as what is supplied, and the facts of them.
 local sorted = require("scripts.core.sorted")
+local util = require("scripts.core.util")
+local proto = require("scripts.core.proto")
 local goals = require("scripts.production.goals")
 local facts = require("scripts.production.block_facts")
 local columns = require("scripts.production.block_columns")
@@ -82,6 +84,58 @@ local function chosen(job, g, force)
   return {steps = steps, machines = machines}
 end
 
+-- The assembling machines that make a recipe with `ins` solid ingredients, on power, standing on `surface`.
+local function makes(recipe, ins, surface)
+  local out = {}
+  local categories = util.categories(recipe)
+  for _, item in ipairs(proto.placing("assembling-machine")) do
+    local e = prototypes.item[item].place_result
+    if e.type == "assembling-machine" and not e.hidden and e.electric_energy_source_prototype and (e.ingredient_count or 0) >= ins
+        and proto.surface_ok(e, surface) then
+      for _, c in ipairs(categories) do
+        if e.crafting_categories[c] then out[#out + 1] = {name = e.name, item = item, speed = e.get_crafting_speed("normal")} break end
+      end
+    end
+  end
+  table.sort(out, function(a, b)
+    if a.speed ~= b.speed then return a.speed > b.speed end
+    return a.name < b.name
+  end)
+  return out
+end
+
+-- The plan `found` (M.step's) with the machines that can be had (`tier`: goals.part_tier): a step whose machine can't takes
+-- the fastest one that can. Returns it and, when a machine was changed, a sentence a change saying why. With none that
+-- can, the planned one stays: the build waits for it and names what is missing.
+function M.had(found, force, surface, tier)
+  local steps, machines, notes, said = {}, {}, {}, {}
+  for _, item in ipairs(sorted.keys(found.steps)) do
+    local step = found.steps[item]
+    local name, fact = step.machine, found.machines[step.machine]
+    if fact.item and tier(fact.item) > 0 then
+      for _, m in ipairs(makes(force.recipes[step.recipe], #step.ins, surface)) do
+        if tier(m.item) == 0 then
+          name = m.name
+          break
+        end
+      end
+    end
+    if name == step.machine then
+      steps[item], machines[name] = step, fact
+    else
+      steps[item], machines[name] = facts.step(item, step.recipe, name, force), facts.machine(name)
+      local why = "the " .. step.machine .. " can't be had here"
+      local r = force.recipes[fact.item]
+      for _, i in ipairs(r and r.ingredients or {}) do
+        if i.type == "item" and tier(i.name) > 0 then why = "there is no " .. i.name .. " for the " .. step.machine break end
+      end
+      local note = "With " .. name .. ": " .. why .. "."
+      if not said[note] then said[note], notes[#notes + 1] = true, note end
+    end
+  end
+  return {steps = steps, machines = machines}, notes[1] and table.concat(notes, " ") or nil
+end
+
 -- A job's graph, kept while its table lives so the tools' caches in it are built once. It only answers from the job's pins, so a
 -- peer that loaded mid-way and builds it again gets the same answers and makes the same searches of the map.
 local graphs = setmetatable({}, {__mode = "k"})
@@ -145,8 +199,11 @@ function M.spec(opts)
     local r = force.recipes[name]
     return r ~= nil and r.enabled
   end
+  local arms = facts.inserters(force, can)
+  -- (No arm can be had: planned with what the force has, and the build waits for it.)
+  if not arms[1] and opts.can then arms = facts.inserters(force, function(name) local r = force.recipes[name] return r ~= nil and r.enabled end) end
   return {goal = item, plan = {product = item, steps = found.steps}, left = left, rate = opts.rate,
-    inserters = facts.inserters(force, can), lane = facts.lane_rate(prototypes.entity[opts.belt].belt_speed),
+    inserters = arms, lane = facts.lane_rate(prototypes.entity[opts.belt].belt_speed),
     machines = found.machines, pole = opts.pole}
 end
 

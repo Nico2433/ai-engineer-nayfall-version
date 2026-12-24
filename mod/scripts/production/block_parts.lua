@@ -116,6 +116,26 @@ function P.in_hole(b, s)
   return left ~= nil and (left[parts.key(s.position)] or (s.old and s.old.position and left[parts.key(s.old.position)])) == true
 end
 
+-- The parts the ghosts `left` are of, said, and what for them can't be got as things are, if anything (jobs.bill_lacks;
+-- then `b.lacks` keeps the bill, and the block goes on when nothing of it lacks: P.arrived).
+function P.lacking(b, rec, left)
+  local count, parts, bill = {}, {}, {}
+  for _, g in ipairs(left) do count[g.ghost_name] = (count[g.ghost_name] or 0) + 1 end
+  for _, name in ipairs(sorted.keys(count)) do
+    local item = item_of(name)
+    parts[#parts + 1] = count[name] .. " " .. name
+    local short = count[name] - rec.entity.get_item_count(item)
+    if short > 0 then bill[item] = short end
+  end
+  local lack = next(bill) and jobs.bill_lacks(rec, bill) or nil
+  b.lacks = lack and bill or nil
+  return table.concat(parts, ", "), lack
+end
+
+function P.arrived(b, rec)
+  return not jobs.bill_lacks(rec, b.lacks)
+end
+
 -- The `build` phase: the ghosts built by hand, then each machine given its recipe.
 function P.build(b, rec)
   if ordered(rec) then return end -- ours, or an order that came in between: the ghosts wait
@@ -128,10 +148,11 @@ function P.build(b, rec)
     if b.left_at and #left < b.left_at then b.tries = 0 end
     if b.tried and game.tick - b.tried < RETRY then return end
     if b.tries >= TRIES then
-      local count, parts = {}, {}
-      for _, g in ipairs(left) do count[g.ghost_name] = (count[g.ghost_name] or 0) + 1 end
-      for _, name in ipairs(sorted.keys(count)) do parts[#parts + 1] = count[name] .. " " .. name end
-      return blocked(b, #left .. " of the block's ghosts aren't built after " .. TRIES .. " tries: " .. table.concat(parts, ", ") ..
+      local what, lack = P.lacking(b, rec, left)
+      if lack then
+        return blocked(b, "NO_MATERIAL: the block waits for " .. lack .. ", for " .. what .. ". What stands stays. I go on when it is there: bring it (to a chest you give me)")
+      end
+      return blocked(b, #left .. " of the block's ghosts aren't built after " .. TRIES .. " tries: " .. what ..
         " still to place" .. (b.job_error and (" (" .. b.job_error .. ")") or "") ..
         ". What stands stays. Bring them (to a chest you give me) and resume this goal: it goes on from there")
     end
