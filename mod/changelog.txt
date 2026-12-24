@@ -5,6 +5,11 @@ Version: 0.2.81
   Changes:
     - Claude Sonnet and Opus are now 5.6, at the same prices. Opus 5.6 needs 30-day data retention on your Anthropic account, unless it is cleared for zero data retention.
     - Fix: Sonnet's cached reads were counted at twice their price, so a spend limit stopped the engineer too early.
+    - Fix: an engineer played by Claude Code, Codex or OpenCode could take everything from a chest without being asked.
+    - Fix: one model server written two ways (localhost, 127.0.0.1, /v1) is listed once, and engineers take turns at it.
+    - Fix: after a long talk was summed up, the app's own refusals were remembered as things the game refused.
+    - Setup says when the context length typed is too small, instead of quietly keeping the default.
+    - Setup only offers programs a run will accept, and opencode status lists only providers you are signed in to.
     - Fix: outposts count what a bulk inserter really moves (it was taken for a plain one), and a full-size outpost takes no more drills than its belt carries.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
