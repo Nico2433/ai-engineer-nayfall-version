@@ -519,7 +519,7 @@ pub fn downloads_dir() -> Result<PathBuf, String> {
     Ok(if d.is_dir() { d } else { home })
 }
 
-/// Whether a Factorio game is running here (Linux only; elsewhere unknown, so false).
+/// Whether a Factorio game is running here. A look that can't be made answers no.
 pub fn factorio_running() -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -532,9 +532,23 @@ pub fn factorio_running() -> bool {
             })
             .unwrap_or(false)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
     {
-        false
+        crate::cli::proc::background("tasklist")
+            .args(["/FI", "IMAGENAME eq factorio.exe", "/NH"])
+            .output()
+            .is_ok_and(|o| {
+                String::from_utf8_lossy(&o.stdout)
+                    .to_lowercase()
+                    .contains("factorio.exe")
+            })
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        std::process::Command::new("pgrep")
+            .args(["-x", "factorio"])
+            .output()
+            .is_ok_and(|o| o.status.success())
     }
 }
 
