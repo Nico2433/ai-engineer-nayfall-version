@@ -20,6 +20,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `runner/tick.rs` | One poll: what is new in the game and whether a turn starts |
 | `runner/turn.rs` | A turn: its input, what its hooks do, how it ends |
 | `runner/state.rs` | What is kept across restarts: queued, awaited and in-flight work |
+| `runner/words.rs` | What the game's chat is told when a model didn't answer |
 | `runner/pause.rs` | The wait after a turn that failed: longer each time, said once |
 | `runner/models.rs` | The models as the app and the game know them: the switcher and what is published |
 | `agent.rs` | The conversation's state and settings: what an agent is |
