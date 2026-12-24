@@ -621,9 +621,9 @@ fn only_a_transient_failure_keeps_the_last_look_and_only_for_three_looks_or_thir
             d.unavailable.insert("codex".into(), "too old".into());
             d.keyless.push("openai https://x/v1".into());
             d.transient.extend([
-                "cli opencode".into(),
-                "cli claude-code".into(),
-                "endpoint local http://127.0.0.1:8080".into(),
+                Probe::Cli(CliKind::OpenCode),
+                Probe::Cli(CliKind::ClaudeCode),
+                Probe::Endpoint("local http://127.0.0.1:8080".into()),
             ]);
         })
     };
@@ -672,7 +672,7 @@ fn only_a_transient_failure_keeps_the_last_look_and_only_for_three_looks_or_thir
     let mut misses = Misses::new();
     let one = found(|d| {
         d.transient
-            .push("endpoint local http://127.0.0.1:8080".into())
+            .push(Probe::Endpoint("local http://127.0.0.1:8080".into()))
     });
     let a = merge_probes(&before, one.clone(), &mut misses, t0);
     assert!(a.endpoints.contains_key("local http://127.0.0.1:8080"));
@@ -723,15 +723,18 @@ async fn detect_marks_what_failed_without_saying_anything_apart_from_what_is_abs
     assert_eq!(
         transient,
         [
-            "cli claude-code".to_string(),
-            "cli codex".to_string(),
-            format!("endpoint local {LOCAL}"),
-            format!("endpoint openai {OPENAI_SERVER}"),
+            Probe::Cli(CliKind::ClaudeCode),
+            Probe::Cli(CliKind::Codex),
+            Probe::Endpoint(format!("local {LOCAL}")),
+            Probe::Endpoint(format!("openai {OPENAI_SERVER}")),
         ],
         "{result:?}"
     );
     assert!(
-        !result.transient.iter().any(|t| t == "cli opencode"),
+        !result
+            .transient
+            .iter()
+            .any(|t| *t == Probe::Cli(CliKind::OpenCode)),
         "an empty list that was answered is no failure"
     );
     assert!(result.cli["opencode"].is_empty());

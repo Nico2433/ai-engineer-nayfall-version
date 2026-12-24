@@ -246,7 +246,7 @@ pub struct StoredProfile {
     pub credential: Option<Binding>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum CliKind {
     #[serde(rename = "claude-code")]
     ClaudeCode,
