@@ -137,8 +137,9 @@ function P.player_goal_for(rec, item)
 end
 
 -- Keep the packs keep-busy's own goals make equal to what the labs at work on `tech` use (their summed speeds): called while a pack goal runs
--- and the lab research is the target. The first goal was sized for the labs there were; when the labs use more, one more goal of the difference
--- is added under its own tag (an autonomous one: never the owner's, whatever rate key it would have), tried once per size wanted.
+-- and the lab research is the target. The first goal was sized for the labs there were; when the labs use more while nothing of it is built,
+-- it is planned again at the whole rate (with its extra goals that aren't built either); once built, one more goal of the difference is added
+-- under its own tag (an autonomous one: never the owner's, whatever rate key it would have). Tried once per size wanted.
 P.SCALE_BACKOFF = 3600
 P.SCALE_MAX = 8 -- scale goals per pack, cancelled ones counted
 function P.is_scale(g) return g.tag and g.tag:find("^scale") ~= nil end
@@ -167,7 +168,9 @@ function P.reconcile_science(rec, w, tech)
       end
       local want = M.autonomous_rate(rec, w, tech, pack)
       local needed = want - M.autonomous_total(rec, pack)
-      if needed > 0 and not final and (pending or n < M.SCALE_MAX) then
+      -- (Nothing of the goal itself built: sized again whole, never a small line beside one that isn't there yet.)
+      local whole = not base.block
+      if needed > 0 and not final and (whole or pending or n < M.SCALE_MAX) then
         local key = surface .. "|" .. pack
         local mark = type(s.science_sized[key]) == "table" and s.science_sized[key] or {}
         -- Tried again when the rate wanted changes or after a backoff that doubles each time it stays short (a blocked goal is not planned
@@ -176,19 +179,26 @@ function P.reconcile_science(rec, w, tech)
         local wait = M.SCALE_BACKOFF * 2 ^ math.max(tries - 1, 0)
         if mark.want ~= needed or (game.tick - (mark.tick or 0) >= wait and tries < 6) then
           local rate = needed
-          if pending then
+          local tag = "scale" .. (n + 1)
+          if whole then
+            tag, rate = nil, needed + base.rate
+            goals.cancel(rec.id, base, true)
+            for _, g in ipairs(scales) do
+              if not g.block and g.status == "ACTIVE" then rate = rate + g.rate end
+              if not g.block then goals.cancel(rec.id, g, true) end
+            end
+          elseif pending then
             -- A scale goal with nothing built is replaced at the rate that makes up the difference (its own counted when it was active).
             rate = needed + (pending.status == "ACTIVE" and pending.rate or 0)
             goals.cancel(rec.id, pending, true)
           end
           -- (A built one stays as it is: the difference is a further scale goal with its own index.)
-          local tag = "scale" .. (n + 1)
           local ok, added = pcall(goals.add, rec, pack, rate, "AUTONOMOUS", nil, tag)
           if not ok then util.unexpected("goal " .. pack, added) end
           s.science_sized[key] = {want = needed, tick = game.tick, tries = tries + 1}
           if ok and added then added.tag = tag end
           if ok and added and added.status == "ACTIVE" then
-            tell(rec, "Next: the labs use " .. util.rate_text(want) .. " of " .. pack .. ": making " .. util.rate_text(rate) .. " more.")
+            tell(rec, "Next: the labs use " .. util.rate_text(want) .. " of " .. pack .. ": making " .. util.rate_text(rate) .. (whole and "." or " more."))
           end
         end
       end

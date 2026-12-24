@@ -106,6 +106,7 @@ Version: 0.2.81
     - Fix: with a mod that removes the steel chest, removing a player could stop the game with an error.
     - Fix: with a mod that removes the stone furnace, smelting by hand stopped with an error; it now builds the fuel-burning furnace there is, or says it can't get one.
     - Fix: a big smelt with a single steel furnace in its pockets failed for want of a second one.
+    - Fix: in keep-busy mode, when more labs turn up before its science line is built, it plans one line of the right size instead of adding a small second one.
     - Fix: a goal whose last wild plants are cut adds the farm instead of blocking for the missing ingredient.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
