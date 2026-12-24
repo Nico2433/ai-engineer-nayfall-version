@@ -1,7 +1,6 @@
 -- "What limits my red science?" (docs/plans/improve.md, pass 1): reads a standing group (group_read.lua), works out what
 -- it can do (block_check.lua), watches what it does, and says what holds it back and what would lift that. It changes
 -- nothing. A reading is stepped from M.tick and waits in storage.readings, one an engineer.
-local util = require("scripts.core.util")
 local status = require("scripts.core.status")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")

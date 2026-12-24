@@ -222,7 +222,7 @@ function P.init(M, shared)
 
   local BRANCH_STARTS_GRAPH = 12 -- header tiles a graph's row machine may branch from
 
-  local function branch_options(block, o)
+  local function branch_options(block)
     local F1 = block.fluid
     local tiles, seen = {}, {}
     local function add(list)
@@ -520,7 +520,7 @@ function P.init(M, shared)
     local list = {table.unpack(o.avoid or {})}
     for _, bx in ipairs(block.boxes) do list[#list + 1] = bx end
     o.avoid = list
-    local starts, blocked, header, lanes = branch_options(block, o)
+    local starts, blocked, header, lanes = branch_options(block)
     o.branch = {starts = starts, blocked = blocked, header = header, lanes = lanes}
     local S = M.begin(o)
     S.prep = 1

@@ -204,7 +204,7 @@ function M.arm_target(rec, args)
   if d and d.clear_target and game.tick - d.clear_target.tick < 20 * 3600 then
     return {x = d.clear_target.x, y = d.clear_target.y}, "the nest I was sent to"
   end
-  if enemies.any_near(e.surface, e.force, e.position, 150, ARM_ENEMY_TYPES) then return e.position, "the enemies near me" end
+  if enemies.any_near(e.surface, e.force, e.position, threat.ARMING, ARM_ENEMY_TYPES) then return e.position, "the enemies near me" end
   local far = far_enemies(e)
   if far then return far, "the nearest enemies" end
   if d and d.last and game.tick - d.last.tick < defense_expect.RECALL_TICKS then return d.last.position, "where I was last attacked" end
@@ -224,7 +224,7 @@ function M.arm(rec, args)
   local armor = e.get_inventory(defines.inventory.character_armor)
   local missing, crafting, grids = {}, {}, {}
   local at, why_there = M.arm_target(rec, args)
-  local enemies = threat.enemies(e.surface, e.force, at, 150)
+  local enemies = threat.enemies(e.surface, e.force, at, threat.ARMING)
   local incoming = threat.incoming(enemies)
   if M.kit then M.kit.note_priority(e, enemies) end
 
@@ -322,17 +322,19 @@ function M.arm(rec, args)
         if not alt_v or av > alt_v then alt, alt_v = a.name, av end
       end
     end
-    if name and (not slot.valid_for_read or slot.name ~= name) then
-      local stack = main.find_item_stack(name)
+    if name then
+      -- (The amount every writer of a gun's slot loads: the kit's.)
+      local per = M.kit.targets(rec).ammo
+      if slot.valid_for_read and slot.name ~= name then util.move_stack(slot, main) end
+      local held = slot.valid_for_read and slot.name == name and slot.count or 0
+      local stack = held < per and main.find_item_stack(name)
       if stack then
-        if slot.valid_for_read then slot.swap_stack(stack) else slot.transfer_stack(stack) end
+        if slot.valid_for_read and slot.name ~= name then slot.swap_stack(stack) -- (no room in the pack for what was in it)
+        else slot.transfer_stack(stack, math.min(stack.count, per - held)) end
       end
     end
-    if slot.valid_for_read and slot.name == name then
-      local top = 40 - slot.count
-      if top > 0 then util.move_items(main, ammo, slot.name, nil, top) end
-    end
-    local have = (slot.valid_for_read and slot.count or 0)
+    -- (In the slot and in the pack: a slot holds only the kit's amount.)
+    local have = slot.valid_for_read and slot.count + main.get_item_count(slot.name) or 0
     if have < 20 then
       local make = arms.craftable(e, {cats = cats, enemies = enemies})
       if make then

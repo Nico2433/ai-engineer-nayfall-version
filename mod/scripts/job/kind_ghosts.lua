@@ -5,7 +5,6 @@ local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
-local handcraft = require("scripts.core.handcraft")
 local engineer = require("scripts.crew.engineer")
 local base_supply = require("scripts.production.base_supply")
 local jobs_walking = require("scripts.job.jobs_walking")
