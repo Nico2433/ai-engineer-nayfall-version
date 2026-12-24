@@ -479,18 +479,7 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
 /// The scenario named by `--fixture <name>` or `AIE_UI_FIXTURE`, if any (the argument is for launchers that clean the
 /// environment, like @pilot's capture script).
 pub fn from_env() -> Option<(String, ViewState, UiState)> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let from_arg = args
-        .iter()
-        .position(|a| a == "--fixture")
-        .and_then(|i| args.get(i + 1).cloned())
-        .or_else(|| {
-            args.iter()
-                .find_map(|a| a.strip_prefix("--fixture=").map(String::from))
-        });
-    let name = from_arg
-        .or_else(|| std::env::var("AIE_UI_FIXTURE").ok())
-        .filter(|n| !n.is_empty())?;
+    let name = arg_value("--fixture", "AIE_UI_FIXTURE")?;
     let (v, ui) = fixture(&name).unwrap_or_else(|| {
         eprintln!(
             "AIE_UI_FIXTURE={name}: no such scenario (one of: {})",
