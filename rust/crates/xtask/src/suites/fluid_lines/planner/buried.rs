@@ -1,5 +1,6 @@
 //! Pipes underground and combined layouts.
 use super::*;
+use crate::suites::util::wait_ticks;
 
 pub(in super::super::super) async fn underground(cx: &Cx<'_>) -> R<String> {
     let lake = lake(
@@ -215,12 +216,8 @@ pub(in super::super::super) async fn fulgora_underground(cx: &Cx<'_>) -> R<Strin
         })
         .await?;
     cx.speed(20).await?;
-    let _ = cx
-        .wait("30 more game seconds", 60.0, 1000, async || {
-            Ok((cx.tick().await? > 0.0).then_some(()))
-        })
-        .await;
-    tokio::time::sleep(Duration::from_millis(4000)).await;
+    // (80 game seconds: time for a repair to put it back.)
+    wait_ticks(cx.w.server, 4800).await?;
     cx.speed(1).await?;
     let gone = cx.number(l::FULGORA_UNDERGROUND_20).await?;
     check_eq!(&cx.id, gone, 0.0, "the end the owner mined is not put back");

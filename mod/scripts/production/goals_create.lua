@@ -17,7 +17,12 @@ local goal_kinds = require("scripts.production.goal_kinds")
 local P = {}
 
 -- (Keep-busy's mall: many products, one goal.)
-goal_kinds.add("products", {unsupplied = true, keeps_output = true, measures_itself = true, not_again = true})
+goal_kinds.add("products", {
+  unsupplied = true, keeps_output = true, measures_itself = true, not_again = true,
+  task = function(t)
+    if t.target == "mall" then return "check every mall item comes out" .. (t.measured and (", " .. t.measured .. " so far") or "") end
+  end,
+})
 
 function P.init(M, shared)
   local DEFAULT_RATE = shared.DEFAULT_RATE
@@ -145,6 +150,13 @@ function P.init(M, shared)
     local seed_made = false
     for _, name in ipairs(seed_of and g.producers(item) or {}) do
       if g.enabled(name) and g.surface_ok(name) then seed_made = true end
+    end
+    -- (An empty farm of it stands: asked again it answers the same, or is taken up if it can be seeded now.)
+    for _, goal in ipairs(book.list) do
+      if goal.farm and goal.item == item and goal.surface == e.surface.name and goal.status == "BLOCKED" and M.blocked_by(goal, "NO_SEED") then
+        if origin == "PLAYER" then goal.origin = "PLAYER" end
+        return goal, M.take_again(rec, goal)
+      end
     end
     -- (A farm of it, or of what its seed grows, already there.)
     for _, goal in ipairs(book.list) do

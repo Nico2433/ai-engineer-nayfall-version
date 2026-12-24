@@ -151,6 +151,21 @@ pub async fn run() -> R<()> {
             o.space_age = true;
             session.server(o, turret_ammo).await?;
         }
+        if wanted("upgradewaits") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, upgrade_waits).await?;
+        }
+        if wanted("upgradeahead") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, upgrade_ahead).await?;
+        }
+        if wanted("nopacks") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, no_packs).await?;
+        }
         if wanted("craftsources") {
             let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
             o.space_age = true;
@@ -508,7 +523,7 @@ const CASES: &[&str] = &[
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
     "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
     "acid", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
-    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
+    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
 ];
 
 static ASKED: OnceLock<Selection> = OnceLock::new();

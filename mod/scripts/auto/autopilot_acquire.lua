@@ -71,24 +71,29 @@ function P.lines_given_up(s)
   return (s.fails.ore_lines or 0) >= MAX_FAILS and not (s.ore_plan and s.ore_plan.done)
 end
 
--- Whether an ore line furnace is making (or holds) these plates or their ore: a line furnace of the other
--- ore, or one ore never reached, doesn't count.
-function P.lines_make(w, plate)
-  for _, furnace in ipairs(w.line_furnaces) do
-    if furnace.get_item_count(plate) > 0 or furnace.get_item_count(ORE_OF[plate]) > 0 then return true end
-    local recipe = furnace.get_recipe()
-    if recipe and recipe.name == plate then return true end
-  end
-  return false
+-- Whether a furnace is making these plates, or has the ore to go on with. Plates it holds are stock, not production.
+local function makes(furnace, plate)
+  if furnace.get_item_count(ORE_OF[plate]) > 0 then return true end
+  local recipe = furnace.is_crafting() and furnace.get_recipe()
+  return recipe and recipe.name == plate or false
 end
 
--- Whether any furnace is making (or holds) these plates.
-local function producing(w, plate)
-  if (w.count["pair:" .. ORE_OF[plate]] or 0) > 0 or M.lines_make(w, plate) then return true end
-  for _, furnace in ipairs(w.furnaces) do
-    if furnace.get_item_count(plate) > 0 or furnace.get_item_count(ORE_OF[plate]) > 0 then return true end
+-- How many of `furnaces` make these plates.
+local function making(furnaces, plate)
+  local n = 0
+  for _, furnace in ipairs(furnaces) do
+    if makes(furnace, plate) then n = n + 1 end
   end
-  return false
+  return n
+end
+
+-- Whether an ore line furnace is making these plates: a line furnace of the other ore, or one ore never reached,
+-- doesn't count.
+function P.lines_make(w, plate) return making(w.line_furnaces, plate) > 0 end
+
+-- Whether anything is making these plates.
+local function producing(w, plate)
+  return (w.count["pair:" .. ORE_OF[plate]] or 0) > 0 or M.lines_make(w, plate) or making(w.furnaces, plate) > 0
 end
 P.producing = producing -- (for test:lines-race)
 
@@ -133,6 +138,23 @@ local function bootstrap(rec, w, plate, wanted, recipe)
   }}}
 end
 
+-- How long a wait may come no nearer before what it waits for is looked at again.
+local STALL = 3 * 3600
+
+-- The one rule for every wait here: whether `what` is still to be waited for, `have` (how far it has got) having changed
+-- within `limit` ticks. Whatever said it was coming is believed that long, then it is got another way.
+local function still_coming(rec, what, have, limit)
+  local s = state(rec)
+  s.waits = s.waits or {}
+  local w = s.waits[what]
+  if not w or w.have ~= have or game.tick - w.asked > STALL then
+    w = {have = have, since = game.tick}
+    s.waits[what] = w
+  end
+  w.asked = game.tick
+  return game.tick - w.since <= (limit or STALL)
+end
+
 -- The engineer's own outlets for `ore`: its drills (burner or electric) on this surface that drop into a chest of its own, with that chest. The one
 -- list both waiting for an outlet and collecting from it read.
 function P.outlets(rec, ore)
@@ -152,22 +174,19 @@ end
 -- Whether an owned outlet for `ore` is making it: a drill that is working now (fuel in a burner one, power for an electric one), and not for long
 -- without the chest's count changing (a bounded wait of 60 s: then the caller mines by hand or builds again).
 function P.outlet_productive(rec, ore)
-  local s = state(rec)
-  s.outlet_wait = s.outlet_wait or {}
   local running, held = false, 0
   local status = defines.entity_status
   for _, o in ipairs(M.outlets(rec, ore)) do
     held = held + o.chest.get_item_count(ore)
     if o.drill.status == status.working then running = true end
   end
-  if not running then s.outlet_wait[ore] = nil; return false end
-  local w = s.outlet_wait[ore]
-  -- (The deadline runs from when the chest's count last changed, across whatever jobs came between: only a change, or the drill stopping, restarts it.)
-  if not w or w.held ~= held then
-    s.outlet_wait[ore] = {held = held, since = game.tick}
-    return true
+  local what = "outlet:" .. ore
+  if not running then
+    local s = state(rec)
+    if s.waits then s.waits[what] = nil end
+    return false
   end
-  return game.tick - w.since <= 3600
+  return still_coming(rec, what, held, 3600)
 end
 
 -- `plate` from the output chests of the goals added to supply it: a job taking what they hold, or (second) what a goal short
@@ -202,8 +221,8 @@ local function acquire(rec, w, raw)
     if got > 0 then return route(rec, todo, "collecting stone") end
     -- Stone comes from an owned drill into a chest while one works (base or not): collected above, waited for here; hand-mined only if there's none.
     if M.outlet_productive(rec, "stone") then return nil, "waiting for stone from the stone drill" end
-    local outlet = M.recurring_outlet(rec, w, "stone")
-    if outlet then return outlet end
+    local outlet, looking = M.recurring_outlet(rec, w, "stone")
+    if outlet or looking then return outlet, looking end
     return mine("stone", math.max(raw.stone, 10), "mining stone", M.search_center(rec))
   end
   if raw.wood then return M.from_drills(rec, w, "wood", raw.wood) or mine("wood", raw.wood, "getting wood", M.search_center(rec)) end
@@ -221,7 +240,7 @@ local function acquire(rec, w, raw)
     local supplied, coming
     if wanted then supplied, coming = P.supplied(rec, plate, wanted) end
     if supplied then return supplied end
-    if coming then return nil, coming end
+    if coming and still_coming(rec, "supply:" .. plate, e.get_item_count(plate)) then return nil, coming end
     -- (What an owned drill's furnace already finished of an item that isn't a plate of an ore, bricks: collected first.)
     local finished = wanted and not ORE_OF[plate] and M.from_drills(rec, w, plate, wanted)
     if finished then return finished end
@@ -233,7 +252,7 @@ local function acquire(rec, w, raw)
       local action, why = M.obtain(rec, w, plate, wanted)
       if action or why then return action, why end
     elseif wanted then
-      if not recipe and not producing(w, plate) then return bootstrap(rec, w, plate, wanted) end
+      local made = not recipe and producing(w, plate)
       local todo, ready = {}, 0
       -- The ore lines' plate chests first.
       for _, chest in ipairs(w.plate_chests) do
@@ -245,13 +264,13 @@ local function acquire(rec, w, raw)
         if n > 0 then todo[#todo + 1] = take(furnace); ready = ready + n end
       end
       -- (Fed by hand: whatever is done is taken at once, since maintenance only collects 40 at a time. So is
-      -- what a hand-fed furnace with no drill made once nothing smelts these plates any more: a furnace holding
-      -- only plates counts as producing, and the engineer waited for it for good.)
-      local idle = not recipe and ready > 0 and (w.count["pair:" .. ORE_OF[plate]] or 0) == 0 and not M.lines_make(w, plate)
-      for _, furnace in ipairs(idle and w.furnaces or {}) do
-        if furnace.get_item_count(ORE_OF[plate]) > 0 or furnace.is_crafting() then idle = false end
+      -- what is left once nothing makes these plates any more.)
+      if ready >= wanted or (not made and ready > 0) then return route(rec, todo, "collecting " .. plate) end
+      local still = still_coming(rec, "smelt:" .. plate, ready + (ORE_OF[plate] and making(w.furnaces, plate) or 0))
+      if not recipe and not (made and still) then
+        if ready > 0 then return route(rec, todo, "collecting " .. plate) end
+        return bootstrap(rec, w, plate, wanted)
       end
-      if ready >= wanted or ((recipe or idle) and ready > 0) then return route(rec, todo, "collecting " .. plate) end
       if recipe then
         -- A furnace holding this recipe's ingredient but not smelting it, its output slot taken by something else (plates of an earlier
         -- batch nobody collected): emptied, or it waits for good ("waiting for N more to smelt").
@@ -263,7 +282,7 @@ local function acquire(rec, w, raw)
           end
         end
         -- More goes in once what the furnaces hold won't make enough, if there's more to be had.
-        local short = wanted - M.smelting(w, plate, recipe)
+        local short = wanted - (still and M.smelting(w, plate, recipe) or 0)
         if short > 0 then
           local ingredient = recipe.ingredients[1].name
           if M.obtainable(rec, ingredient, 1) then return bootstrap(rec, w, plate, short, recipe) end
@@ -438,7 +457,11 @@ local function get_items(rec, w, list, label, opts)
     fetching(rec, taking)
     return job, nil, true
   end
-  if wait then return nil, label .. ": " .. wait, true end
+  if wait then
+    local have = 0
+    for _, item in ipairs(list) do have = have + e.get_item_count(item[1]) end
+    if still_coming(rec, "counted:" .. label, have) then return nil, label .. ": " .. wait, true end
+  end
   local raw, crafts, unknown = plan_crafts(rec.entity, list)
   -- (Which recipe isn't known for a few ticks: neither gathered nor crafted by a guess.)
   if unknown then return nil, label .. ": seeing what can be had here", true end
@@ -451,6 +474,8 @@ local function get_items(rec, w, list, label, opts)
         action.describe = label .. ": " .. action.describe
         fetching(rec, {[action.args.item] = true})
       end
+      -- (A look through the base is over in moments: who has something else to do meanwhile can tell it from a long wait.)
+      if not action then state(rec).base_look_at = game.tick end
       return action, why and (label .. ": " .. why) or nil, true
     end
   end

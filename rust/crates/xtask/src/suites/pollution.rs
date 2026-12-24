@@ -1,7 +1,7 @@
 //! Keep-busy's pollution watch: a row of iron drills and a (switched-off) biter nest six chunks east.
-//! Pollution is set by hand, chunk by chunk, to stand in for the cloud spreading toward the nest: first gun turret research and
-//! turrets on that side, then drills paused (kept built), restarted once the cloud pulls back, and all restarted when keep-busy is
-//! turned off. `SPEED` (default 10).
+//! Pollution is set by hand, chunk by chunk, to stand in for the cloud spreading toward the nest: first gun turret research, nothing
+//! held back before the opening stands, then drills paused while no loaded turret guards that side, all back once two do (cloud still
+//! there), paused again for a while after a building was lost, and back with the setting or keep-busy turned off. `SPEED` (default 10).
 use super::util::{tick, und, undefined};
 use crate::case::{falsy, number};
 use crate::game::Game;
@@ -22,7 +22,6 @@ enum Cloud {
     Nothing,
     /// Chunks 0..k along y=0 (centers at 16 + 32i), below the 15 at which pollution spreads further.
     Chunks(u32),
-    Clear,
 }
 
 struct Watch<'a> {
@@ -45,11 +44,6 @@ impl Watch<'_> {
         match self.cloud.get() {
             Cloud::Nothing => Ok(()),
             Cloud::Chunks(k) => self.set_cloud(k).await,
-            Cloud::Clear => self
-                .server
-                .lua("game.surfaces[1].clear_pollution()")
-                .await
-                .map(|_| ()),
         }
     }
 
@@ -175,27 +169,69 @@ async fn body(server: &Server) -> R<()> {
         "nothing paused while only getting ready"
     );
 
-    // 3 chunks away (closer than the 4 kept clear on bare land without turrets): drills paused, two kept running.
+    // 3 chunks away (closer than the 4 at which the cloud counts as at the nest on bare land without turrets), the opening not up: nothing
+    // is held back.
     w.cloud.set(Cloud::Chunks(3));
+    let at_nest = |p: &Value| p["status"].as_str().unwrap_or("").starts_with("at a nest");
+    let early = w
+        .until("the cloud at the nest", 3.0, async || {
+            let p = w.tool("observe", json!({"radius": 16})).await?["pollution"].clone();
+            Ok(at_nest(&p).then_some(p))
+        })
+        .await?;
+    check_match!(
+        "pollution/opening",
+        early["status"].as_str().unwrap_or(""),
+        "builds on$",
+        "the opening goes on"
+    );
+    check_eq!(
+        "pollution/opening",
+        w.paused().await?,
+        0.0,
+        "nothing paused before the opening stands"
+    );
+
+    // The opening up, no turret to be had: what pollutes is held back, the rest isn't, and drills are paused (two kept running).
+    server
+        .mod_lua("local _, rec = next(storage.engineers) rec.auto.opened = true rcon.print(1)")
+        .await?;
     let n = w
-        .until("drills paused", 3.0, async || {
+        .until("drills paused", 6.0, async || {
             let p = w.paused().await?;
             Ok((p != 0.0).then_some(p))
         })
         .await?;
-    println!(
-        "paused: {n} {}",
-        w.tool("observe", json!({"radius": 16})).await?["pollution"]
-    );
+    let held = w.tool("observe", json!({"radius": 16})).await?["pollution"].clone();
+    println!("paused: {n} {held}");
     check_eq!("pollution/pause", n, 3.0, "three drills paused at a time");
+    check_match!(
+        "pollution/hold",
+        held["status"].as_str().unwrap_or(""),
+        "no loaded turret",
+        "it says why"
+    );
     let drills = number(
         &server
             .lua("rcon.print(game.surfaces[1].count_entities_filtered{type=\"mining-drill\"})")
             .await?,
     );
     check!("pollution/pause", drills >= 8.0, "paused drills stay built");
+    let what = server
+        .mod_lua(concat!(
+            "local _, rec = next(storage.engineers) local held = mod('pollution').held local out = {} ",
+            "for _, item in ipairs{'electric-mining-drill', 'stone-furnace', 'assembling-machine-1', 'boiler', 'steam-engine', 'lab', 'gun-turret', 'small-electric-pole', 'transport-belt', 'inserter', 'radar', 'wooden-chest'} do ",
+            "if held(rec, {kind = 'steps', args = {steps = {{action = 'place', item = item}}}}) then out[#out + 1] = item end end rcon.print(table.concat(out, ' '))"))
+        .await?;
+    check_eq!(
+        "pollution/hold",
+        what.trim(),
+        "electric-mining-drill stone-furnace assembling-machine-1 boiler",
+        "what pollutes is held back, nothing else"
+    );
 
-    // Turrets researched (and on hand): two go up between the drills and the nest.
+    // Turrets researched (and on hand): two go up between the drills and the nest. (With them the cloud counts as at it from 2 chunks.)
+    w.cloud.set(Cloud::Chunks(4));
     server
         .lua(concat!(
             "game.forces.player.technologies[\"gun-turret\"].researched=true ",
@@ -230,19 +266,86 @@ async fn body(server: &Server) -> R<()> {
         "turrets between the base and the nest, outside its clearance"
     );
 
-    // The cloud gone: after 5 clear minutes, drills restart one at a time.
-    w.cloud.set(Cloud::Clear);
-    w.keep().await?;
-    let before = w.paused().await?;
-    let fewer = w
-        .until("a drill restarted", 10.0, async || {
-            let now = w.paused().await?;
-            Ok((now < before).then_some(now + 1.0))
-        })
-        .await?;
-    println!("still paused after the first restart: {}", fewer - 1.0);
+    // The cloud is still there, that side is guarded: every drill comes back.
+    w.until("the drills back behind the turrets", 2.0, async || {
+        Ok((w.paused().await? == 0.0).then_some(()))
+    })
+    .await?;
+    let guarded = w.tool("observe", json!({"radius": 16})).await?["pollution"].clone();
+    println!("guarded: {guarded}");
+    check!(
+        "pollution/guarded",
+        at_nest(&guarded),
+        "the cloud didn't move"
+    );
+    check_match!(
+        "pollution/guarded",
+        guarded["status"].as_str().unwrap_or(""),
+        "builds on$",
+        "guarded, it builds on"
+    );
 
-    // No nest known: the cloud is kept inside the revealed map, and the engineer scouts the edge it nears. (A headless server charts
+    // A building lost to enemies: held back for some minutes, then on again.
+    server
+        .lua(concat!(
+            "local s = game.surfaces[1] local by = s.create_entity{name = 'small-biter', position = {150, 40}, force = 'enemy'} ",
+            "s.find_entities_filtered{type = 'furnace'}[1].die('enemy', by) by.destroy() rcon.print(1)",
+        ))
+        .await?;
+    w.until("drills paused after a loss", 4.0, async || {
+        Ok((w.paused().await? > 0.0).then_some(()))
+    })
+    .await?;
+    let lost = w.tool("observe", json!({"radius": 16})).await?["pollution"].clone();
+    check_match!(
+        "pollution/lost",
+        lost["status"].as_str().unwrap_or(""),
+        "enemies destroyed",
+        "it says why"
+    );
+    w.until("the drills back after a loss", 6.0, async || {
+        Ok((w.paused().await? == 0.0).then_some(()))
+    })
+    .await?;
+    println!("held back after a loss, then on again");
+
+    // The turrets gone and none to be had: held back again. The map setting off: the watch stops as if the map had no pollution, and
+    // paused drills restart; keep-busy off does so too.
+    server
+        .lua(concat!(
+            "game.forces.player.technologies['gun-turret'].researched = false game.forces.player.recipes['gun-turret'].enabled = false ",
+            "for _, t in pairs(game.surfaces[1].find_entities_filtered{name = 'gun-turret'}) do t.destroy() end ",
+            "game.surfaces[1].find_entities_filtered{type = 'character'}[1].remove_item{name = 'gun-turret', count = 100} rcon.print(1)",
+        ))
+        .await?;
+    let respect =
+        |on: bool| format!("settings.global[\"ai-engineer-respect-pollution\"] = {{value = {on}}}");
+    w.until("drills paused without turrets", 5.0, async || {
+        Ok((w.paused().await? > 0.0).then_some(()))
+    })
+    .await?;
+    server.mod_lua(&respect(false)).await?;
+    w.until("the watch turned off by the map setting", 3.0, async || {
+        let obs = w.tool("observe", json!({"radius": 16})).await?;
+        Ok((w.paused().await? == 0.0 && und(&obs, "pollution") == undefined()).then_some(()))
+    })
+    .await?;
+    println!("map setting off: watch stopped");
+    server.mod_lua(&respect(true)).await?;
+    w.until("drills paused with the setting on again", 5.0, async || {
+        Ok((w.paused().await? > 0.0).then_some(()))
+    })
+    .await?;
+    w.game.test_keep_busy(false).await?;
+    check_eq!(
+        "pollution/keep-busy-off",
+        w.paused().await?,
+        0.0,
+        "keep-busy off restarts all paused drills"
+    );
+    w.game.test_keep_busy(true).await?;
+
+    // No nest known: the engineer scouts the edge of the revealed map the cloud nears. (A headless server charts
     // nothing, so generated land is what's revealed: chunks east of 4 are deleted, and the cloud reaches chunk 3, two chunks from the
     // edge.)
     server
@@ -276,25 +379,7 @@ async fn body(server: &Server) -> R<()> {
     .await?;
     println!("scouted past the edge");
 
-    // The map setting off: the watch stops as if the map had no pollution, and paused drills restart.
-    server
-        .mod_lua("settings.global[\"ai-engineer-respect-pollution\"] = {value = false}")
-        .await?;
-    w.until("the watch turned off by the map setting", 3.0, async || {
-        let obs = w.tool("observe", json!({"radius": 16})).await?;
-        Ok((w.paused().await? == 0.0 && und(&obs, "pollution") == undefined()).then_some(()))
-    })
-    .await?;
-    println!("map setting off: watch stopped");
-
-    // Keep-busy off: every paused drill restarts.
     w.game.test_keep_busy(false).await?;
-    check_eq!(
-        "pollution/keep-busy-off",
-        w.paused().await?,
-        0.0,
-        "keep-busy off restarts all paused drills"
-    );
     println!("Pollution test passed.");
     Ok(())
 }

@@ -45,13 +45,17 @@ async fn body(server: &Server) -> R<()> {
                 Ok((n >= 10.0).then_some(n))
             })
             .await?;
-        let drills = crate::case::number(
-            &server
-                .lua("local n=0 for _,d in pairs(game.surfaces[1].find_entities_filtered{name=\"burner-mining-drill\"}) do local t=d.drop_target if t and t.name:find(\"furnace\") then n=n+1 end end rcon.print(n)")
-                .await?,
+        println!("plates: {got}");
+        // (Every pair the line was planned with: the furnace the engineer smelts its own first ore in isn't one of them.)
+        let fed = server
+            .mod_lua("local goals=mod('goals') local want=0 for _,x in ipairs(goals.runnable(storage.engineers[0],false)) do if x.line then want=x.line.units end end local n=0 for _,d in pairs(game.surfaces[1].find_entities_filtered{name='burner-mining-drill'}) do local t=d.drop_target if t and t.name:find('furnace') then n=n+1 end end rcon.print(n..' of '..want)")
+            .await?;
+        println!("drills into furnaces: {fed}");
+        check!(
+            "lines/drills",
+            fed.trim().split_once(" of ").is_some_and(|(a, b)| a == b && a != "0"),
+            "every drill of the line drops into its furnace ({fed})"
         );
-        println!("plates: {got} drills into furnaces: {drills}");
-        check!("lines/drills", drills >= 1.0, "drills drop into the furnaces");
         check!("lines/no-carrying", !seen.iter().any(|t| t.contains("feeding the iron-plate machines")), "nobody carries ore to the furnaces");
         // Its own drills feed it: the main bus coming up doesn't take its furnaces away (they were picked up and put back for ever).
         let moved = server

@@ -329,7 +329,7 @@ async fn landed(c: &Cases<'_>) -> R<()> {
     c.run(
         "drills_restarted",
         r#"forget() local d = put(old, "burner-mining-drill", 11, 11) d.disabled_by_script = true rec.pollution_control = {paused = {[d.unit_number] = d}, changed = 0}
-        go(nauvis) assert(not mod('pollution').limited(rec, {x = 0, y = 0}), "a drill stopped there holds back nothing here")
+        go(nauvis) rec.auto = {fails = {}, skip = {}, skipped = {}, opened = true} assert(not mod('pollution').hold(rec, {x = 0, y = 0}), "a drill stopped there holds back nothing here")
         A.reset(rec, false) assert(not d.disabled_by_script, "still off, and nothing would start it again")"#,
     )
     .await?;

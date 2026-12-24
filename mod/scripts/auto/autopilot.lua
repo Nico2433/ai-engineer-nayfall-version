@@ -31,6 +31,7 @@ M.site = require("scripts.production.site")
 M.built = require("scripts.core.built")
 M.milestones = require("scripts.auto.milestones")
 M.unlock = require("scripts.auto.unlock")
+M.parts = require("scripts.production.parts")
 M.salvage = require("scripts.production.salvage")
 M.base = require("scripts.production.base_supply")
 local P_core = require("scripts.auto.autopilot_core")
@@ -74,6 +75,7 @@ local build = P_build.build
 local P_steam = require("scripts.auto.autopilot_steam")
 P_steam.init(M)
 M.belt_drill_spot = P_steam.belt_drill_spot
+M.shore = P_steam.shore
 local P_claims = require("scripts.auto.autopilot_claims")
 P_claims.init(M)
 M.footprint_clash = P_claims.footprint_clash
@@ -88,6 +90,7 @@ local P_build_order = require("scripts.auto.autopilot_build_order")
 local progress = P_build_order.progress
 P_build_order.init(M)
 M.next_goal = P_build_order.next_goal
+M.coal_first = P_build_order.coal_first
 local P_electric = require("scripts.auto.autopilot_electric")
 P_electric.init(M)
 local P_ore_lines = require("scripts.auto.autopilot_ore_lines")
@@ -110,6 +113,7 @@ local turrets_first = P_defend.turrets_first
 P_defend.init(M)
 M.attacked = P_defend.attacked
 M.planned_tiles = P_defend.planned_tiles
+M.rebuild = require("scripts.auto.autopilot_rebuild")
 local P_helpers = require("scripts.auto.autopilot_helpers")
 P_helpers.init(M)
 M.H = P_helpers.H
@@ -242,6 +246,7 @@ local function run(eid, rec, keep_busy)
     if P_core.on_nauvis(rec) then
       pollution.manage(rec, s.home or rec.entity.position, function(text) tell(rec, text) end)
       turrets_first(rec)
+      M.rebuild.news(rec)
     end
     -- (The engineer reveals the map around it as it goes: chart.lua, whatever keep-busy does.)
     if vanilla then
@@ -251,6 +256,11 @@ local function run(eid, rec, keep_busy)
       if work and not work.done and util.turn(eid .. ":lines", nil, util.budget_left() >= M.LINES_UNITS) then
         util.take(M.LINES_UNITS)
         M.lines_step(rec)
+      end
+      if s.base_done and not (s.opened or s.plant or s.pump_spots)
+          and util.turn(eid .. ":shore", nil, util.budget_left() >= M.LINES_UNITS) then
+        util.take(M.LINES_UNITS)
+        M.shore(rec)
       end
       M.smelting_sample(rec)
     end
@@ -292,6 +302,7 @@ local function run(eid, rec, keep_busy)
   -- (The turrets' upkeep takes turns with keep-busy's own jobs: defense_upkeep.)
   if keep_busy and M.upkeep_turn and M.upkeep_turn(rec) then return end
   local w = survey(rec)
+  s.stands = {surface = rec.entity.surface.name, force = rec.entity.force.name, count = w.count} -- (for the other engineers: build_order's shared)
   s.progress = vanilla and progress(rec, w) or nil
   -- (Who `mine` decides for, within this call only: never kept past it.)
   local action, why = util.during(M, "deciding", rec, decide, rec, w, keep_busy)
@@ -310,7 +321,7 @@ local function run(eid, rec, keep_busy)
     partial = action.partial, upgrade = action.upgrade, grow_power = action.grow_power, mine = action.mine, turrets = action.turrets,
     guard_turrets = action.guard_turrets}
   if action.starter_order then info.starter_order = true end
-  info.what, info.essential = action.describe, action.essential
+  info.what, info.essential, info.for_goal = action.describe, action.essential, action.for_goal
   local ok, err = pcall(jobs.start, rec, action.kind, action.args, info)
   if not ok then util.unexpected("job " .. action.kind, err) end
   if not ok then M.finished(rec, {auto = info, describe = action.describe}, false, type(err) == "table" and err.message or tostring(err)) end
@@ -323,7 +334,9 @@ function M.finished(rec, job, ok, result)
   -- (After an upkeep trip the goals get as long as it took before the next: refuelling never takes the whole day.)
   if info.upkeep then s.upkeep_after = game.tick + math.min(M.UPKEEP_HOLD, game.tick - info.upkeep) end
   if info.order_supply then return end
-  if not (info.goal_id or info.goal) and (ok or not tostring(result):find("still growing", 1, true)) then
+  -- (A goal's jobs too, each by what it does: the goal's own count starts over with any of its jobs that goes through.)
+  local known = info.works and M.rebuild.finished(rec, job, ok, result)
+  if not info.goal and not known and (ok or not tostring(result):find("still growing", 1, true)) then
     P_core.tally(rec, info.what or job.describe, ok, result, info.upkeep or info.held_order or info.essential)
   end
   -- A refueling trip during an order: the order carries on (unless the owner stopped it meanwhile).
@@ -478,6 +491,7 @@ function M.reset(rec, on)
   s.idle = nil
   goals.keep_busy_changed(rec, on)
   if on then goals.retry_blocked(rec) end
+  if on and s.works then M.parts.restore(s.works) end
   if not on and rec.job and rec.job.auto and rec.job.auto.origin ~= "PLAYER" then jobs.cancel(rec) end
   -- Nothing restarts drills paused for pollution while it's off.
   if not on then pollution.release(rec, function(text) tell(rec, text) end) end
@@ -498,7 +512,7 @@ function M.active(eid, rec)
   local st = M.keep_busy_state(eid, rec)
   if st then return st == "working" or st == "waiting" end
   -- Holding back for pollution is work too: the AI isn't woken to build more.
-  if rec.entity and rec.entity.valid and pollution.limited(rec, where.home(rec)) then return true end
+  if rec.entity and rec.entity.valid and pollution.hold(rec, where.home(rec)) then return true end
   return not (rec.auto and rec.auto.complete) or rec.auto.researching_more == true
 end
 

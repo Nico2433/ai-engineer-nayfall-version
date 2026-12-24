@@ -6,6 +6,8 @@ local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local bus = require("scripts.production.bus")
 local site = require("scripts.production.site")
+local parts = require("scripts.production.parts")
+local ledger = require("scripts.production.goals_ledger")
 
 local M = {}
 local overlaps = geometry.overlaps
@@ -17,7 +19,8 @@ local TOWER_REACH = 512
 function M.place_box(pl)
   local proto = prototypes.entity[prototypes.item[pl[1]].place_result.name]
   local hw, hh = (proto.tile_width or 1) / 2, (proto.tile_height or 1) / 2
-  if pl[2].direction == defines.direction.east or pl[2].direction == defines.direction.west then hw, hh = hh, hw end
+  local dir = geometry.direction_arg(pl[2].direction) -- (a plan's 0-3)
+  if dir == defines.direction.east or dir == defines.direction.west then hw, hh = hh, hw end
   local p = pl[2].position
   return geometry.box(p.x - hw, p.y - hh, p.x + hw, p.y + hh)
 end
@@ -37,19 +40,39 @@ local function places_box(places)
   return box
 end
 
+-- A part of the ledger (production/parts.lua) as a planned one.
+local function part_place(part)
+  return {prototypes.entity[part.name].items_to_place_this[1].name, {position = {x = part.x, y = part.y}, direction = part.dir / 4}}
+end
+
+-- The parts the build order with state `s` has planned one by one and not built yet, {item, {position, direction}}: the ore lines', the
+-- coal belt's (its `places`, until it runs or is given up), and what was destroyed of its works and is to be put back.
+function M.unbuilt(s, here)
+  here = here or function() return true end
+  local out = {}
+  local plan, coal, works = s.ore_plan, s.coal_line, s.works
+  for _, list in ipairs({plan and not plan.done and here(plan) and plan.places or {},
+    coal and not coal.done and not (s.skipped or {}).coal_belt and here(coal) and coal.places or {}}) do
+    for _, pl in ipairs(list) do out[#out + 1] = pl end
+  end
+  for _, x in ipairs(works and works.lost and here(works) and parts.lost(works) or {}) do
+    out[#out + 1] = part_place(x[2])
+  end
+  return out
+end
+
 -- What the build order with state `s` has planned but maybe not built: the science unit, the smelting area, and the main bus
--- with its sub-factories (unless `without_bus`: they're what's built there). Until the ore lines are built, also each of
--- their parts outside the smelting area (field belts, drills, poles and the belts to the trunk), or a goal's column can go up
--- across a planned belt. With `surface` (a name): only the plans made on it (one without, from an older save, is on `default`).
+-- with its sub-factories (unless `without_bus`: they're what's built there). Also each part still to build outside the smelting
+-- area (M.unbuilt: field belts, drills, poles, the coal belt), or a goal's column can go up across a planned belt. With `surface` (a name): only the plans made on it (one without, from an older save, is on `default`).
 function M.planned(s, without_bus, surface, default)
   local out = {}
   local function here(plan) return not (surface and plan) or (plan.surface or default or surface) == surface end
   if s.science_spot and s.science_spot.places and here(s.science_spot) then out[#out + 1] = places_box(s.science_spot.places) end
   if s.ore_plan and s.ore_plan.box and here(s.ore_plan) then out[#out + 1] = s.ore_plan.box end
-  local plan = here(s.ore_plan) and s.ore_plan
-  for _, pl in ipairs(plan and not plan.done and plan.box and plan.places or {}) do
-    local p, sb = pl[2].position, plan.box
-    if not (p.x > sb.left_top.x and p.x < sb.right_bottom.x and p.y > sb.left_top.y and p.y < sb.right_bottom.y) then
+  local sb = here(s.ore_plan) and s.ore_plan and s.ore_plan.box
+  for _, pl in ipairs(M.unbuilt(s, here)) do
+    local p = pl[2].position
+    if not (sb and p.x > sb.left_top.x and p.x < sb.right_bottom.x and p.y > sb.left_top.y and p.y < sb.right_bottom.y) then
       out[#out + 1] = M.place_box(pl)
     end
   end
@@ -58,8 +81,9 @@ function M.planned(s, without_bus, surface, default)
   return out
 end
 
--- What the other engineers on `rec`'s surface have reserved but not built: their power plant's room and what keep-busy
--- planned, in engineer id order. A claim belongs to the surface it was made on and stays while the plan does: a dead
+-- What the other engineers on `rec`'s surface have reserved but not built: their power plant's room, what keep-busy planned and
+-- what their job is on its way to put up, in engineer id order. (Two of them deciding one after the other chose the same spot, the
+-- first one's parts still in its pack.) A claim belongs to the surface it was made on and stays while the plan does: a dead
 -- engineer's plan (no body: the surface it died on) still reserves. Another engineer's bus is always among them: `keep_out`'s
 -- `without_bus` (this engineer's own column going on its own bus) is about its own only.
 function M.others(rec)
@@ -73,6 +97,15 @@ function M.others(rec)
       local plant = os.plant
       if plant and plant.room and (plant.surface or where) == name then out[#out + 1] = power.growth_area(plant) end
       for _, box in ipairs(M.planned(os, false, name, where)) do out[#out + 1] = box end
+    end
+    -- (Also of a job set aside for a fight: it goes on afterwards.)
+    local job = other ~= rec and other.entity and other.entity.valid and where == name and other.job or nil
+    while job do
+      for i = math.max(job.index or 1, 1), #(job.steps or {}) do
+        local step = job.steps[i]
+        if step.action == "place" then out[#out + 1] = M.place_box({step.item, {position = step, direction = step.direction}}) end
+      end
+      job = job.aside
     end
   end
   return out
@@ -122,10 +155,23 @@ function M.free(boxes, box)
   return true
 end
 
+-- Where a part of a goal on `surface_name` was destroyed and is to go back up, as boxes: a turret goes where something was bitten, and
+-- would stand right on it. (A part may lie outside its goal's ground: a belt from the bus.)
+function M.waiting(surface_name)
+  local out = {}
+  for goal in ledger.each(surface_name) do
+    for _, x in ipairs(goal.lost and goal.parts and parts.lost(goal) or {}) do
+      out[#out + 1] = M.place_box(part_place(x[2]))
+    end
+  end
+  return out
+end
+
 -- For what defence puts down on `rec`'s surface and leaves standing: a test of whether a `proto` placed at `p` would be on claimed
 -- ground. `area`: where it will ask (nil: anywhere).
 function M.claimed_in(rec, area)
   local boxes = M.keep_out(rec, {near = area})
+  for _, box in ipairs(M.waiting(rec.entity.surface.name)) do boxes[#boxes + 1] = box end
   if area then boxes = M.round(boxes, area) end
   return function(proto, p) return not M.free(boxes, geometry.footprint(proto, p, 0)) end
 end

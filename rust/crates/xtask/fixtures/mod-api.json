@@ -71,6 +71,7 @@
   },
   "autopilot": {
     "AI_QUIET_TICKS": "number",
+    "BUILT_WAIT": "number",
     "COAL_STALE": "number",
     "FUEL_DRILL_BURNERS": "number",
     "FUEL_DRILL_TRIES": "number",
@@ -165,6 +166,7 @@
     "ore_patch_near": "function",
     "outlet_productive": "function",
     "outlets": "function",
+    "parts": "table",
     "place_box": "function",
     "plan_changed": "function",
     "planned_tiles": "function",
@@ -173,6 +175,7 @@
     "progress_of": "function",
     "pursue": "function",
     "reach": "table",
+    "rebuild": "table",
     "reclaimable": "function",
     "reconcile_science": "function",
     "recurring_outlet": "function",
@@ -227,6 +230,13 @@
     "take": "function",
     "xy": "function"
   },
+  "autopilot_again": {
+    "EVERY": "number",
+    "FIRST": "number",
+    "GAP": "number",
+    "MOST": "number",
+    "again": "function"
+  },
   "autopilot_belts": {
     "belt_route": "function",
     "belt_world": "function",
@@ -266,6 +276,7 @@
     "MIN_COAL": "number",
     "TURN": "number",
     "coal_belt": "function",
+    "coal_places": "function",
     "init": "function"
   },
   "autopilot_core": {
@@ -308,6 +319,7 @@
     "state": "function",
     "tally": "function",
     "tell": "function",
+    "tell_once": "function",
     "why_aside": "function"
   },
   "autopilot_decide": {
@@ -350,10 +362,12 @@
   "autopilot_footprint": {
     "UNIT": "table",
     "clear_way": "function",
+    "cleared": "function",
     "footprint": "function",
     "part_fits": "function",
     "pole_swap": "function",
-    "snap": "function"
+    "snap": "function",
+    "taken": "function"
   },
   "autopilot_hand": {
     "FUEL_RESERVE": "number",
@@ -401,6 +415,7 @@
   "autopilot_ore_growth": {
     "grow_smelting": "function",
     "init": "function",
+    "line_belts": "function",
     "smelting_sample": "function"
   },
   "autopilot_ore_lines": {
@@ -421,6 +436,10 @@
     "place_all": "function",
     "unlock_hint": "function",
     "unlocked": "function"
+  },
+  "autopilot_rebuild": {
+    "news": "function",
+    "rebuild": "function"
   },
   "autopilot_routes": {
     "GENERAL_RATE": "number",
@@ -452,6 +471,7 @@
     "feed_science": "function",
     "init": "function",
     "inserter_toward": "function",
+    "lab_places": "function",
     "more_science": "function",
     "powered_lab": "function",
     "science": "function"
@@ -483,6 +503,7 @@
     "belt_drill_spot": "function",
     "coal_mine": "function",
     "feed_boilers": "function",
+    "first_places": "function",
     "init": "function",
     "more_power": "function",
     "steam": "function",
@@ -582,6 +603,11 @@
     "places": "function",
     "step": "function"
   },
+  "belts": {
+    "ahead": "function",
+    "behind": "function",
+    "walk": "function"
+  },
   "block_build": {
     "accepted": "function",
     "building": "function",
@@ -677,6 +703,7 @@
   },
   "block_taps": {
     "cancel": "function",
+    "fed": "function",
     "init": "function",
     "taps": "function"
   },
@@ -941,7 +968,9 @@
     "place_box": "function",
     "planned": "function",
     "round": "function",
-    "say_taken": "function"
+    "say_taken": "function",
+    "unbuilt": "function",
+    "waiting": "function"
   },
   "clear": {
     "adopt": "function",
@@ -1091,7 +1120,8 @@
   "corpse": {
     "died": "function",
     "post_died": "function",
-    "tick": "function"
+    "tick": "function",
+    "unsafe": "function"
   },
   "craft_gather": {
     "from_gear_chests": "function",
@@ -1250,6 +1280,7 @@
     "proto_categories": "function",
     "surplus_ok": "function",
     "turret_categories": "function",
+    "uses_fetched": "function",
     "why_not": "function"
   },
   "defense_arm": {
@@ -1892,6 +1923,7 @@
     "burner_fuel": "function",
     "bus_release": "function",
     "cancel": "function",
+    "cancel_job": "function",
     "cell_kit": "function",
     "cell_lookup": "function",
     "cell_recipe": "function",
@@ -1901,12 +1933,9 @@
     "claims_near": "function",
     "counted_chests": "function",
     "describe": "function",
-    "describe_outpost": "function",
     "ensure_farm": "function",
     "ensure_seed_goal": "function",
     "evaluate": "function",
-    "evaluate_farm": "function",
-    "evaluate_outpost": "function",
     "farm_inserted": "function",
     "farm_item": "function",
     "farm_plan": "function",
@@ -2034,6 +2063,23 @@
   "goals_index": {
     "init": "function"
   },
+  "goals_ledger": {
+    "areas": "function",
+    "areas_on": "function",
+    "book": "function",
+    "boxes_of": "function",
+    "each": "function",
+    "fuel_chest": "function",
+    "get": "function",
+    "has_loops": "function",
+    "here": "function",
+    "in_farm_area": "function",
+    "list": "function",
+    "loop_tower": "function",
+    "owners": "function",
+    "peek": "function",
+    "site": "function"
+  },
   "goals_lifecycle": {
     "init": "function"
   },
@@ -2157,6 +2203,7 @@
   "gui_models": {
     "MODEL_MIN_WIDTH": "number",
     "PROVIDER_WIDTH": "number",
+    "choose_rows": "function",
     "fill_models": "function",
     "init": "function",
     "model_choice": "function",
@@ -2233,6 +2280,7 @@
     "enabled_for": "function",
     "expand": "function",
     "had_here": "function",
+    "look": "function",
     "makes": "function",
     "named": "function",
     "ore_for": "function",
@@ -2570,11 +2618,13 @@
   "kit": {
     "CHASE_RADIUS": "number",
     "ROLE_KEYS": "table",
+    "back": "function",
     "best_capsule": "function",
     "better_area": "function",
     "chased": "function",
     "chests_near": "function",
     "engage": "function",
+    "fetch_left": "function",
     "fetch_plan": "function",
     "fill_ammo": "function",
     "fill_guns": "function",
@@ -2624,11 +2674,13 @@
   "kit_shared": {
     "CHASE_RADIUS": "number",
     "ROLE_KEYS": "table",
+    "back": "function",
     "best_capsule": "function",
     "better_area": "function",
     "chased": "function",
     "chests_near": "function",
     "engage": "function",
+    "fetch_left": "function",
     "fetch_plan": "function",
     "fill_ammo": "function",
     "fill_guns": "function",
@@ -2658,11 +2710,13 @@
   "kit_stock": {
     "CHASE_RADIUS": "number",
     "ROLE_KEYS": "table",
+    "back": "function",
     "best_capsule": "function",
     "better_area": "function",
     "chased": "function",
     "chests_near": "function",
     "engage": "function",
+    "fetch_left": "function",
     "fetch_plan": "function",
     "fill_ammo": "function",
     "fill_guns": "function",
@@ -2707,6 +2761,14 @@
     "inserter_toward": "function",
     "item_for": "function",
     "tiles_of": "function"
+  },
+  "left_pack": {
+    "add": "function",
+    "forget_missing": "function",
+    "here": "function",
+    "taken": "function",
+    "text": "function",
+    "where": "function"
   },
   "lines": {
     "DIRECT_MAX": "number",
@@ -2914,23 +2976,30 @@
     "adopt_saved": "function",
     "bind": "function",
     "built": "function",
-    "cancel_job": "function",
+    "counts_text": "function",
     "died": "function",
+    "drop": "function",
     "filter": "function",
     "fluid_adopt": "function",
     "fluid_refuses": "function",
     "fluid_restore": "function",
     "fluid_taken": "function",
     "forget": "function",
+    "forget_engineer": "function",
     "forget_surface": "function",
     "goals": "table",
+    "lost": "function",
     "marked": "function",
+    "moved": "function",
     "placed": "function",
+    "plan": "function",
     "removed": "function",
     "removed_at": "function",
     "restore": "function",
     "taken": "function",
-    "tick": "function"
+    "tick": "function",
+    "tile_key": "function",
+    "works_news": "function"
   },
   "pins": {
     "sweep": "function"
@@ -3006,9 +3075,13 @@
     "wire_of": "function"
   },
   "pollution": {
+    "COVER": "number",
+    "HOLDING": "string",
     "MAX_WALK": "number",
     "forget_engineer": "function",
-    "limited": "function",
+    "guarded": "function",
+    "held": "function",
+    "hold": "function",
     "manage": "function",
     "release": "function",
     "scout": "function",
@@ -3277,10 +3350,14 @@
     "kind": "function"
   },
   "storm": {
+    "KIT_RODS": "number",
     "covered": "function",
+    "is_rod": "function",
+    "kit_rod": "function",
     "put_rod": "function",
     "rod_items": "function",
     "stormy": "function",
+    "strikes": "function",
     "struck": "function",
     "tick": "function"
   },
@@ -3462,6 +3539,7 @@
     "base_near": "function",
     "body_radius": "function",
     "budget_left": "function",
+    "built_rev": "function",
     "by_script": "function",
     "can_build": "function",
     "can_place_cold": "function",

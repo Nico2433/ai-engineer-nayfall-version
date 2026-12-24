@@ -1,0 +1,195 @@
+-- What enemies destroyed of keep-busy's own works (ore lines, coal belt, power plant, labs, their poles) is put back, before anything
+-- new is built. production/parts.lua knows what is down and who took it: what a player took out by hand stays out, and is said once.
+-- Poles, the plant and what brings it coal go first, a trip at a time. A part whose spot something else of the engineer's has taken
+-- meanwhile isn't tried over and over: a pole goes up beside it, anything else is left out and said. Failures count for each part by itself.
+
+local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
+local jobs = require("scripts.job.jobs")
+local danger = require("scripts.combat.danger")
+local parts = require("scripts.production.parts")
+local by_type = require("scripts.core.built")
+local ap_core = require("scripts.auto.autopilot_core")
+local ap_place = require("scripts.auto.autopilot_place")
+local ap_footprint = require("scripts.auto.autopilot_footprint")
+local ap_steam = require("scripts.auto.autopilot_steam")
+local ap_coal = require("scripts.auto.autopilot_coal")
+local ap_science = require("scripts.auto.autopilot_science")
+local P = {}
+
+local TRIP = 20 -- parts a trip (a steps job's most)
+local FAILS = "part:" -- (with the part's tile: its count in the state's `fails`)
+-- What everything else runs on. (A belt that carried fuel goes with them, `part.fuel`, and the coal belt as planned.)
+local POWER = {["electric-pole"] = true, ["offshore-pump"] = true, pipe = true, ["pipe-to-ground"] = true, boiler = true, generator = true}
+
+-- A drill's spot with nothing left under it.
+local function dry_at(surface, proto, p)
+  return proto.type == "mining-drill" and next(jobs.drill_resources(surface, proto, p)) == nil
+end
+
+-- The works of a save from before they were kept: the engineer's own standing parts of what was planned. What is missing of a plan that has
+-- stood whole (`whole`) is put back only where its remains (15 minutes) or its ghost lie: nobody recorded who took the rest, so it counts as
+-- taken out by a player, said once. With less than half of a line, the plant or the lab left (remains count as standing) that one was taken down,
+-- or never stood: forgotten, its step's own business. (Poles on the way to them are in no plan, and a boiler row planned may never have been
+-- built: of those all that stand and are no goal's.)
+local function adopt(rec)
+  local s, e = ap_core.state(rec), rec.entity
+  local works = {works = true, status = "BUILT", owner = rec.id, surface = e.surface.name, parts = {}}
+  s.works = works
+  local plan, coal, lab = s.ore_plan, s.coal_line, s.lab_spot
+  local function remains(proto, p)
+    local names = {}
+    for name in pairs(proto.corpses or {}) do names[#names + 1] = name end
+    return #names > 0 and e.surface.count_entities_filtered{name = names, position = p, radius = 0.6} > 0
+      or e.surface.count_entities_filtered{ghost_name = proto.name, force = e.force, position = p, radius = 0.6} > 0
+  end
+  local function take(places, whole)
+    local up, down, gone, last = 0, {}, 0, nil
+    local function settle()
+      for _, x in ipairs(whole and up >= gone and down or {}) do parts.plan(rec.id, works, x[1], x[2]) end
+      up, down, gone = 0, {}, 0
+    end
+    for _, pl in ipairs(places or {}) do
+      local proto, p = prototypes.item[pl[1]].place_result, pl[2].position
+      -- (The ore lines' plan: the smelting area, then line after line, each from its drills on.)
+      if plan and places == plan.places and proto.type == "mining-drill" and last ~= proto.type then settle() end
+      last = proto.type
+      -- (Of its kind, not its name: a player may have put a better one there.)
+      local ent = e.surface.find_entities_filtered{type = proto.type, force = e.force, position = p, radius = 0.6, limit = 1}[1]
+      if ent then
+        up = up + 1
+        if (rec.built or {})[ent.unit_number] then parts.bind(rec.id, works, ent) end
+      elseif not (ap_footprint.taken(rec, {pl[1], p, pl[2].direction}) or dry_at(e.surface, proto, p)) then
+        local out = not remains(proto, p)
+        if out then gone = gone + 1 else up = up + 1 end
+        down[#down + 1] = {pl, out}
+      end
+    end
+    settle()
+  end
+  take(s.plant and s.plant.boiler and ap_steam.first_places(s.plant), s.done_told)
+  take(coal and ap_coal.coal_places(coal), s.done_told and not s.skipped.coal_belt)
+  take(lab and ap_science.lab_places(lab), s.done_told)
+  take(plan and plan.places, plan and plan.done)
+  take(s.science_spot and s.science_spot.places) -- (built or not by its own count)
+  for unit, x in pairs(by_type.here(rec)) do
+    if x.valid and POWER[x.type] and not (storage.parts and storage.parts.units[unit]) then parts.bind(rec.id, works, x) end
+  end
+  return works
+end
+
+-- The tiles of what brings the plant its coal.
+local function coal_tiles(s)
+  local out = {}
+  for _, pl in ipairs(s.coal_line and ap_coal.coal_places(s.coal_line) or {}) do out[parts.tile_key(pl[2].position)] = true end
+  return out
+end
+
+-- Of `places` those the engineer holds the item of: what is there goes up without waiting for the rest.
+local function held(e, places)
+  local out, left = {}, {}
+  for _, pl in ipairs(places) do
+    local item = pl[1]
+    left[item] = left[item] or e.get_item_count(item)
+    if left[item] > 0 then out[#out + 1], left[item] = pl, left[item] - 1 end
+  end
+  return #out > 0 and out or nil
+end
+
+-- One trip for `places`, nearest first and what failed before last: the action, or nil and why it waits.
+local function trip(rec, w, places)
+  table.sort(places, function(a, b)
+    if a.fails ~= b.fails then return a.fails < b.fails end
+    if a.d ~= b.d then return a.d < b.d end
+    return a.key < b.key
+  end)
+  for i = #places, TRIP + 1, -1 do places[i] = nil end
+  local action, waiting, steps = ap_place.place_all(rec, w, places, nil, "rebuilding")
+  if not steps then return action, waiting end
+  steps = ap_footprint.clear_way(rec, steps, places)
+  for i = #steps, TRIP + 1, -1 do steps[i] = nil end
+  local gather, why, busy = ap_place.gather(rec, w, steps, "rebuilding")
+  if busy then return gather, why end
+  return {kind = "steps", args = {steps = steps}, describe = "putting back what was destroyed", info = {works = true}}
+end
+
+-- Nil, or the action putting back the next of what is down (and why it waits).
+function P.rebuild(rec, w)
+  local s, e = ap_core.state(rec), rec.entity
+  local works = s.works or adopt(rec)
+  if works.surface ~= e.surface.name then return nil end
+  local lost = parts.lost(works)
+  if #lost == 0 then return nil end
+  local surface, force = e.surface, e.force
+  local coal, first, moving, rest, left = coal_tiles(s), {}, {}, {}, {}
+  local near = {} -- (whether it is too dangerous there, by chunk)
+  for _, x in ipairs(lost) do
+    local key, part = x[1], x[2]
+    local p, item = {x = part.x, y = part.y}, prototypes.entity[part.name].items_to_place_this[1].name
+    local standing = util.standing(surface, force, part.name, p)
+    local dir = (part.dir or 0) / 4
+    local chunk = math.floor(p.x / 32) .. "," .. math.floor(p.y / 32)
+    if near[chunk] == nil then near[chunk] = danger.assess(surface, p, force).level == "deadly" end
+    if standing then
+      parts.bind(rec.id, works, standing)
+    elseif dry_at(surface, prototypes.entity[part.name], p) then
+      parts.drop(works, key)
+    elseif not near[chunk] and (s.fails[FAILS .. key] or 0) < ap_core.MAX_FAILS then
+      local fits = ap_footprint.part_fits(surface, force, {item, p, dir})
+      local stays = not fits and ap_footprint.taken(rec, {item, p, dir})
+      local to = stays and part.type == "electric-pole" and ap_footprint.pole_swap(e, {position = p}, {})
+      if stays then
+        parts.drop(works, key)
+        if to then p = to else left[#left + 1] = part.name .. " at " .. geometry.short_text(p) .. " (" .. stays.name .. " stands there)" end
+      end
+      if to or not stays then
+        local list = not (fits or to) and moving or (POWER[part.type] or part.fuel or coal[key]) and first or rest
+        list[#list + 1] = {item, {position = p, direction = dir, recipe = part.recipe, belt_type = part.belt_type}, d = util.distance(p, e.position), key = key,
+          fails = s.fails[FAILS .. key] or 0}
+        if to then parts.plan(rec.id, works, list[#list]) end
+      end
+    end
+  end
+  if #left > 0 then ap_core.tell(rec, "Not put back, something else has the spot now: " .. table.concat(left, ", ") .. ".") end
+  -- (Those with something to move first go by themselves: what that takes, a turret to spare, holds up no others.)
+  local action, waiting
+  for _, places in ipairs({held(e, first) or {}, held(e, rest) or {}, first, moving, rest}) do
+    if #places > 0 and not action then
+      local why
+      action, why = trip(rec, w, places)
+      waiting = waiting or why
+    end
+  end
+  return action, waiting
+end
+
+-- A trip ended (autopilot's M.finished). A failure is counted on the part it was at, which is left a while after MAX_FAILS (autopilot_again takes it up
+-- again) while the rest goes on. True when that part had failed before: only different parts failing in a row say the whole trip is at fault.
+function P.finished(rec, job, ok, result)
+  local s = ap_core.state(rec)
+  for i = ok and 1 or job.index or 1, #(job.steps or {}) do
+    local step = job.steps[i]
+    local key = step.action == "place" and parts.tile_key(step)
+    local part = key and s.works and s.works.parts[key]
+    if ok and key then
+      s.fails[FAILS .. key] = nil
+    elseif part and not part.unit then
+      local n = (s.fails[FAILS .. key] or 0) + 1
+      s.fails[FAILS .. key] = n
+      if n == ap_core.MAX_FAILS then
+        ap_core.tell_once(rec, FAILS .. key, "Leaving the " .. part.name .. " at " .. geometry.short_text(part) .. " that was destroyed for a while after " ..
+          n .. " failed tries, the rest is put back: " .. tostring(result))
+      end
+      return n > 1
+    end
+  end
+end
+
+-- Says what a player took out of the works, once.
+function P.news(rec)
+  local works = ap_core.state(rec).works
+  local text = works and parts.works_news(works)
+  if text then ap_core.tell(rec, text:sub(1, 1):upper() .. text:sub(2) .. ".") end
+end
+
+return P

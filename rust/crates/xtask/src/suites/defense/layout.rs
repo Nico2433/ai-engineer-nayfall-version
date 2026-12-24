@@ -75,44 +75,47 @@ pub(super) async fn layers(server: &Server) -> R<()> {
             pick = if swap { "other[p.n]" } else { "p.n" }
         )
     };
-    // Three waves against each layout, summed (one wave is noisy: where the biters happen to bite first).
-    let mut results = vec![vec![0.0f64; 5]; 2];
-    for (k, swap) in [false, true].into_iter().enumerate() {
-        for _ in 0..3 {
-            let made = server.lua(&wave(swap)).await?;
-            server.lua("game.speed=5 rcon.print(1)").await?;
-            tokio::time::sleep(std::time::Duration::from_secs(16)).await;
-            let line = server
+    // Sixteen seconds a wave and nothing is asserted of them: a whole run leaves them out, `CASE=layers` measures.
+    if super::opt_in("layers") {
+        // Three waves against each layout, summed (one wave is noisy: where the biters happen to bite first).
+        let mut results = vec![vec![0.0f64; 5]; 2];
+        for (k, swap) in [false, true].into_iter().enumerate() {
+            for _ in 0..3 {
+                let made = server.lua(&wave(swap)).await?;
+                server.lua("game.speed=5 rcon.print(1)").await?;
+                tokio::time::sleep(std::time::Duration::from_secs(16)).await;
+                let line = server
                 .lua("local h,n=0,0 for _,t in ipairs(storage.fr) do if t.valid then h=h+t.health n=n+1 end end local b=#game.surfaces[1].find_entities_filtered{force='enemy',type='unit'} local sh=0 for _,t in ipairs(game.surfaces[1].find_entities_filtered{type='ammo-turret',force='player'}) do sh=sh+t.get_item_count('cannon-shell') end local bh=0 for _,u in ipairs(game.surfaces[1].find_entities_filtered{force='enemy',type='unit'}) do bh=bh+u.health end rcon.print(h..' '..n..' '..b..' '..sh..' '..bh)")
                 .await?;
-            println!(
-                "layers: {} - fragile turrets made {}, health/alive/biters left: {}",
-                if swap { "swapped" } else { "layered" },
-                made.trim(),
-                line.trim()
-            );
-            for (i, x) in line
-                .split_whitespace()
-                .filter_map(|x| x.parse::<f64>().ok())
-                .enumerate()
-            {
-                if i < 5 {
-                    results[k][i] += x;
+                println!(
+                    "layers: {} - fragile turrets made {}, health/alive/biters left: {}",
+                    if swap { "swapped" } else { "layered" },
+                    made.trim(),
+                    line.trim()
+                );
+                for (i, x) in line
+                    .split_whitespace()
+                    .filter_map(|x| x.parse::<f64>().ok())
+                    .enumerate()
+                {
+                    if i < 5 {
+                        results[k][i] += x;
+                    }
                 }
             }
         }
+        println!(
+            "layers: three waves each, layered {:?}, swapped {:?}",
+            results[0], results[1]
+        );
+        // (Measured, not asserted: with these cannons - narrow arcs, a dead zone of 25-45 tiles - three waves of six biters left the fragile
+        // turrets no better behind the tough ones than in front of them (2214 health against 3600 over three waves, noise of that size between
+        // runs), so the advantage of the layout is not demonstrated here; only where the turrets stand is.)
+        println!(
+            "layers: survival is measured, not asserted: {:?} against {:?}",
+            results[0], results[1]
+        );
     }
-    println!(
-        "layers: three waves each, layered {:?}, swapped {:?}",
-        results[0], results[1]
-    );
-    // (Measured, not asserted: with these cannons - narrow arcs, a dead zone of 25-45 tiles - three waves of six biters left the fragile
-    // turrets no better behind the tough ones than in front of them (2214 health against 3600 over three waves, noise of that size between
-    // runs), so the advantage of the layout is not demonstrated here; only where the turrets stand is.)
-    println!(
-        "layers: survival is measured, not asserted: {:?} against {:?}",
-        results[0], results[1]
-    );
     // One turret alone against a still target 40 tiles away in its arc, to see that they shoot at all.
     for dir in ["east", "north"] {
         let line = server
@@ -315,7 +318,7 @@ pub(super) async fn spacing(server: &Server) -> R<()> {
         "against biters that only bite the ring stays tight: {}",
         layouts[1]
     );
-    // The waves are a measurement (nothing is asserted of them): only when CASE names this case.
+    // Four minutes of waves and nothing is asserted of them: a whole run leaves them out, `CASE=spacing` measures.
     if !super::opt_in("spacing") {
         return Ok(());
     }

@@ -238,7 +238,7 @@ pub(super) async fn kit(server: &Server, feed: &mut Feed) -> R<()> {
         .mod_lua(
             "local r=storage.engineers[0] local e=r.entity local d=r.defense local K=mod('defense').kit \
              if storage.kit_chest.valid then r.built[storage.kit_chest.unit_number]=nil storage.kit_chest.destroy() end \
-             r.job=nil r.crafts=nil e.clear_items_inside() d.swapped=nil d.kit_run=nil d.kit_idle=nil d.busy_at=game.tick \
+             r.job=nil r.crafts=nil while e.crafting_queue_size>0 do e.cancel_crafting{index=1,count=1000} end e.clear_items_inside() d.swapped=nil d.kit_run=nil d.kit_idle=nil d.busy_at=game.tick \
              local function pass() d.kit_next=0 K.tick(r,e) end local out={} \
              pass() for _=1,20 do if d.kit_run then d.kit_run.tick=0 K.step_all() end end out[1]=tostring(d.kit_idle~=nil) \
              pass() out[2]=tostring(d.kit_run==nil and d.kit_idle~=nil) \
