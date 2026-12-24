@@ -87,7 +87,10 @@ function M.stir(entity)
   storage.built_revs[key] = (storage.built_revs[key] or 0) + 1
 end
 
-function M.built_rev(force, surface) return (storage.built_revs or {})[force.index .. "|" .. surface.index] or 0 end
+function M.built_rev(force, surface)
+  local key = force.index .. "|" .. surface.index
+  return (storage.built_revs or {})[key] or 0
+end
 
 M.lab_takes = labs.lab_takes
 M.labs_for = labs.labs_for
