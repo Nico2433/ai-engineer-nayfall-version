@@ -223,13 +223,13 @@ function P.init(M, shared)
         return goal, true
       end
     end
-    -- (Keep-busy's own, still being built or blocked with something of it standing, is its goal for the item at whatever
-    -- rate: never a second set.)
+    -- (Keep-busy's own with something of it standing, still being built or blocked, is its goal for the item at whatever
+    -- rate: never a second set. One with nothing built yet is sized anew as before.)
     if origin == "AUTONOMOUS" and not (asked or tag) then
       for _, goal in ipairs(book.list) do
         if goal.kind == "automate" and goal.item == item and goal.surface == e.surface.name and goal.origin == "AUTONOMOUS"
             and not (goal.succeeded or goal.key:find("#", 1, true))
-            and (M.building(goal) or goal.status == "BLOCKED" and M.holds(goal)) then
+            and (goal.status == "BLOCKED" or M.building(goal)) and M.holds(goal) then
           M.go_on(rec, goal)
           return goal, true
         end
