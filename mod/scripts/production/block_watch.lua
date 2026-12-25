@@ -88,7 +88,7 @@ function W.watch(b, goal_of, released, measured)
     local short = sorted.keys(dry)
     local why = short[1] and ("the bus no longer brings it enough " .. table.concat(short, " and ")) or "its machines stand still (power?)"
     goal.hung.short = why
-    w.told = w.told or {}
+    if type(w.told) ~= "table" then w.told = {} end -- (an earlier build kept the last one alone)
     if not w.told[why] then
       w.told[why] = true
       gui.note(rec.id, string.format("The %s block on the bus gives %.2f/s of %.2f/s: %s.%s",

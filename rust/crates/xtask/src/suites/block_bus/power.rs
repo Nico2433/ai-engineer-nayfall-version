@@ -247,7 +247,7 @@ pub(super) async fn upgraded(server: &Server) -> R<()> {
         local function branches(on) for _, br in ipairs(b.site.taps.branches) do local belt = rec.entity.surface.find_entities_filtered{type = {'transport-belt', 'underground-belt'}, position = br.at}[1] \
             for lane, item in ipairs({br.lanes.left, br.lanes.right}) do local l = belt.get_transport_line(lane) l.clear() if on then for k = 0, 3 do l.insert_at(k / 4, {name = item}) end end end end end \
         local function watch() W.watch(b, function() return g end, function() out.released = out.released + 1 end, function() end) end \
-        b.watch = nil watch() out.alone, out.planned = b.watch.alone, b.watch.measured == b.block.rate \
+        b.watch = nil watch() out.alone, out.planned = b.watch.alone, b.watch.measured == b.block.rate b.watch.told = 'words of an earlier build' \
         local function look(made) b.watch.made, b.watch.tick = W.look(b, rec) + made, game.tick - 7200 if made > 0 then b.watch.low = game.tick - 40000 else b.watch.ok = game.tick - 40000 end watch() return #notes end \
         branches(false) watch() out.cut = {look(1000), look(1000)} out.short = g.hung.short branches(true) out.other = {look(1000), look(1000)} \
         branches(false) out.flip = {look(1000)} branches(true) out.flip[2] = look(1000) \
