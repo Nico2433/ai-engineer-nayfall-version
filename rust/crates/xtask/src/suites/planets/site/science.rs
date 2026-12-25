@@ -243,10 +243,19 @@ pub(crate) async fn check_no_flip(w: &World<'_>) -> R<String> {
         r##"{ai}local said = 0 for _, ev in ipairs(storage.events or {{}}) do if ev.kind == "goal_blocked" and ev.data.goal == {id} then said = said + 1 end end for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then rcon.print(helpers.table_to_json({{status = x.status, reason = x.reason or "", said = said}})) end end"##
     );
     let again = format!(r##"{ai}mod("goals").research_changed(f) rcon.print(1)"##);
+    // What the goal waits for and what it counts on, said every half game minute it isn't blocked yet.
+    let why = format!(
+        r##"{ai}local g for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end end local home = rec.auto and rec.auto.home or e.position local S = mod("sources") local trees = {{}} for _, t in pairs(e.surface.find_entities_filtered{{type = "plant", position = home, radius = S.REACH}}) do local k = t.name .. (t.tick_grown > game.tick and " growing" or " grown") trees[k] = (trees[k] or 0) + 1 end local towers = {{}} for _, t in pairs(e.surface.find_entities_filtered{{type = "agricultural-tower", position = home, radius = S.REACH}}) do towers[#towers + 1] = "seeds " .. t.get_inventory(defines.inventory.agricultural_tower_input).get_item_count("iron-rock-seed") .. ", harvest " .. t.get_inventory(defines.inventory.agricultural_tower_output).get_item_count("iron-rock-bacteria") end local plans = {{}} for _, p in ipairs((storage.goal_plans or {{}})[0] or {{}}) do plans[#plans + 1] = p.item .. (p.done and " planned" or " planning") end rcon.print(math.floor(game.tick / 60) .. " s: " .. g.status .. " | " .. tostring(g.reason or (g.waiting and g.waiting.text)) .. " | engineer: " .. tostring(rec.auto and rec.auto.status) .. " / " .. tostring(rec.job and rec.job.describe) .. " | plate source: " .. tostring(mod("autopilot").minable_near(rec, "iron-rock-bacteria")) .. " | trees " .. serpent.line(trees, {{comment = false}}) .. " | towers " .. table.concat(towers, "; ") .. " | plans " .. table.concat(plans, ", "))"##
+    );
     w.lua("game.speed = 10 rcon.print(1)").await?;
     let budget = GameWait::start(w, 5).await?;
     let mut now = parse(&w.lua(&state).await?)?;
+    let mut polls = 0;
     while now["status"] != "BLOCKED" && budget.left(w).await? {
+        if polls % 6 == 0 {
+            println!("    no-flip {}", w.lua(&why).await?);
+        }
+        polls += 1;
         sleep(Duration::from_millis(500)).await;
         now = parse(&w.lua(&state).await?)?;
     }
