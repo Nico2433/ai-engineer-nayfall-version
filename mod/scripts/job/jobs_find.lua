@@ -140,6 +140,39 @@ function M.nearest(surface, names, from, skip, max_radius, bases, home, want, to
   return nil
 end
 
+-- Every tile of the patch resource `first` lies in, marked in `skip` (nearest's): tiles that touch, read 16 by 16, 64 such
+-- squares at most.
+function M.skip_patch(first, skip)
+  local surface, name = first.surface, first.name
+  local tiles, read, squares = {}, {}, 0
+  local function at(x, y)
+    local bx, by = math.floor(x / 16), math.floor(y / 16)
+    local key = bx .. "," .. by
+    if not read[key] and squares < 64 then
+      read[key], squares = true, squares + 1
+      for _, o in ipairs(surface.find_entities_filtered{name = name, area = {{bx * 16, by * 16}, {bx * 16 + 16, by * 16 + 16}}}) do
+        tiles[o.position.x .. "," .. o.position.y] = true
+      end
+    end
+    local tile = x .. "," .. y
+    if tiles[tile] then tiles[tile] = nil return tile end
+  end
+  local todo = {first.position}
+  at(first.position.x, first.position.y)
+  while todo[1] do
+    local p = table.remove(todo)
+    for dx = -1, 1 do
+      for dy = -1, 1 do
+        local tile = at(p.x + dx, p.y + dy)
+        if tile then
+          skip[tile] = true
+          todo[#todo + 1] = {x = p.x + dx, y = p.y + dy}
+        end
+      end
+    end
+  end
+end
+
 -- The entity whose footprint covers `position`, else the nearest one within a tile.
 -- In order: a non-hidden entity covering it, a hidden one covering it, the nearest non-hidden within a tile, the
 -- nearest hidden one. (A mod's helper under a building, like the heater the Obsidiax compat pack puts under our

@@ -1,0 +1,190 @@
+//! What the tools say of how a thing is had (goal, find, plan): never "can't" where another tool or recipe does it, and never a
+//! promise or "explore" where this planet can't. The planets' cases need `TEST_SPACE_AGE`.
+use super::super::util::{space_age, tool};
+use crate::case::skip;
+use crate::server::Server;
+use crate::{R, check};
+use serde_json::{Value, json};
+use std::time::Duration;
+
+const C: &str = "goals/words";
+const REC: &str = "local rec = storage.engineers[0] local e = rec.entity ";
+
+async fn lua(server: &Server, code: &str) -> R<String> {
+    Ok(server.mod_lua(code).await?.trim().to_string())
+}
+
+/// Lua: a square of `ore`, its corner `dx`, `dy` from the engineer.
+fn patch(ore: &str, dx: i32, dy: i32) -> String {
+    format!(
+        "for x = 0, 4 do for y = 0, 4 do e.surface.create_entity{{name = '{ore}', position = {{math.floor(e.position.x) + {dx} + x + 0.5, math.floor(e.position.y) + {dy} + y + 0.5}}, amount = 1000}} end end "
+    )
+}
+
+pub(super) async fn words(server: &Server) -> R<()> {
+    let game = server.game("test-app");
+    server.lua("rcon.print(\"ok\")").await?;
+    server.lua("rcon.print(\"ok\")").await?;
+    game.test_spawn(None, None, None).await?;
+    lua(
+        server,
+        &format!(
+            "{REC}e.force.research_all_technologies() e.force.chart(e.surface, {{{{-512, -512}}, {{512, 512}}}}) \
+             for _, o in pairs(e.surface.find_entities_filtered{{name = {{'coal', 'iron-ore'}}}}) do o.destroy() end {}{}{}rcon.print(1)",
+            patch("coal", 10, 10),
+            patch("iron-ore", 20, -20),
+            patch("iron-ore", -30, 20),
+        ),
+    )
+    .await?;
+
+    // Ore with a patch here: the refusal names mine_patch, which makes that goal.
+    let coal = tool(&game, "goal", json!({"item": "coal"})).await?;
+    let said = coal.to_string();
+    check!(
+        C,
+        said.contains("Call mine_patch with resource coal") && !said.contains("tell your owner"),
+        "an ore goal: {said}"
+    );
+    let mine = tool(&game, "mine_patch", json!({"resource": "coal"})).await?;
+    check!(C, mine["status"] == "ACTIVE", "the way it names: {mine}");
+
+    // A building is made once from its recipe: said, not "the machines below" over an empty list.
+    let silo = tool(&game, "plan", json!({"goal": "rocket-silo"})).await?;
+    let next = silo["next"].as_str().unwrap_or("");
+    check!(
+        C,
+        next.contains("make rocket-silo once from its recipe") && !next.contains("below"),
+        "a building's plan: {silo}"
+    );
+
+    // Each patch once, not ten tiles of the nearer one.
+    let found = tool(&game, "find", json!({"name": "iron-ore", "limit": 10})).await?;
+    check!(
+        C,
+        found["found"].as_array().is_some_and(|f| f.len() == 2),
+        "two patches: {found}"
+    );
+
+    // Asked again with another place, a standing goal stays where it is.
+    let add = |x: i32, y: i32| json!({"item": "iron-gear-wheel", "x": x, "y": y});
+    tool(&game, "goal", add(30, 30)).await?;
+    let again = tool(&game, "goal", add(40, -40)).await?;
+    let site = lua(
+        server,
+        "for _, g in ipairs(mod('goals').list(0)) do if g.item == 'iron-gear-wheel' then rcon.print(g.site.x .. ',' .. g.site.y) end end",
+    )
+    .await?;
+    check!(
+        C,
+        site == "30,30" && again.to_string().contains("not at the x, y given"),
+        "the site of a goal that stands: {site}, {again}"
+    );
+
+    bus(server).await?;
+    if !space_age() {
+        skip("goals/words: the planets", "needs TEST_SPACE_AGE=1");
+        return Ok(());
+    }
+
+    // A pack whose recipe doesn't work here isn't promised.
+    let space = tool(&game, "plan", json!({"goal": "space-science-pack"}))
+        .await?
+        .to_string();
+    check!(
+        C,
+        space.contains("can't be made on nauvis") && !space.contains("call goal with item space"),
+        "another planet's pack: {space}"
+    );
+
+    // Gleba: an egg takes an egg, and what needs one says it too.
+    land(server, "gleba").await?;
+    for item in ["pentapod-egg", "agricultural-science-pack"] {
+        let said = tool(&game, "goal", json!({"item": item}))
+            .await?
+            .to_string();
+        check!(
+            C,
+            said.contains("pentapod-egg is needed to make itself")
+                && said.contains("bring 1 pentapod-egg"),
+            "{item}: {said}"
+        );
+    }
+
+    // Vulcanus: carbon lies about in rocks and has a recipe a machine runs: the recipe is planned.
+    land(server, "vulcanus").await?;
+    let carbon = tool(&game, "goal", json!({"item": "carbon"})).await?;
+    let said = carbon.to_string();
+    check!(
+        C,
+        !said.contains("NOT_MADE") && !said.contains("by hand from"),
+        "carbon: {said}"
+    );
+
+    // Fulgora: gears come out of recycling scrap, and there is no coal to explore for.
+    land(server, "fulgora").await?;
+    let gears = tool(&game, "goal", json!({"item": "iron-gear-wheel"}))
+        .await?
+        .to_string();
+    check!(
+        C,
+        !gears.contains("collected by hand") && !gears.contains("nothing here makes it"),
+        "gears on Fulgora: {gears}"
+    );
+    let r = game.tool("find", json!({"name": "coal"})).await?;
+    check!(
+        C,
+        !r.ok && r.error.contains("no coal in its ground") && !r.error.contains("explore further"),
+        "coal on Fulgora: {} {}",
+        r.result,
+        r.error
+    );
+    Ok(())
+}
+
+/// The engineer on `planet`, charted round.
+async fn land(server: &Server, planet: &str) -> R<()> {
+    lua(
+        server,
+        &format!(
+            "{REC}local s = game.planets['{planet}'].surface or game.planets['{planet}'].create_surface() s.request_to_generate_chunks({{0, 0}}, 6) \
+             s.force_generate_chunk_requests() mod('goals').list(0) e.teleport(s.find_non_colliding_position('character', {{0, 0}}, 200, 1), s) \
+             e.force.chart(s, {{{{-200, -200}}, {{200, 200}}}}) rcon.print(1)"
+        ),
+    )
+    .await?;
+    Ok(())
+}
+
+/// A goal with a recipe at a bus hangs from it (it was built off the bus, and said goals can't use belts).
+async fn bus(server: &Server) -> R<()> {
+    lua(
+        server,
+        &format!(
+            "{REC}local s, f = e.surface, e.force settings.global['ai-engineer-use-force-production'] = {{value = true}} \
+             local function make(n, x, y, more) local t = {{name = n, position = {{x, y}}, force = f}} for k, v in pairs(more or {{}}) do t[k] = v end return assert(s.create_entity(t), n) end \
+             for _, o in pairs(s.find_entities_filtered{{area = {{{{-45, 58}}, {{45, 90}}}}}}) do if o.type ~= 'character' then o.destroy() end end \
+             local tiles = {{}} for x = -45, 45 do for y = 58, 90 do tiles[#tiles + 1] = {{name = 'grass-1', position = {{x, y}}}} end end s.set_tiles(tiles) \
+             for y, item in pairs({{[70] = 'iron-plate', [72] = 'copper-plate'}}) do \
+               local c = make('infinity-chest', -40.5, y + 0.5) c.set_infinity_container_filter(1, {{name = item, count = 100, mode = 'at-least', index = 1}}) \
+               make('loader-1x1', -39.5, y + 0.5, {{direction = defines.direction.east, type = 'output'}}) \
+               for x = -39, 39 do make('transport-belt', x + 0.5, y + 0.5, {{direction = defines.direction.east}}) end end rcon.print(1)"
+        ),
+    )
+    .await?;
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    let game = server.game("test-app");
+    let pipe: Value = tool(
+        &game,
+        "goal",
+        json!({"item": "pipe", "x": 0, "y": 71, "recipe": "pipe"}),
+    )
+    .await?;
+    let said = pipe.to_string();
+    check!(
+        C,
+        said.contains("from the bus's lines") && !said.contains("from a belt"),
+        "a recipe at a bus: {said}"
+    );
+    Ok(())
+}

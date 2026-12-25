@@ -130,7 +130,7 @@ function P.init(M, shared)
   function M.say_by_hand(d, goal, on_bus)
     if goal.kind == "automate" and goal.status == "ACTIVE" and (not d.fed or d.fed == BY_HAND)
         and not (goal_kinds.of(goal).tells_fed or on_bus) then
-      d.fed = "by hand (the engineer carries the inputs from the base's chests; goals can't take from a belt yet)"
+      d.fed = "by hand (the engineer carries the inputs from the base's chests)"
     end
   end
 

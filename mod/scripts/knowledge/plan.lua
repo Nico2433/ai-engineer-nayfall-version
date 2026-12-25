@@ -3,6 +3,7 @@
 -- the game itself rather than a hand-written plan.
 local techs = require("scripts.knowledge.tech")
 local rates = require("scripts.core.rates")
+local ways = require("scripts.knowledge.ways")
 local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
 local sorted = require("scripts.core.sorted")
@@ -741,20 +742,32 @@ function M.run(rec, args, here)
     end
   end
 
+  -- A building asked for isn't expanded above: it is made once, from what its recipe takes.
+  local once
+  local how = item and proto and proto.place_result and not packs[item] and ways.recipe(e, item)
+  if how then
+    local parts = {}
+    for _, i in ipairs(force.recipes[how.name].ingredients) do parts[#parts + 1] = i.amount .. " " .. i.name end
+    once = "make " .. item .. " once from its recipe (" .. table.concat(parts, ", ") .. "), " ..
+      (how.by_hand and "by hand (craft, or give gathers what it takes)" or "in a machine (recipes says which)")
+  end
+  local below = not once and "build the machines below"
+    or #ctx.made_order > 0 and ("build the machines below for the research and " .. once) or once
+
   -- The one next thing to do.
   local current = force.current_research
   local next_text
   local first
   for _, t in ipairs(path) do if ready(t) then first = t; break end end
   if not first and locked then
-    next_text = "Unlock the recipe " .. locked .. ": research " .. ctx.unlocks[locked] .. ", then build the machines below"
+    next_text = "Unlock the recipe " .. locked .. ": research " .. ctx.unlocks[locked] .. ", then " .. below
   elseif not first then
-    next_text = "Nothing to research: build the machines below to make " .. tostring(item or goal)
+    next_text = "Nothing to research: " .. (once or "build the machines below to make " .. tostring(item or goal))
   elseif first.prototype.research_trigger then
     next_text = "Unlock " .. first.name .. ": " .. M.trigger_text(first.prototype.research_trigger)
   elseif current and current.name == first.name and util.labs_for(force, e.surface, first) > 0 then
     next_text = "The labs are researching " .. first.name .. " (" .. math.floor(force.research_progress * 100) ..
-      "%): keep them stocked with science packs, and build the machines below meanwhile"
+      "%): keep them stocked with science packs, and " .. below .. " meanwhile"
   else
     local missing = {}
     for _, i in ipairs(first.research_unit_ingredients) do

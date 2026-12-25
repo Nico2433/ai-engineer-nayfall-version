@@ -15,6 +15,9 @@ local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
 local pollution = require("scripts.auto.pollution")
 local sources = require("scripts.knowledge.sources")
+local imports = require("scripts.knowledge.imports")
+local plan = require("scripts.knowledge.plan")
+local ways = require("scripts.knowledge.ways")
 local handcraft = require("scripts.core.handcraft")
 local site = require("scripts.production.site")
 local marks = require("scripts.crew.marks")
@@ -383,6 +386,32 @@ tools.observe = function(rec, args)
 end
 
 -- What the ground gives: entities that drop `args.name`, the nearest of each kind.
+-- Why exploring won't find `name` (dropped by the entities `all`): the planet's map places none, and what brings it then. Nil
+-- when it does place some.
+local function none_here(rec, name, all)
+  local e = rec.entity
+  local mgs = e.surface.map_gen_settings
+  for _, entity in ipairs(all) do
+    if imports.placed(mgs, entity) then return nil end
+  end
+  local planet = imports.planet_name(e.surface)
+  local text = planet .. " has no " .. name .. " in its ground, so exploring won't find any"
+  local out = prototypes.item[name] and ways.recycled(e.force, e.surface, name, function(from)
+    for _, source in ipairs(sources.of(from)) do
+      if imports.placed(mgs, source.name) then return true end
+    end
+    return false
+  end)
+  if out then return text .. "; recycling " .. out.from .. " gives it (recipe " .. out.name .. ")" end
+  if prototypes.item[name] then
+    local how = ways.recipe(e, name)
+    if how and not how.locked then return text .. "; the recipe " .. how.name .. " makes it here" end
+    local planets = imports.origins(name, imports.others(e.surface), plan.context(e.force).index)
+    if planets[1] then return text .. "; ask your owner to bring it (found on " .. table.concat(planets, ", ") .. ")" end
+  end
+  return text
+end
+
 local function natural(rec, args)
   local e = rec.entity
   -- Each kind of source is searched separately, so a stone patch isn't hidden behind nearer rocks.
@@ -410,6 +439,8 @@ local function natural(rec, args)
       local entity, d = jobs.nearest(e.surface, names, e.position, skip, 512, nil, nil, nil, towers)
       if not entity then break end
       skip[entity.position.x .. "," .. entity.position.y] = true
+      -- (One entry a patch: its other tiles aren't more places to go.)
+      if entity.type == "resource" then jobs.skip_patch(entity, skip) end
       -- (jobs.nearest skips growing plants: a plant found is grown, said outright.)
       found[#found + 1] = {name = entity.name, position = util.pos(entity.position), distance = math.floor(d),
         threat = hostility.hostile(rec.entity.force, entity) and util.threat(d) or nil,
@@ -428,6 +459,9 @@ local function natural(rec, args)
     -- An item this planet never gives (Lignumis's iron ore): who can bring it, not "none found".
     local away = off_world(rec, args.name)
     if away then util.fail(away) end
+    -- (What this planet's map never places won't be found by exploring.)
+    local never = none_here(rec, args.name, all)
+    if never then util.fail(never) end
     util.fail("No " .. args.name .. " found within 512 tiles of explored land; explore further to look again")
   end
   table.sort(found, function(a, b) return a.distance < b.distance end)
@@ -442,19 +476,11 @@ local function how_made(rec, name)
   for _, source in ipairs(sources.of(name)) do
     if not prototypes.entity[source.name].items_to_place_this then return nil end
   end
-  local e, locked = rec.entity, false
-  for _, recipe in pairs(prototypes.get_recipe_filtered{{filter = "has-product-item", elem_filters = {{filter = "name", name = name}}}}) do
-    local own = e.force.recipes[recipe.name]
-    if own and not recipe.hidden and (recipe.main_product or recipe.products[1]).name == name then
-      if not own.enabled then
-        locked = true
-      else
-        if handcraft.by_hand(own, e.prototype.crafting_categories) then return "craft it (craft item=" .. name .. ")" end
-        return "a machine makes it (recipes name=" .. name .. " says which)"
-      end
-    end
-  end
-  return locked and ("its recipe isn't researched yet (recipes name=" .. name .. ")") or nil
+  local how = ways.recipe(rec.entity, name)
+  if not how then return nil end
+  if how.locked then return "its recipe isn't researched yet (recipes name=" .. name .. ")" end
+  if how.by_hand then return "craft it (craft item=" .. name .. ")" end
+  return "a machine makes it (recipes name=" .. name .. " says which)"
 end
 
 tools.find = function(rec, args)

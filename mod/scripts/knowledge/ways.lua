@@ -1,0 +1,57 @@
+-- How an item can be had on a surface, apart from mining or picking it up: the one answer for goal's refusals, find and plan, so
+-- that none of them says "by hand" or "explore" where something here makes it. (Requires nothing that requires plan: plan asks it.)
+local util = require("scripts.core.util")
+local core_proto = require("scripts.core.proto")
+local handcraft = require("scripts.core.handcraft")
+
+local M = {}
+
+local RECYCLING = {recycling = true}
+
+-- The recipe that makes `item` (its main product) on the surface of the engineer `e`: {name, by_hand} of the first enabled one,
+-- else {name, by_hand, locked = true} of the first one left to research; nil when none does.
+function M.recipe(e, item)
+  local locked
+  for _, name in ipairs(core_proto.recipes_making(item)) do
+    local own = e.force.recipes[name]
+    local proto = own and own.prototype
+    local main = proto and (proto.main_product or proto.products[1])
+    if main and main.name == item and not proto.hidden and not util.crafted_by(proto, RECYCLING) and core_proto.surface_ok(proto, e.surface) then
+      local how = {name = name, by_hand = handcraft.by_hand(own, e.prototype.crafting_categories) and true or false}
+      if own.enabled then return how end
+      how.locked = true
+      locked = locked or how
+    end
+  end
+  return locked
+end
+
+-- The enabled recycling recipe that gives `item` out of something the ground here gives (`ground(item)`): {name, from}, or nil.
+-- (Fulgora's scrap; not the recipes that take a crafted thing apart again.)
+function M.recycled(force, surface, item, ground)
+  for _, name in ipairs(core_proto.recipes_making(item)) do
+    local own = force.recipes[name]
+    local proto = own and own.prototype
+    local i = proto and own.enabled and not proto.hidden and util.crafted_by(proto, RECYCLING) and #proto.ingredients == 1
+      and proto.ingredients[1]
+    if i and i.type == "item" and i.name ~= item and core_proto.surface_ok(proto, surface) and ground(i.name) then
+      return {name = name, from = i.name}
+    end
+  end
+end
+
+-- The recipe of `item` that takes `item` itself and gives more of it (Gleba's pentapod egg): the first has to be brought. The
+-- planner leaves such recipes out. {name, takes, gives}, or nil.
+function M.seeded(surface, item)
+  for _, name in ipairs(core_proto.recipes_making(item)) do
+    local proto = prototypes.recipe[name]
+    if not proto.hidden and not util.crafted_by(proto, RECYCLING) and core_proto.surface_ok(proto, surface) then
+      local takes, gives = 0, 0
+      for _, i in ipairs(proto.ingredients) do if i.name == item then takes = takes + i.amount end end
+      for _, p in ipairs(proto.products) do if p.name == item then gives = gives + core_proto.average(p) end end
+      if takes > 0 and gives > takes then return {name = name, takes = takes, gives = gives} end
+    end
+  end
+end
+
+return M

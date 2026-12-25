@@ -205,10 +205,20 @@ local function enter(m, item, depth, kind)
   end
   if not fluid and ctx.supplied[item] then return rank.leaf({supplied = true, research = {}, blockers = {}, size = 0}, item) end
   local source = g.source(item, kind)
+  -- (Picked up by hand here: a source, but for the item asked for itself only when no enabled recipe runs without one.)
+  local hand, made_by
   if source then
     local o = rank.leaf({source = source, research = {}, blockers = {}, size = 0}, key)
-    ctx.memo[key] = o
-    return o
+    o.hand = (source.kind == "chop" or source.kind == "gather" and not source.plant) and true or nil
+    if o.hand and depth == 0 and not fluid then
+      made_by = {}
+      for _, name in ipairs(g.producers(item, kind)) do if g.enabled(name) then made_by[#made_by + 1] = name end end
+      hand = made_by[1] and o
+    end
+    if not hand then
+      ctx.memo[key] = o
+      return o
+    end
   end
   local pump = fluid and pumped(ctx, item) or nil
   if pump and not pump.blockers[1] then
@@ -221,7 +231,7 @@ local function enter(m, item, depth, kind)
   if depth > MAX_DEPTH then
     return {research = {}, blockers = {{code = "TOO_DEEP", what = item, text = item .. " is too many steps away"}}, size = 0}
   end
-  local candidates = ctx.only and ctx.only[item] and {ctx.only[item]} or g.producers(item, kind)
+  local candidates = ctx.only and ctx.only[item] and {ctx.only[item]} or hand and made_by or g.producers(item, kind)
   ctx.calls = (ctx.calls or 0) + 1
   if ctx.calls > CHOOSE_MAX then
     return {research = {}, blockers = {{code = "TOO_COMPLEX", what = item, text = "too many ways to make " .. item ..
@@ -232,7 +242,7 @@ local function enter(m, item, depth, kind)
   local order = {}
   for _, name in ipairs(candidates) do table.insert(order, name == item and 1 or #order + 1, name) end
   m.frames[#m.frames + 1] = {key = key, item = item, kind = kind, depth = depth, candidates = candidates, order = order, ci = 1,
-    pump = pump}
+    pump = pump, hand = hand}
 end
 
 -- Whether `o` beats the best of frame `f` so far, and the item's own recipe.
@@ -309,7 +319,11 @@ end
 -- An ingredient's result merged into the frame's candidate, which is dropped once it can't beat the best.
 local function take(f, result)
   merge(f.o, result)
-  if not wins(f, f.o) then
+  if result.hand then f.o.hand = true end
+  if f.hand and f.o.hand then
+    f.why = f.why or {recipe = f.o.recipe, text = "it takes " .. f.r.ingredients[f.ii].name .. ", which is only picked up by hand here"}
+    f.o, f.ci = nil, f.ci + 1
+  elseif not wins(f, f.o) then
     f.o, f.ci = nil, f.ci + 1
   else
     f.ii = f.ii + 1
@@ -323,16 +337,25 @@ local function close(m, f)
   local best = f.best
   -- (A tile of the fluid with no pump for it: that blocker, unless a recipe does better.)
   if f.pump and (not best or better(f.pump, best)) then best = f.pump end
+  if f.hand and (not best or best.blockers[1]) then
+    local why = best and {recipe = best.recipe, text = best.blockers[1].text} or f.why
+    best = copies.shallow(f.hand)
+    best.tried = why
+  end
   if not best then
     -- (A fluid a resource gives, with no well of it within reach of home: that is said, apart from a fluid nothing here makes.)
     local wells = fluid and ctx.g.wells and ctx.g.wells(item)
-    best = wells and {research = {}, blockers = {{code = "NO_WELL", what = item, text = "no " .. wells .. " well within reach of home gives " .. item ..
+    local seeded = not fluid and ctx.g.seeded and ctx.g.seeded(item)
+    best = seeded and {research = {}, blockers = {{code = "CYCLE", what = item, text = item .. " is needed to make itself: recipe " ..
+        seeded.name .. " takes " .. seeded.takes .. " and gives " .. seeded.gives .. ", so bring " .. seeded.takes .. " " .. item ..
+        " to start it (a goal doesn't run such a recipe yet)"}}, size = 0}
+      or wells and {research = {}, blockers = {{code = "NO_WELL", what = item, text = "no " .. wells .. " well within reach of home gives " .. item ..
         " (no recipe or " .. item .. " tiles do either)"}}, size = 0}
       or {research = {}, blockers = {{code = "NO_SOURCE", what = item, text = fluid and
       ("no recipe, resource or " .. item .. " tiles near home give " .. item) or ("no recipe or resource makes " .. item)}}, size = 0}
   end
   -- (A copy: the result may go into the save, the graph's own list is kept for the load.)
-  best.alternatives = #f.candidates > 1 and copies.shallow(f.candidates) or nil
+  best.alternatives = not best.source and #f.candidates > 1 and copies.shallow(f.candidates) or nil
   -- (Also after a cycle: whether an item is an import doesn't depend on the way it was reached. Never a fluid.)
   if not fluid then best = imported(ctx, item, f.depth, best) end
   m.stack[key] = nil

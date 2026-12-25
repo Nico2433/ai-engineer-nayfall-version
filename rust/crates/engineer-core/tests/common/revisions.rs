@@ -54,6 +54,15 @@ const REWORDINGS: &[(&str, &str)] = &[
         "You can't directly attack a nest; if asked, say so plainly.",
         "To clear nests call clear: it weighs the fight first and says what is missing when it would lose.",
     ),
+    // Nauvis's own note said the same, and told it to place turrets by hand (defend's tool says never to).
+    (
+        "put gun turrets with 2 magazines each between your buildings and that nest (don't wait",
+        "call defend on that side of your buildings (don't wait",
+    ),
+    (
+        "You can't attack a nest yourself; offer turrets with ammo near the base instead.",
+        "To be rid of a nest, call clear.",
+    ),
 ];
 
 /// What the engineer says itself, reworded: (what the TS app said, what is said now).

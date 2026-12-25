@@ -17,12 +17,14 @@ mod green;
 mod parts;
 mod site;
 mod stop;
+mod words;
 use green::green;
 use site::site;
 use stop::goal_job_stops;
+use words::words;
 
 pub async fn run() -> R<()> {
-    // Its own ports, so it can run alongside test:autopilot. `ONLY=<name>` runs one of them (goals, goals-rates, goals-fresh, goals-steamed, goals-supply, goals-green, goals-site, goals-parts).
+    // Its own ports, so it can run alongside test:autopilot. `ONLY=<name>` runs one of them (goals, goals-rates, goals-fresh, goals-steamed, goals-supply, goals-green, goals-site, goals-parts, goals-words).
     let names = [
         "goals",
         "goals-rates",
@@ -32,6 +34,7 @@ pub async fn run() -> R<()> {
         "goals-green",
         "goals-site",
         "goals-parts",
+        "goals-words",
     ];
     let only = select("ONLY", &names)?;
     let want = |name: &str| only.take(name);
@@ -105,6 +108,18 @@ pub async fn run() -> R<()> {
                 ..Default::default()
             },
             site,
+        )
+        .await?;
+    }
+    if want("goals-words") {
+        with_server(
+            "goals-words",
+            StartOptions {
+                space_age: space_age(),
+                port: Some(ports::GOALS),
+                ..Default::default()
+            },
+            words,
         )
         .await?;
     }

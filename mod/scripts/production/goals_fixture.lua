@@ -7,6 +7,7 @@ local core_proto = require("scripts.core.proto")
 local util = require("scripts.core.util")
 local plan = require("scripts.knowledge.plan")
 local sorted = require("scripts.core.sorted")
+local ways = require("scripts.knowledge.ways")
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
@@ -250,6 +251,16 @@ function P.init(M, shared)
         found[key] = s
       end
       return found[key] or nil
+    end
+    g.seeded = function(item) return ways.seeded(surface, item) end
+    g.recycled = function(item)
+      return ways.recycled(force, surface, item, function(from)
+        local s = g.source(from)
+        return s ~= nil and s.kind == "mine"
+      end)
+    end
+    g.patch_way = function(item)
+      if M.patch_way then return M.patch_way(surface, rctx.center, item) end
     end
     -- The resource that gives `fluid` (a name), when one does, whether or not a well is here: for the NO_WELL blocker.
     g.wells = function(fluid)

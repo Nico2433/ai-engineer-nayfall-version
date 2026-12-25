@@ -336,19 +336,31 @@ function P.init(M, shared)
       if #plants > 0 then ways[#ways + 1] = harvest_text(table.concat(plants, ", ")) end
       if #other > 0 then ways[#ways + 1] = "collected by hand from " .. table.concat(other, ", ") .. " here" end
       local how = table.concat(ways, " and ")
-      blockers[#blockers + 1] = {code = "NOT_MADE", what = item, text = item .. " is " .. how ..
-        ", so it can't be a goal yet; to automate it: " .. (hint or "nothing here makes it by machine yet") ..
-        ". For some now, call give (or insert) with it and its count"}
+      -- (Something here makes it: that is said, not "by hand".)
+      local out = g.recycled and g.recycled(item)
+      local tried = top.tried
+      local text = out and (item .. " comes out of recycling " .. out.from .. " here (recipe " .. out.name ..
+          ", in a recycler), which a goal doesn't set up for it yet" .. (hint and ("; to automate it: " .. hint) or ""))
+        or (item .. " is " .. how .. ", so it can't be a goal yet; to automate it: " .. (hint or "nothing here makes it by machine yet") ..
+          (tried and (" (recipe " .. tried.recipe .. ": " .. tried.text .. ")") or ""))
+      blockers[#blockers + 1] = {code = "NOT_MADE", what = item, text = text .. ". For some now, call give (or insert) with it and its count"}
     elseif not top.blockers[1] and g.rctx and reach.plant_hint(g.rctx, item) then
       -- (Plant-sourced here, with no drillable deposit near home: farmed or harvested.)
       blockers[#blockers + 1] = {code = "NOT_MADE", what = item, text = sources.plant_text(item, reach.plant_hint(g.rctx, item))}
     elseif not top.blockers[1] then
-      blockers[#blockers + 1] = {code = "NOT_MADE", what = item, text = item .. (top.supplied
+      -- (Ore with a patch here that an outpost takes: mine_patch makes that very goal.)
+      local ore, why_not
+      if not top.supplied and kind ~= "fluid" and top.source and top.source.kind == "mine" and g.patch_way then ore, why_not = g.patch_way(item) end
+      blockers[#blockers + 1] = ore and {code = "NOT_MADE", what = item, way = "mine_patch", text = item ..
+          " is mined, not made: `goal` doesn't do that, mine_patch does. Call mine_patch with resource " .. ore ..
+          " (and per_second, per_minute or drills) for a mine that runs by itself. For some now, call give (or insert) with it and its count"}
+        or {code = "NOT_MADE", what = item, text = item .. (top.supplied
         and " comes from drills and furnaces (keep-busy's build order grows those), not assemblers" or
         (top.source and top.source.kind == "pump" and " is pumped, not made" or " is mined, not made")) ..
         -- (A fluid can't be given or carried: no give/insert hint.)
         (kind == "fluid" and ", so it can't be a goal" or
-          ", so it can't be a goal. For some now, call give (or insert) with it and its count: that builds drills for it if it needs them")}
+          ", so it can't be a goal" .. (why_not and (" (and no mine_patch: " .. why_not .. ")") or "") ..
+          ". For some now, call give (or insert) with it and its count: that builds drills for it if it needs them")}
     end
     local recipes = {}
     for _, name in ipairs(ctx.made_order) do

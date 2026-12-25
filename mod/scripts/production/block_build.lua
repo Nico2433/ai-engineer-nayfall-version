@@ -91,7 +91,7 @@ function M.start(rec, args)
   local all = store()
   local id = all.next
   all.next = id + 1
-  all.list[id] = {id = id, engineer = rec.id, goal = args.item, goal_id = args.goal_id, mark = args.x and {x = args.x, y = args.y}, rate = args.rate, room = args.room,
+  all.list[id] = {id = id, engineer = rec.id, goal = args.item, recipe = args.recipe, goal_id = args.goal_id, mark = args.x and {x = args.x, y = args.y}, rate = args.rate, room = args.room,
     names = {pole = args.pole or kit.pole, chest = args.chest or kit.chest, belt = args.belt},
     auto = args.auto, asked_belt = args.belt, force = rec.entity.force.name,
     phase = args.x and "read" or "find", started = game.tick, tries = 0}
@@ -339,7 +339,7 @@ function phases.read(b, rec)
     for _, name in pairs(l.lanes) do carried[name] = true end
   end
   if carried[b.goal] then return M.no_shape(b, rec, b.goal .. " is already a line of the bus") end
-  b.recipes = block_plan.search(b.goal, carried, e.force, e.surface, b.mark)
+  b.recipes = block_plan.search(b.goal, carried, e.force, e.surface, b.mark, b.recipe)
   b.phase = "recipes"
   doing(b, "choosing the recipes")
 end
