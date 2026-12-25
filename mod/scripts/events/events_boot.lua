@@ -79,6 +79,7 @@ script.on_configuration_changed(function(data)
   world.reset()
   index.list_ground()
   for _, owner in ipairs(KEEP_NAMES) do owner.forget_missing() end
+  goals.migrate_pauses()
   -- Engineers from before they started with the kit and armed; labels redrawn in the current style.
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]

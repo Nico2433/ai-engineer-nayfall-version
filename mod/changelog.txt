@@ -355,6 +355,9 @@ Version: 0.2.81
     - Fix: you are asked to bring something only when that is all that is in the way, and then for all of it at once.
     - Fix: a fluid line with no well or shore no longer suggests asking for less.
     - Fix: with "use force production" on, two engineers no longer count the same plates for their goals.
+    - Fix: a bus block asked for again in the same words is no longer let go.
+    - Fix: after updating, goals the autopilot switch had paused carry on when you switch it on again.
+    - Fix: the autopilot no longer builds a second set beside its own half-built one.
     - Fix: a goal whose build keeps putting the same part down, or whose plan has two parts on one spot, is blocked and says why instead of going on for ever.
     - Fix: ore lines stopped that way rest half an hour and then go on from what stands; with nothing standing they are laid out anew.
     - Fix: "goal resume" takes a goal stopped that way up again.

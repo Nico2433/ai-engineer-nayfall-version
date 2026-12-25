@@ -137,10 +137,18 @@ const PAUSED_BY: &str = r#"local A = mod('autopilot')
     a.superseded, storage.keep_busy = 'hung', {[rec.id] = true}
     mod('block_goal').released(rec, 'hung')
     assert(a.status == 'PAUSED' and not a.superseded, 'released: ' .. a.status)
-    -- (A save from before: no note of who paused it.)
-    b.status, b.paused_from, b.paused_by = 'PAUSED', 'ACTIVE', nil
+    -- (A save from before: no note of who paused it. With the switch off then, it was the switch; with it on, a player.)
+    local function old() b.status, b.paused_from, b.paused_by = 'PAUSED', 'ACTIVE', nil end
+    old() storage.keep_busy = {} G.migrate_pauses()
+    A.reset(rec, true)
+    assert(b.status ~= 'PAUSED', 'an old save\'s switch pause stays for good: ' .. b.status)
+    old() storage.keep_busy = {[rec.id] = true} G.migrate_pauses()
     A.reset(rec, false) A.reset(rec, true)
-    assert(b.status == 'PAUSED', 'an old save\'s pause was undone: ' .. b.status)
+    assert(b.status == 'PAUSED', 'an old save\'s player pause was undone: ' .. b.status)
+    a.paused_by, storage.keep_busy = nil, {} G.migrate_pauses()
+    assert(a.origin == 'PLAYER' or a.paused_by == 'autopilot', a.paused_by)
+    b.origin, b.paused_by = 'PLAYER', nil G.migrate_pauses()
+    assert(b.paused_by == 'player', 'a player\'s own goal: ' .. tostring(b.paused_by))
   end)
   storage.keep_busy, rec.auto = {}, nil
   assert(ok, err)
@@ -193,12 +201,55 @@ const SITE_WAKES: &str = r#"local function ore(x1, x2, y1, y2) for x = x1, x2 do
   assert(ok, err)
   fresh(58)"#;
 
+/// Keep-busy's own goal, blocked half built, stays its goal for the item: at another rate, through off and on, and no block
+/// is hung beside it.
+const OWN_AGAIN: &str = r#"local goal = build(30)
+  goal.origin = 'AUTONOMOUS'
+  local id = goal.id
+  local function same(how)
+    assert(goal.id == id and goal.status == 'ACTIVE' and goal.block and mod('parts').stands(goal), how .. ': ' .. goal.status)
+    local live = 0
+    for _, g in ipairs(G.list(rec.id)) do if g.item == goal.item and g.status ~= 'CANCELLED' then live = live + 1 end end
+    assert(live == 1, how .. ': ' .. live .. ' goals')
+  end
+  assert(G.building(goal) and G.add(rec, 'iron-gear-wheel', 45, 'AUTONOMOUS') == goal, 'a second set while the first is built')
+  G.block(rec, goal, 'EXECUTOR_ERROR', 'the test')
+  local got = G.add(rec, 'iron-gear-wheel', 60, 'AUTONOMOUS') plan_out(rec)
+  assert(got == goal, 'at another rate: ' .. got.id .. ' beside ' .. id)
+  same('at another rate')
+  G.block(rec, goal, 'EXECUTOR_ERROR', 'the test') G.retry_blocked(rec) same('off and on')
+  G.block(rec, goal, 'EXECUTOR_ERROR', 'the test')
+  local BF, setting = mod('bus_find'), settings.global['ai-engineer-use-force-production'].value
+  local was = BF.possible
+  BF.possible = function() return true end
+  settings.global['ai-engineer-use-force-production'] = {value = true}
+  local hung = mod('block_goal').auto(rec, 'iron-gear-wheel', 60, 1e9)
+  BF.possible = was settings.global['ai-engineer-use-force-production'] = {value = setting}
+  assert(hung == nil, 'a block beside the half built column: ' .. serpent.line(hung))
+  fresh(58)"#;
+
+/// A block asked for again with the place it was first given goes on; only another place replaces it.
+const SAME_PLACE: &str = r#"local goal = G.add_custom(rec, {kind = 'automate', item = 'iron-plate', rate = 60, origin = 'PLAYER', surface = s.name, force = f.name,
+    key = 'hung:iron-plate:' .. s.name, status = 'ACTIVE', trace = {}, hung = {boxes = {}}, tasks = {{kind = 'BUILD', target = 'iron-plate', item = 'iron-plate',
+    executor = 'hung', rate = 60}, {kind = 'VERIFY', target = 'iron-plate', rate = 60}}})
+  goal.hung.block = mod('block_build').start(rec, {item = 'iron-plate', x = 10.5, y = 4.5, rate = 1, goal_id = goal.id})
+  local part = put('wooden-chest', 20.5, 20.5) mod('parts').bind(rec.id, goal, part)
+  G.block(rec, goal, 'EXECUTOR_ERROR', 'the test')
+  local got = mod('block_goal').try(rec, 'iron-plate', {x = 10.5, y = 4.5}, 60)
+  assert(got == goal and goal.status == 'ACTIVE', 'the same words let it go: ' .. goal.status)
+  G.block(rec, goal, 'EXECUTOR_ERROR', 'the test')
+  mod('block_goal').try(rec, 'iron-plate', {x = 40.5, y = 4.5}, 60)
+  assert(goal.status == 'CANCELLED', 'another place kept the old block: ' .. goal.status)
+  fresh(58)"#;
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     for (name, body) in [
         ("kept_again", KEPT_AGAIN),
         ("asked_only", ASKED_ONLY),
         ("paused_by", PAUSED_BY),
         ("site_wakes", SITE_WAKES),
+        ("own_again", OWN_AGAIN),
+        ("same_place", SAME_PLACE),
     ] {
         case(server, name, &[RUN, SET, body].concat()).await?;
     }
