@@ -134,6 +134,29 @@ const OWN_CHEST: &str = r#"fresh(30)
   fresh(30)
   assert(not taken, 'the player\'s chest was taken for the engineer\'s')"#;
 
+/// A fluid line's machine upgraded in quality only is still the line's machine, by a player's hand and by the robots.
+const FLUID_QUALITY: &str = r#"local told = {}
+  for i, hand in ipairs({true, false}) do
+    fresh(30)
+    local old = put('chemical-plant', 5.5, 5.5) rec.built[old.unit_number] = old
+    local at = old.position
+    local key = 'chemical-plant@' .. math.floor(at.x) .. ',' .. math.floor(at.y)
+    local goal = {id = 'g9', item = 'sulfur', status = 'ACTIVE', surface = s.name, tasks = {}, trace = {},
+      block = {fluid = {machine = {entity = 'chemical-plant', position = at}, units = {[key] = old.unit_number}}}}
+    mod('parts').bind(rec.id, goal, old)
+    mod('built').replacing(old)
+    -- (The robots mine the old one first: the mined event.)
+    if not hand then mod('parts').taken(old.unit_number, nil, old) end
+    local new = s.create_entity{name = 'chemical-plant', quality = 'uncommon', position = at, force = f, fast_replace = true, spill = false}
+    assert(new and not old.valid, 'not replaced')
+    mod('built').replaced(new) mod('parts').built(new)
+    local got = mod('fluid_line').machine(rec, goal)
+    told[#told + 1] = (hand and 'hand ' or 'robots ') .. tostring(got == new)
+  end
+  fresh(30)
+  local all = table.concat(told, ', ')
+  assert(all == 'hand true, robots true', all)"#;
+
 /// Row 3: an outpost's drills are each read by what they are: one upgraded leaves the others counted.
 const ONE_DRILL: &str = r#"fresh(58) e.teleport({-30, 30})
   for _, n in ipairs({'burner-mining-drill', 'transport-belt', 'underground-belt', 'splitter', 'inserter', 'burner-inserter', 'wooden-chest', 'iron-chest', 'small-electric-pole'}) do e.insert{name = n, count = 60} end
@@ -171,7 +194,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         case(server, name, &[RUN, HAND, &body].concat()).await?;
     }
     // (A second burner drill and pipe of the same size: the fixture mod's, loaded with Space Age.)
-    for (name, body) in [("row3_one_drill", ONE_DRILL), ("row10_joint", JOINT)] {
+    for (name, body) in [("row3_one_drill", ONE_DRILL), ("row10_joint", JOINT), ("fluid_quality", FLUID_QUALITY)] {
         if wanted(name) && space_age(server, name).await? {
             case(server, name, &[RUN, HAND, body].concat()).await?;
         }
