@@ -720,6 +720,7 @@ async fn body(server: &Server) -> R<()> {
     );
     // Research by goal, not bulk inserts: while a goal makes military science, the first insert of it into a lab answers with a pointer
     // to the goal; the same insert asked again (the owner's explicit request) goes through.
+    tool(&game, "goal", json!({"action": "resume", "id": id})).await?;
     server
         .lua(concat!(
             "local s=game.surfaces[1] local lab=s.create_entity{name=\"lab\",position={-4.5,30.5},force=\"player\"} ",
