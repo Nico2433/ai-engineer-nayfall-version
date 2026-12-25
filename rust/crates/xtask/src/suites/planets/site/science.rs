@@ -248,7 +248,8 @@ pub(crate) async fn check_no_flip(w: &World<'_>) -> R<String> {
         r##"{ai}local g for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end end local home = rec.auto and rec.auto.home or e.position local R = mod("sources").REACH local growing, grown = 0, 0 for _, t in pairs(e.surface.find_entities_filtered{{type = "plant", position = home, radius = R}}) do if t.tick_grown > game.tick then growing = growing + 1 else grown = grown + 1 end end local towers = {{}} for _, t in pairs(e.surface.find_entities_filtered{{type = "agricultural-tower", position = home, radius = R}}) do towers[#towers + 1] = t.get_inventory(defines.inventory.agricultural_tower_input).get_item_count("iron-rock-seed") .. " seeds, " .. t.get_inventory(defines.inventory.agricultural_tower_output).get_item_count("iron-rock-bacteria") .. " harvested" end rcon.print(math.floor(game.tick / 60) .. " s: " .. g.status .. " | " .. tostring(g.reason or (g.waiting and g.waiting.text)) .. " | plate source: " .. tostring(mod("autopilot").minable_near(rec, "iron-rock-bacteria")) .. ", " .. e.get_item_count("iron-rock-bacteria") .. " bacteria in the pack | trees " .. grown .. " grown, " .. growing .. " growing | towers: " .. table.concat(towers, "; "))"##
     );
     w.lua("game.speed = 10 rcon.print(1)").await?;
-    let budget = GameWait::start(w, 5).await?;
+    // (It says what it lacks at its first decision; a goal that waits for the rest of a few bacteria's plates does so for minutes.)
+    let budget = GameWait::start(w, 2).await?;
     let mut now = parse(&w.lua(&state).await?)?;
     let mut polls = 0;
     while now["status"] != "BLOCKED" && budget.left(w).await? {
