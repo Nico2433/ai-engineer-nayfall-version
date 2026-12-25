@@ -71,6 +71,8 @@ function P.init(M, shared)
   end
 
 
+-- About this many recipes a call (knowledge/warm.lua's).
+local RECIPE_SLICE = 1400
   local CELL_SUPPLY = 2.5 -- tiles of supply a column's pole must give: its cell's machine, inserters and chest
 
   local function one_tile(e) return e.tile_width == 1 and e.tile_height == 1 end
@@ -79,11 +81,13 @@ function P.init(M, shared)
   -- such things. (A map with no tree near by still has wood; Vulcanus has none.) Returns the test, its answers kept while it lives.
   -- (`got`: what else is had, such as what a goal brings from elsewhere.)
   function M.had_here(force, rctx, got)
-    local chk, can = imports.checker(force, rctx.surface, rctx.center, rctx), {}
+    -- (The map's own, not imports.checker's native: that looks around the base again in every call, tiles and all, when the map
+    -- says no; what stands near is reach.makeable's to say.)
+    local from_map, can = imports.from_map(rctx.surface), {}
     local function from_here(item, depth)
       if can[item] ~= nil then return can[item] end
       can[item] = false -- (a ring of recipes gives nothing)
-      local yes = (got and got(item)) or chk.native(item) or reach.makeable(rctx, item)
+      local yes = (got and got(item)) or from_map[item] == true or reach.makeable(rctx, item)
       local r = not yes and depth < 6 and handcraft.enabled_for(force, item)
       if r then
         yes = true
@@ -138,6 +142,14 @@ function P.init(M, shared)
   -- `step` (a table the caller keeps in storage): the kit is made over several calls, nil until done.
   -- (`by_hand`: for a recycler's site, built while that recycler isn't running: what it would give back isn't counted.)
   function M.cell_kit(force, electric_machines, rctx, step, has, by_hand)
+    -- The surface's recipe graph, when nothing has built it yet (a surface come to after the load): a slice a call, then what the
+    -- map gives in a call of its own. Counted in `step`, not asked of the memo, which a joining peer doesn't have.
+    if step and rctx and not by_hand then
+      local slices = math.ceil(#prototypes.recipe / RECIPE_SLICE) + 1
+      step.warmed = (step.warmed or 0) + 1
+      if step.warmed <= slices then imports.warm(rctx.surface, RECIPE_SLICE) return nil end
+      if step.warmed == slices + 1 then imports.from_map(rctx.surface) return nil end
+    end
     local tiers = step and step.tiers or {}
     if step then step.tiers = tiers end
     local tier = M.part_tier(force, rctx, has, by_hand, tiers)
