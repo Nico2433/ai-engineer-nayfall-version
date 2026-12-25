@@ -306,3 +306,44 @@ fn the_ask_for_words_keeps_the_tools_and_forbids_calling_them_in_chat_completion
     assert_eq!(chat["tool_choice"], "none");
     assert_eq!(chat["tools"].as_array().unwrap().len(), 1);
 }
+
+/// A CLI that is stopped in its first run.
+struct StoppedOnce(RefCell<Vec<String>>);
+
+#[async_trait(?Send)]
+impl CliHandle for StoppedOnce {
+    fn kind(&self) -> &str {
+        "opencode"
+    }
+    async fn run(&self, run: CliRun<'_>) -> Result<CliOutcome, CliError> {
+        self.0.borrow_mut().push(run.prompt.clone());
+        if self.0.borrow().len() == 1 {
+            run.signal.cancelled().await;
+        } else {
+            run.game.say("Done.", false).await;
+        }
+        Ok(CliOutcome::default())
+    }
+    fn forget(&self, _: &str) {}
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+
+/// A CLI reads only its prompt: the request before was stopped, and the prompt says so.
+#[tokio::test(flavor = "current_thread")]
+async fn a_coding_cli_is_told_that_the_request_before_was_stopped() {
+    local(async {
+        let cli = Rc::new(StoppedOnce(Default::default()));
+        let t = setup(vec![], Some(cli.clone()));
+        t.turn_started().await;
+        t.game.push("stop", json!({}));
+        t.runner.tick().await.unwrap();
+        t.runner.idle().await;
+        t.ask().await;
+        let prompts = cli.0.borrow();
+        let told = prompts[1].matches("Your owner stopped you").count();
+        assert_eq!(told, 1, "{}", prompts[1]);
+    })
+    .await;
+}

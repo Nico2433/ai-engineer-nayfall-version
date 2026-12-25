@@ -378,6 +378,20 @@ pub struct AgentConfig {
     pub cheats: Option<bool>,
 }
 
+impl AgentConfig {
+    /// Whether this model is sent its own thinking back: a Chat Completions server never is (openai.rs).
+    pub(crate) fn sends_thinking(&self) -> bool {
+        match ProviderKind::of(self.provider.as_deref()).server() {
+            Some(Backend::Openai) => false,
+            Some(Backend::Local) => self
+                .local
+                .as_ref()
+                .is_none_or(|l| l.local_api == LocalApi::Messages),
+            None => true,
+        }
+    }
+}
+
 /// config.json in memory. Credentials (`api_key`, `local.api_key`, `openai.api_key`, `rcon.password`) are only in
 /// memory: they live in the OS credential store, not in config.json.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

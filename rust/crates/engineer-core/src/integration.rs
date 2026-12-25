@@ -175,20 +175,12 @@ fn opt_out_marker(options: &ConfigOptions) -> Result<PathBuf, String> {
     Ok(options.dir(false)?.join("no-desktop-integration"))
 }
 
-/// The path the launcher should run: the AppImage file when running inside one, else `exe`.
-pub fn launch_path(exe: &Path, appimage: Option<&str>) -> PathBuf {
-    match appimage {
-        Some(a) if !a.is_empty() && Path::new(a).is_absolute() => PathBuf::from(a),
-        _ => exe.to_path_buf(),
-    }
-}
-
 /// The desktop program the launcher should start, as seen from the console or the desktop app itself.
 pub fn desktop_program() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let appimage = std::env::var("APPIMAGE").ok();
-    if appimage.as_deref().is_some_and(|a| !a.is_empty()) {
-        return Ok(launch_path(&exe, appimage.as_deref()));
+    // (Inside an AppImage the program's own path is a temporary mount: start the AppImage file.)
+    if let Some(appimage) = crate::updater_appimage::launched_from() {
+        return Ok(appimage);
     }
     let own = exe.file_name().and_then(|n| n.to_str()).unwrap_or("");
     if own.starts_with("ai-engineer-desktop") {
@@ -319,18 +311,6 @@ mod tests {
         assert!(install(&dh, Path::new("relative")).is_err());
         assert!(remove(&dh).unwrap());
         assert!(!desktop_path(&dh).exists() && !remove(&dh).unwrap());
-    }
-
-    #[test]
-    fn inside_an_appimage_the_launcher_runs_the_appimage_file() {
-        let mounted = Path::new("/tmp/.mount_abc/usr/bin/ai-engineer-desktop");
-        assert_eq!(
-            launch_path(mounted, Some("/home/u/AI-Engineer.AppImage")),
-            PathBuf::from("/home/u/AI-Engineer.AppImage")
-        );
-        assert_eq!(launch_path(mounted, None), mounted);
-        assert_eq!(launch_path(mounted, Some("")), mounted);
-        assert_eq!(launch_path(mounted, Some("rel.AppImage")), mounted);
     }
 
     #[test]

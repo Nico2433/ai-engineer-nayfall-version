@@ -427,7 +427,7 @@ pub(super) fn model_page(
                     url: st.server.url.clone(),
                     model: st.server.model.clone(),
                     context: st.server.context.trim().parse().unwrap_or(0),
-                    think: server.think,
+                    think: None,
                     key,
                     effort: None,
                 }));

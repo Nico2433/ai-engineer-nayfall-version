@@ -108,11 +108,19 @@ impl Overview {
 }
 
 fn key_state(config: &Config, slot: Slot, env: &Env) -> KeyState {
+    let set = env.get(slot.env_var()).is_some_and(|v| !v.is_empty());
+    // (What a start would do with the variable: a removed key stays removed, and an address nobody confirmed it for
+    // doesn't get it.)
+    let unconfirmed = || {
+        endpoint_of(config, slot)
+            .is_some_and(|e| e != engineer_core::config::default_endpoint(slot))
+    };
     match config.credentials.as_ref().and_then(|c| c.get(&slot)) {
         Some(b) if b.source == Source::Saved => KeyState::Saved,
         Some(b) if b.source == Source::Env => KeyState::FromEnvironment,
-        _ if env.get(slot.env_var()).is_some_and(|v| !v.is_empty()) => KeyState::FromEnvironment,
-        _ => KeyState::NotSet,
+        Some(_) => KeyState::NotSet,
+        None if set && !unconfirmed() => KeyState::FromEnvironment,
+        None => KeyState::NotSet,
     }
 }
 
@@ -348,7 +356,8 @@ pub struct ServerInput {
     pub url: String,
     pub model: String,
     pub context: i64,
-    pub think: bool,
+    /// None: the chosen model's own saved switch (one never set up starts as a new profile of its kind does).
+    pub think: Option<bool>,
     /// A key for a new address (None: the address's own saved key stays; a new address gets none).
     pub key: Option<String>,
     /// OpenAI-compatible only: the `reasoning_effort` to ask for (None: none).
@@ -387,27 +396,26 @@ fn apply_server(
             crate::host::ConsoleHost::new().detect_local_api(&url, key.as_deref())?
         }
     };
+    // The switches go with the model, not with whichever one the form replaces.
+    let own = engineer_core::profiles::saved_model(config, input.backend, &url, &input.model);
+    let defaults = match input.backend {
+        Backend::Local => engineer_core::config::local_defaults(),
+        Backend::Openai => engineer_core::config::openai_defaults(),
+    };
+    let think = (input.think)
+        .or(own.as_ref().map(|p| p.think))
+        .or(defaults.think);
     // The models set up before stay profiles to switch back to, each keeping its own endpoint's key binding.
     let mut kept = config.clone();
     detach(&mut kept);
     config.profiles = kept.profiles;
-    let current = if input.backend == Backend::Local {
-        config.local.clone()
-    } else {
-        config.openai.clone()
-    }
-    .unwrap_or_default();
     let block = LocalModel {
         local_api,
         url: Some(url.clone()),
         model: Some(input.model.trim().to_string()),
         context: Some(input.context),
-        think: Some(input.think),
-        cheats: if old_url.as_deref() == Some(url.as_str()) {
-            current.cheats
-        } else {
-            Some(false)
-        },
+        think,
+        cheats: Some(own.and_then(|p| p.cheats).unwrap_or(false)),
         effort: if input.backend == Backend::Openai {
             input.effort.clone()
         } else {
@@ -459,7 +467,12 @@ pub fn save_server(
     apply_server(opts, &mut config, input, &mut changes)?;
     save(&mut config, opts, changes, allow_plaintext)?;
     let model = input.model.trim();
-    let small = engineer_core::room::form_warning(input.context, input.think)
+    let block = match input.backend {
+        Backend::Local => config.local.as_ref(),
+        Backend::Openai => config.openai.as_ref(),
+    };
+    let think = block.and_then(|b| b.think) == Some(true);
+    let small = engineer_core::room::form_warning(input.context, think)
         .map(|w| format!(" {w}"))
         .unwrap_or_default();
     if let Some(local) = config
@@ -487,13 +500,42 @@ pub fn list_openai_models(
     if let Some(problem) = url_problem(&url) {
         return Err(format!("That address can't be used: {problem}."));
     }
-    let key = model_list_key(opts, Slot::Openai, &url, key).or_else(|| {
-        opts.env()
-            .get(Slot::Openai.env_var())
-            .filter(|v| !v.is_empty())
-            .map(String::from)
-    });
+    let key = model_list_key(opts, Slot::Openai, &url, key).or_else(|| env_key(opts, &url).ok()?);
     crate::host::ConsoleHost::new().list_openai_models(&url, key.as_deref())
+}
+
+/// The variable's key, when it may go to `url` without asking (setup's rule, which the console asks past). Err: it is set
+/// and isn't this address's.
+fn env_key(opts: &ConfigOptions, url: &str) -> Result<Option<String>, ()> {
+    let env = opts.env();
+    let Some(value) = env.get(Slot::Openai.env_var()).filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    let previous = load_plain(opts).map_err(drop)?;
+    let mut asked = false;
+    engineer_core::setup::confirm_env(previous.as_ref(), Slot::Openai, url, &env, &mut |_| {
+        asked = true;
+        false
+    });
+    if asked {
+        Err(())
+    } else {
+        Ok(Some(value.to_string()))
+    }
+}
+
+/// What the window says beside a list asked without the variable's key, when that key is there and was kept back.
+pub fn env_key_withheld(opts: &ConfigOptions, url: &str, key: Option<&str>) -> Option<String> {
+    let url = trim_url(url);
+    if url_problem(&url).is_some() || model_list_key(opts, Slot::Openai, &url, key).is_some() {
+        return None;
+    }
+    env_key(opts, &url).is_err().then(|| {
+        format!(
+            "{} is set but wasn't sent: it isn't the key for this address. If it should be, type the key here, or confirm it in `ai-engineer setup`.",
+            Slot::Openai.env_var()
+        )
+    })
 }
 
 fn model_list_key(

@@ -185,8 +185,18 @@ impl Agent {
         self.st.borrow_mut().heard(input);
         let cheats_now = self.cheats();
         let summary = self.cli_summary(turn_start);
-        let with_summary = if summary.is_empty() {
+        // (A CLI reads only what it is given: a stop before this turn is said with the input.)
+        let before = turn_start.checked_sub(1);
+        let stopped = before.is_some_and(|i| {
+            text_of(&self.st.borrow().messages[i]["content"][0]) == Some(STOP_NOTE)
+        });
+        let input = if stopped && !answer_only {
+            format!("{STOP_NOTE}\n\n{input}")
+        } else {
             input.to_string()
+        };
+        let with_summary = if summary.is_empty() {
+            input.clone()
         } else {
             format!("{summary}\n\n{input}")
         };
@@ -216,7 +226,7 @@ impl Agent {
         let run = crate::cli::driver::CliRun {
             system,
             prompt: if session.is_some() {
-                input.to_string()
+                input
             } else {
                 with_summary.clone()
             },
@@ -234,7 +244,7 @@ impl Agent {
                 if let Some(id) = &outcome.session {
                     self.st.borrow_mut().cli_sessions.insert(kind, id.clone());
                 }
-                if outcome.texts.is_empty() {
+                if outcome.texts.iter().all(|t| t.trim().is_empty()) {
                     self.save().map_err(AgentError::Other)
                 } else {
                     self.append(json!({"role": "assistant", "content": [{"type": "text", "text": outcome.texts.join("\n\n")}]}))

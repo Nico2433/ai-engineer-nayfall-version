@@ -186,6 +186,50 @@ pub fn failure_guard(
     (*n >= MAX_SAME_FAILURES).then(|| format!(" [{name} has failed this same way {n} times this turn, whatever you aimed it at. Stop doing this: try something different (another tool, another approach), or tell your owner what is blocking you.]"))
 }
 
+/// Whether an assistant's content holds nothing to send: no server takes such a message, so none enters the conversation.
+/// `thinks`: the model is sent its thinking back (else thinking alone is nothing).
+pub(super) fn says_nothing(content: &[Value], thinks: bool) -> bool {
+    content.iter().all(|b| match b["type"].as_str() {
+        Some("text") => b["text"].as_str().is_none_or(|t| t.trim().is_empty()),
+        Some("thinking" | "redacted_thinking") => !thinks,
+        _ => false,
+    })
+}
+
+/// The ids of every call in `messages`.
+pub(super) fn call_ids(messages: &[Value]) -> HashSet<String> {
+    let blocks = messages.iter().flat_map(blocks_of);
+    blocks
+        .filter(|b| b["type"] == "tool_use")
+        .filter_map(|b| b["id"].as_str().map(String::from))
+        .collect()
+}
+
+/// A call whose id another has (`taken`: those before these) gets one of our own: a conversation names each call once, and
+/// some servers number their calls afresh in every reply. Gives each renamed call as (its old id, how many of these calls
+/// had that id before it, its new id).
+pub(super) fn own_ids(
+    content: &mut [Value],
+    taken: &mut HashSet<String>,
+) -> Vec<(String, usize, String)> {
+    let mut here: HashMap<String, usize> = HashMap::new();
+    let mut renamed = vec![];
+    for block in content.iter_mut().filter(|b| b["type"] == "tool_use") {
+        let Some(id) = block["id"].as_str().map(String::from) else {
+            continue;
+        };
+        let nth = here.entry(id.clone()).or_insert(0);
+        if !taken.insert(id.clone()) {
+            let new = format!("call_{}", uuid::Uuid::new_v4().simple());
+            taken.insert(new.clone());
+            block["id"] = json!(new);
+            renamed.push((id, *nth, new));
+        }
+        *nth += 1;
+    }
+    renamed
+}
+
 pub(super) fn tool_ids(blocks: &[Value]) -> Vec<&Value> {
     blocks
         .iter()

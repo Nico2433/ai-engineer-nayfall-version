@@ -93,11 +93,64 @@ impl Agent {
             != Some(prompt_fingerprint(config.manner.humor, &self.catalog, &s.world).as_str());
         let has = !s.messages.is_empty();
         drop(s);
+        let mended = self.mend(config.sends_thinking());
         if stale && has {
             self.forget_thinking();
+        }
+        if mended || (stale && has) {
             self.save()?;
         }
         Ok(())
+    }
+
+    /// What a conversation may hold that a server refuses (earlier versions wrote it, or another model did): a reply with
+    /// nothing to send goes, and whatever counts messages moves with it; a call id used twice is renamed, with its result.
+    fn mend(&self, thinks: bool) -> bool {
+        let mut s = self.st.borrow_mut();
+        let s = &mut *s;
+        let mut mended = false;
+        let mut taken = HashSet::new();
+        for i in 0..s.messages.len() {
+            if s.messages[i]["role"] != "assistant" {
+                continue;
+            }
+            let Some(content) = s.messages[i]["content"].as_array_mut() else {
+                continue;
+            };
+            let renamed = own_ids(content, &mut taken);
+            mended |= !renamed.is_empty();
+            let Some(results) = s.messages.get_mut(i + 1) else {
+                continue;
+            };
+            let Some(results) = results["content"].as_array_mut() else {
+                continue;
+            };
+            // (Last first: a renamed result no longer counts among those of its old id.)
+            for (old, nth, new) in renamed.into_iter().rev() {
+                let mut same = results
+                    .iter_mut()
+                    .filter(|b| b["type"] == "tool_result" && b["tool_use_id"] == old.as_str());
+                if let Some(result) = same.nth(nth) {
+                    result["tool_use_id"] = json!(new);
+                }
+            }
+        }
+        for i in (0..s.messages.len()).rev() {
+            let m = &s.messages[i];
+            if m["role"] != "assistant" || !says_nothing(&blocks_of(m), thinks) {
+                continue;
+            }
+            s.messages.remove(i);
+            mended = true;
+            let back = |at: &mut usize| *at -= usize::from(*at > i);
+            s.spoken.iter_mut().for_each(|x| back(&mut x.at));
+            s.done.iter_mut().for_each(|x| back(&mut x.at));
+            back(&mut s.spoken_from);
+            back(&mut s.compaction.cut);
+            back(&mut s.compaction.slim);
+            s.rewound.removed(i);
+        }
+        mended
     }
 
     /// After an update changed the system prompt or tools, the saved thinking can no longer be replayed. Remove it once,
@@ -157,11 +210,39 @@ impl Agent {
         self.save()
     }
 
-    /// The owner pressed stop: nothing is left open.
-    pub fn stopped(&self) {
+    /// Nothing asked before is waited for any more.
+    pub fn drop_open(&self) {
         let mut s = self.st.borrow_mut();
         s.asked = Asked::default();
         s.jobs = JobMemory::default();
+    }
+
+    /// The owner pressed stop: nothing is left open, and the conversation says so to the model (else the request above still
+    /// reads as the one to act on). A turn that is running says it at its end, after its calls' results.
+    pub fn stopped(&self) {
+        self.drop_open();
+        if self.running.get() {
+            self.stop_due.set(true);
+        } else if self.unfinished() {
+            let _ = self.note_stop();
+        }
+    }
+
+    /// The runner's turn, from before its input is in the conversation to after whatever ends it.
+    pub(crate) fn turn_begins(&self) {
+        self.running.set(true);
+        self.stop_due.set(false);
+    }
+
+    pub(crate) fn turn_over(&self) {
+        self.running.set(false);
+        if self.stop_due.take() && self.history_len() > 0 {
+            let _ = self.note_stop();
+        }
+    }
+
+    fn note_stop(&self) -> Result<(), String> {
+        self.append(json!({"role": "user", "content": [{"type": "text", "text": STOP_NOTE}]}))
     }
 
     /// Continues the conversation on another backend (only between turns): the history as it is when the new backend
@@ -180,6 +261,7 @@ impl Agent {
             // Everything is prepared in memory first; the conversation is written once, at the end.
             let to = format_of(config.provider.as_deref());
             let mut outcome = SwitchOutcome::Reused;
+            self.mend(config.sends_thinking());
             let old = self.st.borrow().messages.clone();
             let format = self.st.borrow().format;
             if !old.is_empty() && !accepts(to, format, &old) {
@@ -371,9 +453,10 @@ impl Agent {
         }
         saved.insert(
             "fingerprint".into(),
+            // (The whole catalog, as `load` compares it: what a small model is offered now follows the game, not an update.)
             json!(prompt_fingerprint(
                 s.config.manner.humor,
-                &self.offered_for(&s),
+                &self.catalog,
                 &s.world
             )),
         );

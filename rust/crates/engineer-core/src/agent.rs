@@ -45,6 +45,7 @@ pub use blocks::{
     accepts, blocks_of, error_class, failure_guard, limit_tool_calls, text_tool_call, tokens,
     without_reasoning, without_repeats,
 };
+use blocks::{call_ids, own_ids, says_nothing};
 pub(crate) use blocks::{is_user, message_tokens, text_of};
 mod history;
 mod request;
@@ -320,6 +321,9 @@ pub struct Agent {
     shortened: RefCell<Option<String>>,
     /// How many times more tokens this model counted than estimated, as far as its refusals tell (1: none).
     dense: Cell<f64>,
+    /// A turn is running, and the owner stopped it: it says so at its end.
+    running: Cell<bool>,
+    stop_due: Cell<bool>,
 }
 
 mod turns;
@@ -409,6 +413,8 @@ impl Agent {
             map_cheats: Cell::new(false),
             shortened: RefCell::new(None),
             dense: Cell::new(1.0),
+            running: Cell::new(false),
+            stop_due: Cell::new(false),
         };
         let notes = agent.fit_notes(world.as_ref());
         agent.st.borrow_mut().world = notes;
@@ -548,7 +554,19 @@ impl Agent {
 
     /// Whether the conversation ends with something the model hasn't answered: an input, or the results of its calls.
     pub fn unfinished(&self) -> bool {
-        self.st.borrow().messages.last().is_some_and(is_user)
+        let s = self.st.borrow();
+        let last = s.messages.last();
+        last.is_some_and(|m| is_user(m) && text_of(&m["content"][0]) != Some(STOP_NOTE))
+    }
+
+    /// What people said in the turn the conversation ends with: its input and what came while it ran.
+    pub fn turn_words(&self) -> Vec<String> {
+        let s = self.st.borrow();
+        let Some(start) = s.messages.iter().rposition(compaction::starts_turn) else {
+            return vec![];
+        };
+        let said = s.spoken.iter().filter(|x| x.at >= start);
+        said.map(|x| x.text.clone()).collect()
     }
 
     /// The turn the conversation ends in the middle of (`unfinished`): nothing is appended again.

@@ -427,3 +427,143 @@ async fn a_greeting_starts_no_work_in_the_queue_or_as_a_goal() {
     })
     .await;
 }
+
+fn with_memory() -> engineer_core::tools::Catalog {
+    let mut tools = catalog_tools();
+    tools.push(json!({"name": "memory", "description": "What you remember.",
+        "input_schema": {"type": "object", "properties": {"action": {"type": "string"}, "text": {"type": "string"}}}}));
+    engineer_core::tools::Catalog::new(&tools)
+}
+
+fn unreachable() -> engineer_core::api::ApiError {
+    engineer_core::api::ApiError::answered(Some(503), "{}", None)
+}
+
+/// Rounds of the runner while half a game second passes each, long enough for a turn to be gone on with.
+async fn play(t: &T, seconds: u64) {
+    for _ in 0..seconds * 2 {
+        t.turn().await;
+        t.game.s.borrow_mut().tick += 30;
+        tokio::time::advance(std::time::Duration::from_millis(500)).await;
+    }
+}
+
+/// The turn goes on by itself after the provider's trouble: what the owner asked in it is still asked.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_resumed_turn_still_takes_the_order_the_owner_asked_for() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let order = json!({"action": "order", "text": "never cut trees"});
+            let t = build_with(
+                vec![
+                    reply("tool_use", vec![call("t1", "memory", order)]),
+                    end("Saved."),
+                ],
+                claude(),
+                TempDir::new("runner"),
+                None,
+                with_memory(),
+            );
+            t.turn().await;
+            *t.api.fail.borrow_mut() = Some(unreachable());
+            t.say("From now on never cut trees. Remember that.").await;
+            *t.api.fail.borrow_mut() = None;
+            play(&t, 60).await;
+            assert_eq!(t.game.called("memory"), 1, "{:?}", t.game.said_texts());
+        })
+        .await;
+}
+
+/// The other half: a greeting's resumed turn still starts no work on a small model.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_resumed_greeting_still_starts_no_work() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let mine = call("t1", "mine", json!({"name": "coal", "count": 5}));
+            let t = setup_with(
+                vec![reply("tool_use", vec![mine]), end("Hello.")],
+                local_cfg("qwen3:4b", 16384, false, false),
+            );
+            t.turn().await;
+            *t.api.fail.borrow_mut() = Some(unreachable());
+            t.say("hello").await;
+            *t.api.fail.borrow_mut() = None;
+            play(&t, 60).await;
+            assert!(t.api.responses.borrow().is_empty());
+            assert_eq!(t.game.called("mine"), 0, "{:?}", t.game.said_texts());
+        })
+        .await;
+}
+
+/// After a stop the model reads that the request was stopped, not that it is the one to act on.
+#[tokio::test(flavor = "current_thread")]
+async fn a_stopped_request_reads_as_stopped() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let t = setup(vec![
+                reply("tool_use", vec![call("t1", "inventory", json!({}))]),
+                end("ok"),
+            ]);
+            t.turn().await;
+            let held = t.game.hold("inventory");
+            t.msg("chop the whole forest");
+            t.tick().await;
+            held.started().await;
+            t.game.push("stop", json!({}));
+            let stop = t.runner.tick();
+            held.release();
+            stop.await.unwrap();
+            t.runner.idle().await;
+            t.say("how many plates do we have?").await;
+            let sent = t.req(t.api.request_count() - 1)["messages"].to_string();
+            let note = sent.find("Your owner stopped you").expect(&sent);
+            assert!(sent.find("tool_result").unwrap() < note, "{sent}");
+            assert!(note < sent.find("how many plates").unwrap(), "{sent}");
+            assert_eq!(sent.matches("Your owner stopped you").count(), 1, "{sent}");
+        })
+        .await;
+}
+
+/// A turn that failed and is stopped while it waits to be gone on with says so too.
+#[tokio::test(flavor = "current_thread")]
+async fn a_stop_of_a_turn_that_waits_is_said_too() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let t = setup(vec![end("ok")]);
+            t.turn().await;
+            *t.api.fail.borrow_mut() = Some(unreachable());
+            t.say("chop the whole forest").await;
+            *t.api.fail.borrow_mut() = None;
+            t.game.push("stop", json!({}));
+            t.turn().await;
+            t.say("how many plates do we have?").await;
+            let sent = t.req(t.api.request_count() - 1)["messages"].to_string();
+            assert!(sent.contains("Your owner stopped you"), "{sent}");
+        })
+        .await;
+}
+
+/// The sentence about a turn that broke down waits for a game that can take it.
+#[tokio::test(flavor = "current_thread")]
+async fn a_broken_turn_is_told_once_the_game_can_hear_it() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let t = setup(vec![]);
+            t.turn().await;
+            t.game.s.borrow_mut().handlers.insert(
+                "observe".into(),
+                Rc::new(|_| panic!("a turn that breaks down")),
+            );
+            t.say("hi").await;
+            t.game.s.borrow_mut().handlers.clear();
+            t.game.s.borrow_mut().mute = true;
+            let _ = t.runner.tick().await;
+            t.game.s.borrow_mut().mute = false;
+            t.turn().await;
+            t.turn().await;
+            let said = t.game.said_texts();
+            let broke = said.iter().filter(|x| x.as_str() == CRASHED).count();
+            assert_eq!(broke, 1, "{said:?}");
+        })
+        .await;
+}

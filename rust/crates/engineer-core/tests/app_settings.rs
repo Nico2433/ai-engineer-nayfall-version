@@ -397,3 +397,64 @@ fn the_login_entry_is_renewed_when_it_names_an_older_release_or_a_file_that_is_g
     assert!(renew_autostart(home.path(), &old));
     assert!(names(&old));
 }
+
+/// `%` begins a field code in a desktop entry's Exec: a path's own is doubled, and read back as one.
+#[test]
+fn a_percent_sign_in_the_apps_path_stays_one() {
+    let home = TempDir::new("percent");
+    let folder = home.path().join("50%funny My%20Games");
+    std::fs::create_dir_all(&folder).unwrap();
+    let app = folder.join("app");
+    std::fs::write(&app, "x").unwrap();
+    let entry = engineer_core::integration::desktop_file(&app);
+    assert!(entry.contains("50%%funny My%%20Games/app\""), "{entry}");
+    linux_autostart_set(home.path(), &app, true).unwrap();
+    // Read back as the same program, so nothing is rewritten.
+    assert!(!renew_autostart(home.path(), &app));
+}
+
+/// What an AppImage sets is inherited by whatever it starts (a terminal, an editor): it isn't this app.
+#[cfg(target_os = "linux")]
+#[test]
+fn another_programs_appimage_is_not_put_in_the_launcher_or_the_login_start() {
+    let name = "another_programs_appimage_is_not_put_in_the_launcher_or_the_login_start";
+    if std::env::var_os("AIE_STRAY_CHILD").is_none() {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child.args(["--exact", name, "--nocapture"]);
+        child
+            .env("AIE_STRAY_CHILD", "1")
+            .env("APPIMAGE", "/opt/Other-Editor.AppImage")
+            .env("APPDIR", "/tmp/.mount_Other");
+        assert!(child.status().unwrap().success());
+        return;
+    }
+    let dir = TempDir::new("stray");
+    let options = ConfigOptions {
+        os_home: Some(dir.path().into()),
+        data_dir: Some(dir.path().join("data")),
+        ..Default::default()
+    };
+    let program = engineer_core::integration::desktop_program();
+    assert!(
+        !format!("{program:?}").contains("Other-Editor"),
+        "{program:?}"
+    );
+    set_start_with_os(&options, true).unwrap();
+    let file = dir.path().join(".config/autostart/ai-engineer.desktop");
+    let entry = std::fs::read_to_string(file).unwrap();
+    assert!(!entry.contains("Other-Editor"), "{entry}");
+}
+
+#[test]
+fn an_appimage_is_ours_only_when_we_run_from_inside_it() {
+    use engineer_core::updater_appimage::own_appimage;
+    let p = std::path::Path::new;
+    let image = p("/home/u/AI-Engineer.AppImage");
+    let mounted = p("/tmp/.mount_x/usr/bin/ai-engineer-desktop");
+    let installed = p("/usr/bin/ai-engineer-desktop");
+    assert_eq!(
+        own_appimage(image, p("/tmp/.mount_x"), mounted),
+        Some(image.into())
+    );
+    assert_eq!(own_appimage(image, p("/tmp/.mount_x"), installed), None);
+}

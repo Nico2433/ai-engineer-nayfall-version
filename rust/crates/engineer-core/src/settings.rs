@@ -223,7 +223,7 @@ pub fn xdg_config_home(home: &Path, xdg: Option<&str>) -> PathBuf {
     crate::paths::xdg_home(home, xdg, ".config")
 }
 
-/// Exec quoting per the Desktop Entry spec: double quotes, with \\ \" \` \$ escaped.
+/// Exec quoting per the Desktop Entry spec: double quotes, with \\ \" \` \$ escaped and `%` (a field code) doubled.
 pub fn exec_quote(exe: &Path) -> String {
     let inner: String = exe
         .to_string_lossy()
@@ -231,6 +231,8 @@ pub fn exec_quote(exe: &Path) -> String {
         .flat_map(|c| {
             if matches!(c, '\\' | '"' | '`' | '$') {
                 vec!['\\', c]
+            } else if c == '%' {
+                vec![c, c]
             } else {
                 vec![c]
             }
@@ -300,7 +302,12 @@ fn entry_program(entry: &str) -> Option<PathBuf> {
     let mut chars = quoted.chars();
     let mut program = String::new();
     while let Some(c) = chars.next() {
-        program.push(if c == '\\' { chars.next()? } else { c });
+        // (What `exec_quote` wrote: `\x` is x, `%%` is %.)
+        program.push(match c {
+            '\\' => chars.next()?,
+            '%' => chars.next()?,
+            c => c,
+        });
     }
     Some(program.into())
 }
@@ -333,7 +340,7 @@ pub fn renew_start_with_os(options: &ConfigOptions) {
     };
     #[cfg(target_os = "linux")]
     {
-        let exe = crate::integration::launch_path(&exe, std::env::var("APPIMAGE").ok().as_deref());
+        let exe = crate::updater_appimage::launched_from().unwrap_or(exe);
         if let Ok(home) = os_config_home(options) {
             renew_autostart(&home, &exe);
         }
@@ -383,7 +390,7 @@ pub fn set_start_with_os(options: &ConfigOptions, on: bool) -> Result<Autostart,
     #[cfg(target_os = "linux")]
     {
         // (Inside an AppImage the program's own path is a temporary mount: start the AppImage file.)
-        let exe = crate::integration::launch_path(&exe, std::env::var("APPIMAGE").ok().as_deref());
+        let exe = crate::updater_appimage::launched_from().unwrap_or(exe);
         let r = linux_autostart_set(&os_config_home(options)?, &exe, on);
         // The launcher and icons the taskbar needs, unless the owner removed them (best effort).
         if on
