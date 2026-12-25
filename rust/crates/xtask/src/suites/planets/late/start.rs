@@ -184,7 +184,8 @@ pub(in super::super::super) async fn check_brief_stable(w: &World<'_>, brief: &s
 // waits for dawn.
 pub(in super::super::super) async fn check_night_corpse(w: &World<'_>) -> R<String> {
     let case = "planets/night-corpse";
-    let trip = r##"mod('corpse').tick() for _, c in ipairs(rec.corpses or {}) do c.next_check = 0 end rcon.print(rec.job and rec.job.kind or "none") "##;
+    // (Due again before the look: the mod's own look, every 30 ticks, may have put it off between two of these commands.)
+    let trip = r##"for _, c in ipairs(rec.corpses or {}) do c.next_check = 0 end mod('corpse').tick() rcon.print(rec.job and rec.job.kind or "none") "##;
     let night = w.lua(&format!(r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local s, home = e.surface, e.position
     s.freeze_daytime = true s.daytime = 0.5 e.insert{{name = "iron-plate", count = 50}}
     e.teleport(s.find_non_colliding_position("character", {{home.x + 60, home.y}}, 40, 1)) e.die()
