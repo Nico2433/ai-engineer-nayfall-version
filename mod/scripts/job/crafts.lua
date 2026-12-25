@@ -22,6 +22,9 @@ local AUTOMATIC = {kit = true, upkeep = true, autopilot = true}
 local PRIORITY = {care = 5, upkeep = 4, request = 3, autopilot = 2, kit = 1}
 local URGENT = PRIORITY.upkeep -- (this and above interrupt a lower craft that runs)
 
+-- The kinds that give way to an order that would else be refused. Never upkeep or care.
+local GIVES_WAY = {kit = true, autopilot = true}
+
 -- {by, tick} while automatic crafting is stopped, else nil.
 function M.held(rec)
   return rec.crafts and rec.crafts.held or nil
@@ -34,9 +37,10 @@ local TTL = 3 * 60 * 60 -- (a shortfall nobody read is let go after this)
 
 -- Whether an automatic kind may not craft this: crafting was stopped, or the batch's ingredients are set aside (for a request, or
 -- for a build, `own` being true for that build's crafts).
-local function refused(rec, recipe, count, by, own)
+-- `mine`: the order's own job crafts it (at keep-busy's rank).
+local function refused(rec, recipe, count, by, own, mine)
   if not AUTOMATIC[by] then return false end
-  if M.held(rec) then return true end
+  if M.held(rec) or GIVES_WAY[by] and not mine and rec.crafts and rec.crafts.yielded then return true end
   -- (upkeep is survival, like care: turrets are low, reservations don't hold it back)
   -- (upkeep is survival, like care: turrets are low, reservations don't hold it back)
   if by == "upkeep" then return false end
@@ -99,7 +103,7 @@ end
 
 -- Hands `order` to the game. Returns how many crafts it took (fewer when ingredients are short, 0 when refused).
 local function start(rec, order)
-  if refused(rec, order.recipe, order.count, order.by, order.build) then return 0 end
+  if refused(rec, order.recipe, order.count, order.by, order.build, order.mine) then return 0 end
   credit(rec)
   local started = rec.entity.begin_crafting{recipe = order.recipe, count = order.count, silent = true}
   credit(rec)
@@ -153,9 +157,26 @@ local function told_short(rec)
   return out[1] and ("Not made: " .. table.concat(out, ", ") .. ".") or nil
 end
 
+-- Whether the order a craft gave way to is still at its work: an item of a give or insert on the way, or a job that builds with it.
+local function still_wanted(rec)
+  local job = rec.job
+  return next(on_the_way(rec)) ~= nil or job ~= nil and (job.kind == "place" or job.kind == "ghosts") and not job.auto
+end
+
+-- What gave way goes back in the queue once that order is through with its hands.
+local function come_back(rec)
+  local c = rec.crafts
+  local y = c and c.yielded
+  if not y or game.tick <= y.tick or still_wanted(rec) then return end
+  c.list = c.list or {}
+  for i, o in ipairs(y.list) do table.insert(c.list, i, o) end
+  c.yielded = nil
+end
+
 -- Starts the next order when the game's queue is empty. One that can't make anything any more ends here.
 local function advance(rec)
   settle(rec)
+  come_back(rec)
   local c = rec.crafts
   while c and c.list and #c.list > 0 and rec.entity.crafting_queue_size == 0 do
     local best = 1
@@ -169,7 +190,7 @@ local function advance(rec)
     -- (Releasing a reservation may have dropped the empty table.)
     if started > 0 then
       rec.crafts = rec.crafts or {}
-      rec.crafts.now = {id = order.id, by = order.by, quiet = order.quiet, count = started, build = order.build}
+      rec.crafts.now = {id = order.id, by = order.by, quiet = order.quiet, count = started, build = order.build, mine = order.mine}
     end
     c = rec.crafts
   end
@@ -218,6 +239,16 @@ local function preempts(rec, by)
   return e.crafting_queue_size > 0 and PRIORITY[by] >= URGENT and PRIORITY[by] > PRIORITY[now.by] and room(e)
 end
 
+-- Whether `times` crafts of `recipe` can be made with `back` held too.
+local function makeable(e, recipe, times, back)
+  local avail, list = {}, {}
+  for name, k in pairs(back) do avail[name] = e.get_item_count(name) + k end
+  for _, i in ipairs(prototypes.recipe[recipe].ingredients) do
+    if i.type == "item" then list[#list + 1] = {i.name, i.amount * times} end
+  end
+  return next(handcraft.expand(e, list, {avail = avail}).raw) == nil
+end
+
 -- How many crafts of `recipe` an order `by` could start now, up to `want`: what is held, and for an urgent one also what
 -- the running craft would give back. (get_craftable_count only answers for what is held now; cancelling first to ask it
 -- would throw away the running craft's progress when the answer is none.)
@@ -229,18 +260,10 @@ function M.available(rec, recipe, by, want)
   want = want or 1
   if n >= want or not preempts(rec, by) then return n end
   local back = owed(e)
-  local function makeable(times)
-    local avail, list = {}, {}
-    for name, k in pairs(back) do avail[name] = e.get_item_count(name) + k end
-    for _, i in ipairs(prototypes.recipe[recipe].ingredients) do
-      if i.type == "item" then list[#list + 1] = {i.name, i.amount * times} end
-    end
-    return next(handcraft.expand(e, list, {avail = avail}).raw) == nil
-  end
   local low, high = n, want
   while low < high do
     local mid = math.ceil((low + high) / 2)
-    if makeable(mid) then low = mid else high = mid - 1 end
+    if makeable(e, recipe, mid, back) then low = mid else high = mid - 1 end
   end
   return low
 end
@@ -281,9 +304,35 @@ local function interrupt(rec)
   cancel_entries(rec)
   c.list = c.list or {}
   for i, o in ipairs(left) do
-    table.insert(c.list, i, {id = i == 1 and now.id or new_id(), recipe = o.recipe, count = o.count, by = now.by, quiet = now.quiet, build = now.build, waited = true})
+    table.insert(c.list, i, {id = i == 1 and now.id or new_id(), recipe = o.recipe, count = o.count, by = now.by, quiet = now.quiet, build = now.build, mine = now.mine, waited = true})
   end
   c.now = nil
+end
+
+-- THE way a player's or the AI's order gets what a craft of the kit or of keep-busy holds: asked by whoever plans an order that can't be
+-- had from what is held. `can(back)`: whether it can with `back` ({[item] = n}) held too; only then that craft gives way (and the caller
+-- plans again, once). It waits aside, no other automatic craft starting, until the order's own crafts are made.
+function M.give_way(rec, can)
+  settle(rec)
+  local e, c = rec.entity, rec.crafts
+  local now = c and c.now
+  if not (now and GIVES_WAY[now.by] and not now.mine and e.crafting_queue_size > 0 and room(e) and can(owed(e))) then return false end
+  local before = #(c.list or {})
+  interrupt(rec)
+  local aside = c.yielded and c.yielded.list or {}
+  for _ = 1, #c.list - before do aside[#aside + 1] = table.remove(c.list, 1) end
+  c.yielded = {tick = game.tick, list = aside}
+  sync(rec)
+  return true
+end
+
+-- M.give_way for an order that is just a hand-craft: `times` of `recipe`.
+function M.give_way_for(rec, recipe, times)
+  local e = rec.entity
+  if not handcraft.can(e, recipe) then return false end
+  recipe = handcraft.named(e, recipe).name
+  if handcraft.count(e, recipe) >= times then return false end
+  return M.give_way(rec, function(back) return makeable(e, recipe, times, back) end)
 end
 
 -- Asks for `count` crafts of `recipe`. `by`: care > upkeep > request > autopilot > kit. `quiet`: its end doesn't wake the AI.
@@ -293,7 +342,8 @@ function M.order(rec, args)
   local e, recipe, count, by = rec.entity, args.recipe, args.count or 1, args.by
   if count <= 0 or not handcraft.can(e, recipe) then return nil, 0 end
   recipe = handcraft.named(e, recipe).name
-  if refused(rec, recipe, count, by) then return nil, 0 end
+  local mine = by == "autopilot" and rec.job ~= nil and not rec.job.auto or nil
+  if refused(rec, recipe, count, by, nil, mine) then return nil, 0 end
   advance(rec)
   if preempts(rec, by) and M.available(rec, recipe, by, 1) > 0 then interrupt(rec) end
   rec.crafts = rec.crafts or {}
@@ -308,7 +358,7 @@ function M.order(rec, args)
     order.quiet = order.quiet and args.quiet or nil
     order.build = order.build or within.building or nil
   else
-    order = {id = new_id(), recipe = recipe, count = count, by = by, quiet = args.quiet or nil, build = within.building or nil}
+    order = {id = new_id(), recipe = recipe, count = count, by = by, quiet = args.quiet or nil, build = within.building or nil, mine = mine}
     c.list[#c.list + 1] = order
   end
   local id, quiet = order.id, order.quiet
@@ -504,7 +554,7 @@ function M.cancel(rec, index)
   c = rec.crafts
   if index == "all" and c then
     cancelled = cancelled + #(c.list or {})
-    c.list, c.now = nil, nil
+    c.list, c.now, c.yielded = nil, nil, nil
   end
   sync(rec)
   tidy(rec)
@@ -524,6 +574,9 @@ function M.forget_missing()
       end
     end
     if c then
+      for _, o in ipairs(c.yielded and c.yielded.list or {}) do
+        if not prototypes.recipe[o.recipe] then c.yielded = nil break end
+      end
       for item in pairs(c.build and c.build.items or {}) do
         if gone.is(item) then c.build = nil break end
       end
@@ -557,7 +610,7 @@ end
 -- The character is gone (death, a new body, a platform trip): its queue went with it, the waiting orders go too.
 function M.reset(rec)
   if rec.crafts then
-    rec.crafts.list, rec.crafts.now, rec.crafts.tell, rec.crafts.build, rec.crafts.short = nil, nil, nil, nil, nil
+    rec.crafts.list, rec.crafts.now, rec.crafts.tell, rec.crafts.build, rec.crafts.short, rec.crafts.yielded = nil, nil, nil, nil, nil, nil
     tidy(rec)
   end
   rec.crafting, rec.queued = false, nil

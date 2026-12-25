@@ -18,7 +18,7 @@ local shut_in = require("scripts.job.shut_in")
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
 local CONTAINERS, check_drill_spot, chest_item, clear_nature, clear_spot, container_at_drill, drill_output_note, furnace_input_note, in_the_way, own_drill, snapped, tile_of = jobs_place_spot.CONTAINERS, jobs_place_spot.check_drill_spot, jobs_place_spot.chest_item, jobs_place_spot.clear_nature, jobs_place_spot.clear_spot, jobs_place_spot.container_at_drill, jobs_place_spot.drill_output_note, jobs_place_spot.furnace_input_note, jobs_place_spot.in_the_way, jobs_place_spot.own_drill, jobs_place_spot.snapped, jobs_place_spot.tile_of
 local jobs_policy = require("scripts.job.jobs_policy")
-local craft_one = jobs_policy.craft_one
+local craft_one, by_build_order = jobs_policy.craft_one, jobs_policy.by_build_order
 local jobs_gather = require("scripts.job.jobs_gather")
 local gathered, start_gathering = jobs_gather.gathered, jobs_gather.start_gathering
 
@@ -82,6 +82,7 @@ local kind_place = {
       end
       craft_first = true
       local ok, rest = jobs_find.can_have(e, recipe)
+      if not ok and not by_build_order(rec) and crafts.give_way_for(rec, recipe.name, 1) then ok, rest = jobs_find.can_have(e, recipe) end
       if not ok then
         util.fail("No " .. args.item .. " in inventory, and crafting one needs " .. table.concat(rest, ", ") .. " (see recipes)" .. left_there(rec, args.item))
       end

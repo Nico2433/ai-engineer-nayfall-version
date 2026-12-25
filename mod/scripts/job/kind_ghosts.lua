@@ -389,6 +389,12 @@ local kind_ghosts = {
     local ghost, per = g.ghost, g.per
     local stack = {name = g.item, quality = g.quality}
     if e.get_item_count(stack) < per then
+      -- (A craft of the kit or keep-busy may hold what the part is made of: asked before it is waited for, after it the materials are
+      -- gone. ghost_unobtainable has that craft give way when only that makes the part possible.)
+      if g.quality == "normal" and crafts.busy(rec) then
+        job.ctx = job.ctx or {}
+        ghost_unobtainable(rec, g.item, per - e.get_item_count(stack), job.ctx)
+      end
       -- (Crafting it, or something it needs.)
       local ok, waits = pcall(crafts.awaits, rec, job)
       if not ok then util.unexpected("ghosts: crafting", waits) job.cant[key] = waits.message or tostring(waits) end

@@ -13,6 +13,7 @@ local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
 local base_supply = require("scripts.production.base_supply")
 local jobs_find = require("scripts.job.jobs_find")
+local craft_queue = require("scripts.job.crafts")
 local SMELTING = jobs_find.SMELTING
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
 local snapped = jobs_place_spot.snapped
@@ -76,8 +77,10 @@ end
 -- buildings, the chests given to it and the force's production hold of the item and of each intermediate is used
 -- after what's held and before crafting it, partly too; the third result says how much of each
 -- (name -> count) to collect.
-local function raw_for(e, item, count, stock)
-  local x = handcraft.expand(e, {{item, count}}, {stock = stock})
+local function raw_for(e, item, count, stock, back)
+  local avail = {}
+  for name, k in pairs(back or {}) do avail[name] = e.get_item_count(name) + k end
+  local x = handcraft.expand(e, {{item, count}}, {stock = stock, avail = avail})
   local top = x.crafts[#x.crafts]
   local crafts = {} -- what is crafted by name: the item, and before it what the game wouldn't pick by itself
   for _, c in ipairs(x.crafts) do
@@ -283,10 +286,11 @@ end
 -- them again: it collects from them, or ends. `exclude`: a unit number never taken from or smelted in (an
 -- insert's destination). What's stocked (the engineer's own buildings, the chests given to it, the force's
 -- production) of the item and its intermediates is collected first and only the rest planned.
-local function make_steps(rec, item, count, player, drills_ready, exclude)
+-- `back` ({[item] = n}): counted as held too (crafts.give_way's question).
+local function plan_steps(rec, item, count, player, drills_ready, exclude, back)
   local e = rec.entity
   local stock = stocked(rec, exclude)
-  local raw, times, used, crafts = raw_for(e, item, count, stock)
+  local raw, times, used, crafts = raw_for(e, item, count, stock, back)
   local steps, smelts, missing, starter = {}, {}, {}, {}
   local names = sorted.keys(used)
   for _, name in ipairs(names) do
@@ -333,6 +337,16 @@ local function make_steps(rec, item, count, player, drills_ready, exclude)
   for _, c in ipairs(times > 0 and crafts or {}) do steps[#steps + 1] = {action = "craft", recipe = c[1], count = c[2]} end
   steps[#steps + 1] = {action = "give", item = item, count = count, player = player or "owner", made = true}
   return steps
+end
+-- An order that can't be had while a craft of the kit or keep-busy holds what it lacks: that craft gives way, and it is planned again.
+local function make_steps(rec, item, count, player, drills_ready, exclude)
+  local steps, why, ores = plan_steps(rec, item, count, player, drills_ready, exclude)
+  if not steps and not by_build_order(rec) and craft_queue.give_way(rec, function(back)
+    return plan_steps(rec, item, count, player, drills_ready, exclude, back) ~= nil
+  end) then
+    return plan_steps(rec, item, count, player, drills_ready, exclude)
+  end
+  return steps, why, ores
 end
 M.make_steps = make_steps -- for test-game (give needs a player, which a headless test has none of)
 

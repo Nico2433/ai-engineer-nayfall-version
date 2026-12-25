@@ -13,7 +13,7 @@ const CLEAN: &str = "local run, CR = mod('tools').run, mod('job.crafts') pcall(r
     pcall(run, 0, 'stop', {crafting = true}) CR.resume(rec) CR.reset(rec) rec.starter, rec.held_order, rec.job, rec.defense = nil, nil, nil, nil \
     pcall(run, 0, 'queue', {action = 'resume'}) rec.memory, rec.own_view = nil, nil game.speed = 1 \
     settings.global['ai-engineer-use-force-production'] = {value = false} \
-    settings.global['ai-engineer-teleport-when-stuck'] = {value = true} \
+    settings.global['ai-engineer-teleport-when-stuck'] = {value = true} e.character_crafting_speed_modifier = 0 \
     for _, x in pairs(s.find_entities_filtered{area = {{-70, -70}, {70, 70}}}) do if x.valid and x.type ~= 'character' then x.destroy() end end \
     local tiles = {} for _, t in pairs(s.find_tiles_filtered{area = {{-70, -70}, {70, 70}}, name = 'deepwater'}) do tiles[#tiles + 1] = {name = 'grass-1', position = t.position} end s.set_tiles(tiles) \
     e.teleport({0, 0}) e.health = e.max_health for _, i in ipairs({'character_main', 'character_guns', 'character_ammo', 'character_armor'}) do \
@@ -731,6 +731,111 @@ async fn moved_to_another_surface(server: &Server, feed: &mut Feed) -> R<()> {
     Ok(())
 }
 
+/// The kit's own magazines started on purpose, taking 20 of `plates`.
+fn kit_crafting(plates: u32) -> String {
+    format!(
+        "local c = put('wooden-chest', 6.5, 0.5) e.get_inventory(defines.inventory.character_armor).insert{{name = 'heavy-armor'}} \
+         e.insert{{name = 'iron-plate', count = {plates}}} game.speed = 1 \
+         local CR = mod('job.crafts') assert(CR.order(rec, {{recipe = 'firearm-magazine', count = 5, by = 'kit', quiet = true}}), 'no kit craft')"
+    )
+}
+
+const MAGAZINES: &str = "local q = e.crafting_queue_size > 0 and e.crafting_queue[1] \
+    rcon.print((q and q.recipe or '-') .. ' ' .. (q and q.count or 0))";
+
+async fn kit_gives_way(server: &Server, feed: &mut Feed) -> R<()> {
+    scene(server, &kit_crafting(70)).await?;
+    let from = mark(feed).await?;
+    call(
+        feed,
+        "insert",
+        json!({"x": 6, "y": 0, "item": "iron-gear-wheel", "count": 30}),
+    )
+    .await?;
+    let r = next(server, feed, from, "the gears the kit's plates make").await?;
+    let in_chest = run(
+        server,
+        "rcon.print(s.find_entity('wooden-chest', {6.5, 0.5}).get_item_count('iron-gear-wheel'))",
+    )
+    .await?;
+    check!(
+        "tasks/kit-gives-way",
+        r["kind"] == "job_done" && in_chest == "30",
+        "the plates the kit's craft holds go to the order: {in_chest} {r}"
+    );
+    server
+        .until(
+            "the kit's magazines to be made after it",
+            30.0,
+            async || {
+                let n = run(server, "rcon.print(e.get_item_count('firearm-magazine'))").await?;
+                Ok((n != "0").then_some(()))
+            },
+        )
+        .await?;
+
+    // Giving way wouldn't be enough: refused as before, the kit's craft left alone.
+    scene(server, &kit_crafting(50)).await?;
+    let r = feed
+        .game
+        .tool(
+            "insert",
+            json!({"x": 6, "y": 0, "item": "iron-gear-wheel", "count": 30}),
+        )
+        .await?;
+    let running = run(server, MAGAZINES).await?;
+    check!(
+        "tasks/kit-stays",
+        !r.ok && r.error.contains("iron-plate") && running == "firearm-magazine 5",
+        "still short, the kit's craft goes on: {running} {}",
+        r.error
+    );
+    // The craft tool has it too.
+    scene(server, &kit_crafting(70)).await?;
+    let r = call(
+        feed,
+        "craft",
+        json!({"recipe": "iron-gear-wheel", "count": 30}),
+    )
+    .await?;
+    check!(
+        "tasks/kit-gives-way-craft",
+        r["crafting"] == json!(30),
+        "craft gets all 30: {r}"
+    );
+    // And the two that build: a chest of 8 plates, all 20 held by the kit's craft.
+    // (The base is looked through first: a slow hand, so the kit's craft is still at it then.)
+    let ghost = "e.character_crafting_speed_modifier = -0.9 s.create_entity{name = 'entity-ghost', inner_name = 'iron-chest', position = {3.5, 3.5}, force = f}";
+    for (tool, args, more) in [
+        (
+            "place",
+            json!({"item": "iron-chest", "x": 3.5, "y": 3.5}),
+            "",
+        ),
+        (
+            "build_ghosts",
+            json!({"x": 3, "y": 3, "radius": 8, "by_hand": true}),
+            ghost,
+        ),
+    ] {
+        scene(server, &format!("{} {more}", kit_crafting(20))).await?;
+        let from = mark(feed).await?;
+        call(feed, tool, args).await?;
+        let r = next(server, feed, from, "the chest built of the kit's plates").await?;
+        let built = run(
+            server,
+            "rcon.print(s.count_entities_filtered{name = 'iron-chest'})",
+        )
+        .await?;
+        check!(
+            "tasks/kit-gives-way-build",
+            r["kind"] == "job_done" && built == "1",
+            "{tool} gets the plates: {built} {r}"
+        );
+    }
+    Ok(())
+}
+
 pub(super) async fn hands(server: &Server) -> R<()> {
     let mut feed = Feed::new(server.game("tasks-test"));
     server.lua("rcon.print(1)").await?;
@@ -770,7 +875,8 @@ pub(super) async fn hands(server: &Server) -> R<()> {
         killed_in_an_escape,
         killed_with_a_task_waiting,
         held_for_another_planet,
-        moved_to_another_surface
+        moved_to_another_surface,
+        kit_gives_way
     );
     let failed = failed.into_inner();
     check!(
