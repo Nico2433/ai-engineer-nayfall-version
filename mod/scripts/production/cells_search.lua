@@ -391,7 +391,9 @@ function P.init(M, shared)
     if not (S and S.recipes == want and S.anchors) then
       -- (A site the owner named: the column goes there, not on the bus.)
       local c = not goal.site and on_bus(rec, s, recipes, product, machines, h)
-      if c then return c end
+      -- (The bus's own parts are asked by can_build; the column's machines here, like any other column's.)
+      if c then c.kit = cells_kit end
+      if c and warm(e.surface, c, {}) then return c end
       local poles = network_poles(e, home)
       -- A generator with no pole yet (a plant just built by the goal's power task): the line starts with a pole of its own beside it.
       local virtual = #poles == 0
