@@ -710,11 +710,9 @@ local REACH = 12 -- tiles: arm serves a vehicle (guns, fuel, grid) from where th
 -- Vehicles of the force within REACH of the engineer that are its to get into (route.free_for).
 local function vehicles_near(rec)
   local e, out = rec.entity, {}
-  for _, v in ipairs(e.surface.find_entities_filtered{position = e.position, radius = REACH, force = e.force,
-    type = {"car", "spider-vehicle"}}) do
+  for _, v in ipairs(route.vehicles(e, REACH)) do
     if route.free_for(rec, v) then out[#out + 1] = v end
   end
-  table.sort(out, function(a, b) return a.unit_number < b.unit_number end)
   return out
 end
 -- What the engineer wears and what is in its grid (observe and arm report it from here).

@@ -179,6 +179,8 @@ end
 
 -- The hostile entities of `types` within `radius` of `position`.
 function M.near(surface, force, position, radius, types)
+  -- (Nothing of these types there at all, the usual answer: given before the forces are gone through, which costs more than looking.)
+  if surface.count_entities_filtered{position = position, radius = radius, type = types or M.HOSTILE_TYPES, limit = 1} == 0 then return {} end
   local hostile = M.forces(force)
   if #hostile == 0 then return {} end
   return surface.find_entities_filtered{position = position, radius = radius, force = hostile, type = types or M.HOSTILE_TYPES}

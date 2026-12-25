@@ -67,9 +67,9 @@ function M.defend(rec)
     -- (Worms too while it is being attacked: nests and worms are left alone otherwise.)
     local types = {table.unpack(enemies.ROAMING_TYPES)}
     if rec.job and rec.job.kind == "evade" then types[#types + 1] = "turret" end
-    for _, enemy in ipairs(e.surface.find_entities_filtered{position = e.position, radius = range, type = types}) do
+    for _, enemy in ipairs(enemies.near(e.surface, e.force, e.position, range, types)) do
       local d = util.distance(e.position, enemy.position)
-      if enemies.hostile(e.force, enemy) and (not best_d or d < best_d) then target, best_d = enemy, d end
+      if not best_d or d < best_d then target, best_d = enemy, d end
     end
     -- The priority target (kit.engage) when the gun in hand is the one picked for it and reaches it.
     local eng = rec.engage

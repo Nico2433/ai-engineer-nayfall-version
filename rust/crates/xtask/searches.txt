@@ -19,43 +19,32 @@
 2 N auto/pollution: to route: are there nests (core/enemies); how wooded it is round home
 1 N auto/replace: to route: room for a replacement vehicle (production/claims)
 2 G auto/stash: its storage chests, room for one more
-1 N combat/ammo_upgrade: to route: enemy kinds near the targets (core/enemies)
-1 N combat/arm_better: to route: better gear in any chest (production/index)
 1 G combat/capsule: its own question: combat robots already out
-5 N combat/clear_estimate: to route: enemies, artillery, the blast (core/enemies, combat/arms)
-1 N combat/clear_fleet: to route: worms on the way (core/enemies)
-1 N combat/clear_job: to route: does the named vehicle exist (combat/vehicle)
-1 N combat/clear_scan: to route: nests and worms (core/enemies)
+1 G combat/clear_estimate: a free spot to run to from a blast
 1 G combat/clear_siege: room at the fall-back spot
-1 N combat/clear_vehicle: to route: which vehicle takes the group (combat/vehicle)
-3 N combat/clear_walk: to route: loose enemies near the site; free spots to stand
-6 N combat/defense_artillery: to route: enemy near the gun (core/enemies); spots for the gun
-2 N combat/defense_attack: to route: attackers at a place (core/enemies)
-1 N combat/defense_equipment: to route: vehicles within reach (combat/vehicle)
-1 N combat/defense_expect: to route: enemy kinds here (core/enemies)
-1 N combat/defense_fire_guard: no engine: would my shot hit something of ours
+2 G combat/clear_walk: free spots to stand and to put a turret
+5 G combat/defense_artillery: which guns the force has here, free spots for them
 3 G combat/defense_fortify: what its ring holds: walls, turrets
 3 G combat/defense_layout: water and cliffs under its layout, the base's reach
 3 G combat/defense_reaction: fire and clouds, where it can step
 1 G combat/defense_result: the turrets just placed
 5 G combat/defense_walls: what stands where its wall goes
-2 N combat/kit_stock: to route: which chest takes spare gear; the chest it came from
+2 G combat/kit_stock: the chest the gear came from; the chests at hand when none is named (may_name says which)
 1 G combat/sally: what of ours is at stake at this bite
 4 G combat/storm: lightning cover, spots for its rods
 1 G combat/vehicle_remote: its own question: spidertrons sent together
-3 G combat/vehicle_route: what its vehicle would scrape
+4 G combat/vehicle_route: what its vehicle would scrape; the list of the force's vehicles
 3 G compat/lignumis: that mod's own rockets
 2 G compat/obsidiax: that mod's lava and heaters
 1 G crew/engineer_body: a free spot for a new body
 1 G crew/engineer_care: its own question: a fish within reach
-1 N crew/engineer_reflex: to route: nearest enemy in gun range (core/enemies)
 1 G crew/left_pack: the chest that replaced mine at this spot
 2 G crew/marks: what stands at a pinged point
 4 G crew/memory: whether what was at a saved place still is
 1 G crew/memory_chests: the chests in a saved place
 1 G crew/memory_vehicles: the vehicle at a saved spot
 1 G crew/roster: a free spot for a rescue chest
-8 N crew/ship: to route: a silo to come back from (ship.silo); thrusters, landing spots
+7 G crew/ship: its own questions: silos on a surface, thrusters, landing spots
 8 G job/blueprint_place: what stands where the paste goes
 1 G job/jobs_ghost_rules: its own question: construction networks reaching a ghost
 2 N job/jobs_group: to route: who else holds it (jobs_chests); the point pinged
@@ -71,8 +60,7 @@
 1 G job/kind_walk: a free spot beside who it follows
 2 G job/shut_in: what closes it in
 1 G job/travel_ride: free ground at spawn
-4 N knowledge/world_facts: to route: trees, rocks, fish round home (knowledge/sources); its brief
-1 N knowledge/world_profile: to route: a grown plant near home (knowledge/sources)
+4 G knowledge/world_facts: which resources, fluids and kinds of tree, rock and fish are round home, for its brief
 1 G net/bridge_test_ops: test op: the entity at a spot
 6 G production/belt_line: ground of its belts and drills; its fuel chest
 2 G production/block_build: does its part stand, or a ghost of it, where it builds

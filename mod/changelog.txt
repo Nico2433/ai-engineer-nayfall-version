@@ -10,6 +10,12 @@ Version: 0.2.81
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
     - Fix: a goal's line, outpost or block is no longer built within reach of an enemy nest or worm: it takes a site farther off, or says which nest is in the way. The engineer doesn't walk up to a nest to finish one either.
+    - Fix: placing a machine with a recipe it doesn't make is refused, naming what does, instead of being reported as set.
+    - Fix: a queued task that needs no work from the engineer reports what it did, and the queue says when it runs out.
+    - Fix: taking down marked things by hand keeps to the name, type, trees and rocks asked for.
+    - Fix: building a blueprint by hand does so also where construction robots cover it.
+    - Fix: what the engineer says to do next names the right arguments, and its refusals about players, queued tasks and remembered chests say what is wrong.
+    - Fix: a number out of range in the AI's call is taken as the nearest allowed instead of failing without saying the limit.
     - Fix: an outpost whose chest is emptied as it fills no longer reports more ore a second than its drills mine.
     - Fix: an inserter with a long hand, or a loader, that already takes from a tower, an outpost chest or a landing pad is seen as doing so.
     - Fix: a lab without power gets its pole from the side that has a power source, not from dead poles beside another lab.

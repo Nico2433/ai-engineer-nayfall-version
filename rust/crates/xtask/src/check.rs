@@ -511,12 +511,16 @@ pub fn mod_rules() -> R<()> {
     files_under(&repo.join("mod"), "lua", &mut mod_lua);
     let mod_lua_files = mod_lua.clone();
     let mut by_line = vec![];
+    let tools = hints::tools()?;
     for f in mod_lua {
         let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
         let text = crate::disk::text(&f).map_err(|e| format!("{shown}: {e}"))?;
         let lines = crate::text_views::lua_lines(&text);
         let radii = supply_names(&lines);
         for (i, line) in lines.iter().enumerate() {
+            for why in hints::wrong(line, &tools) {
+                bad.push(format!("{shown}:{}: {why}", i + 1));
+            }
             if shore_outside_owner(&shown, line) {
                 bad.push(format!(
                     "{shown}:{}: where an offshore pump goes is fluid_line.pump_step's",
@@ -740,6 +744,7 @@ pub fn all() -> R<()> {
 use poles::{pole_reach_outside_owner, sources_outside_owner, supply_names, supply_outside_owner};
 
 mod breaks;
+mod hints;
 mod kinds;
 mod poles;
 pub mod searches;

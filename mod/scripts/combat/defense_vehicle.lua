@@ -9,6 +9,8 @@ local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
 local deaths = require("scripts.crew.deaths")
 local jobs = require("scripts.job.jobs")
+local gui = require("scripts.ui.gui")
+local supply_given = require("scripts.production.supply_given")
 local threat = require("scripts.combat.threat")
 local M = require("scripts.combat.defense_shared")
 local arms = require("scripts.combat.arms")
@@ -185,11 +187,38 @@ function M.vehicle_hit(entity, event)
     end
   end
 end
+-- The damaged buildings to see to (`d.repairs`, by unit number) are only ever struck off: what is repaired or stands no more leaves the
+-- list, so whatever a repair job's end leaves undone (failed, called off, the engineer dead) is still on it.
+local function strike(d)
+  local n = 0
+  for unit, ent in pairs(d.repairs or {}) do
+    if ent.valid and ent.health < ent.max_health then n = n + 1 else d.repairs[unit] = nil end
+  end
+  d.repairs_n = n
+  if n == 0 then d.repairs, d.repairs_n = nil, nil end
+end
 local function repair_pack(e)
   for _, name in ipairs(items_of_type("repair-tool")) do
     local stack = e.get_main_inventory().find_item_stack(name)
     if stack then return stack, name end
   end
+end
+-- A repair tool in a given chest: its row (supply_given.holdings), or nil.
+local function pack_in_chest(rec)
+  local rows = supply_given.holdings(jobs.allowed_chests(rec, nil, nil, true))
+  for _, name in ipairs(items_of_type("repair-tool")) do
+    for _, row in ipairs(rows) do
+      if row.name == name and row.quality == "normal" then return row end
+    end
+  end
+end
+-- Whether there is something to repair with: held, being made or makeable now, or in a given chest.
+local function packs_to_be_had(rec)
+  if repair_pack(rec.entity) then return true end
+  for _, name in ipairs(items_of_type("repair-tool")) do
+    if crafts.pending(rec, name) or crafts.available(rec, name, "upkeep") > 0 then return true end
+  end
+  return pack_in_chest(rec) ~= nil
 end
 -- Walks to each damaged building, one at a time, and restores its health from a repair pack's durability. The game's own
 -- repair (`repair_state`) does nothing for a character without a player (probed on 2.1.28: it reads back false and restores
@@ -197,35 +226,46 @@ end
 -- of durability for every that much health (a player's own rate couldn't be measured). Packs are crafted when none is held and the recipe allows. A vehicle that someone took
 -- or that moves is left alone, and the round lasts REPAIR_LONGEST at most.
 jobs.kinds.repair = {
+  -- (Stopped by a player: these aren't taken up again until they are hit again.)
+  stopped = function(rec, job)
+    local d = rec.defense
+    if not (d and d.repairs) then return end
+    for _, ent in ipairs(job.queue) do
+      if ent.valid then d.repairs[ent.unit_number] = nil end
+    end
+    strike(d)
+  end,
   start = function(rec)
     local d = rec.defense or {}
+    strike(d)
     local queue = {}
-    for _, ent in pairs(d.repairs or {}) do
-      if ent.valid and ent.health < ent.max_health then queue[#queue + 1] = ent end
-    end
+    for _, ent in pairs(d.repairs or {}) do queue[#queue + 1] = ent end
     table.sort(queue, function(a, b) return a.unit_number < b.unit_number end)
-    local owed = {repairs = d.repairs}
-    d.repairs, d.repairs_n = nil, nil
     if #queue == 0 then util.fail("Nothing of yours is damaged that I know of") end
-    return {queue = queue, owed = owed, restored = 0, used = 0, packs = 0, defense = "repair", describe = "repairing " .. #queue .. " damaged building(s)"}
+    return {queue = queue, restored = 0, used = 0, packs = 0, defense = "repair", describe = "repairing " .. #queue .. " damaged building(s)"}
   end,
   tick = function(rec, job)
     local e = rec.entity
     local target = job.queue[1]
     job.began = job.began or game.tick
     if not target or game.tick - job.began > REPAIR_LONGEST then
+      local d = rec.defense or {}
+      strike(d)
+      -- (One passed over is tried again, but not at once.)
+      if job.passed then d.next_repair = game.tick + 1800 end
       -- (`repair_state` reads back false and restores nothing for a character without a player: probed on 2.1.28.)
       return util.by_script({repaired = job.fixed or 0, health_restored = math.floor(job.restored), durability_used = math.floor(job.used * 10) / 10},
         "health restored and pack durability drained at the pack's repair speed")
     end
     if target.valid and containers.is_vehicle(target.type) and (route.occupant(target) or target.speed ~= 0) then
       table.remove(job.queue, 1)
-      job.current = nil
+      job.current, job.passed = nil, true
       return nil
     end
     if not target.valid or target.health >= target.max_health then
       table.remove(job.queue, 1)
       job.current, job.fixed = nil, (job.fixed or 0) + (target.valid and 1 or 0)
+      if rec.defense then strike(rec.defense) end
       return nil
     end
     local pack, name = repair_pack(e)
@@ -239,12 +279,33 @@ jobs.kinds.repair = {
         job.crafting = craft(rec, make, 2, true) > 0
         return nil
       end
+      local from = pack_in_chest(rec)
+      if from then
+        if not job.fetching then
+          job.fetching, job.current = true, jobs.kinds.walk.start(rec, {x = from.chest.position.x, y = from.chest.position.y})
+          job.current.radius = 3
+        end
+        if not jobs.kinds.walk.tick(rec, job.current) then return nil end
+        util.move_items(from.chest.get_inventory(defines.inventory.chest), e.get_main_inventory(), from.name, nil, 2)
+        job.fetching, job.current = nil, nil
+        return nil
+      end
       util.fail("No repair pack to repair with and none can be crafted (" .. why_not(e, items_of_type("repair-tool")[1] or "repair-pack") .. ")")
     end
     job.crafting = nil
+    if job.fetching then job.fetching, job.current = nil, nil end
     if util.distance(e.position, target.position) > REPAIR_RANGE + 2 then
-      job.current = job.current or jobs.kinds.walk.start(rec, {x = target.position.x, y = target.position.y})
-      if not jobs.kinds.walk.tick(rec, job.current) then return nil end
+      -- (One there is no way to is passed over, so it doesn't keep the ones after it waiting.)
+      local ok, there = pcall(function()
+        job.current = job.current or jobs.kinds.walk.start(rec, {x = target.position.x, y = target.position.y})
+        return jobs.kinds.walk.tick(rec, job.current)
+      end)
+      if not ok then
+        table.remove(job.queue, 1)
+        job.current, job.passed = nil, true
+        return nil
+      end
+      if not there then return nil end
       job.current = nil
     end
     -- (`speed` is health per point of durability, and as much a tick.)
@@ -262,8 +323,23 @@ local function repairs(rec)
   if not (d and d.repairs and next(d.repairs)) then return end
   if not crafts.free_hands(rec) then return end
   if d.low or game.tick < (d.next_repair or 0) then return end
-  -- (No pack held and none that can be made yet: the buildings stay remembered for when there is.)
-  if not handcraft.pick(rec.entity, items_of_type("repair-tool")) then return end
+  strike(d)
+  if not d.repairs then return end
+  -- (Nothing to repair with and none to be had: the buildings stay on the list and no job starts. Said once, until packs are had again.
+  -- The "no" is kept 10 s: asking costs about 1.6 ms, and this is reached every 2.5 s for as long as something is damaged.)
+  if not repair_pack(rec.entity) then
+    if game.tick < (d.no_packs_till or 0) then return end
+    if not packs_to_be_had(rec) then
+      d.no_packs_till = game.tick + 600
+      if not d.no_packs_told then
+        d.no_packs_told = true
+        gui.log(rec.id, rec.name or "Engineer", (d.repairs_n == 1 and "1 building is" or (d.repairs_n .. " buildings are")) ..
+          " damaged and I have no repair packs: " .. why_not(rec.entity, items_of_type("repair-tool")[1] or "repair-pack"), true)
+      end
+      return
+    end
+  end
+  d.no_packs_till, d.no_packs_told = nil, nil
   local ok, err = pcall(jobs.start, rec, "repair", {defense = "repair"})
   if not ok then util.unexpected("job repair", err) end
   if not ok then d.next_repair = game.tick + 1800 end
@@ -282,6 +358,10 @@ local VEHICLE_FILL = 20
 function M.held_for(rec, v, name)
   local trunk = containers.trunk_of(v)
   return (trunk and trunk.get_item_count(name) or 0) + rec.entity.get_main_inventory().get_item_count(name)
+end
+-- All of `name` on the engineer and in `v` (nil: none), wherever in them: what is fired is what this falls by.
+function M.carried(rec, v, name)
+  return rec.entity.get_item_count(name) + (v and v.valid and v.get_item_count(name) or 0)
 end
 -- How many of `name` the vehicle itself holds: loaded in its guns and in its trunk.
 function M.aboard(v, name)

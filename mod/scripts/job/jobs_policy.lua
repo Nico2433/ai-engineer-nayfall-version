@@ -171,7 +171,8 @@ local function person(rec, key, giving)
     player = util.find_player(key)
     if not player then util.fail("No player called " .. tostring(key)) end
     if not util.may_use(rec, player) then
-      util.fail("You can only give items to your owner and players allowed to talk to you")
+      util.fail((giving and "You can only give items to" or "I only walk to and follow") .. " your owner and players allowed to talk to you, and " .. player.name ..
+        " isn't one (map setting \"Who can talk to engineers\", or /ai assign)")
     end
   else
     player = locate.owner_player(rec)

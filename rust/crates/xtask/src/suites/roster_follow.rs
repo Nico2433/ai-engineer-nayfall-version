@@ -213,7 +213,7 @@ pub async fn run(server: &Server) -> R<()> {
         191,
         "come_to_me",
         json!({"player": "Fay"}),
-        "You can only give items to your owner and players allowed to talk to you",
+        "I only walk to and follow your owner and players allowed to talk to you",
     )
     .await?;
     ok_call(server, 191, "stop", json!({})).await?;

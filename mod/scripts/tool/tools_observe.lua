@@ -449,12 +449,12 @@ local function how_made(rec, name)
       if not own.enabled then
         locked = true
       else
-        if handcraft.by_hand(own, e.prototype.crafting_categories) then return "craft it (craft item=" .. name .. ")" end
-        return "a machine makes it (recipes name=" .. name .. " says which)"
+        if handcraft.by_hand(own, e.prototype.crafting_categories) then return "craft it (craft recipe=" .. own.name .. ")" end
+        return "a machine makes it (recipes item=" .. name .. " says which)"
       end
     end
   end
-  return locked and ("its recipe isn't researched yet (recipes name=" .. name .. ")") or nil
+  return locked and ("its recipe isn't researched yet (recipes item=" .. name .. ")") or nil
 end
 
 tools.find = function(rec, args)
@@ -509,7 +509,7 @@ tools.memory = function(rec, args)
   end
   if action == "list" then return memory.list(rec) end
   if action == "get" then
-    if args.name == nil and args.id == nil then util.fail("get needs name (or role, or id)") end
+    if args.name == nil and args.role == nil and args.id == nil then util.fail("get needs name (or role, or id)") end
     return memory.get(rec, args.name or args.role, args.id)
   end
   local sets = action == "chest" or action == "vehicle" or action == "place" or action == "order" or action == "note" or action == "forget"

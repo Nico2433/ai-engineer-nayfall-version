@@ -34,7 +34,7 @@ pub(super) fn last_result(event: &Value) -> Option<&Value> {
 // A machine somebody else set keeps its recipe when the engineer is asked to put something else in; its own is set anew.
 pub(super) async fn others_recipe(c: &Ctx<'_>) -> R<()> {
     let code = format!(
-        r#"{JOBS} local s,e=game.surfaces[1],rec.entity local m=s.create_entity{{name='assembling-machine-1',position={{e.position.x+4,e.position.y+4}},force=e.force}} m.set_recipe('iron-gear-wheel') e.insert{{name='copper-plate',count=2}} local function put() pcall(jobs.start,rec,'insert',{{x=m.position.x,y=m.position.y,item='copper-plate',count=2,recipe='copper-cable'}}) jobs.cancel(rec) return m.get_recipe().name end local theirs=put() rec.built=rec.built or {{}} rec.built[m.unit_number]=m local own=put() rec.built[m.unit_number]=nil m.destroy() e.remove_item{{name='copper-plate',count=2}} rcon.print(theirs..' '..own)"#
+        r#"{JOBS} local s,e=game.surfaces[1],rec.entity local m=s.create_entity{{name='assembling-machine-1',position={{e.position.x+4,e.position.y+4}},force=e.force}} m.set_recipe('iron-gear-wheel') local cable=e.force.recipes['copper-cable'] local had=cable.enabled cable.enabled=true e.insert{{name='copper-plate',count=2}} local function put() pcall(jobs.start,rec,'insert',{{x=m.position.x,y=m.position.y,item='copper-plate',count=2,recipe='copper-cable'}}) jobs.cancel(rec) return m.get_recipe().name end local theirs=put() rec.built=rec.built or {{}} rec.built[m.unit_number]=m local own=put() rec.built[m.unit_number]=nil m.destroy() e.remove_item{{name='copper-plate',count=2}} cable.enabled=had rcon.print(theirs..' '..own)"#
     );
     let got = c.modlua(&code).await?;
     check_eq!(

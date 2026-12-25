@@ -14,14 +14,13 @@ local M = require("scripts.combat.clear_shared")
 local clear_scan = require("scripts.combat.clear_scan")
 local alive = clear_scan.alive
 local counts = clear_scan.counts
-local hostile = clear_scan.hostile
 local reach_of = clear_scan.reach_of
 local targets = clear_scan.targets
 
 -- The magazines it has left for the group it is shooting at itself (on foot or from a car or tank).
 local function stock(rec, job)
   local v = job.plan.vehicle
-  return rec.entity.get_item_count(job.plan.ammo) + (v and v.valid and v.get_item_count(job.plan.ammo) or 0)
+  return defense.carried(rec, v, job.plan.ammo)
 end
 -- Magazines gone from the job's turrets (fired, or lost with one), added to `ammo_used` as they are seen to go: whoever puts some
 -- in (its reload, the fight's top-up, a player) is never taken for firing in reverse. Every tick: a few inventories, no search.
@@ -46,11 +45,7 @@ local function settle(rec, job)
 end
 -- Loose enemy units (of any force that is an enemy's) near `center`.
 local function loose(e, center, radius)
-  local out = {}
-  for _, u in ipairs(e.surface.find_entities_filtered{position = center, radius = radius, type = enemies.ROAMING_TYPES}) do
-    if hostile(e.force, u) then out[#out + 1] = u end
-  end
-  return out
+  return enemies.near(e.surface, e.force, center, radius, enemies.ROAMING_TYPES)
 end
 local HUNT_RADIUS = 80        -- from the site, how far loose units are looked for
 local HUNT_TICKS = 4 * 60 * 60

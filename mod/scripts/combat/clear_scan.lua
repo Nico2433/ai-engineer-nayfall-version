@@ -25,9 +25,9 @@ local function hostile(force, entity) return enemies.hostile(force, entity) end
 -- Spawners and worms (any mod's: enemy `unit-spawner` and `turret` entities) round `center` (`radius` nil: on the whole surface).
 local function targets(e, center, radius, charted, polluted)
   local out = {}
-  for _, t in ipairs(e.surface.find_entities_filtered{position = radius and center, radius = radius, type = enemies.BASE_TYPES}) do
+  for _, t in ipairs(enemies.near(e.surface, e.force, radius and center, radius, enemies.BASE_TYPES)) do
     local p = t.position
-    if hostile(e.force, t) and (not charted or util.distance(p, e.position) <= SIGHT
+    if (not charted or util.distance(p, e.position) <= SIGHT
       or e.force.is_chunk_charted(e.surface, {math.floor(p.x / 32), math.floor(p.y / 32)}))
       and (not polluted or e.surface.get_pollution(p) > 0) then out[#out + 1] = t end
   end
