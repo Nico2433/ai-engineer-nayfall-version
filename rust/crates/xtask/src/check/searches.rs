@@ -30,7 +30,7 @@ const ENGINES: &[(&str, &str)] = &[
     ),
     (
         "knowledge/power",
-        "how much power is made near, and the water for it",
+        "how much power is made near, the water for it, the plant and its coal",
     ),
     (
         "production/base_supply",
@@ -77,7 +77,14 @@ const ENGINES: &[(&str, &str)] = &[
         "core/util",
         "what stands at a spot, whether something can be built there",
     ),
-    ("core/labs", "how many labs take these packs"),
+    (
+        "core/labs",
+        "which labs stand, what is in them, which take these packs",
+    ),
+    (
+        "core/drills",
+        "which drill feeds what, and the ore under a drill",
+    ),
     ("core/geometry", "what is in a footprint's way"),
     ("core/rings", "the nearest tile of a resource"),
     ("core/group", "a connected group, the nearest of a query"),
