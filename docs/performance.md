@@ -21,6 +21,28 @@ The mod's Lua runs inside the game tick, on every machine of a multiplayer game.
 - Compare UPS on the same save before and after a change; record the numbers in the pull request.
 - A change to the tool catalog or a prompt makes the provider's prompt cache miss once, on the first request after the update.
 
+## Slow ticks left (2026-12-25)
+
+Measured on a copy of a late modded world (live, over 6 ms) and a Space Age one (over 10 ms), the same 36,000 ticks, quiet core, the mod's `on_tick` only. The other handlers never took 6 ms and were under 0.1% of the mod's time (no bridge or remote calls in these runs). Runs of one tree differ by up to a quarter in how many ticks are over the line, so compare what a function takes, not the tick counts.
+
+**Mended** since that table: which machine kinds the frontier may use is asked once a job (slow ticks holding a frontier step 87 to 51-64); getting a build's items lists each item's recipes once and asks for a hand machine's recipe only where it could smelt (`get_items` 640-490 to 400 ms over the ten minutes); a frontier job that has facts to serve meanwhile makes one map search a call over the technologies.
+
+**Left**, with what it would take:
+
+| What | Measured | What it would take |
+|---|---|---|
+| The first frontier job after a load or in a new game (live) | Its technologies' step: 15 of 39 calls over 6 ms, worst 31-34. About 80% is cold map searches, 3 a call at 2-3 ms. | One search a call: 104 calls, 3-8 over 6 ms, but the engineer waits about 1.1 s longer for its first choice. Not taken: the warm-up may not get later. |
+| The rest of a build decision (`cells_build.build`, live) | `get_items` still about 7 ms a call (worst 29-62); the rest of those ticks is over 6 ms without it. | Spreading one decision over several ticks. |
+| Several goals decided in one tick (SA) | 4 goals' `evaluate` and `feed`, about 11 of a 26 ms tick. Nothing is asked twice in an amount that matters. | Fewer goals a decision: each would be looked at less often. |
+| The build order's survey (SA) | 2-3 ms over 384 entities, 132 of them inserters. Reading each inserter's ends once saved 0.1-0.2 ms (not kept). | Keeping what only the layout decides until something is built or mined (a new owner), or surveying over several ticks. |
+| `claims.keep_out` (both) | 3-5 ms a call on live with no box to return: agricultural towers are searched for 512 tiles round (3.4-4.6 ms a search, 0.3-0.4 at 200). Its copies of other goals' boxes cost nothing measurable. | A list of towers kept from build and mine events instead of the search. |
+| The first question about a smelted item that needs a machine and fuel (live, gold plate) | 37-54 ms once: `fuel_for` asks cold map searches for each fuel (34-39 ms of it). Sulfur went from 4 to 0.35 ms. | `smelt_recipe` answering over several ticks, as the site searches do. |
+| `kit.step_all`, `defense.arm` (live) | About 17 slow ticks, worst 46. | Not looked into. |
+| `pollution.manage` to `enemies.near` (live) | About 8 slow ticks, worst 16. | Not looked into. |
+| `boiler_feed` to `power_sources` (SA) | 11% of the slow ticks' time, under 1 tick brought under 10 ms without it. | Not looked into. |
+| `base_supply.far` (live) | 2 ticks, worst 190. | The choice is being rewritten separately. |
+| Planning a goal late in a big pack (live) | About 11 slow ticks, worst 965, 30% of their time. | Spread over ticks separately. |
+
 ## Timing checks in the harness
 
 LuaProfiler measures wall time, so a preempted call reads slow. For a timing check over its limit, `rust/crates/xtask/src/timing.rs` takes up to three runs and checks each call's minimum against the same limit. Repeatable measurements run again in place. A planner changes its search state, so its case runs again on a fresh server with cold caches. Timing retries don't cover functional failures. Use `timing::best` and `timing::check` for new assertions; don't raise limits to hide noise.
