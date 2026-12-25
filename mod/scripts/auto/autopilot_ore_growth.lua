@@ -209,7 +209,7 @@ local function field_branch(rec, plan, ore, at)
           end
           local way, item
           if nearest and claims.free(taken, row) and claims.free(taken, field) then
-            way, item = poles.way(e, poles.usable(e, rec), POLE, nearest.position, poles.wire_of(nearest.name), pole, {row, field})
+            way, item = poles.way(e, poles.usable(e, rec), POLE, nearest.position, pole, {row, field})
           end
           if way then
             for n, q in ipairs(way) do table.insert(places, n, {item or POLE, {position = q}}) end

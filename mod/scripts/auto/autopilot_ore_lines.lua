@@ -284,7 +284,7 @@ do
         local pd = util.distance(p, to)
         if not d or pd < d then from, d = p, pd end
       end
-      local line, item = poles.way(e, usable, POLE, from, nil, to, avoid)
+      local line, item = poles.way(e, usable, POLE, from, to, avoid)
       if not line then return false end
       local half = prototypes.item[item].place_result.tile_width / 2
       for _, p in ipairs(line) do
