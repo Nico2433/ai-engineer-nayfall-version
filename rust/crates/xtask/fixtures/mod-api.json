@@ -1814,7 +1814,8 @@
     "refused_by_gun": "function",
     "sends": "function",
     "spared": "function",
-    "spawned": "function"
+    "spawned": "function",
+    "walk_counts": "function"
   },
   "engineer": {
     "SCHEMA": "number",
