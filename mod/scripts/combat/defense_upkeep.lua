@@ -206,7 +206,7 @@ local function upkeep(rec, e)
   if stays then chests = {} end -- (it goes to none of them from a seat it stays in)
   local reserved = {}
   local function reserve(name, n) reserved[name] = (reserved[name] or 0) + n end
-  local missing_kind, to_make
+  local missing_kind, to_make, lacking, lacks
   for _, l in ipairs(low) do
     local pack = util.for_turrets(e)
     local ctx = turret_ctx(pack, l.t, 1, l.fill) or {cats = arms.turret_categories(l.t), holder = pack, keep_held = true}
@@ -229,6 +229,7 @@ local function upkeep(rec, e)
         local make = arms.craftable(e, ctx, function(n) return crafts.available(rec, n, "upkeep") end)
         if make then need_craft[make] = (need_craft[make] or 0) + (l.fill - l.n)
         else
+          lacking, lacks = lacking or l.t, (lacks or 0) + l.fill - l.n
           local named = arms.makeable(e.force, ctx)
           to_make = to_make or named
           missing_kind = missing_kind or (named and why_not(e, named) or ("nothing makes ammo for " .. l.t.name))
@@ -263,6 +264,15 @@ local function upkeep(rec, e)
     end
   end
   if waiting then return end
+  -- What the rounds take, from where the supply engine gets it (its own chests and furnaces first).
+  if lacking then
+    local fetch, name = ammo_upgrade.fetch_rounds(rec, lacking, math.min(lacks, 20))
+    if fetch then
+      jobs.start(rec, "steps", {steps = fetch, tolerant = true, defense = "upkeep", describe = "fetching what it takes to make " .. name .. " for the turrets"})
+      d.short, d.next_upkeep = nil, game.tick + 300
+      return
+    end
+  end
   -- Nothing to load and nothing to make.
   d.short = {turrets_low = #low, make = to_make, why = missing_kind or "ammo for them can't be crafted from what I carry", since = (d.short and d.short.since) or game.tick}
   if game.tick - (d.short_told or -SHORT_TOLD) >= SHORT_TOLD then

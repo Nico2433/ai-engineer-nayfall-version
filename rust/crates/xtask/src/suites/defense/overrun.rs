@@ -36,6 +36,12 @@ async fn state(server: &Server) -> R<(i64, bool, i64, i64, i64)> {
     }
 }
 
+/// How many of the turrets hold some of `ammo`.
+async fn state_of(server: &Server, ammo: &str) -> R<i64> {
+    let out = modl(server, &format!("local n=0 for _,t in ipairs(storage.t) do if t.valid and t.get_item_count('{ammo}')>0 then n=n+1 end end rcon.print(n)")).await?;
+    out.trim().parse().map_err(|_| format!("no reading: {out}"))
+}
+
 /// A turret reload is a walk asked about: not into what neither the engineer nor its turrets come through.
 pub(super) async fn overrun(server: &Server) -> R<()> {
     let case = "defense/overrun";
@@ -123,5 +129,32 @@ pub(super) async fn overrun(server: &Server) -> R<()> {
         alive && far < 40 && loaded == 0 && !job.contains("turret"),
         "it turned back: farthest x {far}, alive {alive}, {loaded} loaded, job {job}"
     );
+
+    // Turrets dry, nothing left to make rounds from in the pack: the plates are in its own chest, then steel lies finished in a
+    // furnace of its own.
+    scene(server).await?;
+    modl(server, &format!(
+        "local r=storage.engineers[0] local e={E} local s=e.surface e.clear_items_inside() storage.b={{}} \
+         local function own(n,x,y) local c=s.create_entity{{name=n,position={{x,y}},force='player'}} r.built[c.unit_number]=c return c end \
+         for i,t in ipairs(storage.t) do if i<3 then t.teleport({{8,i*6-9}}) else t.destroy() end end \
+         storage.box=own('steel-chest',-4.5,0.5) storage.box.insert{{name='iron-plate',count=400}} rcon.print(1)"
+    ))
+    .await?;
+    server
+        .until("rounds from the plates in its chest", 120.0, async || {
+            Ok((state_of(server, "firearm-magazine").await? == 2).then_some(()))
+        })
+        .await?;
+    modl(server, &format!(
+        "local r=storage.engineers[0] local e={E} local s=e.surface e.force.recipes['piercing-rounds-magazine'].enabled=true \
+         storage.box.insert{{name='copper-plate',count=400}} local f=s.create_entity{{name='stone-furnace',position={{-4,6}},force='player'}} r.built[f.unit_number]=f \
+         f.get_output_inventory().insert{{name='steel-plate',count=50}} e.clear_items_inside() for _,t in ipairs(storage.t) do if t.valid then t.get_inventory(defines.inventory.turret_ammo).clear() end end rcon.print(1)"
+    ))
+    .await?;
+    server
+        .until("better rounds with the finished steel", 120.0, async || {
+            Ok((state_of(server, "piercing-rounds-magazine").await? >= 1).then_some(()))
+        })
+        .await?;
     Ok(())
 }

@@ -30,7 +30,7 @@ local SLICE, SOON = 2, 10
 -- Whether `name` is worth having in place of `than` in `ctx`: more damage on its own (a one-way order, so two kinds never trade places
 -- back and forth) and arms.KEEP (15%) more against the enemies there.
 local function beats(ctx, name, than)
-  return arms.rank(name) > arms.rank(than) and arms.value(name, ctx) > arms.value(than, ctx) * arms.KEEP
+  return not than or arms.rank(name) > arms.rank(than) and arms.value(name, ctx) > arms.value(than, ctx) * arms.KEEP
 end
 -- arms.pick among what `have(name)` counts that beats `than`: name and how many (the blast rules are pick's own).
 local function best(ctx, than, have)
@@ -49,7 +49,7 @@ end
 -- The best ammo of `ctx.cats` that beats `than` and can be had: held (`held(name)`: enough of it for what it is wanted for; any at all
 -- by default), or `count` of it crafted by hand from the pack and what may be
 -- fetched for it. Returns its name, and for one to craft the recipe and how many crafts.
-function M.better_ammo(rec, ctx, than, count, held)
+function M.better_ammo(rec, ctx, than, count, held, now)
   local e, short_of = rec.entity, {}
   held = held or function(n) return e.get_item_count(n) > 0 end
   while true do
@@ -66,6 +66,8 @@ function M.better_ammo(rec, ctx, than, count, held)
     local steps, short, scanning = takes(rec, recipe, times)
     -- (Not known yet: asked again later, rather than settling for less.)
     if scanning and next(scanning) then return nil end
+    -- (`now`: only what needs no smelting first.)
+    for _, step in ipairs(now and steps or {}) do short = short or step.smelted end
     if not short then return name, recipe, times, steps end
     short_of[name] = true
   end
@@ -166,6 +168,19 @@ local function outmatched_soon(rec, e, kind, lead)
   end
   local dps = threat.value_vs(e.force, ap, kind.loaded, wave.entries, turret.name)
   return defense_expect.kill_time(wave, dps, side) > defense_expect.wall_life(turret.prototype, wave), wave
+end
+-- For a turret low on rounds with nothing held to make them from: the steps that fetch what its rounds take (finished plates
+-- out of a furnace too) and craft them, `count` or else a few, or nil. Nothing is smelted for it: the turret would stand waiting.
+function M.fetch_rounds(rec, t, count)
+  local e = rec.entity
+  local ctx = arms.turret_ctx(e.force, t.prototype, {surface = t.surface, at = t.position, self = t,
+    enemies = threat.enemies(e.surface, e.force, e.position, threat.AT_TURRET)})
+  if not ctx then return nil end
+  ctx.holder = e
+  for _, n in ipairs({count, defense_ammo.AMMO_LOW}) do
+    local name, _, _, steps = M.better_ammo(rec, ctx, nil, n, function() return false end, true)
+    if name then return steps, name end
+  end
 end
 -- Finished rounds better than `ctx`'s that the base already has: the takes for `count` of them, or nil. Taking them is never held back.
 local function from_base(rec, ctx, than, count)

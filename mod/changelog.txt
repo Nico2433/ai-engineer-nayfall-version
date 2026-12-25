@@ -327,6 +327,7 @@ Version: 0.2.81
     - Fix: better turret ammo is made a turret's share or two at a time, also when there aren't materials for all of them.
     - Fix: a turret under attack whose rounds do nothing gets better ones, loaded from where the enemy doesn't reach.
     - Fix: it no longer walks to reload turrets being overrun by more than it and they come through; they wait, and it says so.
+    - Fix: turrets low on rounds are served from the plates in your chests and furnaces when the pack has none.
     - Fix: bitten at home while its spidertrons clear elsewhere, the engineer gets away instead of standing there.
     - Fix: while the engineer clears a nest elsewhere, an attack on the base is told and remembered.
     - Fix: under a cease-fire of your side it no longer plans or starts a hunt its gun won't fire at, and says why.
