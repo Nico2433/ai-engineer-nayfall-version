@@ -157,19 +157,18 @@ local function check_drill_spot(e, proto, center, direction)
         living.name .. ")" .. (seed and (", or farm it: plant " .. seed .. " with an agricultural tower (goal " .. seed .. ")") or ""))
     end
     -- Say where the nearest ore this drill can mine is, so the next try lands on it.
-    local nearest, nearest_d
-    for _, ore in ipairs(e.surface.find_entities_filtered{type = "resource", position = center, radius = 32}) do
-      local d = (ore.position.x - center.x) ^ 2 + (ore.position.y - center.y) ^ 2
-      if proto.resource_categories[ore.prototype.resource_category] and (not nearest_d or d < nearest_d) then
-        nearest, nearest_d = ore, d
-      end
+    local ores = {}
+    for name, ore in pairs(prototypes.get_entity_filtered{{filter = "type", type = "resource"}}) do
+      if proto.resource_categories[ore.resource_category] then ores[#ores + 1] = name end
     end
+    table.sort(ores)
+    local nearest = M.nearest(e.surface, ores, center)
     local best, best_name
     if nearest then best, best_name = full_drill_spot(e, proto, center, snapped(proto, nearest.position, direction), direction, 4) end
     util.fail("No ore under " .. serpent.line(util.pos(center)) .. " for " .. proto.name .. ". " ..
       (best and ("Nearest spot fully on " .. best_name .. ": " .. serpent.line(util.pos(best)))
         or nearest and ("Nearest ore: " .. nearest.name .. " at " .. serpent.line(util.pos(nearest.position)))
-        or "No ore it can mine within 32 tiles; use find to locate some"))
+        or "No ore it can mine near here; use find to locate some"))
   end
   if #names == 1 then
     local n = counts[names[1]]

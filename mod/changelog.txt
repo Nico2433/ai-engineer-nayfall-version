@@ -21,12 +21,20 @@ Version: 0.2.81
     - Fix: the advice on Nauvis no longer quotes the base game's prices and triggers, which mods change.
     - Fix: research that says what to do by itself (capture a nest, create a space platform) is told in full.
     - Fix: the engineer looks for wood in trees rather than in peat, `drive all` says why none can be sent, and the Autopilot texts say what it builds now.
+    - Fix: a goal's line, outpost or block is no longer built within reach of an enemy nest or worm: it takes a site farther off, or says which nest is in the way. The engineer doesn't walk up to a nest to finish one either.
     - Fix: placing a machine with a recipe it doesn't make is refused, naming what does, instead of being reported as set.
     - Fix: a queued task that needs no work from the engineer reports what it did, and the queue says when it runs out.
     - Fix: taking down marked things by hand keeps to the name, type, trees and rocks asked for.
     - Fix: building a blueprint by hand does so also where construction robots cover it.
     - Fix: what the engineer says to do next names the right arguments, and its refusals about players, queued tasks and remembered chests say what is wrong.
     - Fix: a number out of range in the AI's call is taken as the nearest allowed instead of failing without saying the limit.
+    - Fix: machines a goal built are kept when the power goes, and the goal goes on with them once it's back, instead of building a second set.
+    - Fix: no machines are built where they would freeze on a powered network; the goal says the ground freezes.
+    - Fix: a chest or part you take out of the sorting cell or the recycler's site stays out, and the goal goes on.
+    - Fix: other goals no longer plan over the sorting cell or the recycler's site while they are in use.
+    - Fix: the recycler and sorting cell are no longer built over another goal's ground.
+    - Fix: "no room on the ore" now says how much of a big patch was tried, and how to have the rest looked at.
+    - Fix: another force's building on a lost part's spot is no longer taken for yours.
     - Fix: an outpost whose chest is emptied as it fills no longer reports more ore a second than its drills mine.
     - Fix: an inserter with a long hand, or a loader, that already takes from a tower, an outpost chest or a landing pad is seen as doing so.
     - Fix: a lab without power gets its pole from the side that has a power source, not from dead poles beside another lab.
@@ -272,6 +280,13 @@ Version: 0.2.81
     - Fix: a small local model's saved reasoning is no longer dropped at every start.
     - Fix: a command cut off while it was being sent to the game no longer garbles the next one.
     - Fix: the message that something broke in the app is no longer lost while the game can't take it.
+    - Fix: a pole line from a shorter-reaching pole of yours no longer starts too far away from it to connect.
+    - Fix: a pole line gets past water, cliffs and buildings it has to go round; when it can't, a block on the bus says what is in the way.
+    - Fix: a destroyed part of a better quality than can be had is built again at one that can, and doesn't hold up what is destroyed after it.
+    - Fix: the poles to a block on the main bus keep off ground other goals hold; when there is no way round, it says so.
+    - Fix: upgrading a block's machines no longer makes the engineer think the block stopped, and a destroyed one is built again as you upgraded it.
+    - Fix: "what limits this?" counts your modules, and the faster machine's own productivity, when it weighs one.
+    - Fix: "what limits this?" sees machines fed by loaders, instead of saying they are fed by hand.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026
