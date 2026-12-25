@@ -10,7 +10,7 @@ local gui = require("scripts.ui.gui")
 local danger = require("scripts.combat.danger")
 local enemies = require("scripts.core.enemies")
 local deaths = require("scripts.crew.deaths")
-local storm = require("scripts.combat.storm")
+local lightning = require("scripts.core.lightning")
 local M = {}
 
 local RECHECK = 60 * 60 -- ticks between checks of a corpse found unsafe (enemies move, turrets go up)
@@ -72,7 +72,7 @@ function M.tick()
       for i, c in ipairs(list) do
         if game.tick >= (c.next_check or 0) then
           -- (Not through a night of lightning with no rod: that is how it came to lie there.)
-          if storm.waits_for_dawn(e, c.entity.position) then
+          if lightning.waits_for_dawn(e, c.entity.position) then
             c.next_check = game.tick + DAWN_RECHECK
             if not c.waits then
               c.waits = true
