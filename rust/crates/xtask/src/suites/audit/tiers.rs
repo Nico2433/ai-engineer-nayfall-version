@@ -124,6 +124,16 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(a.science_spot == plan and not a.science_replans, "planned again for an upgraded assembler: " .. tostring(a.science_replans))"#,
     )
     .await?;
+    // All arms made fast ones and the gear chest's turned round by the player: what stands, stands, and the other units go beside it.
+    science(
+        "science_turned",
+        r#"better("inserter", "fast-inserter") local arm
+        for i, pl in ipairs(plan.places) do if pl[2].recipe == "iron-gear-wheel" and not pl.extra then arm = s.find_entity("fast-inserter", plan.places[i + 1][2].position) end end
+        assert(arm, "the gear chest's arm") arm.direction = (arm.direction + 8) % 16 local at = {x = arm.position.x, y = arm.position.y}
+        for _, st in ipairs(more().args.steps) do assert(st.x ~= at.x or st.y ~= at.y, "put on the turned arm: " .. serpent.line(st)) end
+        assert(a.science_spot == plan and not a.science_replans, "planned again for a turned arm: " .. tostring(a.science_replans))"#,
+    )
+    .await?;
     // The gear assembler on the other side of the science assembler, upgraded: the plan goes on from its side.
     science(
         "science_side",

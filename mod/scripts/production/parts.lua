@@ -370,11 +370,8 @@ function M.taken(unit, player_index)
   P.units[unit] = nil
 end
 
--- The works of an engineer of a save from before they were kept (set by auto/autopilot_rebuild.lua, which knows the plans).
-M.adopt_works = function(_rec) end
-
 -- Binds what a save from before kept bound its own way (an outpost's units, a fluid line's, a farm's tower and chest), and keep-busy's
--- own works: a player's hand on them counts from the first tick. Columns and lines are bound when their parts are next looked at.
+-- own works (`M.adopt_works`: auto/autopilot_rebuild.lua, which knows the plans): a player's hand on them counts from the first tick. Columns and lines are bound when their parts are next looked at.
 function M.adopt_saved()
   for goal, owner in ledger.each() do
     -- (Everything those bound is a building of the engineer's: in its build list by unit number.)
