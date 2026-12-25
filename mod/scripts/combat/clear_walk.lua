@@ -77,7 +77,7 @@ local function report(job, stopped)
     ammo_swaps = job.ammo_swaps, ammo_swapped_because = job.ammo_notes,
     stopped = stopped, left_vehicle = job.left_vehicle, survivors = job.survivors, armed = job.armed,
     units_killed = job.killed, units_left = job.units_left, followed = job.followed, fled_to = job.fled_to,
-    left_behind = #standing > 0 and (#standing .. " of my turrets, loaded, stay where they are (listed) - not picked up: say so and I fetch them, or a new clear takes them back; their ammo is theirs") or nil,
+    left_behind = #standing > 0 and (#standing .. " of my turrets, loaded, stay where they are (listed) - not picked up: say so and I fetch them; their ammo is theirs") or nil,
     defending_there = #standing == 0 and "nothing: the spot is left undefended (fortify holds it)" or nil,
     note = job.flares > 0 and (job.survivors and ("Survivors came after the shelling: I " ..
       (job.survivors.turrets_put_down > 0 and "put turrets down round me and picked them up after" or "kept away from them") ..
@@ -93,7 +93,8 @@ local function finish(job, stopped, rec)
       result = {units_killed = job.killed or 0, units_left = job.units_left, stopped = stopped, then_back_to = job.aside and job.aside.describe}})
   end
   if job.siege and job.siege.filtered then defense.clear_target_filter(job.siege.filtered) job.siege.filtered = nil end
-  if stopped and job.total == #alive(job.all) and job.placed == 0 and job.flares == 0 then util.fail("Not cleared: " .. stopped .. (job.fleet and fleets.words(job) or "")) end
+  -- (A hunt has no nests to count: what it killed is what it got done.)
+  if stopped and job.total == #alive(job.all) and job.placed == 0 and job.flares == 0 and (job.killed or 0) == 0 then util.fail("Not cleared: " .. stopped .. (job.fleet and fleets.words(job) or "")) end
   return report(job, stopped)
 end
 -- The path the engineer is about to walk against nests and worms (the group's own left out when `dashing` in at it: that is what

@@ -39,6 +39,7 @@ mod natives;
 mod perf;
 mod powered;
 mod reach;
+mod reading;
 mod remote;
 mod repairlist;
 mod sally;
@@ -75,6 +76,7 @@ use natives::*;
 use perf::*;
 use powered::*;
 use reach::*;
+use reading::reading;
 use remote::*;
 use repairlist::repair_list;
 use sally::*;
@@ -166,6 +168,11 @@ pub async fn run() -> R<()> {
             let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
             o.space_age = true;
             session.server(o, upgrade_ahead).await?;
+        }
+        if wanted("reading") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, reading).await?;
         }
         if wanted("gunpart") {
             let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
@@ -550,7 +557,7 @@ const CASES: &[&str] = &[
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
     "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
     "acid", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
-    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "gunpart", "upgradeholds", "clearsizing", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
+    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "gunpart", "upgradeholds", "clearsizing", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
 ];
 
 static ASKED: OnceLock<Selection> = OnceLock::new();

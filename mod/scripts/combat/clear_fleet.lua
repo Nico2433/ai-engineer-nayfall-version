@@ -284,8 +284,18 @@ local function head_home(job, why)
 end
 
 function stages.fleet(rec, job)
-  if game.tick % EVERY ~= 0 then return end
   local e = rec.entity
+  -- Somebody got into one: it is theirs at once - their targeting back, the way it was sent taken away - and out of this fight.
+  for _, m in ipairs(job.fleet) do
+    local v = m.vehicle
+    local who = not m.gone and v.valid and route.occupant(v)
+    if who and who ~= e then
+      restore(m)
+      v.autopilot_destination = nil
+      m.gone, m.ended, m.why = true, true, route.who(who) .. " got into it"
+    end
+  end
+  if game.tick % EVERY ~= 0 then return end
   local fighting = {}
   for _, m in ipairs(job.fleet) do
     local v = m.vehicle
@@ -363,7 +373,7 @@ end
 -- However the job ends or is put aside: nothing left walking on, every targeting setting as its owner had it.
 function M.release(job)
   for _, m in ipairs(job.fleet or {}) do
-    if m.vehicle.valid then
+    if m.vehicle.valid and not m.gone then
       restore(m)
       m.vehicle.autopilot_destination = nil
       m.spot = nil

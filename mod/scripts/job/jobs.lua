@@ -72,9 +72,6 @@ M.kinds = kinds -- (tests: test:game times the ghost job's ticks)
 
 -- `auto`: keep-busy's build order started it (see autopilot.lua); its end doesn't wake the AI.
 -- A ring of the last job changes (tick, what happened, who asked, the job's kind): a job that vanishes shows in it. Dumped by the tests.
--- What a job set on the world that must not outlive it: the target filters a siege put on its support turrets (priority_targets and
--- ignore_unprioritised_targets) - the turrets would shoot only worms and nests for good. Called wherever a job ends: done, failed,
--- cancelled, replaced, the engineer dead.
 -- What a kind left going stops (a remote-driven car keeps its last riding_state), for the job and its `current`; nothing else is touched.
 function M.stop_moving(job)
   local kind = job and job.kind and kinds[job.kind]
@@ -126,6 +123,9 @@ function M.take_back(rec)
   end
 end
 
+-- What a job set on the world that must not outlive it: the target filters a siege put on its support turrets (priority_targets and
+-- ignore_unprioritised_targets) - the turrets would shoot only worms and nests for good. Called wherever a job ends: done, failed,
+-- cancelled, replaced, the engineer dead.
 function M.release(job)
   M.stop_moving(job)
   local list = job and job.siege and job.siege.filtered

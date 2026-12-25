@@ -498,11 +498,11 @@ function M.fortify(rec, args)
   for _, k in ipairs(kinds) do if k.item == turret then primary_kind = k end end
   -- (The ammo by what it does against the enemies expected, as the turret was chosen; one 15% better doesn't replace what is held. Ammo
   -- whose blast doesn't fit in the room its turret has is never taken: the turrets stand where the enemies come.)
-  local ammo, off_ammo
+  local ammo, off_ammo, source
   if not electric then
     local ctx = arms.turret_ctx(e.force, prototypes.entity[turret_entity], {enemies = enemies, room = primary_kind and room_of(primary_kind) or nil})
     ctx.e, ctx.full, ctx.recipe, ctx.holder = e, {AMMO_START * math.max(to_place, 1), AMMO_START}, true, {get_item_count = held}
-    ammo = arms.supply(ctx)
+    ammo, source = arms.supply(ctx)
     if not ammo then
       local _, _, _, off = arms.pick{cats = ctx.cats, count = function(n) return can_have(n) end, force = e.force, ap = ctx.ap, enemies = enemies,
         turret = turret_entity, room = ctx.room, holder = false}
@@ -523,6 +523,9 @@ function M.fortify(rec, args)
       premium_n = math.floor(held(name) / math.max(premium_each, 1))
     end
   end
+  -- (Only a recipe for it: nobody has it and nothing here makes it, so it says that instead of naming it as the turrets' ammo.)
+  local unheld = source == "recipe"
+  if unheld then notes[#notes + 1] = "nobody has " .. ammo .. " and I lack what it is made of: the turrets stand empty until it can be made" end
   if not ammo and not electric then
     notes[#notes + 1] = off_ammo and ("no ammo for the " .. turret .. " is safe where it stands: " .. off_ammo.ammo .. " would reach " .. off_ammo.hits .. "; they stand empty")
       or "no ammo for the turrets can be made yet: they will stand empty"
@@ -662,7 +665,7 @@ function M.fortify(rec, args)
   started.center, started.radius = util.pos(center), radius
   started.layout = {shape = shape_name, why = shape_why, facing_threat = theta and true or false}
   started.turrets = {item = turret, spots = (function() local o = {} for i, p in ipairs(spots) do o[i] = util.pos(p) end return o end)(),
-    already = #existing > 0 and #existing or nil, ammo = ammo, ammo_each = ammo and each or nil,
+    already = #existing > 0 and #existing or nil, ammo = not unheld and ammo or nil, ammo_each = not unheld and ammo and each or nil,
     best_ammo = premium and {ammo = premium, turrets = premium_used, each = premium_each} or nil,
     ammo_for = ammo and (enemies_near > 0 and ("about " .. enemies_near .. " enemies near") or "no enemy near: the floor") or nil}
   started.walls = wall_report
@@ -710,7 +713,7 @@ jobs.on_defense_finished = function(rec, job, ok, result)
   if job.defense == "arty" then
     local n = 0
     for _, a in ipairs(M.artillery_of(rec.entity)) do n = n + ammo_count(a) end
-    local result = {shells_in_the_artillery = n}
+    local out = {shells_in_the_artillery = n}
     -- (Placed and loaded by the tool's own plan: a volley of flares, which says how it ended as its own job.)
     if ok and job.then_fire and job.then_fire.volley then
       local why = M.start_volley(rec, job.then_fire, job)
@@ -734,10 +737,10 @@ jobs.on_defense_finished = function(rec, job, ok, result)
     if ok and job.then_fire then
       local fired, res = pcall(M.artillery, rec, {mode = "fire", x = job.then_fire.x, y = job.then_fire.y, count = job.then_fire.count})
       if not fired then util.unexpected("artillery", res) end
-      result.fired = fired and res or nil
-      result.not_fired = (not fired) and tostring(type(res) == "table" and res.message or res) or nil
+      out.fired = fired and res or nil
+      out.not_fired = (not fired) and tostring(type(res) == "table" and res.message or res) or nil
     end
-    util.emit(rec.id, ok and "job_done" or "job_failed", {job = job.describe, result = ok and result or nil, reason = (not ok) and result or nil})
+    util.emit(rec.id, ok and "job_done" or "job_failed", {job = job.describe, result = ok and out or nil, reason = (not ok) and result or nil})
     return true
   end
   if job.defense == "upkeep" then

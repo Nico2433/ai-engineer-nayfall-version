@@ -90,6 +90,17 @@ local function attackers_at(entity)
   seen.at[key] = c
   return c.count
 end
+-- A bite the clear's own fight draws: near what it is taking on, or near whoever fights it. One elsewhere is an attack like any.
+local CLEAR_NEAR = 80
+local function clears_own(rec, at)
+  local job = rec.job
+  if not (job and job.kind == "clear") then return false end
+  if util.distance(at, rec.entity.position) < CLEAR_NEAR or (job.hunt_from and util.distance(at, job.hunt_from) < CLEAR_NEAR) then return true end
+  for _, t in ipairs(job.group or job.groups[1] or {}) do
+    if t.valid and util.distance(at, t.position) < CLEAR_NEAR then return true end
+  end
+  return false
+end
 -- Biters hit something of the force's: remembered (where the engineer defends next) and told to the app, at most every 30 s.
 function M.note_attack(entity)
   if not (entity and entity.valid and entity.force) then return end
@@ -97,7 +108,7 @@ function M.note_attack(entity)
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     local e = rec.entity
-    if e and e.valid and e.force == entity.force and e.surface == entity.surface and not (rec.job and rec.job.kind == "clear")
+    if e and e.valid and e.force == entity.force and e.surface == entity.surface and not clears_own(rec, entity.position)
       and util.distance(entity.position, locate.home(rec)) < HOME_NEAR then
       local d = rec.defense or {}
       rec.defense = d

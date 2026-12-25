@@ -61,6 +61,20 @@ local next_stage = clear_walk.next_stage
 local walk = clear_walk.walk
 local stages = clear_walk.stages
 
+-- Of `list`, what our guns and turrets will fire at: a force our side holds a cease-fire with is hostile (it attacks us) but they
+-- leave it alone. Second, the first force spared.
+local function fired_at(e, list)
+  local out, spared = {}, nil
+  for _, t in ipairs(list) do
+    if e.force.is_enemy(t.force) then out[#out + 1] = t else spared = spared or t.force.name end
+  end
+  return out, spared
+end
+local function ceased(e, force)
+  return "our side holds a cease-fire with the " .. force .. " force, so neither my gun nor our turrets fire at it. Whoever set it lifts it " ..
+    "(a mod, a script, or an admin: game.forces['" .. e.force.name .. "'].set_cease_fire('" .. force .. "', false))"
+end
+
 -- In a car or tank: driven (the drive job's own steering) until it is nearly in range, then it fights without stopping.
 function stages.drive(rec, job)
   local e, v = rec.entity, job.plan.vehicle
@@ -125,6 +139,20 @@ function stages.combat(rec, job)
     if not shot or util.distance(v.position, shot.position) > plan.range + 10 or game.tick - job.clearing > 20 * 60 then return leave() end
   end
   if v.health < job.full * 0.4 then return leave("the " .. route.name(v) .. " was getting wrecked") end
+  -- (Nothing left to put in the burner: out while what is in it lasts, else on foot at once.)
+  local fuel = v.type == "car" and v.get_fuel_inventory()
+  if fuel and fuel.is_empty() then
+    local left = v.burner.remaining_burning_fuel
+    if left <= 0 then
+      job.left_vehicle = {vehicle = route.name(v), at = util.pos(v.position), why = "out of fuel", health = math.floor(v.health)}
+      engineer.leave_vehicle(rec)
+      cease(e)
+      local why = "the " .. route.name(v) .. " ran out of fuel and I got out"
+      rec.fall_back = {tick = game.tick, why = why}
+      return finish(job, why, rec)
+    end
+    if left < v.prototype.get_max_energy_usage() * 20 * 60 then return leave("the " .. route.name(v) .. " was running out of fuel") end
+  end
   if game.tick - job.since > GROUP_TICKS then return leave("the " .. route.name(v) .. " didn't finish them") end
   if plan.gun then
     v.selected_gun_index = plan.gun
@@ -274,7 +302,7 @@ function stages.hunt(rec, job)
     -- (One search for all of them: the nests not taken on, each read once; then who is within 40 tiles of one.)
     local known, strange = {}, {}
     for _, g in ipairs(job.groups) do for _, m in ipairs(g) do if m.valid then known[m.unit_number] = true end end end
-    for _, t in ipairs(targets(e, from, HUNT_RADIUS + 40, false)) do
+    for _, t in ipairs((fired_at(e, targets(e, from, HUNT_RADIUS + 40, false)))) do
       if not known[t.unit_number] then strange[#strange + 1] = {entity = t, position = t.position, reach = 40 + util.body_radius(t.prototype)} end
     end
     for _, u in ipairs(#strange > 0 and units or {}) do
@@ -515,7 +543,7 @@ function M.adopt(rec, job, t)
   local known = {}
   for _, m in ipairs(job.all) do known[m.unit_number] = true end
   local fresh = {}
-  for _, m in ipairs(connected(e, {t})) do if not known[m.unit_number] then fresh[#fresh + 1] = m end end
+  for _, m in ipairs((fired_at(e, connected(e, {t})))) do if not known[m.unit_number] then fresh[#fresh + 1] = m end end
   if #fresh == 0 then return false end
   local group = groups(fresh, e.position)[1]
   local ok, plan, why = pcall(choose, rec, job, group)
@@ -570,7 +598,7 @@ function M.tool(rec, args)
   local far
   if #list == 0 and not named and not args.polluted then
     local best, best_d
-    for _, t in ipairs(targets(e, nil, nil, true)) do
+    for _, t in ipairs((fired_at(e, targets(e, nil, nil, true)))) do
       local d = util.distance(t.position, e.position)
       if not best_d or d < best_d then best, best_d = t, d end
     end
@@ -579,10 +607,14 @@ function M.tool(rec, args)
       list = targets(e, center, 60)
     end
   end
+  local spared
+  list, spared = fired_at(e, list)
   if #list == 0 and remote.is_group(args) then util.fail("No enemy nests or worms there for them to take: nothing was sent") end
   if #list == 0 then
-    local units = args.polluted and {} or loose(e, center, math.min(radius, SCAN))
+    local units, spared_units = fired_at(e, args.polluted and {} or loose(e, center, math.min(radius, SCAN)))
     if #units == 0 then
+      spared = spared or spared_units
+      if spared then util.fail("Not started: " .. ceased(e, spared)) end
       if not named and not args.polluted then
         util.fail("No enemy nests or worms on charted ground or in sight, at any distance, and no loose units near the base")
       end
@@ -608,7 +640,7 @@ function M.tool(rec, args)
     started.automation = "I hunt them with my own gun, kiting; job_done says how many are left."
     return started
   end
-  list = connected(e, list)
+  list = fired_at(e, connected(e, list))
   local found = groups(list, e.position)
   -- (Where arm gets its threat from when it is asked for next: the nest this was sent to.)
   rec.defense = rec.defense or {}
