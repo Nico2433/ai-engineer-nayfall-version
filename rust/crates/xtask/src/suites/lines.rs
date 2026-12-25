@@ -13,8 +13,7 @@ pub async fn run() -> R<()> {
 }
 
 async fn body(server: &Server) -> R<()> {
-    let speed: f64 = std::env::var("SPEED")
-        .ok()
+    let speed: f64 = crate::case::selector("SPEED")
         .and_then(|v| v.parse().ok())
         .unwrap_or(20.0);
     let game = server.game("lines-test");

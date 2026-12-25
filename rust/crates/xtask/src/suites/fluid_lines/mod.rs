@@ -31,9 +31,10 @@ const PORT: u16 = ports::FLUID_LINES;
 const HOLDER: &str = "storage.test_goals[1]";
 
 /// (name, planet, optional), in the TS order.
-const CASES: [(&str, &str, bool); 35] = [
+pub(super) const CASES: [(&str, &str, bool); 36] = [
     ("planner", "nauvis", false),
     ("wrongbox", "nauvis", false),
+    ("corner", "nauvis", false),
     ("upgraded", "nauvis", false),
     ("saveload", "nauvis", false),
     ("legacy", "nauvis", false),
@@ -70,7 +71,7 @@ const CASES: [(&str, &str, bool); 35] = [
 ];
 
 fn env_set(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|v| !v.is_empty())
+    crate::case::selector(name)
 }
 
 /// A folder of its own for a kept save, removed with it.
@@ -612,6 +613,7 @@ async fn run_case(cx: &Cx<'_>, name: &str) -> R<Done> {
         "offsets-desync" => return Box::pin(planner::offsets_desync(cx)).await,
         "planner" => Box::pin(planner::planner(cx)).await,
         "wrongbox" => Box::pin(planner::wrongbox(cx)).await,
+        "corner" => Box::pin(planner::corner(cx)).await,
         "upgraded" => Box::pin(planner::upgraded(cx)).await,
         "legacy" => Box::pin(planner::legacy(cx)).await,
         "reach" => Box::pin(planner::reach(cx)).await,
@@ -690,7 +692,7 @@ pub async fn run() -> R<()> {
     let only = select("CASE", &CASES.map(|c| c.0))?;
     with_session("fluid-lines", async |session: &Session| {
         let mut table = vec![];
-        let mut failed = 0;
+        let mut failed: Vec<String> = vec![];
         for (name, planet, optional) in CASES {
             // (An optional case runs only by name.)
             let picked = only.picks(name) && (!optional || only.names(name));
@@ -709,7 +711,7 @@ pub async fn run() -> R<()> {
                     ));
                 }
                 Err(e) => {
-                    failed += 1;
+                    failed.push(e.clone());
                     eprintln!("  FAILED: {e}");
                     table.push(format!(
                         "| {name} | {planet} | FAIL | {} |",
@@ -723,8 +725,9 @@ pub async fn run() -> R<()> {
         for row in table {
             println!("{row}");
         }
-        if failed > 0 {
-            return Err(format!("{failed} case(s) failed"));
+        if !failed.is_empty() {
+            let slow = timing::all_limits(&failed);
+            return Err(format!("{} case(s) failed{slow}", failed.len()));
         }
         Ok(())
     })

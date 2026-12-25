@@ -8,6 +8,7 @@ local goal_kinds = require("scripts.production.goal_kinds")
 local supply_goals = require("scripts.production.supply_goals")
 local parts = require("scripts.production.parts")
 local piped = require("scripts.production.piped_column")
+local base_supply = require("scripts.production.base_supply")
 
 local P = {}
 
@@ -119,7 +120,7 @@ function P.init(M, shared)
     local takes = {}
     for _, p in ipairs(spots) do
       local chest = goals.chest_at(rec.entity.surface, rec.entity.force, p)
-      if chest and chest.unit_number and (rec.built or {})[chest.unit_number] == chest then
+      if chest and chest.unit_number and (rec.built or {})[chest.unit_number] == chest and not base_supply.barred(rec, chest) then
         for _, it in ipairs(chest.get_inventory(defines.inventory.chest).get_contents()) do
           if not allowed[it.name] then takes[#takes + 1] = h.take(chest, it.name, it.count) end
         end

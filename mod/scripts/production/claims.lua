@@ -49,17 +49,29 @@ local function part_place(part)
 end
 
 -- The parts the build order with state `s` has planned one by one and not built yet, {item, {position, direction}}: the ore lines', the
--- coal belt's (its `places`, until it runs or is given up), and what was destroyed of its works and is to be put back.
+-- coal belt's (its `places`, until it runs or is given up), what the smelting area is being grown by, and what was destroyed of its works and is to be put back.
 function M.unbuilt(s, here)
   here = here or function() return true end
   local out = {}
-  local plan, coal, works = s.ore_plan, s.coal_line, s.works
+  local plan, coal, works, growing = s.ore_plan, s.coal_line, s.works, s.growing
   for _, list in ipairs({plan and not plan.done and here(plan) and plan.places or {},
-    coal and not coal.done and not (s.skipped or {}).coal_belt and here(coal) and coal.places or {}}) do
+    coal and not coal.done and not (s.skipped or {}).coal_belt and here(coal) and coal.places or {},
+    growing and plan and here(plan) and growing.places or {}}) do
     for _, pl in ipairs(list) do out[#out + 1] = pl end
   end
   for _, x in ipairs(works and works.lost and here(works) and parts.lost(works) or {}) do
     out[#out + 1] = part_place(x[2])
+  end
+  return out
+end
+
+-- The ground of what players took out of the build order's works on `rec`'s surface: nothing more of them is planned there
+-- (docs/decisions.md: what a player takes out by hand stays out).
+function M.emptied(rec)
+  local works, out = (rec.auto or {}).works, {}
+  if not works or works.surface ~= rec.entity.surface.name then return out end
+  for _, part in pairs(works.parts) do
+    if part.removed then out[#out + 1] = M.place_box(part_place(part)) end
   end
   return out
 end

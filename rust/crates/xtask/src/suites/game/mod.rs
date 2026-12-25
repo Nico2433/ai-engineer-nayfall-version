@@ -112,7 +112,7 @@ impl Ctx<'_> {
 /// Whether another Factorio process runs on this host (so a 95th percentile can't be held to its limit): `PERF_REPORT_ONLY=1` says
 /// so for a host where the base tests' 95th percentiles sit just over their limits alone.
 pub fn other_factorio_running() -> bool {
-    if std::env::var("PERF_REPORT_ONLY").is_ok_and(|v| v == "1") {
+    if crate::case::selector("PERF_REPORT_ONLY").is_some_and(|v| v == "1") {
         return true;
     }
     let mut n = 0;
@@ -157,7 +157,7 @@ pub fn timed(what: &str, p95: f64, median: f64, limit: f64, longest: Option<(f64
 /// Every case's name, in the order they run: what `CASE` takes. The shared world (`world::prepare_and_protocol`) is always made
 /// first; after it each case sets up its own ground.
 #[rustfmt::skip]
-const CASES: &[&str] = &[
+pub(super) const CASES: &[&str] = &[
     "planner", "tools", "blueprints", "deconstruct", "robots", "builds", "base", "nested-walk", "respawn", "stop-dead", "presence",
     "corpse-grab", "chart", "ai-command", "stop-said", "hit-vehicle", "args", "older-ping", "position", "accents", "started", "crafting",
 ];

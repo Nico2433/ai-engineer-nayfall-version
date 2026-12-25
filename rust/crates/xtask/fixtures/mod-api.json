@@ -329,6 +329,7 @@
     "WEST": "number",
     "WOOD_RESERVE": "number",
     "bus_goal": "table",
+    "churn": "function",
     "id": "function",
     "key": "function",
     "note": "function",
@@ -457,6 +458,7 @@
     "survey": "function"
   },
   "autopilot_place": {
+    "doubled": "function",
     "gather": "function",
     "place_all": "function",
     "unlocked": "function"
@@ -588,6 +590,7 @@
     "VIEW_TTL": "number",
     "around": "function",
     "available": "function",
+    "barred": "function",
     "build_views": "function",
     "classify": "function",
     "drop": "function",
@@ -598,6 +601,7 @@
     "find": "function",
     "forget": "function",
     "its_own": "function",
+    "kit": "function",
     "may_take": "function",
     "on": "function",
     "owned": "function",
@@ -608,6 +612,7 @@
     "pads_changed": "function",
     "prune": "function",
     "ready": "function",
+    "refused": "function",
     "reservations": "function",
     "reserved": "function",
     "set_snapshot": "function",
@@ -616,6 +621,7 @@
     "sources": "function",
     "standing": "function",
     "surplus": "function",
+    "take_off": "function",
     "take_out": "function",
     "tell_due": "function",
     "tick": "function",
@@ -870,6 +876,8 @@
     "of": "function",
     "prune": "function",
     "remove": "function",
+    "replaced": "function",
+    "replacing": "function",
     "surveyed": "function"
   },
   "bus": {
@@ -1892,6 +1900,7 @@
     "dir": "function",
     "drop_runtime": "function",
     "find": "function",
+    "fluid_beside": "function",
     "fluids": "function",
     "foreign_connection": "function",
     "ground_reach": "function",
@@ -2689,13 +2698,16 @@
   "jobs_supply": {
     "SUPPLY_RADIUS": "number",
     "SUPPLY_SCAN_TICKS": "number",
+    "barred": "function",
     "kind_supply": "table",
+    "kit": "function",
     "may_take": "function",
     "owned": "function",
     "siblings": "function",
     "supply_done": "function",
     "supply_errand": "function",
     "supply_report": "function",
+    "take_off": "function",
     "take_out": "function"
   },
   "jobs_walking": {
@@ -3170,6 +3182,7 @@
     "removed_at": "function",
     "restore": "function",
     "stands": "function",
+    "stands_at": "function",
     "taken": "function",
     "tick": "function",
     "tier_at": "function",
@@ -3549,6 +3562,7 @@
   },
   "standing": {
     "changed": "function",
+    "chest_rev": "function",
     "of": "function"
   },
   "stash": {

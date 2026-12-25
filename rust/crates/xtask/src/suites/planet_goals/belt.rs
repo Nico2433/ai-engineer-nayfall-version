@@ -178,11 +178,11 @@ pub async fn belt_line(
             .collect::<Vec<_>>()
             .join(" ")
     );
-    check!(
+    crate::timing::limit(
         CASE,
         most <= 15.0,
-        "no call of the site search takes more than 15 ms (the longest: {most:.1} ms)"
-    );
+        format!("no call of the site search takes more than 15 ms (the longest: {most:.1} ms)"),
+    )?;
     if opts.fitted {
         fitted(opts, world, &id, last).await?;
     }

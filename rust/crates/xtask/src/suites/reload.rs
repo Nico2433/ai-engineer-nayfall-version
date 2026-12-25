@@ -241,10 +241,7 @@ async fn goals_from_nowhere(server: &Server, saved: &Parts, t0: i64) -> R<Vec<St
 }
 
 pub async fn run() -> R<()> {
-    let reference = std::env::var("RELOAD_REF")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| "main".into());
+    let reference = crate::case::selector("RELOAD_REF").unwrap_or_else(|| "main".into());
     let built: RefCell<Option<Parts>> = RefCell::new(None);
     with_session("reload", async |s: &Session| {
         let top = root();
