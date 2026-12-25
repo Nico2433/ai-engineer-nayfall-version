@@ -302,15 +302,15 @@ pub(super) async fn words(server: &Server) -> R<()> {
         );
     }
 
-    // Gears are put together: the goal is built from plates brought here (or asks for them), not refused as another planet's.
-    let gears = tool(&game, "goal", json!({"item": "iron-gear-wheel"}))
+    // A combinator is put together: the goal is built from plates brought here (or asks for them), not refused as another planet's.
+    let built = tool(&game, "goal", json!({"item": "arithmetic-combinator"}))
         .await?
         .to_string();
     check!(
         C,
-        (gears.contains("\"ACTIVE\"") || gears.contains("needs iron-"))
-            && !gears.contains("iron-gear-wheel can't be made"),
-        "gears on Aquilo: {gears}"
+        (built.contains("\"ACTIVE\"") || built.contains("needs iron-"))
+            && !built.contains("arithmetic-combinator can't be made"),
+        "a combinator on Aquilo: {built}"
     );
 
     // Aquilo: steel is found where it is made, not only where ruins drop some.

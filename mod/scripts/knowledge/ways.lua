@@ -37,15 +37,21 @@ function M.recipe(e, item, planner)
   return locked
 end
 
--- Whether `item` is a thing that is put together: no ground, plant or creature gives it, and some recipe makes it.
+-- Whether `item` is a thing that is put together: not dug as a resource, and some recipe has it as its own product.
+-- (What ruins or rocks drop beside that doesn't make it the ground's; a crusher's mix has no product of its own.)
 function M.manufactured(item)
   if not prototypes.item[item] then return false end
   for _, source in ipairs(sources.of(item)) do
-    if not prototypes.entity[source.name].items_to_place_this then return false end
+    if prototypes.entity[source.name].type == "resource" then return false end
   end
   for _, name in ipairs(core_proto.recipes_making(item)) do
     local proto = prototypes.recipe[name]
-    if not proto.hidden and not util.crafted_by(proto, RECYCLING) then return true end
+    local main = not proto.hidden and not util.crafted_by(proto, RECYCLING) and proto.main_product
+    if main and main.name == item then
+      local own = false
+      for _, i in ipairs(proto.ingredients) do own = own or i.name == item end
+      if not own then return true end
+    end
   end
   return false
 end
