@@ -295,7 +295,35 @@ async fn body(server: &Server) -> R<()> {
     survive(server, &mut feed).await?;
     full::full_pack(server, &mut feed).await?;
     audit(server, &mut feed).await?;
+    stopped(server, &mut feed).await?;
     println!("Corpse test passed.");
+    Ok(())
+}
+
+/// A stop on the way back to a corpse is final: the engineer doesn't set out again by itself.
+async fn stopped(server: &Server, feed: &mut Feed) -> R<()> {
+    server
+        .lua("local s = game.surfaces[1] for _, e in pairs(s.find_entities_filtered{force = 'enemy'}) do e.destroy() end rcon.print(1)")
+        .await?;
+    // (Where the audit left the engineer isn't known: it dies with its own body, and is given one first if it has none.)
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    mod_ctx(server, "local c = storage.engineers[0].entity c.teleport({60, 60}) c.insert{name = 'stone-brick', count = 40} c.die() rcon.print(1)").await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    let going = "local j = storage.engineers[0].job rcon.print(j and j.kind or 'idle')";
+    server
+        .until("the walk back to the corpse", 60.0, async || {
+            Ok((mod_ctx(server, going).await?.trim() == "recover").then_some(()))
+        })
+        .await?;
+    feed.game.tool("stop", json!({})).await?;
+    // (The look for corpses is every half second.)
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    check_eq!(
+        "corpse/stopped",
+        mod_ctx(server, going).await?.trim(),
+        "idle",
+        "stopped: it doesn't go back by itself"
+    );
     Ok(())
 }
 
