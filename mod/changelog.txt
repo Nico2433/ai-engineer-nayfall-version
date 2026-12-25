@@ -14,6 +14,7 @@ Version: 0.2.81
     - Before a long walk to a chest the engineer compares it with digging what it needs near by, and does what takes less time for each item. Chests at its own outposts farther than 100 tiles count now too, by the same measure.
     - With "Take from the force's production" on, the engineer also takes coal from burner drills that feed each other, and coal or ore from the belt beside a drill while that belt is full. It leaves the drills running and half of what lies there.
     - Fix: a machine that burns something other than the world's fuel is refueled with what the engineer holds, also while it can't get more.
+    - Fix: refuelling for a "keep fed" order, or in the middle of your order, or with no coal left to dig, takes coal from the engineer's own chests farther off instead of only digging.
     - Fix: after a death the engineer no longer walks back for its things through a night of lightning with no rod: it goes after dawn.
     - Fix: a gun turret that biters destroy is put back also when another one still stands there, and turrets after an attack no longer wait behind the crafts for a bigger base.
     - Fix: a spot biters hit no longer waits for its turrets while later ones are served first, nor is it forgotten when many are hit.

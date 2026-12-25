@@ -23,6 +23,7 @@ local insert = ap_actions.insert
 local take = ap_actions.take
 local route = ap_actions.route
 local mine = ap_actions.mine
+local from_stock = ap_actions.from_stock
 local get_coal = ap_actions.get_coal
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
@@ -247,6 +248,12 @@ local function maintenance(rec, w, refuel_only)
           or M.feeder_fuel(rec, fuel_item, want)
           or (reachable and not rec.fuel_loops and mine(fuel_item, math.min(math.max(need, COAL_RESERVE), 50), "gathering " .. fuel_item .. " for fuel") or nil)
       end
+      -- (Nothing to dig: `mine` isn't asked, and a chest farther off is still a source.)
+      if not action and not looking and not reachable then
+        local why
+        action, why = from_stock(rec, fuel_item, want)
+        looking = not action and why
+      end
       if action then return action end
       if not looking and not reachable and not state(rec).no_fuel_said then
         state(rec).no_fuel_said = true
@@ -303,5 +310,7 @@ function P.ammo_waits(rec)
 end
 
 function P.init(facade) M = facade end
-P.maintenance = maintenance
+-- (`mine` weighs a chest farther off against digging only for who is being decided for: said here for every caller, the keep-fed
+-- order's tick and an order's refuelling trips decide outside keep-busy's `decide`.)
+function P.maintenance(rec, w, refuel_only) return util.during(M, "deciding", rec, maintenance, rec, w, refuel_only) end
 return P

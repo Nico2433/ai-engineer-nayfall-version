@@ -43,6 +43,36 @@ const LOOK: &str = "local o = {packs = {}, fuel = {}} \
 const STARVE: &str = "for _, l in ipairs(storage.labs) do l.get_inventory(defines.inventory.lab_input).clear() end \
     for _, b in ipairs(storage.burners) do b.get_fuel_inventory().clear() end rcon.print(1)";
 
+/// The only coal the engineer has: a chest it built 140 tiles off. To dig there is a patch 62 tiles the other way, nothing else.
+const FAR_SET: &str = "local s, rec = game.surfaces[1], storage.engineers[0] local e = rec.entity \
+    for _, o in ipairs(s.find_entities_filtered{type = 'simple-entity'}) do o.destroy() end \
+    for _, o in ipairs(s.find_entities_filtered{name = 'coal'}) do o.destroy() end \
+    local t = {} for x = -66, -58 do for y = -4, 4 do t[#t + 1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(t) \
+    for x = -64, -60 do for y = -2, 2 do s.create_entity{name = 'coal', position = {x + 0.5, y + 0.5}, amount = 1000} end end \
+    storage.stock.remove_item{name = 'coal', count = 100000} e.remove_item{name = 'coal', count = 100000} \
+    local c = s.create_entity{name = 'steel-chest', position = {140.5, 0.5}, force = e.force} c.insert{name = 'coal', count = 400} \
+    mod('core.built').add(rec, c) rec.built = rec.built or {} rec.built[c.unit_number] = c storage.far = c \
+    for _, b in ipairs(storage.burners) do b.get_fuel_inventory().clear() end \
+    storage.sources_seen, storage.sources_counts = nil, nil rcon.print(helpers.table_to_json({minable = mod('autopilot').minable_near(rec, 'coal')}))";
+
+/// The refuelling trip of a waiting order, asked in one tick and dropped again.
+const FAR_ORDER: &str = "local rec = storage.engineers[0] local e = rec.entity local jobs = mod('jobs') \
+    jobs.cancel(rec) rec.held_order = nil e.teleport({0, 0}) e.remove_item{name = 'coal', count = 100000} \
+    storage.far.get_inventory(defines.inventory.chest).clear() storage.far.insert{name = 'coal', count = 400} \
+    for _, b in ipairs(storage.burners) do b.get_fuel_inventory().clear() mod('core.built').add(rec, b) rec.built[b.unit_number] = b end \
+    rec.job = {kind = 'give', making = true, count = 10, item = 'iron-plate', describe = 'a give', args = {}} \
+    rec.auto = rec.auto or {} rec.auto.order_check = nil mod('autopilot').fuel_order(rec, rec.auto) \
+    local j = rec.job local step = j and j.steps and j.steps[1] \
+    local said = step and (step.action .. ' ' .. tostring(step.item) .. ' at ' .. tostring(step.x) .. (rec.held_order and ', the order set aside' or '')) or serpent.line(j, {maxlevel = 3, comment = false}) jobs.cancel(rec) rec.job, rec.held_order = nil, nil \
+    for _, b in ipairs(storage.burners) do mod('core.built').remove(rec, b.unit_number) rec.built[b.unit_number] = nil end rcon.print(said)";
+
+const FAR_NO_DIG: &str = "local s, rec = game.surfaces[1], storage.engineers[0] local e = rec.entity \
+    mod('jobs').cancel(rec) e.teleport({0, 0}) e.remove_item{name = 'coal', count = 100000} \
+    for _, o in ipairs(s.find_entities_filtered{name = 'coal'}) do o.destroy() end \
+    storage.far.get_inventory(defines.inventory.chest).clear() storage.far.insert{name = 'coal', count = 400} \
+    for _, b in ipairs(storage.burners) do b.get_fuel_inventory().clear() end \
+    storage.sources_seen, storage.sources_counts = nil, nil rcon.print(tostring(mod('autopilot').minable_near(rec, 'coal')))";
+
 fn fed(v: &Value) -> bool {
     let all = |k: &str, least: i64| {
         v[k].as_array().is_some_and(|a| {
@@ -196,6 +226,42 @@ async fn body(server: &Server) -> R<()> {
             wait_ticks(server, 60).await?;
         }
     }
+
+    // Coal of its own farther off than it looks first: fetched when that is less work than digging, and when there's nothing to dig.
+    let v = modj(server, FAR_SET).await?;
+    check!(T, v["minable"] == true, "coal to dig some way off: {v}");
+    let v = until(server, fed).await?;
+    let far = modl(server, "rcon.print(storage.far.get_item_count('coal'))").await?;
+    check!(
+        T,
+        fed(&v) && far.trim() != "400",
+        "the keep order fetches it from the engineer's own chest: {v}, {far} left there"
+    );
+    // (The same trip in the middle of an owner's order.)
+    let trip = modl(server, FAR_ORDER).await?;
+    check!(
+        T,
+        trip.trim() == "take coal at 140.5, the order set aside",
+        "the order's refuelling trip goes to the chest: {trip}"
+    );
+    check_eq!(
+        T,
+        modl(server, FAR_NO_DIG).await?.trim(),
+        "false",
+        "nothing left to dig"
+    );
+    let v = until(server, fed).await?;
+    let far = modl(server, "rcon.print(storage.far.get_item_count('coal'))").await?;
+    check!(
+        T,
+        fed(&v) && far.trim() != "400",
+        "with nothing to dig, the chest still gives it: {v}, {far} left there"
+    );
+    modl(
+        server,
+        "storage.far.destroy() storage.stock.insert{name = 'coal', count = 400} rcon.print(1)",
+    )
+    .await?;
 
     // Revoked: it feeds nothing.
     let r = game
