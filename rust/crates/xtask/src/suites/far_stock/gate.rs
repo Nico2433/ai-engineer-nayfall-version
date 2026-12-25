@@ -8,6 +8,19 @@ const NOTHING: &str = "B.available(rec,'iron-plate','normal')==0 and #B.surplus(
 const CRAFT: &str = "tool('craft',{recipe='iron-chest',count=1})";
 const KEEP: &str = "local ap=mod('autopilot') local a=ap.H.get_items(rec,ap.survey(rec),{{'iron-chest',2}},'keep-busy') if a then J.start(rec,a.kind,a.args,{name='x'}) end";
 
+// (What its own work would do for it, not done: `trips(x,y)` says whether that goes to the chest there.)
+macro_rules! plan {
+    ($item:literal) => {
+        concat!(
+            "local ap=mod('autopilot') local a=ap.H.get_items(rec,ap.survey(rec),{{'",
+            $item,
+            "',1}},'keep-busy') OUT=a and helpers.table_to_json(a) or 'null'"
+        )
+    };
+}
+const PLAN_STONE: &str = plan!("stone-furnace");
+const PLAN_WOOD: &str = plan!("wooden-chest");
+
 fn scenes() -> Vec<Scene> {
     let scene = |name, on, setup, act, want| Scene {
         name,
@@ -144,6 +157,53 @@ fn scenes() -> Vec<Scene> {
             "M.designate(Z,put('steel-chest',13.5,8.5),'kit')",
             "local c=chest(12.5,8.5) assert(not B.siblings(rec,put('steel-chest',30.5,8.5))) OUT={B.siblings(rec,c)} mod('standing').changed(c) OUT[2]=B.siblings(rec,c) local k=Z.marked B.siblings(rec,c) OUT[3]=k==Z.marked M.forget(Z,Z.memory.chests[1].id) OUT[4]=B.siblings(rec,c)",
             &["OUT[2]==true", "OUT[3]==true", "OUT[4]==false"],
+        ),
+        // (What a player gave another engineer is out of the lists its own work plans trips from: it digs instead.)
+        scene(
+            "its stone drill's chest, marked for Zed: stone by itself",
+            false,
+            "M.designate(Z,drilled(12.5,8.5,'stone',50),'storage')",
+            PLAN_STONE,
+            &[
+                "OUT~='null'",
+                "not trips(12.5,8.5)",
+                "#mod('autopilot').outlets(rec,'stone')==0",
+            ],
+        ),
+        scene(
+            "its stone drill's chest, marked for Zed: wood by itself",
+            false,
+            "M.designate(Z,drilled(12.5,8.5,'wood',50),'storage') s.create_entity{name='tree-01',position={-12,8}}",
+            PLAN_WOOD,
+            &["OUT~='null'", "not trips(12.5,8.5)"],
+        ),
+        scene(
+            "its stone drill's chest, marked as its own kit",
+            false,
+            "M.designate(rec,drilled(12.5,8.5,'stone',50),'kit')",
+            PLAN_STONE,
+            &["OUT~='null'", "not trips(12.5,8.5)"],
+        ),
+        scene(
+            "a plate chest of its ore lines, marked for Zed",
+            false,
+            "for i,x in ipairs({12.5,20.5}) do local c=own(rec,chest(x,8.5,'iron-plate',100)) if i==1 then M.designate(Z,c,'storage') end end",
+            "rec.auto=rec.auto or {fails={},skip={},skipped={}} rec.auto.ore_plan={parts={['12,8']='steel-chest',['20,8']='steel-chest'}} OUT=mod('autopilot').survey(rec).plate_chests rec.auto.ore_plan=nil",
+            &["#OUT==1", "OUT[1].position.x==20.5"],
+        ),
+        // (And a chest the hand refused, whatever for, isn't gone to again before that changes.)
+        scene(
+            "its stone drill's chest, refused on the last trip",
+            false,
+            "drilled(12.5,8.5,'stone',50)",
+            concat!(
+                "local c,ask=thing(12.5,8.5),B.may_take local U=mod('util') local log=U.unexpected U.unexpected=function() end ",
+                "B.may_take=function(r,m,...) if m==c then return nil,'for the test' end return ask(r,m,...) end ",
+                "B.take_out(rec,c,'stone',5,'normal','work') U.unexpected=log ",
+                "local ap=mod('autopilot') local function plan() return helpers.table_to_json(ap.H.get_items(rec,ap.survey(rec),{{'stone-furnace',1}},'keep-busy') or {}) end ",
+                "OUT=plan() B.may_take=ask THEN=plan()"
+            ),
+            &["not trips(12.5,8.5)", "trips(12.5,8.5,THEN)"],
         ),
         // (What stays: a chest it was given is its own whoever built it, and one of the kit's row with a role of its own is no kit.)
         scene(

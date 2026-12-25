@@ -174,7 +174,7 @@ function P.outlets(rec, ore)
     if entity.valid then
       local target = util.drill_target(entity)
       if target and target.valid and target.type == "container" and target.unit_number and built[target.unit_number] == target
-          and ore_under(entity) == ore then
+          and ore_under(entity) == ore and not M.base.barred(rec, target) then
         out[#out + 1] = {drill = entity, chest = target}
       end
     end
@@ -368,18 +368,18 @@ local function item_sources(rec, opts, wanted)
   local stored = stash.chests(rec, state(rec))
   for _, list in ipairs({M.memory.chests(rec, "build"), M.memory.chests(rec, "storage"), stored, supply_given.list(rec)}) do
     for _, c in ipairs(list) do
-      if not (list == stored and M.base.siblings(rec, c)) and not listed[c.unit_number] then listed[c.unit_number] = true; given[c.unit_number] = true; sources[#sources + 1] = c end
+      if not (list == stored and M.base.barred(rec, c)) and not listed[c.unit_number] then listed[c.unit_number] = true; given[c.unit_number] = true; sources[#sources + 1] = c end
     end
   end
   for _, goal in ipairs(goals.here(rec)) do
     for _, out in ipairs(goal.products and goal.block and goal.block.outputs or {}) do
       local chest = out.chest and e.surface.find_entities_filtered{type = "container", force = e.force, position = out.chest, radius = 0.5}[1]
-      if chest and not M.base.siblings(rec, chest) then sources[#sources + 1] = chest end
+      if chest and not M.base.barred(rec, chest) then sources[#sources + 1] = chest end
     end
     -- (A farm's harvest chest, farm.lua.)
     local f = not (opts and opts.no_harvest) and goal.farm and goal.farm.site and not M.seed_pending(rec) and goal.farm.site
     local chest = f and e.surface.find_entities_filtered{type = "container", force = e.force, position = f.chest, radius = 0.5}[1]
-    if chest and not M.base.siblings(rec, chest) then sources[#sources + 1] = chest; farm_of[chest.unit_number] = goal end
+    if chest and not M.base.barred(rec, chest) then sources[#sources + 1] = chest; farm_of[chest.unit_number] = goal end
   end
   -- (What this goal counts on another goal for: from that goal's chests.)
   local wait

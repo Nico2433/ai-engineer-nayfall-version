@@ -309,6 +309,8 @@ end
 -- An ingredient's result merged into the frame's candidate, which is dropped once it can't beat the best.
 local function take(f, result)
   merge(f.o, result)
+  -- (It needs something already being made further up, or what can only be had so: it goes round. See goals_rank.)
+  if result.round or (f.o.cycle and next(f.o.cycle)) then f.o.round = true end
   if not wins(f, f.o) then
     f.o, f.ci = nil, f.ci + 1
   else
