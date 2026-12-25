@@ -1,5 +1,6 @@
 -- Placing a step's parts: what's unlocked, what's already there, and place_all (every missing part of one placement).
 
+local ap_core = require("scripts.auto.autopilot_core")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local ap_acquire = require("scripts.auto.autopilot_acquire")
@@ -15,11 +16,32 @@ local function unlocked(force, items)
   return true
 end
 
+-- A step that comes round without end in one tick (asked again from its own answer) would hang the game. Each step asks place_all once or twice
+-- a decision: past ROUNDS it is stopped, said in the log once, and left RETRY_TICKS while the others go on.
+local ROUNDS = 60
+local function circling(rec, label)
+  local s = ap_core.state(rec)
+  local till = (s.resting or {})[label]
+  if till and game.tick < till then return true end
+  if not s.rounds or s.rounds.tick ~= game.tick then s.rounds = {tick = game.tick, n = {}} end
+  local n = (s.rounds.n[label] or 0) + 1
+  s.rounds.n[label] = n
+  if n <= ROUNDS then
+    if till then s.resting[label] = nil end
+    return false
+  end
+  s.resting = s.resting or {}
+  s.resting[label] = game.tick + util.RETRY_TICKS
+  util.unexpected("keep-busy's step " .. label, "it came round " .. n .. " times in one tick")
+  return true
+end
+
 -- Place steps for `places` ({item, {position, direction, recipe}}), leaving out what's already there (a
 -- build cut short carries on), once the items (and `extra`) are gathered and crafted. Returns the steps,
 -- or nil, the action or why it waits while gathering, nil and what it gathers ({{item, n}..}). `works`: the holder of keep-busy's own works, when it is a step of its own; with
 -- nothing to place because a player took out what is missing, `steps.out` says so. `opts`: the getting's (autopilot_acquire).
 local function place_all(rec, w, places, extra, label, works, opts)
+  if circling(rec, label) then return nil, label .. ": it got nowhere, left for a few minutes" end
   local e = rec.entity
   local counts, order, steps = {}, {}, {}
   -- (What a player took out of the goal being decided, or of the works, is not put back: production/parts.lua.)

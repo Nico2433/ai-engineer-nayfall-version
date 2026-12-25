@@ -11,6 +11,7 @@ mod ladder;
 mod lines;
 mod names;
 mod nests;
+mod own_steps;
 mod owners;
 mod parts;
 mod place;
@@ -251,6 +252,7 @@ async fn body(server: &Server) -> R<()> {
     place::cases(server).await?;
     nests::cases(server).await?;
     parts::cases(server).await?;
+    own_steps::cases(server).await?;
     cost::cases(server).await?;
     columns::cases(server).await?;
     place::build_list(server).await?;

@@ -382,7 +382,8 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
   for _, b in ipairs(belts) do on_belt[math.floor(b.position.x) .. "," .. math.floor(b.position.y)] = true end
   local tiles = {}
   for _, b in ipairs(belts) do tiles[#tiles + 1] = {position = b.position, direction = b.direction, new = 0} end
-  local taken = rec and claims.keep_out(rec) or {}
+  local taken, emptied = rec and claims.keep_out(rec) or {}, rec and claims.emptied(rec) or {}
+  for _, box in ipairs(emptied) do taken[#taken + 1] = box end
   local first = belts[1]
   local back = SIDES[(first.direction + 2) % 4]
   local added = {}
@@ -432,7 +433,8 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
               local line, item
               if nearest then
                 -- (Off the drill's own ground and the belts it makes the line longer by.)
-                local avoid = {drill_box, room}
+                local avoid = {drill_box, table.unpack(emptied)}
+                avoid[#avoid + 1] = room
                 for j = 1, b.new do table.insert(avoid, 2, box_at(added[j].position, 0.5)) end
                 line, item = poles.way(e, usable, POLE, nearest.position, p, avoid)
               end
@@ -454,7 +456,9 @@ local function feed_boilers(rec, w, limited)
   local at = plant_frame(s.plant)
   for _, a in ipairs(s.plant.rows or {}) do
     for _, part in ipairs(boiler_feed(e, at, a, true)) do
-      if not util.standing(e.surface, e.force, part[1], part[2]) then places[#places + 1] = {part[1], {position = part[2], direction = part[3]}} end
+      if not util.standing(e.surface, e.force, part[1], part[2]) and not (s.works and ledger.removed_at(s.works, part[2])) then
+        places[#places + 1] = {part[1], {position = part[2], direction = part[3]}}
+      end
     end
   end
   local describe = "putting the boilers on the coal belt"
@@ -550,6 +554,7 @@ local function coal_mine(rec, w)
     local usable = poles.usable(e, rec)
     local ax, ay = math.floor(anchor.x), math.floor(anchor.y)
     local avoid = claims.keep_out(rec)
+    for _, box in ipairs(claims.emptied(rec)) do avoid[#avoid + 1] = box end
     local taken = claims.round(avoid, geometry.box_around(anchor, 26))
     local function unclaimed(p)
       local parts = mine_parts(p)
