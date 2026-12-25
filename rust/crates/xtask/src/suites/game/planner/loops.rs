@@ -136,6 +136,20 @@ pub(super) async fn loops(c: &Ctx<'_>) -> R<()> {
         "the part of a ring that gives: {wrong:?}, emptied {emptied} in {}",
         plan["trace"]
     );
+    // Small amounts make no ring of one that gives: four knots tied round a thousandth at a time, the last giving a gem too.
+    let knot = |name: &str, from: &str, to: &str| json!({"name": name, "ingredients": [[from, 0.001]], "products": [[to, 0.001]], "enabled": true});
+    let gem = json!({"name": "tie-d", "ingredients": [["knot-c", 0.001]], "products": [["knot-d", 0.001], ["zgem", 0.001]], "enabled": true});
+    let knots = json!({"recipes": [
+        knot("tie-a", "knot-d", "knot-a"), knot("tie-b", "knot-a", "knot-b"), knot("tie-c", "knot-b", "knot-c"), gem,
+    ]});
+    let plan = c.game.test_plan(knots, "zgem", json!({})).await?;
+    let wrong = off(&plan, "zgem", 60.0);
+    check!(
+        C,
+        wrong.is_empty() && has_step(&plan, "tie-d"),
+        "a ring of small amounts that gives: {wrong:?} {}",
+        plan["trace"]
+    );
     // The goal is the fluid in the can itself, and the empty can comes from emptying a can of something else.
     let two = json!({
         "recipes": [
