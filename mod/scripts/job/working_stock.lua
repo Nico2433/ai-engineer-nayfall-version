@@ -50,7 +50,8 @@ local function about(item)
   return is
 end
 
-function M.raw(item) return about(item).raw or false end
+-- (False for a fluid.)
+function M.raw(item) return prototypes.item[item] ~= nil and about(item).raw or false end
 -- Whether storage puts away what is past `keep`: what's mined by hand or comes out of picked-up machines.
 function M.mined(item) return about(item).mined or false end
 function M.keep(item) return about(item).keep end

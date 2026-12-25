@@ -65,6 +65,12 @@ async fn kept(server: &Server) -> R<()> {
         table.extend(KEPT_SPACE_AGE);
     }
     let mut wrong = Vec::new();
+    let fluid = server
+        .lua("__ai-engineer-nayfall__ rcon.print(tostring(mod('working_stock').raw('water')))")
+        .await?;
+    if fluid.trim() != "false" {
+        wrong.push(format!("water is no raw material: {fluid}"));
+    }
     for (item, keep, stored) in table {
         let seen = server
             .lua_json(&format!(
