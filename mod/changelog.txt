@@ -25,6 +25,10 @@ Version: 0.2.81
     - Fix: what the engineer says to do next names the right arguments, and its refusals about players, queued tasks and remembered chests say what is wrong.
     - Fix: a number out of range in the AI's call is taken as the nearest allowed instead of failing without saying the limit.
     - Fix: machines a goal built are kept when the power goes, and the goal goes on with them once it's back, instead of building a second set.
+    - Fix: a blocked goal that is planned again, or asked for again, goes on with what it has built instead of building a second set beside it.
+    - Fix: another goal running short no longer resumes a goal you paused, puts back what you took out or replaces a blocked goal of yours: it makes its own, and says so.
+    - Fix: a goal blocked for want of a well or of room is searched for again by itself once something has changed.
+    - Fix: an autopilot goal you pause stays paused when autopilot is switched off and on, and no longer holds up the next one.
     - Fix: no machines are built where they would freeze on a powered network; the goal says the ground freezes.
     - Fix: a chest or part you take out of the sorting cell or the recycler's site stays out, and the goal goes on.
     - Fix: other goals no longer plan over the sorting cell or the recycler's site while they are in use.
