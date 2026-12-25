@@ -127,10 +127,14 @@ function M.step_as(step, e, proto, item, recipe)
   for k, v in pairs(step) do out[k] = v end
   local speed = proto.get_crafting_speed("normal")
   out.machine = proto.name
+  -- (The productivity is the new machine's own, with what e's modules add where they move over.)
+  local bonus = rates.bonus(e.force, recipe.name, proto)
   if held > proto.module_inventory_size then
-    out.per_s, out.yield = speed / recipe.energy, rates.yield(recipe, item, rates.bonus(e.force, recipe.name, proto))
+    out.per_s, out.yield = speed / recipe.energy, rates.yield(recipe, item, bonus)
     return out, false
   end
+  bonus = math.min(bonus + e.productivity_bonus - rates.own_productivity(e.prototype), recipe.prototype.maximum_productivity)
+  out.yield = rates.yield(recipe, item, bonus)
   out.per_s = speed * e.crafting_speed / e.prototype.get_crafting_speed(e.quality) / recipe.energy
   return out, held > 0
 end

@@ -317,6 +317,16 @@ function M.network(e, near)
   return out
 end
 
+-- Whether the tile of the spot `p` is in one of `avoid`. (By numbers: no box made per test, a long list is looked through for
+-- every tile tried.)
+local function held(p, avoid)
+  local x0, y0, x1, y1 = p.x - 0.5, p.y - 0.5, p.x + 0.5, p.y + 0.5
+  for _, k in ipairs(avoid) do
+    if x0 < k.right_bottom.x and k.left_top.x < x1 and y0 < k.right_bottom.y and k.left_top.y < y1 then return true end
+  end
+  return false
+end
+
 -- Poles from `from` (a powered pole) to `to`, each in wire reach of the last and placeable, outside the
 -- keep-out areas; nil if there's no such line.
 local function segment(e, from, to, wire, avoid, pole)
@@ -330,13 +340,7 @@ local function segment(e, from, to, wire, avoid, pole)
     for dx = -1, 1 do
       for dy = -1, 1 do
         local p = {x = math.floor(tx) + dx + 0.5, y = math.floor(ty) + dy + 0.5}
-        -- (The tile against each keep-out box, by numbers: no box made per test, a long list is looked through for every tile tried.)
-        local inside = false
-        local x0, y0, x1, y1 = p.x - 0.5, p.y - 0.5, p.x + 0.5, p.y + 0.5
-        for _, k in ipairs(avoid) do
-          if x0 < k.right_bottom.x and k.left_top.x < x1 and y0 < k.right_bottom.y and k.left_top.y < y1 then inside = true break end
-        end
-        if not inside and util.distance(p, last) <= wire and util.can_build(e.surface, e.force, pole, p, 0) then
+        if not held(p, avoid) and util.distance(p, last) <= wire and util.can_build(e.surface, e.force, pole, p, 0) then
           if not best or util.distance(p, {x = tx, y = ty}) < util.distance(best, {x = tx, y = ty}) then best = p end
         end
       end
@@ -349,9 +353,33 @@ local function segment(e, from, to, wire, avoid, pole)
   return line
 end
 
+local HOPS = 40 -- poles of a walk, at most
+
+-- Pole by pole, each on the spot in wire reach nearest `to` that takes one: what gets past water, cliffs and buildings,
+-- where the fixed spots of a straight run land on them. Nil when no pole gets nearer.
+local function walk(e, from, to, wire, avoid, pole)
+  local line, last, r = {}, from, math.ceil(wire)
+  while util.distance(last, to) > wire do
+    local best, left = nil, util.distance(last, to)
+    local cx, cy = math.floor(last.x), math.floor(last.y)
+    for dy = -r, r do
+      for dx = -r, r do
+        local p = {x = cx + dx + 0.5, y = cy + dy + 0.5}
+        local d = util.distance(p, to)
+        if d < left and util.distance(last, p) <= wire and not held(p, avoid) and util.can_build(e.surface, e.force, pole, p, 0) then
+          best, left = p, d
+        end
+      end
+    end
+    if not best or #line >= HOPS then return nil end
+    line[#line + 1], last = best, best
+  end
+  return line
+end
+
 -- How far the pole a run starts from reaches by wire: the one standing at `from`, at its quality; where none stands (a spot
 -- planned before), the pole its `item` places, else `default`'s. No caller says it, so none can take the new pole's for it.
-local function wire_at(e, from, default)
+function M.wire_at(e, from, default)
   local pole = e.surface.find_entities_filtered{type = "electric-pole", force = e.force, position = from, limit = 1}[1]
   if pole then return M.wire_of(pole.name, pole.quality) end
   local item = from.item and prototypes.item[from.item]
@@ -360,9 +388,7 @@ end
 
 -- The same, run straight along the map's axes: one straight line, or two meeting at a corner pole (an
 -- L), and only a slanted line when neither fits.
-function M.line(e, from, to, wire, avoid, pole)
-  -- (A hop is the shorter wire's of the two, and a shorter-reaching pole at `from` holds the whole run to it.)
-  wire = math.min(wire, wire_at(e, from, pole))
+local function neat(e, from, to, wire, avoid, pole)
   if math.abs(from.x - to.x) < 1 or math.abs(from.y - to.y) < 1 or util.distance(from, to) <= wire then
     return segment(e, from, to, wire, avoid, pole)
   end
@@ -381,6 +407,13 @@ function M.line(e, from, to, wire, avoid, pole)
     end
   end
   return segment(e, from, to, wire, avoid, pole)
+end
+
+-- The same, and where those spots can't take poles (water, a cliff, a building across the way), pole by pole round it.
+function M.line(e, from, to, wire, avoid, pole)
+  -- (A hop is the shorter wire's of the two, and a shorter-reaching pole at `from` holds the whole run to it.)
+  wire = math.min(wire, M.wire_at(e, from, pole))
+  return neat(e, from, to, wire, avoid, pole) or walk(e, from, to, wire, avoid, pole)
 end
 
 -- Like `segment`, for a pole of any size between ends with their own reach: a hop to an end is the shorter wire's.
@@ -420,7 +453,7 @@ end
 -- (`slack`: the wire that line keeps short of its reach).
 function M.way(e, list, default, from, to, avoid, slack)
   local plain = M.wire_of(default)
-  local from_wire = wire_at(e, from, default)
+  local from_wire = M.wire_at(e, from, default)
   if #list > 1 or (list[1] and list[1].name ~= default) then
     local pick = M.choose(list, "line", {distance = util.distance(from, to), from = from_wire, to = plain})
     local p = pick and pick.line

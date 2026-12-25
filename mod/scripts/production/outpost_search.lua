@@ -701,7 +701,7 @@ function P.init(M, shared)
     end)
     for i = 1, math.min(#tried, 3) do
       local t = tried[i]
-      if t.d <= wire then return extra end
+      if t.d <= math.min(wire, poles.wire_at(e, t.from, kits.of(O).pole)) then return extra end
       local line, item = poles.way(e, usable, kits.of(O).pole, t.from, t.near, boxes)
       if line then
         for _, p in ipairs(line) do

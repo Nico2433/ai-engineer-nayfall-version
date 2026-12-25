@@ -11,7 +11,10 @@ use crate::suites::ports;
 use crate::{R, check};
 use serde_json::{Value, json};
 
-pub(super) const NAMES: [&str; 24] = [
+pub(super) const NAMES: [&str; 27] = [
+    "power over water",
+    "power over too much water",
+    "a rare machine lost",
     "power off claimed ground",
     "power round claimed ground",
     "power from a short pole",
@@ -45,6 +48,10 @@ pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
             println!("{name}");
             s.server(
                 StartOptions {
+                    mods: (name == "a rare machine lost")
+                        .then(|| "quality".to_string())
+                        .into_iter()
+                        .collect(),
                     fixture_mods: [
                         "no steel",
                         "an unfed chest",
@@ -58,6 +65,9 @@ pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
                     ..StartOptions::port(ports::BLOCK_BUS)
                 },
                 async |server: &Server| match name {
+                    "power over water" => super::power::river(server).await,
+                    "power over too much water" => super::power::sea(server).await,
+                    "a rare machine lost" => super::power::rare(server).await,
                     "power off claimed ground" => super::power::claimed(server).await,
                     "power round claimed ground" => super::power::round(server).await,
                     "power from a short pole" => super::power::short_pole(server).await,

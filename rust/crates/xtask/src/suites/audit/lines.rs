@@ -53,6 +53,32 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         "#, JUDGE, r#"assert(said:find('assembling%-machine%-3s in place of the assembling%-machine%-2s, their modules moved over, it would give'), said)"#].concat(),
     )
     .await?;
+    // A river five wide across a run, wherever it lies: the run gets over it.
+    case(
+        server,
+        "wire_river",
+        &[CLEAN, r#"local P, lost = mod('poles'), {}
+        local function ground(name, y) local t = {} for x = -58, 57 do for dy = 0, 4 do t[#t + 1] = {name = name, position = {x, y + dy}} end end s.set_tiles(t, true, false) end
+        for y = -30, 26 do
+          ground('water', y)
+          local line = P.line(e, {x = 0.5, y = 50.5}, {x = 0.5, y = -50.5}, P.wire_of('medium-electric-pole') - 0.5, {}, 'medium-electric-pole')
+          if not line then lost[#lost + 1] = y end
+          ground('grass-1', y)
+        end
+        assert(#lost == 0, 'no way past water at y ' .. table.concat(lost, ' '))"#].concat(),
+    )
+    .await?;
+    // A faster machine's own productivity counts in what it would give.
+    case(
+        server,
+        "step_own",
+        &[CLEAN, r#"if not prototypes.entity.foundry then return end
+        local F, m = mod('block_facts'), put('assembling-machine-2', 0.5, 0.5)
+        local recipe = f.recipes['iron-gear-wheel'] m.set_recipe(recipe.name)
+        local out = F.step_as(F.standing_step(m, 'iron-gear-wheel', recipe), m, prototypes.entity.foundry, 'iron-gear-wheel', recipe)
+        assert(math.abs(out.yield - 1.5) < 1e-9, out.yield)"#].concat(),
+    )
+    .await?;
     loader(server).await?;
     // A goal's part keeps the name and quality of what stands there now.
     case(

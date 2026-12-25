@@ -235,9 +235,11 @@ Version: 0.2.81
     - Fix: a fluid line that takes items (coal for plastic) takes them from your chest of them; it could miss the chest and mine by hand while the machine waited.
     - Fix: a chain of fluid machines that backs up now names what holds it back, such as a full chest at the last machine, not just that the refinery's output is full.
     - Fix: a pole line from a shorter-reaching pole of yours no longer starts too far away from it to connect.
+    - Fix: a pole line gets past water, cliffs and buildings it has to go round; when it can't, a block on the bus says what is in the way.
+    - Fix: a destroyed part of a better quality than can be had is built again at one that can, and doesn't hold up what is destroyed after it.
     - Fix: the poles to a block on the main bus keep off ground other goals hold; when there is no way round, it says so.
     - Fix: upgrading a block's machines no longer makes the engineer think the block stopped, and a destroyed one is built again as you upgraded it.
-    - Fix: "what limits this?" counts your modules when it weighs a faster machine.
+    - Fix: "what limits this?" counts your modules, and the faster machine's own productivity, when it weighs one.
     - Fix: "what limits this?" sees machines fed by loaders, instead of saying they are fed by hand.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
