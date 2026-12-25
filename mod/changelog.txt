@@ -35,7 +35,7 @@ Version: 0.2.81
     - Fix: a machine that burns something other than the world's fuel is refueled with what the engineer holds, also while it can't get more.
     - Fix: refuelling for a "keep fed" order, or in the middle of your order, or with no coal left to dig, takes coal from the engineer's own chests farther off instead of only digging.
     - Fix: a machine takes fuel the engineer holds only in a higher quality, and a seed only when nothing else burns; a modded drill that doesn't burn the world's fuel no longer refuses the fuel held for it.
-    - What the engineer's own drills left in their chests is used by everything that needs it, what else they dropped there comes along, and a fuel waiting on a line's feeder is taken before any is dug.
+    - What the engineer's own drills left in their chests is used by everything that needs it, and a fuel waiting on a line's feeder is taken before any is dug.
     - Fix: science packs and other stock in chests you gave the engineer, or in its own logistic chests, count for research and for feeding the labs.
     - Fix: keep-busy no longer puts things into a player's chest that stands where its storage chest was, or at the same spot on another planet.
     - Fix: ghosts of better quality get their part from the engineer's own chests and machines too.
