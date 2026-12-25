@@ -288,14 +288,12 @@ local function tech_state(force)
 end
 
 -- First half of progress_tiers, over the technologies `from` to `to` of TS.names: the tier-2 ones into `top`
--- (name -> true) and which of them are `usable`. Returns whether that was the last (the second half likewise). `job.at`: the
--- technology it is on, where a call that runs out of map searches is taken up again.
-local function tiers_top(force, rctx, made, top, usable, job, from, to)
+-- (name -> true) and which of them are `usable`. Returns whether that was the last (the second half likewise).
+local function tiers_top(force, rctx, made, top, usable, from, to)
   tech_static()
   local kind_of, lab_items, pack_items = TS.kind_of, TS.lab_items, TS.pack_items
   local state = tech_state(force)
   for i = from, math.min(to, #TS.names) do
-    job.at = i
     local name = TS.names[i]
     local st = TS.tech[name]
     if (#st.unlocks > 0 or st.trigger) and state.open(name) then
@@ -440,8 +438,6 @@ end
 local TOPS_SLICE, WALK_SLICE, RECYCLE_SLICE = 250, 60, 8
 STEPS[7] = function(job, force, surface, center)
   job.top, job.usable, job.at = job.top or {}, job.usable or {}, job.at or 1
-  -- (The slice's last technology, kept while it takes several calls.)
-  job.to = job.to or job.at + TOPS_SLICE - 1
   local rctx = reach.context(force, surface, center, {fluids = true})
   -- (Which kinds of machine can be had, once a job: asked by every slice, and by every try at one that ran out of cold searches, it
   -- was most of each.)
@@ -450,8 +446,8 @@ STEPS[7] = function(job, force, surface, center)
     for kind, list in pairs(machines(rctx, {})) do made[kind] = #list > 0 end
     job.made = made
   end
-  local done = tiers_top(force, rctx, job.made, job.top, job.usable, job, job.at, job.to)
-  job.at, job.to = not done and job.to + 1 or nil, nil
+  local done = tiers_top(force, rctx, job.made, job.top, job.usable, job.at, job.at + TOPS_SLICE - 1)
+  job.at = not done and job.at + TOPS_SLICE or nil
   return done
 end
 STEPS[8] = function(job, force)
@@ -505,7 +501,7 @@ STEPS[9] = function(job, force, surface, center)
     return false
   end
   job.result = {triggers = facts, labs = labs}
-  job.labs, job.facts, job.tier, job.to_goal, job.usable, job.at, job.to, job.made = nil, nil, nil, nil, nil, nil, nil, nil
+  job.labs, job.facts, job.tier, job.to_goal, job.usable, job.at, job.made = nil, nil, nil, nil, nil, nil, nil
 end
 
 -- The technologies' static facts, a slice a call (knowledge/warm.lua).
