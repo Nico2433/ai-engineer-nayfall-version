@@ -751,8 +751,7 @@ function M.run(rec, args, here)
 
   -- The one next thing to do.
   local current = force.current_research
-  local next_text
-  local shut = techs.shut(path)
+  local next_text, shut = nil, techs.shut(path)
   local first
   for _, t in ipairs(path) do if ready(t) then first = t; break end end
   if shut then
