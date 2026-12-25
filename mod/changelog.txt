@@ -243,6 +243,7 @@ Version: 0.2.81
     - Fix: another model on the same server no longer takes over the last one's cheats switch.
     - Fix: saving a server in the window no longer turns the model's thinking off.
     - Fix: the window no longer shows a key that the next start would not find, such as a removed one.
+    - Fix: a missing RCON password is asked for under Game connection, where its field is.
     - Fix: started from another program's AppImage, the app no longer puts that program in the launcher and the start with your computer.
     - Fix: the launcher and the start with your computer work when the app's folder has a % in its name.
     - Fix: the setup wizard says when it found a local server.
