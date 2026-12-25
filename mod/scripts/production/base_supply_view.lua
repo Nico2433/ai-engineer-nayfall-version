@@ -214,9 +214,9 @@ local function around(rec, loose)
 end
 M.around = around
 
--- Whether the engineer's view is ready (asking for it when it isn't).
+-- Whether the engineer's view is ready (asking for it when it isn't); with the setting off there is none to wait for.
 function M.ready(rec)
-  return around(rec) ~= nil
+  return not M.on() or around(rec) ~= nil
 end
 
 local VERIFY = 4 -- candidates read live at most per find
@@ -228,6 +228,7 @@ local VERIFY = 4 -- candidates read live at most per find
 -- at most). Returns {entity, unit, kind, avail, x, y, entry} or nil, and "scanning" while the view that could tell is being
 -- made. `skip`: unit numbers left out (tried already, or an insert's own destination).
 function M.find(rec, item, quality, need, skip)
+  if not M.on() then return nil end
   local view, loose = around(rec, true)
   if not view then return nil, "scanning" end
   -- (Not held by what the view knows: a landing pad's, else, from a view made elsewhere, not known yet.)
@@ -291,8 +292,9 @@ function M.find(rec, item, quality, need, skip)
 end
 
 -- How many of `item` the base could give (past every floor), from the view's snapshots of its holders: 0
--- while the view is being made. `skip`: unit numbers left out.
+-- while the view is being made, and with the setting off. `skip`: unit numbers left out.
 function M.available(rec, item, quality, skip)
+  if not M.on() then return 0 end
   local view = around(rec)
   if not view then return M.pad_count(rec, item, quality, skip) end
   local key = item_key(item, quality)
@@ -321,8 +323,9 @@ local function ordered(view)
 end
 
 -- What the base holds past its floors around the engineer, by item (observe and inventory, tool calls
--- only), from the snapshots: the `limit` largest, or nil (and a scan asked for) while cold.
+-- only), from the snapshots: the `limit` largest, or nil (and a scan asked for) while cold; none with the setting off.
 function M.surplus(rec, limit)
+  if not M.on() then return {} end
   local view = around(rec)
   if not view then return nil end
   local by, order = {}, {}

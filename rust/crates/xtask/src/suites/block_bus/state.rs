@@ -11,7 +11,14 @@ use crate::suites::ports;
 use crate::{R, check};
 use serde_json::{Value, json};
 
-pub(super) const NAMES: [&str; 20] = [
+pub(super) const NAMES: [&str; 27] = [
+    "power over water",
+    "power over too much water",
+    "a rare machine lost",
+    "power off claimed ground",
+    "power round claimed ground",
+    "power from a short pole",
+    "upgraded machines",
     "another bus and a removed engineer",
     "a tap that fails",
     "a tap that raises",
@@ -41,6 +48,10 @@ pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
             println!("{name}");
             s.server(
                 StartOptions {
+                    mods: (name == "a rare machine lost")
+                        .then(|| "quality".to_string())
+                        .into_iter()
+                        .collect(),
                     fixture_mods: [
                         "no steel",
                         "an unfed chest",
@@ -54,6 +65,13 @@ pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
                     ..StartOptions::port(ports::BLOCK_BUS)
                 },
                 async |server: &Server| match name {
+                    "power over water" => super::power::river(server).await,
+                    "power over too much water" => super::power::sea(server).await,
+                    "a rare machine lost" => super::power::rare(server).await,
+                    "power off claimed ground" => super::power::claimed(server).await,
+                    "power round claimed ground" => super::power::round(server).await,
+                    "power from a short pole" => super::power::short_pole(server).await,
+                    "upgraded machines" => super::power::upgraded(server).await,
                     "a tap that fails" => tap(server, false).await,
                     "a tap that raises" => tap(server, true).await,
                     "quiet jobs" => quiet(server).await,

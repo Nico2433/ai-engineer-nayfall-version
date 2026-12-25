@@ -108,6 +108,11 @@ local function own_bus(rec, bus)
   return false
 end
 
+-- What a block on `bus` keeps out of within `near`: what every goal's search does, this engineer's own plant room and plans too.
+function M.kept(rec, bus, near)
+  return claims.site_keep_out(rec, {without_bus = own_bus(rec, bus), near = near})
+end
+
 -- What is wrong with the rectangle of the block at `at`, or nil: what stands there and what is planned there.
 local function rectangle(search, rec, at)
   local block = search.block
@@ -120,8 +125,7 @@ local function rectangle(search, rec, at)
   if found then return found.name .. " at " .. geometry.short_text(found.position) end
   -- (Two free tiles to a neighbour: a walking player and a pole line.)
   local apart = frame.box(at.m, at.o, -2, 1, block.w + 2, block.h + 2)
-  -- (What every goal's search keeps out of, this engineer's own plant room and plans too: only what reaches `apart`.)
-  if not claims.free(claims.keep_out(rec, {without_bus = own_bus(rec, search.bus), near = apart}), apart) then
+  if not claims.free(M.kept(rec, search.bus, apart), apart) then
     return "ground another plan or goal holds"
   end
 end

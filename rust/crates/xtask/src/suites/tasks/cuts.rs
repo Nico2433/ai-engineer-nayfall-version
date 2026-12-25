@@ -249,6 +249,15 @@ row("'stop' during a repair isn't taken up again", function(rec)
   tools.run(rec.id, "stop", {})
   return rec.job == nil and rec.defense.repairs == nil
 end)
+row("'stop' in the chat while it evades over a repair", function(rec)
+  local wall = put(rec, "stone-wall", 20, 6)
+  wall.health = 50
+  rec.defense = {kit_on = false, repairs = {[wall.unit_number] = wall}}
+  J.start(rec, "repair", {defense = "repair"})
+  under(rec)
+  pcall(chat.player_says, player(), "stop", rec.id)
+  return rec.job == nil and rec.defense.repairs == nil
+end)
 row("a cut repair is taken up later", function(rec)
   local wall = put(rec, "stone-wall", 20, 6)
   wall.health = 50

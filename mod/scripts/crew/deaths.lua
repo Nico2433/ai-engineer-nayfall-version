@@ -205,8 +205,8 @@ function M.ship_lost(platform)
   end
 end
 
--- Records a death. Returns true when it joins a fight already told (its events are held back: job_failed, engineer_died, respawned,
--- engineer_attacked, corpse_unsafe).
+-- Records a death. Returns true when it joins a fight already told (its events are held back: engineer_died, respawned, engineer_attacked,
+-- corpse_unsafe; not job_failed: a job that ended with it is always said).
 function M.record(rec, position, cause)
   local d = rec.deaths or {}
   rec.deaths = d

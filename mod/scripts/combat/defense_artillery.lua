@@ -592,7 +592,7 @@ function M.artillery(rec, args)
     if args.from_tool and not args.force then
       if util.distance(e.position, target) <= ENGINEER_SIGHT or e.force.is_chunk_charted(e.surface, {math.floor(x / 32), math.floor(y / 32)}) then
         if #enemies_of.near(e.surface, e.force, target, widest + BLAST_MARGIN + volley.BLAST_MIN, enemies_of.BASE_TYPES) == 0 then
-          local near, nd = enemies_of.enemy_bases(e.surface, target, 600, e.force), nil
+          local near, nd = enemies_of.enemy_bases(e.surface, target, 600, e.force, true), nil
           for _, b in ipairs(near) do local d = util.distance(b.position, target); if not nd or d < nd then nd, out.nearest_base = d, util.pos(b.position) end end
           util.fail("Not fired: no nest or worm stands within the blast of " .. serpent.line(util.pos(target)) .. (nd and (", the nearest one is at " ..
             serpent.line(out.nearest_base) .. ", " .. math.floor(nd) .. " tiles away") or " or within 600 tiles of it") .. ". Pass force true to fire anyway")

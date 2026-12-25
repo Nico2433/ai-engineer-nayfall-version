@@ -12,6 +12,8 @@ use crate::suites::ports;
 use crate::{R, check, check_eq};
 use serde_json::{Value, json};
 
+mod waiting;
+
 const T: &str = "travel-flight";
 
 pub async fn run() -> R<()> {
@@ -328,7 +330,12 @@ async fn body(server: &Server) -> R<()> {
         "no surface at Vulcanus yet"
     );
     let n = ends(server, 13).await?;
-    ok_call(server, 13, "travel", json!({"to": "vulcanus"})).await?;
+    let going = ok_call(server, 13, "travel", json!({"to": "vulcanus"})).await?;
+    check!(
+        T,
+        going.to_string().contains("has no stop at vulcanus"),
+        "a ship that isn't heading there is said at once: {going}"
+    );
     server
         .lua("local p for _,x in pairs(game.forces.player.platforms) do p=x end local sch=p.get_schedule() sch.set_records({{station='vulcanus', wait_conditions={{type='time', ticks=1800}}}}) sch.go_to_station(1) rcon.print(1)")
         .await?;
@@ -579,6 +586,15 @@ async fn body(server: &Server) -> R<()> {
         "true",
         "the owner's pause is still there: a cancelled trip never unpauses"
     );
+    let parked = call(server, 14, "travel", json!({"to": "gleba"})).await?;
+    check!(
+        T,
+        parked["ok"] == json!(false)
+            && parked["error"]
+                .as_str()
+                .is_some_and(|e| e.contains("is paused")),
+        "a paused ship is said at once, without `fly` too: {parked}"
+    );
     // The ship is parked at Nauvis for the rest (the owner's choice again).
     let park = "local p for _,x in pairs(game.forces.player.platforms) do if x.name=='Flyer' then p=x end end local sch=p.get_schedule() sch.set_records({{station='nauvis', wait_conditions={{type='time', ticks=216000}}}}) sch.go_to_station(1) sch.set_stopped(false) rcon.print(1)";
     server.lua(park).await?;
@@ -640,7 +656,7 @@ async fn body(server: &Server) -> R<()> {
         "a pod far from the spot doesn't hold the landing"
     );
     server.lua("for _,p in pairs(game.surfaces[1].find_entities_filtered{type='cargo-pod'}) do p.destroy() end rcon.print(1)").await?;
-    up(server, 14).await?;
+    waiting::name(server).await?;
 
     // ---- Two engineers of two owners aboard asking for different places: one claim a ship.
     up(server, 15).await?;
@@ -651,7 +667,6 @@ async fn body(server: &Server) -> R<()> {
         .lua("local e = game.surfaces.vulcanus.find_entities_filtered{type='character'}[1] if e then e.teleport({25, 25}) end rcon.print(1)")
         .await?;
     let n14 = ends(server, 14).await?;
-    let n15 = ends(server, 15).await?;
     // (An allowed guest, Gil, asks #14 to fly the ship it names as its own to Vulcanus: the owner is told who.)
     server
         .raw(
@@ -677,14 +692,14 @@ async fn body(server: &Server) -> R<()> {
             Ok((r["records"].as_array().is_some_and(|r| r.len() == 2)).then_some(()))
         })
         .await?;
-    ok_call(server, 15, "travel", json!({"to": "gleba", "fly": true})).await?;
-    let e15 = job_ends(server, 15, "#15's refusal", n15).await?;
+    let e15 = call(server, 15, "travel", json!({"to": "gleba", "fly": true})).await?;
     check!(
         T,
-        e15["failed"][0]["reason"]
-            .as_str()
-            .is_some_and(|r| r.contains("already sent to vulcanus")),
-        "a second ship's claim for another place is refused, truthfully: {e15}"
+        e15["ok"] == json!(false)
+            && e15["error"]
+                .as_str()
+                .is_some_and(|r| r.contains("already sent to vulcanus")),
+        "a second ship's claim for another place is refused at once, truthfully: {e15}"
     );
     check_eq!(
         T,

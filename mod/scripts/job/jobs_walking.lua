@@ -281,6 +281,12 @@ local function walk_radius(surface, target)
 end
 
 P.approach = approach
+
+-- The nest or worm that holds the ground at `position` (core/enemies) and would be on the engineer there now (combat/danger), if any.
+function P.nest_on(e, position)
+  local base = enemies.base_near(enemies.enemy_bases(e.surface, position, 64, e.force), position)
+  if base and danger.assess(e.surface, position, e.force).base then return base end
+end
 P.wait_for_robots = wait_for_robots
 P.check_safe = check_safe
 P.walk_radius = walk_radius

@@ -104,6 +104,27 @@ pub fn running_appimage() -> Option<PathBuf> {
     }
 }
 
+/// The AppImage file that started this program, for the launcher and the login start: `$APPIMAGE` only when this executable
+/// is under `$APPDIR` (mounted, or unpacked by `--appimage-extract-and-run`). Started from another program's AppImage, the
+/// variables are that program's.
+pub fn launched_from() -> Option<PathBuf> {
+    let var = |name| {
+        std::env::var_os(name)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    let exe = std::env::current_exe().ok()?;
+    own_appimage(&var("APPIMAGE")?, &var("APPDIR")?, &exe)
+}
+
+/// The decision behind `launched_from`, on plain data.
+pub fn own_appimage(appimage: &Path, appdir: &Path, exe: &Path) -> Option<PathBuf> {
+    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let appdir = real(appdir);
+    (appimage.is_absolute() && appdir.is_absolute() && real(exe).starts_with(&appdir))
+        .then(|| appimage.to_path_buf())
+}
+
 /// The decision behind `running_appimage`, on plain data (`mountinfo` is the text of /proc/self/mountinfo).
 pub fn trusted_appimage(
     appimage: &Path,

@@ -39,7 +39,8 @@ pub(super) async fn part_two(server: &Server) -> R<()> {
 
     // An enemy at the spawn: said before dropping, and the job stays up in the hub; only `force` goes (and never a deadly place).
     server
-        .lua("local s=game.surfaces[1] local p=s.find_non_colliding_position('medium-worm-turret',{14,14},20,1) local w=s.create_entity{name='medium-worm-turret',position=p,force='enemy'} w.disabled_by_script=true rcon.print(w.valid)")
+        // (A worm fires on nobody on a peaceful map, so the spot would be safe there: at war for this.)
+        .lua("local s=game.surfaces[1] s.peaceful_mode=false local p=s.find_non_colliding_position('medium-worm-turret',{14,14},20,1) local w=s.create_entity{name='medium-worm-turret',position=p,force='enemy'} w.disabled_by_script=true rcon.print(w.valid)")
         .await?;
     let n = count_ends(server).await?;
     tool_ok(server, "travel", json!({"to": "nauvis"})).await?;
@@ -155,7 +156,7 @@ pub(super) async fn part_two(server: &Server) -> R<()> {
         .cloned()
         .unwrap_or_default();
     println!("trip down: {down}");
-    server.lua("for _,w in pairs(game.surfaces[1].find_entities_filtered{type='turret',force='enemy'}) do w.destroy() end rcon.print(1)").await?;
+    server.lua("for _,w in pairs(game.surfaces[1].find_entities_filtered{type='turret',force='enemy'}) do w.destroy() end game.surfaces[1].peaceful_mode=true rcon.print(1)").await?;
     check!(
         T,
         down["result"]["arrived_on"] == json!("nauvis")

@@ -103,7 +103,8 @@ local function get_coal(rec, w, amount, item)
   local line = state(rec).coal_line
   if item == "coal" and w.count.coal_belt and line and line.drills then
     local e = rec.entity
-    local best, best_n = power.coal_on_belts(e.surface, e.force, line.drills[1].position)
+    -- (Its own belts: one of the base's comes from the supply engine, by its rules: mine, below.)
+    local best, best_n = power.coal_on_belts(e.surface, e.force, line.drills[1].position, function(belt) return base_supply.owned(rec, belt) end)
     if best and best_n >= 4 then
       return {kind = "steps", args = {steps = {{action = "take", item = "coal", count = math.max(amount, 50), x = best.position.x, y = best.position.y}}},
         describe = "taking coal off the coal belt"}
@@ -111,7 +112,7 @@ local function get_coal(rec, w, amount, item)
   end
   -- The coal mine's chests first: electric drills fill them much faster than loops make spare coal.
   for _, chest in ipairs(item == "coal" and w.mine_chests or {}) do
-    local n = chest.valid and util.held(chest, "coal") or 0
+    local n = chest.valid and (rec.built or {})[chest.unit_number] and util.held(chest, "coal") or 0 -- (one a player put by its drill is theirs)
     if n >= 10 and got < amount then
       todo[#todo + 1] = take(chest, "coal", math.min(n, amount - got + 50))
       got = got + n

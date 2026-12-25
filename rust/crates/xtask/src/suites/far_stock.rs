@@ -3,8 +3,10 @@
 mod coal;
 mod ingredients;
 mod named;
+mod orders;
 mod ore;
 mod quality;
+mod theirs;
 mod trips;
 mod walks;
 mod working;
@@ -295,7 +297,7 @@ async fn body(server: &Server) -> R<()> {
 
     // A chest that isn't fed is nobody's output: left alone, and said so.
     let said = server
-        .lua("__ai-engineer-nayfall__ local s=game.surfaces[1] local c=s.create_entity{name='steel-chest',position={-100.5,0.5},force='player'} c.insert{name='coal',count=300} local rec=storage.engineers[0] local B=mod('base_supply') local r,why=B.far(rec,'coal',20,function() return false end) rcon.print(tostring(r==nil)..' '..tostring(why~=nil)..' '..tostring(B.tell_due(rec,'coal'))..' '..tostring(B.tell_due(rec,'coal')))")
+        .lua("__ai-engineer-nayfall__ local s=game.surfaces[1] local c=s.create_entity{name='steel-chest',position={-100.5,0.5},force='player',raise_built=true} c.insert{name='coal',count=300} local rec=storage.engineers[0] local B=mod('base_supply') local r,why=B.far(rec,'coal',20,function() return false end) rcon.print(tostring(r==nil)..' '..tostring(why~=nil)..' '..tostring(B.tell_due(rec,'coal'))..' '..tostring(B.tell_due(rec,'coal')))")
         .await?;
     check!(
         "far-stock/refused",
@@ -328,6 +330,8 @@ async fn body(server: &Server) -> R<()> {
     ingredients::cases(server).await?;
     ore::cases(server).await?;
     named::cases(server).await?;
+    theirs::cases(server).await?;
+    orders::cases(server).await?;
     walks::cases(server).await?;
     working::cases(server).await?;
     coal::cases(server).await?;

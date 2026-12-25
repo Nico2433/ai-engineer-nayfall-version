@@ -81,8 +81,9 @@ function M.better(rec, args)
       hand = hand or by_hand(from.entity)
     end
     table.sort(takes)
-    if #takes == 0 then return name .. ": craft it (craft item=" .. name .. "), you have what it takes" end
-    return name .. ": take " .. table.concat(takes, ", ") .. ", then craft item=" .. name ..
+    local craft = "craft recipe=" .. plan.crafts[#plan.crafts][1]
+    if #takes == 0 then return name .. ": craft it (" .. craft .. "), you have what it takes" end
+    return name .. ": take " .. table.concat(takes, ", ") .. ", then " .. craft ..
       (hand and " (filled by hand: take it if your owner asked for the best you have, else ask)" or "")
   end
   local out = {}

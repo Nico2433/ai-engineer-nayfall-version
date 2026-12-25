@@ -14,12 +14,11 @@ local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_find = require("scripts.job.jobs_find")
 local entity_at = jobs_find.entity_at
-local jobs_machines = require("scripts.job.jobs_machines")
-local take_out = jobs_machines.take_out
 local jobs_supply = require("scripts.job.jobs_supply")
 local siblings, supply_done, supply_errand, supply_report = jobs_supply.siblings, jobs_supply.supply_done, jobs_supply.supply_errand, jobs_supply.supply_report
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
-local base_ready, collected, machines_with = jobs_own_stock.base_ready, jobs_own_stock.collected, jobs_own_stock.machines_with
+local base_ready, collected, machines_with, stocked = jobs_own_stock.base_ready, jobs_own_stock.collected, jobs_own_stock.machines_with, jobs_own_stock.stocked
+local by_build_order = require("scripts.job.jobs_policy").by_build_order
 
 local P = {}
 
@@ -162,7 +161,7 @@ function M.direct_tick(rec, job, holder, target)
     if ok and arrived and e.can_reach_entity(chest)
         and (not destination or destination.valid) and not direct_refusal(rec, chest, destination)
         and (not job.making or markable(chest, d.item) >= need) then
-      local taken = take_out(e, chest, d.item, math.min(need, markable(chest, d.item)), "normal")
+      local taken = base_supply.take_out(rec, chest, d.item, math.min(need, markable(chest, d.item)), "normal", "asked")
       local mine = job.kind == "mine" and job or job.gather
       if mine and taken > 0 then mine.from_mark = (mine.from_mark or 0) + taken end
     end
@@ -247,6 +246,16 @@ end
 
 marks.chests_at = chests_at -- (marks.annotate says what stands at a ping; marks can't require this file)
 
+-- How long a chest listed as shown stays given: an order plans its trips now and gets there later, when the request has other points.
+local SHOWN = 30 * 60 * 60
+local function note_shown(rec, unit)
+  rec.shown = rec.shown or {}
+  if not rec.shown[unit] then
+    for u, at in pairs(rec.shown) do if game.tick - at > SHOWN then rec.shown[u] = nil end end
+  end
+  rec.shown[unit] = game.tick
+end
+
 function M.allowed_chests(rec, item, exclude, recall)
   local e = rec.entity
   local surface = e.surface
@@ -258,6 +267,7 @@ function M.allowed_chests(rec, item, exclude, recall)
         and not (containers.hands_off(c) and not memory.role_of(rec, c)) then
       seen[c.unit_number] = true
       out[#out + 1] = c
+      return true
     end
   end
   for _, role in ipairs({"kit", "build", "storage", "ammo"}) do
@@ -277,7 +287,7 @@ function M.allowed_chests(rec, item, exclude, recall)
       -- (Another engineer's is named only by a ping on it or on its group: one on the ground or the bus near it says nothing of it.)
       local on = chests_under(surface, e.force, p)
       for _, c in ipairs(chests_at(surface, e.force, {x = p.x, y = p.y})) do
-        if on[c.unit_number] or not siblings(rec, c) then add(c) end
+        if (on[c.unit_number] or not siblings(rec, c)) and add(c) then note_shown(rec, c.unit_number) end
       end
     end
   end
@@ -289,21 +299,53 @@ function M.allowed_chests(rec, item, exclude, recall)
   return out
 end
 
--- (base_supply on) An order's stock stage: what's short of `target` held is collected from the engineer's
--- own buildings (only what's ready for a big order that drills should make), then an errand to the force's
--- production; `exclude` (a unit number) is never taken from. Then, once the base has been looked through,
--- the order plans only what's still short.
+-- All the chests given to the engineer: those of M.allowed_chests, then those standing inside the places it was told to remember, which
+-- nobody named: so no other engineer's, none a goal reserves, no line's fuel. The kit chest is kept from what it does by itself.
+function M.given_chests(rec, item, exclude)
+  local e, out, seen, kit = rec.entity, {}, {}, by_build_order(rec)
+  local function add(c)
+    if not seen[c.unit_number] and not (kit and memory.role_of(rec, c) == "kit") then out[#out + 1] = c end
+    seen[c.unit_number] = true
+  end
+  for _, c in ipairs(M.allowed_chests(rec, item, exclude)) do add(c) end
+  local res
+  for _, p in ipairs(rec.memory and rec.memory.places or {}) do
+    if p.surface == e.surface.name then
+      res = res or base_supply.reservations(e.surface)
+      for _, c in ipairs(memory.place_chests(rec, p)) do
+        if c.unit_number and c.unit_number ~= exclude and c.valid and c.surface == e.surface and c.force == e.force and (not item or c.get_item_count(item) > 0)
+            and not base_supply.reserved(c, res) and not ledger.fuel_chest(c) and not siblings(rec, c) then add(c) end
+      end
+    end
+  end
+  return out
+end
+
+-- Whether `m` is one of them, or was when the order under way was planned (base_supply.may_take).
+function M.given(rec, m)
+  if not (m.unit_number and containers.is_chest(m.type)) then return false end
+  local at = rec.shown and rec.shown[m.unit_number]
+  if at and game.tick - at <= SHOWN then return true end
+  for _, c in ipairs(M.given_chests(rec)) do if c == m then return true end end
+  return false
+end
+
+-- Whether there is anywhere to look for `short` more of `item` before it is made or mined, or that isn't known yet. (A big order too few
+-- drills make is told so at once, not after a trip for the little its own drills have ready.)
+function M.in_stock(rec, item, short, drills_ready, exclude)
+  if not base_supply.ready(rec) then return true end
+  if M.big_order(rec, item, short, drills_ready) then
+    return stocked(rec, exclude, true)(item) > 0 or base_supply.available(rec, item, "normal") > 0
+  end
+  return stocked(rec, exclude)(item) > 0 or #machines_with(rec, item, exclude) > 0
+end
+
+-- An order's stock stage: what's short of `target` held is collected from the engineer's own buildings and the chests given to it (only
+-- what's ready for a big order that drills should make), then an errand to the force's production; `exclude` (a unit number) is never
+-- taken from. Then, once the base has been looked through, the order plans only what's still short.
 function M.stock_stage(rec, job, item, target, drills_ready, exclude)
   local have = rec.entity.get_item_count(item)
-  local list = base_supply.on() and machines_with(rec, item, nil, exclude) or {}
-  -- (The chests the owner pointed at or gave a role, whatever the setting: M.allowed_chests.)
-  local given = {}
-  for _, m in ipairs(list) do given[m.unit_number] = true end
-  job.allowed = {}
-  for _, c in ipairs(M.allowed_chests(rec, item, exclude)) do
-    job.allowed[c.unit_number] = true
-    if not given[c.unit_number] then list[#list + 1] = c end
-  end
+  local list = machines_with(rec, item, exclude)
   job.collect = #list > 0 and list or nil
   job.no_wait = M.big_order(rec, item, target - have, drills_ready) or nil
   job.stock = {item = item, target = target, exclude = exclude}

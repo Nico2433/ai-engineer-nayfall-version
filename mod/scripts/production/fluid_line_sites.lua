@@ -1,6 +1,7 @@
 -- The wells field scan, the sites step, M.advance and M.search.
 -- Part of fluid_line (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local sources = require("scripts.knowledge.sources")
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
@@ -135,10 +136,10 @@ function P.init(M, shared)
       S.fc = S.fc + 1
       local x0, y0 = c[1] * FIELD_CELL, c[2] * FIELD_CELL
       local reach2 = FIELD_RADII[#FIELD_RADII] ^ 2
-      for _, w in ipairs(ctx.surface.find_entities_filtered{area = {{x0, y0}, {x0 + FIELD_CELL, y0 + FIELD_CELL}}, name = F.resource}) do
+      for _, w in ipairs(sources.tiles(ctx.surface, F.resource, {area = {{x0, y0}, {x0 + FIELD_CELL, y0 + FIELD_CELL}}})) do
         -- (An area's corner may lie past the reach: only wells within it count.)
-        if (w.position.x - o.home.x) ^ 2 + (w.position.y - o.home.y) ^ 2 <= reach2 then
-          S.wells[#S.wells + 1] = {x = w.position.x, y = w.position.y, amount = w.amount}
+        if (w.x - o.home.x) ^ 2 + (w.y - o.home.y) ^ 2 <= reach2 then
+          S.wells[#S.wells + 1] = w
         end
       end
       return W

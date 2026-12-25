@@ -286,9 +286,8 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     let off_plan = parse(&cmd(r###"local st = J.make_steps(rec, "iron-plate", e.get_item_count("iron-plate") + 13) rcon.print(helpers.table_to_json(st and st[1] or {}))"###).await?)?;
     check!(
         "game/base",
-        off_plan["action"] == "collect",
-        "{}",
-        "off: make_steps collects as before"
+        off_plan["action"] != "collect",
+        "off: make_steps never collects from the base: {off_plan}"
     );
     let off_get = parse(&cmd(r###"local ok, a = pcall(A.H.get_items, rec, A.survey(rec), {{"inserter", 1}}, "test", {no_harvest = true}) rcon.print(helpers.table_to_json({kind = ok and (a and a.kind or "none") or tostring(a)}))"###).await?)?;
     check!(
@@ -459,6 +458,8 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         "the same drills aren't asked for again: {}",
         starter_out
     );
+    // (A little of it in the base: the order starts with that, and the rest is handed to the drills by the running job.)
+    cmd(r###"e.remove_item{name = "stone", count = 100000} T.CA.insert{name = "stone", count = 8} B.forget(T.CA) rcon.print(1)"###).await?;
     c.tool(
         "insert",
         json!({"x":230.5,"y":-10.5,"item":"stone","count":60}),

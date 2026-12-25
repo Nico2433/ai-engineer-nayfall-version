@@ -6,6 +6,7 @@
 -- pathfinder gave for the vehicle's own collision box); a spidertron walks by itself with `autopilot_destination` and needs no path.
 -- Trains are not covered. Fuel and ammo are put in by hand from what the engineer carries.
 local util = require("scripts.core.util")
+local base_supply = require("scripts.production.base_supply")
 local geometry = require("scripts.core.geometry")
 local copies = require("scripts.core.copy")
 local engineer = require("scripts.crew.engineer")
@@ -477,7 +478,7 @@ jobs.kinds.drive = {
         job.current.radius = 3
         if not jobs.kinds.walk.tick(rec, job.current) then return nil end
         job.current = nil
-        util.move_items(w.chest.get_inventory(defines.inventory.chest), e.get_main_inventory(), w.item, w.quality, w.count)
+        base_supply.take_out(rec, w.chest, w.item, w.count, w.quality, "gear")
         table.remove(job.fetch, 1)
         return nil
       end

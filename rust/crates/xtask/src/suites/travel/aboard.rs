@@ -82,6 +82,23 @@ pub(super) async fn part_one(server: &Server, save: &std::path::Path) -> R<()> {
         "and it is in the memory list"
     );
 
+    // With no spidertron at all, `drive all` still says why none is sent.
+    refused(
+        server,
+        "drive",
+        json!({"all": true, "vehicle": "tank", "x": 5, "y": 5}),
+        "None can be sent. only spidertrons can be sent together",
+    )
+    .await?;
+
+    // A ship that can't move is said from the ground, before the pack is looked at, with `fly` too.
+    for args in [
+        json!({"to": "vulcanus"}),
+        json!({"to": "vulcanus", "fly": true}),
+    ] {
+        refused(server, "travel", args, "can't move: it has no thrusters").await?;
+    }
+
     // A pack with something in it and no chest: refused, nothing dropped or destroyed.
     let e = refused(
         server,
@@ -209,6 +226,12 @@ pub(super) async fn part_one(server: &Server, save: &std::path::Path) -> R<()> {
             .is_some_and(|s| s.starts_with("platform")),
         "observe works aboard: {}",
         seen["engineer"]["surface"]
+    );
+    let aboard = seen.to_string();
+    check!(
+        T,
+        !aboard.contains("water-like tile"),
+        "the empty space round the platform is no fluid: {aboard}"
     );
     let text = m(
         server,

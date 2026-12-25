@@ -27,12 +27,12 @@ function M.engines_standing(surface, force)
   return surface.count_entities_filtered{type = "generator", force = force, limit = 1} > 0
 end
 
--- The belt piece of `force` round `position` (a coal drill) with the most coal on it, and how much.
-function M.coal_on_belts(surface, force, position)
+-- The belt piece of `force` round `position` (a coal drill) with the most coal on it, of those `may(belt)` lets, and how much.
+function M.coal_on_belts(surface, force, position, may)
   local best, best_n
   for _, belt in ipairs(surface.find_entities_filtered{type = "transport-belt", force = force, position = position, radius = 12}) do
     local n = util.held(belt.get_transport_line(1), "coal") + util.held(belt.get_transport_line(2), "coal")
-    if not best_n or n > best_n then best, best_n = belt, n end
+    if n > (best_n or 0) and may(belt) then best, best_n = belt, n end
   end
   return best, best_n
 end
@@ -108,7 +108,7 @@ function M.load(surface, force, near)
 end
 
 -- Water-like tiles (colliding as water_tile, so they make shores) by what they hold: the tile's fluid
--- (water, lava on Obsidiax, heavy-oil on Fulgora), or "water-like tile" when it has none. Built once per
+-- (water, lava on Obsidiax, heavy-oil on Fulgora). Built once per
 -- load from prototypes only (names sorted, so every peer searches alike): `label[tile]` and `names[label]`.
 -- Only "water" tiles feed a steam plant.
 local liquid
@@ -117,12 +117,13 @@ local function liquids()
   liquid = {label = {}, names = {}, labels = {}}
   local all = {}
   for name, p in pairs(prototypes.tile) do
-    if p.collision_mask.layers["water_tile"] then all[#all + 1] = name end
+    -- (Not one that holds no fluid, empty space round a platform: nothing is drawn from it.)
+    if p.collision_mask.layers["water_tile"] and p.fluid then all[#all + 1] = name end
   end
   table.sort(all)
   for _, name in ipairs(all) do
     local f = prototypes.tile[name].fluid
-    local label = f and f.name or "water-like tile"
+    local label = f.name
     liquid.label[name] = label
     if not liquid.names[label] then
       liquid.names[label] = {}
