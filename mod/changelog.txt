@@ -283,6 +283,15 @@ Version: 0.2.81
     - Fix: upgrading a block's machines no longer makes the engineer think the block stopped, and a destroyed one is built again as you upgraded it.
     - Fix: "what limits this?" counts your modules, and the faster machine's own productivity, when it weighs one.
     - Fix: "what limits this?" sees machines fed by loaders, instead of saying they are fed by hand.
+    - Fix: building the ore lines could go on for ever, swapping a belt and an underground belt on one tile: a belt route no longer crosses itself, and a plan with two parts on one spot is planned again.
+    - Fix: when a building job keeps putting the same part down and it never stays, the engineer stops that build and says so.
+    - Fix: a pipe of yours at a corner of a fluid line's route no longer leaves the line a pipe short for good.
+    - Fix: a smelting column whose furnaces, arms or belts you upgraded grows without putting the old ones back, and still grows when all its furnaces are upgraded.
+    - Fix: growing the ore fields and smelting columns, and laying the coal belt, keep off ground another goal has taken, also one taken while they were being planned.
+    - Fix: a building of the engineer's that you or your robots upgrade stays its own: an upgraded furnace is still fuelled and counted.
+    - Fix: a smelting column grows also after you turned one of its upgraded arms round.
+    - Fix: the coal belt is no longer given up for good when a goal takes ground while it is being planned, or when the shore leaves the power plant no room of its own.
+
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026
