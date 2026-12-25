@@ -498,10 +498,19 @@ async fn first(server: &Server) -> R<String> {
     );
     // A stop holds it, the car at hand: nothing starts and the order stays; it goes on when the hold is lifted.
     lua(server, "rec.keep_held = true storage.ai_turn = {} rec.entity.insert{name = 'car', count = 1} rec.entity.insert{name = 'coal', count = 40} M.replacing(rec).pending.retry = nil storage.held_from = game.tick rcon.print('ok')").await?;
-    until(server, "some looks to pass", "game.tick > storage.held_from + 600").await?;
+    until(
+        server,
+        "some looks to pass",
+        "game.tick > storage.held_from + 600",
+    )
+    .await?;
     check_eq!(
         "memory/replace-held",
-        json_of(server, "{M.replacing(rec) ~= nil, rec.job == nil, rec.entity.get_item_count('car')}").await?,
+        json_of(
+            server,
+            "{M.replacing(rec) ~= nil, rec.job == nil, rec.entity.get_item_count('car')}"
+        )
+        .await?,
         json!([true, true, 1]),
         "stopped: the order waits"
     );
