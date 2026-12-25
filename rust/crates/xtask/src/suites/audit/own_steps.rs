@@ -15,7 +15,7 @@ const LINE: &str = r#"e.teleport({-18, -18}) storage.goals, storage.parts = {}, 
     local was = rec.auto
     local works = {works = true, owner = rec.id, id = "works", surface = s.name, status = "ACTIVE", parts = {}, check_at = game.tick + 1e6}
     rec.auto = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, works = works,
-      ore_plan = {done = true, parts = {}, places = {}, surface = s.name, layout = {n_iron = 2, n_copper = 0}, frame = {},
+      ore_plan = {done = true, parts = {}, places = {}, surface = s.name, layout = {n_iron = 2, n_copper = 0},
         fields = {["iron-ore"] = {bx = 0, by = 0, fwd = 1, kmin = 0, kmax = 0, along = {1, 0}, across = {0, 1}}}}}
     local a = rec.auto
     e.clear_items_inside() e.insert{name = "electric-mining-drill", count = 9} e.insert{name = "small-electric-pole", count = 20}
@@ -72,13 +72,14 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
     // Whatever step comes round without end in one tick: stopped, left a while, and the others go on.
+    server.expect_fault("it came round more than");
     run(
         "round_stopped",
         r#"local place, n, why, _ = mod('autopilot_place').place_all, 0, nil, nil
         local function round(label) for i = 1, 500 do local _, said, steps = place(rec, {}, {}, nil, label) if not steps then return i, said end end end
         n, why = round("circle") assert(n and n > 24 and n < 100, "went on: " .. tostring(n)) assert(why:find("circle", 1, true), tostring(why))
         assert(round("circle") == 1, "rests") assert(select(3, place(rec, {}, {}, nil, "another")), "the others go on")
-        a.resting.circle = game.tick assert(select(3, place(rec, {}, {}, nil, "circle")), "asked again after the rest")"#,
+        a.resting.circle, a.rounds = game.tick, nil assert(select(3, place(rec, {}, {}, nil, "circle")), "asked again after the rest")"#,
     )
     .await?;
     Ok(())

@@ -32,7 +32,7 @@ local function circling(rec, label)
   end
   s.resting = s.resting or {}
   s.resting[label] = game.tick + util.RETRY_TICKS
-  util.unexpected("keep-busy's step " .. label, "it came round " .. n .. " times in one tick")
+  util.unexpected("keep-busy's step " .. label, "it came round more than " .. ROUNDS .. " times in one tick")
   return true
 end
 
