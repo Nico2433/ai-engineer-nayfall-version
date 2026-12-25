@@ -222,10 +222,8 @@ local function field_branch(rec, plan, ore, at)
         if places then
           for j = g - 3, 1, -1 do places[#places + 1] = {BELT, {position = {x = p.x + j * out[1], y = p.y + j * out[2]}, direction = dir}} end
           local row, field, taken = strip(p, out, 1, g + 1, 0.5), strip(p, out, g - 2, g + 2, 3.5), claims.keep_out(rec)
-          local pole, nearest = places[1][2].position, nil
-          for _, x in ipairs(cells.network_poles(e, p)) do
-            if not nearest or util.distance(x.position, pole) < util.distance(nearest.position, pole) then nearest = x end
-          end
+          local pole = places[1][2].position
+          local nearest = poles.nearest(cells.network_poles(e, p), p, pole)
           local way, item
           if nearest and claims.free(taken, row) and claims.free(taken, field) then
             way, item = poles.way(e, poles.usable(e, rec), POLE, nearest.position, pole, {row, field, table.unpack(kept)})
@@ -319,7 +317,8 @@ local function field_job(rec, s, plan, ore)
     return {kind = "field", ore = ore, k = k, line = line, places = places, describe = "making the " .. ore .. " line longer: more drills"}
   end
   -- Else beside its belt further down, where that still runs over the ore.
-  local spot = M.belt_drill_spot(e, line_belts(rec, plan, ore), ore, s.plant and s.plant.room, nil, nil, rec)
+  local spot, looking = M.belt_drill_spot(e, line_belts(rec, plan, ore), ore, s.plant and s.plant.room, nil, nil, rec)
+  if looking then return nil, true end
   if spot then
     places = {}
     for _, p in ipairs(spot.line) do places[#places + 1] = {spot.line_item or POLE, {position = p}} end
