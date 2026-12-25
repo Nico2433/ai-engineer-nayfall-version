@@ -56,6 +56,17 @@ function M.on()
   return settings.global[M.SETTING].value == true
 end
 
+-- The force's other engineers (a set of ids) who draw on the same stock as `rec`: none unless the force's production is shared.
+function M.sharers(rec)
+  local out = {}
+  if not M.on() then return out end
+  for id, other in pairs(storage.engineers) do
+    local e = other.entity
+    if id ~= rec.id and e and e.valid and e.force == rec.entity.force then out[id] = true end
+  end
+  return out
+end
+
 local function data()
   local d = storage.base_supply
   if not d then

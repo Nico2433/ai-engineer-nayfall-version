@@ -44,7 +44,7 @@ function P.init(M, shared)
     if res then return res, 1 end
     local r, per = sources.best_smelt(item, function(r)
       local ore = util.crafted_by(r, SMELTING) and plan.resource_for(r.ingredients[1].name)
-      return ore and (imports.placed(surface.map_gen_settings, ore.name) or surface.count_entities_filtered{name = ore.name, limit = 1} > 0) or false
+      return ore and (imports.placed(surface.map_gen_settings, ore.name) or sources.tiles(surface, ore.name, {limit = 1})[1] ~= nil) or false
     end)
     if r then return plan.resource_for(r.ingredients[1].name), 1 / per end
   end
@@ -185,14 +185,10 @@ function P.init(M, shared)
         end
       end
     end
-    if base_supply.on() then
+    local others = base_supply.sharers(rec)
+    if next(others) then
       for g, owner in ledger.each(goal.surface) do
-        local other = owner ~= rec.id and storage.engineers[owner]
-        local e = other and other.entity
-        if e and e.valid and e.force == rec.entity.force
-            and ((g.created or 0) < (goal.created or 0) or (g.created == goal.created and owner < rec.id)) then
-          claim(g)
-        end
+        if others[owner] and ((g.created or 0) < (goal.created or 0) or (g.created == goal.created and owner < rec.id)) then claim(g) end
       end
     end
     for _, g in ipairs(ledger.book(rec.id).list) do
