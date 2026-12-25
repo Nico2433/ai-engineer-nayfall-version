@@ -51,6 +51,15 @@ local function part_fits(surface, force, part)
   return false, (#names > 0 and geometry.areas(names) or "terrain") .. " in the way of a " .. name .. " at " .. serpent.line(util.pos(part[2])), blockers
 end
 
+-- What of the force takes power from the pole `old`'s own area (`reach`), whatever else powers it.
+local function powered_round(surface, force, old, reach)
+  local o, out = old.position, {}
+  for _, x in ipairs(surface.find_entities_filtered{area = {{o.x - reach, o.y - reach}, {o.x + reach, o.y + reach}}, force = force}) do
+    if x ~= old and x.prototype.electric_energy_source_prototype and x.type ~= "electric-pole" then out[#out + 1] = x end
+  end
+  return out
+end
+
 -- A spot for a pole of ours that's in the way, within 2 tiles of it, outside `avoid` (areas as
 -- {{x1, y1}, {x2, y2}}): it still powers everything the old one did (or another pole does) and reaches
 -- every pole the old one is wired to... or nil.
@@ -58,10 +67,7 @@ local function pole_swap(e, old, avoid)
   local surface, force = e.surface, e.force
   local reach, wire = poles.supply_of(POLE), wire_reach()
   local o = old.position
-  local powered = {}
-  for _, x in ipairs(surface.find_entities_filtered{area = {{o.x - reach, o.y - reach}, {o.x + reach, o.y + reach}}, force = force}) do
-    if x ~= old and x.prototype.electric_energy_source_prototype and x.type ~= "electric-pole" then powered[#powered + 1] = x end
-  end
+  local powered = powered_round(surface, force, old, reach)
   local others = {}
   for _, p in ipairs(surface.find_entities_filtered{type = "electric-pole", force = force, position = o, radius = wire + reach * 2}) do
     if p ~= old then others[#others + 1] = p end
@@ -104,9 +110,8 @@ local function pole_bypass(e, old, avoid)
   local boxes = {}
   for i, a in ipairs(avoid) do boxes[i] = geometry.box(a[1][1], a[1][2], a[2][1], a[2][2]) end
   local alone = {}
-  for _, x in ipairs(surface.find_entities_filtered{area = {{o.x - reach, o.y - reach}, {o.x + reach, o.y + reach}}, force = force}) do
-    if x.prototype.electric_energy_source_prototype and x.type ~= "electric-pole"
-        and not poles.supplier(surface, force, x.bounding_box, function(p) return p ~= old end) then alone[#alone + 1] = x end
+  for _, x in ipairs(powered_round(surface, force, old, reach)) do
+    if not poles.supplier(surface, force, x.bounding_box, function(p) return p ~= old end) then alone[#alone + 1] = x end
   end
   local held = {}
   for _, c in ipairs(old.get_wire_connector(defines.wire_connector_id.pole_copper, true).connections) do
