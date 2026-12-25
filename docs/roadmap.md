@@ -202,6 +202,7 @@ All for the next version (owner). From the app's log, the conversation file and 
 
 ## Production
 
+- (open) A save whose ore lines had a plan with two parts on one spot drops that plan and lays out a new one; what stood of the old lines is left standing, unused.
 - (open) **Goal cancellation on Nauvis.** The general route distinguishes explicit cancellations from replans. The vanilla science ladder still treats a cancelled pack as untried.
 - (open, owner 2026-12-23) **Crafting while it builds.** A build by hand stands while the next part is crafted. Tried (358e6c08, reverted): place
   parts in hand meanwhile and queue every kind's crafts at the start. On a copy of the owner's base, two runs each, game minutes to
@@ -248,6 +249,7 @@ All for the next version (owner). From the app's log, the conversation file and 
 - (open, found 2026-12-25) **Under a cease-fire of ours it holds its ground and dies.** Its guns and turrets fire nothing at biters that still attack it (it doesn't use the game's "shoot selected"): three medium biters kill it, standing or going to turrets. It should flee or shelter; `stance` must ask whether its guns fire.
 - (open, found 2026-12-25) **`fortify` under a cease-fire of ours** places and loads turrets that won't fire, and `base_attacked` still says to call it.
 - (open, found 2026-12-25) **A cease-fire set during a clear** isn't noticed: the turrets are placed and lost.
+- (open, found 2026-12-25) **The ordinary reload walks up to an empty turret under attack** (the upkeep's low-turret path), whatever bites it. The better-ammo upgrade loads from where no enemy reaches (`far_side` in `ammo_upgrade.lua`): that is the piece to share.
 - (open, found 2026-12-25) **Another player's armed tank or spidertron isn't seen as danger** (`car`, `spider-vehicle` aren't in `enemies.ARMED_TYPES`; only one that is armed and has a driver or a remote counts): it reads safe, and a spidertron has killed the engineer there.
 - (open, found 2026-12-25) **Little coal, a near clear.** With 3 coal a clear of nests 60 tiles off is refused that was won before, and one under way turns back at the 20 s fuel reserve.
 - (open, found 2026-12-25) **A loose line of biters is one crowd.** 14 biters in a line 9 tiles apart are refused (`TOGETHER`, 10 tiles); they were won before.

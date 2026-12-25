@@ -107,10 +107,14 @@ end
 
 -- What a building of `proto` takes at p facing dir (0-3, as util.can_build), shrunk 0.05 so neighbours that touch do not count.
 function M.footprint(proto, p, dir, shrink)
-  local box = proto.collision_box
-  local hx, hy = box.right_bottom.x - (shrink or 0.05), box.right_bottom.y - (shrink or 0.05)
-  if dir == 1 or dir == 3 then hx, hy = hy, hx end
-  return M.box(p.x - hx, p.y - hy, p.x + hx, p.y + hy)
+  local box, s = proto.collision_box, shrink or 0.05
+  local l, t, r, b = box.left_top.x + s, box.left_top.y + s, box.right_bottom.x - s, box.right_bottom.y - s
+  -- (A box that isn't centred, the offshore pump's, turns with the building.)
+  if dir == 1 then l, t, r, b = -b, l, -t, r
+  elseif dir == 2 then l, t, r, b = -r, -b, -l, -t
+  elseif dir == 3 then l, t, r, b = t, -r, b, -l
+  end
+  return M.box(p.x + l, p.y + t, p.x + r, p.y + b)
 end
 
 -- The tiles a box takes, from edge to edge: "x -41 to -38, y 27 to 30".

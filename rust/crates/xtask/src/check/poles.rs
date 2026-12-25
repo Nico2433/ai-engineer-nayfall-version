@@ -20,9 +20,9 @@ pub(super) fn supply_outside_owner(shown: &str, code: &str, radii: &[String]) ->
         .is_match(code)
 }
 
-/// Whether a Lua line reads how far a pole's wire or supply reaches from a prototype (`knowledge/poles.lua` supply_of / wire_of).
+/// Whether a Lua line reads how far a pole's wire or supply reaches from a prototype (`core/proto.lua` supply_of / wire_of).
 pub(super) fn pole_reach_outside_owner(shown: &str, code: &str) -> bool {
-    shown != "mod/scripts/knowledge/poles.lua"
+    shown != "mod/scripts/core/proto.lua"
         && crate::js_regex!(r"get_supply_area_distance|get_max_wire_distance|max_wire_distance")
             .is_match(code)
 }
