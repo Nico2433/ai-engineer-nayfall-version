@@ -61,8 +61,9 @@ function P.init(M, shared)
       text = text .. "; " .. c.text
     end
     goal.trace[#goal.trace + 1] = "blocked: " .. code .. ": " .. text
-    local short = rec.unlock_short
-    M.blocked(goal, {{code = code, text = text, item = code == "NO_INGREDIENT" and short and short.tick == game.tick and short.item or nil}})
+    local short = code == "NO_INGREDIENT" and rec.unlock_short
+    if not (short and short.tick == game.tick) then short = {} end
+    M.blocked(goal, {{code = code, text = text, item = short.item, need = short.need}})
     finish(rec, goal, "BLOCKED", goal.reason)
     end_work(rec.id, goal)
   end
@@ -281,7 +282,8 @@ function P.init(M, shared)
     -- One of those in the way, or a trip the owner could spare it by bringing something: only space travel alone is final.
     for _, b in ipairs(goal.blockers or {}) do
       -- (Blocked for want of an item that still can't be had, `b.item`: planned again it would only be refused again.)
-      if b.item and not M.can_have(rec, b.item) then return false end
+      -- (`b.need`: as many as that; a save from before has none.)
+      if b.item and not (b.need and M.enough(rec, b.item, b.need) or not b.need and M.can_have(rec, b.item)) then return false end
       if REPLAN_CODES[b.code] or b.bring then return true end
     end
     return false

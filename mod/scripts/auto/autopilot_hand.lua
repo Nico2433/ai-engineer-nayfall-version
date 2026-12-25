@@ -409,6 +409,17 @@ H.fuel_item = function(e) return goals.fuel_item(e.surface, e.force) end
 H.keep_out = function(rec) return cells.keep_out(rec, state(rec), H) end
 H.search_center = ap_sources.search_center
 H.smelt_recipe = M.smelt_recipe
+-- Whether `need` of `item` can be got: the world gives it, or what is only in hand covers it (goals.can_have says yes to any at all: a
+-- few bacteria left in the pack make a few plates, not the forty a pump takes, and a goal waited for the rest for ever). `ctx`:
+-- can_have's, kept by a caller that asks of several items.
+function goals.enough(rec, item, need, center, ctx)
+  local asked = {world = ctx and ctx.world}
+  local can = goals.can_have(rec, item, center, asked)
+  if ctx then ctx.world = asked.world end
+  if not (can and asked.hand) then return can end
+  local short = need - rec.entity.get_item_count(item)
+  return short <= 0 or handcraft.recipe_for(rec.entity, item) ~= nil or M.can_gather(rec, item, short)
+end
 H.hand_spot = M.hand_spot
 -- (A goal's prerequisite steps, salvage.lua's: the same executor keep-busy's trigger steps use.)
 H.unlock_advance = function(rec, w, tech, h) return M.unlock.advance(rec, w, tech, h) end
