@@ -211,7 +211,13 @@ function P.init(M, shared)
     return math.max(KEEP_TICKS, math.ceil(CRAFTS * slowest))
   end
 
-  function shared.keep_minutes(goal) return round((goal.keeps or KEEP_TICKS) / 3600) end
+  -- What the rate in `goal`'s VERIFY task `t` was measured over, in words: kept beside it (`t.over`, ticks), a minute where nothing is (a save
+  -- of 0.2.79 or before measured one). While it is being checked, what it has to keep it for. The one place that says it.
+  function shared.window(goal, t)
+    local ticks = t.status == "COMPLETE" and (t.over or VERIFY_TICKS) or goal.keeps or KEEP_TICKS
+    local minutes = round(ticks / 3600)
+    return minutes == 1 and "a minute" or minutes .. " minutes"
+  end
 
   local function done(task) return task.status == "COMPLETE" end
 
@@ -224,7 +230,7 @@ function P.init(M, shared)
   -- finished goal says of its output. Pure: `fed` is M.describe's own `fed` string, computed by the caller (the formatter
   -- never calls describe, which calls it for a finished goal).
   local function verified_text(goal, measured_per_minute, fed)
-    return "output verified: " .. per_s(measured_per_minute) .. "/s measured over " .. shared.keep_minutes(goal) .. " minutes; target " ..
+    return "output verified: " .. per_s(measured_per_minute) .. "/s measured over " .. shared.window(goal, goal.tasks[#goal.tasks]) .. "; target " ..
       (goal.asked_per_second or per_s(goal.rate)) .. "/s" .. (fed and ("; fed " .. fed) or "")
   end
 
@@ -381,6 +387,7 @@ function P.init(M, shared)
         -- (What it keeps, once it has run that long; until then what the last minute gave.)
         local rate, kept = measured(goal, per, VERIFY_TICKS), measured(goal, per, goal.keeps or KEEP_TICKS)
         t.measured = (kept or rate) and round(kept or rate) or nil
+        t.over = kept and (goal.keeps or KEEP_TICKS) or rate and VERIFY_TICKS or nil
         if t.status ~= "COMPLETE" then
           local built = true
           for _, other in ipairs(goal.tasks) do if other.kind == "BUILD" and not done(other) then built = false end end

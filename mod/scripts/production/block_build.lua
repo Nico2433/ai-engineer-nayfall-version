@@ -700,7 +700,8 @@ function phases.measure(b, rec)
   local secs = (game.tick - s.tick) / 60
   local per_s = (made - s.made) / secs
   b.sample = nil
-  goal.tasks[#goal.tasks].measured = per_s * 60
+  local verify = goal.tasks[#goal.tasks]
+  verify.measured, verify.over = per_s * 60, game.tick - s.tick
   local text = string.format("%s: %d machines hung from %s, measured %.2f/s of %.2f/s planned", b.goal, b.machines,
     b.near or "the bus", per_s, b.block.rate)
   if per_s < GOOD * b.block.rate then

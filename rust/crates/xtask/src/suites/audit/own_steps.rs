@@ -279,7 +279,10 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(G.next_autonomous(rec), "the next one may start")
         made(18000, 0, 46) v = look()
         assert(goal.status == "COMPLETE", v.status .. " " .. tostring(v.measured))
-        assert(math.abs(v.measured - 9.2) < 0.4 and said[1]:find("0.15", 1, true) and said[1]:find("over 5 minutes", 1, true), said[1])"#,
+        assert(math.abs(v.measured - 9.2) < 0.4 and said[1]:find("0.15", 1, true) and said[1]:find("over 5 minutes", 1, true), said[1])
+        -- (One done in a save that measured a minute, and kept no word of it.)
+        assert(G.describe(goal).verified:find("over 5 minutes", 1, true)) v.over = nil v.rate, v.target = 10, "iron-gear-wheel" goal.tasks[2].rate, goal.tasks[2].item = 10, "iron-gear-wheel" local d = G.describe(goal, true)
+        assert(d.verified:find("measured over a minute;", 1, true) and d.tasks[3]:find("over a minute", 1, true), d.verified .. " " .. d.tasks[3])"#,
     )
     .await?;
     // A third of its rate for ten minutes: said once what is short, carried by hand or not, and it holds nothing up; its turns alternate.
