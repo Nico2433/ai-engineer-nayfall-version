@@ -350,7 +350,7 @@ local function science_spot(e, lab, poles, room, built, units, claims)
           if overlaps(box_at(where.position, half), c) then claimed = true break end
         end
         in_room = in_room or claimed
-        if in_room or not (ledger.stands_at(e.surface, e.force, name, where.position)
+        if in_room or not (ledger.stands_at(e.surface, e.force, name, where.position, where.direction)
             or can_place(e.surface, e.force, name, where.position, where.direction or NORTH)) then
           fits = false
           blocked = blocked or (name .. " at " .. serpent.line(util.pos(where.position)) .. (in_room and " would be in the power plant's room" or " is blocked"))
@@ -457,7 +457,7 @@ local function more_science(rec, w)
   local stale = spot and spot.units <= 1
   for _, pl in ipairs(spot and not stale and spot.places or {}) do
     local name, at = prototypes.item[pl[1]].place_result.name, pl[2]
-    if not (ledger.stands_at(e.surface, e.force, name, at.position) or can_place(e.surface, e.force, name, at.position, at.direction or NORTH)) then
+    if not (ledger.stands_at(e.surface, e.force, name, at.position, at.direction) or can_place(e.surface, e.force, name, at.position, at.direction or NORTH)) then
       stale = true
       break
     end

@@ -16,5 +16,5 @@ pub(in crate::suites) const CASES: &[&str] = &[
     "wire_hop", "judge_modules", "judge_loader", "part_tiers", "wire_river", "step_own", "spot_no_walk", "doubled_plan", "churn", "smelting_tiers", "growth_claims", "coal_claims", "growth_poles",
     "grow_taken", "grow_gone", "grow_upgraded", "round_stopped",
     "goal_kept", "goal_slow", "goal_moves", "goal_round", "supply_measured", "goal_again", "mall_waits", "goal_part_lost", "pole_round", "plant_anew", "plant_stuck", "radar_taken", "stash_taken", "upkeep_own", "own_progress", "turret_room", "fuel_out",
-    "science_side", "plant_chest", "plant_half", "lab_theirs", "drill_tier",
+    "science_side", "science_kept", "plant_chest", "plant_half", "lab_theirs", "drill_tier", "tier_radar", "tier_pair",
 ];

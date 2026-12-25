@@ -82,6 +82,16 @@ const SHORE: &str = r#"e.teleport({-18, -18}) storage.goals, storage.parts = {},
       end
       return true
     end
+    -- A player builds `to` over `x`, as the build events tell it.
+    local function swap(x, to)
+      built.replacing(x) local at = {name = to, position = x.position, direction = x.direction, force = f, fast_replace = true, spill = false}
+      local new = s.create_entity(at) assert(new and not x.valid, "not replaced by " .. to) built.replaced(new) parts.built(new) return new
+    end
+    -- `job`'s place steps as "item x y".
+    local function placed(job)
+      local out = {} for _, st in ipairs(job.args.steps) do if st.action == "place" then out[#out + 1] = st.item .. " " .. st.x .. " " .. st.y end end
+      return table.concat(out, ", ")
+    end
     local function done() for _, t in pairs(water) do t.name = "grass-1" end s.set_tiles(water) rec.auto, rec.built = was, {} e.clear_items_inside() storage.goals, storage.parts = {}, nil
       for _, x in pairs(s.find_entities_filtered{area = {{-60, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end end
     "#;
@@ -107,6 +117,13 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         .concat();
         async move { case(server, name, &code).await }
     };
+    // The science assembler upgraded: the plan it stands in is as good as before.
+    science(
+        "science_kept",
+        r#"better("assembling-machine-1", "assembling-machine-2") better("inserter", "fast-inserter") more()
+        assert(a.science_spot == plan and not a.science_replans, "planned again for an upgraded assembler: " .. tostring(a.science_replans))"#,
+    )
+    .await?;
     // The gear assembler on the other side of the science assembler, upgraded: the plan goes on from its side.
     science(
         "science_side",
@@ -179,15 +196,19 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     .await
 }
 
-/// A mod with a drill of the electric one's size, which the game builds over it.
+/// The cases that need that mod.
+#[rustfmt::skip]
+pub(super) const MODDED: &[&str] = &["drill_tier", "tier_radar", "tier_pair"];
+
+/// A mod with better buildings of the plain ones' size, which the game builds over them.
 pub(super) fn fixture() -> (String, Vec<(String, String)>) {
-    let name = "aie-test-drill";
+    let name = "aie-test-tiers";
     let info = json!({"name": name, "version": "1.0.0", "title": name, "author": "test", "factorio_version": "2.1", "dependencies": ["base"]});
-    let data = r#"local drill = table.deepcopy(data.raw["mining-drill"]["electric-mining-drill"])
-drill.name, drill.minable.result = "aie-test-drill", "aie-test-drill"
-local item = table.deepcopy(data.raw.item["electric-mining-drill"])
-item.name, item.place_result = "aie-test-drill", "aie-test-drill"
-data:extend{drill, item}
+    let data = r#"for name, of in pairs{["aie-test-drill"] = {"mining-drill", "electric-mining-drill"}, ["aie-test-radar"] = {"radar", "radar"}} do
+  local it, item = table.deepcopy(data.raw[of[1]][of[2]]), table.deepcopy(data.raw.item[of[2]])
+  it.name, it.minable.result, item.name, item.place_result = name, name, name, name
+  data:extend{it, item}
+end
 "#;
     (
         name.into(),
@@ -198,8 +219,45 @@ data:extend{drill, item}
     )
 }
 
+/// Buildings that keep-busy planned and a player made a mod's better ones, the rest of the plan still to build.
+pub(super) async fn modded(server: &Server) -> R<()> {
+    let shore = |name: &'static str, body: &'static str| {
+        let code = [
+            SHORE,
+            "local ok, err = pcall(function()\n",
+            body,
+            "\nend) done() assert(ok, err)",
+        ]
+        .concat();
+        async move { case(server, name, &code).await }
+    };
+    drill_tier(server).await?;
+    shore(
+        "tier_radar",
+        r#"e.insert{name = "radar", count = 2} put("electric-energy-interface", 9, 9) built.add(rec, put("small-electric-pole", 6.5, 6.5)) local D = mod('autopilot_defend')
+        local job = D.radar(rec, {count = {}}) assert(job, "a radar") local st = job.args.steps[1] up(st) assert(not D.radar(rec, {count = {}}))
+        -- (Mined and their own better one put there: it isn't the engineer's, and it is a radar.)
+        local x = s.find_entity("radar", {st.x, st.y}) parts.taken(x.unit_number, nil) x.destroy() parts.built(put("aie-test-radar", st.x, st.y))
+        for _ = 1, 3 do job = D.radar(rec, {count = {}}) assert(not job, "another radar: " .. (job and placed(job) or "")) end"#,
+    )
+    .await?;
+    shore(
+        "tier_pair",
+        r#"for x = 0, 11 do for y = 0, 11 do s.create_entity{name = "stone", position = {x + 0.5, y + 0.5}, amount = 5000} end end
+        put("electric-energy-interface", 14, -4) built.add(rec, put("small-electric-pole", 11.5, -2.5))
+        for i, n in pairs({["electric-mining-drill"] = 3, ["wooden-chest"] = 3}) do e.insert{name = i, count = n} end
+        local w = {count = {}, burner_pairs = {{drill = put("burner-mining-drill", 2, 2), chest = put("wooden-chest", 1.5, 0.5), kind = "chest", ore = "stone"}}}
+        local T = mod('autopilot_steam') local job, why = T.upgrade(rec, w) assert(job and job.args, tostring(why))
+        local plan = a.upgrades[w.burner_pairs[1].drill.unit_number] assert(plan)
+        for _, st in ipairs(job.args.steps) do if st.item ~= "wooden-chest" then up(st) end end swap(s.find_entity("electric-mining-drill", plan.drill), "aie-test-drill")
+        job, why = T.upgrade(rec, w) assert(job and job.args, tostring(why)) assert(a.upgrades[w.burner_pairs[1].drill.unit_number] == plan, "another pair: " .. placed(job))
+        assert(placed(job) == "wooden-chest " .. plan.chest.x .. " " .. plan.chest.y, placed(job))"#,
+    )
+    .await
+}
+
 /// A drill on a belt that a player made a mod's better one is still a drill there: the next one goes beside it, not over it.
-pub(super) async fn drill_tier(server: &Server) -> R<()> {
+async fn drill_tier(server: &Server) -> R<()> {
     case(
         server,
         "drill_tier",
