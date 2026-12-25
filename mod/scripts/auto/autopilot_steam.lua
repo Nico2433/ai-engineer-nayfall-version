@@ -51,7 +51,6 @@ local can_place = ap_layout.can_place
 local owner_clear = ap_layout.owner_clear
 local offsets = ap_layout.offsets
 local unlocked = ap_place.unlocked
-local unlock_hint = ap_place.unlock_hint
 local place_all = ap_place.place_all
 local overlaps = ap_claims.overlaps
 local box_at = ap_claims.box_at
@@ -114,7 +113,10 @@ local function steam(rec, w)
   local s, e = state(rec), rec.entity
   local items = P.PLANT
   local ok, missing = unlocked(e.force, items)
-  if not ok then return nil, "steam power: waiting for " .. unlock_hint(e.force, missing), nil, true end
+  if not ok then
+    local action, why = M.unlock.waits(rec, w, "steam power", missing, M.H)
+    return action, why, nil, true
+  end
   local water = power.nearest_water(e.surface, s.home, 512)
   if not water then return nil, "there's no water within 512 tiles", true end
   -- Plan once: the layout is kept (also while it's half built), so gathering for its pipes doesn't change it.

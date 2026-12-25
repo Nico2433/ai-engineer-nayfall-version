@@ -1,6 +1,8 @@
 //! Where Nauvis's fixed opening can't be built (a mod's burner drill takes what Nauvis doesn't give), or the start is behind,
 //! keep-busy takes the general route; a hand-craft takes a recipe whose materials can be had, whatever its name; a technology the owner queued is served, not waited for, and on the fixed opening its packs in chests reach the labs; and a lab without power doesn't head a chain.
 
+mod waits;
+
 use super::util::{modl, space_age};
 use crate::case;
 use crate::check_eq;
@@ -16,7 +18,8 @@ pub async fn run() -> R<()> {
         o.fixture_mods.push(gold_drill_mod());
         o.space_age = space_age();
         s.server(o, async |server: &Server| cases(server).await)
-            .await
+            .await?;
+        waits::run(s).await
     })
     .await
 }

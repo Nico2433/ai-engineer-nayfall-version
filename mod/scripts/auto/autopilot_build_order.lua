@@ -60,7 +60,7 @@ local function research(rec, w)
   local force = e.force
   local tech = next_research(force)
   if not tech then return nil end
-  if tech.prototype.research_trigger then return nil, "waiting for " .. tech.name .. " to unlock" end
+  if tech.prototype.research_trigger then return M.unlock.toward(rec, w, "research", tech, M.H) end
   -- The owner's own research choice stands; packs go into the lab either way.
   research_own.queue(rec, tech)
   if s.researching ~= tech.name then
