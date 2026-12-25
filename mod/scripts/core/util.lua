@@ -137,7 +137,7 @@ function M.rank(p, quality)
   if t == "inserter" then return p.get_inserter_rotation_speed(quality) end
   if t == "assembling-machine" or t == "furnace" then return p.get_crafting_speed(quality) end
   if t == "container" or t == "logistic-container" then return p.get_inventory_size(defines.inventory.chest, quality) end
-  if t == "electric-pole" then return p.get_max_wire_distance(quality) / 1000 + p.get_supply_area_distance(quality) end
+  if t == "electric-pole" then return proto.wire_of(p.name, quality) / 1000 + proto.supply_of(p.name, quality) end
   if t == "mining-drill" then return p.mining_speed end
   return 0
 end
