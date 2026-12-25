@@ -349,9 +349,20 @@ local function segment(e, from, to, wire, avoid, pole)
   return line
 end
 
+-- How far the pole a run starts from reaches by wire: the one standing at `from`, at its quality; where none stands (a spot
+-- planned before), the pole its `item` places, else `default`'s. No caller says it, so none can take the new pole's for it.
+local function wire_at(e, from, default)
+  local pole = e.surface.find_entities_filtered{type = "electric-pole", force = e.force, position = from, limit = 1}[1]
+  if pole then return M.wire_of(pole.name, pole.quality) end
+  local item = from.item and prototypes.item[from.item]
+  return M.wire_of(item and item.place_result.name or default)
+end
+
 -- The same, run straight along the map's axes: one straight line, or two meeting at a corner pole (an
 -- L), and only a slanted line when neither fits.
 function M.line(e, from, to, wire, avoid, pole)
+  -- (A hop is the shorter wire's of the two, and a shorter-reaching pole at `from` holds the whole run to it.)
+  wire = math.min(wire, wire_at(e, from, pole))
   if math.abs(from.x - to.x) < 1 or math.abs(from.y - to.y) < 1 or util.distance(from, to) <= wire then
     return segment(e, from, to, wire, avoid, pole)
   end
@@ -403,13 +414,13 @@ local function stretch(e, from, to, p, from_wire, to_wire, avoid)
   return line
 end
 
--- The poles for the way from `from` (an entity that reaches `from_wire`) to the spot of a `default` pole at `to`:
--- the positions, and the item to place there (`from_wire` nil: a `default` pole's). A better pole from `list` (usable's) only when all it takes is held or
+-- The poles for the way from the pole at `from` (standing, or planned: wire_at) to the spot of a `default` pole at `to`:
+-- the positions, and the item to place there. A better pole from `list` (usable's) only when all it takes is held or
 -- can be crafted now, so nothing waits for it; else, and with none better, the `default` pole's line as ever
 -- (`slack`: the wire that line keeps short of its reach).
-function M.way(e, list, default, from, from_wire, to, avoid, slack)
+function M.way(e, list, default, from, to, avoid, slack)
   local plain = M.wire_of(default)
-  from_wire = from_wire or plain
+  local from_wire = wire_at(e, from, default)
   if #list > 1 or (list[1] and list[1].name ~= default) then
     local pick = M.choose(list, "line", {distance = util.distance(from, to), from = from_wire, to = plain})
     local p = pick and pick.line

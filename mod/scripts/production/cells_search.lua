@@ -418,7 +418,7 @@ function P.init(M, shared)
             local c = column(o, recipes, product, machines)
             settle(c, false, long, belt_ok, belt_ok)
             work = work - 50
-            local line, item = poles.way(e, usable, default, anchor, nil, c.poles[1], {c.area, table.unpack(avoid)})
+            local line, item = poles.way(e, usable, default, anchor, c.poles[1], {c.area, table.unpack(avoid)})
             if line then
               -- (A spot of the line says what stands there when that isn't the kit's own pole.)
               if item ~= default then for _, at in ipairs(line) do at.item = item end end

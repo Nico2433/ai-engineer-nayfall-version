@@ -702,7 +702,7 @@ function P.init(M, shared)
     for i = 1, math.min(#tried, 3) do
       local t = tried[i]
       if t.d <= wire then return extra end
-      local line, item = poles.way(e, usable, kits.of(O).pole, t.from, nil, t.near, boxes)
+      local line, item = poles.way(e, usable, kits.of(O).pole, t.from, t.near, boxes)
       if line then
         for _, p in ipairs(line) do
           if item ~= kits.of(O).pole then p.item, p.half = item, prototypes.item[item].place_result.tile_width / 2 end
