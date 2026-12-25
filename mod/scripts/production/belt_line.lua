@@ -12,6 +12,8 @@ local frame = require("scripts.core.frame")
 local layout = require("scripts.core.layout")
 local fluid_line = require("scripts.production.fluid_line")
 local kits = require("scripts.production.goal_kit")
+local sources = require("scripts.knowledge.sources")
+local enemies = require("scripts.core.enemies")
 local M = {}
 
 local SEARCH = 200 -- tiles from home searched for the resource
@@ -330,11 +332,11 @@ function M.step(rec, goal, home, avoid, all)
   local surface, force = e.surface, e.force
   local S = goal.belt_search
   if not S then
-    local found = surface.find_entities_filtered{name = line.resource, position = home, radius = SEARCH}
+    local found = sources.tiles(surface, line.resource, {position = home, radius = SEARCH})
     if #found == 0 then return nil, "NO_SITE", "there's no " .. line.resource .. " within " .. SEARCH .. " tiles" end
     local ore, list = {}, {}
     for _, t in ipairs(found) do
-      local x, y = math.floor(t.position.x), math.floor(t.position.y)
+      local x, y = math.floor(t.x), math.floor(t.y)
       local k = key(x, y)
       if not ore[k] then
         -- (What it holds: a fitted row's drills are ranked and kept by the ore under them.)
@@ -353,6 +355,8 @@ function M.step(rec, goal, home, avoid, all)
       if a.x ~= b.x then return a.x < b.x end
       return a.y < b.y
     end)
+    list = enemies.off_nests(list, avoid)
+    S.list = list
     for i = CORNERS + 1, #list do list[i] = nil end
     for _, c in ipairs(list) do c.d = nil end
     S.sorted = true
@@ -361,9 +365,9 @@ function M.step(rec, goal, home, avoid, all)
   if line.fuel_drills and not S.fuel_ore then
     -- (Fuel drills: their resource's tiles near home, by tile and by 8-tile cell.)
     S.fuel_ore, S.cells = {}, {}
-    for _, t in ipairs(surface.find_entities_filtered{name = line.fuel_resource, position = S.home, radius = SEARCH + FEED_WINDOW + 10}) do
-      S.fuel_ore[key(t.position.x, t.position.y)] = true
-      S.cells[key(t.position.x / 8, t.position.y / 8)] = true
+    for _, t in ipairs(sources.tiles(surface, line.fuel_resource, {position = S.home, radius = SEARCH + FEED_WINDOW + 10})) do
+      S.fuel_ore[key(t.x, t.y)] = true
+      S.cells[key(t.x / 8, t.y / 8)] = true
     end
     return nil
   end

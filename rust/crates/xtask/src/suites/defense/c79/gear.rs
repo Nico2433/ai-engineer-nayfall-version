@@ -82,7 +82,7 @@ pub(super) async fn c79_guns(server: &Server, feed: &mut Feed) -> R<()> {
     check!(
         "defense/c79-guns",
         better.contains("heavy-armor: take ")
-            && better.contains("then craft item=heavy-armor")
+            && better.contains("then craft recipe=heavy-armor")
             && better.contains(
                 "submachine-gun x1 in the steel-chest at (20.5, 0.5): take it from there, then defense arm"
             )

@@ -37,8 +37,6 @@ job/jobs_walking combat/danger
 job/kind_deconstruct production/parts
 job/kind_fetch_craft production/base_supply
 job/kind_ghosts production/base_supply
-job/kind_give production/base_supply
-job/kind_insert production/base_supply
 job/kind_insert production/goals
 job/kind_mine production/site
 job/kind_pickup production/parts

@@ -106,6 +106,99 @@ pub(super) async fn short_pole(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// Lua: water from row `from` to row `to`, clear across the way from the source.
+fn water(from: i64, to: i64) -> String {
+    format!(
+        "local t = {{}} for x = -90, 99 do for y = {from}, {to} do t[#t + 1] = {{name = 'water', position = {{x, y}}}} end end game.surfaces[1].set_tiles(t) rcon.print('{{}}')"
+    )
+}
+
+/// A river between the source and the block: the run gets over it.
+pub(super) async fn river(server: &Server) -> R<()> {
+    stage(server).await?;
+    modj(server, FAR_SOURCE).await?;
+    modj(server, &water(70, 74)).await?;
+    modj(server, &held(-90, -80)).await?;
+    ask(server).await?;
+    built(server).await?;
+    Ok(())
+}
+
+/// Water too wide for any pole: the refusal names it, not anybody's ground.
+pub(super) async fn sea(server: &Server) -> R<()> {
+    stage(server).await?;
+    modj(server, FAR_SOURCE).await?;
+    modj(server, &water(68, 82)).await?;
+    modj(server, &held(-90, -80)).await?;
+    ask(server).await?;
+    let got = server
+        .until("the block's refusal or its run", 400.0, async || {
+            let v = modj(server, RUN).await?;
+            Ok((v["phase"] == json!("blocked") || v["poles"] != json!(0)).then_some(v))
+        })
+        .await?;
+    check!(
+        T,
+        got["why"]
+            .as_str()
+            .is_some_and(|w| w.contains("water, cliffs or buildings")),
+        "over the sea: {got}"
+    );
+    Ok(())
+}
+
+/// Lua: the product machine at `b.todo`'s `n`th made an assembling-machine-2 of `quality`, kept in storage.at, and destroyed.
+fn lose(n: usize, quality: &str) -> String {
+    format!(
+        "local b = mod('block_build').get(storage.block) local s, i = game.surfaces[1], 0 for _, t in ipairs(b.todo) do if t.recipe == b.product_recipe then i = i + 1 if i == {n} then \
+          local m = s.find_entity(t.name, t.position) local new = s.create_entity{{name = 'assembling-machine-2', position = m.position, direction = m.direction, force = game.forces.player, quality = '{quality}', fast_replace = true, spill = false}} \
+          mod('parts').built(new) storage.at = new.position new.die() end end end rcon.print('{{}}')"
+    )
+}
+
+const BACK: &str = "local m = game.surfaces[1].find_entities_filtered{type = 'assembling-machine', position = storage.at, radius = 0.5}[1] rcon.print(helpers.table_to_json({name = m and m.name, quality = m and m.quality.name}))";
+
+async fn back(server: &Server, what: &str) -> R<Value> {
+    server
+        .until(what, 200.0, async || {
+            let v = modj(server, BACK).await?;
+            Ok((!v["name"].is_null()).then_some(v))
+        })
+        .await
+}
+
+/// A rare machine destroyed with only normal ones to be had goes up normal; one that can't be had at all doesn't hold up
+/// the next loss.
+pub(super) async fn rare(server: &Server) -> R<()> {
+    stage(server).await?;
+    ask(server).await?;
+    wait(server, "done", |s| s["phase"] == json!("done")).await?;
+    modj(server, "game.forces.player.recipes['assembling-machine-2'].enabled = true storage.engineers[storage.who].entity.insert{name = 'assembling-machine-2', count = 5} rcon.print('{}')").await?;
+    modj(server, &lose(1, "rare")).await?;
+    let got = back(server, "the rare one put back").await?;
+    check!(
+        T,
+        got == json!({"name": "assembling-machine-2", "quality": "normal"}),
+        "put back as {got}"
+    );
+    modj(server, "game.forces.player.recipes['assembling-machine-2'].enabled = false local e = storage.engineers[storage.who].entity e.remove_item{name = 'assembling-machine-2', count = 1000} rcon.print('{}')").await?;
+    modj(server, &lose(2, "normal")).await?;
+    // (Past its tries: given up on for now.)
+    later(server, 5000).await?;
+    modj(server, "storage.engineers[storage.who].entity.insert{name = 'assembling-machine-1', count = 3} local b = mod('block_build').get(storage.block) \
+        for _, t in ipairs(b.todo) do if t.recipe == 'iron-gear-wheel' then local m = game.surfaces[1].find_entity(t.name, t.position) storage.at = m.position m.die() break end end rcon.print('{}')").await?;
+    let tick = "rcon.print(helpers.table_to_json({tick = game.tick}))";
+    let from = modj(server, tick).await?["tick"].as_i64().unwrap_or(0);
+    back(server, "the next loss put back").await?;
+    let took = modj(server, tick).await?["tick"].as_i64().unwrap_or(0) - from;
+    check!(
+        T,
+        took < 7200,
+        "the next loss waited {took} ticks behind one that can't be had"
+    );
+    Ok(())
+}
+
 /// A player upgrades a done block's product machines: they are still counted, the watch doesn't call the block dead, and one
 /// destroyed is built again as they had it.
 pub(super) async fn upgraded(server: &Server) -> R<()> {

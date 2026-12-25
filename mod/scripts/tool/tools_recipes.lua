@@ -22,6 +22,7 @@ local FURTHER_RADIUS = common.FURTHER_RADIUS
 local off_world = common.off_world
 local advice = require("scripts.tool.tools_advice")
 local plant_note = advice.plant_note
+local sources = require("scripts.knowledge.sources")
 local how_to_get = advice.how_to_get
 local import_note = advice.import_note
 local machine_category = advice.machine_category
@@ -101,6 +102,8 @@ tools.recipes = function(rec, args)
   -- Plant-sourced (gold-ore): the real path, whatever recipes there are.
   local plant = type(args.item) == "string" and plant_note(rec, args.item)
   if #out == 0 and plant then return {recipes = {}, note = plant} end
+  local launch = #out == 0 and type(args.item) == "string" and sources.launch_text(args.item)
+  if launch then return {recipes = {}, note = args.item .. ": " .. launch} end
   if #out == 0 and elsewhere > 0 then
     util.fail("No recipe for " .. tostring(args.item) .. " works on " .. imports.planet_name(e.surface) ..
       " (its " .. elsewhere .. " need another planet's conditions)")
@@ -299,7 +302,7 @@ local function craft(rec, args)
     local import = away()
     if import then util.fail(import) end
     local missing = {}
-    local waiting = waiting_output(e, FURTHER_RADIUS)
+    local waiting = waiting_output(rec, FURTHER_RADIUS)
     local chk, ctx = nil, {}
     for _, i in ipairs(recipe.ingredients) do
       local have = e.get_item_count(i.name)

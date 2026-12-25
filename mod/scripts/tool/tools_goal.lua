@@ -101,7 +101,7 @@ tools.goal = function(rec, args)
       or goal.hung and not existing and "Started, hung from the bus: the engineer watches the lines for a game minute, plans, builds by hand and taps them last; a goal_done event comes once its output is measured, goal_blocked with the reason otherwise (NOT_ON_BUS: a bus you or your owner named lacks an ingredient; nothing is built then and resume reads it again). What no block can make (a fluid, a shape that doesn't fit) is built the usual way, said in chat. Don't build it yourself."
       or existing and ("Already a goal for " .. args.item .. ": " .. goal.id .. " (" .. goal.status .. "); nothing new was started. It's being worked on: check it with goal status." ..
         (rate and goal.rate and rate > goal.rate and " Its rate stays as it was; a goal's rate can't be changed." or ""))
-      or "Started: the engineer works on it by itself between your jobs (also with keep-busy off), and a goal_done event comes once its output is measured. Don't build it yourself."
+      or "Started: the engineer works on it by itself between your jobs (also with Autopilot off), and a goal_done event comes once its output is measured. Don't build it yourself."
     if goal.farm then d.farm_note = "A farm ends at its harvest chest: the engineer plants, fuels and seeds the tower and its inserter fills the chest. Nothing carries the harvest on to furnaces or machines; that is up to you or another goal." end
     if goal.farm and goal.farm.at and goal.status ~= "BLOCKED" then
       d.automated = "planting, the tower's fuel and seeds, and the harvest into a chest beside it"

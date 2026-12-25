@@ -109,7 +109,7 @@ async fn body(server: &Server) -> R<()> {
 
     // Something crafted with none anywhere: how it is had, not "explore further".
     for (name, how) in [
-        ("iron-chest", "craft it (craft item=iron-chest)"),
+        ("iron-chest", "craft it (craft recipe=iron-chest)"),
         ("gun-turret", "its recipe isn't researched yet"),
     ] {
         let r = feed.game.tool("find", json!({"name": name})).await?;

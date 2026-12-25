@@ -35,6 +35,7 @@ local goal_kinds = require("scripts.production.goal_kinds")
 local M = {}
 
 M.SETTING = "ai-engineer-use-force-production"
+M.OFF_SAID = "using the force's production is off in the map settings"
 M.RADIUS = 64
 M.TTL = 60
 M.CELL = 8
@@ -68,6 +69,9 @@ end
 -- M.tick as a backstop).
 function M.drop()
   storage.base_supply = nil
+end
+function M.setting_changed(name)
+  if name == M.SETTING and not M.on() then M.drop() end
 end
 
 local function key_of(surface, force) return surface.index .. "|" .. force.index end
@@ -467,5 +471,6 @@ local shared = {data = data, key_of = key_of, cell_key = cell_key, cell_of = cel
 require("scripts.production.base_supply_scan")(M, shared)
 require("scripts.production.base_supply_view")(M, shared)
 require("scripts.production.base_supply_pads")(M, shared)
+require("scripts.production.base_supply_hand")(M, shared)
 
 return M

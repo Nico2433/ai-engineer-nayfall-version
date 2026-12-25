@@ -185,7 +185,14 @@ function M.start_group(rec, args, target)
     if why then left[#left + 1] = {vehicle = v.entity_label or route.name(v), at = util.pos(v.position), why = why}
     else ready[#ready + 1] = v end
   end
-  if #ready == 0 then util.fail("None can be sent. " .. reasons(left)) end
+  if #ready == 0 then
+    -- (`all` with no spidertron to look at leaves nothing out, so there is no reason of one vehicle's to give.)
+    local why = reasons(left)
+    if why == "" then
+      why = args.vehicle and args.vehicle ~= "spidertron" and "only spidertrons can be sent together" or "there is no spidertron of yours here"
+    end
+    util.fail("None can be sent. " .. why)
+  end
   local names = {}
   for _, v in ipairs(memory.given(rec)) do names[v.entity.unit_number] = v.label end
   local members, spots = {}, M.spots(target, #ready)

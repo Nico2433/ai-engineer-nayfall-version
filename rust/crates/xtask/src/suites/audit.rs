@@ -1,6 +1,7 @@
 //! Cases from the audit of auto/ and production/, each a few calls of the mod's own functions on flat grass, said at each. Among them: no
 //! tool call is a raw Lua error, a goal counts its own machines only, a cached list drops what was destroyed, an idle engineer looks less
 //! often, one search that can't run doesn't hold the others. `ONLY=<name>,...` runs those of `CASES`.
+mod answers;
 mod columns;
 mod cost;
 mod engines;
@@ -9,6 +10,7 @@ mod labs;
 mod ladder;
 mod lines;
 mod names;
+mod nests;
 mod owners;
 mod parts;
 mod place;
@@ -248,6 +250,7 @@ async fn body(server: &Server) -> R<()> {
     poles::cases(server).await?;
     lines::cases(server).await?;
     place::cases(server).await?;
+    nests::cases(server).await?;
     parts::cases(server).await?;
     cost::cases(server).await?;
     columns::cases(server).await?;
@@ -569,6 +572,7 @@ async fn body(server: &Server) -> R<()> {
     refuel(server, &game).await?;
     ladder::ladder(server).await?;
     poles::relinked(server).await?;
+    answers::cases(server).await?;
     engines::cases(server).await?;
     walks::walks(server).await
 }

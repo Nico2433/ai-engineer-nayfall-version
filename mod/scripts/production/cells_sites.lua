@@ -28,7 +28,7 @@ function P.init(M, shared)
   local wire_reach = shared.wire_reach
 
   -- What a column's or line's search keeps out of (production/claims.lua). `without_bus`: the column goes on its own bus.
-  local function keep_out(rec, s, h, without_bus, near) return claims.keep_out(rec, {without_bus = without_bus, near = near}) end
+  local function keep_out(rec, s, h, without_bus, near) return claims.site_keep_out(rec, {without_bus = without_bus, near = near}) end
   M.keep_out = keep_out
 
   -- The lanes of other goals' underground pipes (fluid_line.step keeps new pairs off them).
@@ -57,7 +57,7 @@ function P.init(M, shared)
     local avoid, default = keep_out(rec, h.state(rec), h), b.kit and b.kit.pole or POLE
     for i, from in ipairs(network_poles(e, to)) do
       if i > 5 then break end
-      local line, item = poles.way(e, poles.usable(e, rec), default, util.pos(from.position), to, avoid)
+      local line, item = poles.way(e, poles.usable(e, rec), default, util.pos(from.position), to, avoid, nil, true)
       if line and #line > 0 then
         for j, at in ipairs(line) do
           at.item = item ~= default and item or nil

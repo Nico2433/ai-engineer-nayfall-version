@@ -155,6 +155,13 @@ impl Rewound {
         Some("an older save was loaded: the game is at an earlier turn of this conversation; the turns after it are left out of what the model is sent (the file keeps them)".to_string())
     }
 
+    /// Message `i` left the conversation (a mend): the turns after it began one message earlier.
+    pub fn removed(&mut self, i: usize) {
+        for t in &mut self.turns {
+            t.at -= usize::from(t.at > i);
+        }
+    }
+
     /// The model declined the turn that is running: it stays in the file and is left out of what is sent.
     pub fn declined(&mut self) {
         if let Some(t) = self.turns.last_mut() {

@@ -428,8 +428,8 @@ impl Supervisor {
         if hosts.is_empty() {
             return Err(match who {
                 Who::All => "There are no engineers yet.".into(),
-                Who::Id(id) => format!("There's no engineer with id {id}. `status` lists them."),
-                Who::Number(n) => format!("There's no engineer #{n}. `status` lists them."),
+                Who::Id(id) => format!("There's no engineer with id {id}. `model` lists them."),
+                Who::Number(n) => format!("There's no engineer #{n}. `model` lists them."),
             });
         }
         let mut asked = vec![];

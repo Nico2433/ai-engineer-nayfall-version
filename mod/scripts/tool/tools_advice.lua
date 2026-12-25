@@ -56,7 +56,9 @@ local function how_to_get(rec, item, ctx)
   ctx.reach = ctx.reach or reach.context(e.force, e.surface, home, {fluids = true})
   local names = sources.hand(item)
   if #names > 0 and sources.hand_near(e.surface, item, home) then
-    local ready = jobs.nearest(e.surface, names, home, nil, sources.REACH)
+    -- (The sources that surely give it first: not a nearer one that gives it now and then, peat for wood.)
+    local sure = sources.by_yield(item, names)
+    local ready = sure and jobs.nearest(e.surface, sure, home, nil, sources.REACH) or jobs.nearest(e.surface, names, home, nil, sources.REACH)
     if ready then return "mine it (" .. ready.name .. " near home)" end
     -- Only plants still growing: mined now they'd give nothing.
     local soon, plant = sources.grown_in(e.surface, names, home)
@@ -96,7 +98,7 @@ local function how_to_get(rec, item, ctx)
       end
     end
   end
-  return machine or locked or (short and ("not yet: " .. short)) or "no recipe you can use here yet"
+  return machine or locked or (short and ("not yet: " .. short)) or sources.launch_text(item) or "no recipe you can use here yet"
 end
 -- (Farms' "no more <seed>: <how>" and what farming lacks, said the same way.)
 goals.how_to_get = function(rec, item) return how_to_get(rec, item, {}) end
@@ -267,7 +269,7 @@ end
 -- give's "can't get or make it" failure (only that one) says who can bring it, as goals do: jobs.lua uses
 -- this hook, so the wording lives in one place.
 jobs.import_note = function(rec, item, count) return (import_note(rec, item, count)) end
-jobs.far_note = function(rec, item) return goals.outside.far_note(rec, item) end
+jobs.far_note = function(rec, item, plain) return goals.outside.far_note(rec, item, nil, plain) end
 
 M.plant_note = plant_note
 M.how_to_get = how_to_get

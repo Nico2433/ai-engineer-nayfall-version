@@ -110,7 +110,7 @@ end
 
 -- What a block on `bus` keeps out of within `near`: what every goal's search does, this engineer's own plant room and plans too.
 function M.kept(rec, bus, near)
-  return claims.keep_out(rec, {without_bus = own_bus(rec, bus), near = near})
+  return claims.site_keep_out(rec, {without_bus = own_bus(rec, bus), near = near})
 end
 
 -- What is wrong with the rectangle of the block at `at`, or nil: what stands there and what is planned there.

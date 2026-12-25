@@ -64,7 +64,41 @@ pub(super) async fn check_fresh_walk(w: &World<'_>) -> R<String> {
         &[("S", &s), ("X", &spot["x"]), ("Y", &spot["y"])],
     ))
     .await?;
-    Ok("fresh start: walk_to arrives; a paused game is said".into())
+    // With no turret to build, fortify names the research that gives one soonest here, not the base game's.
+    let none = tool(w, "fortify", json!({"x": 0, "y": 0})).await?;
+    check!(
+        case,
+        none["ok"] == json!(false)
+            && none["error"]
+                .as_str()
+                .is_some_and(|e| e.contains("research basic-gun-turret")),
+        "the nearest turret research is named ({none})"
+    );
+    // Nor does the pollution line name the base game's turret research.
+    let near = w
+        .lua(r##"__ai-engineer-nayfall__ local P = mod('pollution') local old = P.status P.status = function() return {nests = 1, level = "prepare", prepare_at = 3, gap = 2} end local ok, v = pcall(P.summary, storage.engineers[0]) P.status = old rcon.print(ok and v.status or tostring(v))"##)
+        .await?;
+    check!(
+        case,
+        near.contains("the basic-gun-turret research"),
+        "pollution names this pack's turret research ({near})"
+    );
+    // A technology with no packs says so, and wood is sought where it surely comes, not in the peat that gives it now and then.
+    let plan = tool(w, "plan", json!({"goal": "automation-science-pack"})).await?;
+    let said = plan["result"].to_string();
+    check!(
+        case,
+        said.contains("no science packs") && !said.contains("x ()"),
+        "no empty list of packs ({plan})"
+    );
+    let lumber = tool(w, "craft", json!({"recipe": "lumber"})).await?;
+    let said = lumber.to_string();
+    check!(
+        case,
+        said.contains("missing wood") && !said.contains("mine it (peat"),
+        "wood is not sent to peat ({lumber})"
+    );
+    Ok("fresh start: walk_to arrives; a paused game is said; fortify names this pack's turret research".into())
 }
 
 // mine_patch's early blockers on Lignumis, each naming the by-hand drill and chest (which check_peat_chest then places): mixed peat

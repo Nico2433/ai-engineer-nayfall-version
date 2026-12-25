@@ -9,6 +9,7 @@ local engineer = require("scripts.crew.engineer")
 local gui = require("scripts.ui.gui")
 local parts = require("scripts.production.parts")
 local bus_read = require("scripts.production.bus_read")
+local base_supply = require("scripts.production.base_supply")
 
 local P = {}
 local blocked, doing, goal_of -- (block_build's, given by init)
@@ -211,6 +212,27 @@ local function missing(b, goal, e, list, down, skip)
   return lost
 end
 
+-- The quality to put a lost `name` back at: `wanted` where one can be had (held, in a chest it may take from, or the
+-- force's production), else the best below it that can, else normal. Never above what stood.
+local function quality_for(rec, name, wanted)
+  if not wanted or wanted == "normal" then return "normal" end
+  local item, ladder = item_of(name), {}
+  local q = prototypes.quality.normal
+  while q do
+    ladder[#ladder + 1] = q.name
+    if q.name == wanted then break end
+    q = q.next
+  end
+  for i = #ladder, 2, -1 do
+    local id = {name = item, quality = ladder[i]}
+    if rec.entity.get_item_count(id) > 0 or jobs.allowed_chests(rec, id)[1]
+        or (base_supply.on() and base_supply.available(rec, item, ladder[i]) > 0) then
+      return ladder[i]
+    end
+  end
+  return "normal"
+end
+
 -- A done block's parts that were destroyed, or that a resume wants back (parts.lua sets `goal.lost`): built again by
 -- hand, as the block was.
 function P.mend(b, rec, goal)
@@ -227,6 +249,14 @@ function P.mend(b, rec, goal)
   local m = b.mend or {tries = 0, at = -RETRY}
   b.mend = m
   if m.left and #lost < m.left then m.tries, m.told = 0, nil end
+  -- (A loss since the last look never waits behind one that can't be had.)
+  local seen, fresh = {}, false
+  for _, t in ipairs(lost) do
+    local key = parts.key(t.position)
+    seen[key], fresh = true, fresh or not (m.seen and m.seen[key])
+  end
+  m.seen = seen
+  if fresh then m.tries, m.told, m.at = 0, nil, -RETRY end
   -- (Given up on for now: said once, and tried again much later.)
   if game.tick - m.at < ((m.told and m.tries == 0) and PARTS_WAIT or RETRY) then return end
   m.at = game.tick
@@ -244,7 +274,12 @@ function P.mend(b, rec, goal)
     -- (What stood there, a player's upgrade of it too.)
     local name, quality = parts.tier_at(goal, t.position)
     name = name or t.name
+    quality = quality_for(rec, name, quality)
     local ghost = surface.find_entities_filtered{ghost_name = name, position = t.position, force = e.force}[1]
+    if ghost and ghost.quality.name ~= quality then
+      ghost.destroy{raise_destroy = true}
+      ghost = nil
+    end
     if not ghost and util.can_build(surface, e.force, name, t.position, t.dir) then
       ghost = surface.create_entity{name = "entity-ghost", inner_name = name, quality = quality, force = e.force,
         position = t.position, direction = t.dir * 4, type = t.type, raise_built = true}

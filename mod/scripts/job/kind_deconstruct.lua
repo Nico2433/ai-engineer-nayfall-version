@@ -17,14 +17,29 @@ local SKIP_TYPES = {character = true, ["entity-ghost"] = true, ["tile-ghost"] = 
 
 local function key(name, p) return name .. "@" .. p.x .. "," .. p.y end
 
+-- Whether the filters of a `deconstruct` call (`name`, `type`, `trees`, `rocks`) take `t`: one rule for mark, cancel and clear. A tree or
+-- rock needs its flag, or a name or type that names it; `marked` (clear: somebody marked it already) takes it unless its flag is false.
+function M.deconstruct_wanted(filter, t, marked)
+  if filter.name and t.name ~= filter.name then return false end
+  if filter.type and t.type ~= filter.type then return false end
+  local flag
+  if t.type == "tree" then flag = filter.trees
+  elseif t.type == "simple-entity" and t.prototype.count_as_rock_for_filtered_deconstruction then flag = filter.rocks
+  else return true end
+  if filter.name or filter.type then return true end
+  if marked then return flag ~= false end
+  return flag == true
+end
+
 -- What is marked for deconstruction in `area` ({{x1,y1},{x2,y2}}) on the engineer's surface, of its force or the neutral one (trees, rocks),
 -- nearest the engineer first (ties by position, so the order is the same on every peer). Third, the same with each one's place and key.
-function M.marked_in(rec, area)
+-- `filter`: the call's (M.deconstruct_wanted), else all of it.
+function M.marked_in(rec, area, filter)
   local e = rec.entity
   local from = e.position
   local list = {}
   for _, t in ipairs(e.surface.find_entities_filtered{area = area, force = {e.force, "neutral"}, to_be_deconstructed = true}) do
-    if t ~= e and not SKIP_TYPES[t.type] and t.minable then
+    if t ~= e and not SKIP_TYPES[t.type] and t.minable and (not filter or M.deconstruct_wanted(filter, t, true)) then
       local p = t.position
       list[#list + 1] = {entity = t, d = util.distance(from, p), x = p.x, y = p.y, key = key(t.name, p)}
     end
@@ -89,7 +104,7 @@ end
 -- (The target being worked on is `job.current`: path_finished looks for a walk's path request there.)
 local kind_unmark = {
   start = function(rec, args)
-    local _, n, targets = M.marked_in(rec, args.area)
+    local _, n, targets = M.marked_in(rec, args.area, args.filter)
     if n == 0 then util.fail("Nothing is marked for deconstruction there") end
     return {targets = targets, removed = {}, total = 0, skipped = {}, skip = {}, describe = "taking down " .. n .. " things marked for deconstruction",
       start_held = kind_mine.held(rec.entity)}
