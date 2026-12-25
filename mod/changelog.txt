@@ -274,6 +274,13 @@ Version: 0.2.81
     - Fix: a small local model's saved reasoning is no longer dropped at every start.
     - Fix: a command cut off while it was being sent to the game no longer garbles the next one.
     - Fix: the message that something broke in the app is no longer lost while the game can't take it.
+    - Fix: a pole line from a shorter-reaching pole of yours no longer starts too far away from it to connect.
+    - Fix: a pole line gets past water, cliffs and buildings it has to go round; when it can't, a block on the bus says what is in the way.
+    - Fix: a destroyed part of a better quality than can be had is built again at one that can, and doesn't hold up what is destroyed after it.
+    - Fix: the poles to a block on the main bus keep off ground other goals hold; when there is no way round, it says so.
+    - Fix: upgrading a block's machines no longer makes the engineer think the block stopped, and a destroyed one is built again as you upgraded it.
+    - Fix: "what limits this?" counts your modules, and the faster machine's own productivity, when it weighs one.
+    - Fix: "what limits this?" sees machines fed by loaders, instead of saying they are fed by hand.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

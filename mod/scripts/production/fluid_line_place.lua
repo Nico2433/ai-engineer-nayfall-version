@@ -295,7 +295,7 @@ function P.init(M, shared)
         local avoid = M.layout_boxes(L, o)
         for _, a in ipairs(o.avoid or {}) do avoid[#avoid + 1] = a end
         L[part[1]] = line
-        local better, item = poles.way(e, usable, o.pole, line.from, nil, to, avoid)
+        local better, item = poles.way(e, usable, o.pole, line.from, to, avoid)
         if better and item ~= o.pole then
           local name = prototypes.item[item].place_result.name
           local half = prototypes.entity[name].tile_width / 2
