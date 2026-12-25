@@ -428,7 +428,10 @@ function P.init(M)
   function M.part_built(goal, entity, part)
     local F = goal.block and goal.block.fluid
     local group = prototypes.entity[part.name].fast_replaceable_group
-    if F and part.name ~= entity.name and group and group == entity.prototype.fast_replaceable_group then
+    -- (An upgrade of quality only keeps the name: the unit and the quality are what changed.)
+    local upgraded = part.name ~= entity.name and group and group == entity.prototype.fast_replaceable_group
+      or part.name == entity.name and part.quality and part.quality ~= entity.quality.name
+    if F and upgraded then
       local spot = "@" .. math.floor(part.x) .. "," .. math.floor(part.y)
       for _, f in ipairs(fluid_line.fluids(goal.block)) do
         for _, record in ipairs({f.removed or {}, f.units or {}}) do
