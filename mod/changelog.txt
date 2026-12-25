@@ -236,6 +236,7 @@ Version: 0.2.81
     - Fix: a chain of fluid machines that backs up now names what holds it back, such as a full chest at the last machine, not just that the refinery's output is full.
     - Fix: the engineer no longer walks out to stompers or demolishers on foot as if they were harmless, and counts a demolisher's reach as deadly.
     - Fix: the atomic rocket isn't fired if something of yours has come into the blast since it set out, and it defends itself while the rocket waits.
+    - Fix: the engineer no longer throws a poison capsule onto other players or engineers standing near the enemy.
     - Fix: a friend's or a peaceful player's buildings and characters stop artillery, grenades and the atomic rocket as your own do.
     - Fix: another player's turrets and characters at war with you are seen as danger. Clearing still never targets them.
     - Fix: judging a route past many enemy nests no longer stalls the game.

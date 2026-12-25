@@ -42,20 +42,20 @@ local function reaches(cap, kind)
   return false
 end
 
--- Whether throwing `cap` at `point` is allowed: no building of ours inside an area that can hit buildings, the engineer outside
--- one that can hit it (and what a cloud spreads to).
+-- Whether throwing `cap` at `point` is allowed: nothing of ours or a friend's that it can hurt inside it (arms.own_near), the
+-- engineer outside it too (and what a cloud spreads to).
 -- `from`: where the engineer will stand when it lands (default: where it is).
 local function guard(rec, cap, point, from)
   local e = rec.entity
   local widest = 0
   for _, a in ipairs(cap.info.areas) do widest = math.max(widest, a.radius) end
   widest = math.max(widest, cap.cloud and cap.cloud.radius or 0)
-  local hits, r = reaches(cap, "buildings")
-  if hits then
-    local own = arms.own_near(e, point, math.max(r, widest) + arms.BLAST_MARGIN)
-    if own then return false, "it would reach my " .. arms.named(e, own) end
-  end
+  -- (Whatever can hurt anything of the shooter's side can hurt the living of it: other engineers and players, a friend's.)
   local me, mr = reaches(cap, "character")
+  if me then
+    local own = arms.own_near(e, point, widest + arms.BLAST_MARGIN, nil, nil, not reaches(cap, "buildings"))
+    if own then return false, "it would reach " .. (own.force == e.force and "my " or "") .. arms.named(e, own) end
+  end
   if me and defense.reaches_from(from or e.position, {own = math.max(mr, widest) + 1}, point) then return false, "it would reach me" end
   return true
 end

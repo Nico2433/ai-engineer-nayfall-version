@@ -171,12 +171,14 @@ function M.named(e, ent)
   return ent.name .. (ent.force == e.force and "" or " of force " .. ent.force.name)
 end
 -- The nearest thing of the force's, a friend's or another player's at peace (anything with health but the engineer and ghosts) within `radius` of `position`: it and how far.
--- `ignore`: one thing left out; `but`: a type left out.
-function M.own_near(e, position, radius, ignore, but)
+-- This is the one question of who is in a blast: every shot that has one asks it. `ignore`: one thing left out; `but`: a type left
+-- out; `living`: the blast spares buildings and hurts only what breathes (a poison cloud), so only that is looked for.
+function M.own_near(e, position, radius, ignore, but, living)
   local best, best_d
   for _, ent in ipairs(e.surface.find_entities_filtered{position = position, radius = radius, force = enemies.spared(e.force)}) do
     -- (A spidertron's legs are entities of their own: parts of the vehicle, which counts as the one thing, never as a neighbour.)
-    if ent ~= e and ent ~= ignore and ent.valid and ent.is_entity_with_health and ent.type ~= "entity-ghost" and ent.type ~= "spider-leg" and ent.type ~= but then
+    if ent ~= e and ent ~= ignore and ent.valid and ent.is_entity_with_health and ent.type ~= "entity-ghost" and ent.type ~= "spider-leg" and ent.type ~= but
+        and (not living or ent.prototype.has_flag("breaths-air")) then
       local d = util.distance(position, ent.position)
       if not best_d or d < best_d or (d == best_d and ent.unit_number and best.unit_number and ent.unit_number < best.unit_number) then best, best_d = ent, d end
     end

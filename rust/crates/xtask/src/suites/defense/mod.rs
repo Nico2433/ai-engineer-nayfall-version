@@ -22,6 +22,7 @@ mod attacks;
 mod audit;
 mod bites;
 mod byname;
+mod bystanders;
 mod c79;
 mod capsules;
 mod clear;
@@ -59,6 +60,7 @@ use attacks::*;
 use audit::*;
 use bites::*;
 use byname::{byname, renamed_recipes_mod};
+use bystanders::bystanders;
 use c79::*;
 use capsules::*;
 use clear::*;
@@ -486,6 +488,11 @@ pub async fn run() -> R<()> {
             o.space_age = true;
             session.server(o, mends).await?;
         }
+        if wanted("bystanders") {
+            session
+                .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), bystanders)
+                .await?;
+        }
         if wanted("arms") {
             session
                 .server(StartOptions::port(ports::DEFENSE_SLOTS), arms)
@@ -558,6 +565,7 @@ const CASES: &[&str] = &[
     "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
     "acid", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
     "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "gunpart", "upgradeholds", "clearsizing", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
+    "bystanders",
 ];
 
 static ASKED: OnceLock<Selection> = OnceLock::new();
