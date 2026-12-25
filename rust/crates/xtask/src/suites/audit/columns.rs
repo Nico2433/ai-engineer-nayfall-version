@@ -10,6 +10,7 @@ use crate::suites::util::modl;
 
 /// A clean engineer, a kit for columns, and `apply`: a job's `place` steps put down by script (at most `rec.t_most`).
 pub(super) const RUN: &str = r#"local cells, h = mod('cells'), mod('autopilot_helpers').H
+  rec.t_most = nil -- (kept on the record from one case to the next)
   local function clean(r) for _, x in pairs(s.find_entities_filtered{area = {{-r, -r}, {r, r}}}) do if x ~= e then x.destroy() end end end
   local function fresh(r) mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()
     clean(r) rec.built, rec.auto, storage.goals, storage.parts = {}, nil, {}, nil end

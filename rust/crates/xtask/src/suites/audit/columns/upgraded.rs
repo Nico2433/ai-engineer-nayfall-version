@@ -116,10 +116,14 @@ const OUTPOST_SHORT: &str = r#"fresh(58) e.teleport({-30, 30})
   for x = 5, 24 do for y = -10, 9 do s.create_entity{name = 'iron-ore', position = {x + 0.5, y + 0.5}, amount = 5000} end end
   mod('tools').run(0, 'mine_patch', {resource = 'iron-ore', drills = 3})
   local goal = storage.goals[rec.id].list[1]
-  for i = 1, 3000 do
+  local last, built = nil, 0
+  for i = 1, 600 do
     local a, why, n = decide(goal)
+    last, built = why or a and a.describe or last, built + n
     if goal.status ~= 'ACTIVE' or goal.outpost.placed then break end
   end
+  assert(goal.outpost.placed, 'not built: ' .. goal.status .. ' ' .. tostring(goal.reason) .. '; last ' .. tostring(last) .. '; put up ' .. built ..
+    '; surface ' .. s.name .. ' ' .. serpent.line(e.position) .. ' places ' .. #(goal.outpost.places or {}))
   local belt = s.find_entities_filtered{type = 'transport-belt', force = f}[1]
   assert(belt, 'no belt: ' .. goal.status .. ' ' .. tostring(goal.reason) .. ' placed ' .. tostring(goal.outpost.placed) .. ' places ' .. #(goal.outpost.places or {}) .. ' surface ' .. s.name .. ' notes ' .. tostring(select(2, decide(goal))))
   mod('parts').taken(belt.unit_number) belt.destroy()
