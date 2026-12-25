@@ -4,6 +4,7 @@
 -- the packs are taken where production/supply.lua finds them (own, given, then the force's production) and put into every lab that is low.
 local util = require("scripts.core.util")
 local where = require("scripts.core.where")
+local core_labs = require("scripts.core.labs")
 local jobs = require("scripts.job.jobs")
 local memory = require("scripts.crew.memory")
 local supply = require("scripts.production.supply")
@@ -45,7 +46,7 @@ local function machines(rec, k)
   if seen.tick == game.tick and seen[key] then return seen[key][1], seen[key][2] end
   if seen.tick ~= game.tick then seen = {tick = game.tick} end
   local at = {x = k.x, y = k.y}
-  local labs = e.surface.find_entities_filtered{type = "lab", position = at, radius = k.r, force = e.force}
+  local labs = core_labs.standing(e.surface, e.force, {position = at, radius = k.r})
   local names = burners_by_name()
   local burners = #names > 0 and e.surface.find_entities_filtered{name = names, position = at, radius = k.r, force = e.force} or {}
   local function by_unit(a, b) return a.unit_number < b.unit_number end

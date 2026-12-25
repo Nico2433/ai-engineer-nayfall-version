@@ -1,4 +1,5 @@
--- Labs the force can make or has, by the packs a technology needs (split from util.lua).
+-- The one owner of labs: which lab types the force can make, which labs stand, whose, powered or fuelled, what is in them
+-- and which take a technology's packs.
 local core_proto = require("scripts.core.proto")
 
 local M = {}
@@ -22,10 +23,45 @@ function M.packs(force, units, amount, drain)
   return math.ceil(units * amount * (drain or 1) / (1 + force.laboratory_productivity_bonus) - 1e-9)
 end
 
+-- The labs of `force` standing on `surface`, however far apart, in the game's order. `near` ({position, radius}): only those
+-- round a point.
+function M.standing(surface, force, near)
+  return surface.find_entities_filtered{type = "lab", force = force, position = near and near.position, radius = near and near.radius}
+end
+
+-- How many of them there are.
+function M.count(surface, force) return surface.count_entities_filtered{type = "lab", force = force} end
+
+-- The lab at `position`, anybody's, or nil.
+function M.at(surface, position) return surface.find_entities_filtered{type = "lab", position = position, radius = 0.5, limit = 1}[1] end
+
+-- Whether `lab` can work now: an electric one on a network with power, a burner one with something to burn.
+function M.powered(lab)
+  if core_proto.energy_kind(lab.prototype) == "electric" then
+    return lab.is_connected_to_electric_network() and lab.status ~= defines.entity_status.no_power
+  end
+  local inv = lab.get_fuel_inventory()
+  return inv ~= nil and (not inv.is_empty() or lab.burner.remaining_burning_fuel > 0)
+end
+
+-- How many of `pack` lie in `lab`.
+function M.held(lab, pack)
+  local inv = lab.get_inventory(defines.inventory.lab_input)
+  return inv and inv.get_item_count(pack) or 0
+end
+
+-- Whether some lab of `force` on `surface` has `pack` in it.
+function M.holding(surface, force, pack)
+  for _, lab in ipairs(M.standing(surface, force)) do
+    if M.held(lab, pack) > 0 then return true end
+  end
+  return false
+end
+
 -- Labs of `force` on `surface` that take `tech`'s packs, and how many labs there are at all.
 function M.labs_for(force, surface, tech)
   local compatible, all = 0, 0
-  for _, lab in ipairs(surface.find_entities_filtered{type = "lab", force = force}) do
+  for _, lab in ipairs(M.standing(surface, force)) do
     all = all + 1
     if M.lab_takes(lab.prototype, tech) then compatible = compatible + 1 end
   end

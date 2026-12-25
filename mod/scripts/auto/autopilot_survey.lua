@@ -1,6 +1,7 @@
 -- What the engineer has built, by role: adopt (saves from before buildings were tracked), fuel/ore_under helpers and survey (rec.built -> counts, burners, furnaces, science units...).
 
 local util = require("scripts.core.util")
+local drills = require("scripts.core.drills")
 local smelter = require("scripts.core.smelter")
 require("scripts.job.jobs")
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
@@ -41,8 +42,7 @@ local function ore_under(drill)
   local unit, p = drill.unit_number, drill.position
   local kept = storage.drill_ore[unit]
   if kept and kept.resource.valid and kept.x == p.x and kept.y == p.y then return kept.name end
-  local r = drill.prototype.mining_drill_radius
-  local found = drill.surface.find_entities_filtered{type = "resource", area = {{p.x - r, p.y - r}, {p.x + r, p.y + r}}, limit = 1}[1]
+  local found = drills.ore_under(drill)
   storage.drill_ore[unit] = found and {resource = found, name = found.name, x = p.x, y = p.y} or nil
   return found and found.name
 end

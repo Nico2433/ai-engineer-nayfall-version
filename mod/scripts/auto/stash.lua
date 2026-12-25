@@ -105,11 +105,13 @@ function M.decide(rec, w, h, avoid)
   local put = surplus(rec, w, s)
   s.stashing = #put > 0 or nil
   if #put == 0 then return nil end
-  -- The owner's designated storage chest first, then its own.
+  -- The owner's designated storage chest first, then its own: the first with room for what there's most of (an empty slot,
+  -- or a stack of it that isn't full).
   local chest
+  local function fits(c, item) return c.get_inventory(defines.inventory.chest).get_insertable_count(item) > 0 end
   for _, list in ipairs({memory.chests(rec, "storage"), M.chests(rec, s)}) do
     for _, c in ipairs(list) do
-      if not chest and c.get_inventory(defines.inventory.chest).count_empty_stacks() > 0 then chest = c end
+      if not chest and fits(c, put[1][1]) then chest = c end
     end
   end
   local steps, at = {}, chest and chest.position
@@ -124,7 +126,8 @@ function M.decide(rec, w, h, avoid)
   end
   local names = {}
   for _, it in ipairs(put) do
-    if #steps < MAX_STEPS then
+    -- (What this chest has no room for is put away on a later turn, in one that has.)
+    if #steps < MAX_STEPS and (not chest or fits(chest, it[1])) then
       steps[#steps + 1] = {action = "insert", item = it[1], count = it[2], x = at.x, y = at.y}
       names[#names + 1] = it[1]
     end

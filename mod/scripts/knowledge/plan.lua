@@ -657,10 +657,6 @@ local function resolve(ctx, goal)
     (#close > 0 and (" Technologies with that in the name: " .. table.concat(close, ", ") .. ".") or util.did_you_mean(goal)))
 end
 
-local function lab_count(entity)
-  return entity.surface.count_entities_filtered{type = "lab", force = entity.force}
-end
-
 local function research_line(tech)
   local trigger = tech.prototype.research_trigger
   local text
@@ -710,7 +706,7 @@ function M.run(rec, args, here)
 
   -- Science packs the path needs, in total.
   local packs, pack_order = {}, {}
-  local standing = path[1] and e.surface.find_entities_filtered{type = "lab", force = force, limit = 1}[1]
+  local standing = path[1] and labs.standing(e.surface, force)[1]
   local drain = labs.drain(standing and standing.prototype)
   for _, t in ipairs(path) do
     if not t.prototype.research_trigger then
@@ -769,7 +765,7 @@ function M.run(rec, args, here)
     elseif util.labs_for(force, e.surface, first) == 0 then
       -- (No lab at all, or none that takes this research's packs: the one the force can make that does is named.)
       local lab, why = util.lab_to_make(force, e.surface, first)
-      next_text = (lab_count(e) > 0 and "No lab here takes the packs " .. first.name .. " needs. " or "") ..
+      next_text = (labs.count(e.surface, e.force) > 0 and "No lab here takes the packs " .. first.name .. " needs. " or "") ..
         (lab and ("Build a " .. lab .. ", power or fuel it, put science packs in it, then research " .. first.name)
           or ("Research " .. first.name .. " can't be run yet: " .. why))
     else
@@ -788,7 +784,7 @@ function M.run(rec, args, here)
   end
   return {goal = goal, next = next_text, research = #research > 0 and research or nil,
     science_packs = #pack_lines > 0 and pack_lines or nil, per_second = util.per_s(rate),
-    build = build_lines(ctx), labs = lab_count(e)}
+    build = build_lines(ctx), labs = labs.count(e.surface, e.force)}
 end
 
 return M

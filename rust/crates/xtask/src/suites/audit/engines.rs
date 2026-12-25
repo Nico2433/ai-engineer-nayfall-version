@@ -1,0 +1,124 @@
+//! The audit's cases of one owner for labs, for which drill feeds what, for the power plant's coal and for which chest
+//! takes what is put away.
+use super::{case, wanted};
+use crate::R;
+use crate::server::Server;
+
+pub(super) async fn cases(server: &Server) -> R<()> {
+    // There is a lab however far from it the engineer stands.
+    case(
+        server,
+        "far_lab",
+        r#"for _, x in pairs(s.find_entities_filtered{type = "lab"}) do x.destroy() end
+        s.request_to_generate_chunks({320, 0}, 1) s.force_generate_chunk_requests()
+        local tiles = {} for x = 316, 324 do for y = -4, 4 do tiles[#tiles + 1] = {name = "grass-1", position = {x, y}} end end s.set_tiles(tiles)
+        e.teleport({0, 0})
+        local lab = put("lab", 320.5, 0.5)
+        local note = mod('tools_advice').lab_note(rec)
+        lab.destroy()
+        assert(note and note:find("no power") , "with a lab 320 tiles off: " .. tostring(note))"#,
+    )
+    .await?;
+    // A furnace knows the drill that drops into it, and a drill's receivers are found round a spot.
+    case(
+        server,
+        "drill_feeds",
+        r#"for _, x in pairs(s.find_entities_filtered{area = {{-20, -20}, {20, 20}}}) do if x ~= e then x.destroy() end end
+        for x = 4, 5 do for y = 4, 5 do s.create_entity{name = "iron-ore", position = {x + 0.5, y + 0.5}, amount = 500} end end
+        local drill = put("burner-mining-drill", 5, 5)
+        local at = drill.drop_position
+        local furnace = put("stone-furnace", math.floor(at.x + 0.5), math.floor(at.y - 0.5))
+        local drills = mod('drills')
+        local feeders = drills.feeders(furnace)
+        assert(#feeders == 1 and feeders[1] == drill, "feeders " .. #feeders)
+        local fed = drills.fed(s, f, {x = 0, y = 0}, 64)
+        assert(#fed == 1 and fed[1].machine == furnace and fed[1].drills[1] == drill, "fed " .. #fed)
+        assert(drills.ore_under(drill).name == "iron-ore")
+        assert(mod('jobs_machines').fed_by_drill(furnace, "iron-plate"), "it smelts what the drill mines")
+        furnace.destroy() drill.destroy()"#,
+    )
+    .await?;
+    // Coal drills are for the engineer's own boilers: somebody else's need none of its coal.
+    case(
+        server,
+        "their_boilers",
+        r#"for _, x in pairs(s.find_entities_filtered{area = {{-40, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end
+        e.teleport({-10, -10}) storage.goals = {}
+        for x = 4, 12 do for y = 4, 12 do s.create_entity{name = "coal", position = {x + 0.5, y + 0.5}, amount = 5000} end end
+        put("small-electric-pole", 1.5, 8.5) put("electric-energy-interface", -1, 9)
+        local engine = put("steam-engine", -20.5, 20.5)
+        local theirs = put("boiler", -20, 30)
+        local was = rec.auto
+        e.clear_items_inside() e.insert{name = "electric-mining-drill", count = 4} e.insert{name = "wooden-chest", count = 4}
+        e.insert{name = "small-electric-pole", count = 4}
+        local function ask()
+          rec.auto = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}}
+          return mod('autopilot_steam').coal_mine(rec, {engine = engine, count = {}, poles = {}})
+        end
+        local ok, a, why = pcall(ask)
+        mod('built').add(rec, theirs)
+        local ok2, b = pcall(ask)
+        mod('built').remove(rec, theirs.unit_number)
+        rec.auto = was e.clear_items_inside()
+        assert(ok and ok2, tostring(a) .. tostring(b))
+        assert(a == nil, "a mine for boilers that aren't its own: " .. serpent.line({a, why}))
+        assert(b and b.describe:find("coal"), "a mine for its own boiler: " .. serpent.line(b))"#,
+    )
+    .await?;
+    // A storage chest with no empty slot still takes more of what it has a part stack of.
+    case(
+        server,
+        "stash_room",
+        r#"for _, x in pairs(s.find_entities_filtered{area = {{-20, -20}, {20, 20}}}) do if x ~= e then x.destroy() end end
+        e.teleport({0, 0})
+        local c = put("wooden-chest", 3.5, 0.5)
+        local inv = c.get_inventory(defines.inventory.chest)
+        inv[1].set_stack{name = "iron-ore", count = 10}
+        for i = 2, #inv do inv[i].set_stack{name = "wood", count = 100} end
+        rec.memory = nil mod('memory').designate(rec, c, "storage")
+        e.clear_items_inside()
+        local extra = mod('working_stock').keep("iron-ore") + 20
+        e.insert{name = "iron-ore", count = extra}
+        local was = rec.auto
+        rec.auto = {fails = {}, skip = {}, skipped = {}, stashing = true, home = {x = 0, y = 0}}
+        -- (A new chest isn't placed here: it is only told apart.)
+        local H = setmetatable({place_all = function() return nil, "it wants a new chest" end}, {__index = mod('autopilot_helpers').H})
+        local ok, a, why = pcall(mod('stash').decide, rec, {count = {}}, H, {})
+        rec.auto = was rec.memory = nil e.clear_items_inside()
+        c.destroy()
+        assert(ok, a)
+        assert(a and a.kind == "steps" and #a.args.steps == 1, serpent.line({a, why}))
+        local step = a.args.steps[1]
+        assert(step.action == "insert" and step.item == "iron-ore" and step.x == 3.5, serpent.line(step))"#,
+    )
+    .await?;
+    // Parts lying in a given chest aren't missing for the ghosts, as a blueprint's bill and the ghosts job count them.
+    case(
+        server,
+        "ghost_held",
+        r#"for _, x in pairs(s.find_entities_filtered{area = {{-20, -20}, {20, 20}}}) do if x ~= e then x.destroy() end end
+        e.teleport({0, 0}) rec.memory = nil e.clear_items_inside()
+        local c = put("iron-chest", 3.5, 0.5) c.insert{name = "inserter", count = 2}
+        mod('memory').designate(rec, c, "build")
+        for x = 0, 2 do s.create_entity{name = "entity-ghost", inner_name = "inserter", position = {x + 0.5, 5.5}, force = f} end
+        local seen = mod('tools').run(0, "observe", {}).ghosts
+        rec.memory = nil c.destroy()
+        for _, x in pairs(s.find_entities_filtered{type = "entity-ghost"}) do x.destroy() end
+        assert(seen and seen.items_ready_for == 2 and seen.missing_items and seen.missing_items[1].short == 1, serpent.line(seen))"#,
+    )
+    .await?;
+    Ok(())
+}
+
+/// Whether any case here is asked for.
+pub(super) fn any() -> bool {
+    [
+        "far_lab",
+        "drill_feeds",
+        "their_boilers",
+        "stash_room",
+        "ghost_held",
+    ]
+    .into_iter()
+    .any(wanted)
+}

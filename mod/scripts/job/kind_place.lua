@@ -5,6 +5,7 @@ local handcraft = require("scripts.core.handcraft")
 local M = shared.facade
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
+local core_labs = require("scripts.core.labs")
 local smelter = require("scripts.core.smelter")
 local build_site = require("scripts.job.build_site")
 local goals = require("scripts.production.goals")
@@ -136,7 +137,7 @@ local kind_place = {
     -- A lab one gap (a tile) from a lab of this force, in a row or a column: packs pass from one to the next by an inserter in the gap, so only
     -- the first needs packs put into it. Said with the spot and the direction, when no inserter is there yet.
     if item.place_result.type == "lab" then
-      for _, other in ipairs(e.surface.find_entities_filtered{type = "lab", force = e.force, position = at, radius = 6}) do
+      for _, other in ipairs(core_labs.standing(e.surface, e.force, {position = at, radius = 6})) do
         local dx, dy = at.x - other.position.x, at.y - other.position.y
         local vertical = math.abs(dx) < 0.1 and math.abs(math.abs(dy) - 4) < 0.1
         if vertical or (math.abs(dy) < 0.1 and math.abs(math.abs(dx) - 4) < 0.1) then

@@ -9,6 +9,7 @@ local research_own = require("scripts.production.research_own")
 local imports = require("scripts.knowledge.imports")
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
+local labs = require("scripts.core.labs")
 local common = require("scripts.tool.tools_common")
 local trigger_text = plan.trigger_text
 local tools = common.tools
@@ -56,7 +57,7 @@ tools.research = function(rec, args)
   -- (The lab types makeable on this planet, by their own names: Lignumis's is the wood-lab, not the vanilla lab. And how many labs stand.)
   local e = rec.entity
   local types = util.makeable_labs(force, e.surface)
-  local own = e.surface.count_entities_filtered{type = "lab", force = force}
+  local own = labs.count(e.surface, force)
   return {current = current and current.name or nil, progress = current and math.floor(force.research_progress * 100) or nil,
     available_in_labs = #available > 0 and available or nil, unlock_by_doing = #by_doing > 0 and by_doing or nil,
     lab_types_here = #types > 0 and types or nil, labs_built = own, automate = hint, first_pack_goal = pack_goal_note(rec, first_pack(rec)),
