@@ -239,7 +239,6 @@ function P.can_gather(rec, item, n, left, depth)
   return count <= 0 or M.can_gather(rec, ingredient, count, left, depth + 1)
 end
 
--- One job toward the missing raw materials, or nil and what it's waiting for.
 -- What the sweep brings of `plate`: out of a furnace that doesn't keep it for what it feeds (a belt, a machine), and the plate chests.
 local function sweepable(spare, furnace, plate)
   local n = furnace.get_output_inventory().get_item_count(plate)
@@ -258,6 +257,7 @@ local function swept_ready(rec, w, spare, name, within)
   return sum
 end
 
+-- One job toward the missing raw materials, or nil and what it's waiting for.
 local function acquire(rec, w, raw)
   local s, e = state(rec), rec.entity
   -- (A fuel ready where the fuel drills put it, whatever it is: the loops' spare, a belt line's feeder. Coal's: get_coal.)
@@ -470,6 +470,19 @@ end
 local PLENTY = 1000
 local OWN_TRIPS = 12 -- the most of its own buildings one item is taken from in one trip
 
+-- What an order had it put into chests (kind_insert), by the chest's unit number; an item is forgotten once its chest holds none
+-- or is gone.
+local function put_away(rec)
+  local all = rec.put_away or {}
+  for unit, at in pairs(all) do -- (only removals: the order is no decision)
+    for name in pairs(at.items) do
+      if not (at.chest.valid and at.chest.get_item_count(name) > 0) then at.items[name] = nil end
+    end
+    if not next(at.items) then all[unit] = nil end
+  end
+  return all
+end
+
 -- Gather for and queue the crafts of `list`; returns nil, nil once it's all in the inventory. What the
 -- mall's chests (goals.add_mall) and the storage chests (stash.lua) hold is taken from there first
 -- instead of being hand-crafted or mined.
@@ -507,7 +520,7 @@ local function get_items(rec, w, list, label, opts)
   -- too. Not its furnaces the sweep empties (acquire, below: one way for one thing), nor what an order had it put in a chest.
   for _, chest in ipairs(sources) do withheld[chest.unit_number] = true end
   for _, furnace in ipairs(w.furnaces) do withheld[furnace.unit_number] = true end
-  local put = rec.put_away or {}
+  local put = put_away(rec)
   for _, item in ipairs(list) do
     local used = {}
     for unit in pairs(withheld) do used[unit] = true end
@@ -518,7 +531,7 @@ local function get_items(rec, w, list, label, opts)
       used[src.unit] = true
       local m = src.entity
       local have = 0
-      if not base_supply.barred(rec, m) and not (put[m.unit_number] or {})[item[1]] then
+      if not base_supply.barred(rec, m) and not (put[m.unit_number] and put[m.unit_number].items[item[1]]) then
         have = math.min(n, src.avail, spare(m, item[1], true) - (planned[m.unit_number .. item[1]] or 0))
       end
       -- (A craft on the spot beats a walk that brings less than it costs.)

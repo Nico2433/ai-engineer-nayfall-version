@@ -19,9 +19,9 @@ local jobs_own_stock = require("scripts.job.jobs_own_stock")
 
 local P = {}
 
--- (What `m` holds of the item, and the inventory it comes out of: a machine's output, a chest's contents.)
 local SOURCES = 12 -- most sources one item is taken from
 
+-- (What `m` holds of the item, and the inventory it comes out of: a machine's output, a chest's contents.)
 local function holding(m, id)
   local inv = m.get_output_inventory() or m.get_inventory(defines.inventory.chest)
   return inv and inv.get_item_count(id) or 0, inv
