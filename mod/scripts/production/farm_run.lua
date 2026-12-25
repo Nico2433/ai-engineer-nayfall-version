@@ -558,7 +558,7 @@ function P.init(M, shared)
       end
       local asm, arm = part_at(surface, L, "assembler", F.force), part_at(surface, L, "seed", F.force)
       local recipe = asm and asm.get_recipe()
-      if not (recipe and recipe.name == F.seed) then built = false
+      if not (recipe and handcraft.makes(recipe, F.seed) > 0) then built = false
       else
         local crafted = asm.products_finished * L.yield
         L.crafted = math.max(L.crafted, crafted)

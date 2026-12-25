@@ -2,6 +2,7 @@
 -- hand, how many it can make now, what a craft makes, and the walk down a recipe tree.
 local proto = require("scripts.core.proto")
 local util = require("scripts.core.util")
+local labs = require("scripts.core.labs")
 
 local M = {}
 
@@ -105,6 +106,19 @@ function M.enabled_for(force, item)
   for _, name in ipairs(proto.recipes_making(item)) do
     local r = force.recipes[name]
     if r and r.enabled and another(r, item) then return r end
+  end
+end
+
+labs.enabled_for = M.enabled_for
+
+-- The recipe `item` is made by for `force`, researched or not: the enabled one (M.enabled_for), else the one of its name,
+-- else the first by name that makes it out of something else. nil: none.
+function M.item_recipe(force, item)
+  local r = M.enabled_for(force, item) or force.recipes[item]
+  if r then return r end
+  for _, name in ipairs(proto.recipes_making(item)) do
+    local other = force.recipes[name]
+    if other and another(other, item) then return other end
   end
 end
 

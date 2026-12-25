@@ -4,6 +4,7 @@ local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local bus = require("scripts.production.bus")
 local goals = require("scripts.production.goals")
+local cells = require("scripts.production.cells")
 local outpost = require("scripts.production.outpost")
 local block_goal = require("scripts.production.block_goal")
 local block_build = require("scripts.production.block_build")
@@ -49,10 +50,10 @@ tools.goal = function(rec, args)
       rate = math.floor(asked * 60 * 1e9 + 0.5) / 1e9
     end
     local goal, existing, not_hung
-    -- (A pack whose goal here is COMPLETE already: asking again is more of it, not the next pack.)
+    -- (A pack a goal here gives already: asking again is more of it, not the next pack.)
     local done_before
     for _, g in ipairs(goals.here(rec)) do
-      if g.item == args.item and g.status == "COMPLETE" then done_before = g.id end
+      if g.item == args.item and goals.gives(g) then done_before = g end
     end
     if args.item == "mall" then goal, existing = goals.add_mall(rec, "PLAYER")
     else
@@ -89,9 +90,9 @@ tools.goal = function(rec, args)
     if not existing and args.item ~= "mall" then d.base_already_makes = index_view.made(rec, args.item) end
     -- (The app keeps an owner's "automate a science pack" open until such a goal; a mod's pack may not be named one.)
     d.lab_input = labs.is_pack(goal.item) or nil
-    if d.lab_input and done_before and goal.id ~= done_before then
+    if d.lab_input and done_before and goal ~= done_before then
       local next_note = pack_goal_note(rec, first_pack(rec))
-      d.already_automated = args.item .. " is already automated (" .. done_before .. " COMPLETE); this is a second goal for more of it" ..
+      d.already_automated = args.item .. " is already automated (" .. done_before.id .. " " .. done_before.status .. "); this is a second goal for more of it" ..
         (next_note and (". For the next pack: " .. next_note) or "")
     end
     d.plant_path = (not goal.farm) and plant_note(rec, args.item) or nil
@@ -128,6 +129,8 @@ tools.goal = function(rec, args)
   elseif action == "resume" and goal.status == "BLOCKED" and goal.hung then
     -- (Before the next: a block's own error is EXECUTOR_ERROR too, and marking its goal alone left the block where it was.)
     if block_build.resume(goal) then goals.take_up(rec.id, goal) end
+  elseif action == "resume" and goal.status == "BLOCKED" and goals.blocked_by(goal, "LAYOUT_CONFLICT") then
+    cells.resume_conflict(rec, goal)
   elseif action == "resume" and goal.status == "BLOCKED"
       and (goals.blocked_by(goal, "NO_PLACEMENT") or goals.blocked_by(goal, "NO_SITE") or goals.blocked_by(goal, "EXECUTOR_ERROR") or goals.blocked_by(goal, "INSUFFICIENT_POWER")) then
     -- (No room for it, or its jobs kept failing: tried again, from the site x,y name if given. A column that stands moves
@@ -138,6 +141,7 @@ tools.goal = function(rec, args)
     if at and b and not (b.bus or goal.line or goal.fluid) then goal.moving, goal.was_complete, b.placed = true, nil, nil end
     goals.take_up(rec.id, goal)
     goal.column_search = nil
+    if goal.recycle then goal.recycle.site_tries = nil end
   elseif action == "cancel" then
     -- (`owner_cancelled`: keep-busy never adds a goal for this item here again; a new goal asked for ends that.)
     goal.owner_cancelled = true
