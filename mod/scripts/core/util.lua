@@ -130,34 +130,76 @@ M.DIG_TICKS = 20 * 60
 function M.tower_ok() return true end
 -- (site.lua sets warm_ok too: where machines freeze, a machine goes only where it stays warm, site.stays_warm.)
 function M.warm_ok() return true end
+-- What a building does more of than another of its fast-replace group: speed, slots, reach; 0 where there is nothing to compare.
+function M.rank(p, quality)
+  local t = p.type
+  if t == "transport-belt" or t == "underground-belt" or t == "splitter" then return p.belt_speed end
+  if t == "inserter" then return p.get_inserter_rotation_speed(quality) end
+  if t == "assembling-machine" or t == "furnace" then return p.get_crafting_speed(quality) end
+  if t == "container" or t == "logistic-container" then return p.get_inventory_size(defines.inventory.chest, quality) end
+  if t == "electric-pole" then return p.get_max_wire_distance(quality) / 1000 + p.get_supply_area_distance(quality) end
+  if t == "mining-drill" then return p.mining_speed end
+  return 0
+end
+
+-- Whether the standing `old` does less than a `name` of normal quality would.
+function M.lower(old, name)
+  local proto = prototypes.entity[name]
+  return old.type == proto.type and M.rank(old.prototype, old.quality.name) < M.rank(proto, "normal")
+end
+
+-- Why a planner's `proto` of `quality` leaves the standing `old` (of its fast-replace group, on its spot) where it is, or nil when it
+-- may take its place: the one rule, asked by can_build and by the build itself (job/build_site.lua). Tiers are compared within a
+-- type only; a splitter into a belt row is a tap, whatever the belt's tier. Another quality is a replacement like any: only named.
+function M.why_kept(old, proto, quality)
+  if proto.type == "splitter" and old.type == "transport-belt" then return nil end
+  if old.name == proto.name then
+    if old.quality.name ~= quality then return "is of " .. old.quality.name .. " quality" end
+    return nil
+  end
+  if old.type == proto.type then
+    local new, had = M.rank(proto, quality), M.rank(old.prototype, old.quality.name)
+    if new < had then return "is better than a " .. proto.name end
+    if new > had then return nil end
+  end
+  return "is another kind of thing than a " .. proto.name
+end
+
 -- Another building of `name`'s fast-replace group on the ground: the game's check calls that free (it could be replaced), but a script
--- builds on top of it (job/build_site.lua replaces or refuses), so a site search goes round. Not a belt under a splitter (a bus row).
--- Only what could be replaced can have made the game say yes: the others of the group with the same footprint (the same name is
--- find_entity's; for a belt the splitters too). Read from the prototypes once a name: this is asked thousands of times a plan.
+-- builds on top of it (job/build_site.lua replaces or refuses), so a site search asks what the build would answer (why_kept). One a
+-- person put there counts as kept: whether its owner lets this engineer work it isn't known here. The same name standing is taken
+-- already (can_place_cold). Only what could be replaced can have made the game say yes: the others of the group with the same
+-- footprint (for a belt the splitters too, for a splitter the belts). Read from the prototypes once a name.
 local kin = {}
 local function kin_of(name)
   local proto = prototypes.entity[name]
   local group, type, w, h = proto.fast_replaceable_group, proto.type, proto.tile_width, proto.tile_height
   local belt = type == "transport-belt" or type == "underground-belt"
+  local splitter = type == "splitter"
   local names = {}
   for other, q in pairs(group and prototypes.entity or {}) do
-    if other ~= name and q.fast_replaceable_group == group and ((q.tile_width == w and q.tile_height == h) or (belt and q.type == "splitter")) then
+    if other ~= name and q.fast_replaceable_group == group and ((q.tile_width == w and q.tile_height == h) or (belt and q.type == "splitter")
+        or (splitter and (q.type == "transport-belt" or q.type == "underground-belt"))) then
       names[#names + 1] = other
     end
   end
   local box = proto.collision_box.right_bottom
-  return {names = names, hx = box.x - 0.1, hy = box.y - 0.1, splitter = type == "splitter"}
+  return {names = names, hx = box.x - 0.1, hy = box.y - 0.1, splitter = splitter}
 end
-local function group_taken(surface, name, p, dir, removable)
+local function group_taken(surface, force, name, p, dir, removable)
   local k = kin[name]
   if not k then k = kin_of(name); kin[name] = k end
   if not k.names[1] then return false end
   local x, y, hx, hy = p.x or p[1], p.y or p[2], k.hx, k.hy
   if dir == 1 or dir == 3 then hx, hy = hy, hx end
-  local area = {{x - hx, y - hy}, {x + hx, y + hy}}
-  if not (removable or k.splitter) then return surface.count_entities_filtered{area = area, name = k.names, limit = 1} > 0 end
-  for _, o in ipairs(surface.find_entities_filtered{area = area, name = k.names}) do
-    if not (k.splitter and o.type == "transport-belt") and not (removable and removable[o.unit_number]) then return true end
+  for _, o in ipairs(surface.find_entities_filtered{area = {{x - hx, y - hy}, {x + hx, y + hy}}, name = k.names}) do
+    if not (removable and removable[o.unit_number]) then
+      local over = k.splitter and o.type == "transport-belt"
+      -- (A force by its object, its name or its index.)
+      local ours = o.force == force or o.force.name == force or o.force.index == force
+      if not ours or o.last_user or not (over or (math.abs(o.position.x - x) < 0.1 and math.abs(o.position.y - y) < 0.1))
+          or M.why_kept(o, prototypes.entity[name], "normal") then return true end
+    end
   end
   return false
 end
@@ -169,7 +211,7 @@ function M.can_place_cold(surface, force, name, p, dir, removable, adjacent, own
   if not M.tower_ok(surface, name, p, dir, adjacent, own_tower) then return false end
   -- (The game would turn the same building standing there, a turret that swung round to shoot too: that spot is taken, unless it goes first.)
   if surface.can_place_entity{name = name, position = p, direction = M.direction_arg(dir), force = force,
-    build_check_type = defines.build_check_type.manual} and not surface.find_entity(name, p) then return not group_taken(surface, name, p, dir, removable) end
+    build_check_type = defines.build_check_type.manual} and surface.count_entities_filtered{position = p, name = name, limit = 1} == 0 then return not group_taken(surface, force, name, p, dir, removable) end
   -- Only what gets cleared may stand between the game's no and our yes. As a ghost forced down it leaves that out (trees, rocks, items,
   -- characters) and still says no to the tiles (Aquilo's ice) and to a drill with no ore. It lets a pole stand in the sea, hence the
   -- water below; and it says no over what goes first (`removable`), which only the rest can judge.

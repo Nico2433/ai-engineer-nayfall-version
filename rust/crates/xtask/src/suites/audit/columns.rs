@@ -95,6 +95,45 @@ const ICE: &str = r#"fresh(58) e.teleport({-20, 20})
   assert(asked > 0, 'nothing planned: ' .. goal.status .. ' ' .. tostring(goal.reason))
   end) fresh(58) s.set_tiles(was) assert(ok, err)"#;
 
+/// A bus whose belts, arms and poles a player upgraded still takes a new column: what stands in a part's place counts, and the
+/// column's splitters go into the fast rows (a tap, not a downgrade of the belt).
+const BUS: &str = r#"fresh(58) e.teleport({-30, 20}) kit() e.insert{name = 'iron-plate', count = 2000}
+  local bus, B = mod('bus'), mod('build_site')
+  rec.auto = {fails = {}, skip = {}, skipped = {}, ore_plan = {done = true, surface = s.name, parts = {}, frame = {m = mod('frame').make(1), x0 = -30, y0 = 0, X = 20, top = 6, bottom = 6, width = 18}}}
+  local g = bus.geometry(rec.auto.ore_plan)
+  local better = {['transport-belt'] = 'fast-transport-belt', ['underground-belt'] = 'fast-underground-belt', splitter = 'fast-splitter',
+    inserter = 'fast-inserter', ['small-electric-pole'] = 'medium-electric-pole'}
+  local function lay(pl)
+    local n = prototypes.item[pl[1]].place_result.name
+    s.create_entity{name = better[n] or n, position = pl[2].position, direction = (pl[2].direction or 0) * 4, force = f, type = pl[2].belt_type}
+  end
+  for _, pl in ipairs((bus.base(g))) do lay(pl) end
+  for _, pl in ipairs(bus.power(g, 0)) do lay(pl) end
+  for tx = g.X + 1, g.X + 40 do for _, ty in ipairs({5, 6, 7}) do lay({'transport-belt', {position = bus.tile(g, tx, ty), direction = bus.dir(g, 1)}}) end end
+  put('electric-energy-interface', -20, 14) put('medium-electric-pole', -17.5, 14.5)
+  for _, n in ipairs({'splitter', 'fast-transport-belt', 'underground-belt'}) do e.insert{name = n, count = 100} end
+  e.insert{name = 'transport-belt', count = 400}
+  local goal = G.add(rec, 'iron-gear-wheel', 30, 'PLAYER')
+  local refused
+  for i = 1, 900 do
+    storage.tick_budget, storage.outpost_turn = nil, nil
+    local a = mod('util').during(rec, 'deciding_goal', goal, cells.decide, rec, mod('autopilot').survey(rec), goal, h)
+    for _, st in ipairs(a and a.args and a.args.steps or {}) do
+      if st.action == 'place' then
+        local n = prototypes.item[st.item].place_result.name
+        if e.get_item_count(st.item) == 0 then e.insert{name = st.item, count = 20} end
+        local m, _, why = B.create(e, {name = n, position = {st.x, st.y}, direction = (st.direction or 0) * 4, force = f, recipe = st.recipe, type = st.belt_type}, st.item, {rec = rec})
+        if m then e.remove_item{name = st.item, count = 1} rec.built[m.unit_number] = m mod('parts').bind(rec.id, goal, m) else refused = refused or why end
+      end
+    end
+    assert(not refused, 'refused: ' .. tostring(refused))
+    if goal.status ~= 'ACTIVE' or goal.block and goal.block.placed then break end
+  end
+  assert(goal.block and goal.block.bus, 'no column on the bus: ' .. goal.status .. ' ' .. tostring(goal.reason))
+  assert(goal.block.placed, 'not built: ' .. goal.status .. ' ' .. tostring(goal.reason))
+  assert(s.count_entities_filtered{type = 'splitter'} == 2, 'splitters into the fast rows: ' .. s.count_entities_filtered{type = 'splitter'})
+  rec.auto = nil fresh(58)"#;
+
 /// Another force's building on a lost part's spot is no part of the goal.
 const FOREIGN: &str = r#"fresh(30)
   local m = put('assembling-machine-1', 0.5, 0.5)
@@ -300,6 +339,7 @@ async fn space_age(server: &Server, name: &str) -> R<bool> {
 pub(super) async fn cases(server: &Server) -> R<()> {
     for (name, body) in [
         ("bare_ground", BARE),
+        ("upgraded_bus", BUS),
         ("kept_column", KEPT),
         ("foreign_part", FOREIGN),
         ("bounded_said", BOUNDED),

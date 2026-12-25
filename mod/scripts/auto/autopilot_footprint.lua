@@ -1,6 +1,7 @@
 -- What a placement occupies and what in the way can be cleared: footprint, part_fits, pole_swap and clear_way (the planned parts' own entities are swapped or removed, the owner's never).
 
 local util = require("scripts.core.util")
+local ledger = require("scripts.production.parts")
 local geometry = require("scripts.core.geometry")
 local smelter = require("scripts.core.smelter")
 local ap_core = require("scripts.auto.autopilot_core")
@@ -37,7 +38,7 @@ end
 -- returns what's in the way: why, and the entities.
 local function part_fits(surface, force, part)
   local name = prototypes.item[part[1]].place_result.name
-  if can_place(surface, force, name, part[2], part[3] or NORTH) then return true end
+  if ledger.stands_at(surface, force, name, part[2], part[3]) or can_place(surface, force, name, part[2], part[3] or NORTH) then return true end
   local passable = {}
   for _, t in ipairs(PASSABLE) do passable[t] = true end
   local names, blockers = {}, {}

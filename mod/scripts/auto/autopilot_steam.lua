@@ -121,7 +121,7 @@ local function steam(rec, w)
   if not water then return nil, "there's no water within 512 tiles", true end
   -- Plan once: the layout is kept (also while it's half built), so gathering for its pipes doesn't change it.
   local spot = s.plant
-  if not (spot and (util.standing(e.surface, e.force, "boiler", spot.boiler.position)
+  if not (spot and (ledger.stands_at(e.surface, e.force, "boiler", spot.boiler.position)
       or can_place(e.surface, e.force, "boiler", spot.boiler.position, spot.boiler.direction))) then
     local pumps = P.shore(rec)
     if not pumps then return nil, "steam power: looking for a shore for the offshore pump" end
@@ -340,7 +340,7 @@ local function upgrade(rec, w)
     if ((metal and s.skipped.ore_lines) or pair.kind == "chest") and (s.fails[fix] or 0) < 2 and not pair.drill.disabled_by_script then
       -- Planned once per pair (kept while half built, so a build cut short carries on).
       local plan = s.upgrades[unit]
-      if not (plan and (util.standing(e.surface, e.force, EDRILL, plan.drill) or can_place(e.surface, e.force, EDRILL, plan.drill, SOUTH))) then
+      if not (plan and (ledger.stands_at(e.surface, e.force, EDRILL, plan.drill) or can_place(e.surface, e.force, EDRILL, plan.drill, SOUTH))) then
         plan = epair_spot(rec, w, pair)
         s.upgrades[unit] = plan
         if not plan and not s.upgrade_room_told then
@@ -476,12 +476,12 @@ local function feed_boilers(rec, w, limited)
   for _, part in ipairs(w.mine_parts or {}) do if part.unit_number then removable[part.unit_number] = true end end
   -- A drill planned before and now built: its belts are the coal belt's start now.
   local plan = s.belt_drill
-  if plan and plan.belts and util.standing(e.surface, e.force, EDRILL, plan.drill) then
+  if plan and plan.belts and ledger.stands_at(e.surface, e.force, EDRILL, plan.drill) then
     for i = #plan.belts, 1, -1 do table.insert(s.coal_line.belts, 1, plan.belts[i]) end
     plan.belts = nil
   end
   if #places == 0 and not limited and (w.belt_drills or 0) < wanted and game.tick >= (s.belt_drills_retry_at or 0) then
-    if not (plan and (util.standing(e.surface, e.force, EDRILL, plan.drill) or can_place(e.surface, e.force, EDRILL, plan.drill, plan.dir, removable))) then
+    if not (plan and (ledger.stands_at(e.surface, e.force, EDRILL, plan.drill) or can_place(e.surface, e.force, EDRILL, plan.drill, plan.dir, removable))) then
       plan = M.belt_drill_spot(e, s.coal_line.belts, "coal", s.plant.room, 12, removable, rec)
       if not plan then
         s.belt_drills_retry_at = game.tick + 5 * 60 * 60
@@ -542,7 +542,7 @@ local function coal_mine(rec, w)
   if (w.mine_drills or 0) >= wanted then return nil end
   -- Next to the mine's last drill, else on the coal nearest home.
   local plan = s.mine_plan
-  if not (plan and (util.standing(e.surface, e.force, EDRILL, plan.drill) or mine_fits(e.surface, e.force, plan.drill))) or util.standing(e.surface, e.force, EDRILL, plan.drill) then
+  if not (plan and (ledger.stands_at(e.surface, e.force, EDRILL, plan.drill) or mine_fits(e.surface, e.force, plan.drill))) or ledger.stands_at(e.surface, e.force, EDRILL, plan.drill) then
     plan = nil
     local anchor = s.mine_anchor
     if not anchor then

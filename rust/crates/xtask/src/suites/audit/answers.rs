@@ -91,7 +91,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             p = make('pipe', 11.5, {{asked = true}}) assert(p and there(11.5) == 'pipe', 'another kind, asked: ' .. there(11.5)) \
             local util = mod('core.util') \
             put('iron-chest', -10.5, 30.5) assert(not util.can_build(s, f, 'wooden-chest', {{x = -10.5, y = 30.5}}, 0), 'a better one keeps the spot') \
-            put('wooden-chest', -12.5, 30.5) assert(not util.can_build(s, f, 'iron-chest', {{x = -12.5, y = 30.5}}, 0), 'a worse one of ours too') \
+            put('wooden-chest', -12.5, 30.5) assert(util.can_build(s, f, 'iron-chest', {{x = -12.5, y = 30.5}}, 0), 'a worse one of ours makes way') \
             local proto = prototypes.entity['inserter'] \
             local fays = {{name = 'inserter', type = 'inserter', prototype = proto, force = f, position = {{x = 13.5, y = 30.5}}, direction = 0, \
               quality = {{name = 'normal'}}, last_user = {{name = 'fay', index = 9}}}} \
@@ -101,6 +101,38 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             assert(ask({{rec = rec, asked = true}}), 'asked by name, as mine') \
             storage.grants = storage.grants or {{}} local before = storage.grants[rec.id] storage.grants[rec.id] = {{[9] = true}} \
             r = ask({{rec = rec}}) storage.grants[rec.id] = before assert(r, 'who may use me: theirs may be worked')"
+        ),
+    )
+    .await?;
+    // The spot check and the build give one answer: free exactly where the build goes in. A turret of another quality stands there.
+    case(
+        server,
+        "same_answer",
+        &format!(
+            "{PATCH}local util, B = mod('util'), mod('build_site') local bad, x = {{}}, -22.5 \
+            for _, t in ipairs({{{{'inserter', 'fast-inserter', true}}, {{'fast-inserter', 'inserter', false}}, {{'wooden-chest', 'iron-chest', true}}, {{'iron-chest', 'wooden-chest', false}}, \
+                {{'transport-belt', 'splitter', true}}, {{'fast-transport-belt', 'splitter', true}}, {{'underground-belt', 'splitter', false}}, {{'pipe-to-ground', 'pipe', false}}, \
+                {{'fast-transport-belt', 'transport-belt', false}}, {{'medium-electric-pole', 'small-electric-pole', false}}}}) do \
+              x = x + 3 local two = t[2] == 'splitter' and 0.5 or 0 local at = {{x = x, y = 40.5 + two}} \
+              local old = put(t[1], x, 40.5) if two > 0 then old.direction = defines.direction.east end e.insert{{name = t[2]}} \
+              local dir = two > 0 and 1 or 0 \
+              local said = util.can_build(s, f, t[2], at, dir) \
+              local m, _, why = B.create(e, {{name = t[2], position = at, direction = dir * 4}}, t[2], {{rec = rec}}) local built = m ~= nil \
+              if said ~= t[3] or built ~= t[3] then bad[#bad + 1] = t[2] .. ' on ' .. t[1] .. ': free ' .. tostring(said) .. ', built ' .. tostring(built) .. ' ' .. tostring(why) end \
+            end assert(#bad == 0, table.concat(bad, '; '))"
+        ),
+    )
+    .await?;
+    case(
+        server,
+        "other_quality",
+        &format!(
+            "{PATCH}if not script.active_mods['quality'] then return end local util, B = mod('util'), mod('build_site') \
+            s.create_entity{{name = 'gun-turret', position = {{4, 40}}, force = f, quality = 'legendary'}} e.insert{{name = 'gun-turret'}} \
+            assert(not util.can_build(s, f, 'gun-turret', {{x = 4, y = 40}}, 0), 'a legendary turret keeps its spot') \
+            local m, _, why = B.create(e, {{name = 'gun-turret', position = {{4, 40}}}}, 'gun-turret', {{rec = rec}}) \
+            assert(not m and why:find('legendary', 1, true), 'built over it: ' .. tostring(why)) \
+            assert(s.count_entities_filtered{{name = 'gun-turret', quality = 'legendary'}} == 1, 'swapped')"
         ),
     )
     .await?;

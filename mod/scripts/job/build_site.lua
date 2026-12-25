@@ -9,7 +9,6 @@ local compat = require("scripts.compat.loader")
 local shared = require("scripts.job.jobs_shared")
 local by_type = require("scripts.core.built")
 local geometry = require("scripts.core.geometry")
-local poles = require("scripts.knowledge.poles")
 
 local M = {}
 
@@ -24,18 +23,6 @@ function M.held_stack(e, name, quality)
     local st = inv[i]
     if st.valid_for_read and st.name == name then return st end
   end
-end
-
--- What a building does more of than another of its fast-replace group: speed, slots, reach; 0 where there is nothing to compare.
-local function rank(p, quality)
-  local t = p.type
-  if t == "transport-belt" or t == "underground-belt" or t == "splitter" then return p.belt_speed end
-  if t == "inserter" then return p.get_inserter_rotation_speed(quality) end
-  if t == "assembling-machine" or t == "furnace" then return p.get_crafting_speed(quality) end
-  if t == "container" or t == "logistic-container" then return p.get_inventory_size(defines.inventory.chest, quality) end
-  if t == "electric-pole" then return poles.wire_of(p.name, quality) / 1000 + poles.supply_of(p.name, quality) end
-  if t == "mining-drill" then return p.mining_speed end
-  return 0
 end
 
 -- What of the fast-replace group of `spec`'s entity stands on the ground it would take: create_entity makes the new one on top of it
@@ -59,18 +46,13 @@ local function in_place(surface, spec, quality, opts)
         and old.tile_width == proto.tile_width and old.tile_height == proto.tile_height
       -- (A bus row laid through a slot before that slot was taken: the belt goes on through the splitter.)
       local splitter_over = proto.type == "splitter" and o.type == "transport-belt"
-      local new, had = rank(proto, quality), rank(old, o.quality.name)
-      local worse = new < had
+      local worse = o.type == proto.type and util.rank(proto, quality) < util.rank(old, o.quality.name)
       local why = o.force ~= spec.force and "isn't ours"
         or not (same or splitter_over) and ("is in the way of a " .. spec.name)
       if not (why or opts.asked) then
         local user = o.last_user
         if user and not (opts.rec and util.may_work(opts.rec, o)) then why = "is " .. user.name .. "'s"
-        elseif not opts.fast_replace then
-          if worse then why = "is better than a " .. spec.name
-          elseif not (o.name == spec.name or splitter_over or (o.type == proto.type and new > had)) then
-            why = "is another kind of thing than a " .. spec.name
-          end
+        elseif not opts.fast_replace then why = util.why_kept(o, proto, quality)
         end
       end
       if why then return nil, "the " .. o.name .. " at " .. geometry.short_text(o.position) .. " stands there and " .. why end

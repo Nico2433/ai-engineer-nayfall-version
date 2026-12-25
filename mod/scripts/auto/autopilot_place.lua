@@ -66,7 +66,7 @@ local function place_all(rec, w, places, extra, label, works, opts)
   if works and #open < #places then steps.out = label .. ": part of it was taken out by hand and stays out; put it back, or turn autopilot off and on" end
   for _, pl in ipairs(open) do
     local item, at = pl[1], pl[2]
-    if not util.standing(e.surface, e.force, prototypes.item[item].place_result.name, at.position) then
+    if not parts.served(e.surface, e.force, prototypes.item[item].place_result.name, at.position, at.direction) then
       if not counts[item] then counts[item] = 0; order[#order + 1] = item end
       counts[item] = counts[item] + 1
       steps[#steps + 1] = {action = "place", item = item, x = at.position.x, y = at.position.y, direction = at.direction, recipe = at.recipe,

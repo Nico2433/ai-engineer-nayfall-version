@@ -4,6 +4,7 @@
 local mall_stock = require("scripts.production.mall_stock")
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
+local ledger = require("scripts.production.parts")
 local smelter = require("scripts.core.smelter")
 local containers = require("scripts.core.containers")
 local geometry = require("scripts.core.geometry")
@@ -534,7 +535,7 @@ function P.init(M, shared)
       for _, pl in ipairs((bus.riser(g, k, b.science.lane, 10 + CELL_STEP * (b.outputs[#b.outputs].cell - 1)))) do places[#places + 1] = pl end
     end
     for _, pl in ipairs(places) do
-      if util.standing(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position) then return end
+      if ledger.stands_at(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position) then return end
     end
     s.bus_slots[tostring(k)] = nil
     if b.science and s.science_lanes then
