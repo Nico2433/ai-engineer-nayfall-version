@@ -79,7 +79,8 @@ function P.init(M, shared)
   end
 
   -- A goal stopped by the executor (e.g. nowhere to build), with a reason code.
-  function M.block(rec, goal, code, text)
+  -- `gun`: {x, y} of another force's gun that a walk for it was refused for.
+  function M.block(rec, goal, code, text, gun)
     local nest, resource
     if SITELESS[code] then nest, resource = nest_in_the_way(rec, goal) end
     if nest then
@@ -97,7 +98,7 @@ function P.init(M, shared)
     local short = code == "NO_INGREDIENT" and rec.unlock_short
     if not (short and short.tick == game.tick) then short = {} end
     M.blocked(goal, {{code = code, text = text, bill = short.bill,
-      nest = nest and {x = nest.at.x, y = nest.at.y, r = (nest.right_bottom.x - nest.left_top.x) / 2}}})
+      nest = gun and {x = gun.x, y = gun.y, gun = true} or nest and {x = nest.at.x, y = nest.at.y, r = (nest.right_bottom.x - nest.left_top.x) / 2}}})
     finish(rec, goal, "BLOCKED", goal.reason)
     end_work(rec.id, goal)
   end
@@ -323,6 +324,7 @@ function P.init(M, shared)
   -- which are dropped once it doesn't, so that the plan made next sees the same.
   local function nest_holds(rec, goal, n)
     local surface = game.surfaces[goal.surface]
+    if n.gun then return surface ~= nil and enemies.gun_at(surface, rec.entity.force, n) end
     local base = surface and enemies.enemy_bases(surface, n, 1, rec.entity.force)[1]
     if base and base.reach > n.r - 0.5 then return true end
     enemies.forget_ground()

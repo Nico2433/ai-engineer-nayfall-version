@@ -772,6 +772,8 @@ function M.tick()
     if last and last.block == b.id and b.heard ~= last.tick then
       b.heard = last.tick
       if last.cut then b.tries, b.tried = math.max(b.tries - 1, 0), nil else b.job_error = last.why end
+      local goal = last.guns and goal_of(b)
+      if goal then goals.block(worker, goal, "ENEMY_NEAR", last.guns.message .. ": it goes on by itself once that gun is gone", last.guns) end
     end
     if not over(b) and b.phase ~= "cancelled" then
       local rec = storage.engineers[b.engineer]

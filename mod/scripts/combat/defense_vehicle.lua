@@ -80,6 +80,7 @@ function M.real_attack(entity, event)
   if not (attacker and enemies.hostile_force(entity.force, attacker)) then return false end
   return enemies.nearest(entity.surface, entity.force, entity.position, ATTACK_NEAR) ~= nil
 end
+local GUNS_PLACE = 30 -- tiles within which another gun is the same place, told of already
 -- A hostile hit the engineer's character (control.lua's damage handler, filtered to ours by the hostility rule, core/enemies).
 function M.engineer_hit(character, event)
   for _, id in ipairs(util.engineer_order()) do
@@ -103,8 +104,15 @@ function M.engineer_hit(character, event)
         jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = now,
           describe = "under attack by " .. d.hit.attacker .. ": " .. now})
       end
-      if game.tick - (d.hit_told or -HIT_TOLD) >= HIT_TOLD then
+      -- (Another force's guns are told once for the place they stand at, not at every return to it.)
+      local told
+      for _, p in ipairs(guns and d.guns_told or {}) do told = told or util.distance(p, guns.position) < GUNS_PLACE end
+      if not told and game.tick - (d.hit_told or -HIT_TOLD) >= HIT_TOLD then
         d.hit_told = game.tick
+        if guns then
+          d.guns_told = d.guns_told or {}
+          d.guns_told[#d.guns_told + 1] = {x = guns.position.x, y = guns.position.y}
+        end
         -- Outmatched and falling back: what would make the base hold (the owner or the AI can act on it).
         local needs
         if now == "retreating" and not guns then
@@ -116,7 +124,7 @@ function M.engineer_hit(character, event)
           needs = #want > 0 and ("To hold here I need: " .. table.concat(want, "; ")) or "Turrets are loaded nearby: it is more than they and I hold; more turrets or better ammo."
         end
         -- (In a fight that keeps killing it, the one report of deaths.tick says it all: no wake per hit.)
-        local under = guns and "Another player's turrets have me in range: getting out of it."
+        local under = guns and ((#guns.force.players > 0 and "Another player's" or "Enemy") .. " turrets have me in range: getting out of it.")
         if not deaths.folding(rec) then util.emit(rec.id, "engineer_attacked", {attacker = d.hit.attacker, position = util.pos(e.position), health = math.floor(e.health),
           max_health = math.floor(e.max_health), attackers = #hostile, reaction = now, armed = armed(e), needs = needs,
           note = (under or ({fighting = "Fighting back on the move.", standing = "They are faster than me and I have no turret: fighting where I stand.",

@@ -205,6 +205,67 @@ function M.attackers(surface, force)
   return out
 end
 
+-- Whether it could shoot now, as far as can be read: a gun turret without ammo, one without power or without its fluid can't; a
+-- worm, a unit, a character and what can't be read count as loaded.
+function M.can_fire(entity)
+  local ok, out = pcall(function()
+    local t = entity.type
+    if t == "ammo-turret" then return not entity.get_inventory(defines.inventory.turret_ammo).is_empty() end
+    if t == "artillery-turret" then return not entity.get_inventory(defines.inventory.artillery_turret_ammo).is_empty() end
+    if t == "electric-turret" then return not entity.prototype.electric_energy_source_prototype or entity.energy > 0 end
+    if t == "fluid-turret" then return entity.get_fluid_count() > 0 end
+    return true
+  end)
+  return not ok or out
+end
+
+-- Fixed guns that shoot somebody walking by (artillery doesn't; a worm has its own rules).
+local FIXED = {"ammo-turret", "electric-turret", "fluid-turret"}
+local IS_FIXED = {}
+for _, t in ipairs(FIXED) do IS_FIXED[t] = true end
+local GUN_SEARCH = 100 -- tiles round a way that guns reaching it are looked for
+
+-- Whether `gun` is a fixed gun that can fire and reaches `position`: THE question for getting out of its range and for not
+-- walking into it.
+function M.covers(gun, position)
+  if not (IS_FIXED[gun.type] and M.can_fire(gun)) then return false end
+  local p, r = gun.position, M.reach(gun, 2)
+  return (p.x - position.x) ^ 2 + (p.y - position.y) ^ 2 <= r * r
+end
+
+-- The first such gun, of a force that would attack `force`, over the way `points` (positions; the first is where it sets out):
+-- over its end, else over somewhere on it without being over its start already (walking out is no way in). Second: "place" or
+-- "way".
+function M.gun_over(surface, force, points)
+  local hostile = M.attackers(surface, force)
+  if #hostile == 0 then return nil end
+  local first, last = points[1], points[#points]
+  local left, top, right, bottom = first.x, first.y, first.x, first.y
+  for _, p in ipairs(points) do
+    left, top, right, bottom = math.min(left, p.x), math.min(top, p.y), math.max(right, p.x), math.max(bottom, p.y)
+  end
+  local area = {{left - GUN_SEARCH, top - GUN_SEARCH}, {right + GUN_SEARCH, bottom + GUN_SEARCH}}
+  if surface.count_entities_filtered{area = area, type = FIXED, force = hostile, limit = 1} == 0 then return nil end
+  for _, gun in ipairs(surface.find_entities_filtered{area = area, type = FIXED, force = hostile}) do
+    if M.covers(gun, last) then return gun, "place" end
+    if not M.covers(gun, first) then
+      for i = 2, #points - 1 do
+        if M.covers(gun, points[i]) then return gun, "way" end
+      end
+    end
+  end
+end
+
+-- Whether such a gun still stands at `position`, able to fire: for what waits for it to be gone.
+function M.gun_at(surface, force, position)
+  local hostile = M.attackers(surface, force)
+  if #hostile == 0 then return false end
+  for _, gun in ipairs(surface.find_entities_filtered{position = position, radius = 1, type = FIXED, force = hostile}) do
+    if M.can_fire(gun) then return true end
+  end
+  return false
+end
+
 -- The hostile entities of `types` within `radius` of `position`.
 function M.near(surface, force, position, radius, types)
   -- (Nothing of these types there at all, the usual answer: given before the forces are gone through, which costs more than looking.)

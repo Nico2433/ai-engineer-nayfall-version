@@ -63,6 +63,20 @@ end
 ---------------------------------------------------------------------------
 -- Walking
 
+-- A walk to or past another force's fixed gun isn't walked: the job ends here, saying whose gun and where. (`rec.guns_refused`
+-- keeps the gun for who asked: a goal waits for it to be gone.)
+local function refuse_guns(rec, points)
+  local e = rec.entity
+  local gun, where = enemies.gun_over(e.surface, e.force, points)
+  if not gun then return end
+  local owner = gun.force.players[1]
+  local at = util.pos(gun.position)
+  local message = (owner and (owner.name .. "'s ") or "Enemy ") .. gun.name .. " at (" .. at.x .. ", " .. at.y .. ") reaches " ..
+    (where == "place" and "that place" or "the way there")
+  rec.guns_refused = {message = message, x = gun.position.x, y = gun.position.y}
+  util.fail(message)
+end
+
 local function request_path(rec, walk)
   local e = rec.entity
   local proto = prototypes.entity.character
@@ -182,6 +196,12 @@ local function step_walk(rec, walk, job)
   end
   if not walk.looked then
     walk.looked = true
+    if not (rec.job and OWN_WAY[rec.job.kind]) then
+      local points = {e.position}
+      for _, w in ipairs(walk.path) do points[#points + 1] = w.position end
+      points[#points + 1] = walk.target
+      refuse_guns(rec, points)
+    end
     if (walk.detours or 0) < DETOURS and not (rec.job and OWN_WAY[rec.job.kind]) then
       local by = danger.way_round(e.surface, e.force, walk.path, e.position, walk.by or walk.target)
       if by then
@@ -241,6 +261,10 @@ end
 local function approach(rec, job, position, radius, strict)
   local walk = job.walk
   if not walk or walk.target.x ~= position.x or walk.target.y ~= position.y or walk.radius ~= radius then
+    local e = rec.entity
+    if util.distance(e.position, position) > radius and not (rec.job and OWN_WAY[rec.job.kind]) then
+      refuse_guns(rec, {e.position, position})
+    end
     walk = {target = {x = position.x, y = position.y}, radius = radius, strict = strict or nil}
     job.walk = walk
   end
@@ -254,6 +278,7 @@ end
 local CORPSE_NEAR = 8
 
 local function check_safe(rec, position)
+  refuse_guns(rec, {rec.entity.position, position})
   -- Worms by their real range, spawners with their units out, roaming enemies (danger.lua); nests and worms by a flat distance blocked
   -- a corpse 38 tiles from a quiet spawner that the owner called safe.
   local a = danger.assess(rec.entity.surface, position, rec.entity.force)

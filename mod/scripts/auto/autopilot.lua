@@ -364,6 +364,17 @@ function M.finished(rec, job, ok, result)
     s.status = job.describe .. ": waiting, " .. tostring(result)
     return
   end
+  -- Another force's gun over the spot or the way: a goal waits for it to be gone, anything else is left a while at once.
+  local guns = not ok and rec.guns_refused
+  if guns and tostring(result):find(guns.message, 1, true) then
+    local goal = info.goal_id and goals.get(rec.id, info.goal_id)
+    if goal then
+      goals.block(rec, goal, "ENEMY_NEAR", guns.message .. ": it goes on by itself once that gun is gone", guns)
+      return
+    elseif not info.goal_id then
+      for _ = 2, MAX_FAILS do P_core.tally(rec, info.what or job.describe, ok, result, info.upkeep or info.held_order or info.essential) end
+    end
+  end
   if info.goal_id then
     local key = "goal:" .. info.goal_id
     if ok then

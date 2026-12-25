@@ -402,6 +402,10 @@ local function finish(rec, job, ok, result)
   rec.job = nil
   -- (How the last job ended, for a status or a post-mortem: kind, whether it worked, why not.)
   rec.last_end = {tick = game.tick, kind = job.kind, ok = ok, block = job.block, why = (not ok) and tostring(type(result) == "table" and result.message or result):sub(1, 200) or nil}
+  local guns = not ok and rec.guns_refused
+  if guns and job.block and tostring(type(result) == "table" and result.message or result):find(guns.message, 1, true) then
+    rec.last_end.cut, rec.last_end.guns = true, guns -- (no try of the block's: its goal waits for the gun)
+  end
   engineer.halt(rec)
   if ok and job.freed and type(result) == "table" then result.freed = job.freed end
   if ok and job.teleported and type(result) == "table" then
