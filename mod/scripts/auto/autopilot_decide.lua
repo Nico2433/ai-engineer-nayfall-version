@@ -161,7 +161,7 @@ end
 -- The pairs that make the plates everything else is rebuilt with (M.pairs_back), before that.
 local function pairs_back(rec, w)
   local goal = M.pairs_back(rec, w)
-  if goal then return (build(rec, w, goal)) end
+  return goal and ap_build.put_back(rec, w, goal)
 end
 
 -- The next job, or nil and what it's waiting for. With keep-busy off it only works on the owner's goals.

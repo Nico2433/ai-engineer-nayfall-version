@@ -340,6 +340,9 @@ async fn body(server: &Server) -> R<()> {
             "e.clear_items_inside() e.insert{name='burner-mining-drill', count=7} e.insert{name='stone', count=200} e.insert{name='stone-furnace', count=7} ",
             "e.insert{name='coal', count=150} ",
             "local function turrets() local a, why=A.get_items(rec, ap.survey(rec), {{'gun-turret', 2}}, 'turrets') return tostring(a and a.describe or why) end ",
+            "local field=mod('jobs').nearest(sf, {'iron-ore'}, rec.auto.home, nil, 256, {}).position local biters={} ",
+            "for i=1, 12 do biters[i]=sf.create_entity{name='small-biter', position={field.x-6+i, field.y-8}, force='enemy'} end ",
+            "out.raid=turrets() out.raid_next=tostring((D.decide(rec, ap.survey(rec), true) or {}).describe) for _, b in ipairs(biters) do b.destroy() end ",
             "out.dig=turrets() e.remove_item{name='burner-mining-drill', count=7} out.own=turrets() e.insert{name='burner-mining-drill', count=7} ",
             // (A steam engine of the works that biters took too, and no plates to make one of.)
             "local P=mod('parts') s.works={works=true, status='BUILT', owner=rec.id, surface=sf.name, parts={}} ",
@@ -361,6 +364,11 @@ async fn body(server: &Server) -> R<()> {
             .as_str()
             .is_some_and(|t| t.contains("building a iron drill and furnace")),
         "a pair goes up from the pack, no ore is dug by hand for turrets: {back}"
+    );
+    check!(
+        "lines-race/pairs-back",
+        !format!("{}{}", back["raid"], back["raid_next"]).contains("building a iron"),
+        "not while the biters are still at the field: {back}"
     );
     check_match!(
         "lines-race/pairs-back",

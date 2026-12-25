@@ -1,5 +1,6 @@
 -- Building drills and their furnaces and chests (build) and putting back what was destroyed (repair).
 
+local danger = require("scripts.combat.danger")
 local geometry = require("scripts.core.geometry")
 local claims = require("scripts.production.claims")
 local jobs = require("scripts.job.jobs")
@@ -126,6 +127,14 @@ local function build(rec, w, goal)
     steps[3] = {action = "insert", item = burn, count = fuel.drill, x = p.x, y = p.y}
   end
   return {kind = "steps", args = {steps = steps}, describe = (from and "moving a dry " or "building a ") .. goal.label, goal = goal, spot = p}
+end
+
+-- The job putting a pair back that enemies destroyed (M.pairs_back, M.pair_for), or nil: not while they are still at the spot, as what
+-- autopilot_rebuild puts back (the engineer walked into the raid that had just taken them).
+function P.put_back(rec, w, goal)
+  local e, action = rec.entity, build(rec, w, goal)
+  if action and action.spot and danger.assess(e.surface, action.spot, e.force).level == "deadly" then return nil end
+  return action
 end
 
 -- Coal drills that don't come round in a loop (a ring or loop built wrong or cut short) are picked up, so

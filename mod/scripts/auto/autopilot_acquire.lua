@@ -111,7 +111,7 @@ local function bootstrap(rec, w, plate, wanted, recipe)
   local back = not w.pairing and M.pair_for(rec, w, ORE_OF[plate])
   if back then
     w.pairing = true
-    local action = M.build(rec, w, back)
+    local action = M.put_back(rec, w, back)
     w.pairing = nil
     if action or crafts_queue.busy(rec) then return action, "putting back the " .. back.label end
   end
