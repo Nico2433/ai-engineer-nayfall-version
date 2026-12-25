@@ -234,10 +234,28 @@ function P.init(M, shared)
     end
   end
 
+  -- A plan with two parts on one spot (place_all said so): planned anew once where nothing of it stands, else the goal is
+  -- blocked. Why, or nil for a plan without that fault.
+  function M.doubled_plan(rec, goal)
+    local twice = goal.doubled
+    if not twice then return nil end
+    goal.doubled = nil
+    if not goal.replanned and not parts.stands(goal) and (goal.block or goal.outpost) then
+      goal.replanned, goal.block = true, nil
+      if goal.outpost then goal.outpost.places = nil end
+      goals.touch(goal, rec.id)
+    else
+      goals.block(rec, goal, "LAYOUT_CONFLICT", twice)
+    end
+    return twice
+  end
+
   -- The goal's next job, or nil and what it waits for; what it waits for is kept on the goal (goals.note_waiting) so its status says it.
   function M.decide(rec, w, goal, h)
     supply_goals.step(rec, goal, h.tell)
     local action, why = util.during(rec, "deciding_goal", goal, decide_goal, rec, w, goal, h)
+    local twice = M.doubled_plan(rec, goal)
+    if twice then action, why = nil, twice end
     -- (Nothing to do, and a machine of the engineer's short of a fuel nothing gives it now: that is what the goal waits for.)
     -- (Short of a plant's product the wild plants no longer give: a farm goal for it, once; the goal waits for its harvest.)
     if goal.status == "ACTIVE" and goal.watch then goals.watch_wild(rec, goal) end

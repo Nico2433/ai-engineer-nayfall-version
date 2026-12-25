@@ -41,27 +41,73 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(ok, err)"#,
     )
     .await?;
-    // Every job goes through and the part is never there: the fifth time the build is given up, and said.
+    // Every job goes through and the part is never there: the fifth time the build is given up. A goal's is blocked for
+    // it, the ore lines rest half an hour and are planned anew, a part that was destroyed doesn't count.
     case(
         server,
         "churn",
-        r#"local ap = mod('autopilot')
+        r#"local ap, J, C = mod('autopilot'), mod('jobs'), mod('churn')
         local was = rec.auto
         rec.auto = {fails = {}, skip = {}, skipped = {}}
+        rec.placed = nil
         local st = rec.auto
-        local function job(extra)
-          return {describe = 'building the ore lines to the smelting area', auto = {fix = 'ore_lines'},
-            steps = {{action = 'place', item = 'transport-belt', x = 20.5, y = 20.5}, {action = 'place', item = 'transport-belt', x = 40.5 + extra, y = 20.5}}}
+        local made = {}
+        local function job(auto)
+          local j = {kind = 'steps', describe = 'building', auto = auto}
+          rec.job = j
+          local belt = put('transport-belt', 20.5, 20.5)
+          J.on_placed(rec, belt)
+          return j, belt
+        end
+        local function run(auto, destroyed)
+          local j, belt = job(auto)
+          if destroyed then C.died(belt) end
+          J.finish(rec, j, true)
+          belt.destroy()
         end
         local ok, err = pcall(function()
-          for i = 1, 4 do ap.finished(rec, job(i), true) end
-          assert(not st.fails.ore_lines, 'given up too soon')
-          ap.finished(rec, job(5), true)
-          assert(st.fails.ore_lines == ap.MAX_FAILS, 'the same belt put down five times and it goes on')
-          local said = tostring(st.said and st.said.ore_lines)
-          assert(said:find('put down 5 times and never stayed'), said)
+          local goal = G.add(rec, 'iron-gear-wheel', 30, 'PLAYER')
+          for _ = 1, 8 do run({goal_id = goal.id, label = 'iron-gear-wheel line'}, true) end
+          assert(goal.status ~= 'BLOCKED', 'blocked for parts that were destroyed')
+          for i = 1, 4 do run({goal_id = goal.id, label = 'iron-gear-wheel line'}) end
+          assert(goal.status ~= 'BLOCKED', 'blocked too soon: ' .. tostring(goal.reason))
+          run({goal_id = goal.id, label = 'iron-gear-wheel line'})
+          assert(goal.status == 'BLOCKED', 'a goal puts the same belt down five times and goes on')
+          assert(tostring(goal.reason):find('transport-belt at 20.5,20.5 was put down 5 times', 1, true), tostring(goal.reason))
+          G.cancel(rec.id, goal)
+          rec.placed = nil
+          for _ = 1, 5 do run({fix = 'ore_lines'}) end
+          assert(st.lines_rest == game.tick + 30 * 3600 and st.lines_retry_at == st.lines_rest and st.skipped.ore_lines,
+            'the ore lines are not left for half an hour')
+          assert((st.fails.ore_lines or 0) == 0, 'the ore lines are given up for good')
+          rec.placed = nil
+          for _ = 1, 5 do run({fix = 'grow'}) end
+          assert(st.fails.grow == ap.MAX_FAILS, 'growth puts the same belt down five times and goes on')
         end)
-        rec.auto = was
+        rec.auto, rec.job, rec.placed = was, nil, nil
+        assert(ok, err)"#,
+    )
+    .await?;
+    // A goal whose plan has two parts on one spot: planned anew once, then blocked with the reason.
+    case(
+        server,
+        "doubled_goal",
+        r#"local U, place, C = mod('util'), mod('autopilot_place'), mod('cells')
+        local goal = G.add(rec, 'iron-gear-wheel', 30, 'PLAYER')
+        local places = {{'transport-belt', {position = {x = 20.5, y = 20.5}, direction = 1}},
+          {'underground-belt', {position = {x = 20.5, y = 20.5}, direction = 2, belt_type = 'input'}}}
+        -- (What a goal's build does with its plan.)
+        local function step()
+          goal.block = goal.block or {}
+          U.during(rec, 'deciding_goal', goal, place.place_all, rec, mod('autopilot').survey(rec), places, nil, goal.item .. ' line')
+          return C.doubled_plan(rec, goal)
+        end
+        local ok, err = pcall(function()
+          assert(step() and not goal.block and goal.status ~= 'BLOCKED', 'not planned anew: ' .. tostring(goal.status))
+          assert(step() and goal.status == 'BLOCKED', 'it waits for ever on a plan it can not build')
+          assert(tostring(goal.reason):find('two parts on one spot', 1, true), tostring(goal.reason))
+        end)
+        G.cancel(rec.id, goal)
         assert(ok, err)"#,
     )
     .await

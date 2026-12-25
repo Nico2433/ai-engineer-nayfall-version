@@ -482,11 +482,25 @@ local function move_pair(rec, w, list)
   return action
 end
 
+-- The ore lines' building doesn't stay (`why`): left half an hour, then, unless they stand already, planned anew; the drill
+-- and furnace pairs go on meanwhile, and goals don't wait for the bus.
+local REST = 30 * 3600
+function P.rest(rec, why)
+  local s = state(rec)
+  s.lines_rest, s.lines_work = game.tick + REST, nil
+  if not (s.ore_plan and s.ore_plan.done) then
+    s.ore_plan, s.skipped.ore_lines, s.lines_why = nil, true, tostring(why)
+    s.lines_retry_at, s.lines_tried_ug, s.lines_failures = s.lines_rest, true, 6
+    plan_changed(rec)
+  end
+  tell(rec, "I stop building the ore lines for half an hour, then try again: " .. tostring(why))
+end
+
 -- Builds the ore lines (stockpiling everything they need first, while the burner pairs keep making plates),
 -- then, once ore reaches their furnaces, picks up the drill/furnace pairs on iron and copper.
 local function ore_lines(rec, w, limited)
   local s, e = state(rec), rec.entity
-  if (s.fails.ore_lines or 0) >= MAX_FAILS then return nil end
+  if (s.fails.ore_lines or 0) >= MAX_FAILS or game.tick < (s.lines_rest or 0) then return nil end
   -- (The trunk's branches take splitters and underground belts.)
   if not unlocked(e.force, {EDRILL, BELT, INSERTER, LONG, POLE, FURNACE, CHEST, "splitter", "underground-belt"}) then return nil end
   local plan = s.ore_plan

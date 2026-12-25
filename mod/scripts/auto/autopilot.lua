@@ -333,10 +333,14 @@ function M.finished(rec, job, ok, result)
   -- (After an upkeep trip the goals get as long as it took before the next: refuelling never takes the whole day.)
   if info.upkeep then s.upkeep_after = game.tick + math.min(M.UPKEEP_HOLD, game.tick - info.upkeep) end
   if info.order_supply then return end
-  -- (What fire takes out goes back again and again in an attack: turrets and rebuilding aren't counted.)
-  local churned = ok and (info.fix or info.goal) and info.fix ~= "turrets" and not info.works and P_core.churn(rec, job.steps)
-  if churned then
-    s.fails[info.fix or info.goal], ok, result = MAX_FAILS - 1, false, churned
+  -- (A job that put the same part down too often, job/churn.lua, comes here as failed. A goal's is blocked for it, the ore
+  -- lines rest and are planned anew, another step of keep-busy's is given up.)
+  if job.churned and not ok then
+    local goal = info.goal_id and goals.get(rec.id, info.goal_id)
+    s.status = job.describe .. " failed: " .. tostring(result)
+    if goal then return goals.block(rec, goal, "LAYOUT_CONFLICT", s.status) end
+    if info.fix == "ore_lines" then return P_ore_lines.rest(rec, result) end
+    if info.fix or info.goal then s.fails[info.fix or info.goal] = MAX_FAILS - 1 end
   end
   -- (A goal's jobs too, each by what it does: the goal's own count starts over with any of its jobs that goes through.)
   local known = info.works and M.rebuild.finished(rec, job, ok, result)
