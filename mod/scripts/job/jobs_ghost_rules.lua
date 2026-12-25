@@ -9,8 +9,6 @@ local goals = require("scripts.production.goals")
 local site = require("scripts.production.site")
 local jobs_walking = require("scripts.job.jobs_walking")
 local check_safe = jobs_walking.check_safe
-local jobs_policy = require("scripts.job.jobs_policy")
-local home_of = jobs_policy.home_of
 
 local P = {}
 
@@ -106,7 +104,8 @@ end
 -- What making `n` more of `item` lacks that neither the pack, the chests it takes from (jobs.to_hand) nor this surface has,
 -- in words. `ctx.counted`: `n` is already past what those chests hold of the item itself. Nil when nothing.
 local function lacking(rec, item, n, ctx)
-  local to_hand, avail = M.to_hand(rec), {[item] = 0}
+  local to_hand, can_gather = M.to_hand(rec)
+  local avail = {[item] = 0}
   local x = handcraft.expand(rec.entity, {{item, n}}, {depth = 9, avail = avail, stock = function(name, used)
     if used then return end
     return (ctx.counted and name == item) and 0 or to_hand(name)
@@ -114,7 +113,7 @@ local function lacking(rec, item, n, ctx)
   local left = free(rec, to_hand, avail, x.used)
   local short = {}
   for _, name in ipairs(sorted.keys(x.raw)) do
-    if not M.can_gather(rec, name, math.ceil(x.raw[name]), left) then short[#short + 1] = name == item and "" or (math.ceil(x.raw[name]) .. " more " .. name) end
+    if not can_gather(name, math.ceil(x.raw[name]), left) then short[#short + 1] = name == item and "" or (math.ceil(x.raw[name]) .. " more " .. name) end
   end
   if #short > 0 then return table.concat(short, ", ") end
 end
@@ -122,8 +121,8 @@ end
 -- The raw things a whole bill ({[item] = n}) takes that neither the pack, those chests nor this surface gives, in one go
 -- ("12 wood, coal"): for saying it before a build starts. Nil when nothing.
 function M.bill_lacks(rec, bill)
-  local e, to_hand = rec.entity, M.to_hand(rec)
-  local want = {}
+  local e, want = rec.entity, {}
+  local to_hand, can_gather = M.to_hand(rec)
   for _, name in ipairs(sorted.keys(bill)) do want[#want + 1] = {name, bill[name]} end
   local avail = {}
   local x = handcraft.expand(e, want, {depth = 9, avail = avail, stock = function(name, used)
@@ -133,7 +132,7 @@ function M.bill_lacks(rec, bill)
   local left = free(rec, to_hand, avail, x.used)
   local short = {}
   for _, name in ipairs(sorted.keys(x.raw)) do
-    if not M.can_gather(rec, name, math.ceil(x.raw[name]), left) then short[#short + 1] = math.ceil(x.raw[name]) .. " " .. name end
+    if not can_gather(name, math.ceil(x.raw[name]), left) then short[#short + 1] = math.ceil(x.raw[name]) .. " " .. name end
   end
   if #short > 0 then return table.concat(short, ", ") end
 end

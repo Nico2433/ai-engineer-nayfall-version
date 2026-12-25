@@ -372,7 +372,8 @@ local function item_sources(rec, opts, wanted)
 end
 
 -- How many of an item a build can have without crafting or gathering, past what's held: in get_items' own chests and,
--- with its setting on, the force's production (0 there until it has been looked through: P.looking).
+-- with its setting on, the force's production (0 there until it has been looked through: P.looking). And, as a second
+-- answer, P.can_gather of `rec`, for who asks both (the bills).
 function P.to_hand(rec)
   local sources, _, _, given = item_sources(rec)
   local skip, spare = {}, chest_spare.counter(rec)
@@ -382,7 +383,7 @@ function P.to_hand(rec)
     for _, chest in ipairs(sources) do n = n + spare(chest, item, given[chest.unit_number], true) end
     if M.base.on() then n = n + M.base.available(rec, item, "normal", skip) end
     return n
-  end
+  end, function(item, n, left) return M.can_gather(rec, item, n, left) end
 end
 poles.stock = P.to_hand
 
