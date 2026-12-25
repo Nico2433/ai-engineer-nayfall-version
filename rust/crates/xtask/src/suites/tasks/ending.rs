@@ -207,7 +207,7 @@ pub(super) async fn line(server: &Server, feed: &mut Feed) -> R<()> {
         "tasks/line-chest",
         r.ok && r.result["note"].as_str().is_some_and(|n| n
             .starts_with("300 stone-brick in 1 chest at (16.5,30.5), ")
-            && n.ends_with("tiles away: faster")),
+            && n.ends_with("tiles away: faster, once your owner pings it")),
         "{} {}",
         r.result,
         r.error

@@ -287,7 +287,7 @@ pub(super) async fn survive(server: &Server, feed: &mut Feed) -> R<()> {
     let c1 = super::super::util::modj(
         server,
         "local s = game.surfaces[1] local H = mod('enemies') local P = game.forces.player \
-         local u = s.create_entity{name = 'small-biter', position = {20, 20}, force = 'enemy'} u.commandable.set_command{type = defines.command.stop, ticks_to_wait = 3600 * 60} \
+         local u = s.create_entity{name = 'behemoth-biter', position = {20, 20}, force = 'enemy'} u.commandable.set_command{type = defines.command.stop, ticks_to_wait = 3600 * 60} \
          P.set_cease_fire('enemy', true) local one = H.hostile(P, u) \
          local N = game.forces.hush or game.create_force('hush') N.set_cease_fire(P, true) P.set_cease_fire(N, true) \
          local q = s.create_entity{name = 'small-biter', position = {22, 20}, force = N} q.commandable.set_command{type = defines.command.stop, ticks_to_wait = 3600 * 60} \
@@ -313,8 +313,9 @@ pub(super) async fn survive(server: &Server, feed: &mut Feed) -> R<()> {
         .await?;
     check!(
         "survive/hostile",
+        !hunt.ok && hunt.error.contains("cease-fire"),
+        "under our cease-fire the gun fires nothing, so no hunt of them starts and the reason is said: {} {}",
         hunt.ok,
-        "clear at the biters starts (it hunts loose units with no nests): {}",
         hunt.error
     );
     feed.game.tool("stop", json!({})).await?;

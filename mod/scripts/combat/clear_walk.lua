@@ -55,6 +55,12 @@ local function hunt_job(center, n)
     lost = 0, ammo_used = 0, flares = 0, since = game.tick, hunt_from = center,
     describe = "hunting " .. n .. " enemy units near " .. serpent.line(util.pos(center))}
 end
+-- The loose units a hunt has had in sight (`job.met`, by unit number): one gone is dead, one only out of sight isn't.
+local function count_dead(job)
+  for unit, u in pairs(job.met or {}) do
+    if not u.valid then job.killed, job.met[unit] = (job.killed or 0) + 1, nil end
+  end
+end
 -- (clear_fleet.lua fills these in: what each of its spidertrons lost, as a list and as words.)
 local fleets = {}
 local function report(job, stopped)
@@ -77,7 +83,7 @@ local function report(job, stopped)
     ammo_swaps = job.ammo_swaps, ammo_swapped_because = job.ammo_notes,
     stopped = stopped, left_vehicle = job.left_vehicle, survivors = job.survivors, armed = job.armed,
     units_killed = job.killed, units_left = job.units_left, followed = job.followed, fled_to = job.fled_to,
-    left_behind = #standing > 0 and (#standing .. " of my turrets, loaded, stay where they are (listed) - not picked up: say so and I fetch them, or a new clear takes them back; their ammo is theirs") or nil,
+    left_behind = #standing > 0 and (#standing .. " of my turrets, loaded, stay where they are (listed) - not picked up: say so and I fetch them; their ammo is theirs") or nil,
     defending_there = #standing == 0 and "nothing: the spot is left undefended (fortify holds it)" or nil,
     note = job.flares > 0 and (job.survivors and ("Survivors came after the shelling: I " ..
       (job.survivors.turrets_put_down > 0 and "put turrets down round me and picked them up after" or "kept away from them") ..
@@ -85,6 +91,7 @@ local function report(job, stopped)
 end
 local function finish(job, stopped, rec)
   if rec then settle(rec, job) end
+  count_dead(job)
   -- (A sally says what it did itself, once: its end is otherwise quiet, as a fight that resumes what was set aside is.)
   local place = job.sally and storage.sally and storage.sally[job.sally]
   if place then place.done = game.tick end
@@ -93,7 +100,8 @@ local function finish(job, stopped, rec)
       result = {units_killed = job.killed or 0, units_left = job.units_left, stopped = stopped, then_back_to = job.aside and job.aside.describe}})
   end
   if job.siege and job.siege.filtered then defense.clear_target_filter(job.siege.filtered) job.siege.filtered = nil end
-  if stopped and job.total == #alive(job.all) and job.placed == 0 and job.flares == 0 then util.fail("Not cleared: " .. stopped .. (job.fleet and fleets.words(job) or "")) end
+  -- (A hunt has no nests to count: what it killed is what it got done.)
+  if stopped and job.total == #alive(job.all) and job.placed == 0 and job.flares == 0 and (job.killed or 0) == 0 then util.fail("Not cleared: " .. stopped .. (job.fleet and fleets.words(job) or "")) end
   return report(job, stopped)
 end
 -- The path the engineer is about to walk against nests and worms (the group's own left out when `dashing` in at it: that is what
@@ -340,4 +348,4 @@ local function move(rec, job)
 end
 local stages = {}
 
-return {fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}
+return {count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}

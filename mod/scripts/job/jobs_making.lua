@@ -5,6 +5,7 @@ local sorted = require("scripts.core.sorted")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
+local drills = require("scripts.core.drills")
 local rates = require("scripts.core.rates")
 local smelter = require("scripts.core.smelter")
 local sources = require("scripts.knowledge.sources")
@@ -12,15 +13,13 @@ local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
 local base_supply = require("scripts.production.base_supply")
 local jobs_find = require("scripts.job.jobs_find")
-local jobs_chests = require("scripts.job.jobs_chests")
-local take_from = jobs_chests.take_from
 local SMELTING = jobs_find.SMELTING
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
 local snapped = jobs_place_spot.snapped
 local jobs_policy = require("scripts.job.jobs_policy")
 local HAND_MAX, by_build_order, from_patch, home_of, too_much_by_hand = jobs_policy.HAND_MAX, jobs_policy.by_build_order, jobs_policy.from_patch, jobs_policy.home_of, jobs_policy.too_much_by_hand
 local jobs_machines = require("scripts.job.jobs_machines")
-local drill_gives, fed_by_drill, making, takeable = jobs_machines.drill_gives, jobs_machines.fed_by_drill, jobs_machines.making, jobs_machines.takeable
+local drill_gives, fed_by_drill, making = jobs_machines.drill_gives, jobs_machines.fed_by_drill, jobs_machines.making
 local jobs_supply = require("scripts.job.jobs_supply")
 local SUPPLY_RADIUS, owned = jobs_supply.SUPPLY_RADIUS, jobs_supply.owned
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
@@ -28,34 +27,17 @@ local machines_with, stocked = jobs_own_stock.machines_with, jobs_own_stock.stoc
 
 local P = {}
 
--- What the chests it may take from hold of an item (jobs.allowed_chests), asked and counted as spoken for like `stocked`:
--- what a plan draws on with using the base off.
-local function chest_stock(rec, exclude)
-  local list, memo = nil, {}
-  return function(name, used)
-    local n = memo[name]
-    if not n then
-      n = 0
-      list = list or M.allowed_chests(rec, nil, exclude) -- (listed once a plan, however many items are asked)
-      for _, c in ipairs(list) do n = n + c.get_item_count({name = name, quality = "normal"}) end
-    end
-    memo[name] = n - (used or 0)
-    return memo[name]
-  end
-end
-
--- How many of `item` there are without gathering any: in the pack, and in the chests it may take from or (`stock`: stocked,
--- using the base on) its own buildings and the force's production. `chests`: a plan's chest_stock.
-local function in_store(rec, item, stock, chests)
-  return rec.entity.get_item_count(item) + math.max((chests or chest_stock(rec))(item), stock and stock(item) or 0)
+-- How many of `item` there are without gathering any: in the pack, and what can be had of it (`stock`: stocked, a plan's own).
+local function in_store(rec, item, stock)
+  return rec.entity.get_item_count(item) + math.max((stock or stocked(rec))(item), 0)
 end
 
 -- The smelting recipe making `item` from something there is in store, else mined by hand near home (iron-plate from
 -- iron-ore), if any: Obsidiax has no iron ore to smelt, so its plates aren't planned from ore.
-local function smelted_from(rec, item, stock, chests)
+local function smelted_from(rec, item, stock)
   local e = rec.entity
   local near
-  chests = chests or chest_stock(rec)
+  stock = stock or stocked(rec)
   -- (The game's own filter: the recipes making `item`, by name for the same answer on every peer; a walk over every recipe
   -- of the force read each one's product, 3 ms.)
   local names = sorted.keys(prototypes.get_recipe_filtered{{filter = "has-product-item", elem_filters = {{filter = "name", name = item}}}})
@@ -65,7 +47,7 @@ local function smelted_from(rec, item, stock, chests)
     if r and r.enabled and p and p.name == item and util.crafted_by(r, SMELTING) and #r.ingredients == 1
       and reach.surface_ok(r.prototype, e.surface) then
       local ore = r.ingredients[1].name
-      if in_store(rec, ore, stock, chests) > 0 then return r end
+      if in_store(rec, ore, stock) > 0 then return r end
       near = near or (sources.hand_near(e.surface, ore, home_of(rec)) and r or nil)
     end
   end
@@ -76,22 +58,22 @@ end
 -- `ore_n` of it in `runs` crafts; else it is its own ore. `dig` is what of that isn't in store, so has to be mined.
 -- Something mined near home is mined, not smelted from something else (Lignumis's peat lies about; smelting it from
 -- stromatolite remnants took ten remnants a peat).
-local function raw_source(rec, name, n, stock, chests)
+local function raw_source(rec, name, n, stock)
   local e = rec.entity
   local minable = sources.hand_near(e.surface, name, home_of(rec))
-  local recipe = not minable and smelted_from(rec, name, stock, chests) or nil
+  local recipe = not minable and smelted_from(rec, name, stock) or nil
   local ore, ore_n, runs = name, n, nil
   if recipe then ore, ore_n, runs = handcraft.ore_for(recipe.prototype, name, n) end
   -- (The raw material's own stock is off `n` already: raw_for took it.)
-  local dig = recipe and math.max(ore_n - in_store(rec, ore, stock, chests), 0) or n
+  local dig = recipe and math.max(ore_n - in_store(rec, ore, stock), 0) or n
   if recipe and not sources.hand_near(e.surface, ore, home_of(rec)) and dig > 0 then recipe, minable = nil, false end
   return {recipe = recipe, minable = minable, ore = ore, ore_n = ore_n, runs = runs, dig = dig}
 end
 
 -- The raw materials (name -> count) missing to have `count` of `item`, counted as hand-crafting would use
 -- them (intermediates in the inventory first), and how many times `item` itself is hand-crafted (0 when it
--- isn't: then it's one of the raw materials). With `stock` (jobs' `stocked`, base_supply on): what the
--- engineer's own buildings and the force's production hold of the item and of each intermediate is used
+-- isn't: then it's one of the raw materials). With `stock` (jobs' `stocked`): what the engineer's own
+-- buildings, the chests given to it and the force's production hold of the item and of each intermediate is used
 -- after what's held and before crafting it, partly too; the third result says how much of each
 -- (name -> count) to collect.
 local function raw_for(e, item, count, stock)
@@ -111,28 +93,37 @@ end
 -- hands it over. Returns nil and why when something needed can't be mined, smelted or hand-crafted.
 local SMELT_BATCH = 50 -- ore per insert: a stone furnace's input slot holds one stack of 50
 
--- Whether the base can supply `n` of `item`: machines and storage have that many ready, or a furnace or
--- assembler is making it, or a drill feeds a furnace or chest with it.
--- (With base_supply's setting on, what's stocked was counted already (raw_for's `stock`): only the
--- engineer's own buildings making it or fed it by a drill, like an order's starter drills, which the order
--- waits on.)
-local function supplied(rec, item, n, exclude)
-  local on = base_supply.on()
-  local ready, busy = 0, false
-  for _, m in ipairs(machines_with(rec, item, nil, exclude)) do
-    ready = ready + takeable(m, item)
-    busy = busy or making(m, item) ~= nil or fed_by_drill(m, item)
+-- Whether more of `item` is on its way in the engineer's own buildings: one is making it or a drill feeds it (an order's starter drills),
+-- which the order waits on. (What's stocked was counted already: raw_for's `stock`.)
+local function supplied(rec, item, exclude)
+  for _, m in ipairs(machines_with(rec, item, exclude)) do
+    if making(m, item) or fed_by_drill(m, item) then return true end
   end
-  if on then return busy end
-  return ready >= n or busy
+  return false
 end
+
+-- What stands about of `item`, or else of what it is made of, that the engineer may not take or that is too far off, for the reply of an
+-- order that digs, makes or refuses all the same (M.far_note); or nil.
+local function not_taken(rec, item)
+  if not (M.far_note and prototypes.item[item]) then return nil end
+  local said = {M.far_note(rec, item, true)}
+  if #said == 0 then
+    for _, name in ipairs(sorted.keys((raw_for(rec.entity, item, 1)))) do
+      if #said < 3 then said[#said + 1] = M.far_note(rec, name, true) end
+    end
+  end
+  return #said > 0 and table.concat(said, ". ") or nil
+end
+
+M.not_taken = not_taken
 
 -- The owner's rule: an order for more than BIG_ORDER of something gets a few drills making it, at least
 -- BIG_DRILLS drill-and-furnace pairs (or drills filling chests), so it isn't one burner drill's trickle.
 local BIG_ORDER, BIG_DRILLS = 50, 3
 
--- Furnaces and chests within SUPPLY_RADIUS that a drill feeds `item` to (one per drill pair).
-local function drill_fed(e, item, fresh)
+-- Furnaces and chests within SUPPLY_RADIUS, the engineer's own or given to it, that a drill feeds `item` to (one per drill pair).
+local function drill_fed(rec, item, fresh)
+  local e = rec.entity
   -- (Asked several times in one decision; each asks every furnace and chest nearby whether a drill feeds it.
   -- The answer is kept 60 ticks for this engineer, surface, force and spot, so a big base costs one scan a
   -- second; `fresh`: a one-shot decision (ghost preflight) asks the game.)
@@ -153,14 +144,13 @@ local function drill_fed(e, item, fresh)
     if memo.items[item] then return memo.items[item] end
   end
   -- (From the drills: one search, each asked where it drops; a furnace or chest fed by several counts once.)
-  local n, seen = 0, {}
-  for _, d in ipairs(e.surface.find_entities_filtered{position = e.position, radius = SUPPLY_RADIUS + 8, force = e.force, type = "mining-drill"}) do
-    local m = util.drill_target(d)
-    if m and m.valid and (smelter.is(m) or m.type == "container") and not seen[m.unit_number]
-      and util.distance(m.position, e.position) <= SUPPLY_RADIUS and drill_gives(m, d, item) then
-      seen[m.unit_number] = true
-      n = n + 1
+  local n = 0
+  for _, f in ipairs(drills.fed(e.surface, e.force, pos, SUPPLY_RADIUS)) do
+    local m, gives = f.machine, false
+    if (smelter.is(m) or m.type == "container") and base_supply.its_own(rec, m) then
+      for _, d in ipairs(f.drills) do gives = gives or drill_gives(m, d, item) end
     end
+    if gives then n = n + 1 end
   end
   if memo then memo.items[item] = n end
   return n
@@ -291,31 +281,26 @@ end
 -- Returns the steps, or nil, why and (when the base needs drills for it first) the ores to build them for.
 -- `drills_ready`: the order's drills were just built for it (autopilot's M.starter), so it never asks for
 -- them again: it collects from them, or ends. `exclude`: a unit number never taken from or smelted in (an
--- insert's destination). With base_supply on, what's stocked (the engineer's own buildings, the force's
+-- insert's destination). What's stocked (the engineer's own buildings, the chests given to it, the force's
 -- production) of the item and its intermediates is collected first and only the rest planned.
 local function make_steps(rec, item, count, player, drills_ready, exclude)
   local e = rec.entity
   local stock = stocked(rec, exclude)
-  local chests = chest_stock(rec, exclude)
-  local raw, times, used, crafts = raw_for(e, item, count, stock or chests)
+  local raw, times, used, crafts = raw_for(e, item, count, stock)
   local steps, smelts, missing, starter = {}, {}, {}, {}
   local names = sorted.keys(used)
   for _, name in ipairs(names) do
-    if stock then
-      steps[#steps + 1] = {action = "collect", item = name, count = used[name], exclude = exclude}
-    else
-      for _, step in ipairs(take_from(M.allowed_chests(rec, name, exclude), name, used[name])) do steps[#steps + 1] = step end
-    end
+    steps[#steps + 1] = {action = "collect", item = name, count = used[name], exclude = exclude}
   end
   for _, name in ipairs(sorted.keys(raw)) do
     local n = raw[name]
-    local from = raw_source(rec, name, n, stock, chests)
+    local from = raw_source(rec, name, n, stock)
     local recipe, minable, ore = from.recipe, from.minable, from.ore
     -- A big order with fewer than a few drills making it: more drills first, even if the base has some. (Not with the
     -- ore for all of it in store.)
     local drills = n > BIG_ORDER and from.dig > 0 and not by_build_order(rec) and from_patch(ore, rec) and BIG_DRILLS or 1
-    local short_of_drills = drills > 1 and not drills_ready and drill_fed(e, name) < drills
-    if supplied(rec, name, n, exclude) and not short_of_drills then
+    local short_of_drills = drills > 1 and not drills_ready and drill_fed(rec, name) < drills
+    if supplied(rec, name, exclude) and not short_of_drills then
       steps[#steps + 1] = {action = "collect", item = name, count = n, exclude = exclude, wait = true}
     elseif (recipe or minable) and (short_of_drills or too_much_by_hand(rec, ore, from.dig)) then
       -- Plates come from a drill feeding a furnace, raw ore (or coal, stone) from a drill filling a chest.
@@ -365,11 +350,12 @@ local function wait_for_drills(rec, why, ores, order)
   end
   -- (A coal loop only where the drills burn coal: autopilot's M.starter builds one only then.)
   local loop = big and M.starter_fuel(rec) == "coal"
+  local left = not_taken(rec, order.args.item)
   -- (`pending`: from a running job's tick this ends the job as pending, not failed: M.tick.)
   error({expected = true, pending = true, message = "Not started yet: " .. why .. ". You're building the drills for it now (" ..
     table.concat(parts, ", ") .. (loop and ", and a coal loop to fuel them" or "") .. ") with no more tool calls, then you do this " ..
     order.kind .. "; you'll get its job_done. Tell your owner in a sentence what you're building (\"I'm building a drill...\", " ..
-    "never that the game or anyone else builds it) and start nothing else meanwhile"}, 0)
+    "never that the game or anyone else builds it) and start nothing else meanwhile" .. (left and (". Not taken: " .. left) or "")}, 0)
 end
 M.wait_for_drills = wait_for_drills
 
@@ -388,7 +374,6 @@ end
 
 P.BIG_DRILLS = BIG_DRILLS
 P.BIG_ORDER = BIG_ORDER
-P.chest_stock = chest_stock
 P.drill_fed = drill_fed
 P.furnace_steps = furnace_steps
 P.in_store = in_store

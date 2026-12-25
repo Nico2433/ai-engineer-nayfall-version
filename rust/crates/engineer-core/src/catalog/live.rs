@@ -42,10 +42,10 @@ struct LookedUp {
 fn look_up(p: &Profile, config: &Config, options: &ConfigOptions) -> Result<LookedUp, String> {
     let key = profile_key(config, p, options).map_err(|e| match e {
         // Nothing is asked in game or here: a key that's missing is set in setup.
-        ConfigError::Credential { message, .. } => format!(
+        ConfigError::Credential { slot, message } => format!(
             "{} needs its key, and it isn't available. Set its key {}. ({message})",
             p.label(),
-            crate::failure::Front::current().settings()
+            crate::failure::Front::current().key_settings(slot)
         ),
         other => other.to_string(),
     })?;

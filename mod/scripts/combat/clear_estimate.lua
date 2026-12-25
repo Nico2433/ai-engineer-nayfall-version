@@ -313,6 +313,15 @@ local ROAMER_SEEN = 45   -- tiles from a point of the route that roaming enemies
 local function roamers(e, at, radius)
   return enemies.near(e.surface, e.force, at, radius, enemies.ROAMING_TYPES)
 end
+-- Of `list`, what our guns and turrets will fire at: a force our side holds a cease-fire with is hostile (it attacks us) but they
+-- leave it alone. Second, the first force spared.
+local function fired_at(e, list)
+  local out, spared = {}, nil
+  for _, t in ipairs(list) do
+    if e.force.is_enemy(t.force) then out[#out + 1] = t else spared = spared or t.force.name end
+  end
+  return out, spared
+end
 -- Whether the engineer on foot comes through meeting `units` (nothing spawns more): nil when it does, else why not. The guns it has
 -- loaded against their resistances, what they deal to its armor, over the time it takes, against its health, shield and healing.
 local function outmatched(rec, units)
@@ -668,4 +677,4 @@ end
 ---------------------------------------------------------------------------
 -- The job
 
-return {in_blast = in_blast, fleet_guns = fleet_guns, wreck_limit = wreck_limit, tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, choose = choose, retarget = retarget, board_load = board_load, describe_units = describe_units, outmatched = outmatched, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}
+return {in_blast = in_blast, fleet_guns = fleet_guns, wreck_limit = wreck_limit, tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, fired_at = fired_at, choose = choose, retarget = retarget, board_load = board_load, describe_units = describe_units, outmatched = outmatched, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}

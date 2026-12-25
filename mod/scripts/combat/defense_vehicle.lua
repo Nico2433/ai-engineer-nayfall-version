@@ -1,6 +1,7 @@
 -- Defense vehicles: hits on the vehicle it drives, collisions with own buildings and their repair, vehicle weapons.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local base_supply = require("scripts.production.base_supply")
 local spider_aim = require("scripts.core.spider_aim")
 local route = require("scripts.combat.vehicle_route")
 local crafts = require("scripts.job.crafts")
@@ -226,6 +227,15 @@ end
 -- of durability for every that much health (a player's own rate couldn't be measured). Packs are crafted when none is held and the recipe allows. A vehicle that someone took
 -- or that moves is left alone, and the round lasts REPAIR_LONGEST at most.
 jobs.kinds.repair = {
+  -- (Stopped by a player: these aren't taken up again until they are hit again.)
+  stopped = function(rec, job)
+    local d = rec.defense
+    if not (d and d.repairs) then return end
+    for _, ent in ipairs(job.queue) do
+      if ent.valid then d.repairs[ent.unit_number] = nil end
+    end
+    strike(d)
+  end,
   start = function(rec)
     local d = rec.defense or {}
     strike(d)
@@ -277,7 +287,7 @@ jobs.kinds.repair = {
           job.current.radius = 3
         end
         if not jobs.kinds.walk.tick(rec, job.current) then return nil end
-        util.move_items(from.chest.get_inventory(defines.inventory.chest), e.get_main_inventory(), from.name, nil, 2)
+        base_supply.take_out(rec, from.chest, from.name, 2, nil, "gear")
         job.fetching, job.current = nil, nil
         return nil
       end
@@ -588,12 +598,12 @@ function M.tune_vehicle_ammo(rec, v, center)
     local key = r .. ":" .. pad
     if cache[key] == nil then
       local radius = r + BLAST_MARGIN + pad
-      cache[key] = not enemies.any_near(e.surface, e.force, v.position, radius, {"unit"}) and arms.own_near(e, v.position, radius, v) == nil
+      cache[key] = not enemies.any_near(e.surface, e.force, v.position, radius, enemies.ROAMING_TYPES) and arms.own_near(e, v.position, radius, v) == nil
     end
     return cache[key]
   end
   local function density(r)
-    return center and #enemies.near(e.surface, e.force, center, r, {"unit", "unit-spawner", "turret"}) or 0
+    return center and #enemies.near(e.surface, e.force, center, r, enemies.HOSTILE_TYPES) or 0
   end
   local swapped, notes = 0, {}
   for i = 1, #inv do

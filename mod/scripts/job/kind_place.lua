@@ -7,6 +7,7 @@ local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local core_labs = require("scripts.core.labs")
 local smelter = require("scripts.core.smelter")
+local core_proto = require("scripts.core.proto")
 local build_site = require("scripts.job.build_site")
 local goals = require("scripts.production.goals")
 local site = require("scripts.production.site")
@@ -49,6 +50,12 @@ local function free_spot(rec, job)
   end
 end
 
+-- What the engineer may not take or is too far off, for a refusal.
+local function left_there(rec, item)
+  local left = M.not_taken(rec, item)
+  return left and (". Not taken: " .. left) or ""
+end
+
 local kind_place = {
   start = function(rec, args)
     local item = prototypes.item[args.item]
@@ -71,12 +78,12 @@ local kind_place = {
       if not handcraft.can(e, recipe) then
         local labs = item.place_result.type == "lab" and util.makeable_labs(e.force, e.surface) or {}
         util.fail("No " .. args.item .. " in inventory" .. (recipe and not recipe.enabled and ", and it isn't researched yet" or "") ..
-          (#labs > 0 and ("; the lab this planet can make is " .. table.concat(labs, ", ")) or ""))
+          (#labs > 0 and ("; the lab this planet can make is " .. table.concat(labs, ", ")) or "") .. left_there(rec, args.item))
       end
       craft_first = true
       local ok, rest = jobs_find.can_have(e, recipe)
       if not ok then
-        util.fail("No " .. args.item .. " in inventory, and crafting one needs " .. table.concat(rest, ", ") .. " (see recipes)")
+        util.fail("No " .. args.item .. " in inventory, and crafting one needs " .. table.concat(rest, ", ") .. " (see recipes)" .. left_there(rec, args.item))
       end
       to_gather = rest
     end
@@ -85,6 +92,8 @@ local kind_place = {
       if item.place_result.type ~= "assembling-machine" then util.fail(args.item .. " doesn't take a recipe") end
       if not recipe then util.fail("Unknown recipe " .. tostring(args.recipe)) end
       if not recipe.enabled then util.fail(args.recipe .. " isn't researched yet") end
+      local why = core_proto.recipe_refusal(item.place_result, recipe)
+      if why then util.fail(why) end
     end
     local direction = util.direction_arg(args.direction)
     local note
@@ -318,7 +327,7 @@ local kind_place = {
     build_site.finish(rec, placed, job.item, quality)
     local note = job.note
     local recipe_set = job.recipe ~= nil
-    if job.recipe and not pcall(placed.set_recipe, job.recipe) then
+    if job.recipe and not core_proto.set_recipe(placed, job.recipe) then
       note, recipe_set = "Couldn't set recipe " .. job.recipe, false
     end
     if not job.recipe then jobs_place_spot.set_furnace(placed) end

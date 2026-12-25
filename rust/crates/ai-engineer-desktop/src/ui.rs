@@ -63,7 +63,8 @@ pub struct UiState {
     pub scroll_to: Option<String>,
     pub open_dropdown: Option<String>,
     synced: Synced,
-    pub copied: bool,
+    /// The pairing code last copied.
+    pub copied: Option<String>,
     /// How far the page's content ran past the window's width last frame (tests: it never should).
     pub overflow_x: f32,
     pub overflow_y: f32,
@@ -88,7 +89,7 @@ impl UiState {
             scroll_to: None,
             open_dropdown: None,
             synced: Synced::default(),
-            copied: false,
+            copied: None,
             overflow_x: 0.0,
             overflow_y: 0.0,
         }

@@ -1,5 +1,6 @@
 //! Why a model didn't answer, for every provider: the kinds a player can act on, and how an answer or a coding CLI's words are
 //! read as one. (The words for the game's chat are `runner/words.rs`'s.)
+use crate::credentials::Slot;
 use regex::Regex;
 use std::sync::OnceLock;
 
@@ -177,19 +178,12 @@ impl Front {
         FRONT.get().copied().unwrap_or(Front::Console)
     }
 
-    /// "Set its key ...": where the settings are.
-    pub fn settings(self) -> &'static str {
-        match self {
-            Front::Console => "with --setup",
-            Front::Window => "in Model & keys",
-        }
-    }
-
-    /// Where the game's address and password are.
-    pub fn game_settings(self) -> &'static str {
-        match self {
-            Front::Console => self.settings(),
-            Front::Window => "in Settings, under Game connection",
+    /// Where a slot's key is entered ("set its key ..."). The game's password is beside its address, not with the models.
+    pub fn key_settings(self, slot: Slot) -> &'static str {
+        match (self, slot) {
+            (Front::Console, _) => "with --setup",
+            (Front::Window, Slot::Rcon) => "in Settings, under Game connection",
+            (Front::Window, Slot::Anthropic | Slot::Openai | Slot::Local) => "in Model & keys",
         }
     }
 

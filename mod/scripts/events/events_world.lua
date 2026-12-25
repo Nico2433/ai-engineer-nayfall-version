@@ -13,10 +13,9 @@ local gui = require("scripts.ui.gui")
 local memory = require("scripts.crew.memory")
 local index = require("scripts.production.index")
 
--- Using the base switched off: its cache and scans go at once. (Switched on, an order still collecting the
--- old way keeps only the engineer's own buildings from then on: jobs' `collected`.)
+-- Using the base switched off: its cache and scans go at once.
 script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
-  if event.setting == base_supply.SETTING and not base_supply.on() then base_supply.drop() end
+  base_supply.setting_changed(event.setting)
   -- Who may use which engineer (or how many a player may have) changed: every open window checks again and draws its picker anew.
   if event.setting == "ai-engineer-access" or event.setting == "ai-engineer-whitelist" or event.setting == "ai-engineer-blacklist"
     or event.setting == "ai-engineer-max-per-player" then

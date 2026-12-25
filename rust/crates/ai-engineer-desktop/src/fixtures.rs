@@ -2,7 +2,7 @@
 //! game, no tray, no network), so what is on screen is the same on every run. For tests and for @pilot's captures.
 use crate::model::*;
 use crate::ui::UiState;
-use crate::wizard::Wizard;
+use crate::wizard::{BrainKind, Wizard};
 use ai_engineer::commands::{KeyState, ModelView, Overview, ProviderView, ServerView};
 use engineer_core::config::Backend;
 use engineer_core::credentials::Slot;
@@ -137,24 +137,17 @@ fn running() -> ViewState {
         "[11:42:01] owner: now build a furnace".into(),
         "[11:42:06] engineer: Placing a stone furnace.".into(),
     ];
-    v.found = vec![
-        Found {
-            label: "Ollama".into(),
-            present: true,
-        },
-        Found {
-            label: "llama-server".into(),
-            present: false,
-        },
-        Found {
-            label: "Codex".into(),
-            present: true,
-        },
-        Found {
-            label: "OpenCode".into(),
-            present: false,
-        },
-    ];
+    // (The names the core sends: worker.rs `push_overview`.)
+    let chip = |kind, label: &str, present| Found {
+        kind,
+        label: label.into(),
+        present,
+    };
+    v.found = vec![chip(BrainKind::Local, "Local server", true)];
+    for cli in engineer_core::config::CLI_KINDS {
+        let present = cli == engineer_core::config::CliKind::Codex;
+        v.found.push(chip(BrainKind::Cli, cli.label(), present));
+    }
     v
 }
 

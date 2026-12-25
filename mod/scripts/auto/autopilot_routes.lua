@@ -588,7 +588,7 @@ function P.settle(rec, r, st, reason, action)
       {surface = rec.entity.surface.name, reason = reason, told_owner = st == "needs_owner" or nil})
   end
   if action then return action end
-  return nil, "keep-busy here: " .. (st == "needs_owner" and ("waiting for you to " .. reason) or reason)
+  return nil, "Autopilot here: " .. (st == "needs_owner" and ("waiting for you to " .. reason) or reason)
 end
 
 function P.init(facade) M = facade end

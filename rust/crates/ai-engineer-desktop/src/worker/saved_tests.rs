@@ -106,7 +106,7 @@ async fn save_and_start_while_it_waits_for_a_game_plays_with_what_was_saved() {
                 url: rig.model.url.clone(),
                 model: "third".into(),
                 context: 65536,
-                think: false,
+                think: Some(false),
                 key: None,
                 effort: None,
             }),
@@ -143,7 +143,7 @@ async fn a_server_saved_while_it_plays_adds_its_models_to_the_games_list_and_the
         url: other.url.clone(),
         model: "fake-model".into(),
         context: 65536,
-        think: false,
+        think: Some(false),
         key: None,
         effort: None,
     }));

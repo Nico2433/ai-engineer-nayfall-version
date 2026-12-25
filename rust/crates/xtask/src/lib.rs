@@ -11,6 +11,7 @@ pub mod docs;
 pub mod eval;
 pub mod fake;
 pub mod game;
+mod hands;
 pub mod harness;
 mod kept;
 pub mod knot;

@@ -27,12 +27,12 @@ function M.engines_standing(surface, force)
   return surface.count_entities_filtered{type = "generator", force = force, limit = 1} > 0
 end
 
--- The belt piece of `force` round `position` (a coal drill) with the most coal on it, and how much.
-function M.coal_on_belts(surface, force, position)
+-- The belt piece of `force` round `position` (a coal drill) with the most coal on it, of those `may(belt)` lets, and how much.
+function M.coal_on_belts(surface, force, position, may)
   local best, best_n
   for _, belt in ipairs(surface.find_entities_filtered{type = "transport-belt", force = force, position = position, radius = 12}) do
     local n = belt.get_transport_line(1).get_item_count("coal") + belt.get_transport_line(2).get_item_count("coal")
-    if not best_n or n > best_n then best, best_n = belt, n end
+    if n > (best_n or 0) and may(belt) then best, best_n = belt, n end
   end
   return best, best_n
 end
