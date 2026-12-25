@@ -276,7 +276,7 @@ end
 
 -- What was destroyed or damaged and is left to the base's robots. Patience, not trust: with no sign of it (no robot sent, no robot of
 -- that network built anything, no health gained) for PATIENCE, or left at all for LONGEST, the engineer does it by hand after all.
-local PATIENCE, LONGEST = 3 * 3600, 15 * 3600
+local PATIENCE, LONGEST = 3 * 3600, 5 * 3600
 local KEPT = 60 -- ticks an answer is kept: a wall of hundreds is not asked about part by part and decision by decision
 local UNDER = 40 -- tiles round a turret or a wall where an enemy means it goes back by hand at once
 local DEFENCE = {["ammo-turret"] = true, ["electric-turret"] = true, ["fluid-turret"] = true, ["artillery-turret"] = true, wall = true, gate = true}

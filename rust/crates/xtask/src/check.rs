@@ -570,7 +570,7 @@ pub fn mod_rules() -> R<()> {
             }
             if pole_reach_outside_owner(&shown, line) {
                 bad.push(format!(
-                    "{shown}:{}: how far a pole's wire or supply reaches is knowledge/poles.lua's (wire_of / supply_of)",
+                    "{shown}:{}: how far a pole's wire or supply reaches is core/proto.lua's (wire_of / supply_of)",
                     i + 1
                 ));
             }

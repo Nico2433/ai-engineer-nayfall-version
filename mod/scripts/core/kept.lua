@@ -53,7 +53,7 @@ M.KEYS = {
   deaths = {"combat/danger", "surface_name"},
   decision_turn = {"core/budget"},
   drill_fed = {"job/jobs_making", "body"},
-  drill_ore = {"auto/autopilot_survey"}, -- by unit number; goes with its drill (core/built.lua)
+  drill_ore = {"auto/autopilot_survey", mods = true}, -- by unit number; goes with its drill (core/built.lua)
   engineer_order = {"core/event_queue", engineers = true},
   engineers = {"crew/engineer_body", "engineer", always = true}, -- {id, owner (player index), entity, name, job, ...}
   ["engineers.*.auto_by_surface"] = {"crew/by_planet", "surface_name"},

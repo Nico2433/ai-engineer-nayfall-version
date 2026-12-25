@@ -31,7 +31,7 @@ end
 -- stood whole (`whole`) is put back only where its remains (15 minutes), its ghost or a building of the engineer's own lie: nobody recorded who took the rest, so it counts as
 -- taken out by a player, said once. With less than half of a line, the plant or the lab left (remains count as standing) that one was taken down,
 -- or never stood: forgotten, its step's own business. (Poles on the way to them are in no plan, and a boiler row planned may never have been
--- built: of those all that stand and are no goal's.)
+-- built: of those all that stand and are no goal's. The radar and the storage chests too.)
 local function adopt(rec)
   local s, e = ap_core.state(rec), rec.entity
   local works = {works = true, status = "BUILT", owner = rec.id, surface = e.surface.name, parts = {}}
@@ -80,8 +80,10 @@ local function adopt(rec)
   take(lab and ap_science.lab_places(lab), s.done_told)
   take(plan and plan.places, plan and plan.done)
   take(s.science_spot and s.science_spot.places) -- (built or not by its own count)
+  local stash = {}
+  for _, p in ipairs(s.stash or {}) do stash[parts.tile_key(p)] = true end
   for unit, x in pairs(by_type.here(rec)) do
-    if x.valid and POWER[x.type] and not (storage.parts and storage.parts.units[unit]) then parts.bind(rec.id, works, x) end
+    if x.valid and (POWER[x.type] or x.type == "radar" or x.type == "container" and stash[parts.tile_key(x.position)]) and not (storage.parts and storage.parts.units[unit]) then parts.bind(rec.id, works, x) end
   end
   return works
 end

@@ -6,7 +6,7 @@
 local M = {}
 
 -- Of the planet.
-local REC_STAYS = [[base_look bus_offered farm_tried farm_why fuel_cycle fuel_loops fuel_wait no_fuel_mine own_view pack_left pollution
+local REC_STAYS = [[base_look bus_offered farm_tried farm_why fuel_cycle fuel_loops fuel_wait goal_turn no_fuel_mine own_view pack_left placed pollution
   pollution_control refused seed_tried starved supply_tried]]
 local DEFENSE_STAYS = [[better_at choice clear_refused evo_mark clear_target fortify hoard_looked hoard_next hoard_told kit_foes kit_idle last last_craft last_repair low
   next_better next_repair no_packs_told no_packs_till next_upkeep on_planned refuge repairs repairs_n robots shelled short short_told skips slot_probe smelting_till swapped told worst]]
