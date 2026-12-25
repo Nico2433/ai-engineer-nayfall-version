@@ -141,10 +141,10 @@ function M.nearest(surface, names, from, skip, max_radius, bases, home, want, to
 end
 
 -- The nearest tile of each of the `limit` nearest patches of resource `name` within `radius` of `from`: {entity, distance}. A
--- patch here is the 8-tile cells that hold the resource and touch each other (found through 32-tile squares, so empty ground
--- costs one look a square). A cell is asked for one tile only, and tiles are read only of the cells that may hold a listed
+-- patch here is the 8-tile cells that hold the resource and touch each other (found through 128-tile blocks and their 32-tile
+-- squares, so empty ground costs one look a block). A cell is asked for one tile only, and tiles are read only of the cells that may hold a listed
 -- patch's nearest, so the cost hardly grows with a patch (by its area in cells, not in tiles).
-local SQUARE, CELL = 32, 8
+local BLOCK, SQUARE, CELL = 128, 32, 8
 function M.patches(surface, name, from, limit, radius)
   if surface.count_entities_filtered{name = name, position = from, radius = radius, limit = 1} == 0 then return {} end
   -- The square or cell `x`, `y` of side `size` when some of it is in reach and it holds the resource; else false.
@@ -156,10 +156,17 @@ function M.patches(surface, name, from, limit, radius)
   end
   local function nearer(a, b) if a.d ~= b.d then return a.d < b.d end if a.x ~= b.x then return a.x < b.x end return a.y < b.y end
   local squares, list = {}, {}
-  for x = math.floor((from.x - radius) / SQUARE), math.floor((from.x + radius) / SQUARE) do
-    for y = math.floor((from.y - radius) / SQUARE), math.floor((from.y + radius) / SQUARE) do
-      local s = look(x, y, SQUARE)
-      if s then squares[x .. "," .. y], list[#list + 1] = s, s end
+  local within = BLOCK / SQUARE
+  for bx = math.floor((from.x - radius) / BLOCK), math.floor((from.x + radius) / BLOCK) do
+    for by = math.floor((from.y - radius) / BLOCK), math.floor((from.y + radius) / BLOCK) do
+      if look(bx, by, BLOCK) then
+        for x = bx * within, bx * within + within - 1 do
+          for y = by * within, by * within + within - 1 do
+            local s = look(x, y, SQUARE)
+            if s then squares[x .. "," .. y], list[#list + 1] = s, s end
+          end
+        end
+      end
     end
   end
   table.sort(list, nearer)

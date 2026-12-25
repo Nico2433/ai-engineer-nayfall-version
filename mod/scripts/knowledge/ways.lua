@@ -37,6 +37,19 @@ function M.recipe(e, item, planner)
   return locked
 end
 
+-- Whether `item` is a thing that is put together: no ground, plant or creature gives it, and some recipe makes it.
+function M.manufactured(item)
+  if not prototypes.item[item] then return false end
+  for _, source in ipairs(sources.of(item)) do
+    if not prototypes.entity[source.name].items_to_place_this then return false end
+  end
+  for _, name in ipairs(core_proto.recipes_making(item)) do
+    local proto = prototypes.recipe[name]
+    if not proto.hidden and not util.crafted_by(proto, RECYCLING) then return true end
+  end
+  return false
+end
+
 -- Why no recipe of `item` works on this surface, for what no ground gives either; nil when one does, or none makes it.
 local function nowhere(e, item)
   if sources.of(item)[1] then return nil end
