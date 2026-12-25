@@ -34,6 +34,16 @@ function P.init(M, shared)
     return nil, true
   end
 
+  -- Ticks a whole outpost takes to give what it can: a minute at least, and never less than its belts take to fill end to end.
+  local function settle(O)
+    local ticks = 0
+    for _, pl in ipairs(O.places) do
+      local proto = prototypes.entity[entity_of(pl[1])]
+      if proto.belt_speed then ticks = ticks + 1 / proto.belt_speed end
+    end
+    return math.max(VERIFY_TICKS, ticks)
+  end
+
   local function chest_of(surface, O)
     return O.chest_idx and (own_at(surface, O, O.chest_idx))
   end
@@ -72,7 +82,7 @@ function P.init(M, shared)
     local O = goal.outpost
     local e = rec.entity
     local surface = e.surface
-    local ok, absent, foreign = 0, 0, {}
+    local ok, absent, out, foreign = 0, 0, 0, {}
     for i, pl in ipairs(O.places) do
       local name = entity_of(pl[1])
       local ent = util.standing(surface, nil, name, pl[2].position)
@@ -85,11 +95,11 @@ function P.init(M, shared)
         end
       else
         -- (What a player took out stays out: not missing, nothing to put back.)
-        if not goal_parts.removed_at(goal, pl[2].position) then absent = absent + 1 end
+        if goal_parts.removed_at(goal, pl[2].position) then out = out + 1 else absent = absent + 1 end
         O.units[i] = nil
       end
     end
-    return ok, absent, foreign
+    return ok, absent, foreign, out
   end
 
   -- The goal's statuses from the world (like farm.lua's evaluate): its parts (ours, absent, someone else's), drills
@@ -103,9 +113,9 @@ function P.init(M, shared)
     if not O.places then return end
     local e = rec.entity
     local surface = e.surface
-    local present_n, absent, foreign = parts_state(rec, goal)
+    local present_n, absent, foreign, out = parts_state(rec, goal)
     O.missing, O.foreign = absent, #foreign
-    local drills, powered, reason, working = 0, 0, nil, 0
+    local drills, powered, reason, working, gone = 0, 0, nil, 0, 0
     for _, p in ipairs(O.drills) do
       local d = util.standing(surface, e.force, O.drill.entity, p)
       if d then
@@ -115,10 +125,12 @@ function P.init(M, shared)
         if st == defines.entity_status.working then working = working + 1 end
         if st == defines.entity_status.no_fuel then reason = "NO_FUEL"
         elseif st == defines.entity_status.no_power or st == defines.entity_status.low_power then reason = "INSUFFICIENT_POWER" end
+      elseif goal_parts.removed_at(goal, p) then gone = gone + 1
       end
     end
     O.drills_built = drills
-    local built = present_n == #O.places and powered == #O.drills
+    -- (What a player took out isn't waited for: the rest goes on, and is measured.)
+    local built = present_n == #O.places - out and powered == #O.drills - gone and drills > 0
     local chest = chest_of(surface, O)
     local n = chest and chest.get_item_count(O.product) or 0
     -- (Room by what an insertion would really do, not a stack count: the chest may hold other things.)
@@ -154,6 +166,8 @@ function P.init(M, shared)
     else
       goal.samples = {}
     end
+    -- (Since when it has been whole and not full without a break.)
+    O.whole_since = built and not full and (O.whole_since or game.tick) or nil
     local s = goal.samples
     local rate
     if #s >= 2 and s[#s].tick - s[1].tick >= VERIFY_TICKS - EVAL then
@@ -161,6 +175,13 @@ function P.init(M, shared)
     end
     O.measured = rate or O.measured_before
     if rate then O.measured_before = rate end
+    -- (Too little, over a window that began once the belt had filled and the arms got going: a new line gives less at first.)
+    if out > 0 and rate and goal.status == "ACTIVE" and rate < VERIFY_SHARE * O.expect_s
+        and s[1].tick - (O.whole_since or game.tick) >= settle(O) then
+      goal_parts.give_up(rec.id, goal, "without what was taken out only " .. util.rate_text(rate * 60) .. " of the " ..
+        util.rate_text(O.expect_s * 60) .. " " .. O.product .. " arrives")
+      return
+    end
     local dry, blocked = mined_out.report(goals, rec, goal, O.placed)
     if dry then
       -- (Nothing comes of drills with nothing under them: no fuel is carried to a field wholly dry.)
@@ -185,8 +206,8 @@ function P.init(M, shared)
     elseif full then
       op = "OUTPUT_FULL"
       problem = full_text
-    elseif powered < #O.drills then
-      op, problem = reason or "NO_POWER", (reason or "NO_POWER") .. ": " .. (#O.drills - powered) .. " drills aren't powered"
+    elseif powered < #O.drills - gone then
+      op, problem = reason or "NO_POWER", (reason or "NO_POWER") .. ": " .. (#O.drills - gone - powered) .. " drills aren't powered"
     else
       op = "RUNNING"
     end

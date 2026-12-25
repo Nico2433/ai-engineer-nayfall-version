@@ -188,9 +188,11 @@ function M.fetch_plan(rec, more, named, from)
     end
     local vnames = sorted.keys(vused)
     for _, name in ipairs(vnames) do need(name, vused[name] + math.max((armor_used[name] or 0) - (armor_within[name] or 0), 0) - main.get_item_count(name)) end
-    -- (Fuel for a burner one with none; ammo for each gun that takes some.)
+    -- (Fuel for a burner one short of it - under two minutes' running in reach -; ammo for each gun that takes some.)
     local fuel = vehicle.get_fuel_inventory()
-    if fuel and fuel.is_empty() then
+    local _, left = nil, nil
+    if fuel then _, left = defense.vehicle_fuel(e, vehicle, true) end
+    if left and left < 120 * 60 then
       local cats = defense_equipment.fuel_categories(vehicle)
       if cats then
         local f = can_burn(cats)

@@ -1,5 +1,7 @@
 //! The audit's cases of columns, belt lines, outposts and the recycler's sites: what stands is never forgotten, nothing is
 //! planned where it freezes or on another's ground, what a player takes out stays out, a refusal says what was looked at.
+mod upgraded;
+
 use super::{case, wanted};
 use crate::R;
 use crate::case::skip;
@@ -7,9 +9,11 @@ use crate::server::Server;
 use crate::suites::util::modl;
 
 /// A clean engineer, a kit for columns, and `apply`: a job's `place` steps put down by script (at most `rec.t_most`).
-const RUN: &str = r#"local cells, h = mod('cells'), mod('autopilot_helpers').H
+pub(super) const RUN: &str = r#"local cells, h = mod('cells'), mod('autopilot_helpers').H
+  rec.t_most = nil -- (kept on the record from one case to the next)
   local function clean(r) for _, x in pairs(s.find_entities_filtered{area = {{-r, -r}, {r, r}}}) do if x ~= e then x.destroy() end end end
-  local function fresh(r) mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()
+  -- (Ore put down by script tells nobody: what was read of the ground before goes.)
+  local function fresh(r) storage.sources_seen, storage.sources_counts = nil, nil mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()
     clean(r) rec.built, rec.auto, storage.goals, storage.parts = {}, nil, {}, nil end
   local function kit() for _, n in ipairs({'assembling-machine-1', 'assembling-machine-2', 'assembling-machine-3', 'inserter', 'long-handed-inserter', 'iron-chest', 'wooden-chest', 'steel-chest',
       'transport-belt', 'small-electric-pole', 'medium-electric-pole'}) do e.insert{name = n, count = 60} end end
@@ -22,7 +26,7 @@ const RUN: &str = r#"local cells, h = mod('cells'), mod('autopilot_helpers').H
         local can = s.can_place_entity{name = pn, position = {st.x, st.y}, direction = (st.direction or 0) * 4, force = f, build_check_type = defines.build_check_type.manual}
         e.teleport(was)
         local m = can and s.create_entity{name = pn, position = {st.x, st.y}, direction = (st.direction or 0) * 4, force = f, recipe = st.recipe, type = st.belt_type}
-        if m then n = n + 1 rec.built[m.unit_number] = m mod('parts').bind(rec.id, goal, m) end
+        if m then n = n + 1 rec.built[m.unit_number] = m mod('outpost').placed(rec, m) mod('parts').bind(rec.id, goal, m) end
       end
     end
     return n
@@ -173,6 +177,9 @@ const LOST_PARTS: &str = r#"for _, item in ipairs({'iron-gear-wheel', 'mall'}) d
     for _ = 1, 3 do for _, g in ipairs(G.hurt(rec, false)) do decide(g) end end
     for i, at in ipairs(lost) do assert(there('container', at), item .. ' blocked: chest ' .. i .. ' of ' .. #lost .. ' is not back') end
     assert(goal.status == 'BLOCKED' and G.blocked_by(goal, 'NO_MATERIAL') and not G.hurt(rec, false)[1], goal.status .. ' ' .. tostring(goal.reason))
+    -- (Stopped because what it builds doesn't stay: left alone until it is resumed.)
+    goal.status = 'ACTIVE' G.block(rec, goal, 'LAYOUT_CONFLICT', 'set by the case') lose('container')
+    assert(goal.lost and not G.hurt(rec, false)[1], 'a goal stopped for its plan builds on')
     goal.status = 'COMPLETE' goal.parts_checked = game.tick chest = lose('container') for _ = 1, 3 do decide(goal) end
     assert(there('container', chest), item .. ': a finished one waits for its next look')
   end fresh(58)"#;
@@ -213,7 +220,7 @@ const BOUNDED: &str = r#"fresh(58) e.teleport({-55, 55})
   fresh(58)"#;
 
 /// Fulgora with a scrap patch, the recycling parts in the pack and a copper plate goal; `go(n)` decides and builds.
-const SORT: &str = r#"local a = game.planets.fulgora.surface or game.planets.fulgora.create_surface()
+pub(super) const SORT: &str = r#"local a = game.planets.fulgora.surface or game.planets.fulgora.create_surface()
   a.request_to_generate_chunks({0, 0}, 3) a.force_generate_chunk_requests()
   local t = {} for x = -60, 60 do for y = -60, 60 do t[#t + 1] = {name = 'fulgoran-dust', position = {x, y}} end end a.set_tiles(t)
   for _, x in pairs(a.find_entities_filtered{area = {{-60, -60}, {60, 60}}}) do if x.type ~= 'character' then x.destroy() end end
@@ -234,7 +241,7 @@ const SORT: &str = r#"local a = game.planets.fulgora.surface or game.planets.ful
   end
 "#;
 
-const SORT_END: &str = r#"
+pub(super) const SORT_END: &str = r#"
   end) drill.enabled, big.enabled, sub.enabled = true, true, true storage.goals = {} clean(58) e.teleport(back, 1) s = e.surface assert(ok, err)"#;
 
 /// The sorting cell's ground is held before it all stands, the cell stays where it was planned, and a chest a player takes
@@ -366,7 +373,7 @@ const COLD: &str = r#"local a = game.planets.aquilo.surface or game.planets.aqui
   end) storage.goals = {} clean(40) e.teleport(back, 1) s = e.surface assert(ok, err)"#;
 
 /// Whether the server runs Space Age; says `name` is skipped when not.
-async fn space_age(server: &Server, name: &str) -> R<bool> {
+pub(super) async fn space_age(server: &Server, name: &str) -> R<bool> {
     let out = modl(
         server,
         "rcon.print(tostring(script.active_mods['space-age'] ~= nil))",
@@ -404,5 +411,5 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             case(server, name, &code).await?;
         }
     }
-    Ok(())
+    upgraded::cases(server).await
 }

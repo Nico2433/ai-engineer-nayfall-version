@@ -166,6 +166,37 @@ local function own(rec, name)
   return best
 end
 
+-- Who counts the place jobs that didn't get a site up: the goal being decided, else keep-busy's own state `s`.
+local function holder(rec, s)
+  local goal = rec.deciding_goal
+  return goal and goal.recycle or s
+end
+
+-- `step` with the pole for these plans: one tile (both have just that for it), supplying at least what they were drawn
+-- for, and by what is held.
+local function with_pole(rec, step)
+  local chosen = poles.choose(poles.usable(rec.entity, rec), "cover", {w = 1, h = 1, max_w = 1, max_h = 1, min_supply = 2.5})
+  if not chosen then return step end
+  local out = copies.shallow(step)
+  out.pole = chosen.cover.item
+  return out
+end
+
+-- Why `parts` ({entity}, `at(part)`: its offsets in the plan) can't all stand: two of them take the same tiles.
+local function clash(parts, at)
+  local boxes = {}
+  for _, p in ipairs(parts) do
+    local proto = prototypes.entity[p.entity]
+    local x, y = at(p)
+    local box = geometry.box(x - proto.tile_width / 2, y - proto.tile_height / 2, x + proto.tile_width / 2, y + proto.tile_height / 2)
+    for _, other in ipairs(boxes) do
+      -- (A margin: a 2-wide building on a tile's centre only reaches half into the next.)
+      if geometry.overlaps(box, other.box, 0.1) then return "the " .. p.entity .. " and the " .. other.entity .. " don't fit side by side in this plan" end
+    end
+    boxes[#boxes + 1] = {box = box, entity = p.entity}
+  end
+end
+
 -- Whether the tile at `p` is on none of `avoid`: only then does something standing there stand for a site of one's own.
 local function unclaimed(avoid, p)
   local tile = geometry.box(p.x - 0.4, p.y - 0.4, p.x + 0.4, p.y + 0.4)
@@ -260,9 +291,16 @@ M.TRIES = 6 -- place jobs for one site before the owner is asked instead
 local function build(c, step, lab)
   local rec, h = c.rec, c.h
   local e = rec.entity
+  step = with_pole(rec, step)
   local parts = {pole = part(step.pole), machine = part(step.machine), power = part(step.power),
     accumulator = part(step.accumulator), lab = part(lab or "lab"), chest = part(step.chest)}
   if not (parts.pole and parts.machine and parts.power) then return nil, nil, "there's no pole, recycler or power source to set up", "NO_PLACEMENT" end
+  local planned = {}
+  for _, key in ipairs({"pole", "power", "machine", "chest", "accumulator", "lab"}) do
+    if parts[key] and (key ~= "lab" or lab) then planned[#planned + 1] = {key = key, entity = parts[key].entity} end
+  end
+  local why_not = clash(planned, function(p) return AT[p.key][1], AT[p.key][2] end)
+  if why_not then return nil, nil, why_not, "NO_PLACEMENT" end
   local tile, looking = find_site(c, parts)
   if looking then return nil, nil, "planning the recycler's site" end
   if not tile then return nil, nil, "no room near home for the recycler, its pole and its power", "NO_PLACEMENT" end
@@ -272,25 +310,24 @@ local function build(c, step, lab)
     local p = parts[key]
     if p then
       local q = at(tile, key)
-      tile.parts[#tile.parts + 1] = {x = q.x, y = q.y, type = prototypes.entity[p.entity].type}
+      tile.parts[#tile.parts + 1] = {x = q.x, y = q.y, name = p.entity}
     end
   end
   -- (An unlock step of keep-busy's has no goal to say the site is in use: claims.lua asks how lately it looked.)
   if not rec.deciding_goal then tile.used = game.tick end
   local function gone(key) return rec.deciding_goal ~= nil and goal_parts.removed_at(rec.deciding_goal, at(tile, key)) end
   -- (Pole, power source and accumulator: any near the recycler stands for them, a hand-placed one is used, not built over.)
-  local near = {power = false, accumulator = "accumulator"}
+  local near = {power = true, accumulator = true}
   local function standing(key)
-    if util.standing(e.surface, e.force, parts[key].entity, at(tile, key), 0.3) then return true end
+    if goal_parts.stands_at(e.surface, e.force, parts[key].entity, at(tile, key), nil, 0.3) then return true end
     -- (A pole stands for the site's when it supplies the recycler.)
     if key == "pole" then
       local body = geometry.footprint(prototypes.entity[parts.machine.entity], at(tile, "machine"), 0, 0)
       return poles.supplier(e.surface, e.force, body) ~= nil
     end
-    if near[key] ~= nil then
-      local filter = {position = at(tile, "machine"), radius = 5, force = e.force, limit = 1}
-      if near[key] then filter.type = near[key] else filter.name = parts[key].entity end
-      return e.surface.count_entities_filtered(filter) > 0
+    if near[key] then
+      return e.surface.count_entities_filtered{position = at(tile, "machine"), radius = 5, force = e.force,
+        type = prototypes.entity[parts[key].entity].type, limit = 1} > 0
     end
     return false
   end
@@ -308,16 +345,16 @@ local function build(c, step, lab)
     places[#places + 1] = {acc.item, {position = at(tile, "accumulator")}}
   end
   local s = h.state(rec)
-  if #places == 0 then s.salvage_tries = nil return tile end
+  local counter = holder(rec, s)
+  if #places == 0 then counter.site_tries = nil return tile end
   if todo.leaf then return nil, nil, "a part of the recycler's site needs " .. todo.leaf.item .. ", which only a recycler gives here", "NO_MATERIAL" end
-  if (s.salvage_tries or 0) >= M.TRIES then return nil, nil, "the recycler's site couldn't be placed after " .. M.TRIES .. " tries", "NO_PLACEMENT" end
+  if (counter.site_tries or 0) >= M.TRIES then return nil, nil, "the recycler's site couldn't be placed after " .. M.TRIES .. " tries", "NO_PLACEMENT" end
   local action, why = get(c)
   if action ~= false then return nil, action, why end
   local a, waiting, steps = h.place_all(rec, c.w, places, {}, "recycler")
   if not steps then return nil, a, waiting end
   if #steps == 0 then return tile end
-  s.salvage_tries = (s.salvage_tries or 0) + 1
-  return nil, {kind = "steps", describe = "setting up the recycler near home", args = {steps = steps}, spot = tile}
+  return nil, {kind = "steps", describe = "setting up the recycler near home", args = {steps = steps}, spot = tile, tries = true}
 end
 
 -- What build or get answered, as advance's answer.
@@ -334,7 +371,7 @@ local function recycle(c, leaf)
   local tile, action, why, code = build(c, step)
   if code then return nil, why, code end
   if not tile then return answer(action, why) end
-  local r = util.standing(e.surface, e.force, prototypes.item[step.machine].place_result.name, at(tile, "machine"), 0.3)
+  local r = goal_parts.stands_at(e.surface, e.force, prototypes.item[step.machine].place_result.name, at(tile, "machine"), nil, 0.3)
   if not r or r.force ~= e.force then return nil end
   local out = r.get_output_inventory()
   local busy = smelter.holding(r)
@@ -344,7 +381,7 @@ local function recycle(c, leaf)
   end
   if not out.is_empty() and (not busy or r.status == defines.entity_status.full_output or out.get_item_count(leaf.item) >= leaf.n) then
     -- (A goal's products go on into its chest, in that order: route() would sort the visits by distance.)
-    local chest = leaf.goal and util.standing(e.surface, e.force, prototypes.item[step.chest].place_result.name, at(tile, "chest"), 0.3)
+    local chest = leaf.goal and goal_parts.stands_at(e.surface, e.force, prototypes.item[step.chest].place_result.name, at(tile, "chest"), nil, 0.3)
     local n = out.get_item_count(leaf.item)
     if chest and n > 0 then
       return {kind = "steps", args = {steps = {h.take(r).step, h.insert(chest, leaf.item, n).step}}, describe = "collecting " .. leaf.item .. " into the goal's chest"}
@@ -377,7 +414,7 @@ local function hold(c, list)
 end
 
 local shared = {walk = walk, scrap_recipe = scrap_recipe, scrap = function() return SCRAP end, new_todo = new_todo, get = get, WALK = WALK,
-  walk_cursor = walk_cursor, recycle = recycle, others = others, unclaimed = unclaimed}
+  walk_cursor = walk_cursor, recycle = recycle, others = others, unclaimed = unclaimed, holder = holder, with_pole = with_pole, clash = clash}
 -- The sorting cell (salvage_sort.lua), handed what it shares with the single recycler.
 require("scripts.production.salvage_sort").init(M, shared)
 local sort_step = shared.sort_step
@@ -549,14 +586,14 @@ goal_kinds.add("recycle", {
     goals.evaluate(rec, goal)
     if goal.status ~= "ACTIVE" then return nil end
     local action, why = M.goal_step(rec, w, goal, h, goals)
-    if action then action.info = {goal_id = goal.id, origin = goal.origin, label = "recycling"} end
+    if action then action.info = {goal_id = goal.id, origin = goal.origin, label = "recycling", tries = action.tries} end
     return action, why
   end,
   measure = function(rec, goal, goals)
     -- What its chest holds (never less than it held before: someone taking from it doesn't undo the collecting).
     local R = goal.recycle
     local surface = game.surfaces[goal.surface]
-    local chest = R.at and surface and surface.valid and surface.find_entities_filtered{name = prototypes.item[R.chest].place_result.name, position = R.at, radius = 0.3}[1]
+    local chest = R.at and surface and surface.valid and goal_parts.stands_at(surface, nil, prototypes.item[R.chest].place_result.name, R.at, nil, 0.3)
     if chest then
       R.reach = R.reach or {total = R.collected, last = R.collected}
       R.collected = goals.arrived(R.reach, chest.get_item_count(goal.item))

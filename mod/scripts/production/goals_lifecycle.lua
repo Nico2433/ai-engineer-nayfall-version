@@ -156,11 +156,11 @@ function P.init(M, shared)
   end
 
   -- The blocked goals here whose column lost a part: it is put back whatever the goal waits for. (A kind with steps of its own, a fluid line
-  -- and a block on the bus see to theirs.)
+  -- and a block on the bus see to theirs. One stopped for a plan that can't stand, or a part that never stays, waits for its resume.)
   function M.hurt(rec, keep_busy)
     local out = {}
     for _, goal in ipairs(M.here(rec)) do
-      if goal.status == "BLOCKED" and M.stood(goal) and not (goal.fluid or goal.hung or goal_kinds.of(goal).decide)
+      if goal.status == "BLOCKED" and M.stood(goal) and not (goal.fluid or goal.hung or goal_kinds.of(goal).decide or M.blocked_by(goal, "LAYOUT_CONFLICT"))
           and (goal.origin == "PLAYER" or keep_busy) then out[#out + 1] = goal end
     end
     return out
@@ -377,7 +377,7 @@ function P.init(M, shared)
   end
 
   -- What the world may change.
-  local REPLAN_CODES = {NO_FUEL = true, NO_SOURCE = true, NEEDS_IMPORT = true, NOT_MADE = true, NO_MATERIAL = true, NO_INGREDIENT = true}
+  local REPLAN_CODES = {NOT_OPEN = true, NO_FUEL = true, NO_SOURCE = true, NEEDS_IMPORT = true, NOT_MADE = true, NO_MATERIAL = true, NO_INGREDIENT = true}
 
   -- Whether the nest a goal was blocked for (`n`: where, and the reach it had) still holds as much. Asked past the kept boxes,
   -- which are dropped once it doesn't, so that the plan made next sees the same.
