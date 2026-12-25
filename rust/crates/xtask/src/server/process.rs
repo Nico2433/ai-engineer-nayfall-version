@@ -78,7 +78,7 @@ impl Log {
         *self.secret.lock().unwrap() = Some(secret.to_string());
     }
 
-    /// A case provokes this fault on purpose: lines holding `text` don't fail the run (those only).
+    /// A case provokes this fault on purpose: lines holding `text` that arrive from now on don't fail the run (those only).
     pub fn expect_fault(&self, text: &str) {
         self.faults.lock().unwrap().expected.push(text.to_string());
     }
@@ -88,7 +88,6 @@ impl Log {
         let mut f = self.faults.lock().unwrap();
         let (mut lines, more) = (std::mem::take(&mut f.lines), std::mem::take(&mut f.more));
         f.why = 0;
-        lines.retain(|l| !f.expected.iter().any(|t| l.contains(t.as_str())));
         if lines.is_empty() {
             return None;
         }

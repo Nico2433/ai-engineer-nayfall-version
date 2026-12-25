@@ -255,6 +255,18 @@ fn faults_are_counted_as_lines_arrive_and_an_expected_one_only_by_its_text() {
     assert!(log.take_faults().unwrap().ends_with("(5 more)"));
 }
 
+#[test]
+fn a_fault_from_before_it_was_expected_still_fails_the_run() {
+    let log = Log::default();
+    log.push("[ai-engineer] x raised an unexpected error: earlier, nobody asked for it\n");
+    log.expect_fault("x raised");
+    log.push("[ai-engineer] x raised an unexpected error: on purpose\n");
+    assert_eq!(
+        log.take_faults().unwrap(),
+        "the game's log has errors:\n  [ai-engineer] x raised an unexpected error: earlier, nobody asked for it"
+    );
+}
+
 /// A phrase cut between two reads of the game's output is still seen.
 #[tokio::test(flavor = "current_thread")]
 async fn the_log_is_watched_in_whole_lines() {

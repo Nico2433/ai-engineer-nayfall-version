@@ -193,7 +193,7 @@ end
 function M.ship_lost(platform)
   local surface = platform.surface.name
   for _, ev in ipairs(storage.events) do
-    if ev.kind == "engineer_died" and ev.tick == game.tick and ev.data.surface == surface then
+    if ev.kind == "engineer_died" and ev.tick == game.tick and ev.data.surface == surface and not ev.data.count then
       ev.data.note = M.note({kind = "lost", ship = platform.name})
     end
   end
@@ -207,13 +207,13 @@ end
 
 -- Records a death. Returns true when it joins a fight already told (its events are held back: engineer_died, respawned, engineer_attacked,
 -- corpse_unsafe; not job_failed: a job that ended with it is always said).
-function M.record(rec, position, cause)
+function M.record(rec, position, cause, surface)
   local d = rec.deaths or {}
   rec.deaths = d
   local f = d.fold
   local joined = f ~= nil and game.tick - f.last <= M.WINDOW
   if not joined then f = {count = 0, first = game.tick, told = game.tick, told_count = 1, fates = {}} end
-  f.count, f.last, f.cause, f.position = f.count + 1, game.tick, cause, util.pos(position)
+  f.count, f.last, f.cause, f.position, f.surface = f.count + 1, game.tick, cause, util.pos(position), surface
   d.fold = f
   return joined
 end
@@ -227,15 +227,14 @@ end
 -- Every couple of seconds: the folded deaths told in ONE event (kind engineer_died, with `count`), once the fight has been quiet for
 -- a while or has gone on for long; a told fight is closed after WINDOW with no death.
 function M.tick()
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
+  util.each_engineer("the fight summary", function(rec, id)
     local f = rec.deaths and rec.deaths.fold
     if f then
       local quiet = game.tick - f.last >= M.QUIET
       if f.count > f.told_count and (quiet or game.tick - f.told >= M.TELL_EVERY) then
         local more = f.count - f.told_count
         f.told, f.told_count = game.tick, f.count
-        util.emit(id, "engineer_died", {position = f.position, cause = f.cause, count = f.count, more = more,
+        util.emit(id, "engineer_died", {position = f.position, surface = f.surface, cause = f.cause, count = f.count, more = more,
           note = "That is " .. more .. " more death" .. (more == 1 and "" or "s") .. " since the last report (" .. f.count .. " in this fight, within " ..
             math.floor((f.last - f.first) / 60) .. " s). " .. things(f.fates) .. ". Whatever it was doing ended with it, " ..
             "unfinished: do not report it as done. Don't send it back into the fight with a pistol: arm it, get help, or wait until they leave."})
@@ -244,7 +243,7 @@ function M.tick()
       -- (Closed only once WINDOW has passed: a death within it after the report still joins this fight and isn't a wake of its own.)
       if f.count <= f.told_count and game.tick - f.last > M.WINDOW then rec.deaths.fold = nil end
     end
-  end
+  end)
 end
 
 return M

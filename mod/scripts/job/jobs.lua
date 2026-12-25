@@ -208,6 +208,7 @@ function M.lost(rec)
 end
 local engineer_body = require("scripts.crew.engineer_body")
 engineer_body.lost_job = M.lost
+engineer_body.ground = shut_in.ground
 
 -- `whose`: a build order's own info, or {block = id}: a hung block's job, told to nobody but that block. `waiting`: a job
 -- that needs this one done first (it goes on after it).
@@ -408,8 +409,7 @@ function M.describe(rec)
   return d
 end
 
-local function finish(rec, job, ok, result)
-  if rec.job ~= job then return end
+local function end_job(rec, job, ok, result)
   M.log(rec, ok and "done" or "failed", job)
   M.release(job)
   rec.job = nil
@@ -438,6 +438,16 @@ local function finish(rec, job, ok, result)
   if job.task and M.on_task_finished then return M.on_task_finished(rec, job, ok, result) end
   util.emit(rec.id, ok and "job_done" or "job_failed",
     {job = job.describe, result = ok and result or nil, reason = (not ok) and result or nil})
+end
+
+local function finish(rec, job, ok, result)
+  if rec.job ~= job then return end
+  local fine, err = pcall(end_job, rec, job, ok, result)
+  if fine then return end
+  -- (A fault of ours in the ending: the task it was doing would stay "running" for good, with nobody told.)
+  if rec.job == job then rec.job = nil end
+  if job.task and M.on_task_lost then M.on_task_lost(rec, job.task, util.words(err)) end
+  error(err, 0)
 end
 
 -- After a change of mods: a job that is about something gone ends with the reason, as one that failed; what it had set aside goes on.
@@ -529,9 +539,7 @@ local function tick_one(rec, eid)
 end
 
 function M.tick()
-  for _, eid in ipairs(util.engineer_order()) do
-    util.guarded("the tick", eid, tick_one, storage.engineers[eid], eid)
-  end
+  util.each_engineer("the tick", tick_one)
 end
 
 return M

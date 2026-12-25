@@ -247,6 +247,18 @@ function M.start(rec)
   return true
 end
 
+-- The points one can walk to from `from`, 8 tiles each way, and stand on but for the characters there: where a new body may go.
+function M.ground(surface, force, from)
+  local grid = survey({surface = surface, force = force, position = from})
+  local seen, out = flood(grid, nil, function() return false end).seen, {}
+  for k = 1, SIDE * SIDE do
+    if seen[k] and free(grid, k) then
+      out[#out + 1] = {x = grid.origin.x + ((k - 1) % SIDE - N) * STEP, y = grid.origin.y + (math.floor((k - 1) / SIDE) - N) * STEP}
+    end
+  end
+  return out
+end
+
 -- Why it can't get out, when it takes the characters standing round it to close it in; else nil.
 function M.crowd(rec)
   local e = rec.entity

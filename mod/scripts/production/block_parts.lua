@@ -233,6 +233,8 @@ local function quality_for(rec, name, wanted)
   return "normal"
 end
 
+P.due = parts.due
+
 -- A done block's parts that were destroyed, or that a resume wants back (parts.lua sets `goal.lost`): built again by
 -- hand, as the block was.
 function P.mend(b, rec, goal)

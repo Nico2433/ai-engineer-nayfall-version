@@ -52,9 +52,8 @@
 1 move_stack job/jobs_place_spot
 1 mine_entity job/kind_place
 1 mining_state job/kind_mine
-2 mine_entity job/kind_recover
+1 mine_entity job/kind_recover
 2 mine_entity combat/clear_stages
-1 mine_entity job/kind_pickup
 1 mining_state job/kind_pickup
 1 mining_state job/kind_deconstruct
 1 mine_entity job/shut_in

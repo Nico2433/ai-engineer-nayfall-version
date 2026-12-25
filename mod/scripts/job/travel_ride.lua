@@ -258,8 +258,7 @@ end
 
 -- Every tick: a flight whose time is up is over, its passenger on the other planet.
 function P.sweep()
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
+  util.each_engineer("the flight look", function(rec, id)
     local flight = rec.ride
     if flight then
       local e = rec.entity
@@ -286,7 +285,7 @@ function P.sweep()
         end
       end
     end
-  end
+  end)
 end
 
 -- `tiers(rec)`: the chests kind_travel leaves things in; `left(rec, job)`: where it left them.

@@ -123,7 +123,7 @@ async fn catches(server: &Server) -> R<()> {
 
 /// A fault of ours in one engineer's turn costs that engineer the turn and a line in the log, not the game.
 async fn fault(server: &Server) -> R<()> {
-    server.expect_fault("the tick of engineer #711");
+    server.expect_fault("attempt to index field '?'");
     modl(
         server,
         "storage.engineers[711].job = {kind = 'no such kind', describe = 'broken'} rcon.print(1)",
@@ -147,6 +147,96 @@ async fn fault(server: &Server) -> R<()> {
             .contains("the tick of engineer #711 raised an unexpected error"),
         "and the log says it"
     );
+    Ok(())
+}
+
+/// A fault in any pass over the engineers costs that engineer the look, not the game: not only in its job's tick.
+async fn passes(server: &Server) -> R<()> {
+    // (The throwaway engineer's records are spoilt one by one below: each pass that reads one raises, and says which.)
+    const PASSES: [&str; 9] = [
+        "the corpse look",
+        "the task queue",
+        "the kit's pack fetch",
+        "the pins",
+        "the fight summary",
+        "the flight look",
+        "the vehicle replacement",
+        "the memory check",
+        "the chest keeping",
+    ];
+    for pass in PASSES {
+        server.expect_fault(&format!(
+            "{pass} of engineer #741 raised an unexpected error"
+        ));
+    }
+    modl(server, "mod('engineer_body').create(41, game.surfaces[1], game.forces.player, {x = -40, y = -60}, {1, 1, 1}, 'Spoilt', 741) \
+        local r = storage.engineers[741] r.corpses, r.memory, r.pack_left, r.ride = 5, 5, 5, 5 r.pins, r.deaths = {unit = 0}, {fold = {}} \
+        storage.tasks = storage.tasks or {} storage.tasks[741] = {list = 5} rcon.print(1)").await?;
+    // (The longest of the periods twice over.)
+    wait_ticks(server, 300).await?;
+    modl(server, "storage.engineers[741].entity.destroy() storage.engineers[741], storage.tasks[741], storage.engineer_order = nil, nil, nil rcon.print(1)").await?;
+    let log = server.log();
+    for pass in PASSES {
+        check!(
+            "losses/passes",
+            log.contains(&format!("{pass} of engineer #741 raised")),
+            "the game goes on and says it of {pass}"
+        );
+    }
+    Ok(())
+}
+
+/// Room is wished for, the way there is not to be given up: a new body is on the same ground as where it was asked for, never
+/// outside its walls or across water.
+async fn rooms(server: &Server) -> R<()> {
+    // (A room of 3x3 inside walls with somebody in it, and a patch of 4x3 in water with an islet off it.)
+    modl(server, "local s = game.surfaces[1] \
+        for x = -3, 3 do for y = -3, 3 do if math.max(math.abs(x), math.abs(y)) == 2 then s.create_entity{name = 'stone-wall', position = {60.5 + x, -59.5 + y}, force = 'player'} end end end \
+        s.create_entity{name = 'character', position = {60.5, -59.5}, force = 'player'} \
+        local t = {} for x = 56, 86 do for y = 66, 76 do \
+          if not (x >= 60 and x < 64 and y >= 70 and y < 73) and not (x >= 75 and x < 80 and y >= 69 and y < 74) then t[#t + 1] = {name = 'water', position = {x, y}} end end end \
+        s.set_tiles(t) rcon.print(1)").await?;
+    let got = modj(server, "local B, s = mod('engineer_body'), game.surfaces[1] local out = {} \
+        local function born(id, near, l, t, r, b) local rec = B.create(id, s, game.forces.player, near, {1, 1, 1}, 'R' .. id, id) local p = rec.entity.position \
+          if not (p.x > l and p.x < r and p.y > t and p.y < b) then out[#out + 1] = {id = id, x = p.x, y = p.y} end end \
+        for id = 751, 753 do born(id, {x = 60.5, y = -59.5}, 59, -61, 62, -58) end \
+        for id = 754, 759 do born(id, {x = 62, y = 71.5}, 60, 70, 64, 73) end \
+        for id = 751, 759 do storage.engineers[id].entity.destroy() storage.engineers[id] = nil end storage.engineer_order = nil \
+        rcon.print(helpers.table_to_json({outside = #out, at = out}))").await?;
+    check!(
+        "losses/rooms",
+        got["outside"] == json!(0),
+        "every new body is inside the walls, or this side of the water: {got}"
+    );
+    Ok(())
+}
+
+/// What the pack really gained is what is said to be got back: not what fell to the ground from a full one, and armour that
+/// went straight on counts, out of another engineer's corpse too.
+async fn gains(server: &Server) -> R<()> {
+    modl(server, "local B, s = mod('engineer_body'), game.surfaces[1] \
+        local r = B.create(60, s, game.forces.player, {x = -60, y = -80}, {1, 1, 1}, 'Full', 760) \
+        r.entity.clear_items_inside() r.entity.insert{name = 'iron-plate', count = 500} r.entity.die() \
+        local a = B.create(61, s, game.forces.player, {x = -40, y = -80}, {1, 1, 1}, 'Worn', 761) \
+        a.entity.clear_items_inside() a.entity.get_inventory(defines.inventory.character_armor).insert{name = 'heavy-armor'} a.entity.die() rcon.print(1)").await?;
+    let got = modj(server, "local r = storage.engineers[760] mod('engineer_body').respawn({surface = game.surfaces[1], force = game.forces.player, color = {1, 1, 1}}, r) \
+        r.entity.clear_items_inside() r.entity.insert{name = 'iron-ore', count = 100000} r.entity.teleport(mod('deaths').corpses(r)[1].entity.position) \
+        local done = mod('jobs').grab_corpse(r) rcon.print(helpers.table_to_json({recovered = done and done.recovered, has = r.entity.get_item_count('iron-plate')}))").await?;
+    check!(
+        "losses/full-pack",
+        got["recovered"] == got["has"],
+        "what is said to be got back is what the pack gained: {got}"
+    );
+    modl(server, "local b = mod('engineer_body').create(62, game.surfaces[1], game.forces.player, {x = -36, y = -80}, {1, 1, 1}, 'Taker', 762) \
+        b.entity.clear_items_inside() local c = mod('deaths').corpses(storage.engineers[761])[1].entity.position b.entity.teleport({c.x + 1, c.y}) \
+        mod('tools').run(762, 'pick_up', {x = c.x, y = c.y}) rcon.print(1)").await?;
+    let taken = server
+        .until("the other's corpse to be picked up", 60.0, async || {
+            let v = modj(server, "local got for _, ev in ipairs(storage.events) do if ev.engineer == 762 and ev.kind == 'job_done' then got = ev.data.result end end rcon.print(helpers.table_to_json({got = got}))").await?;
+            Ok(v["got"]["recovered"].as_i64())
+        })
+        .await?;
+    check_eq!("losses/others-armour", taken, 1, "out of another's corpse");
     Ok(())
 }
 
@@ -229,9 +319,49 @@ pub(super) async fn losses(server: &Server) -> R<()> {
     places(server).await?;
     parts(server).await?;
     catches(server).await?;
+    passes(server).await?;
+    old_marks(server).await?;
+    ending(server).await?;
     comeback(server).await?;
+    rooms(server).await?;
+    gains(server).await?;
     things(server).await?;
     fault(server).await
+}
+
+/// What a save from before still carries is dropped when it is taken in: the place of an old death on a living engineer, and a
+/// place on a surface that went before places were forgotten.
+async fn old_marks(server: &Server) -> R<()> {
+    let got = modj(server, "local r = mod('engineer_body').create(42, game.surfaces[1], game.forces.player, {x = -20, y = -80}, {1, 1, 1}, 'Old', 742) \
+        r.died_on = 'nauvis' mod('memory').set_place(r, 'spot', {x = 3, y = 3}, 'nauvis').surface = 'gone-before' \
+        mod('engineer_migrate').migrate() mod('memory').migrate() \
+        rcon.print(helpers.table_to_json({died_on = r.died_on == nil, places = #r.memory.places}))").await?;
+    check_eq!(
+        "losses/old-marks",
+        got,
+        json!({"died_on": true, "places": 0}),
+        "after the migration"
+    );
+    Ok(())
+}
+
+/// A fault in the ending of a queued task: the task ends as failed and says so, it is not left "running".
+async fn ending(server: &Server) -> R<()> {
+    server.expect_fault("ending broke on purpose");
+    modl(server, "mod('engineer_body').create(43, game.surfaces[1], game.forces.player, {x = -20, y = -90}, {1, 1, 1}, 'End', 743) local J = mod('jobs') local real = J.on_task_finished J.on_task_finished = function() J.on_task_finished = real error('ending broke on purpose') end \
+        mod('tools').run(743, 'queue', {tool = 'walk_to', args = {x = -10, y = -80}, title = 'broken'}) rcon.print(1)").await?;
+    wait_ticks(server, 600).await?;
+    let got = modj(server, "local t = storage.tasks[743].list[1] local told for _, ev in ipairs(storage.events) do if ev.engineer == 743 and ev.kind == 'task_failed' then told = ev.data.reason end end \
+        rcon.print(helpers.table_to_json({status = t and t.status, told = told or false}))").await?;
+    check!(
+        "losses/ending",
+        got["status"] == json!("failed")
+            && got["told"]
+                .as_str()
+                .is_some_and(|t| t.contains("ending broke on purpose")),
+        "the task ends as failed and says so: {got}"
+    );
+    Ok(())
 }
 
 /// A pack without the fish and the long-handed inserter.

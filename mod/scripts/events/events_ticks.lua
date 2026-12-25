@@ -47,15 +47,14 @@ local function keep_busy() -- (the corpse first, then the task queue, then a pac
 end
 local function upkeep()
   defense.tick()
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
+  util.each_engineer("the lightning look", function(rec)
     if rec.entity and rec.entity.valid then storm.tick(rec, rec.entity) end
-  end
+  end)
 end
 -- A dead engineer comes back at the starting area once its owner is online. The tasks view is redrawn too (the current job and
 -- goals change without the queue changing), each engineer's, for its owner and its guests, even with the owner offline.
 local function respawn()
-  for _, id in ipairs(engineer.ids()) do bridge.refresh_tasks(id) end
+  util.each_engineer("the tasks view", function(_, id) bridge.refresh_tasks(id) end)
   ship.sweep() -- (a trip with nobody running it; a platform deleted with the engineer aboard, before it respawns)
   pins.sweep() -- (players' pins on an engineer, after a trip or a death)
   engineer.respawn_dead(game.get_player)

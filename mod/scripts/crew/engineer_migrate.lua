@@ -104,6 +104,10 @@ function M.migrate()
   end
   M.tag_plans()
   M.mend_homes()
+  -- (`died_on` is for one without a body. A save from before still has an old death's on a living engineer.)
+  for _, rec in pairs(storage.engineers) do
+    if rec.entity and rec.entity.valid then rec.died_on = nil end
+  end
   storage.schema = M.SCHEMA
 end
 

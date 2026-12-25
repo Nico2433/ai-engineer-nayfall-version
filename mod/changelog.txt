@@ -281,6 +281,11 @@ Version: 0.2.81
     - Fix: engineers that appear together have room to walk, and one shut in by others says so instead of blaming water or cliffs.
     - Fix: getting back armor alone no longer reports 0 items.
     - Fix: after several deaths in one fight, the summary says when things are aboard a ship or lost with it.
+    - Fix: a fault of the mod's own in one engineer's turn no longer stops the game, and a queued task whose ending goes wrong is told as failed.
+    - Fix: a machine of a goal that another mod upgrades is still that goal's, instead of being counted as destroyed.
+    - Fix: after the update, an engineer comes back where it was rather than where an older death was, and places on deleted surfaces are forgotten.
+    - Fix: an engineer spawned or brought back never appears outside the walls, or across water, from where it was asked for.
+    - Fix: what is said to be got back from a corpse is what the engineer really gained, out of another engineer's corpse too.
     - Fix: an empty reply from the model no longer leaves the conversation refused by the server from then on.
     - Fix: a tool call cut off by the reply limit is now said to the model, instead of the same request being paid for again.
     - Fix: with a server that reuses its call numbers, the conversation is no longer lost at the next start.

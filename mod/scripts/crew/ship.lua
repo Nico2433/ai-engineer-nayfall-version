@@ -414,8 +414,7 @@ end
 -- Every couple of seconds (events_ticks): trips nobody is running a job for still end right (a stopped job in a pod), a schedule is put back,
 -- and a lost platform is noticed.
 function M.sweep()
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
+  util.each_engineer("the ship sweep", function(rec)
     if rec.travel then
       if rec.entity and rec.entity.valid then
         M.update(rec)
@@ -437,7 +436,7 @@ function M.sweep()
       if rec.auto_at and rec.auto_at ~= at then M.switch_surface(rec, rec.auto_at, at) end
       rec.auto_at = at
     end
-  end
+  end)
 end
 
 -- A line of memory's index for the remembered ship.

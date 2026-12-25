@@ -103,8 +103,7 @@ local LOOKED = {ACTIVE = true, COMPLETE = true, PAUSED = true, PAUSED_BY_OWNER =
 -- on another surface, nothing else looks. And keep-busy's own line with all its drills dry is let go and planned anew
 -- (once: the new one has no drills yet), when its engineer is where it stood.
 function M.tick(goals)
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
+  util.each_engineer("the mined-out look", function(rec, id)
     local here = rec.entity and rec.entity.valid and rec.entity.surface.name
     for _, goal in ipairs(here and goals.list(id) or {}) do
       if LOOKED[goal.status] and (goal.outpost or (goal.line and goal.block)) then
@@ -118,7 +117,7 @@ function M.tick(goals)
         if ok then new.key = goal.key else util.unexpected("goal " .. goal.item, new) end
       end
     end
-  end
+  end)
 end
 
 return M

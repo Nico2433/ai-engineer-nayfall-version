@@ -147,22 +147,29 @@ function M.allocate(want)
   return id
 end
 
--- A spot beside `near` with no character within APART tiles of it, ring by ring outwards, or nil. Engineers that came back together
--- half a tile apart stand round each other: the ones in the middle can't walk away.
-local APART, ROOM_RINGS = 2, 6
-local function roomy(surface, near)
-  for ring = 0, ROOM_RINGS do
-    for k = 0, math.max(ring * 8 - 1, 0) do
-      local a = k * math.pi / (4 * math.max(ring, 1))
-      local p = surface.find_non_colliding_position("character", {x = near.x + 2 + ring * APART * math.cos(a), y = near.y + ring * APART * math.sin(a)}, 0.6, 0.2)
-      if p and surface.count_entities_filtered{type = "character", position = p, radius = APART - 0.5, limit = 1} == 0 then return p end
-    end
+-- A spot for a new body near `near`, on ground one can walk to from there (M.ground, jobs.lua's: never the other side of a
+-- wall or of water), or nil. With no character within APART tiles if there is one, else just not inside another: engineers
+-- that came back together half a tile apart stand round each other, and the ones in the middle can't walk away.
+local APART, BESIDE = 2, 0.6
+local function roomy(surface, force, near)
+  local ground = M.ground(surface, force, near)
+  if not ground[1] then -- (`near` is under a vehicle or a building: from the nearest spot beside it)
+    ground = M.ground(surface, force, surface.find_non_colliding_position("character", near, 6, 0.25) or near)
   end
+  local others = surface.find_entities_filtered{type = "character", position = near, radius = 16}
+  local wished, apart, any, da, dn = {x = near.x + 2, y = near.y}, nil, nil, math.huge, math.huge
+  for _, p in ipairs(ground) do
+    local d, clear = util.distance(p, wished), math.huge
+    for _, c in ipairs(others) do clear = math.min(clear, util.distance(p, c.position)) end
+    if clear >= APART - 0.5 and d < da then apart, da = p, d end
+    if clear >= BESIDE and d < dn then any, dn = p, d end
+  end
+  return apart or any
 end
 
 -- A new character near `near`, by script: the game makes one only for a player (fails when it can't be made: nothing else has changed then).
 local function new_body(surface, force, near, color)
-  local position = roomy(surface, near) or surface.find_non_colliding_position("character", {x = near.x + 2, y = near.y}, 16, 0.5) or near
+  local position = roomy(surface, force, near) or surface.find_non_colliding_position("character", {x = near.x + 2, y = near.y}, 16, 0.5) or near
   local entity = surface.create_entity{name = "character", position = position, force = force}
   if not entity then util.fail("Could not create the engineer near " .. geometry.short_text(near)) end
   entity.color = color
@@ -294,8 +301,7 @@ end
 -- player. A comeback in the middle of a fight (`deaths.folding`) isn't told as an event of its own: `deaths.tick` tells it all once.
 function M.respawn_dead(lookup)
   local n = 0
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
+  util.each_engineer("the comeback", function(rec)
     if not (rec.entity and rec.entity.valid) then
       local player = rec.owner > 0 and lookup(rec.owner) or nil
       if player and player.connected then
@@ -307,7 +313,7 @@ function M.respawn_dead(lookup)
         n = n + 1
       end
     end
-  end
+  end)
   return n
 end
 
