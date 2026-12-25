@@ -306,6 +306,11 @@ fn crafting_outside_owner(shown: &str, line: &str) -> bool {
         || crate::js_regex!(r"\brec\.crafting(_quiet)?(\s*,\s*[\w.]+)*\s*=([^=]|$)").is_match(code)
 }
 
+/// Whether a Lua line (of `lua_lines`) queues research: asks the force to, or writes its queue.
+fn queues_research(line: &str) -> bool {
+    line.contains("add_research(") || crate::js_regex!(r"research_queue=([^=]|$)").is_match(line)
+}
+
 /// Whether a Lua line puts together its own claims on the ground from the goals' areas (`production/claims.lua` keep_out).
 fn claims_outside_owner(shown: &str, line: &str) -> bool {
     // (autopilot_claims' list is block_site's, another lane's file.)
@@ -587,7 +592,7 @@ pub fn mod_rules() -> R<()> {
         }
         let text = crate::disk::text(f).map_err(|e| format!("{shown}: {e}"))?;
         for (i, line) in crate::text_views::lua_lines(&text).iter().enumerate() {
-            if line.contains("add_research(") || line.contains("research_queue =") {
+            if queues_research(line) {
                 bad.push(format!(
                     "{shown}:{}: only production/research_own.lua queues research by itself",
                     i + 1

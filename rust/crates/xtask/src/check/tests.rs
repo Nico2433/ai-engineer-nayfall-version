@@ -1,6 +1,6 @@
 use super::{
     buildings_outside_owner, claims_outside_owner, crafting_outside_owner, hidden_modules,
-    parts_outside_owner, shore_outside_owner, sources_outside_owner, supply_names,
+    parts_outside_owner, queues_research, shore_outside_owner, sources_outside_owner, supply_names,
     supply_outside_owner, unknown_globals, unused_local_functions,
 };
 use crate::text_views::lua_lines;
@@ -150,6 +150,26 @@ fn a_rule_is_neither_got_round_nor_tripped_by_quotes_spacing_or_comments() {
         other,
         &read("-- pause(g, \"PAUSED_BY_OWNER\")")
     ));
+}
+
+#[test]
+fn research_is_queued_by_two_modules_and_reading_the_queue_is_not_queueing() {
+    for code in [
+        "f.research_queue = {\"automation\"}",
+        "force[\"research_queue\"]=queue",
+        "f.research_queue =",
+        "f.add_research(\"automation\")",
+    ] {
+        assert!(queues_research(&read(code)), "{code}");
+    }
+    for code in [
+        "local q = f.research_queue",
+        "if f.research_queue == nil then end",
+        "if x ~= f.research_queue[2] then end",
+        "-- f.research_queue = {}",
+    ] {
+        assert!(!queues_research(&read(code)), "{code}");
+    }
 }
 
 #[test]
