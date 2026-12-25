@@ -3,7 +3,6 @@
 
 local labs = require("scripts.core.labs")
 local handcraft = require("scripts.core.handcraft")
-local util = require("scripts.core.util")
 local parts = require("scripts.production.parts")
 local goals = require("scripts.production.goals")
 local smelter = require("scripts.core.smelter")
