@@ -140,6 +140,45 @@ const SITE_TAKEN: &str = r#"goal.recycle.sort = nil
   go(14)
   assert(goal.status == 'ACTIVE', goal.status .. ' ' .. tostring(goal.reason))"#;
 
+/// The sorting cell's and the hand-fed recycler's ground is held only while it is in use: given back after a cancel with
+/// nothing placed and once everything of it is picked up, held while something stands or an unlock step looked lately.
+const GIVEN_BACK: &str = r#"local kind_now
+  -- (Over a recycler's spot of the site.)
+  local function round(spot) return claimed(spot.x + (kind_now == 'sort' and -3 or 2), spot.y - (kind_now == 'sort' and 1 or 0)) end
+  local function clear_all() for _, x in pairs(s.find_entities_filtered{area = {{-60, -60}, {60, 60}}}) do
+    if x ~= e and x.force == f and x.name ~= 'entity-ghost' then x.destroy() end end end
+  for _, kind in ipairs({'sort', 'salvage'}) do
+    kind_now = kind
+    if kind == 'salvage' then goal.status = 'CANCELLED' goal = G.add(rec, 'copper-plate', 1, 'PLAYER') goal.recycle.sort = nil end
+    rec.t_most = 0 go(1)
+    local spot = h.state(rec)[kind][s.name]
+    assert(round(spot), kind .. ': not held for the goal')
+    G.cancel(rec.id, goal)
+    assert(not round(spot), kind .. ': held after a cancel with nothing placed')
+    spot.used = game.tick
+    assert(round(spot), kind .. ': not held for a step under way')
+    spot.used = game.tick - 36001
+    assert(not round(spot), kind .. ': held for a step long gone')
+    goal = G.add(rec, 'copper-plate', 1, 'PLAYER') if kind == 'salvage' then goal.recycle.sort = nil end
+    rec.t_most = nil go(20)
+    spot = h.state(rec)[kind][s.name]
+    G.cancel(rec.id, goal)
+    assert(round(spot), kind .. ': not held while it stands')
+    clear_all()
+    assert(not round(spot), kind .. ': held after everything was picked up')
+    goal = G.add(rec, 'copper-plate', 1, 'PLAYER')
+  end"#;
+
+/// A recycler the player places by hand inside the recycler's site, beside its spot: the site is found again round it.
+const BY_HAND: &str = r#"goal.recycle.sort = nil rec.t_most = 0 go(1) rec.t_most = nil
+  local tile = h.state(rec).salvage[s.name]
+  local hand = put('recycler', tile.x + 1, tile.y - 2)
+  go(20)
+  assert(goal.status == 'ACTIVE', goal.status .. ' ' .. tostring(goal.reason))
+  assert(hand.valid and s.count_entities_filtered{name = 'recycler'} == 1, 'recyclers ' .. s.count_entities_filtered{name = 'recycler'})
+  local now = h.state(rec).salvage[s.name]
+  assert(claimed(now.x + 2, now.y), 'the site round it is not held')"#;
+
 /// No electric column where its machines would freeze: the refusal says the ground does.
 const COLD: &str = r#"local a = game.planets.aquilo.surface or game.planets.aquilo.create_surface()
   a.request_to_generate_chunks({0, 0}, 3) a.force_generate_chunk_requests()
@@ -184,6 +223,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     for (name, code) in [
         ("cell_taken", [RUN, SORT, CELL_TAKEN, SORT_END].concat()),
         ("site_taken", [RUN, SORT, SITE_TAKEN, SORT_END].concat()),
+        ("ground_back", [RUN, SORT, GIVEN_BACK, SORT_END].concat()),
+        ("by_hand", [RUN, SORT, BY_HAND, SORT_END].concat()),
         ("cold_column", [RUN, COLD].concat()),
     ] {
         if wanted(name) && space_age(server, name).await? {

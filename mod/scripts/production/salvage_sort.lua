@@ -286,7 +286,11 @@ function P.init(M, shared)
       box.left_top.x, box.left_top.y = math.min(box.left_top.x, f.left_top.x), math.min(box.left_top.y, f.left_top.y)
       box.right_bottom.x, box.right_bottom.y = math.max(box.right_bottom.x, f.right_bottom.x), math.max(box.right_bottom.y, f.right_bottom.y)
     end
-    o.box = box
+    o.box, o.parts = box, {}
+    for i, p in ipairs(ground) do
+      local q = cell_pos(o, p.key)
+      o.parts[i] = {x = q.x, y = q.y, type = prototypes.entity[p.entity].type}
+    end
     local places, counts, order = {}, {}, {}
     local function need(key, item, entity, dir, recipe)
       -- (What a player took out stays out, and the rest goes on: production/parts.lua.)

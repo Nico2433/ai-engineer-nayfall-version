@@ -257,7 +257,16 @@ local function build(c, step, lab)
   if looking then return nil, nil, "planning the recycler's site" end
   if not tile then return nil, nil, "no room near home for the recycler, its pole and its power", "NO_PLACEMENT" end
   -- (The site's ground, held from here on for every other search: production/claims.lua.)
-  tile.box = geometry.box(tile.x - 2, tile.y - 4, tile.x + 3, tile.y + 4)
+  tile.box, tile.parts = geometry.box(tile.x - 2, tile.y - 4, tile.x + 3, tile.y + 4), {}
+  for _, key in ipairs({"pole", "power", "machine", "chest", "accumulator", "lab"}) do
+    local p = parts[key]
+    if p then
+      local q = at(tile, key)
+      tile.parts[#tile.parts + 1] = {x = q.x, y = q.y, type = prototypes.entity[p.entity].type}
+    end
+  end
+  -- (An unlock step of keep-busy's has no goal to say the site is in use: claims.lua asks how lately it looked.)
+  if not rec.deciding_goal then tile.used = game.tick end
   local function gone(key) return rec.deciding_goal ~= nil and goal_parts.removed_at(rec.deciding_goal, at(tile, key)) end
   -- (Pole, power source and accumulator: any near the recycler stands for them, a hand-placed one is used, not built over.)
   local near = {power = false, accumulator = "accumulator"}
