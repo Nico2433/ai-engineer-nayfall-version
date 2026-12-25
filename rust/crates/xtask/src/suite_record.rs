@@ -36,6 +36,8 @@ pub(crate) const VARIANTS: &[&str] = &[
     "long-run MAP_SEED=1177", "long-run MAP_SEED=90210", "long-run ENGINEERS=2 MAP_SEED=1177",
     "long-run RESPECT_POLLUTION=0 MAP_SEED=1177", "long-run TEST_SPACE_AGE=1 MAP_SEED=90210 RUN_HOURS=4",
     "goals RECIPE_FURNACES=1", "lines RECIPE_FURNACES=1",
+    // Without the mods folder it plans Space Age's planets, with it that folder's mods: two runs that prove different things.
+    "plan-all FACTORIO_MODS=",
 ];
 
 /// Whether a run is named after `name`, so that it never counts as the plain one.
@@ -43,14 +45,19 @@ pub fn is_switch(name: &str) -> bool {
     SWITCHES.contains(&name)
 }
 
-/// `suite` with the switches `value` has set, in `SWITCHES`' order.
+/// `suite` with the switches `value` has set, in `SWITCHES`' order; `plan-all` also says when there is no mods folder.
 fn named(suite: &str, value: impl Fn(&str) -> Option<String>) -> String {
-    SWITCHES.iter().fold(suite.to_string(), |name, key| {
-        match value(key).filter(|v| !v.is_empty()) {
+    let set = |key: &str| value(key).filter(|v| !v.is_empty());
+    let name = SWITCHES
+        .iter()
+        .fold(suite.to_string(), |name, key| match set(key) {
             Some(v) => format!("{name} {key}={v}"),
             None => name,
-        }
-    })
+        });
+    if suite == "plan-all" && set("FACTORIO_MODS").is_none() {
+        return format!("{name} FACTORIO_MODS=");
+    }
+    name
 }
 
 fn git(args: &[&str]) -> R<String> {
@@ -199,6 +206,9 @@ mod tests {
     fn a_run_with_a_switch_is_not_the_plain_one_and_each_variant_asked_for_can_be_written_down() {
         assert_eq!(named("autopilot", |_| None), "autopilot");
         assert_eq!(named("autopilot", |_| Some(String::new())), "autopilot");
+        let mods = |k: &str| (k == "FACTORIO_MODS").then(|| "/mods".to_string());
+        assert_eq!(named("plan-all", mods), "plan-all");
+        assert_eq!(named("plan-all", |_| None), "plan-all FACTORIO_MODS=");
         for variant in VARIANTS {
             let (suite, switches) = variant.split_once(' ').unwrap();
             let set: Vec<(&str, &str)> = switches
