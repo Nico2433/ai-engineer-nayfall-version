@@ -13,7 +13,10 @@ function M.trigger_text(trigger)
   local what = name(trigger.item) or name(trigger.entity) or name(listed)
   local verbs = {["craft-item"] = "craft", ["mine-entity"] = "mine", ["build-entity"] = "build",
     ["craft-fluid"] = "produce", ["send-item-to-orbit"] = "launch", ["capture-spawner"] = "capture"}
-  return (verbs[trigger.type] or trigger.type) .. " " .. ((trigger.count or 1) > 1 and (trigger.count .. " ") or "") .. tostring(what or "")
+  if trigger.type == "create-space-platform" then return "create a space platform" end
+  -- (A capture trigger with no entity of its own takes any nest.)
+  if trigger.type == "capture-spawner" and not what then what = "an enemy nest" end
+  return (verbs[trigger.type] or trigger.type) .. ((trigger.count or 1) > 1 and (" " .. trigger.count) or "") .. (what and (" " .. what) or "")
 end
 
 -- Unresearched technologies up to and including `tech`, prerequisites first (by name).

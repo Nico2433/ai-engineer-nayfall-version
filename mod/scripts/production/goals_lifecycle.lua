@@ -9,6 +9,9 @@ local goal_kinds = require("scripts.production.goal_kinds")
 local reach = require("scripts.knowledge.reach")
 local locate = require("scripts.core.where")
 local core_proto = require("scripts.core.proto")
+local enemies = require("scripts.core.enemies")
+local sources = require("scripts.knowledge.sources")
+local geometry = require("scripts.core.geometry")
 local sorted = require("scripts.core.sorted")
 
 local P = {}
@@ -54,8 +57,37 @@ function P.init(M, shared)
     if rec then M.drop_job(rec, goal.id, true) end
   end
 
+  -- What a site search with no room says: when nests hold ground it would have used, which one and what clears it.
+  local SITELESS = {NO_ROOM = true, NO_SITE = true, NO_PLACEMENT = true, NO_WARM_SITE = true, NO_FUEL_SITE = true, NO_WELL = true, NO_PATCH = true}
+  local function nest_in_the_way(rec, goal)
+    local e = rec.entity
+    if not (e and e.valid) then return nil end
+    local of = goal_kinds.of(goal).resource
+    local resource, from
+    if of then resource, from = of(goal) end
+    local home = from or goal.site or locate.home(rec)
+    local best, best_d
+    for _, box in ipairs(enemies.ground(e.surface, e.force, home, 320)) do
+      -- (The resource on its ground; a goal with none: the ground round home.)
+      if resource and sources.tiles(e.surface, resource, {area = {box.left_top, box.right_bottom}, limit = 1})[1]
+          or not resource and geometry.overlaps(box, geometry.box_around(home, 48)) then
+        local d = util.distance(box.at, home)
+        if not best or d < best_d then best, best_d = box, d end
+      end
+    end
+    return best, resource
+  end
+
   -- A goal stopped by the executor (e.g. nowhere to build), with a reason code.
   function M.block(rec, goal, code, text)
+    local nest, resource
+    if SITELESS[code] then nest, resource = nest_in_the_way(rec, goal) end
+    if nest then
+      local at = math.floor(nest.at.x) .. "," .. math.floor(nest.at.y)
+      text = "an enemy " .. nest.enemy .. " at " .. at .. " holds " .. (resource and ("the " .. resource .. " by it") or "ground near home") ..
+        ", and nothing is built within " .. math.floor((nest.right_bottom.x - nest.left_top.x) / 2) .. " tiles of it: destroy it (the clear tool there, or turrets), and it goes on by itself (" .. text .. ")"
+      code = "ENEMY_NEAR"
+    end
     -- (Short of materials while the fuel that would give more of them depends on itself (autopilot.machine_fuel): that is the reason too.)
     local c = rec.fuel_cycle
     if c and game.tick - c.tick < 3600 and (code == "NO_INGREDIENT" or code == "NO_MATERIAL" or code == "NO_SOURCE" or code == "NO_RECIPE") and not text:find("(cycle)", 1, true) then
@@ -64,7 +96,8 @@ function P.init(M, shared)
     goal.trace[#goal.trace + 1] = "blocked: " .. code .. ": " .. text
     local short = code == "NO_INGREDIENT" and rec.unlock_short
     if not (short and short.tick == game.tick) then short = {} end
-    M.blocked(goal, {{code = code, text = text, bill = short.bill}})
+    M.blocked(goal, {{code = code, text = text, bill = short.bill,
+      nest = nest and {x = nest.at.x, y = nest.at.y, r = (nest.right_bottom.x - nest.left_top.x) / 2}}})
     finish(rec, goal, "BLOCKED", goal.reason)
     end_work(rec.id, goal)
   end
@@ -279,10 +312,21 @@ function P.init(M, shared)
   -- What the world may change.
   local REPLAN_CODES = {NOT_OPEN = true, NO_FUEL = true, NO_SOURCE = true, NEEDS_IMPORT = true, NOT_MADE = true, NO_MATERIAL = true, NO_INGREDIENT = true}
 
+  -- Whether the nest a goal was blocked for (`n`: where, and the reach it had) still holds as much. Asked past the kept boxes,
+  -- which are dropped once it doesn't, so that the plan made next sees the same.
+  local function nest_holds(rec, goal, n)
+    local surface = game.surfaces[goal.surface]
+    local base = surface and enemies.enemy_bases(surface, n, 1, rec.entity.force)[1]
+    if base and base.reach > n.r - 0.5 then return true end
+    enemies.forget_ground()
+    return false
+  end
+
   local function replannable(rec, goal, gathers)
     if goal.status ~= "BLOCKED" or goal_kinds.of(goal).not_again or goal.lost_outside then return false end
     -- One of those in the way, or a trip the owner could spare it by bringing something: only space travel alone is final.
     for _, b in ipairs(goal.blockers or {}) do
+      if b.nest then return not nest_holds(rec, goal, b.nest) end
       -- (Blocked for want of what still can't be had, `b.bill`: planned again it would only be refused again. A block saved
       -- before the bill was kept names one item, `b.item`.)
       local bill = b.bill or b.item and {[b.item] = 1}

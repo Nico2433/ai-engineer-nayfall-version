@@ -41,6 +41,7 @@ goals.patch_way = M.way
 
 -- (It reserves nothing, on purpose: its chest is a source like any other.)
 goal_kinds.add("outpost", {
+  resource = function(goal) return goal.outpost.resource, goal.outpost.seed_from end,
   unsupplied = true, tells_fed = true, measures_itself = true, not_again = true,
   drop = function(goal)
     local O = goal.outpost

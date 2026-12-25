@@ -151,7 +151,11 @@ pub(super) async fn walks(server: &Server) -> R<()> {
           local item = r.enabled and prototypes.item[name]
           if item and item.place_result and item.place_result.type == "ammo-turret" then r.enabled = false off[#off + 1] = r end
         end
+        local tech = f.technologies["gun-turret"]
+        local had = tech.researched
+        tech.researched = false
         local ok, err = pcall(mod('tools').run, 0, "fortify", {x = 10, y = 10})
+        tech.researched = had
         for _, r in ipairs(off) do r.enabled = true end
         local said = not ok and tostring(type(err) == "table" and err.message or err) or serpent.line(err)
         assert(not ok and said:find("There is no turret I can build here", 1, true) and said:find("research gun-turret", 1, true), said)
@@ -225,7 +229,8 @@ pub(super) async fn walks(server: &Server) -> R<()> {
     job(
         server,
         "turns_back",
-        r#"local c = put("character", 55.5, 0.5) c.insert{name = "iron-plate", count = 5} c.die()
+        r#"s.peaceful_mode = false -- (a worm on a peaceful map is no reason to turn back)
+        local c = put("character", 55.5, 0.5) c.insert{name = "iron-plate", count = 5} c.die()
         local corpse = s.find_entities_filtered{type = "character-corpse", position = {55.5, 0.5}, radius = 3}[1]
         rec.corpses = {{entity = corpse, position = {x = corpse.position.x, y = corpse.position.y}, surface = s.name, tick = game.tick, items = 0, gear = {}}}
         e.destructible = false
@@ -233,7 +238,7 @@ pub(super) async fn walks(server: &Server) -> R<()> {
         s.create_entity{name = "big-worm-turret", position = {20, 16}, force = "enemy"}"#,
         r#"assert(ended.kind == "job_failed" and tostring(ended.data.reason):find("Turned back on the way to the corpse", 1, true), serpent.line(ended))
         for _, x in pairs(s.find_entities_filtered{force = "enemy"}) do x.destroy() end
-        rec.corpses = nil e.destructible = true"#,
+        rec.corpses = nil e.destructible = true s.peaceful_mode = true"#,
     )
     .await?;
 

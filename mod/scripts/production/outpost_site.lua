@@ -1,6 +1,7 @@
 -- The stepped site search (scan, flood, rank), leak checks, finishing the layout, and M.step.
 -- Part of outpost (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local enemies = require("scripts.core.enemies")
 local poles = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
@@ -452,7 +453,7 @@ function P.init(M, shared)
       if not util.afford(OUTPOST_UNITS, M.clock) then return nil end
     end
     if not O.seed then
-      local seed = seed_step(e.surface, O)
+      local seed = seed_step(e.surface, O, enemies.ground(e.surface, e.force, O.seed_from, 320))
       if seed == nil then return no("NO_PATCH", "no " .. O.resource .. " patch near " .. serpent.line(util.pos(O.seed_from))) end
       O.seed = seed or nil
       return nil

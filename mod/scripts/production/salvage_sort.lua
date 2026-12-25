@@ -210,7 +210,7 @@ function P.init(M, shared)
     -- (Only once a drill can really be had: before that the cell stays near home, where a fresh start builds and feeds it fastest.)
     if drill and drill_now(e) and not s.sort_no_patch then
       if not W.best then
-        local best = rings.step(e.surface, "scrap", home, SCRAP_RADII, W)
+        local best = rings.step(e.surface, "scrap", home, SCRAP_RADII, W, avoid)
         if best == false then return nil, true end
         W.best = best
       end

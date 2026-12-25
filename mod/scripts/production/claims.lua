@@ -9,6 +9,8 @@ local site = require("scripts.production.site")
 local parts = require("scripts.production.parts")
 local ledger = require("scripts.production.goals_ledger")
 local copies = require("scripts.core.copy")
+local enemies = require("scripts.core.enemies")
+local goal_kinds = require("scripts.production.goal_kinds")
 
 local M = {}
 local overlaps = geometry.overlaps
@@ -138,6 +140,25 @@ function M.keep_out(rec, opts)
   else
     add(site.tower_areas(surface, s.home or e.position, TOWER_REACH))
   end
+  return out
+end
+
+-- What a goal's site search keeps out of: every claim (M.keep_out) and the nests' ground (core/enemies.ground), round the site the
+-- owner named, else home. Not for what defence puts down, which goes where the enemy is.
+local THREAT_RADIUS = 320 -- (the widest site search, and a nest's reach past it)
+function M.site_keep_out(rec, opts)
+  local out = M.keep_out(rec, opts)
+  local e, near = rec.entity, opts and opts.near
+  local goal = rec.deciding_goal
+  local of = goal and goal_kinds.of(goal).resource
+  local from = of and select(2, of(goal))
+  local center = from or goal and goal.site or rec.auto and rec.auto.home or e.position
+  local radius = THREAT_RADIUS
+  if near then
+    center = {x = (near.left_top.x + near.right_bottom.x) / 2, y = (near.left_top.y + near.right_bottom.y) / 2}
+    radius = math.ceil(math.max(near.right_bottom.x - near.left_top.x, near.right_bottom.y - near.left_top.y) * 0.75) + 64
+  end
+  for _, box in ipairs(enemies.ground(e.surface, e.force, center, radius)) do out[#out + 1] = copies.deep(box) end
   return out
 end
 

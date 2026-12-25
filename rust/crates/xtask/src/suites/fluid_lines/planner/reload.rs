@@ -72,9 +72,11 @@ pub(in super::super::super) async fn offsets_desync(cx: &Cx<'_>) -> R<Done> {
             .join(" ")
     );
     cx.lua(l::OFFSETS_DESYNC_2).await?;
+    // (Paused before the goal is there: autopilot planning it between would go on doing so in the loaded game, where the
+    // clock set here to starve it is gone.)
+    cx.lua(l::OFFSETS_DESYNC_3).await?;
     cx.start_goal(json!({"item": "plastic-bar", "per_second": 0.2}))
         .await?;
-    cx.lua(l::OFFSETS_DESYNC_3).await?;
     cx.set_goal(l::OFFSETS_DESYNC_4);
     let mid = cx
         .last(&tpl(l::OFFSETS_DESYNC_6, &[("PROG", &l::OFFSETS_DESYNC_5)]))

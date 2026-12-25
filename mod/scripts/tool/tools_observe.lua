@@ -529,7 +529,12 @@ tools.find = function(rec, args)
   if not ok then
     if not (base and type(result) == "table" and result.expected) then
       local failed = not base and type(result) == "table" and result.expected
-      local how = failed and (in_starter(rec, args.name) or not off_world(rec, args.name) and how_made(rec, args.name))
+      local how = failed and in_starter(rec, args.name)
+      if failed and not how then
+        local launch = sources.launch_text(args.name)
+        if launch then util.fail(args.name .. ": " .. launch) end
+        how = not off_world(rec, args.name) and how_made(rec, args.name)
+      end
       if how then util.fail("No " .. args.name .. " around, and nothing of the base's makes or stores it: " .. how) end
       error(result, 0)
     end
