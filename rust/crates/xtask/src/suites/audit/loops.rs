@@ -139,6 +139,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         rec.auto = {fails = {}, skip = {}, skipped = {}}
         local st = rec.auto
         local furnace = put('stone-furnace', 25, -25)
+        mod('built').add(rec, furnace)
         local places = {{'stone-furnace', {position = {x = 25, y = -25}, direction = 0}},
           {'transport-belt', {position = {x = 27.5, y = -24.5}, direction = 1}}}
         local function plan(list) return {done = false, surface = s.name, places = list, parts = {['25,-25'] = 'stone-furnace'}} end

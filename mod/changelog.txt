@@ -321,7 +321,9 @@ Version: 0.2.81
     - Fix: the coal belt is no longer given up for good when a goal takes ground while it is being planned, or when the shore leaves the power plant no room of its own.
     - Fix: a block refused for want of room also says the free tiles it needs round it.
     - Fix: a goal whose build keeps putting the same part down, or whose plan has two parts on one spot, is blocked and says why instead of going on for ever.
-    - Fix: ore lines stopped that way are tried again after half an hour with a new plan.
+    - Fix: ore lines stopped that way rest half an hour and then go on from what stands; with nothing standing they are laid out anew.
+    - Fix: "goal resume" takes a goal stopped that way up again.
+    - Fix: a farm tower, tank or wall destroyed by enemies again and again no longer counts as a build that doesn't stay.
 
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
