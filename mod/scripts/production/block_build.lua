@@ -680,9 +680,7 @@ function phases.measure(b, rec)
   for _, t in ipairs(goal.tasks) do t.status = "COMPLETE" end
   b.phase = "done"
   goals.finish(rec, goal, "COMPLETE", text)
-  if not b.short and M.measured and M.measured(rec, goal) > 0 then
-    b.watch = {measured = per_s, next = game.tick + block_watch.EVERY}
-  end
+  block_watch.start(b, per_s, not b.short and M.measured ~= nil and M.measured(rec, goal) > 0)
 end
 
 -- A step of every block that is under way. Its engineer dead or away: it waits.
@@ -693,10 +691,10 @@ function M.tick()
   if game.tick % 60 == 0 and M.released and M.measured then
     for _, id in ipairs(sorted.keys(all.list)) do
       local b = all.list[id]
-      if b.phase == "done" and b.watch and game.tick >= b.watch.next then
+      if b.phase == "done" and (b.watch == nil or b.watch and game.tick >= b.watch.next) then
         local ok, err = pcall(block_watch.watch, b, goal_of, M.released, M.measured)
         if not ok then
-          b.watch = nil
+          b.watch = false
           util.unexpected("watching the " .. b.goal .. " block", err)
         end
         break
