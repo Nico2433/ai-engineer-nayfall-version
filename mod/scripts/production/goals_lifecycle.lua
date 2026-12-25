@@ -9,6 +9,8 @@ local goal_kinds = require("scripts.production.goal_kinds")
 local reach = require("scripts.knowledge.reach")
 local locate = require("scripts.core.where")
 local core_proto = require("scripts.core.proto")
+local handcraft = require("scripts.core.handcraft")
+local sources = require("scripts.knowledge.sources")
 
 local P = {}
 
@@ -261,6 +263,24 @@ function P.init(M, shared)
       ctx.hand.farmed, ctx.hand.held = ctx.world.farmed, M.outside.holdings(rec)
     end
     return reach.makeable(ctx.hand, item)
+  end
+
+  -- Whether `need` of `item` can be got: the world gives it, or what is only in hand covers it. M.can_have says yes to any at all
+  -- in hand: a few bacteria left in the pack make a few plates, not the forty a pump takes, and the goal waited for the rest for
+  -- ever. Counted in the pack, chests and machines, as itself or smelted into it; what a hand recipe makes isn't counted (yes).
+  -- `ctx`: can_have's.
+  function M.enough(rec, item, need, center, ctx)
+    local asked = {world = ctx and ctx.world}
+    local can = M.can_have(rec, item, center, asked)
+    if ctx then ctx.world = asked.world end
+    if not (can and asked.hand) or handcraft.recipe_for(rec.entity, item) then return can end
+    local function held(name) return M.outside.have(rec, name) + M.outside.in_machines(rec, name) end
+    local n = held(item)
+    for _, from in ipairs(sources.spoils_into(item)) do n = n + held(from) end
+    local force = rec.entity.force
+    local smelt, yield = sources.best_smelt(item, function(r) return force.recipes[r.name].enabled end)
+    if smelt then n = n + math.floor(held(smelt.ingredients[1].name) * yield) end
+    return n >= need
   end
 
   -- A blocked goal whose kind says it can go on as it stands (`again`: an empty farm with a seed to be had) is taken up. Whether it was.
