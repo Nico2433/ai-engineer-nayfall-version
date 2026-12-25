@@ -2,13 +2,16 @@
 //! tool call is a raw Lua error, a goal counts its own machines only, a cached list drops what was destroyed, an idle engineer looks less
 //! often, one search that can't run doesn't hold the others. `ONLY=<name>,...` runs those of `CASES`.
 mod answers;
+mod arguments;
 mod columns;
 mod cost;
 mod engines;
+mod ground;
 mod kinds;
 mod labs;
 mod ladder;
 mod lines;
+mod loops;
 mod names;
 mod nests;
 mod own_steps;
@@ -26,6 +29,7 @@ use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
 use crate::{R, check};
+use arguments::ARGUMENTS;
 use names::CASES;
 use std::sync::OnceLock;
 
@@ -53,59 +57,6 @@ fn wanted(name: &str) -> bool {
 const HEAD: &str = "local G = mod('goals') local rec = storage.engineers[0] local e = rec.entity local s, f = e.surface, e.force \
     local function put(n, x, y) local m = s.create_entity{name = n, position = {x, y}, force = f, raise_built = false} assert(m, n) return m end \
     local function plan_out(r) local job = G.plan_wanted(r) local any = job ~= nil while job do G.plan_step(r, job) job = G.plan_wanted(r) end return any end ";
-
-const ARGUMENTS: &str = r#"local catalog, T = mod('net.catalog'), mod('tools')
-    local bad, calls = {}, 0
-    local function call(name, args)
-      calls = calls + 1
-      local ok, err = pcall(T.run, 0, name, args)
-      local said = type(err) == "table" and (err.expected or err.pending) and tostring(err.message) or nil
-      if not ok and (not said or said:find("%.lua:%d+:")) then
-        bad[#bad + 1] = name .. " " .. serpent.line(args) .. ": " .. (said or serpent.line(err))
-      end
-      pcall(T.run, 0, "stop", {crafting = true})
-      pcall(T.run, 0, "queue", {action = "clear"})
-      rec.starter, rec.held_order, storage.goals = nil, nil, {}
-    end
-    local WRONG = {string = {5, {}, true}, number = {"x", {}, true}, integer = {"x", {}, true}, boolean = {"x", 5, {}},
-      object = {"x", 5}, array = {"x", 5}}
-    local RIGHT = {string = "x", number = 1, integer = 1, boolean = true, object = {}, array = {}}
-    local function each(name, schema, run)
-      run({})
-      for key, field in pairs(schema.properties) do
-        for _, value in ipairs(WRONG[field.type]) do run({[key] = value}) end
-        for _, value in ipairs(field.enum or {RIGHT[field.type]}) do run({[key] = value}) end
-      end
-      -- (The required ones right, so what comes after them is reached.)
-      local full = {}
-      for _, key in ipairs(schema.required or {}) do
-        local field = schema.properties[key]
-        full[key] = field.enum and field.enum[1] or RIGHT[field.type]
-      end
-      run(full)
-      for key, field in pairs(schema.properties) do
-        local args = {}
-        for k, v in pairs(full) do args[k] = v end
-        args[key] = field.enum and field.enum[#field.enum] or RIGHT[field.type]
-        run(args)
-      end
-    end
-    local schemas = {}
-    for _, def in ipairs(catalog.list) do schemas[def.name] = def.input_schema end
-    for _, def in ipairs(catalog.list) do
-      each(def.name, def.input_schema, function(args) call(def.name, args) end)
-    end
-    for _, action in ipairs(catalog.STEP_ACTIONS) do
-      each(action, schemas[action], function(args)
-        local step = {action = action}
-        for k, v in pairs(args) do step[k] = v end
-        call("steps", {steps = {step}})
-        call("queue", {tool = "steps", args = {steps = {step}}})
-        call("queue", {tool = action, args = args})
-      end)
-    end
-    call("steps", {steps = {5}})
-    assert(#bad == 0, #bad .. " of " .. calls .. " calls:\n" .. table.concat(bad, "\n", 1, math.min(#bad, 40)))"#;
 
 /// Runs the case's Lua; it prints "ok" or a failed assertion's text.
 async fn case(server: &Server, name: &str, code: &str) -> R<()> {
@@ -250,7 +201,9 @@ async fn body(server: &Server) -> R<()> {
     poles::cases(server).await?;
     lines::cases(server).await?;
     place::cases(server).await?;
+    ground::cases(server).await?;
     nests::cases(server).await?;
+    loops::cases(server).await?;
     parts::cases(server).await?;
     own_steps::cases(server).await?;
     cost::cases(server).await?;

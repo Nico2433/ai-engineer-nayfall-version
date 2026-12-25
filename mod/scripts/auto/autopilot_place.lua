@@ -36,6 +36,17 @@ local function circling(rec, label)
   return true
 end
 
+-- Where `places` puts two different parts on one spot, or nil: such a plan can't be built, each look finding one of the
+-- two missing and putting it in the other's place for ever.
+local function doubled(places)
+  local at = {}
+  for _, pl in ipairs(places) do
+    local k = pl[2].position.x .. "," .. pl[2].position.y
+    if at[k] and at[k] ~= pl[1] then return "two parts on one spot (" .. at[k] .. " and " .. pl[1] .. " at " .. k .. ")" end
+    at[k] = pl[1]
+  end
+end
+
 -- Place steps for `places` ({item, {position, direction, recipe}}), leaving out what's already there (a
 -- build cut short carries on), once the items (and `extra`) are gathered and crafted. Returns the steps,
 -- or nil, the action or why it waits while gathering, nil and what it gathers ({{item, n}..}). `works`: the holder of keep-busy's own works, when it is a step of its own; with
@@ -43,6 +54,12 @@ end
 local function place_all(rec, w, places, extra, label, works, opts)
   if circling(rec, label) then return nil, label .. ": it got nowhere, left for a few minutes" end
   local e = rec.entity
+  local twice = doubled(places)
+  if twice then
+    local why = "I can't build the " .. label .. ": its plan puts " .. twice
+    ap_core.tell_once(rec, "doubled:" .. label, why)
+    return nil, why
+  end
   local counts, order, steps = {}, {}, {}
   -- (What a player took out of the goal being decided, or of the works, is not put back: production/parts.lua.)
   local open = parts.filter(rec, works or rec.deciding_goal, places)
@@ -82,4 +99,5 @@ end
 
 P.unlocked = unlocked
 P.place_all = place_all
+P.doubled = doubled
 return P
