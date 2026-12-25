@@ -193,6 +193,35 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         )
         .await?;
     }
+    // What the look costs where the robots can do nothing: no part is asked anything without a network that has some, a spot out of range
+    // or without its item never whether it can be built on.
+    run(
+        "robots_asks",
+        r#"local util, J = mod('util'), mod('jobs')
+        e.insert{name = "stone-wall", count = 10}
+        for i = 1, 5 do lose("stone-wall", i + 0.5, 0.5) end
+        local can, share, asked, offered = util.can_build, J.robots_share, 0, 0
+        util.can_build = function(...) asked = asked + 1 return can(...) end
+        J.robots_share = function(r, things, ...) offered = offered + #things return share(r, things, ...) end
+        local ok, err = pcall(function()
+          local function look() works.robots, asked, offered = nil, 0, 0 return J.robots_owed(rec, works, parts.lost(works)) end
+          port.get_inventory(defines.inventory.roboport_robot).clear()
+          assert(look() == 5 and asked == 0 and offered == 0, "no robots anywhere: " .. asked .. " " .. offered)
+          local wall = made("stone-wall", 0.5, 5.5) wall.health = 100
+          rec.defense = {} offered = 0
+          assert(not next(J.robots_mend(rec, {wall})) and offered == 0, "mend with no robots: " .. offered)
+          port.get_inventory(defines.inventory.roboport_robot).insert{name = "construction-robot", count = 5}
+          assert(look() == 5 and asked == 0, "no walls in the network: " .. asked)
+          store.insert{name = "stone-wall", count = 2}
+          assert(look() == 3 and asked == 2, "two walls held: " .. asked)
+          works.parts = {}
+          lose("stone-wall", -50.5, 0.5)
+          assert(look() == 1 and asked == 0 and offered == 0, "out of range: " .. asked .. " " .. offered)
+        end)
+        util.can_build, J.robots_share = can, share
+        assert(ok, err)"#,
+    )
+    .await?;
     // And they do build it: what a robot put back is the part again, and the engineer's building.
     if wanted("robots_built") {
         let code = [
