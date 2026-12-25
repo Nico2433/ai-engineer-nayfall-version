@@ -534,7 +534,7 @@ local function power(b, rec)
   local avoid = last and {} or block_site.kept(rec, b.bus, run.area)
   avoid[#avoid + 1] = frame.box(at.m, at.o, 0, 1, b.block.w, b.block.h + 1)
   for _, s in ipairs(at.taps.steps) do avoid[#avoid + 1] = geometry.box_around(s.position, 0.5) end
-  local line, item = poles.way(e, poles.usable(e, rec), b.names.pole, from.from, from.to, avoid)
+  local line, item = poles.way(e, poles.usable(e, rec), b.names.pole, from.from, from.to, avoid, nil, true)
   if last then
     b.run = nil
     return nil, "NO_POWER: no way for poles from " .. geometry.short_text(from.from) .. " to the block" ..

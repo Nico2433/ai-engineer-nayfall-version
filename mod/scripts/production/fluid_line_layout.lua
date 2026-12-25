@@ -106,7 +106,7 @@ function P.init(M, shared)
         local d = util.distance(pole, p)
         if not bd or d < bd or (d == bd and (pole.x < best.x or (pole.x == best.x and pole.y < best.y))) then best, bd = pole, d end
       end
-      local line = best and C.pole_line(rec.entity, best, p, wire, S.o.avoid, S.o.pole, true) or nil
+      local line = best and C.pole_line(rec.entity, best, p, wire, S.o.avoid, S.o.pole) or nil
       if line then line.from = {x = best.x, y = best.y} end
       return line
     end

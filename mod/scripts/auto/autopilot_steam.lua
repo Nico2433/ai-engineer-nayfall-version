@@ -304,7 +304,7 @@ local function more_power(rec, w, load, limited)
       local network = cells.network_poles(e, part[2])
       local line, item
       if network[1] then
-        line, item = poles.way(e, poles.usable(e, rec), POLE, network[1].position, part[2], avoid)
+        line, item = poles.way(e, poles.usable(e, rec), POLE, network[1].position, part[2], avoid, nil, true)
       end
       for _, p in ipairs(line or {}) do places[#places + 1] = {item, {position = p}} end
       break

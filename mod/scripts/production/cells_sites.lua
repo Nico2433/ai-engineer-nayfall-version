@@ -42,7 +42,7 @@ function P.init(M, shared)
   M.layout_ready = function(surface, clock) return goals.layout_ready(surface, false, clock) end
 
   -- A pole line (knowledge/poles.lua), of the small pole unless `pole` names another.
-  local function pole_line(e, from, to, wire, avoid, pole, quick) return poles.line(e, from, to, wire, avoid, pole or POLE, quick) end
+  local function pole_line(e, from, to, wire, avoid, pole) return poles.line(e, from, to, wire, avoid, pole or POLE) end
 
   M.network_poles, M.pole_line, M.wire_reach = network_poles, pole_line, wire_reach
 
@@ -57,7 +57,7 @@ function P.init(M, shared)
     local avoid, default = keep_out(rec, h.state(rec), h), b.kit and b.kit.pole or POLE
     for i, from in ipairs(network_poles(e, to)) do
       if i > 5 then break end
-      local line, item = poles.way(e, poles.usable(e, rec), default, util.pos(from.position), to, avoid)
+      local line, item = poles.way(e, poles.usable(e, rec), default, util.pos(from.position), to, avoid, nil, true)
       if line and #line > 0 then
         for j, at in ipairs(line) do
           at.item = item ~= default and item or nil
@@ -199,7 +199,7 @@ function P.init(M, shared)
             end
             table.remove(targets, at or 1)
             local line, item
-            if from then line, item = poles.way(e, usable, POLE, from, to, tiles, nil, true) end
+            if from then line, item = poles.way(e, usable, POLE, from, to, tiles) end
             if not line then
               fits = false
               break

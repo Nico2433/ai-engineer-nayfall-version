@@ -61,7 +61,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         local function ground(name, y) local t = {} for x = -58, 57 do for dy = 0, 4 do t[#t + 1] = {name = name, position = {x, y + dy}} end end s.set_tiles(t, true, false) end
         for y = -30, 26 do
           ground('water', y)
-          local line = P.line(e, {x = 0.5, y = 50.5}, {x = 0.5, y = -50.5}, P.wire_of('medium-electric-pole') - 0.5, {}, 'medium-electric-pole')
+          local line = P.line(e, {x = 0.5, y = 50.5}, {x = 0.5, y = -50.5}, P.wire_of('medium-electric-pole') - 0.5, {}, 'medium-electric-pole', true)
           if not line then lost[#lost + 1] = y end
           ground('grass-1', y)
         end
@@ -77,6 +77,22 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         local recipe = f.recipes['iron-gear-wheel'] m.set_recipe(recipe.name)
         local out = F.step_as(F.standing_step(m, 'iron-gear-wheel', recipe), m, prototypes.entity.foundry, 'iron-gear-wheel', recipe)
         assert(math.abs(out.yield - 1.5) < 1e-9, out.yield)"#].concat(),
+    )
+    .await?;
+    // The spot search for an electric drill tries every spot round the ore: it never walks round water for any of them.
+    case(
+        server,
+        "spot_no_walk",
+        &[CLEAN, r#"local t = {} for x = -58, 57 do for y = -30, -11 do t[#t + 1] = {name = 'water', position = {x, y}} end end s.set_tiles(t, true, false)
+        put('electric-energy-interface', 0, -42) put('small-electric-pole', 0.5, -39.5)
+        for x = -5, 5 do for y = 5, 15 do s.create_entity{name = 'coal', position = {x + 0.5, y + 0.5}, amount = 1000} end end
+        local U = mod('util') local real, n = U.can_build, 0
+        U.can_build = function(...) n = n + 1 return real(...) end
+        local ok, plan = pcall(mod('autopilot_electric').epair_spot, rec, {}, {drill = {position = {x = 0.5, y = 10.5}}, ore = 'coal', kind = 'chest'})
+        U.can_build = real
+        s.set_tiles((function() for _, x in ipairs(t) do x.name = 'grass-1' end return t end)(), true, false)
+        assert(ok, plan) assert(not plan, 'a way over the sea')
+        assert(n < 6000, 'can_build ' .. n .. ' times')"#].concat(),
     )
     .await?;
     loader(server).await?;
