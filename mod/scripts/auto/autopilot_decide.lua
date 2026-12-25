@@ -158,6 +158,12 @@ function P.lines(rec, w, limited)
   return ore_lines(rec, w, limited)
 end
 
+-- The pairs that make the plates everything else is rebuilt with (M.pairs_back), before that.
+local function pairs_back(rec, w)
+  local goal = M.pairs_back(rec, w)
+  if goal then return (build(rec, w, goal)) end
+end
+
 -- The next job, or nil and what it's waiting for. With keep-busy off it only works on the owner's goals.
 -- The next thing to do and, with none, what is waited for. `held`: upkeep just made a trip, so the goals go first.
 local function choose(rec, w, keep_busy, held)
@@ -178,7 +184,7 @@ local function choose(rec, w, keep_busy, held)
     action = open(rec, maintenance(rec, w))
     if action then action.info = action.info or {upkeep = game.tick} end
   end
-  action = action or (nauvis and (open(rec, turret_ammo(rec, w)) or open(rec, defend(rec, w)) or essential(rebuild(rec, w)) or open(rec, gun_ammo(rec, w)) or open(rec, scout(rec)) or open(rec, repair(rec, w))) or nil)
+  action = action or (nauvis and (open(rec, turret_ammo(rec, w)) or open(rec, defend(rec, w)) or essential(pairs_back(rec, w)) or essential(rebuild(rec, w)) or open(rec, gun_ammo(rec, w)) or open(rec, scout(rec)) or open(rec, repair(rec, w))) or nil)
   if action then return action end
   -- A nearly full inventory can't take what jobs pick up or craft: what isn't needed goes into storage,
   -- kept out of the room planned for other things.

@@ -93,6 +93,9 @@ local progress = P_build_order.progress
 P_build_order.init(M)
 M.next_goal = P_build_order.next_goal
 M.coal_first = P_build_order.coal_first
+M.pairs_back = P_build_order.pairs_back
+M.pair_for = P_build_order.pair_for
+M.build = build
 local P_electric = require("scripts.auto.autopilot_electric")
 P_electric.init(M)
 local P_ore_lines = require("scripts.auto.autopilot_ore_lines")

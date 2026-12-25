@@ -66,8 +66,8 @@ end
 
 local function build(rec, w, goal)
   local e = rec.entity
-  -- No more burner drills once the coal belt runs (electric drills are in by then).
-  if (goal.kind == "pair" or goal.kind == "chest") and w.count.coal_belt then return P.build_electric(rec, w, goal) end
+  -- No more burner drills once the coal belt runs (electric drills are in by then), but for one in the pack that puts a lost pair back.
+  if (goal.kind == "pair" or goal.kind == "chest") and w.count.coal_belt and not (goal.back and e.get_item_count(DRILL) > 0) then return P.build_electric(rec, w, goal) end
   if (goal.kind == "loop" or goal.kind == "ring") and not sources.feeds_drills(goal.ore, goal.burn or goal.ore) then
     return nil, goal.ore .. " gives more than fuel, which would jam drills feeding each other", true
   end

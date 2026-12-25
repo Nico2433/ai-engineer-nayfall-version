@@ -327,6 +327,53 @@ async fn body(server: &Server) -> R<()> {
         json!(true),
         "not waited for longer than that"
     );
+
+    // Biters took every drill and furnace pair while the planned lines still wait for their plates. With drills and stone in the pack the pairs
+    // go up again: before ore is dug by hand for anything else, before the rest is rebuilt, and no more of them than stood.
+    let back = mj(
+        server,
+        concat!(
+            "local s, e, D, A=rec.auto, rec.entity, mod('autopilot_decide'), mod('autopilot_acquire') local sf, out=e.surface, {} ",
+            "s.fails, s.skipped, s.base_done, s.route, s.works={}, {}, true, 'vanilla', nil s.science_spot=nil ",
+            "storage.keep_busy=storage.keep_busy or {} storage.keep_busy[rec.id]=true ",
+            "for _, x in pairs(sf.find_entities_filtered{type={'furnace','mining-drill'}}) do x.destroy() end ",
+            "e.clear_items_inside() e.insert{name='burner-mining-drill', count=7} e.insert{name='stone', count=200} e.insert{name='stone-furnace', count=7} ",
+            "e.insert{name='coal', count=150} ",
+            "local function turrets() local a, why=A.get_items(rec, ap.survey(rec), {{'gun-turret', 2}}, 'turrets') return tostring(a and a.describe or why) end ",
+            "out.dig=turrets() e.remove_item{name='burner-mining-drill', count=7} out.own=turrets() e.insert{name='burner-mining-drill', count=7} ",
+            // (A steam engine of the works that biters took too, and no plates to make one of.)
+            "local P=mod('parts') s.works={works=true, status='BUILT', owner=rec.id, surface=sf.name, parts={}} ",
+            "P.plan(rec.id, s.works, {'steam-engine', {position={x=-30, y=-50}, direction=0}}) ",
+            "local asked={} for i=1, 12 do local a, why=D.decide(rec, ap.survey(rec), true) ",
+            "asked[i]=tostring(a and a.describe or why) local placed=false ",
+            "for _, st in ipairs(a and a.kind=='steps' and a.args.steps or {}) do if st.action=='place' and (st.item=='burner-mining-drill' or st.item=='stone-furnace') then ",
+            "placed=true local x=sf.create_entity{name=st.item, position={st.x, st.y}, direction=(st.direction or 0)*4, force=e.force} rec.built[x.unit_number]=x ",
+            "x.insert{name='coal', count=5} e.remove_item{name=st.item, count=1} end end if not placed then break end end ",
+            "out.asked=asked local c=ap.survey(rec).count out.iron, out.copper=c['pair:iron-ore'] or 0, c['pair:copper-ore'] or 0 ",
+            "rcon.print(helpers.table_to_json(out))",
+        ),
+    )
+    .await?;
+    println!("after a breach: {back}");
+    check!(
+        "lines-race/pairs-back",
+        back["dig"]
+            .as_str()
+            .is_some_and(|t| t.contains("building a iron drill and furnace")),
+        "a pair goes up from the pack, no ore is dug by hand for turrets: {back}"
+    );
+    check_match!(
+        "lines-race/pairs-back",
+        back["own"].as_str().unwrap_or(""),
+        "iron drill and furnace: smelting hand-mined iron-ore",
+        "with no drill in the pack, ore is dug for the pair's own parts"
+    );
+    check_eq!(
+        "lines-race/pairs-back",
+        json!([back["iron"], back["copper"]]),
+        json!([4, 1]),
+        "the pairs stand again, and no more of them"
+    );
     println!("LINES RACE TEST PASSED");
     Ok(())
 }
