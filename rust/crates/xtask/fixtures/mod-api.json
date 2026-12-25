@@ -721,6 +721,8 @@
     "lacking": "function",
     "mend": "function",
     "ordered": "function",
+    "ours": "function",
+    "scrap": "function",
     "start_job": "function",
     "taps_news": "function",
     "taps_parts": "function"
@@ -735,6 +737,9 @@
     "start": "function",
     "step": "function",
     "wire": "function"
+  },
+  "block_power": {
+    "<module>": "function"
   },
   "block_rates": {
     "MAX_MACHINES": "number",
@@ -3200,6 +3205,7 @@
     "forget": "function",
     "forget_engineer": "function",
     "forget_surface": "function",
+    "give_up": "function",
     "goals": "table",
     "key": "function",
     "lost": "function",
@@ -3209,6 +3215,7 @@
     "on_spot": "function",
     "placed": "function",
     "plan": "function",
+    "post_died": "function",
     "removed": "function",
     "removed_at": "function",
     "restore": "function",
