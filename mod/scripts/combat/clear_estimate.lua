@@ -371,7 +371,9 @@ local function outmatched(rec, units)
   end
   return short or why
 end
-local TOGETHER = 10 -- tiles from one unit to the next within which they stand together, and one answers with the other
+-- Tiles from one unit to the next within which they stand together and are met as one crowd. Chosen, not read from the game (a
+-- unit's prototype has no call radius): a standing crowd's units are a few tiles apart, hunts were won against groups 15 and more apart.
+local TOGETHER = 10
 -- Whether the engineer comes through each crowd in `units`, met one at a time (the units of a whole radius don't come at once):
 -- nil when it does, else why not and the crowd it is.
 local function outmatched_crowd(rec, units)

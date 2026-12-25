@@ -28,6 +28,7 @@
 3 G combat/defense_layout: water and cliffs under its layout, the base's reach
 3 G combat/defense_reaction: fire and clouds, where it can step
 1 G combat/defense_result: the turrets just placed
+1 G combat/defense_volley: whether a shell of its own guns is flying at its flare
 5 G combat/defense_walls: what stands where its wall goes
 2 G combat/kit_stock: the chest the gear came from; the chests at hand when none is named (may_name says which)
 1 G combat/sally: what of ours is at stake at this bite
