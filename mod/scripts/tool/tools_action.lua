@@ -19,7 +19,8 @@ local FURTHER_RADIUS = common.FURTHER_RADIUS
 local off_world = common.off_world
 local at_place = common.at_place
 tools.stop = function(rec, args)
-  local stopped = jobs.stop(rec)
+  -- (With the autopilot off this is the player's word passed on. With it on nothing would ever let go of a held corpse.)
+  local stopped = jobs.stop(rec, not (storage.keep_busy or {})[rec.id])
   local cancelled = 0
   if args.crafting then
     cancelled = crafts.stop(rec) -- (also holds the automatic crafting: kit, upkeep, autopilot, until a new request)
