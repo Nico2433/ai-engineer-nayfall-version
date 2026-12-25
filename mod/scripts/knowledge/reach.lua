@@ -558,6 +558,14 @@ function M.burns(burner, item)
   return false
 end
 
+-- The fuel `e` holds that `burner` takes, the first by `fuels`' order, or nil: what is in the pack burns whether or not more can be got
+-- (`fuel_for` answers the other question).
+function M.held_fuel(burner, e)
+  for _, f in ipairs(M.fuels()) do
+    if M.burns(burner, f.name) and e.get_item_count(f.name) > 0 then return f.name end
+  end
+end
+
 -- Answers are kept this long per surface, force, machine and center (like sources.present: game ticks, the
 -- same on every peer), and dropped when research finishes (control.lua).
 local FUEL_TICKS = 1800

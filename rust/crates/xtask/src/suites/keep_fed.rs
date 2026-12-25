@@ -2,7 +2,7 @@
 //! furnace and a burner drill of the force round a point, and a given chest of packs and coal. Given the order it fills them, and fills
 //! them again each time they run dry; the chat's `stop` holds it until the next request; with no packs left it tells the owner; a
 //! revoked order feeds nothing.
-use super::util::{flat, modj, modl, tick, wait_ticks};
+use super::util::{flat, modj, modl, space_age, tick, wait_ticks};
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
@@ -14,7 +14,11 @@ const T: &str = "keep-fed";
 const WINDOW: i64 = 2400;
 
 pub async fn run() -> R<()> {
-    with_server(T, StartOptions::port(ports::KEEP_FED), body).await
+    let o = StartOptions {
+        space_age: space_age(),
+        ..StartOptions::port(ports::KEEP_FED)
+    };
+    with_server(T, o, body).await
 }
 
 const BASE: &str = "local s, f = game.surfaces[1], game.forces.player local rec = storage.engineers[0] local e = rec.entity \
@@ -174,6 +178,24 @@ async fn body(server: &Server) -> R<()> {
         fed(&v) && v["missing"].is_null(),
         "fed again, and nothing is missing any more: {v}"
     );
+
+    // A burner that takes neither coal nor anything makeable here yet (a biochamber, nutrients): what is in the pack goes in.
+    if space_age() {
+        let put = "local s, rec = game.surfaces[1], storage.engineers[0] \
+            storage.bio = s.create_entity{name = 'biochamber', position = {-5, -5}, force = rec.entity.force} \
+            rec.entity.insert{name = 'nutrients', count = 50} rcon.print(storage.bio and 1 or 0)";
+        check_eq!(T, modl(server, put).await?.trim(), "1", "a biochamber");
+        let from = tick(server).await?;
+        let fuel = "rcon.print(storage.bio.get_fuel_inventory().get_item_count('nutrients'))";
+        while modl(server, fuel).await?.trim() == "0" {
+            check!(
+                T,
+                tick(server).await? < from + WINDOW,
+                "the biochamber gets the nutrients held"
+            );
+            wait_ticks(server, 60).await?;
+        }
+    }
 
     // Revoked: it feeds nothing.
     let r = game
