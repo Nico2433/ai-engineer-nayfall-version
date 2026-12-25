@@ -22,6 +22,7 @@ local marks = require("scripts.crew.marks")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local wait_for_robots = require("scripts.job.jobs_walking").wait_for_robots
 local containers = require("scripts.core.containers")
+local proto = require("scripts.core.proto")
 local gunproto = require("scripts.core.gun_proto")
 local M = {}
 local ARRIVE, brake = route.ARRIVE, route.brake
@@ -142,15 +143,22 @@ local function wanted_from_chests(rec, v)
   local fuel = v.get_fuel_inventory()
   local cats = defense.fuel_categories(v)
   if fuel and fuel.is_empty() and cats and not carried_fuel(e, v) then
-    local rows, names = supply_given.holdings(chests), {}
-    for _, s in ipairs(rows) do names[#names + 1] = s.name end
-    local pick = defense.best_fuel(names, cats)
-    -- (Normal where some chest holds it so, else the quality there is: the fetch is told which.)
-    local f
-    for _, s in ipairs(rows) do
-      if s.name == pick and (not f or (s.quality == "normal" and f.quality ~= "normal")) then f = s end
+    -- (Each chest's best and its quality by the one picker, then the best of those: of the chests holding it, one at normal first.)
+    local found, names = {}, {}
+    for _, c in ipairs(chests) do
+      local name, quality = proto.held_fuel(c.get_inventory(defines.inventory.chest), cats)
+      if name then
+        found[#found + 1], names[#names + 1] = {chest = c, item = name, quality = quality}, name
+      end
     end
-    if f then out[#out + 1] = {chest = f.chest, item = f.name, quality = f.quality, count = math.min(f.count, FUEL_FILL)} end
+    local pick, f = proto.best_fuel(names, cats), nil
+    for _, one in ipairs(found) do
+      if one.item == pick and (not f or (one.quality == "normal" and f.quality ~= "normal")) then f = one end
+    end
+    if f then
+      local held = f.chest.get_item_count({name = f.item, quality = f.quality})
+      out[#out + 1] = {chest = f.chest, item = f.item, quality = f.quality, count = math.min(held, FUEL_FILL)}
+    end
   end
   local inv = containers.ammo_of(v)
   local okg, guns = pcall(function() return gunproto.guns(v.prototype) end)
