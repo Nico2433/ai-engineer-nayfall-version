@@ -217,6 +217,14 @@ async fn space_age(server: &Server, name: &str) -> R<bool> {
     Ok(false)
 }
 
+/// A chest that feeds a burner keeps its fuel for it.
+const BURNER_CHEST: &str = r#"clear({{-8, -8}, {8, 8}})
+    put('stone-furnace', 0, 0) local chest = put('wooden-chest', 0.5, 2.5)
+    s.create_entity{name = 'burner-inserter', position = {0.5, 1.5}, direction = defines.direction.south, force = f}
+    chest.insert{name = 'coal', count = 20}
+    local n = mod('chest_spare').counter(rec)(chest, 'coal', true)
+    assert(n == 0, 'spare of the furnace\'s coal: ' .. n)"#;
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     if wanted("arm_shapes") {
         let out = modl(server, &[HEAD, CLEAR, ARMS_SET].concat()).await?;
@@ -243,6 +251,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         println!("ok pad_loader");
     }
     with_clear(server, "seed_cells", SEED_CELLS).await?;
+    with_clear(server, "burner_chest", BURNER_CHEST).await?;
     with_clear(server, "starter_logistic", STARTER_LOGISTIC).await?;
     with_clear(server, "their_building", THEIRS).await?;
     with_clear(server, "dead_pole", DEAD_POLE).await?;
