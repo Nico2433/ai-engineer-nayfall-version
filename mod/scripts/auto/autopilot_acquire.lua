@@ -242,6 +242,17 @@ end
 -- One job toward the missing raw materials, or nil and what it's waiting for.
 local function acquire(rec, w, raw)
   local s, e = state(rec), rec.entity
+  -- (A fuel ready where the fuel drills put it, whatever it is: the loops' spare, a belt line's feeder. Coal's: get_coal.)
+  for _, name in ipairs(sorted.keys(raw)) do
+    if name ~= "coal" then
+      if rec.fuel_loops and name == goals.fuel_item(e.surface, e.force) then
+        local action, why = get_coal(rec, w, raw[name], name)
+        if action or why then return action, why end
+      end
+      local feeder = M.feeder_fuel(rec, name, raw[name])
+      if feeder then return feeder end
+    end
+  end
   if raw.coal then
     local action, why = get_coal(rec, w, raw.coal + 10)
     if action or why then return action, why end
