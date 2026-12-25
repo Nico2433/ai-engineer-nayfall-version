@@ -32,7 +32,7 @@ use ownership::*;
 use support::*;
 use waits::*;
 /// The cases in the TS order, with their planet.
-const CASES: [(&str, &str); 26] = [
+pub(super) const CASES: [(&str, &str); 26] = [
     ("diagonal", "nauvis"),
     ("half", "nauvis"),
     ("electric", "nauvis"),
@@ -71,7 +71,7 @@ pub async fn run() -> R<()> {
     let only = select("CASE", &CASES.map(|c| c.0))?;
     with_session("outposts", async |session: &Session| {
         let mut rows: Vec<String> = vec![];
-        let mut failed = 0;
+        let mut failed: Vec<String> = vec![];
         for (name, planet) in CASES {
             if !planets.picks(planet) || !only.picks(name) {
                 continue;
@@ -93,7 +93,7 @@ pub async fn run() -> R<()> {
                     ));
                 }
                 Err(e) => {
-                    failed += 1;
+                    failed.push(e.clone());
                     eprintln!("  FAILED: {e}");
                     rows.push(format!(
                         "| {name} | {planet} | FAIL | {} |",
@@ -107,8 +107,9 @@ pub async fn run() -> R<()> {
         for r in &rows {
             println!("{r}");
         }
-        if failed > 0 {
-            return Err(format!("{failed} outpost case(s) failed"));
+        if !failed.is_empty() {
+            let slow = timing::all_limits(&failed);
+            return Err(format!("{} outpost case(s) failed{slow}", failed.len()));
         }
         Ok(())
     })

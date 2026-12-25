@@ -138,7 +138,7 @@ tools.goal = function(rec, args)
     if at and b and not (b.bus or goal.line or goal.fluid) then goal.moving, goal.was_complete, b.placed = true, nil, nil end
     goals.take_up(rec.id, goal)
     goal.column_search = nil
-    if goal.recycle then goal.recycle.tries = nil end
+    if goal.recycle then goal.recycle.site_tries = nil end
   elseif action == "cancel" then
     -- (`owner_cancelled`: keep-busy never adds a goal for this item here again; a new goal asked for ends that.)
     goal.owner_cancelled = true

@@ -1,5 +1,5 @@
 -- Which of two ways to get an item the planner takes (goals_search), and what needs space travel. An option: {blockers
--- (`ours`: only the engineer's limit), research, size, renamed (a recipe not named after the item), plain (that recipe gives the item and nothing else, for certain), leaves and leaf_n
+-- (`ours`: only the engineer's limit), round (it needs something it is itself wanted for, so it gives none), research, size, renamed (a recipe not named after the item), plain (that recipe gives the item and nothing else, for certain), leaves and leaf_n
 -- (the set of what it takes from the ground or the base)}.
 local M = {}
 
@@ -95,12 +95,14 @@ local function stops(o)
   return #o.blockers, kind
 end
 
--- Less stands in the way; then what brings nothing in from another planet; then less research; then the item's own recipe,
+-- One that gives the item beats one that only hands it round (emptying what was just filled), however much stands in its
+-- way; then less stands in the way; then what brings nothing in from another planet; then less research; then the item's own recipe,
 -- unless nothing stands in the way and the other gives only the item from strictly fewer (of the same) things in no more
 -- steps (it may take more of them, so where they're imports the own recipe stays: on Lignumis it takes half the iron, the
 -- rest from its own gold); then fewer steps. Taking more or growing only makes an option worse, so one that isn't better
 -- half-way never will be.
 function M.better(a, b)
+  if not a.round ~= not b.round then return not a.round end
   local an, ak = stops(a)
   local bn, bk = stops(b)
   if an ~= bn then return an < bn end

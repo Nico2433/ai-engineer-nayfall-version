@@ -1,10 +1,12 @@
 //! The developer-only tools behind `cargo xtask`: the Factorio test harness, eval and repo tools. Depends on engineer-core, never
 //! the reverse; release bundles don't contain it.
+mod alias;
 pub mod case;
 pub mod check;
 pub mod cleanup;
 pub mod commands;
 pub mod copies;
+mod defined;
 pub mod diag;
 mod disk;
 pub mod docs;
@@ -26,6 +28,7 @@ pub mod server;
 pub mod size;
 pub mod smoke;
 mod smoke_settings;
+mod spots;
 pub mod suite_record;
 pub mod suites;
 mod text_views;

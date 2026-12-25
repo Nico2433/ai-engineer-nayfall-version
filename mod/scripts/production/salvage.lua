@@ -309,7 +309,7 @@ local function build(c, step, lab)
     local p = parts[key]
     if p then
       local q = at(tile, key)
-      tile.parts[#tile.parts + 1] = {x = q.x, y = q.y, type = prototypes.entity[p.entity].type}
+      tile.parts[#tile.parts + 1] = {x = q.x, y = q.y, name = p.entity}
     end
   end
   -- (An unlock step of keep-busy's has no goal to say the site is in use: claims.lua asks how lately it looked.)
@@ -318,7 +318,7 @@ local function build(c, step, lab)
   -- (Pole, power source and accumulator: any near the recycler stands for them, a hand-placed one is used, not built over.)
   local near = {power = true, accumulator = true}
   local function standing(key)
-    if goal_parts.at_spot(e.surface, e.force, parts[key].entity, at(tile, key), 0.3) then return true end
+    if goal_parts.stands_at(e.surface, e.force, parts[key].entity, at(tile, key), nil, 0.3) then return true end
     -- (A pole stands for the site's when it supplies the recycler.)
     if key == "pole" then
       local body = geometry.footprint(prototypes.entity[parts.machine.entity], at(tile, "machine"), 0, 0)
@@ -345,9 +345,9 @@ local function build(c, step, lab)
   end
   local s = h.state(rec)
   local counter = holder(rec, s)
-  if #places == 0 then counter.tries = nil return tile end
+  if #places == 0 then counter.site_tries = nil return tile end
   if todo.leaf then return nil, nil, "a part of the recycler's site needs " .. todo.leaf.item .. ", which only a recycler gives here", "NO_MATERIAL" end
-  if (counter.tries or 0) >= M.TRIES then return nil, nil, "the recycler's site couldn't be placed after " .. M.TRIES .. " tries", "NO_PLACEMENT" end
+  if (counter.site_tries or 0) >= M.TRIES then return nil, nil, "the recycler's site couldn't be placed after " .. M.TRIES .. " tries", "NO_PLACEMENT" end
   local action, why = get(c)
   if action ~= false then return nil, action, why end
   local a, waiting, steps = h.place_all(rec, c.w, places, {}, "recycler")
@@ -370,7 +370,7 @@ local function recycle(c, leaf)
   local tile, action, why, code = build(c, step)
   if code then return nil, why, code end
   if not tile then return answer(action, why) end
-  local r = goal_parts.at_spot(e.surface, e.force, prototypes.item[step.machine].place_result.name, at(tile, "machine"), 0.3)
+  local r = goal_parts.stands_at(e.surface, e.force, prototypes.item[step.machine].place_result.name, at(tile, "machine"), nil, 0.3)
   if not r or r.force ~= e.force then return nil end
   local out = r.get_output_inventory()
   local busy = smelter.holding(r)
@@ -380,7 +380,7 @@ local function recycle(c, leaf)
   end
   if not out.is_empty() and (not busy or r.status == defines.entity_status.full_output or out.get_item_count(leaf.item) >= leaf.n) then
     -- (A goal's products go on into its chest, in that order: route() would sort the visits by distance.)
-    local chest = leaf.goal and goal_parts.at_spot(e.surface, e.force, prototypes.item[step.chest].place_result.name, at(tile, "chest"), 0.3)
+    local chest = leaf.goal and goal_parts.stands_at(e.surface, e.force, prototypes.item[step.chest].place_result.name, at(tile, "chest"), nil, 0.3)
     local n = out.get_item_count(leaf.item)
     if chest and n > 0 then
       return {kind = "steps", args = {steps = {h.take(r).step, h.insert(chest, leaf.item, n).step}}, describe = "collecting " .. leaf.item .. " into the goal's chest"}
@@ -591,7 +591,7 @@ goal_kinds.add("recycle", {
     -- What its chest holds (never less than it held before: someone taking from it doesn't undo the collecting).
     local R = goal.recycle
     local surface = game.surfaces[goal.surface]
-    local chest = R.at and surface and surface.valid and goal_parts.at_spot(surface, nil, prototypes.item[R.chest].place_result.name, R.at, 0.3)
+    local chest = R.at and surface and surface.valid and goal_parts.stands_at(surface, nil, prototypes.item[R.chest].place_result.name, R.at, nil, 0.3)
     if chest then
       R.reach = R.reach or {total = R.collected, last = R.collected}
       R.collected = goals.arrived(R.reach, chest.get_item_count(goal.item))

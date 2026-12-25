@@ -115,6 +115,26 @@ pub(super) async fn upgraded(cx: &Cx<'_>) -> R<String> {
     )
 }
 
+/// A player's pipe corner to corner with the route joins nothing: the plan goes past it, and the guard before placing and
+/// the check of a part a player puts back go by the same test. One side by side still joins, and both refuse it.
+pub(super) async fn corner(cx: &Cx<'_>) -> R<String> {
+    cx.lua(l::CORNER_1).await?;
+    cx.plan(HOLDER, "layout", 60, "nil").await?;
+    let got = cx.json(l::CORNER_2).await?;
+    println!("  {got}");
+    check!(
+        &cx.id,
+        got["refused"] == 0 && truthy(&got["restored"]),
+        "a pipe at a corner of the route stops nothing: {got}"
+    );
+    check!(
+        &cx.id,
+        !truthy(&got["beside_safe"]) && !truthy(&got["beside_restored"]),
+        "a pipe beside the route still does: {got}"
+    );
+    Ok("a player's pipe at a corner of the route refuses no pipe of the plan".into())
+}
+
 pub(super) async fn wrongbox(cx: &Cx<'_>) -> R<String> {
     cx.lua(l::WRONGBOX_1).await?;
     cx.plan(HOLDER, "layout", 60, "nil").await?;

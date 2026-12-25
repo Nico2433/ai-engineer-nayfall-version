@@ -36,7 +36,7 @@ async fn cases(server: &Server) -> R<()> {
         local t = {} for x = -60, 60 do for y = -60, 60 do t[#t+1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(t) rcon.print(1)").await?;
     game.test_spawn(Some((0.0, 0.0)), None, None).await?;
 
-    if std::env::var("BENCH").is_ok() {
+    if crate::case::selector("BENCH").is_some() {
         for (label, seat) in [("on foot", ""), ("in a car", "car()")] {
             let out = modl(server, &format!("{STAGE} {seat} if not e.vehicle then e.get_inventory(defines.inventory.character_guns)[1].set_stack('submachine-gun') \
                 e.get_inventory(defines.inventory.character_ammo)[1].set_stack({{name = 'firearm-magazine', count = 100}}) end \

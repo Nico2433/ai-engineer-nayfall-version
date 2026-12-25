@@ -412,7 +412,7 @@ pub(super) async fn scene(server: &Server) -> R<()> {
     let runs = crate::suites::util::env_num("RUNS", 3.0) as u32;
     let wave = crate::suites::util::env_num("WAVE", 200.0) as u32;
     let turrets = crate::suites::util::env_num("TURRETS", 12.0) as u32;
-    let label = if std::env::var("KITE_REF").is_ok() {
+    let label = if crate::case::selector("KITE_REF").is_some() {
         "old"
     } else {
         "new"
@@ -441,7 +441,7 @@ pub(super) async fn scene(server: &Server) -> R<()> {
         )
         .await?;
         for (knob, field) in [("TUNE_FRONT", "FRONT"), ("TUNE_LAYERS", "MAX_LAYERS")] {
-            if let Ok(v) = std::env::var(knob) {
+            if let Some(v) = crate::case::selector(knob) {
                 modl(
                     server,
                     &format!("mod('defense_expect').{field}={v} rcon.print(1)"),
@@ -583,7 +583,7 @@ pub(super) async fn volley(server: &Server) -> R<()> {
     set_kit(server, false).await?;
     let env = |name: &str, default: f64| crate::suites::util::env_num(name, default) as u32;
     let (guns, shells, nests) = (env("GUNS", 34.0), env("SHELLS", 10.0), env("NESTS", 119.0));
-    let old = std::env::var("KITE_REF").is_ok();
+    let old = crate::case::selector("KITE_REF").is_some();
     for (way, name, args) in [
         (
             "fire",

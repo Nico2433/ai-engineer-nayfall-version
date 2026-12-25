@@ -175,7 +175,7 @@ function P.init(M, shared)
     s.sort = s.sort or {}
     local avoid
     local function standing(o, key, entity)
-      return goal_parts.at_spot(e.surface, e.force, entity, cell_pos(o, key), 0.3) ~= nil and shared.unclaimed(avoid, cell_pos(o, key))
+      return goal_parts.stands_at(e.surface, e.force, entity, cell_pos(o, key), nil, 0.3) ~= nil and shared.unclaimed(avoid, cell_pos(o, key))
     end
     local old = s.sort[e.surface.name]
     avoid = shared.others(h.keep_out(rec), old and old.box)
@@ -264,7 +264,7 @@ function P.init(M, shared)
   end
 
   local function entity_at(e, o, key, entity, radius)
-    return goal_parts.at_spot(e.surface, e.force, entity, cell_pos(o, key), radius or 0.3)
+    return goal_parts.stands_at(e.surface, e.force, entity, cell_pos(o, key), nil, radius or 0.3)
   end
 
   -- Builds what's missing of the cell, getting the parts first. Returns its origin once it all stands (the
@@ -295,7 +295,7 @@ function P.init(M, shared)
     o.box, o.parts = box, {}
     for i, p in ipairs(ground) do
       local q = cell_pos(o, p.key)
-      o.parts[i] = {x = q.x, y = q.y, type = prototypes.entity[p.entity].type}
+      o.parts[i] = {x = q.x, y = q.y, name = p.entity}
     end
     local places, counts, order = {}, {}, {}
     local function need(key, item, entity, dir, recipe)
@@ -339,11 +339,11 @@ function P.init(M, shared)
     if R.drilled then R.drill_wait = nil end
     local s = h.state(rec)
     local holder = shared.holder(rec, s)
-    if #places == 0 then holder.tries = nil return o end
+    if #places == 0 then holder.site_tries = nil return o end
     local todo = new_todo(c)
     for _, item in ipairs(order) do walk(c, item, counts[item], 0) end
     if todo.leaf then return nil, recycle(c, todo.leaf) end
-    if (holder.tries or 0) >= M.TRIES then return nil, nil, "the sorting cell couldn't be placed after " .. M.TRIES .. " tries", "NO_PLACEMENT" end
+    if (holder.site_tries or 0) >= M.TRIES then return nil, nil, "the sorting cell couldn't be placed after " .. M.TRIES .. " tries", "NO_PLACEMENT" end
     local action, why = get(c)
     if action == nil and why == nil and todo.stuck then why = "waiting: can't get " .. todo.stuck .. " for the sorting cell" end
     if action ~= false then return nil, action, why end

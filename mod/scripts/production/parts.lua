@@ -197,19 +197,32 @@ function M.filter(rec, goal, places)
   return out
 end
 
--- What stands where `name` was planned: {name, position, direction 0-3 (inserters)}, the building of that kind exactly there,
--- whatever its tier or quality (a player's upgrade leaves it what it was). Without `dir`, an inserter turned any way.
+-- Whether `entity` can be what was planned as `name`: of its kind (a player's upgrade leaves it that), or of its
+-- fast-replace group and footprint (a wooden chest made a logistic one). Not a way under the ground for one on it, which
+-- the game swaps too but which is another thing in a plan.
+local UNDER = {["underground-belt"] = true, ["pipe-to-ground"] = true}
+local function replaces(name, entity)
+  local planned = prototypes.entity[name]
+  if not planned then return false end
+  if entity.type == planned.type then return true end
+  if UNDER[entity.type] or UNDER[planned.type] then return false end
+  local other = entity.prototype
+  return planned.fast_replaceable_group ~= nil and other.fast_replaceable_group == planned.fast_replaceable_group
+    and other.tile_width == planned.tile_width and other.tile_height == planned.tile_height
+end
+
+-- What stands where `name` was planned: {name, position, direction 0-3 (inserters; nil: turned any way)}, the building that
+-- can be it (replaces) exactly there, whatever a player has made it since.
 function M.on_spot(surface, force, name, position, dir)
-  local kind = prototypes.entity[name].type
-  for _, entity in ipairs(surface.find_entities_filtered{type = kind, force = force, position = position}) do
-    if entity.position.x == position.x and entity.position.y == position.y
-        and (kind ~= "inserter" or not dir or entity.direction == dir * 4) then return entity end
+  for _, entity in ipairs(surface.find_entities_filtered{force = force, position = position}) do
+    if entity.position.x == position.x and entity.position.y == position.y and replaces(name, entity)
+        and (entity.type ~= "inserter" or not dir or entity.direction == dir * 4) then return entity end
   end
 end
 
--- The building planned as `name` at `position`: that one, else what stands there in its place (on_spot).
-function M.at_spot(surface, force, name, position, radius)
-  return util.standing(surface, force, name, position, radius) or M.on_spot(surface, force, name, position)
+-- The building planned as `name` at `position`: by name (within `radius`), else what stands there in its place (on_spot).
+function M.stands_at(surface, force, name, position, dir, radius)
+  return util.standing(surface, force, name, position, radius) or M.on_spot(surface, force, name, position, dir)
 end
 
 -- The name and quality of the part `goal` has at `position` (what stands, or stood, there), or nil.
@@ -400,7 +413,7 @@ function M.built(entity)
     -- (Another force's building on the spot is no part of its owner's.)
     local body = storage.engineers[ref.owner] and storage.engineers[ref.owner].entity
     local force = body and body.valid and body.force.name or goal.force
-    if part.unit ~= entity.unit_number and part.type == entity.type and (not force or entity.force.name == force)
+    if part.unit ~= entity.unit_number and replaces(part.name, entity) and (not force or entity.force.name == force)
         and (entity.type ~= "inserter" or part.dir == entity.direction)
         and not (goal.fluid and M.fluid_built(goal, entity, part)) then
       local was = part.removed

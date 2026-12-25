@@ -550,7 +550,9 @@ pub async fn run(server: &Server) -> R<()> {
             "local first = run(191, 'give', {item = 'iron-plate', count = 5}) local who = rec.job and rec.job.player ",
             "rec.speaker.tick = game.tick - 3 * 3600 - 1 local later = rec.job and rec.job.player ",
             "mod('jobs').cancel(rec) rec.entity.clear_items_inside() ",
-            "local owners = mod('jobs').make_steps(rec, 'iron-plate', 5, nil) rec.speaker.tick = game.tick ",
+            // (What it is made of in the pack: the plates in the chests about are a player's, not the order's to count on.)
+            "for name, n in pairs{['iron-ore'] = 5, coal = 5, ['stone-furnace'] = 1} do rec.entity.insert{name = name, count = n} end ",
+            "local owners, why = mod('jobs').make_steps(rec, 'iron-plate', 5, nil) assert(owners, why) rec.speaker.tick = game.tick ",
             "rcon.print(helpers.table_to_json({first = first, who = who, later = later, owner_step = owners[#owners] and owners[#owners].player}))",
         ),
     )

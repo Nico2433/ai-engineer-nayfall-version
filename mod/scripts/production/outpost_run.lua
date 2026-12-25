@@ -33,6 +33,16 @@ function P.init(M, shared)
     return nil, true
   end
 
+  -- Ticks a whole outpost takes to give what it can: a minute at least, and never less than its belts take to fill end to end.
+  local function settle(O)
+    local ticks = 0
+    for _, pl in ipairs(O.places) do
+      local proto = prototypes.entity[entity_of(pl[1])]
+      if proto.belt_speed then ticks = ticks + 1 / proto.belt_speed end
+    end
+    return math.max(VERIFY_TICKS, ticks)
+  end
+
   local function chest_of(surface, O)
     return O.chest_idx and (own_at(surface, O, O.chest_idx))
   end
@@ -155,6 +165,8 @@ function P.init(M, shared)
     else
       goal.samples = {}
     end
+    -- (Since when it has been whole and not full without a break.)
+    O.whole_since = built and not full and (O.whole_since or game.tick) or nil
     local s = goal.samples
     local rate
     if #s >= 2 and s[#s].tick - s[1].tick >= VERIFY_TICKS - EVAL then
@@ -162,8 +174,11 @@ function P.init(M, shared)
     end
     O.measured = rate or O.measured_before
     if rate then O.measured_before = rate end
-    if out > 0 and rate and goal.status == "ACTIVE" and rate < VERIFY_SHARE * O.expect_s then
-      goal_parts.give_up(rec.id, goal, "without what was taken out only " .. util.rate_text(rate) .. " of the " .. util.rate_text(O.expect_s) .. " " .. O.product .. " arrives")
+    -- (Too little, over a window that began once the belt had filled and the arms got going: a new line gives less at first.)
+    if out > 0 and rate and goal.status == "ACTIVE" and rate < VERIFY_SHARE * O.expect_s
+        and s[1].tick - (O.whole_since or game.tick) >= settle(O) then
+      goal_parts.give_up(rec.id, goal, "without what was taken out only " .. util.rate_text(rate * 60) .. " of the " ..
+        util.rate_text(O.expect_s * 60) .. " " .. O.product .. " arrives")
       return
     end
     local dry, blocked = mined_out.report(goals, rec, goal, O.placed)
@@ -190,8 +205,8 @@ function P.init(M, shared)
     elseif full then
       op = "OUTPUT_FULL"
       problem = full_text
-    elseif powered < #O.drills then
-      op, problem = reason or "NO_POWER", (reason or "NO_POWER") .. ": " .. (#O.drills - powered) .. " drills aren't powered"
+    elseif powered < #O.drills - gone then
+      op, problem = reason or "NO_POWER", (reason or "NO_POWER") .. ": " .. (#O.drills - gone - powered) .. " drills aren't powered"
     else
       op = "RUNNING"
     end

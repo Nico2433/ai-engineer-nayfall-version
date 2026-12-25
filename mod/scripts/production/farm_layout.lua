@@ -37,7 +37,7 @@ function P.init(M, shared)
   local function find(surface, item, p, force)
     local e = prototypes.item[item] and prototypes.item[item].place_result
     -- (Or what a player put there in its place: an upgrade leaves it the farm's.)
-    return e and goal_parts.at_spot(surface, force, e.name, p) or nil
+    return e and goal_parts.stands_at(surface, force, e.name, p) or nil
   end
 
   -- The farm's tower at p: only the tower bound to it (F.unit, F.force): the standing one a farm was added on,
