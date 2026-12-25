@@ -81,7 +81,7 @@
 6 G production/block_taps: the bus belt and its parts at a tile
 3 G production/block_watch: its part at this tile
 1 G production/bus_meter: the belt on its lane tile
-3 G production/cells_build: its layout's own box and machines
+2 G production/cells_build: its layout's own box and machines
 1 G production/cells_feed: its own machine at its spot
 3 G production/cells_geometry: is the ground of its layout clear
 2 G production/cells_labs: its own lab and part at their spots
