@@ -21,7 +21,7 @@ pub(in crate::suites) const CASES: &[&str] = &[
     "grow_upgraded", "goal_kept", "goal_slow", "goal_moves", "supply_measured", "goal_again", "goal_part_lost", "pole_round", "plant_anew", "plant_stuck", "radar_taken", "stash_taken", "upkeep_own", "own_progress", "turret_room", "fuel_out",
     "goal_round", "mall_waits", "science_side", "plant_chest", "plant_half", "lab_theirs", "drill_tier",
     "burner_chest", "byproduct", "recipe_for", "mall_bound",
-    "goal_taken_up", "science_kept", "science_turned", "tier_radar", "tier_pair",
+    "lost_forgotten", "goal_taken_up", "science_kept", "science_turned", "tier_radar", "tier_pair",
     "tables_ahead", "hint_once",
     "own_again", "same_place", "part_why", "dry_done", "counted", "one_ask", "shared_claims", "no_well",
 ];

@@ -240,7 +240,7 @@ function M.lost(works)
   end
   local out = {}
   if not works.lost then return out end
-  for key, part in pairs(works.parts) do
+  for key, part in pairs(works.parts or {}) do
     if not part.unit and not part.removed then out[#out + 1] = {key, part} end
   end
   table.sort(out, function(a, b) return a[1] < b[1] end)
@@ -652,6 +652,7 @@ end
 -- A cancelled goal's entries go.
 function M.forget(goal)
   local P = storage.parts
+  goal.lost = nil -- (a mark with no parts to look at would be asked for ever)
   if not (P and goal.parts) then return end
   goal.parts_news, goal.parts_out = nil, nil
   local tiles = P.tiles[goal.surface] or {}
