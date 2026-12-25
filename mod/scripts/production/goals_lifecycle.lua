@@ -350,7 +350,7 @@ function P.init(M, shared)
   end
 
   -- What the world may change.
-  local REPLAN_CODES = {NO_FUEL = true, NO_SOURCE = true, NEEDS_IMPORT = true, NOT_MADE = true, NO_MATERIAL = true, NO_INGREDIENT = true}
+  local REPLAN_CODES = {NOT_OPEN = true, NO_FUEL = true, NO_SOURCE = true, NEEDS_IMPORT = true, NOT_MADE = true, NO_MATERIAL = true, NO_INGREDIENT = true}
 
   -- Whether the nest a goal was blocked for (`n`: where, and the reach it had) still holds as much. Asked past the kept boxes,
   -- which are dropped once it doesn't, so that the plan made next sees the same.
