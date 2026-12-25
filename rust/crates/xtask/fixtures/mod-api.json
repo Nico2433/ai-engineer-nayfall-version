@@ -51,6 +51,7 @@
     "makeable": "function",
     "needs_power": "function",
     "neighbours": "function",
+    "own_in_line": "function",
     "own_near": "function",
     "pick": "function",
     "powered": "function",
@@ -1247,6 +1248,7 @@
     "attack_state": "function",
     "best_fuel": "function",
     "better": "function",
+    "carried": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
     "comes_through": "function",
@@ -1407,6 +1409,7 @@
     "attack_state": "function",
     "best_fuel": "function",
     "better": "function",
+    "carried": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
     "comes_through": "function",
@@ -1507,6 +1510,7 @@
     "attack_state": "function",
     "best_fuel": "function",
     "better": "function",
+    "carried": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
     "comes_through": "function",
@@ -1578,6 +1582,7 @@
     "attack_state": "function",
     "best_fuel": "function",
     "better": "function",
+    "carried": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
     "comes_through": "function",
@@ -1663,6 +1668,13 @@
     "player_left": "function",
     "tick": "function",
     "timelapse_command": "function"
+  },
+  "drills": {
+    "fed": "function",
+    "feeders": "function",
+    "ore_under": "function",
+    "reach": "function",
+    "target": "function"
   },
   "enemies": {
     "BASE_TYPES": "table",
@@ -2854,7 +2866,11 @@
     "warm": "function"
   },
   "labs": {
+    "at": "function",
+    "count": "function",
     "drain": "function",
+    "held": "function",
+    "holding": "function",
     "is_pack": "function",
     "lab_takes": "function",
     "lab_to_make": "function",
@@ -2863,6 +2879,8 @@
     "ladder_step": "function",
     "makeable_labs": "function",
     "packs": "function",
+    "powered": "function",
+    "standing": "function",
     "surface_fits": "function",
     "takes_item": "function",
     "types": "function"
@@ -3087,6 +3105,7 @@
     "forget_missing": "function",
     "have": "function",
     "holdings": "function",
+    "in_machines": "function",
     "landed": "function",
     "locked_text": "function",
     "look": "function",
@@ -3217,6 +3236,9 @@
     "threatened": "function"
   },
   "power": {
+    "boiler_by": "function",
+    "coal_on_belts": "function",
+    "engines_standing": "function",
     "grown": "function",
     "growth_area": "function",
     "growth_dir": "function",
@@ -3225,6 +3247,7 @@
     "load": "function",
     "nearest_fluids": "function",
     "nearest_water": "function",
+    "own_boilers": "function",
     "plant": "function",
     "pole_load": "function",
     "shore_next_to": "function",
@@ -3234,6 +3257,7 @@
   },
   "proto": {
     "average": "function",
+    "best_fuel": "function",
     "burns": "function",
     "categories": "function",
     "category": "function",
@@ -3245,6 +3269,7 @@
     "field": "function",
     "fluid_tiles": "function",
     "gives_fluid": "function",
+    "held_fuel": "function",
     "item_names": "function",
     "missing_prerequisites": "function",
     "placing": "function",
@@ -3448,12 +3473,14 @@
     "best_smelt": "function",
     "by_yield": "function",
     "count_near": "function",
+    "cropped": "function",
     "effort": "function",
     "effort_floor": "function",
     "feeds_drills": "function",
     "fetch_effort": "function",
     "forget": "function",
     "growing": "function",
+    "grown": "function",
     "grown_in": "function",
     "hand": "function",
     "hand_near": "function",
@@ -3479,6 +3506,10 @@
     "names": "function",
     "new": "function",
     "raw_names": "function"
+  },
+  "standing": {
+    "changed": "function",
+    "of": "function"
   },
   "stash": {
     "CHEST": "string",
@@ -3510,6 +3541,7 @@
     "upto": "function"
   },
   "supply_given": {
+    "holdings": "function",
     "list": "function",
     "nearest": "function"
   },
@@ -3794,6 +3826,7 @@
     "stop": "function",
     "stopped": "function",
     "taken": "function",
+    "vehicles": "function",
     "who": "function"
   },
   "warm": {

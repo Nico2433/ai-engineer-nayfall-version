@@ -54,6 +54,22 @@ function P.list(rec)
   return list
 end
 
+-- What `chests` (a caller's list: the given ones, the kit's) hold: a row {name, quality, count, chest} for each name and quality in each,
+-- in the chests' order; second, how many of `name` at `quality` (default normal) they hold together. THE one reading of chest contents
+-- a plan is made from: what it finds at a quality, it fetches at that quality.
+function P.holdings(chests)
+  local rows, sums = {}, {}
+  for _, c in ipairs(chests) do
+    for _, s in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do
+      local q = type(s.quality) == "string" and s.quality or s.quality and s.quality.name or "normal"
+      rows[#rows + 1] = {name = s.name, quality = q, count = s.count, chest = c}
+      local key = s.name .. "/" .. q
+      sums[key] = (sums[key] or 0) + s.count
+    end
+  end
+  return rows, function(name, quality) return sums[name .. "/" .. (quality or "normal")] or 0 end
+end
+
 -- The nearest given chest holding `item` (then the lower unit number), not in `skip` (a set of unit numbers), with how many, or nil.
 -- `total`: the sum over all of them.
 function P.nearest(rec, item, quality, skip)

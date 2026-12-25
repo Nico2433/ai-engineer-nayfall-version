@@ -550,7 +550,7 @@ function M.tool(rec, args)
   -- A vehicle named that is not there (destroyed, mined: the owner's tank was) is said before anything is fetched or started.
   if type(args.vehicle) == "string" and not remote.is_group(args) then
     local have, names = false, {}
-    for _, v in ipairs(e.surface.find_entities_filtered{force = e.force, type = {"car", "spider-vehicle"}}) do
+    for _, v in ipairs(route.vehicles(e)) do
       names[#names + 1] = route.name(v) .. " at " .. serpent.line(util.pos(v.position))
       if vehicle.is_named(rec, v, args.vehicle) then have = true end
     end

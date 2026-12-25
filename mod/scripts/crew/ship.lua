@@ -108,11 +108,13 @@ function M.planets_text()
   return table.concat(names, ", ")
 end
 
+local function silos(surface, force) return surface.find_entities_filtered{type = "rocket-silo", force = force} end
+
 -- The rocket silo of the engineer's force on its surface that is ready to launch (nearest), and otherwise what each one lacks.
 function M.silo(rec)
   local e = rec.entity
   local best, best_d, states = nil, nil, {}
-  for _, s in ipairs(e.surface.find_entities_filtered{type = "rocket-silo", force = e.force}) do
+  for _, s in ipairs(silos(e.surface, e.force)) do
     local state = status_name(s)
     -- (A rocket the owner has filled with cargo for a ship is theirs: it isn't used for a passenger.)
     local cargo = false
@@ -142,7 +144,7 @@ function M.warnings(rec, to_planet)
   if to_planet then
     local surface = to_planet.surface
     local up = false
-    for _, s in ipairs(surface and surface.find_entities_filtered{type = "rocket-silo", force = e.force} or {}) do
+    for _, s in ipairs(surface and silos(surface, e.force) or {}) do
       if s.prototype.launch_to_space_platforms ~= false then up = true break end
     end
     if not up then
