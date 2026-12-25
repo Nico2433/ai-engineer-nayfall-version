@@ -620,6 +620,7 @@
     "set_snapshot": "function",
     "setting_changed": "function",
     "siblings": "function",
+    "source_near": "function",
     "sources": "function",
     "standing": "function",
     "surplus": "function",
