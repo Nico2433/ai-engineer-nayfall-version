@@ -32,6 +32,14 @@ async fn timed(server: &Server, name: &str, limit: f64, work: f64, code: &str) -
 }
 
 pub(super) async fn cases(server: &Server) -> R<()> {
+    // The tables a plan's machine choice reads are made ahead, a slice a tick, so that no ask makes them all at once.
+    case(
+        server,
+        "tables_ahead",
+        r#"assert(mod('plan_machines').warm(1), "not made ahead")"#,
+    )
+    .await?;
+
     // The research that would give a burner its fuel is looked for by walking every technology: a search asks it for what it
     // shows, once a burner, not for every recipe it weighs.
     if super::columns::space_age(server, "hint_once").await? {
