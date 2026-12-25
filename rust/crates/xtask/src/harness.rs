@@ -3,7 +3,7 @@
 //! any await, including map creation and readiness) is followed by the same explicit close-and-wait before the lock is let go.
 use crate::cleanup::Cleanup;
 use crate::server::{Server, StartOptions, root};
-use crate::{R, limits};
+use crate::{R, limits, spots, timing};
 use futures_util::FutureExt;
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
@@ -29,7 +29,18 @@ impl Session {
         self.cleanups.lock().unwrap().push(cleanup.clone());
         let server = Server::start(options, &cleanup).await?;
         crate::case::server_started();
-        let result = match AssertUnwindSafe(body(&server)).catch_unwind().await {
+        let watched = spots::watched(&self.suite);
+        let run = async {
+            if watched {
+                spots::watch(&server).await?;
+            }
+            body(&server).await?;
+            if watched {
+                spots::check(&server).await?;
+            }
+            Ok(())
+        };
+        let result = match AssertUnwindSafe(run).catch_unwind().await {
             Ok(r) => r,
             Err(p) => Err(format!("panicked: {}", panic_text(&p))),
         };
@@ -42,7 +53,7 @@ impl Session {
         let result = match (result, server.faults().await) {
             (r, Ok(())) => r,
             (Ok(()), Err(f)) => Err(f),
-            (Err(e), Err(f)) => Err(format!("{e}\n{f}")),
+            (Err(e), Err(f)) => Err(timing::besides(&e, &f)),
         };
         if let Err(e) = &result {
             eprintln!("{}", server.log_tail(3000));
@@ -54,7 +65,7 @@ impl Session {
             (Ok(()), Ok(())) => Ok(()),
             (Ok(()), Err(e)) => Err(format!("closing the server: {e}")),
             (Err(e), Ok(())) => Err(e),
-            (Err(e), Err(s)) => Err(format!("{e}; and closing the server: {s}")),
+            (Err(e), Err(s)) => Err(timing::besides(&e, &format!("and closing the server: {s}"))),
         }
     }
 }
@@ -127,7 +138,10 @@ where
     match (outcome, errors.is_empty()) {
         (r, true) => r,
         (Ok(()), false) => Err(format!("cleanup: {}", errors.join("; "))),
-        (Err(e), false) => Err(format!("{e}; cleanup: {}", errors.join("; "))),
+        (Err(e), false) => Err(timing::besides(
+            &e,
+            &format!("cleanup: {}", errors.join("; ")),
+        )),
     }
 }
 

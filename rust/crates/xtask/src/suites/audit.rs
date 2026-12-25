@@ -12,7 +12,7 @@ mod labs;
 mod ladder;
 mod lines;
 mod loops;
-mod names;
+pub(super) mod names;
 mod nests;
 mod owners;
 mod parts;

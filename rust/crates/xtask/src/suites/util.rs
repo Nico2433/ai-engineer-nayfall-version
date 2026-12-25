@@ -236,7 +236,7 @@ pub fn expected_catalog() -> R<Value> {
 /// `UPDATE_FIXTURES=1 cargo xtask test game` writes the catalog the mod answers today over the snapshot: after changing catalog.lua,
 /// or merging branches that did.
 pub fn update_catalog(now: &Value) -> R<bool> {
-    if std::env::var("UPDATE_FIXTURES").as_deref() != Ok("1") {
+    if crate::case::selector("UPDATE_FIXTURES").as_deref() != Some("1") {
         return Ok(false);
     }
     let path = catalog_snapshot();
@@ -248,8 +248,7 @@ pub fn update_catalog(now: &Value) -> R<bool> {
 
 /// The number in the environment variable `name` (JavaScript's `Number`), `default` when it isn't set or isn't a number.
 pub fn env_num(name: &str, default: f64) -> f64 {
-    std::env::var(name)
-        .ok()
+    crate::case::selector(name)
         .and_then(|v| v.parse().ok())
         .unwrap_or(default)
 }

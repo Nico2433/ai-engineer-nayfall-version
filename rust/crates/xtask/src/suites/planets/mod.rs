@@ -250,10 +250,7 @@ async fn one(name: &str, brief_of: &RefCell<BTreeMap<String, String>>, server: &
 }
 
 pub async fn run() -> R<()> {
-    let wanted = std::env::var("PLANET")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| NAMES.join(","));
+    let wanted = crate::case::selector("PLANET").unwrap_or_else(|| NAMES.join(","));
     let names: Vec<String> = wanted
         .split(',')
         .map(|n| n.trim().to_string())

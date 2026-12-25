@@ -51,8 +51,8 @@ fn ready_lua(as_is: bool) -> String {
 }
 
 async fn survey(server: &Server, minutes: f64, off: bool) -> R<()> {
-    let as_is = std::env::var_os("PROOF_AS_IS").is_some();
-    let wrap = std::env::var_os("PROOF_WRAP").is_some();
+    let as_is = crate::case::selector("PROOF_AS_IS").is_some();
+    let wrap = crate::case::selector("PROOF_WRAP").is_some();
     server.lua("rcon.print(1)").await?;
     let ready = modl(server, &ready_lua(as_is)).await?;
     println!("{}", ready.trim());
@@ -63,7 +63,7 @@ async fn survey(server: &Server, minutes: f64, off: bool) -> R<()> {
     if off {
         modj(server, "local B = mod('block_goal') B.auto = function() return nil end B.offer = function() end rcon.print('{}')").await?;
     }
-    if let Some(file) = std::env::var_os("PROOF_LUA") {
+    if let Some(file) = crate::case::selector("PROOF_LUA") {
         let code = std::fs::read_to_string(&file).map_err(|e| format!("{file:?}: {e}"))?;
         println!(
             "{}",
@@ -146,7 +146,7 @@ async fn survey(server: &Server, minutes: f64, off: bool) -> R<()> {
     if wrap {
         slow_ticks::print(server).await?;
     }
-    if let Some(to) = std::env::var_os("PROOF_KEEP") {
+    if let Some(to) = crate::case::selector("PROOF_KEEP") {
         crate::server::copy_dir(&server.script_output_path(""), &PathBuf::from(to))?;
     }
     for g in after["goals"].as_array().into_iter().flatten() {
@@ -163,16 +163,15 @@ pub async fn run() -> R<()> {
         crate::case::skip("bus-proof", "OWNER_SAVE and OWNER_MODS aren't set");
         return Ok(());
     };
-    let minutes = std::env::var("PROOF_MINUTES")
-        .ok()
+    let minutes = crate::case::selector("PROOF_MINUTES")
         .and_then(|v| v.parse().ok())
         .unwrap_or(60.0);
-    let off = std::env::var_os("PROOF_OFF").is_some();
+    let off = crate::case::selector("PROOF_OFF").is_some();
     with_session(T, async |s: &Session| {
         let mut o = StartOptions::port(ports::BUS_PROOF);
         o.save = Some(save.clone());
         o.mods_from = Some(mods.clone());
-        o.mod_dir = std::env::var_os("PROOF_MOD").map(PathBuf::from);
+        o.mod_dir = crate::case::selector("PROOF_MOD").map(PathBuf::from);
         o.ready_timeout = Some(Duration::from_secs(600));
         s.server(o, async |server: &Server| {
             survey(server, minutes, off).await

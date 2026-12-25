@@ -2,7 +2,7 @@
 
 /// Every case's name: what `ONLY` takes.
 #[rustfmt::skip]
-pub(super) const CASES: &[&str] = &[
+pub(in crate::suites) const CASES: &[&str] = &[
     "raises", "during", "pruned", "names", "logged", "kept", "why_no_farm",
     "args", "nest_site", "nest_walk", "nest_back", "nest_peace", "nest_rings", "goals", "sources", "pollution", "prune", "idle", "column", "edge", "moved", "fed", "half", "part", "replan",
     "turns", "farm", "cancel", "stale", "emptied", "built_farm", "refuel", "drill_supply", "boiler_supply", "solar_load",

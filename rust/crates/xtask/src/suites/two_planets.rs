@@ -30,7 +30,7 @@ const HEAD: &str = r#"local G, A, S, B = mod('goals'), mod('autopilot'), mod('sh
 
 /// Every case's name: what `ONLY` takes.
 #[rustfmt::skip]
-const CASES: [&str; 19] = [
+pub(super) const CASES: [&str; 19] = [
     "home", "goal_left_behind", "goal_told", "task_told", "pack_left", "nothing_left", "pollution", "full_chest", "next_pack", "radar", "same_place", "remembered", "drills_restarted",
     "back", "older_index", "home_mended", "lists", "surface_gone", "cost",
 ];
