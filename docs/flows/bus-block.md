@@ -1,0 +1,82 @@
+# Bus blocks: machines hung from a main bus
+
+A goal with a place on a bus, or with one bus near home, becomes a block: machines beside the bus, fed by splitters on its lines. `production/block_goal.lua` keeps the goal and `production/block_build.lua` takes one step a tick. The reasons behind it are in [the plan](../plans/bus-blocks.md).
+
+| Starts here | Box |
+|---|---|
+| goal `hung` | `ask` |
+
+## Planned
+
+```mermaid
+flowchart TD
+  ask([A goal for an item]):::start --> place{Was a place named, or pinged?}:::ask
+  place -->|yes| there{A bus within 8 tiles of it?}:::ask
+  there -->|no| column([The usual goal, saying why]):::good
+  there -->|yes| may{May it take the base's production?}:::ask
+  may -->|no| no([Refused: ping the bus, or turn the setting on]):::bad
+  place -->|no| buses{How many main buses near home?}:::ask
+  buses -->|"none, or the base's production is off"| column
+  buses -->|several| which([Blocked: which one?]):::bad
+  buses -->|one| read
+  may -->|yes| read[Reads its lines and picks recipes from what they carry]:::act
+  read --> lines{Do the lines carry what it takes?}:::ask
+  lines -->|"no, on a bus somebody pointed at"| wait([Blocked: not on the bus]):::bad
+  lines -->|"no, on the one it found"| column
+  lines -->|yes| watch[Watches a game minute what each line has to spare]:::act
+  watch --> draw([Goes on to drawing it]):::start
+  classDef start fill:#cfe2ff,stroke:#2f6fd0,color:#111
+  classDef ask fill:#fff3c4,stroke:#c79a00,color:#111
+  classDef act fill:#eeeeee,stroke:#777777,color:#111
+  classDef good fill:#cdeccd,stroke:#2e8b2e,color:#111
+  classDef bad fill:#f8cfcf,stroke:#c03a3a,color:#111
+```
+
+| Box | Code | Case |
+|---|---|---|
+| `ask`, `place` | `production/block_goal.lua` `try`, `create` | `block-bus`, `block-build` |
+| `there`, `column` | `production/block_goal.lua` `by`, `column`; `production/block_build.lua` `no_shape` | `block-bus` |
+| `may`, `no` | `production/block_goal.lua` `try`, `pinged` | `block-bus` |
+| `buses`, `which` | `production/bus_find.lua` `step`; `production/block_build.lua` `phases.find` | `block-bus` |
+| `read` | `production/bus_read.lua` `read`; `production/block_build.lua` `phases.read`; `production/block_plan.lua` `search`, `step` | `bus-tap`, `block-green` |
+| `lines`, `wait` | `production/block_build.lua` `phases.recipes`, `no_shape` | `block-bus` |
+| `watch` | `production/bus_budget.lua` `step`; `production/block_build.lua` `phases.budget` | `block-build` |
+| `draw` | `production/block_build.lua` `phases.plan` | `block-green` |
+
+Autopilot doesn't hang blocks by itself: that is switched off in the code (`BY_ITSELF` in `production/block_goal.lua`).
+
+## Drawn, built and measured
+
+```mermaid
+flowchart TD
+  draw([Draws a block for the rate, or for what is spare]):::start --> enough{Is there enough to spare on the lines?}:::ask
+  enough -->|no| rate([Blocked: which line is short, and what to add]):::bad
+  enough -->|yes| site{Room and power beside the bus?}:::ask
+  site -->|no| room([Blocked: no room, or no power]):::bad
+  site -->|yes| build[Sets ghosts and builds them by hand; the owner's orders go first]:::act
+  build --> parts{Is a part nowhere to be had?}:::ask
+  parts -->|yes| wait([Blocked: no material; goes on when it comes]):::bad
+  parts -->|no| taps[Gets the parts for the taps and walks there]:::act
+  taps --> tap{Do all the taps go in, in one tick?}:::ask
+  tap -->|no| undo([All taken back, and blocked]):::bad
+  tap -->|yes| measure[Two game minutes measured, after one to fill]:::act
+  measure --> done([Complete with the measured rate; short, it says what to add]):::good
+  done -->|a part was destroyed| build
+  classDef start fill:#cfe2ff,stroke:#2f6fd0,color:#111
+  classDef ask fill:#fff3c4,stroke:#c79a00,color:#111
+  classDef act fill:#eeeeee,stroke:#777777,color:#111
+  classDef good fill:#cdeccd,stroke:#2e8b2e,color:#111
+  classDef bad fill:#f8cfcf,stroke:#c03a3a,color:#111
+```
+
+| Box | Code | Case |
+|---|---|---|
+| `draw`, `enough`, `rate` | `production/block_shape.lua` `start`, `step`; `production/block_build.lua` `phases.shape` | `block-build`, `block-green` |
+| `site`, `room` | `production/block_site.lua` `start`, `step`; `production/block_build.lua` `phases.site`, `power` | `block-bus` |
+| `build` | `production/block_build.lua` `phases.ghosts`; `production/block_parts.lua` `build`, `ordered` | `block-build`, `block-bus` |
+| `parts`, `wait` | `production/block_parts.lua` `lacking`, `arrived` | `block-bus` |
+| `taps` | `production/block_taps.lua` `taps`, `approach`; `production/block_parts.lua` `taps_parts` | `block-bus` |
+| `tap`, `undo` | `production/block_taps.lua` `tap`, `take_back`; `production/bus_taps.lua` `plan` | `bus-tap`, `block-bus` |
+| `measure`, `done` | `production/block_build.lua` `phases.measure` | `block-build`, `block-bus` |
+
+A branch the player has already joined to the bus is left as it is (`fed` in `production/block_taps.lua`). A splitter of the block's gives the line priority, so what is further down keeps what it had. Cancelling takes the ghosts and the taps out; the machines stay (`cancel`). A tap that a player takes out is said once and stays out (`taps_news`).
