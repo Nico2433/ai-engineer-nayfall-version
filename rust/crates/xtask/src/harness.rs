@@ -3,7 +3,7 @@
 //! any await, including map creation and readiness) is followed by the same explicit close-and-wait before the lock is let go.
 use crate::cleanup::Cleanup;
 use crate::server::{Server, StartOptions, root};
-use crate::{R, limits};
+use crate::{R, limits, spots};
 use futures_util::FutureExt;
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
@@ -29,7 +29,18 @@ impl Session {
         self.cleanups.lock().unwrap().push(cleanup.clone());
         let server = Server::start(options, &cleanup).await?;
         crate::case::server_started();
-        let result = match AssertUnwindSafe(body(&server)).catch_unwind().await {
+        let watched = spots::watched(&self.suite);
+        let run = async {
+            if watched {
+                spots::watch(&server).await?;
+            }
+            body(&server).await?;
+            if watched {
+                spots::check(&server).await?;
+            }
+            Ok(())
+        };
+        let result = match AssertUnwindSafe(run).catch_unwind().await {
             Ok(r) => r,
             Err(p) => Err(format!("panicked: {}", panic_text(&p))),
         };

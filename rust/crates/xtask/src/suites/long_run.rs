@@ -2,9 +2,10 @@
 //! (`long_run.lua`): RUN_HOURS (3), ENGINEERS (1; each its own owner), TEST_SPACE_AGE=1, MAP_SEED, RUN_SAVE=<copy of a run's save to go on from>, RUN_OUT=<folder> gets `rec.txt` (what
 //! happened), `slow.txt` (ticks over SLOW ms with what ran), `hist.txt`, the game's log and a save each half hour.
 //! RUN_MODS=<copy of a mods folder> for a save that has others. RUN_PAUSED=<file> only pauses RUN_SAVE and saves it there: runs from that one all begin on the same tick, so their records can be compared.
-//! At the end the science done is held against a floor for the runs that have one (`floor.rs`). RUN_RECORD=<folder of a run> only judges its
+//! At the end every run is asked what none may show (`health.rs`), and the science done is held against a floor for the runs that have one (`floor.rs`). RUN_RECORD=<folder of a run> only judges its
 //! record, without a game (with the ENGINEERS, MAP_SEED.. it was played with).
 mod floor;
+mod health;
 
 use super::slow_ticks::one_line;
 use super::util::{modl, space_age};
@@ -22,6 +23,8 @@ const HALF: u64 = 108_000;
 pub async fn run() -> R<()> {
     if let Some(of) = std::env::var_os("RUN_RECORD") {
         crate::case::ran("record");
+        // (A record judged again isn't a run.)
+        crate::case::narrow();
         return floor::judge(Path::new(&of));
     }
     let o = StartOptions {

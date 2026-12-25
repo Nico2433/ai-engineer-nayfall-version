@@ -27,6 +27,7 @@ pub mod server;
 pub mod size;
 pub mod smoke;
 mod smoke_settings;
+mod spots;
 pub mod suite_record;
 pub mod suites;
 mod text_views;

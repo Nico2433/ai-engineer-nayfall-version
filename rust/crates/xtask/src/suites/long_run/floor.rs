@@ -94,31 +94,41 @@ fn short(got: Reached, floor: Reached) -> Vec<String> {
     .collect()
 }
 
-/// Prints what the run whose record lies in `folder` reached, and fails it when that is under its floor.
+/// Prints what the run whose record lies in `folder` reached, and fails it when that is under its floor or it shows what no run
+/// may (`health.rs`).
 pub(super) fn judge(folder: &Path) -> R<()> {
     let file = folder.join("rec.txt");
     let record = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let got = reached(&String::from_utf8_lossy(&record))?;
+    let record = String::from_utf8_lossy(&record);
+    let got = reached(&record)?;
     println!(
         "at the end: {} green packs used, {} labs, {} technologies",
         got.green, got.labs, got.techs
     );
-    let Some(floor) = floor_of(crate::case::selector) else {
-        crate::case::narrow();
-        println!(
-            "(no floor for this seed, length and way of playing: nothing asked, and this run isn't the release's)"
-        );
-        return Ok(());
-    };
-    let short = short(got, floor);
-    if short.is_empty() {
-        println!(
-            "floor reached: {} green packs, {} labs, {} technologies",
-            floor.green, floor.labs, floor.techs
-        );
+    let mut wrong = super::health::ailments(&record);
+    match floor_of(crate::case::selector) {
+        Some(floor) => {
+            let short = short(got, floor);
+            if short.is_empty() {
+                println!(
+                    "floor reached: {} green packs, {} labs, {} technologies",
+                    floor.green, floor.labs, floor.techs
+                );
+            } else {
+                wrong.push(format!("too little science: {}", short.join("; ")));
+            }
+        }
+        None => {
+            crate::case::narrow();
+            println!(
+                "(no floor for this seed, length and way of playing: the science isn't asked, and this run isn't the release's)"
+            );
+        }
+    }
+    if wrong.is_empty() {
         return Ok(());
     }
-    Err(format!("too little science: {}", short.join("; ")))
+    Err(wrong.join("; "))
 }
 
 #[cfg(test)]
