@@ -39,6 +39,8 @@ function M.may_break(rec, why)
   -- (In a vehicle's seat nothing is done on foot: only a hit on the vehicle itself has it drive off.)
   if rec.entity.vehicle and why ~= "vehicle_hit" then return nil end
   if not job then return "free" end
+  -- (Spidertrons sent to fight are not its own fight: bitten where it stayed, it gets away, and the clear goes on after.)
+  if job.fleet and (why == "hit" or why == "near") then return "keep" end
   local spared = SPARED[KINDS[job.kind] or TAGS[job.defense]]
   if spared and spared[why] then return nil end
   return "keep"

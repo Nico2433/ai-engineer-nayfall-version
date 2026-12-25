@@ -176,9 +176,15 @@ pub(super) async fn sally(server: &Server, feed: &mut Feed) -> R<()> {
         out.trim() != "0" && at.trim().parse::<f64>().unwrap_or(0.0) > 8.0,
         "robots out ({out}) don't hold it (x {at} after 3 s)"
     );
-    // What it mustn't leave for: a swarm it can't meet, "stop", half health, a vehicle it was put in.
+    // What it mustn't leave for: a swarm it can't meet, a nest where the bite is, "stop", half health, a vehicle it was put in.
     for (why, extra, name, n) in [
         ("a swarm", "", "big-biter", 20),
+        (
+            "a nest there",
+            "s.create_entity{name='biter-spawner',position={60,0},force='enemy'}.disabled_by_script=true",
+            "small-biter",
+            3,
+        ),
         ("hurt", "e.health=e.max_health*0.4", "small-biter", 3),
         (
             "in a car",
