@@ -17,6 +17,8 @@ local WAIT_TICKS, fed_by_drill, keep_waiting, making, takeable = jobs_machines.W
 local short_input = jobs_machines.short_input
 local jobs_supply = require("scripts.job.jobs_supply")
 local by_type = require("scripts.core.built")
+local feeders = require("scripts.core.feeders")
+local marks = require("scripts.crew.marks")
 local SUPPLY_RADIUS, SUPPLY_SCAN_TICKS, owned, supply_done, supply_errand, supply_report = jobs_supply.SUPPLY_RADIUS, jobs_supply.SUPPLY_SCAN_TICKS, jobs_supply.owned, jobs_supply.supply_done, jobs_supply.supply_errand, jobs_supply.supply_report
 
 local P = {}
@@ -94,9 +96,10 @@ end
 -- Where an order looks for `item`: the engineer's own buildings near it with some ready or being made and those a drill feeds it to
 -- (the nearest MOST), so "give me 10 plates" collects them like a player would instead of handing over what's in hand; then the chests
 -- given to it that hold some (jobs_chests' given_chests). What others built is never on it: with the map setting on that is taken by
--- errands, never waited on. `exclude`: a unit number left out (an insert's destination).
-local MOST = 5
-local function machines_with(rec, item, exclude)
+-- errands, never waited on. `exclude`: a unit number left out (an insert's destination). `need`: a given chest farther off than
+-- SUPPLY_RADIUS only when what it gives of that many is worth the walk.
+local MOST, LOOKS = 5, 24
+local function machines_with(rec, item, exclude, need)
   local pos, view = rec.entity.position, kept_view(rec)
   -- (The answer per item is kept with the own view: `making` and `fed_by_drill` look at recipes and drills, which a few hundred own
   -- buildings make costly to ask every decision. Each source is checked again when it's reached.)
@@ -115,6 +118,16 @@ local function machines_with(rec, item, exclude)
       if da ~= db then return da < db end
       return a.unit_number < b.unit_number
     end)
+    -- (One an arm empties is already delivering, unless pinged: after the others. Asked of the nearest LOOKS.)
+    local first, last = {}, {}
+    for i = 1, math.min(#found, LOOKS) do
+      local m = found[i]
+      if #first >= MOST then break end
+      local list = feeders.emptied(m) and not marks.names(rec, m) and last or first
+      list[#list + 1] = m
+    end
+    for _, m in ipairs(last) do first[#first + 1] = m end
+    found = first
     for i = #found, MOST + 1, -1 do found[i] = nil end
     view.items[key] = found
   end
@@ -124,7 +137,7 @@ local function machines_with(rec, item, exclude)
     if m.valid then out[#out + 1], have[m.unit_number] = m, true end
   end
   for _, c in ipairs(M.given_chests(rec, item, exclude)) do
-    if not have[c.unit_number] then out[#out + 1] = c end
+    if not have[c.unit_number] and (not need or base_supply.going(rec, c, item, need, c.get_item_count(item))) then out[#out + 1] = c end
   end
   return out
 end
@@ -229,10 +242,11 @@ end
 local kind_collect = {
   start = function(rec, args)
     local held = rec.entity.get_item_count(args.item)
-    local list = machines_with(rec, args.item, args.exclude)
+    -- (`from`: a source supply.lua chose, that one and no other: what it doesn't bring, kind_steps asks for again.)
+    local list = args.from and {} or machines_with(rec, args.item, args.exclude, args.count)
     return {item = args.item, count = held + args.count, wanted = args.count, held = held, exclude = args.exclude,
       collect = #list > 0 and list or nil, no_wait = not args.wait,
-      supply = args.from and supply_errand(rec, args.item, held + args.count, {exclude = args.exclude, from = args.from}) or nil,
+      supply = args.from and supply_errand(rec, args.item, held + args.count, {exclude = args.exclude, from = args.from, one = true}) or nil,
       describe = "collecting " .. args.count .. " " .. args.item .. " from the base"}
   end,
   tick = function(rec, job)

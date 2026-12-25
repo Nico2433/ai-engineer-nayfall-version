@@ -21,8 +21,8 @@ local P = {}
 -- Nil with no shortage: the craft needs no fetching. `hold`: reserve nothing (the caller will refuse the steps). `ordered`: the
 -- owner asked for this craft, so what is still lacking is also taken from the chests they gave for gear (jobs.allowed_chests: the
 -- kit chest among them, which supply leaves for arming). Fourth, what to tell of it: with the steps, what comes from where that
--- wouldn't be expected; with a shortage, why the chests holding it were left.
-function P.plan(rec, recipe, count, hold, ordered)
+-- wouldn't be expected; with a shortage, why the chests holding it were left. `anyway`: the base has been looked through for long enough.
+function P.plan(rec, recipe, count, hold, ordered, anyway)
   local list = {}
   for _, i in ipairs(recipe.ingredients) do
     if i.type == "item" then list[#list + 1] = {i.name, i.amount * count} end
@@ -32,7 +32,7 @@ function P.plan(rec, recipe, count, hold, ordered)
   local steps, fetched, short, scanning, smelts = {}, {}, {}, {}, {}
   local ore_used, said = {}, {}
   for _, item in ipairs(sorted.keys(raw)) do
-    local left, n, looking, why, stops = supply.take_steps(rec, item, raw[item], steps)
+    local left, n, looking, why, stops = supply.take_steps(rec, item, raw[item], steps, {anyway = anyway})
     if stops then said[#said + 1] = item .. " from " .. stops .. " far chests." end
     if ordered and left > 0 and not looking then
       local got = P.from_gear_chests(rec, item, left, steps, said)
@@ -112,5 +112,8 @@ function P.plan_list(rec, list)
   crafts.reserve(rec, "request", fetched)
   return steps
 end
+
+-- (For the kinds in this folder: a fetch asked again, kind_steps; an order's stock, jobs_chests.)
+jobs.fetch_steps = supply.take_steps
 
 return P

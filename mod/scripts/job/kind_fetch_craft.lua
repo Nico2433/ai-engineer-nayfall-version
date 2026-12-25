@@ -22,7 +22,7 @@ local kind_fetch_craft = {
     engineer.halt(rec)
     if not base_ready(rec, job.started) then return nil end
     local recipe = rec.entity.force.recipes[job.recipe]
-    local steps, short, scanning, told = shared.facade.plan_fetch(rec, recipe, job.wanted, nil, job.ordered)
+    local steps, short, scanning, told = shared.facade.plan_fetch(rec, recipe, job.wanted, nil, job.ordered, true)
     local count, note = job.wanted, told
     if short then
       local missing = {}

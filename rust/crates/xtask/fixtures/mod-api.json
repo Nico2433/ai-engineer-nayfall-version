@@ -594,26 +594,29 @@
     "UNITS_PER_TICK": "number",
     "VIEW_CELLS": "number",
     "VIEW_TTL": "number",
+    "WALK": "number",
     "around": "function",
     "available": "function",
     "barred": "function",
     "build_views": "function",
     "chests_holding": "function",
+    "choose": "function",
     "classify": "function",
     "drop": "function",
     "enqueue": "function",
     "far": "function",
-    "far_several": "function",
     "fed": "function",
     "find": "function",
     "forget": "function",
+    "going": "function",
+    "holders": "function",
     "its_own": "function",
     "kit": "function",
     "may_take": "function",
     "on": "function",
     "owned": "function",
     "pad_count": "function",
-    "pad_find": "function",
+    "pad_holders": "function",
     "pad_keep": "function",
     "pads": "function",
     "pads_changed": "function",
@@ -625,6 +628,7 @@
     "set_snapshot": "function",
     "setting_changed": "function",
     "siblings": "function",
+    "source_at": "function",
     "source_near": "function",
     "sources": "function",
     "standing": "function",
@@ -1944,6 +1948,7 @@
     "FAR_REACH": "number",
     "MAX_REACH": "number",
     "around": "function",
+    "emptied": "function",
     "giving": "function",
     "on": "function",
     "taking": "function",
@@ -2613,6 +2618,7 @@
     "fail_waiting": "function",
     "far_note": "function",
     "feed_spot": "function",
+    "fetch_steps": "function",
     "finish": "function",
     "forget_missing": "function",
     "from_patch": "function",
@@ -3459,6 +3465,13 @@
     "warm": "function",
     "wire_of": "function"
   },
+  "put_away": {
+    "filled_by_itself": "function",
+    "holds": "function",
+    "kept_back": "function",
+    "mark": "function",
+    "prune": "function"
+  },
   "rates": {
     "bonus": "function",
     "burner_watts": "function",
@@ -3700,6 +3713,7 @@
     "CHEST": "string",
     "chests": "function",
     "decide": "function",
+    "mark_old": "function",
     "spare": "function",
     "spot": "function"
   },
@@ -3720,15 +3734,21 @@
   },
   "supply": {
     "find": "function",
-    "own_far": "function",
+    "plan": "function",
     "stocked": "function",
     "take_steps": "function",
     "upto": "function"
   },
+  "supply_choice": {
+    "BELT_LAG": "number",
+    "LAG": "table",
+    "MOST": "number",
+    "pick": "function",
+    "route": "function"
+  },
   "supply_given": {
     "holdings": "function",
-    "list": "function",
-    "nearest": "function"
+    "list": "function"
   },
   "supply_goals": {
     "release": "function",

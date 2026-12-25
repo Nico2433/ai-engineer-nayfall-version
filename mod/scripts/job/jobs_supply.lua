@@ -13,7 +13,7 @@ local P = {}
 
 -- How far machines and storage are looked for: the base around the engineer (drills built for an order
 -- stand at the ore, maybe some way off).
-local SUPPLY_RADIUS = 100
+local SUPPLY_RADIUS = base_supply.WALK
 
 -- Using the base (base_supply.lua, with its map setting on). Every acquisition goes: what's held, then the
 -- engineer's own buildings (`rec.built`: these it may wait on, like an order's drill-fed starter chest),
@@ -29,12 +29,11 @@ local function supply_errand(rec, item, target, opts)
   opts = opts or {}
   local skip = {}
   if opts.exclude then skip[opts.exclude] = true end
-  -- (`from`: {x, y, unit} of a chest already chosen, far past what find looks at; withdraw checks it on arrival.)
-  local from = opts.from
-  local chest = from and rec.entity.surface.find_entities_filtered{type = {"container", "cargo-landing-pad", "mining-drill"}, position = {from.x, from.y}, radius = 0.5}[1]
-  return {item = item, quality = opts.quality or "normal", target = target, trips = 0, max = opts.trips or SUPPLY_TRIPS, skip = skip,
+  -- (`from`: {x, y, unit} of a source already chosen; withdraw checks it on arrival. With `one` nothing else is gone to.)
+  local trip = opts.from and base_supply.source_at(rec, opts.from)
+  return {item = item, quality = opts.quality or "normal", target = target, trips = 0, max = opts.one and 1 or opts.trips or SUPPLY_TRIPS, one = opts.one, skip = skip,
     receipts = {}, taken = 0, ghost = opts.ghost, plates = opts.plates,
-    trip = chest and chest.unit_number == from.unit and {entity = chest, unit = from.unit, kind = chest.type == "mining-drill" and "ring" or "chest"} or nil}
+    changed = opts.from and not trip and "the source is gone" or nil, trip = trip}
 end
 
 -- Advances the errand `ph` of `job` (which walks); true once it's over: enough held, no room for more, nothing more to be
@@ -49,6 +48,7 @@ local function supply_done(rec, job, ph)
     return true
   end
   if not ph.trip then
+    if ph.one then return true end
     local src, status = base_supply.find(rec, ph.item, ph.quality, need, ph.skip)
     if status == "scanning" then
       -- (Each look gets SUPPLY_SCAN_TICKS from when its scan started.)

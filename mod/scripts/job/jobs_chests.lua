@@ -343,21 +343,64 @@ end
 -- An order's stock stage: what's short of `target` held is collected from the engineer's own buildings and the chests given to it (only
 -- what's ready for a big order that drills should make), then an errand to the force's production; `exclude` (a unit number) is never
 -- taken from. Then, once the base has been looked through, the order plans only what's still short.
+-- What is ready somewhere near or given and brings all of it is fetched as supply.lua chooses (`fetch`); else the order goes round its own
+-- buildings, waiting at those that make it, and the chests worth going to.
 function M.stock_stage(rec, job, item, target, drills_ready, exclude)
-  local have = rec.entity.get_item_count(item)
-  local list = machines_with(rec, item, exclude)
-  job.collect = #list > 0 and list or nil
-  job.no_wait = M.big_order(rec, item, target - have, drills_ready) or nil
-  job.stock = {item = item, target = target, exclude = exclude, had = job.collected or 0}
+  job.no_wait = M.big_order(rec, item, target - rec.entity.get_item_count(item), drills_ready) or nil
+  job.stock = {item = item, target = target, exclude = exclude, since = game.tick, new = true, had = job.collected or 0}
+end
+
+-- The fetch of `n` of the stage's item, where near and given places have it all (true); nil while the base is being looked through.
+local function fetch_all(rec, st, n)
+  if n <= 0 then return false end
+  local steps = {}
+  local left, _, looking = M.fetch_steps(rec, st.item, n, steps, {exclude = st.exclude, max_tier = 3})
+  if looking and not base_ready(rec, st.since) then return nil end
+  if left > 0 then return false end
+  st.fetch = shared.kinds.steps.start(rec, {steps = steps})
+  return true
+end
+
+-- Advances the fetch. One that fails leaves the rest to the round.
+local function fetched(rec, job, st)
+  local ok, done = pcall(shared.kinds.steps.tick, rec, st.fetch)
+  if not ok and type(done) == "table" and done.pending then error(done, 0) end
+  if not ok then util.unexpected("fetching " .. st.item, done) end
+  if ok and not done then return end
+  local base = {taken = 0, receipts = {}}
+  for _, r in ipairs(st.fetch.results) do
+    if r.taken then job.collected = (job.collected or 0) + (r.taken[1] and r.taken[1].count or 0) end
+    base.taken, base.changed = base.taken + (r.from_base or 0), r.changed or base.changed
+    for _, line in ipairs(r.receipts or {}) do base.receipts[#base.receipts + 1] = line end
+  end
+  st.base, st.fetch, st.new, job.walk = base, nil, not ok or nil, nil
 end
 
 function M.stock_done(rec, job)
   local st = job.stock
+  local short = st.target - rec.entity.get_item_count(st.item)
+  if st.new and not st.fetch then
+    local all = not st.base and fetch_all(rec, st, short)
+    if all == nil then return false end
+    st.new, st.since = nil, nil
+    if not all then
+      local list = machines_with(rec, st.item, st.exclude, short)
+      job.collect = #list > 0 and list or nil
+    end
+  end
+  if st.fetch then
+    fetched(rec, job, st)
+    return false
+  end
   if job.collect and not collected(rec, job, st.target) then return false end
   st.supply = st.supply or supply_errand(rec, st.item, st.target, {exclude = st.exclude})
   if not supply_done(rec, job, st.supply) then return false end
   st.since = st.since or game.tick
   if not base_ready(rec, st.since) then return false end
+  if st.base then
+    for i, line in ipairs(st.base.receipts) do table.insert(st.supply.receipts, i, line) end
+    st.supply.taken, st.supply.changed = st.supply.taken + st.base.taken, st.supply.changed or st.base.changed
+  end
   local found = supply_report(st.supply)
   -- (What came out of its own buildings and chests is from the base too, and each batch adds to the last.)
   found.taken = found.taken + (job.collected or 0) - (st.had or job.collected or 0) + (job.from_base and job.from_base.taken or 0)

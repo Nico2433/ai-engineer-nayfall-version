@@ -414,6 +414,23 @@ end
 
 local shared -- (the parts' helpers, below)
 
+-- The source with number `from.unit` at `from` {x, y, unit}, chosen when a trip was planned, as find gives one, or nil when it is gone.
+-- (What it is by now is for withdraw to refuse. A belt is a source by the drill that fills it.)
+function M.source_at(rec, from)
+  local e = rec.entity
+  for _, m in ipairs(e.surface.find_entities_filtered{position = {from.x, from.y}, radius = 0.5, force = e.force}) do
+    if m.unit_number == from.unit then
+      local entry = classify(m)
+      if not entry and m.type == "transport-belt" then
+        for _, drill in ipairs(e.surface.find_entities_filtered{type = "mining-drill", force = e.force, position = m.position, radius = M.DRILL_REACH}) do
+          if drill.drop_target == m then entry = entry or classify(drill) end
+        end
+      end
+      return {entity = m, unit = from.unit, kind = entry and entry.kind or "chest", entry = entry}
+    end
+  end
+end
+
 -- Takes up to `need` of `item` (or its working stock of it) from the source `src` (from find), the engineer beside it. Everything is
 -- checked again first (the setting, the same building, force, surface, how it's fed, reservations of it
 -- and of a belt tile's chest, stock); returns {taken, left, receipt}, or nil and why when anything changed

@@ -1,7 +1,6 @@
 -- Supply, tier 2: the chests the owner gave the engineer (memory roles, a pinged spot) and the chests inside the places it was
 -- told to remember, as jobs_chests.given_chests lists them, kept a moment and ranked, without the kit: that is held for arming, though an
 -- order of the owner's may take from it.
-local util = require("scripts.core.util")
 local base_supply = require("scripts.production.base_supply")
 local shared = require("scripts.job.jobs_shared")
 require("scripts.job.jobs_chests") -- (defines the facade's given_chests and chest_group)
@@ -42,25 +41,6 @@ function P.holdings(chests)
     end
   end
   return rows, function(name, quality) return sums[name .. "/" .. (quality or "normal")] or 0 end
-end
-
--- The nearest given chest holding `item` (then the lower unit number), not in `skip` (a set of unit numbers), with how many, or nil.
--- `total`: the sum over all of them.
-function P.nearest(rec, item, quality, skip)
-  local id = {name = item, quality = quality or "normal"}
-  local pos = rec.entity.position
-  local best, best_n, best_d, total = nil, 0, nil, 0
-  for _, c in ipairs(P.list(rec)) do
-    if c.valid and not (skip and skip[c.unit_number]) then
-      local n = c.get_item_count(id)
-      if n > 0 then
-        total = total + n
-        local d = util.distance(c.position, pos)
-        if not best_d or d < best_d then best, best_n, best_d = c, n, d end
-      end
-    end
-  end
-  return best, best_n, total
 end
 
 return P
