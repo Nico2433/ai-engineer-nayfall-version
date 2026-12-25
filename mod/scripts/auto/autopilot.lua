@@ -444,11 +444,6 @@ goals.on_change = function(rec, goal, text)
   goals.news(rec.id, goal, text, goal.status == "COMPLETE")
 end
 
--- A goal's machines have stood a while without giving its rate: what is short, said once.
-goals.on_slow = function(rec, goal, text)
-  tell(rec, text:sub(1, 1):upper() .. text:sub(2) .. (goal.origin == "PLAYER" and "." or ". I stay on it and go on with the next."))
-end
-
 -- A surface was deleted or cleared: each engineer says once which of its goals end with it (the goals end them right after).
 function M.forget_surface(_, name)
   for _, id in ipairs(util.engineer_order()) do

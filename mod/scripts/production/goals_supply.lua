@@ -193,7 +193,7 @@ function P.init(M, shared)
         end
       end
     end
-    return "the " .. goal.item .. " goal (" .. goal.id .. ") gives " .. M.per_second(t.measured) .. "/s of " .. (goal.asked_per_second or M.per_second(goal.rate)) ..
+    return "The " .. goal.item .. " goal (" .. goal.id .. ") gives " .. M.per_second(t.measured) .. "/s of " .. (goal.asked_per_second or M.per_second(goal.rate)) ..
       "/s: " .. (#short > 0 and table.concat(short, "; ") or "its machines wait for their ingredients")
   end
 

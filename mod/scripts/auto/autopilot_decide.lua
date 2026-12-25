@@ -84,6 +84,11 @@ local function goal_work(rec, w, origin, keep_busy)
         goals.block(rec, goal, "EXECUTOR_ERROR", type(action) == "table" and tostring(action.message) or tostring(action))
         action = nil
       end
+      -- (Its machines have stood a while without giving its rate: what is short, once.)
+      if goal.slow_says then
+        tell(rec, goal.slow_says .. (goal.origin == "PLAYER" and "." or ". I stay on it and go on with the next."))
+        goal.slow_says = nil
+      end
       -- (The parts of something it waits for that can't be got: blocked with that bill, not waited for for ever. Only before
       -- anything stands: planning a built one again is another matter, its wait stays a wait.)
       local unmade = not action and rec.unmade

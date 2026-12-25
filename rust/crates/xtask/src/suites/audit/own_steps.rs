@@ -50,11 +50,10 @@ const GOAL: &str = r#"e.teleport({-18, -18}) storage.goals, storage.parts, stora
       goal.samples, goal.made, goal.units, goal.evaluated = {}, n, {}, nil
       for ago = 30000, 60, -120 do goal.samples[#goal.samples + 1] = {tick = game.tick - ago, made = ago >= from and 0 or ago <= to and n or math.floor(n * (from - ago) / (from - to))} end
     end
-    local said, change, slow = {}, G.on_change, G.on_slow
+    local said, change = {}, G.on_change
     G.on_change = function(_, _, text) said[#said + 1] = text end
-    G.on_slow = function(_, _, text) said[#said + 1] = text end
-    local function look() goal.evaluated = nil G.evaluate(rec, goal) return goal.tasks[3] end
-    local function done() G.on_change, G.on_slow = change, slow storage.goals, storage.hands_off = {}, nil end
+    local function look() goal.evaluated = nil G.evaluate(rec, goal) if goal.slow_says then said[#said + 1], goal.slow_says = goal.slow_says, nil end return goal.tasks[3] end
+    local function done() G.on_change = change storage.goals, storage.hands_off = {}, nil end
     "#;
 
 /// The engineer's plant at (0.5, 0), back to the east, its second engine to go at (0.5, 8.5), where the pole `old` stands that joins `a` to `b`.
@@ -330,6 +329,19 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(not drill(again), "put back: " .. serpent.line(again))
         assert(not tostring(a.news):find("Added", 1, true), tostring(a.news))
         assert(not a.growing and a.field_retry_at["iron-ore"] > game.tick, serpent.line({a.growing, a.field_retry_at}))"#,
+    )
+    .await?;
+    // The two furnaces a column grows by, upgraded by a player before the column was finished: they stand, the column is longer, nothing is blocked.
+    run(
+        "grow_upgraded",
+        r#"local places = {} for i = 0, 1 do
+          places[i + 1] = {"stone-furnace", {position = {x = 26 + i * 4, y = 10}}}
+          local x = put("steel-furnace", 26 + i * 4, 10) rec.built = rec.built or {} rec.built[x.unit_number] = x parts.bind(rec.id, works, x)
+        end
+        a.growing = {kind = "column", ore = "iron-ore", n_iron = 4, n_copper = 0, places = places, describe = "adding two furnaces"}
+        local job = grow() assert(not (job and job.fix == "grow" and #job.args.steps > 0 and job.describe == "adding two furnaces"), "built over: " .. serpent.line(job))
+        assert(not (a.grow_blocked or {})["column:iron-ore"], "the column is blocked, without a word")
+        assert(a.ore_plan.layout.n_iron == 4 and tostring(a.news):find("Added two furnaces", 1, true), a.ore_plan.layout.n_iron .. " " .. tostring(a.news))"#,
     )
     .await?;
     // Whatever step comes round without end in one tick: stopped, left a while, and the others go on.

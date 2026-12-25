@@ -395,8 +395,7 @@ function P.init(M, shared)
             end
           end
           if t.status == "VERIFYING" and game.tick - goal.up_since >= SLOW_TICKS and (kept or rate) and M.once(goal, "slow") then
-            goal.lets_on = true
-            if M.on_slow then M.on_slow(rec, goal, M.slow_text(rec, goal, t)) end
+            goal.lets_on, goal.slow_says = true, M.slow_text(rec, goal, t) -- (keep-busy says it: autopilot_decide)
           end
         end
       end
