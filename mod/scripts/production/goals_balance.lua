@@ -4,6 +4,7 @@
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
+local copies = require("scripts.core.copy")
 
 local P = {}
 
@@ -49,6 +50,89 @@ function P.init(shared)
       x[r] = sum / A[r][r]
     end
     return x
+  end
+
+  -- Whether taking `less` (under zero) of `item` down its recipes, `stack` taken as raw, would leave a step or an ask under
+  -- zero: tried on a copy.
+  local function goes_under(ctx, item, less, stack)
+    local try = copies.shallow(ctx)
+    try.made, try.made_order, try.raw, try.raw_order = {}, copies.shallow(ctx.made_order), {}, copies.shallow(ctx.raw_order)
+    for k, e in pairs(ctx.made) do try.made[k] = copies.shallow(e) end
+    for k, r in pairs(ctx.raw) do try.raw[k] = copies.shallow(r) end
+    expand(try, item, less, stack, "item")
+    for _, e in pairs(try.made) do if e.crafts < -1e-6 then return true end end
+    for _, r in pairs(try.raw) do if not r.fluid and r.rate < -1e-6 then return true end end -- (a fluid's is sized again after)
+    return false
+  end
+
+  -- A set of running steps that takes again all it makes, as {[recipe] = crafts of it once round}; nil for none. (Farkas: one
+  -- thing at a time is cancelled out between each step that makes it and each that takes it.)
+  local function ring_in(ctx)
+    local rows, things = {}, {}
+    for _, name in ipairs(ctx.made_order) do
+      local e = ctx.made[name]
+      if e.crafts > 1e-6 then
+        local row = {net = {}, times = {[name] = 1}}
+        for sign, list in pairs({[1] = e.outs, [-1] = e.ins}) do
+          for _, x in ipairs(list) do
+            local k = x.kind .. " " .. x.name
+            row.net[k], things[k] = (row.net[k] or 0) + sign * x.amount, true
+          end
+        end
+        rows[#rows + 1] = row
+      end
+    end
+    for _, k in ipairs(sorted.keys(things)) do
+      local left, up, down = {}, {}, {}
+      for _, row in ipairs(rows) do
+        local v = row.net[k] or 0
+        local into = v > 1e-9 and up or v < -1e-9 and down or left
+        into[#into + 1] = row
+      end
+      for _, a in ipairs(up) do
+        for _, b in ipairs(down) do
+          local sum = {net = {}, times = {}}
+          for _, part in ipairs({{a, -b.net[k]}, {b, a.net[k]}}) do
+            for key, v in pairs(part[1].net) do sum.net[key] = (sum.net[key] or 0) + v * part[2] end
+            for name, v in pairs(part[1].times) do sum.times[name] = (sum.times[name] or 0) + v * part[2] end
+          end
+          left[#left + 1] = sum
+        end
+      end
+      rows = left
+    end
+    return rows[1] and rows[1].times
+  end
+
+  -- Steps that only hand the same things round stop (a container filled to be emptied again gives nothing), and the base isn't
+  -- asked for what only they took.
+  local function stop_rings(ctx, goal_item, goal_rate, drop_raw)
+    local took = {}
+    local times = ring_in(ctx)
+    while times do
+      local rounds = math.huge
+      for name, n in pairs(times) do rounds = math.min(rounds, ctx.made[name].crafts / n) end
+      for name, n in pairs(times) do
+        local e = ctx.made[name]
+        e.crafts = e.crafts - rounds * n
+        if e.crafts <= 1e-6 then e.crafts = 0 end
+        e.rate = e.crafts * math.max(rates.yield(ctx.g.recipe(name), e.item, ctx.g.bonus and ctx.g.bonus(name) or 0), 0)
+        for _, i in ipairs(e.ins) do if i.kind ~= "fluid" then took[i.name] = true end end
+      end
+      times = ring_in(ctx)
+    end
+    for _, item in ipairs(sorted.keys(took)) do
+      local raw, lacking = ctx.raw[item], item == goal_item and goal_rate or 0
+      for _, name in ipairs(raw and ctx.made_order or {}) do
+        local e = ctx.made[name]
+        for _, i in ipairs(e.ins) do if i.kind ~= "fluid" and i.name == item then lacking = lacking + i.amount * e.crafts end end
+        for _, o in ipairs(e.outs) do if o.kind ~= "fluid" and o.name == item then lacking = lacking - o.amount * e.crafts end end
+      end
+      if raw and lacking < raw.rate then
+        raw.rate = math.max(lacking, 0)
+        if raw.rate <= 1e-6 then drop_raw(item) end
+      end
+    end
   end
 
   local function balance_coproducts(ctx, goal_item, goal_rate, research, seen, blockers)
@@ -220,7 +304,7 @@ function P.init(shared)
     end
     -- The solids they take change with them, down to the ore. Not where a recipe that gives a solid the plan takes was cut down to
     -- fit the fluid it makes beside it (Krastorio's lithium and its chlorine): that plan comes out short of the solid, and says so (`ctx.short`).
-    local grown = false
+    local grown, cut_ring = false, false
     local share, piles = cut_short(cols)
     if share and share < 1e-6 then no_outlet(names[1]) return end
     if share then
@@ -233,20 +317,26 @@ function P.init(shared)
           if i.kind ~= "fluid" then
             grown = true
             local more, raw = change[c] * i.amount, ctx.raw[i.name]
-            -- (Less of it taken: what the base was asked for, where a ring of containers was cut, goes first. Planned down the
-            -- recipes instead it came off steps that never had it, and they and the asks went under zero.)
-            if more < 0 and raw then
+            local stack = {[(e.kind == "fluid" and "fluid:" or "") .. e.item] = true, [goal_item] = true}
+            -- (Less of it taken is planned down the recipes. Where that would take off steps that never had it, a ring of containers
+            -- having been cut at an ask of the base, that ask goes down first.)
+            if more < 0 and raw and goes_under(ctx, i.name, more, copies.shallow(stack)) then
               local less = math.min(raw.rate, -more)
+              cut_ring = true
               raw.rate, more = raw.rate - less, more + less
               if raw.rate <= 1e-6 then drop_raw(i.name) end
             end
             if math.abs(more) > 1e-6 then
-              expand(ctx, i.name, more, {[(e.kind == "fluid" and "fluid:" or "") .. e.item] = true, [goal_item] = true}, "item")
+              expand(ctx, i.name, more, stack, "item")
             end
           end
         end
       end
     end
+    -- (Planned down, a ring comes off by itself. Where its ask went down instead, or a step takes the goal's own fluid, one
+    -- may still run.)
+    local _, taken = totals()
+    if cut_ring or taken[goal_item] then stop_rings(ctx, goal_item, goal_rate, drop_raw) end
     -- What the recipes now take of fluids nothing in the plan makes: water for the refinery and the crackers, the crude oil: raws, resized.
     -- (Fulgora's water is itself made, from ice: what its recipes make follows what is taken now, and they come into the plan for it.)
     made, used = totals()
