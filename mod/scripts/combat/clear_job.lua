@@ -31,6 +31,7 @@ local outmatched = clear_estimate.outmatched
 local retarget = clear_estimate.retarget
 local board_load = clear_estimate.board_load
 local roamers = clear_estimate.roamers
+local fired_at = clear_estimate.fired_at
 local standoff = clear_edge.standoff
 local BASE_RADIUS = clear_scan.BASE_RADIUS
 local CHEST_ROUNDS = clear_scan.CHEST_ROUNDS
@@ -61,15 +62,6 @@ local next_stage = clear_walk.next_stage
 local walk = clear_walk.walk
 local stages = clear_walk.stages
 
--- Of `list`, what our guns and turrets will fire at: a force our side holds a cease-fire with is hostile (it attacks us) but they
--- leave it alone. Second, the first force spared.
-local function fired_at(e, list)
-  local out, spared = {}, nil
-  for _, t in ipairs(list) do
-    if e.force.is_enemy(t.force) then out[#out + 1] = t else spared = spared or t.force.name end
-  end
-  return out, spared
-end
 local function ceased(e, force)
   return "our side holds a cease-fire with the " .. force .. " force, so neither my gun nor our turrets fire at it. Whoever set it lifts it " ..
     "(a mod, a script, or an admin: game.forces['" .. e.force.name .. "'].set_cease_fire('" .. force .. "', false))"
@@ -514,7 +506,7 @@ defense.hunt_note = function(rec, entity)
   end
   local e, at = rec.entity, entity.position
   if e.vehicle or enemies.any_near(e.surface, e.force, at, HUNT_CALL_RADIUS, enemies.BASE_TYPES) then return nil end
-  local units = roamers(e, at, HUNT_CALL_RADIUS)
+  local units = fired_at(e, roamers(e, at, HUNT_CALL_RADIUS))
   if #units == 0 or outmatched(rec, units) then return nil end
   return string.format("I can take the %d there with my own gun: call clear (x %d, y %d, radius %d) to hunt them now (it replaces the job I'm on, " ..
     "a queued task goes back to the queue; hand-crafting goes on). Fortify (urgent true, x, y) only if more keep coming.",

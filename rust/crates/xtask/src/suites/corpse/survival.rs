@@ -313,8 +313,9 @@ pub(super) async fn survive(server: &Server, feed: &mut Feed) -> R<()> {
         .await?;
     check!(
         "survive/hostile",
+        !hunt.ok && hunt.error.contains("cease-fire"),
+        "under our cease-fire the gun fires nothing, so no hunt of them starts and the reason is said: {} {}",
         hunt.ok,
-        "clear at the biters starts (it hunts loose units with no nests): {}",
         hunt.error
     );
     feed.game.tool("stop", json!({})).await?;

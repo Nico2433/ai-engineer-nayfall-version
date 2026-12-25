@@ -193,11 +193,16 @@ async fn cease(server: &Server, feed: &mut Feed) -> R<()> {
         r.result,
         r.error
     );
-    modl(
-        server,
-        "game.forces.player.set_cease_fire('enemy',false) rcon.print(1)",
-    )
-    .await?;
+    // Nor is a hunt of loose biters offered, or gone to by itself, that the gun would not fire at.
+    let note = modl(server, &format!("{} local w=s.create_entity{{name='stone-wall',position={{20.5,0.5}},force=e.force}} s.create_entity{{name='small-biter',position={{24,0}},force='enemy'}}.disabled_by_script=true \
+        local D=mod('defense') local with=D.hunt_note(r,w) e.force.set_cease_fire('enemy',true) local under=D.hunt_note(r,w) r.defense.kit_on=nil D.note_attack(w) for _=1,3 do D.sally.tick() end \
+        rcon.print(tostring(with~=nil)..' '..tostring(under)..' '..tostring(r.job and r.job.kind)) e.force.set_cease_fire('enemy',false)", stage("{'submachine-gun',1},{'piercing-rounds-magazine',100}"))).await?;
+    check_eq!(
+        case,
+        note.trim(),
+        "true nil nil",
+        "offered at war; under the cease-fire not offered and not gone to"
+    );
     Ok(())
 }
 
