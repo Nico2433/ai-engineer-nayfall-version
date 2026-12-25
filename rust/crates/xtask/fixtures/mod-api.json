@@ -588,6 +588,7 @@
     "VIEW_TTL": "number",
     "around": "function",
     "available": "function",
+    "barred": "function",
     "build_views": "function",
     "classify": "function",
     "drop": "function",
@@ -598,6 +599,7 @@
     "find": "function",
     "forget": "function",
     "its_own": "function",
+    "kit": "function",
     "may_take": "function",
     "on": "function",
     "owned": "function",
@@ -608,6 +610,7 @@
     "pads_changed": "function",
     "prune": "function",
     "ready": "function",
+    "refused": "function",
     "reservations": "function",
     "reserved": "function",
     "set_snapshot": "function",
@@ -616,6 +619,7 @@
     "sources": "function",
     "standing": "function",
     "surplus": "function",
+    "take_off": "function",
     "take_out": "function",
     "tell_due": "function",
     "tick": "function",
@@ -2689,13 +2693,16 @@
   "jobs_supply": {
     "SUPPLY_RADIUS": "number",
     "SUPPLY_SCAN_TICKS": "number",
+    "barred": "function",
     "kind_supply": "table",
+    "kit": "function",
     "may_take": "function",
     "owned": "function",
     "siblings": "function",
     "supply_done": "function",
     "supply_errand": "function",
     "supply_report": "function",
+    "take_off": "function",
     "take_out": "function"
   },
   "jobs_walking": {
@@ -3549,6 +3556,7 @@
   },
   "standing": {
     "changed": "function",
+    "chest_rev": "function",
     "of": "function"
   },
   "stash": {

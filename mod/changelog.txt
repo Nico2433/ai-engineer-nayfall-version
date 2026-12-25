@@ -46,6 +46,7 @@ Version: 0.2.81
     - Fix: with "Take from the force's production" off (as it is by default), orders still took from chests and furnaces that players had built. Now the engineer takes only from its own, from what you gave it (a ping or a remembered chest) and from where you tell it to; when it makes or refuses something your base holds, it says where that is and how to let it take it.
     - Fix: with "Take from the force's production" on, the engineer no longer takes from another engineer's machines and chests, those you gave that one included, nor by itself from its own kit chests.
     - Fix: a chest you mark for one engineer is that one's, also when another engineer built it.
+    - Fix: when you give another engineer the chest an engineer's own drill fills, that engineer digs what it needs instead of walking to the chest again and again.
     - Before a long walk to a chest the engineer compares it with digging what it needs near by, and does what takes less time for each item. Chests at its own outposts farther than 100 tiles count now too, by the same measure.
     - With "Take from the force's production" on, the engineer also takes coal from burner drills that feed each other, and coal or ore from the belt beside a drill while that belt is full. It leaves the drills running and half of what lies there.
     - Fix: a machine that burns something other than the world's fuel is refueled with what the engineer holds, also while it can't get more.

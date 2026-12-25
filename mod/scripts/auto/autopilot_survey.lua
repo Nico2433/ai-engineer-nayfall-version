@@ -8,6 +8,7 @@ local jobs_place_spot = require("scripts.job.jobs_place_spot")
 local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
 local by_type = require("scripts.core.built")
+local barred = require("scripts.job.jobs_supply").barred
 local DRILL = ap_core.DRILL
 local PACK = ap_core.PACK
 local GEAR = ap_core.GEAR
@@ -150,7 +151,8 @@ local function survey(rec)
       by_type.remove(rec, id)
     elseif next(line_at) and line_at[key_of(entity.position)] == name then
       if smelter.is_kind(t, name) then w.line_furnaces[#w.line_furnaces + 1] = entity
-      elseif t == "container" then w.plate_chests[#w.plate_chests + 1] = entity
+      elseif t == "container" then
+        if not barred(rec, entity) then w.plate_chests[#w.plate_chests + 1] = entity end
       elseif t == "electric-pole" then w.poles[#w.poles + 1] = entity
       elseif t == "inserter" then w.inserters[#w.inserters + 1] = entity end
     elseif t == "mining-drill" and burns(name)
@@ -177,14 +179,14 @@ local function survey(rec)
         -- The coal mine: electric drills filling chests the engineer takes coal from.
         w.mine_drills = (w.mine_drills or 0) + 1
         w.mine_chests = w.mine_chests or {}
-        w.mine_chests[#w.mine_chests + 1] = target
+        if not barred(rec, target) then w.mine_chests[#w.mine_chests + 1] = target end
         -- (And its parts, which the coal belt growing over the coal may move: mine_parts' pole beside it.)
         w.mine_parts = w.mine_parts or {}
         w.mine_parts[#w.mine_parts + 1] = entity
         w.mine_parts[#w.mine_parts + 1] = target
         local pole = entity.surface.find_entities_filtered{type = "electric-pole", position = {entity.position.x + 2, entity.position.y}, radius = 0.3}[1]
         if pole then w.mine_parts[#w.mine_parts + 1] = pole end
-      elseif target and target.type == "container" then
+      elseif target and target.type == "container" and not barred(rec, target) then
         -- The stone drill's electric replacement.
         local ore = ore_under(entity)
         if ore then add(w, "chest:" .. ore, entity) end
@@ -201,6 +203,8 @@ local function survey(rec)
       if target and target.unit_number then fed[target.unit_number] = true end
       if ore and target and target.type == "mining-drill" then
         links[entity.unit_number] = {drill = entity, target = target, ore = ore}
+      elseif ore and kind == "chest" and barred(rec, target) then
+        -- (What it digs is somebody else's: refueled, and no outlet of the engineer's.)
       elseif ore and kind then
         add(w, kind .. ":" .. ore, entity)
         if kind == "pair" and first and smelter.by_recipe(target) then jobs_place_spot.set_furnace(entity, (rec.built or {})[target.unit_number] == target) end
@@ -238,7 +242,7 @@ local function survey(rec)
       w.burners[#w.burners + 1] = entity
       w.furnaces[#w.furnaces + 1] = entity
     elseif t == "container" then
-      w.chests[#w.chests + 1] = entity
+      if not barred(rec, entity) then w.chests[#w.chests + 1] = entity end
     elseif t == "boiler" then
       w.burners[#w.burners + 1] = entity
     elseif t == "generator" then

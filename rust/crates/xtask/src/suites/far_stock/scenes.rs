@@ -14,6 +14,9 @@ const PRE: &str = concat!(
     "local function fed(x,y,item,n,kind) put('transport-belt',x-2,y) put('burner-inserter',x-1,y,defines.direction.west) return chest(x,y,item,n,kind) end ",
     "local function made(x,y,item,n) local m=put('stone-furnace',x,y) m.get_output_inventory().insert{name=item,count=n} return m end ",
     "local function at(x,y,item) local n=0 for _,m in ipairs(s.find_entities_filtered{position={x,y},type={'container','furnace','logistic-container','cargo-landing-pad','car'}}) do n=n+m.get_item_count(item or 'iron-plate') end return n end ",
+    // (A chest of its own that its burner drill on stone fills.)
+    "local function drilled(x,y,item,n) for dx=-4,-1 do for dy=-1,1 do s.create_entity{name='stone',position={x+dx,y+dy},amount=5000} end end own(rec,put('burner-mining-drill',x-1.5,y+0.5,defines.direction.east)) return own(rec,chest(x,y,item,n)) end ",
+    "local function trips(x,y,plan) return (plan or OUT):find('\"x\":'..x..',\"y\":'..y,1,true)~=nil or (plan or OUT):find('\"y\":'..y..',\"x\":'..x,1,true)~=nil end ",
     "local function thing(x,y) return s.find_entities_filtered{position={x,y},type={'container','furnace','logistic-container'}}[1] end ",
     "local function ping(x,y) storage.request_points[0]={{x=x,y=y,surface=s.name,tick=game.tick,by='message',index=rec.owner}} rec.given_view=nil end ",
     "local function tool(name,args) local ok,r=pcall(mod('tools').run,0,name,args) SAID=ok and '' or (type(r)=='table' and r.message or tostring(r)) end ",
