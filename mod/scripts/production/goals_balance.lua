@@ -53,6 +53,10 @@ function P.init(shared)
 
   local function balance_coproducts(ctx, goal_item, goal_rate, research, seen, blockers)
     local g = ctx.g
+    local function drop_raw(key)
+      ctx.raw[key] = nil
+      for i, k in ipairs(ctx.raw_order) do if k == key then table.remove(ctx.raw_order, i) return end end
+    end
     local function entries() local out = {} for _, name in ipairs(ctx.made_order) do out[#out + 1] = ctx.made[name] end return out end
     local function totals()
       local made, used = {}, {}
@@ -93,10 +97,7 @@ function P.init(shared)
         if r.fluid and made[r.item] then
           local wanted = (used[r.item] or 0) + (r.item == goal_item and goal_rate or 0)
           r.rate = wanted - made[r.item]
-          if r.rate <= 1e-6 * wanted then
-            ctx.raw[key] = nil
-            table.remove(ctx.raw_order, i)
-          end
+          if r.rate <= 1e-6 * wanted then drop_raw(key) end
         end
       end
     end
@@ -231,7 +232,17 @@ function P.init(shared)
         for _, i in ipairs(math.abs(change[c]) > 1e-9 * math.max(1, e.crafts) and e.ins or {}) do
           if i.kind ~= "fluid" then
             grown = true
-            expand(ctx, i.name, change[c] * i.amount, {[(e.kind == "fluid" and "fluid:" or "") .. e.item] = true, [goal_item] = true}, "item")
+            local more, raw = change[c] * i.amount, ctx.raw[i.name]
+            -- (Less of it taken: what the base was asked for, where a ring of containers was cut, goes first. Planned down the
+            -- recipes instead it came off steps that never had it, and they and the asks went under zero.)
+            if more < 0 and raw then
+              local less = math.min(raw.rate, -more)
+              raw.rate, more = raw.rate - less, more + less
+              if raw.rate <= 1e-6 then drop_raw(i.name) end
+            end
+            if math.abs(more) > 1e-6 then
+              expand(ctx, i.name, more, {[(e.kind == "fluid" and "fluid:" or "") .. e.item] = true, [goal_item] = true}, "item")
+            end
           end
         end
       end
@@ -243,7 +254,8 @@ function P.init(shared)
     -- (What there is of a fluid the plan makes: a part of it may be raw, where its own recipe goes round to it again.)
     local function had(f) return made[f] + ((ctx.raw["fluid:" .. f] or {}).rate or 0) end
     for f, u in pairs(used) do
-      local gap = u - (made[f] and had(f) or 0)
+      -- (The goal's own, where a step takes it too, is wanted on top: left out, its steps came off again.)
+      local gap = u + (f == goal_item and goal_rate or 0) - (made[f] and had(f) or 0)
       if not made[f] or not eset[f] and math.abs(gap) > 1e-6 * u then
         local key = "fluid:" .. f
         -- (What the added recipes need to have: the source of each raw fluid, its research and blockers.)
