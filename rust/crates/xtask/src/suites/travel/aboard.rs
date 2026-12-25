@@ -11,8 +11,8 @@ pub(super) async fn part_one(server: &Server, save: &std::path::Path) -> R<()> {
         .game("travel")
         .test_spawn(Some((0.0, 0.0)), None, None)
         .await?;
-    // (The kit is off until the set-up is read: with ten magazines and iron plates a free engineer's kit makes ten more, as it
-    // should, and the plates are then not the hundred given.)
+    // (The kit is off for the whole first part, and in the world it saves until the first landing is read: a free engineer's kit
+    // makes ten more magazines of the plates given, and fetches the gear it left as soon as it is down, as it should.)
     modl(server, "local r=storage.engineers[0] r.defense=r.defense or {} r.defense.kit_on=false local e=r.entity while e.crafting_queue_size>0 do e.cancel_crafting{index=1,count=1000} end r.crafts=nil rcon.print(1)").await?;
     // Armor with a grid, a gun, ammo in its slot and a pack with something in it.
     server
@@ -31,12 +31,6 @@ pub(super) async fn part_one(server: &Server, save: &std::path::Path) -> R<()> {
             && before["plates"] == json!(100),
         "set up: {before}"
     );
-    modl(
-        server,
-        "storage.engineers[0].defense.kit_on=nil rcon.print(1)",
-    )
-    .await?;
-
     // Its build-order state belongs to the planet: a home here (the surface it leaves keeps it, the platform starts with none).
     m(server, &format!("{REC}.auto = {{home = {{x = 11, y = 22}}, fails = {{}}, skip = {{}}, skipped = {{}}}} rcon.print('{{}}')")).await?;
     // Nothing remembered: it asks, listing the ships; it never picks one itself.

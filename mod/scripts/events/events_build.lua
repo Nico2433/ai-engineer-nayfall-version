@@ -14,8 +14,10 @@ local jobs = require("scripts.job.jobs")
 -- line and the removal they made is cleared (goals.part_rebuilt).
 -- An agricultural tower's planting area is something a fluid line's final check keeps clear of: the revision it reads moves
 -- when one is built, by a player, a robot, a script or a revive.
-local function tower_built(event)
+local SCRIPTED = {[defines.events.script_raised_built] = true, [defines.events.script_raised_revive] = true}
+local function built(event)
   local entity = event.entity
+  parts.built(entity, SCRIPTED[event.name])
   if entity then util.stir(entity) end
   if entity and entity.valid and entity.type == "agricultural-tower" then goals.bump(entity.surface.name) end
   goals.outlet_event(entity)
@@ -23,20 +25,25 @@ local function tower_built(event)
 end
 script.on_event(defines.events.on_built_entity, function(event)
   if event.entity and event.entity.valid then goals.part_rebuilt(event.entity, event.player_index) end
-  parts.built(event.entity)
-  tower_built(event)
+  built(event)
 end)
 script.on_event(defines.events.on_robot_built_entity, function(event)
   jobs.robot_built(event.entity.surface_index, event.entity.name, event.entity.position)
-  parts.built(event.entity)
-  tower_built(event)
+  built(event)
 end)
 script.on_event(defines.events.on_robot_built_tile, function(event)
   for _, tile in ipairs(event.tiles) do jobs.robot_built(event.surface_index, event.tile.name, tile.position) end
 end)
-script.on_event({defines.events.script_raised_built, defines.events.script_raised_revive}, tower_built)
+-- (A script's build and revive too: a part a player took, put back by another mod, is there again.)
+script.on_event({defines.events.script_raised_built, defines.events.script_raised_revive}, built)
 script.on_event(defines.events.on_marked_for_deconstruction, function(event) parts.marked(event.entity, event.player_index) end)
-script.on_event(defines.events.script_raised_destroy, function(event) util.stir(event.entity) goals.outlet_event(event.entity) base_supply.pads_changed(event.entity) end)
+-- (What another mod takes away raising the event is lost, not taken out by a player: built again.)
+script.on_event(defines.events.script_raised_destroy, function(event)
+  util.stir(event.entity)
+  parts.died(event.entity)
+  goals.outlet_event(event.entity)
+  base_supply.pads_changed(event.entity)
+end)
 -- A pump or an underground end turned toward a tank changes what is connected to it.
 script.on_event({defines.events.on_player_rotated_entity, defines.events.on_player_flipped_entity}, function(event) goals.outlet_event(event.entity) end)
 script.on_event({defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity}, function(event)

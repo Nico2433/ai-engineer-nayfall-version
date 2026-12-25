@@ -1,18 +1,29 @@
 //! The engineer's corpse on flat ground: after respawning it walks back for it by itself when the way is safe;
 //! beside a worm it doesn't go, says why once, and the recover_corpse tool refuses unless forced.
 use super::util::{Feed, flat, und, undefined};
-use crate::harness::with_server;
+use crate::harness::with_session;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
 use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 use std::time::Duration;
 
+mod losses;
 mod survival;
 use survival::survive;
 
 pub async fn run() -> R<()> {
-    with_server("corpse", StartOptions::port(ports::CORPSE), body).await
+    with_session("corpse", async |s| {
+        s.server(StartOptions::port(ports::CORPSE), body).await?;
+        s.server(StartOptions::port(ports::CORPSE), losses::losses)
+            .await?;
+        let pack = StartOptions {
+            fixture_mods: vec![losses::pack_mod()],
+            ..StartOptions::port(ports::CORPSE)
+        };
+        s.server(pack, losses::pack).await
+    })
+    .await
 }
 
 const ENGINEER: &str = "game.surfaces[1].find_entities_filtered{type=\"character\"}[1]";

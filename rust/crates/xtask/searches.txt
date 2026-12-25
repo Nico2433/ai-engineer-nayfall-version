@@ -36,7 +36,7 @@
 4 G combat/vehicle_route: what its vehicle would scrape; the list of the force's vehicles
 3 G compat/lignumis: that mod's own rockets
 2 G compat/obsidiax: that mod's lava and heaters
-1 G crew/engineer_body: a free spot for a new body
+3 G crew/engineer_body: a free spot for a new body, with no character near it
 1 G crew/engineer_care: its own question: a fish within reach
 1 G crew/left_pack: the chest that replaced mine at this spot
 2 G crew/marks: what stands at a pinged point

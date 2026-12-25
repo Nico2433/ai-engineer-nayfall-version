@@ -155,7 +155,7 @@ end
 function P.line_fuel_drill(rec, w)
   local s, e = state(rec), rec.entity
   local fuel = goals.fuel_item(e.surface, e.force)
-  local res = fuel and M.fuel_resource(fuel)
+  local res = fuel and jobs.starter_set() and M.fuel_resource(fuel)
   local drills = res and goals.fuel_drills(rec, fuel) or 0
   local ring = res and sources.feeds_drills(res, fuel)
   local looped = ring and w.count["loop:" .. res] or 0

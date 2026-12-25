@@ -19,13 +19,19 @@ local base_supply = require("scripts.production.base_supply")
 local ATTACKED_TYPES = {"character", "mining-drill", "furnace", "assembling-machine", "electric-pole", "boiler", "generator",
   "offshore-pump", "lab", "inserter", "container", "transport-belt", "underground-belt", "splitter",
   "pipe", "pipe-to-ground", "ammo-turret", "electric-turret", "fluid-turret", "gate",
-  "radar", "roboport", "solar-panel", "accumulator"}
+  "radar", "roboport", "solar-panel", "accumulator",
+  -- (What else a goal's parts may be: a part not heard of dying is never built again.)
+  "agricultural-tower", "storage-tank", "pump", "beacon", "reactor", "heat-pipe", "lightning-attractor", "rocket-silo"}
 local died_filters = {}
 for _, t in ipairs(ATTACKED_TYPES) do died_filters[#died_filters + 1] = {filter = "type", type = t} end
-for _, t in ipairs({"logistic-container", "car", "spider-vehicle", "cargo-landing-pad"}) do died_filters[#died_filters + 1] = {filter = "type", type = t} end
+for _, t in ipairs({"logistic-container", "car", "spider-vehicle", "cargo-landing-pad", "space-platform-hub"}) do died_filters[#died_filters + 1] = {filter = "type", type = t} end
 
 script.on_event(defines.events.on_entity_died, function(event)
   local entity = event.entity
+  if entity.type == "space-platform-hub" then
+    if entity.surface.platform then deaths.ship_lost(entity.surface.platform) end
+    return
+  end
   if entity.force.name ~= "enemy" and entity.force.name ~= "neutral" then util.stir(entity) end
   parts.died(entity)
   if entity.type == "car" or entity.type == "spider-vehicle" then
@@ -76,9 +82,8 @@ script.on_event(defines.events.on_entity_died, function(event)
             dropped.queue_paused and " The queue is paused: the tasks in it wait." or "") .. (dropped.freed and (" " .. dropped.freed) or "")})
       end
       if not joined then
-        util.emit(rec.id, "engineer_died", {position = util.pos(entity.position), cause = cause,
-          note = "Its inventory is in the corpse at that position. It respawns at the starting area and goes back for " ..
-            "the corpse by itself when the way is safe; otherwise its owner decides (recover_corpse)."})
+        -- (Said by corpse.post_died, which has the corpse: the body is empty by now.)
+        rec.dying_told = {position = util.pos(entity.position), surface = entity.surface.name, cause = cause}
       end
     end
   end

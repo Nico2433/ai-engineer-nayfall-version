@@ -196,6 +196,12 @@ pub(super) async fn part_two(server: &Server) -> R<()> {
             && landed["guns"] == json!(1),
         "it arrives with its armor, grid and gun only: the starting kit is not given again and the pack stays empty: {landed}"
     );
+    // (The kit again, off since the first part.)
+    modl(
+        server,
+        "storage.engineers[0].defense.kit_on=nil rcon.print(1)",
+    )
+    .await?;
     let home = m(server, &format!("local r = {REC} rcon.print(helpers.table_to_json({{home = r.auto and r.auto.home, platform = r.auto_by_surface and r.auto_by_surface['platform-1'] ~= nil}}))")).await?;
     check!(
         T,

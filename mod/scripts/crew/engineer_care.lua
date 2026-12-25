@@ -4,9 +4,29 @@ local threat = require("scripts.combat.threat")
 local crafts = require("scripts.job.crafts")
 local gui = require("scripts.ui.gui")
 local kit = require("scripts.crew.engineer_kit")
+local sorted = require("scripts.core.sorted")
 local M = {}
 local F -- (the engineer facade: its hooks shoot_guard, wear_best, select_gun, use_capsules are read through it when called)
 function M.init(facade) F = facade end
+
+-- The fish of this game that give something that heals, and what they give (prototypes; made once per load).
+local fish_names, fish_gives
+local function healing_fish()
+  if not fish_names then
+    local heals, gives = {}, {}
+    for _, h in ipairs(threat.heal_items()) do heals[h.name] = true end
+    fish_names = {}
+    for _, name in ipairs(sorted.keys(prototypes.get_entity_filtered{{filter = "type", type = "fish"}})) do
+      local yields
+      for _, p in ipairs(prototypes.entity[name].mineable_properties.products or {}) do
+        if p.type == "item" and heals[p.name] then gives[p.name], yields = true, true end
+      end
+      if yields then fish_names[#fish_names + 1] = name end
+    end
+    fish_gives = sorted.keys(gives)
+  end
+  return fish_names, fish_gives
+end
 
 -- Looking after itself like a player early on, keep-busy on or off (jobs.tick calls this every 15 ticks):
 -- light armor crafted as soon as it has the plates while idle, and worn; a couple of fish caught whenever
@@ -71,9 +91,12 @@ function M.care(rec)
       end
     end
   end
-  local fish = e.get_item_count("raw-fish")
+  local names, gives = healing_fish()
+  if not names[1] then return end
+  local fish = 0
+  for _, name in ipairs(gives) do fish = fish + e.get_item_count(name) end
   if fish < FISH_KEEP then
-    local near = e.surface.find_entities_filtered{type = "fish", position = e.position, radius = e.reach_distance, limit = 1}[1]
+    local near = e.surface.find_entities_filtered{name = names, position = e.position, radius = e.reach_distance, limit = 1}[1]
     if near then e.mine_entity(near) end
   end
 end

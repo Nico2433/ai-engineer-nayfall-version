@@ -151,7 +151,7 @@ fn keys(text: &str) -> BTreeMap<String, (String, bool)> {
 }
 
 /// The code of a line, without its comment. (`--` in a text is rare and only hides what follows it.)
-fn code(line: &str) -> &str {
+pub(crate) fn code(line: &str) -> &str {
     line.split("--").next().unwrap_or("")
 }
 
@@ -282,11 +282,10 @@ fn problems(
     bad
 }
 
-pub fn check() -> R<()> {
-    println!("==> who writes what is saved");
-    let repo = root();
+/// The mod's Lua files: (path under mod/scripts without `.lua`, text).
+pub(crate) fn scripts(repo: &std::path::Path) -> R<Vec<(String, String)>> {
     let mut files = vec![];
-    for path in crate::size::sources(&repo)? {
+    for path in crate::size::sources(repo)? {
         let Some(name) = path
             .strip_prefix("mod/scripts/")
             .and_then(|p| p.strip_suffix(".lua"))
@@ -298,6 +297,13 @@ pub fn check() -> R<()> {
             files.push((name.to_string(), text));
         }
     }
+    Ok(files)
+}
+
+pub fn check() -> R<()> {
+    println!("==> who writes what is saved");
+    let repo = root();
+    let files = scripts(&repo)?;
     let kept = files.iter().find(|(f, _)| f == KEPT);
     let list = kept.map_or("", |(_, text)| text);
     let keys = keys(list);

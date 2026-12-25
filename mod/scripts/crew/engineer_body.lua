@@ -147,9 +147,22 @@ function M.allocate(want)
   return id
 end
 
+-- A spot beside `near` with no character within APART tiles of it, ring by ring outwards, or nil. Engineers that came back together
+-- half a tile apart stand round each other: the ones in the middle can't walk away.
+local APART, ROOM_RINGS = 2, 6
+local function roomy(surface, near)
+  for ring = 0, ROOM_RINGS do
+    for k = 0, math.max(ring * 8 - 1, 0) do
+      local a = k * math.pi / (4 * math.max(ring, 1))
+      local p = surface.find_non_colliding_position("character", {x = near.x + 2 + ring * APART * math.cos(a), y = near.y + ring * APART * math.sin(a)}, 0.6, 0.2)
+      if p and surface.count_entities_filtered{type = "character", position = p, radius = APART - 0.5, limit = 1} == 0 then return p end
+    end
+  end
+end
+
 -- A new character near `near`, by script: the game makes one only for a player (fails when it can't be made: nothing else has changed then).
 local function new_body(surface, force, near, color)
-  local position = surface.find_non_colliding_position("character", {x = near.x + 2, y = near.y}, 16, 0.5) or near
+  local position = roomy(surface, near) or surface.find_non_colliding_position("character", {x = near.x + 2, y = near.y}, 16, 0.5) or near
   local entity = surface.create_entity{name = "character", position = position, force = force}
   if not entity then util.fail("Could not create the engineer near " .. geometry.short_text(near)) end
   entity.color = color
@@ -179,10 +192,11 @@ local function embody(rec, entity)
   return rec
 end
 
--- Put `owner`'s first engineer in the world near `near`: a new body for the record the owner already has, else a
--- new record (the creation service of the roster).
+-- Put `owner`'s first engineer in the world near `near`: a new body for the record the owner already has (one whose body
+-- stands is left alone), else a new record (the creation service of the roster).
 function M.spawn_at(owner, surface, force, near, color, name, want_id)
   local rec = M.first_of(owner)
+  if rec and M.get(rec.id) then return rec end
   if rec then return embody(rec, new_body(surface, force, near, rec.color or color)) end
   return M.create(owner, surface, force, near, color, name, want_id)
 end
@@ -258,7 +272,9 @@ function M.safe_respawn_spot(surface, force, spawn)
 end
 
 function M.respawn(player, rec)
-  local surface = rec.died_on and game.surfaces[rec.died_on] or game.surfaces.nauvis or player.surface
+  -- (Where it died; a body that went without dying - a script took it - was where `auto_at` says.)
+  local gone = rec.died_on or rec.auto_at
+  local surface = gone and game.surfaces[gone] or game.surfaces.nauvis or player.surface
   -- (A death on a platform - a ship's hostile eggs - brings it back on the planet the ship orbits, else nauvis: a platform has no spawn.)
   if surface and surface.platform then
     local at = surface.platform.space_location
@@ -267,6 +283,7 @@ function M.respawn(player, rec)
   local spawn = player.force.get_spawn_position(surface)
   local at, why = M.safe_respawn_spot(surface, player.force, spawn)
   local out = embody(rec, new_body(surface, player.force, at, rec.color or player.color))
+  rec.died_on = nil -- (used: the next loss says its own place)
   rec.respawn_note = why and ("Came back " .. why .. " at " .. geometry.short_text(rec.entity.position) ..
     ", not at the starting area: enemies are near it.") or nil
   return out

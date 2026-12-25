@@ -340,7 +340,7 @@ local function candidates(rec, toward)
       elseif ore == "iron-ore" or ore == "copper-ore" then rank = 2
       elseif ore == "coal" and entity.name ~= "burner-mining-drill" then
         local target = util.drill_target(entity)
-        if target and target.type == "container" and target.get_item_count("coal") >= FULL_CHEST then rank = 1 end
+        if target and target.type == "container" and util.held(target, "coal") >= FULL_CHEST then rank = 1 end
       end
       if ore then running[ore] = (running[ore] or 0) + 1 end
       if rank then list[#list + 1] = {entity = entity, ore = ore, rank = rank, d = util.distance(entity.position, toward)} end

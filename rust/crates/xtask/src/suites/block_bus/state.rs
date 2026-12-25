@@ -381,19 +381,28 @@ async fn finished_parts(server: &Server) -> R<()> {
     let added = goal(server, json!({"item": CASES[0].goal, "x": x, "y": y})).await?;
     remember(server, &added["id"]).await?;
     wait(server, "done", |s| s["phase"] == json!("done")).await?;
-    // Two machines of one recipe: the first is destroyed, the second taken out as events_build.lua does it.
+    // Four machines (the first two of one recipe): the first is destroyed, the second taken out as events_build.lua does it, the third taken
+    // away by a script that raises the event, the fourth by one that says nothing.
     modj(server, "local b = mod('block_build').get(storage.block) storage.two = {} for _, t in ipairs(b.todo) do \
-          if t.recipe and t.recipe == (storage.two[1] or t).recipe and #storage.two < 2 then storage.two[#storage.two + 1] = t end end \
+          if t.recipe and (#storage.two ~= 1 or t.recipe == storage.two[1].recipe) and #storage.two < 4 then storage.two[#storage.two + 1] = t end end \
         local function at(t) return game.surfaces[1].find_entity(t.name, t.position) end at(storage.two[1]).die() \
-        local m = at(storage.two[2]) mod('parts').taken(m.unit_number) m.destroy() rcon.print('{}')").await?;
+        local m = at(storage.two[2]) mod('parts').taken(m.unit_number) m.destroy() \
+        at(storage.two[3]).destroy{raise_destroy = true} at(storage.two[4]).destroy() \
+        mod('goals').get(storage.who, mod('block_build').get(storage.block).goal_id).check_at = nil rcon.print('{}')").await?;
     let state = "local function at(t) local m = game.surfaces[1].find_entity(t.name, t.position) return m and m.get_recipe() and m.get_recipe().name == t.recipe or false end \
         local g = mod('goals').get(storage.who, mod('block_build').get(storage.block).goal_id) \
-        rcon.print(helpers.table_to_json({died = at(storage.two[1]), taken = at(storage.two[2]), status = g.status, id = g.id}))";
+        rcon.print(helpers.table_to_json({died = at(storage.two[1]), taken = at(storage.two[2]), raised = at(storage.two[3]), silent = at(storage.two[4]), status = g.status, id = g.id}))";
     server
         .until(
-            "the destroyed machine to be built again",
+            "the destroyed and the removed machines to be built again",
             120.0,
-            async || Ok((modj(server, state).await?["died"] == json!(true)).then_some(())),
+            async || {
+                let got = modj(server, state).await?;
+                Ok(["died", "raised", "silent"]
+                    .iter()
+                    .all(|k| got[*k] == json!(true))
+                    .then_some(()))
+            },
         )
         .await?;
     later(server, 3600).await?;

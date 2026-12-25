@@ -20,6 +20,7 @@ pub mod limits;
 mod lua_fields;
 pub mod modapi;
 pub mod modzip;
+mod names;
 pub mod planets;
 pub mod prune;
 pub mod server;

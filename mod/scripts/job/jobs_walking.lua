@@ -169,7 +169,9 @@ local function step_walk(rec, walk, job)
   if walk.no_path then
     e.walking_state = {walking = false}
     local t = util.pos(walk.target)
-    return "No path to (" .. t.x .. "," .. t.y .. ") from here (water/lava or cliffs in the way)"
+    local why = shut_in.crowd(rec)
+    return "No path to (" .. t.x .. "," .. t.y .. ") from here" ..
+      (why and (": " .. why) or " (no way there on foot: water, lava, cliffs or buildings in between)")
   end
   if not walk.path then
     e.walking_state = {walking = false}
@@ -227,7 +229,7 @@ local function step_walk(rec, walk, job)
           walk.escaped, walk.repaths = true, 0
           return nil
         end
-        walk.shut = why or nil
+        walk.shut = why or (walk.blocked and shut_in.crowd(rec)) or nil
         return unstick(rec, walk)
       end
       walk.path = nil

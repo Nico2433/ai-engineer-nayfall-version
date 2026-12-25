@@ -40,11 +40,6 @@ local function scoped(req)
   return req._engineer, owner, player
 end
 
--- The player's own engineer while it is in the world, and its id (the first one: an app drives one per owner for now).
-local function own_engineer(player)
-  return engineer.get(util.owned_selected(player.index))
-end
-
 
 M.owns_app = util.owns_app
 
@@ -152,7 +147,7 @@ function M.pair(player, code)
   storage.pairing[taken] = nil
   -- One app per owner: drop any older pairing for this player (and stale model data).
   bind(pending.app, player.index)
-  if not own_engineer(player) then engineer.spawn(player) end
+  engineer.spawn(player) -- (the first one, the app's: a new body only when it has none)
   local id = util.first_engineer(player.index)
   gui.open(player)
   gui.log(id, "AI Engineer", {"ai-engineer-chat.paired"})
