@@ -307,19 +307,7 @@ fn problems(
 pub fn check() -> R<()> {
     println!("==> who writes what is saved");
     let repo = root();
-    let mut files = vec![];
-    for path in crate::size::sources(&repo)? {
-        let Some(name) = path
-            .strip_prefix("mod/scripts/")
-            .and_then(|p| p.strip_suffix(".lua"))
-        else {
-            continue;
-        };
-        // (A file removed and not yet staged is still listed.)
-        if let Ok(text) = crate::disk::text(&repo.join(&path)) {
-            files.push((name.to_string(), text));
-        }
-    }
+    let files = crate::size::scripts(&repo)?;
     let kept = files.iter().find(|(f, _)| f == KEPT);
     let list = kept.map_or("", |(_, text)| text);
     let keys = keys(list);

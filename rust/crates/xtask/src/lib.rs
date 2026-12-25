@@ -6,6 +6,7 @@ pub mod check;
 pub mod cleanup;
 pub mod commands;
 pub mod copies;
+mod defined;
 pub mod diag;
 mod disk;
 pub mod docs;
