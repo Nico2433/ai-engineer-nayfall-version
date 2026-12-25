@@ -19,6 +19,7 @@ mod owners;
 mod parts;
 mod place;
 mod poles;
+mod spots;
 mod state;
 mod waits;
 mod walks;
@@ -207,6 +208,7 @@ async fn body(server: &Server) -> R<()> {
     parts::cases(server).await?;
     own_steps::cases(server).await?;
     cost::cases(server).await?;
+    spots::cases(server).await?;
     columns::cases(server).await?;
     place::build_list(server).await?;
     place::given_up(server).await?;
