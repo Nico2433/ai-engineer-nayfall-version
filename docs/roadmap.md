@@ -242,6 +242,10 @@ All for the next version (owner). From the app's log, the conversation file and 
 
 ## Combat
 
+- (open, found 2026-12-25) **Under a cease-fire of ours it holds its ground and dies.** Its guns and turrets fire nothing at biters that still attack it (it doesn't use the game's "shoot selected"): three medium biters kill it, standing or going to turrets. It should flee or shelter; `stance` must ask whether its guns fire.
+- (open, found 2026-12-25) **`fortify` under a cease-fire of ours** places and loads turrets that won't fire, and `base_attacked` still says to call it.
+- (open, found 2026-12-25) **A cease-fire set during a clear** isn't noticed: the turrets are placed and lost.
+- (open, found 2026-12-25) **A passenger with no driver** isn't seen as somebody in a vehicle, so a remote moves it with them in it.
 - (open) **Long walks through a night of lightning.** With no rod and nothing over it, three bolts in three seconds kill. The corpse trip now waits for dawn (`lightning.waits_for_dawn`); keep-busy's other trips (fetching stock, upkeep) don't: they are steps inside many job kinds, with no one place where a job's way is known before it starts. Hold those there once jobs say where they go; never the player's asks or a goal's own work.
 - (open) **Tank routes.** Tanks can come within two tiles of nests and hit friendly buildings. Plan waypoints around the group at a speed that allows the turns.
 - (tried and dropped: the tank circled out of gun range and lost) Penalize headings near nests.
