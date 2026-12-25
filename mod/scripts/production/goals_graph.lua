@@ -425,7 +425,7 @@ function P.init(M, shared)
       end
     end
     -- What to ask the owner for: IMPORT_MINUTES at the rate it's needed (or opts.amount, a one-off).
-    local ask_owner = away and {item = item, count = opts.amount or math.max(1, math.ceil(rate * IMPORT_MINUTES - 0.001)), planets = away}
+    local ask_owner = away and {item = item, count = opts.amount or math.max(1, math.ceil(rate * IMPORT_MINUTES - 0.001)), planets = away} or nil
     for i, b in ipairs(blockers) do
       if b.code == "NEEDS_IMPORT" and b.fuel then
         -- Fuel for IMPORT_MINUTES of the burners it fuels.
