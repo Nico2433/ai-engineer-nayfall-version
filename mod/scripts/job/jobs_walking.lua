@@ -70,7 +70,8 @@ local function path_start(e)
   local box, p = prototypes.entity.character.collision_box, e.position
   for _, x in ipairs({p.x + box.left_top.x, p.x + box.right_bottom.x}) do
     for _, y in ipairs({p.y + box.left_top.y, p.y + box.right_bottom.y}) do
-      if e.surface.get_tile(x, y).collides_with("player") then
+      local tile = e.surface.get_tile(x, y)
+      if tile.valid and tile.collides_with("player") then -- (not valid: ground the game has yet to make)
         return e.surface.find_non_colliding_position("character", p, 2, 0.1) or p
       end
     end
