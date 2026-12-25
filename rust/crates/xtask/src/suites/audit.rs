@@ -14,6 +14,7 @@ mod parts;
 mod place;
 mod poles;
 mod state;
+mod upgraded;
 mod waits;
 mod walks;
 
@@ -250,6 +251,7 @@ async fn body(server: &Server) -> R<()> {
     parts::cases(server).await?;
     cost::cases(server).await?;
     columns::cases(server).await?;
+    upgraded::cases(server).await?;
     place::build_list(server).await?;
     place::given_up(server).await?;
     place::fails_apart(server).await?;

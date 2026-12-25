@@ -7,7 +7,7 @@ use crate::server::Server;
 use crate::suites::util::modl;
 
 /// A clean engineer, a kit for columns, and `apply`: a job's `place` steps put down by script (at most `rec.t_most`).
-const RUN: &str = r#"local cells, h = mod('cells'), mod('autopilot_helpers').H
+pub(super) const RUN: &str = r#"local cells, h = mod('cells'), mod('autopilot_helpers').H
   local function clean(r) for _, x in pairs(s.find_entities_filtered{area = {{-r, -r}, {r, r}}}) do if x ~= e then x.destroy() end end end
   local function fresh(r) mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()
     clean(r) rec.built, rec.auto, storage.goals, storage.parts = {}, nil, {}, nil end
@@ -90,7 +90,7 @@ const BOUNDED: &str = r#"fresh(58) e.teleport({-55, 55})
   fresh(58)"#;
 
 /// Fulgora with a scrap patch, the recycling parts in the pack and a copper plate goal; `go(n)` decides and builds.
-const SORT: &str = r#"local a = game.planets.fulgora.surface or game.planets.fulgora.create_surface()
+pub(super) const SORT: &str = r#"local a = game.planets.fulgora.surface or game.planets.fulgora.create_surface()
   a.request_to_generate_chunks({0, 0}, 3) a.force_generate_chunk_requests()
   local t = {} for x = -60, 60 do for y = -60, 60 do t[#t + 1] = {name = 'fulgoran-dust', position = {x, y}} end end a.set_tiles(t)
   for _, x in pairs(a.find_entities_filtered{area = {{-60, -60}, {60, 60}}}) do if x.type ~= 'character' then x.destroy() end end
@@ -111,7 +111,7 @@ const SORT: &str = r#"local a = game.planets.fulgora.surface or game.planets.ful
   end
 "#;
 
-const SORT_END: &str = r#"
+pub(super) const SORT_END: &str = r#"
   end) drill.enabled, big.enabled, sub.enabled = true, true, true storage.goals = {} clean(58) e.teleport(back, 1) s = e.surface assert(ok, err)"#;
 
 /// The sorting cell's ground is held before it all stands, the cell stays where it was planned, and a chest a player takes
@@ -199,7 +199,7 @@ const COLD: &str = r#"local a = game.planets.aquilo.surface or game.planets.aqui
   end) storage.goals = {} clean(40) e.teleport(back, 1) s = e.surface assert(ok, err)"#;
 
 /// Whether the server runs Space Age; says `name` is skipped when not.
-async fn space_age(server: &Server, name: &str) -> R<bool> {
+pub(super) async fn space_age(server: &Server, name: &str) -> R<bool> {
     let out = modl(
         server,
         "rcon.print(tostring(script.active_mods['space-age'] ~= nil))",

@@ -173,7 +173,7 @@ function P.init(M, shared)
     local rec, h = c.rec, c.h
     local e, s = rec.entity, h.state(rec)
     s.sort = s.sort or {}
-    local function standing(o, key, entity) return util.standing(e.surface, e.force, entity, cell_pos(o, key), 0.3) ~= nil end
+    local function standing(o, key, entity) return goal_parts.at_spot(e.surface, e.force, entity, cell_pos(o, key), 0.3) ~= nil end
     local old = s.sort[e.surface.name]
     local avoid = shared.others(h.keep_out(rec), old and old.box)
     local function fits(o, opts)
@@ -261,7 +261,7 @@ function P.init(M, shared)
   end
 
   local function entity_at(e, o, key, entity, radius)
-    return util.standing(e.surface, e.force, entity, cell_pos(o, key), radius or 0.3)
+    return goal_parts.at_spot(e.surface, e.force, entity, cell_pos(o, key), radius or 0.3)
   end
 
   -- Builds what's missing of the cell, getting the parts first. Returns its origin once it all stands (the
@@ -269,7 +269,10 @@ function P.init(M, shared)
   local function cell_build(c, R, step)
     local rec, h = c.rec, c.h
     local e = rec.entity
+    if not (step.pole and step.power) then return nil, nil, "there's no pole or power source for the sorting cell", "NO_PLACEMENT" end
     local parts = cell_parts(R, step)
+    local clash = shared.clash(parts, function(p) return CELL[p.key][1], CELL[p.key][2] end)
+    if clash then return nil, nil, clash, "NO_PLACEMENT" end
     local o, looking = find_cell(c, parts)
     if looking then return nil, nil, "planning the sorting cell" end
     if not o then return nil, nil, "no room near home for the sorting cell", "NO_PLACEMENT" end
@@ -332,11 +335,12 @@ function P.init(M, shared)
     R.drilled = (o.patch and standing_drill and entity_at(e, o, "drill", standing_drill.entity) ~= nil) or nil
     if R.drilled then R.drill_wait = nil end
     local s = h.state(rec)
-    if #places == 0 then s.sort_tries = nil return o end
+    local holder = shared.holder(rec, s)
+    if #places == 0 then holder.tries = nil return o end
     local todo = new_todo(c)
     for _, item in ipairs(order) do walk(c, item, counts[item], 0) end
     if todo.leaf then return nil, recycle(c, todo.leaf) end
-    if (s.sort_tries or 0) >= M.TRIES then return nil, nil, "the sorting cell couldn't be placed after " .. M.TRIES .. " tries", "NO_PLACEMENT" end
+    if (holder.tries or 0) >= M.TRIES then return nil, nil, "the sorting cell couldn't be placed after " .. M.TRIES .. " tries", "NO_PLACEMENT" end
     local action, why = get(c)
     if action == nil and why == nil and todo.stuck then why = "waiting: can't get " .. todo.stuck .. " for the sorting cell" end
     if action ~= false then return nil, action, why end
@@ -344,8 +348,7 @@ function P.init(M, shared)
     if not steps then return nil, a, waiting end
     -- (A job with nothing to place is no try.)
     if #steps == 0 then return o end
-    s.sort_tries = (s.sort_tries or 0) + 1
-    return nil, {kind = "steps", describe = "setting up the sorting cell near home", args = {steps = steps}, spot = o}
+    return nil, {kind = "steps", describe = "setting up the sorting cell near home", args = {steps = steps}, spot = o, tries = true}
   end
 
   -- The inserters' filters (whitelist: the one product; blacklist: what has a place of its own), set when they differ.
@@ -355,7 +358,8 @@ function P.init(M, shared)
       i_c = {"whitelist", item}, i_o2 = {"blacklist", item}}
     for key, w in pairs(want) do
       local ins = entity_at(e, o, key, inserter)
-      if ins then
+      -- (One a player put in its place may take no filter.)
+      if ins and ins.filter_slot_count >= #w - 1 then
         local ok = ins.use_filters and ins.inserter_filter_mode == w[1]
         for i = 2, #w do ok = ok and ins.get_filter(i - 1) == w[i] end
         if not ok then
@@ -399,6 +403,7 @@ function P.init(M, shared)
   end
 
   local function sort_step(c, goal, step)
+    step = shared.with_pole(c.rec, step)
     local R, rec, h = goal.recycle, c.rec, c.h
     local e = rec.entity
     local o, action, why, code = cell_build(c, R, step)

@@ -1,0 +1,155 @@
+//! The audit's cases of what a player changes under a goal (an upgraded part, a part taken out), of the pole and the
+//! tries of the recycler's plans, and of a bus slot given back from away.
+use super::columns::{RUN, SORT, SORT_END, space_age};
+use super::{case, wanted};
+use crate::R;
+use crate::server::Server;
+
+/// `upgrade(name, to)`: a player puts `to` where each `name` stands; `things()`: how many of the force's buildings stand.
+const UPGRADE: &str = r#"local function upgrade(name, to)
+    local n = 0
+    for _, x in ipairs(s.find_entities_filtered{name = name, force = f}) do
+      local m = s.create_entity{name = to, position = x.position, direction = x.direction, force = f, fast_replace = true, spill = false}
+      assert(m and not x.valid, name .. ' not replaced') mod('parts').built(m) n = n + 1
+    end
+    return n
+  end
+  local function things() return s.count_entities_filtered{force = f, type = {'container', 'inserter', 'furnace', 'electric-pole', 'lightning-attractor'}} end
+"#;
+
+/// A sorting cell whose chests and arms a player upgraded is still the cell: nothing is placed again, nothing blocked.
+const CELL_UPGRADED: &str = r#"go(60)
+  assert(s.count_entities_filtered{name = 'recycler'} == 2, 'the cell stands short')
+  local chest = prototypes.item[goal.recycle.chest].place_result.name
+  local arm = prototypes.item[goal.recycle.sort.inserter].place_result.name
+  assert(upgrade(chest, 'steel-chest') > 0 and upgrade(arm, 'fast-inserter') > 0, 'nothing upgraded')
+  local before = things()
+  for i = 1, 10 do
+    local a = decide(goal)
+    for _, st in ipairs(a and a.args and a.args.steps or {}) do assert(st.action ~= 'place', 'places ' .. tostring(st.item) .. ' again') end
+  end
+  assert(goal.status == 'ACTIVE' and things() == before, goal.status .. ' ' .. tostring(goal.reason) .. ' ' .. before .. ' then ' .. things())"#;
+
+/// The same for the hand-fed recycler's site.
+const SITE_UPGRADED: &str = r#"goal.recycle.sort = nil
+  go(60)
+  assert(upgrade(prototypes.item[goal.recycle.chest].place_result.name, 'steel-chest') > 0, 'no chest upgraded')
+  local before = things()
+  for i = 1, 10 do
+    local a = decide(goal)
+    for _, st in ipairs(a and a.args and a.args.steps or {}) do assert(st.action ~= 'place', 'places ' .. tostring(st.item) .. ' again') end
+  end
+  assert(goal.status == 'ACTIVE' and things() == before, goal.status .. ' ' .. tostring(goal.reason) .. ' ' .. before .. ' then ' .. things())"#;
+
+/// The cell with the big poles and the lightning collector researched: what goes up fits side by side.
+const CELL_POLES: &str = r#"big.enabled, sub.enabled = true, true
+  local collector = f.recipes['lightning-collector']
+  local was = collector.enabled collector.enabled = true
+  e.insert{name = 'big-electric-pole', count = 50} e.insert{name = 'lightning-collector', count = 50}
+  go(60) collector.enabled = was
+  assert(goal.status == 'ACTIVE' and s.count_entities_filtered{name = 'recycler'} == 2,
+    goal.status .. ' ' .. tostring(goal.reason) .. ' recyclers ' .. s.count_entities_filtered{name = 'recycler'})
+  assert(s.count_entities_filtered{name = {'big-electric-pole', 'lightning-collector'}} == 0, 'a 2x2 part in a 1x1 spot')"#;
+
+/// Jobs that were cut (never run to their end) use up no tries; ones that ran do, and a resume or a new goal starts over.
+const CUT_TRIES: &str = r#"rec.t_most = 0
+  local function job() local a = decide(goal) assert(a and a.tries, 'no place job: ' .. goal.status .. ' ' .. tostring(goal.reason)) return a end
+  for i = 1, 9 do job() end
+  for i = 1, 6 do local a = job() mod('autopilot').finished(rec, {auto = a.info, describe = a.describe}, true, {}) end
+  decide(goal)
+  assert(goal.status == 'BLOCKED', 'six jobs ran and it goes on: ' .. goal.status)
+  mod('tools').run(0, 'goal', {action = 'resume', id = goal.id})
+  job()"#;
+
+/// A farm whose harvest chest and arm a player upgraded still has them.
+const FARM_UPGRADED: &str = r#"fresh(30)
+  local tower, arm, chest = put('agricultural-tower', 0.5, 0.5), put('inserter', 2.5, 0.5), put('iron-chest', 3.5, 0.5)
+  local goal = {id = 'g7', item = 'yumako', status = 'ACTIVE', surface = s.name, trace = {}, tasks = {{kind = 'BUILD'}, {kind = 'VERIFY'}},
+    farm = {tower = 'agricultural-tower', chest = 'iron-chest', inserter = 'inserter', seed = 'yumako-seed', plant = 'yumako-tree',
+      unit = tower.unit_number, force = f.name, home = {x = 0, y = 0}, harvested = 0, seen = 0,
+      site = {tower = tower.position, inserter = arm.position, chest = chest.position, dir = 0}}}
+  storage.goals = {[rec.id] = {next = 8, list = {goal}}}
+  G.evaluate(rec, goal)
+  assert(goal.tasks[1].status == 'COMPLETE', 'not built to begin with')
+  upgrade('iron-chest', 'steel-chest') upgrade('inserter', 'fast-inserter')
+  goal.evaluated = nil G.evaluate(rec, goal)
+  local state = goal.tasks[1].status
+  storage.goals = {} fresh(30)
+  assert(state == 'COMPLETE', 'the upgraded farm is not there: ' .. state)"#;
+
+/// A bus goal cancelled while its engineer is on another planet, or has no body, gives its slot and lane back.
+const SLOT_AWAY: &str = r#"fresh(30)
+  local function goal_on_bus()
+    local goal = {id = 'g8', item = 'automation-science-pack', status = 'ACTIVE', surface = s.name, force = f.name, trace = {}, tasks = {},
+      block = {bus = {slot = 0}, area = {{40, 40}, {43, 43}}, recipes = {'x'}, science = {pack = 'automation-science-pack', lane = 'south'}, outputs = {{cell = 1}}}}
+    storage.goals = {[rec.id] = {next = 9, list = {goal}}}
+    rec.auto.bus_slots, rec.auto.science_lanes = {['0'] = 'g8'}, {['automation-science-pack'] = 'south'}
+    return goal
+  end
+  h.state(rec)
+  rec.auto.ore_plan = {done = true, site = {x = -20, y = -20}, chests = {{x = -12.5, y = -20}, {x = -12.5, y = -8}}}
+  local auto, body = rec.auto, rec.entity
+  local goal = goal_on_bus()
+  rec.auto, rec.auto_at, rec.auto_by_surface = {}, 'elsewhere', {[s.name] = auto}
+  G.cancel(rec.id, goal)
+  local away = next(auto.bus_slots) == nil and next(auto.science_lanes) == nil
+  rec.auto, rec.auto_at, rec.auto_by_surface = auto, nil, nil
+  goal = goal_on_bus()
+  rec.entity, rec.died_on = nil, s.name
+  local ok, err = pcall(G.cancel, rec.id, goal)
+  rec.entity, rec.died_on = body, nil
+  local dead = next(auto.bus_slots) == nil
+  storage.goals = {} fresh(30)
+  assert(ok, err) assert(away, 'kept the slot, cancelled from away') assert(dead, 'kept the slot, cancelled without a body')"#;
+
+/// An outpost short of a belt a player took carries on if ore arrives all the same, else says so.
+const OUTPOST_SHORT: &str = r#"fresh(58) e.teleport({-30, 30})
+  for _, n in ipairs({'burner-mining-drill', 'transport-belt', 'underground-belt', 'splitter', 'inserter', 'burner-inserter', 'wooden-chest', 'iron-chest', 'small-electric-pole'}) do e.insert{name = n, count = 60} end
+  e.insert{name = 'coal', count = 200}
+  for x = 5, 24 do for y = -10, 9 do s.create_entity{name = 'iron-ore', position = {x + 0.5, y + 0.5}, amount = 5000} end end
+  mod('tools').run(0, 'mine_patch', {resource = 'iron-ore', drills = 3})
+  local goal = storage.goals[rec.id].list[1]
+  for i = 1, 3000 do
+    local a, why, n = decide(goal)
+    if goal.status ~= 'ACTIVE' or goal.outpost.placed then break end
+  end
+  -- (Put down by script: the outpost's own record of what the engineer built is written here.)
+  for i, pl in ipairs(goal.outpost.places) do
+    local x = s.find_entities_filtered{name = prototypes.item[pl[1]].place_result.name, position = pl[2].position, radius = 0.3}[1]
+    if x then goal.outpost.units[i] = x.unit_number end
+  end
+  local belt = s.find_entities_filtered{type = 'transport-belt', force = f}[1]
+  assert(belt, 'no belt: ' .. goal.status .. ' ' .. tostring(goal.reason))
+  mod('parts').taken(belt.unit_number) belt.destroy()
+  for i = 1, 2 do
+    goal.evaluated, goal.samples = nil, {{tick = game.tick - 100000, delivered = goal.outpost.delivered or 0}}
+    G.evaluate(rec, goal)
+    if goal.status ~= 'ACTIVE' then break end
+  end
+  local status, reason = goal.status, tostring(goal.reason)
+  storage.goals = {} fresh(58)
+  assert(status == 'PAUSED_BY_OWNER' and reason:find('taken out', 1, true), status .. ' ' .. reason)"#;
+
+pub(super) async fn cases(server: &Server) -> R<()> {
+    for (name, body) in [("slot_away", SLOT_AWAY), ("outpost_short", OUTPOST_SHORT)] {
+        case(server, name, &[RUN, body].concat()).await?;
+    }
+    for (name, code) in [
+        (
+            "cell_upgraded",
+            [RUN, SORT, UPGRADE, CELL_UPGRADED, SORT_END].concat(),
+        ),
+        (
+            "site_upgraded",
+            [RUN, SORT, UPGRADE, SITE_UPGRADED, SORT_END].concat(),
+        ),
+        ("cell_poles", [RUN, SORT, CELL_POLES, SORT_END].concat()),
+        ("cut_tries", [RUN, SORT, CUT_TRIES, SORT_END].concat()),
+        ("farm_upgraded", [RUN, UPGRADE, FARM_UPGRADED].concat()),
+    ] {
+        if wanted(name) && space_age(server, name).await? {
+            case(server, name, &code).await?;
+        }
+    }
+    Ok(())
+}
