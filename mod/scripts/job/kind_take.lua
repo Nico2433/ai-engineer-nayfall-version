@@ -16,6 +16,7 @@ local keep_waiting, making, output_blocked, short_input = jobs_machines.keep_wai
 local jobs_supply = require("scripts.job.jobs_supply")
 local take_off, take_out = jobs_supply.take_off, jobs_supply.take_out
 local jobs_chests = require("scripts.job.jobs_chests")
+local crafts = require("scripts.job.crafts")
 local container_at = jobs_chests.container_at
 
 local P = {}
@@ -168,6 +169,7 @@ local kind_take = {
       rec.defense.taken = rec.defense.taken or {}
       for _, t in ipairs(taken) do
         rec.defense.taken[t.name] = game.tick
+        crafts.took(rec, {[t.name] = t.count})
       end
     end
     local you_have = job.item and e.get_item_count(job.item) or nil

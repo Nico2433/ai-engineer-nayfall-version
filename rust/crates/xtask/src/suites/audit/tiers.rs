@@ -208,9 +208,10 @@ pub(super) async fn cases(server: &Server) -> R<()> {
 
 /// The cases that need that mod.
 #[rustfmt::skip]
-pub(super) const MODDED: &[&str] = &["drill_tier", "tier_radar", "tier_pair"];
+pub(super) const MODDED: &[&str] = &["drill_tier", "tier_radar", "tier_pair", "kit_renamed"];
 
-/// A mod with better buildings of the plain ones' size, which the game builds over them.
+/// A mod with better buildings of the plain ones' size, which the game builds over them, and with other names for the recipes of a
+/// magazine and an armor.
 pub(super) fn fixture() -> (String, Vec<(String, String)>) {
     let name = "aie-test-tiers";
     let info = json!({"name": name, "version": "1.0.0", "title": name, "author": "test", "factorio_version": "2.1", "dependencies": ["base"]});
@@ -218,6 +219,11 @@ pub(super) fn fixture() -> (String, Vec<(String, String)>) {
   local it, item = table.deepcopy(data.raw[of[1]][of[2]]), table.deepcopy(data.raw.item[of[2]])
   it.name, it.minable.result, item.name, item.place_result = name, name, name, name
   data:extend{it, item}
+end
+for _, item in pairs{"firearm-magazine", "light-armor"} do
+  local r = data.raw.recipe[item]
+  data.raw.recipe[item], r.name = nil, "aie-test-made-" .. item
+  data:extend{r}
 end
 "#;
     (
@@ -242,6 +248,23 @@ pub(super) async fn modded(server: &Server) -> R<()> {
         async move { case(server, name, &code).await }
     };
     drill_tier(server).await?;
+    // The kit and self-care name an item where a recipe is asked for, and its recipe may have another name.
+    case(
+        server,
+        "kit_renamed",
+        r#"assert(not prototypes.recipe["firearm-magazine"] and not prototypes.recipe["light-armor"], "the fixture's recipes")
+        local C, D = mod('crafts'), mod('defense') local ammo = "aie-test-made-firearm-magazine"
+        mod('jobs').stop(rec) C.stop(rec, 'request') C.resume(rec) rec.crafts, rec.defense, rec.armor_again, rec.last_end = nil, {kit_on = false}, nil, nil storage.goals = {}
+        local function queue() local q = e.crafting_queue or {} return q[1] and (q[1].recipe .. " x" .. q[1].count) or "nothing" end
+        e.clear_items_inside() e.insert{name = "pistol", count = 1} e.insert{name = "iron-plate", count = 60}
+        assert(C.gun_short(rec, "firearm-magazine") == 5 and C.spare(rec, "firearm-magazine", 10) == 10, "all is spare: " .. C.gun_short(rec, "firearm-magazine"))
+        C.took(rec, {["iron-plate"] = 60}) assert(C.spare(rec, "firearm-magazine", 10) == 5, "the gun's five of an order's: " .. C.spare(rec, "firearm-magazine", 10))
+        assert(C.spoken_for(rec, "light-armor", 1, "kit"), "no armor of them") mod('engineer_care').care(rec) assert(queue() == "nothing", "self-care makes " .. queue())
+        D.arm(rec, {surplus = true, quiet = true, unread = true}) assert(queue() == ammo .. " x5", "the kit makes " .. queue())
+        C.stop(rec, 'request') C.resume(rec) rec.crafts, rec.armor_again = nil, nil mod('engineer_care').care(rec) assert(queue() == "aie-test-made-light-armor x1", "nobody's plates: " .. queue())
+        C.stop(rec, 'request') C.resume(rec) rec.crafts, rec.defense = nil, nil e.clear_items_inside()"#,
+    )
+    .await?;
     shore(
         "tier_radar",
         r#"e.insert{name = "radar", count = 2} put("electric-energy-interface", 9, 9) built.add(rec, put("small-electric-pole", 6.5, 6.5)) local D = mod('autopilot_defend')

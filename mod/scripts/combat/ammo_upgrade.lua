@@ -276,7 +276,8 @@ local function make(rec, e, d, choice)
     jobs.start(rec, "steps", {steps = plan.walk, tolerant = true, defense = "upkeep",
       describe = (plan.smelting > 0 and "setting the plates smelting for " or "fetching what it takes to make ") .. plan.name .. " for the turrets"})
   else
-    defense_ammo.craft(rec, plan.recipe, plan.times, true, "autopilot")
+    local n = foe and plan.times or crafts.spare(rec, plan.recipe, plan.times)
+    if n > 0 then defense_ammo.craft(rec, plan.recipe, n, true, "autopilot") end
   end
 end
 -- Called by the turret upkeep when no turret is low: a better ammo held is put into the turrets that hold a weaker one (the old one
@@ -287,7 +288,7 @@ end
 function M.upgrade(rec, e, all)
   local d = rec.defense
   if rec.job or rec.starter or rec.held_order or game.tick < (d.next_better or 0) or crafts.busy(rec)
-      or (jobs.saving_plates and jobs.saving_plates(rec)) or crafts.trip(rec) then return end
+      or (jobs.saving_plates and jobs.saving_plates(rec)) then return end
   local choice = d.choice
   d.choice = nil
   if choice and game.tick - choice.tick < LOOK and choice.turret.valid then

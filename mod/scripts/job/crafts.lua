@@ -33,7 +33,7 @@ end
 -- (What is spoken for: reservations, a build's hold, what an order has on the way, what a trip is after. crafts_spoken.lua.)
 local within, tidy, live, let_go, on_the_way, spoken_for = spoken.within, spoken.tidy, spoken.live, spoken.let_go, spoken.on_the_way, spoken.spoken_for
 M.reserve, M.release, M.free, M.asked, M.for_builds = spoken.reserve, spoken.release, spoken.free, spoken.asked, spoken.for_builds
-M.for_trip, M.trip, M.trip_uses = spoken.for_trip, spoken.trip, spoken.trip_uses
+M.took, M.trip, M.spare, M.spoken_for, M.gun_short, M.feeds = spoken.took, spoken.trip, spoken.spare, spoken.spoken_for, spoken.gun_short, spoken.feeds
 local TTL = 3 * 60 * 60 -- (a shortfall nobody read is let go after this)
 
 -- Whether an automatic kind may not craft this: crafting was stopped, or the batch's ingredients are set aside (for a request, or
@@ -45,7 +45,7 @@ local function refused(rec, recipe, count, by, own, mine)
   -- (upkeep is survival, like care: turrets are low, reservations don't hold it back)
   -- (upkeep is survival, like care: turrets are low, reservations don't hold it back)
   if by == "upkeep" then return false end
-  return util.during(within, "building", within.building or own or false, spoken_for, rec, recipe, count)
+  return util.during(within, "building", within.building or own or false, spoken_for, rec, recipe, count, by == "kit" and by or nil)
 end
 
 -- The game's queue as {recipe = crafts left}: what triggers.lua counts finished crafts from.
@@ -609,7 +609,7 @@ function M.forget_missing()
         if gone.is(item) then c.build = nil break end
       end
       for _, r in pairs(c.reserved or {}) do gone.drop_keys(r.items) end
-      gone.drop_keys(c.trip and c.trip.items)
+      for _, items in pairs(c.trip or {}) do gone.drop_keys(items) end
       sync(rec)
       tidy(rec)
     end

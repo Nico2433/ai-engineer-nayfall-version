@@ -14,6 +14,7 @@ local marks = require("scripts.crew.marks")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_machines = require("scripts.job.jobs_machines")
+local crafts = require("scripts.job.crafts")
 local takeable = jobs_machines.takeable
 local function over(job, m) return math.max(0, takeable(m, job.item) - job.floor) end
 
@@ -129,6 +130,7 @@ local function done(rec, job, why)
     rec.defense = rec.defense or {}
     rec.defense.taken = rec.defense.taken or {}
     rec.defense.taken[job.item] = game.tick
+    crafts.took(rec, {[job.item] = job.got})
   end
   local short = job.count and job.got < job.count
   return {taken = {{name = job.item, count = job.got}}, from = job.label, machines_visited = visited,
