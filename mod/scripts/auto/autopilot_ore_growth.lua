@@ -255,7 +255,9 @@ local function column_more(e, plan, ore, taken)
   local new = {}
   for _, pl in ipairs(places) do
     local name = prototypes.item[pl[1]].place_result.name
-    if not parts.stands(e.surface, e.force, name, pl[2].position, pl[2].direction) then
+    -- (An arm a player turned round is still there: theirs to set, and no other goes into it.)
+    if not (parts.stands_at(e.surface, e.force, name, pl[2].position, pl[2].direction)
+        or parts.on_spot(e.surface, e.force, name, pl[2].position)) then
       if not (can_place(e.surface, e.force, name, pl[2].position, pl[2].direction or NORTH)
           and unclaimed(taken, pl[1], pl[2].position, pl[2].direction)) then return nil end
       new[#new + 1] = pl

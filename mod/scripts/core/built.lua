@@ -87,20 +87,24 @@ end
 
 local function spot(entity) return entity.surface_index .. "|" .. entity.position.x .. "," .. entity.position.y end
 
--- A player or their robots are about to put another building where `old`, one of an engineer's, stands (an upgrade): noted, so that
--- `replaced` passes it on. `target`: the name it is to become; nil: by hand, so only this tick's building counts.
-function M.replacing(old, target)
+-- `old`, one of an engineer's, is being built over (a player's hand, on_pre_build) or has just been mined (a fast replace by
+-- robots raises that for the old one, then the new one's build, in one tick): noted for `replaced`, for this tick only, so
+-- that nothing outlives the action (a mark that is cancelled, a building mined or destroyed and another put there later).
+function M.replacing(old)
   if not (old and old.valid and old.unit_number) then return end
   for id, rec in pairs(storage.engineers) do
     if (rec.built or {})[old.unit_number] == old then
       storage.replacing = storage.replacing or {}
-      storage.replacing[spot(old)] = {old = old, unit = old.unit_number, owner = id, type = old.type, target = target,
-        tick = not target and game.tick or nil}
+      for key, note in pairs(storage.replacing) do
+        if note.tick ~= game.tick then storage.replacing[key] = nil end
+      end
+      storage.replacing[spot(old)] = {old = old, unit = old.unit_number, owner = id, type = old.type, tick = game.tick}
     end
   end
 end
 
--- `new` was built by a player or a robot: where it took the place of an engineer's building, it is the engineer's now.
+-- `new` was built by a player or a robot: where it took the place of an engineer's building, in this tick, it is the
+-- engineer's now.
 function M.replaced(new)
   if not (storage.replacing and new and new.valid and new.unit_number) then return end
   local key = spot(new)
@@ -108,8 +112,7 @@ function M.replaced(new)
   if not note or note.old.valid then return end
   storage.replacing[key] = nil
   local rec = storage.engineers[note.owner]
-  if rec and (rec.built or {})[note.unit] and new.type == note.type
-      and (note.target == new.name or note.tick == game.tick) then
+  if note.tick == game.tick and rec and (rec.built or {})[note.unit] and new.type == note.type then
     M.remove(rec, note.unit)
     M.add(rec, new)
   end

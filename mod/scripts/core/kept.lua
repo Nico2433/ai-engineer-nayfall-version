@@ -117,7 +117,7 @@ M.KEYS = {
   put_at = {"core/inventory"}, -- (the last put into a machine or chest: outside.holdings walks them again)
   readings = {"production/group_judge", "engineer", mods = true},
   remove_armed = {"crew/roster", "player"},
-  replacing = {"core/built", "surface|*"}, -- upgrades of an engineer's building under way, by surface and spot
+  replacing = {"core/built", "surface|*"}, -- an engineer's buildings built over or mined this tick, by surface and spot
   request_points = {"crew/marks", "engineer"},
   request_since = {"crew/marks", "engineer"},
   research_rev = {"auto/milestones", "force"},

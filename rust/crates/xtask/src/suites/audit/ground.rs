@@ -67,6 +67,15 @@ const UPGRADE: &str = r#"area()
           assert(x.order_upgrade{target = up[x.name], force = f}, x.name) n = n + 1
         end
         assert(n > 20, n)
+        -- A chest of the engineer's marked for an upgrade, the mark cancelled, and the chest taken away.
+        local c = put('iron-chest', 238.5, 10.5) rec.built[c.unit_number] = c
+        assert(c.order_upgrade{target = 'steel-chest', force = f}) c.cancel_upgrade(f) c.destroy()
+        -- (A player's own steel chest there, and what on_built_entity runs.)
+        local theirs = put('steel-chest', 238.5, 10.5)
+        mod('built').replaced(theirs)
+        assert(not rec.built[theirs.unit_number], "a player's chest counts as the engineer's after a cancelled upgrade")
+        -- A blueprint put down by hand with its middle on each marked furnace (what on_pre_build runs): it replaces nothing.
+        for _, x in ipairs(s.find_entities_filtered{area = box, name = 'stone-furnace'}) do mod('built').replacing(x) end
         storage.ground = {st = st, built = rec.built, was = was, was_built = built}
         rec.auto = was game.speed = 30"#;
 
@@ -80,6 +89,9 @@ const UPGRADED: &str = r#"st = storage.ground.st
         end
         assert(ours > 20, ours)
         assert(#ap.survey(rec).line_furnaces == 4, "upgraded furnaces aren't the lines' own: " .. #ap.survey(rec).line_furnaces)
+        -- (One of the upgraded arms turned round by a player: it stays as they set it, and the column grows all the same.)
+        local arm = s.find_entities_filtered{area = box, name = 'fast-inserter', limit = 1}[1]
+        arm.direction = (arm.direction + 8) % 16
         full()
         local job = assert(grow(), 'the column does not grow')
         for _, pl in ipairs(job.places) do

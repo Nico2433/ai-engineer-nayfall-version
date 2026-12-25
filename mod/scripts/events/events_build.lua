@@ -32,8 +32,8 @@ script.on_event(defines.events.on_robot_built_entity, function(event)
   parts.built(event.entity)
   tower_built(event)
 end)
--- An upgrade of an engineer's building leaves it the engineer's: by robots, marked first; by hand, built over it (core/built.lua).
-script.on_event(defines.events.on_marked_for_upgrade, function(event) built.replacing(event.entity, event.target.name) end)
+-- An upgrade of an engineer's building leaves it the engineer's (core/built.lua): by hand it is built over; by robots it is
+-- mined and the new one built in the same tick (below).
 script.on_event(defines.events.on_pre_build, function(event)
   local player = game.get_player(event.player_index)
   if not player then return end
@@ -46,6 +46,7 @@ script.on_event(defines.events.script_raised_destroy, function(event) util.stir(
 script.on_event({defines.events.on_player_rotated_entity, defines.events.on_player_flipped_entity}, function(event) goals.outlet_event(event.entity) end)
 script.on_event({defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity}, function(event)
   util.stir(event.entity)
+  built.replacing(event.entity)
   compat.removed(event.entity.unit_number)
   goals.outlet_event(event.entity)
   parts.taken(event.entity.unit_number, event.player_index)
