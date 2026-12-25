@@ -3349,6 +3349,20 @@
     "usable": "function",
     "uses": "function"
   },
+  "plan_machines": {
+    "asks": "function",
+    "bind_boxes": "function",
+    "boxes_fit": "function",
+    "fits_column": "function",
+    "live_order": "function",
+    "piped_for": "function",
+    "power_fluid": "function",
+    "proto_boxes": "function",
+    "recipe_fluids": "function",
+    "steam_piped": "function",
+    "takers": "function",
+    "warm": "function"
+  },
   "poles": {
     "PLACE_WORTH": "number",
     "SLACK": "number",
