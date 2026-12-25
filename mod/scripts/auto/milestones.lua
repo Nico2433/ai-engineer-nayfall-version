@@ -220,6 +220,7 @@ function M.next(cache, key, rev, tick, automated, job, done)
   -- one started, so research finishing faster than a job takes never leaves the facts unmade.)
   if due and not (cache.job and cache.job.key == key) then
     job.key, job.rev = key, facts_rev
+    job.refresh = here or nil -- (with facts to choose from meanwhile, it takes more calls of less each: world.frontier_step)
     cache.job = job
   end
   if not here then
