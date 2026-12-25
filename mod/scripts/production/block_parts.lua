@@ -144,6 +144,11 @@ end
 -- player's: used, never taken away.
 function P.ours(b, ghost) return (ghost.tags or {}).aie_block == b.id end
 
+-- The ghosts at `position`, of `name` and `force` alone where they are said.
+local function ghosts_at(surface, position, name, force)
+  return surface.find_entities_filtered{type = "entity-ghost", ghost_name = name, position = position, force = force}
+end
+
 -- The ghosts of `b` still unbuilt taken away: those in `list` but a player's found on a part's spot, and any of its own on
 -- a spot of the block (a part that died since the last look).
 function P.scrap(b, list)
@@ -154,7 +159,7 @@ function P.scrap(b, list)
   if not surface then return end
   for _, parts_of in ipairs({b.todo or {}, b.tap_parts or {}}) do
     for _, t in ipairs(parts_of) do
-      for _, g in ipairs(surface.find_entities_filtered{type = "entity-ghost", position = t.position}) do
+      for _, g in ipairs(ghosts_at(surface, t.position)) do
         if P.ours(b, g) then g.destroy{raise_destroy = true} end
       end
     end
@@ -169,7 +174,7 @@ local function ghost_of(b, rec, goal, t)
   local name, quality = parts.tier_at(goal, t.position)
   name = name or t.name
   quality = quality_for(rec, name, quality)
-  local ghost = surface.find_entities_filtered{ghost_name = name, position = t.position, force = e.force}[1]
+  local ghost = ghosts_at(surface, t.position, name, e.force)[1]
   if ghost and not P.ours(b, ghost) then
     b.theirs = b.theirs or {}
     b.theirs[ghost.unit_number] = true
