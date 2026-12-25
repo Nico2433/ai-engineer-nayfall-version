@@ -67,7 +67,7 @@ const DUMP: &str = concat!(
     "local seen = {} local function walk(p, v) if type(v) ~= 'table' then emit(p, lit(v)) return end ",
     "if seen[v] then emit(p, '=the table at ' .. seen[v]) return end seen[v] = p ",
     "if getmetatable(v) then emit(p .. '.<metatable>', 'set') end ",
-    "local keys = {} for k, x in pairs(v) do keys[#keys + 1] = {t = type(k), s = type(k) == 'number' and k or lit(k), x = x} end ",
+    "local keys, n = {}, 0 for k, x in pairs(v) do n = n + 1 local s = k if type(k) == 'table' then s = '<' .. (seen[k] or 'key ' .. n) .. '>' elseif type(k) ~= 'number' then s = lit(k) end keys[#keys + 1] = {t = type(k), s = s, x = x} end ",
     "table.sort(keys, function(a, b) if a.t ~= b.t then return a.t < b.t end return a.s < b.s end) ",
     "if #keys == 0 then emit(p, '{}') end for _, e in ipairs(keys) do walk(p .. '.' .. tostring(e.s), e.x) end end ",
     "walk('storage', storage) seen = {} ",
