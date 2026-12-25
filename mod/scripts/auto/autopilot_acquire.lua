@@ -10,6 +10,7 @@ local ap_core = require("scripts.auto.autopilot_core")
 local supply_given = require("scripts.production.supply_given")
 local supply = require("scripts.production.supply")
 local chest_spare = require("scripts.production.chest_spare")
+local choice = require("scripts.production.supply_choice")
 local stash = require("scripts.auto.stash")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
@@ -401,7 +402,10 @@ function P.to_hand(rec)
   for _, chest in ipairs(sources) do skip[chest.unit_number] = true end
   return function(item)
     local n = 0
-    for _, chest in ipairs(sources) do n = n + spare(chest, item, given[chest.unit_number], true) end
+    for _, chest in ipairs(sources) do
+      local have = spare(chest, item, given[chest.unit_number], true)
+      if have > 0 and M.base.going(rec, chest, item, have, have) then n = n + have end
+    end
     return n + M.base.available(rec, item, "normal", skip)
   end, function(item, n, left) return M.can_gather(rec, item, n, left) end
 end
@@ -453,16 +457,36 @@ local function get_items(rec, w, list, label, opts)
     planned[key] = (planned[key] or 0) + n
     taking[name] = (taking[name] or 0) + n
   end
-  for _, chest in ipairs(sources) do
-    for _, item in ipairs(list) do
-      local n = item[2] - e.get_item_count(item[1]) - (taking[item[1]] or 0)
-      if n > 0 then n = math.min(left(chest, item[1]), n) end
-      if n > 0 then
-        fetch(chest, item[1], n)
+  -- What `chest` would give of `name` on this trip, one far off only what is worth the walk.
+  local function gives(chest, name)
+    local n = left(chest, name)
+    return n > 0 and M.base.going(rec, chest, name, n, n) and n or 0
+  end
+  -- Puts up to `n` of `name` on the trip out of `from`, the chests supply_choice.lua says; each(chest, count) for every one. How many.
+  local function bring(name, n, from, each)
+    local cands, got = {}, 0
+    for _, chest in ipairs(from) do
+      local have, p = gives(chest, name), chest.position
+      if have > 0 then cands[#cands + 1] = {chest = chest, unit = chest.unit_number, avail = have, x = p.x, y = p.y, lag = 0} end
+    end
+    for _, c in ipairs((choice.pick(cands, n, e.position))) do
+      local k = math.min(c.avail, n - got)
+      if k > 0 then
+        fetch(c.chest, name, k)
+        if each then each(c.chest, k) end
+        got = got + k
+      end
+    end
+    return got
+  end
+  for _, item in ipairs(list) do
+    local n = item[2] - e.get_item_count(item[1]) - (taking[item[1]] or 0)
+    if n > 0 then
+      bring(item[1], n, sources, function(chest, k)
         -- (What a farm's chest gave to the machines: counted on its goal.)
         local fg = farm_of[chest.unit_number]
-        if fg then fg.farm.carried = (fg.farm.carried or 0) + n end
-      end
+        if fg then fg.farm.carried = (fg.farm.carried or 0) + k end
+      end)
     end
   end
   -- What the rest is made of, from the given chests, the highest level first (steel, then the plates it's smelted from, then
@@ -473,18 +497,14 @@ local function get_items(rec, w, list, label, opts)
   local look = handcraft.looks(e)
   local short = look(handcraft.expand, e, rest)
   if next(short.raw) and not short.unknown then
+    local shown = {}
+    for _, chest in ipairs(sources) do if given[chest.unit_number] then shown[#shown + 1] = chest end end
     local function stock(name, n)
+      if n then return bring(name, n, shown) end
       local sum = 0
-      for _, chest in ipairs(sources) do
-        if sum >= (n or PLENTY) then break end
-        if given[chest.unit_number] then
-          local have = math.max(0, left(chest, name))
-          if n then
-            have = math.min(have, n - sum)
-            if have > 0 then fetch(chest, name, have) end
-          end
-          sum = sum + have
-        end
+      for _, chest in ipairs(shown) do
+        if sum >= PLENTY then break end
+        sum = sum + gives(chest, name)
       end
       return sum
     end

@@ -375,6 +375,15 @@ function M.worth(item, need, full, have, d)
   return n > 0 and d <= M.FAR_TILES * counted and n or nil
 end
 
+-- What engineer `rec` would get out of `m`, which has `have` of `item` to give, going there for `need` of it (M.worth past NEAR tiles), or nil when it isn't
+-- worth the walk: its own and the chests it was given, wherever they stand.
+M.NEAR = 100
+function M.going(rec, m, item, need, have)
+  local d = util.distance(m.position, rec.entity.position)
+  if d <= M.NEAR then return have end
+  return M.worth(item, need, working_stock.load(rec, item, need, math.huge), have, d)
+end
+
 -- Why `chest` may not be taken from, or nil.
 local function refusal(rec, chest) return select(2, H.source(rec, chest)) end
 

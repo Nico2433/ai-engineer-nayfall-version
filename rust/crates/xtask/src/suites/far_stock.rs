@@ -136,6 +136,14 @@ async fn body(server: &Server) -> R<()> {
     if std::env::var("COST").is_ok() {
         return cost::cases(server).await;
     }
+    if std::env::var("CHOICE").is_ok() {
+        game.test_engineer(5, 2, Some("Zed"), Some((3.0, 0.0)))
+            .await?;
+        if std::env::var("THEIRS").is_ok() {
+            return theirs::cases(server).await;
+        }
+        return choice::cases(server).await;
+    }
     server.lua(KIT).await?;
 
     // The chest, not the trees, and enough at once that five minutes later it hasn't been back.

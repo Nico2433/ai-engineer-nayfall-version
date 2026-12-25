@@ -125,8 +125,7 @@ local function machines_with(rec, item, exclude, need)
     if m.valid then out[#out + 1], have[m.unit_number] = m, true end
   end
   for _, c in ipairs(M.given_chests(rec, item, exclude)) do
-    local d = need and util.distance(c.position, pos) or 0
-    if not have[c.unit_number] and (d <= SUPPLY_RADIUS or base_supply.worth(item, need, need, c.get_item_count(item), d)) then out[#out + 1] = c end
+    if not have[c.unit_number] and (not need or base_supply.going(rec, c, item, need, c.get_item_count(item))) then out[#out + 1] = c end
   end
   return out
 end

@@ -13,7 +13,7 @@ local P = {}
 
 -- How far machines and storage are looked for: the base around the engineer (drills built for an order
 -- stand at the ore, maybe some way off).
-local SUPPLY_RADIUS = 100
+local SUPPLY_RADIUS = base_supply.NEAR
 
 -- Using the base (base_supply.lua, with its map setting on). Every acquisition goes: what's held, then the
 -- engineer's own buildings (`rec.built`: these it may wait on, like an order's drill-fed starter chest),

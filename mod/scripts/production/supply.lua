@@ -3,7 +3,7 @@
 -- supply_given), 3 the force's production (base_supply, only with its map setting on) within its radius and its landing pads, 4 farther off:
 -- its own chests past the first (`own`: an outpost's) and the force's anywhere on the surface (base_supply.far, the same setting) - and
 -- supply_choice.lua says to which of them it goes, by what each brings and how far it is. The tiers' order only decides between about
--- equally good ones. Past NEAR (own, given) or base_supply's radius a place counts only when what it gives is worth the walk
+-- equally good ones. Past base_supply.NEAR (own, given) or base_supply's radius a place counts only when what it gives is worth the walk
 -- (base_supply.worth). No storage of its own: tier 1 and 3 keep theirs (rec.own_view, base_supply's views), tier 2 rec.given_view.
 -- Who owns what: tier 1's own_ok and tier 2's jobs_chests.allowed_chests decide what may be taken; tier 3's rules are base_supply's.
 local util = require("scripts.core.util")
@@ -45,8 +45,6 @@ local function apart(rec, skip)
   return setmetatable(skip, {__index = function(_, unit) return own[unit] ~= nil end})
 end
 
-local NEAR = jobs_supply.SUPPLY_RADIUS
-
 -- The places for `need` of `item`, in the order it walks them from `opts.at` (default: where it stands), each {tier, entity, unit, inv, avail,
 -- x, y, own (a far one of its own), kind and entry (the force's: base_supply's)}; whether they bring it all; whether the base is still being
 -- looked through (not a shortage yet); and why the nearest chest holding it was refused, when none may be taken from. When not all of it can be
@@ -60,17 +58,13 @@ function P.plan(rec, item, quality, need, opts)
   local min, max = opts.min_tier or 1, opts.max_tier or 4
   local here, skip = rec.entity.position, skipped(opts.exclude)
   local at, on = opts.at or here, base_supply.on()
-  local list, full = {}, nil
+  local list = {}
   -- (An own or given place; past NEAR only when it is worth the walk.)
   local function add(tier, m, far)
     local n, inv = holding(m, id)
     if n <= 0 or goals.fuel_chest(m) then return end
+    if not base_supply.going(rec, m, item, need, n) then return end
     local p = m.position
-    local d = util.distance(p, here)
-    if d > NEAR then
-      full = full or normal and working_stock.load(rec, item, need, math.huge) or need
-      if not base_supply.worth(item, need, full, n, d) then return end
-    end
     list[#list + 1] = {tier = tier, own = far, entity = m, unit = m.unit_number, inv = inv, avail = n, x = p.x, y = p.y,
       lag = choice.LAG[far and 1 or tier]}
   end
@@ -78,7 +72,7 @@ function P.plan(rec, item, quality, need, opts)
 
   local own_list = jobs_own_stock.own_sources(rec)
   for _, m in ipairs(own_list) do
-    if min <= 1 and m.valid and not skip[m.unit_number] and not base_supply.kit(rec, m) and not jobs_supply.siblings(rec, m) then add(1, m) end
+    if min <= 1 and m.valid and not skip[m.unit_number] and not base_supply.kit(rec, m) then add(1, m) end
   end
   local given = max >= 2 and supply_given.list(rec) or {}
   for _, c in ipairs(own_list) do skip[c.unit_number] = true end

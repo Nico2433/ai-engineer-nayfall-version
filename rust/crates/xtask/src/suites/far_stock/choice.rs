@@ -116,6 +116,25 @@ fn scenes() -> Vec<Scene> {
             &["T.done", DONE],
         ),
         scene(
+            "an insert out of its own furnace",
+            false,
+            "own(rec,made(20,10,'iron-plate',30)) put('wooden-chest',5.5,10.5)",
+            "tool('insert',{item='iron-plate',count=20,x=5.5,y=10.5})",
+            "",
+            &["at(5.5,10.5)==20", "at(20,10)==10"],
+        ),
+        scene(
+            "keep-busy: a far given chest first on the list, one near",
+            false,
+            "M.designate(rec,chest(-118.5,0.5,'iron-chest',5),'build') M.designate(rec,chest(15.5,0.5,'iron-chest',5),'storage')",
+            "local ap=mod('autopilot') local a=ap.H.get_items(rec,ap.survey(rec),{{'iron-chest',2}},'keep-busy') if a then J.start(rec,a.kind,a.args,{name='x'}) end",
+            "",
+            &[
+                "at(15.5,0.5,'iron-chest')==3",
+                "at(-118.5,0.5,'iron-chest')==5",
+            ],
+        ),
+        scene(
             "an insert: a far given chest with one, 800 near",
             true,
             "M.designate(rec,chest(-118.5,0.5,'iron-plate',1),'build') fed(15.5,0.5,'iron-plate',800) put('wooden-chest',5.5,5.5)",
