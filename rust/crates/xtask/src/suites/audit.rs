@@ -6,6 +6,7 @@ mod arguments;
 mod columns;
 mod cost;
 mod engines;
+mod ground;
 mod kinds;
 mod labs;
 mod ladder;
@@ -199,6 +200,7 @@ async fn body(server: &Server) -> R<()> {
     poles::cases(server).await?;
     lines::cases(server).await?;
     place::cases(server).await?;
+    ground::cases(server).await?;
     nests::cases(server).await?;
     loops::cases(server).await?;
     parts::cases(server).await?;

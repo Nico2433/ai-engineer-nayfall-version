@@ -286,7 +286,7 @@ function P.init(M, shared)
       local bad = foreign_at_ports(surface, root, F.ground.entity, p, is_a and g.dir_a or g.dir_b)
       if bad then return false, "a " .. bad.name .. " of another network stands at its surface connection at " .. serpent.line(util.pos(bad.position)) end
     elseif kind == "pipe" then
-      for _, ent in ipairs(surface.find_entities_filtered{area = {{p.x - 1.4, p.y - 1.4}, {p.x + 1.4, p.y + 1.4}}, type = FLUID_TYPES}) do
+      for _, ent in ipairs(M.fluid_beside(surface, p)) do
         local mine = false
         for _, sb in ipairs(M.slot_blocks(root)) do if is_ours(sb.fluid, kits.of(sb), ent) then mine = true end end
         if not mine then return false, "a " .. ent.name .. " of another network stands beside it at " .. serpent.line(util.pos(ent.position)) end
@@ -351,7 +351,7 @@ function P.init(M, shared)
         end
         local safe = planned == nil or planned == dir
         if safe and entity.name == prototypes.item[F.pipe].place_result.name then
-          for _, ent in ipairs(surface.find_entities_filtered{area = {{q.x - 1.4, q.y - 1.4}, {q.x + 1.4, q.y + 1.4}}, type = FLUID_TYPES}) do
+          for _, ent in ipairs(M.fluid_beside(surface, q)) do
             -- (A neighbour must be the line's own, bound by unit number, as the engineer's own repair asks: the owner builds outward
             -- from what is bound, one part at a time, and each is bound as it is built. Another's entity at a spot of the line isn't.)
             local mine = ent == entity

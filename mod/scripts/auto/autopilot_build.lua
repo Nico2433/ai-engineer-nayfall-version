@@ -202,7 +202,7 @@ local function repair(rec, w)
       if spot then
         local box = geometry.box_around(spot, prototypes.item[item].place_result.tile_width / 2)
         local planned = claims.planned({science_spot = s.science_spot, ore_plan = s.ore_plan, coal_line = s.coal_line,
-          skipped = s.skipped}, false, e.surface.name)
+          growing = s.growing, skipped = s.skipped}, false, e.surface.name)
         for _, a in ipairs(planned) do taken = taken or geometry.overlaps(box, a) end
       end
       if taken then

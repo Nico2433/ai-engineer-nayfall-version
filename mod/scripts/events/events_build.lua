@@ -4,6 +4,7 @@ local goals = require("scripts.production.goals")
 local util = require("scripts.core.util")
 local base_supply = require("scripts.production.base_supply")
 local parts = require("scripts.production.parts")
+local built = require("scripts.core.built")
 
 -- A building mined by a player or robot: a compat pack's helpers for it go at once (Obsidiax's heater under one
 -- of our buildings, which would otherwise stop the next building on that spot getting Obsidiax's own).
@@ -22,12 +23,21 @@ local function tower_built(event)
 end
 script.on_event(defines.events.on_built_entity, function(event)
   if event.entity and event.entity.valid then goals.part_rebuilt(event.entity, event.player_index) end
+  built.replaced(event.entity)
   parts.built(event.entity)
   tower_built(event)
 end)
 script.on_event(defines.events.on_robot_built_entity, function(event)
+  built.replaced(event.entity)
   parts.built(event.entity)
   tower_built(event)
+end)
+-- An upgrade of an engineer's building leaves it the engineer's: by robots, marked first; by hand, built over it (core/built.lua).
+script.on_event(defines.events.on_marked_for_upgrade, function(event) built.replacing(event.entity, event.target.name) end)
+script.on_event(defines.events.on_pre_build, function(event)
+  local player = game.get_player(event.player_index)
+  if not player then return end
+  for _, entity in ipairs(player.surface.find_entities_filtered{position = event.position, force = player.force}) do built.replacing(entity) end
 end)
 script.on_event({defines.events.script_raised_built, defines.events.script_raised_revive}, tower_built)
 script.on_event(defines.events.on_marked_for_deconstruction, function(event) parts.marked(event.entity, event.player_index) end)
