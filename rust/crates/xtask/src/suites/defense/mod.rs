@@ -576,7 +576,7 @@ pub(super) const CASES: &[&str] = &[
     "reload", "gridkeep", "choice", "atomic", "siege", "siegeshort", "turretsized", "layers", "target", "basedrive",
     "outmatched", "research", "priority", "roamers", "byname", "combatfix", "c79", "c79-robots", "c79-blast", "c79-set",
     "c79-layout", "c79-ammo", "c79-grid", "c79-vehicle", "c79-drive", "c79-ride", "c79-hoard", "c79-hunt", "c79-taken",
-    "c79-audit", "c79-guns", "c79-pickup", "c79-tune", "c79-trunk", "c79-refusal", "c79-line", "unread", "holdgun", "lateblast", "friendly", "lateflare", "flownshell", "fleetaside", "rival", "routecost", "losthunt", "fewrounds", "farnests", "arms", "armchests",
+    "c79-audit", "c79-guns", "c79-pickup", "c79-tune", "c79-trunk", "c79-refusal", "c79-line", "unread", "holdgun", "lateblast", "friendly", "lateflare", "flownshell", "fleetaside", "rival", "routecost", "losthunt", "fewrounds", "farnests", "gunloop", "deadgun", "gungoal", "gpast", "gorder", "gauto", "gdone", "arms", "armchests",
     "discharge", "keepwait", "fights", "gleba", "storm", "stormwork", "lignumis",
     // (The cases of the default server's body.)
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",

@@ -51,6 +51,18 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         .concat();
         async move { case(server, name, &code).await }
     };
+    // Something of it destroyed, then its parts forgotten (planned anew): the mark goes with them, and nothing asks for it for ever.
+    run(
+        "lost_forgotten",
+        r#"made.asm.die()
+        assert(goal.lost and #parts.lost(goal) == 1, "not lost: " .. tostring(goal.lost))
+        parts.forget(goal)
+        assert(not goal.lost and #parts.lost(goal) == 0, "still marked")
+        goal.lost = true -- (a save from before)
+        local ok, err = pcall(mod('autopilot_upkeep').ammo_waits, rec)
+        assert(ok, "a decision fails for it: " .. tostring(err))"#,
+    )
+    .await?;
     // Taken out: left out of every build, the rest goes on, said once with counts.
     run(
         "part_taken",

@@ -63,8 +63,8 @@ function M.assess(surface, position, force, bases, riding)
   end
   if not bases then
     bases = {}
-    for i, b in ipairs(surface.find_entities_filtered{position = position, radius = SEARCH, force = hostile,
-      type = enemies.DANGER_TYPES}) do bases[i] = read(b) end
+    for _, b in ipairs(surface.find_entities_filtered{position = position, radius = SEARCH, force = hostile,
+      type = enemies.DANGER_TYPES}) do if enemies.can_fire(b) then bases[#bases + 1] = read(b) end end
   end
   local px, py = position.x, position.y
   for _, enemy in ipairs(bases) do
@@ -126,7 +126,7 @@ local function bases_along(surface, from, to, force)
     local at = {x = from.x + (to.x - from.x) * i / n, y = from.y + (to.y - from.y) * i / n}
     for _, b in ipairs(surface.find_entities_filtered{position = at, radius = math.sqrt(SEARCH ^ 2 + (SEARCH / 2) ^ 2), force = hostile,
       type = enemies.DANGER_TYPES}) do
-      if not seen[b.unit_number] then
+      if not seen[b.unit_number] and enemies.can_fire(b) then
         seen[b.unit_number] = true
         out[#out + 1] = read(b)
       end

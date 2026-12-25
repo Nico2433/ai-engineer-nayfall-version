@@ -1,7 +1,6 @@
--- Hanging a block from a standing bus, from the request to the last tap (docs/plans/bus-blocks.md, sections 4 and 8). One
--- engineer each, everything in the save: read the bus, what its lines have left (bus_budget), the block (block_plan,
--- block_shape), a site (block_site), ghosts the engineer builds by hand (the job `ghosts`; robots take what they can), then
--- the taps. A step a tick.
+-- Hanging a block from a standing bus, from the request to the last tap (docs/plans/bus-blocks.md, sections 4 and 8). One engineer
+-- each, everything in the save: read the bus, what its lines have left (bus_budget), the block (block_plan, block_shape), a site
+-- (block_site), ghosts the engineer builds by hand (the job `ghosts`; robots take what they can), then the taps. A step a tick.
 --
 -- The taps go in last and all in one tick: every line the block takes is tapped, or none is. So no death, save or failure can
 -- leave a line half done. What each step undoes to is written to the block first, and run back when one of them fails.

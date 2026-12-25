@@ -11,6 +11,7 @@
 -- It yields to the AI: it only acts while the engineer has no other job and the AI isn't in a turn, so
 -- the owner's requests come first. Every decision looks at the world again, so a step cut short is picked
 -- up again.
+local enemies = require("scripts.core.enemies")
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
@@ -380,6 +381,21 @@ function M.finished(rec, job, ok, result)
     s.status = job.describe .. ": waiting, " .. tostring(result)
     return
   end
+  -- Another force's gun over the spot or the way: a goal being built waits for it to be gone, a finished one leaves that
+  -- machine out and stays finished, anything else is left a while at once.
+  local guns = not ok and enemies.refused_by_gun(rec, result)
+  if guns then
+    local goal = info.goal_id and goals.get(rec.id, info.goal_id)
+    if goal and goals.stood(goal) then
+      goal.parts_checked = game.tick
+      return
+    elseif goal then
+      goals.block_on_guns(rec, goal, guns)
+      return
+    elseif not info.goal_id then
+      for _ = 2, MAX_FAILS do P_core.tally(rec, info.what or job.describe, ok, result, info.upkeep or info.held_order or info.essential) end
+    end
+  end
   if info.goal_id then
     local key = "goal:" .. info.goal_id
     if ok then
@@ -474,7 +490,6 @@ function M.forget_surface(_, name)
   end
 end
 
-goals.gathers = function(rec, bill) return M.H.gathers(rec, bill) end
 goals.on_unblocked = function(rec, goal)
   tell(rec, "The " .. goal.item .. " goal (" .. goal.id .. ") isn't blocked any more: it can be planned now, and goes ahead.")
 end

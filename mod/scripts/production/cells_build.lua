@@ -60,7 +60,7 @@ function P.init(M, shared)
     if f and prototypes.item[f] then
       local missing = 0
       for _, pl in ipairs(places) do
-        if pl[1] == name and not util.standing(e.surface, e.force, name, pl[2].position) then missing = missing + 1 end
+        if pl[1] == name and not ledger.stands_at(e.surface, e.force, name, pl[2].position) then missing = missing + 1 end
       end
       if missing > 0 then extra = {{f, missing * util.PRIME_FUEL}} end
     end
@@ -582,7 +582,7 @@ function P.init(M, shared)
     end
     local parts = {}
     for _, pl in ipairs(places) do
-      local part = prototypes.item[pl[1]].place_result.type ~= "electric-pole" and util.standing(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position)
+      local part = prototypes.item[pl[1]].place_result.type ~= "electric-pole" and ledger.stands_at(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position)
       if part and part.unit_number and rec.built and rec.built[part.unit_number] then parts[#parts + 1] = part end
     end
     local steps = take_down(parts)
@@ -688,7 +688,7 @@ function P.init(M, shared)
       local _, old = bus.base(g)
       local room, back, need = {}, {}, {}
       for _, o in ipairs(old) do
-        local inserter, chest = util.standing(surface, e.force, INSERTER, o.inserter), util.standing(surface, e.force, CHEST, o.chest)
+        local inserter, chest = ledger.stands_at(surface, e.force, INSERTER, o.inserter), ledger.stands_at(surface, e.force, CHEST, o.chest)
         if inserter then room[#room + 1] = {action = "pick_up", x = o.inserter.x, y = o.inserter.y} end
         if chest then
           if not chest.get_inventory(defines.inventory.chest).is_empty() then room[#room + 1] = {action = "take", x = o.chest.x, y = o.chest.y} end
@@ -696,7 +696,7 @@ function P.init(M, shared)
         end
         -- (Taken away too early, and the bus's belt not there yet: put back, or no plates come out at all.
         -- The chest first: an inserter with nothing to drop into drops onto the ground.)
-        if not steps and not util.standing(surface, e.force, "transport-belt", o.inserter) then
+        if not steps and not ledger.stands_at(surface, e.force, "transport-belt", o.inserter) then
           if not chest then
             back[#back + 1] = {action = "place", item = CHEST, x = o.chest.x, y = o.chest.y, exact = true}
             need[CHEST] = (need[CHEST] or 0) + 1
@@ -738,7 +738,7 @@ function P.init(M, shared)
       if b.piped then b.piped.laid = true end
       -- The mall's chests take only what is kept (mall_stock): its machines stop there instead of using up plates.
       for _, out in ipairs(goal.products and b.outputs or {}) do
-        local chest = out.chest and util.standing(e.surface, e.force, kit(b).chest, out.chest)
+        local chest = out.chest and ledger.stands_at(e.surface, e.force, kit(b).chest, out.chest)
         local product = handcraft.product(prototypes.recipe[b.recipes[out.cell]])
         if chest and product then chest.get_inventory(defines.inventory.chest).set_bar(mall_stock.slots(product) + 1) end
       end

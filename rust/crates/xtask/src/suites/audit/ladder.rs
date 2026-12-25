@@ -25,6 +25,13 @@ pub(super) fn fixture() -> (String, Vec<(String, String)>) {
 end
 -- (A drill of higher quality mines a wider area, as some mods have it: audit/drill_digs.)
 data.raw["mining-drill"]["electric-mining-drill"].quality_affects_mining_radius = true
+-- (Another burner drill and pipe of the same size and group, as a mod's tiers would be: audit/columns/rows.)
+for kind, name in pairs({["mining-drill"] = "burner-mining-drill", pipe = "pipe"}) do
+  local new = "aie-test-" .. (kind == "pipe" and "pipe" or "drill")
+  local e, i = table.deepcopy(data.raw[kind][name]), table.deepcopy(data.raw.item[name])
+  e.name, e.minable.result, i.name, i.place_result = new, new, new, new
+  data:extend{e, i}
+end
 "#
                 .into(),
             ),

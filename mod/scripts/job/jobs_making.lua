@@ -1,4 +1,5 @@
 -- Job part, making: the give/make-steps planner (raw needs, smelting batches, drills fed) and start_making.
+local containers = require("scripts.core.containers")
 local shared = require("scripts.job.jobs_shared")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
@@ -149,7 +150,7 @@ local function drill_fed(rec, item, fresh)
   local n = 0
   for _, f in ipairs(drills.fed(e.surface, e.force, pos, SUPPLY_RADIUS)) do
     local m, gives = f.machine, false
-    if (smelter.is(m) or m.type == "container") and base_supply.its_own(rec, m) then
+    if (smelter.is(m) or containers.is_chest(m.type)) and base_supply.its_own(rec, m) then
       for _, d in ipairs(f.drills) do gives = gives or drill_gives(m, d, item) end
     end
     if gives then n = n + 1 end

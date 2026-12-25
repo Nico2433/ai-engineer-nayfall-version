@@ -107,8 +107,14 @@ function P.init(M, shared)
     return best, resource
   end
 
+  -- A goal whose job or block was refused for another force's gun (`guns`: rec.guns_refused) waits for that gun to be gone.
+  function M.block_on_guns(rec, goal, guns)
+    M.block(rec, goal, "ENEMY_NEAR", guns.message .. ": it goes on by itself once that gun is gone", guns)
+  end
+
   -- A goal stopped by the executor (e.g. nowhere to build), with a reason code.
-  function M.block(rec, goal, code, text)
+  -- `gun`: {x, y} of another force's gun that a walk for it was refused for.
+  function M.block(rec, goal, code, text, gun)
     local nest, resource
     if SITELESS[code] then nest, resource = nest_in_the_way(rec, goal) end
     if nest then
@@ -126,7 +132,7 @@ function P.init(M, shared)
     local short = code == "NO_INGREDIENT" and rec.unlock_short
     if not (short and short.tick == game.tick) then short = {} end
     M.blocked(goal, {{code = code, text = text, bill = short.bill,
-      nest = nest and {x = nest.at.x, y = nest.at.y, r = (nest.right_bottom.x - nest.left_top.x) / 2}}})
+      nest = gun and {x = gun.x, y = gun.y, gun = true} or nest and {x = nest.at.x, y = nest.at.y, r = (nest.right_bottom.x - nest.left_top.x) / 2}}})
     -- (A search made again by itself that finds the same nothing isn't news.)
     local again = goal.wake and goal.wake.trying and goal.wake.code == code and goal.wake
     goal.wake = nil
@@ -484,6 +490,9 @@ function P.init(M, shared)
       local n, dark = M.column_power(rec.entity.surface, goal.block)
       lit = n > 0 and not dark
     end
+    -- (Held for a gun that is gone: it goes on as it stands, nothing planned anew.)
+    local held = goal.blockers and goal.blockers[1] and goal.blockers[1].nest
+    local clear = held and held.gun and not enemies.gun_at(rec.entity.surface, rec.entity.force, held)
     -- (Blocked for parts that can be had now: the plan they were billed by goes on, so what was asked for is enough; a new one could
     -- take one more. With part of it standing, always; with nothing standing, while its ground is free.)
     -- (What is still missing for what still has to go up, asked anew: the parts themselves, what they're made of, or some of each.)
@@ -491,7 +500,7 @@ function P.init(M, shared)
     for _, b in ipairs(gathers and goal.blockers or {}) do
       billed = billed or b.code == "NO_INGREDIENT" and b.bill ~= nil and M.can_have(rec, M.parts_left(rec, goal) or b.bill, gathers)
     end
-    if not (lit or billed and (parts.stands(goal) or M.plan_fits(rec, goal)) or again and again(rec, goal, M)) then return false end
+    if not (lit or clear or billed and (parts.stands(goal) or M.plan_fits(rec, goal)) or again and again(rec, goal, M)) then return false end
     M.take_up(rec.id, goal)
     goal.awaits, goal.seen_outside = nil, nil
     goal.trace[#goal.trace + 1] = "taken up again: what it was blocked for is there"
@@ -503,6 +512,7 @@ function P.init(M, shared)
   -- which are dropped once it doesn't, so that the plan made next sees the same.
   local function nest_holds(rec, goal, n)
     local surface = game.surfaces[goal.surface]
+    if n.gun then return surface ~= nil and enemies.gun_at(surface, rec.entity.force, n) end
     local base = surface and enemies.enemy_bases(surface, n, 1, rec.entity.force)[1]
     if base and base.reach > n.r - 0.5 then return true end
     enemies.forget_ground()
@@ -538,7 +548,7 @@ function P.init(M, shared)
   local replan
   -- A blocked goal a player or the model says to go on with: never refused. With something of it standing it goes on; with
   -- nothing it is looked at now: the plan it has while that fits, else a new one. Parts it can't get are said as short today.
-  function M.resume_blocked(rec, goal)
+  function M.resume_blocked(rec, goal, gathers)
     if goal.status ~= "BLOCKED" or M.go_on(rec, goal) then return end
     local kind = goal_kinds.of(goal)
     if kind.resume then
@@ -555,12 +565,14 @@ function P.init(M, shared)
     end
     for _, b in ipairs(goal.blockers or {}) do
       local bill = b.code == "NO_INGREDIENT" and b.bill and (M.parts_left(rec, goal) or b.bill)
-      if bill and goal.surface == rec.entity.surface.name and not M.can_have(rec, bill, M.gathers) then
+      if bill and gathers and goal.surface == rec.entity.surface.name and not M.can_have(rec, bill, gathers) then
         -- (A blocker keeps no text of its own: what was waited for is the reason's, without its old list.)
         local why = goal.reason:gsub("^NO_INGREDIENT: ", ""):gsub("; bring .*$", "")
         return M.block_bill(rec, goal, why, bill)
       end
     end
+    -- (One whose layout a change of mods dropped has no parts chosen: it waits for the pass on its own planet to plan it.)
+    if not goal.kit and goal.surface ~= rec.entity.surface.name then return end
     M.take_up(rec.id, goal)
     goal.awaits, goal.seen_outside = nil, nil
   end

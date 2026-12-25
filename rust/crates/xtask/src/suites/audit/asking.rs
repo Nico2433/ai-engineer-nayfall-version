@@ -165,8 +165,9 @@ const SITE_WAKES: &str = r#"local function ore(x1, x2, y1, y2) for x = x1, x2 do
   local function something_removed() local w = put('stone-wall', -55.5, -55.5) w.destroy{raise_destroy = true} end
   local function due(goal) goal.finished = game.tick - 200000 if goal.wake then goal.wake.from = goal.finished end end
   ore(30, 32, 0, 2)
-  local plates = G.add(rec, 'iron-plate', 150, 'PLAYER', nil, nil, true) plan_out(rec)
-  assert(plates.line and plates.line.mode == 'belt', 'no belt line: ' .. plates.status .. ' ' .. tostring(plates.reason))
+  -- (140 a minute, not 150: above 144 the line needs a coal patch near home for its fuel, and another case may have taken the map's.)
+  local plates = G.add(rec, 'iron-plate', 140, 'PLAYER', nil, nil, true) plan_out(rec)
+  assert(plates.line and plates.line.mode == 'belt', 'no belt line: ' .. plates.status .. ' ' .. tostring(plates.reason or plates.no_line))
   local code = search(plates)
   assert(code == 'NO_SITE' and plates.status == 'BLOCKED', 'no refusal to start from: ' .. tostring(code) .. ' ' .. tostring(plates.reason))
   local before = told()

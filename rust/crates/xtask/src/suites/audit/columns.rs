@@ -1,5 +1,6 @@
 //! The audit's cases of columns, belt lines, outposts and the recycler's sites: what stands is never forgotten, nothing is
 //! planned where it freezes or on another's ground, what a player takes out stays out, a refusal says what was looked at.
+mod rows;
 mod upgraded;
 
 use super::{case, wanted};
@@ -437,5 +438,6 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             case(server, name, &code).await?;
         }
     }
-    upgraded::cases(server).await
+    upgraded::cases(server).await?;
+    rows::cases(server).await
 }

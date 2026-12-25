@@ -74,7 +74,7 @@ local function outruns(e, en)
 end
 local function attackers(hostile)
   local out = {}
-  for _, en in ipairs(hostile) do if en.type ~= "unit-spawner" then out[#out + 1] = en end end
+  for _, en in ipairs(hostile) do if en.type ~= "unit-spawner" and enemies.can_fire(en) then out[#out + 1] = en end end
   return out
 end
 -- A carried turret that can be put down in a fight and has ammo held. None with a minimum range: what is on the engineer is inside it.
@@ -91,10 +91,10 @@ end
 local function reaches_me(e, en)
   return util.distance(e.position, en.position) <= (range_of(en) or 0) + 2
 end
--- Another force's fixed gun (not a worm, not somebody who walks) that has it in reach.
+-- Another force's fixed gun that has it in reach (core/enemies.covers).
 local function under_guns(e, list)
   for _, en in ipairs(list) do
-    if en.type ~= "turret" and enemies.is_gun(en.type) and not enemies.moves(en.type) and reaches_me(e, en) then return true end
+    if enemies.covers(en, e.position) then return en end
   end
 end
 
@@ -117,8 +117,9 @@ local function stance(rec, hostile)
   -- (More than eight at once is a crowd to run from, unless the on-foot estimate says it comes through them.)
   local crowd = #list > 8 and not (M.comes_through and M.comes_through(rec, list))
   -- (Circling a gun that reaches as far as its own only loses health, and `clear` never takes those: out of their range, the
-  -- second value saying that is why.)
-  if under_guns(e, list) then return "retreating", true end
+  -- second value that gun.)
+  local gun = under_guns(e, list)
+  if gun then return "retreating", gun end
   if not armed(e) or e.health < e.max_health * hurt_at or crowd then return "retreating" end
   for _, en in ipairs(list) do
     if outruns(e, en) then

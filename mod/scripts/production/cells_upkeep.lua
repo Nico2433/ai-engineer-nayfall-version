@@ -77,7 +77,7 @@ function P.init(M, shared)
         local entities = {}
         for _, pl in ipairs(block_places(goal.block, cell_tasks(goal))) do
           if prototypes.item[pl[1]].place_result.type ~= "electric-pole" then
-            local ent = util.standing(surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position)
+            local ent = parts.stands_at(surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position)
             if ent and (rec.built or {})[ent.unit_number] then entities[#entities + 1] = ent end
           end
         end

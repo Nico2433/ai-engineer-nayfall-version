@@ -1,5 +1,6 @@
 -- Keeping machines running: refuel and collect plates (maintenance), the boilers' fuel, stuck drills.
 
+local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
 local put_away = require("scripts.core.put_away")
 local goals = require("scripts.production.goals")
@@ -104,7 +105,7 @@ function P.report_stuck_drills(rec)
       local ore = ore_under(entity)
       local at = serpent.line(util.pos(entity.position))
       s.told_drills[entity.unit_number] = game.tick
-      if target and target.type == "container" then
+      if target and containers.is_chest(target.type) then
         tell(rec, "The " .. entity.name .. " at " .. at .. " is stopped: its chest is full of " .. tostring(ore) .. ". I take from it when I need that; empty it or add a chest to keep it running.")
       elseif target and target.type == "mining-drill" and ore and not sources.feeds_drills(ore, goals.fuel_item(entity.surface, entity.force)) then
         tell(rec, "The " .. entity.name .. " at " .. at .. " is stuck: " .. ore .. " brings something its neighbour's burner can't take, and drills feeding each other stop for good. Give each drill a chest instead.")
@@ -247,10 +248,12 @@ local function maintenance(rec, w, refuel_only)
         return M.get_items(rec, w, {{fuel_item, e.get_item_count(fuel_item) + want}}, fuel_item .. " for fuel",
           {least = M.minable_near(rec, fuel_item) and math.min(want, 10) or 1})
       end, "fuel:" .. fuel_item)
-      if action then return action end
+      -- (Fuel is coming: when it is out of reach again, that is said again.)
+      if action then state(rec).no_fuel_said = nil return action end
       local looking = state(rec).base_look_at == game.tick
       -- Nothing that burns is coming (the loops' spare is waited for, and a loop that is paused never has any): dug.
       if not looking and not rec.fuel_loops and M.minable_near(rec, fuel_item) then
+        state(rec).no_fuel_said = nil
         return mine(fuel_item, want, "gathering " .. fuel_item .. " for fuel")
       end
       -- (Said once, in its own words; nothing while the base is still being looked through.)
@@ -258,7 +261,7 @@ local function maintenance(rec, w, refuel_only)
         state(rec).no_fuel_said = true
         local chest, n = put_away.kept_back(rec, fuel_item)
         tell(rec, chest and "I leave the " .. n .. " " .. fuel_item .. " put in the chest at " .. serpent.line(util.pos(chest.position)) ..
-          " by order (`get` takes it): with nothing else within reach the burners stay as they are while the goals go on."
+          " by order (`take` takes it): with nothing else within reach the burners stay as they are while the goals go on."
           or "No " .. fuel_item .. " is left within reach to refuel the burners with: they stay as they are while the goals go on.")
       end
     end

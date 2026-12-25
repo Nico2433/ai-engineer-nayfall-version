@@ -101,7 +101,7 @@ local function drill_gives(machine, d, item)
 end
 
 local function fed_by_drill(machine, item)
-  if not smelter.is(machine) and machine.type ~= "container" then return false end
+  if not smelter.is(machine) and not containers.is_chest(machine.type) then return false end
   for _, d in ipairs(drills.feeders(machine)) do
     if drill_gives(machine, d, item) then return true end
   end

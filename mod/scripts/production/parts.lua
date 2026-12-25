@@ -240,7 +240,7 @@ function M.lost(works)
   end
   local out = {}
   if not works.lost then return out end
-  for key, part in pairs(works.parts) do
+  for key, part in pairs(works.parts or {}) do
     if not part.unit and not part.removed then out[#out + 1] = {key, part} end
   end
   table.sort(out, function(a, b) return a[1] < b[1] end)
@@ -281,8 +281,10 @@ function M.filter(rec, goal, places)
     -- (On the works' ground another kind of thing may be planned where one was.)
     if part and goal.works and part.type ~= prototypes.item[pl[1]].place_result.type then part = nil end
     if not part then
-      local ent = util.standing(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position)
-      if ent and (rec.built or {})[ent.unit_number] then M.bind(rec.id, goal, ent) end
+      -- (One of its own upgraded before the goal ever recorded it too: a lower tier is left to be replaced.)
+      local name = prototypes.item[pl[1]].place_result.name
+      local ent = M.stands_at(e.surface, e.force, name, pl[2].position, pl[2].direction)
+      if ent and (ent.name == name or not util.lower(ent, name)) and (rec.built or {})[ent.unit_number] then M.bind(rec.id, goal, ent) end
       out[#out + 1] = pl
     elseif not part.removed then
       local planned = prototypes.item[pl[1]].place_result
@@ -652,6 +654,7 @@ end
 -- A cancelled goal's entries go.
 function M.forget(goal)
   local P = storage.parts
+  goal.lost = nil -- (a mark with no parts to look at would be asked for ever)
   if not (P and goal.parts) then return end
   goal.parts_news, goal.parts_out = nil, nil
   local tiles = P.tiles[goal.surface] or {}
