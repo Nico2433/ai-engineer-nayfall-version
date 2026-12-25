@@ -2,6 +2,7 @@
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
+local walkable = require("scripts.core.walkable")
 local danger = require("scripts.combat.danger")
 local deaths = require("scripts.crew.deaths")
 local enemies = require("scripts.core.enemies")
@@ -128,7 +129,7 @@ end
 local function unstick(rec, walk)
   local e = rec.entity
   if settings.global["ai-engineer-teleport-when-stuck"].value then
-    local spot = e.surface.find_non_colliding_position("character", walk.target, walk.radius + 4, 0.5)
+    local spot = walkable.spot(e.surface, e.force, walk.target, walk.target, walk.radius + 4)
     if spot then
       -- (The job that asked for the walk says so in its result, whatever it was for: jobs.lua `finish`.)
       rec.job.teleported = (rec.job.teleported or 0) + math.floor(util.distance(e.position, spot))
@@ -169,7 +170,9 @@ local function step_walk(rec, walk, job)
   if walk.no_path then
     e.walking_state = {walking = false}
     local t = util.pos(walk.target)
-    return "No path to (" .. t.x .. "," .. t.y .. ") from here (water/lava or cliffs in the way)"
+    local why = shut_in.crowd(rec)
+    return "No path to (" .. t.x .. "," .. t.y .. ") from here" ..
+      (why and (": " .. why) or " (no way there on foot: water, lava, cliffs or buildings in between)")
   end
   if not walk.path then
     e.walking_state = {walking = false}
@@ -227,7 +230,7 @@ local function step_walk(rec, walk, job)
           walk.escaped, walk.repaths = true, 0
           return nil
         end
-        walk.shut = why or nil
+        walk.shut = why or (walk.blocked and shut_in.crowd(rec)) or nil
         return unstick(rec, walk)
       end
       walk.path = nil

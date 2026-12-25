@@ -145,7 +145,7 @@ function M.others(rec)
     local other = storage.engineers[id]
     local os = other ~= rec and other.auto
     -- (Each plan carries the surface it was made on; one from an older save has the body's, or the one it died on.)
-    local where = other.entity and other.entity.valid and other.entity.surface.name or other.died_on
+    local where = other.entity and other.entity.valid and other.entity.surface.name or other.died_on or other.auto_at
     if os then
       local plant = os.plant
       if plant and plant.room and (plant.surface or where) == name then out[#out + 1] = power.growth_area(plant) end

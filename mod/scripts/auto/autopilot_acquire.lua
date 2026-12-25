@@ -74,7 +74,7 @@ end
 
 -- Whether a furnace is making these plates, or has the ore to go on with. Plates it holds are stock, not production.
 local function makes(furnace, plate)
-  if furnace.get_item_count(ORE_OF[plate]) > 0 then return true end
+  if util.held(furnace, ORE_OF[plate]) > 0 then return true end
   local recipe = furnace.is_crafting() and furnace.get_recipe()
   return recipe and recipe.name == plate or false
 end
@@ -116,8 +116,9 @@ local function bootstrap(rec, w, plate, wanted, recipe)
     if action or crafts_queue.busy(rec) then return action, "putting back the " .. back.label end
   end
   local goal = {kind = "pair", ore = ORE_OF[plate]}
+  if not prototypes.item[FURNACE] then return nil, "no stone furnace in this game to smelt " .. plate .. " by hand" end
   if e.get_item_count(FURNACE) == 0 and not crafts_queue.busy(rec) then
-    if e.get_item_count("stone") < 5 then return mine("stone", 10, "mining stone for a furnace") end
+    if util.held(e, "stone") < 5 then return mine("stone", 10, "mining stone for a furnace") end
     craft(rec, FURNACE, 1)
   end
   -- (This world's fuel: coal where the map makes it.)
@@ -248,7 +249,7 @@ local function acquire(rec, w, raw)
   if raw.stone then
     local todo, got = {}, 0
     for _, chest in ipairs(w.chests) do
-      local n = chest.get_item_count("stone")
+      local n = util.held(chest, "stone")
       if n > 0 and got < raw.stone then todo[#todo + 1] = take(chest, "stone"); got = got + n end
     end
     -- (w.chests are the engineer's own: survey reads rec.built. What they hold is taken even when short;
@@ -334,8 +335,8 @@ local function acquire(rec, w, raw)
         end
       elseif not s.base_done then
         -- Still smelting: stock up meanwhile (while the base goes up; after that, wood is collected instead).
-        if e.get_item_count("coal") < COAL_RESERVE then return get_coal(rec, w, COAL_RESERVE) end
-        if e.get_item_count("stone") < STONE_RESERVE then return mine("stone", STONE_RESERVE, "mining stone") end
+        if prototypes.item.coal and e.get_item_count("coal") < COAL_RESERVE then return get_coal(rec, w, COAL_RESERVE) end
+        if prototypes.item.stone and e.get_item_count("stone") < STONE_RESERVE then return mine("stone", STONE_RESERVE, "mining stone") end
       end
       return nil, "waiting for " .. (wanted - ready) .. " more " .. plate .. " to smelt"
     end

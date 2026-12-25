@@ -24,6 +24,7 @@ for _, t in ipairs(geometry.PASSABLE) do passes[t] = true end
 -- The storage chests still standing.
 function M.chests(rec, s)
   local out = {}
+  if not prototypes.entity[M.CHEST] then return out end
   for _, p in ipairs(s.stash or {}) do
     local c = rec.entity.surface.find_entities_filtered{name = M.CHEST, position = p, radius = 0.5}[1]
     if c then out[#out + 1] = c end
@@ -119,6 +120,7 @@ function M.decide(rec, w, h, avoid)
   end
   local steps, at = {}, chest and chest.position
   if not at then
+    if not (prototypes.item[M.CHEST] and prototypes.entity[M.CHEST]) then s.stashing = nil; return nil end
     at = spot(rec, s, h, avoid)
     if not at then s.stashing = nil; return nil end
     local action, waiting, place = h.place_all(rec, w, {{M.CHEST, {position = at}}}, nil, "storage chest", s.works)

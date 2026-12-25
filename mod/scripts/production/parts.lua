@@ -131,15 +131,60 @@ function M.plan(owner, works, pl, out)
   news.counts[part.name] = (news.counts[part.name] or 0) + 1
 end
 
+-- The kind's own plan takes on what now stands at a part's spot.
+local function adopt(goal, entity)
+  local p = entity.position
+  local O = goal.outpost
+  for i, pl in ipairs(O and O.places or {}) do
+    if tile_key(pl[2].position) == tile_key(p) then
+      local items = entity.prototype.items_to_place_this
+      if items then pl[1] = items[1].name end
+      O.units[i] = entity.unit_number
+      if entity.type == "mining-drill" then O.drill.entity = entity.name end
+    end
+  end
+  local F = goal.farm
+  if F and entity.type == "agricultural-tower" then
+    F.entity, F.unit, F.force = entity.name, entity.unit_number, entity.force.name
+  end
+  if F and F.chest_unit and F.site and F.site.chest and tile_key(F.site.chest) == tile_key(p) then F.chest_unit = entity.unit_number end
+end
+
+-- The force whose building on a part's spot is that part (another force's is none of its owner's).
+local function force_of(owner, goal)
+  local body = storage.engineers[owner] and storage.engineers[owner].entity
+  return body and body.valid and body.force.name or goal.force
+end
+
+-- Who `goal`'s part at `key` is indexed for.
+local function owner_of(goal, key)
+  for _, ref in ipairs((storage.parts.tiles[goal.surface] or {})[key] or {}) do
+    if ref.goal == goal then return ref.owner end
+  end
+end
+
+-- Whether the works, or a hung block's goal, are due a look for a part that went without a word.
+function M.due(goal) return (goal.works or goal.hung) and game.tick >= (goal.check_at or 0) end
+
 -- The parts of `works` (or of a goal) that are down and to be put back: {key, part}, in the order of their keys. Now and then all of the
--- works are looked at, for one that went without a word.
+-- works, or of a hung block's goal, are looked at, for one that went without a word.
 function M.lost(works)
-  if works.works and game.tick >= (works.check_at or 0) then
+  if M.due(works) then
     works.check_at = game.tick + CHECK
-    local built = storage.engineers[works.owner].built or {}
-    for _, part in pairs(works.parts) do
+    local built = works.works and storage.engineers[works.owner].built or {}
+    for key, part in pairs(works.parts or {}) do
       local x = part.unit and built[part.unit]
-      if part.unit and not (x and x.valid) and not util.standing(game.surfaces[works.surface], nil, part.name, part) then part.unit, works.lost = nil, true end
+      if part.unit and not (x and x.valid) then
+        -- (By its kind, not its name: another mod's upgrade, said or not, is still the part, as a player's is.)
+        local owner = works.works and works.owner or owner_of(works, key)
+        local now = M.on_spot(game.surfaces[works.surface], force_of(owner, works), part.name, part, (part.dir or 0) / 4)
+        if not now or now.unit_number ~= part.unit and works.fluid and M.fluid_built(works, now, part) then
+          part.unit, works.lost = nil, true
+        elseif now.unit_number ~= part.unit and owner then
+          M.bind(owner, works, now)
+          adopt(works, now)
+        end
+      end
     end
   end
   local out = {}
@@ -416,38 +461,20 @@ function M.post_died(event)
   if event.ghost and event.ghost.valid then event.ghost.tags = {aie_block = block} end
 end
 
--- The kind's own plan takes on what now stands at a part's spot.
-local function adopt(goal, entity)
-  local p = entity.position
-  local O = goal.outpost
-  for i, pl in ipairs(O and O.places or {}) do
-    if tile_key(pl[2].position) == tile_key(p) then
-      local items = entity.prototype.items_to_place_this
-      if items then pl[1] = items[1].name end
-      O.units[i] = entity.unit_number
-      if entity.type == "mining-drill" then O.drill.entity = entity.name end
-    end
-  end
-  local F = goal.farm
-  if F and entity.type == "agricultural-tower" then
-    F.entity, F.unit, F.force = entity.name, entity.unit_number, entity.force.name
-  end
-  if F and F.chest_unit and F.site and F.site.chest and tile_key(F.site.chest) == tile_key(p) then F.chest_unit = entity.unit_number end
-end
-
 -- `entity` was built by a player or its robots (or a fast replace, or an upgrade): on a part's spot, and of its kind,
 -- it is the goal's part again, with no word. `accepts(goal, key)`: false when the kind won't have it (a fluid line's
--- own safety test).
-function M.built(entity)
+-- own safety test). `taken_only`: a script built it - the engineer's own builds among them - so only what a player took out is
+-- put back, and what takes the place of a part that was still the goal's (another mod's upgrade): a part that died is found,
+-- and set as it was, by its goal's own look.
+function M.built(entity, taken_only)
   if not (entity and entity.valid and entity.unit_number and storage.parts) then return end
   local tiles = storage.parts.tiles[entity.surface.name]
   for _, x in ipairs(live(tiles and tiles[tile_key(entity.position)])) do
     local ref, part = x[1], x[2]
     local goal = ref.goal
     -- (Another force's building on the spot is no part of its owner's.)
-    local body = storage.engineers[ref.owner] and storage.engineers[ref.owner].entity
-    local force = body and body.valid and body.force.name or goal.force
-    if part.unit ~= entity.unit_number and replaces(part.name, entity) and (not force or entity.force.name == force)
+    local force = force_of(ref.owner, goal)
+    if part.unit ~= entity.unit_number and (part.removed or part.unit or not taken_only) and replaces(part.name, entity) and (not force or entity.force.name == force)
         and (entity.type ~= "inserter" or part.dir == entity.direction)
         and not (goal.fluid and M.fluid_built(goal, entity, part)) then
       local was = part.removed
@@ -505,6 +532,9 @@ function M.forget(goal)
 end
 
 function M.forget_engineer(rec)
+  for goal, owner in ledger.each() do
+    if owner == rec.id then M.forget(goal) end
+  end
   local states = {rec.auto}
   for _, state in pairs(rec.auto_by_surface or {}) do states[#states + 1] = state end
   for _, state in ipairs(states) do
@@ -530,32 +560,34 @@ function M.tick()
   local watch = storage.parts and storage.parts.watch
   for i = #(watch or {}), 1, -1 do
     local owner, goal = watch[i].owner, watch[i].goal
-    if goal.status == "CANCELLED" then goal.parts_news, goal.parts_out = nil, nil end
-    local news = goal.parts_news
-    if news and game.tick - news.tick >= QUIET then
-      goal.parts_news = nil
-      M.goals.news(owner, goal, "PART_REMOVED: " .. counts_text(news.counts) .. " of the " .. goal.item .. " goal taken out" ..
-        (news.by and (" by " .. news.by) or " by hand") .. "; not put back" ..
-        (goal.status == "PAUSED_BY_OWNER" and ", and the goal is paused: nothing comes of it without" or ", the rest goes on") ..
-        ". To have it back: resume goal " .. goal.id)
-    end
-    local out = goal.parts_out
-    local rec = out and game.tick - out.tick >= WAIT and running(goal) and storage.engineers[owner]
-    if rec and rec.entity and rec.entity.valid then
-      if rec.entity.surface.name == goal.surface then
-        goal.evaluated = nil
-        M.goals.evaluate(rec, goal)
+    util.guarded("the parts watch", owner, function()
+      if goal.status == "CANCELLED" then goal.parts_news, goal.parts_out = nil, nil end
+      local news = goal.parts_news
+      if news and game.tick - news.tick >= QUIET then
+        goal.parts_news = nil
+        M.goals.news(owner, goal, "PART_REMOVED: " .. counts_text(news.counts) .. " of the " .. goal.item .. " goal taken out" ..
+          (news.by and (" by " .. news.by) or " by hand") .. "; not put back" ..
+          (goal.status == "PAUSED_BY_OWNER" and ", and the goal is paused: nothing comes of it without" or ", the rest goes on") ..
+          ". To have it back: resume goal " .. goal.id)
       end
-      if progress(goal) > out.at then
-        out.tick, out.at = game.tick, progress(goal)
-      elseif running(goal) then
-        goal.parts_out = nil
-        local by_name = pause(owner, goal, "it has given nothing since a part was taken out")
-        M.goals.news(owner, goal, "PART_REMOVED: the " .. goal.item .. " goal gives nothing without " ..
-          counts_text(by_name) .. ": paused. To have it back: resume goal " .. goal.id)
+      local out = goal.parts_out
+      local rec = out and game.tick - out.tick >= WAIT and running(goal) and storage.engineers[owner]
+      if rec and rec.entity and rec.entity.valid then
+        if rec.entity.surface.name == goal.surface then
+          goal.evaluated = nil
+          M.goals.evaluate(rec, goal)
+        end
+        if progress(goal) > out.at then
+          out.tick, out.at = game.tick, progress(goal)
+        elseif running(goal) then
+          goal.parts_out = nil
+          local by_name = pause(owner, goal, "it has given nothing since a part was taken out")
+          M.goals.news(owner, goal, "PART_REMOVED: the " .. goal.item .. " goal gives nothing without " ..
+            counts_text(by_name) .. ": paused. To have it back: resume goal " .. goal.id)
+        end
       end
-    end
-    if not (goal.parts_news or goal.parts_out) then table.remove(watch, i) end
+      if not (goal.parts_news or goal.parts_out) then table.remove(watch, i) end
+    end)
   end
 end
 

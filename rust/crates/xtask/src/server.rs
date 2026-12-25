@@ -233,7 +233,8 @@ impl Server {
         self.log.get()
     }
 
-    /// A case provokes an error in the game on purpose: the log lines holding `text` don't fail the run, all others still do.
+    /// A case provokes an error in the game on purpose: the log lines holding `text` from now on don't fail the run, all others
+    /// still do. `text` names the fault, not only who has it: another one of theirs would pass with it.
     pub fn expect_fault(&self, text: &str) {
         self.log.expect_fault(text);
     }

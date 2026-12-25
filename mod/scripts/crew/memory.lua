@@ -156,6 +156,24 @@ local function tell(rec, text)
   gui.log(rec.id, rec.name or "Engineer", text)
 end
 
+-- (core/kept.lua) A surface deleted or cleared: what a place named there stood for says nothing any more.
+function M.forget_surface(_, name)
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local m = peek(rec)
+    local kept, gone = {}, {}
+    for _, p in ipairs(m and m.places or {}) do
+      local list = p.surface == name and gone or kept
+      list[#list + 1] = p
+    end
+    if gone[1] then
+      m.places, m.cursor = kept, nil
+      for _, p in ipairs(gone) do tell(rec, "The surface of your place '" .. p.name .. "' (" .. name .. ") is gone; it's forgotten.") end
+      changed(rec)
+    end
+  end
+end
+
 -- Chests and vehicles that are gone (mined or destroyed, by anyone) are dropped, and notes past their age.
 function M.prune(rec)
   local m = peek(rec)
@@ -297,7 +315,7 @@ function M.tick()
   if #order == 0 then return end
   storage.memory_turn = (storage.memory_turn or 0) % #order + 1
   local rec = storage.engineers[order[storage.memory_turn]]
-  if rec then M.check(rec) end
+  if rec then util.guarded("the memory check", rec.id, M.check, rec) end
 end
 
 function M.text(rec)
@@ -395,6 +413,15 @@ end
 
 -- Old saves: the cached [Memory] text is rendered again in the current style (chests grouped by role).
 function M.migrate()
+  -- (A surface deleted before its places were forgotten with it.)
+  local gone = {}
+  for _, id in ipairs(util.engineer_order()) do
+    local m = storage.engineers[id] and peek(storage.engineers[id])
+    for _, p in ipairs(m and m.places or {}) do
+      if p.surface and not game.surfaces[p.surface] then gone[#gone + 1] = p.surface end
+    end
+  end
+  for _, name in ipairs(gone) do M.forget_surface(nil, name) end
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     if rec and rec.memory then

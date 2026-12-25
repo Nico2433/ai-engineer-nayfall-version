@@ -29,14 +29,23 @@ function M.died(rec, entity, cause)
 end
 
 -- on_post_entity_died: the corpse the game left, kept in the list when it holds anything worth having (an empty-handed death
--- adds nothing, so the corpse with the real gear is still there to go back for).
+-- adds nothing, so the corpse with the real gear is still there to go back for), and the death told with what became of it.
 function M.post_died(event)
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     if rec.dying and rec.dying == event.unit_number then
       rec.dying = nil
+      local entry
       for _, c in ipairs(event.corpses or {}) do
-        if c.valid and c.type == "character-corpse" then deaths.add_corpse(rec, c) end
+        if c.valid and c.type == "character-corpse" then entry = deaths.add_corpse(rec, c) or entry end
+      end
+      local told, fate = rec.dying_told, deaths.fate(game.surfaces[event.surface_index].name, entry) -- (no key of the save)
+      if told then
+        rec.dying_told = nil
+        util.emit(rec.id, "engineer_died", {position = told.position, surface = told.surface, cause = told.cause,
+          note = deaths.note(fate)})
+      else
+        deaths.fold_fate(rec, fate)
       end
     end
   end
@@ -64,8 +73,7 @@ end
 -- Every 30 ticks, before the build order picks a job: start the trip back when the engineer is idle and it's safe: the most valuable
 -- corpse that is due, one a pass (one route assessment at most); the others wait for the next time.
 function M.tick()
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
+  util.each_engineer("the corpse look", function(rec)
     local e = rec.entity
     if e and e.valid and not rec.job and not e.vehicle and not rec.corpse_forgotten and not locate.aboard(rec) and due(rec) then
       local list = deaths.ranked(deaths.corpses(rec), e.surface, e.position)
@@ -104,7 +112,7 @@ function M.tick()
         end
       end
     end
-  end
+  end)
 end
 
 -- A trip started by the mod (quiet) ending: told to the owner and, without waking the AI, to the app.

@@ -397,8 +397,7 @@ function M.describe(rec)
   return d
 end
 
-local function finish(rec, job, ok, result)
-  if rec.job ~= job then return end
+local function end_job(rec, job, ok, result)
   local churned = churn.judge(rec, job, ok)
   if churned then ok, result = false, churned end
   M.log(rec, ok and "done" or "failed", job)
@@ -430,6 +429,15 @@ local function finish(rec, job, ok, result)
     {job = job.describe, result = ok and result or nil, reason = (not ok) and result or nil})
 end
 
+local function finish(rec, job, ok, result)
+  if rec.job ~= job then return end
+  local fine, err = pcall(end_job, rec, job, ok, result)
+  if fine then return end
+  -- (A fault of ours in the ending: the task it was doing would stay "running" for good, with nobody told.)
+  if rec.job == job then rec.job = nil end
+  if job.task and M.on_task_lost then M.on_task_lost(rec, job.task, util.words(err)) end
+  error(err, 0)
+end
 M.finish = finish
 
 -- After a change of mods: a job that is about something gone ends with the reason, as one that failed; what it had set aside goes on.
@@ -455,54 +463,55 @@ function M.forget_missing()
   end
 end
 
-function M.tick()
-  for _, eid in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[eid]
-    local job, e = rec.job, rec.entity
-    if e and e.valid and (game.tick + eid) % 15 == 0 then -- (by id: each engineer's searches on a tick of its own)
-      engineer.defend(rec)
-      engineer.care(rec)
-    end
-    if rec.fall_back and not rec.job and e and e.valid and M.on_fall_back then M.on_fall_back(rec) end
-    -- (A walk stopped halfway out of a ring still puts back what it took down.)
-    if not job and rec.escape and e and e.valid then shut_in.tick(rec) end
-    if job and e and e.valid then
-      local ok, result = pcall(kinds[job.kind].tick, rec, job)
-      if not ok and type(result) == "table" and result.pending then
-        -- An order handing over to its drills (wait_for_drills): pending, not failed; the drills' build order
-        -- starts it again. A queued task's order stays running: its task id goes with the order (rec.starter)
-        -- and finishes with the restarted order's own result (autopilot's M.start_order).
-        if job.task and rec.starter then
-          rec.starter.task = job.task
-          job.task = nil
-          if rec.job == job then M.log(rec, "pending", job) rec.job = nil end
-          engineer.halt(rec)
-        else
-          finish(rec, job, true, {pending = result.message, started = false})
-        end
-      elseif not ok then
-        -- (util.fail's errors are expected ends; anything else is a bug the model sees as a plain failure: the game log keeps the trace.)
-        if not (type(result) == "table" and result.expected) then
-          log("[ai-engineer] job " .. tostring(job.kind) .. " raised an unexpected error: " .. serpent.line(result))
-        end
-        finish(rec, job, false, type(result) == "table" and result.message or tostring(result))
-      elseif result then
-        finish(rec, job, true, result)
+local function tick_one(rec, eid)
+  local job, e = rec.job, rec.entity
+  if e and e.valid and (game.tick + eid) % 15 == 0 then -- (by id: each engineer's searches on a tick of its own)
+    engineer.defend(rec)
+    engineer.care(rec)
+  end
+  if rec.fall_back and not rec.job and e and e.valid and M.on_fall_back then M.on_fall_back(rec) end
+  -- (A walk stopped halfway out of a ring still puts back what it took down.)
+  if not job and rec.escape and e and e.valid then shut_in.tick(rec) end
+  if job and e and e.valid then
+    local ok, result = pcall(kinds[job.kind].tick, rec, job)
+    if not ok and type(result) == "table" and result.pending then
+      -- An order handing over to its drills (wait_for_drills): pending, not failed; the drills' build order
+      -- starts it again. A queued task's order stays running: its task id goes with the order (rec.starter)
+      -- and finishes with the restarted order's own result (autopilot's M.start_order).
+      if job.task and rec.starter then
+        rec.starter.task = job.task
+        job.task = nil
+        if rec.job == job then M.log(rec, "pending", job) rec.job = nil end
+        engineer.halt(rec)
+      else
+        finish(rec, job, true, {pending = result.message, started = false})
       end
-    end
-    if e and e.valid then
-      -- (A job that waits may still have something of its own out in the world to look after.)
-      chain.find(rec, function(waiting)
-        local kind = waiting ~= rec.job and kinds[waiting.kind]
-        if kind and kind.waiting then kind.waiting(rec, waiting) end
-      end)
-      crafts.tick(rec)
-    end
-    if rec.remind and game.tick >= rec.remind.tick then
-      util.emit(rec.id, "reminder", {note = rec.remind.note})
-      rec.remind = nil
+    elseif not ok then
+      -- (util.fail's errors are expected ends; anything else is a bug the model sees as a plain failure: the game log keeps the trace.)
+      if not (type(result) == "table" and result.expected) then
+        log("[ai-engineer] job " .. tostring(job.kind) .. " raised an unexpected error: " .. serpent.line(result))
+      end
+      finish(rec, job, false, type(result) == "table" and result.message or tostring(result))
+    elseif result then
+      finish(rec, job, true, result)
     end
   end
+  if e and e.valid then
+    -- (A job that waits may still have something of its own out in the world to look after.)
+    chain.find(rec, function(waiting)
+      local kind = waiting ~= rec.job and kinds[waiting.kind]
+      if kind and kind.waiting then kind.waiting(rec, waiting) end
+    end)
+    crafts.tick(rec)
+  end
+  if rec.remind and game.tick >= rec.remind.tick then
+    util.emit(rec.id, "reminder", {note = rec.remind.note})
+    rec.remind = nil
+  end
+end
+
+function M.tick()
+  util.each_engineer("the tick", tick_one)
 end
 
 return M

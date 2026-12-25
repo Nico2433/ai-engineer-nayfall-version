@@ -257,7 +257,7 @@ end
 function M.tick()
   local all = storage.milestones
   if not all or game.tick < (storage.jobs_from or 0) then return end
-  for _, id in ipairs(util.engineer_order()) do
+  util.each_engineer("the keep-busy facts", function(_, id)
     local cache = all[id]
     local job = cache and cache.job
     if job and not job.result then
@@ -265,10 +265,10 @@ function M.tick()
       if not (force and surface) then cache.job = nil
       else
         world.frontier_step(job, force, surface, job.center)
-        return
+        return true
       end
     end
-  end
+  end)
 end
 
 -- What `id`'s engineer may go after now besides its choice, best first, those given up on left out.

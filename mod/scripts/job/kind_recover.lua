@@ -15,6 +15,20 @@ local P = {}
 -- `quiet` (with `corpse`, the entity): the mod started it by itself after a respawn, for that one corpse; its end is told without waking the AI.
 -- An explicit one goes through ALL its own corpses still standing, the most valuable first, one after another (`all`), or takes the one
 -- at x, y. Only what it left itself: `deaths.corpses` is the list; another player's or engineer's corpse is never in it.
+-- Mines corpse `c` (its own, or another's picked up) and puts on what it can. Returns what the engineer really gained by it,
+-- worn things too: what a full pack let fall to the ground isn't got back. nil: not mined.
+function M.take_corpse(rec, c)
+  local e = rec.entity
+  local before = e.get_item_count()
+  if not e.mine_entity(c, true) then return nil end
+  local gained = e.get_item_count() - before -- (before anything is put on or into armour)
+  if M.corpse_grabbed then
+    local ok, err = pcall(M.corpse_grabbed, rec)
+    if not ok then util.unexpected("arming from the corpse", err) end
+  end
+  return gained
+end
+
 -- The engineer's own corpse, once within reach (the nearest one): everything in it at once (mining a character corpse by script is one
 -- tick), then M.corpse_grabbed (the best armor and guns put on). The walk to it, an evade reaction or a hit must not leave it standing
 -- beside it. Returns the job's result, or nil when none is within reach.
@@ -29,13 +43,9 @@ function M.grab_corpse(rec)
     end
   end
   if not best then return nil end
-  local before = e.get_main_inventory().get_item_count()
-  if not e.mine_entity(best.entity, true) then return nil end
-  if M.corpse_grabbed then
-    local ok, err = pcall(M.corpse_grabbed, rec)
-    if not ok then util.unexpected("arming from the corpse", err) end
-  end
-  return {recovered = e.get_main_inventory().get_item_count() - before, inventory = util.contents(e.get_main_inventory()), grabbed_at_once = true}
+  local gained = M.take_corpse(rec, best.entity)
+  if not gained then return nil end
+  return {recovered = gained, inventory = util.contents(e.get_main_inventory()), grabbed_at_once = true}
 end
 
 -- How near a hostile unit may be before a trip the mod started by itself turns back.
@@ -122,9 +132,7 @@ local kind_recover = {
       got = M.grab_corpse(rec)
     end
     if not got then
-      local before = e.get_main_inventory().get_item_count()
-      e.mine_entity(job.corpse, true)
-      got = {recovered = e.get_main_inventory().get_item_count() - before, inventory = util.contents(e.get_main_inventory())}
+      got = {recovered = M.take_corpse(rec, job.corpse) or 0, inventory = util.contents(e.get_main_inventory())}
     end
     job.taken, job.recovered = (job.taken or 0) + 1, (job.recovered or 0) + got.recovered
     if job.all then

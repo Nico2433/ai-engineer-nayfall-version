@@ -39,9 +39,20 @@ script.on_event(defines.events.on_pre_build, function(event)
   if not player then return end
   for _, entity in ipairs(player.surface.find_entities_filtered{position = event.position, force = player.force}) do built.replacing(entity) end
 end)
-script.on_event({defines.events.script_raised_built, defines.events.script_raised_revive}, tower_built)
+-- (A script's build and revive too: a part a player took, put back by another mod, is there again, and another mod's upgrade
+-- of a part is still the part.)
+script.on_event({defines.events.script_raised_built, defines.events.script_raised_revive}, function(event)
+  parts.built(event.entity, true)
+  tower_built(event)
+end)
 script.on_event(defines.events.on_marked_for_deconstruction, function(event) parts.marked(event.entity, event.player_index) end)
-script.on_event(defines.events.script_raised_destroy, function(event) util.stir(event.entity) goals.outlet_event(event.entity) base_supply.pads_changed(event.entity) end)
+-- (What another mod takes away raising the event is lost, not taken out by a player: built again.)
+script.on_event(defines.events.script_raised_destroy, function(event)
+  util.stir(event.entity)
+  parts.died(event.entity)
+  goals.outlet_event(event.entity)
+  base_supply.pads_changed(event.entity)
+end)
 -- A pump or an underground end turned toward a tank changes what is connected to it.
 script.on_event({defines.events.on_player_rotated_entity, defines.events.on_player_flipped_entity}, function(event) goals.outlet_event(event.entity) end)
 script.on_event({defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity}, function(event)

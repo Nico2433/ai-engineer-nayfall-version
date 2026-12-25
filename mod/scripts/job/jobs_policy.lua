@@ -52,7 +52,15 @@ function M.fuel_note(rec, entity, how)
 end
 -- The drill an order's starter places (autopilot's DRILL, built by M.starter), and the fuel it gets there:
 -- goals.burner_fuel for it (coal on Nauvis, peat on Lignumis), nil when nothing here burns in it.
-M.STARTER_DRILL = "burner-mining-drill"
+M.STARTER_DRILL, M.STARTER_FURNACE, M.STARTER_CHEST = "burner-mining-drill", "stone-furnace", "wooden-chest"
+
+-- Whether this game has what a starter is built of: a mod pack may not.
+function M.starter_set()
+  for _, name in ipairs({M.STARTER_DRILL, M.STARTER_FURNACE, M.STARTER_CHEST}) do
+    if not (prototypes.item[name] and prototypes.entity[name]) then return false end
+  end
+  return true
+end
 
 function M.starter_fuel(rec)
   local e, place = rec.entity, prototypes.entity[M.STARTER_DRILL]
@@ -73,7 +81,7 @@ local function from_patch(item, rec)
   for _, name in ipairs(sources.by_yield(item, names) or names) do
     if prototypes.entity[name].type == "resource" then hand_patch = true; break end
   end
-  if not hand_patch then return false end
+  if not (hand_patch and M.starter_set()) then return false end
   local e = rec.entity
   return reach.drilled_here(reach.context(e.force, e.surface, home_of(rec)), item, M.STARTER_DRILL)
     and M.starter_fuel(rec) ~= nil

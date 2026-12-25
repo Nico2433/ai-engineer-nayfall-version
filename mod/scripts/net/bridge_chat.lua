@@ -228,11 +228,10 @@ function M.clear(player, id)
   id = id or util.owned_selected(player.index)
   local owned = id and storage.engineers[id]
   if not (owned and owned.owner == player.index) then return end -- (owners only, rechecked here, right before it changes)
-  local rec = engineer.get(id)
-  if rec then jobs.stop(rec); rec.remind = nil end
+  -- (On the record: a dead engineer has a reminder and an order waiting for its drills too.)
+  jobs.stop(owned); owned.remind = nil
   -- (Counted: the app sees a clear in the poll even when the event is lost.)
-  local own = storage.engineers[id]
-  own.chat_gen = (own.chat_gen or 0) + 1
+  owned.chat_gen = (owned.chat_gen or 0) + 1
   gui.clear(id)
   gui.log(id, "AI Engineer", {"ai-engineer-chat.new-chat"})
   util.emit(id, "reset", {})
@@ -247,7 +246,7 @@ end
 -- into labels and chat. The app tells the AI its new name on its next turn (poll returns it).
 local MAX_NAME = 30
 function M.rename(player, name)
-  local rec = engineer.get(util.owned_selected(player.index))
+  local rec = engineer.rec(util.owned_selected(player.index))
   if not rec then return {"ai-engineer-chat.rename-none"} end
   name = names.clean(name)
   if name == "" then return {"ai-engineer-chat.rename-empty"} end
@@ -293,7 +292,7 @@ end
 local function set_busy(id, on)
   storage.keep_busy = storage.keep_busy or {}
   storage.keep_busy[id] = on or nil
-  local rec = engineer.get(id)
+  local rec = engineer.rec(id) -- (dead too: what a stop held is let go by switching on)
   if rec then
     if on then rec.keep_held = nil; crafts.resume(rec) end
     autopilot.reset(rec, on)

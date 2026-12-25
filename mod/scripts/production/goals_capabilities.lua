@@ -257,8 +257,10 @@ local RECIPE_SLICE = 1400
       fuel = sources.start_fuel(surface, force.get_spawn_position(surface)) or furnace_fuel(surface, force)
     end
     if not fuel then
-      storage.fuel_items[surface.name] = {fuel = "coal", till = game.tick + FALLBACK_TICKS}
-      return "coal"
+      -- (A name this game has: callers count it in inventories, which raises on an unknown one.)
+      fuel = prototypes.item.coal and "coal" or sorted.keys(prototypes.get_item_filtered{{filter = "fuel"}})[1]
+      storage.fuel_items[surface.name] = {fuel = fuel, till = game.tick + FALLBACK_TICKS}
+      return fuel
     end
     storage.fuel_items[surface.name] = fuel
     return fuel

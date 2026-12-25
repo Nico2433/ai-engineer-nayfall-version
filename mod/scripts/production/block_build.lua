@@ -711,7 +711,7 @@ function M.tick()
           and rec.entity.valid and rec.entity.surface.name == goal.surface then
         local ok, err = pcall(function()
           if b.tap_parts then block_parts.taps_news(b, rec, goal) end
-          if goal.lost then block_parts.mend(b, rec, goal) end
+          if goal.lost or block_parts.due(goal) then block_parts.mend(b, rec, goal) end
         end)
         if not ok then
           goal.lost = nil

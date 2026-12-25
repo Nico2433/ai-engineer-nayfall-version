@@ -151,7 +151,7 @@ fn keys(text: &str) -> BTreeMap<String, (String, bool)> {
 }
 
 /// The code of a line, without its comment. (`--` in a text is rare and only hides what follows it.)
-fn code(line: &str) -> &str {
+pub(crate) fn code(line: &str) -> &str {
     line.split("--").next().unwrap_or("")
 }
 

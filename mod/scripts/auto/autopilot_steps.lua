@@ -41,4 +41,22 @@ P.ASSEMBLER = ASSEMBLER
 P.EDRILL = EDRILL
 P.BELT = BELT
 P.COAL_BELT = COAL_BELT
+-- Every prototype the fixed opening is written with. Its code asks the game about them by name, which raises on one the game
+-- hasn't got: where a mod pack lacks any, the opening isn't taken (autopilot_routes).
+local ITEMS = {"iron-ore", "copper-ore", "coal", "stone", "wood", "iron-plate", "copper-plate", "iron-gear-wheel", "automation-science-pack"}
+local BUILT = {"burner-mining-drill", "stone-furnace", "wooden-chest", "small-electric-pole", "lab", "offshore-pump", "boiler",
+  "steam-engine", "pipe", ASSEMBLER, INSERTER, EDRILL, BELT, "underground-belt", "splitter", "long-handed-inserter", "radar"}
+
+local lacks -- (from prototypes: once per load; false: nothing)
+function P.lacking_prototype()
+  if lacks == nil then
+    lacks = false
+    for _, name in ipairs(ITEMS) do if not prototypes.item[name] then lacks = lacks or name end end
+    for _, name in ipairs(BUILT) do if not (prototypes.item[name] and prototypes.entity[name]) then lacks = lacks or name end end
+    for _, name in ipairs(RESEARCH) do if not prototypes.technology[name] then lacks = lacks or name end end
+    if not prototypes.fluid.water then lacks = lacks or "water" end
+  end
+  return lacks or nil
+end
+
 return P
