@@ -165,11 +165,8 @@ function P.init(M, shared)
     return out
   end
 
-  -- What `goal` is short of from the base: {{item, need, have (a minute), ore (the mined prototype), per_item}} in task order.
-  -- Nothing while the ore for all its plates is no more than the engineer keeps up by hand. The goals before it (by number)
-  -- have counted on theirs first.
-  function M.supply_short(rec, goal)
-    if not M.takes_supply(goal) then return {} end
+  -- What the goals before `goal` (by number) count on, a minute, by item.
+  local function claimed_before(rec, goal)
     local claimed = {}
     for _, g in ipairs(ledger.book(rec.id).list) do
       if g == goal then break end
@@ -179,6 +176,33 @@ function P.init(M, shared)
         end
       end
     end
+    return claimed
+  end
+
+  -- Why a goal whose machines all stand doesn't give its rate, in words: what `t` (its VERIFY task) found wrong, and what the base makes too
+  -- little of without the engineer's hands (what is carried counts as short here, however little it is).
+  function M.slow_text(rec, goal, t)
+    local short = {}
+    if goal.fluid_problem or t.reason then short[1] = goal.fluid_problem or (t.reason == "NO_FUEL" and "its machines run out of fuel" or "there is too little power") end
+    if M.takes_supply(goal) then
+      local made, claimed = M.hands_off(rec), claimed_before(rec, goal)
+      for _, s in ipairs(goal.tasks) do
+        local have = s.kind == "SUPPLY" and not s.fluid and math.max(0, (made[s.target] or 0) - (claimed[s.target] or 0))
+        if have and have < s.rate * VERIFY_SHARE then
+          short[#short + 1] = "too little " .. s.target .. " (" .. math.floor(have + 0.5) .. " of " .. math.ceil(s.rate) .. " a minute, I carry the rest)"
+        end
+      end
+    end
+    return "The " .. goal.item .. " goal (" .. goal.id .. ") gives " .. M.per_second(t.measured) .. "/s of " .. (goal.asked_per_second or M.per_second(goal.rate)) ..
+      "/s: " .. (#short > 0 and table.concat(short, "; ") or "its machines wait for their ingredients")
+  end
+
+  -- What `goal` is short of from the base: {{item, need, have (a minute), ore (the mined prototype), per_item}} in task order.
+  -- Nothing while the ore for all its plates is no more than the engineer keeps up by hand. The goals before it (by number)
+  -- have counted on theirs first.
+  function M.supply_short(rec, goal)
+    if not M.takes_supply(goal) then return {} end
+    local claimed = claimed_before(rec, goal)
     local plates, load = plates_of(goal), 0
     for _, p in ipairs(plates) do
       local budget = lines.hand_budget(rec.entity.force, p.ore.name)

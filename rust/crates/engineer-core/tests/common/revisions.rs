@@ -78,6 +78,11 @@ pub fn revise_said(said: &mut serde_json::Value) {
 
 /// The Nauvis note's rewordings, as (what it said, what it says now).
 const NAUVIS_REWORDINGS: &[(&str, &str)] = &[
+    // Nothing below says it any more.
+    (
+        "what the first machines need (below); after that",
+        "what the first machines need; after that",
+    ),
     // No bare take.
     (
         "Collect plates with take (no item = the furnace's output).",
@@ -99,6 +104,15 @@ const NAUVIS_REWORDINGS: &[(&str, &str)] = &[
     (
         "- A stone furnace is 5 stone: plain mined stone, no bricks needed. A burner mining drill is 3 iron gear wheels, 3 iron plates and a stone furnace; craft makes the gears for you.\n",
         "",
+    ),
+    // `defend` says never to place turrets by hand, and `clear` attacks nests.
+    (
+        "put gun turrets with 2 magazines each between your buildings and that nest (don't wait",
+        "call fortify on that side of your buildings (don't wait",
+    ),
+    (
+        "You can't attack a nest yourself; offer turrets with ammo near the base instead.",
+        "To be rid of a nest, call clear.",
     ),
 ];
 

@@ -1,5 +1,6 @@
 //! Milestones and research triggers carried out.
 use super::*;
+use crate::suites::util::wait_ticks;
 
 // Keep-busy anywhere, steps 1-2: the pure selector (milestones.lua `choose`) against table fixtures,
 // then the planet's first intent from the real frontier (before anything is researched), and keep-busy on: off Nauvis the engineer
@@ -274,6 +275,59 @@ pub(in super::super::super) async fn check_milestones(name: &str, w: &World<'_>)
     ))
 }
 
+// The wood chopped for a trigger's lumber is the trigger's: the standing kit, on and out of magazines, makes none of it in the moment
+// between the chopping and the craft. The same wood with nobody after it, it does.
+async fn kept_from_kit(w: &World<'_>, case: &str, pre: &str, tech: &str) -> R<String> {
+    let look =
+        "kit_next, rec.defense.kit_idle, rec.defense.low, rec.defense.short = 0, nil, nil, nil ";
+    let begun = w
+        .lua(&format!(
+            r##"{pre}mod('crafts').cancel(rec, "all") J.cancel(rec) rec.defense = rec.defense or {{}} rec.defense.kit_on = false if rec.auto then rec.auto.fetched = nil end f.technologies["{tech}"].researched = false storage.trigger_progress = {{["player/{tech}"] = 7}} rec.queued = nil for _, n in ipairs({{"wood", "lumber", "wood-darts-magazine"}}) do e.remove_item{{name = n, count = 100000}} end local a = U.advance(rec, {{}}, f.technologies["{tech}"], A.H) if a then J.start(rec, a.kind, a.args) end rcon.print(a and a.kind or "nothing")"##
+        ))
+        .await?;
+    check_eq!(case, begun.trim(), "mine", "with no wood it goes chopping");
+    w.lua("game.speed = 20").await?;
+    let chopped = w
+        .server
+        .until("the wood for the lumber", 60.0, async || {
+            Ok((w
+                .lua(&format!("{pre}rcon.print(tostring(rec.job == nil))"))
+                .await?
+                == "true")
+                .then_some(()))
+        })
+        .await;
+    // (Twenty of it whatever tree it was, enough for several magazines.)
+    let had = w.lua(&format!(r##"{pre}local had = e.get_item_count("wood") e.insert{{name = "wood", count = 20}} e.remove_item{{name = "wood", count = had}} rec.defense.kit_on = true rec.defense.{look}rcon.print(had)"##)).await?;
+    chopped?;
+    check!(case, number(&had) > 0.0, "wood was chopped ({had})");
+    wait_ticks(w.server, 400).await?;
+    let held = r##"rcon.print(e.get_item_count("wood") .. " wood, " .. e.crafting_queue_size .. " crafts, " .. e.get_item_count("wood-darts-magazine") .. " magazines")"##;
+    let after = w.lua(&format!("{pre}{held}")).await?;
+    check_eq!(
+        case,
+        after.trim(),
+        "20 wood, 0 crafts, 0 magazines",
+        "the kit leaves the wood chopped for {tech}"
+    );
+    w.lua(&format!(
+        "{pre}rec.auto.fetched = nil rec.defense.{look}rcon.print(1)"
+    ))
+    .await?;
+    w.server
+        .until("the kit's magazines of spare wood", 60.0, async || {
+            let n = w
+                .lua(&format!(
+                    r##"{pre}rcon.print(e.get_item_count("wood-darts-magazine"))"##
+                ))
+                .await?;
+            Ok((number(&n) > 0.0).then_some(()))
+        })
+        .await?;
+    w.lua("game.speed = 1").await?;
+    Ok(format!("{tech}: the wood chopped for it isn't the kit's"))
+}
+
 // Step 3: the trigger executor (unlock.lua) on real triggers, each job run to its end at speed 20. Lignumis: wood-science-pack's
 // "craft 10 lumber" with 7 already credited crafts only the 3 left, then is researched once. Fulgora: recycling's vault (many, varying
 // drops) mined as one target, researched by the game itself and not credited again by us; oil-processing's offshore pump built at a
@@ -346,9 +400,11 @@ pub(in super::super::super) async fn check_trigger_exec(name: &str, w: &World<'_
     }
     if name == "lignumis" {
         let t = "wood-science-pack";
+        out.push(kept_from_kit(w, case, pre, t).await?);
+        // (The kit off from here: its magazines, made of wood that is nobody's, would be the first in the queue.)
         let a = advance(
             t,
-            &format!(r##"f.technologies["burner-automation"].researched = false f.technologies["{t}"].researched = false rec.unlocked = nil e.insert{{name = "wood", count = 50}} storage.trigger_progress = {{["player/{t}"] = 7}} rec.queued = nil "##),
+            &format!(r##"mod('crafts').cancel(rec, "all") rec.defense.kit_on = false f.technologies["burner-automation"].researched = false f.technologies["{t}"].researched = false rec.unlocked = nil e.insert{{name = "wood", count = 50}} storage.trigger_progress = {{["player/{t}"] = 7}} rec.queued = nil "##),
         )
         .await?;
         let per = number(&w.lua(&format!(r##"{pre}local n = 0 for _, p in ipairs(prototypes.recipe["lumber"].products) do if p.name == "lumber" then n = n + (p.amount or 1) end end rcon.print(n)"##)).await?);

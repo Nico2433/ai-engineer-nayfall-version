@@ -4,6 +4,7 @@ local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local bus = require("scripts.production.bus")
 local goals = require("scripts.production.goals")
+local cells = require("scripts.production.cells")
 local outpost = require("scripts.production.outpost")
 local block_goal = require("scripts.production.block_goal")
 local block_build = require("scripts.production.block_build")
@@ -49,10 +50,10 @@ tools.goal = function(rec, args)
       rate = math.floor(asked * 60 * 1e9 + 0.5) / 1e9
     end
     local goal, existing, not_hung
-    -- (A pack whose goal here is COMPLETE already: asking again is more of it, not the next pack.)
+    -- (A pack a goal here gives already: asking again is more of it, not the next pack.)
     local done_before
     for _, g in ipairs(goals.here(rec)) do
-      if g.item == args.item and g.status == "COMPLETE" then done_before = g.id end
+      if g.item == args.item and goals.gives(g) then done_before = g end
     end
     if args.item == "mall" then goal, existing = goals.add_mall(rec, "PLAYER")
     else
@@ -64,10 +65,10 @@ tools.goal = function(rec, args)
         at = nil
       else
         -- (Hung from a bus when one stands at the place named, or under the asker's ping.)
-        if not args.recipe then goal, existing, not_hung = block_goal.try(rec, args.item, at, rate) end
+        goal, existing, not_hung = block_goal.try(rec, args.item, at, rate, args.recipe)
         if not goal then goal, existing = goals.add(rec, args.item, rate, "PLAYER", args.recipe, nil, true) end
       end
-      if at and not goal.farm and not goal.hung then goal.site = at end
+      if at and not existing and not goal.farm and not goal.hung then goal.site = at end
     end
     if asked and not existing and not goal.capped then goal.asked_per_second = asked end
     goals.evaluate(rec, goal)
@@ -89,18 +90,20 @@ tools.goal = function(rec, args)
     if not existing and args.item ~= "mall" then d.base_already_makes = index_view.made(rec, args.item) end
     -- (The app keeps an owner's "automate a science pack" open until such a goal; a mod's pack may not be named one.)
     d.lab_input = labs.is_pack(goal.item) or nil
-    if d.lab_input and done_before and goal.id ~= done_before then
+    if d.lab_input and done_before and goal ~= done_before then
       local next_note = pack_goal_note(rec, first_pack(rec))
-      d.already_automated = args.item .. " is already automated (" .. done_before .. " COMPLETE); this is a second goal for more of it" ..
+      d.already_automated = args.item .. " is already automated (" .. done_before.id .. " " .. done_before.status .. "); this is a second goal for more of it" ..
         (next_note and (". For the next pack: " .. next_note) or "")
     end
     d.plant_path = (not goal.farm) and plant_note(rec, args.item) or nil
     d.note = goal.capped and ("Started, " .. goal.capped .. ". The engineer works on it by itself between your jobs; a goal_done event comes once it is done. Don't build it yourself.")
-      or goal.status == "BLOCKED" and "It can't be done yet: tell your owner why, in a sentence."
+      or goal.status == "BLOCKED" and (goal.blockers and goal.blockers[1] and goal.blockers[1].way
+        and "Not by `goal`: call the tool the reason names." or "It can't be done yet: tell your owner why, in a sentence.")
       or goal.hung and not existing and goal.hung.looking and "Started: no place was named, so it first looks for the main bus near home. One is used (the result says which), with several it asks which, with none it builds the usual way. Don't build it yourself."
       or goal.hung and not existing and "Started, hung from the bus: the engineer watches the lines for a game minute, plans, builds by hand and taps them last; a goal_done event comes once its output is measured, goal_blocked with the reason otherwise (NOT_ON_BUS: a bus you or your owner named lacks an ingredient; nothing is built then and resume reads it again). What no block can make (a fluid, a shape that doesn't fit) is built the usual way, said in chat. Don't build it yourself."
       or existing and ("Already a goal for " .. args.item .. ": " .. goal.id .. " (" .. goal.status .. "); nothing new was started. It's being worked on: check it with goal status." ..
-        (rate and goal.rate and rate > goal.rate and " Its rate stays as it was; a goal's rate can't be changed." or ""))
+        (rate and goal.rate and rate > goal.rate and " Its rate stays as it was; a goal's rate can't be changed." or "") ..
+        (site_arg(args) and not goal.hung and not goal.farm and " It stays where it is, not at the x, y given." or ""))
       or "Started: the engineer works on it by itself between your jobs (also with Autopilot off), and a goal_done event comes once its output is measured. Don't build it yourself."
     if goal.farm then d.farm_note = "A farm ends at its harvest chest: the engineer plants, fuels and seeds the tower and its inserter fills the chest. Nothing carries the harvest on to furnaces or machines; that is up to you or another goal." end
     if goal.farm and goal.farm.at and goal.status ~= "BLOCKED" then
@@ -128,6 +131,8 @@ tools.goal = function(rec, args)
   elseif action == "resume" and goal.status == "BLOCKED" and goal.hung then
     -- (Before the next: a block's own error is EXECUTOR_ERROR too, and marking its goal alone left the block where it was.)
     if block_build.resume(goal) then goals.take_up(rec.id, goal) end
+  elseif action == "resume" and goal.status == "BLOCKED" and goals.blocked_by(goal, "LAYOUT_CONFLICT") then
+    cells.resume_conflict(rec, goal)
   elseif action == "resume" and goal.status == "BLOCKED"
       and (goals.blocked_by(goal, "NO_PLACEMENT") or goals.blocked_by(goal, "NO_SITE") or goals.blocked_by(goal, "EXECUTOR_ERROR") or goals.blocked_by(goal, "INSUFFICIENT_POWER")) then
     -- (No room for it, or its jobs kept failing: tried again, from the site x,y name if given. A column that stands moves
@@ -138,6 +143,7 @@ tools.goal = function(rec, args)
     if at and b and not (b.bus or goal.line or goal.fluid) then goal.moving, goal.was_complete, b.placed = true, nil, nil end
     goals.take_up(rec.id, goal)
     goal.column_search = nil
+    if goal.recycle then goal.recycle.site_tries = nil end
   elseif action == "cancel" then
     -- (`owner_cancelled`: keep-busy never adds a goal for this item here again; a new goal asked for ends that.)
     goal.owner_cancelled = true

@@ -329,7 +329,6 @@
     "WEST": "number",
     "WOOD_RESERVE": "number",
     "bus_goal": "table",
-    "churn": "function",
     "id": "function",
     "key": "function",
     "note": "function",
@@ -389,6 +388,7 @@
     "cleared": "function",
     "footprint": "function",
     "part_fits": "function",
+    "pole_bypass": "function",
     "pole_swap": "function",
     "snap": "function",
     "taken": "function"
@@ -453,6 +453,7 @@
     "lines_plan": "function",
     "lines_step": "function",
     "ore_lines": "function",
+    "rest": "function",
     "smelter_layout": "function",
     "smelting_sample": "function",
     "survey": "function"
@@ -533,6 +534,7 @@
     "first_places": "function",
     "init": "function",
     "more_power": "function",
+    "plant_anew": "function",
     "shore": "function",
     "steam": "function",
     "upgrade": "function"
@@ -725,6 +727,8 @@
     "lacking": "function",
     "mend": "function",
     "ordered": "function",
+    "ours": "function",
+    "scrap": "function",
     "start_job": "function",
     "taps_news": "function",
     "taps_parts": "function"
@@ -739,6 +743,9 @@
     "start": "function",
     "step": "function",
     "wire": "function"
+  },
+  "block_power": {
+    "<module>": "function"
   },
   "block_rates": {
     "MAX_MACHINES": "number",
@@ -869,6 +876,7 @@
     "create": "function",
     "finish": "function",
     "held_stack": "function",
+    "in_place": "function",
     "place": "function",
     "registered": "function"
   },
@@ -966,6 +974,7 @@
     "anchors_step": "function",
     "chain_spot": "function",
     "decide": "function",
+    "doubled_plan": "function",
     "feed": "function",
     "find_column": "function",
     "fluid_claims": "function",
@@ -992,6 +1001,7 @@
     "pole_line": "function",
     "proto_speed": "function",
     "relink": "function",
+    "resume_conflict": "function",
     "science_rate": "function",
     "stocked": "function",
     "watch_piped": "function",
@@ -1031,6 +1041,11 @@
   "chest_spare": {
     "counter": "function",
     "half": "function"
+  },
+  "churn": {
+    "died": "function",
+    "judge": "function",
+    "placed": "function"
   },
   "claims": {
     "claimed_in": "function",
@@ -2060,6 +2075,8 @@
     "block": "function",
     "blocked": "function",
     "blocked_by": "function",
+    "building": "function",
+    "built_up": "function",
     "bump": "function",
     "burner_fuel": "function",
     "bus_release": "function",
@@ -2102,6 +2119,7 @@
     "fuel_item": "function",
     "game_graph": "function",
     "get": "function",
+    "gives": "function",
     "graph_summary": "function",
     "graph_text": "function",
     "had_here": "function",
@@ -2125,6 +2143,7 @@
     "loop_tower": "function",
     "machine_pos": "function",
     "mall_plan": "function",
+    "measured_anew": "function",
     "migrate": "function",
     "needs_power": "function",
     "nets_text": "function",
@@ -2152,6 +2171,7 @@
     "parts_restore": "function",
     "parts_restored": "function",
     "pass_over": "function",
+    "patch_way": "function",
     "pause": "function",
     "pause_all": "function",
     "per_second": "function",
@@ -2180,6 +2200,8 @@
     "share_parts": "function",
     "site": "function",
     "size_row": "function",
+    "slow": "function",
+    "slow_text": "function",
     "spoils_chain": "function",
     "starter_takes": "function",
     "stopped_by": "function",
@@ -2193,6 +2215,7 @@
     "take_out": "function",
     "take_up": "function",
     "takes_supply": "function",
+    "too_many_stages": "function",
     "touch": "function",
     "verified_text": "function",
     "watch_wild": "function",
@@ -2444,6 +2467,7 @@
     "enabled_for": "function",
     "expand": "function",
     "had_here": "function",
+    "item_recipe": "function",
     "look": "function",
     "looks": "function",
     "makes": "function",
@@ -2472,7 +2496,8 @@
     "protos": "function",
     "protos_step": "function",
     "unplaced": "function",
-    "warm": "function"
+    "warm": "function",
+    "warm_others": "function"
   },
   "index": {
     "CHUNK_UNITS": "number",
@@ -2551,6 +2576,7 @@
     "far_note": "function",
     "feed_spot": "function",
     "fetch_steps": "function",
+    "finish": "function",
     "forget_missing": "function",
     "from_patch": "function",
     "fuel_note": "function",
@@ -2596,6 +2622,7 @@
     "order_pickup": "function",
     "over": "function",
     "owe": "function",
+    "patches": "function",
     "path_finished": "function",
     "place_guard": "function",
     "plan_fetch": "function",
@@ -2708,6 +2735,7 @@
     "INSERT_BATCH": "number",
     "asking": "function",
     "by_build_order": "function",
+    "by_itself": "function",
     "craft_one": "function",
     "engineer_key": "function",
     "from_patch": "function",
@@ -2935,6 +2963,7 @@
     "at": "function",
     "count": "function",
     "drain": "function",
+    "enabled_for": "function",
     "held": "function",
     "holding": "function",
     "is_pack": "function",
@@ -3151,7 +3180,8 @@
     "leaks": "function",
     "placed": "function",
     "resource_of": "function",
-    "step": "function"
+    "step": "function",
+    "way": "function"
   },
   "outpost_run": {
     "init": "function"
@@ -3184,6 +3214,7 @@
   "parts": {
     "adopt_saved": "function",
     "bind": "function",
+    "bound": "function",
     "built": "function",
     "counts_text": "function",
     "died": "function",
@@ -3196,18 +3227,22 @@
     "forget": "function",
     "forget_engineer": "function",
     "forget_surface": "function",
+    "give_up": "function",
     "goals": "table",
     "key": "function",
     "lost": "function",
     "marked": "function",
     "moved": "function",
+    "of_goal": "function",
     "of_other_goal": "function",
     "on_spot": "function",
     "placed": "function",
     "plan": "function",
+    "post_died": "function",
     "removed": "function",
     "removed_at": "function",
     "restore": "function",
+    "served": "function",
     "stands": "function",
     "stands_at": "function",
     "taken": "function",
@@ -3355,9 +3390,18 @@
     "set_recipe": "function",
     "settled": "function",
     "status_name": "function",
+    "supply_of": "function",
     "surface_ok": "function",
     "unlockers": "function",
-    "warm": "function"
+    "warm": "function",
+    "wire_of": "function"
+  },
+  "put_away": {
+    "filled_by_itself": "function",
+    "holds": "function",
+    "kept_back": "function",
+    "mark": "function",
+    "prune": "function"
   },
   "rates": {
     "bonus": "function",
@@ -3450,6 +3494,7 @@
     "advance": "function",
     "drill_now": "function",
     "goal_step": "function",
+    "sort_here": "function",
     "sort_limit": "function",
     "sort_route": "function",
     "standing": "function"
@@ -3596,6 +3641,7 @@
     "CHEST": "string",
     "chests": "function",
     "decide": "function",
+    "mark_old": "function",
     "spare": "function",
     "spot": "function"
   },
@@ -3654,8 +3700,13 @@
     "best": "function",
     "can_open": "function",
     "first": "function",
+    "line": "function",
+    "not_open_for": "function",
     "opening": "function",
     "path": "function",
+    "progress": "function",
+    "shut": "function",
+    "shut_text": "function",
     "text": "function",
     "trigger_text": "function"
   },
@@ -3841,6 +3892,7 @@
     "lab_takes": "function",
     "lab_to_make": "function",
     "labs_for": "function",
+    "lower": "function",
     "makeable_labs": "function",
     "may_use": "function",
     "may_work": "function",
@@ -3855,6 +3907,7 @@
     "people_text": "function",
     "per_s": "function",
     "pos": "function",
+    "rank": "function",
     "rate_text": "function",
     "rate_text_down": "function",
     "remote_driving": "function",
@@ -3872,6 +3925,7 @@
     "unexpected": "function",
     "unlockers": "function",
     "warm_ok": "function",
+    "why_kept": "function",
     "words": "function"
   },
   "vehicle": {
@@ -3919,6 +3973,13 @@
   "warm": {
     "load": "function",
     "tick": "function"
+  },
+  "ways": {
+    "manufactured": "function",
+    "once": "function",
+    "recipe": "function",
+    "recycled": "function",
+    "seeded": "function"
   },
   "where": {
     "aboard": "function",

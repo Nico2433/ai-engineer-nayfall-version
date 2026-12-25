@@ -53,7 +53,7 @@ M.KEYS = {
   deaths = {"combat/danger", "surface_name"},
   decision_turn = {"core/budget"},
   drill_fed = {"job/jobs_making", "body"},
-  drill_ore = {"auto/autopilot_survey"}, -- by unit number; goes with its drill (core/built.lua)
+  drill_ore = {"auto/autopilot_survey", mods = true}, -- by unit number; goes with its drill (core/built.lua)
   engineer_order = {"core/event_queue", engineers = true},
   engineers = {"crew/engineer_body", "engineer", always = true}, -- {id, owner (player index), entity, name, job, ...}
   ["engineers.*.auto_by_surface"] = {"crew/by_planet", "surface_name"},
@@ -85,6 +85,7 @@ M.KEYS = {
   mark_ticks = {"crew/marks", "engineer"},
   memory_turn = {"crew/memory"},
   milestones = {"auto/milestones", "engineer"},
+  put_away_marked = {"events/events_boot"}, -- (the one marking of an older save's chests is done)
   ["milestones.*.records"] = {"auto/milestones", "surface_name"},
   mined = {"production/goals_supply", mods = true}, -- (nothing reads it any more)
   models = {"net/bridge_models", always = true}, -- by app: {catalog, active, pending, request}

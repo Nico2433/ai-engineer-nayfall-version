@@ -5,6 +5,7 @@ local util = require("scripts.core.util")
 local layout = require("scripts.core.layout")
 local goals = require("scripts.production.goals")
 local site = require("scripts.production.site")
+local goal_parts = require("scripts.production.parts")
 
 local P = {}
 
@@ -35,7 +36,8 @@ function P.init(M, shared)
   -- A farm's part at p, of `force` (nil: whoever's, as the tower is looked for: another's there is told apart).
   local function find(surface, item, p, force)
     local e = prototypes.item[item] and prototypes.item[item].place_result
-    return e and util.standing(surface, force, e.name, p) or nil
+    -- (Or what a player put there in its place: an upgrade leaves it the farm's.)
+    return e and goal_parts.stands_at(surface, force, e.name, p) or nil
   end
 
   -- The farm's tower at p: only the tower bound to it (F.unit, F.force): the standing one a farm was added on,
@@ -85,7 +87,7 @@ function P.init(M, shared)
       -- (Its harvest chest too: the only one the engineer carries byproducts out of, farm_run.lua.)
       local cp = F and F.site and F.site.chest
       local chest = cp and prototypes.item[F.chest].place_result
-      if chest and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name and entity.name == chest.name
+      if chest and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name and entity.type == chest.type
           and math.abs(cp.x - p.x) < 0.6 and math.abs(cp.y - p.y) < 0.6 then
         F.chest_unit = entity.unit_number
       end

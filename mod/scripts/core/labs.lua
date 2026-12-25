@@ -235,10 +235,11 @@ end
 -- Whether the surface's conditions allow the building `proto`.
 function M.surface_fits(surface, proto) return (core_proto.surface_ok(proto, surface)) end
 
+-- (M.enabled_for is handcraft.enabled_for, set by core/handcraft.lua, which requires this file by way of util.)
 -- The recipe making lab `proto` for the force, and whether the surface's conditions allow it.
 local function lab_recipe(force, surface, proto)
   local item = proto.items_to_place_this and proto.items_to_place_this[1]
-  local recipe = item and force.recipes[item.name]
+  local recipe = item and M.enabled_for(force, item.name)
   return recipe, M.surface_fits(surface, proto)
 end
 

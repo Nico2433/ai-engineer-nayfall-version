@@ -84,6 +84,11 @@ local function goal_work(rec, w, origin, keep_busy)
         goals.block(rec, goal, "EXECUTOR_ERROR", type(action) == "table" and tostring(action.message) or tostring(action))
         action = nil
       end
+      -- (Its machines have stood a while without giving its rate: what is short, once.)
+      if goal.slow_says then
+        tell(rec, goal.slow_says .. (goal.origin == "PLAYER" and "." or ". I stay on it and go on with the next."))
+        goal.slow_says = nil
+      end
       -- (The parts of something it waits for that can't be got: blocked with that bill, not waited for for ever. Only before
       -- anything stands: planning a built one again is another matter, its wait stays a wait.)
       local unmade = not action and rec.unmade
@@ -105,13 +110,14 @@ local function goal_work(rec, w, origin, keep_busy)
         action = nil
       end
       -- (What stood once and is put back isn't growth.)
-      local held = action and origin == "AUTONOMOUS" and goal.status == "ACTIVE" and pollution.held(rec, action)
+      local held = action and origin == "AUTONOMOUS" and goals.building(goal) and pollution.held(rec, action)
       if held then
         waiting, action = held, nil
         goals.note_waiting(rec, goal, nil, waiting)
       end
       if action then
         action.for_goal = goal.id -- (cancelling or pausing the goal ends the job too)
+        rec.goal_turn = goal.id
         -- (Those behind aren't asked this time: one with nothing built yet, and nothing to say, says what it waits behind.)
         for j = i + 1, #list do
           local other = list[j]

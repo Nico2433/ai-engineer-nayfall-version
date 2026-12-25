@@ -7,6 +7,8 @@
 -- (base_supply.worth). No storage of its own: tier 1 and 3 keep theirs (rec.own_view, base_supply's views), tier 2 rec.given_view.
 -- Who owns what: tier 1's own_ok and tier 2's jobs_chests.allowed_chests decide what may be taken; tier 3's rules are base_supply's.
 local util = require("scripts.core.util")
+local put_away = require("scripts.core.put_away")
+local shared = require("scripts.job.jobs_shared")
 local containers = require("scripts.core.containers")
 local goals = require("scripts.production.goals")
 local base_supply = require("scripts.production.base_supply")
@@ -54,7 +56,7 @@ end
 -- looked through (not a shortage yet); and why the nearest chest holding it was refused, when none may be taken from. When not all of it can be
 -- had: the fullest first, none far off. `opts`: exclude (a unit number or a set: never taken from), min_tier, max_tier (default 1 to 4). What is
 -- farther than base_supply's radius is looked for only when nothing nearer brings it, and not gone to while the base is still being looked through
--- (`anyway`: that has taken long enough).
+-- (`anyway`: that has taken long enough). `own_work`: not an explicit give, so what an order had it put in a chest stays there.
 function P.plan(rec, item, quality, need, opts)
   opts = opts or {}
   quality = quality or "normal"
@@ -66,7 +68,7 @@ function P.plan(rec, item, quality, need, opts)
   -- (An own or given place; past NEAR only when it is worth the walk.)
   local function add(tier, m, far)
     local n, inv = holding(m, id)
-    if n <= 0 or goals.fuel_chest(m) then return end
+    if n <= 0 or goals.fuel_chest(m) or opts.own_work and put_away.holds(rec, m, item) then return end
     if not base_supply.going(rec, m, item, need, n) then return end
     local p = m.position
     list[#list + 1] = {tier = tier, own = far, entity = m, unit = m.unit_number, inv = inv, avail = n, x = p.x, y = p.y,
@@ -173,7 +175,9 @@ function base_supply.source_near(rec, item, quality, need)
     if type(src) ~= "table" then return nil end
     used[src.unit] = true
     local m = src.entity
-    if not base_supply.barred(rec, m) and base_supply.may_take(rec, m) and spare(m, item, true, false, quality) > 0 then return m end
+    -- (What is asked for is the part itself to a chest given to build from, as to get_items: not kept for a belt.)
+    local given = shared.facade.given(rec, m)
+    if not base_supply.barred(rec, m) and base_supply.may_take(rec, m) and spare(m, item, true, given, quality) > 0 then return m end
   end
 end
 

@@ -300,7 +300,7 @@ async fn body(server: &Server) -> R<()> {
         "fed",
         r#"storage.goals = {}
         local r = mod('tools').run(0, "goal", {item = "iron-gear-wheel"})
-        assert(r.fed and r.fed:find("^by hand") and r.fed:find("can't take from a belt"), serpent.line(r))
+        assert(r.fed and r.fed:find("^by hand") and not r.fed:find("belt"), serpent.line(r))
         storage.goals = {}"#,
     )
     .await?;

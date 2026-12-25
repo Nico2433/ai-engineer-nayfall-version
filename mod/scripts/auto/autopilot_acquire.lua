@@ -11,6 +11,7 @@ local supply_given = require("scripts.production.supply_given")
 local supply = require("scripts.production.supply")
 local chest_spare = require("scripts.production.chest_spare")
 local choice = require("scripts.production.supply_choice")
+local put_away = require("scripts.core.put_away")
 local base_supply = require("scripts.production.base_supply")
 local stash = require("scripts.auto.stash")
 local ap_survey = require("scripts.auto.autopilot_survey")
@@ -228,7 +229,7 @@ function P.can_gather(rec, item, n, left, depth)
   if M.outlets(rec, item)[1] then return true end
   local chests, coming = goals.supply_chests(rec, item)
   if chests[1] or coming then return true end
-  if supply.find(rec, item, "normal", n, {min_tier = 4}) then return true end -- (fetched from farther off: from_stock)
+  if supply.find(rec, item, "normal", n, {min_tier = 4, own_work = true}) then return true end -- (fetched from farther off: from_stock)
   for _, from in ipairs(M.reach.spoils_into(item)) do
     if M.obtainable(rec, from, depth + 1) then return true end
   end
@@ -474,22 +475,10 @@ end
 local PLENTY = 1000
 local OWN_LOOKS = 4 -- times its own buildings are asked for one item in one decision (supply_choice.lua says which)
 
--- What an order had it put into chests (kind_insert), by the chest's unit number; an item is forgotten once its chest holds none
--- or is gone.
-local function put_away(rec)
-  local all = rec.put_away or {}
-  for unit, at in pairs(all) do -- (only removals: the order is no decision)
-    for name in pairs(at.items) do
-      if not (at.chest.valid and at.chest.get_item_count(name) > 0) then at.items[name] = nil end
-    end
-    if not next(at.items) then all[unit] = nil end
-  end
-  return all
-end
-
 -- Gather for and queue the crafts of `list`; returns nil, nil once it's all in the inventory. What the
 -- mall's chests (goals.add_mall) and the storage chests (stash.lua) hold is taken from there first
 -- instead of being hand-crafted or mined.
+-- `opts.keep`: what is mined or chopped for it is kept from the standing kit too, as what a trip fetches is.
 -- `opts.no_harvest`: not from farms' harvest chests (the owner's goal products; build_ghosts).
 local function get_items(rec, w, list, label, opts)
   local e = rec.entity
@@ -544,7 +533,7 @@ local function get_items(rec, w, list, label, opts)
   -- too. Not its furnaces the sweep empties (acquire, below: one way for one thing), nor what an order had it put in a chest.
   for _, chest in ipairs(sources) do withheld[chest.unit_number] = true end
   for _, furnace in ipairs(w.furnaces or {}) do withheld[furnace.unit_number] = true end -- (a caller's own `w` may lack the lists)
-  local put = put_away(rec)
+  put_away.prune(rec)
   for _, item in ipairs(list) do
     local used = {}
     for unit in pairs(withheld) do used[unit] = true end
@@ -557,7 +546,7 @@ local function get_items(rec, w, list, label, opts)
         used[src.unit] = true
         local m = src.entity
         local have = 0
-        if not base_supply.barred(rec, m) and not (put[m.unit_number] and put[m.unit_number].items[item[1]]) then
+        if not base_supply.barred(rec, m) and not put_away.holds(rec, m, item[1]) then
           have = math.min(n, src.avail, spare(m, item[1], true) - (planned[m.unit_number .. item[1]] or 0))
         end
         -- (A craft on the spot beats a walk that brings less than it costs.)
@@ -652,6 +641,12 @@ local function get_items(rec, w, list, label, opts)
     return nil, label .. ": " .. looking, true
   end
   if next(raw) then
+    if opts and opts.keep then
+      local kept = {}
+      for _, item in ipairs(list) do kept[item[1]] = true end
+      for name in pairs(raw) do kept[name] = true end
+      fetching(rec, kept)
+    end
     local action, why = acquire(rec, w, raw)
     if action then action.describe = label .. ": " .. action.describe end
     local unmade = rec.unmade
