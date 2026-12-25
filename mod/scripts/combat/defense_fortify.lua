@@ -525,7 +525,6 @@ function M.fortify(rec, args)
   end
   -- (Only a recipe for it: nobody has it and nothing here makes it, so it says that instead of naming it as the turrets' ammo.)
   local unheld = source == "recipe"
-  if unheld then notes[#notes + 1] = "nobody has " .. ammo .. " and I lack what it is made of: the turrets stand empty until it can be made" end
   if not ammo and not electric then
     notes[#notes + 1] = off_ammo and ("no ammo for the " .. turret .. " is safe where it stands: " .. off_ammo.ammo .. " would reach " .. off_ammo.hits .. "; they stand empty")
       or "no ammo for the turrets can be made yet: they will stand empty"
@@ -636,6 +635,12 @@ function M.fortify(rec, args)
     end
   end
 
+  if unheld then
+    local empty = 0
+    for si in ipairs(spots) do if (spot_kind[si] or kinds[1]).item == turret then empty = empty + 1 end end
+    for _, t in ipairs(existing) do if t.type == "ammo-turret" and ammo_count(t) == 0 then empty = empty + 1 end end
+    if empty > 0 then notes[#notes + 1] = "nobody has " .. ammo .. " and I lack what it is made of: " .. empty .. " turret(s) stand empty until it can be made" end
+  end
   ctx.steps, ctx.planned, ctx.claimed = steps, planned, claimed
   local wall_item = size.wall_item
   local wall_count, gates, gate_item, wall_report = wall_steps(ctx, size)
