@@ -7,6 +7,7 @@ local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local memory = require("scripts.crew.memory")
 local working_stock = require("scripts.job.working_stock")
+local base_supply = require("scripts.production.base_supply")
 local M = {}
 
 M.CHEST = "iron-chest"
@@ -20,12 +21,15 @@ local overlaps = geometry.overlaps
 local passes = {}
 for _, t in ipairs(geometry.PASSABLE) do passes[t] = true end
 
--- The storage chests still standing.
+-- The storage chests still standing on this surface: its own or given, not whatever else stands on a noted spot by now. (A note
+-- from an older save has no surface.)
 function M.chests(rec, s)
-  local out = {}
+  local out, surface = {}, rec.entity.surface
   for _, p in ipairs(s.stash or {}) do
-    local c = rec.entity.surface.find_entities_filtered{name = M.CHEST, position = p, radius = 0.5}[1]
-    if c then out[#out + 1] = c end
+    if not p.surface or p.surface == surface.index then
+      local c = surface.find_entities_filtered{name = M.CHEST, position = p, radius = 0.5}[1]
+      if c and base_supply.its_own(rec, c) then out[#out + 1] = c end
+    end
   end
   return out
 end
@@ -70,6 +74,7 @@ local function spot(rec, s, h, avoid)
   local e = rec.entity
   local surface = e.surface
   local last = s.stash and s.stash[#s.stash]
+  if last and last.surface and last.surface ~= surface.index then last = nil end
   local anchor = last or s.home or e.position
   local ax, ay = math.floor(anchor.x), math.floor(anchor.y)
   for _, off in ipairs(h.offsets()) do
@@ -122,7 +127,7 @@ function M.decide(rec, w, h, avoid)
     if not place then return action, waiting end
     for _, step in ipairs(place) do steps[#steps + 1] = step end
     s.stash = s.stash or {}
-    s.stash[#s.stash + 1] = at
+    s.stash[#s.stash + 1] = {x = at.x, y = at.y, surface = e.surface.index}
   end
   local names = {}
   for _, it in ipairs(put) do

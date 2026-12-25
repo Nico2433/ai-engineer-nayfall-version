@@ -54,6 +54,11 @@ local memory_text = require("scripts.crew.memory_text")
 local function render(m, rec) return memory_text.render(m, rec, {ship_text = M.ship_text, followed = M.followed, role_order = ROLE_ORDER, max_block = MAX_BLOCK}) end
 
 local function changed(rec) local m = store(rec); m.text = render(m, rec); rec.marked, rec.own_view, rec.given_view = nil, nil, nil end
+-- (A chest no longer one engineer's may be another's again, who asks for it in this very tick.)
+local function let_go(rec)
+  changed(rec)
+  for _, r in pairs(storage.engineers) do r.own_view, r.given_view = nil, nil end -- (all alike: no order in it)
+end
 -- The cached text again (the engineer changed surface: what is "here" changed).
 function M.changed_text(rec) if rec.memory then changed(rec) end end
 
@@ -581,12 +586,12 @@ function M.forget(rec, id, name, pos)
   local role_hits = {}
   for i, c in ipairs(m.chests) do
     local hit = c.id == id or (key and c.name and key_of(c.name) == key) or (pos and util.distance(pos, c) <= 1.5)
-    if hit then table.remove(m.chests, i) changed(rec) return true end
+    if hit then table.remove(m.chests, i) let_go(rec) return true end
     if key and c.role == key then role_hits[#role_hits + 1] = c end
   end
   if #role_hits == 1 then
     for i, c in ipairs(m.chests) do if c == role_hits[1] then table.remove(m.chests, i) end end
-    changed(rec)
+    let_go(rec)
     return true
   elseif #role_hits > 1 then
     local where = {}

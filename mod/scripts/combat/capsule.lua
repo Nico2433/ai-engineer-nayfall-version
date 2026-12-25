@@ -3,6 +3,7 @@
 -- or the engineer: a poison cloud hits what breathes, a slowdown sticker only enemies, a grenade everything), how long it lasts.
 -- A character without a player has no cursor to throw from: the game's own throw is called on the held stack (M.throw).
 local util = require("scripts.core.util")
+local enemies = require("scripts.core.enemies")
 local faster = require("scripts.combat.faster")
 local engineer = require("scripts.crew.engineer")
 local threat = require("scripts.combat.threat")
@@ -41,20 +42,20 @@ local function reaches(cap, kind)
   return false
 end
 
--- Whether throwing `cap` at `point` is allowed: no building of ours inside an area that can hit buildings, the engineer outside
--- one that can hit it (and what a cloud spreads to).
+-- Whether throwing `cap` at `point` is allowed: nothing of ours or a friend's that it can hurt inside it (arms.own_near), the
+-- engineer outside it too (and what a cloud spreads to).
 -- `from`: where the engineer will stand when it lands (default: where it is).
 local function guard(rec, cap, point, from)
   local e = rec.entity
   local widest = 0
   for _, a in ipairs(cap.info.areas) do widest = math.max(widest, a.radius) end
   widest = math.max(widest, cap.cloud and cap.cloud.radius or 0)
-  local hits, r = reaches(cap, "buildings")
-  if hits then
-    local own = arms.own_near(e, point, math.max(r, widest) + arms.BLAST_MARGIN)
-    if own then return false, "it would reach my " .. own.name end
+  -- (Whatever can hurt anything of the shooter's side can hurt the living of it: other engineers and players, a friend's.)
+  local hits, me, mr = reaches(cap, "buildings"), reaches(cap, "character")
+  if hits or me then
+    local own = arms.own_near(e, point, widest + arms.BLAST_MARGIN, nil, nil, not hits)
+    if own then return false, "it would reach " .. (own.force == e.force and "my " or "") .. arms.named(e, own) end
   end
-  local me, mr = reaches(cap, "character")
   if me and defense.reaches_from(from or e.position, {own = math.max(mr, widest) + 1}, point) then return false, "it would reach me" end
   return true
 end
@@ -418,7 +419,7 @@ function M.tick(rec)
   keep_out(rec)
   local units = {}
   for _, u in ipairs(defense.hostile_near(e, WATCH)) do
-    if u.type ~= "turret" and u.type ~= "unit-spawner" then units[#units + 1] = u end
+    if enemies.moves(u.type) then units[#units + 1] = u end
   end
   -- (Where each has been over the last moments: how fast and which way they run, and the engineer itself.)
   rec.history = rec.history or {}

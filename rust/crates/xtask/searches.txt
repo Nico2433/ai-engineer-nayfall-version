@@ -1,7 +1,7 @@
 # Searches of the world outside their engines (check/searches.rs), a file a line: <times> <G or N> <file under mod/scripts>: <why>.
 # G: the geometry of its own layout or parts, or a question of its own. N: not through an engine yet ("to route": one answers it;
 # "no engine": none does). It may only shrink: `cargo xtask searches --write` lowers the numbers; raising one is done by hand.
-2 G auto/autopilot_acquire: its own goal's output and harvest chests
+2 G auto/autopilot_acquire: its own goal's output and harvest chests (item_sources keeps the order of given, storage and goals' chests, which supply.find has no notion of; own buildings after them are the engine's)
 3 G auto/autopilot_belts: what its own belt can't cross
 4 G auto/autopilot_coal: ground of the coal belt it is laying, beside the engine
 4 G auto/autopilot_fields: ore under, and room for, its own field
@@ -28,6 +28,7 @@
 3 G combat/defense_layout: water and cliffs under its layout, the base's reach
 3 G combat/defense_reaction: fire and clouds, where it can step
 1 G combat/defense_result: the turrets just placed
+1 G combat/defense_volley: whether a shell of its own guns is flying at its flare
 5 G combat/defense_walls: what stands where its wall goes
 2 G combat/kit_stock: the chest the gear came from; the chests at hand when none is named (may_name says which)
 1 G combat/sally: what of ours is at stake at this bite

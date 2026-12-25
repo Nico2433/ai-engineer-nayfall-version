@@ -12,6 +12,7 @@ use std::time::Duration;
 
 mod pins;
 mod two;
+mod whose;
 mod windows;
 
 const APP: &str = "app-ann";
@@ -26,6 +27,8 @@ pub async fn run() -> R<()> {
     }
     let options = StartOptions {
         unwatched: true,
+        // (The agricultural tower, one of the things another player places.)
+        space_age: true,
         fixture_mods: vec![same_keys_mod()],
         ..StartOptions::port(ports::PLAYERS)
     };

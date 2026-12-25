@@ -342,7 +342,7 @@ function P.init(M, shared)
       if not place then return action, waiting end
       for _, step in ipairs(place) do steps[#steps + 1] = step end
       s.stash = s.stash or {}
-      s.stash[#s.stash + 1] = to
+      s.stash[#s.stash + 1] = {x = to.x, y = to.y, surface = rec.entity.surface.index}
     end
     steps[#steps + 1] = {action = "take", item = name, count = n, x = p.x, y = p.y}
     steps[#steps + 1] = {action = "insert", item = name, count = n, x = to.x, y = to.y}

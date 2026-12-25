@@ -251,14 +251,34 @@ end
 -- warmup, a worm's about every two seconds whatever its cooldown says (1.8 to 2.9 s measured).
 local FIRE_TICKS, SPIT_TICKS, WHOLE_SPIT_TICKS = 10, 90, 130
 local bites = {}
+-- Why what `proto` deals can't be told from its prototype, or nil. A segmented unit hurts with its body and what its territory
+-- does; a walker's feet may hurt (their triggers are there, how often they come down is not); what stands in a turret or a
+-- character's hands is its ammunition's.
+local function unread_of(proto, ap)
+  if proto.type == "segmented-unit" then return "it hurts with its body and its territory, which no attack of its prototype tells" end
+  local ok, engine = pcall(function() return proto.spider_engine end)
+  for _, leg in ipairs(ok and engine and engine.legs or {}) do
+    for _, trigger in ipairs({leg.leg_hit_the_ground_trigger or false, leg.leg_hit_the_ground_when_attacking_trigger or false}) do
+      local feet = trigger and analyse(trigger)
+      if feet and (#feet.hits > 0 or #feet.dot > 0) then return "its feet hurt, and how often they come down isn't in its prototype" end
+    end
+  end
+  if enemies.is_gun(proto.type) and proto.type ~= "turret" and not (ap and ap.ammo_type) then
+    return "what it deals is its ammunition's"
+  end
+end
 function M.bite(proto)
   local known = bites[proto.name]
   if known then return known end
   local ok, ap = pcall(function() return gunproto.attack(proto) end)
-  if not (ok and ap) then return {hits = {}, dot = {}, ground = {}, period = 60, stream_floor = 60} end
+  local unread = unread_of(proto, ok and ap or nil)
+  if not (ok and ap) then
+    bites[proto.name] = {hits = {}, dot = {}, ground = {}, period = 60, stream_floor = 60, unread = unread}
+    return bites[proto.name]
+  end
   local attack, mult = M.attack(proto), ap.damage_modifier or 1
   local stream = ap.type == "stream"
-  local out = {hits = {}, dot = {}, ground = {},
+  local out = {hits = {}, dot = {}, ground = {}, unread = unread,
     period = stream and math.max((ap.cooldown or 60) + (ap.warmup or 0), WHOLE_SPIT_TICKS) or math.max(ap.cooldown or 60, 1),
     -- (The rate the estimates of a body on the move were tuned on: a spit no oftener than SPIT_TICKS.)
     stream_floor = math.max(ap.cooldown or 60, stream and SPIT_TICKS or 1)}

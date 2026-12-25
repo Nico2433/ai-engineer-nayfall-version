@@ -219,10 +219,15 @@ function M.ready(rec)
   return not M.on() or around(rec) ~= nil
 end
 
+local VERIFY = 4 -- choices read live at most
+
 -- What the force's production round the engineer holds of `item`, past each one's floor, for the choice (supply_choice.lua):
 -- {{entity, unit, kind, avail, x, y, lag, entry}, ...} from the view's snapshots (view.keys, made with the view) and the landing pads,
 -- one past RADIUS where it is worth the walk; and true while it isn't known yet what else there is. `skip`: unit numbers left out (tried already, or an insert's own destination).
-function M.holders(rec, item, quality, need, skip)
+-- `at`: where the round starts (default: where it stands). What is dearer to reach from there than a round for MARGIN times `need` is left out:
+-- it can't be in the choice, unless that much is gone from the nearer ones since the view was made.
+local MARGIN, RING = 3, 4
+function M.holders(rec, item, quality, need, skip, at)
   if not M.on() then return {}, false end
   local out = {}
   for _, pad in ipairs(M.pad_holders(rec, item, quality, skip)) do
@@ -234,21 +239,44 @@ function M.holders(rec, item, quality, need, skip)
   local key = item_key(item, quality)
   local FL, es = M.FLOOR, view.e
   -- (From where the engineer is now, a few tiles from where the view was made.)
-  local at, r2 = rec.entity.position, M.RADIUS * M.RADIUS
+  local here, r2 = rec.entity.position, M.RADIUS * M.RADIUS
+  at = at or here
+  local hx, hy, ax, ay, sqrt = here.x, here.y, at.x, at.y, math.sqrt
+  local held, costs, kept = {}, {}, {}
+  local LAG = {belt = choice.BELT_LAG, line = choice.BELT_LAG}
+  local rings, last = {}, 0 -- (which of them each RING tiles outwards hold)
   for _, i in ipairs(view.keys and view.keys[key] or {}) do
     local entry = es[i]
     local avail = (entry.stock[key] or 0) - FL[entry.kind]
-    local dx, dy = entry.x - at.x, entry.y - at.y
-    if avail > 0 and dx * dx + dy * dy <= r2 and not (skip and skip[entry.unit]) and not H.not_for(rec, entry) then
-      local belt = entry.kind == "belt" or entry.kind == "line"
-      out[#out + 1] = {entity = entry.entity, unit = entry.unit, kind = entry.kind, avail = avail, x = entry.x, y = entry.y,
-        lag = choice.LAG[3] + (belt and choice.BELT_LAG or 0), entry = entry}
+    local x, y = entry.x, entry.y
+    if avail > 0 and (x - hx) * (x - hx) + (y - hy) * (y - hy) <= r2 and not (skip and skip[entry.unit]) and not H.not_for(rec, entry) then
+      local n = #held + 1
+      held[n], kept[n] = entry, avail
+      costs[n] = sqrt((x - ax) * (x - ax) + (y - ay) * (y - ay)) + (LAG[entry.kind] or 0)
+      local ring = math.floor(costs[n] / RING) + 1
+      local list = rings[ring]
+      if list then list[#list + 1] = n else rings[ring], last = {n}, math.max(last, ring) end
+    end
+  end
+  local round, left = {}, MARGIN * need -- (no place counts for more than `need`)
+  for ring = 1, last do
+    for _, i in ipairs(rings[ring] or {}) do
+      if left > 0 then
+        local entry = held[i]
+        round[#round + 1], left = {unit = entry.unit, x = entry.x, y = entry.y, lag = LAG[entry.kind] or 0}, left - math.min(kept[i], need)
+      end
+    end
+    if left <= 0 or #round > choice.MOST then break end
+  end
+  local most = left <= 0 and #round <= choice.MOST and choice.route(round, at) or math.huge
+  for i, entry in ipairs(held) do
+    if costs[i] <= most then
+      out[#out + 1] = {entity = entry.entity, unit = entry.unit, kind = entry.kind, avail = kept[i], x = entry.x, y = entry.y,
+        lag = choice.LAG[3] + (LAG[entry.kind] or 0), entry = entry}
     end
   end
   return out, loose == true
 end
-
-local VERIFY = 4 -- choices read live at most
 
 -- The choice among `list` for `need` (choice.pick), its places read again: a snapshot is of when the view was made. One that has less by now
 -- counts for what it has, and the choice is made again.
