@@ -137,6 +137,7 @@ M.KEYS = {
   status = {"ui/gui_chat", "engineer", always = true},
   stir = {"core/util"},
   tasks = {"job/tasks", "engineer"},
+  threats = {"core/enemies", "surface_name|*"},
   test_players = {"net/bridge_test_ops"},
   test_world = {"net/bridge_test_ops"},
   tick_budget = {"core/budget"},

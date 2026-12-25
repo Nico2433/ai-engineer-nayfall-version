@@ -10,6 +10,7 @@ mod labs;
 mod ladder;
 mod lines;
 mod names;
+mod nests;
 mod owners;
 mod parts;
 mod place;
@@ -249,6 +250,7 @@ async fn body(server: &Server) -> R<()> {
     lines::cases(server).await?;
     place::cases(server).await?;
     ground::cases(server).await?;
+    nests::cases(server).await?;
     parts::cases(server).await?;
     cost::cases(server).await?;
     place::build_list(server).await?;

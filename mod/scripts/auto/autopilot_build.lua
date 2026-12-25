@@ -134,7 +134,9 @@ end
 -- autopilot_rebuild puts back (the engineer walked into the raid that had just taken them).
 function P.put_back(rec, w, goal)
   local e, action = rec.entity, build(rec, w, goal)
-  if action and action.spot and danger.assess(e.surface, action.spot, e.force).level == "deadly" then return nil end
+  if action and action.spot and danger.assess(e.surface, action.spot, e.force).level == "deadly" then
+    return nil
+  end
   return action
 end
 

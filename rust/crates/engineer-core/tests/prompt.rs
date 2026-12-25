@@ -163,3 +163,19 @@ fn the_prompt_tells_where_a_mining_machines_chest_goes() {
         "place with output chest puts both together"
     );
 }
+
+#[test]
+fn the_nauvis_note_states_no_price_or_trigger() {
+    // They are the base game's: with mods that change them the note would be wrong (the world brief reads the triggers from the game).
+    let facts = world_facts(&serde_json::json!({"planet": "nauvis"}), None, None);
+    let notes = world_notes(Some(&facts));
+    for stated in [
+        "9 iron plates",
+        "Science unlocks",
+        "1 copper plate + 1 gear",
+        "40 iron plates",
+        "A stone furnace is 5 stone",
+    ] {
+        assert!(!notes.contains(stated), "{stated}");
+    }
+}

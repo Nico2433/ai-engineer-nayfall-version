@@ -125,7 +125,8 @@ local function rectangle(search, rec, at)
   if found then return found.name .. " at " .. geometry.short_text(found.position) end
   -- (Two free tiles to a neighbour: a walking player and a pole line.)
   local apart = frame.box(at.m, at.o, -2, 1, block.w + 2, block.h + 2)
-  if not claims.free(M.kept(rec, search.bus, apart), apart) then
+  -- (What every goal's search keeps out of, this engineer's own plant room and plans too: only what reaches `apart`.)
+  if not claims.free(claims.site_keep_out(rec, {without_bus = own_bus(rec, search.bus), near = apart}), apart) then
     return "ground another plan or goal holds"
   end
 end
