@@ -4,6 +4,7 @@
 -- shape can make, the goal is the usual column.
 -- Keep-busy hangs its own too (M.auto, M.offer; "keep-busy hangs its own goals" in the plan): it never asks, a refusal is
 -- its usual way, and what it fed by hand stops being fed once the block gives the rate.
+local handcraft = require("scripts.core.handcraft")
 local util = require("scripts.core.util")
 local where = require("scripts.core.where")
 local marks = require("scripts.crew.marks")
@@ -80,16 +81,16 @@ local function same_goal(rec, item)
   end
 end
 
-local function create(rec, item, at, rate, origin)
+local function create(rec, item, at, rate, origin, recipe)
   local e = rec.entity
   local goal = goals.add_custom(rec, {kind = "automate", item = item, rate = rate or 0, origin = origin,
     surface = e.surface.name, force = e.force.name, key = "hung:" .. item .. ":" .. e.surface.name, status = "ACTIVE",
     trace = {at and "hung from the bus at (" .. math.floor(at.x) .. "," .. math.floor(at.y) .. ")" or "no place named"},
-    created = game.tick, hung = {boxes = {}, doing = at and "reading the bus" or "looking for a main bus near home", looking = not at or nil},
+    created = game.tick, hung = {boxes = {}, doing = at and "reading the bus" or "looking for a main bus near home", looking = not at or nil, recipe = recipe},
     tasks = {{kind = "BUILD", target = item, item = item, executor = "hung", rate = rate or 0},
       {kind = "VERIFY", target = item, rate = rate or 0}}})
   goal.hung.block = block_build.start(rec, {item = item, x = at and at.x, y = at and at.y, rate = rate and rate / 60,
-    goal_id = goal.id, auto = origin == "AUTONOMOUS" or nil})
+    goal_id = goal.id, auto = origin == "AUTONOMOUS" or nil, recipe = recipe})
   return goal
 end
 
@@ -126,8 +127,8 @@ end
 local function auto(rec, item, rate, stall, seen)
   local e = rec.entity
   if not (prototypes.item[item] and base_supply.on()) or standing(rec, item) then return nil end
-  local recipe = e.force.recipes[item]
-  if not (recipe and recipe.enabled) then return nil end
+  local recipe = handcraft.enabled_for(e.force, item)
+  if not recipe then return nil end
   for _, i in ipairs(recipe.ingredients) do
     if i.type == "fluid" then return nil end
   end
@@ -226,22 +227,32 @@ function M.released(rec, goal_id)
 end
 
 -- A goal for `item` hung from the bus at `at` (a position, or nil: the asker's last ping, else the bus near home, looked
--- for over some ticks), at `rate` a minute (or nil).
+-- for over some ticks), at `rate` a minute (or nil), by `recipe` (or nil: the planner's choice).
 -- Returns the goal and whether it was there already; nil for the usual column, with why when a place was named.
-function M.try(rec, item, at, rate)
+function M.try(rec, item, at, rate, recipe)
   local e = rec.entity
+  -- (One that doesn't exist: the usual way says which do.)
+  if recipe and not (prototypes.recipe[recipe] and not prototypes.recipe[recipe].hidden) then return nil end
   local there = same_goal(rec, item)
   local before
   if there then
     if there.status == "PAUSED" then goals.take_up(rec.id, there) end
-    -- (A blocked one with something of it standing goes on with it, unless another place is named.)
-    if there.status ~= "BLOCKED" or not at and goals.go_on(rec, there) then
+    local b = block_build.get(there.hung.block)
+    -- (What was asked before, or any step's of the block once it is planned.)
+    local other = recipe and recipe ~= there.hung.recipe and not (b and b.step_recipes and b.step_recipes[recipe])
+        and recipe ~= (b and b.product_recipe or not there.hung.recipe and item)
+    -- (A blocked one with something of it standing goes on with it, unless another place or recipe is named.)
+    if there.status ~= "BLOCKED" or not (at or other) and goals.go_on(rec, there) then
+      if other then
+        util.fail("Goal " .. there.id .. " already hangs a block for " .. item .. ": cancel it, then add again with this recipe")
+      end
       -- (Keep-busy's own, asked for: the owner's from here.)
       there.origin = "PLAYER"
       block_build.owned(there)
       return there, true
     end
     before = block_build.pointed(there)
+    recipe = recipe or there.hung.recipe
     block_build.cancel(there) -- (first: it reads which parts a player took, which cancel forgets)
     goals.cancel(rec.id, there)
     there.owner_cancelled = nil
@@ -270,16 +281,16 @@ function M.try(rec, item, at, rate)
       return nil, nil, "no main bus within " .. bus_find.RADIUS .. " tiles of home"
     end
   end
-  return create(rec, item, at, rate, "PLAYER"), false
+  return create(rec, item, at, rate, "PLAYER", recipe), false
 end
 
 -- No block's shape makes it after all: the same goal, id and all, becomes the usual column, told why.
 function M.column(rec, goal, why, at)
   local list = goals.list(rec.id)
-  local id, created = goal.id, goal.created
+  local id, created, recipe = goal.id, goal.created, goal.hung and goal.hung.recipe
   goals.cancel(rec.id, goal)
   goal.hung = nil
-  local ok, new, stood = pcall(goals.add, rec, goal.item, goal.rate > 0 and goal.rate or nil, "PLAYER")
+  local ok, new, stood = pcall(goals.add, rec, goal.item, goal.rate > 0 and goal.rate or nil, "PLAYER", recipe)
   if not ok then util.unexpected("goal " .. goal.item, new) end
   if not ok then
     if not (type(new) == "table" and new.expected) then error(new, 0) end

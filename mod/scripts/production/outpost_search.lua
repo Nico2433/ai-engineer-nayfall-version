@@ -132,6 +132,21 @@ function P.init(M, shared)
       "output check handle one item only, so mixed output isn't supported yet" .. by_hand() .. " (the chest collects the mix)"
   end
 
+  -- Whether mine_patch makes a mine of `item` here: the resource's name, or nil and why not (goal's refusal of an ore).
+  function M.way(surface, at, item)
+    local res = M.resource_of(item, surface)
+    if not res then return nil, "no resource gives " .. item end
+    local props = res.mineable_properties
+    if props.required_fluid then
+      return nil, res.name .. " needs " .. props.required_fluid .. " to mine, which an outpost doesn't bring yet"
+    end
+    local mixed = product_blocker(res.name, props.products or {})
+    if mixed then return nil, mixed end
+    local reach_of = SEED_RADII[#SEED_RADII]
+    if not any_within(surface, res.name, at, reach_of) then return nil, "no " .. res.name .. " patch within " .. reach_of .. " tiles of home" end
+    return res.name
+  end
+
   -- A new outpost goal (the mine_patch tool): `args` {resource, per_second | drills | whole, x, y}. NO_PATCH is
   -- said at once (no tile of the resource where asked); the rest is planned by the engineer's goal work.
   -- Returns the goal and whether it already existed.

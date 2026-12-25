@@ -3,6 +3,7 @@
 -- and the corpse is only fetched from a "safe" one unless the owner insists.
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
+local threat = require("scripts.combat.threat")
 local locate = require("scripts.core.where")
 local M = {}
 
@@ -18,7 +19,7 @@ local ROUTE_STEP = 8            -- tiles between the points checked along a rout
 
 local LEVELS = {safe = 0, risky = 1, deadly = 2}
 
--- How far an enemy nest's or worm's defenders reach: a worm's attack range plus a margin (read from its
+-- How far an enemy nest's, worm's, turret's or demolisher's harm reaches: a worm's attack range plus a margin (read from its
 -- prototype, so modded worms count), and NEST_CLEARANCE for nests and anything without a range.
 local function reach(entity)
   if entity.type == "unit-spawner" then return util.NEST_CLEARANCE end
@@ -42,9 +43,17 @@ local function recent_deaths(surface, position)
   return n
 end
 
+-- What `assess` reads of each: once, however many points of a route are judged against it (300 nests read again at every point
+-- cost tens of ms in one tick).
+local function read(entity)
+  local p = entity.position
+  return {x = p.x, y = p.y, position = p, type = entity.type, name = entity.name, r = reach(entity)}
+end
+
 -- {level = "safe" | "risky" | "deadly", reasons = {...}} for the engineer of `force` standing at `position`.
--- `bases` (a route's, `bases_along`): the nests and worms to judge by, instead of searching round the spot.
-function M.assess(surface, position, force, bases)
+-- `bases` (a route's, `bases_along`, already read): what to judge by, instead of searching round the spot.
+-- `riding`: in a vehicle, which what can't be read on foot doesn't forbid.
+function M.assess(surface, position, force, bases, riding)
   local hostile = enemies.attackers(surface, force)
   if #hostile == 0 then return {level = "safe"} end
   local level, reasons = 0, {}
@@ -52,13 +61,24 @@ function M.assess(surface, position, force, bases)
     level = math.max(level, LEVELS[to])
     reasons[#reasons + 1] = why
   end
-  for _, enemy in ipairs(bases or surface.find_entities_filtered{position = position, radius = SEARCH, force = hostile,
-    type = enemies.BASE_TYPES}) do
-    local d, r = util.distance(enemy.position, position), reach(enemy)
-    if enemy.type == "unit-spawner" then
+  if not bases then
+    bases = {}
+    for i, b in ipairs(surface.find_entities_filtered{position = position, radius = SEARCH, force = hostile,
+      type = enemies.DANGER_TYPES}) do bases[i] = read(b) end
+  end
+  local px, py = position.x, position.y
+  for _, enemy in ipairs(bases) do
+    local dx, dy, r = enemy.x - px, enemy.y - py, enemy.r
+    -- (Too far to matter, by arithmetic alone: a spawner within its reach or right by it, anything else within half again.)
+    local d2 = dx * dx + dy * dy
+    local far = enemy.type == "unit-spawner" and math.max(r, SPAWNER_QUIET) or r * 1.5
+    local d = d2 < far * far and math.sqrt(d2)
+    if not d then
+    elseif enemy.type == "unit-spawner" then
       -- A spawner doesn't shoot: it is its defenders that kill. Units out round it (awake, or still coming) make its whole clearance
       -- deadly; a quiet one only the ground next to it (where they come out the moment someone is there).
-      local awake = enemies.any_near(surface, force, enemy.position, SPAWNER_UNITS, ROAMING)
+      if enemy.awake == nil then enemy.awake = enemies.any_near(surface, force, enemy.position, SPAWNER_UNITS, ROAMING) end
+      local awake = enemy.awake
       if d < SPAWNER_QUIET or (awake and d < r) then
         worse("deadly", "within reach of an enemy " .. enemy.name .. " (" .. math.floor(d) .. " tiles away" .. (awake and ", its units are out" or "") .. ")")
       elseif d < r then
@@ -71,16 +91,19 @@ function M.assess(surface, position, force, bases)
     end
   end
   local base = level == LEVELS.deadly or nil -- (deadly by a nest or worm alone, before the roaming ones are counted)
-  local roaming, kinds = 0, {}
+  local roaming, kinds, unread = 0, {}, nil
   for _, enemy in ipairs(surface.find_entities_filtered{position = position, radius = ROAMING_RADIUS, force = hostile, type = ROAMING}) do
     roaming = roaming + 1
     kinds[enemy.name] = (kinds[enemy.name] or 0) + 1
+    -- (One whose harm can't be read is deadly alone: `clear` won't meet it on foot, and no walk goes into it.)
+    if not unread and threat.bite(enemy.prototype).unread then unread = enemy.name end
   end
   local named = {}
   for name, n in pairs(kinds) do named[#named + 1] = n .. " " .. name end
   table.sort(named)
   local what = roaming .. " enemies roaming nearby (" .. table.concat(named, ", ") .. ")"
-  if roaming >= 10 then worse("deadly", what)
+  if unread and not riding then worse("deadly", what .. ": the harm of " .. unread .. " can't be read")
+  elseif roaming >= 10 then worse("deadly", what)
   elseif roaming > 0 then worse("risky", what) end
   -- One death alone says nothing (its corpse is always where it died, and a killer still around is found
   -- above); dying there again is a trap the checks above miss.
@@ -92,7 +115,7 @@ function M.assess(surface, position, force, bases)
   return {level = name, base = base, reasons = #reasons > 0 and reasons or nil, warnings = warnings}
 end
 
--- The nests and worms within SEARCH of anywhere on the line from `from` to `to`, each once: a few wide searches along it (their
+-- The nests, worms, turrets and demolishers within SEARCH of anywhere on the line from `from` to `to`, each once: a few wide searches along it (their
 -- circles cover the band) instead of one of SEARCH tiles at every step of the route.
 local function bases_along(surface, from, to, force)
   local hostile = enemies.attackers(surface, force)
@@ -102,10 +125,10 @@ local function bases_along(surface, from, to, force)
   for i = 0, n do
     local at = {x = from.x + (to.x - from.x) * i / n, y = from.y + (to.y - from.y) * i / n}
     for _, b in ipairs(surface.find_entities_filtered{position = at, radius = math.sqrt(SEARCH ^ 2 + (SEARCH / 2) ^ 2), force = hostile,
-      type = enemies.BASE_TYPES}) do
+      type = enemies.DANGER_TYPES}) do
       if not seen[b.unit_number] then
         seen[b.unit_number] = true
-        out[#out + 1] = b
+        out[#out + 1] = read(b)
       end
     end
   end
@@ -113,7 +136,7 @@ local function bases_along(surface, from, to, force)
 end
 
 -- The worst spot on the straight line from `from` to `to` (the path walked can differ, but it goes the same way).
-function M.assess_route(surface, from, to, force)
+function M.assess_route(surface, from, to, force, riding)
   local d = util.distance(from, to)
   local steps = math.max(1, math.ceil(d / ROUTE_STEP))
   local worst = {level = "safe"}
@@ -121,7 +144,7 @@ function M.assess_route(surface, from, to, force)
   for i = 1, steps do
     local t = i / steps
     local at = {x = from.x + (to.x - from.x) * t, y = from.y + (to.y - from.y) * t}
-    local a = M.assess(surface, at, force, bases)
+    local a = M.assess(surface, at, force, bases, riding)
     if LEVELS[a.level] > LEVELS[worst.level] then
       worst = a
       worst.at = util.pos(at)
@@ -154,7 +177,8 @@ function M.way_round(surface, force, path, from, to)
     left, top, right, bottom = math.min(left, p.x), math.min(top, p.y), math.max(right, p.x), math.max(bottom, p.y)
   end
   local first, at, closest
-  for _, worm in ipairs(surface.find_entities_filtered{area = {{left - 64, top - 64}, {right + 64, bottom + 64}}, force = hostile, type = "turret"}) do
+  local guns = {"turret", "ammo-turret", "electric-turret", "fluid-turret"}
+  for _, worm in ipairs(surface.find_entities_filtered{area = {{left - 64, top - 64}, {right + 64, bottom + 64}}, force = hostile, type = guns}) do
     local r, c = reach(worm), worm.position
     if util.distance(from, c) > r and util.distance(to, c) > r and locate.seen_ground(force, surface, c.x, c.y) then
       -- (Its first waypoint inside, and the closest the path comes to it.)

@@ -28,6 +28,7 @@
 3 G combat/defense_layout: water and cliffs under its layout, the base's reach
 3 G combat/defense_reaction: fire and clouds, where it can step
 1 G combat/defense_result: the turrets just placed
+1 G combat/defense_volley: whether a shell of its own guns is flying at its flare
 5 G combat/defense_walls: what stands where its wall goes
 2 G combat/kit_stock: the chest the gear came from; the chests at hand when none is named (may_name says which)
 1 G combat/sally: what of ours is at stake at this bite
@@ -55,7 +56,8 @@
 3 G job/jobs_walking: a free spot, what covers the walk target
 1 G job/kind_deconstruct: what is marked in the order's area
 2 G job/kind_ghosts: the ghosts a call is about, does the planned thing stand
-4 G job/kind_place: what stands where it places, and the inserter in the gap
+1 G job/build_site: what stands on the ground the new building takes
+3 G job/kind_place: what stands where it places, and the inserter in the gap
 1 N job/kind_take: to route: which belt items it may take; the belt at the point
 2 G job/kind_travel: a landing pad, a free spot
 1 G job/kind_walk: a free spot beside who it follows
@@ -75,7 +77,6 @@
 3 G production/cells_geometry: is the ground of its layout clear
 2 G production/cells_labs: its own lab and part at their spots
 1 N production/chest_spare: no engine: what an arm drops into before it has run
-1 G production/claims: whether anything of a recycling site stands at its own spots
 2 G production/farm_loop: its plants in its area
 2 G production/farm_run: its plants in its area
 3 N production/farm_site: no engine: what an arm drops into before it has run; its planting ground
@@ -94,7 +95,7 @@
 1 G production/mined_out: its drill at this spot
 4 G production/outpost_site: ore, obstacles and belts inside its layout
 1 G production/piped_column: its pipe or its ghost
-8 N production/salvage: to route: a furnace, a recycler (core/built); its cells
+7 N production/salvage: to route: a furnace, a recycler (core/built); its cells
 2 G production/salvage_sort: ore under its cell and drill
 1 G production/supply: its own question: what machines it may not take from hold near it, for the reply
 1 G tool/tools_action: is the point a seed loop's part

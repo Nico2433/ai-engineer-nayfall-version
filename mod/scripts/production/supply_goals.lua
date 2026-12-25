@@ -70,7 +70,7 @@ local function raise(rec, goal, short, tell)
     return head, "building", pending.id
   end
   if last and last.owner_cancelled then return head, "cannot", "you cancelled " .. last.id .. ", which was to make it" end
-  if last and last.status == "ACTIVE" then return head, "building", last.id end
+  if last and last.status == "ACTIVE" and not goals.slow(last) then return head, "building", last.id end
   if columns_grow(rec, short.ore.name) then return head, "grows" end
   local key = surface .. "|" .. item
   rec.supply_tried = rec.supply_tried or {}

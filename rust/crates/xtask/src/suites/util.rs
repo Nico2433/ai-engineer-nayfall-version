@@ -59,6 +59,13 @@ pub fn list(v: &Value) -> Vec<Value> {
     }
 }
 
+/// Whether there is something in `items` and `ok` holds for each: `all` alone passes an empty list, so a check that found nothing
+/// would be green.
+pub fn each<I: IntoIterator>(items: I, ok: impl FnMut(I::Item) -> bool) -> bool {
+    let mut items = items.into_iter().peekable();
+    items.peek().is_some() && items.all(ok)
+}
+
 /// An integer field, or -1 when it isn't one (so a comparison with it fails rather than the suite).
 pub fn int(v: &Value) -> i64 {
     v.as_i64().unwrap_or(-1)

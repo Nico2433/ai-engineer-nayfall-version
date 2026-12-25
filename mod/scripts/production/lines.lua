@@ -79,7 +79,7 @@ local function pick_belt(force, ctx, need, held)
   local list, locked = {}, {}
   for name, e in pairs(prototypes.get_entity_filtered({{filter = "type", type = "transport-belt"}})) do
     local item = e.items_to_place_this and e.items_to_place_this[1]
-    local r = item and (handcraft.enabled_for(force, item.name) or force.recipes[item.name])
+    local r = item and handcraft.item_recipe(force, item.name)
     if r and not r.hidden and not e.hidden and reach.surface_ok(e, ctx.surface) then
       if r.enabled and (reach.makeable(ctx, item.name) or (held and held(item.name))) then
         list[#list + 1] = {entity = name, item = item.name, lane = lane_rate(e)}
@@ -386,6 +386,6 @@ function M.places(b)
   return out
 end
 
-goal_kinds.add("line", {unsupplied = true, tells_fed = true, resource = function(goal) return goal.line.resource end})
+goal_kinds.add("line", {stays = true, unsupplied = true, tells_fed = true, resource = function(goal) return goal.line.resource end})
 
 return M

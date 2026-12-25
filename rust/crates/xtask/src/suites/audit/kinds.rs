@@ -136,7 +136,7 @@ const VIEW: [(&str, &str, &str, &str); 9] = [
         "hung",
         "hung = {boxes = {}, doing = 'tapping the lines', short = 'coal ran short', warning = 'few plates to spare'}",
         "{kind = 'BUILD', target = 'iron-plate', item = 'iron-plate', executor = 'hung', rate = 60}, {kind = 'VERIFY', target = 'iron-plate', rate = 60}",
-        r#"{fed = "from the bus's lines, by a block of machines hung beside it", now = "tapping the lines", problem = "coal ran short", tasks = {"[available] hang a block making iron-plate from the bus (1/s)", "[available] check 1/s of iron-plate for a minute"}, warning = "few plates to spare"}"#,
+        r#"{fed = "from the bus's lines, by a block of machines hung beside it", now = "tapping the lines", problem = "coal ran short", tasks = {"[available] hang a block making iron-plate from the bus (1/s)", "[available] check 1/s of iron-plate over 5 minutes"}, warning = "few plates to spare"}"#,
     ),
     (
         "recycle",

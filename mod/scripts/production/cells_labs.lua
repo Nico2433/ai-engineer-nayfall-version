@@ -10,6 +10,7 @@ local smelter = require("scripts.core.smelter")
 local sorted = require("scripts.core.sorted")
 local core_labs = require("scripts.core.labs")
 local core_proto = require("scripts.core.proto")
+local techs = require("scripts.knowledge.tech")
 local goals = require("scripts.production.goals")
 local bus = require("scripts.production.bus")
 local reach = require("scripts.knowledge.reach")
@@ -534,7 +535,7 @@ function P.init(M, shared)
     local K = dark and goals.cell_kit(force, true, reach.context(force, e.surface, e.position), nil, goals.outside.holdings(rec))
     local spot = K and K.pole and pole_spot(e, dark, K.pole)
     if spot then
-      local action, waiting, steps = h.place_all(rec, own, {{K.pole, {position = spot}}}, nil, "lab power")
+      local action, waiting, steps = h.place_all(rec, own, {{K.pole, {position = spot}}}, nil, "lab power", not rec.deciding_goal and h.state(rec).works or nil)
       if not steps then return action, waiting end
       if #steps > 0 then return {kind = "steps", describe = "giving a lab power with a pole", args = {steps = steps}} end
     end
@@ -728,7 +729,7 @@ function P.init(M, shared)
       local action, waiting = h.feed_science(rec, w)
       if action then return action, waiting end
     end
-    return nil, "researching " .. tech.name .. " (" .. math.floor(force.research_progress * 100) .. "%)"
+    return nil, "researching " .. tech.name .. " (" .. math.floor(techs.progress(force, tech) * 100) .. "%)"
   end
 
   shared.next_research = next_research

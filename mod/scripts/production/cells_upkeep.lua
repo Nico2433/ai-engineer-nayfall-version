@@ -33,7 +33,7 @@ function P.init(M, shared)
     local runnable = goals.runnable(rec, keep_busy)
     local red, building
     for _, goal in ipairs(runnable) do
-      building = building or goal.status == "ACTIVE"
+      building = building or goals.building(goal)
       if goal.item == "automation-science-pack" and goal.block and goal.block.bus then red = goal end
     end
     local function pick(entities, describe, fix)
@@ -43,7 +43,9 @@ function P.init(M, shared)
     -- bus's red science reaches labs by belt, or research would stop; but while another goal is being built
     -- too, since that can take a long time and the old one keeps the engineer fetching plates for it.)
     local belted = s.science_lanes and s.science_lanes["automation-science-pack"]
-    if keep_busy and red and red.status == "COMPLETE" and belted and #w.science > 0 and (s.fails["move:science"] or 0) < 3 then
+    -- (One only measured still has to give some: slow can be nothing at all.)
+    local gives = red and goals.built_up(red) and (red.status == "COMPLETE" or (red.tasks[#red.tasks].measured or 0) > 0)
+    if keep_busy and gives and belted and #w.science > 0 and (s.fails["move:science"] or 0) < 3 then
       s.skipped.science, s.skipped.science_gears, s.skipped.more_science = true, true, true
       local set, entities = {}, {}
       local function add(ent)
@@ -71,7 +73,7 @@ function P.init(M, shared)
       s.moved = s.moved or {}
       -- (Not a fluid line: it stands by its shore; nor a line, on a belt or not: its own drills feed it. Its furnaces picked up,
       -- the build order gave the drills new ones, and so on for ever.)
-      if goal.status == "COMPLETE" and goal.block and not goal.block.bus and not goal.fluid and not goal.line and not s.moved[goal.id] and (s.fails[fix] or 0) < 3 then
+      if goals.built_up(goal) and goal.block and not goal.block.bus and not goal.fluid and not goal.line and not s.moved[goal.id] and (s.fails[fix] or 0) < 3 then
         local entities = {}
         for _, pl in ipairs(block_places(goal.block, cell_tasks(goal))) do
           if prototypes.item[pl[1]].place_result.type ~= "electric-pole" then
@@ -88,7 +90,7 @@ function P.init(M, shared)
         parts.forget(goal)
         goal.block, goal.parts_checked = nil, nil
         goals.take_up(rec.id, goal)
-        goal.samples = {}
+        goals.measured_anew(goal)
         for _, t in ipairs(goal.tasks) do
           if t.kind == "VERIFY" then t.status, t.measured = "BLOCKED", nil end
         end
@@ -130,13 +132,45 @@ function P.init(M, shared)
     return h.route(rec, takes, "taking what isn't " .. goal.item .. " out of its chests")
   end
 
+  -- A column that stood gets what's missing from it (`lost`: its parts that were destroyed; or one added since it was built, like the inserters
+  -- between cells), but nothing is torn down if that can't be done: the job, or nil and why what was destroyed isn't back.
+  -- Checked every 10 minutes (it looks at every part), and at once when something was destroyed, then every minute until it is back.
+  local function mend(rec, w, goal, h, lost)
+    if #lost == 0 then goal.lost_why = nil end
+    if game.tick - (goal.parts_checked or -36000) >= (#lost > 0 and 3600 or 36000) then
+      local fill, waiting = build(rec, w, goal, h)
+      if fill then
+        fill.info = fill.info or {label = "feeding"}
+        fill.info.goal_id, fill.info.origin = goal.id, goal.origin
+        return fill
+      end
+      -- Still gathering the parts: try again next time; otherwise done (or can't be done) for now.
+      if not waiting then goal.parts_checked = game.tick
+      elseif #lost > 0 then goal.lost_why = waiting end
+    end
+    if not goal.lost_why then return nil end
+    local names = {}
+    for _, x in ipairs(lost) do names[x[2].name] = (names[x[2].name] or 0) + 1 end
+    return nil, "what was destroyed (" .. parts.counts_text(names) .. "): " .. goal.lost_why
+  end
+
   -- The next job for a goal, or nil and what it's waiting for.
   local function decide_goal(rec, w, goal, h)
     local decide = goal_kinds.of(goal).decide
     if decide then return decide(rec, w, goal, h, M, goals) end
     goals.evaluate(rec, goal)
+    if goal.status == "BLOCKED" and goals.stood(goal) then return mend(rec, w, goal, h, parts.lost(goal)) end
     if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return nil end
     local building_why
+    -- (A part lost before the goal gave its rate is put back like a finished one's: without its chest it never would. Until all are back.)
+    local lost = goal.lost and parts.lost(goal) or {}
+    local stood = goals.stood(goal) and goal.block and not goal.fluid
+    -- (Before anything it waits for: power, a research.)
+    if stood and #lost > 0 then
+      local fill, waiting = mend(rec, w, goal, h, lost)
+      if fill or goal.status == "BLOCKED" then return fill, waiting end
+      building_why = waiting
+    end
     if goal.status == "ACTIVE" then
       for _, t in ipairs(goal.tasks) do
         -- (Only when a machine is electric: goals planned before that rule have the task anyway.)
@@ -159,7 +193,8 @@ function P.init(M, shared)
       for _, t in ipairs(goal.tasks) do
         if t.kind == "BUILD" and t.status ~= "COMPLETE" and not kept then building = true end
       end
-      if building then
+      -- (One that stood gets a lost part put back as a finished one does, below.)
+      if building and not stood then
         local stuck, code
         action, why, stuck, code = build(rec, w, goal, h)
         if stuck then
@@ -198,19 +233,10 @@ function P.init(M, shared)
       end
       building_why = building_why or why
     end
-    -- A finished column gets what's missing from it (a part destroyed, or one added since it was built,
-    -- like the inserters between cells), but nothing is torn down if that can't be done.
-    -- Checked every 10 minutes (it looks at every part).
-    if goal.status == "COMPLETE" and goal.block and not goal.fluid and game.tick - (goal.parts_checked or -36000) >= 36000 then
-      local fill, waiting = build(rec, w, goal, h)
-      if goal.status == "BLOCKED" then return nil, waiting end
-      if fill then
-        fill.info = fill.info or {label = "feeding"}
-        fill.info.goal_id, fill.info.origin = goal.id, goal.origin
-        return fill
-      end
-      -- Still gathering the parts: try again next time; otherwise done (or can't be done) for now.
-      if not waiting then goal.parts_checked = game.tick end
+    if stood and #lost == 0 then
+      local fill, waiting = mend(rec, w, goal, h, lost)
+      if fill or goal.status == "BLOCKED" then return fill, waiting end
+      building_why = building_why or waiting
     end
     local strays = stray_takes(rec, goal, h)
     if strays then
@@ -235,10 +261,52 @@ function P.init(M, shared)
     end
   end
 
+  -- A plan with two parts on one spot (place_all said so): planned anew once where nothing of it stands, else the goal is
+  -- blocked. Why, or nil for a plan without that fault.
+  function M.doubled_plan(rec, goal)
+    local twice = goal.doubled
+    if not twice then return nil end
+    goal.doubled = nil
+    if not goal.replanned and not parts.stands(goal) and (goal.block or goal.outpost) then
+      goal.replanned, goal.block = true, nil
+      if goal.outpost then goal.outpost.places = nil end
+      goals.touch(goal, rec.id)
+    else
+      goal.plan_doubled = true
+      goals.block(rec, goal, "LAYOUT_CONFLICT", twice .. "; to try again: resume goal " .. goal.id)
+    end
+    return twice
+  end
+
+  -- `goal resume` of one stopped for a plan that can't stand (the count of job/churn.lua, or two parts on one spot): the
+  -- count starts over, so does the one planning anew, and it goes on with what stands. A doubled plan can't be gone on with:
+  -- dropped where nothing of it stands; a column's standing machines are taken up first (cells_build's move_site), so that
+  -- no second column goes up beside them.
+  function M.resume_conflict(rec, goal)
+    if goal.plan_doubled then
+      local b, standing = goal.block, parts.stands(goal)
+      local column = b and not (b.bus or goal_kinds.of(goal).stays)
+      if standing and not column then
+        util.fail("Goal " .. goal.id .. "'s plan puts two parts on one spot and part of it stands: cancel it and ask again")
+      end
+      if standing then goal.moving, goal.was_complete, b.placed = true, nil, nil
+      else
+        goal.block = nil
+        if goal.outpost then goal.outpost.places = nil end
+      end
+      goal.plan_doubled, goal.column_search = nil, nil
+    end
+    rec.placed, goal.replanned = nil, nil
+    goals.take_up(rec.id, goal)
+  end
+  goals.resume_conflict = M.resume_conflict
+
   -- The goal's next job, or nil and what it waits for; what it waits for is kept on the goal (goals.note_waiting) so its status says it.
   function M.decide(rec, w, goal, h)
     supply_goals.step(rec, goal, h.tell)
     local action, why = util.during(rec, "deciding_goal", goal, decide_goal, rec, w, goal, h)
+    local twice = M.doubled_plan(rec, goal)
+    if twice then action, why = nil, twice end
     -- (Nothing to do, and a machine of the engineer's short of a fuel nothing gives it now: that is what the goal waits for.)
     -- (Short of a plant's product the wild plants no longer give: a farm goal for it, once; the goal waits for its harvest.)
     if goal.status == "ACTIVE" and goal.watch then goals.watch_wild(rec, goal) end

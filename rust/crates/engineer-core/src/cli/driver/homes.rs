@@ -158,22 +158,3 @@ pub(super) fn empty_temporary(conversation: &str, kind: CliKind, root: &Path) {
         .join("home");
     let _ = std::fs::remove_dir_all(home.join(".tmp"));
 }
-
-/// Makes a folder private (0700), with the folders above it up to `root`.
-pub(super) fn private_tree(root: &Path, path: &Path) -> std::io::Result<()> {
-    create_private_dir(path)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut at = path;
-        while at.starts_with(root) && at != root {
-            std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o700))?;
-            match at.parent() {
-                Some(p) => at = p,
-                None => break,
-            }
-        }
-    }
-    let _ = root;
-    Ok(())
-}
