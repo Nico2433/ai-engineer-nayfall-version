@@ -70,7 +70,7 @@ const BOUNDED: &str = r#"fresh(58) e.teleport({-55, 55})
   local all = {{left_top = {x = -200, y = -200}, right_bottom = {x = 200, y = 200}}}
   local goal = {id = 'g9', item = 'iron-plate', kit = {inserter = 'burner-inserter', chest = 'wooden-chest'},
     line = {resource = 'iron-ore', drill = 'burner-mining-drill', furnace = 'stone-furnace', recipe = 'iron-plate', units = 2, unit_rate = 15}}
-  local _, why = mod('lines').place(rec, goal, {x = 0, y = 0}, all)
+  local _, why for i = 1, 6 do _, why = mod('lines').place(rec, goal, {x = 0, y = 0}, all) assert((why ~= nil) == (i == 6), 'a hundred corners a call: ' .. i) end
   assert(why:find('600 iron-ore tiles nearest', 1, true) and why:find('of 2000', 1, true), 'line: ' .. why)
   local belted = G.add(rec, 'iron-plate', 150, 'PLAYER')
   assert(belted.line and belted.line.mode == 'belt', 'not a belt line: ' .. serpent.line(belted.line))

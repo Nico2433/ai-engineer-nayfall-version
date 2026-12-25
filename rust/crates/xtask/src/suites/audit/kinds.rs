@@ -324,12 +324,12 @@ const ASK: &str = r#"local bus, bad = mod('production.block_goal'), {}
       function(fields)
         local g, O, F = made(fields)
         O, F = g.outpost, g.farm
-        for _, k in ipairs({"column_search", "fluid_search", "fluid_cache", "row_retries", "belt_search"}) do g[k] = {} end
+        for _, k in ipairs({"column_search", "fluid_search", "fluid_cache", "row_retries", "belt_search", "line_search"}) do g[k] = {} end
         for _, k in ipairs(O and {"search", "slist", "sj", "sbest", "sd"} or {}) do O[k] = {} end
         if F then F.search = {} end
         g.status = "CANCELLED"
         G.touch(g, 0)
-        return not (g.column_search or g.fluid_search or g.fluid_cache or g.row_retries or g.belt_search or (F and F.search)
+        return not (g.column_search or g.fluid_search or g.fluid_cache or g.row_retries or g.belt_search or g.line_search or (F and F.search)
           or (O and (O.search or O.slist or O.sj or O.sbest or O.sd)))
       end,
     }

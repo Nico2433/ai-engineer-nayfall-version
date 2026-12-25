@@ -184,7 +184,7 @@ function P.init(M)
   -- `owner`: the ledger's owner when the caller knows it (else looked up).
   -- A cancelled goal holds no search (their cursors can be big) and, with nothing of it standing, no slot of the bus (cells).
   local function drop_work(goal, owner)
-    goal.column_search, goal.fluid_search, goal.fluid_cache, goal.row_retries, goal.belt_search = nil, nil, nil, nil, nil
+    goal.column_search, goal.fluid_search, goal.fluid_cache, goal.row_retries, goal.belt_search, goal.line_search = nil, nil, nil, nil, nil, nil
     local drop = goal_kinds.of(goal).drop
     if drop then drop(goal) end
     if M.bus_release and owner ~= nil then M.bus_release(goal, owner) end

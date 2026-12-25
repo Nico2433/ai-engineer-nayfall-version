@@ -407,6 +407,10 @@ function M.tiles(surface, name, where)
   end
   return out
 end
+-- How many of them there are.
+function M.count_tiles(surface, name, where)
+  return surface.count_entities_filtered{name = name, position = where.position, radius = where.radius}
+end
 
 -- Whether `entity` is a plant still growing: mined by hand before `tick_grown` it gives nothing and is gone
 -- (Obsidiax's starter rock plants, created at its first visit, take 5 minutes).
