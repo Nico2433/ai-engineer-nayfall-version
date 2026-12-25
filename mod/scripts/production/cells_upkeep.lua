@@ -259,7 +259,7 @@ function P.init(M, shared)
   function M.resume_conflict(rec, goal)
     if goal.plan_doubled then
       local b, standing = goal.block, parts.stands(goal)
-      local column = b and not (b.bus or goal.line or goal.fluid or goal.outpost)
+      local column = b and not (b.bus or goal_kinds.of(goal).stays)
       if standing and not column then
         util.fail("Goal " .. goal.id .. "'s plan puts two parts on one spot and part of it stands: cancel it and ask again")
       end
