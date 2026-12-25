@@ -112,9 +112,9 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         storage.had_budget = nil
         storage.had_here.p = {tick = game.tick, surface = s.index, items = {}}
         storage.had_open["p|stone"] = {place = "p", rev = 0, item = "stone", force = f.index, surface = s.index, at = {x = 16, y = 16}}
-        local context = R.context
-        R.context = function() error("raised by the test") end
-        local ok, err = pcall(R.had_tick) R.context = context
+        local makeable = R.makeable
+        R.makeable = function() error("raised by the test") end
+        local ok, err = pcall(R.had_tick) R.makeable = makeable
         assert(ok, "a question that raises stops the tick: " .. tostring(err))
         assert(not storage.had_open["p|stone"] and storage.had_here.p.items.stone.had == false, "it ends there, with a no")
         storage.had_here.p.tick = game.tick - 601
@@ -122,6 +122,31 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         R.had_tick() assert(not storage.had_open["p|stone"] and storage.had_here.p.items.stone.rev == 0, "a square left behind isn't looked at")
         near.destroy() storage.had_here, storage.had_open = nil, nil"#,
     )
+    .await?;
+
+    // A question about ores is one search of the map: towers are looked for only where a plant could be their crop, and once for
+    // every such question from a spot.
+    case(
+        server,
+        "source_searches",
+        r#"local S, searches = mod('sources'), 0
+        local function counted(method) return function(q) searches = searches + 1 return s[method](q) end end
+        local spy = {name = s.name, count_entities_filtered = counted("count_entities_filtered"), find_entities_filtered = counted("find_entities_filtered")}
+        local plant -- (none without Space Age: then the ore alone is asked)
+        for n in pairs(prototypes.get_entity_filtered{{filter = "type", type = "plant"}}) do if not plant or n < plant then plant = n end end
+        local made = {s.create_entity{name = "iron-ore", position = {6.5, 6.5}, amount = 100}}
+        assert(made[1])
+        local function asked(key, name) searches = 0 assert(S.present(spy, key, {name}, {x = 0, y = 0}), name .. " is there") return searches end
+        storage.sources_seen = nil
+        local ore = asked("test:ore", "iron-ore")
+        assert(ore == 1, "searches for a question about ore: " .. ore)
+        if plant then
+          made[2] = assert(s.create_entity{name = plant, position = {-20, -20}})
+          local first, second = asked("test:plant", plant), asked("test:again", plant)
+          assert(first == 2 and second == 1, "searches for a plant, and a plant again: " .. first .. ", " .. second)
+        end
+        for _, m in ipairs(made) do m.destroy() end storage.sources_seen = nil"#,
+)
     .await?;
 
     // The question before each building put down by hand, on flat ground with a few machines about. (0.44 ms.)

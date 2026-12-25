@@ -153,7 +153,7 @@ function P.init(M, shared)
     local e = rec.entity
     local reserved = base_supply.reservations(e.surface, true)
     local home, out, key = h.search_center(rec), {}, {}
-    for _, lab in ipairs(e.surface.find_entities_filtered{type = "lab", force = e.force}) do
+    for _, lab in ipairs(base_supply.standing(e.surface, e.force, "lab")) do
       if (rec.built or {})[lab.unit_number] ~= lab and lab_takes(lab.prototype, tech) and powered(lab)
           and not jobs_supply.siblings(rec, lab) and not base_supply.reserved(lab, reserved) then
         local passed = 0

@@ -1,7 +1,7 @@
 -- Cargo landing pads: the force's stock brought from elsewhere, taken from like its production, wherever on the surface the pad
 -- stands (the views' radius is no bound: nothing else brings these). Every pad on the surface is read, by type: mods allow more
 -- than one. A pad's cargo bays are part of its inventory. Part of base_supply (installed on its facade).
--- And the one look at every chest and drill of the force on a surface (M.standing), which whoever looks past the views' radius
+-- And the one look at every chest, drill and lab of the force on a surface (M.standing), which whoever looks past the views' radius
 -- reads: the search costs milliseconds however little it finds, counting in what it found next to nothing.
 
 local feeders = require("scripts.core.feeders")
@@ -10,8 +10,8 @@ local TYPE = "cargo-landing-pad"
 local REFRESH = 36000 -- ticks a list is kept at most (a script may build one without raising an event): the search is the
 -- whole surface's, milliseconds on a big one
 local BUSY = 300 -- ticks what unloads a pad is kept
-local STORES = {["container"] = true, ["logistic-container"] = true, ["mining-drill"] = true}
-local STORE_TYPES = {"container", "logistic-container", "mining-drill"}
+local STORES = {["container"] = true, ["logistic-container"] = true, ["mining-drill"] = true, ["lab"] = true}
+local STORE_TYPES = {"container", "logistic-container", "mining-drill", "lab"}
 local LOOK = 600 -- ticks a look at them is kept at most
 
 return function(M, H)
@@ -45,7 +45,7 @@ return function(M, H)
     d.stores = d.stores or {}
     local key = key_of(surface, force)
     local kept = d.stores[key]
-    if not kept or game.tick - kept.at >= LOOK then
+    if not (kept and kept[type]) or game.tick - kept.at >= LOOK then
       kept = {at = game.tick}
       for _, t in ipairs(STORE_TYPES) do kept[t] = {} end
       for _, m in ipairs(surface.find_entities_filtered{type = STORE_TYPES, force = force}) do

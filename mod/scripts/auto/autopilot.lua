@@ -516,7 +516,7 @@ function M.tick()
     local work = rec.auto and rec.auto.coal_work
     if work and game.tick - work.tick >= M.COAL_STALE then rec.auto.coal_work = nil end
     local order = rec.job and M.ORDER_KINDS[rec.job.kind] and not rec.job.auto
-    if rec.entity and rec.entity.valid then goals.replan_tick(rec) end
+    if rec.entity and rec.entity.valid then goals.replan_tick(rec, M.can_gather) end
     if keep_busy and rec.auto then again.again(rec.auto, MAX_FAILS, M.FUEL_DRILL_TRIES) end
     if rec.entity and rec.entity.valid and game.tick >= (rec.auto and rec.auto.ammo_at or 0) then
       local s = state(rec)

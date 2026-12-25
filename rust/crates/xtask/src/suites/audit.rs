@@ -38,7 +38,7 @@ const CASES: &[&str] = &[
     "args", "goals", "sources", "pollution", "prune", "idle", "column", "edge", "moved", "fed", "half", "part", "replan",
     "turns", "farm", "cancel", "stale", "emptied", "built_farm", "refuel", "drill_supply", "boiler_supply", "solar_load",
     "claimed_drill", "hung_ground", "claimed_shore", "poles", "relinked", "powered", "pair-line", "way", "build_list", "given_up", "fails_apart", "feed_eaten", "feed_lot", "lab_packs", "not_here", "held_plate", "long_wait", "not_yet", "starved_maker", "set_aside", "mine_line", "belt_line", "plant_line", "planned_spot", "farm_line", "catalyst", "module_yield", "watch_bonus", "budget_bonus", "take_bonus", "locked_hint", "ammo_hint", "chance_told", "part_taken", "part_died", "part_vital",
-    "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "had_here", "shut_cost",
+    "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "source_searches", "had_here", "shut_cost",
     "lab_spot_cost", "gun_slot", "kit_look", "hand_once", "goals_cost", "done_pace", "tops_once", "tops_searches", "hand_machines", "bill_once", "spare_power", "kinds", "kinds_ground", "kinds_view", "plan_walks", "ladder", "scrap_chance", "lab_poles",
     "arm_shapes", "loader_drain", "pad_loader", "seed_cells", "starter_logistic", "their_building", "dead_pole", "tower_arm",
 ];
@@ -51,9 +51,11 @@ fn wanted(name: &str) -> bool {
     ONLY.get().is_none_or(|o| o.take(name))
 }
 
-/// Lua run before every case: `rec`, `e`, `s`, `f`, `G` (goals) and `put`.
+/// Lua run before every case: `rec`, `e`, `s`, `f`, `G` (goals), `put` and `plan_out` (the plan an engineer's goals ask for is looked for to its
+/// end, as the ticks do; whether one was asked for).
 const HEAD: &str = "local G = mod('goals') local rec = storage.engineers[0] local e = rec.entity local s, f = e.surface, e.force \
-    local function put(n, x, y) local m = s.create_entity{name = n, position = {x, y}, force = f, raise_built = false} assert(m, n) return m end ";
+    local function put(n, x, y) local m = s.create_entity{name = n, position = {x, y}, force = f, raise_built = false} assert(m, n) return m end \
+    local function plan_out(r) local job = G.plan_wanted(r) local any = job ~= nil while job do G.plan_step(r, job) job = G.plan_wanted(r) end return any end ";
 
 const ARGUMENTS: &str = r#"local catalog, T = mod('net.catalog'), mod('tools')
     local bad, calls = {}, 0
@@ -472,6 +474,9 @@ async fn body(server: &Server) -> R<()> {
         local n, add = 0, G.add
         G.add = function(...) n = n + 1 return add(...) end
         local ok, err = pcall(function()
+          G.replan_tick(rec) G.replan_tick(storage.engineers[7])
+          assert(n == 0, "planned again before its plan was looked for")
+          assert(plan_out(rec) and plan_out(storage.engineers[7]), "both ask for a plan")
           G.replan_tick(rec) G.replan_tick(storage.engineers[7])
           assert(n == 1, n .. " replans in one tick")
         end)
