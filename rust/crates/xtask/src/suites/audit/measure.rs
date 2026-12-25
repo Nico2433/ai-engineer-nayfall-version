@@ -188,7 +188,17 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         G.blocked(goal, {import('calcite', 4, 'vulcanus'), import('tungsten-ore', 300, 'vulcanus')})
         assert(goal.ask_owner and goal.reason:find("ask your owner to bring 4 calcite (found on vulcanus) and 300 tungsten-ore (found on vulcanus), and this goes on once it's here", 1, true)
           and not goal.reason:find('needs tungsten-ore:', 1, true), goal.reason)
-        assert(G.blocked_by(goal, 'NEEDS_IMPORT'))"#,
+        assert(G.blocked_by(goal, 'NEEDS_IMPORT'))
+        goal.ask_owner = {item = 'calcite', count = 4}
+        G.blocked(goal, {{code = 'NEEDS_RECYCLER', what = 'calcite', text = 'recycle it'}, import('calcite', 4, 'vulcanus')})
+        assert(goal.ask_owner and goal.reason:find('ask your owner to bring 4', 1, true), goal.reason)
+        G.blocked(goal, {{code = 'NEEDS_IMPORT', what = 'iron-plate', text = 'kept for another goal: bring more'}, {code = 'NO_SOURCE', what = 'lava', text = 'no lava here'}})
+        assert(goal.reason:find('kept for another goal', 1, true), goal.reason)
+        local function stocked(what, far) local b = import(what, 4, 'vulcanus') b.far, b.tail = far, b.tail .. far return b end
+        G.blocked(goal, {stocked('calcite', ' (7 in a chest)'), {code = 'NO_SOURCE', what = 'lava', text = 'no lava here'}})
+        assert(goal.reason:find('(7 in a chest)', 1, true), goal.reason)
+        G.blocked(goal, {stocked('calcite', ' (7 in a chest)'), stocked('tungsten-ore', ' (9 in a chest)')})
+        assert(select(2, goal.reason:gsub('%(7 in a chest%)', '')) == 1 and goal.reason:find('(9 in a chest)', 1, true), goal.reason)"#,
     )
     .await?;
 

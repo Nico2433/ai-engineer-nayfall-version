@@ -433,10 +433,10 @@ function P.init(M, shared)
           end
         end
       end
-      blockers[#blockers + 1] = {code = "NEEDS_SPACE_TRAVEL", what = tech, bring = bring, text = why .. ", which means travelling to " ..
+      local stock = bring and M.outside and M.outside.far_note(rec, bring.item, bring.count / IMPORT_MINUTES) or ""
+      blockers[#blockers + 1] = {code = "NEEDS_SPACE_TRAVEL", what = tech, bring = bring, far = stock, text = why .. ", which means travelling to " ..
         tostring(place) .. " first; that's beyond what the engineer can do by itself" ..
-        (bring and (", or: " .. imports.ask_text(bring.item, g.planet, bring.count, bring.planets or {}) ..
-          (M.outside and M.outside.far_note(rec, bring.item, bring.count / IMPORT_MINUTES) or "")) or "")}
+        (bring and (", or: " .. imports.ask_text(bring.item, g.planet, bring.count, bring.planets or {}) .. stock) or "")}
       ask_owner = ask_owner or bring
     end
     goal.ask_owner = ask_owner
