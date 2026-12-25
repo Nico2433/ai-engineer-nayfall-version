@@ -347,7 +347,7 @@ local function nature(surface, center)
         end
         by[e.name] = s
       end
-      if s and not sources.cropped(e, towers) then s.n = s.n + 1 end
+      if s and not (t == "plant" and sources.cropped(e, towers)) then s.n = s.n + 1 end
     end
   end
   local all = {}

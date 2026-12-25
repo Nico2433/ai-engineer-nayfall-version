@@ -24,7 +24,6 @@ local dash = clear_scan.dash
 local fight = clear_scan.fight
 local foes = clear_scan.foes
 local healing = clear_scan.healing
-local hostile = clear_scan.hostile
 local keeping_up = clear_scan.keeping_up
 local positions = clear_scan.positions
 local foot_cost, shield_of, walk_seconds = clear_scan.foot_cost, clear_scan.shield_of, clear_scan.walk_seconds

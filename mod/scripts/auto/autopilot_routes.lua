@@ -6,6 +6,7 @@ local sorted = require("scripts.core.sorted")
 local triggers = require("scripts.job.triggers")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
+local base_supply = require("scripts.production.base_supply")
 local pollution = require("scripts.auto.pollution")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_helpers = require("scripts.auto.autopilot_helpers")
@@ -87,7 +88,7 @@ local function unmade(rec, w, tech)
     local goal = M.goal_making(rec, pack)
     local there = e.get_item_count(pack) > 0 or #cells.holding(rec, pack) > 0 or (goal and goal.status ~= "BLOCKED")
       or (pack == "automation-science-pack" and next(w.red_labs or {}) ~= nil)
-    for _, lab in ipairs(not there and e.surface.find_entities_filtered{type = "lab", force = e.force} or {}) do
+    for _, lab in ipairs(not there and base_supply.standing(e.surface, e.force, "lab") or {}) do
       local inv = lab.get_inventory(defines.inventory.lab_input)
       if inv and inv.get_item_count(pack) > 0 then there = true break end
     end

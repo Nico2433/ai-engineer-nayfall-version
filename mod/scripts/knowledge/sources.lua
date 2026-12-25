@@ -234,9 +234,24 @@ function M.tower_areas(surface, center, radius)
   end)
   return out
 end
-local function tower_areas(surface, center) return M.tower_areas(surface, center, M.REACH + 32) end
+-- The same within reach of `center`, kept a while like a presence answer (a tower search is milliseconds): per surface and center
+-- tile, in storage, a job's pins first. Asked about plants only, nothing else is a tower's crop.
+local function tower_areas(surface, center)
+  local k = near_key(surface, center, "towers")
+  local function look()
+    storage.sources_seen = storage.sources_seen or {}
+    local seen = storage.sources_seen
+    local hit = seen[k]
+    if hit and game.tick < hit.till then return hit.boxes end
+    sweep(seen)
+    local boxes = M.tower_areas(surface, center, M.REACH + 32)
+    seen[k] = {boxes = boxes, till = game.tick + PRESENT_TICKS + spread(k)}
+    return boxes
+  end
+  if M.pinned then return pinned("seen", k, look) end
+  return look()
+end
 local function cropped(entity, towers)
-  if entity.type ~= "plant" then return false end
   local p = entity.position
   for _, box in ipairs(towers) do
     if geometry.inside(p, box) then return true end
@@ -246,18 +261,28 @@ end
 
 M.cropped = cropped -- (`towers`: M.tower_areas)
 
+local function plant_names(names)
+  local plants = {}
+  for _, n in ipairs(names) do
+    local p = prototypes.entity[n]
+    if p and p.type == "plant" then plants[#plants + 1] = n end
+  end
+  return plants
+end
+
 -- How many of `names` stand within REACH of `center` and aren't a tower's crop, up to `limit`.
 local function free_count(surface, names, center, limit)
   local function count(n) return surface.count_entities_filtered{name = names, position = center, radius = M.REACH, limit = n} end
   local n = count(limit)
-  if n == 0 then return 0 end
+  local plants = n > 0 and plant_names(names) or NONE
+  if #plants == 0 then return n end
   local crops, seen = 0, {}
   for _, box in ipairs(tower_areas(surface, center)) do
-    for _, e in ipairs(surface.find_entities_filtered{name = names, area = box}) do
+    for _, e in ipairs(surface.find_entities_filtered{name = plants, area = box}) do
       local p = e.position
       local at = p.x .. "," .. p.y -- (areas overlap: each counted once)
       local dx, dy = p.x - center.x, p.y - center.y
-      if e.type == "plant" and not seen[at] and dx * dx + dy * dy <= M.REACH * M.REACH then seen[at], crops = true, crops + 1 end
+      if not seen[at] and dx * dx + dy * dy <= M.REACH * M.REACH then seen[at], crops = true, crops + 1 end
     end
   end
   if crops == 0 then return n end
@@ -305,7 +330,7 @@ function M.prime(surface, groups, center, tiles)
     local find = tiles and surface.find_tiles_filtered or surface.find_entities_filtered
     local one = find(filter)[1]
     -- (A tower's crop answers nothing: its groups are left to be asked one by one.)
-    local crop = one ~= nil and not tiles and cropped(one, tower_areas(surface, center))
+    local crop = one ~= nil and not tiles and one.type == "plant" and cropped(one, tower_areas(surface, center))
     local rest = {}
     for _, g in ipairs(open) do
       local holds = false
@@ -378,11 +403,7 @@ end
 -- growing there, and that plant's name. Only plants are scanned (a few hundred at most: trees and rocks are
 -- other types). Ties go to the first name, so every peer says the same.
 function M.grown_in(surface, names, center)
-  local plants = {}
-  for _, n in ipairs(names) do
-    local p = prototypes.entity[n]
-    if p and p.type == "plant" then plants[#plants + 1] = n end
-  end
+  local plants = plant_names(names)
   if #plants == 0 then return nil end
   local soon, which
   local towers = tower_areas(surface, center)

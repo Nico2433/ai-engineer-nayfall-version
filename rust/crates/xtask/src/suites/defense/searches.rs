@@ -15,11 +15,30 @@ async fn ask(server: &Server, code: &str) -> R<Value> {
 
 pub(super) async fn searches(server: &Server, feed: &mut Feed) -> R<()> {
     feed.poll().await?;
+    brief_tells_trees_by_a_tower(server).await?;
     stow_asks_may_name(server).await?;
     better_names_what_take_moves(server).await?;
     ghost_stops_no_rocket(server).await?;
     fetch_takes_the_quality(server, feed).await?;
     modl(server, "local rec = storage.engineers[0] mod('jobs').cancel(rec) rec.memory = nil rec.entity.clear_items_inside() rcon.print(1)").await?;
+    Ok(())
+}
+
+/// A tower's crop is left out of the brief; a tree and a rock standing in its area are no crop.
+async fn brief_tells_trees_by_a_tower(server: &Server) -> R<()> {
+    // (The map has trees of its own: what the brief tells with the tree and the rock there, without the tower and with it.)
+    let got = ask(server, "local function told() local out = {} for _, n in ipairs(mod('world_facts').nature(s, {x = 40, y = 40})) do \
+          if n.name == 'tree-01' or n.name == 'huge-rock' then out[n.name] = n.n end end return out end \
+        local tree = s.create_entity{name = 'tree-01', position = {45.5, 40.5}} local rock = s.create_entity{name = 'huge-rock', position = {35.5, 40.5}} \
+        local bare = told() local tower = s.create_entity{name = 'agricultural-tower', position = {40.5, 40.5}, force = e.force} \
+        local by = told() tower.destroy() tree.destroy() rock.destroy() rcon.print(helpers.table_to_json({bare = bare, by = by}))").await?;
+    check_eq!(
+        "defense/searches-brief",
+        got["by"],
+        got["bare"],
+        "a tree and a rock inside a tower's area are told of: {got}"
+    );
+    println!("searches brief: trees and rocks by a tower are told of");
     Ok(())
 }
 

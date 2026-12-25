@@ -5,6 +5,7 @@
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
 local spider_aim = require("scripts.core.spider_aim")
+local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local arms = require("scripts.combat.arms")
 local threat = require("scripts.combat.threat")

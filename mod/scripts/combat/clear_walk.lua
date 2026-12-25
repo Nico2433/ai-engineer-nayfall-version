@@ -14,7 +14,6 @@ local M = require("scripts.combat.clear_shared")
 local clear_scan = require("scripts.combat.clear_scan")
 local alive = clear_scan.alive
 local counts = clear_scan.counts
-local hostile = clear_scan.hostile
 local reach_of = clear_scan.reach_of
 local targets = clear_scan.targets
 
