@@ -55,12 +55,12 @@ end
 
 P.plan_crafts = plan_crafts -- (job/craft_gather.lua: what a craft request fetches)
 
-local function craft(rec, recipe, count)
-  crafts_queue.order(rec, {recipe = recipe, count = count, by = "autopilot", quiet = true})
+local function craft(rec, recipe, count, by)
+  crafts_queue.order(rec, {recipe = recipe, count = count, by = by or "autopilot", quiet = true})
 end
 
-local function queue(rec, crafts)
-  for _, c in ipairs(crafts) do craft(rec, c[1], c[2]) end
+local function queue(rec, crafts, by)
+  for _, c in ipairs(crafts) do craft(rec, c[1], c[2], by) end
 end
 
 local ORE_OF = {["iron-plate"] = "iron-ore", ["copper-plate"] = "copper-ore"}
@@ -516,8 +516,10 @@ local function get_items(rec, w, list, label, opts)
   if #crafts > 0 then
     -- (Held, the orders would be refused without a word, and what needs them would start without them.)
     if crafts_queue.held(rec) then return nil, label .. ": hand crafting is stopped until you ask me for something again", true end
-    if crafts_queue.busy(rec) then return nil, label .. ": waiting for crafting", true end
-    queue(rec, crafts)
+    -- (`opts.urgent`: this can't wait behind growth's crafts - it goes ahead of them, as upkeep's do.)
+    local urgent = opts and opts.urgent and "upkeep" or nil
+    if crafts_queue.busy(rec) and not (urgent and crafts_queue.preempts(rec, urgent)) then return nil, label .. ": waiting for crafting", true end
+    queue(rec, crafts, urgent)
     -- (Refused, or the game can't start it: said, not waited for in silence.)
     if not crafts_queue.busy(rec) then
       return nil, label .. ": crafting " .. crafts[1][1] .. " doesn't start (crafting is stopped, its parts are set aside, or the game can't chain it)", true

@@ -190,7 +190,7 @@ local function defend(rec, w)
   local function turrets_at(a, b, describe, flag)
     local spots, places = {a, b}, {}
     for i, p in ipairs(spots) do places[i] = {turret, {position = p}} end
-    local action, waiting, steps = place_all(rec, w, places, {{ammo, #spots * AMMO_START}}, "turrets")
+    local action, waiting, steps = place_all(rec, w, places, {{ammo, #spots * AMMO_START}}, "turrets", nil, {urgent = true})
     if not steps then return action, waiting end
     for _, p in ipairs(spots) do steps[#steps + 1] = {action = "insert", item = ammo, count = AMMO_START, x = p.x, y = p.y} end
     local out = {kind = "steps", args = {steps = steps}, describe = describe, fix = "turrets"}
