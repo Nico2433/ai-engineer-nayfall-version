@@ -132,22 +132,32 @@ function M.tower_ok() return true end
 function M.warm_ok() return true end
 -- Another building of `name`'s fast-replace group on the ground: the game's check calls that free (it could be replaced), but a script
 -- builds on top of it (job/build_site.lua replaces or refuses), so a site search goes round. Not a belt under a splitter (a bus row).
-local members = {} -- (the names of each fast-replace group, from the prototypes)
-local function group_taken(surface, name, p, dir, removable)
+-- Only what could be replaced can have made the game say yes: the others of the group with the same footprint (the same name is
+-- find_entity's; for a belt the splitters too). Read from the prototypes once a name: this is asked thousands of times a plan.
+local kin = {}
+local function kin_of(name)
   local proto = prototypes.entity[name]
-  local group = proto.fast_replaceable_group
-  if not group then return false end
-  local names = members[group]
-  if not names then
-    names = {}
-    for other, q in pairs(prototypes.entity) do
-      if q.fast_replaceable_group == group then names[#names + 1] = other end
+  local group, type, w, h = proto.fast_replaceable_group, proto.type, proto.tile_width, proto.tile_height
+  local belt = type == "transport-belt" or type == "underground-belt"
+  local names = {}
+  for other, q in pairs(group and prototypes.entity or {}) do
+    if other ~= name and q.fast_replaceable_group == group and ((q.tile_width == w and q.tile_height == h) or (belt and q.type == "splitter")) then
+      names[#names + 1] = other
     end
-    members[group] = names
   end
-  -- (By name, so the ore under a drill isn't handed out: this is asked thousands of times a plan.)
-  for _, o in ipairs(surface.find_entities_filtered{area = geometry.footprint(proto, p, dir, 0.1), name = names}) do
-    if not (proto.type == "splitter" and o.type == "transport-belt") and not (removable and removable[o.unit_number]) then return true end
+  local box = proto.collision_box.right_bottom
+  return {names = names, hx = box.x - 0.1, hy = box.y - 0.1, splitter = type == "splitter"}
+end
+local function group_taken(surface, name, p, dir, removable)
+  local k = kin[name]
+  if not k then k = kin_of(name); kin[name] = k end
+  if not k.names[1] then return false end
+  local x, y, hx, hy = p.x or p[1], p.y or p[2], k.hx, k.hy
+  if dir == 1 or dir == 3 then hx, hy = hy, hx end
+  local area = {{x - hx, y - hy}, {x + hx, y + hy}}
+  if not (removable or k.splitter) then return surface.count_entities_filtered{area = area, name = k.names, limit = 1} > 0 end
+  for _, o in ipairs(surface.find_entities_filtered{area = area, name = k.names}) do
+    if not (k.splitter and o.type == "transport-belt") and not (removable and removable[o.unit_number]) then return true end
   end
   return false
 end
