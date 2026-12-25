@@ -459,9 +459,9 @@ local function waiting(rec, book, goal)
     goal.seen_outside = all or nil
   elseif goal.short_of then
     -- (Short of what's to spare: only more of it, or a rate, is news.)
-    if more then book.replan_at = 0 end
+    if more then goals.replan_now(rec, book) end
   else
-    if all and not goal.seen_outside then book.replan_at = 0 end
+    if all and not goal.seen_outside then goals.replan_now(rec, book) end
     goal.seen_outside = all or nil
   end
 end

@@ -11,7 +11,7 @@ local P = {}
 -- A tick's allowance: a search step costs STEP of it and every name a research path takes in one, and one that has to look over
 -- the map ends the tick.
 local WORK, STEP = 800, 100
--- How long a plan (one looked for, or one there) is kept for who asked: an engineer busy with a job asks only after it.
+-- How long a plan is looked for after it was last asked for, and kept once it is there: an engineer busy with a job asks only after it.
 local KEEP_TICKS = 3600
 
 function P.init(M, shared)
@@ -111,10 +111,13 @@ function P.init(M, shared)
     return job.done ~= nil
   end
 
-  -- M.add's graph `g` gets the choices of a plan that is there; what it was planned with as supplied, or nil.
+  -- M.add's graph `g` gets the choices of a plan that is there; what it was planned with as supplied, or nil. Once: whoever plans the
+  -- item again asks the world again.
   function M.take_choices(rec, g, item, recipe)
     local job = job_of(rec, item, recipe)
     if not (job and job.done) then return nil end
+    local list = storage.goal_plans[rec.id]
+    for i = #list, 1, -1 do if list[i] == job then table.remove(list, i) end end
     g.choices, g.paths, g.unlocked, g.item_unlocks, g.rctx.memo = job.choices, job.paths, job.unlocked, job.item_unlocks, job.pins.reach
     return job.supplied
   end
@@ -157,7 +160,7 @@ function P.init(M, shared)
     local list = (storage.goal_plans or {})[rec.id]
     if not list then return nil end
     for i = #list, 1, -1 do
-      if game.tick - math.max(list[i].asked, list[i].done or 0) > KEEP_TICKS then table.remove(list, i) end
+      if game.tick - (list[i].done or list[i].asked) > KEEP_TICKS then table.remove(list, i) end
     end
     if not list[1] then storage.goal_plans[rec.id] = nil return nil end
     for _, job in ipairs(list) do
