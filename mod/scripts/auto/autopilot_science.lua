@@ -6,6 +6,7 @@ local crafts_queue = require("scripts.job.crafts")
 local power = require("scripts.knowledge.power")
 local geometry = require("scripts.core.geometry")
 local goals = require("scripts.production.goals")
+local cells = require("scripts.production.cells")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_steps = require("scripts.auto.autopilot_steps")
 local ap_actions = require("scripts.auto.autopilot_actions")
@@ -484,6 +485,9 @@ end
 -- no gear assembler).
 local CHEST_LOW, CHEST_FILL = 20, 100
 local function feed_science(rec, w)
+  -- (Not once a goal makes the pack and has some to carry to the labs: carrying is cheaper than making more.)
+  local goal = M.goal_making(rec, PACK)
+  if goal and goal.status == "COMPLETE" and #cells.holding(rec, PACK) > 0 then return nil end
   local function fill(entity, inventory, item, low, full)
     return {entity = entity, inv = entity.get_inventory(inventory), item = item, low = low, full = full}
   end

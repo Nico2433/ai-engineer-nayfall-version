@@ -314,7 +314,59 @@ async fn same_spot(server: &Server) -> R<()> {
     one_opening(server).await?;
     guard_first(server).await?;
     coal_first(server).await?;
+    dry_pair(server).await?;
     own_lists(server).await
+}
+
+/// The plates for the ore lines are still to be smelted and one of two pairs has no ore left: it goes onto ore again, no pair more than before.
+async fn dry_pair(server: &Server) -> R<()> {
+    const C: &str = "multi/dry-pair";
+    mj(server, "local s = game.surfaces[1] for x = 120, 135 do for y = -80, -65 do s.create_entity{name = 'iron-ore', position = {x + 0.5, y + 0.5}, amount = 1000} end end \
+        local a = storage.engineers[11] local st, e = mod('autopilot_core').state(a), a.entity mod('jobs').cancel(a) e.clear_items_inside() e.insert{name = 'coal', count = 40} \
+        local function own(name, x, y, d) local b = s.create_entity{name = name, position = {x, y}, direction = d, force = 'player'} mod('built').add(a, b) b.insert{name = 'coal', count = 5} return b end \
+        for _, n in ipairs({'electric-mining-drill', 'transport-belt', 'inserter', 'long-handed-inserter', 'splitter', 'underground-belt'}) do e.force.recipes[n].enabled = true end local kept = {built = a.built, index = a.built_index, plan = st.ore_plan, home = st.home} a.built, a.built_index, st.home = {}, nil, {x = 118, y = -62} e.teleport({118, -62}) \
+        own('burner-mining-drill', 122, -78, 8) own('stone-furnace', 122, -76) storage.t_dry = own('burner-mining-drill', 122, -50, 8) own('stone-furnace', 122, -48) \
+        storage.t_kept = kept rcon.print('{}')").await?;
+    // (Asked until the base has been looked through for the belts.)
+    let ask = async |belts: u32| -> R<String> {
+        server
+            .until("an answer", 60.0, async || {
+                let t = ml(server, &format!("local a = storage.engineers[11] local st, places = a.auto, {{}} for i = 0, {belts} - 1 do places[i + 1] = {{'transport-belt', {{position = {{x = 90.5 + i % 40, y = -40.5 + math.floor(i / 40)}}, direction = 0}}}} end \
+                    st.ore_plan = {{places = places, parts = {{}}, surface = 'nauvis'}} local act, why = mod('autopilot_ore_lines').ore_lines(a, mod('autopilot').survey(a)) \
+                    if act then mod('jobs').start(a, act.kind, act.args, {{what = act.describe}}) end rcon.print(act and act.describe or tostring(why))")).await?;
+                Ok((!t.contains("looking through")).then(|| t.trim().to_string()))
+            })
+            .await
+    };
+    let (nearly, far) = (ask(8).await?, ask(400).await?);
+    println!("dry pair: {nearly} / {far}");
+    check!(
+        C,
+        far == "moving a dry iron drill and furnace" && nearly.contains("more iron-plate to smelt"),
+        "moved when the wait is long, left when it is nearly over: {nearly} / {far}"
+    );
+    server
+        .until("the pair moved", 60.0, async || {
+            Ok((ml(
+                server,
+                "rcon.print(tostring(storage.engineers[11].job == nil))",
+            )
+            .await?
+            .trim()
+                == "true")
+                .then_some(()))
+        })
+        .await?;
+    let after = mj(server, "local a = storage.engineers[11] local w = mod('autopilot').survey(a) local k, st = storage.t_kept, mod('autopilot_core').state(a) \
+        local n = 0 for _, b in pairs(a.built) do if b.valid and b.type == 'mining-drill' then n = n + 1 end end rcon.print(helpers.table_to_json({drills = n, on_ore = w.count['pair:iron-ore'], dry = #w.dry_pairs, gone = not storage.t_dry.valid})) \
+        a.built, a.built_index, st.ore_plan, st.home = k.built, k.index, k.plan, k.home storage.t_kept, storage.t_dry = nil, nil").await?;
+    check_eq!(
+        C,
+        after,
+        json!({"drills": 2, "on_ore": 2, "dry": 0, "gone": true}),
+        "two pairs as before, both on ore"
+    );
+    Ok(())
 }
 
 /// What a plan stores is the goal's own. The list of an item's recipes comes from the loaded graph's cache: two goals holding that
