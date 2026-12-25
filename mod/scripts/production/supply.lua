@@ -117,7 +117,7 @@ function P.plan(rec, item, quality, need, opts)
   local looking = false
   if min <= 3 and max >= 3 and on then
     local held
-    held, looking = base_supply.holders(rec, item, quality, need, skip)
+    held, looking = base_supply.holders(rec, item, quality, need, skip, at)
     for _, c in ipairs(held) do c.tier, list[#list + 1] = 3, c end
   end
   local stops, covers, cost = choose()
