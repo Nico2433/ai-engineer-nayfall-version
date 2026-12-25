@@ -387,9 +387,9 @@ function P.init(M, shared)
         for i = 0, 4 do S.far[i + 1] = S.anchors[1 + math.floor(i * (#S.anchors - 1) / 4 + 0.5)] end
       end
     end
-    local wire = wire_reach() - 0.5
     local avoid = keep_out(rec, s, h)
     local usable, default = poles.usable(e, rec), cells_kit and cells_kit.pole or POLE
+    local wire = wire_reach(default) - 0.5
     local work, offs = M.COLUMN_WORK, h.offsets()
     -- First right by a pole (any of the anchors), then up to 40 tiles from five of them,
     -- every third tile (each try searches an area, so this is kept to about a thousand).

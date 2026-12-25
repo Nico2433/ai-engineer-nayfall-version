@@ -12,6 +12,7 @@
 -- edge (the engineer reveals the map around it as it goes, `run`), so the cloud can grow once there's
 -- nothing there, or the nest that is gets watched.
 
+local pole_facts = require("scripts.knowledge.poles")
 local research_own = require("scripts.production.research_own")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
@@ -329,7 +330,7 @@ local function radar(rec, w)
     if n == 0 then return nil end
     local middle = {x = sx / n, y = sy / n}
     local keep = claims.keep_out(rec)
-    local reach = prototypes.entity[POLE].get_supply_area_distance()
+    local reach = pole_facts.supply_of(POLE)
     for _, pole in ipairs(cells.network_poles(e, middle)) do
       local c = pole.position
       for _, o in ipairs(offsets()) do

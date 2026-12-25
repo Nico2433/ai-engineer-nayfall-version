@@ -24,7 +24,7 @@ local function engineer()
 end
 
 -- The memos of prototypes alone: each does a slice of `budget` (all when nil) and returns whether it is complete.
-local PROTOTYPES = {F.protos_step, profile.warm, reach.warm, sources.warm, core_proto.warm, kit.warm, labs.ladder_step}
+local PROTOTYPES = {F.protos_step, profile.warm, reach.warm, sources.warm, core_proto.warm, kit.warm}
 
 local at = 1
 
@@ -33,6 +33,7 @@ function M.load()
   for _, warm in ipairs(PROTOTYPES) do
     while not warm() do end
   end
+  while not labs.ladder_step() do end
   at = #PROTOTYPES + 1
 end
 
@@ -64,6 +65,8 @@ for _, warm in ipairs({
     return true
   end,
 }) do WARMERS[#WARMERS + 1] = warm end
+-- (A new game's science ladder last: keep-busy's first choices ask for the surface's memos, and for it only once research comes.)
+WARMERS[#WARMERS + 1] = function() return labs.ladder_step(SLICE) end
 
 function M.tick()
   local warm = WARMERS[at]

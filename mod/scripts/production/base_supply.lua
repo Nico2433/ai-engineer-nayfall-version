@@ -11,6 +11,10 @@
 --   feeder at all rule it out. Logistic containers never count. Inserters are looked for as far as they
 --   reach, and to MAX_REACH where a mod lets players move their ends (see inserters_around);
 -- - belts: only a terminal belt tile unloaded by an inserter into a qualifying chest (the chest first).
+-- - burner drills that feed each other round a ring: the fuel in them past what keeps them running (kind "ring");
+-- - belts a drill feeds while they are backed up to it (the drill waits for room): half of what lies on the tiles by that drill
+--   (kind "line"), so that what comes down the belt thins out for a few seconds and never stops.
+--   Rings and lines an engineer built are its own (auto's get_coal takes from them): never counted here.
 -- Never a goal's area, a farm's harvest chest or a belt line's fuel chest (any owner's); a belt tile also
 -- not when the chest it unloads into is reserved.
 --
@@ -23,6 +27,7 @@
 -- "scanning" and asks for the scan; nothing here waits on production.
 local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
+local working_stock = require("scripts.job.working_stock")
 local ledger = require("scripts.production.goals_ledger")
 local goal_kinds = require("scripts.production.goal_kinds")
 
@@ -38,7 +43,8 @@ M.DRILL_REACH = 5 -- a drill centre is within this many tiles of what it drops o
 M.MAX_REACH = 6 -- an inserter whose ends a player can move (a mod's custom vectors) is looked for this far (tiles)
 M.FAR_REACH = 32 -- and one that throws further by itself, by its name, up to this far
 -- Left in each source: a few in a chest, one in a result slot or on a belt tile.
-M.FLOOR = {chest = 5, machine = 1, belt = 1, pad = 0}
+-- (A line's half is kept by `on_belt`; five coal keep a burner drill going, as in the engineer's own loops.)
+M.FLOOR = {chest = 5, machine = 1, belt = 1, pad = 0, ring = 5, line = 0}
 M.MAX_AGE = 600 -- a cell older than TTL is scanned again but still served meanwhile, up to this age
 M.VIEW_TTL = 60 -- an engineer's view (its entries in range) is rebuilt after this long, or once it moves
 M.VIEW_CELLS = 40 -- cells (and a cell's worth per 4 entries) put into views a tick, in all
@@ -187,18 +193,40 @@ local function item_key(name, quality)
   return (quality == nil or quality == "normal") and name or (name .. "/" .. quality)
 end
 
+-- The tiles of a line by `drill`: the one it drops on and those after it up to the next drill's, going by its own width.
+local function line_tiles(drill, belt)
+  local out = {belt}
+  for _ = 2, drill.prototype.tile_width do
+    local next_ones = out[#out].belt_neighbours.outputs
+    local on = #next_ones == 1 and next_ones[1]
+    if not on or on.type ~= "transport-belt" or on == belt then break end
+    out[#out + 1] = on
+  end
+  return out
+end
+
+-- Calls `each(line)` for every lane of an entry's belt tiles.
+local function lanes(entry, each)
+  for _, tile in ipairs(entry.tiles or {entry.entity}) do
+    if tile.valid then
+      for i = 1, tile.get_max_transport_line_index() do each(tile.get_transport_line(i)) end
+    end
+  end
+end
+
 -- What an entry holds now, as {item key = count}: its snapshot, taken when it's scanned and updated when it's
 -- read again (find's chosen candidates, withdrawals). Decisions read snapshots; what's chosen is read live.
 local function snapshot(entry)
   local out = {}
   local contents
-  if entry.kind == "belt" then
+  if entry.kind == "belt" or entry.kind == "line" then
     contents = {}
-    if entry.entity.valid then
-      for i = 1, entry.entity.get_max_transport_line_index() do
-        for _, st in ipairs(entry.entity.get_transport_line(i).get_contents()) do contents[#contents + 1] = st end
+    lanes(entry, function(line)
+      for _, st in ipairs(line.get_contents()) do
+        if entry.tiles then st.count = math.floor(st.count / 2) end
+        contents[#contents + 1] = st
       end
-    end
+    end)
   else
     local inv = entry.inv
     contents = inv and inv.valid and inv.get_contents() or {}
@@ -210,15 +238,60 @@ local function snapshot(entry)
   return out
 end
 
-local function entry_of(kind, entity, inv, chest)
+local function entry_of(kind, entity, inv, chest, drill, tiles)
   local p = entity.position
   local entry = {kind = kind, entity = entity, unit = entity.unit_number, x = p.x, y = p.y, inv = inv, chest = chest,
-    cx = chest and chest.position.x, cy = chest and chest.position.y}
+    cx = chest and chest.position.x, cy = chest and chest.position.y, drill = drill, tiles = tiles}
   entry.stock = snapshot(entry)
   return entry
 end
+
+-- Whether an engineer built the entity (its own rings and lines are left to it).
+local function engineers(entity)
+  for _, id in ipairs(util.engineer_order()) do
+    if (storage.engineers[id].built or {})[entity.unit_number] then return true end
+  end
+  return false
+end
+
+-- Whether burner drill `drill` is one of a ring, each dropping into the next and the last into the first; and the units it cost.
+local RING = 16
+local function in_ring(drill)
+  local cur = drill
+  for n = 1, RING do
+    cur = cur.drop_target
+    if not (cur and cur.valid and cur.type == "mining-drill" and cur.burner) then return false, n end
+    if cur == drill then return n > 1, n end
+  end
+  return false, RING
+end
+
+-- A drill's source: its fuel in a ring, or the backed-up belt it feeds (one entry a tile: its drill with the lowest number).
+local function drill_source(drill)
+  local to = drill.drop_target
+  if not (to and to.valid) then return nil, 1 end
+  if to.type == "mining-drill" then
+    if not drill.burner then return nil, 1 end
+    local ring, cost = in_ring(drill)
+    local fuel = ring and not engineers(drill) and drill.get_fuel_inventory()
+    -- (Not for one or two coal: as many to give as it keeps, like the engineer's own loops.)
+    if not fuel or fuel.get_item_count() < 2 * M.FLOOR.ring then return nil, cost + 1 end
+    return entry_of("ring", drill, fuel), cost + 1
+  end
+  if to.type ~= "transport-belt" or drill.status ~= defines.entity_status.waiting_for_space_in_destination then return nil, 1 end
+  if engineers(to) then return nil, 2 end
+  local cost = 2
+  for _, other in ipairs(drill.surface.find_entities_filtered{type = "mining-drill", force = drill.force, position = to.position, radius = M.DRILL_REACH}) do
+    cost = cost + 1
+    if other.unit_number < drill.unit_number and other.drop_target == to then return nil, cost end
+  end
+  local tiles = line_tiles(drill, to)
+  return entry_of("line", to, nil, nil, drill, tiles), cost + #tiles
+end
+
 local function classify(entity)
   local t = entity.type
+  if t == "mining-drill" then return drill_source(entity) end
   if t == "furnace" or t == "assembling-machine" then
     local inv = entity.get_output_inventory()
     -- A machine with no recipe (an assembler's get_recipe() is nil; a furnace has none current and no previous one) and
@@ -346,6 +419,7 @@ local function inventory_of(entry)
     return e.get_output_inventory()
   end
   if entry.kind == "chest" then return e.get_inventory(defines.inventory.chest) end
+  if entry.kind == "ring" then return e.get_fuel_inventory() end
   if entry.kind == "pad" then return e.get_inventory(defines.inventory.cargo_landing_pad_main) end
 end
 
@@ -353,10 +427,10 @@ end
 local function stock(entry, item, quality, id)
   id = id or {name = item, quality = quality or "normal"}
   local n = 0
-  if entry.kind == "belt" then
-    if entry.entity.valid and entry.chest.valid then
-      for i = 1, entry.entity.get_max_transport_line_index() do n = n + entry.entity.get_transport_line(i).get_item_count(id) end
-    end
+  if entry.kind == "line" then
+    lanes(entry, function(line) n = n + math.floor(line.get_item_count(id) / 2) end)
+  elseif entry.kind == "belt" then
+    if entry.chest.valid then lanes(entry, function(line) n = n + line.get_item_count(id) end) end
   else
     local inv = inventory_of(entry)
     n = inv and inv.get_item_count(id) or 0
@@ -376,11 +450,12 @@ end
 local function describe(entry)
   if entry.kind == "chest" then return "the output chest" end
   if entry.kind == "belt" then return "the end of the belt" end
+  if entry.kind == "line" then return "the belt the drills fill" end
   if entry.kind == "pad" then return "the landing pad" end
   return "the " .. entry.entity.name
 end
 
--- Takes up to `need` of `item` from the source `src` (from find), the engineer beside it. Everything is
+-- Takes up to `need` of `item` (or its working stock of it) from the source `src` (from find), the engineer beside it. Everything is
 -- checked again first (the setting, the same building, force, surface, how it's fed, reservations of it
 -- and of a belt tile's chest, stock); returns {taken, left, receipt}, or nil and why when anything changed
 -- (the caller looks again).
@@ -390,7 +465,9 @@ function M.withdraw(rec, src, item, quality, need)
   local ent, e = src.entity, rec.entity
   if not (ent and ent.valid and ent.unit_number == src.unit) then return nil, "the source is gone" end
   if ent.force ~= e.force or ent.surface ~= e.surface then return nil, "the source changed hands" end
-  local entry = classify(ent)
+  local drill = src.entry and src.entry.drill
+  if drill and not drill.valid then return nil, "the drill that filled the belt is gone" end
+  local entry = classify(drill or ent)
   if not entry or entry.kind ~= src.kind then
     M.forget(ent)
     return nil, "the " .. ent.name .. " at " .. serpent.line(util.pos(ent.position)) .. " isn't production output any more"
@@ -402,7 +479,9 @@ function M.withdraw(rec, src, item, quality, need)
   if cached then M.set_snapshot(cached, item_key(item, quality), have) end
   local floor = M.FLOOR[entry.kind]
   if entry.kind == "pad" then floor = M.pad_keep(ent, item) end
-  local want = math.min(need, have - floor)
+  -- (Beside it anyway, it fills up with a raw material: out of the half of what lies there past the floor.)
+  local load = quality == "normal" and working_stock.load(rec, item, need, math.floor((have - floor) / 2)) or need
+  local want = math.min(load, have - floor)
   local main = e.get_main_inventory()
   local id = {name = item, quality = quality}
   if main then want = math.min(want, main.get_insertable_count(id)) end
@@ -412,10 +491,11 @@ function M.withdraw(rec, src, item, quality, need)
   end
   -- (The source's own stacks, each item's state kept; what doesn't fit stays.)
   local kept = 0
-  if entry.kind == "belt" then
-    for i = 1, ent.get_max_transport_line_index() do
-      if kept < want then kept = kept + util.move_off_line(ent.get_transport_line(i), main, item, quality, want - kept) end
-    end
+  if entry.kind == "belt" or entry.kind == "line" then
+    lanes(entry, function(line)
+      local most = entry.kind == "line" and math.floor(line.get_item_count(id) / 2) or want
+      if kept < want then kept = kept + util.move_off_line(line, main, item, quality, math.min(most, want - kept)) end
+    end)
   else
     kept = util.move_items(inventory_of(entry), main, item, quality, want)
   end

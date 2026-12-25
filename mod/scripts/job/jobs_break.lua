@@ -6,6 +6,7 @@
 --   sally          something of ours is bitten and it can win there
 --   queue, block   the next queued step; the job of a block hung from a bus
 -- A player's words never ask: they cut (jobs.start). What only the asker knows (health, distances, a calm just begun) it looks at itself.
+local job_chain = require("scripts.core.job_chain")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 
@@ -41,6 +42,11 @@ function M.may_break(rec, why)
   local spared = SPARED[KINDS[job.kind] or TAGS[job.defense]]
   if spared and spared[why] then return nil end
   return "keep"
+end
+
+-- Whether a fight is among what it is at, also one set aside for a trip in the middle of it (a siege's).
+function M.at_fight(rec)
+  return job_chain.find(rec, function(job) return KINDS[job.kind] == "fight" end) ~= nil
 end
 
 return {}

@@ -1,15 +1,20 @@
 -- Supply: where can `item` be had near the engineer, in tiers: 1 own (its own buildings and the chests it was given to build from or
 -- store in: jobs_own_stock), 2 given (the owner's chests and the chests inside the places it remembers: supply_given), 3 the force's
--- production (base_supply, only with its map setting on) within its radius, 4 its chests anywhere on the surface (base_supply.far,
--- the same setting; a chest that alone holds what's needed). Within a tier the nearest, then the lower unit number. No storage of its
+-- production (base_supply, only with its map setting on) within its radius, 4 farther off, the nearest of its own chests past that
+-- (`own`: an outpost's) and the force's anywhere on the surface (base_supply.far, the same setting) that alone holds what's
+-- needed and is worth the walk (base_supply.worth). Within a tier the nearest, then the lower unit number. No storage of its
 -- own: tier 1 and 3 keep theirs (rec.own_view, base_supply's views), tier 2 rec.given_view.
 -- Who owns what: tier 1's own_ok and tier 2's jobs_chests.allowed_chests decide what may be taken; tier 3's rules are base_supply's.
 local util = require("scripts.core.util")
+local containers = require("scripts.core.containers")
 local goals = require("scripts.production.goals")
 local base_supply = require("scripts.production.base_supply")
 local memory = require("scripts.crew.memory")
 local supply_given = require("scripts.production.supply_given")
+local by_type = require("scripts.core.built")
 local jobs_supply = require("scripts.job.jobs_supply")
+local working_stock = require("scripts.job.working_stock")
+local chest_spare = require("scripts.production.chest_spare")
 local may_name = require("scripts.job.jobs_chests").may_name
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
 
@@ -59,7 +64,7 @@ end
 
 -- The source to take `need` (a hint: the nearest holding any is chosen) of `item` from, or nil, or "scanning" while only tier 3's
 -- view is being made. {tier, entity, inv, avail, x, y, unit, kind (tier 3: base_supply's), entry}. `opts`: exclude (a unit number or
--- a set: never taken from), max_tier (default 3). Tier 3 is asked only with base_supply's setting on; its finds are withdrawn by it.
+-- a set: never taken from), max_tier (default 4). Tier 3 is asked only with base_supply's setting on; its finds are withdrawn by it.
 function P.find(rec, item, quality, need, opts)
   opts = opts or {}
   quality = quality or "normal"
@@ -80,9 +85,12 @@ function P.find(rec, item, quality, need, opts)
     local m, n = supply_given.nearest(rec, item, quality, skip)
     if m then return pack(2, m, n, m.get_inventory(defines.inventory.chest)) end
   end
-  if max < 3 or not base_supply.on() then return nil end
+  if max < 3 then return nil end
+  if not base_supply.on() then return max >= 4 and quality == "normal" and P.own_far(rec, item, need or 1, skip) or nil end
+  local passed = skipped(skip)
   apart(rec, skip)
-  local src, why = base_supply.find(rec, item, quality, need or 1, skip)
+  local src, why
+  if min <= 3 then src, why = base_supply.find(rec, item, quality, need or 1, skip) end
   if src then
     src.tier = 3
     return src
@@ -91,7 +99,31 @@ function P.find(rec, item, quality, need, opts)
   -- (Why the nearest chest holding it was refused, when none may be taken from, comes second.)
   local far, refused = base_supply.far(rec, item, need or 1, jobs_supply.siblings, skip)
   if far then far.tier, far.x, far.y = 4, far.entity.position.x, far.entity.position.y end
+  local own, own_d = P.own_far(rec, item, need or 1, passed)
+  if own and not (far and util.distance(far, rec.entity.position) <= own_d) then return own end
   return far, refused
+end
+
+-- The nearest of the engineer's own chests past where tier 1 looks that alone holds `need` and is worth the walk, as `find`
+-- gives it, and how far it is; or nil. With the force's production on or off: it is its own.
+function P.own_far(rec, item, need, skip)
+  local e = rec.entity
+  local res, full = base_supply.reservations(e.surface), nil
+  local best, best_d
+  for unit, c in pairs(by_type.of(rec, "container")) do -- (the nearest, then the lower unit number: the order is no decision)
+    local n = c.valid and not skip[unit] and c.get_item_count(item) or 0
+    if n >= need and jobs_own_stock.own_ok(rec, c, res) and memory.role_of(rec, c) ~= "kit" then
+      full = full or working_stock.load(rec, item, need, math.huge)
+      local d = util.distance(c.position, e.position)
+      local avail = d > jobs_supply.SUPPLY_RADIUS and base_supply.worth(item, need, full, n, d)
+      if avail and (not best_d or d < best_d or d == best_d and unit < best.unit) then
+        best_d = d
+        best = {tier = 4, own = true, entity = c, inv = c.get_inventory(defines.inventory.chest), avail = avail, unit = unit,
+          x = c.position.x, y = c.position.y}
+      end
+    end
+  end
+  return best, best_d
 end
 
 -- The force's chest on the surface holding the most of `item` out of what planning counts (not own or given, and with the
@@ -106,16 +138,26 @@ function P.stocked(rec, item)
   local radius = base_supply.on() and base_supply.RADIUS
   local best, holders = nil, 0
   local res = base_supply.reservations(e.surface)
-  for _, c in ipairs(e.surface.find_entities_filtered{type = {"container", "logistic-container"}, force = e.force}) do
-    local n = c.get_item_count(item)
-    if n > 0 and not counted[c.unit_number] and not (radius and util.distance(c.position, e.position) <= radius) and
-        memory.role_of(rec, c) ~= "kit" and may_name(rec, c, res) then
-      holders = holders + 1
-      if not best or n > best.n then best = {n = n, x = c.position.x, y = c.position.y} end
+  for _, type in ipairs({"container", "logistic-container"}) do
+    for _, c in ipairs(base_supply.standing(e.surface, e.force, type)) do
+      local n = c.get_item_count(item)
+      if n > 0 and not counted[c.unit_number] and not (radius and util.distance(c.position, e.position) <= radius) and
+          memory.role_of(rec, c) ~= "kit" and may_name(rec, c, res) then
+        holders = holders + 1
+        if not best or n > best.n then best = {n = n, x = c.position.x, y = c.position.y} end
+      end
     end
   end
   if best then best.more = holders > 1 end
   return best
+end
+
+-- How many a take of `item` from `m` may bring once it is there, its working stock included (kind_take), or nil: half of what a
+-- machine has ready, or of what a chest has to spare.
+function P.upto(rec, m, item)
+  if not working_stock.raw(item) then return nil end
+  if containers.is_chest(m.type) then return chest_spare.half(rec, m, item) end
+  return math.floor(holding(m, {name = item, quality = "normal"}) / 2)
 end
 
 local SOURCES = 12 -- most sources one item is taken from
@@ -140,13 +182,14 @@ function P.take_steps(rec, item, left, steps)
     end
     used[src.unit] = true
     local n = math.min(src.avail or left, left)
-    if src.tier >= 3 then
+    if src.tier >= 3 and not src.own then
       -- (The force's production is an errand of its own, which keeps looking until it has the count; a far chest it
       -- is told about.)
       steps[#steps + 1] = {action = "collect", item = item, count = left, from = src.tier == 4 and {x = src.x, y = src.y, unit = src.unit} or nil}
       n = left
     else
-      steps[#steps + 1] = {action = "take", item = item, count = n, x = src.x, y = src.y, expect_unit = src.unit}
+      steps[#steps + 1] = {action = "take", item = item, count = n, x = src.x, y = src.y, expect_unit = src.unit,
+        upto = P.upto(rec, src.entity, item)}
     end
     left, fetched = left - n, fetched + n
   end
