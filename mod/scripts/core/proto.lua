@@ -47,8 +47,13 @@ end
 
 -- Why crafting machine prototype `p` can't be set to `recipe`, or nil when one of the recipe's categories is its own: the engine takes
 -- any other without a word, so this is asked first. The sentence names what does make it (by hand, and the machines).
-function M.recipe_refusal(p, recipe)
-  if M.crafted_by(recipe, p.crafting_categories) then return nil end
+-- Nor does it hold a script to the recipe's surface conditions (the machine crafts it): those are asked here too, of `surface`.
+function M.recipe_refusal(p, recipe, surface)
+  if M.crafted_by(recipe, p.crafting_categories) then
+    local ok, why = M.surface_ok(recipe.prototype, surface)
+    if ok then return nil end
+    return recipe.name .. " can't be made here: " .. why
+  end
   local names, seen = {}, {}
   for _, c in ipairs(M.categories(recipe)) do
     for name, m in pairs(prototypes.get_entity_filtered{{filter = "crafting-category", crafting_category = c}}) do

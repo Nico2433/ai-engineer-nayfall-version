@@ -93,7 +93,7 @@ function M.start(rec, args)
   local all = store()
   local id = all.next
   all.next = id + 1
-  all.list[id] = {id = id, engineer = rec.id, goal = args.item, goal_id = args.goal_id, mark = args.x and {x = args.x, y = args.y}, rate = args.rate, room = args.room,
+  all.list[id] = {id = id, engineer = rec.id, goal = args.item, recipe = args.recipe, goal_id = args.goal_id, mark = args.x and {x = args.x, y = args.y}, rate = args.rate, room = args.room,
     names = {pole = args.pole or kit.pole, chest = args.chest or kit.chest, belt = args.belt},
     auto = args.auto, asked_belt = args.belt, force = rec.entity.force.name,
     phase = args.x and "read" or "find", started = game.tick, tries = 0}
@@ -348,7 +348,7 @@ function phases.read(b, rec)
     for _, name in pairs(l.lanes) do carried[name] = true end
   end
   if carried[b.goal] then return M.no_shape(b, rec, b.goal .. " is already a line of the bus") end
-  b.recipes = block_plan.search(b.goal, carried, e.force, e.surface, b.mark)
+  b.recipes = block_plan.search(b.goal, carried, e.force, e.surface, b.mark, b.recipe)
   b.phase = "recipes"
   doing(b, "choosing the recipes")
 end
@@ -475,12 +475,12 @@ function phases.shape(b, rec)
   b.block = search.block
   local _, takes = rates.counts(search.spec.plan, b.block.rate)
   b.product_recipe = search.spec.plan.steps[b.goal].recipe
+  b.step_recipes = {} for _, step in pairs(search.spec.plan.steps) do b.step_recipes[step.recipe] = true end -- (a set)
   b.machines = 0
   for _, element in ipairs(b.block.entities) do
     if element.kind == "machine" then b.machines = b.machines + 1 end
   end
-  b.takes = {}
-  for _, branch in ipairs(b.block.branches) do b.takes[branch.item] = takes[branch.item] end
+  b.takes = {} for _, branch in ipairs(b.block.branches) do b.takes[branch.item] = takes[branch.item] end
   b.shape = nil
   local worst = warning(b)
   b.warning = b.tier_note and (b.tier_note .. (worst and (" " .. worst) or "")) or worst
@@ -653,7 +653,7 @@ function phases.measure(b, rec)
   local secs = (game.tick - s.tick) / 60
   local per_s = (made - s.made) / secs
   b.sample = nil
-  goal.tasks[#goal.tasks].measured = per_s * 60
+  goal.tasks[#goal.tasks].measured, goal.tasks[#goal.tasks].over = per_s * 60, game.tick - s.tick
   local text = string.format("%s: %d machines hung from %s, measured %.2f/s of %.2f/s planned", b.goal, b.machines,
     b.near or "the bus", per_s, b.block.rate)
   if per_s < GOOD * b.block.rate then

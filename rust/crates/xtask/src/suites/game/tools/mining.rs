@@ -35,8 +35,8 @@ pub(super) async fn mining_and_crafting(c: &Ctx<'_>) -> R<()> {
     check_eq!(
         "game/find",
         found["found"].as_array().map(Vec::len),
-        Some(2),
-        "found iron"
+        Some(1),
+        "one entry for the one patch, not two of its tiles"
     );
     let stone = c.tool("find", json!({"name":"stone","limit":2})).await?;
     check!(

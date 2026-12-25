@@ -227,6 +227,7 @@ function P.init(M, shared)
         t.status = (built and rate and rate >= VERIFY_SHARE * O.expect_s) and "COMPLETE" or (built and "VERIFYING" or "BLOCKED")
         t.reason = (built and not rate and op ~= "RUNNING" and op) or ((built and rate and rate < VERIFY_SHARE * O.expect_s) and reason) or nil
         t.detail = t.status ~= "COMPLETE" and O.counting or nil
+        goals.stood_long(goal, built)
       end
       if t.status ~= before then t.changed = game.tick end
     end

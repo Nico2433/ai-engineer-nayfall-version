@@ -341,15 +341,14 @@ function P.init(M, shared)
     -- Red science where its copper plates only come out of a recycler (Fulgora): the sorting cell with an assembler making the packs.
     if not recipe and item == "automation-science-pack" then
       local rctx = g.makes
-      local route = reach.recycle_for(rctx, "copper-plate") or reach.recycle_for(rctx, "copper-plate", true)
+      local route = salvage.sort_here(rctx, e.surface)
       local machine = "assembling-machine-1"
       local function on(name) return handcraft.enabled_for(e.force, name) ~= nil end
       -- (Not unlocked yet: the goal first runs keep-busy's recycle steps for the research that unlocks them, salvage.prerequisite.)
       local sorter = M.cell_kit(e.force, true, rctx, nil, has).sorter
       local ready = sorter and on(item) and on(machine) and on(sorter) and on("recycler")
       -- (Only where the cell can work: scrap to mine and lightning to power it.)
-      local lightning = prototypes.entity[route and route.power or "lightning-rod"]
-      if sorter and salvage.sort_route(route, true) and reach.makeable(rctx, "scrap") and lightning and reach.surface_ok(lightning, e.surface) then
+      if sorter and route then
         for _, goal in ipairs(book.list) do
           if goal.recycle and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == item then
             M.cancel(rec.id, goal)

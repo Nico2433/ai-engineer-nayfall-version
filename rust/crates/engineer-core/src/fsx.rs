@@ -310,17 +310,30 @@ pub fn create_private_dir(path: &Path) -> std::io::Result<()> {
 }
 
 /// Makes `path` and the folders above it up to `root` private to this user, and checks they are: an error (not a
-/// shrug) when any of them can't be made so or isn't this user's. For folders that hold a login.
+/// shrug) when any of them is a link, can't be made so or isn't this user's. For folders that hold a login. Each is looked
+/// at from `root` down before it is changed or anything is made in it, so nothing is reached through a link. `root` itself
+/// (and what is above it) is the owner's to link elsewhere.
 pub fn ensure_private_dir(path: &Path, root: &Path) -> std::io::Result<()> {
-    create_private_dir(path)?;
-    let mut at = Some(path);
-    while let Some(p) = at {
-        if p == root || !p.starts_with(root) {
-            break;
+    let Ok(below) = path.strip_prefix(root) else {
+        return create_private_dir(path);
+    };
+    create_private_dir(root)?;
+    let mut at = root.to_path_buf();
+    for part in below.components() {
+        at.push(part);
+        match std::fs::symlink_metadata(&at) {
+            Ok(m) if is_link(&m) || !m.is_dir() => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    format!("{} isn't a real folder (links are refused)", at.display()),
+                ));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => create_private_dir(&at)?,
+            Err(e) => return Err(e),
         }
-        secure_private_dir(p)?;
-        verify_private_dir(p)?;
-        at = p.parent();
+        secure_private_dir(&at)?;
+        verify_private_dir(&at)?;
     }
     Ok(())
 }

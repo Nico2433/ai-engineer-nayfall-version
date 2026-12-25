@@ -63,6 +63,14 @@ function P.init(M, shared)
   -- The direction (0-3) whose inserter drops toward (vx, vy), as cells.lua's.
   local toward = layout.inserter_toward
 
+  -- The route of the sorting cell that would give copper plates on `surface`, or nil where it can't work: no scrap to mine, no
+  -- lightning to power it, or no need (copper plates are had otherwise). Unlocked or not: a goal researches what leads to it.
+  function M.sort_here(rctx, surface)
+    local route = reach.recycle_for(rctx, "copper-plate") or reach.recycle_for(rctx, "copper-plate", true)
+    local lightning = prototypes.entity[route and route.power or "lightning-rod"]
+    if M.sort_route(route, true) and reach.makeable(rctx, "scrap") and lightning and reach.surface_ok(lightning, surface) then return route end
+  end
+
   -- Whether `route` (a recycle_for step) is one the sorting cell serves: copper plates off low-density structure.
   function M.sort_route(route, loose)
     return route ~= nil and route.item == "copper-plate" and route.from == "low-density-structure" and (loose or not route.blocker)
