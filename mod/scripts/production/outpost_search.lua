@@ -18,6 +18,7 @@ local plan = require("scripts.knowledge.plan")
 local fluid_line = require("scripts.production.fluid_line")
 local imports = require("scripts.knowledge.imports")
 local rings = require("scripts.core.rings")
+local sources = require("scripts.knowledge.sources")
 
 local mined_out = require("scripts.production.mined_out")
 local kits = require("scripts.production.goal_kit")
@@ -99,7 +100,7 @@ function P.init(M, shared)
   local GIVEN = 16
 
   local function any_within(surface, name, at, r)
-    return surface.count_entities_filtered{name = name, position = at, radius = r, limit = 1} > 0
+    return sources.tiles(surface, name, {position = at, radius = r, limit = 1})[1] ~= nil
   end
 
   -- One step of the seed search (rings.lua): the seed, or false while looking, or nil when there is none. With `given` only

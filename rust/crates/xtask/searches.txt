@@ -80,7 +80,7 @@
 4 N knowledge/world_facts: to route: trees, rocks, fish round home (knowledge/sources); its brief
 2 N knowledge/world_profile: no engine: starter chests; to route: a grown plant (knowledge/sources)
 1 G net/bridge_test_ops: test op: the entity at a spot
-6 N production/belt_line: no engine: where the ore tiles are; its own row
+6 G production/belt_line: ground of its belts and drills; its fuel chest
 4 N production/block_build: to route: which poles are fed (knowledge/poles); its parts
 1 N production/block_goal: to route: did the belts near home change (bus_find)
 4 G production/block_parts: does its part or ghost stand here
@@ -101,22 +101,21 @@
 2 G production/fluid_line_place: does its line's part stand here
 2 G production/fluid_line_routes: underground pipes that would pair with its own
 1 G production/fluid_line_search: water or lava for its pump
-2 N production/fluid_line_sites: no engine: where the resource tiles are; its spots
+2 G production/fluid_line_sites: drills and the well at its spot
 4 G production/fluid_line_verify: fluid boxes touching its connections
 2 G production/goals_capabilities: any power source near (poles' own filter)
 6 N production/goals_farms: no engine: starter and output chests; to route: a scrap patch
 1 N production/goals_shared: no engine: a goal's chest at a spot
 2 N production/goals_supply: no engine: what makes things; a goal's output chests
 1 G production/group_read: the group of machines the owner pointed at
-1 N production/lines: no engine: where the ore tiles are; its drills' area
+1 G production/lines: ore under its drills
 1 G production/mined_out: its drill at this spot
 1 N production/outpost_run: no engine: does an arm take from my chest; its parts
-1 N production/outpost_search: to route: is the resource near (knowledge/sources)
 4 G production/outpost_site: ore, obstacles and belts inside its layout
 1 G production/piped_column: its pipe or its ghost
 1 N production/research_own: to route: is the pack already in a lab (core/labs)
 8 N production/salvage: to route: a furnace, a recycler (core/built); its cells
-2 N production/salvage_sort: no engine: where the scrap is; ore under its cell
+2 G production/salvage_sort: ore under its cell and drill
 2 N tool/tools_action: no engine: the lab at a point; a seed loop's part
 1 N tool/tools_advice: no engine: why research stands (labs)
 1 N tool/tools_common: to route: what lies ready to take (supply, jobs_chests)
