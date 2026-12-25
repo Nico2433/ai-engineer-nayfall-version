@@ -366,6 +366,7 @@ local CLOCKS = {
   last_shot = "now",
   started = "on", began = "on", collect_since = "on", round_at = "on",
   tick = "left", checked = "left", best_tick = "left", released = "left", away = "left", robots_since = "left", created = "left",
+  at = "left", first = "left", last = "left", -- (what the robots have had in hand: jobs_ghost_rules)
 }
 -- (A fight's are all of the second kind: the time a group, a siege or a look round may take.)
 local FIGHT_CLOCKS = {progress = true, fell_at = true, guard_since = true, quiet_since = true, home_since = true, clearing = true, linger = true,

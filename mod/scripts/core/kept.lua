@@ -98,6 +98,7 @@ M.KEYS = {
   outpost_turn = {"core/budget"},
   ["outpost_turn.q"] = {"core/budget", "#1=engineer:*"},
   outside = {"production/outside"},
+  robot_progress = {"job/jobs_ghost_rules"}, -- by logistic network id: the tick its robots last built; old ones dropped
   ["outside.arrivals"] = {"production/outside", "surface|force"},
   ["outside.asked"] = {"production/outside", "engineer|*"},
   ["outside.handed"] = {"production/outside", "surface|force"},

@@ -69,7 +69,7 @@ end
 local function spot(name, p) return name .. "@" .. math.floor(p.x) .. "," .. math.floor(p.y) end
 
 -- Construction robots built `name` at `position` (events_build): a ghost job under way on that surface remembers it was theirs.
-function M.robot_built(surface_index, name, position)
+function M.note_robot_build(surface_index, name, position)
   for _, rec in pairs(storage.engineers or {}) do
     local job = chain.find(rec, function(j) return j.kind == "ghosts" end)
     if job and rec.entity and rec.entity.valid and rec.entity.surface.index == surface_index then

@@ -11,6 +11,8 @@ local jobs_walking = require("scripts.job.jobs_walking")
 local crafts = require("scripts.job.crafts")
 local by_build_order = require("scripts.job.jobs_policy").by_build_order
 local check_safe = jobs_walking.check_safe
+local enemies = require("scripts.core.enemies")
+local gui = require("scripts.ui.gui")
 
 local P = {}
 
@@ -172,7 +174,9 @@ P.ghost_unobtainable = ghost_unobtainable
 -- Which of `things` (ghosts, or things marked for deconstruction) construction robots can do without the engineer: each must lie in the
 -- construction range of a logistic network of the force (or of the engineer's own personal roboport) that has construction robots at
 -- all (busy ones too: they are on their way to the marks and ghosts already), and for a ghost no robot was sent to yet the network (a
--- personal roboport: its owner's inventory) must hold the item, counted over all the ghosts left to it, by item and quality. Returns {[index] = true} for
+-- personal roboport: its owner's inventory) must hold the item, counted over all the ghosts left to it, by item and quality. A damaged building
+-- (not marked) needs a repair tool in the network. A thing may also be a place with no ghost yet: {type = "spot", valid = true,
+-- position, item, per, quality}. Returns {[index] = the network that does it (true when only the robot on its way says so)} for
 -- those, how many, and the items lacking (sorted) of the ghosts in range that aren't held. `all`: it stops at the first they can't do.
 -- A personal roboport (a mobile cell) works only while it holds a usable part of its energy: what its owner's roboport equipment
 -- holds plus what the grid's batteries can feed it, at least this fraction of the equipment's capacity. Below it the engineer builds by hand.
@@ -185,6 +189,16 @@ local function cell_usable(cell)
     if eq.type == "roboport-equipment" then have, size = have + eq.energy, size + eq.max_energy end
   end
   return size > 0 and have >= size * PERSONAL_USABLE
+end
+
+local tools
+local function repair_tools()
+  if not tools then
+    tools = {}
+    for name in pairs(prototypes.get_item_filtered{{filter = "type", type = "repair-tool"}}) do tools[#tools + 1] = name end
+    table.sort(tools)
+  end
+  return tools
 end
 
 function M.robots_share(rec, things, all)
@@ -214,14 +228,26 @@ function M.robots_share(rec, things, all)
   for i, g in ipairs(things) do
     if all and n < i - 1 then break end
     if g.valid then
-      local item, per, quality
+      local item, per, quality, mend
+      local spot = g.type == "spot"
       if g.type == "entity-ghost" or g.type == "tile-ghost" then
         item, per = M.ghost_item(g)
         quality = g.quality.name
+      elseif spot then
+        item, per, quality = g.item, g.per, g.quality
+      elseif g.health and g.health < g.max_health and not g.to_be_deconstructed() then
+        mend = true
       end
-      local short = false
+      local short, by = false, nil
       local function take(net, owner)
         if not net then return false end
+        if mend then
+          for _, name in ipairs(repair_tools()) do
+            if (owner or net).get_item_count(name) > 0 then by = net return true end
+          end
+          return false
+        end
+        by = net
         if not item then return true end
         local key = net.network_id .. "/" .. item .. "/" .. quality
         local left = stock[key]
@@ -238,16 +264,171 @@ function M.robots_share(rec, things, all)
       end
       -- (The networks whose CONSTRUCTION area holds it, in the game's order: wider than the logistic area find_logistic_network_by_position uses.)
       -- (A robot is on its way to it: theirs. Its item is out of the network's count already.)
-      local done = item ~= nil and not g.is_registered_for_construction()
+      local done
+      if mend then done = not g.is_registered_for_repair()
+      else done = item ~= nil and not spot and not g.is_registered_for_construction() end
       for _, net in ipairs(e.surface.find_logistic_networks_by_construction_area(g.position, e.force)) do
         if done then break end
         done = take(source(net, g.position))
       end
       if not done and mine then done = take(source(mine, g.position)) end
-      if done then share[i], n = true, n + 1 elseif short then lacking[item] = true end
+      if done then share[i], n = by or true, n + 1 elseif short then lacking[item] = true end
     end
   end
   return share, n, sorted.keys(lacking)
+end
+
+-- What was destroyed or damaged and is left to the base's robots. Patience, not trust: with no sign of it (no robot sent, no robot of
+-- that network built anything, no health gained) for PATIENCE, or left at all for LONGEST, the engineer does it by hand after all.
+local PATIENCE, LONGEST = 3 * 3600, 5 * 3600
+local KEPT = 60 -- ticks an answer is kept: a wall of hundreds is not asked about part by part and decision by decision
+local UNDER = 40 -- tiles round a turret or a wall where an enemy means it goes back by hand at once
+local DEFENCE = {["ammo-turret"] = true, ["electric-turret"] = true, ["fluid-turret"] = true, ["artillery-turret"] = true, wall = true, gate = true}
+
+-- (`seen`, of one call: a wall of hundreds is looked round once per CELL, not once per piece.)
+local CELL = 16
+local function under_attack(rec, type, surface, position, seen)
+  if not DEFENCE[type] then return false end
+  local cx, cy = math.floor(position.x / CELL), math.floor(position.y / CELL)
+  local key = cx .. "," .. cy
+  if seen[key] == nil then
+    seen[key] = enemies.any_near(surface, rec.entity.force, {x = (cx + 0.5) * CELL, y = (cy + 0.5) * CELL}, UNDER + CELL * 0.75)
+  end
+  return seen[key]
+end
+
+M.under_attack = under_attack
+
+-- A robot of `net` built something: its network is at work (events_build).
+function M.network_worked(net)
+  if not net then return end
+  local progress = storage.robot_progress or {}
+  storage.robot_progress = progress
+  -- (A network's id changes when a roboport is added or lost: what says nothing any more is dropped.)
+  for id, tick in pairs(progress) do
+    if game.tick - tick > PATIENCE then progress[id] = nil end
+  end
+  progress[net.network_id] = game.tick
+end
+
+-- Whether to leave `key` of `state` ({since, gave_up}) to `net` still; `sign`: it moves right now.
+local function patient(state, key, net, sign)
+  local t = state.since[key] or {first = game.tick, last = game.tick}
+  state.since[key] = t
+  if sign then t.last = game.tick end
+  local built = net ~= true and (storage.robot_progress or {})[net.network_id]
+  if game.tick - math.max(t.last, built or t.last) <= PATIENCE and game.tick - t.first <= LONGEST then return true end
+  state.gave_up[key] = true
+  return false
+end
+
+local function said(rec, before, state)
+  local n = table_size(state.left)
+  if before == 0 and n > 0 then
+    gui.note(rec.id, "The base's construction robots are putting back " .. n .. (n == 1 and " thing" or " things") .. "; I leave " ..
+      (n == 1 and "it" or "those") .. " to them.")
+  end
+end
+
+-- What `holder` (keep-busy's works or a goal, production/parts.lua) has lost (`lost`, parts.lost) that the robots put back:
+-- {[key] = true}. Where the game left no ghost (or it ran out), one is put, as a player would, once a network will take it.
+function M.robots_rebuild(rec, holder, lost)
+  if #lost == 0 then holder.robots = nil return {} end
+  local old = holder.robots
+  if old and game.tick < old.at + KEPT and old.n == #lost then return old.left end
+  local state = {at = game.tick, n = #lost, left = {}, since = {}, gave_up = {}}
+  local surface, force = game.surfaces[holder.surface], rec.entity.force
+  local things, asked, seen = {}, {}, {}
+  for _, x in ipairs(lost) do
+    local key, part = x[1], x[2]
+    if old then state.since[key], state.gave_up[key] = old.since[key], old.gave_up[key] end
+    local position = {x = part.x, y = part.y}
+    local items = prototypes.entity[part.name].items_to_place_this
+    if items and not state.gave_up[key] and surface and surface == rec.entity.surface
+        and not under_attack(rec, part.type, surface, position, seen) then
+      local quality = part.quality or "normal"
+      local ghost = surface.find_entities_filtered{ghost_name = part.name, position = position, force = force}[1]
+      if not ghost and util.can_build(surface, force, part.name, position, (part.dir or 0) / 4) then
+        ghost = {type = "spot", valid = true, position = position, item = items[1].name, per = items[1].count or 1, quality = quality}
+      end
+      if ghost then
+        things[#things + 1], asked[#asked + 1] = ghost, {key, part}
+      end
+    end
+  end
+  local share = M.robots_share(rec, things)
+  for i, x in ipairs(asked) do
+    local key, part, g = x[1], x[2], things[i]
+    local spot = g.type == "spot"
+    if share[i] and patient(state, key, share[i], not spot and not g.is_registered_for_construction()) then
+      if spot then
+        local ghost = surface.create_entity{name = "entity-ghost", inner_name = part.name, quality = g.quality, force = force,
+          position = g.position, direction = part.dir or 0, type = part.belt_type, raise_built = true}
+        if ghost and part.recipe then ghost.set_recipe(part.recipe) end
+        state.left[key] = ghost and true or nil
+      else
+        state.left[key] = true
+      end
+    end
+  end
+  holder.robots = state
+  said(rec, old and table_size(old.left) or 0, state)
+  return state.left
+end
+
+-- How many of `lost` are the engineer's still.
+function M.robots_owed(rec, holder, lost)
+  local left, n = M.robots_rebuild(rec, holder, lost), 0
+  for _, x in ipairs(lost) do
+    if not left[x[1]] then n = n + 1 end
+  end
+  return n
+end
+
+-- Of the damaged buildings `entities`, those the robots mend: {[unit_number] = true}.
+function M.robots_mend(rec, entities)
+  local d = rec.defense
+  local old = d.robots
+  local state = {left = {}, since = {}, gave_up = {}, health = {}}
+  local things, seen = {}, {}
+  for _, ent in ipairs(entities) do
+    local unit = ent.unit_number
+    if old then state.since[unit], state.gave_up[unit] = old.since[unit], old.gave_up[unit] end
+    if ent.valid and not state.gave_up[unit] and ent.surface == rec.entity.surface
+        and not under_attack(rec, ent.type, ent.surface, ent.position, seen) then
+      things[#things + 1] = ent
+    end
+  end
+  local share = M.robots_share(rec, things)
+  for i, ent in ipairs(things) do
+    local unit = ent.unit_number
+    state.health[unit] = ent.health
+    local gained = old and old.health[unit] and ent.health > old.health[unit]
+    if share[i] and patient(state, unit, share[i], gained or not ent.is_registered_for_repair()) then state.left[unit] = true end
+  end
+  d.robots = state
+  said(rec, old and table_size(old.left) or 0, state)
+  return state.left
+end
+
+-- How many things the robots have in hand for this engineer (its works, its goals, what is damaged), as last asked.
+function M.robots_count(rec)
+  local n = 0
+  local holders = {rec.auto and rec.auto.works}
+  for _, goal in ipairs(goals.here(rec)) do holders[#holders + 1] = goal end
+  for _, a in ipairs(rec.auto and rec.auto.attacks or {}) do holders[#holders + 1] = a.down end
+  for _, holder in ipairs(holders) do
+    for key in pairs(holder.robots and holder.robots.left or {}) do
+      local part = holder.parts and holder.parts[key]
+      if part and not part.unit and not part.removed then n = n + 1 end
+    end
+  end
+  local d = rec.defense
+  for unit in pairs(d and d.robots and d.robots.left or {}) do
+    local ent = d.repairs and d.repairs[unit]
+    if ent and ent.valid and ent.health < ent.max_health then n = n + 1 end
+  end
+  return n
 end
 
 -- Whether construction robots can do all of `things` without the engineer.

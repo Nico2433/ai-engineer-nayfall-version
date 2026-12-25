@@ -19,6 +19,7 @@ mod owners;
 mod parts;
 mod place;
 mod poles;
+mod robot_rebuild;
 mod spots;
 mod state;
 mod tiers;
@@ -80,6 +81,11 @@ async fn case(server: &Server, name: &str, code: &str) -> R<()> {
     if !wanted(name) {
         return Ok(());
     }
+    case_now(server, name, code).await
+}
+
+/// The same for a case already asked for: one of several commands.
+async fn case_now(server: &Server, name: &str, code: &str) -> R<()> {
     let out = modl(
         server,
         &format!("local ok, err = pcall(function() {HEAD}{code} end) rcon.print(ok and 'ok' or tostring(err))"),
@@ -231,6 +237,7 @@ async fn body(server: &Server) -> R<()> {
     nests::cases(server).await?;
     loops::cases(server).await?;
     parts::cases(server).await?;
+    robot_rebuild::cases(server).await?;
     own_steps::cases(server).await?;
     tiers::cases(server).await?;
     cost::cases(server).await?;

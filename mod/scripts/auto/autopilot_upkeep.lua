@@ -9,6 +9,7 @@ local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local by_type = require("scripts.core.built")
 local parts = require("scripts.production.parts")
+local jobs = require("scripts.job.jobs")
 local pollution = require("scripts.auto.pollution")
 local REFUEL = ap_core.REFUEL
 local LOW = ap_core.LOW
@@ -299,9 +300,11 @@ function P.ammo_waits(rec)
   local s = rec.auto
   if power_down(rec) then return "power or fuel is down" end
   local e = rec.entity
-  if s and s.works and s.works.surface == e.surface.name and #parts.lost(s.works) > 0 then return "something destroyed is to be put back" end
+  if s and s.works and s.works.surface == e.surface.name and jobs.robots_owed(rec, s.works, parts.lost(s.works)) > 0 then
+    return "something destroyed is to be put back"
+  end
   for _, goal in ipairs(goals.here(rec)) do
-    if goal.lost then return "something destroyed is to be put back" end
+    if goal.lost and jobs.robots_owed(rec, goal, parts.lost(goal)) > 0 then return "something destroyed is to be put back" end
   end
   if s and s.opened and s.home and ap_core.on_nauvis(rec) then
     for _, guard in ipairs(pollution.status(rec, s.home).guards or {}) do

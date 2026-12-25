@@ -137,6 +137,7 @@ function P.rebuild(rec, w)
   local surface, force = e.surface, e.force
   local coal, first, moving, rest, left = coal_tiles(s), {}, {}, {}, {}
   local near = {} -- (whether it is too dangerous there, by chunk)
+  local robots = jobs.robots_rebuild(rec, works, lost)
   for _, x in ipairs(lost) do
     local key, part = x[1], x[2]
     local p, item = {x = part.x, y = part.y}, prototypes.entity[part.name].items_to_place_this[1].name
@@ -148,6 +149,7 @@ function P.rebuild(rec, w)
       parts.bind(rec.id, works, standing)
     elseif dry_at(surface, prototypes.entity[part.name], p) then
       parts.drop(works, key)
+    elseif robots[key] then -- (The base's robots are putting it back: nothing of the engineer's waits for it.)
     elseif not near[chunk] and (s.fails[FAILS .. key] or 0) < ap_core.MAX_FAILS then
       local fits = ap_footprint.part_fits(surface, force, {item, p, dir})
       local stays = not fits and ap_footprint.taken(rec, {item, p, dir})

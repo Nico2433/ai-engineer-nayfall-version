@@ -33,6 +33,7 @@ local ap_place = require("scripts.auto.autopilot_place")
 local ap_claims = require("scripts.auto.autopilot_claims")
 local ap_footprint = require("scripts.auto.autopilot_footprint")
 local by_type = require("scripts.core.built")
+local jobs = require("scripts.job.jobs")
 local claims = require("scripts.production.claims")
 local parts = require("scripts.production.parts")
 local geometry = require("scripts.core.geometry")
@@ -80,13 +81,15 @@ function P.attacked(entity)
       local known
       for _, a in ipairs(s.attacks) do
         if util.distance(a.position, entity.position) < TURRET_COVER then
-          a.tick, known = game.tick, true
+          a.tick, known = game.tick, a
           if want and want > (a.want or 1) then a.want, a.position = want, at end
           break
         end
       end
+      local down = known
       if not known then
-        s.attacks[#s.attacks + 1] = {position = {x = entity.position.x, y = entity.position.y}, tick = game.tick, want = want}
+        down = {position = {x = entity.position.x, y = entity.position.y}, tick = game.tick, want = want}
+        s.attacks[#s.attacks + 1] = down
         -- (Full: one that has its turrets goes first, else the newest, noted again at its next bite - a spot that waits isn't forgotten.)
         while #s.attacks > 10 do
           local drop = #s.attacks
@@ -96,8 +99,69 @@ function P.attacked(entity)
           table.remove(s.attacks, drop)
         end
       end
+      -- (The turret itself, for the base's robots to put back: P.robots_turrets.)
+      if want then
+        local key = parts.tile_key(entity.position)
+        down.down = down.down or {surface = entity.surface.name, parts = {}}
+        down.down.parts[key] = {name = entity.name, type = entity.type, x = entity.position.x, y = entity.position.y, dir = entity.direction,
+          quality = entity.quality.name, mine = (rec.built or {})[entity.unit_number] ~= nil}
+        local robots = down.down.robots
+        if robots then robots.since[key], robots.gave_up[key] = nil, nil end
+      end
     end
   end
+end
+
+-- A construction robot built `entity` (events_build): a destroyed turret of the engineer's put back is its own again.
+function P.robot_built(entity)
+  if not (entity and entity.valid and entity.type == "ammo-turret") then return end
+  local key = parts.tile_key(entity.position)
+  for _, rec in pairs(storage.engineers or {}) do
+    for _, a in ipairs(rec.auto and rec.auto.attacks or {}) do
+      local part = a.down and a.down.surface == entity.surface.name and a.down.parts[key]
+      if part and part.name == entity.name then
+        part.unit = entity.unit_number
+        if part.mine then by_type.add(rec, entity) end
+      end
+    end
+  end
+end
+
+-- A player removed `ghost`: a destroyed turret of theirs isn't wanted there any more.
+function P.ghost_taken(ghost)
+  if not (ghost and ghost.valid and ghost.type == "entity-ghost") then return end
+  local key = parts.tile_key(ghost.position)
+  for _, rec in pairs(storage.engineers or {}) do
+    local attacks = rec.auto and rec.auto.attacks or {}
+    for i = #attacks, 1, -1 do
+      local a = attacks[i]
+      local part = a.down and a.down.surface == ghost.surface.name and a.down.parts[key]
+      if part and part.name == ghost.ghost_name then
+        a.down.parts[key], a.want = nil, (a.want or 1) - 1
+        if a.want <= 0 then table.remove(attacks, i) end
+      end
+    end
+  end
+end
+
+-- How many of the turrets that died at `a` (an attack) the base's robots see to: not back yet and left to them, or put back by them and
+-- not loaded yet (the upkeep's).
+function P.robots_turrets(rec, a)
+  local down = a.down
+  local surface = down and game.surfaces[down.surface]
+  if not surface then return 0 end
+  local lost, n, seen = {}, 0, {}
+  for key, part in pairs(down.parts) do
+    local turret = util.standing(surface, rec.entity.force, part.name, part)
+    if not turret then
+      lost[#lost + 1] = {key, part}
+    elseif part.mine and part.unit == turret.unit_number and not arms.can_fire(turret)
+        and not jobs.under_attack(rec, turret.type, surface, turret.position, seen) then
+      n = n + 1
+    end
+  end
+  table.sort(lost, function(x, y) return x[1] < y[1] end)
+  return n + table_size(jobs.robots_rebuild(rec, down, lost))
 end
 
 -- Two turret spots near `near` for the turret `proto`, off claimed ground and off the tiles in `planned` ("x,y": the ore lines'
@@ -223,9 +287,13 @@ local function defend(rec, w)
   local i = 1
   while i <= #(s.attacks or {}) do
     local a = s.attacks[i]
+    -- (Turrets the base's robots see to count as on their way.)
+    local theirs = P.robots_turrets(rec, a)
+    local want = a.want and a.want - theirs
     if pollution.guarded(rec, a.position, a.want) or game.tick - a.tick > ATTACK_MEMORY then
       table.remove(s.attacks, i)
       i = i - 1
+    elseif theirs > 0 and (want <= 0 or pollution.guarded(rec, a.position, want)) then -- (Waits for them.)
     elseif not ap_core.sally_holds(e.surface.index, force.index, a.position) then
       -- (Not where somebody goes to kill what bites: turrets only if it bites on after that, or nobody can.)
       local p, q = turret_spot(e, proto, a.position, M.planned_tiles(s), rec)
@@ -235,7 +303,7 @@ local function defend(rec, w)
         i = i - 1
       else
         -- (One short of what stood here, some still standing: that one.)
-        if a.want and a.want > 1 and pollution.guarded(rec, a.position, a.want - 1) then q = nil end
+        if (theirs > 0 and want == 1) or (want and want > 1 and pollution.guarded(rec, a.position, want - 1)) then q = nil end
         return turrets_at(p, q, "putting up turrets where biters attacked", "turrets")
       end
     end
