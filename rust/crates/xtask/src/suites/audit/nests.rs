@@ -70,7 +70,12 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         local held = g.status
         nest.destroy() pass()
         local after, why = g.status, g.reason
-        s.peaceful_mode = true storage.goals = {}
+        local T = mod('tools')
+        pcall(T.run, 0, 'stop', {crafting = true})
+        pcall(T.run, 0, 'queue', {action = 'clear'})
+        for _, o in ipairs(s.find_entities_filtered{type = 'resource'}) do o.destroy() end
+        e.clear_items_inside()
+        s.peaceful_mode = true storage.goals, storage.sources_seen = {}, nil
         assert(held == 'BLOCKED', 'taken up with the nest there')
         assert(after == 'ACTIVE', after .. ' ' .. tostring(why))"#,
         ]

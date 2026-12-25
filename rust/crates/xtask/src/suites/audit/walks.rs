@@ -225,7 +225,8 @@ pub(super) async fn walks(server: &Server) -> R<()> {
     job(
         server,
         "turns_back",
-        r#"local c = put("character", 55.5, 0.5) c.insert{name = "iron-plate", count = 5} c.die()
+        r#"s.peaceful_mode = false -- (a worm on a peaceful map is no reason to turn back)
+        local c = put("character", 55.5, 0.5) c.insert{name = "iron-plate", count = 5} c.die()
         local corpse = s.find_entities_filtered{type = "character-corpse", position = {55.5, 0.5}, radius = 3}[1]
         rec.corpses = {{entity = corpse, position = {x = corpse.position.x, y = corpse.position.y}, surface = s.name, tick = game.tick, items = 0, gear = {}}}
         e.destructible = false
@@ -233,7 +234,7 @@ pub(super) async fn walks(server: &Server) -> R<()> {
         s.create_entity{name = "big-worm-turret", position = {20, 16}, force = "enemy"}"#,
         r#"assert(ended.kind == "job_failed" and tostring(ended.data.reason):find("Turned back on the way to the corpse", 1, true), serpent.line(ended))
         for _, x in pairs(s.find_entities_filtered{force = "enemy"}) do x.destroy() end
-        rec.corpses = nil e.destructible = true"#,
+        rec.corpses = nil e.destructible = true s.peaceful_mode = true"#,
     )
     .await?;
 
