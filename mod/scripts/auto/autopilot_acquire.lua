@@ -499,7 +499,8 @@ local function get_items(rec, w, list, label, opts)
       used[src.unit] = true
       local m = src.entity
       local have = 0
-      if not base_supply.barred(rec, m) and (not containers.is_chest(m.type) or drills.feeders(m)[1]) then
+      -- (Not its furnaces: the column's sweep (acquire, below) is how those are emptied, one way for one thing.)
+      if m.type ~= "furnace" and not base_supply.barred(rec, m) and (not containers.is_chest(m.type) or drills.feeders(m)[1]) then
         have = math.min(n, src.avail, spare(m, item[1], true) - (planned[m.unit_number .. item[1]] or 0))
       end
       -- (A craft on the spot beats a walk that brings less than it costs.)

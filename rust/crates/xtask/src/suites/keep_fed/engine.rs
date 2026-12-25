@@ -87,13 +87,13 @@ const ARM_FED: &str = "f.recipes['automation-science-pack'].enabled = true e.rem
 const PUT: &str = "e.remove_item{name = 'iron-gear-wheel', count = 100000} local c = own(s.create_entity{name = 'iron-chest', position = {6.5, 4.5}, force = f}) c.insert{name = 'iron-gear-wheel', count = 60} \
     local said = ask('iron-gear-wheel', 20):find('take iron-gear-wheel', 1, true) and 'takes' or 'leaves' ";
 
-/// What feeds a belt keeps what it feeds: a drill's chest an arm empties onto one, and a furnace whose plates go onto one.
+/// What feeds a belt keeps what it feeds: a drill's chest an arm empties onto one, and a machine whose output goes onto one.
 const BELT: &str = "local function arm(x, y, dir) local a = s.create_entity{name = 'inserter', position = {x, y}, direction = dir, force = f} made[#made + 1] = a end \
     local function belt(x, y) made[#made + 1] = s.create_entity{name = 'transport-belt', position = {x, y}, direction = defines.direction.east, force = f} end \
     local _, c = drill_with_chest(10, -12, {coal = 80}) arm(c.position.x + 1, c.position.y, defines.direction.west) belt(c.position.x + 2, c.position.y) \
-    e.remove_item{name = 'iron-plate', count = 100000} storage.stock.remove_item{name = 'iron-plate', count = 100000} \
-    local fu = own(s.create_entity{name = 'stone-furnace', position = {-12, -12}, force = f}) fu.get_output_inventory().insert{name = 'iron-plate', count = 30} arm(-10.5, -12.5, defines.direction.west) belt(-9.5, -12.5) \
-    local said = (ask('coal', 50):find('take coal at ' .. c.position.x, 1, true) and 'takes' or 'leaves') .. ' ' .. (ask('iron-plate', 20):find('take iron-plate at ' .. fu.position.x, 1, true) and 'takes' or 'leaves') ";
+    e.remove_item{name = 'iron-gear-wheel', count = 100000} \
+    local m = own(s.create_entity{name = 'assembling-machine-1', position = {-12.5, -12.5}, force = f}) m.set_recipe('iron-gear-wheel') m.get_output_inventory().insert{name = 'iron-gear-wheel', count = 30} arm(-10.5, -12.5, defines.direction.west) belt(-9.5, -12.5) \
+    local said = (ask('coal', 50):find('take coal at ' .. c.position.x, 1, true) and 'takes' or 'leaves') .. ' ' .. (ask('iron-gear-wheel', 20):find('take iron-gear-wheel at ' .. m.position.x, 1, true) and 'takes' or 'leaves') ";
 
 /// A craft on the spot beats a walk that brings less than it costs; a short walk still takes.
 const FAR_ONE: &str = "e.remove_item{name = 'iron-gear-wheel', count = 100000} e.insert{name = 'iron-plate', count = 60} \
@@ -116,6 +116,12 @@ const NONE_LEFT: &str = "local kept = {} for _, r in ipairs(s.find_entities_filt
     local ap = mod('autopilot') local st = ap.H.state(rec) local told = st.no_fuel_said st.no_fuel_said = nil \
     storage.sources_seen = nil local n = 0 for _ = 1, 2 do st.news = nil mod('autopilot_upkeep').maintenance(rec, mod('autopilot_survey').survey(rec), false) if st.news and st.news:find('No coal is left', 1, true) then n = n + 1 end end \
     storage.sources_seen = nil st.no_fuel_said = told for _, k in ipairs(kept) do s.create_entity{name = 'coal', position = k[1], amount = k[2]} end local said = tostring(n) ";
+
+/// Plates in several furnaces of its own are swept in one trip, however few are wanted: the one way of emptying furnaces.
+const SWEEP: &str = "e.remove_item{name = 'iron-plate', count = 100000} storage.stock.remove_item{name = 'iron-plate', count = 100000} \
+    for i = -4, 4 do for j = -4, 4 do made[#made + 1] = s.create_entity{name = 'iron-ore', position = {-20 + i + 0.5, -20 + j + 0.5}, amount = 1000} end end storage.sources_seen = nil \
+    for i = 0, 4 do own(s.create_entity{name = 'stone-furnace', position = {-12 + i * 3, -8}, force = f}).get_output_inventory().insert{name = 'iron-plate', count = 10} end \
+    local _, n = ask('iron-plate', 12):gsub('take nil at', '') storage.sources_seen = nil local said = tostring(n) ";
 
 pub(super) async fn cases(server: &Server) -> R<()> {
     let ask = async |case: &str| modl(server, &format!("{PRELUDE}{case}{CLEANUP}")).await;
@@ -168,6 +174,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         (BELT, "leaves leaves", "what feeds a belt keeps it"),
         (FAR_ONE, "leaves takes", "a long walk for one piece"),
         (DEAD, "mine", "everything dead: it digs"),
+        (SWEEP, "5", "furnaces are swept in one trip"),
     ] {
         let got = ask(case).await?;
         check!(T, got.trim() == want, "{what}: {got}");
