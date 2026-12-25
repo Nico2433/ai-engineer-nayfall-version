@@ -49,9 +49,11 @@ fn wanted(name: &str) -> bool {
     ONLY.get().is_none_or(|o| o.take(name))
 }
 
-/// Lua run before every case: `rec`, `e`, `s`, `f`, `G` (goals) and `put`.
+/// Lua run before every case: `rec`, `e`, `s`, `f`, `G` (goals), `put` and `plan_out` (the plan an engineer's goals ask for is looked for to its
+/// end, as the ticks do; whether one was asked for).
 const HEAD: &str = "local G = mod('goals') local rec = storage.engineers[0] local e = rec.entity local s, f = e.surface, e.force \
-    local function put(n, x, y) local m = s.create_entity{name = n, position = {x, y}, force = f, raise_built = false} assert(m, n) return m end ";
+    local function put(n, x, y) local m = s.create_entity{name = n, position = {x, y}, force = f, raise_built = false} assert(m, n) return m end \
+    local function plan_out(r) local job = G.plan_wanted(r) local any = job ~= nil while job do G.plan_step(r, job) job = G.plan_wanted(r) end return any end ";
 
 const ARGUMENTS: &str = r#"local catalog, T = mod('net.catalog'), mod('tools')
     local bad, calls = {}, 0
@@ -470,6 +472,9 @@ async fn body(server: &Server) -> R<()> {
         local n, add = 0, G.add
         G.add = function(...) n = n + 1 return add(...) end
         local ok, err = pcall(function()
+          G.replan_tick(rec) G.replan_tick(storage.engineers[7])
+          assert(n == 0, "planned again before its plan was looked for")
+          assert(plan_out(rec) and plan_out(storage.engineers[7]), "both ask for a plan")
           G.replan_tick(rec) G.replan_tick(storage.engineers[7])
           assert(n == 1, n .. " replans in one tick")
         end)
