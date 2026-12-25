@@ -152,7 +152,7 @@ pub(in super::super::super) async fn check_recycle_step(w: &World<'_>) -> R<Stri
     check_match!(
         case,
         doing.as_str(),
-        r"^keep-busy here: waiting for you to build a recycler ",
+        r"^Autopilot here: waiting for you to build a recycler ",
         "keep-busy asks for the recycler"
     );
     Ok(format!("recycle steps: {}; {doing}", seen.join("; ")))

@@ -255,7 +255,7 @@ pub(in super::super::super) async fn check_milestones(name: &str, w: &World<'_>)
     let said = format!("{doing} {job}");
     check!(
         case,
-        said.contains(ftech) && (!job.is_empty() || doing.starts_with("keep-busy here: ")),
+        said.contains(ftech) && (!job.is_empty() || doing.starts_with("Autopilot here: ")),
         "{name}: keep-busy works on its first intent {ftext} (status \"{doing}\", job \"{}\")",
         if job.is_empty() { "none" } else { &job }
     );
