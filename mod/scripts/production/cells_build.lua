@@ -60,7 +60,7 @@ function P.init(M, shared)
     if f and prototypes.item[f] then
       local missing = 0
       for _, pl in ipairs(places) do
-        if pl[1] == name and not util.standing(e.surface, e.force, name, pl[2].position) then missing = missing + 1 end
+        if pl[1] == name and not ledger.stands_at(e.surface, e.force, name, pl[2].position) then missing = missing + 1 end
       end
       if missing > 0 then extra = {{f, missing * util.PRIME_FUEL}} end
     end
