@@ -9,6 +9,7 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: the folders that hold a coding CLI's login are closed to other users of the computer, and a link put in their place is refused.
     - Fix: the engineer no longer picks ground the game refuses to build on, like bare ice on Aquilo or a drill's spot with no ore.
     - Fix: placing a building where another tier of it stands replaces it, keeping its recipe, contents and direction, instead of building inside it; a worse one goes in only when you ask for it.
     - Fix: "replace it with the best" takes the best vehicle that can be had, such as one in the pack, instead of waiting for one that can't be made.

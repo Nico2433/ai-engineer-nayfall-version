@@ -10,7 +10,7 @@ use super::resolve::project_config_here;
 use crate::api::Signal;
 use crate::config::{CliKind, data_dir};
 use crate::failure::{FailureKind, classify};
-use crate::fsx::{create_private_dir, ensure_private_dir, write_private};
+use crate::fsx::{ensure_private_dir, write_private};
 use crate::secret::Secret;
 use crate::wire;
 use async_trait::async_trait;
@@ -348,8 +348,8 @@ impl CliDriver {
             .join(key_of(&run.conversation))
             .join(self.kind.as_str());
         let (home, work) = (base.join("home"), base.join("work"));
-        private_tree(&root, &home).map_err(|e| io("its home", e))?;
-        private_tree(&root, &work).map_err(|e| io("its folder", e))?;
+        ensure_private_dir(&home, &root).map_err(|e| io("its home", e))?;
+        ensure_private_dir(&work, &root).map_err(|e| io("its folder", e))?;
         if let Some(stray) = project_config_here(&work) {
             return Err(CliError::new(format!(
                 "{} wasn't started: {} (project configuration or instructions it would load) is in the folder it runs in or above it.",
@@ -402,7 +402,7 @@ impl CliDriver {
             url: mcp.url(),
         });
         for sub in HOME_DIRS {
-            private_tree(&root, &home.join(sub)).map_err(|e| io("its home", e))?;
+            ensure_private_dir(&home.join(sub), &root).map_err(|e| io("its home", e))?;
         }
         for (name, content) in &plan.files {
             let at = dir.path.join(name);
@@ -414,7 +414,7 @@ impl CliDriver {
         for (name, target) in &plan.links {
             let at = home.join(name);
             if let Some(parent) = at.parent() {
-                private_tree(&root, parent).map_err(|e| io("its login", e))?;
+                ensure_private_dir(parent, &root).map_err(|e| io("its login", e))?;
             }
             if std::fs::symlink_metadata(&at).is_ok() {
                 let _ = std::fs::remove_file(&at);
