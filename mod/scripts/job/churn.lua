@@ -12,7 +12,8 @@ function M.placed(rec, entity)
   local job = rec.job
   local auto = job and job.auto
   if not (job and (auto or job.block)) or auto and (auto.works or auto.fix == "turrets") then return end
-  local now, key = game.tick, spot(entity)
+  local now = game.tick
+  local key = spot(entity)
   rec.placed = rec.placed or {}
   for k, x in pairs(rec.placed) do if now - x.tick > WITHIN then rec.placed[k] = nil end end
   local x = rec.placed[key] or {n = 0, tick = now}
