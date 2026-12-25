@@ -37,6 +37,7 @@ Version: 0.2.81
     - Fix: a machine takes fuel the engineer holds only in a higher quality, and a seed only when nothing else burns; a modded drill that doesn't burn the world's fuel no longer refuses the fuel held for it.
     - What the engineer's own drills left in their chests is used by everything that needs it, what else they dropped there comes along, and a fuel waiting on a line's feeder is taken before any is dug.
     - Fix: science packs and other stock in chests you gave the engineer, or in its own logistic chests, count for research and for feeding the labs.
+    - Fix: keep-busy no longer puts things into a player's chest that stands where its storage chest was, or at the same spot on another planet.
     - Fix: after a death the engineer no longer walks back for its things through a night of lightning with no rod: it goes after dawn.
     - Fix: a gun turret that biters destroy is put back also when another one still stands there, and turrets after an attack no longer wait behind the crafts for a bigger base.
     - Fix: a spot biters hit no longer waits for its turrets while later ones are served first, nor is it forgotten when many are hit.

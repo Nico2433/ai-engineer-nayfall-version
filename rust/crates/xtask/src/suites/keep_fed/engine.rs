@@ -56,6 +56,15 @@ const GIVEN_STOCK: &str = "local held, research = mod('cells').holding(rec, 'aut
     local ok = research.queue(rec, f.technologies['logistic-science-pack']) f.research_queue = queue if rec.own_research then rec.own_research['logistic-science-pack'] = nil end \
     local said = n .. ' ' .. tostring(ok) ";
 
+/// Keep-busy's storage is the chest itself, its own or given: not whatever iron chest stands on the noted spot later, nor one at the
+/// same spot of another planet.
+const STASH: &str = "local stash = mod('stash') local mine = own(s.create_entity{name = 'iron-chest', position = {-8.5, -8.5}, force = f}) \
+    local noted = {stash = {{x = -8.5, y = -8.5, surface = s.index}}} local own_n = #stash.chests(rec, noted) \
+    local away = #stash.chests(rec, {stash = {{x = -8.5, y = -8.5, surface = s.index + 1}}}) \
+    mod('core.built').remove(rec, mine.unit_number) rec.built[mine.unit_number] = nil mine.destroy() \
+    local theirs = s.create_entity{name = 'iron-chest', position = {-8.5, -8.5}, force = f} made[#made + 1] = theirs \
+    local said = own_n .. ' ' .. away .. ' ' .. #stash.chests(rec, noted) ";
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     let ask = async |case: &str| modl(server, &format!("{PRELUDE}{case}{CLEANUP}")).await;
     let own = ask(OWN_CHEST).await?;
@@ -94,6 +103,12 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         T,
         few.trim() != "steps",
         "no walk to a chest for fewer than asked: {few}"
+    );
+    let stash = ask(STASH).await?;
+    check!(
+        T,
+        stash.trim() == "1 0 0",
+        "a storage spot is the engineer's own chest, on its planet: {stash}"
     );
     Ok(())
 }
