@@ -56,7 +56,8 @@ pub(super) async fn block_bonus(server: &Server) -> R<()> {
 }
 
 /// `take` waits for what the machine can make of what is in it, productivity counted: ten ore in an electric furnace with two
-/// productivity modules is twelve plates (it left with ten).
+/// productivity modules is twelve plates (it left with ten). The kit is off: it makes magazines of spare plates as soon as they are
+/// in the pack, before or after the pack is looked at.
 pub(super) async fn take_bonus(server: &Server) -> R<()> {
     if !wanted("take_bonus") {
         return Ok(());
@@ -65,7 +66,7 @@ pub(super) async fn take_bonus(server: &Server) -> R<()> {
         server,
         &format!(
             "{HEAD} for _, x in pairs(s.find_entities_filtered{{area = {{{{-40, -40}}, {{40, 40}}}}}}) do if x ~= e then x.destroy() end end \
-             mod('jobs').stop(rec) e.clear_items_inside() e.teleport({{0, 0}}) put('electric-energy-interface', 8, 0) put('substation', 6, 0) \
+             mod('jobs').stop(rec) e.clear_items_inside() e.teleport({{0, 0}}) rec.defense = rec.defense or {{}} rec.defense.kit_on = false put('electric-energy-interface', 8, 0) put('substation', 6, 0) \
              local m = put('electric-furnace', 2.5, 0.5) rec.built = rec.built or {{}} rec.built[m.unit_number] = m m.get_module_inventory().insert{{name = 'productivity-module-3', count = 2}} \
              m.insert{{name = 'iron-ore', count = 10}} mod('jobs').start(rec, 'take', {{item = 'iron-plate', count = 50, x = 2.5, y = 0.5}}, {{}}) rcon.print('ok')"
         ),
@@ -78,6 +79,11 @@ pub(super) async fn take_bonus(server: &Server) -> R<()> {
             Ok((!t.trim().is_empty()).then_some(t))
         })
         .await?;
+    modl(
+        server,
+        &format!("{HEAD} rec.defense.kit_on = nil rcon.print(1)"),
+    )
+    .await?;
     check!("audit", got.starts_with("12 "), "take_bonus: {got}");
     println!("ok take_bonus");
     Ok(())
