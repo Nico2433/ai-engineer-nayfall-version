@@ -180,6 +180,7 @@ const LOST_PARTS: &str = r#"for _, item in ipairs({'iron-gear-wheel', 'mall'}) d
     -- (Stopped because what it builds doesn't stay: left alone until it is resumed.)
     goal.status = 'ACTIVE' G.block(rec, goal, 'LAYOUT_CONFLICT', 'set by the case') lose('container')
     assert(goal.lost and not G.hurt(rec, false)[1], 'a goal stopped for its plan builds on')
+    goal.status = 'COMPLETE' for _ = 1, 3 do decide(goal) end -- (Taken up, it is put back: a column has only the one.)
     goal.status = 'COMPLETE' goal.parts_checked = game.tick chest = lose('container') for _ = 1, 3 do decide(goal) end
     assert(there('container', chest), item .. ': a finished one waits for its next look')
   end fresh(58)"#;
