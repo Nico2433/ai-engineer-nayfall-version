@@ -1,6 +1,7 @@
 -- Keeping machines running: refuel and collect plates (maintenance), the boilers' fuel, stuck drills.
 
 local util = require("scripts.core.util")
+local put_away = require("scripts.core.put_away")
 local goals = require("scripts.production.goals")
 local sources = require("scripts.knowledge.sources")
 local ap_core = require("scripts.auto.autopilot_core")
@@ -254,7 +255,10 @@ local function maintenance(rec, w, refuel_only)
       -- (Said once, in its own words; nothing while the base is still being looked through.)
       if not looking and not reachable and not state(rec).no_fuel_said then
         state(rec).no_fuel_said = true
-        tell(rec, "No " .. fuel_item .. " is left within reach to refuel the burners with: they stay as they are while the goals go on.")
+        local chest, n = put_away.kept_back(rec, fuel_item)
+        tell(rec, chest and "I leave the " .. n .. " " .. fuel_item .. " put in the chest at " .. serpent.line(util.pos(chest.position)) ..
+          " by order (`get` takes it): with nothing else within reach the burners stay as they are while the goals go on."
+          or "No " .. fuel_item .. " is left within reach to refuel the burners with: they stay as they are while the goals go on.")
       end
     end
   end

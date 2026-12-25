@@ -1,4 +1,5 @@
 -- Storage set-up, on_init and on_configuration_changed (split out of control.lua; each event is registered once, in one file: a later registration replaces the earlier).
+local stash = require("scripts.auto.stash")
 local kept = require("scripts.core.kept")
 local parts = require("scripts.production.parts")
 local warm = require("scripts.knowledge.warm")
@@ -62,6 +63,7 @@ script.on_init(function()
   init_storage()
   storage.jobs_from = game.tick + milestones.WARM_TICKS
   storage.schema = engineer.SCHEMA -- (a new game needs no migration)
+  storage.put_away_marked = true
   index.list_ground()
 end)
 script.on_configuration_changed(function(data)
@@ -86,4 +88,8 @@ script.on_configuration_changed(function(data)
     if rec.auto then rec.auto.opening = nil end -- (mods changed: whether the fixed opening can be built here is asked again)
   end
   parts.adopt_saved() -- (after the goals' own migrations)
+  if not storage.put_away_marked then
+    for _, id in ipairs(util.engineer_order()) do stash.mark_old(storage.engineers[id]) end
+    storage.put_away_marked = true
+  end
 end)

@@ -8,6 +8,9 @@ local geometry = require("scripts.core.geometry")
 local memory = require("scripts.crew.memory")
 local working_stock = require("scripts.job.working_stock")
 local claims = require("scripts.production.claims")
+local put_away = require("scripts.core.put_away")
+local by_type = require("scripts.core.built")
+local sorted = require("scripts.core.sorted")
 local base_supply = require("scripts.production.base_supply")
 local M = {}
 
@@ -33,6 +36,28 @@ function M.chests(rec, s)
     end
   end
   return out
+end
+
+-- Once, at the update that began the record (core/put_away): what lies in its own chests that nothing fills, its storage, build and
+-- mall chests apart, counts as put away by order, so an older save's stored things stay.
+function M.mark_old(rec)
+  local stored = {}
+  local states = {rec.auto}
+  for _, s in pairs(rec.auto_by_surface or {}) do states[#states + 1] = s end -- (only reads into a set)
+  for _, s in pairs(states) do
+    for _, p in ipairs(s.stash or {}) do stored[(p.surface or "") .. " " .. math.floor(p.x) .. " " .. math.floor(p.y)] = true end
+  end
+  for _, type in ipairs({"container", "logistic-container"}) do
+    local own = by_type.of(rec, type)
+    for _, unit in ipairs(sorted.keys(own)) do
+      local c = own[unit]
+      local p = c.valid and c.position
+      if p and not memory.role_of(rec, c) and not stored[c.surface.index .. " " .. math.floor(p.x) .. " " .. math.floor(p.y)]
+          and not stored[" " .. math.floor(p.x) .. " " .. math.floor(p.y)] then
+        for _, held in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do put_away.mark(rec, c, held.name) end
+      end
+    end
+  end
 end
 
 local function most_first(a, b)

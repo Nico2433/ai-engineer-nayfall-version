@@ -6,6 +6,8 @@
 -- own: tier 1 and 3 keep theirs (rec.own_view, base_supply's views), tier 2 rec.given_view.
 -- Who owns what: tier 1's own_ok and tier 2's jobs_chests.allowed_chests decide what may be taken; tier 3's rules are base_supply's.
 local util = require("scripts.core.util")
+local put_away = require("scripts.core.put_away")
+local shared = require("scripts.job.jobs_shared")
 local containers = require("scripts.core.containers")
 local goals = require("scripts.production.goals")
 local base_supply = require("scripts.production.base_supply")
@@ -65,7 +67,7 @@ end
 
 -- The source to take `need` (a hint: the nearest holding any is chosen) of `item` from, or nil, or "scanning" while only tier 3's
 -- view is being made. {tier, entity, inv, avail, x, y, unit, kind (tier 3: base_supply's), entry}. `opts`: exclude (a unit number or
--- a set: never taken from), max_tier (default 4). Tier 3 is asked only with base_supply's setting on; its finds are withdrawn by it.
+-- a set: never taken from), max_tier (default 4), own_work (not an explicit give: what was put away stays). Tier 3 is asked only with base_supply's setting on; its finds are withdrawn by it.
 function P.find(rec, item, quality, need, opts)
   opts = opts or {}
   quality = quality or "normal"
@@ -87,7 +89,7 @@ function P.find(rec, item, quality, need, opts)
     if m then return pack(2, m, n, m.get_inventory(defines.inventory.chest)) end
   end
   if max < 3 then return nil end
-  if not base_supply.on() then return max >= 4 and quality == "normal" and P.own_far(rec, item, need or 1, skip) or nil end
+  if not base_supply.on() then return max >= 4 and quality == "normal" and P.own_far(rec, item, need or 1, skip, opts.own_work) or nil end
   local passed = skipped(skip)
   apart(rec, skip)
   local src, why
@@ -100,7 +102,7 @@ function P.find(rec, item, quality, need, opts)
   -- (Why the nearest chest holding it was refused, when none may be taken from, comes second.)
   local far, refused = base_supply.far(rec, item, need or 1, skip)
   if far then far.tier, far.x, far.y = 4, far.entity.position.x, far.entity.position.y end
-  local own, own_d = P.own_far(rec, item, need or 1, passed)
+  local own, own_d = P.own_far(rec, item, need or 1, passed, opts.own_work)
   if own and not (far and util.distance(far, rec.entity.position) <= own_d) then return own end
   return far, refused
 end
@@ -114,19 +116,21 @@ function base_supply.source_near(rec, item, quality, need)
     if type(src) ~= "table" then return nil end
     used[src.unit] = true
     local m = src.entity
-    if not base_supply.barred(rec, m) and base_supply.may_take(rec, m) and spare(m, item, true, false, quality) > 0 then return m end
+    -- (What is asked for is the part itself to a chest given to build from, as to get_items: not kept for a belt.)
+    local given = shared.facade.given(rec, m)
+    if not base_supply.barred(rec, m) and base_supply.may_take(rec, m) and spare(m, item, true, given, quality) > 0 then return m end
   end
 end
 
 -- The nearest of the engineer's own chests past where tier 1 looks that alone holds `need` and is worth the walk, as `find`
 -- gives it, and how far it is; or nil. With the force's production on or off: it is its own.
-function P.own_far(rec, item, need, skip)
+function P.own_far(rec, item, need, skip, own_work)
   local e = rec.entity
   local res, full = base_supply.reservations(e.surface), nil
   local best, best_d
   for unit, c in pairs(by_type.of(rec, "container")) do -- (the nearest, then the lower unit number: the order is no decision)
     local n = c.valid and not skip[unit] and c.get_item_count(item) or 0
-    if n >= need and jobs_own_stock.own_ok(rec, c, res) and not base_supply.kit(rec, c) then
+    if n >= need and jobs_own_stock.own_ok(rec, c, res) and not base_supply.kit(rec, c) and not (own_work and put_away.holds(rec, c, item)) then
       full = full or working_stock.load(rec, item, need, math.huge)
       local d = util.distance(c.position, e.position)
       local avail = d > jobs_supply.SUPPLY_RADIUS and base_supply.worth(item, need, full, n, d)
