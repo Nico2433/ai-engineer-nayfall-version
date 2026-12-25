@@ -43,6 +43,7 @@ local sorted = require("scripts.core.sorted")
 local threat = require("scripts.combat.threat")
 local proto = require("scripts.core.proto")
 local gunproto = require("scripts.core.gun_proto")
+local techs = require("scripts.knowledge.tech")
 local M = {}
 
 -- How far past a blast's edge own things must be before it is let off.
@@ -577,6 +578,20 @@ function M.fortify_turret(item)
   local ip = prototypes.item[item]
   local placed = ip and ip.place_result
   if placed and (placed.type == "ammo-turret" or placed.type == "electric-turret") then return placed end
+end
+-- The technology to research for an ammo turret, whatever the mods call it: of those unlocking a recipe for one, the
+-- fewest to research on the way; nil when none can be.
+function M.turret_research(force)
+  local names = {}
+  for _, it in ipairs(placing_items("ammo-turret")) do
+    if it.proto.type == "ammo-turret" then
+      for _, recipe in ipairs(proto.recipes_making(it.name)) do
+        for _, tech in ipairs(proto.unlockers(recipe)) do names[#names + 1] = tech end
+      end
+    end
+  end
+  local tech = techs.best(force, names)
+  return tech and tech.name
 end
 -- The electric turret items (lasers, tesla), sorted.
 function M.electric_turret_items()

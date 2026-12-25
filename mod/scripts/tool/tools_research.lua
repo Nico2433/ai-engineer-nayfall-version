@@ -157,7 +157,8 @@ tools.plan = function(rec, args)
   end
   local out = plan.run(rec, args, here)
   -- (With no goal asked, the plan's own default: a pack whose goal is COMPLETE already has none to add.)
-  if type(out) == "table" and (type(args.goal) == "string" or type(out.goal) == "string") then
+  -- (What only a launch gives is no goal's to automate.)
+  if type(out) == "table" and (type(args.goal) == "string" or type(out.goal) == "string") and not sources.launch_text(args.goal or out.goal) then
     out.automate_with = pack_goal_note(rec, args.goal or out.goal)
   end
   return out

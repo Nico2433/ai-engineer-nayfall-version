@@ -151,7 +151,11 @@ pub(super) async fn walks(server: &Server) -> R<()> {
           local item = r.enabled and prototypes.item[name]
           if item and item.place_result and item.place_result.type == "ammo-turret" then r.enabled = false off[#off + 1] = r end
         end
+        local tech = f.technologies["gun-turret"]
+        local had = tech.researched
+        tech.researched = false
         local ok, err = pcall(mod('tools').run, 0, "fortify", {x = 10, y = 10})
+        tech.researched = had
         for _, r in ipairs(off) do r.enabled = true end
         local said = not ok and tostring(type(err) == "table" and err.message or err) or serpent.line(err)
         assert(not ok and said:find("There is no turret I can build here", 1, true) and said:find("research gun-turret", 1, true), said)
