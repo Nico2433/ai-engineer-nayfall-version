@@ -14,6 +14,7 @@ mod lines;
 mod loops;
 pub(super) mod names;
 mod nests;
+mod own_steps;
 mod owners;
 mod parts;
 mod place;
@@ -204,6 +205,7 @@ async fn body(server: &Server) -> R<()> {
     nests::cases(server).await?;
     loops::cases(server).await?;
     parts::cases(server).await?;
+    own_steps::cases(server).await?;
     cost::cases(server).await?;
     columns::cases(server).await?;
     place::build_list(server).await?;

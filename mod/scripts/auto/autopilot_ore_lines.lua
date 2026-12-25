@@ -562,7 +562,8 @@ local function ore_lines(rec, w, limited)
     end
     plan.done = true
     plan_changed(rec)
-    tell(rec, "The ore lines are built: iron, copper and coal come by belt to the smelting area, plates go into its chests.")
+    tell(rec, steps.out and "The ore lines are built but for what was taken out by hand, which stays out."
+      or "The ore lines are built: iron, copper and coal come by belt to the smelting area, plates go into its chests.")
   end
   -- Once ore reaches the furnaces, the drill/furnace pairs on iron and copper come out.
   local running = false
