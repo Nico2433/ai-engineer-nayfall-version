@@ -163,6 +163,96 @@ pub(super) async fn gauto(server: &Server, _feed: &mut Feed) -> R<()> {
     Ok(())
 }
 
+async fn walk_home(server: &Server, feed: &mut Feed, what: &str, x: i32) -> R<()> {
+    let before = jobs(feed);
+    let r = feed.game.tool("walk_to", json!({"x": x, "y": 0})).await?;
+    let end = if r.ok {
+        ended(server, feed, what, before, 120.0).await?
+    } else {
+        r.error.clone()
+    };
+    println!("{what}: {}", end.chars().take(200).collect::<String>());
+    check!("defense/gguns", end.contains("job_done"), "{what}: {end}");
+    Ok(())
+}
+
+/// Guns on ground never seen don't stop a walk that sets out: they are gone round once they have been charted.
+pub(super) async fn gunseen(server: &Server, feed: &mut Feed) -> R<()> {
+    modl(server, &format!("{} r.guns_left=nil {} e.teleport({{-100,0}}) game.forces.player.clear_chart(s) rcon.print(1)", stage(""), guns(60))).await?;
+    wait_ticks(server, 300).await?;
+    check_eq!(
+        "defense/gunseen",
+        say(
+            server,
+            "rcon.print(tostring(game.forces.player.is_chunk_charted(game.surfaces[1],{1,0})))"
+        )
+        .await?,
+        "false",
+        "the guns' ground is unseen"
+    );
+    feed.poll().await?;
+    walk_home(server, feed, "gunseen", 120).await?;
+    check_eq!(
+        "defense/gunseen",
+        say(server, UNHURT).await?,
+        "true",
+        "unhurt"
+    );
+    Ok(())
+}
+
+/// Just beyond their reach it comes home.
+pub(super) async fn gring(server: &Server, feed: &mut Feed) -> R<()> {
+    modl(server, &format!("{} r.guns_left=nil {} e.teleport({{83,0}}) game.forces.player.chart(s,{{{{-32,-96}},{{128,96}}}}) rcon.print(1)", stage(""), guns(60))).await?;
+    wait_ticks(server, 120).await?;
+    feed.poll().await?;
+    walk_home(server, feed, "gring", 0).await?;
+    check_eq!(
+        "defense/gring",
+        say(server, UNHURT).await?,
+        "true",
+        "unhurt"
+    );
+    Ok(())
+}
+
+/// A machine no way led to is tried again from somewhere else: water all along but for a gap the guns cover.
+pub(super) async fn gleft(server: &Server, _feed: &mut Feed) -> R<()> {
+    let gear = "{'submachine-gun',1},{'piercing-rounds-magazine',200},{'coal',200}";
+    let lake = "local w={} for x=58,61 do for y=-160,160 do if y<-6 or y>6 then w[#w+1]={name='water',position={x,y}} end end end s.set_tiles(w) \
+        if not game.forces.rival then game.create_force('rival') end for _,y in ipairs({-12,12}) do local t=s.create_entity{name='gun-turret',position={70,y},force='rival'} t.insert{name='piercing-rounds-magazine',count=100} end game.forces.player.chart(s,{{-32,-192},{160,192}}) ";
+    modl(
+        server,
+        &format!(
+            "{} {lake} {} rcon.print(1)",
+            stage(gear),
+            furnaces("{100,0}")
+        ),
+    )
+    .await?;
+    let left = "local r=storage.engineers[0] rcon.print(tostring(next(r.guns_left or {})~=nil))";
+    server
+        .until("refused", 60.0, async || {
+            Ok((say(server, left).await? == "true").then_some(()))
+        })
+        .await?;
+    check_eq!(
+        "defense/gleft",
+        say(server, FUELLED).await?,
+        "0",
+        "no way there"
+    );
+    modl(
+        server,
+        "storage.engineers[0].entity.teleport({90,0}) rcon.print(1)",
+    )
+    .await?;
+    fuelled(server, "fed from the other side", "1").await?;
+    modl(server, HOME_END).await?;
+    modl(server, "local s=game.surfaces[1] local w={} for x=58,61 do for y=-160,160 do w[#w+1]={name='grass-1',position={x,y}} end end s.set_tiles(w) rcon.print(1)").await?;
+    Ok(())
+}
+
 /// A finished goal's job into the guns: it stays finished and leaves that machine out.
 pub(super) async fn gdone(server: &Server, feed: &mut Feed) -> R<()> {
     modl(server, &format!("{} r.guns_left=nil r.built={{}} r.auto=nil {} local c=s.create_entity{{name='wooden-chest',position={{56,0}},force='player'}} c.insert{{name='iron-ore',count=50}} r.built[c.unit_number]=c rcon.print(1)", stage(""), guns(60))).await?;

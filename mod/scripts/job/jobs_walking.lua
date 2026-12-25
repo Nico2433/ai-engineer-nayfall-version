@@ -15,6 +15,7 @@ local STUCK_TICKS = 120   -- no movement for this long counts as stuck
 
 local REPATHS = 2         -- path requests before giving up / teleporting
 local DETOURS = 4         -- points to go round worms by, a walk
+local LOOK_AGAIN = 24     -- tiles walked before the way is looked at again
 -- Jobs that weigh enemies on their way by their own rules: no way round is added to their walks.
 local OWN_WAY = {clear = true, recover = true, drive = true, evade = true}
 
@@ -69,8 +70,8 @@ end
 -- stand (a furnace inside a gun's range may be fed from outside it). A leg round something is walked to its end.
 local function walked(from, walk)
   local points, last, target = {from}, from, walk.target
-  for _, w in ipairs(walk.path) do
-    local p = w.position
+  for i = walk.index or 1, #walk.path do
+    local p = walk.path[i].position
     if not walk.by and util.distance(p, target) <= walk.radius then
       local d = util.distance(last, target)
       local k = d > walk.radius and walk.radius / d or 1
@@ -96,11 +97,12 @@ local function refuse_guns(rec, walk)
     (where == "place" and "that place" or "the way there")
   rec.guns_refused = {message = message, x = gun.position.x, y = gun.position.y}
   local key = walk.target.x .. "," .. walk.target.y
+  local from = where == "way" and {x = e.position.x, y = e.position.y} or nil
   rec.guns_left = rec.guns_left or {}
   if not rec.guns_left[key] and rec.job and rec.job.auto then
     gui.note(rec.id, message .. ": I leave (" .. util.pos(walk.target).x .. ", " .. util.pos(walk.target).y .. ") out while it stands.")
   end
-  rec.guns_left[key] = {x = gun.position.x, y = gun.position.y}
+  rec.guns_left[key] = {x = gun.position.x, y = gun.position.y, from = from}
   util.fail(message)
 end
 
@@ -241,11 +243,17 @@ local function step_walk(rec, walk, job)
     walk.by, walk.path = nil, nil -- (round it: on to the target)
     return nil
   end
-  if not walk.looked then
-    walk.looked = true
+  -- (Looked at again as it goes: what it couldn't see from further off has been charted meanwhile.)
+  if not walk.looked or walk.looked_at and util.distance(e.position, walk.looked_at) > LOOK_AGAIN then
+    walk.looked, walk.looked_at = true, {x = e.position.x, y = e.position.y}
     local own = rec.job and OWN_WAY[rec.job.kind]
     if (walk.detours or 0) < DETOURS and not own then
-      local by = danger.way_round(e.surface, e.force, walk.path, e.position, walk.by or walk.target)
+      local rest = walk.path
+      if (walk.index or 1) > 1 then
+        rest = {}
+        for i = walk.index, #walk.path do rest[#rest + 1] = walk.path[i] end
+      end
+      local by = danger.way_round(e.surface, e.force, rest, e.position, walk.by or walk.target)
       if by then
         walk.by, walk.path, walk.detours = e.surface.find_non_colliding_position("character", by, 8, 0.5) or by, nil, (walk.detours or 0) + 1
         return nil
