@@ -302,6 +302,9 @@ pub(super) async fn words(server: &Server) -> R<()> {
         );
     }
 
+    // Aquilo: steel is found where it is made, not only where ruins drop some.
+    land(server, "aquilo").await?;
+
     // Eggs come only from a spawner, which stands on Nauvis: nothing made of them is made here. Coal is asked for.
     // (The planner itself: a coal goal of Nauvis's still stands, and `goal` would answer with that.)
     let coal = lua(
@@ -327,9 +330,6 @@ pub(super) async fn words(server: &Server) -> R<()> {
         r.result,
         r.error
     );
-
-    // Aquilo: steel is found where it is made, not only where ruins drop some.
-    land(server, "aquilo").await?;
 
     // What is put together asks for its parts, though ruins of another planet drop it: brought, those get it built here.
     for item in ["iron-gear-wheel", "arithmetic-combinator", "jelly"] {
