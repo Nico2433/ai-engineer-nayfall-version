@@ -38,22 +38,23 @@ function M.chests(rec, s)
   return out
 end
 
+local function note_key(surface, p) return (surface or "") .. " " .. math.floor(p.x) .. " " .. math.floor(p.y) end -- (no key of the save)
+
 -- Once, at the update that began the record (core/put_away): what lies in its own chests that nothing fills, its storage, build and
 -- mall chests apart, counts as put away by order, so an older save's stored things stay.
 function M.mark_old(rec)
   local stored = {}
-  local states = {rec.auto}
-  for _, s in pairs(rec.auto_by_surface or {}) do states[#states + 1] = s end -- (only reads into a set)
-  for _, s in pairs(states) do
-    for _, p in ipairs(s.stash or {}) do stored[(p.surface or "") .. " " .. math.floor(p.x) .. " " .. math.floor(p.y)] = true end
+  local function note(state)
+    for _, p in ipairs(state and state.stash or {}) do stored[note_key(p.surface, p)] = true end
   end
+  note(rec.auto)
+  for _, state in pairs(rec.auto_by_surface or {}) do note(state) end -- (into a set: the order is no decision)
   for _, type in ipairs({"container", "logistic-container"}) do
     local own = by_type.of(rec, type)
     for _, unit in ipairs(sorted.keys(own)) do
       local c = own[unit]
       local p = c.valid and c.position
-      if p and not memory.role_of(rec, c) and not stored[c.surface.index .. " " .. math.floor(p.x) .. " " .. math.floor(p.y)]
-          and not stored[" " .. math.floor(p.x) .. " " .. math.floor(p.y)] then
+      if p and not memory.role_of(rec, c) and not stored[note_key(c.surface.index, p)] and not stored[note_key(nil, p)] then
         for _, held in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do put_away.mark(rec, c, held.name) end
       end
     end
