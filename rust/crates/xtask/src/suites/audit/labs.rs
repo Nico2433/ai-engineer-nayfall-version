@@ -47,7 +47,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         local drills = mod('drills')
         s.create_entity{name = "crude-oil", position = {3.5, 3.5}, amount = 100000}
         for x = 4, 5 do for y = 4, 5 do if x + y > 8 then s.create_entity{name = "iron-ore", position = {x + 0.5, y + 0.5}, amount = 500} end end end
-        local drill = put("burner-mining-drill", 4, 4)
+        local drill = put("burner-mining-drill", 5, 5)
         local got = drills.ore_under(drill)
         assert(got and got.name == "iron-ore", "beside a well: " .. tostring(got and got.name))
         drill.destroy()
