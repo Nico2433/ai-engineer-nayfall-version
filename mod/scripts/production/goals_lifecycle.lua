@@ -275,13 +275,13 @@ function P.init(M, shared)
     end
   end
 
-  -- A save from before pauses noted who made them (on_configuration_changed): keep-busy's own, with its switch off, were
-  -- paused by the switch; every other one by a player.
+  -- A save from before pauses noted who made them (on_configuration_changed): keep-busy's own, with its switch off or a
+  -- block standing in for it, were paused by the autopilot; every other one by a player.
   function M.migrate_pauses()
     for _, id in ipairs(sorted.keys(storage.engineers)) do
       for _, goal in ipairs(ledger.book(id).list) do
         if goal.status == "PAUSED" and not goal.paused_by then
-          local switched = goal.origin == "AUTONOMOUS" and not (storage.keep_busy or {})[id]
+          local switched = goal.origin == "AUTONOMOUS" and (goal.superseded or not (storage.keep_busy or {})[id])
           goal.paused_by = switched and "autopilot" or "player"
         end
       end
