@@ -316,9 +316,28 @@ async fn body(server: &Server) -> R<()> {
 
 /// Every goal of every engineer forgotten, the pad holding `plates`, engineer 0 carrying only what's in `held`.
 async fn fresh(w: &World<'_>, plates: u32, held: &str) -> R<()> {
+    // (A pod that had left its platform still lands: sixty plates on top of a scene's hundred. So nothing more is asked for, no
+    // platform is left, and what is in the air has come down before the pad is filled.)
+    w.lua(&format!("{PRE}for _,p in pairs(f.platforms) do p.destroy(0) end {PADS}local q=pad.get_logistic_point(defines.logistic_member_index.cargo_landing_pad_requester) if q.sections[1] then q.sections[1].clear_slot(1) end rcon.print(1)")).await?;
+    let mut air = String::new();
+    for look in 0..120 {
+        air = w.lua(&format!("{PRE}local n=0 for _,x in pairs(game.surfaces) do n=n+x.count_entities_filtered{{type='cargo-pod'}} end rcon.print(n+table_size(f.platforms))")).await?;
+        if air.trim() == "0" {
+            break;
+        }
+        if look == 0 {
+            println!("imports: {air} pods or platforms still there, waiting for them");
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    check!(
+        "imports/fresh",
+        air.trim() == "0",
+        "still in the air after a minute: {air}"
+    );
     w.lua(&format!(
         "{PRE}for _,x in pairs(storage.engineers) do mod('jobs').cancel(x) x.auto=nil end for id,b in pairs(storage.goals) do b.list={{}} b.watch_cursor=nil b.watch_at=nil b.watch_own=nil b.watch_given=nil end \
-         for _,p in pairs(f.platforms) do p.destroy() end {PADS}local q=pad.get_logistic_point(defines.logistic_member_index.cargo_landing_pad_requester) if q.sections[1] then q.sections[1].clear_slot(1) end local i=pad.get_inventory(defines.inventory.cargo_landing_pad_main) i.clear() if {plates}>0 then i.insert{{name='iron-plate',count={plates}}} end \
+         {PADS}local i=pad.get_inventory(defines.inventory.cargo_landing_pad_main) i.clear() if {plates}>0 then i.insert{{name='iron-plate',count={plates}}} end \
          for _,c in pairs(s.find_entities_filtered{{type={{'container','assembling-machine','inserter'}},force=f}}) do c.destroy() end \
          for _,x in pairs(storage.engineers) do x.entity.get_main_inventory().clear() end \
          for _,i in ipairs({{{held}}}) do e.insert{{name=i[1],count=i[2]}} end rcon.print(1)"
