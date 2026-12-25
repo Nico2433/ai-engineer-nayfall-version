@@ -11,6 +11,7 @@ mod place;
 mod poles;
 mod state;
 mod waits;
+mod walks;
 
 use super::util::{flat, modl};
 use crate::case::{Selection, select, skip};
@@ -40,7 +41,7 @@ const CASES: &[&str] = &[
     "claimed_drill", "hung_ground", "claimed_shore", "poles", "relinked", "powered", "pair-line", "way", "build_list", "given_up", "fails_apart", "feed_eaten", "feed_lot", "lab_packs", "not_here", "held_plate", "long_wait", "not_yet", "starved_maker", "set_aside", "mine_line", "belt_line", "plant_line", "planned_spot", "farm_line", "catalyst", "module_yield", "watch_bonus", "budget_bonus", "take_bonus", "locked_hint", "ammo_hint", "chance_told", "part_taken", "part_died", "part_vital",
     "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "source_searches", "had_here", "shut_cost",
     "lab_spot_cost", "gun_slot", "kit_look", "hand_once", "goals_cost", "done_pace", "tops_once", "tops_searches", "hand_machines", "bill_once", "spare_power", "kinds", "kinds_ground", "kinds_view", "plan_walks", "ladder", "scrap_chance", "lab_poles",
-    "arm_shapes", "loader_drain", "pad_loader", "seed_cells", "starter_logistic", "their_building", "dead_pole", "tower_arm",
+    "arm_shapes", "loader_drain", "pad_loader", "seed_cells", "starter_logistic", "their_building", "dead_pole", "tower_arm", "furnace_free", "mine_nothing", "mine_full", "mine_stuck", "patch_args", "fortify_bare", "ai_quiet", "left_once", "still_growing", "turns_back", "clear_stalls", "packs_out", "kit_restock", "research_other", "no_fluid", "robots_back", "seeds_said",
 ];
 
 static ONLY: OnceLock<Selection> = OnceLock::new();
@@ -571,7 +572,7 @@ async fn body(server: &Server) -> R<()> {
     ladder::ladder(server).await?;
     poles::relinked(server).await?;
     engines::cases(server).await?;
-    Ok(())
+    walks::walks(server).await
 }
 
 // A farm saved by an earlier build (chest_max, no reach) doesn't count its chest twice, and a fluid line's fresh check that
