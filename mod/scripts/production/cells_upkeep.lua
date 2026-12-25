@@ -89,11 +89,8 @@ function P.init(M, shared)
         -- (The tiles it left aren't its parts any more.)
         parts.forget(goal)
         goal.block, goal.parts_checked = nil, nil
+        goal.lets_on = nil
         goals.take_up(rec.id, goal)
-        goals.measured_anew(goal)
-        for _, t in ipairs(goal.tasks) do
-          if t.kind == "VERIFY" then t.status, t.measured = "BLOCKED", nil end
-        end
         h.tell(rec, "Moving the " .. goal.item .. " machines to the main bus: plates come to them by belt there instead of by hand.")
         return nil
       end
@@ -136,7 +133,7 @@ function P.init(M, shared)
   -- between cells), but nothing is torn down if that can't be done: the job, or nil and why what was destroyed isn't back.
   -- Checked every 10 minutes (it looks at every part), and at once when something was destroyed, then every minute until it is back.
   local function mend(rec, w, goal, h, lost)
-    if #lost == 0 then goal.lost_why = nil end
+    if #lost == 0 then goal.lost_why, goal.lost_says = nil, nil end
     if game.tick - (goal.parts_checked or -36000) >= (#lost > 0 and 3600 or 36000) then
       local fill, waiting = build(rec, w, goal, h)
       if fill then
@@ -151,7 +148,8 @@ function P.init(M, shared)
     if not goal.lost_why then return nil end
     local names = {}
     for _, x in ipairs(lost) do names[x[2].name] = (names[x[2].name] or 0) + 1 end
-    return nil, "what was destroyed (" .. parts.counts_text(names) .. "): " .. goal.lost_why
+    goal.lost_says = "what was destroyed (" .. parts.counts_text(names) .. "): " .. goal.lost_why
+    return nil, goal.lost_says
   end
 
   -- The next job for a goal, or nil and what it's waiting for.

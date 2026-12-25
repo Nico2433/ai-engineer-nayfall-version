@@ -176,10 +176,13 @@ function P.init(M, shared)
   -- Whether it was slow for long and still is: no more is coming from it. (Until then a bad minute may be a chest that fills.)
   function M.slow(goal) return goal.status == "ACTIVE" and M.built_up(goal) and (goal.told or {}).slow == true end
 
-  -- Built anew: what was measured of it says nothing any more.
+  -- Built or taken up anew: what was measured of it says nothing any more. (That it ran once still holds: its column is repaired.)
   function M.measured_anew(goal)
-    goal.samples, goal.lets_on, goal.up_since = {}, nil, nil
+    goal.samples, goal.up_since = {}, nil
     M.over(goal, "slow")
+    for _, t in ipairs(goal.tasks) do
+      if t.kind == "VERIFY" then t.status, t.measured, t.over = "BLOCKED", nil, nil end
+    end
   end
 
   -- Whether a goal still has work beyond keeping its machines fed.
@@ -204,6 +207,8 @@ function P.init(M, shared)
     -- (Paused over a part a player took out, and told to go on: it is wanted back.)
     if goal.status == "PAUSED_BY_OWNER" and M.parts_restore then M.parts_restore(goal) end
     goal.status, goal.paused_from, goal.reason, goal.blockers, goal.evaluated = paused and goal.paused_from or "ACTIVE", nil, nil, nil, nil
+    -- (A kind with a measure of its own, and a block on the bus, see to theirs.)
+    if goal.status == "ACTIVE" and not (goal.hung or goal_kinds.of(goal).measures_itself) then M.measured_anew(goal) end
     M.touch(goal, id)
   end
 

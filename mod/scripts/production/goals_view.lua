@@ -112,6 +112,8 @@ function P.init(M, shared)
       else d.fed = d.fed .. " (" .. text .. ")" end
       d.why_by_hand = d.why_by_hand and (d.why_by_hand .. "; " .. text) or text
     end
+    -- (One being built says it as what it waits for.)
+    if goal.lost and goal.lost_says and goal.status ~= "ACTIVE" then d.problem = goal.lost_says end
     if full then
       d.tasks = {}
       for _, t in ipairs(goal.tasks) do d.tasks[#d.tasks + 1] = task_line(goal, t) end
