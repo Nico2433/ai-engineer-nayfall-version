@@ -29,14 +29,21 @@ function M.died(rec, entity, cause)
 end
 
 -- on_post_entity_died: the corpse the game left, kept in the list when it holds anything worth having (an empty-handed death
--- adds nothing, so the corpse with the real gear is still there to go back for).
+-- adds nothing, so the corpse with the real gear is still there to go back for), and the death told with what became of it.
 function M.post_died(event)
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     if rec.dying and rec.dying == event.unit_number then
       rec.dying = nil
+      local entry
       for _, c in ipairs(event.corpses or {}) do
-        if c.valid and c.type == "character-corpse" then deaths.add_corpse(rec, c) end
+        if c.valid and c.type == "character-corpse" then entry = deaths.add_corpse(rec, c) or entry end
+      end
+      local told = rec.dying_told
+      if told then
+        rec.dying_told = nil
+        util.emit(rec.id, "engineer_died", {position = told.position, surface = told.surface, cause = told.cause,
+          note = deaths.left(told.surface, entry)})
       end
     end
   end

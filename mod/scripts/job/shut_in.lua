@@ -30,8 +30,9 @@ local RESTORABLE = {furnace = true, ["mining-drill"] = true, ["assembling-machin
 local DIRS, NONE = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}, {}
 local function index(i, j) return (j + N) * SIDE + i + N + 1 end
 
--- The blocking things round `e`, and which of the flood's points each covers. `extra`: a box not there yet.
-local function survey(e, extra)
+-- The blocking things round `e`, and which of the flood's points each covers. `extra`: a box not there yet. `crowd`: characters
+-- block too (they walk off by themselves, so they are left out of what is taken down).
+local function survey(e, extra, crowd)
   local surface, o = e.surface, {x = e.position.x, y = e.position.y}
   local area = {{o.x - N * STEP - 1, o.y - N * STEP - 1}, {o.x + N * STEP + 1, o.y + N * STEP + 1}}
   local things, at = {}, {}
@@ -55,7 +56,7 @@ local function survey(e, extra)
   end
   for _, c in ipairs(surface.find_entities_filtered{area = area, collision_mask = "player"}) do
     -- (Its own force's gates open for it.)
-    if c ~= e and c.type ~= "character" and not (c.type == "gate" and c.force == e.force) then add(c.bounding_box, c) end
+    if c ~= e and (crowd or c.type ~= "character") and not (c.type == "gate" and c.force == e.force) then add(c.bounding_box, c) end
   end
   local body = geometry.box_around(o, HALF)
   for _, tile in ipairs(surface.find_tiles_filtered{area = area, collision_mask = "player"}) do
@@ -244,6 +245,13 @@ function M.start(rec)
   for i, c in ipairs(chosen) do take[i] = {entity = grid.things[c.n].entity} end
   rec.escape = {unit = e.unit_number, list = take, at = 0, out = out, step = 1}
   return true
+end
+
+-- Why it can't get out, when it takes the characters standing round it to close it in; else nil.
+function M.crowd(rec)
+  local e = rec.entity
+  if e.vehicle or flood(survey(e, nil, true)).out or not flood(survey(e)).out then return nil end
+  return "I'm shut in by the engineers or players standing round me: send me again once they have moved"
 end
 
 -- What must be kept to put `c` back as it is.

@@ -150,6 +150,77 @@ async fn fault(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// Six that die at once come back with room to walk between them; one that others do stand round is told that, not of water.
+async fn comeback(server: &Server) -> R<()> {
+    let got = modj(server, "local B, s = mod('engineer_body'), game.surfaces[1] local players = {} \
+        for i = 1, 6 do local r = B.create(20 + i, s, game.forces.player, {x = -60 + 8 * i, y = 60}, {1, 1, 1}, 'C' .. i, 730 + i) players[20 + i] = {index = 20 + i, name = 'P', connected = true, valid = true, surface = s, force = game.forces.player, color = {1, 1, 1}} r.entity.die() end \
+        B.respawn_dead(function(i) return players[i] end) local least = 1e9 \
+        for i = 1, 6 do for j = i + 1, 6 do least = math.min(least, mod('util').distance(storage.engineers[730 + i].entity.position, storage.engineers[730 + j].entity.position)) end end \
+        rcon.print(helpers.table_to_json({apart = least >= 1.5, least = least}))").await?;
+    check!(
+        "losses/apart",
+        got["apart"] == json!(true),
+        "they come back with room between them: {got}"
+    );
+    // (Eight bodies close round the first: no way out on foot, and nothing built to take down.)
+    modl(server, "local s = game.surfaces[1] local r = storage.engineers[731] r.entity.teleport({40, -40}) \
+        for k = 0, 7 do local a = k * math.pi / 4 s.create_entity{name = 'character', position = {40 + 0.8 * math.cos(a), -40 + 0.8 * math.sin(a)}, force = 'player'} end \
+        mod('tools').run(731, 'walk_to', {x = 60, y = -40}) rcon.print(1)").await?;
+    let said = server
+        .until("the walk to fail", 120.0, async || {
+            let v = modj(server, "local why for _, ev in ipairs(storage.events) do if ev.engineer == 731 and ev.kind == 'job_failed' then why = ev.data.reason end end rcon.print(helpers.table_to_json({why = why}))").await?;
+            Ok(v["why"].as_str().map(String::from))
+        })
+        .await?;
+    check!(
+        "losses/crowd",
+        said.contains("standing round me") && !said.contains("water"),
+        "no path for the others round it: {said}"
+    );
+    // (Water closes this one in: somebody standing on the islet with it isn't the reason.)
+    modl(server, "local s = game.surfaces[1] local r = storage.engineers[732] local t = {} \
+        for x = -46, -34 do for y = 34, 46 do if math.max(math.abs(x + 40), math.abs(y - 40)) > 2 then t[#t + 1] = {name = 'water', position = {x, y}} end end end s.set_tiles(t) \
+        r.entity.teleport({-39.5, 40.5}) s.create_entity{name = 'character', position = {-38.5, 40.5}, force = 'player'} \
+        mod('tools').run(732, 'walk_to', {x = 60, y = 40}) rcon.print(1)").await?;
+    let said = server
+        .until("the walk off the islet to fail", 120.0, async || {
+            let v = modj(server, "local why for _, ev in ipairs(storage.events) do if ev.engineer == 732 and ev.kind == 'job_failed' then why = ev.data.reason end end rcon.print(helpers.table_to_json({why = why}))").await?;
+            Ok(v["why"].as_str().map(String::from))
+        })
+        .await?;
+    check!(
+        "losses/islet",
+        said.contains("water") && !said.contains("standing round me"),
+        "no path over water, with someone beside it: {said}"
+    );
+    Ok(())
+}
+
+/// Armour alone is something got back; dying with nothing is said to leave nothing to fetch.
+async fn things(server: &Server) -> R<()> {
+    modl(server, "local r = mod('engineer_body').create(9, game.surfaces[1], game.forces.player, {x = 0, y = -60}, {1, 1, 1}, 'Nine', 709) \
+        r.entity.clear_items_inside() r.entity.get_inventory(defines.inventory.character_armor).insert{name = 'heavy-armor'} r.entity.die() rcon.print(1)").await?;
+    let got = modj(server, "local r = storage.engineers[709] mod('engineer_body').respawn({surface = game.surfaces[1], force = game.forces.player, color = {1, 1, 1}}, r) \
+        r.entity.clear_items_inside() local c = mod('deaths').corpses(r)[1] r.entity.teleport(c.entity.position) \
+        local done = mod('jobs').grab_corpse(r) rcon.print(helpers.table_to_json({recovered = done and done.recovered}))").await?;
+    check_eq!(
+        "losses/armour",
+        got,
+        json!({"recovered": 1}),
+        "the armour that came back is counted"
+    );
+    modl(server, "local r = storage.engineers[709] r.deaths = nil r.entity.clear_items_inside() r.entity.die() rcon.print(1)").await?;
+    let got = modj(server, "local note for _, ev in ipairs(storage.events) do if ev.engineer == 709 and ev.kind == 'engineer_died' then note = ev.data.note end end rcon.print(helpers.table_to_json({note = note}))").await?;
+    check!(
+        "losses/nothing",
+        got["note"]
+            .as_str()
+            .is_some_and(|n| n.contains("carried nothing worth") && !n.contains("goes back")),
+        "{got}"
+    );
+    Ok(())
+}
+
 pub(super) async fn losses(server: &Server) -> R<()> {
     server.lua("rcon.print(1)").await?;
     server.lua(&flat(100, true)).await?;
@@ -158,6 +229,8 @@ pub(super) async fn losses(server: &Server) -> R<()> {
     places(server).await?;
     parts(server).await?;
     catches(server).await?;
+    comeback(server).await?;
+    things(server).await?;
     fault(server).await
 }
 

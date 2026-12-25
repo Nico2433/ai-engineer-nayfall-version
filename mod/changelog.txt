@@ -241,6 +241,9 @@ Version: 0.2.81
     - Fix: a new chat, switching autopilot on and renaming work while the engineer is dead.
     - Fix: a place named on a surface that is deleted is forgotten.
     - Fix: an engineer whose body a script removes comes back on the planet it was on.
+    - Fix: an engineer that dies aboard a ship says where its things are, or that they are lost, instead of saying it will fetch them.
+    - Fix: engineers that appear together have room to walk, and one shut in by others says so instead of blaming water or cliffs.
+    - Fix: getting back armor alone no longer reports 0 items.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

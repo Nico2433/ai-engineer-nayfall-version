@@ -234,7 +234,7 @@ pub(super) async fn shut_in(server: &Server, feed: &mut Feed) -> R<()> {
     let (ok, said) = walk_out(server, feed, water).await?;
     check!(
         "tasks/shut-water",
-        !ok && said.contains("water/lava or cliffs"),
+        !ok && said.contains("water, lava, cliffs or buildings"),
         "{said}"
     );
 

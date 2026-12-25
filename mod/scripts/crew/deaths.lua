@@ -141,6 +141,30 @@ end
 -- A fight that keeps killing it. The first death of a fight is told as always; the deaths after it fold into `rec.deaths.fold` and
 -- are told by `tick` in ONE event with a count, when the fight has been quiet for a while (or long, every few minutes).
 
+-- What became of what it carried when it died on `surface`: where the corpse is and whether it will be fetched. `entry`: the
+-- corpse kept to go back for (add_corpse), if any.
+function M.left(surface, entry)
+  local platform = game.surfaces[surface].platform
+  if not entry then
+    return "It carried nothing worth going back for. It respawns at the starting area."
+  end
+  if platform then
+    return "What it carried is in its corpse aboard the ship " .. platform.name .. " (a space platform), where nobody walks: it won't go for it. " ..
+      "It respawns on a planet."
+  end
+  return "Its inventory is in the corpse at that position. It respawns at the starting area and goes back for " ..
+    "the corpse by itself when the way is safe; otherwise its owner decides (recover_corpse)."
+end
+
+-- A ship's hub destroyed: whoever was aboard died first, with the hub still whole, so what was just told of them is put right.
+function M.ship_lost(platform)
+  for _, ev in ipairs(storage.events) do
+    if ev.kind == "engineer_died" and ev.tick == game.tick and ev.data.surface == platform.surface.name then
+      ev.data.note = "What it carried was lost with the ship " .. platform.name .. ": there is no corpse to go back for. It respawns on a planet."
+    end
+  end
+end
+
 -- Records a death. Returns true when it joins a fight already told (its events are held back: job_failed, engineer_died, respawned,
 -- engineer_attacked, corpse_unsafe).
 function M.record(rec, position, cause)
