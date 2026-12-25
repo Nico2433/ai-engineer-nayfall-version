@@ -409,6 +409,7 @@ H.fuel_item = function(e) return goals.fuel_item(e.surface, e.force) end
 H.keep_out = function(rec) return cells.keep_out(rec, state(rec), H) end
 H.search_center = ap_sources.search_center
 H.smelt_recipe = M.smelt_recipe
+H.can_gather = ap_acquire.can_gather
 H.hand_spot = M.hand_spot
 -- (A goal's prerequisite steps, salvage.lua's: the same executor keep-busy's trigger steps use.)
 H.unlock_advance = function(rec, w, tech, h) return M.unlock.advance(rec, w, tech, h) end

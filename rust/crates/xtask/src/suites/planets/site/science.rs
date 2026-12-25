@@ -223,8 +223,8 @@ pub(crate) async fn check_no_flip(w: &World<'_>) -> R<String> {
     let case = "planets/no-flip";
     let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
     tool(w, "stop", json!({})).await?;
-    w.lua(&format!(r##"{ai}for _, g in ipairs(storage.goals[0].list) do g.status = "CANCELLED" end f.technologies["obsidiax-welcome"].researched = true f.technologies["rocks-iron-copper"].researched = false e.remove_item{{name = "iron-plate", count = 100000}} for _, c in pairs(e.surface.find_entities_filtered{{type = "container"}}) do c.remove_item{{name = "iron-plate", count = 100000}} end for _, p in pairs(e.surface.find_entities_filtered{{type = "plant"}}) do p.destroy() end storage.sources_seen = {{}} storage.fuel_for = {{}} rcon.print(1)"##)).await?;
-    // A tower's trees near home are its own crop, never mined by hand: they are neither a source of the plate nor worth waiting
+    w.lua(&format!(r##"{ai}for _, g in ipairs(storage.goals[0].list) do g.status = "CANCELLED" end f.technologies["obsidiax-welcome"].researched = true f.technologies["rocks-iron-copper"].researched = false for _, n in ipairs({{"iron-plate", "iron-rock-bacteria"}}) do e.remove_item{{name = n, count = 100000}} for _, c in pairs(e.surface.find_entities_filtered{{type = {{"container", "furnace", "assembling-machine"}}}}) do c.remove_item{{name = n, count = 100000}} end end e.insert{{name = "iron-rock-bacteria", count = 5}} for _, p in pairs(e.surface.find_entities_filtered{{type = "plant"}}) do p.destroy() end storage.sources_seen = {{}} storage.fuel_for = {{}} rcon.print(1)"##)).await?;
+    // The pack keeps a few bacteria: a few plates' worth, not the pump's. A tower's trees near home are its own crop, never mined by hand: they are neither a source of the plate nor worth waiting
     // for. (An earlier case leaves a tower that plants its last seeds as soon as the plants are gone, or not, by how long that
     // case ran: here one stands with a tree for sure.)
     let tower = w
@@ -243,10 +243,20 @@ pub(crate) async fn check_no_flip(w: &World<'_>) -> R<String> {
         r##"{ai}local said = 0 for _, ev in ipairs(storage.events or {{}}) do if ev.kind == "goal_blocked" and ev.data.goal == {id} then said = said + 1 end end for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then rcon.print(helpers.table_to_json({{status = x.status, reason = x.reason or "", said = said}})) end end"##
     );
     let again = format!(r##"{ai}mod("goals").research_changed(f) rcon.print(1)"##);
+    // What the goal waits for and counts on, said every half game minute it isn't blocked yet.
+    let why = format!(
+        r##"{ai}local g for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end end local home = rec.auto and rec.auto.home or e.position local R = mod("sources").REACH local growing, grown = 0, 0 for _, t in pairs(e.surface.find_entities_filtered{{type = "plant", position = home, radius = R}}) do if t.tick_grown > game.tick then growing = growing + 1 else grown = grown + 1 end end local towers = {{}} for _, t in pairs(e.surface.find_entities_filtered{{type = "agricultural-tower", position = home, radius = R}}) do towers[#towers + 1] = t.get_inventory(defines.inventory.agricultural_tower_input).get_item_count("iron-rock-seed") .. " seeds, " .. t.get_inventory(defines.inventory.agricultural_tower_output).get_item_count("iron-rock-bacteria") .. " harvested" end rcon.print(math.floor(game.tick / 60) .. " s: " .. g.status .. " | " .. tostring(g.reason or (g.waiting and g.waiting.text)) .. " | plate source: " .. tostring(mod("autopilot").minable_near(rec, "iron-rock-bacteria")) .. ", " .. e.get_item_count("iron-rock-bacteria") .. " bacteria in the pack | trees " .. grown .. " grown, " .. growing .. " growing | towers: " .. table.concat(towers, "; "))"##
+    );
     w.lua("game.speed = 10 rcon.print(1)").await?;
-    let budget = GameWait::start(w, 5).await?;
+    // (It says what it lacks at its first decision; a goal that waits for the rest of a few bacteria's plates does so for minutes.)
+    let budget = GameWait::start(w, 2).await?;
     let mut now = parse(&w.lua(&state).await?)?;
+    let mut polls = 0;
     while now["status"] != "BLOCKED" && budget.left(w).await? {
+        if polls % 6 == 0 {
+            println!("    no-flip {}", w.lua(&why).await?);
+        }
+        polls += 1;
         sleep(Duration::from_millis(500)).await;
         now = parse(&w.lua(&state).await?)?;
     }
