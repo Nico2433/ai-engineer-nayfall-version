@@ -223,3 +223,86 @@ pub(super) async fn starved_maker(server: &Server) -> R<()> {
     )
     .await
 }
+
+/// One ask of keep-busy's general route: where it stands.
+const GENERAL: &str = "local A = mod('autopilot') A.general(rec, A.survey(rec)) local r = mod('milestones').record_of(0, s) \
+    local asked = 0 for _, x in ipairs(storage.events or {}) do if x.kind == 'keep_busy_needs_owner' then asked = asked + 1 end end \
+    local said = tostring(r.state) .. ': ' .. tostring(r.reason) ";
+
+async fn stands(server: &Server, state: &str) -> R<()> {
+    server
+        .until("keep-busy with nothing to do", 60.0, async || {
+            let out = modl(server, &format!("{HEAD}{GENERAL} rcon.print(said)")).await?;
+            Ok(out.trim().starts_with(state).then_some(()))
+        })
+        .await
+}
+
+/// What keep-busy says it waits for is true of why it set it aside: a goal the owner cancelled waits for the owner (it was
+/// "trying again soon" for good), only what is really tried again says so, with when, and what needs none of it goes on.
+pub(super) async fn set_aside(server: &Server) -> R<()> {
+    if !super::wanted("set_aside") {
+        return Ok(());
+    }
+    case(
+        server,
+        "set_aside",
+        r#"mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()
+        storage.goals, storage.milestones, storage.events = {}, nil, {}
+        rec.auto = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}}
+        for _, t in pairs(f.technologies) do if not t.researched then t.enabled = false end end
+        f.research_queue = {} f.technologies.toolbelt.researched = false mod('milestones').research_changed(f)
+        local red = G.add(rec, "automation-science-pack", 5, "PLAYER") red.status = "COMPLETE"
+        local g = G.add(rec, "logistic-science-pack", 5, "PLAYER")
+        mod('tools').run(0, "goal", {action = "cancel", id = g.id})"#,
+    )
+    .await?;
+    stands(server, "needs_owner").await?;
+    case(
+        server,
+        "set_aside",
+        &[GENERAL, r#"A.general(rec, A.survey(rec))
+        assert(said:find("say if you want the goal for logistic-science-pack again", 1, true) and not said:find("again soon", 1, true), said)
+        A.general(rec, A.survey(rec))
+        local n = 0 for _, x in ipairs(storage.events) do if x.kind == 'keep_busy_needs_owner' then n = n + 1 end end
+        assert(n == 1, "asked " .. n .. " times: " .. said)
+        local MS = mod('milestones')
+        MS.skip_for(rec, "trigger:oil-processing", "crude-oil can't be mined by hand (oil-processing)", true)
+        A.general(rec, A.survey(rec)) r = MS.record_of(0, s)
+        assert(r.state == "needs_owner" and r.reason:find("by myself: crude-oil", 1, true), r.state .. ": " .. r.reason)
+        MS.skip_for(rec, "research:steel-axe", "nothing to do for it for a while")
+        A.general(rec, A.survey(rec)) r = MS.record_of(0, s)
+        assert(r.state == "waiting" and r.reason:find("trying research steel-axe again in about 5 min", 1, true)
+          and r.reason:find("logistic-science-pack", 1, true), r.state .. ": " .. r.reason)
+        -- (The owner's queued research needs the pack nothing makes: only the owner can move it.)
+        f.technologies.logistics.researched = false f.research_queue = {"toolbelt"}
+        local _, _, _, code, _, owner = A.carry_out(rec, A.survey(rec), {kind = "research", tech = "logistics", key = "research:logistics"})
+        assert(code == "UNDER_WAY" and owner and owner:find("take toolbelt off the research queue", 1, true), tostring(code) .. " " .. tostring(owner))
+        -- (What needs red only is taken up all the same.)
+        f.research_queue = {} storage.milestones = nil MS.research_changed(f)
+        local function own(m) rec.built = rec.built or {} rec.built[m.unit_number] = m end
+        own(put("electric-energy-interface", 9, -3)) own(put("substation", 9, 1)) own(put("lab", 4.5, 4.5))
+        e.insert{name = "automation-science-pack", count = 20}"#]
+        .concat(),
+    )
+    .await?;
+    server
+        .until("work that needs no green science", 60.0, async || {
+            let out = modl(
+                server,
+                &format!("{HEAD}{GENERAL} rcon.print(tostring(r.tech) .. ' ' .. said)"),
+            )
+            .await?;
+            Ok(out.trim().starts_with("logistics working").then_some(()))
+        })
+        .await?;
+    case(
+        server,
+        "set_aside",
+        r#"for _, t in pairs(f.technologies) do t.enabled = true end f.research_all_technologies() f.research_queue = {}
+        mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()
+        storage.goals, storage.milestones, storage.events, rec.auto = {}, nil, {}, nil
+        for _, x in pairs(s.find_entities_filtered{area = {{-40, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end rec.built = {}"#,
+    )
+    .await
+}
