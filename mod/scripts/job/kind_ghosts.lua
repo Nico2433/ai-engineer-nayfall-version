@@ -418,11 +418,11 @@ local kind_ghosts = {
           sub.kind = kind
           job.making, job.making_since, job.walk = sub, game.tick, nil
         end
-        for _, c in ipairs(M.allowed_chests(rec)) do
-          if c.get_item_count(id) > 0 then
-            return go("take", {x = c.position.x, y = c.position.y, item = g.item, quality = g.quality, optional = true,
-              count = short(), tag = "ghosts", expect_unit = c.unit_number})
-          end
+        -- (Its own and given buildings, the nearest that keeps none for what it feeds, then the force's production.)
+        local c = base_supply.source_near(rec, g.item, g.quality, per)
+        if c then
+          return go("take", {x = c.position.x, y = c.position.y, item = g.item, quality = g.quality, optional = true,
+            count = short(), tag = "ghosts", expect_unit = c.unit_number})
         end
         local src, status
         if (job.tries[key] or 0) < GHOST_TRIES then src, status = base_supply.find(rec, g.item, g.quality, per) end

@@ -8,6 +8,7 @@ local memory = require("scripts.crew.memory")
 local standing = require("scripts.core.standing")
 local ledger = require("scripts.production.goals_ledger")
 local shared = require("scripts.job.jobs_shared")
+local by_type = require("scripts.core.built")
 
 local ANOTHERS, KIT, RESERVED = "it is another engineer's", "the kit chest is kept for arming", "a goal reserves it"
 local NOT_FED = "nothing of the base's fills it, or something takes from it"
@@ -160,6 +161,24 @@ return function(M, H)
     return entry
   end
 
+  -- Every chest of the engineer's own, however far, and every chest it was given, on its surface, that holds `item` and may be taken
+  -- from (no line's fuel chest), by unit number: what counts and carries stock lying about (research's packs, the cells').
+  function M.chests_holding(rec, item)
+    local surface, out, seen = rec.entity.surface, {}, {}
+    local function add(c)
+      if c.valid and not seen[c.unit_number] and c.surface == surface and c.get_item_count(item) > 0 then
+        seen[c.unit_number] = true
+        if not ledger.fuel_chest(c) and not M.barred(rec, c) and M.may_take(rec, c, "work") then out[#out + 1] = c end
+      end
+    end
+    for _, type in ipairs(containers.CHEST_TYPES) do
+      for _, c in pairs(by_type.of(rec, type)) do add(c) end
+    end
+    for _, c in ipairs(shared.facade.given_chests(rec)) do add(c) end
+    table.sort(out, function(a, b) return a.unit_number < b.unit_number end) -- (not pairs order: it decides what is taken first)
+    return out
+  end
+
   -- Moves up to `count` of `item` out of building `m` into the engineer's pack, each item's state kept (a machine's output first,
   -- util.move_from); returns how many, and when it may not (M.may_take) 0 and why: whoever found the building should not have, so the
   -- game's log has it too (the tests fail on that).
@@ -176,7 +195,8 @@ return function(M, H)
       return 0, why
     end
     storage.own_rev = (storage.own_rev or 0) + 1 -- (what the own tier's kept answers say is out of date)
-    return util.move_from(m, rec.entity.get_main_inventory(), item, quality, count)
+    local moved = util.move_from(m, rec.entity.get_main_inventory(), item, quality, count)
+    return moved
   end
 
   -- The same for a source of the force's production, `entry` just read by H.source: withdraw's.

@@ -558,8 +558,67 @@ async fn landed(server: &Server, before: &str) -> R<()> {
         walked.contains("job_done"),
         "it walks on nauvis: {walked}"
     );
+    peat(server).await?;
     println!(
         "  travel/lignumis: guard, hold left alone, refusals, three one-way flights (stop, death, save and load), arrival, the silos' end"
+    );
+    Ok(())
+}
+
+/// Refuelling where the world's fuel is peat: from its own drill's chest (the peat and nothing else), dug when every burner is dead,
+/// and said once when none is left.
+async fn peat(server: &Server) -> R<()> {
+    let got = lua(server, r##"local rec = mod("engineer").create(90, s, f, {x = -30, y = 20}, {1, 1, 1}, "Peat", 882) rec.kit_given = true local e = rec.entity e.clear_items_inside()
+local fuel = mod("goals").fuel_item(s, f) local res
+for n, p in pairs(prototypes.get_entity_filtered{{filter = "type", type = "resource"}}) do for _, x in ipairs(p.mineable_properties.products or {}) do if x.name == fuel then res = n end end end
+local function patch() for i = -3, 2 do for j = -3, 2 do s.create_entity{name = res, position = {-36 + i + 0.5, 26 + j + 0.5}, amount = 500} end end end
+local function own(m) mod("core.built").add(rec, m) rec.built = rec.built or {} rec.built[m.unit_number] = m return m end
+for _, r in ipairs(s.find_entities_filtered{name = res}) do r.destroy() end
+patch()
+local d = own(s.create_entity{name = "burner-mining-drill", position = {-36, 26}, direction = defines.direction.south, force = f})
+local c = own(s.create_entity{name = "wooden-chest", position = d.drop_position, force = f}) c.insert{name = fuel, count = 30} c.insert{name = "wood", count = 10}
+own(s.create_entity{name = "stone-furnace", position = {-24, 20}, force = f})
+local function upkeep() storage.sources_seen = nil rec.own_view = nil local ap = mod("autopilot_upkeep") return ap.maintenance(rec, mod("autopilot_survey").survey(rec), false) end
+local out = {fuel = fuel}
+local a = upkeep() local st = a and a.args.steps and a.args.steps[1] out.chest = st and (st.action .. " " .. tostring(st.item) .. " " .. tostring(st.x == c.position.x and st.y == c.position.y)) or (a and a.kind or "nothing")
+if st then mod("base_supply").take_out(rec, c, fuel, st.count, nil, "work") end
+out.wood = c.get_item_count("wood")
+e.clear_items_inside() c.clear_items_inside()
+a = upkeep() out.dead = a and a.kind or "nothing"
+for _, r in ipairs(s.find_entities_filtered{name = res}) do r.destroy() end
+local state = mod("autopilot").H.state(rec) local n = 0 state.no_fuel_said = nil
+for _ = 1, 2 do state.news = nil upkeep() if state.news and state.news:find("No " .. fuel .. " is left", 1, true) then n = n + 1 end end
+out.said = n rcon.print(helpers.table_to_json(out))"##).await?;
+    println!("  travel/lignumis: refuelling {got}");
+    let fuel = got["fuel"].as_str().unwrap_or_default();
+    check!(
+        T,
+        fuel != "coal" && !fuel.is_empty(),
+        "the world's fuel: {got}"
+    );
+    check_eq!(
+        T,
+        got["chest"].as_str().unwrap_or_default(),
+        format!("take {fuel} true").as_str(),
+        "taken from its own drill's chest"
+    );
+    check_eq!(
+        T,
+        got["wood"].as_i64().unwrap_or(-1),
+        10,
+        "nothing else comes along"
+    );
+    check_eq!(
+        T,
+        got["dead"].as_str().unwrap_or_default(),
+        "mine",
+        "everything dead: it digs"
+    );
+    check_eq!(
+        T,
+        got["said"].as_i64().unwrap_or(-1),
+        1,
+        "none left is said once"
     );
     Ok(())
 }

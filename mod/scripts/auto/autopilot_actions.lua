@@ -61,7 +61,7 @@ end
 -- left when digging it is less effort for each one brought back (sources.effort, the way back counted for both).
 local function from_stock(rec, name, count, dig)
   if not (rec and prototypes.item[name]) then return nil end
-  local src, told = supply.find(rec, name, "normal", count, {min_tier = 3})
+  local src, told = supply.find(rec, name, "normal", count, {min_tier = 3, own_work = true})
   if src == "scanning" then return nil, "looking through the base for " .. name end
   if told and base_supply.tell_due(rec, name) then tell(rec, told) end
   if not src or dig and src.tier == 4 and sooner_dug(rec, src, name, count, dig.home) then return nil end

@@ -387,15 +387,8 @@ function P.init(M, shared)
     return job
   end
 
-  -- The engineer's chests holding `item` (science packs collect in goals' chests).
-  function M.holding(rec, item)
-    local out = {}
-    for _, entity in pairs(by_type.of(rec, "container")) do
-      if entity.valid and entity.get_item_count(item) > 0 and not base_supply.barred(rec, entity) then out[#out + 1] = entity end
-    end
-    table.sort(out, function(a, b) return (a.unit_number or 0) < (b.unit_number or 0) end) -- not pairs order: it decides what is fed first
-    return out
-  end
+  -- The engineer's own and given chests holding `item` (science packs collect in goals' chests).
+  function M.holding(rec, item) return base_supply.chests_holding(rec, item) end
 
   shared.feed = feed
   M.feed = feed -- (tests)

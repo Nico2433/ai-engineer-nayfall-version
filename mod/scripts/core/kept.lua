@@ -85,6 +85,7 @@ M.KEYS = {
   mark_ticks = {"crew/marks", "engineer"},
   memory_turn = {"crew/memory"},
   milestones = {"auto/milestones", "engineer"},
+  put_away_marked = {"events/events_boot"}, -- (the one marking of an older save's chests is done)
   ["milestones.*.records"] = {"auto/milestones", "surface_name"},
   mined = {"production/goals_supply", mods = true}, -- (nothing reads it any more)
   models = {"net/bridge_models", always = true}, -- by app: {catalog, active, pending, request}

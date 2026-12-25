@@ -255,6 +255,12 @@ All for the next version (owner). From the app's log, the conversation file and 
 - (open, found 2026-12-25) **Turns among goals.** One ahead in the list that always has a job (being built, or finished) goes first every time (`goals.runnable`). Seen only by calling the list directly, not in a game.
 - (open, found 2026-12-25) **A blocked outpost, farm, fluid line or block on the bus isn't repaired while it is blocked.** Columns and the mall are (`goals.hurt`).
 
+- (open, kit set 2026-12-25) With no fuel to dig, it walks 95 tiles for one coal in a chest of its own (`least` is 1 there, with no limit on the way).
+- (open, kit set 2026-12-25) `maintenance` still empties a furnace whose plates go onto a belt (`collecting plates`); the sweep and `get_items` leave it.
+- (open, kit set 2026-12-25) Plates in its own plain chest aren't used for gears: it says `needs iron-ore`, or fetches one gear 90 tiles off.
+- (open, kit set 2026-12-25) With the force's production used, steel and bricks still come from the base first, with enough in its own furnace.
+- (open, measured 2026-12-25) **Refuel rounds feed one or two burners** (2.1 and 1.9 a round; one only in 42 of 75 and 68 of 113), because `maintenance` fetches coal only when it holds none. Fetching first when it holds less than the round needs: 2.6 and 2.9 a round, machine-minutes without fuel 128/137/103 to 116/94/83 on seed 1177 but 74/79/83 to 86/72/97 on 90210, and belt trips 88 to 127 there, each bringing a median of 5 coal. It also needs a belt trip to bring more than what lies in reach. Six one-hour runs from two saves, on `dc0ff037`'s base.
+
 ## Combat
 
 - (open, found 2026-12-25) **Under a cease-fire of ours it holds its ground and dies.** Its guns and turrets fire nothing at biters that still attack it (it doesn't use the game's "shoot selected"): three medium biters kill it, standing or going to turrets. It should flee or shelter; `stance` must ask whether its guns fire.
