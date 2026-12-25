@@ -241,39 +241,30 @@ function M.holders(rec, item, quality, need, skip, at)
   -- (From where the engineer is now, a few tiles from where the view was made.)
   local here, r2 = rec.entity.position, M.RADIUS * M.RADIUS
   at = at or here
-  local hx, hy, ax, ay, sqrt = here.x, here.y, at.x, at.y, math.sqrt
-  local held, costs, kept = {}, {}, {}
-  local LAG = {belt = choice.BELT_LAG, line = choice.BELT_LAG}
-  local rings, last = {}, 0 -- (which of them each RING tiles outwards hold)
+  local hx, hy, ax, ay, sqrt, floor = here.x, here.y, at.x, at.y, math.sqrt, math.floor
+  local LAG, rings, last = {belt = choice.BELT_LAG, line = choice.BELT_LAG}, {}, 0 -- (which of them each RING tiles outwards hold)
   for _, i in ipairs(view.keys and view.keys[key] or {}) do
     local entry = es[i]
-    local avail = (entry.stock[key] or 0) - FL[entry.kind]
     local x, y = entry.x, entry.y
-    if avail > 0 and (x - hx) * (x - hx) + (y - hy) * (y - hy) <= r2 and not (skip and skip[entry.unit]) and not H.not_for(rec, entry) then
-      local n = #held + 1
-      held[n], kept[n] = entry, avail
-      costs[n] = sqrt((x - ax) * (x - ax) + (y - ay) * (y - ay)) + (LAG[entry.kind] or 0)
-      local ring = math.floor(costs[n] / RING) + 1
+    if (entry.stock[key] or 0) > FL[entry.kind] and (x - hx) * (x - hx) + (y - hy) * (y - hy) <= r2 then
+      local ring = floor((sqrt((x - ax) * (x - ax) + (y - ay) * (y - ay)) + (LAG[entry.kind] or 0)) / RING) + 1
       local list = rings[ring]
-      if list then list[#list + 1] = n else rings[ring], last = {n}, math.max(last, ring) end
+      if list then list[#list + 1] = entry else rings[ring] = {entry} end
+      if ring > last then last = ring end
     end
   end
-  local round, left = {}, MARGIN * need -- (no place counts for more than `need`)
+  local round, left, most = {}, MARGIN * need, math.huge -- (the round: no place counts for more than `need`)
   for ring = 1, last do
-    for _, i in ipairs(rings[ring] or {}) do
-      if left > 0 then
-        local entry = held[i]
-        round[#round + 1], left = {unit = entry.unit, x = entry.x, y = entry.y, lag = LAG[entry.kind] or 0}, left - math.min(kept[i], need)
+    if (ring - 1) * RING > most then break end
+    for _, entry in ipairs(rings[ring] or {}) do
+      if not (skip and skip[entry.unit]) and not H.not_for(rec, entry) then
+        local c = {entity = entry.entity, unit = entry.unit, kind = entry.kind, avail = entry.stock[key] - FL[entry.kind], x = entry.x, y = entry.y,
+          lag = choice.LAG[3] + (LAG[entry.kind] or 0), entry = entry}
+        out[#out + 1] = c
+        if left > 0 then round[#round + 1], left = c, left - math.min(c.avail, need) end
       end
     end
-    if left <= 0 or #round > choice.MOST then break end
-  end
-  local most = left <= 0 and #round <= choice.MOST and choice.route(round, at) or math.huge
-  for i, entry in ipairs(held) do
-    if costs[i] <= most then
-      out[#out + 1] = {entity = entry.entity, unit = entry.unit, kind = entry.kind, avail = kept[i], x = entry.x, y = entry.y,
-        lag = choice.LAG[3] + (LAG[entry.kind] or 0), entry = entry}
-    end
+    if left <= 0 and most == math.huge and #round <= choice.MOST then most = choice.route(round, at) - choice.LAG[3] end
   end
   return out, loose == true
 end
