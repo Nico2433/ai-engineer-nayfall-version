@@ -95,7 +95,7 @@ const LOADER_SET: &str = r#"clear({{20, 20}, {30, 34}})
 
 const LOADER_DRAIN: &str = r#"local function drained(y)
       local chest = s.find_entity('wooden-chest', {24.5, y})
-      local O = {places = {{'wooden-chest', {position = chest.position}}}, chest_idx = 1, units = {chest.unit_number}, chest = chest.position,
+      local O = {places = {{'wooden-chest', {position = chest.position}}}, chest_idx = 1, units = {chest.unit_number}, chest = chest.position, kit = {chest = 'wooden-chest'},
         drills = {}, drill = {entity = 'burner-mining-drill'}, product = 'iron-ore', expect_s = 1, fuel_chests = {}, mode = 'burner', delivered = 0}
       local goal = {id = 'g95', kind = 'automate', item = 'iron-ore', rate = 1, status = 'ACTIVE', surface = s.name, force = f.name, origin = 'PLAYER',
         outpost = O, trace = {}, tasks = {{id = 'g95/build', kind = 'BUILD'}, {id = 'g95/verify', kind = 'VERIFY'}}}
