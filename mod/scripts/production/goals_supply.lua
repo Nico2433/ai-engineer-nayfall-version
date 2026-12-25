@@ -122,7 +122,6 @@ function P.init(M, shared)
     return made
   end
 
-  -- The output chests of `g`'s built line or outpost that stand.
   -- What a built line gives a minute: as measured, or as planned while unmeasured and while a minute's worth waits in its
   -- chests (it stands still because nothing takes it, which is no shortage).
   local function line_rate(rec, g)
