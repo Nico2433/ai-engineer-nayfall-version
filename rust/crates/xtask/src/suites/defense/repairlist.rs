@@ -1,0 +1,86 @@
+//! The damaged buildings waiting for repair stay on their list however the repair job ends, and are repaired once packs are to be had.
+use super::*;
+use std::time::Duration;
+
+/// `rec`, `e`, `s`, `d`, flat ground with nothing of ours, a wall (`storage.t_wall`, 10 health) on the list, `listed()`.
+const PRELUDE: &str = "local rec = storage.engineers[0] local e = rec.entity local s = e.surface local d = rec.defense or {} rec.defense = d \
+local function listed() local w = storage.t_wall return d.repairs ~= nil and d.repairs[w.unit_number] == w end ";
+
+const SETUP: &str = "mod('jobs').cancel(rec) for _, x in pairs(s.find_entities_filtered{force = {e.force, 'enemy'}}) do if x.valid and x.type ~= 'character' then x.destroy() end end \
+e.clear_items_inside() e.teleport({0, 0}) rec.memory = nil e.force.recipes['repair-pack'].enabled = false d.kit_on = false d.low = nil d.last_repair = nil d.next_repair = nil \
+local w = s.create_entity{name = 'stone-wall', position = {6.5, 0.5}, force = e.force} w.health = 10 storage.t_wall = w d.repairs, d.repairs_n = {[w.unit_number] = w}, 1 ";
+
+pub(super) async fn repair_list(server: &Server) -> R<()> {
+    let case = "defense/repair-list";
+    let ask = async |code: &str| modj(server, &format!("{PRELUDE} {code}")).await;
+    // The last pack runs out on the way through it, and none can be made: the wall stays on the list.
+    ask(&format!("{SETUP} e.insert{{name = 'repair-pack', count = 1}} e.get_main_inventory().find_item_stack('repair-pack').durability = 0.2 \
+        mod('jobs').start(rec, 'repair', {{defense = 'repair'}}) rcon.print(1)")).await?;
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    server
+        .until_every(case, 60.0, Duration::from_millis(250), async || {
+            let got = ask("rcon.print(helpers.table_to_json({over = d.last_repair ~= nil, listed = listed()}))").await?;
+            if got["over"] == true {
+                check!(case, got["listed"] == true, "failed for want of packs, the wall is still listed: {got}");
+                return Ok(Some(()));
+            }
+            Ok(None)
+        })
+        .await?;
+    // With none to be had it says so once, however often upkeep comes by.
+    ask("d.next_repair, d.no_packs_till = nil, nil rcon.print(1)").await?;
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    let said = ask("local lines = {} for _, x in ipairs(storage.chat_log[rec.id] or {}) do if x.text:find('damaged and I have no repair packs', 1, true) then lines[#lines + 1] = x.text end end \
+        rcon.print(helpers.table_to_json({said = lines}))").await?;
+    check_eq!(
+        case,
+        said["said"].as_array().map(Vec::len),
+        Some(1),
+        "said once, with what is short: {said}"
+    );
+    println!("repair list: said once: {}", said["said"][0]);
+    // Packs put into a given chest: it is repaired without an order.
+    ask("local c = s.create_entity{name = 'steel-chest', position = {-5.5, 0.5}, force = e.force} c.insert{name = 'repair-pack', count = 5} \
+        mod('memory').designate(rec, c, 'storage') storage.t_chest = c d.next_repair = nil rcon.print(1)").await?;
+    server
+        .until_every(case, 120.0, Duration::from_millis(250), async || {
+            let got = ask("local w = storage.t_wall rcon.print(helpers.table_to_json({health = w.health, max = w.max_health, on = d.repairs ~= nil}))").await?;
+            Ok((got["health"] == got["max"] && got["on"] == false).then_some(()))
+        })
+        .await?;
+    println!("repair list: the wall is mended once a given chest has packs");
+    // Called off, and the engineer's body gone: still listed.
+    for (how, end) in [
+        ("called off", "mod('jobs').cancel(rec)"),
+        ("body gone", "mod('jobs').lost(rec)"),
+    ] {
+        let got = ask(&format!("storage.t_chest.destroy() {SETUP} e.insert{{name = 'repair-pack', count = 5}} mod('jobs').start(rec, 'repair', {{defense = 'repair'}}) \
+            {end} storage.t_chest = s.create_entity{{name = 'steel-chest', position = {{-9.5, 0.5}}, force = e.force}} rcon.print(helpers.table_to_json({{listed = listed()}}))")).await?;
+        check!(
+            case,
+            got["listed"] == true,
+            "{how}: the wall is still listed: {got}"
+        );
+    }
+    // No way to the first: the one after it is repaired, the first stays.
+    ask(&format!("{SETUP} local water = {{}} for x = 16, 26 do for y = -5, 5 do if math.max(math.abs(x - 21), math.abs(y)) > 1 then water[#water + 1] = {{name = 'water', position = {{x, y}}}} end end end \
+        s.set_tiles(water) local far = s.create_entity{{name = 'stone-wall', position = {{21.5, 0.5}}, force = e.force}} far.health = 10 \
+        local near = s.create_entity{{name = 'stone-wall', position = {{6.5, 3.5}}, force = e.force}} near.health = 10 \
+        storage.t_wall.destroy() storage.t_wall = far storage.t_near = near d.repairs, d.repairs_n = {{[far.unit_number] = far, [near.unit_number] = near}}, 2 \
+        e.insert{{name = 'repair-pack', count = 5}} mod('jobs').start(rec, 'repair', {{defense = 'repair'}}) rcon.print(1)")).await?;
+    server
+        .until_every(case, 120.0, Duration::from_millis(250), async || {
+            let got = ask("local n = storage.t_near rcon.print(helpers.table_to_json({near = n.health == n.max_health, listed = listed(), over = d.last_repair ~= nil, waits = (d.next_repair or 0) > game.tick}))").await?;
+            if got["over"] != true {
+                return Ok(None);
+            }
+            check!(case, got["near"] == true && got["listed"] == true && got["waits"] == true, "the near one repaired, the far one kept for later: {got}");
+            Ok(Some(()))
+        })
+        .await?;
+    println!("repair list: kept however the job ends");
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    ask("mod('jobs').cancel(rec) storage.t_wall.destroy() storage.t_near.destroy() storage.t_chest.destroy() storage.t_wall, storage.t_near, storage.t_chest = nil, nil, nil \
+        d.repairs, d.repairs_n, d.next_repair, d.last_repair = nil, nil, nil, nil rec.memory = nil e.clear_items_inside() e.force.recipes['repair-pack'].enabled = true rcon.print(1)").await?;
+    Ok(())
+}

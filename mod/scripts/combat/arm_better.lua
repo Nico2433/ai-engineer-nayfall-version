@@ -9,6 +9,7 @@ local arms = require("scripts.combat.arms")
 local jobs = require("scripts.job.jobs")
 local jobs_chests = require("scripts.job.jobs_chests")
 local base_supply = require("scripts.production.base_supply")
+local index = require("scripts.production.index")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_arm = require("scripts.combat.defense_arm")
 local defense_equipment = require("scripts.combat.defense_equipment")
@@ -16,23 +17,26 @@ local M = require("scripts.combat.defense_shared")
 
 local STORES = {"container", "logistic-container", "assembling-machine", "furnace"}
 
--- What the force's containers hold, one read of each: {[item] = {total = in all, n = in the nearest holding it, entity}}.
+-- What the force's containers hold at normal quality (all that a plain `take` or a craft moves), one read of each, as they are now (a
+-- chest just filled is what is asked about, so not the index's kept reading): {[item] = {total = in all, n = in the nearest holding it, entity}}.
 local function stored(rec, e)
   local res = base_supply.reservations(e.surface)
   local out, near = {}, {}
-  for _, x in ipairs(e.surface.find_entities_filtered{force = e.force, type = STORES}) do
+  for _, x in ipairs(index.every(e.surface, e.force, STORES)) do
     local chest = containers.is_chest(x.type)
     -- (What may be named to the owner as a place to take from.)
     local inv = jobs_chests.may_name(rec, x, res) and (chest and x.get_inventory(defines.inventory.chest) or not chest and x.get_output_inventory())
     if inv and not inv.is_empty() then
       local d
       for _, s in ipairs(inv.get_contents()) do
+        if s.quality ~= "normal" then goto other end
         d = d or util.distance(x.position, e.position)
         local t = out[s.name]
         if not t then t = {total = 0} out[s.name] = t end
         t.total = t.total + s.count
         if t.entity == x then t.n = t.n + s.count
         elseif not t.entity or d < near[s.name] then t.entity, t.n, near[s.name] = x, s.count, d end
+        ::other::
       end
     end
   end

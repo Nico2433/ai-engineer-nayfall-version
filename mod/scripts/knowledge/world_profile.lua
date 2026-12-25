@@ -489,11 +489,7 @@ STEPS[9] = function(job, force, surface, center)
     -- (Plants mined while growing give nothing: wait for the first to grow when none has.)
     local proto_e = f.type == "mine-entity" and f.ok and prototypes.entity[f.target]
     if proto_e and proto_e.type == "plant" then
-      local grown = false
-      for _, e in ipairs(surface.find_entities_filtered{name = f.target, position = center, radius = sources.REACH}) do
-        if (e.tick_grown or 0) <= game.tick then grown = true; break end
-      end
-      local soon = not grown and sources.grown_in(surface, {f.target}, center)
+      local soon = not sources.grown(surface, {f.target}, center) and sources.grown_in(surface, {f.target}, center)
       if soon then f.ready_at = game.tick + soon end
     end
   end

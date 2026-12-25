@@ -118,9 +118,11 @@ local function hopeless(e, kinds)
       left, top, right, bottom = math.min(left, p.x), math.min(top, p.y), math.max(right, p.x), math.max(bottom, p.y)
     end
     local judged = {}
-    for _, foe in ipairs(e.surface.find_entities_filtered{area = {{left - 35, top - 35}, {right + 35, bottom + 35}}, type = enemies_near.ROAMING_TYPES}) do
+    local middle = {x = (left + right) / 2, y = (top + bottom) / 2}
+    local round = math.sqrt((right - left) ^ 2 + (bottom - top) ^ 2) / 2 + 35
+    for _, foe in ipairs(enemies_near.near(e.surface, e.force, middle, round, enemies_near.ROAMING_TYPES)) do
       local name = foe.name
-      if not judged[name] and enemies_near.hostile(e.force, foe) then
+      if not judged[name] then
         judged[name] = true
         local resist = threat.resistances(foe.prototype)
         if threat.per_shot(info, resist, stats.mult) + threat.over_time(info, resist, stats.mult) / math.max(stats.rate, 1) < 0.5 then

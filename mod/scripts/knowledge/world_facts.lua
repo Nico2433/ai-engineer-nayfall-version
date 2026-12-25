@@ -331,6 +331,7 @@ end
 -- SCAN_LIMIT entities each, by count then name.
 local function nature(surface, center)
   local by = {}
+  local towers = sources.tower_areas(surface, center, sources.REACH + 32) -- (a tower's crop is no one's to mine)
   for _, t in ipairs(NATURE_TYPES) do
     for _, e in ipairs(surface.find_entities_filtered{position = center, radius = sources.REACH, type = t, limit = SCAN_LIMIT}) do
       local s = by[e.name]
@@ -346,11 +347,11 @@ local function nature(surface, center)
         end
         by[e.name] = s
       end
-      if s then s.n = s.n + 1 end
+      if s and not (t == "plant" and sources.cropped(e, towers)) then s.n = s.n + 1 end
     end
   end
   local all = {}
-  for _, s in pairs(by) do if s then all[#all + 1] = s end end
+  for _, s in pairs(by) do if s and s.n > 0 then all[#all + 1] = s end end
   table.sort(all, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.name < b.name end)
   return all
 end

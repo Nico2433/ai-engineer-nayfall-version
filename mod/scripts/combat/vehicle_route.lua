@@ -97,6 +97,13 @@ function M.taken(rec, v)
 end
 function M.free_for(rec, v) return M.taken(rec, v) == nil end
 
+-- The force's vehicles on this surface by unit number, within `radius` of the engineer (nil: all of them): THE list of them.
+function M.vehicles(e, radius)
+  local out = e.surface.find_entities_filtered{position = radius and e.position, radius = radius, force = e.force, type = containers.VEHICLE_TYPES}
+  table.sort(out, function(a, b) return a.unit_number < b.unit_number end)
+  return out
+end
+
 -- Puts the engineer in the driver's seat; an autopilot there moves to the passenger's (storage.pilots) until M.restore. Returns the
 -- vehicle as it is now (a mod may swap the entity) and whether the engineer sits at the wheel.
 function M.seat(rec, v)
