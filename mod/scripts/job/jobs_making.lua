@@ -17,7 +17,7 @@ local SMELTING = jobs_find.SMELTING
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
 local snapped = jobs_place_spot.snapped
 local jobs_policy = require("scripts.job.jobs_policy")
-local HAND_MAX, by_build_order, from_patch, home_of, too_much_by_hand = jobs_policy.HAND_MAX, jobs_policy.by_build_order, jobs_policy.from_patch, jobs_policy.home_of, jobs_policy.too_much_by_hand
+local HAND_MAX, by_itself, from_patch, home_of, too_much_by_hand = jobs_policy.HAND_MAX, jobs_policy.by_itself, jobs_policy.from_patch, jobs_policy.home_of, jobs_policy.too_much_by_hand
 local jobs_machines = require("scripts.job.jobs_machines")
 local drill_gives, fed_by_drill, making = jobs_machines.drill_gives, jobs_machines.fed_by_drill, jobs_machines.making
 local jobs_supply = require("scripts.job.jobs_supply")
@@ -298,7 +298,7 @@ local function make_steps(rec, item, count, player, drills_ready, exclude)
     local recipe, minable, ore = from.recipe, from.minable, from.ore
     -- A big order with fewer than a few drills making it: more drills first, even if the base has some. (Not with the
     -- ore for all of it in store.)
-    local drills = n > BIG_ORDER and from.dig > 0 and not by_build_order(rec) and from_patch(ore, rec) and BIG_DRILLS or 1
+    local drills = n > BIG_ORDER and from.dig > 0 and not by_itself(rec) and from_patch(ore, rec) and BIG_DRILLS or 1
     local short_of_drills = drills > 1 and not drills_ready and drill_fed(rec, name) < drills
     if supplied(rec, name, exclude) and not short_of_drills then
       steps[#steps + 1] = {action = "collect", item = name, count = n, exclude = exclude, wait = true}
@@ -341,6 +341,8 @@ M.make_steps = make_steps -- for test-game (give needs a player, which a headles
 -- for a big one), then starts the order itself. Fails, so the AI is told now and doesn't start anything
 -- else meanwhile.
 local function wait_for_drills(rec, why, ores, order)
+  -- (Only a player's order: what the engineer does by itself never becomes one, and builds no drills.)
+  if by_itself(rec) then util.fail("It can't do this by itself yet: " .. why) end
   rec.starter = {ores = ores, order = order, since = game.tick}
   local parts, big = {}, false
   for _, s in ipairs(ores) do

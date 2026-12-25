@@ -34,7 +34,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Makes cable and circuits with autopilot off; collects circuits in a chest | `goal` | `production/cells_build.lua` | `goals/built`, `goals/circuits` | tested |
 | Smelts steel and bricks and makes military science | `goal` | `production/cells_build.lua` | `goals/military`: brick feed and packs in a chest | tested |
 | Drops ore straight from burner drills into furnaces | Plate goal | `production/lines.lua` | `lines/drills`: every drill drops into its furnace; ten plates | tested |
-| Shows measured output against the target, not just buildings placed | Goals panel | `production/goals_measure.lua` | `autopilot/green`: per second over a minute | tested |
+| Shows measured output against the target, not just buildings placed | Goals panel | `production/goals_measure.lua` | `autopilot/green`: per second over five minutes | tested |
 | Pauses a finished line's upkeep and resumes it without losing completion | `goal pause`, `resume` | `tool/tools_goal.lua` | `goals/pause` | tested |
 | Stops what it was doing for a goal once the goal is paused, cancelled, blocked or taken over | Any of them | `production/goals_lifecycle.lua` | `goals/stop` (in `goals-fresh`) | tested |
 | Asks for a supply line if growing smelting columns aren't covering a shortage | Supply goals | `production/supply_goals.lua` | `goals/supply-columns`: planning decision | tested |

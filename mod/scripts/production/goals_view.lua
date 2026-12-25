@@ -30,7 +30,7 @@ function P.init(M, shared)
       what = "build " .. (t.count or "?") .. " " .. tostring(t.machine) .. " making " .. t.item .. " (" .. util.rate_text(t.rate) ..
         (t.drills and (", fed by " .. t.drills .. " drills on the ore") or (t.executor == "fluid_line" or t.executor == "fluid_stage") and ", fed by its own pump"
           or t.executor and ", fed by the engineer" or ", can't build these yet") .. ")" .. (t.built and t.built > 0 and (", " .. t.built .. " built") or "")
-    else what = "check " .. util.rate_text(t.rate) .. " of " .. t.target .. " for a minute" .. (t.measured and (", now " .. util.rate_text(t.measured)) or "") end
+    else what = "check " .. util.rate_text(t.rate) .. " of " .. t.target .. " over " .. shared.window(goal, t) .. (t.measured and (", now " .. util.rate_text(t.measured)) or "") end
     return "[" .. t.status:lower() .. "] " .. what .. (t.reason and (" (" .. t.reason .. (t.detail and (": " .. t.detail) or "") .. ")") or "")
   end
 
@@ -96,7 +96,7 @@ function P.init(M, shared)
     -- A goal asked for per second says the value it was asked, exactly (the minute rate is that times 60).
     if goal.asked_per_second then d.per_second = goal.asked_per_second end
     d.operating, d.beside = goal.operating or d.operating, goal.beside
-    -- The target in items a second, and for a plain goal what was measured over a minute against it (a finished goal says both,
+    -- The target in items a second, and for a plain goal what was measured against it (over the time it has run, five minutes at least once done) (a finished goal says both,
     -- with how it is fed: `verified`). Outposts have their own measure (above); farms and the mall measure something else.
     d.target_per_second = d.per_second or per_s(goal.rate)
     local last = goal.tasks[#goal.tasks]

@@ -118,14 +118,15 @@ local missing_prerequisites = protos.missing_prerequisites
 
 -- What an unknown technology name probably meant: small models asked for "red-science" and "lab" in circles.
 local function not_a_technology(force, name)
-  local recipe = force.recipes[name]
+  -- (A recipe's name, or an item made by a recipe of another name; not what the ground gives, that some recipe only leaves over.)
+  local recipe = force.recipes[name] or (prototypes.item[name] and not sources.of(name)[1] and handcraft.item_recipe(force, name))
   if recipe and recipe.enabled then
     return name .. " isn't a technology: it's already unlocked, so craft it (or build it) instead"
   end
   if recipe then
     for tech_name, tech in pairs(force.technologies) do
       for _, effect in ipairs(tech.prototype.effects or {}) do
-        if effect.type == "unlock-recipe" and effect.recipe == name then
+        if effect.type == "unlock-recipe" and effect.recipe == recipe.name then
           return name .. " isn't a technology: research " .. tech_name .. " to unlock it"
         end
       end
@@ -198,13 +199,13 @@ local function automate_hint(tech)
 end
 
 -- The science pack to name next: the first input of the first lab type that fits the surface (vanilla's first), skipping the
--- inputs whose goal here is already COMPLETE (the owner asking for "the next pack" after the first is automated gets the
+-- inputs a goal here gives already (the owner asking for "the next pack" after the first is automated gets the
 -- second: Lignumis's steam-science-pack after wood-science-pack), or nil.
 local function first_pack(rec)
   local surface = rec.entity.surface
   local done = {}
   for _, goal in ipairs(goals.here(rec)) do
-    if goal.status == "COMPLETE" then done[goal.item] = true end
+    if goals.gives(goal) then done[goal.item] = true end
   end
   for _, name in ipairs(labs.types()) do
     local proto = prototypes.entity[name]

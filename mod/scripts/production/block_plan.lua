@@ -1,5 +1,6 @@
 -- What block_shape.lua is given for a goal hung from a bus: the recipes and machines the goal planner itself chooses
 -- (goals.resolve, goals_rank) with the bus's lines as what is supplied, and the facts of them.
+local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local util = require("scripts.core.util")
 local proto = require("scripts.core.proto")
@@ -121,7 +122,7 @@ function M.had(found, force, surface, tier)
     else
       steps[item], machines[name] = facts.step(item, step.recipe, name, force), facts.machine(name)
       local why = "the " .. step.machine .. " can't be had here"
-      local r = force.recipes[fact.item]
+      local r = handcraft.item_recipe(force, fact.item)
       for _, i in ipairs(r and r.ingredients or {}) do
         if i.type == "item" and tier(i.name) > 0 then why = "there is no " .. i.name .. " for the " .. step.machine break end
       end
@@ -164,13 +165,11 @@ function M.spec(opts)
     repeat found, why = M.step(job) until found ~= nil
     if not found then return nil, why end
   end
-  local can = opts.can or function(name)
-    local r = force.recipes[name]
-    return r ~= nil and r.enabled
-  end
+  local function unlocked(name) return handcraft.enabled_for(force, name) ~= nil end
+  local can = opts.can or unlocked
   local arms = facts.inserters(force, can)
   -- (No arm can be had: planned with what the force has, and the build waits for it.)
-  if not arms[1] and opts.can then arms = facts.inserters(force, function(name) local r = force.recipes[name] return r ~= nil and r.enabled end) end
+  if not arms[1] and opts.can then arms = facts.inserters(force, unlocked) end
   return {goal = item, plan = {product = item, steps = found.steps}, left = left, rate = opts.rate,
     inserters = arms, lane = facts.lane_rate(prototypes.entity[opts.belt].belt_speed),
     machines = found.machines, pole = opts.pole}

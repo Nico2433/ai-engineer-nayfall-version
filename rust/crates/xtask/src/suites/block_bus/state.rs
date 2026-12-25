@@ -11,10 +11,18 @@ use crate::suites::ports;
 use crate::{R, check};
 use serde_json::{Value, json};
 
-pub(super) const NAMES: [&str; 27] = [
+pub(super) const NAMES: [&str; 35] = [
     "power over water",
     "power over too much water",
     "a rare machine lost",
+    "cancelled while building, engineer away",
+    "cancelled while mending, engineer away",
+    "cancelled while mending, a player's ghost there",
+    "losses while it goes up",
+    "an order midway",
+    "a save half-way",
+    "two side by side",
+    "taken over half built",
     "power off claimed ground",
     "power round claimed ground",
     "power from a short pole",
@@ -46,6 +54,11 @@ pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
     for name in NAMES {
         if only.take(name) {
             println!("{name}");
+            // (Two servers, one after the other.)
+            if name == "a save half-way" {
+                super::going_up::reload(s).await?;
+                continue;
+            }
             s.server(
                 StartOptions {
                     mods: (name == "a rare machine lost")
@@ -68,6 +81,19 @@ pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
                     "power over water" => super::power::river(server).await,
                     "power over too much water" => super::power::sea(server).await,
                     "a rare machine lost" => super::power::rare(server).await,
+                    "cancelled while building, engineer away" => {
+                        super::going_up::cancel_building(server).await
+                    }
+                    "cancelled while mending, engineer away" => {
+                        super::going_up::cancel_mending(server).await
+                    }
+                    "cancelled while mending, a player's ghost there" => {
+                        super::going_up::cancel_theirs(server).await
+                    }
+                    "losses while it goes up" => super::going_up::losses(server).await,
+                    "an order midway" => super::going_up::ordered(server).await,
+                    "two side by side" => super::going_up::beside(server).await,
+                    "taken over half built" => super::going_up::taken_over(server).await,
                     "power off claimed ground" => super::power::claimed(server).await,
                     "power round claimed ground" => super::power::round(server).await,
                     "power from a short pole" => super::power::short_pole(server).await,

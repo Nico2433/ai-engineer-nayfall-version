@@ -2,6 +2,7 @@
 //! window reads on its next frame; the window sets `running` so the menu says Start or Stop. Closing the window hides it
 //! only when a tray host exists (checked at start); without one the window minimizes and Quit is in the window.
 use eframe::egui;
+use engineer_core::config::ConfigOptions;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -70,21 +71,21 @@ pub struct Tray {
     win: windows_tray::WindowsTray,
 }
 
-pub fn start(shared: Arc<Shared>, ctx: &egui::Context) -> Option<Tray> {
+pub fn start(shared: Arc<Shared>, ctx: &egui::Context, opts: &ConfigOptions) -> Option<Tray> {
     #[cfg(target_os = "linux")]
     {
         let _ = ctx;
-        linux::spawn(shared);
+        linux::spawn(shared, opts);
         None
     }
     #[cfg(windows)]
     {
-        let _ = ctx;
+        let _ = (ctx, opts);
         windows_tray::WindowsTray::new(shared).map(|win| Tray { win })
     }
     #[cfg(not(any(target_os = "linux", windows)))]
     {
-        let _ = (shared, ctx);
+        let _ = (shared, ctx, opts);
         None
     }
 }
@@ -170,12 +171,12 @@ mod linux {
             .unwrap_or(false)
     }
 
-    pub fn spawn(shared: Arc<Shared>) {
+    pub fn spawn(shared: Arc<Shared>, opts: &ConfigOptions) {
         let tray = AieTray { shared };
         match ksni::blocking::TrayMethods::spawn(tray) {
             // The handle stays for the life of the process.
             Ok(handle) => std::mem::forget(handle),
-            Err(e) => eprintln!("tray: {e}"),
+            Err(e) => engineer_core::applog::append(opts, &format!("tray: {e}")),
         }
     }
 }

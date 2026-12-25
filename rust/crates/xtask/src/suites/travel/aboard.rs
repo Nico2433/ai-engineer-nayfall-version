@@ -239,6 +239,9 @@ pub(super) async fn part_one(server: &Server, save: &std::path::Path) -> R<()> {
         !aboard.contains("water-like tile"),
         "the empty space round the platform is no fluid: {aboard}"
     );
+    // A stop only an interrupt would send the ship to counts: it is heading there, or will.
+    let heads = modl(server, "local p for _,x in pairs(game.forces.player.platforms) do if x.name=='Probe Ship' then p=x end end local sch=p.get_schedule() sch.add_interrupt{name='probe', conditions={}, targets={{station='vulcanus'}}, inside_interrupt=false} local heads=mod('crew.ship').heads_for(p,'vulcanus') sch.remove_interrupt(1) rcon.print(tostring(heads))").await?;
+    check_eq!(T, heads.trim(), "true", "an interrupt's stop counts");
     let text = m(
         server,
         &format!("rcon.print(helpers.table_to_json({{t = mod('memory').text({REC})}}))"),

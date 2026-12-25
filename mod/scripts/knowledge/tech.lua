@@ -19,6 +19,12 @@ function M.trigger_text(trigger)
   return (verbs[trigger.type] or trigger.type) .. ((trigger.count or 1) > 1 and (" " .. trigger.count) or "") .. (what and (" " .. what) or "")
 end
 
+-- How far `force` is with `tech`, 0 to 1: the labs' progress when it is what they are on, else what it has kept.
+function M.progress(force, tech)
+  local current = force.current_research
+  return current and current.name == tech.name and force.research_progress or tech.saved_progress
+end
+
 -- Unresearched technologies up to and including `tech`, prerequisites first (by name).
 function M.path(tech)
   local order, seen = {}, {}

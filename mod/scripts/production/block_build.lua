@@ -18,7 +18,8 @@ local bus_find = require("scripts.production.bus_find")
 local bus_budget = require("scripts.production.bus_budget")
 local block_plan = require("scripts.production.block_plan")
 local block_shape = require("scripts.production.block_shape")
-local standing = require("scripts.production.parts").on_spot
+local parts = require("scripts.production.parts")
+local standing = parts.on_spot
 local block_site = require("scripts.production.block_site")
 local goals = require("scripts.production.goals")
 local can_have = require("scripts.knowledge.reach")
@@ -27,6 +28,7 @@ local gui = require("scripts.ui.gui")
 local rates = require("scripts.production.block_rates")
 local block_parts = require("scripts.production.block_parts")
 local block_taps = require("scripts.production.block_taps")
+local power = require("scripts.production.block_power")
 local jobs = require("scripts.job.jobs")
 
 local M = {}
@@ -37,8 +39,6 @@ local SETTLE, WINDOW = 3600, 7200 -- ticks before the tapped block is measured, 
 local LOOK = 600 -- ticks between two looks at what reaches it
 local GOOD = block_watch.GOOD
 local WINDOWS = 3 -- windows measured before a slow block with every bus item arriving is told as it is
-local POWER_FAR = 40 -- tiles to the nearest pole that a run is laid from
-local POWER_TRIES = 24 -- powered poles, nearest first, a way is looked for from
 
 local function store()
   storage.blocks = storage.blocks or {next = 1, list = {}}
@@ -79,7 +79,7 @@ local function had(rec, force)
 end
 
 -- The pole and chest of a block nobody named them for: the goals' (goals.cell_kit).
-local function parts(rec, force)
+local function kit_of(rec, force)
   local ctx, has = had(rec, force)
   return goals.cell_kit(force, true, ctx, nil, has, has)
 end
@@ -89,7 +89,7 @@ end
 -- goal_id (its goal, block_goal.lua), auto (keep-busy's: any bus near home that will do, and no question to anyone)}.
 -- Returns the block's id.
 function M.start(rec, args)
-  local kit = parts(rec, rec.entity.force)
+  local kit = kit_of(rec, rec.entity.force)
   local all = store()
   local id = all.next
   all.next = id + 1
@@ -102,11 +102,20 @@ end
 
 function M.get(id) return store().list[id] end
 
--- A cancelled goal's block: its ghosts go and its taps are taken out, the lines whole again. What stands, stays.
+-- The block's ghosts still unbuilt, the ones put back for destroyed parts too: gone at once, which needs no engineer (robots
+-- would build them).
+local function drop_ghosts(b)
+  block_parts.scrap(b, b.ghosts)
+  block_parts.scrap(b, b.mend and b.mend.ghosts)
+  b.ghosts, b.mend, b.theirs = nil, nil, nil
+end
+
+-- A cancelled goal's block: its ghosts go, and its engineer takes its taps out, the lines whole again. What stands, stays.
 function M.cancel(goal)
   local b = goal.hung and store().list[goal.hung.block]
   if not b or b.phase == "cancelled" then return end
   block_parts.keep_holes(b, goal)
+  drop_ghosts(b)
   b.phase, b.tries, b.tried = "cancel", 0, nil
   b.search, b.recipes, b.budget, b.shape, b.siting = nil, nil, nil, nil, nil
   local rec = storage.engineers[b.engineer]
@@ -114,9 +123,7 @@ function M.cancel(goal)
 end
 
 local function drop(id)
-  for _, g in ipairs(store().list[id].ghosts or {}) do
-    if g.valid then g.destroy{raise_destroy = true} end
-  end
+  drop_ghosts(store().list[id])
   store().list[id] = nil
 end
 
@@ -171,7 +178,7 @@ function M.forget_missing()
       drop(id)
       if goes_on then
         local belt = b.asked_belt and prototypes.entity[b.asked_belt] and b.asked_belt or nil
-        local kit = parts(rec, game.forces[b.force])
+        local kit = kit_of(rec, game.forces[b.force])
         list[id] = {id = id, engineer = b.engineer, goal = b.goal, goal_id = b.goal_id, mark = b.mark, rate = b.rate, force = b.force,
           names = {pole = kit.pole, chest = kit.chest, belt = belt}, asked_belt = belt,
           phase = "blocked", started = game.tick, tries = 0}
@@ -489,64 +496,6 @@ function phases.shape(b, rec)
   b.phase = "site"
 end
 
--- Poles from one with a power source on its network to the block's, when none of the block's is within wire reach of such
--- a one: {{position, name}}, or nil and why, or nil, nil, true while looking. A way from one pole a call (b.run), nearest
--- pole first, kept out of what others hold.
-local function power(b, rec)
-  local e, at = rec.entity, b.site
-  local run = b.run
-  if not run then
-    local reach = poles.facts(prototypes.entity[b.names.pole], "normal").wire
-    local ours = {}
-    for _, element in ipairs(b.block.entities) do
-      if element.kind == "pole" then ours[#ours + 1] = block_site.place_of(at, element) end
-    end
-    local area = {left_top = {x = ours[1].x, y = ours[1].y}, right_bottom = {x = ours[1].x, y = ours[1].y}}
-    for _, p in ipairs(ours) do
-      area.left_top = {x = math.min(area.left_top.x, p.x - POWER_FAR), y = math.min(area.left_top.y, p.y - POWER_FAR)}
-      area.right_bottom = {x = math.max(area.right_bottom.x, p.x + POWER_FAR), y = math.max(area.right_bottom.y, p.y + POWER_FAR)}
-    end
-    local found = {}
-    for _, pole in ipairs(poles.powered(e.surface, e.force, {area = area})) do
-      local wire = math.min(reach, poles.facts(pole.prototype, pole.quality).wire)
-      local to, best
-      for _, p in ipairs(ours) do
-        local d = util.distance(pole.position, p)
-        if d <= wire then return {} end
-        if not best or d < best then to, best = p, d end
-      end
-      found[#found + 1] = {from = pole.position, to = to, d = best}
-    end
-    if not found[1] then return nil, "NO_POWER: no powered electric pole within " .. POWER_FAR .. " tiles of the block's ground" end
-    table.sort(found, function(a, c)
-      if a.d ~= c.d then return a.d < c.d end
-      if a.from.x ~= c.from.x then return a.from.x < c.from.x end
-      return a.from.y < c.from.y
-    end)
-    run = {found = found, i = 0, area = area}
-    b.run = run
-  end
-  run.i = run.i + 1
-  local last = run.i > math.min(#run.found, POWER_TRIES)
-  local from = run.found[last and 1 or run.i]
-  -- (The run stays off what others hold, the block's own ground, where nothing of it stands yet, and the taps' spots. After
-  -- the last try, once without what others hold: whether that is what is in the way.)
-  local avoid = last and {} or block_site.kept(rec, b.bus, run.area)
-  avoid[#avoid + 1] = frame.box(at.m, at.o, 0, 1, b.block.w, b.block.h + 1)
-  for _, s in ipairs(at.taps.steps) do avoid[#avoid + 1] = geometry.box_around(s.position, 0.5) end
-  local line, item = poles.way(e, poles.usable(e, rec), b.names.pole, from.from, from.to, avoid, nil, true)
-  if last then
-    b.run = nil
-    return nil, "NO_POWER: no way for poles from " .. geometry.short_text(from.from) .. " to the block" ..
-      (line and " that keeps off the ground another plan or goal holds" or ": water, cliffs or buildings in between take no pole")
-  end
-  if not line then return nil, nil, true end
-  b.run = nil
-  local out = {}
-  for _, p in ipairs(line) do out[#out + 1] = {position = p, name = prototypes.item[item].place_result.name} end
-  return out
-end
-
 function phases.site(b, rec)
   -- (What follows a found site, the look for power above all, gets ticks of its own.)
   if b.siting then
@@ -612,7 +561,10 @@ function phases.ghosts(b, rec)
   local e = rec.entity
   for i = b.made + 1, math.min(#b.todo, b.made + GHOSTS_AT_ONCE) do
     local t = b.todo[i]
-    local there = standing(e.surface, e.force, t.name, t.position, t.dir)
+    local goal = goal_of(b)
+    -- (What a player took out stays out.)
+    local out = goal and parts.removed_at(goal, t.position)
+    local there = out or standing(e.surface, e.force, t.name, t.position, t.dir)
     if not there and not util.can_build(e.surface, e.force, t.name, t.position, t.dir) then
       -- (Someone built there since the site was chosen: ours go, and another place is looked for, once.)
       for _, g in ipairs(b.ghosts) do
@@ -620,14 +572,13 @@ function phases.ghosts(b, rec)
       end
       if b.resited then return blocked(b, "NO_ROOM: something was built on the block's ground at " .. geometry.short_text(t.position)) end
       b.resited, b.todo, b.ghosts = true, nil, nil
-      local goal = goal_of(b)
       if goal and goal.hung then goal.hung.boxes = {}; goals.touch(goal, rec.id) end
       b.siting = site_search(b)
       b.phase = "site"
       return
     end
     local ghost = not there and e.surface.create_entity{name = "entity-ghost", inner_name = t.name, force = e.force, position = t.position,
-      direction = t.dir * 4, raise_built = true}
+      direction = t.dir * 4, tags = {aie_block = b.id}, raise_built = true}
     if ghost == nil then
       for _, g in ipairs(b.ghosts) do
         if g.valid then g.destroy{raise_destroy = true} end
@@ -637,6 +588,8 @@ function phases.ghosts(b, rec)
     if ghost then
       if t.recipe then ghost.set_recipe(t.recipe) end
       b.ghosts[#b.ghosts + 1] = ghost
+      b.ghost_t = b.ghost_t or {}
+      b.ghost_t[#b.ghosts] = i -- (which of b.todo it is: bound once it stands)
     end
   end
   b.made = b.made + GHOSTS_AT_ONCE
@@ -700,7 +653,7 @@ function phases.measure(b, rec)
   local secs = (game.tick - s.tick) / 60
   local per_s = (made - s.made) / secs
   b.sample = nil
-  goal.tasks[#goal.tasks].measured = per_s * 60
+  goal.tasks[#goal.tasks].measured, goal.tasks[#goal.tasks].over = per_s * 60, game.tick - s.tick
   local text = string.format("%s: %d machines hung from %s, measured %.2f/s of %.2f/s planned", b.goal, b.machines,
     b.near or "the bus", per_s, b.block.rate)
   if per_s < GOOD * b.block.rate then
@@ -771,7 +724,7 @@ function M.tick()
     local last = worker and worker.last_end
     if last and last.block == b.id and b.heard ~= last.tick then
       b.heard = last.tick
-      if last.cut then b.tries, b.tried = math.max(b.tries - 1, 0), nil else b.job_error = last.why end
+      if last.cut then b.tries, b.tried = math.max(b.tries - 1, 0), nil elseif last.churned and not over(b) then blocked(b, "LAYOUT_CONFLICT: " .. last.why) else b.job_error = last.why end
     end
     if not over(b) and b.phase ~= "cancelled" then
       local rec = storage.engineers[b.engineer]

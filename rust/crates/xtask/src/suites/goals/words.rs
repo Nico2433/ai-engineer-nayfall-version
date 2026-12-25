@@ -302,6 +302,9 @@ pub(super) async fn words(server: &Server) -> R<()> {
         );
     }
 
+    // Aquilo: steel is found where it is made, not only where ruins drop some.
+    land(server, "aquilo").await?;
+
     // Eggs come only from a spawner, which stands on Nauvis: nothing made of them is made here. Coal is asked for.
     // (The planner itself: a coal goal of Nauvis's still stands, and `goal` would answer with that.)
     let coal = lua(
@@ -327,9 +330,6 @@ pub(super) async fn words(server: &Server) -> R<()> {
         r.result,
         r.error
     );
-
-    // Aquilo: steel is found where it is made, not only where ruins drop some.
-    land(server, "aquilo").await?;
 
     // What is put together asks for its parts, though ruins of another planet drop it: brought, those get it built here.
     for item in ["iron-gear-wheel", "arithmetic-combinator", "jelly"] {
@@ -383,10 +383,24 @@ pub(super) async fn words(server: &Server) -> R<()> {
             r.error
         );
     }
+    // What scrap gives and no ground has says so; what nothing here makes is asked for.
+    let r = game.tool("find", json!({"name": "iron-ore"})).await?;
+    check!(
+        C,
+        !r.ok
+            && r.error.contains("no iron-ore in its ground")
+            && !r.error.contains("explore further"),
+        "iron-ore on Fulgora: {} {}",
+        r.result,
+        r.error
+    );
     let r = game.tool("find", json!({"name": "coal"})).await?;
     check!(
         C,
-        !r.ok && r.error.contains("no coal in its ground") && !r.error.contains("explore further"),
+        !r.ok
+            && r.error
+                .contains("coal can't be made on fulgora; ask your owner to bring it")
+            && !r.error.contains("explore further"),
         "coal on Fulgora: {} {}",
         r.result,
         r.error
