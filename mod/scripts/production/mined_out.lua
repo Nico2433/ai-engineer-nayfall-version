@@ -111,7 +111,8 @@ function M.tick(goals)
         M.report(goals, rec, goal, (goal.outpost or goal.block).placed)
       end
       if goal.line and goal.origin == "AUTONOMOUS" and goal.operating == "MINED_OUT" and here == goal.surface
-          and (goal.status == "COMPLETE" or goal.status == "BLOCKED") and (storage.keep_busy or {})[id] and M.again(goal) == true then
+          and (goal.status == "COMPLETE" or goal.status == "BLOCKED") and (storage.keep_busy or {})[id] and M.again(goal) == true
+          and goals.planned(rec, goal.item, goal.rate) then
         goals.cancel(id, goal)
         local ok, new = pcall(goals.add, rec, goal.item, goal.rate, "AUTONOMOUS")
         if ok then new.key = goal.key else util.unexpected("goal " .. goal.item, new) end

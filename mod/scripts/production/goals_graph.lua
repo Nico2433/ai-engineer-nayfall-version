@@ -149,27 +149,75 @@ function P.init(M, shared)
     return entry
   end
 
-  -- Adds what it takes to make `rate` per minute of `item` (`kind` "fluid" for a fluid) along the chosen
-  -- recipes: ctx.made (recipes, upstream first) and ctx.raw (supplies, keyed like choose's memo).
-  local function expand(ctx, item, rate, stack, kind)
-    local o = ctx.root(ctx, item, kind)
-    local key = kind == "fluid" and ("fluid:" .. item) or item
-    if not o.recipe or stack[key] then
-      if not ctx.raw[key] then
-        ctx.raw[key] = {item = item, rate = 0, source = o.source, supplied = o.supplied, outside = o.outside, fluid = kind == "fluid" or nil}
-        ctx.raw_order[#ctx.raw_order + 1] = key
-      end
-      ctx.raw[key].rate = ctx.raw[key].rate + rate
-      return
+  local function add_raw(ctx, key, item, kind, rate, o)
+    local raw = ctx.raw[key]
+    if not raw then
+      raw = {item = item, rate = 0, source = o.source, supplied = o.supplied, outside = o.outside, fluid = kind == "fluid" or nil}
+      ctx.raw[key] = raw
+      ctx.raw_order[#ctx.raw_order + 1] = key
     end
-    local r = ctx.g.recipe(o.recipe)
-    local crafts = rate / math.max(rates.yield(r, item, bonus_of(ctx, o.recipe)), 0.001)
-    stack[key] = true
-    for _, i in ipairs(r.ingredients) do expand(ctx, i.name, crafts * i.amount, stack, i.type) end
-    stack[key] = nil
+    raw.rate = raw.rate + rate
+  end
+
+  local function crafts_for(ctx, r, item, rate, name) return rate / math.max(rates.yield(r, item, bonus_of(ctx, name)), 0.001) end
+
+  local function add_made(ctx, o, item, kind, rate, crafts)
     local entry = made_entry(ctx, o.recipe, item, kind)
     entry.alternatives = entry.alternatives or o.alternatives
     entry.rate, entry.crafts = entry.rate + rate, entry.crafts + crafts
+  end
+
+  local function key_of(item, kind) return kind == "fluid" and ("fluid:" .. item) or item end
+
+  -- `expand` for choices that loop: along every way down, an item met below itself taken as raw there.
+  local function expand_ways(ctx, item, rate, stack, kind)
+    local o, key = ctx.root(ctx, item, kind), key_of(item, kind)
+    if not o.recipe or stack[key] then return add_raw(ctx, key, item, kind, rate, o) end
+    local r = ctx.g.recipe(o.recipe)
+    local crafts = crafts_for(ctx, r, item, rate, o.recipe)
+    stack[key] = true
+    for _, i in ipairs(r.ingredients) do expand_ways(ctx, i.name, crafts * i.amount, stack, i.type) end
+    stack[key] = nil
+    add_made(ctx, o, item, kind, rate, crafts)
+  end
+
+  -- Adds what it takes to make `rate` per minute of `item` (`kind` "fluid" for a fluid) along the chosen
+  -- recipes: ctx.made (recipes, upstream first) and ctx.raw (supplies, keyed like choose's memo). `stack`: what counts as raw.
+  -- (Each item once, then the rates from the products down: a pack's item is reached in hundreds of ways.)
+  local function expand(ctx, item, rate, stack, kind)
+    local nodes, made, raws, loops = {}, {}, {}, false
+    local function visit(name, type)
+      local key = key_of(name, type)
+      local n = nodes[key]
+      if n then
+        loops = loops or n.open
+        return
+      end
+      local o = ctx.root(ctx, name, type)
+      n = {key = key, item = name, kind = type, o = o, rate = 0}
+      nodes[key] = n
+      if not o.recipe or stack[key] then raws[#raws + 1] = n return end
+      n.r, n.open = ctx.g.recipe(o.recipe), true
+      for _, i in ipairs(n.r.ingredients) do
+        visit(i.name, i.type)
+        if loops then return end
+      end
+      n.open = false
+      made[#made + 1] = n
+    end
+    visit(item, kind)
+    if loops then return expand_ways(ctx, item, rate, stack, kind) end
+    nodes[key_of(item, kind)].rate = rate
+    for k = #made, 1, -1 do
+      local n = made[k]
+      n.crafts = crafts_for(ctx, n.r, n.item, n.rate, n.o.recipe)
+      for _, i in ipairs(n.r.ingredients) do
+        local from = nodes[key_of(i.name, i.type)]
+        from.rate = from.rate + n.crafts * i.amount
+      end
+    end
+    for _, n in ipairs(raws) do add_raw(ctx, n.key, n.item, n.kind, n.rate, n.o) end
+    for _, n in ipairs(made) do add_made(ctx, n.o, n.item, n.kind, n.rate, n.crafts) end
   end
 
   -- The goals whose output chests give an item, on `surface` (a name), of `owner` (nil: every owner's), by item: {owner, goal (id), chests = {positions}}, in

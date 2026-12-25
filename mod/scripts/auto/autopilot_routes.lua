@@ -179,7 +179,7 @@ function P.reconcile_science(rec, w, tech)
         -- again every decision).
         local tries = mark.want == needed and (mark.tries or 0) or 0
         local wait = M.SCALE_BACKOFF * 2 ^ math.max(tries - 1, 0)
-        if mark.want ~= needed or (game.tick - (mark.tick or 0) >= wait and tries < 6) then
+        if (mark.want ~= needed or (game.tick - (mark.tick or 0) >= wait and tries < 6)) and goals.planned(rec, pack, needed) then
           local rate, ok, added = needed, true, nil
           -- (The goal sized again whole, once per size: it takes the old one's place only if it can be made, else the difference
           -- is added beside it, the way below.)
@@ -254,9 +254,10 @@ function P.carry_out(rec, w, intent)
     if not goal or (goal.origin ~= "PLAYER" and goal.status == "BLOCKED" and s.replanned[intent.pack] ~= rev) then
       local hold = pollution.hold(rec, M.search_center(rec))
       if hold then return nil, pollution.HOLDING .. hold end
-      s.replanned[intent.pack] = rev
       local rate = M.autonomous_rate(rec, w, tech, intent.pack)
       local hung = ap_core.bus_goal.auto(rec, intent.pack, rate, M.STALL_TICKS)
+      if not hung and not goals.planned(rec, intent.pack, rate) then return nil, "planning " .. intent.pack end
+      s.replanned[intent.pack] = rev
       if hung == "wait" then return nil, "waiting to hang " .. intent.pack .. " from the bus, after the block being built" end
       local ok, added = true, hung
       if not hung then ok, added = pcall(goals.add, rec, intent.pack, rate, "AUTONOMOUS") end

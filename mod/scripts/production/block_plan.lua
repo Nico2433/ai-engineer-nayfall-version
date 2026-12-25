@@ -6,26 +6,18 @@ local proto = require("scripts.core.proto")
 local goals = require("scripts.production.goals")
 local facts = require("scripts.production.block_facts")
 local columns = require("scripts.production.block_columns")
-local search = require("scripts.production.goals_search")
-local sources = require("scripts.knowledge.sources")
 
 local M = {}
 
 local RATE = 60 -- a minute: the choice of recipes doesn't depend on it
 
 -- The recipes of a goal hung from a bus, chosen as goals.resolve does with the bus's lines as what is supplied, over several
--- ticks: a job for M.step, plain data. `carried`: {[item on a line] = anything}.
--- A tick's allowance: a search step costs STEP of it and every name a research path takes in one, and one that has to look over
--- the map ends the tick.
-local WORK, STEP = 800, 100
-
+-- ticks: a job for M.step, plain data (goals_planning's). `carried`: {[item on a line] = anything}.
 function M.search(item, carried, force, surface, center)
-  local supplied = {}
-  for _, name in ipairs(sorted.keys(carried)) do supplied[name] = true end
-  return {item = item, supplied = supplied, force = force.name, surface = surface.index, center = {x = center.x, y = center.y},
-    pins = goals.new_pins(), paths = {}, unlocked = {}, item_unlocks = {},
-    machine = {ctx = {memo = {}, cyclic = {}, supplied = supplied}, frames = {}, stack = {}, item = item,
-      kind = not prototypes.item[item] and prototypes.fluid[item] and "fluid" or "item"}}
+  local job = goals.new_job(force, surface, center)
+  job.item, job.supplied = item, {}
+  for name in pairs(carried) do job.supplied[name] = true end -- (a set's copy: no order in it)
+  return job
 end
 
 -- The solid items a bus would have to bring and doesn't, nearest the block's own recipes first: walking from the product
@@ -59,8 +51,7 @@ end
 -- The plan from the finished search: {steps, machines} (block_shape's), or nil, why no block makes the item, and true when
 -- it is only for want of items the bus doesn't carry.
 local function chosen(job, g, force)
-  local item, m = job.item, job.machine
-  g.choices = {[item .. "||" .. table.concat(sorted.keys(job.supplied), ",")] = {memo = m.ctx.memo, cyclic = m.ctx.cyclic}}
+  local item = job.item
   local p = goals.resolve(g, item, RATE, {supplied = job.supplied})
   if p.blockers[1] then return nil, p.blockers[1].text end
   local lacks = not_carried(job, p, force)
@@ -136,46 +127,19 @@ function M.had(found, force, surface, tier)
   return {steps = steps, machines = machines}, notes[1] and table.concat(notes, " ") or nil
 end
 
--- A job's graph, kept while its table lives so the tools' caches in it are built once. It only answers from the job's pins, so a
--- peer that loaded mid-way and builds it again gets the same answers and makes the same searches of the map.
-local graphs = setmetatable({}, {__mode = "k"})
-
 -- One tick of it. Nil while it goes on; then the plan, or false and why.
 function M.step(job)
-  local force, surface = game.forces[job.force], game.surfaces[job.surface]
-  local m = job.machine
-  sources.pinned = job.pins
-  local ok, a, b, c = pcall(function()
-    local g = graphs[job]
-    if not g then
-      g = goals.game_graph(force, surface, job.center, nil, job.pins, true)
-      g.paths, g.unlocked, g.item_unlocks = job.paths, job.unlocked, job.item_unlocks
-      graphs[job] = g
-    end
-    -- (The first building is that tick's work. Told by the job, never by the cache: a peer that joined later builds its own
-    -- and goes on in the same tick, as the others do.)
-    if not job.built then
-      job.built = true
-      if not m.result then return nil end
-    end
-    if m.result then
-      local plan, why, missing = chosen(job, g, force)
-      return plan or false, why, missing
-    end
-    m.ctx.g, sources.cold_budget, g.work = g, {left = 1}, {left = WORK}
-    while g.work.left > 0 do
-      g.work.left = g.work.left - STEP
-      local fine, err = pcall(search.advance, m)
-      if not fine then
-        if err == sources.YIELD then break end
-        error(err, 0)
-      end
-      if m.result then break end
-    end
-  end)
-  m.ctx.g, sources.cold_budget, sources.pinned = nil, nil, nil
-  if not ok then error(a, 0) end
-  return a, b, c
+  -- (One saved half-way by a version that kept it another way: begun again.)
+  if not job.choices then
+    local surface = game.surfaces[job.surface]
+    local anew = M.search(job.item, job.supplied, game.forces[job.force], surface, job.center)
+    for k in pairs(job) do job[k] = nil end
+    for k, v in pairs(anew) do job[k] = v end
+  end
+  return goals.work_on(job, function(g)
+    local plan, why, missing = chosen(job, g, game.forces[job.force])
+    return plan or false, why, missing
+  end, true)
 end
 
 -- `opts`: {item, bus = {[item on a line] = items a second left, or true}, force, surface, center, pole (block_shape's), belt

@@ -9,6 +9,7 @@ local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
 local handcraft = require("scripts.core.handcraft")
 local reach = require("scripts.knowledge.reach")
+local imports = require("scripts.knowledge.imports")
 local piped = require("scripts.production.piped_column")
 local steam = require("scripts.auto.autopilot_steam")
 local goals = require("scripts.production.goals")
@@ -259,9 +260,11 @@ function M.brought_fuel(rec, proto)
     local e, found = rec.entity, false
     if not goals.burner_fuel(proto, e.surface, e.force, e.position) then
       found = util.during(within, "max_age", M.CHECK_TICKS, function()
-        local g = goals.game_graph(e.force, e.surface, e.position)
+        local here = reach.now(e.force, e.surface, e.position)
+        local elsewhere = imports.checker(e.force, e.surface, e.position, here).elsewhere
         for _, f in ipairs(reach.fuels()) do
-          if reach.burns(burner, f.name) and not reach.makeable(g.rctx, f.name) and #g.elsewhere(f.name) > 0 and came(rec, f.name)
+          -- (Whether any came first: what can be made here is the dear question.)
+          if reach.burns(burner, f.name) and came(rec, f.name) and not reach.makeable(here, f.name) and #elsewhere(f.name) > 0
               and (M.have(rec, f.name) > 0 or M.rate(rec, f.name) > 0) then return f.name end
         end
         return false
@@ -459,9 +462,9 @@ local function waiting(rec, book, goal)
     goal.seen_outside = all or nil
   elseif goal.short_of then
     -- (Short of what's to spare: only more of it, or a rate, is news.)
-    if more then book.replan_at = 0 end
+    if more then goals.replan_now(rec, book) end
   else
-    if all and not goal.seen_outside then book.replan_at = 0 end
+    if all and not goal.seen_outside then goals.replan_now(rec, book) end
     goal.seen_outside = all or nil
   end
 end

@@ -127,10 +127,17 @@ local function autonomous(rec, w, hold)
   end
   if item then
     local ok, goal
-    if item == "mall" then ok, goal = pcall(goals.add_mall, rec, "AUTONOMOUS")
+    local function planning()
+      local action, why = goal_work(rec, w, "AUTONOMOUS", true)
+      return action, why or ("planning " .. item)
+    end
+    if item == "mall" then
+      if not goals.planned(rec, item) then return planning() end
+      ok, goal = pcall(goals.add_mall, rec, "AUTONOMOUS")
     else
       local hung = ap_core.bus_goal.auto(rec, item, AUTO_RATE, ap_core.STALL_TICKS)
       if hung == "wait" then return goal_work(rec, w, "AUTONOMOUS", true) end
+      if not hung and not goals.planned(rec, item, AUTO_RATE) then return planning() end
       ok, goal = true, hung
       if not hung then ok, goal = pcall(goals.add, rec, item, AUTO_RATE, "AUTONOMOUS") end
     end

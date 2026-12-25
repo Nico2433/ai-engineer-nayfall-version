@@ -31,18 +31,20 @@ pub(super) async fn beside(c: &Ctx<'_>) -> R<()> {
         held["short"],
         held["blockers"]
     );
-    // And when it does stop, that is the reason, not a bare "output is full"; the chest full or its water missing stay what they are.
-    let stops = c.server
+    // And when it does stop, that is the reason, not a bare "output is full"; a full chest, water missing or no power stay what they are.
+    let stops = c
+        .server
         .mod_lua(
-            "local G = mod('goals') local g = {fluid = {fluid = 'water'}, held_back = 'nothing takes the chlorine'} \
-             rcon.print(G.stopped_by(g, 'OUTPUT_FULL', \"the plant's output is full\") .. '|' .. G.stopped_by(g, 'FLUID_STARVED', 'the plant is short of acid (for 9 s)') .. '|' \
-               .. G.stopped_by(g, 'OUTPUT_FULL', \"the plant's output is full: the chest at (1,1) is full\") .. '|' .. G.stopped_by(g, 'FLUID_STARVED', 'the plant is short of water (for 9 s)'))",
+            "local G, g, out = mod('goals'), {held_back = 'nothing takes the chlorine'}, {} \
+             for i, x in ipairs({{'OUTPUT_FULL', {held_up = true}}, {'FLUID_STARVED', {feed = {}}}, {'OUTPUT_FULL', {held_up = false}}, {'FLUID_STARVED', {}}, {'NO_POWER', {held_up = true, feed = {}}}}) do \
+               out[i] = G.stopped_by(g, x[1], 'it stands', x[2]) end \
+             out[6] = G.stopped_by({}, 'OUTPUT_FULL', 'it stands', {held_up = true}) rcon.print(table.concat(out, '|'))",
         )
         .await?;
     check_eq!(
         "game/oil",
         stops.trim(),
-        "nothing takes the chlorine (the plant's output is full)|nothing takes the chlorine (the plant is short of acid (for 9 s))|the plant's output is full: the chest at (1,1) is full|the plant is short of water (for 9 s)",
+        "nothing takes the chlorine (it stands)|nothing takes the chlorine (it stands)|it stands|it stands|it stands|it stands",
         "why a goal held back by its by-product stands still"
     );
     // A step that gives some of the crude the refinery takes, beside its own item: the wells are asked for the rest.
