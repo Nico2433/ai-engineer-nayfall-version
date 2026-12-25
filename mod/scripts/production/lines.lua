@@ -17,6 +17,7 @@ local layout = require("scripts.core.layout")
 local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
+local enemies = require("scripts.core.enemies")
 local block_facts = require("scripts.production.block_facts")
 local goal_kinds = require("scripts.production.goal_kinds")
 local kits = require("scripts.production.goal_kit")
@@ -339,12 +340,18 @@ end
 -- The block for a goal with a `line` (goals.add), at the nearest place on the resource with room, or nil and why.
 function M.place(rec, goal, home, avoid)
   local e, line, kit = rec.entity, goal.line, kits.of(goal)
-  local tiles = e.surface.find_entities_filtered{name = line.resource, position = home, radius = SEARCH}
+  local tiles = sources.tiles(e.surface, line.resource, {position = home, radius = SEARCH})
   if #tiles == 0 then return nil, "there's no " .. line.resource .. " within " .. SEARCH .. " tiles" end
-  table.sort(tiles, function(a, b) return util.distance(a.position, home) < util.distance(b.position, home) end)
+  table.sort(tiles, function(a, b)
+    local p, q = util.distance(a, home), util.distance(b, home)
+    if p ~= q then return p < q end
+    if a.x ~= b.x then return a.x < b.x end
+    return a.y < b.y
+  end)
+  tiles = enemies.off_nests(tiles, avoid)
   local tried = {}
   for i = 1, math.min(#tiles, 600) do
-    local p = tiles[i].position
+    local p = tiles[i]
     local x, y = math.floor(p.x), math.floor(p.y)
     local k = x .. "," .. y
     if not tried[k] then
@@ -377,6 +384,6 @@ function M.places(b)
   return out
 end
 
-goal_kinds.add("line", {unsupplied = true, tells_fed = true})
+goal_kinds.add("line", {unsupplied = true, tells_fed = true, resource = function(goal) return goal.line.resource end})
 
 return M

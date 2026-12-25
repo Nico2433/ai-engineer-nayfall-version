@@ -225,7 +225,7 @@ return out .. holds()[1].get_item_count("coal") end)()"#).await?;
     );
     lua(server, r#"for _, h in ipairs(holds()) do h.get_inventory(defines.inventory.chest).clear() end rcon.print("{}")"#).await?;
     let free = say(server, r#"(function() local c = s.create_entity{name = "aie-test-output-chest", position = {-4.5, -6.5}, force = f} c.insert{name = "coal", count = 3}
-local had = count(a.entity, "coal") local ok, err = pcall(mod("jobs").start, a, "take", {x = c.position.x, y = c.position.y, item = "coal", count = 3}) storage.t_had = had
+local had = count(a.entity, "coal") local ok, err = pcall(mod("jobs").start, a, "take", {x = c.position.x, y = c.position.y, item = "coal", count = 3, external = true}) storage.t_had = had
 return tostring(mod("containers").hands_off(c)) .. " " .. tostring(ok) end)()"#).await?;
     check_eq!(
         T,
@@ -381,7 +381,7 @@ local n = inv.get_item_count() for i = 1, #inv do if inv[i].valid_for_read then 
         (1.25, "risky", "nowhere to leave the rest"),
         (0.5, "deadly", "deadly"),
     ] {
-        lua(server, &format!(r#"local n = game.surfaces.nauvis local at = f.get_spawn_position(n) local w = n.create_entity{{name = "medium-worm-turret", position = {{at.x + 200, at.y}}, force = "enemy"}} local d = {reach} * mod("enemies").reach(w, 8) w.destroy() n.create_entity{{name = "medium-worm-turret", position = {{at.x + d, at.y}}, force = "enemy"}}.disabled_by_script = true rcon.print("{{}}")"#)).await?;
+        lua(server, &format!(r#"local n = game.surfaces.nauvis n.peaceful_mode = false local at = f.get_spawn_position(n) local w = n.create_entity{{name = "medium-worm-turret", position = {{at.x + 200, at.y}}, force = "enemy"}} local d = {reach} * mod("enemies").reach(w, 8) w.destroy() n.create_entity{{name = "medium-worm-turret", position = {{at.x + d, at.y}}, force = "enemy"}}.disabled_by_script = true rcon.print("{{}}")"#)).await?;
         refusal(server, level).await?;
         let got = say(server, r#"go(a, {to = "nauvis", force = true})"#).await?;
         check!(
@@ -389,7 +389,7 @@ local n = inv.get_item_count() for i = 1, #inv do if inv[i].valid_for_read then 
             got.contains(forced),
             "a {level} landing with force: {got}"
         );
-        lua(server, r#"for _, w in pairs(game.surfaces.nauvis.find_entities_filtered{type = "turret", force = "enemy"}) do w.destroy() end rcon.print("{}")"#).await?;
+        lua(server, r#"for _, w in pairs(game.surfaces.nauvis.find_entities_filtered{type = "turret", force = "enemy"}) do w.destroy() end game.surfaces.nauvis.peaceful_mode = true rcon.print("{}")"#).await?;
     }
 
     refusal(server, "nowhere to leave the rest").await?;

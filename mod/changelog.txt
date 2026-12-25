@@ -9,6 +9,13 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: the engineer no longer packs up and rides a rocket to a ship that can't move (no thrusters, or paused): it says so first.
+    - Fix: with no turret to build, the engineer names the turret research of your mods, not always the gun turret.
+    - Fix: what only a rocket launch gives (space science without Space Age) is said to come from a launch.
+    - Fix: the advice on Nauvis no longer quotes the base game's prices and triggers, which mods change.
+    - Fix: research that says what to do by itself (capture a nest, create a space platform) is told in full.
+    - Fix: the engineer looks for wood in trees rather than in peat, `drive all` says why none can be sent, and the Autopilot texts say what it builds now.
+    - Fix: a goal's line, outpost or block is no longer built within reach of an enemy nest or worm: it takes a site farther off, or says which nest is in the way. The engineer doesn't walk up to a nest to finish one either.
     - Fix: placing a machine with a recipe it doesn't make is refused, naming what does, instead of being reported as set.
     - Fix: a queued task that needs no work from the engineer reports what it did, and the queue says when it runs out.
     - Fix: taking down marked things by hand keeps to the name, type, trees and rocks asked for.
@@ -251,6 +258,7 @@ Version: 0.2.81
     - Fix: another model on the same server no longer takes over the last one's cheats switch.
     - Fix: saving a server in the window no longer turns the model's thinking off.
     - Fix: the window no longer shows a key that the next start would not find, such as a removed one.
+    - Fix: a missing RCON password is asked for under Game connection, where its field is.
     - Fix: started from another program's AppImage, the app no longer puts that program in the launcher and the start with your computer.
     - Fix: the launcher and the start with your computer work when the app's folder has a % in its name.
     - Fix: the setup wizard says when it found a local server.
