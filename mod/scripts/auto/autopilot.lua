@@ -391,7 +391,7 @@ function M.finished(rec, job, ok, result)
     if info.upgrade then tell(rec, "Replaced a burner drill on " .. info.upgrade .. " with an electric drill.") end
     if info.grow_power then tell(rec, "Added steam engines to the power plant.") end
     if info.mine and not info.partial then tell(rec, "Built an electric coal drill filling a chest for the boilers.") end
-    if info.turrets then tell(rec, "Put up two gun turrets where biters attacked.") end
+    if info.turrets then tell(rec, info.turrets == 1 and "Put back a gun turret where biters destroyed one." or "Put up two gun turrets where biters attacked.") end
     if info.guard_turrets then tell(rec, "Put up two gun turrets on the side pollution is spreading toward a nest.") end
     return
   end

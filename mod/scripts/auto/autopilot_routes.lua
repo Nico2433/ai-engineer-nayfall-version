@@ -225,7 +225,8 @@ function P.reconcile_science(rec, w, tech)
 end
 
 -- Carries out a milestone intent: a job, or nil, what it waits for, and why it gives up on it here (then
--- M.general skips it and chooses again) with a code when there is one (unlock.lua's, or CANCELLED).
+-- M.general skips it and chooses again) with a code when there is one (unlock.lua's, CANCELLED, CANT: not by itself), and what
+-- the owner is asked to bring, and what the owner has to do about it.
 function P.carry_out(rec, w, intent)
   local s, force = state(rec), rec.entity.force
   local tech = intent.tech and force.technologies[intent.tech]
@@ -240,7 +241,8 @@ function P.carry_out(rec, w, intent)
     for _, g in ipairs(goals.here(rec)) do
       if g.item == intent.pack and g.owner_cancelled and g.status == "CANCELLED"
           and not M.goal_making(rec, intent.pack) then
-        return nil, nil, "you cancelled your goal for " .. intent.pack .. " here; left alone", "CANCELLED"
+        return nil, nil, "you cancelled the goal for " .. intent.pack .. ": say so if you want it again", "CANCELLED", nil,
+          "say if you want the goal for " .. intent.pack .. " again (you cancelled it)"
       end
     end
     -- Through the goal ledger: the owner's goal for the pack is reused (never replanned, unpaused or
@@ -259,14 +261,17 @@ function P.carry_out(rec, w, intent)
       local ok, added = true, hung
       if not hung then ok, added = pcall(goals.add, rec, intent.pack, rate, "AUTONOMOUS") end
       if not ok then util.unexpected("goal " .. intent.pack, added) end
-      if not ok then return nil, nil, "can't plan " .. intent.pack .. ": " .. tostring(type(added) == "table" and added.message or added) end
+      if not ok then return nil, nil, "can't plan " .. intent.pack .. ": " .. tostring(type(added) == "table" and added.message or added), "CANT" end
       goal = added
       if goal.status == "ACTIVE" then tell(rec, "Next: automating " .. intent.pack .. " (" .. util.rate_text(rate) .. ") for " .. intent.tech .. ".") end
     end
     if goal.status == "ACTIVE" or goal.status == "COMPLETE" then
       return nil, "automating " .. intent.pack .. " (" .. goal.id .. " " .. goal.status:lower() .. ")"
     end
-    if goal.origin == "PLAYER" then return nil, nil, "your goal for " .. intent.pack .. " is " .. goal.status:lower() .. "; left as it is" end
+    if goal.origin == "PLAYER" then
+      return nil, nil, "your goal for " .. intent.pack .. " is " .. goal.status:lower() .. "; left as it is", "CANT", nil,
+        goal.status:find("^PAUSED") and ("resume the goal for " .. intent.pack .. " (it is paused)") or nil
+    end
     -- (Blocked on something from another planet: the owner is asked, with the goal's item, count and source.)
     local a = goal.ask_owner
     if a and goals.blocked_by(goal, "NEEDS_IMPORT") then
@@ -274,7 +279,7 @@ function P.carry_out(rec, w, intent)
         {items = prototypes.item[a.item] and {a.item} or {}, fluids = not prototypes.item[a.item] and {a.item} or nil,
           count = a.count, planets = a.planets, what = intent.pack .. " (goal " .. goal.id .. ")"}
     end
-    return nil, nil, intent.pack .. " can't be automated yet: " .. tostring(goal.reason)
+    return nil, nil, intent.pack .. " can't be automated yet: " .. tostring(goal.reason), "CANT"
   elseif intent.kind == "research" then
     if not tech or tech.researched then return nil, intent.tech .. " is researched" end
     -- The technology first, then a lab that takes all its packs; the force's research is never reordered: another under way
@@ -288,7 +293,9 @@ function P.carry_out(rec, w, intent)
           s.under_way_told = current.name
           tell(rec, why .. ": I carry on with the rest.")
         end
-        return nil, nil, why, "UNDER_WAY"
+        -- (One keep-busy queued is taken out by itself; anyone else's stands until they move it.)
+        return nil, nil, why, "UNDER_WAY", nil, not (rec.own_research or {})[current.name]
+          and ("take " .. current.name .. " off the research queue (nothing here makes its " .. pack .. ")") or nil
       end
       tech = current
     end
@@ -426,16 +433,17 @@ function P.general(rec, w)
     end
     if intent.kind == "idle" then
       r.tech, r.input, r.progress, r.next_check = nil, nil, nil, nil
-      local asks = {}
-      local keys = sorted.keys(r.requests)
-      for _, k in ipairs(keys) do asks[#asks + 1] = M.milestones.request_text(r.requests[k]) end
-      if #asks > 0 then
-        -- (Other work only waiting to be tried again isn't the owner's to unblock: the request stays asked, the engineer goes on.)
-        local retry = M.milestones.skipped_unasked(rec.id, r.requests)
-        if #retry > 0 then
-          return M.settle(rec, r, "waiting", "trying " .. retry[1] .. " again soon; asked for: " .. table.concat(asks, "; "))
+      local waits, cant, again, minutes = M.milestones.set_aside(rec.id, r.requests, game.tick)
+      for _, k in ipairs(sorted.keys(r.requests)) do waits[#waits + 1] = M.milestones.request_text(r.requests[k]) end
+      if #waits > 0 then
+        local asked = table.concat(waits, "; ")
+        -- (Work really tried again isn't the owner's to unblock: the engineer waits for it, and what is asked stays asked.)
+        if #again > 0 then
+          return M.settle(rec, r, "waiting", "trying " .. table.concat(again, ", ") .. " again in about " .. minutes ..
+            " min; for the rest, waiting for you to " .. asked)
         end
-        return M.settle(rec, r, "needs_owner", table.concat(asks, "; "))
+        if #cant > 0 then asked = asked .. ". Nothing else here can be done by myself: " .. table.concat(cant, "; ", 1, math.min(#cant, 3)) end
+        return M.settle(rec, r, "needs_owner", asked)
       end
       local skipped = M.milestones.skipped(rec.id, 3)
       return M.settle(rec, r, "nothing_left", "nothing left it can research or automate here by itself" ..
@@ -515,7 +523,7 @@ function P.pursue(rec, w, r, intent, goal_why)
   r.tech, r.input = intent.tech, intent.pack or intent.target or (intent.needs and table.concat(intent.needs, ", "))
   r.ordinal = M.milestones.ordinal(goals.here(rec), e.surface.name)
   r.next_check = intent.ready_at
-  local act, why, give_up, code, ask = M.carry_out(rec, w, intent)
+  local act, why, give_up, code, ask, owner = M.carry_out(rec, w, intent)
   local held = act and pollution.held(rec, act)
   if held then act, why = nil, held end
   r.progress = M.progress_of(rec, intent)
@@ -560,7 +568,8 @@ function P.pursue(rec, w, r, intent, goal_why)
     r.check_at = r.check_at or (game.tick + M.milestones.CHECK_TICKS)
   end
   -- (Said once per reason: a skip retried after research says it again only when the reason changed.)
-  if M.milestones.skip_for(rec, intent.key, give_up, M.STICKY[code or ""] or code == "NEEDS_IMPORT") and not ask and code ~= "UNDER_WAY" then
+  if M.milestones.skip_for(rec, intent.key, give_up, M.STICKY[code or ""] or code == "NEEDS_IMPORT", code == "CANT", owner)
+      and not ask and code ~= "UNDER_WAY" then
     tell(rec, "Leaving " .. intent.text .. " for now: " .. give_up .. ".")
   end
 end
