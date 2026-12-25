@@ -299,7 +299,7 @@ local function craft(rec, args)
     local import = away()
     if import then util.fail(import) end
     local missing = {}
-    local waiting = waiting_output(e, FURTHER_RADIUS)
+    local waiting = waiting_output(rec, FURTHER_RADIUS)
     local chk, ctx = nil, {}
     for _, i in ipairs(recipe.ingredients) do
       local have = e.get_item_count(i.name)

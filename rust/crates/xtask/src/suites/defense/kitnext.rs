@@ -631,6 +631,35 @@ pub(super) async fn upgrade_ahead(server: &Server) -> R<()> {
         !medium.starts_with("nothing"),
         "they won't hold the medium ones: started ahead of the attack: {medium}"
     );
+    // A turret destroyed or mined between the choice's looks - either of the two - raises nothing, and the one left is still weighed.
+    // (The upkeep's own list of turrets is fresh at every look: only the choice's is old.)
+    for gone in [2, 1] {
+        let out = modl(
+            server,
+            &format!(
+                "local r=storage.engineers[0] local e=r.entity game.forces.enemy.set_evolution_factor(0.6,e.surface) \
+                 mod('jobs').cancel(r) storage.keep_busy=storage.keep_busy or {{}} storage.keep_busy[0]=true r.auto={{}} \
+                 local d=r.defense d.next_better=0 d.smelting_till=nil d.evo_mark=nil d.choice=nil \
+                 local up=mod('combat.ammo_upgrade') up.upgrade(r,e,storage.weak) d.next_better=0 up.upgrade(r,e,storage.weak) \
+                 local planned=d.choice and d.choice.plan and d.choice.plan.name \
+                 local t=storage.weak[{gone}] local at=t.position t.destroy() d.next_better=0 \
+                 local left={{storage.weak[3-{gone}]}} local ok,err=pcall(up.upgrade,r,e,left) \
+                 for _=1,2 do if ok and d.choice then d.next_better=0 ok,err=pcall(up.upgrade,r,e,left) end end \
+                 local out=r.job and tostring(r.job.describe) or (e.crafting_queue_size>0 and 'crafting') or 'nothing' \
+                 mod('jobs').cancel(r) while e.crafting_queue_size>0 do e.cancel_crafting{{index=1,count=1000}} end r.crafts=nil d.choice=nil \
+                 storage.keep_busy[0]=nil r.auto=nil \
+                 local n=e.surface.create_entity{{name='gun-turret',position=at,force='player'}} n.insert{{name='firearm-magazine',count=11}} storage.weak[{gone}]=n \
+                 rcon.print(tostring(planned)..' | '..tostring(ok)..' | '..(ok and out or tostring(err)))"
+            ),
+        )
+        .await?;
+        check!(
+            case,
+            out.starts_with("piercing-rounds-magazine | true | ")
+                && !out.trim().ends_with("| nothing"),
+            "turret {gone} of the choice gone: no error, and the other still gets better rounds: {out}"
+        );
+    }
     modl(
         server,
         "storage.stock.insert{name='piercing-rounds-magazine',count=50} rcon.print(1)",

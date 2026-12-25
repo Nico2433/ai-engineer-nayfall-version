@@ -115,7 +115,8 @@ pub(super) async fn orders(c: &Ctx<'_>) -> R<()> {
         "only what's inserted",
         "{seen}"
     );
-    c.lua(r###"game.surfaces[1].find_entities_filtered{name="wooden-chest", position={0.5, 10.5}}[1].insert{name="iron-plate", count=20}"###).await?;
+    // (The engineer's own chest: one nobody gave it is not collected from.)
+    c.modlua(&format!(r#"{JOBS} local chest=game.surfaces[1].find_entities_filtered{{name="wooden-chest", position={{0.5, 10.5}}}}[1] chest.insert{{name="iron-plate", count=20}} rec.built=rec.built or {{}} rec.built[chest.unit_number]=chest rec.own_view=nil rcon.print(1)"#)).await?;
     let plan = make_plan(c, "iron-plate", 13).await?;
     check_eq!(
         case,

@@ -67,6 +67,10 @@ impl Worker {
             Action::ListModels { url, key, target } => {
                 let _busy = self.busy("Asking the API for its models");
                 let address = url.clone();
+                let (opts, typed) = (self.opts.clone(), key.clone());
+                let note = matches!(target, ModelsTarget::Page | ModelsTarget::Wizard)
+                    .then(|| commands::env_key_withheld(&opts, &url, typed.as_deref()))
+                    .flatten();
                 let result = self
                     .off_thread(move |opts| match target {
                         ModelsTarget::LocalPage(api) | ModelsTarget::LocalWizard(api) => {
@@ -86,6 +90,7 @@ impl Worker {
                     target,
                     url,
                     result,
+                    note,
                 });
             }
             Action::SaveGame {

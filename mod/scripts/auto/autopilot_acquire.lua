@@ -401,8 +401,7 @@ function P.to_hand(rec)
   return function(item)
     local n = 0
     for _, chest in ipairs(sources) do n = n + spare(chest, item, given[chest.unit_number], true) end
-    if M.base.on() then n = n + M.base.available(rec, item, "normal", skip) end
-    return n
+    return n + M.base.available(rec, item, "normal", skip)
   end, function(item, n, left) return M.can_gather(rec, item, n, left) end
 end
 poles.stock = P.to_hand
@@ -410,7 +409,7 @@ poles.stock = P.to_hand
 -- Whether a decision should wait for the force's production to be looked through: only an idle engineer's, only where
 -- there's more than one pole to choose between (what's in chests decides it), and not for ever.
 function P.looking(rec)
-  if rec.job or not M.base.on() or not poles.a_choice(rec.entity.force) or M.base.ready(rec) then
+  if rec.job or not poles.a_choice(rec.entity.force) or M.base.ready(rec) then
     rec.base_look = nil
     return false
   end
@@ -522,17 +521,15 @@ local function get_items(rec, w, list, label, opts)
   if unknown then return nil, label .. ": seeing what can be had here", true end
   -- Then the force's production (base_supply, its map setting on): the items themselves, then what they're
   -- crafted from, before crafting and gathering.
-  if M.base.on() then
-    local action, why = look(M.from_base, rec, list, raw)
-    if action or why then
-      if action then
-        action.describe = label .. ": " .. action.describe
-        fetching(rec, {[action.args.item] = true})
-      end
-      -- (A look through the base is over in moments: who has something else to do meanwhile can tell it from a long wait.)
-      if not action then state(rec).base_look_at = game.tick end
-      return action, why and (label .. ": " .. why) or nil, true
-    end
+  local from, looking = look(M.from_base, rec, list, raw)
+  if from then
+    from.describe = label .. ": " .. from.describe
+    fetching(rec, {[from.args.item] = true})
+    return from, nil, true
+  elseif looking then
+    -- (A look through the base is over in moments: who has something else to do meanwhile can tell it from a long wait.)
+    state(rec).base_look_at = game.tick
+    return nil, label .. ": " .. looking, true
   end
   if next(raw) then
     local action, why = acquire(rec, w, raw)

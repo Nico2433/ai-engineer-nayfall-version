@@ -10,6 +10,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+mod mends;
 mod servers_and_keys;
 
 const KEY: &str = concat!("sk", "-ant-api03-abcdefghijklmnopqrstuvwxyz");
@@ -157,7 +158,7 @@ fn the_wizard_writes_what_the_console_setup_writes_for_a_local_model() {
         url: LOCAL_URL.into(),
         model: "qwen3:4b".into(),
         context: LOCAL_CONTEXT,
-        think: true,
+        think: Some(true),
         key: None,
         effort: None,
     };
@@ -192,7 +193,7 @@ fn the_wizard_writes_what_the_console_setup_writes_for_an_openai_compatible_api(
         url: OPENAI_URL.into(),
         model: "gpt-x".into(),
         context: OPENAI_CONTEXT,
-        think: false,
+        think: Some(false),
         key: Some("sk-test-openai".into()),
         effort: Some("medium".into()),
     };
@@ -210,7 +211,7 @@ fn an_openai_compatible_api_is_a_provider_with_its_models_and_a_key_that_belongs
         url: url.into(),
         model: "gpt-x".into(),
         context: 64000,
-        think: false,
+        think: Some(false),
         key: key.map(String::from),
         effort: effort.map(String::from),
     };
@@ -358,7 +359,7 @@ fn the_wizard_refuses_what_setup_refuses_and_writes_nothing() {
             url: url.into(),
             model: "m".into(),
             context,
-            think: true,
+            think: Some(true),
             key: None,
             effort: None,
         })
@@ -442,7 +443,7 @@ fn set_up(fx: &Fx) {
         url: LOCAL_URL.into(),
         model: "qwen3:4b".into(),
         context: 16384,
-        think: true,
+        think: Some(true),
         key: None,
         effort: None,
     };

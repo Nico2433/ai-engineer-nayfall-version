@@ -14,7 +14,7 @@ local DEFENSE_STAYS = [[better_at choice clear_refused evo_mark clear_target for
 local REC_ALONG = [[adopted aim aimed ammo_swap armor_again ate_at blueprint_view built built_index built_info capsule_clouds
   capsule_last capsule_next capsule_sent capsule_thrown chart chat_gen color corpse corpse_forgotten corpses craft_mark crafting crafting_quiet
   crafts deaths deciding_goal died_on discharge_next discharged dying engage entity escape fall_back given_view healed held_order held_stock history id
-  job keep_at keep_held kit_given kit_told label last_end left_behind legacy machine_waits marker marker_name memory model name number outside_chests own_research
+  job keep_at keep_held kit_given kit_told label last_end left_behind legacy machine_waits marker marker_name memory model name number outside_chests own_research shown
   owner owner_wrote paused_told pins place_told queued recall_token remind respawn_note ride shooting speaker speaker_next starter stay_in storm task_asker
   travel turn_stamp unlock_short unmade unlocked velocity world_surface]]
 local DEFENSE_ALONG = [[aim arm_done busy_at calm_until had_turn hit hit_by_vehicle hit_told kit kit_next kit_on kit_run kite taken]]

@@ -4,7 +4,6 @@ local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
-local base_supply = require("scripts.production.base_supply")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_policy = require("scripts.job.jobs_policy")
@@ -12,7 +11,7 @@ local from_patch, person, person_arg, short_note = jobs_policy.from_patch, jobs_
 local jobs_gather = require("scripts.job.jobs_gather")
 local gathered, start_gathering = jobs_gather.gathered, jobs_gather.start_gathering
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
-local collected, machines_with = jobs_own_stock.collected, jobs_own_stock.machines_with
+local collected = jobs_own_stock.collected
 local jobs_making = require("scripts.job.jobs_making")
 local BIG_DRILLS, BIG_ORDER, drill_fed, smelted_from, start_making, wait_for_drills = jobs_making.BIG_DRILLS, jobs_making.BIG_ORDER, jobs_making.drill_fed, jobs_making.smelted_from, jobs_making.start_making, jobs_making.wait_for_drills
 local in_store = jobs_making.in_store
@@ -31,10 +30,10 @@ local kind_give = {
       describe = "giving " .. args.item .. " to " .. (label or "you")}
     -- In order: what machines and chests nearby have, mining what's mined by hand, else making it.
     job.made, job.drills_ready = args.made, args.drills_ready
-    -- With base_supply's setting on: the engineer's own buildings, then the force's production (never waiting
-    -- at its machines), then the rest is planned (M.stock_stage).
+    -- The engineer's own buildings and the chests given to it, then the force's production (never waiting at
+    -- its machines), then the rest is planned (M.stock_stage).
     if args.count and have < args.count and not args.made
-        and (base_supply.on() or #M.allowed_chests(rec, args.item) > 0) then
+        and M.in_stock(rec, args.item, args.count - have, args.drills_ready) then
       M.stock_stage(rec, job, args.item, args.count, args.drills_ready)
       job.plan_args = {item = args.item, count = args.count, drills_ready = args.drills_ready}
       job.describe = "taking " .. args.item .. " from the base for " .. (label or "you")
@@ -47,33 +46,29 @@ local kind_give = {
     if job.direct and M.order_pickup(rec, job) then return nil end
     if job.stock then
       if not M.stock_done(rec, job) then return nil end
-      job.stocked = true
       job.describe = "giving " .. job.item .. " to " .. (job.label or "you")
       if rec.entity.get_item_count(job.item) < job.count then
         M.give_plan(rec, job, job.plan_args)
         return nil
       end
     end
-    return M.give_tick(rec, job)
+    local out = M.give_tick(rec, job)
+    if out then out.not_taken = job.not_taken end
+    return out
   end,
 }
 
--- The rest of give's start: collected, mined, made, or drills first.
+-- The rest of give's start: mined, made, or drills first.
 function M.give_plan(rec, job, args)
   local player, label = job.player, job.label
   local have = rec.entity.get_item_count(args.item)
   do
     local short = args.count and have < args.count
-    -- A big order of plates or ore that too few drills make: planned (drills first), not collected now.
-    local big = short and not args.made and M.big_order(rec, args.item, args.count - have, args.drills_ready)
-    -- (After the stock stage, the engineer's own buildings have been collected from already.)
-    local collect = short and not big and not job.stocked and machines_with(rec, args.item) or {}
+    -- (Said in the result: what it left alone although it had to dig or make.)
+    job.not_taken = short and M.not_taken(rec, args.item) or nil
     local to, _, why = person(rec, player, true)
     if not to then util.fail((label or "Your owner") .. " " .. (why or "isn't here") .. ", so can't take it") end
-    if #collect > 0 then
-      job.collect = collect
-      job.describe = "collecting " .. args.item .. " for " .. (label or "you")
-    elseif start_gathering(rec, job, args.item, args.count or (have > 0 and have or 10), to.position) then
+    if start_gathering(rec, job, args.item, args.count or (have > 0 and have or 10), to.position) then
       job.count = job.count or 10
       job.describe = "getting " .. args.item .. " for " .. (label or "you")
     elseif short and not job.made and start_making(rec, job) then
@@ -85,7 +80,7 @@ function M.give_plan(rec, job, args)
       local note = M.import_note and M.import_note(rec, args.item, tonumber(args.count) or 10)
       if note then util.fail("Can't give " .. args.item .. ": " .. note) end
       util.fail("No " .. args.item .. " in inventory or nearby, and you can't make it here: " ..
-        (job.why or "there's no recipe you can hand-craft"))
+        (job.why or "there's no recipe you can hand-craft") .. (job.not_taken and (". Not taken: " .. job.not_taken) or ""))
     end
   end
 end
@@ -93,7 +88,7 @@ end
 -- Whether `short` more of `item` is a big order too few drills make, where drills could make it (a patch of
 -- it, or of the ore it's smelted from, near home) and the ore for it isn't in store: drills first.
 function M.big_order(rec, item, short, drills_ready)
-  if drills_ready or short <= BIG_ORDER or drill_fed(rec.entity, item) >= BIG_DRILLS then return false end
+  if drills_ready or short <= BIG_ORDER or drill_fed(rec, item) >= BIG_DRILLS then return false end
   local r = smelted_from(rec, item)
   if not r then return from_patch(item, rec) and true or false end
   local ore, ore_n = handcraft.ore_for(r.prototype, item, short)

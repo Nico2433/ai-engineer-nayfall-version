@@ -30,6 +30,7 @@ Version: 0.2.81
     - Fix: a goal no longer waits for ever when the few items left in the pack aren't enough for the next research step; it says it's blocked.
     - Fix: a goal whose build parts or research can't be had any more says it's blocked instead of waiting for ever, and goes on by itself once ore, plates or the parts are there.
     - Fix: keep-busy no longer says it is "trying again soon" to automate something whose goal you cancelled; it says it waits for you, and says "trying again" only for what it really tries again, with when.
+    - Fix: with "Take from the force's production" off (as it is by default), orders still took from chests and furnaces that players had built. Now the engineer takes only from its own, from what you gave it (a ping or a remembered chest) and from where you tell it to; when it makes or refuses something your base holds, it says where that is and how to let it take it.
     - Before a long walk to a chest the engineer compares it with digging what it needs near by, and does what takes less time for each item. Chests at its own outposts farther than 100 tiles count now too, by the same measure.
     - With "Take from the force's production" on, the engineer also takes coal from burner drills that feed each other, and coal or ore from the belt beside a drill while that belt is full. It leaves the drills running and half of what lies there.
     - Fix: a machine that burns something other than the world's fuel is refueled with what the engineer holds, also while it can't get more.
@@ -241,6 +242,25 @@ Version: 0.2.81
     - A goal whose by-product has nowhere to go (lithium's chlorine in Krastorio) says before anything is built how little it gives and when it stops, and names that as the reason once it does.
     - Fix: a fluid line that takes items (coal for plastic) takes them from your chest of them; it could miss the chest and mine by hand while the machine waited.
     - Fix: a chain of fluid machines that backs up now names what holds it back, such as a full chest at the last machine, not just that the refinery's output is full.
+    - Fix: an empty reply from the model no longer leaves the conversation refused by the server from then on.
+    - Fix: a tool call cut off by the reply limit is now said to the model, instead of the same request being paid for again.
+    - Fix: with a server that reuses its call numbers, the conversation is no longer lost at the next start.
+    - Fix: after Stop, the model now knows that the request was stopped.
+    - Fix: an order you gave is no longer refused when the turn had to go on after the provider's trouble.
+    - Fix: the window's "Load models" no longer sends an environment variable's key to an address it isn't for.
+    - Fix: another model on the same server no longer takes over the last one's cheats switch.
+    - Fix: saving a server in the window no longer turns the model's thinking off.
+    - Fix: the window no longer shows a key that the next start would not find, such as a removed one.
+    - Fix: a missing RCON password is asked for under Game connection, where its field is.
+    - Fix: started from another program's AppImage, the app no longer puts that program in the launcher and the start with your computer.
+    - Fix: the launcher and the start with your computer work when the app's folder has a % in its name.
+    - Fix: the setup wizard says when it found a local server.
+    - Fix: "Copied" is no longer shown beside a pairing code you haven't copied.
+    - Fix: for an engineer that doesn't exist, the app now names the command that lists them.
+    - Fix: the Settings page no longer shows a notice twice.
+    - Fix: a small local model's saved reasoning is no longer dropped at every start.
+    - Fix: a command cut off while it was being sent to the game no longer garbles the next one.
+    - Fix: the message that something broke in the app is no longer lost while the game can't take it.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026
