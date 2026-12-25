@@ -311,7 +311,7 @@ pub(super) async fn words(server: &Server) -> R<()> {
         server,
         &format!(
             "{REC}local G = mod('goals') local p = G.resolve(G.game_graph(game.forces.player, e.surface, e.position), 'coal', 1, {{supplied = {{}}}}) \
-             local out = {{}} for _, b in ipairs(p.blockers) do out[#out + 1] = b.code .. ': ' .. b.text end rcon.print(table.concat(out, '; '))"
+             local out = {{}} for _, b in ipairs(p.blockers) do out[#out + 1] = b.code .. ': ' .. b.text end local a = p.ask_owner if a then out[#out + 1] = 'ask ' .. a.item .. ' ' .. a.count end rcon.print(table.concat(out, '; '))"
         ),
     )
     .await?;
@@ -319,6 +319,11 @@ pub(super) async fn words(server: &Server) -> R<()> {
         C,
         coal.contains("coal can't be made on aquilo; ask your owner to bring it"),
         "coal on Aquilo: {coal}"
+    );
+    check!(
+        C,
+        coal.contains("; ask coal "),
+        "no ask_owner for coal: {coal}"
     );
     let r = game.tool("find", json!({"name": "coal"})).await?;
     check!(

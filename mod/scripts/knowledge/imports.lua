@@ -9,6 +9,7 @@ local sorted = require("scripts.core.sorted")
 local staged = require("scripts.core.staged")
 local core_proto = require("scripts.core.proto")
 local plan = require("scripts.knowledge.plan")
+local machines = require("scripts.knowledge.plan_machines")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
 local M = {}
@@ -114,18 +115,19 @@ local function property_signature(surface)
 end
 
 -- The crafting categories nothing can work in here: some machine has them, and neither a hand nor any machine that stands on
--- `surface` (a captive spawner needs Nauvis's pressure, and its eggs take no ingredient). One pass over the machines, once
--- a structure; sets only, so the order of the pass doesn't show.
-local function barred(surface)
-  local open, shut = {}, {}
-  for _, m in pairs(prototypes.get_entity_filtered{{filter = "crafting-machine"}}) do
-    local into = core_proto.surface_ok(m, surface) and open or shut
-    for c in pairs(m.crafting_categories) do into[c] = true end
+-- `surface` (a captive spawner needs Nauvis's pressure, and its eggs take no ingredient). Only machines with a surface
+-- condition are asked (plan_machines.standing); sets only, so the order of the walk doesn't show.
+local function barred(surface, standing)
+  local shut, stands = {}, {}
+  for c, list in pairs(standing.gated) do
+    local open = standing.open[c]
+    for _, m in ipairs(list) do
+      if open then break end
+      if stands[m.name] == nil then stands[m.name] = core_proto.surface_ok(m, surface) end
+      open = stands[m.name]
+    end
+    if not open then shut[c] = true end
   end
-  for _, p in pairs(prototypes.get_entity_filtered{{filter = "type", type = "character"}}) do
-    for c in pairs(p.crafting_categories or {}) do open[c] = true end
-  end
-  for c in pairs(open) do shut[c] = nil end
   return shut
 end
 
@@ -149,8 +151,10 @@ local function structure_step(surface, signature, budget)
   local b = building[signature]
   if not b then
     local names = staged.names("recipe", budget)
-    if not names then return nil end
-    b = {s = {waiting = {}, uses = {}, recycle = {}, visible = {}, starts = {}}, names = names, at = 1, shut = barred(surface)}
+    -- (Entities are dearer to read than recipes: no more of them a call than the warm-up's own slice.)
+    local standing = names and machines.standing(budget and math.min(budget, 350))
+    if not standing then return nil end
+    b = {s = {waiting = {}, uses = {}, recycle = {}, visible = {}, starts = {}}, names = names, at = 1, shut = barred(surface, standing)}
     building[signature] = b
     if budget then return nil end
   end

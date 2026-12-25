@@ -36,7 +36,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     case(
         server,
         "tables_ahead",
-        r#"assert(mod('plan_machines').warm(1), "not made ahead")"#,
+        r#"assert(mod('plan_machines').warm(1), "not made ahead")
+           assert(mod('plan_machines').standing(1).open.crafting, "no machine tables ahead")"#,
     )
     .await?;
 
