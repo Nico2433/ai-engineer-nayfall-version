@@ -5,22 +5,28 @@ local util = require("scripts.core.util")
 local containers = require("scripts.core.containers")
 local geometry = require("scripts.core.geometry")
 local memory = require("scripts.crew.memory")
+local standing = require("scripts.core.standing")
 local ledger = require("scripts.production.goals_ledger")
 local shared = require("scripts.job.jobs_shared")
 
+local ANOTHERS, KIT, RESERVED = "it is another engineer's", "the kit chest is kept for arming", "a goal reserves it"
+local NOT_FED = "nothing of the base's fills it, or something takes from it"
+
 return function(M, H)
+  H.NOT_FED = NOT_FED
   -- Whether `m` is one of the engineer's own buildings.
   function M.owned(rec, m)
     return m.unit_number ~= nil and (rec.built or {})[m.unit_number] == m
   end
 
-  -- The chests a player marked for engineer `rec`: {roles = every one with a role in its memory, kit = the kit chests and the row they
-  -- stand in (the gear is kept in a row of chests)}, sets of unit numbers. Of the row not what has another role, nor what it built itself.
-  -- Worked out once a tick, and again when its memory changes (memory.lua).
+  -- The chests a player marked for engineer `rec`: {roles = every one with a role in its memory, kit = the kit chests, row = those in a row
+  -- with one (the gear is kept in a row of chests), whoever built them}, sets of unit numbers. Kept with the game until its memory changes (memory.lua) or
+  -- a chest is built, mined or destroyed anywhere (standing.chest_rev); MARKS at most, for a script that moves one without saying so.
+  local MARKS = 36000
   local function marked(rec)
-    local k, m = rec.marked, rec.memory
-    if k and k.tick == game.tick and k.of == m then return k end
-    k = {tick = game.tick, of = m, roles = {}, kit = {}}
+    local k, m, rev = rec.marked, rec.memory, standing.chest_rev()
+    if k and k.row and k.of == m and k.rev == rev and game.tick - k.tick < MARKS then return k end
+    k = {tick = game.tick, of = m, rev = rev, roles = {}, kit = {}, row = {}}
     local rows = {}
     for _, c in ipairs(m and m.chests or {}) do
       if c.entity and c.entity.valid then
@@ -29,32 +35,43 @@ return function(M, H)
       end
     end
     for _, c in ipairs(rows) do
-      for _, g in ipairs(shared.facade.chest_group(c)) do
-        if not k.roles[g.unit_number] and not M.owned(rec, g) then k.kit[g.unit_number] = true end
+      if not k.row[c.unit_number] then -- (two kit chests in one row: looked at once)
+        for _, g in ipairs(shared.facade.chest_group(c)) do k.row[g.unit_number] = true end
       end
     end
     rec.marked = k
     return k
   end
 
-  -- Whether `m` is a kit chest of the engineer's, its row included: kept for arming. THE one answer.
-  function M.kit(rec, m)
-    return containers.is_chest(m.type) and marked(rec).kit[m.unit_number] == true
+  local function built(rec, unit) return (rec.built or {})[unit] ~= nil end
+
+  -- Whether the chest with number `unit` is kept for arming `rec`: a kit chest of its, or one in the row without another role of its, but for
+  -- what it built there itself (its mall's and storage chests touch each other too).
+  local function kit(rec, unit)
+    local k = marked(rec)
+    return k.kit[unit] == true or k.row[unit] == true and not k.roles[unit] and not built(rec, unit)
   end
 
-  -- Whether the building with number `unit` (`chest`: it is one) is another engineer's: what it built, and the chests a player marked
-  -- for it. What this one built or was given a role for is its own, whoever else has it too.
+  -- Whether `m` is a kit chest of the engineer's, its row included: kept for arming. THE one answer.
+  function M.kit(rec, m)
+    return containers.is_chest(m.type) and kit(rec, m.unit_number)
+  end
+
+  -- Whether the building with number `unit` (`chest`: it is one) is another engineer's. A player's mark says whose a chest is, whoever built it
+  -- (marked for both, it is both's); then who built it; then the row of a kit chest it stands in.
   local function anothers(rec, unit, chest)
-    if (rec.built or {})[unit] or chest and marked(rec).roles[unit] then return false end
+    if chest and marked(rec).roles[unit] then return false end
+    local mine, theirs, row = built(rec, unit), false, false
+    if mine and not chest then return false end
     for _, id in ipairs(util.engineer_order()) do
       local other = storage.engineers[id]
       if other ~= rec then
-        if (other.built or {})[unit] then return true end
         local k = chest and other.memory and marked(other)
-        if k and (k.roles[unit] or k.kit[unit]) then return true end
+        if k and k.roles[unit] then return true end
+        theirs, row = theirs or built(other, unit), row or k and kit(other, unit)
       end
     end
-    return false
+    return not mine and (theirs or row and not kit(rec, unit)) or false
   end
 
   -- The same for an entity: never collected as the base's by this one, with using the base off or on. (A landing pad is the force's,
@@ -63,15 +80,20 @@ return function(M, H)
     return m.unit_number ~= nil and m.type ~= "cargo-landing-pad" and anothers(rec, m.unit_number, containers.is_chest(m.type))
   end
 
-  -- Whether an entry of the scan isn't for this engineer to find: another's, or its own kit chest.
+  -- Whether an entry of the scan isn't for this engineer to find, and why: another's, or its own kit chest; so is the belt tile that waits for one.
   function H.not_for(rec, entry)
+    if entry.kind == "pad" then return false end
     local chest = entry.kind == "chest"
-    return entry.kind ~= "pad" and (anothers(rec, entry.unit, chest) or chest and marked(rec).kit[entry.unit] == true)
+    if anothers(rec, entry.unit, chest) then return true, ANOTHERS end
+    if chest and kit(rec, entry.unit) then return true, KIT end
+    local into = entry.chest and entry.chest.valid and entry.chest.unit_number
+    if into and anothers(rec, into, true) then return true, ANOTHERS end
+    return into and kit(rec, into) or false, KIT
   end
 
   -- Whether `m` is the engineer's own or a chest given to it (jobs_chests: remembered, or shown for this request).
   function M.its_own(rec, m)
-    return M.owned(rec, m) or shared.facade.given(rec, m)
+    return M.owned(rec, m) and not M.siblings(rec, m) or shared.facade.given(rec, m)
   end
 
   -- Whether engineer `rec` may take things out of `m` now: true, or nil and why not. `as` says what for:
@@ -79,9 +101,8 @@ return function(M, H)
   --   "work"   a planned step of its own work, at a building it named itself: any of its own;
   --   "gear"   the same for arming, turrets and the like: the kit chest too;
   --   "asked"  somebody asked for it at that very spot.
-  -- The force's production, with the map setting on and by the rules above, comes after those in every case. `entry`: what `m` is as a
-  -- source, when the caller has just read that (withdraw: a belt is one by the drill that fills it).
-  function M.may_take(rec, m, as, entry)
+  -- The force's production, with the map setting on, comes after those in every case (H.source).
+  function M.may_take(rec, m, as)
     local e = rec.entity
     if not (m and m.valid) then return nil, "it is gone" end
     if m.surface ~= e.surface then return nil, "it is on another surface" end
@@ -93,21 +114,34 @@ return function(M, H)
     if as == "asked" then return true end
     local role = memory.role_of(rec, m)
     if containers.hands_off(m) and not role then return nil, "it is for its owner to load and empty" end
-    if as ~= "gear" and rec.job and rec.job.auto and M.kit(rec, m) then return nil, "the kit chest is kept for arming" end
+    if as ~= "gear" and rec.job and rec.job.auto and M.kit(rec, m) then return nil, KIT end
     if role then return true end
-    if M.owned(rec, m) then
+    if M.owned(rec, m) and not M.siblings(rec, m) then
       if as then return true end
       if ledger.fuel_chest(m) then return nil, "it holds a belt line's fuel" end
-      if not containers.is_chest(m.type) and M.reserved(m, M.reservations(m.surface, true)) then return nil, "a goal reserves it" end
+      if not containers.is_chest(m.type) and M.reserved(m, M.reservations(m.surface, true)) then return nil, RESERVED end
       return true
     end
     if shared.facade.given(rec, m) then return true end
-    if M.siblings(rec, m) then return nil, "it is another engineer's" end
-    if ledger.fuel_chest(m) then return nil, "it holds a belt line's fuel" end
+    if M.siblings(rec, m) then return nil, ANOTHERS end
     if not M.on() then return nil, "it is neither the engineer's own nor given to it, and " .. M.OFF_SAID end
-    if M.reserved(m, M.reservations(m.surface, true)) then return nil, "a goal reserves it" end
-    if not (entry or H.classify(m)) then return nil, "nothing of the base's fills it, or something takes from it" end
-    return true
+    local entry, why = H.source(rec, m)
+    return entry ~= nil or nil, why
+  end
+
+  -- What `m` is as a source of the force's production that `rec` may take from now (an entry of the scan, read afresh), or nil and why not. THE one
+  -- question about production: the look over the surface (M.far), the errand beside it (M.withdraw) and may_take ask it. Its own and what
+  -- it was given it takes by the hand above, never as production. `drill`: the one that fills a belt taken from.
+  function H.source(rec, m, drill)
+    if ledger.fuel_chest(m) then return nil, "it holds a belt line's fuel" end
+    if containers.hands_off(m) then return nil, "it is for its owner to load and empty" end
+    if m.type ~= "cargo-landing-pad" and M.siblings(rec, m) then return nil, ANOTHERS end
+    local entry = H.classify(drill or m)
+    if not entry then return nil, NOT_FED end
+    local no, why = H.not_for(rec, entry)
+    if no then return nil, why end
+    if H.entry_reserved(entry, M.reservations(m.surface, true), true) then return nil, RESERVED end
+    return entry
   end
 
   -- Moves up to `count` of `item` out of building `m` into the engineer's pack, each item's state kept (a machine's output first,
@@ -124,11 +158,9 @@ return function(M, H)
     return util.move_from(m, rec.entity.get_main_inventory(), item, quality, count)
   end
 
-  -- The same for a source of the force's production (an entry of the scan, read again beside it): withdraw's.
+  -- The same for a source of the force's production, `entry` just read by H.source: withdraw's.
   function H.draw(rec, entry, item, quality, count)
     if count <= 0 then return 0 end
-    local ok, why = M.may_take(rec, entry.entity, nil, entry)
-    if not ok then return 0, why end
     local main, got = rec.entity.get_main_inventory(), 0
     if entry.kind ~= "belt" and entry.kind ~= "line" then return util.move_items(H.inventory_of(entry), main, item, quality, count) end
     local id = {name = item, quality = quality}

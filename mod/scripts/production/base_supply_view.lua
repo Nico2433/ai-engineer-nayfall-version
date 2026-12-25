@@ -386,10 +386,7 @@ function M.worth(item, need, full, have, d)
 end
 
 -- Why `chest` may not be taken from, or nil.
-local function refusal(rec, chest)
-  if M.kit(rec, chest) then return "the kit chest is kept for arming" end
-  return select(2, M.may_take(rec, chest))
-end
+local function refusal(rec, chest) return select(2, H.source(rec, chest)) end
 
 -- Whether engineer `rec` is due to be told about a refusal of `item` (and if so, that it now is).
 function M.tell_due(rec, item)

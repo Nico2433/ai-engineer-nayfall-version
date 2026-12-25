@@ -426,14 +426,13 @@ function M.withdraw(rec, src, item, quality, need)
   if ent.force ~= e.force or ent.surface ~= e.surface then return nil, "the source changed hands" end
   local drill = src.entry and src.entry.drill
   if drill and not drill.valid then return nil, "the drill that filled the belt is gone" end
-  local entry = classify(drill or ent)
-  if not entry or entry.kind ~= src.kind then
+  local entry, why = shared.source(rec, ent, drill)
+  local which = "the " .. ent.name .. " at " .. serpent.line(util.pos(ent.position))
+  if entry and entry.kind ~= src.kind or why == shared.NOT_FED then
     M.forget(ent)
-    return nil, "the " .. ent.name .. " at " .. serpent.line(util.pos(ent.position)) .. " isn't production output any more"
+    return nil, which .. " isn't production output any more"
   end
-  if entry_reserved(entry, M.reservations(ent.surface, true), true) then return nil, "a goal reserves the " .. ent.name end
-  local ok, why = M.may_take(rec, ent, nil, entry)
-  if not ok then return nil, "I may not take from the " .. ent.name .. " at " .. serpent.line(util.pos(ent.position)) .. ": " .. why end
+  if not entry then return nil, "I may not take from " .. which .. ": " .. why end
   local have = stock(entry, item, quality)
   -- (The cached entry's snapshot follows what's really there, so later decisions don't count it again.)
   local cached = src.entry and src.entry.stock

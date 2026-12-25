@@ -1,5 +1,6 @@
 -- The one kept look at every chest, drill and lab of a force on a surface, for whoever looks past a short radius: a search of
 -- the whole surface costs milliseconds however little it finds, counting in what it found next to nothing.
+local containers = require("scripts.core.containers")
 local TYPES = {"container", "logistic-container", "mining-drill", "lab"}
 local KEPT = {}
 for _, t in ipairs(TYPES) do KEPT[t] = true end
@@ -34,7 +35,12 @@ end
 
 -- On build, mine and death: the next reader looks again.
 function M.changed(entity)
-  if storage.standing and entity and entity.valid and KEPT[entity.type] then storage.standing = nil end
+  if not (entity and entity.valid) then return end
+  if KEPT[entity.type] then storage.standing = nil end
+  if containers.is_chest(entity.type) then storage.chest_rev = M.chest_rev() + 1 end
 end
+
+-- Moves with every chest built, mined or destroyed.
+function M.chest_rev() return storage.chest_rev or 0 end
 
 return M

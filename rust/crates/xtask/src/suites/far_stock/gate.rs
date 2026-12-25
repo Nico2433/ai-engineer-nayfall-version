@@ -85,6 +85,66 @@ fn scenes() -> Vec<Scene> {
                 "B.may_take(rec,thing(13.5,8.5),'gear')==true",
             ],
         ),
+        // (A player's mark says whose it is, whoever built it.)
+        scene(
+            "a chest it built, marked as Zed's kit",
+            false,
+            "M.designate(Z,own(rec,chest(12.5,8.5,'iron-plate',100)),'kit')",
+            CRAFT,
+            &[
+                "at(12.5,8.5)==100",
+                "B.may_take(rec,thing(12.5,8.5))==nil",
+                "B.may_take(Z,thing(12.5,8.5),'gear')==true",
+            ],
+        ),
+        scene(
+            "a chest it built, marked as Zed's kit, by itself",
+            false,
+            "M.designate(Z,own(rec,chest(12.5,8.5,'iron-plate',100)),'kit')",
+            "pcall(J.start,rec,'collect',{item='iron-plate',count=20},{name='x'}) SAID='' local ap=mod('autopilot') HELD=mod('poles').stock(rec)('iron-plate')",
+            &["at(12.5,8.5)==100", "HELD==0"],
+        ),
+        scene(
+            "a far chest it built, marked as Zed's storage",
+            false,
+            "M.designate(Z,own(rec,chest(112.5,0.5,'iron-plate',100)),'storage')",
+            CRAFT,
+            &["at(112.5,0.5)==100"],
+        ),
+        scene(
+            "a chest it built, marked for both",
+            false,
+            "local c=own(rec,chest(12.5,8.5,'iron-plate',100)) M.designate(Z,c,'storage') M.designate(rec,c,'build')",
+            CRAFT,
+            &["at(12.5,8.5)<100", "B.may_take(Z,thing(12.5,8.5))==true"],
+        ),
+        scene(
+            "the belt that ends at Zed's kit chest",
+            true,
+            "local b=put('transport-belt',10.5,8.5) put('inserter',11.5,8.5,defines.direction.west) M.designate(Z,put('steel-chest',12.5,8.5),'kit') for i=1,2 do local l=b.get_transport_line(i) for k=0,3 do l.insert_at(k*0.25+0.05,{name='iron-plate',count=1}) end end",
+            "tool('craft',{recipe='iron-gear-wheel',count=1})",
+            &["e.get_item_count('iron-gear-wheel')==0", NOTHING],
+        ),
+        // (What was shown for an earlier request is given, not production: nobody walks to it as that.)
+        scene(
+            "a far chest shown for an earlier request",
+            true,
+            "local c=chest(110.5,0.5,'iron-plate',700) rec.shown={[c.unit_number]=game.tick}",
+            "tool('craft',{recipe='iron-chest',count=5})",
+            &[
+                "e.position.x<10",
+                "at(110.5,0.5)==700",
+                "said:find('nothing of the base',1,true)~=nil",
+            ],
+        ),
+        // (The marks are kept, and read again when a chest or the memory changes.)
+        scene(
+            "marks that change",
+            true,
+            "M.designate(Z,put('steel-chest',13.5,8.5),'kit')",
+            "local c=chest(12.5,8.5) assert(not B.siblings(rec,put('steel-chest',30.5,8.5))) OUT={B.siblings(rec,c)} mod('standing').changed(c) OUT[2]=B.siblings(rec,c) local k=Z.marked B.siblings(rec,c) OUT[3]=k==Z.marked M.forget(Z,Z.memory.chests[1].id) OUT[4]=B.siblings(rec,c)",
+            &["OUT[2]==true", "OUT[3]==true", "OUT[4]==false"],
+        ),
         // (What stays: a chest it was given is its own whoever built it, and one of the kit's row with a role of its own is no kit.)
         scene(
             "a chest Zed built, given to it",
