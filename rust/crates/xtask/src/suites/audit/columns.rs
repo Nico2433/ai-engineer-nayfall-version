@@ -243,7 +243,7 @@ const COLD: &str = r#"local a = game.planets.aquilo.surface or game.planets.aqui
   end) storage.goals = {} clean(40) e.teleport(back, 1) s = e.surface assert(ok, err)"#;
 
 /// Whether the server runs Space Age; says `name` is skipped when not.
-async fn space_age(server: &Server, name: &str) -> R<bool> {
+pub(super) async fn space_age(server: &Server, name: &str) -> R<bool> {
     let out = modl(
         server,
         "rcon.print(tostring(script.active_mods['space-age'] ~= nil))",

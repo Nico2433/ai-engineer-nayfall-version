@@ -434,9 +434,10 @@ function P.init(M, shared)
           if e.machine == b.fuel then machines = machines + (e.count or 1) end
         end
         local count = b.per_machine * math.max(1, machines)
+        local hint = g.import_hint and g.import_hint(b.fuel)
         b = {code = b.code, what = b.what, item = b.item, planets = b.planets, count = count, fuel = b.fuel,
           text = b.why .. ": " .. imports.ask_text(b.what, g.planet or "this planet", count, b.planets) .. after(g, b.item) .. far(g, b.what, count / IMPORT_MINUTES) ..
-            (b.hint and ("; or " .. b.hint) or "")}
+            (hint and ("; or " .. hint) or "")}
         blockers[i] = b
         ask_owner = ask_owner or {item = b.what, count = count, planets = b.planets}
       elseif b.code == "NEEDS_IMPORT" then
