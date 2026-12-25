@@ -24,14 +24,19 @@ const CLEANUP: &str = " for _, m in ipairs(made) do if m.valid then if m.unit_nu
 /// The engineer's own drill chest is a source.
 const OWN_CHEST: &str = "local _, c = drill_with_chest(6, -4, {coal = 30}) local said = ask('coal', 20) .. ' | chest ' .. c.position.x .. ',' .. c.position.y ";
 
-/// What else the drill dropped comes along, whoever takes: here from a given chest. (No drill of the base game drops two things:
+/// What else the drill dropped comes along, whoever takes: asked of the one hand. (No drill of the base game drops two things:
 /// what its resource yields besides is said here.)
 const BYPRODUCT: &str = "local _, c = drill_with_chest(6, 4, {coal = 30, wood = 10}) \
     local sources = mod('sources') local was = sources.yield \
     sources.yield = function(name, item) if name == 'coal' and item == 'wood' then return 1, true end return was(name, item) end \
-    local memory = mod('memory') local given = memory.chests \
-    memory.chests = function(r, role) if role == 'storage' then return {c} end return given(r, role) end \
-    local said = ask('coal', 20) sources.yield, memory.chests = was, given ";
+    local wood = e.get_item_count('wood') \
+    mod('base_supply').take_out(rec, c, 'coal', 5, nil, 'work') sources.yield = was \
+    local said = (e.get_item_count('wood') - wood) .. ' wood came, ' .. c.get_item_count('wood') .. ' left' \
+    e.remove_item{name = 'wood', count = 10} e.remove_item{name = 'coal', count = 5} ";
+
+/// A walk to the chests only for as many as asked for at least.
+const LEAST: &str = "local _, c = drill_with_chest(6, -4, {coal = 6}) local a = mod('autopilot').get_items(rec, mod('autopilot_survey').survey(rec), {{'coal', 20}}, 'case', {least = 10}) \
+    local said = a and a.kind or 'nothing' ";
 
 /// A belt line's fuel feeder serves its fuel whatever it is, not only coal.
 const FEEDER: &str = "local d = s.create_entity{name = 'burner-mining-drill', position = {8, 10}, force = f} made[#made + 1] = d \
@@ -48,7 +53,10 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     let own = ask(OWN_CHEST).await?;
     let by = ask(BYPRODUCT).await?;
     let feeder = ask(FEEDER).await?;
-    println!("  own drill chest: {own}\n  by-product: {by}\n  feeder: {feeder}");
+    let few = ask(LEAST).await?;
+    println!(
+        "  own drill chest: {own}\n  by-product: {by}\n  feeder: {feeder}\n  fewer than worth it: {few}"
+    );
     let (said, chest) = own
         .trim()
         .split_once(" | chest ")
@@ -60,13 +68,18 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     );
     check!(
         T,
-        by.contains("take coal at") && by.contains("take wood at"),
+        by.trim() == "10 wood came, 0 left",
         "what else the drill dropped comes along: {by}"
     );
     check!(
         T,
         feeder.contains("take solid-fuel at 12.5,10.5"),
         "the line's feeder serves its fuel: {feeder}"
+    );
+    check!(
+        T,
+        few.trim() != "steps",
+        "no walk to a chest for fewer than asked: {few}"
     );
     Ok(())
 }
