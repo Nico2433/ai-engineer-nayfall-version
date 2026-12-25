@@ -117,7 +117,8 @@ function P.init(M, shared)
     O.missing, O.foreign = absent, #foreign
     local drills, powered, reason, working, gone = 0, 0, nil, 0, 0
     for _, p in ipairs(O.drills) do
-      local d = util.standing(surface, e.force, O.drill.entity, p)
+      -- (Each drill by what it is now: one of them upgraded renames none of the others.)
+      local d = goal_parts.stands_at(surface, e.force, O.drill.entity, p)
       if d then
         drills = drills + 1
         if O.mode == "burner" or d.is_connected_to_electric_network() then powered = powered + 1 end
