@@ -252,7 +252,27 @@ rcon.print(helpers.table_to_json({far = a, warm = b, item = item}))"##,
             sleep(Duration::from_millis(250)).await;
         }
         println!("  place {label}: {said}");
-        let _ = r;
+        // (A silent answer would pass where no note is wanted: the call starts a job, and it places the thing.)
+        let stands = w
+            .server
+            .mod_lua(&tpl(
+                "rcon.print(#game.surfaces[@SURFACE@].find_entities_filtered{name = '@ITEM@', position = {@X@, @Y@}, radius = 1})",
+                &[
+                    ("SURFACE", &surface),
+                    ("ITEM", &spots["item"].as_str().unwrap_or_default()),
+                    ("X", &p["x"]),
+                    ("Y", &p["y"]),
+                ],
+            ))
+            .await?;
+        check!(
+            &case,
+            r.ok && r.result["started"].is_string() && !said.is_empty() && stands.trim() == "1",
+            "place {label}: it starts, ends and stands: {} {} said {said}, {} there",
+            r.result,
+            r.error,
+            stands.trim()
+        );
         check!(
             &case,
             said.contains("no heat source reaches it") == note,

@@ -176,6 +176,9 @@ pub(super) async fn two_players(
         "not at ann's app"
     );
     taken_by_another(server, bob, feed, &mut other, id).await?;
+    step(server, bob, "whose things are whose")?;
+    let theirs: i64 = theirs.parse().map_err(|_| "bob's engineer")?;
+    super::whose::whose(server, bob, feed, &mut other, id, theirs).await?;
     server.in_step(ann)?;
     server.in_step(bob)
 }
