@@ -9,6 +9,7 @@ local gui = require("scripts.ui.gui")
 local kit = require("scripts.crew.engineer_kit")
 local deaths = require("scripts.crew.deaths")
 local route = require("scripts.combat.vehicle_route")
+local walkable = require("scripts.core.walkable")
 local M = {}
 
 -- Identity: `storage.engineers[id] = rec`, with `rec.id` (immutable, save-local, never
@@ -147,14 +148,14 @@ function M.allocate(want)
   return id
 end
 
--- A spot for a new body near `near`, on ground one can walk to from there (M.ground, jobs.lua's: never the other side of a
+-- A spot for a new body near `near`, on ground one can walk to from there (core/walkable.lua: never the other side of a
 -- wall or of water), or nil. With no character within APART tiles if there is one, else just not inside another: engineers
 -- that came back together half a tile apart stand round each other, and the ones in the middle can't walk away.
 local APART, BESIDE = 2, 0.6
 local function roomy(surface, force, near)
-  local ground = M.ground(surface, force, near)
+  local ground = walkable.points(surface, force, near)
   if not ground[1] then -- (`near` is under a vehicle or a building: from the nearest spot beside it)
-    ground = M.ground(surface, force, surface.find_non_colliding_position("character", near, 6, 0.25) or near)
+    ground = walkable.points(surface, force, surface.find_non_colliding_position("character", near, 6, 0.25) or near)
   end
   local others = surface.find_entities_filtered{type = "character", position = near, radius = 16}
   local wished, apart, any, da, dn = {x = near.x + 2, y = near.y}, nil, nil, math.huge, math.huge

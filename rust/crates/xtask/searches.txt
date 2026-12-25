@@ -36,6 +36,7 @@
 4 G combat/vehicle_route: what its vehicle would scrape; the list of the force's vehicles
 3 G compat/lignumis: that mod's own rockets
 2 G compat/obsidiax: that mod's lava and heaters
+2 G core/walkable: what stands in the way of walking there
 3 G crew/engineer_body: a free spot for a new body, with no character near it
 1 G crew/engineer_care: its own question: a fish within reach
 1 G crew/left_pack: the chest that replaced mine at this spot
@@ -45,6 +46,7 @@
 1 G crew/memory_vehicles: the vehicle at a saved spot
 1 G crew/roster: a free spot for a rescue chest
 6 G crew/ship: its own questions: silos on a surface, thrusters, landing spots
+1 G events/events_build: what a player's build is about to replace at the cursor
 8 G job/blueprint_place: what stands where the paste goes
 1 G job/jobs_ghost_rules: its own question: construction networks reaching a ghost
 2 N job/jobs_group: to route: who else holds it (jobs_chests); the point pinged
@@ -58,7 +60,6 @@
 1 N job/kind_take: to route: which belt items it may take; the belt at the point
 2 G job/kind_travel: a landing pad, a free spot
 1 G job/kind_walk: a free spot beside who it follows
-2 G job/shut_in: what closes it in
 1 G job/travel_ride: free ground at spawn
 4 G knowledge/world_facts: which resources, fluids and kinds of tree, rock and fish are round home, for its brief
 1 G net/bridge_test_ops: test op: the entity at a spot
@@ -78,12 +79,12 @@
 2 G production/farm_loop: its plants in its area
 2 G production/farm_run: its plants in its area
 3 N production/farm_site: no engine: what an arm drops into before it has run; its planting ground
-1 G production/fluid_line_geometry: fluid boxes that would join its layout
+2 G production/fluid_line_geometry: fluid boxes that would join its layout, or a pipe of it
 2 G production/fluid_line_place: does its line's part stand here
 2 G production/fluid_line_routes: underground pipes that would pair with its own
 1 G production/fluid_line_search: water or lava for its pump
 2 G production/fluid_line_sites: drills and the well at its spot
-4 G production/fluid_line_verify: fluid boxes touching its connections
+2 G production/fluid_line_verify: fluid boxes touching its connections
 2 G production/goals_capabilities: any power source near (poles' own filter)
 2 N production/goals_farms: no engine: its towers; starter and output chests
 1 G production/goals_measure: its column's own machines at their spots

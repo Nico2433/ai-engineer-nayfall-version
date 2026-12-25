@@ -333,6 +333,11 @@ function M.finished(rec, job, ok, result)
   -- (After an upkeep trip the goals get as long as it took before the next: refuelling never takes the whole day.)
   if info.upkeep then s.upkeep_after = game.tick + math.min(M.UPKEEP_HOLD, game.tick - info.upkeep) end
   if info.order_supply then return end
+  -- (What fire takes out goes back again and again in an attack: turrets and rebuilding aren't counted.)
+  local churned = ok and (info.fix or info.goal) and info.fix ~= "turrets" and not info.works and P_core.churn(rec, job.steps)
+  if churned then
+    s.fails[info.fix or info.goal], ok, result = MAX_FAILS - 1, false, churned
+  end
   -- (A goal's jobs too, each by what it does: the goal's own count starts over with any of its jobs that goes through.)
   local known = info.works and M.rebuild.finished(rec, job, ok, result)
   if not info.goal and not known and (ok or not tostring(result):find("still growing", 1, true)) then

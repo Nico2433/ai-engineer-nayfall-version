@@ -203,7 +203,6 @@ function M.lost(rec)
 end
 local engineer_body = require("scripts.crew.engineer_body")
 engineer_body.lost_job = M.lost
-engineer_body.ground = shut_in.ground
 
 -- `whose`: a build order's own info, or {block = id}: a hung block's job, told to nobody but that block. `waiting`: a job
 -- that needs this one done first (it goes on after it).

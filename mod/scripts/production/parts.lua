@@ -242,14 +242,19 @@ function M.filter(rec, goal, places)
   return out
 end
 
--- What stands where `name` was planned: {name, position, direction 0-3 (inserters)}, the building of that kind exactly there,
+-- What stands where `name` was planned: {name, position, direction 0-3 (inserters; nil: turned any way)}, the building of that kind exactly there,
 -- whatever its tier or quality (a player's upgrade leaves it what it was).
 function M.on_spot(surface, force, name, position, dir)
   local kind = prototypes.entity[name].type
   for _, entity in ipairs(surface.find_entities_filtered{type = kind, force = force, position = position}) do
     if entity.position.x == position.x and entity.position.y == position.y
-        and (kind ~= "inserter" or entity.direction == dir * 4) then return entity end
+        and (kind ~= "inserter" or not dir or entity.direction == dir * 4) then return entity end
   end
+end
+
+-- Whether the building planned as `name` stands at `position`: by name, or in whatever tier a player has made it since.
+function M.stands_at(surface, force, name, position, dir)
+  return util.standing(surface, force, name, position) or M.on_spot(surface, force, name, position, dir or 0)
 end
 
 -- The name and quality of the part `goal` has at `position` (what stands, or stood, there), or nil.
