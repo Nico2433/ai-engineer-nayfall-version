@@ -226,7 +226,7 @@ local function quality_for(rec, name, wanted)
   for i = #ladder, 2, -1 do
     local id = {name = item, quality = ladder[i]}
     if rec.entity.get_item_count(id) > 0 or jobs.allowed_chests(rec, id)[1]
-        or (base_supply.on() and base_supply.available(rec, item, ladder[i]) > 0) then
+        or base_supply.available(rec, item, ladder[i]) > 0 then
       return ladder[i]
     end
   end
