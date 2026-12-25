@@ -90,7 +90,7 @@ local function far_side(e, t)
   local foe = enemies_near.nearest(e.surface, e.force, t.position, FARTHEST)
   if not foe then return nil end
   local dx, dy = t.position.x - foe.position.x, t.position.y - foe.position.y
-  local d, back = math.sqrt(dx * dx + dy * dy), e.reach_distance - 2
+  local d, back = math.max(math.sqrt(dx * dx + dy * dy), 0.1), e.reach_distance - 2 -- (a floor: one standing on its centre)
   local at = {x = t.position.x + dx / d * back, y = t.position.y + dy / d * back}
   if danger.assess(e.surface, at, e.force).level ~= "deadly" and open_way(e, e.position, at) then return at end
 end
