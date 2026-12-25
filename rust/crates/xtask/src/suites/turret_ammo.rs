@@ -98,6 +98,14 @@ async fn cases(server: &Server) -> R<()> {
         if t.get_item_count('t110-rifle-magazine') > 0 then n = n + 1 end end rcon.print(tostring(n == 2))").await?;
     println!("turrets put up where attacked, loaded");
 
+    // 2b. One of the two dies and the other still stands there: it is put back.
+    modl(server, "local rec = storage.engineers[0] mod('autopilot_core').state(rec).attacks = nil rec.entity.insert{name = 'gun-turret', count = 1} rec.entity.insert{name = 't110-rifle-magazine', count = 30} \
+        local s = game.surfaces.nauvis local biter = s.create_entity{name = 'small-biter', position = {58, 24}, force = 'enemy'} \
+        s.find_entities_filtered{name = 'gun-turret', position = {50, 20}, radius = 15}[1].die('enemy', biter) if biter.valid then biter.destroy() end rcon.print(1)").await?;
+    wait_for(server, "the lost turret put back", "local n = 0 for _, t in pairs(game.surfaces.nauvis.find_entities_filtered{name = 'gun-turret', position = {50, 20}, radius = 15}) do \
+        if t.get_item_count('t110-rifle-magazine') > 0 then n = n + 1 end end rcon.print(tostring(n == 2))").await?;
+    println!("the lost turret was put back");
+
     // 3. Any action failing the same way three times (numbers aside) isn't chosen again: each round longer, an essential one
     // never longer than 5 minutes, and forgotten once it works.
     let aside = modl(server, "local rec = storage.engineers[0] mod('bridge_chat').set_busy(0, false) local A, C = mod('autopilot'), mod('autopilot_core') \
