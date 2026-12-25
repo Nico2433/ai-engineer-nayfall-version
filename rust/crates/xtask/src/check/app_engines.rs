@@ -69,11 +69,11 @@ mod tests {
 
     #[test]
     fn test_code_and_comments_are_not_counted_and_a_hit_is_told_at_its_line() {
-        let text = "// std::fs::write(a, b)\n#[cfg(all(test, unix))]\nmod tests {\n    fn a() { std::fs::write(a, b) }\n}\nfn b() { std::fs::write(a, b) } // fs::rename\n";
+        let text = "// std::fs::write(a, b)\n#[cfg(all(test, unix))]\n// why\nmod tests {\n    fn a() { std::fs::write(a, b) }\n}\nfn b() { std::fs::write(a, b) } // fs::rename\n";
         let files = vec![("ai-engineer/x".to_string(), text.to_string())];
         let told = RULE.problems(&files, "");
         assert_eq!(told.len(), 1, "{told:?}");
-        assert!(told[0].starts_with("rust/crates/ai-engineer/src/x.rs, lines [6]: 1 disk-write"));
+        assert!(told[0].starts_with("rust/crates/ai-engineer/src/x.rs, lines [7]: 1 disk-write"));
         assert!(
             RULE.problems(&files, "1 disk-write ai-engineer/x: its own\n")
                 .is_empty()
