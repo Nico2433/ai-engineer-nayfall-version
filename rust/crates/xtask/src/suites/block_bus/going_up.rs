@@ -129,6 +129,15 @@ pub(super) async fn ordered(server: &Server) -> R<()> {
     stage(server).await?;
     ask(server, CASES[0].goal, 0.0).await?;
     half(server).await?;
+    // (Slowly while it walks: the block takes the engineer back the moment it arrives, and a fast game is past that between
+    // two looks.)
+    let speed = modj(
+        server,
+        "local v = game.speed game.speed = 1 rcon.print(helpers.table_to_json({speed = v}))",
+    )
+    .await?["speed"]
+        .as_f64()
+        .ok_or("no game speed")?;
     modj(server, "mod('jobs').start(storage.engineers[storage.who], 'walk', {x = -40, y = 40}) rcon.print('{}')").await?;
     server
         .until("the order done", 300.0, async || {
@@ -136,6 +145,7 @@ pub(super) async fn ordered(server: &Server) -> R<()> {
             Ok((v["d"].as_f64().unwrap_or(99.0) < 5.0).then_some(()))
         })
         .await?;
+    modj(server, &format!("game.speed = {speed} rcon.print('{{}}')")).await?;
     whole(server).await?;
     complete(server).await
 }

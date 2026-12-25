@@ -416,6 +416,8 @@ function P.init(M, shared)
     -- First right by a pole (any of the anchors), then up to 40 tiles from five of them,
     -- every third tile (each try searches an area, so this is kept to about a thousand).
     local reaches = {wire, 40}
+    local belt_ok = belt_makeable(e.force, e.surface, home, cells_kit and not cells_kit.pole)
+    local long = can_long_kit(e.force, cells_kit)
     -- The column at `o` with its pole line from `anchor` (`round`: poles.way's). Nil where it would freeze, or nil and true
     -- where no line gets there.
     local function at_spot(o, anchor, round)
@@ -433,8 +435,6 @@ function P.init(M, shared)
       goal.column_search = nil
       return c
     end
-    local belt_ok = belt_makeable(e.force, e.surface, home, cells_kit and not cells_kit.pole)
-    local long = can_long_kit(e.force, cells_kit)
     local area_at = areas(recipes, product, machines, long, belt_ok)
     for pass = S.pass, 2 do
       local anchors = pass == 2 and S.far or S.anchors
