@@ -182,16 +182,33 @@ local function wanted_from_chests(rec, v)
   return out
 end
 
--- Fuel from the pack into an empty burner vehicle; returns what went in, as a line for the result (or nil).
-local function fuel_up(e, v)
-  local fuel = v.get_fuel_inventory()
-  if fuel and fuel.is_empty() then
+-- How long (ticks at full power) burner vehicle `v` still runs on what it can reach: what is burning, its fuel slots, its trunk
+-- (the engine takes from it by itself) and the pack of `e`. nil: it burns nothing.
+local function runs_for(e, v)
+  local cats = defense.fuel_categories(v)
+  if not cats then return nil end
+  local joules = v.burner.remaining_burning_fuel
+  for _, inv in pairs({v.get_fuel_inventory(), v.type == "car" and v.get_inventory(defines.inventory.car_trunk) or nil, e.get_main_inventory()}) do
+    for _, st in ipairs(inv.get_contents()) do
+      local item = prototypes.item[st.name]
+      if proto.burns(item, cats) then joules = joules + st.count * item.fuel_value end
+    end
+  end
+  return joules * v.prototype.burner_prototype.effectivity / v.prototype.get_max_energy_usage()
+end
+
+-- The one answer about a vehicle's fuel: an empty burner is fuelled from the pack (not when only `asked`); returns what went in, as a
+-- line for the result (or nil), and how long it runs on what it can reach (runs_for).
+local function fuel_up(e, v, asked)
+  local fuel, line = v.get_fuel_inventory(), nil
+  if not asked and fuel and fuel.is_empty() then
     local name, quality = carried_fuel(e, v)
     if name and fuel.can_insert{name = name, quality = quality, count = 1} then
       local n = util.move_items(e.get_main_inventory(), fuel, name, quality, FUEL_FILL)
-      if n > 0 then return "fuel " .. name .. " x" .. n end
+      if n > 0 then line = "fuel " .. name .. " x" .. n end
     end
   end
+  return line, runs_for(e, v)
 end
 local function supply(rec, e, v)
   local put = {}

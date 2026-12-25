@@ -61,6 +61,7 @@ local loose = clear_walk.loose
 local next_stage = clear_walk.next_stage
 local walk = clear_walk.walk
 local count_dead = clear_walk.count_dead
+local clear_vehicle = require("scripts.combat.clear_vehicle")
 local stages = clear_walk.stages
 
 local function ceased(force)
@@ -132,11 +133,10 @@ function stages.combat(rec, job)
     if not shot or util.distance(v.position, shot.position) > plan.range + 10 or game.tick - job.clearing > 20 * 60 then return leave() end
   end
   if v.health < job.full * 0.4 then return leave("the " .. route.name(v) .. " was getting wrecked") end
-  -- (Nothing left to put in the burner: out while what is in it lasts, else on foot at once.)
-  local fuel = v.type == "car" and v.get_fuel_inventory()
-  if fuel and fuel.is_empty() then defense.vehicle_fuel(e, v) end -- (from the pack first)
-  if fuel and fuel.is_empty() then
-    local left = v.burner.remaining_burning_fuel
+  -- (Little fuel left anywhere it can reach: out while it lasts, with none on foot at once.)
+  local _, left
+  if v.type == "car" then _, left = defense.vehicle_fuel(e, v) end
+  if left then
     if left <= 0 then
       job.left_vehicle = {vehicle = route.name(v), at = util.pos(v.position), why = "out of fuel", health = math.floor(v.health)}
       engineer.leave_vehicle(rec)
@@ -145,7 +145,7 @@ function stages.combat(rec, job)
       rec.fall_back = {tick = game.tick, why = why}
       return finish(job, why, rec)
     end
-    if left < v.prototype.get_max_energy_usage() * 20 * 60 then return leave("the " .. route.name(v) .. " was running out of fuel") end
+    if left < clear_vehicle.FUEL_RESERVE then return leave("the " .. route.name(v) .. " was running out of fuel") end
   end
   if game.tick - job.since > GROUP_TICKS then return leave("the " .. route.name(v) .. " didn't finish them") end
   if plan.gun then
@@ -212,10 +212,11 @@ function stages.leave(rec, job)
     end
   end
   if job.home and not job.parked then
-    local fuel = v.get_fuel_inventory()
+    local _, left
+    if v.type == "car" then _, left = defense.vehicle_fuel(e, v) end
     job.home_since = job.home_since or game.tick
     if util.distance(v.position, job.home) <= 20 then job.parked = true
-    elseif fuel and fuel.is_empty() and v.type == "car" then job.parked, job.abandoned = true, "out of fuel"
+    elseif left and left <= 0 then job.parked, job.abandoned = true, "out of fuel"
     elseif game.tick - job.home_since > 120 * 60 then job.parked, job.abandoned = true, "stuck on the way back"
     else
       -- (Straight at it by the same steering that circles a target: round what is in the way, never stopping, no path asked for.)

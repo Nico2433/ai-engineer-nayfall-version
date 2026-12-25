@@ -57,6 +57,10 @@ pub(super) async fn reading(server: &Server) -> R<()> {
         hunt_counts_the_dead(server, &mut feed).await,
         loaded_not_empty(server, &mut feed).await,
         refuelled(server, &mut feed).await,
+        trunk_fuel(server, &mut feed).await,
+        fuelled_home(server, &mut feed).await,
+        little_fuel(server, &mut feed).await,
+        bitten_at_home(server).await,
     ]
     .into_iter()
     .filter_map(Result::err)
@@ -326,6 +330,64 @@ async fn in_the_tank(server: &Server, feed: &mut Feed, case: &str, more: &str) -
                 .then_some(()))
         })
         .await?;
+    Ok(())
+}
+
+/// The engine refuels from the trunk by itself: that is fuel too.
+async fn trunk_fuel(server: &Server, feed: &mut Feed) -> R<()> {
+    let case = "defense/reading-trunk";
+    in_the_tank(server, feed, case, "").await?;
+    modl(server, "local v=storage.tank v.get_fuel_inventory().clear() v.burner.currently_burning='coal' v.burner.remaining_burning_fuel=100000 v.get_inventory(defines.inventory.car_trunk).insert{name='coal',count=50} rcon.print(1)").await?;
+    wait_ticks(server, 60).await?;
+    let out = modl(server, "local r=storage.engineers[0] rcon.print(tostring(r.job and r.job.stage)..' '..tostring(r.entity.vehicle~=nil)) mod('jobs').cancel(r)").await?;
+    check_eq!(case, out.trim(), "combat true", "it fights on");
+    Ok(())
+}
+
+/// Dry on the way home with fuel in the pack: fuelled, not left there.
+async fn fuelled_home(server: &Server, feed: &mut Feed) -> R<()> {
+    let case = "defense/reading-home";
+    in_the_tank(server, feed, case, ",{'coal',100}").await?;
+    modl(server, "local j=storage.engineers[0].job local v=storage.tank j.stage,j.since,j.group,j.groups,j.home='leave',game.tick-3600,{},{},{x=0,y=0} v.get_fuel_inventory().clear() v.burner.currently_burning=nil rcon.print(1)").await?;
+    wait_ticks(server, 30).await?;
+    let out = modl(server, "local r=storage.engineers[0] local j=r.job rcon.print(tostring(j and j.stage)..' '..tostring(j and j.abandoned)..' '..tostring(not storage.tank.get_fuel_inventory().is_empty())) mod('jobs').cancel(r)").await?;
+    check_eq!(case, out.trim(), "leave nil true", "still on its way");
+    Ok(())
+}
+
+/// Too little fuel anywhere for the way and the fight: said before setting out.
+async fn little_fuel(server: &Server, feed: &mut Feed) -> R<()> {
+    let case = "defense/reading-little";
+    modl(server, &format!("{} local v=s.create_entity{{name='tank',position={{4,4}},force=e.force}} v.insert{{name='coal',count=2}} v.insert{{name='cannon-shell',count=150}} v.insert{{name='uranium-rounds-magazine',count=100}} storage.tank=v \
+        for i=0,7 do s.create_entity{{name='biter-spawner',position={{110+(i%4)*7,-8+math.floor(i/4)*14}},force='enemy'}} end rcon.print(1)", stage("{'submachine-gun',1},{'piercing-rounds-magazine',100}"))).await?;
+    feed.poll().await?;
+    let before = ends(feed);
+    let r = feed
+        .game
+        .tool("clear", json!({"x": 118, "y": 0, "vehicle": "tank"}))
+        .await?;
+    let said = if r.ok {
+        ended(server, feed, case, before, 90.0).await?.to_string()
+    } else {
+        r.error.clone()
+    };
+    let at = modl(server, "rcon.print(math.floor(storage.tank.position.x))").await?;
+    check!(
+        case,
+        said.contains("has fuel for about") && at.trim() == "4",
+        "refused where it stands: {said}, tank at x {at}"
+    );
+    Ok(())
+}
+
+/// Spidertrons sent to fight are not the engineer's own fight: bitten at home, it gets away.
+async fn bitten_at_home(server: &Server) -> R<()> {
+    let case = "defense/reading-bitten";
+    for (fleet, job) in [("fleet={},", "evade"), ("", "clear")] {
+        let out = modl(server, &format!("{} mod('jobs').start(r,'clear',{{stage='hunt',{fleet}since=game.tick,groups={{}},all={{}},total=0,spawners=0,methods={{}},placed=0,recovered=0,lost=0,ammo_used=0,flares=0,describe='a clear'}}) \
+            local u=s.create_entity{{name='small-biter',position={{3,0}},force='enemy'}} mod('defense').engineer_hit(e,{{cause=u,force=u.force}}) rcon.print(tostring(r.job and r.job.kind)) u.destroy() mod('jobs').cancel(r)", stage(""))).await?;
+        check_eq!(case, out.trim(), job, "bitten with [{fleet}]");
+    }
     Ok(())
 }
 
