@@ -184,7 +184,7 @@ end
 
 -- "about 8 min", for `seconds` of crafting.
 function M.about(seconds)
-  if seconds < 90 then return "about " .. math.ceil(seconds) .. " s" end
+  if seconds < 90 then return "about " .. math.max(1, math.ceil(seconds)) .. " s" end -- (never "0 s", nor "-0 s")
   return "about " .. math.ceil(seconds / 60) .. " min"
 end
 

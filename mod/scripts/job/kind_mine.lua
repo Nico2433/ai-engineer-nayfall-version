@@ -44,6 +44,8 @@ local function gained(e, job)
 end
 
 local function mined_result(rec, result, job)
+  local out = job and job.unreached
+  if out then result.note = (result.note and (result.note .. ". ") or "") .. "Passed over " .. out.n .. " out of reach: " .. out.why end
   if job and job.start_held then result.got = gained(rec.entity, job) end -- (a job from an old save has no start_held)
   if result.item and (result.mined or 0) > 0 and rec.auto then
     rec.auto.hand_mined = rec.auto.hand_mined or {}
@@ -172,6 +174,7 @@ local kind_mine = {
         -- (Planning remembers sources as present for a while: it looks again next time.)
         if job.item then sources.forget(e.surface, job.item) end
         if progress > 0 then return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, note = "nothing left nearby"}, job) end
+        if job.unreached then util.fail("None of it can be reached: " .. job.unreached.why) end
         -- Only plants still growing: say when they're ready (the build order waits that long, M.finished).
         local soon, plant = sources.grown_in(e.surface, job.names, job.home)
         if soon then
@@ -186,7 +189,18 @@ local kind_mine = {
           (#job.bases > 0 and (" that isn't within " .. util.NEST_CLEARANCE .. " tiles of an enemy nest") or "") .. (job.item and M.far_note and M.far_note(rec, job.item) or ""))
       end
     end
-    if not approach(rec, job, target.position, e.resource_reach_distance - 0.5) then return nil end
+    -- (Out of reach, with teleporting off: passed over like a ghost out of reach, the rest is still mined.)
+    local ok, there = pcall(approach, rec, job, target.position, e.resource_reach_distance - 0.5)
+    if not ok then
+      util.unexpected("mine: walking", there)
+      job.unreached = job.unreached or {n = 0}
+      job.unreached.n, job.unreached.why = job.unreached.n + 1, type(there) == "table" and there.message or tostring(there)
+      job.skip[target.position.x .. "," .. target.position.y] = true
+      job.target, job.walk, job.stalled_since = nil, nil, nil
+      engineer.halt(rec)
+      return nil
+    end
+    if not there then return nil end
     if job.released == game.tick then return nil end
     if job.item and not e.can_insert({name = job.item}) then
       engineer.halt(rec)

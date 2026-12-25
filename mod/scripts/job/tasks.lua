@@ -128,6 +128,18 @@ function M.tick()
     local rec = q and storage.engineers[eid]
     local e = rec and rec.entity
     if q and not q.paused and e and e.valid and not locate.aboard(rec) and jobs.may_break(rec, "queue") then
+      local held, here
+      for _, t in ipairs(q.list) do
+        if t.status == "queued" then
+          if not t.surface or t.surface == e.surface.name then here = true else held = held or t end
+        end
+      end
+      -- (Nothing to start here and something kept for another planet: said once, not left unsaid.)
+      if held and not here and not rec.job and q.held_told ~= held.id then
+        q.held_told = held.id
+        util.emit(eid, "queue_waiting", {note = "The queued task \"" .. held.title .. "\" waits until I'm on " .. held.surface ..
+          ", where it was asked for; travel there, or cancel it."})
+      end
       for _, t in ipairs(q.list) do
         if t.status == "queued" and (not t.surface or t.surface == e.surface.name) then
           local before = rec.job
@@ -169,8 +181,8 @@ local function put_back(q, t, i)
   table.insert(q.list, 1, t)
 end
 
--- `stop` said while the engineer is dead: the queue pauses, so nothing of it starts after the respawn. Returns the title of the task that
--- would have, if there is one.
+-- `stop` (jobs.on_stopped, and the tool's own call for a dead engineer): the queue pauses, so no task waiting in it starts. Returns the
+-- title of the one that would have, if there is one.
 function M.stopped_while_dead(id)
   local q = queue_of(id)
   M.settle(id)
@@ -257,6 +269,10 @@ end
 jobs.task_running = function(rec, id)
   local t = find(queue_of(rec.id), id)
   return t ~= nil and t.status == "running"
+end
+
+jobs.on_stopped = function(rec)
+  return (storage.tasks or {})[rec.id] and M.stopped_while_dead(rec.id) or nil
 end
 
 -- A direct job replaced the task's (back to the front of the queue), or stop cancelled it (and pauses the queue).

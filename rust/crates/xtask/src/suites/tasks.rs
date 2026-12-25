@@ -1,7 +1,7 @@
 //! The task queue on a fresh map: queued walks run one after another without waking the AI (task_done rides
 //! along, queue_done at the end), a failing task pauses the queue, a direct job puts the running task back at the front, stop
 //! pauses the queue, and tasks can be moved and cancelled.
-use super::util::{Feed, flat, int, list};
+use super::util::{Feed, flat, int, list, wait_ticks};
 use crate::case::filter;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
@@ -14,6 +14,7 @@ mod chain;
 mod chests;
 mod cuts;
 mod ending;
+mod hands;
 mod shut_in;
 mod waiting;
 use chain::chain;
@@ -23,6 +24,15 @@ use shut_in::{pipe_rings, placed, shore, shut_in};
 use waiting::{by_a_tower, goal_parts, made_for_insert, obstructed, short_orders, waits_on_crafts};
 
 pub async fn run() -> R<()> {
+    // (On its own server: it has a second engineer.)
+    let case = std::env::var("CASE").unwrap_or_default();
+    if case.is_empty() || case == "hands" {
+        let options = StartOptions::port(ports::TASKS);
+        with_server("tasks-hands", options, hands::hands).await?;
+    }
+    if case == "hands" {
+        return Ok(());
+    }
     with_server("tasks", StartOptions::port(ports::TASKS), body).await?;
     if std::env::var_os("CASE").is_some() {
         return Ok(());
@@ -111,7 +121,10 @@ async fn body(server: &Server) -> R<()> {
     server.lua(&flat(120, true)).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
-    let only = filter("CASE", &["chain", "cuts", "inside", "made", "short"])?;
+    let only = filter(
+        "CASE",
+        &["chain", "cuts", "hands", "inside", "made", "short"],
+    )?;
     if only.names("chain") {
         return chain(server).await;
     }

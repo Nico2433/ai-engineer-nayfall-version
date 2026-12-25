@@ -4,6 +4,7 @@ local goals = require("scripts.production.goals")
 local util = require("scripts.core.util")
 local base_supply = require("scripts.production.base_supply")
 local parts = require("scripts.production.parts")
+local jobs = require("scripts.job.jobs")
 
 -- A building mined by a player or robot: a compat pack's helpers for it go at once (Obsidiax's heater under one
 -- of our buildings, which would otherwise stop the next building on that spot getting Obsidiax's own).
@@ -26,8 +27,12 @@ script.on_event(defines.events.on_built_entity, function(event)
   tower_built(event)
 end)
 script.on_event(defines.events.on_robot_built_entity, function(event)
+  jobs.robot_built(event.entity.surface_index, event.entity.name, event.entity.position)
   parts.built(event.entity)
   tower_built(event)
+end)
+script.on_event(defines.events.on_robot_built_tile, function(event)
+  for _, tile in ipairs(event.tiles) do jobs.robot_built(event.surface_index, event.tile.name, tile.position) end
 end)
 script.on_event({defines.events.script_raised_built, defines.events.script_raised_revive}, tower_built)
 script.on_event(defines.events.on_marked_for_deconstruction, function(event) parts.marked(event.entity, event.player_index) end)

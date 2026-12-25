@@ -169,7 +169,7 @@ function stages.prepare(rec, job)
   local e, plan = rec.entity, job.plan
   for _, want in ipairs({{plan.turret, plan.n}, {plan.ammo, plan.n * plan.each}}) do
     local short = want[2] - util.turret_spare(e, want[1])
-    if short > 0 and (crafts.pending(rec, want[1]) or H.craft(rec, want[1], short, true) > 0) then return end
+    if short > 0 and (crafts.awaits(rec, job, want[1]) or H.craft(rec, want[1], short, true) > 0) then return end
   end
   job.at, job.stand, job.safe, job.first = nil, nil, nil, nil
   local at, stand, safe, first = positions(e, job.group, plan.range)

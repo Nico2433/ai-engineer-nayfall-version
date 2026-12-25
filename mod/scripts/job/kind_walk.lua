@@ -51,6 +51,7 @@ local function behind(surface, name, position, from)
 end
 
 local kind_follow = {
+  endless = true, -- (never ends by itself: nothing may wait for it to, jobs_making's wait_for_drills)
   start = function(rec, args)
     local key = person_arg(rec, args, true)
     local character, label, why = person(rec, key)
@@ -101,8 +102,8 @@ local kind_come = {
     return {player = key, label = label, describe = "coming to " .. (label or "you")}
   end,
   tick = function(rec, job)
-    local character, label = person(rec, job.player)
-    if not character then util.fail((label or "Your owner") .. " left") end
+    local character, label, why = person(rec, job.player)
+    if not character then util.fail((label or "Your owner") .. " " .. why) end
     -- Re-target only when they've moved away from the current goal, as follow does.
     local goal = job.walk and job.walk.target
     if not goal or util.distance(goal, character.position) > 3 then goal = character.position end

@@ -573,6 +573,23 @@ function M.moving(rec)
   return m ~= nil and game.tick - m.tick < 600
 end
 
+-- How long a job waits on a craft that stands still: as long as a step of `steps` may take.
+M.PATIENCE = 3 * 60 * 60
+
+-- THE question of a job that waits on its own craft (`item`; nil: whatever is queued): true while something of it is on the way. A queue
+-- that stands for M.PATIENCE fails the job, saying why.
+function M.awaits(rec, job, item)
+  if not (item and M.pending(rec, item) or not item and M.busy(rec)) then return false end
+  if M.moving(rec) then job.craft_stall = nil return true end
+  local stall = job.craft_stall
+  -- (`since` is empty after a job was set aside: the wait starts over.)
+  if not (stall and stall.since and stall.item == (item or "")) then stall = {item = item or "", since = game.tick} job.craft_stall = stall end
+  if game.tick - stall.since > M.PATIENCE then
+    util.fail("Gave up waiting for the " .. (item or "parts") .. " to be crafted: " .. M.stands(rec))
+  end
+  return true
+end
+
 -- Why the queue stands: no room for what it makes, else unknown.
 function M.stands(rec)
   local e = rec.entity
@@ -590,7 +607,7 @@ function M.wait_text(rec, item)
   local e = rec.entity
   local seconds = 0
   for i, q in ipairs(e.crafting_queue_size > 0 and e.crafting_queue or {}) do
-    seconds = seconds + prototypes.recipe[q.recipe].energy * (q.count - (i == 1 and e.crafting_queue_progress or 0))
+    seconds = seconds + prototypes.recipe[q.recipe].energy * math.max(q.count - (i == 1 and e.crafting_queue_progress or 0), 0)
   end
   for _, o in ipairs(rec.crafts and rec.crafts.list or {}) do seconds = seconds + prototypes.recipe[o.recipe].energy * o.count end
   return "waiting for " .. math.ceil(M.queued(rec, item)) .. " " .. item .. " being crafted, " ..

@@ -174,7 +174,7 @@ end
 -- Don't discard a partial nested make, or interrupt a queued craft. A full
 -- pickup can replace its remaining steps before their final handover.
 function M.order_pickup(rec, job)
-  if job.making and crafts.busy(rec) then
+  if job.making and crafts.awaits(rec, job) then
     engineer.halt(rec) -- (nothing steers it this tick: it would walk on)
     return true
   end
@@ -348,7 +348,7 @@ function M.stock_stage(rec, job, item, target, drills_ready, exclude)
   local list = machines_with(rec, item, exclude)
   job.collect = #list > 0 and list or nil
   job.no_wait = M.big_order(rec, item, target - have, drills_ready) or nil
-  job.stock = {item = item, target = target, exclude = exclude}
+  job.stock = {item = item, target = target, exclude = exclude, had = job.collected or 0}
 end
 
 function M.stock_done(rec, job)
@@ -358,7 +358,10 @@ function M.stock_done(rec, job)
   if not supply_done(rec, job, st.supply) then return false end
   st.since = st.since or game.tick
   if not base_ready(rec, st.since) then return false end
-  job.from_base = supply_report(st.supply)
+  local found = supply_report(st.supply)
+  -- (What came out of its own buildings and chests is from the base too, and each batch adds to the last.)
+  found.taken = found.taken + (job.collected or 0) - (st.had or job.collected or 0) + (job.from_base and job.from_base.taken or 0)
+  job.from_base = found
   job.stock, job.walk, job.no_wait = nil, nil, nil
   engineer.halt(rec)
   return true

@@ -98,14 +98,16 @@ local kind_recover = {
   end,
   tick = function(rec, job)
     local e = rec.entity
-    if not (job.corpse and job.corpse.valid) then
-      -- Taken by the one grab (or gone): an explicit trip goes on to the next, or ends with what it got.
+    local there = job.corpse and job.corpse.valid and job.corpse.surface
+    if there ~= e.surface then
+      -- Taken by the one grab, gone, or left behind on another surface: an explicit trip goes on to the next one here, or ends
+      -- with what it got.
       local c = job.all and next_corpse(rec, job)
       if not c then
         if (job.taken or 0) > 0 then return {recovered = job.recovered, corpses = job.taken, left = #deaths.corpses(rec)} end
-        util.fail("The corpse is gone")
+        util.fail(there and ("The corpse is on " .. there.name .. ", another surface") or "The corpse is gone")
       end
-      job.corpse, job.target = c.entity, util.pos(c.entity.position)
+      job.corpse, job.target, job.walk = c.entity, util.pos(c.entity.position), nil
     end
     if not job.force and game.tick % 60 == 0 then
       local a = danger.assess(e.surface, e.position, e.force)

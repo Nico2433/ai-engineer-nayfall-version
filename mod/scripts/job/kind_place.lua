@@ -200,7 +200,7 @@ local kind_place = {
     if not approach(rec, job, job.position, math.max(e.build_distance - 1, 2)) then return nil end
     -- Crafted on the way (see start): wait for it.
     if e.get_item_count(job.item) == 0 then
-      if crafts.pending(rec, job.item) then
+      if crafts.awaits(rec, job, job.item) then
         if game.tick % 60 == 0 then job.describe = crafts.wait_text(rec, job.item) end
         return nil
       end
@@ -208,7 +208,7 @@ local kind_place = {
     end
     -- (The drill's chest, when asked for, crafted on the way too.)
     if job.out_chest and e.get_item_count(job.out_chest) == 0 then
-      if crafts.pending(rec, job.out_chest) then return nil end
+      if crafts.awaits(rec, job, job.out_chest) then return nil end
       util.fail("No " .. job.out_chest .. " for the drill's output")
     end
     local spec = {name = job.entity, position = job.position, direction = job.direction, force = e.force,

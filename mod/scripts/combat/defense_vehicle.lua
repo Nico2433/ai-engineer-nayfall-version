@@ -273,7 +273,7 @@ jobs.kinds.repair = {
     if not pack then
       local make
       for _, n in ipairs(items_of_type("repair-tool")) do
-        if crafts.pending(rec, n) then return nil end
+        if crafts.awaits(rec, job, n) then return nil end
         make = make or (crafts.available(rec, n, "upkeep") > 0 and n or nil)
       end
       if make and not job.crafting then
