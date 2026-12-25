@@ -144,6 +144,20 @@ local function autonomous(rec, w, hold)
   return goal_work(rec, w, "AUTONOMOUS", true)
 end
 
+-- The ore lines, after the rest of the red science and its labs: once the lines are planned none are added, and the one lab of the opening
+-- was all there was for good (whichever came first: the plan is searched for while the engineer works). Its plates are waited for
+-- SCIENCE_FIRST ticks at most.
+local SCIENCE_FIRST = 10 * 3600
+function P.lines(rec, w, limited)
+  local s = state(rec)
+  if not limited and not s.ore_plan and game.tick < (s.science_till or math.huge) then
+    local action, why = more_science(rec, w)
+    if why then s.science_till = s.science_till or game.tick + SCIENCE_FIRST end
+    if open(rec, action) or why then return action, why end
+  end
+  return ore_lines(rec, w, limited)
+end
+
 -- The next job, or nil and what it's waiting for. With keep-busy off it only works on the owner's goals.
 -- The next thing to do and, with none, what is waited for. `held`: upkeep just made a trip, so the goals go first.
 local function choose(rec, w, keep_busy, held)
@@ -241,7 +255,7 @@ local function choose(rec, w, keep_busy, held)
       if open(rec, power_action) then return power_action end
       -- Burner drills out of the ore fields early: ore lines for iron and copper, electric ones pollute less
       -- and need no coal (the swap goes on while new machines are held back; new lines don't).
-      local lines_action, lines_why = ore_lines(rec, w, limited)
+      local lines_action, lines_why = P.lines(rec, w, limited)
       if open(rec, lines_action) then return lines_action end
       local upgrade_action, upgrade_why = upgrade(rec, w)
       if open(rec, upgrade_action) then return upgrade_action end

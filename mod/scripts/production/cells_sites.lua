@@ -46,6 +46,29 @@ function P.init(M, shared)
 
   M.network_poles, M.pole_line, M.wire_reach = network_poles, pole_line, wire_reach
 
+  -- A column all placed but off the network (a pole its line hung from was taken up since it was planned: the ore lines' belts go where
+  -- such poles stood) gets poles from the network to its line's first. True when its line has them now, to be placed like the rest.
+  -- Tried again after RELINK: what took the pole may take this one's too.
+  local RELINK = 36000
+  function M.relink(rec, h, b)
+    if not b.poles[1] or b.relinked and game.tick - b.relinked < RELINK then return false end
+    b.relinked = game.tick
+    local e, to = rec.entity, (b.line or {})[1] or b.poles[1]
+    local avoid, default = keep_out(rec, h.state(rec), h), b.kit and b.kit.pole or POLE
+    for i, from in ipairs(network_poles(e, to)) do
+      if i > 5 then break end
+      local line, item = poles.way(e, poles.usable(e, rec), default, util.pos(from.position), nil, to, avoid)
+      if line and #line > 0 then
+        for j, at in ipairs(line) do
+          at.item = item ~= default and item or nil
+          table.insert(b.line, j, at)
+        end
+        return true
+      end
+    end
+    return false
+  end
+
   -- poles.network_step, its answer as positions (at most `keep`): false while it goes on.
   function M.anchors_step(rec, holder, field, near, keep)
     local found = poles.network_step(rec.entity, holder, field, near, keep)

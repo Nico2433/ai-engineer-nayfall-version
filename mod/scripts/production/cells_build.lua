@@ -743,7 +743,10 @@ function P.init(M, shared)
       -- All placed: an electric cell without power means the column isn't on the network.
       for i in ipairs(b.cells) do
         local m = e.surface.find_entities_filtered{type = {"assembling-machine", "furnace"}, position = goals.machine_pos(b, i), radius = 0.6}[1]
-        if m and not goals.hooked_up(m) then return nil, "the machines for " .. goal.item .. " have no power", true end
+        if m and not goals.hooked_up(m) then
+          if M.relink(rec, h, b) then return nil, "wiring the " .. goal.item .. " machines to the power network again" end
+          return nil, "the machines for " .. goal.item .. " have no power", true
+        end
       end
       b.placed = true
       if b.piped then b.piped.laid = true end

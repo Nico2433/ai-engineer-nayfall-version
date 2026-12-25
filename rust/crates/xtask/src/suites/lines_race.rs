@@ -9,7 +9,7 @@
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
-use crate::{R, check_eq, check_match};
+use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 
 pub async fn run() -> R<()> {
@@ -295,6 +295,37 @@ async fn body(server: &Server) -> R<()> {
         copper["given_up"],
         json!("pair:copper-ore"),
         "with the ore lines given up before they were done, the copper pair is built again"
+    );
+
+    // A finished plan waits, and the red science's other units and labs aren't up yet: they go first, for ten minutes at most.
+    start_plan(server, "rec.auto.ore_plan=nil ").await?;
+    finish_plan(server).await?;
+    let order = mj(
+        server,
+        concat!(
+            "local s=rec.auto s.fails, s.skipped, s.science_till={}, {}, nil ",
+            "s.science_spot={lab=77, units=3, places={{\"lab\", {position={x=-40.5, y=60.5}}}}} ",
+            "local w=ap.survey(rec) w.count.science_gears, w.count.science_units, w.labs=1, 1, {{unit_number=77}} ",
+            "local D, out=mod('autopilot_decide'), {} local function ask() local a, why=D.lines(rec, w, false) return tostring(a and a.describe or why) end ",
+            "out.first=ask() out.planned=s.ore_plan~=nil s.science_till=0 out.later=ask() out.then_planned=s.ore_plan~=nil ",
+            "rcon.print(helpers.table_to_json(out))",
+        ),
+    )
+    .await?;
+    println!("science before the lines: {order}");
+    check!(
+        "lines-race/science-first",
+        order["planned"] == false
+            && order["first"]
+                .as_str()
+                .is_some_and(|t| t.contains("more red science")),
+        "the labs' part is asked for before the lines are planned: {order}"
+    );
+    check_eq!(
+        "lines-race/science-first",
+        order["then_planned"],
+        json!(true),
+        "not waited for longer than that"
     );
     println!("LINES RACE TEST PASSED");
     Ok(())
