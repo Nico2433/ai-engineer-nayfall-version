@@ -118,6 +118,19 @@ local function flooded(surface, force, near)
     local k = key(tile.position.x, tile.position.y)
     if k then blocked[k] = true end
   end
+  -- (What the game hasn't made yet isn't among those tiles: no ground, and no way round either.)
+  for chunk_y = math.floor(top / 32), math.floor((top + ACROSS - 1) / 32) do
+    for chunk_x = math.floor(left / 32), math.floor((left + ACROSS - 1) / 32) do
+      if not surface.is_chunk_generated({chunk_x, chunk_y}) then
+        for y = chunk_y * 32, chunk_y * 32 + 31 do
+          for x = chunk_x * 32, chunk_x * 32 + 31 do
+            local k = key(x, y)
+            if k then blocked[k] = true end
+          end
+        end
+      end
+    end
+  end
   for _, c in ipairs(surface.find_entities_filtered{area = area, collision_mask = "player"}) do
     if not MOVES[c.type] and not (c.type == "gate" and c.force == force) then
       -- (A tile is closed when a character standing at its middle would be in the box.)
@@ -187,7 +200,11 @@ local RINGS = 6
 --- the dry ground nearest it), and with `apart`, with no character within that many tiles if there is room. Nil: none within
 --- `reach`.
 function M.spot(surface, force, near, wished, reach, apart)
-  local function dry(p) return not surface.get_tile(p).collides_with("player") end
+  -- (Ground the game hasn't made yet has no tile to ask: it is none, and nothing here asks for it to be made.)
+  local function dry(p)
+    local tile = surface.get_tile(p)
+    return tile.valid and not tile.collides_with("player")
+  end
   local function fits(p) return dry(p) and surface.can_place_entity{name = "character", position = p} end
   local on = ground(surface, force, near)
   if not dry(near) then wished = near end
