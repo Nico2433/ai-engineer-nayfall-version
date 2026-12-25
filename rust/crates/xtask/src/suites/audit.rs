@@ -7,7 +7,7 @@ mod engines;
 mod kinds;
 mod labs;
 mod ladder;
-mod names;
+pub(super) mod names;
 mod owners;
 mod parts;
 mod place;

@@ -16,7 +16,7 @@ use std::sync::OnceLock;
 mod acid;
 mod arm;
 mod arms;
-mod artygun;
+pub(super) mod artygun;
 mod artyhold;
 mod attacks;
 mod audit;
@@ -46,7 +46,7 @@ mod searches;
 mod siege;
 mod targets;
 mod turrets;
-mod vehammo;
+pub(super) mod vehammo;
 mod vehicle;
 
 use acid::*;
@@ -261,7 +261,7 @@ pub async fn run() -> R<()> {
             }
             // (An unknown `VA` is refused unless it is one of vehammo's, asked for in the same run.)
             if !ASKED.get().is_some_and(|a| a.names("vehammo")) {
-                filter("VA", &["scene", "volley", "gun", "cost", "probe"])?;
+                filter("VA", &VA)?;
             }
             match std::env::var("VA").as_deref() {
                 Ok("scene") => session.server(o, scene).await?,
@@ -536,9 +536,12 @@ pub async fn run() -> R<()> {
     .await
 }
 
+/// What `VA` takes beside vehammo's own.
+pub(super) const VA: [&str; 5] = ["scene", "volley", "gun", "cost", "probe"];
+
 /// Every case's name, in the order they run: what `CASE` takes.
 #[rustfmt::skip]
-const CASES: &[&str] = &[
+pub(super) const CASES: &[&str] = &[
     "remote-engine", "remote", "remote-mods", "audit", "loadout", "threat", "bites", "combat", "capsules", "artyhold",
     "vehammo", "clear", "perf", "damagescope", "slots", "perfchart", "mixed", "aim", "grenades", "spacing", "layers-gun",
     "reload", "gridkeep", "choice", "atomic", "siege", "siegeshort", "turretsized", "layers", "target", "basedrive",

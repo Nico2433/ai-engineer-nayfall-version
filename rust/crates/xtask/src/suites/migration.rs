@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 
 mod built;
 mod compare;
-mod gone;
+pub(super) mod gone;
 mod loaded;
 mod old_mod;
 use built::build;

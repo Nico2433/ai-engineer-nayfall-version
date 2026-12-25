@@ -56,7 +56,7 @@ const WORLD: &str = concat!(
 
 /// What each case puts in the save, in the mod's own shapes: through its tools and functions where one can be had in a moment.
 /// Engineers 0 (memory, crafts, goals, kit), 3 (the flight), 5 (jobs), 7 (facts, an outpost) and 9 (kit) are the test owner's.
-const CASES: [(&str, &str); 10] = [
+pub(in crate::suites) const CASES: [(&str, &str); 10] = [
     (
         "place",
         "mod('memory').set_place(rec(0), 'gold field', {x = 21, y = -35}, 'nauvis')",

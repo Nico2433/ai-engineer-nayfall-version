@@ -15,7 +15,7 @@ use tokio::time::sleep;
 const LUA: &str = include_str!("cold.lua");
 const GROUND: &str = include_str!("cold_ground.lua");
 const COST: &str = include_str!("cold_cost.lua");
-const ALL: [&str; 6] = [
+pub(super) const ALL: [&str; 6] = [
     "aquilo",
     "paracelsin",
     "frozeta",

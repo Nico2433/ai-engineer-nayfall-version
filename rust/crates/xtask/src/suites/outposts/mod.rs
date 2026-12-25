@@ -32,7 +32,7 @@ use ownership::*;
 use support::*;
 use waits::*;
 /// The cases in the TS order, with their planet.
-const CASES: [(&str, &str); 26] = [
+pub(super) const CASES: [(&str, &str); 26] = [
     ("diagonal", "nauvis"),
     ("half", "nauvis"),
     ("electric", "nauvis"),

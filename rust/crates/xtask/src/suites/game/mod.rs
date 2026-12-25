@@ -157,7 +157,7 @@ pub fn timed(what: &str, p95: f64, median: f64, limit: f64, longest: Option<(f64
 /// Every case's name, in the order they run: what `CASE` takes. The shared world (`world::prepare_and_protocol`) is always made
 /// first; after it each case sets up its own ground.
 #[rustfmt::skip]
-const CASES: &[&str] = &[
+pub(super) const CASES: &[&str] = &[
     "planner", "tools", "blueprints", "deconstruct", "robots", "builds", "base", "nested-walk", "respawn", "stop-dead", "presence",
     "corpse-grab", "chart", "ai-command", "stop-said", "hit-vehicle", "args", "older-ping", "position", "accents", "started", "crafting",
 ];

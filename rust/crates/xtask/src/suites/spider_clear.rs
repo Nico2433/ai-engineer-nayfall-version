@@ -18,11 +18,11 @@ fn options(save: Option<std::path::PathBuf>) -> StartOptions {
     o
 }
 
+/// What `CASE` takes.
+pub(super) const SCENES: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+
 pub async fn run() -> R<()> {
-    let _ = ASKED.set(select(
-        "CASE",
-        &["1", "2", "3", "4", "5", "6", "7", "8", "9"],
-    )?);
+    let _ = ASKED.set(select("CASE", &SCENES)?);
     with_session("spider-clear", async |s| {
         let dir = crate::server::private_dir(&[".local", "spider-clear"])?;
         let save = dir.join("mid.zip");

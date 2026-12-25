@@ -120,6 +120,13 @@ impl Counts {
 }
 
 /// `of` without repeats, in the order first seen.
+/// What `ITEM` and `RATE` take: every run's item and its rate a minute.
+pub(super) fn selectable() -> (Vec<&'static str>, Vec<String>) {
+    let runs = cases::runs();
+    let rates = runs.iter().map(|r| r.per_minute.to_string()).collect();
+    (runs.iter().map(|r| r.item).collect(), rates)
+}
+
 fn distinct<'a>(of: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
     let mut out: Vec<&str> = vec![];
     for x in of {

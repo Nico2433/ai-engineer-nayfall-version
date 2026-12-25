@@ -405,14 +405,19 @@ const OTHERS: [&str; 10] = [
     "keep-busy",
 ];
 
-pub async fn run() -> R<()> {
-    let names: Vec<&str> = CASES
+/// Every case's name: what `BLOCK_BUS_CASE` takes a part of.
+pub(super) fn names() -> Vec<&'static str> {
+    CASES
         .iter()
         .map(|c| c.name)
         .chain(taps::NAMES)
         .chain(state::NAMES)
         .chain(OTHERS)
-        .collect();
+        .collect()
+}
+
+pub async fn run() -> R<()> {
+    let names = names();
     let only = crate::case::filter_part("BLOCK_BUS_CASE", &names)?;
     with_session(T, async |s: &Session| {
         let at = || StartOptions::port(ports::BLOCK_BUS);

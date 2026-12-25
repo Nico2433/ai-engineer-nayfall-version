@@ -14,7 +14,7 @@ const MAY_REFUSE: [&str; 4] = [
 ];
 
 /// What `VA` takes: the vehicle cases and the fights on foot.
-fn names() -> Vec<&'static str> {
+pub(crate) fn names() -> Vec<&'static str> {
     let vehicles = [
         "spider-few-plain",
         "spider-few-explosive",

@@ -700,7 +700,7 @@ async fn real(run: &Run<'_>, a: &Server) -> R<()> {
 
 /// Every save point's name (made world, bus, real save): what `POINTS` takes.
 #[rustfmt::skip]
-const POINTS: [&str; 22] = [
+pub(super) const POINTS: [&str; 22] = [
     "after-load", "build-order", "two-owners-planning", "outpost-search", "far-look", "fluid-search", "research-finished", "fight", "on-the-way",
     "bus-find", "bus-sorting", "bus-reading", "bus-recipes", "bus-budget", "bus-shape", "bus-site", "bus-ghosts",
     "bus-building", "bus-taps", "bus-measure", "later", "much-later",
