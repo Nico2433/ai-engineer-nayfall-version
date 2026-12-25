@@ -406,7 +406,7 @@ local function none_here(rec, name, all)
   end)
   if out then return text .. "; recycling " .. out.from .. " gives it (recipe " .. out.name .. ")" end
   if prototypes.item[name] then
-    local how = ways.recipe(e, name)
+    local how = ways.recipe(e, name, plan)
     if how and not how.locked then return text .. "; the recipe " .. how.name .. " makes it here" end
     local planets = imports.origins(name, imports.others(e.surface), plan.context(e.force).index)
     if planets[1] then return text .. "; ask your owner to bring it (found on " .. table.concat(planets, ", ") .. ")" end
@@ -435,14 +435,20 @@ local function natural(rec, args)
   local note = plant_note(rec, args.name)
   -- (Plants in a tower's field are its crop, never offered: the boxes jobs.nearest skips, as mine does.)
   local towers = site.tower_areas(e.surface, e.position, 512)
+  -- (An ore is listed a patch at a time: the other tiles of one aren't more places to go.)
+  for _, name in ipairs(kinds.resource or {}) do
+    for _, p in ipairs(jobs.patches(e.surface, name, e.position, args.limit or 3, 512)) do
+      found[#found + 1] = {name = name, position = util.pos(p.entity.position), distance = math.floor(p.distance),
+        threat = hostility.hostile(e.force, p.entity) and util.threat(p.distance) or nil}
+    end
+  end
+  kinds.resource = nil
   for _, names in pairs(kinds) do
     local skip = {}
     for _ = 1, args.limit or 3 do
       local entity, d = jobs.nearest(e.surface, names, e.position, skip, 512, nil, nil, nil, towers)
       if not entity then break end
       skip[entity.position.x .. "," .. entity.position.y] = true
-      -- (One entry a patch: its other tiles aren't more places to go.)
-      if entity.type == "resource" then jobs.skip_patch(entity, skip) end
       -- (jobs.nearest skips growing plants: a plant found is grown, said outright.)
       found[#found + 1] = {name = entity.name, position = util.pos(entity.position), distance = math.floor(d),
         threat = hostility.hostile(rec.entity.force, entity) and util.threat(d) or nil,
@@ -478,7 +484,7 @@ local function how_made(rec, name)
   for _, source in ipairs(sources.of(name)) do
     if not prototypes.entity[source.name].items_to_place_this then return nil end
   end
-  local how = ways.recipe(rec.entity, name)
+  local how = ways.recipe(rec.entity, name, plan)
   if not how then return nil end
   if how.locked then return "its recipe isn't researched yet (recipes item=" .. name .. ")" end
   if how.by_hand then return "craft it (craft recipe=" .. how.name .. ")" end

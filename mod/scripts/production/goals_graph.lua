@@ -322,6 +322,18 @@ function P.init(M, shared)
       -- (A ring that gives nothing doesn't win over a recipe that gives something, however much stands in that one's way.)
       local other = ctx.none and not opts.recipe and another_way(g, item, kind, rate, opts)
       if other then return other end
+    end
+    -- (Preferred to picking it up only when it can be run here to its end: more stages than are linked can't, either.)
+    local stuck = top.instead and (blockers[1] and blockers[1].text or M.too_many_stages(ctx.made_order, ctx.made))
+    if stuck then
+      local tried = {recipe = top.recipe, text = stuck}
+      top = copies.shallow(top.instead)
+      top.tried = tried
+      research, seen, blockers, trace = {}, {}, {}, {}
+      ctx.made, ctx.made_order, ctx.raw, ctx.raw_order, ctx.flows, ctx.short = {}, {}, {}, {}, nil, nil
+    end
+    if top.recipe then
+      -- (Planned above.)
     elseif not top.blockers[1] and top.source and (top.source.kind == "gather" or top.source.kind == "chop") and g.rctx then
       -- Only by hand here (ruins, rocks, plants, trees): which, and what research by doing would automate it.
       -- (Plants are "harvested from existing", the rest "collected by hand".)

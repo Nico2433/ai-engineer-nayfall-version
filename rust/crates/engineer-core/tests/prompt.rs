@@ -163,3 +163,45 @@ fn the_prompt_tells_where_a_mining_machines_chest_goes() {
         "place with output chest puts both together"
     );
 }
+
+/// Every tool a prompt or a tool's description says to call or use is one the game offers (`nauvis.md` once named `defend`).
+#[test]
+fn what_the_prompts_say_to_call_exists() {
+    let catalog = include_str!("../../../../mod/scripts/net/catalog.lua");
+    let tools: Vec<&str> = catalog
+        .split("name = \"")
+        .skip(1)
+        .filter_map(|s| s.split('"').next())
+        .collect();
+    let texts = [
+        include_str!("../src/prompts/head.txt"),
+        include_str!("../src/prompts/core.md"),
+        include_str!("../src/prompts/nauvis.md"),
+        catalog,
+    ];
+    // (Words that follow "call" or "use" without naming a tool.)
+    let ordinary = [
+        "a", "again", "for", "it", "returns", "says", "that", "the", "them", "this", "to",
+        "without",
+    ];
+    let mut seen = 0;
+    for text in texts {
+        let words: Vec<String> = text
+            .split(|c: char| !(c.is_ascii_alphabetic() || c == '_'))
+            .filter(|w| !w.is_empty())
+            .map(str::to_ascii_lowercase)
+            .collect();
+        for (i, pair) in words.windows(2).enumerate() {
+            // ("call X", and "use X for" or "use X to".)
+            let named = pair[0] == "call"
+                || pair[0] == "use"
+                    && words.get(i + 2).is_some_and(|w| w == "for" || w == "to")
+                    && pair[1] != "it";
+            if named && !ordinary.contains(&pair[1].as_str()) {
+                assert!(tools.contains(&pair[1].as_str()), "no tool `{}`", pair[1]);
+                seen += 1;
+            }
+        }
+    }
+    assert!(tools.len() > 30 && seen > 10, "{} {seen}", tools.len());
+}

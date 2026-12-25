@@ -140,37 +140,61 @@ function M.nearest(surface, names, from, skip, max_radius, bases, home, want, to
   return nil
 end
 
--- Every tile of the patch resource `first` lies in, marked in `skip` (nearest's): tiles that touch, read 16 by 16, 64 such
--- squares at most.
-function M.skip_patch(first, skip)
-  local surface, name = first.surface, first.name
-  local tiles, read, squares = {}, {}, 0
-  local function at(x, y)
-    local bx, by = math.floor(x / 16), math.floor(y / 16)
-    local key = bx .. "," .. by
-    if not read[key] and squares < 64 then
-      read[key], squares = true, squares + 1
-      for _, o in ipairs(surface.find_entities_filtered{name = name, area = {{bx * 16, by * 16}, {bx * 16 + 16, by * 16 + 16}}}) do
-        tiles[o.position.x .. "," .. o.position.y] = true
+-- The nearest tile of each of the `limit` nearest patches of resource `name` within `radius` of `from`: {entity, distance}. A
+-- patch here is the 32-tile squares that hold the resource and touch each other: a square is asked for one tile only, and the
+-- tiles are read only of the squares that may hold a listed patch's nearest, so the cost doesn't grow with a patch.
+local SQUARE = 32
+function M.patches(surface, name, from, limit, radius)
+  if surface.count_entities_filtered{name = name, position = from, radius = radius, limit = 1} == 0 then return {} end
+  local function box(s) return {{s.x * SQUARE, s.y * SQUARE}, {s.x * SQUARE + SQUARE, s.y * SQUARE + SQUARE}} end
+  local squares, list = {}, {}
+  for x = math.floor((from.x - radius) / SQUARE), math.floor((from.x + radius) / SQUARE) do
+    for y = math.floor((from.y - radius) / SQUARE), math.floor((from.y + radius) / SQUARE) do
+      local s = {x = x, y = y}
+      local dx = math.max(x * SQUARE - from.x, 0, from.x - (x + 1) * SQUARE)
+      local dy = math.max(y * SQUARE - from.y, 0, from.y - (y + 1) * SQUARE)
+      s.d = math.sqrt(dx * dx + dy * dy)
+      if s.d <= radius and surface.count_entities_filtered{name = name, area = box(s), limit = 1} > 0 then
+        squares[x .. "," .. y], list[#list + 1] = s, s
       end
     end
-    local tile = x .. "," .. y
-    if tiles[tile] then tiles[tile] = nil return tile end
   end
-  local todo = {first.position}
-  at(first.position.x, first.position.y)
-  while todo[1] do
-    local p = table.remove(todo)
-    for dx = -1, 1 do
-      for dy = -1, 1 do
-        local tile = at(p.x + dx, p.y + dy)
-        if tile then
-          skip[tile] = true
-          todo[#todo + 1] = {x = p.x + dx, y = p.y + dy}
+  local function nearer(a, b) if a.d ~= b.d then return a.d < b.d end if a.x ~= b.x then return a.x < b.x end return a.y < b.y end
+  table.sort(list, nearer)
+  local out = {}
+  for _, first in ipairs(list) do
+    -- (No square further off than the last one listed holds anything nearer.)
+    if #out >= limit and first.d >= out[limit].distance then break end
+    if not first.taken then
+      first.taken = true
+      local patch, todo = {}, {first}
+      while todo[1] do
+        local s = table.remove(todo)
+        patch[#patch + 1] = s
+        for dx = -1, 1 do
+          for dy = -1, 1 do
+            local o = squares[(s.x + dx) .. "," .. (s.y + dy)]
+            if o and not o.taken then o.taken, todo[#todo + 1] = true, o end
+          end
         end
       end
+      table.sort(patch, nearer)
+      local best, best_d
+      for _, s in ipairs(patch) do
+        if best and s.d >= best_d then break end
+        for _, o in ipairs(surface.find_entities_filtered{name = name, area = box(s)}) do
+          local d = util.distance(from, o.position)
+          if d <= radius and (not best or d < best_d) then best, best_d = o, d end
+        end
+      end
+      if best then
+        out[#out + 1] = {entity = best, distance = best_d}
+        table.sort(out, function(a, b) return a.distance < b.distance end)
+      end
     end
   end
+  for i = #out, limit + 1, -1 do out[i] = nil end
+  return out
 end
 
 -- The entity whose footprint covers `position`, else the nearest one within a tile.

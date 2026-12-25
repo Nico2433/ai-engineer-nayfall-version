@@ -355,6 +355,10 @@ local function close(m, f)
     local why = best and {recipe = best.recipe, text = best.blockers[1].text} or f.why
     best = copies.shallow(f.hand)
     best.tried = why
+  elseif f.hand then
+    -- (What the whole plan finds in the way, by-products and all, still sends it back to being picked up: goals_graph.)
+    best = copies.shallow(best)
+    best.instead = f.hand
   end
   if not best then
     -- (A fluid a resource gives, with no well of it within reach of home: that is said, apart from a fluid nothing here makes.)

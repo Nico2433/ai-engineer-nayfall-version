@@ -730,7 +730,9 @@ function M.run(rec, args, here)
   end
   -- A goal material gets a production line too; a goal building is just crafted when it's unlocked.
   local proto = item and prototypes.item[item]
-  if item and not packs[item] and not (proto and proto.place_result) then expand(ctx, item, rate, 0, {}) end
+  -- (A building asked without a rate isn't expanded: it is made once. Nor is what no recipe makes here.)
+  local once = item and not packs[item] and ways.once(e, item, args.per_second or args.per_minute, M)
+  if item and not packs[item] and not once then expand(ctx, item, rate, 0, {}) end
   -- Recipes planned that aren't unlocked yet: what to research for each (Obsidiax's iron-bacteria-raw:
   -- obsidiax-welcome), in the build lines and, with nothing else to research, as the next step.
   ctx.unlocks = {}
@@ -744,8 +746,6 @@ function M.run(rec, args, here)
     end
   end
 
-  -- A building asked for isn't expanded above: it is made once, from what its recipe takes.
-  local once = item and proto and proto.place_result and not packs[item] and ways.once(e, item)
   local below = not once and "build the machines below"
     or #ctx.made_order > 0 and ("build the machines below for the research and " .. once) or once
 

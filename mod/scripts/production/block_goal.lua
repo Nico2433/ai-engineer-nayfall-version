@@ -233,7 +233,9 @@ function M.try(rec, item, at, rate, recipe)
     if there.status == "PAUSED" then goals.take_up(rec.id, there) end
     if there.status ~= "BLOCKED" then
       local b = block_build.get(there.hung.block)
-      if recipe and recipe ~= (b and b.product_recipe or there.hung.recipe or item) then
+      -- (What was asked before, or any step's of the block once it is planned.)
+      if recipe and recipe ~= there.hung.recipe and not (b and b.step_recipes and b.step_recipes[recipe])
+          and recipe ~= (b and b.product_recipe or not there.hung.recipe and item) then
         util.fail("Goal " .. there.id .. " already hangs a block for " .. item .. ": cancel it, then add again with this recipe")
       end
       -- (Keep-busy's own, asked for: the owner's from here.)

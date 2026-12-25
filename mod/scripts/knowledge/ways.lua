@@ -3,6 +3,7 @@
 local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
 local handcraft = require("scripts.core.handcraft")
+local sources = require("scripts.knowledge.sources")
 
 local M = {}
 
@@ -11,25 +12,54 @@ local RECYCLING = {recycling = true}
 -- The recipe that makes `item` (its main product) on the surface of the engineer `e`: {name, by_hand} of the first enabled one,
 -- else {name, by_hand, locked = true} of the first one left to research; nil when none does. The recipe named after the item
 -- comes first (else a foundry's casting, first by name, would stand for the ordinary one).
-function M.recipe(e, item)
-  local locked
+-- A recipe counts only where a hand or a machine that stands and runs on this surface makes it, as the goal's planner asks
+-- (`planner`: knowledge/plan.lua, which requires this file).
+function M.recipe(e, item, planner)
+  local ctx, locked
   for _, name in ipairs({item, table.unpack(core_proto.recipes_making(item))}) do
     local own = e.force.recipes[name]
     local proto = own and own.prototype
     local main = proto and (proto.main_product or proto.products[1])
     if main and main.name == item and not proto.hidden and not util.crafted_by(proto, RECYCLING) and core_proto.surface_ok(proto, e.surface) then
       local how = {name = name, by_hand = handcraft.by_hand(own, e.prototype.crafting_categories) and true or false}
-      if own.enabled then return how end
-      how.locked = true
-      locked = locked or how
+      local m = not how.by_hand
+      if m then
+        ctx = ctx or planner.context(e.force, e.surface)
+        m = planner.recipe_machine(ctx, own)
+      end
+      if how.by_hand or m and m.built and core_proto.surface_ok(m.proto, e.surface) then
+        if own.enabled then return how end
+        how.locked = true
+        locked = locked or how
+      end
     end
   end
   return locked
 end
 
--- "make `item` once from its recipe (...)", for a building, which isn't made by a line; nil when no recipe of it works here.
-function M.once(e, item)
-  local how = M.recipe(e, item)
+-- Why no recipe of `item` works on this surface, for what no ground gives either; nil when one does, or none makes it.
+local function nowhere(e, item)
+  if sources.of(item)[1] then return nil end
+  local why
+  for _, name in ipairs(core_proto.recipes_making(item)) do
+    local proto = prototypes.recipe[name]
+    if not proto.hidden and not util.crafted_by(proto, RECYCLING) then
+      local ok, not_here = core_proto.surface_ok(proto, e.surface)
+      if ok then return nil end
+      why = why or not_here
+    end
+  end
+  return why and (item .. " can't be made on " .. (e.surface.planet and e.surface.planet.name or e.surface.name) .. " (" .. why .. ")")
+end
+
+-- What `plan` says of `item` in place of machines to build, or nil when it lists them: that no recipe of it works here; or, for
+-- a building asked without a rate, that it is made once from its recipe.
+function M.once(e, item, rate_asked, planner)
+  local cant = nowhere(e, item)
+  if cant then return cant end
+  local proto = prototypes.item[item]
+  if rate_asked or not (proto and proto.place_result) then return nil end
+  local how = M.recipe(e, item, planner)
   if not how then return nil end
   local parts = {}
   for _, i in ipairs(e.force.recipes[how.name].ingredients) do parts[#parts + 1] = i.amount .. " " .. i.name end

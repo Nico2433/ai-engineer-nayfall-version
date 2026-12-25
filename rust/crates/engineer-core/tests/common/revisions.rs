@@ -85,7 +85,7 @@ const NOTES: &[(&str, &str)] = &[
     // `defend` says never to place turrets by hand, and `clear` attacks nests.
     (
         "put gun turrets with 2 magazines each between your buildings and that nest (don't wait",
-        "call defend on that side of your buildings (don't wait",
+        "call fortify on that side of your buildings (don't wait",
     ),
     (
         "You can't attack a nest yourself; offer turrets with ammo near the base instead.",

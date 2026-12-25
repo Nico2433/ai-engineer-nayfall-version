@@ -135,7 +135,7 @@ pub(super) async fn words(server: &Server) -> R<()> {
     if space_age() {
         let how = lua(
             server,
-            &format!("{REC}local how = mod('ways').recipe(e, 'iron-stick') rcon.print(how.name)"),
+            &format!("{REC}local how = mod('ways').recipe(e, 'iron-stick', mod('plan')) rcon.print(how.name)"),
         )
         .await?;
         check!(C, how == "iron-stick", "iron-stick's recipe: {how}");
