@@ -388,13 +388,14 @@ local function item_sources(rec, opts, wanted)
       local chest = out.chest and e.surface.find_entities_filtered{type = "container", force = e.force, position = out.chest, radius = 0.5}[1]
       if chest then sources[#sources + 1] = chest end
     end
-    -- (A farm's harvest chest, farm.lua.)
-    local f = not (opts and opts.no_harvest) and goal.farm and goal.farm.site and not M.seed_pending(rec) and goal.farm.site
-    local chest = f and e.surface.find_entities_filtered{type = "container", force = e.force, position = f.chest, radius = 0.5}[1]
-    if chest then sources[#sources + 1] = chest; farm_of[chest.unit_number] = goal end
-    local farm = opts and opts.no_harvest and goal.farm or goal.farm and M.seed_pending(rec) and goal.farm
-    local kept = farm and farm.site and e.surface.find_entities_filtered{type = "container", force = e.force, position = farm.site.chest, radius = 0.5}[1]
-    if kept then withheld[kept.unit_number] = true end
+    -- (A farm's harvest chest, farm.lua: a source, or withheld where this isn't for it, then not as an own building either.)
+    local farm = goal.farm and goal.farm.site
+    local chest = farm and e.surface.find_entities_filtered{type = "container", force = e.force, position = farm.chest, radius = 0.5}[1]
+    if chest and ((opts and opts.no_harvest) or M.seed_pending(rec)) then
+      withheld[chest.unit_number] = true
+    elseif chest then
+      sources[#sources + 1] = chest; farm_of[chest.unit_number] = goal
+    end
   end
   -- (What this goal counts on another goal for: from that goal's chests.)
   local wait
