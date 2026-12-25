@@ -9,6 +9,15 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: asked to automate an ore with a patch near home, the engineer uses mine_patch instead of saying it can't be done.
+    - Fix: a goal no longer says something is only collected by hand when a recipe or scrap recycling makes it; carbon on Vulcanus is now automated.
+    - Fix: a plan for a building says what it is built from instead of "build the machines below" with none listed.
+    - Fix: a science pack of another planet is no longer promised as a goal.
+    - Fix: looking for something a planet's ground never has, the engineer says so and what brings it, instead of "explore further".
+    - Fix: a goal with a recipe asked for at a main bus hangs from the bus, and no goal says belts can't be used.
+    - Fix: a goal for pentapod eggs, or what needs them, says to bring the first egg.
+    - Fix: looking for ore lists each patch once, not many tiles of the nearest one.
+    - Fix: asking again for a goal at another place no longer moves the one that stands.
     - Fix: an outpost whose chest is emptied as it fills no longer reports more ore a second than its drills mine.
     - Fix: an inserter with a long hand, or a loader, that already takes from a tower, an outpost chest or a landing pad is seen as doing so.
     - Fix: a lab without power gets its pole from the side that has a power source, not from dead poles beside another lab.
