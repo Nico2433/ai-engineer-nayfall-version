@@ -85,6 +85,7 @@ pub(super) async fn hunt(server: &Server) -> R<()> {
     let job = server
         .mod_lua("local j=storage.engineers[0].job rcon.print(j and (j.kind..' '..tostring(j.stage)) or 'none')")
         .await?;
+    println!("hunt among the turrets: farthest x {x}, {left} left, job {job}");
     check!(
         case,
         health > 0.0 && x < 6.0 && job.trim() == "clear hunt",
