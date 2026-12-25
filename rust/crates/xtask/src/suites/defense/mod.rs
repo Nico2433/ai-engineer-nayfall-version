@@ -65,7 +65,7 @@ use fortify::*;
 use ground::*;
 use hunt::hunt;
 use kit::*;
-use kitammo::{clear_sizing, upgrade_holds};
+use kitammo::{clear_sizing, upgrade_holds, worm_walk};
 use kitchests::*;
 use kitnext::*;
 use layout::*;
@@ -178,6 +178,11 @@ pub async fn run() -> R<()> {
                     session.server(o, clear_sizing).await?;
                 }
             }
+        }
+        if wanted("wormwalk") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, worm_walk).await?;
         }
         if wanted("nopacks") {
             let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
@@ -541,7 +546,7 @@ const CASES: &[&str] = &[
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
     "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
     "acid", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
-    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "gunpart", "upgradeholds", "clearsizing", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
+    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "gunpart", "upgradeholds", "clearsizing", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
 ];
 
 static ASKED: OnceLock<Selection> = OnceLock::new();
