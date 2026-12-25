@@ -156,6 +156,7 @@ M.hand_spot = P_hand.hand_spot
 M.is_hand_machine = P_hand.is_hand_machine
 M.machine_fuel = P_hand.machine_fuel
 M.machine_list = P_hand.machine_list
+M.burner_machines = P_hand.burner_machines
 M.makes = P_hand.makes
 M.nested = P_hand.nested
 M.obtain = P_hand.obtain

@@ -456,7 +456,9 @@ local function get_items(rec, w, list, label, opts)
   -- their ore). Only when something is missing: what the pack can make, it makes.
   local rest = {}
   for _, item in ipairs(list) do rest[#rest + 1] = {item[1], item[2] - (taking[item[1]] or 0)} end
-  local short = handcraft.expand(e, rest)
+  -- (The bill is walked up to five times below, nothing changing what is held before the last: the walks share their answers.)
+  local look = handcraft.looks(e)
+  local short = look(handcraft.expand, e, rest)
   if next(short.raw) and not short.unknown then
     local function stock(name, n)
       local sum = 0
@@ -475,10 +477,10 @@ local function get_items(rec, w, list, label, opts)
     end
     local want, avail = rest, {}
     for _ = 1, 3 do
-      local raw = handcraft.expand(e, want, {stock = stock, avail = avail}).raw
+      local raw = look(handcraft.expand, e, want, {stock = stock, avail = avail}).raw
       want = {}
       for _, name in ipairs(sorted.keys(raw)) do
-        local recipe = M.smelt_recipe(rec, name, 0, true)
+        local recipe = look(M.smelt_recipe, rec, name, 0, true)
         if recipe then
           want[#want + 1] = {handcraft.ore_for(recipe, name, raw[name])}
         end
@@ -502,13 +504,13 @@ local function get_items(rec, w, list, label, opts)
     for _, item in ipairs(list) do have = have + e.get_item_count(item[1]) end
     if still_coming(rec, "counted:" .. label, have) then return nil, label .. ": " .. wait, true end
   end
-  local raw, crafts, unknown = plan_crafts(rec.entity, list)
+  local raw, crafts, unknown = look(plan_crafts, rec.entity, list)
   -- (Which recipe isn't known for a few ticks: neither gathered nor crafted by a guess.)
   if unknown then return nil, label .. ": seeing what can be had here", true end
   -- Then the force's production (base_supply, its map setting on): the items themselves, then what they're
   -- crafted from, before crafting and gathering.
   if M.base.on() then
-    local action, why = M.from_base(rec, list, raw)
+    local action, why = look(M.from_base, rec, list, raw)
     if action or why then
       if action then
         action.describe = label .. ": " .. action.describe
