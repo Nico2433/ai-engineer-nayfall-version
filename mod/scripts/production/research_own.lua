@@ -3,6 +3,7 @@
 -- moved or taken out.
 local by_type = require("scripts.core.built")
 local crafts = require("scripts.job.crafts")
+local base_supply = require("scripts.production.base_supply")
 local gui = require("scripts.ui.gui")
 local sorted = require("scripts.core.sorted")
 
@@ -18,7 +19,7 @@ local function there(rec, pack)
   for _, chest in pairs(by_type.of(rec, "container")) do
     if chest.valid and chest.get_item_count(pack) > 0 then return true end
   end
-  for _, lab in pairs(e.surface.find_entities_filtered{type = "lab", force = e.force}) do
+  for _, lab in ipairs(base_supply.standing(e.surface, e.force, "lab")) do
     local inv = lab.get_inventory(defines.inventory.lab_input)
     if inv and inv.get_item_count(pack) > 0 then return true end
   end

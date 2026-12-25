@@ -13,7 +13,6 @@
 4 G auto/autopilot_ore_growth: its own field's belts and the ore beside them
 6 G auto/autopilot_ore_lines: how good the ground is for its own bus and smelting
 3 G auto/autopilot_rebuild: what is left of its own parts
-1 N auto/autopilot_routes: no engine: does any lab hold this pack
 1 G auto/autopilot_science: poles near home its lab spot can hang on
 3 N auto/autopilot_steam: to route: how many boilers need coal (core/built); parts of its plant
 3 G auto/autopilot_survey: what was built before adoption, the pole by its coal mine
@@ -92,7 +91,7 @@
 6 N production/cells_build: no engine: starter chests; its layout's own tiles
 1 G production/cells_feed: its own machine at its spot
 3 G production/cells_geometry: is the ground of its layout clear
-6 N production/cells_labs: to route: labs of a tech, a live pole; no engine: arms feeding
+5 N production/cells_labs: to route: labs of a tech, a live pole; no engine: arms feeding
 2 N production/chest_spare: no engine: who takes from a chest, into what
 2 G production/farm_loop: its plants in its area
 2 G production/farm_run: its plants in its area
@@ -113,7 +112,6 @@
 1 N production/outpost_run: no engine: does an arm take from my chest; its parts
 4 G production/outpost_site: ore, obstacles and belts inside its layout
 1 G production/piped_column: its pipe or its ghost
-1 N production/research_own: to route: is the pack already in a lab (core/labs)
 8 N production/salvage: to route: a furnace, a recycler (core/built); its cells
 2 G production/salvage_sort: ore under its cell and drill
 2 N tool/tools_action: no engine: the lab at a point; a seed loop's part
