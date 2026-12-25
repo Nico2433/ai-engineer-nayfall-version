@@ -49,6 +49,6 @@ require("scripts.production.fluid_line_verify").init(M, shared)
 require("scripts.production.fluid_line_outlets").init(M, shared)
 
 -- (Its other machines take what the base supplies, though its view says its pump feeds it.)
-goal_kinds.add("fluid", {tells_fed = true})
+goal_kinds.add("fluid", {tells_fed = true, resource = function(goal) return goal.fluid.fluid end})
 
 return M

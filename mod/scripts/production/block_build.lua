@@ -18,6 +18,7 @@ local bus_find = require("scripts.production.bus_find")
 local bus_budget = require("scripts.production.bus_budget")
 local block_plan = require("scripts.production.block_plan")
 local block_shape = require("scripts.production.block_shape")
+local standing = require("scripts.production.parts").on_spot
 local block_site = require("scripts.production.block_site")
 local goals = require("scripts.production.goals")
 local can_have = require("scripts.knowledge.reach")
@@ -37,6 +38,7 @@ local LOOK = 600 -- ticks between two looks at what reaches it
 local GOOD = block_watch.GOOD
 local WINDOWS = 3 -- windows measured before a slow block with every bus item arriving is told as it is
 local POWER_FAR = 40 -- tiles to the nearest pole that a run is laid from
+local POWER_TRIES = 24 -- powered poles, nearest first, a way is looked for from
 
 local function store()
   storage.blocks = storage.blocks or {next = 1, list = {}}
@@ -487,68 +489,76 @@ function phases.shape(b, rec)
   b.phase = "site"
 end
 
--- Poles from the nearest one with a power source on its network to the block's, when none of the block's is within wire
--- reach of such a one: {position}, or nil and why.
+-- Poles from one with a power source on its network to the block's, when none of the block's is within wire reach of such
+-- a one: {{position, name}}, or nil and why, or nil, nil, true while looking. A way from one pole a call (b.run), nearest
+-- pole first, kept out of what others hold.
 local function power(b, rec)
   local e, at = rec.entity, b.site
-  local reach = poles.facts(prototypes.entity[b.names.pole], "normal").wire
-  local ours = {}
-  for _, element in ipairs(b.block.entities) do
-    if element.kind == "pole" then ours[#ours + 1] = block_site.place_of(at, element) end
-  end
-  local area = {left_top = {x = ours[1].x, y = ours[1].y}, right_bottom = {x = ours[1].x, y = ours[1].y}}
-  for _, p in ipairs(ours) do
-    area.left_top = {x = math.min(area.left_top.x, p.x - POWER_FAR), y = math.min(area.left_top.y, p.y - POWER_FAR)}
-    area.right_bottom = {x = math.max(area.right_bottom.x, p.x + POWER_FAR), y = math.max(area.right_bottom.y, p.y + POWER_FAR)}
-  end
-  local from, to, best
-  for _, pole in ipairs(poles.powered(e.surface, e.force, {area = area})) do
-    local wire = math.min(reach, poles.facts(pole.prototype, pole.quality).wire)
+  local run = b.run
+  if not run then
+    local reach = poles.facts(prototypes.entity[b.names.pole], "normal").wire
+    local ours = {}
+    for _, element in ipairs(b.block.entities) do
+      if element.kind == "pole" then ours[#ours + 1] = block_site.place_of(at, element) end
+    end
+    local area = {left_top = {x = ours[1].x, y = ours[1].y}, right_bottom = {x = ours[1].x, y = ours[1].y}}
     for _, p in ipairs(ours) do
-      local d = util.distance(pole.position, p)
-      if d <= wire then return {} end
-      if not best or d < best then from, to, best = pole.position, p, d end
+      area.left_top = {x = math.min(area.left_top.x, p.x - POWER_FAR), y = math.min(area.left_top.y, p.y - POWER_FAR)}
+      area.right_bottom = {x = math.max(area.right_bottom.x, p.x + POWER_FAR), y = math.max(area.right_bottom.y, p.y + POWER_FAR)}
     end
-  end
-  if not from then return nil, "NO_POWER: no powered electric pole within " .. POWER_FAR .. " tiles of the block's ground" end
-  -- (The run stays off the block's own ground: nothing of it stands there yet.)
-  local ground = frame.box(at.m, at.o, 0, 1, b.block.w, b.block.h + 1)
-  local function ours_ground(p)
-    return p.x > ground.left_top.x and p.x < ground.right_bottom.x and p.y > ground.left_top.y and p.y < ground.right_bottom.y
-  end
-  local run = {}
-  local last = from
-  while util.distance(last, to) > reach - 0.5 do
-    local spot, left
-    local span = math.ceil(reach)
-    local cx, cy = math.floor(last.x), math.floor(last.y)
-    for dy = -span, span do
-      for dx = -span, span do
-        local p = {x = cx + dx + 0.5, y = cy + dy + 0.5}
-        local d = util.distance(p, to)
-        if util.distance(last, p) <= reach - 0.5 and (not left or d < left) and not ours_ground(p) and util.can_build(e.surface, e.force, b.names.pole, p, 0) then
-          spot, left = p, d
-        end
+    local found = {}
+    for _, pole in ipairs(poles.powered(e.surface, e.force, {area = area})) do
+      local wire = math.min(reach, poles.facts(pole.prototype, pole.quality).wire)
+      local to, best
+      for _, p in ipairs(ours) do
+        local d = util.distance(pole.position, p)
+        if d <= wire then return {} end
+        if not best or d < best then to, best = p, d end
       end
+      found[#found + 1] = {from = pole.position, to = to, d = best}
     end
-    if not spot or left >= util.distance(last, to) or #run > 20 then
-      return nil, "NO_POWER: no way for poles from " .. geometry.short_text(from) .. " to the block"
-    end
-    run[#run + 1] = spot
-    last = spot
+    if not found[1] then return nil, "NO_POWER: no powered electric pole within " .. POWER_FAR .. " tiles of the block's ground" end
+    table.sort(found, function(a, c)
+      if a.d ~= c.d then return a.d < c.d end
+      if a.from.x ~= c.from.x then return a.from.x < c.from.x end
+      return a.from.y < c.from.y
+    end)
+    run = {found = found, i = 0, area = area}
+    b.run = run
   end
-  return run
+  run.i = run.i + 1
+  local last = run.i > math.min(#run.found, POWER_TRIES)
+  local from = run.found[last and 1 or run.i]
+  -- (The run stays off what others hold, the block's own ground, where nothing of it stands yet, and the taps' spots. After
+  -- the last try, once without what others hold: whether that is what is in the way.)
+  local avoid = last and {} or block_site.kept(rec, b.bus, run.area)
+  avoid[#avoid + 1] = frame.box(at.m, at.o, 0, 1, b.block.w, b.block.h + 1)
+  for _, s in ipairs(at.taps.steps) do avoid[#avoid + 1] = geometry.box_around(s.position, 0.5) end
+  local line, item = poles.way(e, poles.usable(e, rec), b.names.pole, from.from, from.to, avoid, nil, true)
+  if last then
+    b.run = nil
+    return nil, "NO_POWER: no way for poles from " .. geometry.short_text(from.from) .. " to the block" ..
+      (line and " that keeps off the ground another plan or goal holds" or ": water, cliffs or buildings in between take no pole")
+  end
+  if not line then return nil, nil, true end
+  b.run = nil
+  local out = {}
+  for _, p in ipairs(line) do out[#out + 1] = {position = p, name = prototypes.item[item].place_result.name} end
+  return out
 end
 
 function phases.site(b, rec)
-  -- (What follows a found site, the look for power above all, gets a tick of its own.)
-  if not b.siting.done then
-    block_site.step(b.siting, rec)
-    return
+  -- (What follows a found site, the look for power above all, gets ticks of its own.)
+  if b.siting then
+    if not b.siting.done then
+      block_site.step(b.siting, rec)
+      return
+    end
+    if not b.siting.site then return blocked(b, b.siting.refusal) end
+    b.site, b.siting, b.run = b.siting.site, nil, nil
   end
-  if not b.siting.site then return blocked(b, b.siting.refusal) end
-  b.site, b.siting = b.siting.site, nil
-  local run, why = power(b, rec)
+  local run, why, looking = power(b, rec)
+  if looking then return end
   if not run then return blocked(b, why) end
   local accepted = goal_of(b)
   if b.auto and not b.told and accepted and M.accepted then
@@ -562,7 +572,7 @@ function phases.site(b, rec)
     local item = item_of(name)
     bill[item] = (bill[item] or 0) + 1
   end
-  for _, p in ipairs(run) do add(b.names.pole, p, 0) end
+  for _, p in ipairs(run) do add(p.name, p.position, 0) end
   -- (Poles, then machines, then the rest.)
   for _, kind in ipairs({"pole", "machine", "belt", "inserter", "chest"}) do
     for _, element in ipairs(b.block.entities) do
@@ -579,6 +589,7 @@ function phases.site(b, rec)
     local at = b.site
     local boxes = {frame.box(at.m, at.o, 0, 1, b.block.w, b.block.h + 1)}
     for _, s in ipairs(at.taps.steps) do boxes[#boxes + 1] = geometry.box_around(s.position, 0.5) end
+    for _, p in ipairs(run) do boxes[#boxes + 1] = geometry.box_around(p.position, prototypes.entity[p.name].tile_width / 2) end
     goal.hung.boxes = boxes
     goals.touch(goal, rec.id)
   end
@@ -601,7 +612,8 @@ function phases.ghosts(b, rec)
   local e = rec.entity
   for i = b.made + 1, math.min(#b.todo, b.made + GHOSTS_AT_ONCE) do
     local t = b.todo[i]
-    if not e.surface.find_entity(t.name, t.position) and not util.can_build(e.surface, e.force, t.name, t.position, t.dir) then
+    local there = standing(e.surface, e.force, t.name, t.position, t.dir)
+    if not there and not util.can_build(e.surface, e.force, t.name, t.position, t.dir) then
       -- (Someone built there since the site was chosen: ours go, and another place is looked for, once.)
       for _, g in ipairs(b.ghosts) do
         if g.valid then g.destroy{raise_destroy = true} end
@@ -614,7 +626,7 @@ function phases.ghosts(b, rec)
       b.phase = "site"
       return
     end
-    local ghost = not e.surface.find_entity(t.name, t.position) and e.surface.create_entity{name = "entity-ghost", inner_name = t.name, force = e.force, position = t.position,
+    local ghost = not there and e.surface.create_entity{name = "entity-ghost", inner_name = t.name, force = e.force, position = t.position,
       direction = t.dir * 4, raise_built = true}
     if ghost == nil then
       for _, g in ipairs(b.ghosts) do

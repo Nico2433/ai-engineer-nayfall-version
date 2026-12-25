@@ -45,7 +45,7 @@ end
 -- {level = "safe" | "risky" | "deadly", reasons = {...}} for the engineer of `force` standing at `position`.
 -- `bases` (a route's, `bases_along`): the nests and worms to judge by, instead of searching round the spot.
 function M.assess(surface, position, force, bases)
-  local hostile = enemies.forces(force)
+  local hostile = enemies.attackers(surface, force)
   if #hostile == 0 then return {level = "safe"} end
   local level, reasons = 0, {}
   local function worse(to, why)
@@ -70,6 +70,7 @@ function M.assess(surface, position, force, bases)
       worse("risky", "close to an enemy " .. enemy.name .. " (" .. math.floor(d) .. " tiles away)")
     end
   end
+  local base = level == LEVELS.deadly or nil -- (deadly by a nest or worm alone, before the roaming ones are counted)
   local roaming, kinds = 0, {}
   for _, enemy in ipairs(surface.find_entities_filtered{position = position, radius = ROAMING_RADIUS, force = hostile, type = ROAMING}) do
     roaming = roaming + 1
@@ -88,13 +89,13 @@ function M.assess(surface, position, force, bases)
   local warnings
   if deaths >= 2 then warnings = {"the engineer died here " .. deaths .. " times in the last 30 minutes"} end
   local name = level == 2 and "deadly" or level == 1 and "risky" or "safe"
-  return {level = name, reasons = #reasons > 0 and reasons or nil, warnings = warnings}
+  return {level = name, base = base, reasons = #reasons > 0 and reasons or nil, warnings = warnings}
 end
 
 -- The nests and worms within SEARCH of anywhere on the line from `from` to `to`, each once: a few wide searches along it (their
 -- circles cover the band) instead of one of SEARCH tiles at every step of the route.
 local function bases_along(surface, from, to, force)
-  local hostile = enemies.forces(force)
+  local hostile = enemies.attackers(surface, force)
   if #hostile == 0 then return {} end
   local n = math.max(1, math.ceil(util.distance(from, to) / SEARCH))
   local out, seen = {}, {}

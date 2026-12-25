@@ -186,6 +186,17 @@ local kind_place = {
       if not approach(rec, job, job.step_aside, 0.5) then return nil end
       job.step_aside = nil
     end
+    -- (A goal's build doesn't walk into a nest, one that came after its site was chosen either: asked once a step. On a nest's
+    -- ground and deadly by it now: behind our turrets, or by a quiet spawner, a standing line is still put back.)
+    local auto = rec.job and rec.job.auto
+    if auto and auto.goal_id and not job.ground_checked then
+      local base = jobs_walking.nest_on(e, job.position)
+      if base then
+        util.fail("an enemy " .. base.name .. " at " .. math.floor(base.position.x) .. "," .. math.floor(base.position.y) ..
+          " is too close to build at " .. serpent.line(util.pos(job.position)) .. ": destroy it (the clear tool there, or turrets)")
+      end
+      job.ground_checked = true
+    end
     if not approach(rec, job, job.position, math.max(e.build_distance - 1, 2)) then return nil end
     -- Crafted on the way (see start): wait for it.
     if e.get_item_count(job.item) == 0 then
