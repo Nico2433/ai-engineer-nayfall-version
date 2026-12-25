@@ -24,8 +24,8 @@ const CLEANUP: &str = " for _, m in ipairs(made) do if m.valid then if m.unit_nu
 /// The engineer's own drill chest is a source.
 const OWN_CHEST: &str = "local _, c = drill_with_chest(6, -4, {coal = 30}) local said = ask('coal', 20) .. ' | chest ' .. c.position.x .. ',' .. c.position.y ";
 
-/// What else the drill dropped comes along, whoever takes: asked of the one hand. (No drill of the base game drops two things:
-/// what its resource yields besides is said here.)
+/// A take brings what was asked and nothing else: what else the drill dropped stays in its chest. (No drill of the base game drops
+/// two things: what its resource yields besides is said here.)
 const BYPRODUCT: &str = "local _, c = drill_with_chest(6, 4, {coal = 30, wood = 10}) \
     local sources = mod('sources') local was = sources.yield \
     sources.yield = function(name, item) if name == 'coal' and item == 'wood' then return 1, true end return was(name, item) end \
@@ -83,6 +83,40 @@ const ARM_FED: &str = "f.recipes['automation-science-pack'].enabled = true e.rem
     local function look() return ask('iron-gear-wheel', 5):find('take iron-gear-wheel', 1, true) and 'takes' or 'leaves' end \
     local fed = look() arm.destroy() local said = fed .. ' ' .. look() ";
 
+/// What was put in a chest of its own that no drill fills stays there.
+const PUT: &str = "e.remove_item{name = 'iron-gear-wheel', count = 100000} local c = own(s.create_entity{name = 'iron-chest', position = {6.5, 4.5}, force = f}) c.insert{name = 'iron-gear-wheel', count = 60} \
+    local said = ask('iron-gear-wheel', 20):find('take iron-gear-wheel', 1, true) and 'takes' or 'leaves' ";
+
+/// What feeds a belt keeps what it feeds: a drill's chest an arm empties onto one, and a furnace whose plates go onto one.
+const BELT: &str = "local function arm(x, y, dir) local a = s.create_entity{name = 'inserter', position = {x, y}, direction = dir, force = f} made[#made + 1] = a end \
+    local function belt(x, y) made[#made + 1] = s.create_entity{name = 'transport-belt', position = {x, y}, direction = defines.direction.east, force = f} end \
+    local _, c = drill_with_chest(10, -12, {coal = 80}) arm(c.position.x + 1, c.position.y, defines.direction.west) belt(c.position.x + 2, c.position.y) \
+    e.remove_item{name = 'iron-plate', count = 100000} storage.stock.remove_item{name = 'iron-plate', count = 100000} \
+    local fu = own(s.create_entity{name = 'stone-furnace', position = {-12, -12}, force = f}) fu.get_output_inventory().insert{name = 'iron-plate', count = 30} arm(-10.5, -12.5, defines.direction.west) belt(-9.5, -12.5) \
+    local said = (ask('coal', 50):find('take coal at ' .. c.position.x, 1, true) and 'takes' or 'leaves') .. ' ' .. (ask('iron-plate', 20):find('take iron-plate at ' .. fu.position.x, 1, true) and 'takes' or 'leaves') ";
+
+/// A craft on the spot beats a walk that brings less than it costs; a short walk still takes.
+const FAR_ONE: &str = "e.remove_item{name = 'iron-gear-wheel', count = 100000} e.insert{name = 'iron-plate', count = 60} \
+    local function gear(x, y) local m = own(s.create_entity{name = 'assembling-machine-1', position = {x, y}, force = f}) m.set_recipe('iron-gear-wheel') m.get_output_inventory().insert{name = 'iron-gear-wheel', count = 1} return m end \
+    local function look() return ask('iron-gear-wheel', 18):find('take iron-gear-wheel', 1, true) and 'takes' or 'leaves' end \
+    local m = gear(-60.5, 8.5) local far = look() m.destroy() gear(-3.5, 0.5) local said = far .. ' ' .. look() \
+    e.remove_item{name = 'iron-plate', count = 60} mod('crafts').stop(rec) mod('crafts').resume(rec) ";
+
+/// Every burner dead but the loop just alive, nothing held, coal beside it: it digs, not waits.
+const DEAD: &str = "local function ore(name, x, y) for i = -4, 4 do for j = -4, 4 do made[#made + 1] = s.create_entity{name = name, position = {x + i + 0.5, y + j + 0.5}, amount = 1000} end end end \
+    local function burner(name, x, y, dir) return own(s.create_entity{name = name, position = {x, y}, direction = dir, force = f}) end \
+    ore('coal', 20, 0) burner('burner-mining-drill', 20, 1, defines.direction.east).insert{name = 'coal', count = 5} burner('burner-mining-drill', 22, 1, defines.direction.west).insert{name = 'coal', count = 5} \
+    ore('iron-ore', -20, 20) for i = 0, 3 do burner('burner-mining-drill', -26 + i * 4, 20, defines.direction.south) burner('stone-furnace', -26 + i * 4, 22) end \
+    local ap = mod('autopilot') local st = ap.H.state(rec) local was = st.base_done st.base_done = true \
+    storage.sources_seen = nil local a = mod('autopilot_upkeep').maintenance(rec, mod('autopilot_survey').survey(rec), false) st.base_done = was local said = a and a.kind or 'nothing' ";
+
+/// Where no coal is left at all, it says so, once.
+const NONE_LEFT: &str = "local kept = {} for _, r in ipairs(s.find_entities_filtered{name = 'coal'}) do kept[#kept + 1] = {r.position, r.amount} r.destroy() end \
+    storage.stock.remove_item{name = 'coal', count = 100000} own(s.create_entity{name = 'stone-furnace', position = {-12, -12}, force = f}) \
+    local ap = mod('autopilot') local st = ap.H.state(rec) local told = st.no_fuel_said st.no_fuel_said = nil \
+    storage.sources_seen = nil local n = 0 for _ = 1, 2 do st.news = nil mod('autopilot_upkeep').maintenance(rec, mod('autopilot_survey').survey(rec), false) if st.news and st.news:find('No coal is left', 1, true) then n = n + 1 end end \
+    storage.sources_seen = nil st.no_fuel_said = told for _, k in ipairs(kept) do s.create_entity{name = 'coal', position = k[1], amount = k[2]} end local said = tostring(n) ";
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     let ask = async |case: &str| modl(server, &format!("{PRELUDE}{case}{CLEANUP}")).await;
     let own = ask(OWN_CHEST).await?;
@@ -109,8 +143,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     );
     check!(
         T,
-        by.trim() == "10 wood came, 0 left",
-        "what else the drill dropped comes along: {by}"
+        by.trim() == "0 wood came, 10 left",
+        "a take brings only what was asked: {by}"
     );
     check!(
         T,
@@ -128,6 +162,16 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         arm.trim() == "leaves takes",
         "a machine an arm empties keeps its output: {arm}"
     );
+    for (case, want, what) in [
+        (NONE_LEFT, "1", "no fuel left is said once"),
+        (PUT, "leaves", "what was put in a chest stays"),
+        (BELT, "leaves leaves", "what feeds a belt keeps it"),
+        (FAR_ONE, "leaves takes", "a long walk for one piece"),
+        (DEAD, "mine", "everything dead: it digs"),
+    ] {
+        let got = ask(case).await?;
+        check!(T, got.trim() == want, "{what}: {got}");
+    }
     let stash = ask(STASH).await?;
     check!(
         T,

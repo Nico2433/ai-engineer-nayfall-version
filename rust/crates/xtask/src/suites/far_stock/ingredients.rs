@@ -99,12 +99,11 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         json!({"first": "steel-plate=2", "second": ""}),
     )
     .await?;
-    // (Pipes: no chest holds any. The engineer's own chests are sources, and earlier cases leave gears in one.)
     // Crafting stopped (the stop tool) isn't silent: what needs a craft waits and says so, instead of starting without it.
     case(
         server,
         "crafting stopped",
-        "pack(rec,{['iron-plate']=10}) mod('crafts').stop(rec) local ap=mod('autopilot') local a,why,busy=ap.H.get_items(rec, ap.survey(rec), {{'pipe',2}}, 'case') mod('crafts').resume(rec) rcon.print(helpers.table_to_json({busy=busy==true,says=why or ''}))",
+        "pack(rec,{['iron-plate']=10}) mod('crafts').stop(rec) local ap=mod('autopilot') local a,why,busy=ap.H.get_items(rec, ap.survey(rec), {{'iron-gear-wheel',2}}, 'case') mod('crafts').resume(rec) rcon.print(helpers.table_to_json({busy=busy==true,says=why or ''}))",
         json!({"busy": true, "says": "case: hand crafting is stopped until you ask me for something again"}),
     )
     .await?;
