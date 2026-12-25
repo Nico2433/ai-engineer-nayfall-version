@@ -6,6 +6,7 @@ local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
 local search = require("scripts.production.goals_search")
 local sorted = require("scripts.core.sorted")
+local copies = require("scripts.core.copy")
 local labs = require("scripts.core.labs")
 local plan = require("scripts.knowledge.plan")
 local sources = require("scripts.knowledge.sources")
@@ -204,6 +205,32 @@ function P.init(M, shared)
     return there.locked and (": " .. there.locked.text) or ", and this goes on once it's here"
   end
 
+  -- Recipe `name` only hands `item` back: all it gives of it is ignored by productivity, the game's mark of a container or
+  -- catalyst returned.
+  local function hands_back(g, name, item)
+    for _, p in ipairs(g.recipe(name).products) do
+      if p.name == item and (p.ignored_by_productivity or 0) < core_proto.average(p) then return false end
+    end
+    return true
+  end
+
+  -- The chosen way gives none of `item`: the best of the other recipes that make it, planned as the one asked for (a forced
+  -- recipe is plain data a search carries over ticks). Not one that hands it back or needs it itself. Nil when there is none.
+  local function another_way(g, item, kind, rate, opts)
+    local best, plan_of_best
+    for _, name in ipairs(g.producers(item, kind)) do
+      if not hands_back(g, name, item) then
+        local with = copies.shallow(opts)
+        with.recipe = name
+        local p, top = M.resolve(g, item, rate, with)
+        local itself = false
+        for _, b in ipairs(top.blockers) do itself = itself or b.code == "CYCLE" and b.what == item end
+        if not itself and (not best or rank.better(top, best)) then best, plan_of_best = top, p end
+      end
+    end
+    return plan_of_best
+  end
+
   -- Plans `rate` per minute of `item`: {recipes (upstream first, with machine counts), raw, research
   -- (prerequisites first), blockers, trace}. `opts.recipe` picks the target's recipe, or a part's (one that doesn't make
   -- `item`: taken for what it makes); `opts.supplied` are
@@ -240,6 +267,9 @@ function P.init(M, shared)
       expand(ctx, item, rate, {}, kind)
       -- (The fluids its recipes make beside it: taken, or the goal refused.)
       balance_coproducts(ctx, item, rate, research, seen, blockers)
+      -- (A ring that gives nothing doesn't win over a recipe that gives something, however much stands in that one's way.)
+      local other = ctx.none and not opts.recipe and another_way(g, item, kind, rate, opts)
+      if other then return other end
     elseif not top.blockers[1] and top.source and (top.source.kind == "gather" or top.source.kind == "chop") and g.rctx then
       -- Only by hand here (ruins, rocks, plants, trees): which, and what research by doing would automate it.
       -- (Plants are "harvested from existing", the rest "collected by hand".)
@@ -403,7 +433,7 @@ function P.init(M, shared)
     end
     for _, b in ipairs(blockers) do trace[#trace + 1] = "blocked: " .. b.text end
     return {item = item, rate = rate, recipe = top.recipe, fuel_made = fuel_made, plant_notes = plant_notes, alternatives = top.alternatives, recipes = recipes, raw = raw,
-      research = research, blockers = blockers, trace = trace, ask_owner = ask_owner, flows = ctx.flows, short = ctx.short}
+      research = research, blockers = blockers, trace = trace, ask_owner = ask_owner, flows = ctx.flows, short = ctx.short}, top
   end
 
   -- Test only: `count` of the items some recipe makes on `surface` (from the `from`-th by `stride`), each planned as `add` asks for a

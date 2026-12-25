@@ -162,7 +162,11 @@ function P.init(shared)
       for _, e in ipairs(cols) do
         for _, o in ipairs(e.outs or {}) do
           if o.kind ~= "fluid" and (o.name == goal_item or not ctx.raw[o.name]) and gives[o.name] - (takes[o.name] or 0) < -1e-6 * goal_rate then
-            share = math.min(share or 1, gives[o.name] / takes[o.name])
+            -- (The goal asked of the base as well: a ring of containers. Only what the steps leave of it comes out; by the
+            -- share of all that is taken, a can emptied and filled again came out half made.)
+            local out = gives[o.name] / takes[o.name]
+            if o.name == goal_item and ctx.raw[goal_item] then out = math.max(0, gives[o.name] - takes[o.name] + goal_rate) / goal_rate end
+            share = math.min(share or 1, out)
           end
         end
       end
@@ -306,7 +310,7 @@ function P.init(shared)
     -- fit the fluid it makes beside it (Krastorio's lithium and its chlorine): that plan comes out short of the solid, and says so (`ctx.short`).
     local grown, cut_ring = false, false
     local share, piles = cut_short(cols)
-    if share and share < 1e-6 then no_outlet(names[1]) return end
+    if share and share < 1e-6 then ctx.none = true; no_outlet(names[1]) return end
     if share then
       local beside, piled = "nothing takes all the " .. table.concat(names, " and ") .. " made beside it", table.concat(piles, " and ")
       ctx.short = {rate = goal_rate * share, stopped = beside .. (piles[1] and (", and there is no room for more " .. piled) or ""), text = "gives " .. util.rate_text_down(goal_rate * share) .. " of the " .. util.rate_text(goal_rate) ..

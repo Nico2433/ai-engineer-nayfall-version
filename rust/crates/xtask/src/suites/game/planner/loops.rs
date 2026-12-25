@@ -1,5 +1,6 @@
 //! Containers that go round (filled from a fluid, emptied back into it) in a plan whose fluids are balanced: no step under zero, and a
 //! solid is asked of the base only as far as the steps lack it (the rule `plan-all` holds every plan of a mod set to).
+//! And a ring that gives none of what is asked isn't the answer where another recipe makes it.
 use super::{Ctx, has_code};
 use crate::suites::util::{list, num};
 use crate::{R, check};
@@ -131,6 +132,50 @@ pub(super) async fn loops(c: &Ctx<'_>) -> R<()> {
         wrong.is_empty() && !has_code(&plan, "UNSUPPORTED_LOOP"),
         "the goal's own can goes round: {wrong:?}, {:?} in {}",
         plan["blockers"],
+        plan["trace"]
+    );
+    // The empty can asked for itself: emptying the full one gives back only what filling it took.
+    let mut ring = cannery(
+        json!({"name": "rack", "ingredients": [["full-can", 5]], "products": [["rack", 1]], "enabled": true}),
+    );
+    let plan = c.game.test_plan(ring.clone(), "can", json!({})).await?;
+    check!(
+        C,
+        has_code(&plan, "NO_OUTLET") && plan["short"].is_null(),
+        "a ring alone gives none, not a part of what is asked: {}",
+        plan["trace"]
+    );
+    // With a recipe that does make one, that is the answer, though more stands in its way than in the ring's.
+    let recipes = ring["recipes"].as_array_mut().ok_or("no recipes")?;
+    recipes.push(json!({"name": "press-can", "ingredients": [["tin", 1], ["seal", 1], ["lid", 1], ["rim", 1]], "products": [["can", 1]], "enabled": false}));
+    // Not a ring of solids either, which only needing itself tells apart...
+    recipes.push(json!({"name": "unpack-can", "ingredients": [["can-pack", 1]], "products": [["can", 1], ["nail", 1]], "enabled": true}));
+    recipes.push(json!({"name": "pack-can", "ingredients": [["can", 1], ["nail", 1]], "products": [["can-pack", 1]], "enabled": true}));
+    // ...nor one that only hands the can back (the game marks it) from a full one that is copied, so no empty can is needed.
+    recipes.push(json!({"name": "empty-oil", "ingredients": [["oil-can", 1]], "products": [{"name": "can", "amount": 1, "ignored_by_productivity": 1}, ["oil", 100, "fluid"]], "enabled": true}));
+    recipes.push(json!({"name": "fill-oil", "ingredients": [["can", 1], ["oil", 100, "fluid"], ["cap", 1], ["gum", 1], ["tar", 1]], "products": [["oil-can", 1]], "enabled": true}));
+    recipes.push(json!({"name": "copy-oil", "ingredients": [["blank", 1], ["ink", 1], ["wax", 1]], "products": [["oil-can", 1]], "enabled": true}));
+    recipes.push(json!({"name": "read-oil", "ingredients": [["oil-can", 1]], "products": [["blank", 1]], "enabled": true}));
+    ring["fluids"] = json!(["juice", "oil"]);
+    ring["technologies"] = json!([{"name": "canning", "unlocks": ["press-can"]}]);
+    let plan = c.game.test_plan(ring.clone(), "can", json!({})).await?;
+    check!(
+        C,
+        plan["recipe"] == "press-can"
+            && list(&plan["research"]).contains(&json!("canning"))
+            && !has_code(&plan, "NO_OUTLET"),
+        "the recipe that makes a can, not a ring: {}",
+        plan["trace"]
+    );
+    // Asked for the ring's recipe by name, it is the ring that is answered for.
+    let plan = c
+        .game
+        .test_plan(ring, "can", json!({"recipe": "empty-can"}))
+        .await?;
+    check!(
+        C,
+        plan["recipe"] == "empty-can" && has_code(&plan, "NO_OUTLET"),
+        "the recipe asked for: {}",
         plan["trace"]
     );
     Ok(())
