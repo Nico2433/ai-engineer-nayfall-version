@@ -743,14 +743,7 @@ function M.run(rec, args, here)
   end
 
   -- A building asked for isn't expanded above: it is made once, from what its recipe takes.
-  local once
-  local how = item and proto and proto.place_result and not packs[item] and ways.recipe(e, item)
-  if how then
-    local parts = {}
-    for _, i in ipairs(force.recipes[how.name].ingredients) do parts[#parts + 1] = i.amount .. " " .. i.name end
-    once = "make " .. item .. " once from its recipe (" .. table.concat(parts, ", ") .. "), " ..
-      (how.by_hand and "by hand (craft, or give gathers what it takes)" or "in a machine (recipes says which)")
-  end
+  local once = item and proto and proto.place_result and not packs[item] and ways.once(e, item)
   local below = not once and "build the machines below"
     or #ctx.made_order > 0 and ("build the machines below for the research and " .. once) or once
 

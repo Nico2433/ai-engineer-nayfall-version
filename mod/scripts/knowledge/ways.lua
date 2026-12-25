@@ -26,6 +26,16 @@ function M.recipe(e, item)
   return locked
 end
 
+-- "make `item` once from its recipe (...)", for a building, which isn't made by a line; nil when no recipe of it works here.
+function M.once(e, item)
+  local how = M.recipe(e, item)
+  if not how then return nil end
+  local parts = {}
+  for _, i in ipairs(e.force.recipes[how.name].ingredients) do parts[#parts + 1] = i.amount .. " " .. i.name end
+  return "make " .. item .. " once from its recipe (" .. table.concat(parts, ", ") .. "), " ..
+    (how.by_hand and "by hand (craft, or give gathers what it takes)" or "in a machine (recipes says which)")
+end
+
 -- The enabled recycling recipe that gives `item` out of something the ground here gives (`ground(item)`): {name, from}, or nil.
 -- (Fulgora's scrap; not the recipes that take a crafted thing apart again.)
 function M.recycled(force, surface, item, ground)
