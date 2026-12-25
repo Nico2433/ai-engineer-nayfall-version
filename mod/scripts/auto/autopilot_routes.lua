@@ -155,7 +155,7 @@ function P.reconcile_science(rec, w, tech)
       for _, g in ipairs(goals.here(rec)) do
         if M.is_scale(g) and g.item == pack then
           n = n + 1
-          if g.status == "PAUSED" or (g.status == "CANCELLED" and not g.replaced) then final = true end
+          if g.status == "PAUSED" and g.paused_from ~= "BLOCKED" or (g.status == "CANCELLED" and not g.replaced) then final = true end
           if g.status ~= "CANCELLED" then
             scales[#scales + 1] = g
             -- (Nothing placed yet, or blocked: it can still be replaced without abandoning a built column.)

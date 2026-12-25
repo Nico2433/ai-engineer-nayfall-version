@@ -121,7 +121,9 @@ tools.goal = function(rec, args)
   end
   local goal = goals.get(rec.id, args.id)
   if not goal then util.fail("No goal " .. tostring(args.id) .. "; status lists them") end
-  if action == "pause" and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
+  -- (A goal paused while blocked is blocked again, and resumed as one.)
+  if action == "resume" and goal.paused_from == "BLOCKED" then goals.come_back(rec.id, goal) end
+  if action == "pause" and (goal.status == "ACTIVE" or goal.status == "COMPLETE" or goal.status == "BLOCKED") then
     goals.pause(rec.id, goal)
   elseif action == "pause" and goal.status == "PAUSED" and goal.paused_by == "autopilot" then
     goal.paused_by = "player" -- (the switch doesn't take it up again)
@@ -146,6 +148,8 @@ tools.goal = function(rec, args)
     goals.take_up(rec.id, goal)
     goal.column_search = nil
     if goal.recycle then goal.recycle.site_tries = nil end
+  elseif action == "resume" and goal.status == "BLOCKED" then
+    goals.resume_blocked(rec, goal)
   elseif action == "cancel" then
     -- (`owner_cancelled`: keep-busy never adds a goal for this item here again; a new goal asked for ends that.)
     goal.owner_cancelled = true

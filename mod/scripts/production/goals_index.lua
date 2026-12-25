@@ -564,6 +564,9 @@ function P.init(M)
         for code in goal.reason:gmatch("(%u[%u_]+): ") do goal.blockers[#goal.blockers + 1] = {code = code} end
       end
       local b = goal.block
+      -- (A mall or column planned before it chose its parts for the planet: stuck with nothing of it up, it is planned anew, M.replan_tick.)
+      if from and helpers.compare_versions(from, "0.2.81") < 0 and b and not (b.placed or b.belt or b.direct or b.fluid or goal.hung)
+          and (goal.kind == "mall" or goal.kind == "automate") and goal.status ~= "CANCELLED" then goal.old_plan = true end
       -- (What has a plan of its own, a block, a line's or a fluid line's, was planned with them; so was an outpost.)
       if b then old_parts(goal) b.kit = b.kit or goal.kit end
       if goal.line then old_parts(goal) end

@@ -33,6 +33,9 @@ const VANILLA_PARTS: &str = "g.kit = {chest = 'wooden-chest', inserter = 'insert
 /// What the goal `g` says to bring is brought, and it is looked at at once.
 const BRING: &str = "for name, n in pairs(g.blockers[1].bill) do rec.entity.insert{name = name, count = n} end storage.goals[rec.id].replan_at = 0";
 
+/// `goal resume` of the goal `g`.
+const RESUME: &str = "mod('tools').run(0, 'goal', {action = 'resume', id = g.id})";
+
 /// What a mall case leaves behind, taken away.
 const CLEAR: &str = r#"game.speed = 1 local T = mod('tools')
     pcall(T.run, 0, 'stop', {crafting = true}) pcall(T.run, 0, 'queue', {action = 'clear'})
@@ -149,6 +152,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         ("bill", BRING),
         ("parts", BRING_PARTS),
         ("half", BRING_HALF),
+        // The same, said with `goal resume`: first with nothing brought.
+        ("resume", BRING_PARTS),
     ] {
         if !wanted("mall_midway") {
             break;
@@ -179,10 +184,21 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         )
         .await?;
         until(server, "mall_midway", "g.status == 'BLOCKED'").await?;
+        let mut said = String::new();
+        if brought == "resume" {
+            case(
+                server,
+                "mall_midway",
+                &format!("local g = storage.goals[rec.id].list[1] {RESUME} assert(g.status == 'ACTIVE', 'not gone on with: ' .. g.status)"),
+            )
+            .await?;
+            until(server, "mall_midway", "g.status == 'BLOCKED'").await?;
+            said = RESUME.into();
+        }
         case(
             server,
             "mall_midway",
-            &format!("local g = storage.goals[rec.id].list[1] {bring}"),
+            &format!("local g = storage.goals[rec.id].list[1] {bring} {said}"),
         )
         .await?;
         until(
@@ -202,6 +218,71 @@ pub(super) async fn cases(server: &Server) -> R<()> {
               if p.x < a.left_top.x or p.x > a.right_bottom.x or p.y < a.left_top.y or p.y > a.right_bottom.y then out = out + 1 end
             end
             assert(out == 0, out .. ' machines left outside the mall')"#,
+        )
+        .await?;
+        run(format!("{CLEAR} rcon.print(1)")).await?;
+    }
+
+    // Stop holds a blocked goal: what it waits for brought, nothing is done until it is resumed. Resumed with nothing brought, it says what
+    // is short now.
+    if wanted("mall_stop") {
+        run(format!(
+            "{MALL_GROUND} {MALL} {VANILLA_PARTS} game.speed = 10 rcon.print(1)"
+        ))
+        .await?;
+        until(server, "mall_stop", "g.status == 'BLOCKED'").await?;
+        case(
+            server,
+            "mall_stop",
+            &format!(
+                r#"local g = storage.goals[rec.id].list[1] g.block.marked, g.reason = true, g.reason:gsub('%(.*%)$', '(999 old-part)')
+                {RESUME}
+                assert(g.status == 'BLOCKED' and g.reason:find('wooden-chest', 1, true) and not g.reason:find('old-part', 1, true), 'resumed with nothing: ' .. serpent.line({{g.status, g.reason}}))
+                mod('jobs').stop(rec) G.pause_all(rec)
+                assert(g.status == 'PAUSED' and g.reason:find('wood', 1, true) and g.blockers, 'stop: ' .. serpent.line({{g.status, g.reason}}))
+                {BRING} storage.stopped_at = {{e.position.x, e.position.y}}"#
+            ),
+        )
+        .await?;
+        wait_ticks(server, 37000).await?;
+        case(
+            server,
+            "mall_stop",
+            &format!(
+                r#"local g = storage.goals[rec.id].list[1]
+                assert(g.status == 'PAUSED' and not rec.job and not mod('parts').stands(g), 'it went on after stop: ' .. serpent.line({{g.status, rec.job and rec.job.describe}}))
+                assert(e.position.x == storage.stopped_at[1] and e.position.y == storage.stopped_at[2], 'it walked')
+                storage.stopped_at = nil
+                {RESUME}
+                assert(g.status == 'ACTIVE', 'not resumed: ' .. serpent.line({{g.status, g.reason}}))"#
+            ),
+        )
+        .await?;
+        until(server, "mall_stop", "g.block and g.block.placed").await?;
+        // Its jobs kept failing, then stop: the retry time passes and it stays stopped. Keep-busy's own comes back as it was.
+        case(
+            server,
+            "mall_stop",
+            r#"local g = storage.goals[rec.id].list[1]
+            assert(g.block.marked, 'another mall was planned')
+            G.block(rec, g, 'EXECUTOR_ERROR', 'boom') mod('jobs').stop(rec) G.pause_all(rec)
+            g.finished = game.tick - 1000000 storage.goals[rec.id].replan_at = 0"#,
+        )
+        .await?;
+        wait_ticks(server, 3600).await?;
+        case(
+            server,
+            "mall_stop",
+            &format!(
+                r#"local g = storage.goals[rec.id].list[1]
+                assert(g.status == 'PAUSED' and not rec.job, 'retried after stop: ' .. g.status)
+                {RESUME}
+                assert(g.status == 'ACTIVE' or g.status == 'COMPLETE', 'not resumed: ' .. g.status)
+                g.origin = 'AUTONOMOUS' G.block(rec, g, 'NO_FLUID', 'dry')
+                G.keep_busy_changed(rec, false) assert(g.status == 'PAUSED', g.status)
+                G.keep_busy_changed(rec, true)
+                assert(g.status == 'BLOCKED' and g.reason:find('dry', 1, true) and g.blockers[1].code == 'NO_FLUID', serpent.line({{g.status, g.reason}}))"#
+            ),
         )
         .await?;
         run(format!("{CLEAR} rcon.print(1)")).await?;

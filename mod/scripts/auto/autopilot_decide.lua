@@ -4,7 +4,6 @@ local research_own = require("scripts.production.research_own")
 local util = require("scripts.core.util")
 local claims = require("scripts.production.claims")
 local jobs = require("scripts.job.jobs")
-local sorted = require("scripts.core.sorted")
 local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
@@ -98,13 +97,7 @@ local function goal_work(rec, w, origin, keep_busy)
       if bill and goal.status == "ACTIVE" and not stands(goal)
           and type(waiting) == "string" and waiting:find(unmade.text, 1, true)
           and not goals.can_have(rec, bill, H.gathers, M.search_center(rec)) then
-        local parts = {}
-        for _, name in ipairs(sorted.keys(bill)) do
-          local n = bill[name] - rec.entity.get_item_count(name)
-          if n > 0 then parts[#parts + 1] = n .. " " .. name end
-        end
-        rec.unlock_short = {bill = bill, tick = game.tick}
-        goals.block(rec, goal, "NO_INGREDIENT", waiting .. "; bring ore, plates, or the parts themselves (" .. table.concat(parts, ", ") .. ")")
+        goals.block_bill(rec, goal, waiting, bill)
       end
       -- (A job that keeps failing is set aside, see tally: the goals behind this one get their turn, and it says why.)
       if action and not open(rec, action) then

@@ -139,7 +139,7 @@ end
 function M.release(rec)
   local needed = {}
   for _, g in ipairs(goals.list(rec.id)) do
-    if goals.takes_supply(g) and (g.status == "ACTIVE" or g.status == "COMPLETE" or g.status == "PAUSED") then
+    if goals.takes_supply(g) and (g.status == "ACTIVE" or g.status == "COMPLETE" or g.status == "PAUSED" and g.paused_from ~= "BLOCKED") then
       for _, t in ipairs(g.tasks) do
         if t.kind == "SUPPLY" then needed[g.surface .. "|" .. t.target] = true end
       end

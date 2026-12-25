@@ -217,7 +217,7 @@ function M.released(rec, goal_id)
     if g.superseded == goal_id and g.status == "PAUSED" then
       -- (One a player paused stays so. A save from before kept nobody: the block paused it.)
       if g.paused_by ~= "player" then
-        if busy then g.status, g.paused_from, g.paused_by = g.paused_from or "ACTIVE", nil, nil
+        if busy then goals.come_back(rec.id, g)
         else g.paused_by = "autopilot" end
       end
       g.reason, g.superseded, g.reason_before = g.reason_before, nil, nil
@@ -236,7 +236,7 @@ function M.try(rec, item, at, rate, recipe)
   local there = same_goal(rec, item)
   local before
   if there then
-    if there.status == "PAUSED" then goals.take_up(rec.id, there) end
+    if there.status == "PAUSED" then goals.take_up(rec.id, there) end -- (a blocked one paused comes back blocked, below)
     local b = block_build.get(there.hung.block)
     -- (What was asked before, or any step's of the block once it is planned.)
     local other = recipe and recipe ~= there.hung.recipe and not (b and b.step_recipes and b.step_recipes[recipe])

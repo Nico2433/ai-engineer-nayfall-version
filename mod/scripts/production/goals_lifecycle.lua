@@ -237,6 +237,8 @@ function P.init(M, shared)
   -- A standing goal is taken up again or cancelled only here (`id`: its engineer's).
   -- Taken up: a paused one where it was paused, any other ACTIVE, its reason and the wait for the next look dropped.
   function M.take_up(id, goal)
+    -- (Paused while it was blocked: blocked again as it was, for the caller to ask about like any blocked one.)
+    if goal.paused_from == "BLOCKED" then return M.come_back(id, goal) end
     local paused = goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER"
     -- (Paused over a part a player took out, and told to go on: it is wanted back.)
     if goal.status == "PAUSED_BY_OWNER" and M.parts_restore then M.parts_restore(goal) end
@@ -245,12 +247,23 @@ function P.init(M, shared)
     M.touch(goal, id)
   end
 
+  -- A paused goal that comes back by itself (the block that stood in for it is gone, keep-busy is on again): as it was, a
+  -- blocked one with its reason and blockers.
+  function M.come_back(id, goal)
+    if goal.status == "PAUSED_BY_OWNER" and M.parts_restore then M.parts_restore(goal) end
+    goal.status, goal.paused_from, goal.paused_by = goal.paused_from or "ACTIVE", nil, nil
+    M.touch(goal, id)
+  end
+
   -- The owner asked for a goal that stands already: a paused one goes on, and what a player had taken out of it is
   -- wanted again.
   function M.asked_again(id, goal)
     local paused = goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER"
     if M.parts_removed and M.parts_removed(goal) > 0 then M.parts_restore(goal) end
-    if paused then M.take_up(id, goal) end
+    if not paused then return end
+    local blocked = goal.paused_from == "BLOCKED"
+    M.take_up(id, goal)
+    if blocked then M.resume_blocked(storage.engineers[id], goal) end
   end
 
   -- Whether blocked `goal` has something to go on with: a part of it stands, or a player took one out (wanted back when it
@@ -296,10 +309,10 @@ function P.init(M, shared)
   function M.keep_busy_changed(rec, on)
     for _, goal in ipairs(ledger.book(rec.id).list) do
       if goal.origin == "AUTONOMOUS" then
-        if not on and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
+        if not on and (goal.status == "ACTIVE" or goal.status == "COMPLETE" or goal.status == "BLOCKED") then
           M.pause(rec.id, goal, nil, "autopilot")
         elseif on and goal.status == "PAUSED" and goal.paused_by == "autopilot" and not goal.superseded then
-          goal.status, goal.paused_from, goal.paused_by = goal.paused_from or "ACTIVE", nil, nil
+          M.come_back(rec.id, goal)
         end
       end
     end
@@ -309,7 +322,8 @@ function P.init(M, shared)
   -- which stop turns off, pauses them.
   function M.pause_all(rec)
     for _, goal in ipairs(ledger.book(rec.id).list) do
-      if goal.status == "ACTIVE" or goal.status == "COMPLETE" then
+      -- (A blocked one too, or it would set out by itself once what it waits for is there.)
+      if goal.status == "ACTIVE" or goal.status == "COMPLETE" or goal.status == "BLOCKED" then
         M.pause(rec.id, goal, nil, goal.origin == "AUTONOMOUS" and "autopilot" or "player")
       end
     end
@@ -362,14 +376,14 @@ function P.init(M, shared)
     for _, goal in ipairs(here) do
       -- (A block on the bus being built, what one stands in for and what a player paused hold nothing else up, nor does one whose machines
       -- all stand and that is only measured, or has been slow for long: goals_measure.)
-      if goal.origin == "AUTONOMOUS" and (M.building(goal) or goal.status == "PAUSED" and goal.paused_by == "autopilot") and not (goal.hung or goal.superseded) then
+      if goal.origin == "AUTONOMOUS" and (M.building(goal) or goal.status == "PAUSED" and goal.paused_by == "autopilot" and goal.paused_from ~= "BLOCKED") and not (goal.hung or goal.superseded) then
         return nil
       end
     end
     if wait_for_bus then
       for _, goal in ipairs(here) do
         if goal.block and not goal.block.bus and goal.status ~= "CANCELLED"
-            and not (goal.status == "PAUSED" and goal.paused_by ~= "autopilot") then
+            and not (goal.status == "PAUSED" and goal.paused_by ~= "autopilot" and goal.paused_from ~= "BLOCKED") then
           return nil, true
         end
       end
@@ -423,6 +437,17 @@ function P.init(M, shared)
     return not next(rest) or gathers(rec, rest)
   end
 
+  -- Blocked for parts: `why`, and what of `bill` isn't held now.
+  function M.block_bill(rec, goal, why, bill)
+    local short = {}
+    for _, name in ipairs(sorted.keys(bill)) do
+      local n = bill[name] - rec.entity.get_item_count(name)
+      if n > 0 then short[#short + 1] = n .. " " .. name end
+    end
+    rec.unlock_short = {bill = bill, tick = game.tick}
+    M.block(rec, goal, "NO_INGREDIENT", why .. "; bring ore, plates, or the parts themselves (" .. table.concat(short, ", ") .. ")")
+  end
+
   -- A blocked goal whose kind says it can go on as it stands (`again`: an empty farm with a seed to be had) is taken up. Whether it was.
   function M.take_again(rec, goal, gathers)
     if goal.status ~= "BLOCKED" or goal.surface ~= rec.entity.surface.name then return false end
@@ -469,6 +494,7 @@ function P.init(M, shared)
     if goal.status ~= "BLOCKED" or goal_kinds.of(goal).not_again or goal.lost_outside then return false end
     -- (What a player took out stays out: with nothing else of it standing it isn't built anew somewhere else by itself.)
     if parts.removed(goal) > 0 and not parts.stands(goal) then return false end
+    if goal.old_plan and not parts.stands(goal) then return true end
     -- One of those in the way, or a trip the owner could spare it by bringing something: only space travel alone is final.
     local site
     for _, b in ipairs(goal.blockers or {}) do
@@ -483,11 +509,42 @@ function P.init(M, shared)
     return site ~= nil and site_due(rec, goal, site)
   end
 
-  local function replan(rec, book, old)
+  local replan
+  -- A blocked goal a player or the model says to go on with: never refused. With something of it standing it goes on; with
+  -- nothing it is looked at now: the plan it has while that fits, else a new one. Parts it can't get are said as short today.
+  function M.resume_blocked(rec, goal)
+    if goal.status ~= "BLOCKED" or M.go_on(rec, goal) then return end
+    local kind = goal_kinds.of(goal)
+    if kind.resume then
+      if kind.resume(goal) then M.take_up(rec.id, goal) end
+      return
+    end
+    if M.blocked_by(goal, "LAYOUT_CONFLICT") then return M.resume_conflict(rec, goal) end
+    if not (kind.not_again or goal.surface ~= rec.entity.surface.name or M.plan_fits(rec, goal) and not goal.old_plan) then
+      -- (A plan that takes more than this tick to make is made by the next pass, M.replan_tick.)
+      if M.planned(rec, goal.item, goal.rate, goal.add_recipe) then return replan(rec, ledger.book(rec.id), goal) end
+      goal.asked_anew = true
+      ledger.book(rec.id).replan_at = 0
+      return
+    end
+    for _, b in ipairs(goal.blockers or {}) do
+      local bill = b.code == "NO_INGREDIENT" and b.bill and (M.parts_left(rec, goal) or b.bill)
+      if bill and goal.surface == rec.entity.surface.name and not M.can_have(rec, bill, M.gathers) then
+        -- (A blocker keeps no text of its own: what was waited for is the reason's, without its old list.)
+        local why = goal.reason:gsub("^NO_INGREDIENT: ", ""):gsub("; bring .*$", "")
+        return M.block_bill(rec, goal, why, bill)
+      end
+    end
+    M.take_up(rec.id, goal)
+    goal.awaits, goal.seen_outside = nil, nil
+  end
+
+  function replan(rec, book, old)
     -- (What stands of it stays its own: the goal is only set aside for the length of the plan, which says whether the way
     -- is open again.)
     local keep = parts.stands(old) and M.holds(old)
     local wake = old.wake
+    old.old_plan = nil
     if keep then
       old.status = "CANCELLED"
       M.touch(old, rec.id)
@@ -661,11 +718,13 @@ function P.init(M, shared)
       if goal.origin ~= "AUTONOMOUS" and revive(goal) then M.touch(goal, rec.id) end
       M.take_again(rec, goal, gathers)
       -- (Only the goals of the surface it stands on: planning again from another planet would move the goal there.)
-      if replannable(rec, goal, gathers) and goal.surface == rec.entity.surface.name and (not goal.force or goal.force == team) then
+      local asked = goal.asked_anew and goal.status == "BLOCKED"
+      if (asked or replannable(rec, goal, gathers)) and goal.surface == rec.entity.surface.name and (not goal.force or goal.force == team) then
         if not M.planned(rec, goal.item, goal.rate, goal.add_recipe) then return end
         if not util.turn(rec.id .. ":replan", nil, util.budget_left() >= M.REPLAN_UNITS) then return end
         util.take(M.REPLAN_UNITS)
         book.replan_cursor = book.replan_cursor + 1
+        goal.asked_anew = nil
         replan(rec, book, goal)
         -- (The list may have shrunk by one: the new goal added at its end is dropped, the old one kept in place.)
         break
