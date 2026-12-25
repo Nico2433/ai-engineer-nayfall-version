@@ -364,6 +364,16 @@ const POWER: &str = concat!(
     r#"local by = s.find_non_colliding_position("electric-energy-interface", {at.x - 3, at.y}, 10, 1) s.create_entity{name = "electric-energy-interface", position = by, force = f} rcon.print("ok")"#,
 );
 
+/// The force's production on, a fed chest of plates 150 tiles off and none in anyone's pack: far sources are asked for, out of the
+/// one kept look at the force's chests and drills.
+const FAR: &str = concat!(
+    "settings.global['ai-engineer-use-force-production'] = {value = true} local s, f = game.surfaces[1], game.forces.player ",
+    "local at = s.find_non_colliding_position('rocket-silo', {150, 40}, 60, 1) local x, y = math.floor(at.x) + 0.5, math.floor(at.y) + 0.5 ",
+    "s.create_entity{name = 'transport-belt', position = {x - 2, y}, force = f} s.create_entity{name = 'burner-inserter', position = {x - 1, y}, direction = defines.direction.west, force = f} ",
+    "s.create_entity{name = 'steel-chest', position = {x, y}, force = f}.insert{name = 'iron-plate', count = 4000} ",
+    "for _, r in pairs(storage.engineers) do local n = r.entity.get_item_count('iron-plate') if n > 0 then r.entity.remove_item{name = 'iron-plate', count = n} end end rcon.print('ok')",
+);
+
 const SUPPLIES: &str = concat!(
     "local items = {{'iron-plate', 800}, {'copper-plate', 600}, {'iron-gear-wheel', 100}, {'wood', 100}, {'coal', 200}, {'stone', 200}, {'stone-furnace', 30}, ",
     "{'burner-mining-drill', 30}, {'electric-mining-drill', 20}, {'transport-belt', 600}, {'inserter', 60}, {'burner-inserter', 30}, {'small-electric-pole', 100}, ",
@@ -478,6 +488,16 @@ async fn made(run: &Run<'_>, a: &Server) -> R<()> {
     .await?;
     run.point(a, "outpost-search", "searching('^search%(')")
         .await?;
+    // (Saved with the look some way into its 600 ticks: both must search again at the same tick, or at the next chest built.)
+    if run.only.picks("far-look") {
+        let set = "settings.global['ai-engineer-use-force-production'] =";
+        a.mod_lua(FAR).await?;
+        let age = "(storage.pads and storage.pads.stores and next(storage.pads.stores) and game.tick - storage.pads.stores[next(storage.pads.stores)].at or -1)";
+        run.point(a, "far-look", &format!("{age} >= 60 and {age} < 540"))
+            .await?;
+        a.mod_lua(&format!("{set} {{value = false}} for _, r in pairs(storage.engineers) do r.entity.insert{{name = 'iron-plate', count = 800}} end rcon.print(1)"))
+            .await?;
+    }
     // (Its machine is an assembling machine 2 on power.)
     a.lua(POWER).await?;
     tool(
@@ -600,8 +620,8 @@ async fn real(run: &Run<'_>, a: &Server) -> R<()> {
 
 /// Every save point's name (made world, bus, real save): what `POINTS` takes.
 #[rustfmt::skip]
-const POINTS: [&str; 20] = [
-    "after-load", "build-order", "two-owners-planning", "outpost-search", "fluid-search", "research-finished", "fight",
+const POINTS: [&str; 21] = [
+    "after-load", "build-order", "two-owners-planning", "outpost-search", "far-look", "fluid-search", "research-finished", "fight",
     "bus-find", "bus-sorting", "bus-reading", "bus-recipes", "bus-budget", "bus-shape", "bus-site", "bus-ghosts",
     "bus-building", "bus-taps", "bus-measure", "later", "much-later",
 ];
