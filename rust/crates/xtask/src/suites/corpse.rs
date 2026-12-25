@@ -329,7 +329,7 @@ async fn stopped(server: &Server, feed: &mut Feed) -> R<()> {
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     let die = "local c = storage.engineers[0].entity c.teleport({60, 60}) c.insert{name = 'stone-brick', count = 40} c.die() ";
     // (Stopped with no trip under way: the corpse it leaves isn't due for ten seconds yet.)
-    mod_ctx(server, &format!("{die}for _, c in ipairs(storage.engineers[0].corpses) do c.next_check = game.tick + 600 end rcon.print(1)")).await?;
+    mod_ctx(server, &format!("{SAY}say('carry on') {die}for _, c in ipairs(storage.engineers[0].corpses) do c.next_check = game.tick + 600 end rcon.print(1)")).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     mod_ctx(server, &format!("{SAY}say('stop') rcon.print(1)")).await?;
     tokio::time::sleep(Duration::from_secs(9)).await;

@@ -106,7 +106,7 @@ async fn carried_along(server: &Server, feed: &mut Feed) -> R<()> {
 pub(super) async fn full_pack(server: &Server, feed: &mut Feed) -> R<()> {
     let clean = "local s=game.surfaces[1] \
         for _, u in pairs(s.find_entities_filtered{type={'unit','character-corpse','turret','unit-spawner','character','item-entity'}}) do u.destroy() end \
-        local r=storage.engineers[0] r.deaths=nil r.corpse=nil r.corpses=nil r.corpse_forgotten=nil rcon.print(1)";
+        local r=storage.engineers[0] r.deaths=nil r.corpse=nil r.corpses=nil r.corpse_forgotten=nil r.corpse_held=nil rcon.print(1)";
     feed.game.tool("stop", json!({})).await?;
     mod_ctx(server, clean).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
