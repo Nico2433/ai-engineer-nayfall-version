@@ -3,6 +3,7 @@
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local claims = require("scripts.production.claims")
+local geometry = require("scripts.core.geometry")
 local ap_core = require("scripts.auto.autopilot_core")
 local DRILL = ap_core.DRILL
 local CHEST = ap_core.CHEST
@@ -80,8 +81,32 @@ local function offsets()
   return OFFSETS
 end
 
+-- What a search asks the game a decision, at most (a question is some 10 microseconds), and how long one left off is still gone on with.
+local LOOK, LOOK_STALE = 300, 3600
+local SPOT, WAY = 4, 12 -- what a spot looked at counts as, and the arithmetic of a pole run besides what it asks
+
+-- Goes through a search's spots: `try(i, asked)` for i = 1 to `n` gives what is found there and adds to `asked.n` what it asked.
+-- After LOOK questions it stops, and the next decision goes on from the next spot (`looks`, by `what`: the search and where it
+-- is). Returns what it found, or nil and whether it is still looking.
+local function look(rec, what, n, try)
+  local looks = state(rec).looks or {}
+  state(rec).looks = looks
+  for k, left in pairs(looks) do
+    if game.tick - left.tick >= LOOK_STALE then looks[k] = nil end
+  end
+  local asked = {n = 0}
+  for i = looks[what] and looks[what].i or 1, n do
+    local found = try(i, asked)
+    if found or asked.n >= LOOK and i < n then
+      looks[what] = not found and {i = i + 1, tick = game.tick} or nil
+      return found, not found
+    end
+  end
+  looks[what] = nil
+end
+
 -- A spot for `goal`'s drill (whole-number coordinates): next to the first one like it, else on the patch
--- nearest home. Returns nil and why when there's none.
+-- nearest home. Returns nil and why when there's none, and true after them while it is still looking (look).
 -- A spot whose drill and furnace below it would be on claimed ground (claims.keep_out: a belt line laid out there would
 -- find its spot taken) is passed over.
 local function find_spot(rec, w, goal)
@@ -97,18 +122,17 @@ local function find_spot(rec, w, goal)
   end
   local bases = util.enemy_bases(e.surface, anchor, 30 + util.NEST_CLEARANCE)
   local ax, ay = math.floor(anchor.x + 0.5), math.floor(anchor.y + 0.5)
-  for _, o in ipairs(offsets()) do
-    local p = {x = ax + o[1], y = ay + o[2]}
-    local clear = true
-    for _, a in ipairs(avoid) do
-      -- (The 4x4 from the drill's corner: a pair's furnace below it, a loop's or ring's drills beside it.)
-      if p.x - 1 < a.right_bottom.x and a.left_top.x < p.x + 3 and p.y - 1 < a.right_bottom.y and a.left_top.y < p.y + 3 then clear = false; break end
-    end
-    if clear and not s.skip[p.x .. "," .. p.y] and not util.base_near(bases, p) and fits(e.surface, e.force, goal, p)
-      and owner_clear(e.surface, e.force, p) then
-      return p
-    end
-  end
+  avoid = claims.round(avoid, geometry.box_around(anchor, 25))
+  local ring = offsets()
+  local spot, looking = look(rec, goal.kind .. " " .. goal.ore .. " " .. ax .. "," .. ay, #ring, function(i, asked)
+    local p = {x = ax + ring[i][1], y = ay + ring[i][2]}
+    -- (The 4x4 from the drill's corner: a pair's furnace below it, a loop's or ring's drills beside it.)
+    if s.skip[p.x .. "," .. p.y] or util.base_near(bases, p) or not claims.free(avoid, geometry.box(p.x - 1, p.y - 1, p.x + 3, p.y + 3)) then return nil end
+    asked.n = asked.n + SPOT
+    return fits(e.surface, e.force, goal, p) and owner_clear(e.surface, e.force, p) and p
+  end)
+  if spot then return spot end
+  if looking then return nil, "looking for a clear spot for a drill on " .. goal.ore, true end
   return nil, "there's no free spot fully on " .. goal.ore .. " near " .. serpent.line(util.pos(anchor))
 end
 
@@ -120,5 +144,7 @@ P.owner_clear = owner_clear
 P.RING = RING
 P.fits = fits
 P.offsets = offsets
+P.look = look
+P.SPOT, P.WAY = SPOT, WAY
 P.find_spot = find_spot
 return P
