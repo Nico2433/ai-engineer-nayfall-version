@@ -15,6 +15,9 @@ local by_type = require("scripts.core.built")
 local jobs_supply = require("scripts.job.jobs_supply")
 local working_stock = require("scripts.job.working_stock")
 local choice = require("scripts.production.supply_choice")
+local feeders = require("scripts.core.feeders")
+local marks = require("scripts.crew.marks")
+local sorted = require("scripts.core.sorted")
 local chest_spare = require("scripts.production.chest_spare")
 local may_name = require("scripts.job.jobs_chests").may_name
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
@@ -68,7 +71,30 @@ function P.plan(rec, item, quality, need, opts)
     list[#list + 1] = {tier = tier, own = far, entity = m, unit = m.unit_number, inv = inv, avail = n, x = p.x, y = p.y,
       lag = choice.LAG[far and 1 or tier]}
   end
-  local function choose() return base_supply.choose(list, need, at, item, quality) end
+  -- (Its own machine that an arm empties is delivering what it makes: held back unless nothing else brings `need`, or a point of the request is on
+  -- it. Asked only of those it would go to. Who asks for its own tiers alone, `max_tier` 1 or 2, doesn't get it at all.)
+  local delivering, asked = {}, {}
+  local function choose()
+    while true do
+      local stops, covers, cost = base_supply.choose(list, need, at, item, quality)
+      local held = false
+      for _, c in ipairs(stops) do
+        if c.tier == 1 and not c.own and not asked[c.unit] then
+          asked[c.unit] = true
+          if feeders.emptied(c.entity) and not marks.names(rec, c.entity) then held, delivering[c.unit] = true, c end
+        end
+      end
+      if not held then return stops, covers, cost end
+      for i = #list, 1, -1 do if delivering[list[i].unit] then table.remove(list, i) end end
+    end
+  end
+  -- Nothing else brings it: with them, then.
+  local function all_the_same(stops)
+    if max < 3 or not next(delivering) then return stops, false end
+    for _, unit in ipairs(sorted.keys(delivering)) do list[#list + 1] = delivering[unit] end
+    delivering = {}
+    return choose()
+  end
 
   local own_list = jobs_own_stock.own_sources(rec)
   for _, m in ipairs(own_list) do
@@ -91,7 +117,10 @@ function P.plan(rec, item, quality, need, opts)
   local stops, covers, cost = choose()
   if covers and (cost <= base_supply.RADIUS or not looking and (max < 4 or not normal)) then return stops, true end
   if looking and not (covers and opts.anyway) then return stops, false, true end
-  if max < 4 or not normal then return stops, covers end
+  if max < 4 or not normal then
+    if not covers then stops, covers = all_the_same(stops) end
+    return stops, covers
+  end
 
   local near, seen, why = #list, {}, nil
   for _, c in ipairs(list) do seen[c.unit] = true end
@@ -113,7 +142,9 @@ function P.plan(rec, item, quality, need, opts)
   if #list > near then
     local farther, all = choose()
     if all then return farther, true end
+    for i = #list, 1, -1 do if list[i].tier == 4 then table.remove(list, i) end end
   end
+  if not covers then stops, covers = all_the_same(stops) end
   return stops, covers, false, why
 end
 

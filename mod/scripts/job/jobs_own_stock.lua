@@ -17,6 +17,8 @@ local WAIT_TICKS, fed_by_drill, keep_waiting, making, takeable = jobs_machines.W
 local short_input = jobs_machines.short_input
 local jobs_supply = require("scripts.job.jobs_supply")
 local by_type = require("scripts.core.built")
+local feeders = require("scripts.core.feeders")
+local marks = require("scripts.crew.marks")
 local SUPPLY_RADIUS, SUPPLY_SCAN_TICKS, owned, supply_done, supply_errand, supply_report = jobs_supply.SUPPLY_RADIUS, jobs_supply.SUPPLY_SCAN_TICKS, jobs_supply.owned, jobs_supply.supply_done, jobs_supply.supply_errand, jobs_supply.supply_report
 
 local P = {}
@@ -96,7 +98,7 @@ end
 -- given to it that hold some (jobs_chests' given_chests). What others built is never on it: with the map setting on that is taken by
 -- errands, never waited on. `exclude`: a unit number left out (an insert's destination). `need`: a given chest farther off than
 -- SUPPLY_RADIUS only when what it gives of that many is worth the walk.
-local MOST = 5
+local MOST, LOOKS = 5, 24
 local function machines_with(rec, item, exclude, need)
   local pos, view = rec.entity.position, kept_view(rec)
   -- (The answer per item is kept with the own view: `making` and `fed_by_drill` look at recipes and drills, which a few hundred own
@@ -116,6 +118,16 @@ local function machines_with(rec, item, exclude, need)
       if da ~= db then return da < db end
       return a.unit_number < b.unit_number
     end)
+    -- (One an arm empties is already delivering, unless pinged: after the others. Asked of the nearest LOOKS.)
+    local first, last = {}, {}
+    for i = 1, math.min(#found, LOOKS) do
+      local m = found[i]
+      if #first >= MOST then break end
+      local list = feeders.emptied(m) and not marks.names(rec, m) and last or first
+      list[#list + 1] = m
+    end
+    for _, m in ipairs(last) do first[#first + 1] = m end
+    found = first
     for i = #found, MOST + 1, -1 do found[i] = nil end
     view.items[key] = found
   end
