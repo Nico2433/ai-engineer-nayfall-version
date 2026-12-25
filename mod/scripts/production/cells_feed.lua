@@ -4,6 +4,7 @@
 local labs = require("scripts.core.labs")
 local handcraft = require("scripts.core.handcraft")
 local util = require("scripts.core.util")
+local parts = require("scripts.production.parts")
 local goals = require("scripts.production.goals")
 local smelter = require("scripts.core.smelter")
 local crafts_queue = require("scripts.job.crafts")
@@ -126,12 +127,12 @@ function P.init(M, shared)
     -- What comes by inserter from the cell next to it: not carried by hand while that inserter is there.
     local linked, belted = {}, {}
     for _, link in ipairs(links(b)) do
-      if util.standing(e.surface, e.force, kit(b).inserter, link.position) then linked[link.to .. ":" .. link.item] = true end
+      if parts.stands_at(e.surface, e.force, kit(b).inserter, link.position) then linked[link.to .. ":" .. link.item] = true end
     end
     -- (And what comes down the parts belt, once the inserter off it is there.)
     for _, j in ipairs(b.parts and b.span and b.parts.consumers or {}) do
       local c = b.cells[j]
-      if util.standing(e.surface, e.force, kit(b).inserter, off(b, c, 2, -1)) then
+      if parts.stands_at(e.surface, e.force, kit(b).inserter, off(b, c, 2, -1)) then
         linked[j .. ":" .. b.parts.item] = true
         belted[j .. ":" .. b.parts.item] = true
       end
