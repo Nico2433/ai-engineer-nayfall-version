@@ -402,7 +402,7 @@ function P.init(M, shared)
         local todo = standing and ("recycle " .. s.from .. " for " .. s.item .. " in my " .. s.machine) or milestones.recycle_step(s)
         return {code = "NEEDS_RECYCLER", what = s.item, text = s.item .. " only comes out of a recycler here, fed by hand (not an automated line), " ..
           "and goals don't run one yet: " .. todo ..
-          ((standing or not s.blocker) and ". Do it with place, insert and take; keep-busy does it by itself only for research that needs it" or "") ..
+          ((standing or not s.blocker) and ". Do it with place, insert and take; autopilot does it by itself only for research that needs it" or "") ..
           (salvage.sort_route(s) and ". Once electronics is researched a goal for copper-plate builds a sorting cell (two recyclers, filtered inserters, scrap brought by hand) " ..
             "and, once automation is, one for automation-science-pack adds an assembler to it, so ask for those instead (limited by the lightning power)" or "")}
       end

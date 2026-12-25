@@ -355,7 +355,7 @@ function P.init(M, shared)
           " is mined, not made: `goal` doesn't do that, mine_patch does. Call mine_patch with resource " .. ore ..
           " (and per_second, per_minute or drills) for a mine that runs by itself. For some now, call give (or insert) with it and its count"}
         or {code = "NOT_MADE", what = item, text = item .. (top.supplied
-        and " comes from drills and furnaces (keep-busy's build order grows those), not assemblers" or
+        and " comes from drills and furnaces (autopilot's build order grows those), not assemblers" or
         (top.source and top.source.kind == "pump" and " is pumped, not made" or " is mined, not made")) ..
         -- (A fluid can't be given or carried: no give/insert hint.)
         (kind == "fluid" and ", so it can't be a goal" or
