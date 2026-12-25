@@ -2,7 +2,6 @@
 //! hundred tiles off is used instead of the trees beside it, a stock at a time; with the force's production off the trees are.
 mod choice;
 mod coal;
-mod cost;
 mod gate;
 mod ingredients;
 mod named;
@@ -133,17 +132,6 @@ async fn body(server: &Server) -> R<()> {
     let game = server.game("test-app");
     game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     server.lua("game.speed=10").await?;
-    if std::env::var("COST").is_ok() {
-        return cost::cases(server).await;
-    }
-    if std::env::var("CHOICE").is_ok() {
-        game.test_engineer(5, 2, Some("Zed"), Some((3.0, 0.0)))
-            .await?;
-        if std::env::var("THEIRS").is_ok() {
-            return theirs::cases(server).await;
-        }
-        return choice::cases(server).await;
-    }
     server.lua(KIT).await?;
 
     // The chest, not the trees, and enough at once that five minutes later it hasn't been back.

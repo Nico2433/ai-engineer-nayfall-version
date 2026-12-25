@@ -23,7 +23,7 @@ local may_name = require("scripts.job.jobs_chests").may_name
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
 
 local P = {}
-local LOOKS = 24
+local LOOKS = 24 -- its own machines asked for their arms, in one look
 
 -- (What `m` holds of the item, and the inventory it comes out of: a machine's output, a chest's contents.)
 local function holding(m, id)
@@ -72,8 +72,9 @@ function P.plan(rec, item, quality, need, opts)
     list[#list + 1] = {tier = tier, own = far, entity = m, unit = m.unit_number, inv = inv, avail = n, x = p.x, y = p.y,
       lag = choice.LAG[far and 1 or tier]}
   end
-  -- (Its own machine that an arm empties is delivering what it makes: held back unless nothing else brings `need`, or a point of the request is on
-  -- it. Asked only of those it would go to, LOOKS at most: with all of so many emptied by arms, so is the rest of the works. Who asks for its own tiers alone, `max_tier` 1 or 2, doesn't get it at all.)
+  -- (Its own machine that an arm empties is delivering what it makes: held back unless nothing else brings `need`, or a point of the request
+  -- is on it. Asked only of those it would go to, LOOKS at most: with all of so many emptied by arms, so is the rest of the works. Who asks for
+  -- its own tiers alone, `max_tier` 1 or 2, doesn't get it at all.)
   local delivering, asked, armed = {}, {}, 0
   local function choose()
     while true do
