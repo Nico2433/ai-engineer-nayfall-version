@@ -417,6 +417,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `engineers[id]` | The engineer (`rec`): owner, number, entity, color, job, buildings, memory, trip, `turn_stamp` and current `auto` and `defense` state |
 | `engineers[id].speaker`, `speaker_next` | Guest asking now and the next batch's speaker, if a poll took messages mid-turn |
 | `engineers[id].crafts`, `keep_held` | Waiting and running craft orders, automatic craft hold and reservations; a separate hold on keep-fed orders |
+| `engineers[id].corpse_held`, `corpse_forgotten` | No trip back to a corpse by itself: after a stop (`jobs.stop`; let go by a message, Autopilot or `recover_corpse`), or after `recover_corpse forget` (until a new death) |
 | `engineers[id].auto_by_surface`, `defense_by_surface`, `left_by_surface` | By surface name, for the planets it left: its build order, what it remembers of fights there, and the rest of what `crew/by_planet.lua` lists as staying |
 | `ship_claims` | Who has a temporary stop on each ship |
 | `goals`, `tasks`, `chat_log`, `status`, `keep_busy`, `ai_turn` | By engineer id |

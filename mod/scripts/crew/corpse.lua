@@ -75,7 +75,7 @@ end
 function M.tick()
   util.each_engineer("the corpse look", function(rec)
     local e = rec.entity
-    if e and e.valid and not rec.job and not e.vehicle and not rec.corpse_forgotten and not locate.aboard(rec) and due(rec) then
+    if e and e.valid and not rec.job and not e.vehicle and not rec.corpse_forgotten and not rec.corpse_held and not locate.aboard(rec) and due(rec) then
       local list = deaths.ranked(deaths.corpses(rec), e.surface, e.position)
       local no_room = e.get_main_inventory().count_empty_stacks() == 0
       for i, c in ipairs(list) do

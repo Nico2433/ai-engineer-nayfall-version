@@ -218,9 +218,9 @@ function M.released(rec, goal_id)
       -- (One a player paused stays so. A save from before kept nobody: the block paused it.)
       if g.paused_by ~= "player" then
         if g.origin == "PLAYER" or busy then
-          local blockers = g.blockers -- (one stood in for while blocked is blocked again, for the same reasons)
+          local blockers, wake = g.blockers, g.wake -- (one stood in for while blocked is blocked again: its reasons, and its wait)
           goals.take_up(rec.id, g)
-          g.blockers = blockers
+          g.blockers, g.wake = blockers, wake
         else g.paused_by = "autopilot" end
       end
       g.reason, g.superseded, g.reason_before = g.reason_before, nil, nil

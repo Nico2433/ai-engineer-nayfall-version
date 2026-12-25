@@ -300,29 +300,86 @@ async fn body(server: &Server) -> R<()> {
     Ok(())
 }
 
-/// A stop on the way back to a corpse is final: the engineer doesn't set out again by itself.
+/// The owner's chat line, by the mod's own way (the test's owner has no player).
+const SAY: &str = "local f = game.forces.player local function say(t) mod('bridge_chat').player_says({index = 0, name = 'Owner', force = f, surface = game.surfaces[1], valid = true, connected = true, print = function() end}, t) end ";
+
+/// What the engineer is at once it has looked for corpses again (every half second).
+async fn looked(server: &Server) -> R<String> {
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    Ok(mod_ctx(server, GOING).await?.trim().to_string())
+}
+
+async fn walking(server: &Server) -> R<()> {
+    server
+        .until("the walk back to the corpse", 60.0, async || {
+            Ok((mod_ctx(server, GOING).await?.trim() == "recover").then_some(()))
+        })
+        .await
+}
+
+const GOING: &str = "local j = storage.engineers[0].job rcon.print(j and j.kind or 'idle')";
+
+/// A stop leaves the corpses alone: said while it is dead, before a corpse is due or on the way, and after a death that follows,
+/// until the owner says something, the autopilot is switched on or `recover_corpse` is asked for.
 async fn stopped(server: &Server, feed: &mut Feed) -> R<()> {
     server
         .lua("local s = game.surfaces[1] for _, e in pairs(s.find_entities_filtered{force = 'enemy'}) do e.destroy() end rcon.print(1)")
         .await?;
-    // (Where the audit left the engineer isn't known: it dies with its own body, and is given one first if it has none.)
+    // (Where the audit left the engineer isn't known: it is given a body first.)
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
-    mod_ctx(server, "local c = storage.engineers[0].entity c.teleport({60, 60}) c.insert{name = 'stone-brick', count = 40} c.die() rcon.print(1)").await?;
+    let die = "local c = storage.engineers[0].entity c.teleport({60, 60}) c.insert{name = 'stone-brick', count = 40} c.die() ";
+    mod_ctx(server, &format!("{SAY}{die}say('stop') rcon.print(1)")).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
-    let going = "local j = storage.engineers[0].job rcon.print(j and j.kind or 'idle')";
-    server
-        .until("the walk back to the corpse", 60.0, async || {
-            Ok((mod_ctx(server, going).await?.trim() == "recover").then_some(()))
-        })
-        .await?;
-    feed.game.tool("stop", json!({})).await?;
-    // (The look for corpses is every half second.)
+    let dead = looked(server).await?;
+    mod_ctx(server, &format!("{die}rcon.print(1)")).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    let again = looked(server).await?;
+    // (Let go and stopped in one call, the corpses not due for three seconds yet: no trip is under way.)
+    mod_ctx(server, &format!("{SAY}say('carry on') for _, c in ipairs(storage.engineers[0].corpses) do c.next_check = game.tick + 180 end say('stop') rcon.print(1)")).await?;
     tokio::time::sleep(Duration::from_secs(3)).await;
+    let early = looked(server).await?;
     check_eq!(
         "corpse/stopped",
-        mod_ctx(server, going).await?.trim(),
+        [dead.as_str(), again.as_str(), early.as_str()],
+        ["idle"; 3],
+        "stopped while dead, a death after it, stopped before the corpse was due: it doesn't go back by itself"
+    );
+
+    mod_ctx(server, &format!("{SAY}say('carry on') rcon.print(1)")).await?;
+    walking(server).await?;
+    feed.game.tool("stop", json!({})).await?;
+    check_eq!(
+        "corpse/stopped",
+        looked(server).await?,
         "idle",
-        "stopped: it doesn't go back by itself"
+        "stopped on the way: it doesn't set out again"
+    );
+    mod_ctx(server, "mod('bridge_chat').set_busy(0, true) rcon.print(1)").await?;
+    walking(server).await?;
+    mod_ctx(
+        server,
+        "mod('bridge_chat').set_busy(0, false) rcon.print(1)",
+    )
+    .await?;
+    feed.game.tool("stop", json!({})).await?;
+    let asked = feed.game.tool("recover_corpse", json!({})).await?;
+    check!(
+        "corpse/stopped",
+        asked.ok,
+        "asked for, it goes: {}",
+        asked.error
+    );
+    feed.game.tool("stop", json!({})).await?;
+    check_eq!(
+        "corpse/stopped",
+        mod_ctx(
+            server,
+            "rcon.print(tostring(storage.engineers[0].corpse_held))"
+        )
+        .await?
+        .trim(),
+        "true",
+        "stopped again: held"
     );
     Ok(())
 }

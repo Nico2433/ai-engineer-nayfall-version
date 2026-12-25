@@ -100,9 +100,8 @@ local function next_corpse(rec, job)
 end
 
 local kind_recover = {
-  -- (Stopped by a player: it doesn't set out again by itself, for this corpse or another, until a new death. Asked, it still does.)
-  stopped = function(rec) rec.corpse_forgotten = true end,
   start = function(rec, args)
+    if not args.quiet then rec.corpse_held = nil end -- (asked for: what a stop held is let go)
     local e = rec.entity
     local job = {force = args.force or nil, quiet = args.quiet or nil}
     local c
