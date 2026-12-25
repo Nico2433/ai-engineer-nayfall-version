@@ -19,6 +19,7 @@ local state = ap_core.state
 local tell = ap_core.tell
 local fuel = ap_survey.fuel
 local ore_under = ap_survey.ore_under
+local mine = ap_actions.mine
 local insert = ap_actions.insert
 local take = ap_actions.take
 local route = ap_actions.route
@@ -240,8 +241,12 @@ local function maintenance(rec, w, refuel_only)
         return M.get_items(rec, w, {{fuel_item, e.get_item_count(fuel_item) + want}}, fuel_item .. " for fuel", {least = math.min(want, 10)})
       end, "fuel:" .. fuel_item)
       if action then return action end
-      -- (Said once, in its own words; nothing while the base is still being looked through.)
       local looking = state(rec).base_look_at == game.tick
+      -- Nothing that burns is coming (the loops' spare is waited for, and a loop that is paused never has any): dug.
+      if not looking and not rec.fuel_loops and M.minable_near(rec, fuel_item) then
+        return mine(fuel_item, want, "gathering " .. fuel_item .. " for fuel")
+      end
+      -- (Said once, in its own words; nothing while the base is still being looked through.)
       local reachable = M.minable_near(rec, fuel_item) or w.count.coal_belt or #(w.mine_chests or {}) > 0 or #w.loop_drills > 0
         or M.outlet_productive(rec, fuel_item)
       if not looking and not reachable and not state(rec).no_fuel_said then
