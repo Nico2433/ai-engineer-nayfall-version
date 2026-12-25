@@ -9,6 +9,7 @@ local crafts_queue = require("scripts.job.crafts")
 local bus = require("scripts.production.bus")
 local by_type = require("scripts.core.built")
 local mall_stock = require("scripts.production.mall_stock")
+local base_supply = require("scripts.production.base_supply")
 
 local P = {}
 
@@ -389,7 +390,7 @@ function P.init(M, shared)
   function M.holding(rec, item)
     local out = {}
     for _, entity in pairs(by_type.of(rec, "container")) do
-      if entity.valid and entity.get_item_count(item) > 0 then out[#out + 1] = entity end
+      if entity.valid and entity.get_item_count(item) > 0 and not base_supply.barred(rec, entity) then out[#out + 1] = entity end
     end
     table.sort(out, function(a, b) return (a.unit_number or 0) < (b.unit_number or 0) end) -- not pairs order: it decides what is fed first
     return out

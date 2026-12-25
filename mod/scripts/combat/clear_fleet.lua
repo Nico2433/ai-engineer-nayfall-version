@@ -1,7 +1,7 @@
 -- Clear with several spidertrons, nobody aboard: what a player does with the remote and their own automatic targeting. The engineer
 -- stays where it is. They stand on an arc outside worm reach and fire by themselves; one below HURT of its health or out of ammo is
 -- sent home, the rest follow when the nests are dead. No ammo moves: they fight with what is in their slots. Each one's targeting
--- setting is switched only while the job runs and put back however it ends (M.release).
+-- setting is switched only while the job lasts, waiting included, and put back however it ends (M.release).
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
 local spider_aim = require("scripts.core.spider_aim")
@@ -283,7 +283,9 @@ local function head_home(job, why)
   end
 end
 
-function stages.fleet(rec, job)
+-- Each of them looked at: one somebody got into is theirs, and every EVERY ticks a hurt or empty one goes home and one on its way
+-- there is kept going. Those still in the fight, on the ticks it looks.
+local function watch(rec, job)
   local e = rec.entity
   -- Somebody got into one: it is theirs at once - their targeting back, the way it was sent taken away - and out of this fight.
   for _, m in ipairs(job.fleet) do
@@ -305,9 +307,25 @@ function stages.fleet(rec, job)
       elseif rounds(v) == 0 then send_home(m, "out of ammo")
       else fighting[#fighting + 1] = m end
     elseif m.homing and not job.returning and v.valid and not v.autopilot_destination and util.distance(v.position, m.start) > 6 then
-      v.autopilot_destination = m.start -- (the job was put aside on its way home)
+      v.autopilot_destination = m.start -- (its way was taken from it)
     end
   end
+  return fighting
+end
+
+-- While the clear only waits (the engineer gets away from a bite) they fight on by themselves, watched all the same.
+function M.waiting(rec, job)
+  local at = job.engaged and job.engaged.valid and job.engaged.position
+  for _, m in ipairs(watch(rec, job) or {}) do
+    local near = unsafe(rec.entity, m, at or nil)
+    if near then send_home(m, "its rockets would reach your " .. near.name) end
+  end
+end
+
+function stages.fleet(rec, job)
+  local e = rec.entity
+  local fighting = watch(rec, job)
+  if not fighting then return end
 
   if job.returning then
     local out = false
@@ -370,7 +388,7 @@ function stages.fleet(rec, job)
   end
 end
 
--- However the job ends or is put aside: nothing left walking on, every targeting setting as its owner had it.
+-- However the job ends (not while it only waits): nothing left walking on, every targeting setting as its owner had it.
 function M.release(job)
   for _, m in ipairs(job.fleet or {}) do
     if m.vehicle.valid and not m.gone then

@@ -85,7 +85,7 @@ local function pick(s)
         units = units or clear_estimate.fired_at(rec.entity, clear_estimate.roamers(rec.entity, s.position, RADIUS))
         if #units == 0 then return nil end
         local rank = util.distance(rec.entity.position, s.position) + (own and 0 or 10000)
-        if (not best or rank < best_rank) and not clear_estimate.outmatched(rec, units) then best, best_rank = rec, rank end
+        if (not best or rank < best_rank) and not clear_estimate.outmatched_crowd(rec, units) then best, best_rank = rec, rank end
       end
     end
   end

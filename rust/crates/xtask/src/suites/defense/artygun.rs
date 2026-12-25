@@ -1,30 +1,20 @@
 use super::*;
 
-/// The artillery tool's own call, as a model makes it, in the states a base is really in (`CASE=artyhold VA=gun`, from the third audit of
-/// 0.2.80): guns that turrets already defend and that are nearly empty beside a full chest, a gun just placed behind walls that end far from
-/// it, two standing turrets and none in the pack, and a fortified artillery at the place the owner names, cleared from there.
-pub(super) async fn guns(server: &Server) -> R<()> {
-    let mut feed = Feed::new(server.game("defense-artygun"));
-    server.lua("rcon.print(1)").await?;
-    server.lua(&flat(420, true)).await?;
-    server
-        .lua("game.forces.player.research_all_technologies() game.forces.player.chart(game.surfaces[1],{{-200,-200},{400,200}}) rcon.print(1)")
-        .await?;
-    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
-    feed.poll().await?;
-    set_kit(server, false).await?;
+/// A scene of `guns`.
+pub(crate) struct Case {
+    pub(crate) name: &'static str,
+    pack: &'static str,
+    chest: &'static str,
+    world: String,
+    calls: Vec<(&'static str, Value)>,
+    nests: u32,
+}
+/// The scenes, in the order they run: what `SCENE` takes a part of a name of.
+pub(crate) fn scenes() -> Vec<Case> {
     const TURRETS: &str = "for i=1,%N do local t=s.create_entity{name='gun-turret',position={20+(i-2)*6,-8},force='player'} t.insert{name='firearm-magazine',count=20} end";
     const GUN: &str = "storage.gun=s.create_entity{name='artillery-turret',position={20.5,0.5},force='player'} storage.gun.insert{name='artillery-shell',count=1}";
     let fire = json!({"action": "artillery", "mode": "fire", "x": 300, "y": 0});
-    struct Case {
-        name: &'static str,
-        pack: &'static str,
-        chest: &'static str,
-        world: String,
-        calls: Vec<(&'static str, Value)>,
-        nests: u32,
-    }
-    let cases = [
+    vec![
         // (The whole group falls, not one flare's worth; the shells come from the chest.)
         Case {
             name: "defended and nearly empty",
@@ -91,7 +81,23 @@ pub(super) async fn guns(server: &Server) -> R<()> {
             ],
             nests: 40,
         },
-    ];
+    ]
+}
+
+/// The artillery tool's own call, as a model makes it, in the states a base is really in (`CASE=artyhold VA=gun`, from the third audit of
+/// 0.2.80): guns that turrets already defend and that are nearly empty beside a full chest, a gun just placed behind walls that end far from
+/// it, two standing turrets and none in the pack, and a fortified artillery at the place the owner names, cleared from there.
+pub(super) async fn guns(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-artygun"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(420, true)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() game.forces.player.chart(game.surfaces[1],{{-200,-200},{400,200}}) rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    let cases = scenes();
     // (`SCENE=part of a name`: only those, to repeat a fight whose end varies.)
     let names: Vec<&str> = cases.iter().map(|c| c.name).collect();
     let only = crate::case::filter_part("SCENE", &names)?;

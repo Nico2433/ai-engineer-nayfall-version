@@ -1,0 +1,281 @@
+//! The audit's cases of columns, belt lines, outposts and the recycler's sites: what stands is never forgotten, nothing is
+//! planned where it freezes or on another's ground, what a player takes out stays out, a refusal says what was looked at.
+use super::{case, wanted};
+use crate::R;
+use crate::case::skip;
+use crate::server::Server;
+use crate::suites::util::modl;
+
+/// A clean engineer, a kit for columns, and `apply`: a job's `place` steps put down by script (at most `rec.t_most`).
+const RUN: &str = r#"local cells, h = mod('cells'), mod('autopilot_helpers').H
+  local function clean(r) for _, x in pairs(s.find_entities_filtered{area = {{-r, -r}, {r, r}}}) do if x ~= e then x.destroy() end end end
+  local function fresh(r) mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()
+    clean(r) rec.built, rec.auto, storage.goals, storage.parts = {}, nil, {}, nil end
+  local function kit() for _, n in ipairs({'assembling-machine-1', 'assembling-machine-2', 'assembling-machine-3', 'inserter', 'long-handed-inserter', 'iron-chest', 'wooden-chest', 'steel-chest',
+      'transport-belt', 'small-electric-pole', 'medium-electric-pole'}) do e.insert{name = n, count = 60} end end
+  local function apply(a, goal)
+    local n = 0
+    for _, st in ipairs(a and a.args and a.args.steps or {}) do
+      if st.action == 'place' and n < (rec.t_most or 999) then
+        local pn = prototypes.item[st.item].place_result.name
+        local was = e.position e.teleport({was.x + 55, was.y + 5})
+        local can = s.can_place_entity{name = pn, position = {st.x, st.y}, direction = (st.direction or 0) * 4, force = f, build_check_type = defines.build_check_type.manual}
+        e.teleport(was)
+        local m = can and s.create_entity{name = pn, position = {st.x, st.y}, direction = (st.direction or 0) * 4, force = f, recipe = st.recipe, type = st.belt_type}
+        if m then n = n + 1 rec.built[m.unit_number] = m mod('parts').bind(rec.id, goal, m) end
+      end
+    end
+    return n
+  end
+  local function decide(goal)
+    storage.tick_budget, storage.outpost_turn = nil, nil
+    local a, why = mod('util').during(rec, 'deciding_goal', goal, cells.decide, rec, mod('autopilot').survey(rec), goal, h)
+    return a, why, apply(a, goal)
+  end
+"#;
+
+/// A column whose power goes is kept, says INSUFFICIENT_POWER, and goes on once the power is back.
+const KEPT: &str = r#"fresh(58) e.teleport({-40, 40}) kit() e.insert{name = 'iron-plate', count = 2000}
+  local power = put('electric-energy-interface', 0, -2) put('small-electric-pole', 0.5, 0.5)
+  local goal = G.add(rec, 'iron-gear-wheel', 30, 'PLAYER') plan_out(rec)
+  for i = 1, 900 do
+    local _, _, n = decide(goal)
+    if n > 0 and power.valid then power.destroy() end
+    if goal.status ~= 'ACTIVE' then break end
+  end
+  assert(goal.status == 'BLOCKED' and G.blocked_by(goal, 'INSUFFICIENT_POWER'), goal.status .. ' ' .. tostring(goal.reason))
+  assert(goal.block, 'the column was forgotten')
+  local at = goal.block.o
+  assert(not G.take_again(rec, goal), 'taken up while still dark')
+  put('electric-energy-interface', 0, -2)
+  assert(G.take_again(rec, goal), 'not taken up once the power is back')
+  for i = 1, 900 do decide(goal) if goal.status ~= 'ACTIVE' or goal.block.placed then break end end
+  local n = s.count_entities_filtered{type = 'assembling-machine'}
+  assert(goal.block.placed and goal.block.o.x == at.x and goal.block.o.y == at.y and n == 1, goal.status .. ' ' .. tostring(goal.reason) .. ' machines ' .. n)
+  fresh(58)"#;
+
+/// Another force's building on a lost part's spot is no part of the goal.
+const FOREIGN: &str = r#"fresh(30)
+  local m = put('assembling-machine-1', 0.5, 0.5)
+  local goal = {id = 'g5', item = 'iron-gear-wheel', status = 'ACTIVE', surface = s.name, tasks = {}, trace = {}, made = 0, block = {outputs = {}}}
+  storage.goals = {[rec.id] = {next = 6, list = {goal}}} mod('parts').bind(rec.id, goal, m) mod('parts').died(m) m.destroy()
+  local other = s.create_entity{name = 'assembling-machine-1', position = {0.5, 0.5}, force = 'enemy', raise_built = false} mod('parts').built(other)
+  local unit = goal.parts['0,0'].unit
+  other.destroy() storage.goals, storage.parts = {}, nil
+  assert(unit == nil, "another force's machine was taken for the goal's part")"#;
+
+/// Each bounded search says how much of the patch it tried: the direct line, the belt line, the outpost.
+const BOUNDED: &str = r#"fresh(58) e.teleport({-55, 55})
+  for x = 5, 54 do for y = -20, 19 do s.create_entity{name = 'iron-ore', position = {x + 0.5, y + 0.5}, amount = 5000} end end
+  local all = {{left_top = {x = -200, y = -200}, right_bottom = {x = 200, y = 200}}}
+  local goal = {id = 'g9', item = 'iron-plate', kit = {inserter = 'burner-inserter', chest = 'wooden-chest'},
+    line = {resource = 'iron-ore', drill = 'burner-mining-drill', furnace = 'stone-furnace', recipe = 'iron-plate', units = 2, unit_rate = 15}}
+  local _, why = mod('lines').place(rec, goal, {x = 0, y = 0}, all)
+  assert(why:find('600 iron-ore tiles nearest', 1, true) and why:find('of 2000', 1, true), 'line: ' .. why)
+  local belted = G.add(rec, 'iron-plate', 150, 'PLAYER')
+  assert(belted.line and belted.line.mode == 'belt', 'not a belt line: ' .. serpent.line(belted.line))
+  local code
+  for i = 1, 3000 do _, code, why = mod('belt_line').step(rec, belted, {x = 0, y = 0}, all) if code then break end end
+  assert(code and why:find('800 iron-ore tiles nearest', 1, true), 'belt: ' .. tostring(code) .. ' ' .. tostring(why))
+  storage.goals = {}
+  mod('tools').run(0, 'mine_patch', {resource = 'iron-ore', per_second = 0.5})
+  local out = storage.goals[rec.id].list[1]
+  for i = 1, 3000 do
+    storage.tick_budget, storage.outpost_turn = nil, nil
+    local done
+    done, code, why = mod('outpost').step(rec, out, all, mod('cells'))
+    if done or code then break end
+  end
+  assert(code == 'NO_ROOM' and why:find('600 iron-ore tiles nearest', 1, true), 'outpost: ' .. tostring(code) .. ' ' .. tostring(why))
+  fresh(58)"#;
+
+/// Fulgora with a scrap patch, the recycling parts in the pack and a copper plate goal; `go(n)` decides and builds.
+const SORT: &str = r#"local a = game.planets.fulgora.surface or game.planets.fulgora.create_surface()
+  a.request_to_generate_chunks({0, 0}, 3) a.force_generate_chunk_requests()
+  local t = {} for x = -60, 60 do for y = -60, 60 do t[#t + 1] = {name = 'fulgoran-dust', position = {x, y}} end end a.set_tiles(t)
+  for _, x in pairs(a.find_entities_filtered{area = {{-60, -60}, {60, 60}}}) do if x.type ~= 'character' then x.destroy() end end
+  local back = e.position fresh(10) e.teleport({-38, 38}, a) s = e.surface
+  local drill = f.recipes['electric-mining-drill']
+  -- (Without the big poles the cell takes the small one of the pack.)
+  local big, sub = f.recipes['big-electric-pole'], f.recipes.substation
+  big.enabled, sub.enabled = false, false
+  local ok, err = pcall(function()
+  for x = 40, 50 do for y = 40, 50 do s.create_entity{name = 'scrap', position = {x + 0.5, y + 0.5}, amount = 5000} end end
+  for _, n in ipairs({'recycler', 'inserter', 'fast-inserter', 'iron-chest', 'wooden-chest', 'steel-chest', 'small-electric-pole', 'medium-electric-pole', 'lightning-rod'}) do e.insert{name = n, count = 50} end
+  local goal = G.add(rec, 'copper-plate', 1, 'PLAYER')
+  drill.enabled = false
+  local function go(n) for i = 1, n do decide(goal) if goal.status ~= 'ACTIVE' then break end end end
+  local function claimed(x, y)
+    local claims = mod('claims')
+    return not claims.free(claims.keep_out(rec), mod('geometry').box(x - 0.4, y - 0.4, x + 0.4, y + 0.4))
+  end
+"#;
+
+const SORT_END: &str = r#"
+  end) drill.enabled, big.enabled, sub.enabled = true, true, true storage.goals = {} clean(58) e.teleport(back, 1) s = e.surface assert(ok, err)"#;
+
+/// The sorting cell's ground is held before it all stands, the cell stays where it was planned, and a chest a player takes
+/// stays out without a word against the goal.
+const CELL_TAKEN: &str = r#"rec.t_most = 4 go(1) rec.t_most = nil
+  local o = h.state(rec).sort[s.name]
+  local x, y = o.x, o.y
+  assert(claimed(x - 3, y - 1) and claimed(x - 5.5, y - 3.5), 'the sorting cell holds no ground')
+  go(60)
+  local now = h.state(rec).sort[s.name]
+  assert(now.x == x and now.y == y and s.count_entities_filtered{name = 'recycler'} == 2, 'the cell moved or stands short')
+  local c = s.find_entities_filtered{type = 'container', position = {x - 5.5, y - 3.5}, radius = 0.3}[1]
+  assert(c, 'no overflow chest') mod('parts').taken(c.unit_number) c.destroy()
+  go(14)
+  assert(goal.status == 'ACTIVE', goal.status .. ' ' .. tostring(goal.reason))
+  assert(s.count_entities_filtered{type = 'container', position = {x - 5.5, y - 3.5}, radius = 0.3} == 0, 'put back')"#;
+
+/// The same for the hand-fed recycler's site.
+const SITE_TAKEN: &str = r#"goal.recycle.sort = nil
+  rec.t_most = 1 go(1) rec.t_most = nil
+  local tile = h.state(rec).salvage[s.name]
+  assert(claimed(tile.x + 0.5, tile.y + 1.5), "the recycler's site holds no ground")
+  go(60)
+  local c = s.find_entities_filtered{type = 'container', position = {tile.x + 0.5, tile.y + 1.5}, radius = 0.3}[1]
+  assert(c, 'no chest') mod('parts').taken(c.unit_number) c.destroy()
+  go(14)
+  assert(goal.status == 'ACTIVE', goal.status .. ' ' .. tostring(goal.reason))"#;
+
+/// The sorting cell's and the hand-fed recycler's ground is held only while it is in use: given back after a cancel with
+/// nothing placed and once everything of it is picked up, held while something stands or an unlock step looked lately.
+const GIVEN_BACK: &str = r#"local kind_now
+  -- (Over a recycler's spot of the site.)
+  local function round(spot) return claimed(spot.x + (kind_now == 'sort' and -3 or 2), spot.y - (kind_now == 'sort' and 1 or 0)) end
+  local function clear_all() for _, x in pairs(s.find_entities_filtered{area = {{-60, -60}, {60, 60}}}) do
+    if x ~= e and x.force == f and x.name ~= 'entity-ghost' then x.destroy() end end end
+  for _, kind in ipairs({'sort', 'salvage'}) do
+    kind_now = kind
+    if kind == 'salvage' then goal.status = 'CANCELLED' goal = G.add(rec, 'copper-plate', 1, 'PLAYER') goal.recycle.sort = nil end
+    rec.t_most = 0 go(1)
+    local spot = h.state(rec)[kind][s.name]
+    assert(round(spot), kind .. ': not held for the goal')
+    G.cancel(rec.id, goal)
+    assert(not round(spot), kind .. ': held after a cancel with nothing placed')
+    spot.used = game.tick
+    assert(round(spot), kind .. ': not held for a step under way')
+    spot.used = game.tick - 36001
+    assert(not round(spot), kind .. ': held for a step long gone')
+    goal = G.add(rec, 'copper-plate', 1, 'PLAYER') if kind == 'salvage' then goal.recycle.sort = nil end
+    rec.t_most = nil go(20)
+    spot = h.state(rec)[kind][s.name]
+    G.cancel(rec.id, goal)
+    assert(round(spot), kind .. ': not held while it stands')
+    clear_all()
+    assert(not round(spot), kind .. ': held after everything was picked up')
+    goal = G.add(rec, 'copper-plate', 1, 'PLAYER')
+  end"#;
+
+/// A pole or recycler standing on a site's own spot stands for the site only off other goals' ground.
+const CLAIMED_SPOT: &str = r#"local geo = mod('geometry')
+  local wrong = {}
+  -- (The medium pole only: the one the site is planned with.)
+  e.remove_item{name = 'small-electric-pole', count = 1000}
+  for _, kind in ipairs({'sort', 'salvage'}) do
+    for _, what in ipairs({'medium-electric-pole', 'recycler'}) do
+      storage.goals, storage.parts = {}, nil h.state(rec).sort, h.state(rec).salvage = nil, nil
+      for _, x in pairs(s.find_entities_filtered{area = {{-60, -60}, {60, 60}}}) do if x ~= e and x.force == f then x.destroy() end end
+      goal = G.add(rec, 'copper-plate', 1, 'PLAYER') if kind == 'salvage' then goal.recycle.sort = nil end
+      rec.t_most = 0 go(1) rec.t_most = nil
+      local o = h.state(rec)[kind][s.name]
+      local q = {x = o.x + (kind == 'sort' and 0 or 2), y = o.y}
+      if what ~= 'recycler' then for _, p in ipairs(o.parts) do if p.type == 'electric-pole' then q = p break end end end
+      local area = geo.box(o.box.left_top.x - 1, o.box.left_top.y - 1, o.box.right_bottom.x + 1, o.box.right_bottom.y + 1)
+      local other = {id = 'g1', item = 'pipe', origin = 'PLAYER', status = 'ACTIVE', surface = s.name, tasks = {}, trace = {}, made = 0,
+        block = {area = area, outputs = {}, cells = {}, inputs = {}}}
+      storage.goals[7] = {next = 2, list = {other}} G.touch(other)
+      local theirs = put(what, q.x, q.y)
+      go(60)
+      local on = 0
+      for _, x in ipairs(s.find_entities_filtered{force = f, area = {{area.left_top.x, area.left_top.y}, {area.right_bottom.x, area.right_bottom.y}}}) do
+        if x ~= theirs and x ~= e then on = on + 1 end
+      end
+      if on > 0 then wrong[#wrong + 1] = kind .. ' with a ' .. what .. ': ' .. on .. ' parts' end
+      G.cancel(rec.id, goal)
+    end
+  end
+  assert(not wrong[1], "built on another goal's ground: " .. table.concat(wrong, '; '))"#;
+
+/// Given back, a site's ground stays so under a player's building, or another goal's, on one of its old spots.
+const STRAY: &str = r#"rec.t_most = 0 go(1)
+  local spot = h.state(rec).sort[s.name]
+  G.cancel(rec.id, goal)
+  local p = spot.parts[1]
+  local function held() return claimed(spot.x - 3, spot.y - 1) end
+  assert(not held(), 'held after a cancel with nothing placed')
+  local x = put('small-electric-pole', p.x, p.y)
+  assert(not held(), "held for a player's building")
+  rec.built[x.unit_number] = x
+  local column = {id = 'g5', item = 'iron-gear-wheel', status = 'COMPLETE', surface = s.name, tasks = {}, trace = {}, made = 0, block = {outputs = {}}}
+  mod('parts').bind(rec.id, column, x)
+  assert(not held(), "held for another goal's part")"#;
+
+/// A recycler the player places by hand inside the recycler's site, beside its spot: the site is found again round it.
+const BY_HAND: &str = r#"goal.recycle.sort = nil rec.t_most = 0 go(1) rec.t_most = nil
+  local tile = h.state(rec).salvage[s.name]
+  local hand = put('recycler', tile.x + 1, tile.y - 2)
+  go(20)
+  assert(goal.status == 'ACTIVE', goal.status .. ' ' .. tostring(goal.reason))
+  assert(hand.valid and s.count_entities_filtered{name = 'recycler'} == 1, 'recyclers ' .. s.count_entities_filtered{name = 'recycler'})
+  local now = h.state(rec).salvage[s.name]
+  assert(claimed(now.x + 2, now.y), 'the site round it is not held')"#;
+
+/// No electric column where its machines would freeze: the refusal says the ground does.
+const COLD: &str = r#"local a = game.planets.aquilo.surface or game.planets.aquilo.create_surface()
+  a.request_to_generate_chunks({0, 0}, 3) a.force_generate_chunk_requests()
+  local t = {} for x = -60, 60 do for y = -60, 60 do t[#t + 1] = {name = 'ice-platform', position = {x, y}} end end a.set_tiles(t)
+  for _, v in ipairs(t) do v.name = 'concrete' end a.set_tiles(t)
+  for _, x in pairs(a.find_entities_filtered{area = {{-60, -60}, {60, 60}}}) do if x.type ~= 'character' then x.destroy() end end
+  local back = e.position fresh(10) e.teleport({-20, 20}, a) s = e.surface
+  local ok, err = pcall(function()
+  kit() e.insert{name = 'iron-plate', count = 2000}
+  put('electric-energy-interface', 0, -2) put('medium-electric-pole', 0.5, 0.5)
+  local goal = G.add(rec, 'iron-gear-wheel', 30, 'PLAYER')
+  for i = 1, 900 do
+    decide(goal)
+    assert(s.count_entities_filtered{type = 'assembling-machine'} == 0, 'a machine was put where it freezes')
+    if goal.status ~= 'ACTIVE' then break end
+  end
+  assert(goal.status == 'BLOCKED' and goal.reason:find('freezes', 1, true), goal.status .. ' ' .. tostring(goal.reason))
+  end) storage.goals = {} clean(40) e.teleport(back, 1) s = e.surface assert(ok, err)"#;
+
+/// Whether the server runs Space Age; says `name` is skipped when not.
+async fn space_age(server: &Server, name: &str) -> R<bool> {
+    let out = modl(
+        server,
+        "rcon.print(tostring(script.active_mods['space-age'] ~= nil))",
+    )
+    .await?;
+    if out.trim() == "true" {
+        return Ok(true);
+    }
+    skip(name, "needs TEST_SPACE_AGE=1");
+    Ok(false)
+}
+
+pub(super) async fn cases(server: &Server) -> R<()> {
+    for (name, body) in [
+        ("kept_column", KEPT),
+        ("foreign_part", FOREIGN),
+        ("bounded_said", BOUNDED),
+    ] {
+        case(server, name, &[RUN, body].concat()).await?;
+    }
+    for (name, code) in [
+        ("cell_taken", [RUN, SORT, CELL_TAKEN, SORT_END].concat()),
+        ("site_taken", [RUN, SORT, SITE_TAKEN, SORT_END].concat()),
+        ("ground_back", [RUN, SORT, GIVEN_BACK, SORT_END].concat()),
+        ("by_hand", [RUN, SORT, BY_HAND, SORT_END].concat()),
+        ("claimed_spot", [RUN, SORT, CLAIMED_SPOT, SORT_END].concat()),
+        ("stray_building", [RUN, SORT, STRAY, SORT_END].concat()),
+        ("cold_column", [RUN, COLD].concat()),
+    ] {
+        if wanted(name) && space_age(server, name).await? {
+            case(server, name, &code).await?;
+        }
+    }
+    Ok(())
+}

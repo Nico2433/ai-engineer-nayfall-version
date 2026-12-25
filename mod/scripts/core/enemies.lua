@@ -13,7 +13,33 @@ M.BASE_TYPES = {"unit-spawner", "turret"}
 local ROAMING = {}
 for _, t in ipairs(M.ROAMING_TYPES) do ROAMING[t] = true end
 function M.is_roaming(entity_type) return ROAMING[entity_type] == true end
-M.HOSTILE_TYPES = {"unit", "spider-unit", "segmented-unit", "turret", "unit-spawner"}
+-- What else of a hostile force shoots: a rival player's (or a mod's) gun turrets and characters. Danger, threat and the reaction
+-- see them; `clear` never takes them (BASE_TYPES).
+local ARMED = {"ammo-turret", "electric-turret", "fluid-turret", "artillery-turret", "character"}
+M.ARMED_TYPES = ARMED
+local GUN = {turret = true}
+for _, t in ipairs(ARMED) do GUN[t] = true end
+-- A worm, or anything ARMED: it fights from a distance.
+function M.is_gun(entity_type) return GUN[entity_type] == true end
+-- A unit or a character: what walks about, shot at and thrown at as such (not a nest, a worm or a building).
+function M.moves(entity_type) return ROAMING[entity_type] == true or entity_type == "character" end
+M.HOSTILE_TYPES = {"unit", "spider-unit", "segmented-unit", "turret", "unit-spawner", table.unpack(ARMED)}
+-- What has a reach of its own to keep out of, wherever it roams: nests, worms, armed things and the big segmented units.
+M.DANGER_TYPES = {"unit-spawner", "turret", "segmented-unit", table.unpack(ARMED)}
+
+-- The forces whose things nothing of ours may blast: its own, its friends' and other players' it isn't at war with, sorted.
+-- (Neutral - rocks, wrecks - is nobody's.)
+function M.spared(ours)
+  local out = {}
+  for name, other in pairs(game.forces) do
+    if other == ours or (name ~= "neutral" and not M.hostile_force(ours, other)
+        and (ours.get_friend(other) or other.get_friend(ours) or #other.players > 0)) then
+      out[#out + 1] = name
+    end
+  end
+  table.sort(out)
+  return out
+end
 
 -- How many units a spawner keeps out at once (7 when its prototype doesn't say): what it can send at whoever attacks it.
 function M.sends(proto) return proto.max_count_of_owned_units or 7 end
@@ -43,23 +69,91 @@ end
 -- and a pistol can't win that fight.
 M.NEST_CLEARANCE = 40
 
--- Positions of enemy nests and worms within `radius` of `position`: those of the forces hostile to `force` (nil: the vanilla enemy).
-function M.enemy_bases(surface, position, radius, force)
+-- How close to a nest or worm the engineer may build or go to build: NEST_CLEARANCE, and past it a worm's own range and a margin.
+function M.keeps_off(entity)
+  if entity.type ~= "turret" then return M.NEST_CLEARANCE end
+  return math.max(M.NEST_CLEARANCE, M.reach(entity, 8))
+end
+
+-- A spawner with loaded turrets of ours by it holds ground only out to the nearest of them: beyond the turret is ours. Not a worm:
+-- it shoots over them.
+local TURRETS = {"ammo-turret", "electric-turret", "fluid-turret"}
+local HELD_LEAST = 12
+local function held_to(spawner, reach, force)
+  local at = spawner.position
+  for _, t in ipairs(spawner.surface.find_entities_filtered{position = at, radius = reach, force = force, type = TURRETS}) do
+    if t.type ~= "ammo-turret" or not t.get_inventory(defines.inventory.turret_ammo).is_empty() then
+      reach = math.min(reach, math.max(HELD_LEAST, geometry.distance(t.position, at)))
+    end
+  end
+  return reach
+end
+
+-- Positions of enemy nests and worms within `radius` of `position`, with the `reach` each holds against `force` (nil: the vanilla
+-- enemy): those that would attack it unprovoked (M.attackers). `all`: every hostile one, for who goes to destroy them.
+function M.enemy_bases(surface, position, radius, force, all)
   local bases = {}
-  local hostile = M.forces(force)
+  local hostile = all and M.forces(force) or M.attackers(surface, force)
   if #hostile == 0 then return bases end
   for _, entity in ipairs(surface.find_entities_filtered{position = position, radius = radius, force = hostile,
     type = M.BASE_TYPES}) do
-    bases[#bases + 1] = {name = entity.name, position = entity.position}
+    local reach = M.keeps_off(entity)
+    if force and not all and entity.type == "unit-spawner" then reach = held_to(entity, reach, force) end
+    bases[#bases + 1] = {name = entity.name, position = entity.position, reach = reach}
   end
   return bases
 end
 
--- The base from `bases` within NEST_CLEARANCE of `position`, if any.
+-- The base from `bases` whose ground `position` is on (M.keeps_off), if any.
 function M.base_near(bases, position)
   for _, base in ipairs(bases) do
-    if geometry.distance(base.position, position) < M.NEST_CLEARANCE then return base end
+    if geometry.distance(base.position, position) < (base.reach or M.NEST_CLEARANCE) then return base end
   end
+end
+
+-- The ground no goal is sited on: round each nest and worm within `radius` of `center`, a box of M.keeps_off each way, tagged
+-- `enemy` (its name) and `at`. One search an area (`center` to the chunk), kept THREAT_TICKS in storage: a site search asks each
+-- call, and a nest moves in far more slowly.
+local THREAT_TICKS = 600
+function M.ground(surface, force, center, radius)
+  local cx, cy = math.floor(center.x / 32) * 32 + 16, math.floor(center.y / 32) * 32 + 16
+  local key = surface.name .. "|" .. force.index .. "|" .. cx .. "," .. cy .. "|" .. radius
+  storage.threats = storage.threats or {}
+  local hit = storage.threats[key]
+  if hit and game.tick < hit.till then return hit.boxes end
+  for k, v in pairs(storage.threats) do
+    if game.tick >= v.till then storage.threats[k] = nil end
+  end
+  local boxes = {}
+  for _, b in ipairs(M.enemy_bases(surface, {x = cx, y = cy}, radius + 23, force)) do
+    local p, r = b.position, b.reach
+    boxes[#boxes + 1] = {left_top = {x = p.x - r, y = p.y - r}, right_bottom = {x = p.x + r, y = p.y + r}, enemy = b.name,
+      at = {x = p.x, y = p.y}}
+  end
+  storage.threats[key] = {till = game.tick + THREAT_TICKS, boxes = boxes}
+  return boxes
+end
+
+-- The kept boxes are dropped: something seen to be gone must be gone for the next search too.
+function M.forget_ground() storage.threats = nil end
+
+-- Of `tiles` (positions), those not on a nest's ground (the `enemy` boxes among `avoid`): for a search that looks at only so many
+-- of the nearest, which a nest beside the nearest patch must not use up.
+function M.off_nests(tiles, avoid)
+  local nests = {}
+  for _, a in ipairs(avoid or {}) do
+    if a.enemy then nests[#nests + 1] = a end
+  end
+  if not nests[1] then return tiles end
+  local out = {}
+  for _, p in ipairs(tiles) do
+    local on = false
+    for _, a in ipairs(nests) do
+      if p.x >= a.left_top.x and p.x <= a.right_bottom.x and p.y >= a.left_top.y and p.y <= a.right_bottom.y then on = true break end
+    end
+    if not on then out[#out + 1] = p end
+  end
+  return out
 end
 
 -- Who is hostile: THE rule every module reads (observe, threat, clear, defense, danger, the respawn spot, the corpse trip).
@@ -95,6 +189,19 @@ function M.forces(force)
     if M.hostile_force(force, other) then out[#out + 1] = name end
   end
   table.sort(out)
+  return out
+end
+
+-- Of the forces hostile to `force`, those that would attack it on `surface` unprovoked: not the map's enemy on a peaceful map
+-- (another force's turrets shoot there all the same), and not one that
+-- holds its own fire (cease-fire on its side) unless it has attacked. THE rule for where the engineer may go and build.
+function M.attackers(surface, force)
+  local out, struck = {}, force and (storage.aggressors or {})[force.name] or {}
+  for _, name in ipairs(M.forces(force)) do
+    if not (surface.peaceful_mode and name == "enemy") and (not force or game.forces[name].is_enemy(force) or struck[name]) then
+      out[#out + 1] = name
+    end
+  end
   return out
 end
 
@@ -181,7 +288,15 @@ end
 function M.reach(entity, margin)
   local proto = entity.prototype
   local r
-  if entity.type == "turret" then
+  if entity.type == "character" then
+    -- (It has no attack of its own: the farthest of the guns it carries.)
+    local guns = entity.get_inventory(defines.inventory.character_guns)
+    r = 0
+    for i = 1, guns and #guns or 0 do
+      local ap = guns[i].valid_for_read and gunproto.attack(guns[i].prototype)
+      if ap then r = math.max(r, ap.range or 0) end
+    end
+  elseif GUN[entity.type] then
     local ap = gunproto.attack(proto)
     r = ap and ap.range or nil
   elseif entity.type ~= "unit-spawner" then

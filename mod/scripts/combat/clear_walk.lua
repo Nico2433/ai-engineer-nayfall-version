@@ -255,7 +255,7 @@ function safe_spot(rec)
   local e = rec.entity
   local cx, cy, n = 0, 0, 0
   for _, u in ipairs(defense.hostile_near(e, 60)) do
-    if u.type ~= "unit-spawner" and u.type ~= "turret" then cx, cy, n = cx + u.position.x, cy + u.position.y, n + 1 end
+    if enemies.moves(u.type) then cx, cy, n = cx + u.position.x, cy + u.position.y, n + 1 end
   end
   local from = n > 0 and {x = cx / n, y = cy / n} or e.position
   local dir = away(from, e.position, 1)
@@ -321,7 +321,7 @@ local function next_stage(job, stage) job.stage, job.current = stage, nil end
 local function dodge(rec, job)
   local e = rec.entity
   local units = {}
-  for _, u in ipairs(defense.hostile_near(e, 14)) do if u.type ~= "turret" and u.type ~= "unit-spawner" then units[#units + 1] = u end end
+  for _, u in ipairs(defense.hostile_near(e, 14)) do if enemies.moves(u.type) then units[#units + 1] = u end end
   local fires = H.hazards(e)
   if #units == 0 and H.burning(fires, e.position, 1.6) == 0 then return nil end
   rec.defense = rec.defense or {}

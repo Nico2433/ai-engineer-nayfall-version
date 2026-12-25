@@ -514,6 +514,41 @@ local function fire_at_group(rec, target, args)
   end
   return out
 end
+-- Friendly fire: what the loaded guns would throw spreads as far as its prototype says (an unreadable one counts as 6 tiles) and
+-- a margin more.
+function M.shell_blast(rec, list)
+  local widest = 0
+  if #list == 0 then
+    -- (No gun yet: what the shells it would bring throw.)
+    local _, total = holdings(rec)
+    local proto = turret_on_hand(total)
+    local shell = proto and shell_choice(rec, arms.proto_categories(proto), total)
+    if shell then widest = math.max(widest, next(threat.ammo(shell).damage) == nil and 6 or threat.ammo(shell).radius) end
+  end
+  for _, a in ipairs(list) do
+    local inv = ammo_inventory(a)
+    for _, stack in ipairs(inv and inv.get_contents() or {}) do
+      local info = threat.ammo(stack.name)
+      widest = math.max(widest, next(info.damage) == nil and 6 or info.radius)
+    end
+  end
+  return widest
+end
+-- Why nothing is fired at `target` with a blast of `widest`, or nil: nothing of ours, a friend's or a peaceful player's may stand
+-- inside it and its margin, the engineer included. Asked in the tick a flare goes down, and while it waits (defense_volley).
+function M.blast_blocker(e, target, widest)
+  local reach = widest + BLAST_MARGIN
+  local own, own_d = own_near(e, target, reach)
+  if util.distance(e.position, target) < reach and (not own_d or util.distance(e.position, target) < own_d) then
+    return "Not fired: " .. serpent.line(util.pos(target)) .. " is " .. math.floor(util.distance(e.position, target)) ..
+      " tiles from the engineer itself and the shells' blast reaches " .. math.floor(widest) .. " tiles (plus " .. BLAST_MARGIN .. " margin)"
+  end
+  if own then
+    return "Not fired: " .. serpent.line(util.pos(target)) .. " is " .. math.floor(own_d) .. " tiles from " .. (own.force == e.force and "your " or "") ..
+      arms.named(e, own) .. " at " .. serpent.line(util.pos(own.position)) .. " and the shells' blast reaches " .. math.floor(widest) ..
+      " tiles (plus " .. BLAST_MARGIN .. " margin). Aim further from your own buildings"
+  end
+end
 function M.artillery(rec, args)
   local e = rec.entity
   local list = args.guns or artillery_of(e)
@@ -559,40 +594,14 @@ function M.artillery(rec, args)
     local target = {x = x, y = y}
     local flare = flare_name()
     if not flare then util.fail("This game has no artillery flare (the artillery targeting remote's target), so artillery can't be aimed by script") end
-    -- Friendly fire: what the loaded guns would throw spreads as far as its prototype says (an unreadable one counts as 6 tiles) and
-    -- a margin more; nothing of ours may stand inside, the engineer included.
-    local widest = 0
-    if #list == 0 then
-      -- (No gun yet: what the shells it would bring throw.)
-      local _, total = holdings(rec)
-      local proto = turret_on_hand(total)
-      local shell = proto and shell_choice(rec, arms.proto_categories(proto), total)
-      if shell then widest = math.max(widest, next(threat.ammo(shell).damage) == nil and 6 or threat.ammo(shell).radius) end
-    end
-    for _, a in ipairs(list) do
-      local inv = ammo_inventory(a)
-      for _, stack in ipairs(inv and inv.get_contents() or {}) do
-        local info = threat.ammo(stack.name)
-        widest = math.max(widest, next(info.damage) == nil and 6 or info.radius)
-      end
-    end
-    local reach = widest + BLAST_MARGIN
-    local own, own_d = own_near(e, target, reach)
-    if util.distance(e.position, target) < reach and (not own_d or util.distance(e.position, target) < own_d) then
-      own, own_d = nil, util.distance(e.position, target)
-      util.fail("Not fired: " .. serpent.line(util.pos(target)) .. " is " .. math.floor(own_d) .. " tiles from the engineer itself and the shells' blast reaches " ..
-        math.floor(widest) .. " tiles (plus " .. BLAST_MARGIN .. " margin)")
-    end
-    if own then
-      util.fail("Not fired: " .. serpent.line(util.pos(target)) .. " is " .. math.floor(own_d) .. " tiles from your " .. own.name .. " at " ..
-        serpent.line(util.pos(own.position)) .. " and the shells' blast reaches " .. math.floor(widest) .. " tiles (plus " .. BLAST_MARGIN ..
-        " margin). Aim further from your own buildings")
-    end
+    local widest = M.shell_blast(rec, list)
+    local blocked = M.blast_blocker(e, target, widest)
+    if blocked then util.fail(blocked) end
     -- From the tool: nothing standing within the blast of a charted spot is not fired at (force overrides); uncharted is said and allowed.
     if args.from_tool and not args.force then
       if util.distance(e.position, target) <= ENGINEER_SIGHT or e.force.is_chunk_charted(e.surface, {math.floor(x / 32), math.floor(y / 32)}) then
         if #enemies_of.near(e.surface, e.force, target, widest + BLAST_MARGIN + volley.BLAST_MIN, enemies_of.BASE_TYPES) == 0 then
-          local near, nd = enemies_of.enemy_bases(e.surface, target, 600, e.force), nil
+          local near, nd = enemies_of.enemy_bases(e.surface, target, 600, e.force, true), nil
           for _, b in ipairs(near) do local d = util.distance(b.position, target); if not nd or d < nd then nd, out.nearest_base = d, util.pos(b.position) end end
           util.fail("Not fired: no nest or worm stands within the blast of " .. serpent.line(util.pos(target)) .. (nd and (", the nearest one is at " ..
             serpent.line(out.nearest_base) .. ", " .. math.floor(nd) .. " tiles away") or " or within 600 tiles of it") .. ". Pass force true to fire anyway")

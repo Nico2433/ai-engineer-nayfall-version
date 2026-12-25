@@ -12,11 +12,14 @@
 1 move_items combat/defense_artillery
 1 move_items combat/defense_equipment
 1 remove combat/defense_equipment
+1 clear combat/defense_equipment # what a piece of the grid it fits (its armor's, its vehicle's) burns goes to the pack with the piece
+1 take combat/defense_equipment
 3 move_stack combat/kit_roles
 1 swap_stack combat/kit_roles
 3 transfer_stack combat/kit_roles
 1 transfer_stack crew/engineer_care
 2 transfer_stack crew/roster
+1 clear crew/roster # of its own pack, what was just spilled
 1 remove_item job/build_site
 1 move_items job/crafts
 1 remove_item job/kind_ghosts
@@ -36,13 +39,7 @@
 
 # Its own furnaces, emptied of what would never clear by itself.
 1 move_items core/smelter
-
-# Off a belt: asks may_take a tile.
-1 move_off_line job/kind_take
-
-# The supply engine's errand: it checks the source by its own rules as it takes (withdraw).
-1 move_items production/base_supply
-1 move_off_line production/base_supply
+1 set_recipe core/smelter # what the old recipe held comes to the pack; only its own, or one with no recipe (may_set)
 
 # Off the ground, and what is mined whole: nature, its corpse, its own turrets, what it was told to pick up or is marked for it, what shuts
 # it in (put back as it was), and the belts of a bus it taps.
@@ -65,6 +62,7 @@
 
 # Lignumis's own ship.
 1 swap_stack compat/lignumis
+1 clear compat/lignumis # of its hold, what was just spilled
 
 # The setting, for what is no take: words, and whether a goal may stand on the base (a bus, its labs, what lands on its pads).
 1 setting job/kind_fetch_craft

@@ -22,12 +22,10 @@ fn mean(xs: &[Sample], f: impl Fn(&Sample) -> f64) -> f64 {
 }
 
 async fn body(server: &Server) -> R<()> {
-    let speed: f64 = std::env::var("SPEED")
-        .ok()
+    let speed: f64 = crate::case::selector("SPEED")
         .and_then(|v| v.parse().ok())
         .unwrap_or(30.0);
-    let soak_minutes: f64 = std::env::var("SOAK_MINUTES")
-        .ok()
+    let soak_minutes: f64 = crate::case::selector("SOAK_MINUTES")
         .and_then(|v| v.parse().ok())
         .unwrap_or(30.0);
     let game = server.game("test-app");

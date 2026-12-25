@@ -28,6 +28,7 @@ local ROAMER_SEEN = clear_estimate.ROAMER_SEEN
 local choose = clear_estimate.choose
 local describe_units = clear_estimate.describe_units
 local outmatched = clear_estimate.outmatched
+local outmatched_crowd = clear_estimate.outmatched_crowd
 local retarget = clear_estimate.retarget
 local board_load = clear_estimate.board_load
 local roamers = clear_estimate.roamers
@@ -135,7 +136,7 @@ function stages.combat(rec, job)
   if v.health < job.full * 0.4 then return leave("the " .. route.name(v) .. " was getting wrecked") end
   -- (Little fuel left anywhere it can reach: out while it lasts, with none on foot at once.)
   local _, left
-  if v.type == "car" then _, left = defense.vehicle_fuel(e, v) end
+  if v.type == "car" and game.tick % 60 == 0 then _, left = defense.vehicle_fuel(e, v) end -- (once a second: it counts pack and trunk)
   if left then
     if left <= 0 then
       job.left_vehicle = {vehicle = route.name(v), at = util.pos(v.position), why = "out of fuel", health = math.floor(v.health)}
@@ -213,7 +214,7 @@ function stages.leave(rec, job)
   end
   if job.home and not job.parked then
     local _, left
-    if v.type == "car" then _, left = defense.vehicle_fuel(e, v) end
+    if v.type == "car" and game.tick % 60 == 0 then _, left = defense.vehicle_fuel(e, v) end
     job.home_since = job.home_since or game.tick
     if util.distance(v.position, job.home) <= 20 then job.parked = true
     elseif left and left <= 0 then job.parked, job.abandoned = true, "out of fuel"
@@ -416,8 +417,9 @@ jobs.kinds.clear = {
   start = function(_, args) return args end,
   release = function(job)
     if job.volley then volley.release(job.volley) end
-    if job.fleet then fleet.release(job) end
   end,
+  ended = function(job) if job.fleet then fleet.release(job) end end,
+  waiting = function(rec, job) if job.fleet then fleet.waiting(rec, job) end end,
   tick = function(rec, job)
     local done, result = stalled(rec, job)
     if done then return result end
@@ -511,7 +513,7 @@ defense.hunt_note = function(rec, entity)
   local e, at = rec.entity, entity.position
   if e.vehicle or enemies.any_near(e.surface, e.force, at, HUNT_CALL_RADIUS, enemies.BASE_TYPES) then return nil end
   local units = fired_at(e, roamers(e, at, HUNT_CALL_RADIUS))
-  if #units == 0 or outmatched(rec, units) then return nil end
+  if #units == 0 or outmatched_crowd(rec, units) then return nil end
   return string.format("I can take the %d there with my own gun: call clear (x %d, y %d, radius %d) to hunt them now (it replaces the job I'm on, " ..
     "a queued task goes back to the queue; hand-crafting goes on). Fortify (urgent true, x, y) only if more keep coming.",
     #units, math.floor(at.x), math.floor(at.y), HUNT_CALL_RADIUS)
@@ -605,11 +607,19 @@ function M.tool(rec, args)
       list = targets(e, center, 60)
     end
   end
+  -- (Another force's turrets and characters are seen but never cleared: a refusal for want of targets says they stand there.)
+  local function armed_there()
+    local found = enemies.near(e.surface, e.force, center, math.min(radius, SCAN), enemies.ARMED_TYPES)
+    if #found == 0 then return "" end
+    table.sort(found, function(a, b) return a.unit_number < b.unit_number end)
+    return " What stands there is another force's (" .. describe_units(found) .. " of force " .. found[1].force.name ..
+      "): a player's buildings and characters are never a target of clear."
+  end
   local here
   list, here = fired_at(e, list)
   spared = here or spared
   if #list == 0 and remote.is_group(args) then
-    util.fail(spared and ("Not started: " .. ceased(spared)) or "No enemy nests or worms there for them to take: nothing was sent")
+    util.fail(spared and ("Not started: " .. ceased(spared)) or ("No enemy nests or worms there for them to take: nothing was sent." .. armed_there()))
   end
   if #list == 0 then
     local units, spared_units = fired_at(e, args.polluted and {} or loose(e, center, math.min(radius, SCAN)))
@@ -617,7 +627,7 @@ function M.tool(rec, args)
       spared = spared or spared_units
       if spared then util.fail("Not started: " .. ceased(spared)) end
       if not named and not args.polluted then
-        util.fail("No enemy nests or worms on charted ground or in sight, at any distance, and no loose units near the base")
+        util.fail("No enemy nests or worms on charted ground or in sight, at any distance, and no loose units near the base." .. armed_there())
       end
       -- (Another point of this request - or of the owner's recent ones - with an enemy base near: said, with how to go there, never silently taken.)
       local other = ""
@@ -632,9 +642,13 @@ function M.tool(rec, args)
         end
       end
       util.fail("No enemy nests, worms or units " .. (args.polluted and "that your pollution reaches " or "") .. "within " .. radius .. " tiles of " ..
-        geometry.short_text(center) .. "." .. other)
+        geometry.short_text(center) .. "." .. other .. armed_there())
     end
     defense.arm_up(rec, {held_only = true, unread = true, x = center.x, y = center.y})
+    local why, crowd = outmatched_crowd(rec, units)
+    if why then
+      util.fail("Not started: " .. describe_units(crowd) .. " together near " .. geometry.short_text(crowd[1].position) .. ", which I can't meet on foot (" .. why .. ")")
+    end
     local job = clear_walk.hunt_job(center, #units)
     local started = jobs.start(rec, "clear", job)
     started.units = #units

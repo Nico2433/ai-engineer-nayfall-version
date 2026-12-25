@@ -75,18 +75,6 @@ function P.init(M, shared)
     return out
   end
 
-  -- Whether `item` is a seed or a product of a plant grown from one (what an agricultural tower can farm).
-  function M.farm_item(item)
-    local it = prototypes.item[item]
-    if it and it.plant_result then return true end
-    for _, si in pairs(prototypes.item) do
-      if si.plant_result then
-        for _, p in ipairs(plant_products(si.plant_result.name)) do if p == item then return true end end
-      end
-    end
-    return false
-  end
-
   -- A farm for `item` (a plant's product, or a seed: farming what it grows), or nil and why the best plant can't
   -- be farmed yet (nil, nil: no plant gives it). `g` is the goal's game graph (its reach context around home).
   function M.farm_plan(rec, g, item)
@@ -355,7 +343,7 @@ function P.init(M, shared)
     -- The scrap drill (when the force has one and a scrap patch is near): it runs on the same lightning as the recycler, so the
     -- energy per scrap is both machines'; without it the engineer carries the scrap and the recycler alone uses the lightning.
     local home = locate.home(rec)
-    local drilled = salvage.drill_now(e) ~= nil and e.surface.count_entities_filtered{name = "scrap", position = home, radius = 150, limit = 1} > 0
+    local drilled = salvage.drill_now(e) ~= nil and sources.present(e.surface, "scrap", {"scrap"}, home)
     local most, acc, by_hand = salvage.sort_limit(e, route, assume or salvage.accumulators(e), drilled)
     local how = function(n) return n .. " accumulator" .. (n == 1 and "" or "s") end
     -- Nothing the lightning could power: said before anything is built.

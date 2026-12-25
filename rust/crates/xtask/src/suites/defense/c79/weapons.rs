@@ -347,16 +347,12 @@ pub(super) async fn c79_layout(server: &Server, feed: &mut Feed) -> R<()> {
          for _,w in ipairs(game.surfaces[1].find_entities_filtered{type='wall',force='player'}) do o.w[#o.w+1]=math.max(math.abs(w.position.x),math.abs(w.position.y)) end rcon.print(helpers.table_to_json(o))",
     )
     .await?;
-    let ok_t = sq["t"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .all(|d| (d.as_f64().unwrap_or(0.0) - 10.0).abs() <= 1.6);
-    let ok_w = sq["w"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .all(|d| (d.as_f64().unwrap_or(0.0) - 13.0).abs() <= 1.0);
+    let ok_t = each(list(&sq["t"]), |d| {
+        (d.as_f64().unwrap_or(0.0) - 10.0).abs() <= 1.6
+    });
+    let ok_w = each(list(&sq["w"]), |d| {
+        (d.as_f64().unwrap_or(0.0) - 13.0).abs() <= 1.0
+    });
     check!(
         "defense/c79-layout",
         ok_t && ok_w

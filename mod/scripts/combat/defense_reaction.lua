@@ -64,7 +64,7 @@ local function range_of(en)
 end
 -- An enemy that shoots from afar or doesn't move: keeping the distance works against it however fast it is.
 local function ranged(en)
-  if en.type == "turret" then return true end
+  if enemies.is_gun(en.type) then return true end
   local r = range_of(en)
   return r and r >= RANGED or false
 end
@@ -84,13 +84,20 @@ local function carried_turret(e)
     if placed and placed.type == "ammo-turret" and (gunproto.attack(placed).min_range or 0) == 0 and arms.pick{holder = util.for_turrets(e), cats = arms.proto_categories(placed)} then return stack.name, placed end
   end
 end
--- What to do about these attackers: "retreating" (unarmed, badly hurt or swamped), "to turrets" (melee enemies faster than it,
+-- What to do about these attackers: "retreating" (unarmed, badly hurt, swamped, or under another force's guns), "to turrets" (melee enemies faster than it,
 -- and turrets to fight by: standing loaded ones, or ones it carries), "standing" (the same with no turret to be had), else
 -- "fighting" on the move.
 -- Whether `en` can hit the engineer where it stands (its own reach plus a little).
 local function reaches_me(e, en)
   return util.distance(e.position, en.position) <= (range_of(en) or 0) + 2
 end
+-- Another force's fixed gun (not a worm, not somebody who walks) that has it in reach.
+local function under_guns(e, list)
+  for _, en in ipairs(list) do
+    if en.type ~= "turret" and enemies.is_gun(en.type) and not enemies.moves(en.type) and reaches_me(e, en) then return true end
+  end
+end
+
 -- What the selected gun reaches.
 local function gun_reach(e)
   local i = e.selected_gun_index or 1
@@ -103,12 +110,15 @@ local function stance(rec, hostile)
   -- Out-ranged by a worm (it reaches farther than the gun), the engineer has to stand in its spit to fight: it gives up sooner.
   local hurt_at = 0.35
   for _, en in ipairs(list) do
-    if en.type == "turret" then
+    if enemies.is_gun(en.type) then
       if (range_of(en) or 0) > gun_reach(e) then hurt_at = 0.6 end
     end
   end
   -- (More than eight at once is a crowd to run from, unless the on-foot estimate says it comes through them.)
   local crowd = #list > 8 and not (M.comes_through and M.comes_through(rec, list))
+  -- (Circling a gun that reaches as far as its own only loses health, and `clear` never takes those: out of their range, the
+  -- second value saying that is why.)
+  if under_guns(e, list) then return "retreating", true end
   if not armed(e) or e.health < e.max_health * hurt_at or crowd then return "retreating" end
   for _, en in ipairs(list) do
     if outruns(e, en) then
@@ -312,7 +322,7 @@ function M.engaged(rec, target)
   if rec.fall_back or not jobs.may_break(rec, "near") then return end
   local d = rec.defense or {}
   if game.tick < (d.calm_until or 0) then return end
-  if target.type == "turret" or target.type == "unit-spawner" then return end
+  if not enemies.moves(target.type) then return end
   local hostile = hostile_near(e, 32)
   local now = stance(rec, hostile)
   if now == "standing" then return end
@@ -362,7 +372,12 @@ jobs.kinds.evade = {
       end
       local fires = hazards(e)
       local inside = burning(fires, e.position, 1.6) > 0
-      if full or not job.stance then job.stance = job.keep or stance(rec, hostile) end
+      if full or not job.stance then
+        local now_, guns = stance(rec, hostile)
+        -- (Once out of their range it doesn't go back to fight them.)
+        if guns then job.keep = "retreating" end
+        job.stance = job.keep or now_
+      end
       if job.stance == "fighting" then
         rec.defense = rec.defense or {}
         local dx, dy = kite_vector(rec, hostile, fires)

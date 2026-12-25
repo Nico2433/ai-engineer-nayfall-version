@@ -21,19 +21,21 @@ use green::green;
 use site::site;
 use stop::goal_job_stops;
 
+/// What `ONLY` takes.
+pub(super) const NAMES: [&str; 8] = [
+    "goals",
+    "goals-rates",
+    "goals-fresh",
+    "goals-steamed",
+    "goals-supply",
+    "goals-green",
+    "goals-site",
+    "goals-parts",
+];
+
 pub async fn run() -> R<()> {
     // Its own ports, so it can run alongside test:autopilot. `ONLY=<name>` runs one of them (goals, goals-rates, goals-fresh, goals-steamed, goals-supply, goals-green, goals-site, goals-parts).
-    let names = [
-        "goals",
-        "goals-rates",
-        "goals-fresh",
-        "goals-steamed",
-        "goals-supply",
-        "goals-green",
-        "goals-site",
-        "goals-parts",
-    ];
-    let only = select("ONLY", &names)?;
+    let only = select("ONLY", &NAMES)?;
     let want = |name: &str| only.take(name);
     if want("goals") {
         with_server(
@@ -323,8 +325,7 @@ async fn wait_goal(
 }
 
 async fn body(server: &Server) -> R<()> {
-    let speed: f64 = std::env::var("SPEED")
-        .ok()
+    let speed: f64 = crate::case::selector("SPEED")
         .and_then(|v| v.parse().ok())
         .unwrap_or(10.0);
     let game = server.game("test-app");

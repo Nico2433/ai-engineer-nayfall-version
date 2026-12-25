@@ -13,11 +13,10 @@ const T: &str = "bus-ask";
 
 async fn ask(server: &Server) -> R<()> {
     server.lua("rcon.print(1)").await?;
-    let item = std::env::var("ASK_ITEM").unwrap_or_else(|_| "logistic-science-pack".into());
-    let keep = std::env::var_os("ASK_KEEP").is_some();
-    let at = std::env::var("ASK_AT").unwrap_or_else(|_| "10,70".into());
-    let minutes: f64 = std::env::var("ASK_MINUTES")
-        .ok()
+    let item = crate::case::selector("ASK_ITEM").unwrap_or_else(|| "logistic-science-pack".into());
+    let keep = crate::case::selector("ASK_KEEP").is_some();
+    let at = crate::case::selector("ASK_AT").unwrap_or_else(|| "10,70".into());
+    let minutes: f64 = crate::case::selector("ASK_MINUTES")
         .and_then(|v| v.parse().ok())
         .unwrap_or(30.0);
     println!("{}", modl(server, "for _, id in ipairs(mod('util').engineer_order()) do local r = storage.engineers[id] if r.entity and r.entity.valid then storage.who = id break end end \
@@ -56,7 +55,7 @@ async fn ask(server: &Server) -> R<()> {
             for _, g in ipairs(mod('goals').list(storage.who)) do if g.item == '{item}' and g.status ~= 'CANCELLED' then g.status = 'CANCELLED' rcon.print('cancelled in the copy: ' .. g.id .. ' of ' .. g.origin) end end \
             local g = mod('goals').add(rec, '{item}', 60, 'AUTONOMOUS') \
             mod('bridge_chat').set_busy(storage.who, true) rcon.print('keep-busy on, hand-fed goal ' .. g.id)")).await?.trim());
-    } else if std::env::var_os("ASK_NOASK").is_none() {
+    } else if crate::case::selector("ASK_NOASK").is_none() {
         let said = modj(server, &format!("rcon.print(helpers.table_to_json(mod('tools').run(storage.who, 'goal', {{action = 'add', item = '{item}'}})))")).await?;
         println!("goal add answered: {said}");
     }

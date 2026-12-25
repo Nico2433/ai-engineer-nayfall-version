@@ -76,17 +76,40 @@ pub fn revise_said(said: &mut serde_json::Value) {
     }
 }
 
-/// Only Nauvis had the obsolete bare-take example.
+/// The Nauvis note's rewordings, as (what it said, what it says now).
+const NAUVIS_REWORDINGS: &[(&str, &str)] = &[
+    // No bare take.
+    (
+        "Collect plates with take (no item = the furnace's output).",
+        "Collect plates with take by naming the plate item.",
+    ),
+    // No prices or triggers: they are the base game's, and the mods change them.
+    (
+        "- Starting on Nauvis, you get a burner mining drill, a stone furnace and one wood (your inventory shows what you have). A burner drill is 9 iron plates (counting its 3 gears) and 5 stone for the furnace inside it.\n- Science unlocks by doing: smelting 50 iron plates unlocks steam-power, 10 copper plates electronics (and the lab), and crafting a lab unlocks red science (automation-science-pack).\n",
+        "- Your inventory shows what you start with; recipes says what something costs.\n",
+    ),
+    (
+        "- Research: hand-craft red science (1 copper plate + 1 gear each) 10 at a time",
+        "- Research: hand-craft red science 10 at a time",
+    ),
+    (
+        "you craft and wear it once you have 40 iron plates.",
+        "you craft and wear it once you have the plates for it.",
+    ),
+    (
+        "- A stone furnace is 5 stone: plain mined stone, no bricks needed. A burner mining drill is 3 iron gear wheels, 3 iron plates and a stone furnace; craft makes the gears for you.\n",
+        "",
+    ),
+];
+
 pub fn revise_world_notes(text: &str) -> String {
-    if text.starts_with("\n\nOn Nauvis:\n") {
-        text.replacen(
-            "Collect plates with take (no item = the furnace's output).",
-            "Collect plates with take by naming the plate item.",
-            1,
-        )
-    } else {
-        text.to_string()
+    let mut out = text.to_string();
+    if out.starts_with("\n\nOn Nauvis:\n") {
+        for (old, new) in NAUVIS_REWORDINGS {
+            out = out.replacen(old, new, 1);
+        }
     }
+    out
 }
 
 /// Apply the listed system and world-note revisions only to prompts starting with the baseline.
