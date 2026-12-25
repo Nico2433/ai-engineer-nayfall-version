@@ -74,7 +74,8 @@ end
 local function goal_work(rec, w, origin, keep_busy)
   local why
   cells.watch_piped(rec, keep_busy, H)
-  local list = goals.runnable(rec, keep_busy)
+  local list = goals.hurt(rec, keep_busy)
+  for _, goal in ipairs(goals.runnable(rec, keep_busy)) do list[#list + 1] = goal end
   for i, goal in ipairs(list) do
     if goal.origin == origin then
       -- (An error in one goal is that goal's: it is blocked, looked at again later, and those behind get their turn.)

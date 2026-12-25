@@ -379,6 +379,8 @@ function M.finished(rec, job, ok, result)
       -- (Filling in a finished goal's missing parts: it still works, so it isn't blocked, only left till the
       -- next check.)
       s.fails[key], goal.parts_checked = nil, game.tick
+      -- (Something destroyed that can't be had yet: said, and asked for again every minute, by one try each.)
+      if goal.lost then s.fails[key], goal.lost_why = MAX_FAILS - 1, reason end
       -- (A fluid line puts its parts back at once, not at the 10-minute check: it waits that long too.)
       if goal.fluid then goal.fluid_retry = {at = game.tick + 36000, why = reason} end
     elseif goal and s.fails[key] >= MAX_FAILS then
@@ -527,7 +529,7 @@ function M.tick()
       local s = state(rec)
       s.ammo_at, s.ammo_waits = game.tick + 300, P_upkeep.ammo_waits(rec)
     end
-    if not where.aboard(rec) and (keep_busy or rec.starter or order or rec.held_order or goals.any_player_goal(rec)) and rec.entity and rec.entity.valid
+    if not where.aboard(rec) and (keep_busy or rec.starter or order or rec.held_order or goals.any_player_goal(rec) or goals.hurt(rec)[1]) and rec.entity and rec.entity.valid
         and not M.looking(rec) then
       local ok, err = pcall(run, eid, rec, keep_busy)
       if not ok then

@@ -577,6 +577,8 @@ function P.init(M, shared)
       if not other then return false end
       local why = other.name .. " at " .. geometry.short_text(other.position) .. " is where the " .. goal.item .. " machines go"
       if goals.stood(goal) or goal.was_complete then
+        -- (One blocked already keeps its own reason.)
+        if goal.status == "BLOCKED" then return nil, why end
         goal.was_complete = true
         goals.block(rec, goal, "NO_PLACEMENT", why .. "; the finished machines stay: clear it, or goal resume with x, y to move them")
         return nil, why

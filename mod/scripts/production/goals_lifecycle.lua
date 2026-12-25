@@ -149,10 +149,21 @@ function P.init(M, shared)
 
   function M.building(goal) return goal.status == "ACTIVE" and not M.built_up(goal) end
 
-  -- Whether its column stood once, so that what is built of it now is put back: one that runs, or that lost a part before it was measured.
-  -- Nothing is torn down for that, and it isn't growth.
+  -- Whether its column stood once, so that what is built of it now is put back: one that runs, or that lost a part before it was measured or
+  -- while it is blocked. Nothing is torn down for that, and it isn't growth.
   function M.stood(goal)
-    return M.built_up(goal) or goal.status == "ACTIVE" and goal.lost == true and goal.block ~= nil and goal.block.placed == true
+    return M.built_up(goal) or (goal.status == "ACTIVE" or goal.status == "BLOCKED") and goal.lost == true and goal.block ~= nil and goal.block.placed == true
+  end
+
+  -- The blocked goals here whose column lost a part: it is put back whatever the goal waits for. (A kind with steps of its own, a fluid line
+  -- and a block on the bus see to theirs.)
+  function M.hurt(rec, keep_busy)
+    local out = {}
+    for _, goal in ipairs(M.here(rec)) do
+      if goal.status == "BLOCKED" and M.stood(goal) and not (goal.fluid or goal.hung or goal_kinds.of(goal).decide)
+          and (goal.origin == "PLAYER" or keep_busy) then out[#out + 1] = goal end
+    end
+    return out
   end
 
   -- Whether it gives its rate as last measured: made here already. (Built up is no more than that: one that gives nothing or far too

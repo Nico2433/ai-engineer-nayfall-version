@@ -80,6 +80,19 @@ const LOST_PARTS: &str = r#"for _, item in ipairs({'iron-gear-wheel', 'mall'}) d
     assert(there('container', chest) and there('inserter', arm), item .. ': chest ' .. tostring(there('container', chest)) .. ', inserter ' .. tostring(there('inserter', arm)))
     assert(not out or not there('inserter', out), 'what a player took out is put back')
     decide(goal) assert(not goal.lost, 'still said to be lost')
+    -- (None to be had: it says so, tries every minute, and puts it up once there is one.)
+    chest = lose('container') e.clear_items_inside() decide(goal)
+    for _ = 1, 3 do mod('autopilot').finished(rec, {describe = 'getting wood', auto = {goal_id = goal.id, label = 'feeding'}}, false, 'no wood within reach') end
+    local a, why = decide(goal) assert(goal.lost_why == 'no wood within reach', tostring(goal.lost_why))
+    assert(a or why:find('destroyed (1 ', 1, true) and why:find('no wood within reach', 1, true), why)
+    kit() decide(goal) assert(not there('container', chest), 'asked at every decision') goal.parts_checked = game.tick - 3600 decide(goal)
+    assert(there('container', chest), item .. ': it waits ten minutes for the next try') decide(goal)
+    -- (Blocked for something else: all its chests go up again, and it stays blocked.)
+    G.block(rec, goal, 'NO_MATERIAL', 'set by the case') local lost = {}
+    for _ = 1, item == 'mall' and 9 or 1 do lost[#lost + 1] = lose('container') end
+    for _ = 1, 3 do for _, g in ipairs(G.hurt(rec, false)) do decide(g) end end
+    for i, at in ipairs(lost) do assert(there('container', at), item .. ' blocked: chest ' .. i .. ' of ' .. #lost .. ' is not back') end
+    assert(goal.status == 'BLOCKED' and G.blocked_by(goal, 'NO_MATERIAL') and not G.hurt(rec, false)[1], goal.status .. ' ' .. tostring(goal.reason))
     goal.status = 'COMPLETE' goal.parts_checked = game.tick chest = lose('container') for _ = 1, 3 do decide(goal) end
     assert(there('container', chest), item .. ': a finished one waits for its next look')
   end fresh(58)"#;

@@ -132,16 +132,45 @@ function P.init(M, shared)
     return h.route(rec, takes, "taking what isn't " .. goal.item .. " out of its chests")
   end
 
+  -- A column that stood gets what's missing from it (`lost`: its parts that were destroyed; or one added since it was built, like the inserters
+  -- between cells), but nothing is torn down if that can't be done: the job, or nil and why what was destroyed isn't back.
+  -- Checked every 10 minutes (it looks at every part), and at once when something was destroyed, then every minute until it is back.
+  local function mend(rec, w, goal, h, lost)
+    if #lost == 0 then goal.lost_why = nil end
+    if game.tick - (goal.parts_checked or -36000) >= (#lost > 0 and 3600 or 36000) then
+      local fill, waiting = build(rec, w, goal, h)
+      if fill then
+        fill.info = fill.info or {label = "feeding"}
+        fill.info.goal_id, fill.info.origin = goal.id, goal.origin
+        return fill
+      end
+      -- Still gathering the parts: try again next time; otherwise done (or can't be done) for now.
+      if not waiting then goal.parts_checked = game.tick
+      elseif #lost > 0 then goal.lost_why = waiting end
+    end
+    if not goal.lost_why then return nil end
+    local names = {}
+    for _, x in ipairs(lost) do names[x[2].name] = (names[x[2].name] or 0) + 1 end
+    return nil, "what was destroyed (" .. parts.counts_text(names) .. "): " .. goal.lost_why
+  end
+
   -- The next job for a goal, or nil and what it's waiting for.
   local function decide_goal(rec, w, goal, h)
     local decide = goal_kinds.of(goal).decide
     if decide then return decide(rec, w, goal, h, M, goals) end
     goals.evaluate(rec, goal)
+    if goal.status == "BLOCKED" and goals.stood(goal) then return mend(rec, w, goal, h, parts.lost(goal)) end
     if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return nil end
     local building_why
     -- (A part lost before the goal gave its rate is put back like a finished one's: without its chest it never would. Until all are back.)
-    if goal.lost then parts.lost(goal) end
-    local stood = goals.stood(goal)
+    local lost = goal.lost and parts.lost(goal) or {}
+    local stood = goals.stood(goal) and goal.block and not goal.fluid
+    -- (Before anything it waits for: power, a research.)
+    if stood and #lost > 0 then
+      local fill, waiting = mend(rec, w, goal, h, lost)
+      if fill or goal.status == "BLOCKED" then return fill, waiting end
+      building_why = waiting
+    end
     if goal.status == "ACTIVE" then
       for _, t in ipairs(goal.tasks) do
         -- (Only when a machine is electric: goals planned before that rule have the task anyway.)
@@ -204,19 +233,10 @@ function P.init(M, shared)
       end
       building_why = building_why or why
     end
-    -- A finished column gets what's missing from it (a part destroyed, or one added since it was built,
-    -- like the inserters between cells), but nothing is torn down if that can't be done.
-    -- Checked every 10 minutes (it looks at every part), and at once when something was destroyed.
-    if stood and goal.block and not goal.fluid and game.tick - (goal.parts_checked or -36000) >= 36000 then
-      local fill, waiting = build(rec, w, goal, h)
-      if goal.status == "BLOCKED" then return nil, waiting end
-      if fill then
-        fill.info = fill.info or {label = "feeding"}
-        fill.info.goal_id, fill.info.origin = goal.id, goal.origin
-        return fill
-      end
-      -- Still gathering the parts: try again next time; otherwise done (or can't be done) for now.
-      if not waiting then goal.parts_checked = game.tick elseif goal.lost then building_why = building_why or waiting end
+    if stood and #lost == 0 then
+      local fill, waiting = mend(rec, w, goal, h, lost)
+      if fill or goal.status == "BLOCKED" then return fill, waiting end
+      building_why = building_why or waiting
     end
     local strays = stray_takes(rec, goal, h)
     if strays then
