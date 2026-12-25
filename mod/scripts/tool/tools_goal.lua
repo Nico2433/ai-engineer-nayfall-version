@@ -49,10 +49,10 @@ tools.goal = function(rec, args)
       rate = math.floor(asked * 60 * 1e9 + 0.5) / 1e9
     end
     local goal, existing, not_hung
-    -- (A pack whose goal's machines here run already: asking again is more of it, not the next pack.)
+    -- (A pack a goal here gives already: asking again is more of it, not the next pack.)
     local done_before
     for _, g in ipairs(goals.here(rec)) do
-      if g.item == args.item and goals.built_up(g) then done_before = g end
+      if g.item == args.item and goals.gives(g) then done_before = g end
     end
     if args.item == "mall" then goal, existing = goals.add_mall(rec, "PLAYER")
     else

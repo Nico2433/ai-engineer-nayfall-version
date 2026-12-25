@@ -148,6 +148,16 @@ function P.init(M, shared)
 
   function M.building(goal) return goal.status == "ACTIVE" and not M.built_up(goal) end
 
+  -- Whether it gives its rate as last measured: made here already. (Built up is no more than that: one that gives nothing or far too
+  -- little is the goal to look at when somebody wants more, not one to build a second beside.)
+  function M.gives(goal)
+    if goal.status == "COMPLETE" then return true end
+    return M.built_up(goal) and (goal.tasks[#goal.tasks].measured or 0) >= shared.VERIFY_SHARE * goal.rate
+  end
+
+  -- Whether it was slow for long and still is: no more is coming from it. (Until then a bad minute may be a chest that fills.)
+  function M.slow(goal) return goal.status == "ACTIVE" and M.built_up(goal) and (goal.told or {}).slow == true end
+
   -- Built anew: what was measured of it says nothing any more.
   function M.measured_anew(goal)
     goal.samples, goal.lets_on, goal.up_since = {}, nil, nil

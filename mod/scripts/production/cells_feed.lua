@@ -69,7 +69,7 @@ function P.init(M, shared)
   -- Whether `goal` isn't worth hand feeding now: the autopilot's own, already running, its packs stocked. One asked for runs as asked;
   -- one still measured is fed for that, until it was slow for long.
   function M.stocked(rec, goal)
-    return goal.origin == "AUTONOMOUS" and (goal.status == "COMPLETE" or goals.built_up(goal) and (goal.told or {}).slow == true) and enough_packs(rec, goal.item)
+    return goal.origin == "AUTONOMOUS" and (goal.status == "COMPLETE" or goals.slow(goal)) and enough_packs(rec, goal.item)
   end
 
   -- Keeps the goal's cells fed: what one cell makes is taken from it and put into the next, and plates,
