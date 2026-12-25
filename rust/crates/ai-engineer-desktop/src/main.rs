@@ -474,7 +474,7 @@ fn main() -> eframe::Result {
                     }
                     None => {
                         let (tx, rx) = worker::spawn(cc.egui_ctx.clone(), opts.clone());
-                        let tray_handle = tray::start(shared.clone(), &cc.egui_ctx);
+                        let tray_handle = tray::start(shared.clone(), &cc.egui_ctx, &opts);
                         let mut view = first_view(&opts);
                         view.tray_host = tray_host;
                         (view, ui::UiState::new(), Some(tx), Some(rx), tray_handle)

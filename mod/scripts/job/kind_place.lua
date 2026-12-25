@@ -92,7 +92,7 @@ local kind_place = {
       if item.place_result.type ~= "assembling-machine" then util.fail(args.item .. " doesn't take a recipe") end
       if not recipe then util.fail("Unknown recipe " .. tostring(args.recipe)) end
       if not recipe.enabled then util.fail(args.recipe .. " isn't researched yet") end
-      local why = core_proto.recipe_refusal(item.place_result, recipe)
+      local why = core_proto.recipe_refusal(item.place_result, recipe, rec.entity.surface)
       if why then util.fail(why) end
     end
     local direction = util.direction_arg(args.direction)

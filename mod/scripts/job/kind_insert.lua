@@ -122,7 +122,7 @@ local kind_insert = {
         local recipe = target.force.recipes[args.recipe]
         if not recipe then util.fail("Unknown recipe " .. tostring(args.recipe)) end
         if not recipe.enabled then util.fail(args.recipe .. " isn't researched yet") end
-        local why = core_proto.recipe_refusal(target.prototype, recipe)
+        local why = core_proto.recipe_refusal(target.prototype, recipe, target.surface)
         if why then util.fail(why) end
         if not core_proto.set_recipe(target, args.recipe) then util.fail("The " .. target.name .. " can't be set to " .. args.recipe) end
       end

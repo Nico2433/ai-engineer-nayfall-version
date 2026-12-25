@@ -238,18 +238,12 @@ async fn a_short_secret_is_removed_too_and_a_cut_of_the_tail_never_leaves_a_piec
 #[cfg(unix)]
 #[tokio::test(flavor = "current_thread")]
 async fn opencode_does_not_run_when_its_login_folder_cant_be_made_private() {
-    use std::os::unix::fs::PermissionsExt;
     local(async {
-        if unsafe { libc::geteuid() } == 0 {
-            return;
-        }
         let root = TempDir::new("oc-root");
         let report = root.join("ran");
-        // The folder above the login can't take a new folder: `login/opencode` can't be made, so nothing may start.
-        std::fs::create_dir_all(root.join("conv")).unwrap();
-        std::fs::create_dir_all(root.join("login")).unwrap();
-        std::fs::set_permissions(root.join("login"), std::fs::Permissions::from_mode(0o500))
-            .unwrap();
+        // A link where the login's folder goes: it can't be made private, so nothing may start.
+        let elsewhere = TempDir::new("oc-elsewhere");
+        std::os::unix::fs::symlink(elsewhere.path(), root.join("login")).unwrap();
         let d = CliDriver::new(
             CliKind::OpenCode,
             CliOptions {
@@ -268,9 +262,8 @@ async fn opencode_does_not_run_when_its_login_folder_cant_be_made_private() {
             .run(run_of(&Game::new(), &Signal::new()))
             .await
             .unwrap_err();
-        std::fs::set_permissions(root.join("login"), std::fs::Permissions::from_mode(0o700))
-            .unwrap();
         assert!(e.message.contains("login folder"), "{e}");
+        assert_eq!(std::fs::read_dir(elsewhere.path()).unwrap().count(), 0);
         assert!(!report.exists(), "OpenCode was started anyway");
     })
     .await;

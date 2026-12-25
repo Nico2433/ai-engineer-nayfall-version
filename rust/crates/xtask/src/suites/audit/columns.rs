@@ -138,6 +138,53 @@ const BUS: &str = r#"fresh(58) e.teleport({-30, 20}) kit() e.insert{name = 'iron
   assert(s.count_entities_filtered{type = 'splitter'} == 2, 'splitters into the fast rows: ' .. s.count_entities_filtered{type = 'splitter'})
   rec.auto = nil fresh(58)"#;
 
+/// A column and a mall that stand and have given nothing yet lose a chest and an inserter: put back at the next decision, but for what a player
+/// took out. A finished one doesn't wait for its ten minutes' look either.
+const LOST_PARTS: &str = r#"for _, item in ipairs({'iron-gear-wheel', 'mall'}) do
+    fresh(58) e.teleport({-40, 40}) kit() e.insert{name = 'iron-plate', count = 2000}
+    put('electric-energy-interface', 0, -2) put('small-electric-pole', 0.5, 0.5)
+    local goal = item == 'mall' and G.add_mall(rec, 'PLAYER') or G.add(rec, item, 30, 'PLAYER') plan_out(rec)
+    for i = 1, 900 do decide(goal) if goal.status ~= 'ACTIVE' or goal.block and goal.block.placed then break end end
+    assert(goal.status == 'ACTIVE' and goal.block.placed and not goal.lets_on, item .. ' ' .. goal.status .. ' ' .. tostring(goal.reason))
+    -- (Its machines are measured as built; in this one tick they have no power yet.)
+    for _, t in ipairs(goal.tasks) do if t.kind == 'BUILD' then t.status, t.built = 'COMPLETE', t.count or 1 end end goal.evaluated = game.tick
+    local function lose(kind, how)
+      for _, x in ipairs(s.find_entities_filtered{type = kind, force = f, area = goal.block.area}) do
+        if rec.built[x.unit_number] then local at = {x = x.position.x, y = x.position.y}
+          if how == 'taken' then mod('parts').taken(x.unit_number) x.destroy() else x.die() end return at end
+      end
+      error('no ' .. kind .. ' of the ' .. item)
+    end
+    local function there(kind, at) return s.find_entities_filtered{type = kind, force = f, position = at}[1] ~= nil end
+    local out = item == 'mall' and lose('inserter', 'taken')
+    local chest, arm = lose('container'), lose('inserter')
+    for _ = 1, 3 do decide(goal) end
+    assert(goal.status == 'ACTIVE', item .. ' ' .. goal.status .. ' ' .. tostring(goal.reason))
+    for _, t in ipairs(goal.tasks) do assert(t.kind ~= 'BUILD' or t.status == 'COMPLETE', 'measured again: the case shows nothing') end
+    assert(there('container', chest) and there('inserter', arm), item .. ': chest ' .. tostring(there('container', chest)) .. ', inserter ' .. tostring(there('inserter', arm)))
+    assert(not out or not there('inserter', out), 'what a player took out is put back')
+    decide(goal) assert(not goal.lost, 'still said to be lost')
+    -- (None to be had: it says so, tries every minute, and puts it up once there is one.)
+    chest = lose('container') e.clear_items_inside() decide(goal)
+    for _ = 1, 3 do mod('autopilot').finished(rec, {describe = 'getting wood', auto = {goal_id = goal.id, label = 'feeding'}}, false, 'no wood within reach') end
+    local a, why = decide(goal) assert(goal.lost_why == 'no wood within reach', tostring(goal.lost_why))
+    assert(a or why:find('destroyed (1 ', 1, true) and why:find('no wood within reach', 1, true), why)
+    kit() decide(goal) assert(not there('container', chest), 'asked at every decision') goal.parts_checked = game.tick - 3600 decide(goal)
+    assert(there('container', chest), item .. ': it waits ten minutes for the next try') decide(goal)
+    -- (Blocked for something else: all its chests go up again, and it stays blocked.)
+    G.block(rec, goal, 'NO_MATERIAL', 'set by the case') local lost = {}
+    for _ = 1, item == 'mall' and 9 or 1 do lost[#lost + 1] = lose('container') end
+    for _ = 1, 3 do for _, g in ipairs(G.hurt(rec, false)) do decide(g) end end
+    for i, at in ipairs(lost) do assert(there('container', at), item .. ' blocked: chest ' .. i .. ' of ' .. #lost .. ' is not back') end
+    assert(goal.status == 'BLOCKED' and G.blocked_by(goal, 'NO_MATERIAL') and not G.hurt(rec, false)[1], goal.status .. ' ' .. tostring(goal.reason))
+    -- (Stopped because what it builds doesn't stay: left alone until it is resumed.)
+    goal.status = 'ACTIVE' G.block(rec, goal, 'LAYOUT_CONFLICT', 'set by the case') lose('container')
+    assert(goal.lost and not G.hurt(rec, false)[1], 'a goal stopped for its plan builds on')
+    goal.status = 'COMPLETE' for _ = 1, 3 do decide(goal) end -- (Taken up, it is put back: a column has only the one.)
+    goal.status = 'COMPLETE' goal.parts_checked = game.tick chest = lose('container') for _ = 1, 3 do decide(goal) end
+    assert(there('container', chest), item .. ': a finished one waits for its next look')
+  end fresh(58)"#;
+
 /// Another force's building on a lost part's spot is no part of the goal.
 const FOREIGN: &str = r#"fresh(30)
   local m = put('assembling-machine-1', 0.5, 0.5)
@@ -156,8 +203,9 @@ const BOUNDED: &str = r#"fresh(58) e.teleport({-55, 55})
     line = {resource = 'iron-ore', drill = 'burner-mining-drill', furnace = 'stone-furnace', recipe = 'iron-plate', units = 2, unit_rate = 15}}
   local _, why = mod('lines').place(rec, goal, {x = 0, y = 0}, all)
   assert(why:find('600 iron-ore tiles nearest', 1, true) and why:find('of 2000', 1, true), 'line: ' .. why)
-  local belted = G.add(rec, 'iron-plate', 150, 'PLAYER')
-  assert(belted.line and belted.line.mode == 'belt', 'not a belt line: ' .. serpent.line(belted.line))
+  -- (Few enough for the coal the engineer brings by hand: the coal patch a fuel drill would stand on is there or not by the cases before.)
+  local belted = G.add(rec, 'iron-plate', 130, 'PLAYER')
+  assert(belted.line and belted.line.mode == 'belt', 'not a belt line: ' .. belted.status .. ' ' .. tostring(belted.no_line or belted.reason))
   local code
   for i = 1, 3000 do _, code, why = mod('belt_line').step(rec, belted, {x = 0, y = 0}, all) if code then break end end
   assert(code and why:find('800 iron-ore tiles nearest', 1, true), 'belt: ' .. tostring(code) .. ' ' .. tostring(why))
@@ -345,6 +393,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         ("bare_ground", BARE),
         ("upgraded_bus", BUS),
         ("kept_column", KEPT),
+        ("lost_parts", LOST_PARTS),
         ("foreign_part", FOREIGN),
         ("bounded_said", BOUNDED),
     ] {
