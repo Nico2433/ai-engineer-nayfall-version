@@ -66,7 +66,7 @@ pub(super) async fn take_bonus(server: &Server) -> R<()> {
         &format!(
             "{HEAD} for _, x in pairs(s.find_entities_filtered{{area = {{{{-40, -40}}, {{40, 40}}}}}}) do if x ~= e then x.destroy() end end \
              mod('jobs').stop(rec) e.clear_items_inside() e.teleport({{0, 0}}) put('electric-energy-interface', 8, 0) put('substation', 6, 0) \
-             local m = put('electric-furnace', 2.5, 0.5) m.get_module_inventory().insert{{name = 'productivity-module-3', count = 2}} \
+             local m = put('electric-furnace', 2.5, 0.5) rec.built = rec.built or {{}} rec.built[m.unit_number] = m m.get_module_inventory().insert{{name = 'productivity-module-3', count = 2}} \
              m.insert{{name = 'iron-ore', count = 10}} mod('jobs').start(rec, 'take', {{item = 'iron-plate', count = 50, x = 2.5, y = 0.5}}, {{}}) rcon.print('ok')"
         ),
     )

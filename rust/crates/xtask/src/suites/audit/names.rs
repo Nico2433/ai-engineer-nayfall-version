@@ -11,5 +11,7 @@ pub(super) const CASES: &[&str] = &[
     "lab_spot_cost", "gun_slot", "kit_look", "hand_once", "goals_cost", "done_pace", "tops_once", "tops_searches", "hand_machines", "bill_once", "spare_power", "kinds", "kinds_ground", "kinds_view", "plan_walks", "ladder", "scrap_chance", "lab_poles",
     "arm_shapes", "loader_drain", "pad_loader", "seed_cells", "starter_logistic", "their_building", "dead_pole", "tower_arm", "furnace_free", "mine_nothing", "mine_full", "mine_stuck", "patch_args", "fortify_bare", "ai_quiet", "left_once", "still_growing", "turns_back", "clear_stalls", "packs_out", "kit_restock", "research_other", "no_fluid", "robots_back", "seeds_said",
     "recipe_refused", "clear_filter", "blueprint_hand", "asked_for",
+    "kept_column", "foreign_part", "bounded_said", "cell_taken", "site_taken", "cold_column", "ground_back", "by_hand", "claimed_spot", "stray_building",
     "far_lab", "drill_feeds", "their_boilers", "stash_room", "ghost_held",
+    "wire_hop", "judge_modules", "judge_loader", "part_tiers", "wire_river", "step_own", "spot_no_walk",
 ];

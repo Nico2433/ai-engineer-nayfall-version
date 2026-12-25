@@ -90,6 +90,16 @@ function P.init(M, shared)
     return not m.prototype.electric_energy_source_prototype or m.is_connected_to_electric_network()
   end
 
+  -- How many of the machines of column `b` stand, and whether one of them isn't on power.
+  function M.column_power(surface, b)
+    local n, dark = 0, false
+    for i in ipairs(b and b.cells or {}) do
+      local m = surface.find_entities_filtered{type = {"assembling-machine", "furnace"}, position = M.machine_pos(b, i), radius = 0.6}[1]
+      if m then n, dark = n + 1, dark or not M.hooked_up(m) end
+    end
+    return n, dark
+  end
+
   -- The engineer's machines; with `goal`, only its own: those that stand where one of its block's cells has its machine.
   local function machines_of(rec, goal)
     local out, spots = {}, {}

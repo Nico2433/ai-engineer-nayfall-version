@@ -71,7 +71,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         e.remove_item{name = big, count = 10000}
         local from, to = {x = -29.5, y = 26.5}, {x = 30.5, y = 26.5}
         for _, x in pairs(s.find_entities_filtered{area = {{-33, 22}, {34, 31}}}) do if x ~= e then x.destroy() end end
-        local function way() return P.way(e, P.usable(e), small, from, nil, to, {}) end
+        local function way() return P.way(e, P.usable(e), small, from, to, {}) end
         local plain, item = way()
         assert(item == small and serpent.line(plain) == serpent.line(P.line(e, from, to, P.wire_of(small) - 0.5, {}, small)),
           "with only the small one, today's line: " .. item)
@@ -92,8 +92,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         chest.insert{name = big, count = #long}
         mod('memory').designate(rec, chest, "build")
         local list = P.usable(e, rec)
-        local _, first = P.way(e, list, small, from, nil, to, {})
-        local _, second = P.way(e, list, small, from, nil, to, {})
+        local _, first = P.way(e, list, small, from, to, {})
+        local _, second = P.way(e, list, small, from, to, {})
         chest.destroy()
         f.recipes[big].enabled = was
         assert(first == big and second == small, "from the chest, once: " .. first .. " then " .. second)

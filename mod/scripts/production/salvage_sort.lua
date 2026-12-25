@@ -10,6 +10,8 @@ local geometry = require("scripts.core.geometry")
 local layout = require("scripts.core.layout")
 local rings = require("scripts.core.rings")
 local reach = require("scripts.knowledge.reach")
+local drills = require("scripts.core.drills")
+local goal_parts = require("scripts.production.parts")
 
 local P = {}
 
@@ -133,15 +135,16 @@ function P.init(M, shared)
     end
   end
 
-  -- Whether the drill south of origin `o` stands on scrap and nothing else: its mining area holds scrap tiles, all of them scrap.
-  local function drill_site(surface, o)
-    local area = {{o.x - 0.5 - 2.49, o.y + 5.5 - 2.49}, {o.x - 0.5 + 2.49, o.y + 5.5 + 2.49}}
+  -- Whether the drill named `entity` south of origin `o` stands on scrap and nothing else: its mining area holds only scrap, on at
+  -- least half its tiles.
+  local function drill_site(surface, o, entity)
+    local area, side = drills.mining_area(entity, cell_pos(o, "drill"))
     local n = 0
     for _, r in ipairs(surface.find_entities_filtered{type = "resource", area = area}) do
       if r.name ~= "scrap" then return false end
       n = n + 1
     end
-    return n >= 12
+    return n >= math.floor(side * side / 2)
   end
 
   -- The most copper plates a minute the cell can give off one lightning rod with `acc` accumulators. The recycler alone
@@ -178,8 +181,12 @@ function P.init(M, shared)
     local rec, h = c.rec, c.h
     local e, s = rec.entity, h.state(rec)
     s.sort = s.sort or {}
-    local function standing(o, key, entity) return util.standing(e.surface, e.force, entity, cell_pos(o, key), 0.3) ~= nil end
-    local avoid = h.keep_out(rec)
+    local avoid
+    local function standing(o, key, entity)
+      return util.standing(e.surface, e.force, entity, cell_pos(o, key), 0.3) ~= nil and shared.unclaimed(avoid, cell_pos(o, key))
+    end
+    local old = s.sort[e.surface.name]
+    avoid = shared.others(h.keep_out(rec), old and old.box)
     local function fits(o, opts)
       if s.skip[o.x .. "," .. o.y] then return false end
       local area = {left_top = {x = o.x - 7, y = o.y - 7}, right_bottom = {x = o.x + 3, y = o.y + 5}}
@@ -194,7 +201,6 @@ function P.init(M, shared)
       end
       return true
     end
-    local old = s.sort[e.surface.name]
     if old and (standing(old, "r1", parts[4].entity) or standing(old, "pole1", parts[1].entity) or fits(old, {patch = old.patch})) then return old end
     if game.tick < (s.sort_none or 0) then return nil end
     local W = walk_cursor(c, s, "sort_walk")
@@ -221,12 +227,12 @@ function P.init(M, shared)
           local o = {x = W.best.x + AROUND[W.i][1], y = W.best.y + AROUND[W.i][2]}
           W.i, work = W.i + 1, work - 1
           -- (Scrap under the drill first, cheap; the rest of the cell may stand on the ore, which buildings may cover.)
-          if drill_site(e.surface, o) then
+          if drill_site(e.surface, o, drill.entity) then
             work = work - 8
             local ok = fits(o, {patch = true})
             for _, p in ipairs(ok and extra or {}) do
               local q = cell_pos(o, p.key)
-              ok = ok and util.can_build(e.surface, e.force, p.entity, q, p.key == "drill" and drill.dir * 4 or 0)
+              ok = ok and util.can_build(e.surface, e.force, p.entity, q, p.key == "drill" and drill.dir or 0)
             end
             if ok then o.patch = true; return found(o) end
           end
@@ -278,9 +284,29 @@ function P.init(M, shared)
     local o, looking = find_cell(c, parts)
     if looking then return nil, nil, "planning the sorting cell" end
     if not o then return nil, nil, "no room near home for the sorting cell", "NO_PLACEMENT" end
+    -- (The cell's ground, held from here on for every other search: production/claims.lua.)
+    local box = geometry.box(o.x - 7, o.y - 7, o.x + 3, o.y + 5)
+    local ground = {table.unpack(parts)}
+    local south = o.patch and scrap_drill()
+    if south then
+      ground[#ground + 1] = {key = "drill", entity = south.entity}
+      ground[#ground + 1] = {key = "pole3", entity = parts[1].entity}
+    end
+    for _, p in ipairs(ground) do
+      local f = geometry.footprint(prototypes.entity[p.entity], cell_pos(o, p.key), 0)
+      box.left_top.x, box.left_top.y = math.min(box.left_top.x, f.left_top.x), math.min(box.left_top.y, f.left_top.y)
+      box.right_bottom.x, box.right_bottom.y = math.max(box.right_bottom.x, f.right_bottom.x), math.max(box.right_bottom.y, f.right_bottom.y)
+    end
+    o.box, o.parts = box, {}
+    for i, p in ipairs(ground) do
+      local q = cell_pos(o, p.key)
+      o.parts[i] = {x = q.x, y = q.y, type = prototypes.entity[p.entity].type}
+    end
     local places, counts, order = {}, {}, {}
     local function need(key, item, entity, dir, recipe)
-      if not entity_at(e, o, key, entity) then
+      -- (What a player took out stays out, and the rest goes on: production/parts.lua.)
+      local gone = rec.deciding_goal and goal_parts.removed_at(rec.deciding_goal, cell_pos(o, key))
+      if not gone and not entity_at(e, o, key, entity) then
         if not counts[item] then counts[item] = 0; order[#order + 1] = item end
         counts[item] = counts[item] + 1
         places[#places + 1] = {item, {position = cell_pos(o, key), direction = dir, recipe = recipe}}
@@ -327,6 +353,8 @@ function P.init(M, shared)
     if action ~= false then return nil, action, why end
     local a, waiting, steps = h.place_all(rec, c.w, places, {}, "recycler")
     if not steps then return nil, a, waiting end
+    -- (A job with nothing to place is no try.)
+    if #steps == 0 then return o end
     s.sort_tries = (s.sort_tries or 0) + 1
     return nil, {kind = "steps", describe = "setting up the sorting cell near home", args = {steps = steps}, spot = o}
   end
@@ -403,6 +431,7 @@ function P.init(M, shared)
     if scrap < M.SCRAP_LOW then
       local carried = e.get_item_count("scrap")
       local from = entity_at(e, o, "s", chest)
+      if not from then return nil, "waiting: the sorting cell's scrap chest was taken out; to have it back, resume the goal" end
       if carried >= M.SCRAP_LOW then
         R.t0 = R.t0 or game.tick
         R.hand_fed = (R.hand_fed or 0) + carried

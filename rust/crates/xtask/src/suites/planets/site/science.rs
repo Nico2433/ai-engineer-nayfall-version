@@ -424,16 +424,14 @@ async fn check_parts_wait(w: &World<'_>) -> R<String> {
         w.lua(&help).await?;
         let budget = GameWait::start(w, 3).await?;
         let mut now = later;
-        while now["status"] != "ACTIVE" && budget.left(w).await? {
+        // (Said a second time: it went on, used what came and lacks the next thing, all between two looks.)
+        let went_on = |now: &Value| now["status"] == "ACTIVE" || now["said"].as_i64() > Some(1);
+        while !went_on(&now) && budget.left(w).await? {
             w.lua(&again).await?;
             sleep(Duration::from_secs(2)).await;
             now = parse(&w.lua(&state).await?)?;
         }
-        check!(
-            case,
-            now["status"] == "ACTIVE",
-            "{what}: it goes on ({now})"
-        );
+        check!(case, went_on(&now), "{what}: it goes on ({now})");
         sleep(Duration::from_secs(5)).await;
         let on = parse(&w.lua(&state).await?)?;
         // (The chest holds one batch of what is lacked: it takes it, and may then say it lacks the next.)
