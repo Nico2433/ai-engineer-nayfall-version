@@ -354,17 +354,12 @@ impl Host for ConsoleHost {
                 return false;
             }
         };
-        let ran = std::process::Command::new(path)
-            .args(["auth", "login", "--standalone"])
-            .env_clear()
-            .envs(&env)
-            .current_dir(&home)
-            .status();
-        ran.is_ok_and(|s| s.success())
+        let h = crate::opencode::Home { env, cwd, home };
+        crate::opencode::run_inline(path, &h, &["auth", "login"])
             && engineer_core::cli::resolve::opencode_logged_in(
                 std::path::Path::new(path),
-                &env,
-                &cwd,
+                &h.env,
+                &h.cwd,
             )
     }
 

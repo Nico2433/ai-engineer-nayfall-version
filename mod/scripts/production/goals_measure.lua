@@ -211,7 +211,13 @@ function P.init(M, shared)
     return math.max(KEEP_TICKS, math.ceil(CRAFTS * slowest))
   end
 
-  function shared.keep_minutes(goal) return round((goal.keeps or KEEP_TICKS) / 3600) end
+  -- What the rate in `goal`'s VERIFY task `t` was measured over, in words: kept beside it (`t.over`, ticks), a minute where nothing is (a save
+  -- of 0.2.79 or before measured one). While it is being checked, what it has to keep it for. The one place that says it.
+  function shared.window(goal, t)
+    local ticks = t.status == "COMPLETE" and (t.over or VERIFY_TICKS) or goal.keeps or KEEP_TICKS
+    local minutes = round(ticks / 3600)
+    return minutes == 1 and "a minute" or minutes .. " minutes"
+  end
 
   local function done(task) return task.status == "COMPLETE" end
 
@@ -224,7 +230,7 @@ function P.init(M, shared)
   -- finished goal says of its output. Pure: `fed` is M.describe's own `fed` string, computed by the caller (the formatter
   -- never calls describe, which calls it for a finished goal).
   local function verified_text(goal, measured_per_minute, fed)
-    return "output verified: " .. per_s(measured_per_minute) .. "/s measured over " .. shared.keep_minutes(goal) .. " minutes; target " ..
+    return "output verified: " .. per_s(measured_per_minute) .. "/s measured over " .. shared.window(goal, goal.tasks[#goal.tasks]) .. "; target " ..
       (goal.asked_per_second or per_s(goal.rate)) .. "/s" .. (fed and ("; fed " .. fed) or "")
   end
 
@@ -289,6 +295,12 @@ function P.init(M, shared)
       if not done(t) then return EVAL_TICKS end
     end
     return DONE_TICKS
+  end
+
+  -- For what measures itself its own way (the mall, an outpost): once it has stood for long the next goals don't wait for it any more.
+  function M.stood_long(goal, built)
+    goal.up_since = built and (goal.up_since or game.tick) or nil
+    if built and game.tick - goal.up_since >= SLOW_TICKS then goal.lets_on = true end
   end
 
   -- Reads each task's status from the world.
@@ -364,6 +376,8 @@ function P.init(M, shared)
           local built = true
           for _, other in ipairs(goal.tasks) do if other.kind == "BUILD" and not done(other) then built = false end end
           t.status = not built and "BLOCKED" or (made >= #goal.products and "COMPLETE" or "VERIFYING")
+          -- (An item that needs what isn't there yet may take for ever.)
+          M.stood_long(goal, built)
         end
       elseif t.kind == "VERIFY" then
         if t.status ~= "COMPLETE" then goal.keeps = keep_ticks(own, recipe_of) end
@@ -373,6 +387,7 @@ function P.init(M, shared)
         -- (What it keeps, once it has run that long; until then what the last minute gave.)
         local rate, kept = measured(goal, per, VERIFY_TICKS), measured(goal, per, goal.keeps or KEEP_TICKS)
         t.measured = (kept or rate) and round(kept or rate) or nil
+        t.over = kept and (goal.keeps or KEEP_TICKS) or rate and VERIFY_TICKS or nil
         if t.status ~= "COMPLETE" then
           local built = true
           for _, other in ipairs(goal.tasks) do if other.kind == "BUILD" and not done(other) then built = false end end

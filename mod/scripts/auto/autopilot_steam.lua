@@ -145,8 +145,20 @@ local function steam(rec, w)
   local action, waiting, steps = place_all(rec, w, places, {{fuel, 20}}, STEAM.label, s.works)
   if not steps then return action, waiting end
   if #steps == 0 and steps.out then return nil, steps.out end
-  steps[#steps + 1] = {action = "insert", item = fuel, count = 20, x = spot.boiler.position.x, y = spot.boiler.position.y}
-  return {kind = "steps", describe = "building a " .. STEAM.label, goal = STEAM, args = {steps = steps}}
+  -- (What has come to stand on any part's spot since: moved if it is the engineer's to move, else the plant is planned beside it at once.)
+  local all, stuck
+  steps, all, stuck = ap_footprint.cleared(rec, steps, places, STEAM.count)
+  if not steps then
+    s.plant = nil
+    goals.bump(e.surface.name)
+    return nil, "steam power: planned again (" .. all .. ")", stuck
+  end
+  local got, got_why, busy = ap_place.gather(rec, w, steps, STEAM.label)
+  if busy then return got, got_why end
+  -- (A steps job holds 20: the fuel comes with the last of them.)
+  all = all and #steps < 20
+  if all then steps[#steps + 1] = {action = "insert", item = fuel, count = 20, x = spot.boiler.position.x, y = spot.boiler.position.y} end
+  return {kind = "steps", describe = "building a " .. STEAM.label, goal = STEAM, args = {steps = steps}, partial = not all}
 end
 
 -- Positions in the plant's frame: a tiles further back from the water than the first boiler, c to its
@@ -479,7 +491,7 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
       if math.floor(c.x + vx) == math.floor(t.x) and math.floor(c.y + vy) == math.floor(t.y)
         and (counts[ore] or 0) >= MIN_COAL and table_size(counts) == 1 and not (room and overlaps(drill_box, room)) and claims.free(taken, drill_box)
         -- (can_place allows a drill where one stands: it would only be turned.)
-        and not util.standing(surface, e.force, EDRILL, c) and can_place(surface, force, EDRILL, c, dir, removable) and owner_clear(surface, force, c) then
+        and not ledger.stands_at(surface, e.force, EDRILL, c) and can_place(surface, force, EDRILL, c, dir, removable) and owner_clear(surface, force, c) then
         local body = geometry.footprint(proto, c, dir, 0)
         if poles.supplier(surface, force, body, powers) then return {drill = c, dir = dir, line = {}, belts = new_belts(b.new)} end
         for _, o in ipairs(offsets()) do

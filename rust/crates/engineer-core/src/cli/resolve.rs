@@ -4,6 +4,7 @@
 //! that holds project configuration it would load.
 use super::auth::{auth_list_output, signed_in};
 use super::backends::{child_env, process_env};
+use super::proc::PrivateDir;
 use crate::config::{CliKind, home_dir};
 use regex::Regex;
 use std::collections::BTreeMap;
@@ -308,11 +309,10 @@ pub fn resolve_cli(kind: CliKind, o: &ResolveOptions) -> Result<Resolved, String
         }
         m
     })?;
-    let scratch = std::env::temp_dir().join(format!("aie-ver-{}", uuid::Uuid::new_v4().simple()));
-    std::fs::create_dir_all(&scratch).map_err(|e| e.to_string())?;
+    let scratch = PrivateDir::new().map_err(|e| e.to_string())?;
     let env = child_env(
         &process_env(),
-        &scratch.to_string_lossy(),
+        &scratch.path.to_string_lossy(),
         false,
         &BTreeMap::new(),
     );
@@ -320,10 +320,10 @@ pub fn resolve_cli(kind: CliKind, o: &ResolveOptions) -> Result<Resolved, String
         &found,
         &["--version"],
         &env,
-        &scratch,
+        &scratch.path,
         Duration::from_secs(20),
     );
-    let _ = std::fs::remove_dir_all(&scratch);
+    drop(scratch);
     let (code, output) = ran.clone().unwrap_or((-1, String::new()));
     let version = parse_version(&output);
     let verdict = version_verdict(kind, if code == 0 { version } else { None });
