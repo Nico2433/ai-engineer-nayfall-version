@@ -80,8 +80,14 @@ pub fn start(shared: Arc<Shared>, ctx: &egui::Context, opts: &ConfigOptions) -> 
     }
     #[cfg(windows)]
     {
-        let _ = (ctx, opts);
-        windows_tray::WindowsTray::new(shared).map(|win| Tray { win })
+        let _ = ctx;
+        match windows_tray::WindowsTray::new(shared) {
+            Ok(win) => Some(Tray { win }),
+            Err(e) => {
+                engineer_core::applog::append(opts, &format!("tray: {e}"));
+                None
+            }
+        }
     }
     #[cfg(not(any(target_os = "linux", windows)))]
     {
@@ -200,20 +206,21 @@ mod windows_tray {
     }
 
     impl WindowsTray {
-        pub fn new(shared: Arc<Shared>) -> Option<WindowsTray> {
+        pub fn new(shared: Arc<Shared>) -> Result<WindowsTray, String> {
             let (show, toggle, quit) = (
                 MenuItem::new("Show", true, None),
                 MenuItem::new("Start", true, None),
                 MenuItem::new("Quit", true, None),
             );
             let menu = Menu::new();
-            menu.append_items(&[&show, &toggle, &quit]).ok()?;
+            menu.append_items(&[&show, &toggle, &quit])
+                .map_err(|e| e.to_string())?;
             let built = TrayIconBuilder::new()
                 .with_menu(Box::new(menu))
                 .with_tooltip("AI Engineer")
-                .with_icon(icon()?)
+                .with_icon(icon().ok_or("its icon couldn't be made")?)
                 .build()
-                .ok()?;
+                .map_err(|e| e.to_string())?;
             // The clicks are taken where they arrive (this thread, inside the tray window's message handling) and the window's
             // loop is woken: after the tray's own pop-up menu closed, a shown window's frames could stop until the next
             // mouse movement, so Quit sat unread (tested on Windows 11).
@@ -244,7 +251,7 @@ mod windows_tray {
                 }
             }));
             start_waker(shared.clone());
-            Some(WindowsTray {
+            Ok(WindowsTray {
                 _icon: built,
                 shared,
                 toggle,
