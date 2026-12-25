@@ -1,0 +1,3 @@
+# `util.standing` outside core/util and production/parts (standing.rs): <times> <file under mod/scripts>: <why>.
+# It asks by the planned name and misses an upgraded part; parts.stands_at and parts.served are the question. It may only
+# shrink: `cargo xtask standing --write` lowers the numbers; raising one is done by hand.

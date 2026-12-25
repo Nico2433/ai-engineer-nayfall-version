@@ -1,0 +1,3 @@
+# A goal's status outside production/goals* (goal_status.rs): <times> <read or write> <file under mod/scripts>: <why>.
+# "Is it being built" and "do its machines run" are goals.building and goals.built_up. It may only shrink:
+# `cargo xtask goal-status --write` lowers the numbers; raising one is done by hand.

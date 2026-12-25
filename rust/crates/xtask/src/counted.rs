@@ -1,0 +1,255 @@
+//! What the rules that count "asked outside its engine" share (a part of `check`): each has a list, a line a file,
+//! `<times> [<what>] <file under mod/scripts>: <why>`, which may only shrink. A new file or a higher number is a line written
+//! by hand. `cargo xtask <rule> --write` lowers the numbers to what is there and takes out the lines left with none; a list
+//! with no lines yet it fills with every one there is, `?` for the why, and `check` refuses a `?`.
+use crate::{R, server::root};
+use std::collections::BTreeMap;
+
+pub struct Rule {
+    /// What it is, as `check` heads it.
+    pub name: &'static str,
+    /// `cargo xtask <command> --write`.
+    pub command: &'static str,
+    pub list: &'static str,
+    /// What one line of a file (under mod/scripts, without `.lua`, as `lua_lines` writes it) adds to the count: the `what`
+    /// of each, `""` for a rule that counts one thing.
+    pub hits: fn(&str, &str) -> Vec<&'static str>,
+    /// What is said of a file with more than its list has.
+    pub ask: &'static str,
+}
+
+/// (what, file)
+type Key = (String, String);
+
+/// A line of a list that counts: its times, key and why.
+struct Entry<'a> {
+    times: usize,
+    key: Key,
+    why: &'a str,
+}
+
+fn comment(line: &str) -> bool {
+    line.trim().is_empty() || line.starts_with('#')
+}
+
+fn entry(line: &str) -> Option<Entry<'_>> {
+    let c = crate::js_regex!(r"^(\d+) (?:([a-z]+) )?([\w/]+): (\S.*)$").captures(line)?;
+    let what = c.get(2).map_or("", |m| m.as_str());
+    Some(Entry {
+        times: c.get(1)?.as_str().parse().ok()?,
+        key: (what.to_string(), c.get(3)?.as_str().to_string()),
+        why: c.get(4)?.as_str(),
+    })
+}
+
+/// `<what> <file>`, as a list writes it.
+fn shown((what, file): &Key) -> String {
+    if what.is_empty() {
+        file.clone()
+    } else {
+        format!("{what} {file}")
+    }
+}
+
+impl Rule {
+    /// The lines of each hit. `files`: (name, text).
+    fn found(&self, files: &[(String, String)]) -> BTreeMap<Key, Vec<usize>> {
+        let mut out: BTreeMap<Key, Vec<usize>> = BTreeMap::new();
+        for (file, text) in files {
+            for (i, line) in crate::text_views::lua_lines(text).iter().enumerate() {
+                for what in (self.hits)(file, line) {
+                    let key = (what.to_string(), file.clone());
+                    out.entry(key).or_default().push(i + 1);
+                }
+            }
+        }
+        out
+    }
+
+    pub fn problems(&self, files: &[(String, String)], list: &str) -> Vec<String> {
+        let mut bad = vec![];
+        let mut listed: BTreeMap<Key, usize> = BTreeMap::new();
+        for line in list.lines().filter(|l| !comment(l)) {
+            let Some(e) = entry(line) else {
+                bad.push(format!(
+                    "{}: not `<times> [<what>] <file>: <why>`: {line}",
+                    self.list
+                ));
+                continue;
+            };
+            if e.why.trim() == "?" {
+                bad.push(format!(
+                    "{}: {}: say why it stands, not `?`",
+                    self.list,
+                    shown(&e.key)
+                ));
+            }
+            if listed.insert(e.key.clone(), e.times).is_some() {
+                bad.push(format!("{}: {} has two lines", self.list, shown(&e.key)));
+            }
+        }
+        let found = self.found(files);
+        for (key, lines) in &found {
+            let (n, was) = (lines.len(), listed.get(key).copied());
+            if n > was.unwrap_or(0) {
+                bad.push(format!(
+                    "mod/scripts/{}.lua, lines {lines:?}: {n}{}{}, {} listed in {}: {}",
+                    key.1,
+                    if key.0.is_empty() { "" } else { " " },
+                    key.0,
+                    was.map_or("none".to_string(), |w| w.to_string()),
+                    self.list,
+                    self.ask
+                ));
+            }
+        }
+        for (key, was) in listed {
+            let n = found.get(&key).map_or(0, Vec::len);
+            if n < was {
+                bad.push(format!(
+                    "{}: {}: now {n}, not {was}: cargo xtask {} --write",
+                    self.list,
+                    shown(&key),
+                    self.command
+                ));
+            }
+        }
+        bad
+    }
+
+    /// The list with every number lowered to what is there; one with no lines yet, filled.
+    fn written(&self, files: &[(String, String)], list: &str) -> String {
+        let found = self.found(files);
+        let first = !list.lines().any(|l| !comment(l));
+        let mut out = String::new();
+        for line in list.lines() {
+            let kept = match entry(line).filter(|_| !comment(line)) {
+                None => line.to_string(),
+                Some(e) => match found.get(&e.key).map_or(0, Vec::len) {
+                    0 => continue,
+                    n if n < e.times => line.replacen(&e.times.to_string(), &n.to_string(), 1),
+                    _ => line.to_string(),
+                },
+            };
+            out.push_str(&kept);
+            out.push('\n');
+        }
+        if first {
+            for (key, lines) in &found {
+                out.push_str(&format!("{} {}: ?\n", lines.len(), shown(key)));
+            }
+        }
+        out
+    }
+
+    fn read(&self) -> R<(Vec<(String, String)>, String)> {
+        let repo = root();
+        let list =
+            crate::disk::text(&repo.join(self.list)).map_err(|e| format!("{}: {e}", self.list))?;
+        Ok((crate::size::scripts(&repo)?, list))
+    }
+
+    fn told(&self, bad: Vec<String>) -> R<()> {
+        if bad.is_empty() {
+            return Ok(());
+        }
+        Err(format!(
+            "{}: {} problem(s)\n  {}",
+            self.name,
+            bad.len(),
+            bad.join("\n  ")
+        ))
+    }
+
+    pub fn check(&self) -> R<()> {
+        println!("==> {}", self.name);
+        let (files, list) = self.read()?;
+        self.told(self.problems(&files, &list))?;
+        println!("    {}: ok", self.name);
+        Ok(())
+    }
+
+    /// `--write`, then what else is wrong (that is for a hand to mend).
+    pub fn write(&self) -> R<()> {
+        let (files, list) = self.read()?;
+        let new = self.written(&files, &list);
+        std::fs::write(root().join(self.list), &new).map_err(|e| format!("{}: {e}", self.list))?;
+        let changed = if new == list {
+            "nothing to lower"
+        } else {
+            "written"
+        };
+        println!("{}: {changed}", self.list);
+        self.told(self.problems(&files, &new))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RULE: Rule = Rule {
+        name: "x",
+        command: "x",
+        list: "x.txt",
+        hits: |_, line| (0..line.matches("ask(").count()).map(|_| "read").collect(),
+        ask: "ask the engine",
+    };
+
+    fn files(text: &str) -> Vec<(String, String)> {
+        vec![("job/x".to_string(), text.to_string())]
+    }
+
+    const TWO: &str = "ask(1)\n-- ask(2)\nif a then ask(3)end\n";
+
+    #[test]
+    fn a_new_one_is_told_and_the_list_only_shrinks() {
+        let bad = RULE.problems(&files(TWO), "# head\n");
+        assert_eq!(
+            bad,
+            ["mod/scripts/job/x.lua, lines [1, 3]: 2 read, none listed in x.txt: ask the engine"]
+        );
+        assert!(
+            RULE.problems(&files(TWO), "2 read job/x: its own\n")
+                .is_empty()
+        );
+        assert!(RULE.problems(&files(TWO), "1 read job/x: y\n")[0].contains("2 read, 1 listed"));
+        for (list, n) in [
+            ("3 read job/x: y\n", 2),
+            ("1 read job/y: y\n2 read job/x: z\n", 0),
+        ] {
+            let fewer = RULE.problems(&files(TWO), list);
+            assert_eq!(fewer.len(), 1, "{fewer:?}");
+            assert!(fewer[0].contains(&format!("now {n}")) && fewer[0].contains("x --write"));
+        }
+        assert!(RULE.problems(&files(TWO), "2 read job/x:\n")[0].contains("not `<times>"));
+        assert!(
+            RULE.problems(&files(TWO), "2 read job/x: a\n2 read job/x: b\n")[0]
+                .contains("two lines")
+        );
+        assert_eq!(
+            RULE.problems(&files(TWO), "2 read job/x: ?\n"),
+            ["x.txt: read job/x: say why it stands, not `?`"]
+        );
+    }
+
+    #[test]
+    fn writing_fills_an_empty_list_and_otherwise_only_lowers() {
+        assert_eq!(
+            RULE.written(&files(TWO), "# head\n"),
+            "# head\n2 read job/x: ?\n"
+        );
+        let list = "# head\n5 read job/x: why 5\n1 read job/gone: y\n";
+        assert_eq!(
+            RULE.written(&files(TWO), list),
+            "# head\n2 read job/x: why 5\n"
+        );
+        for stays in ["1 read job/x: y\n", "# head\n2 read job/x: y\n"] {
+            assert_eq!(RULE.written(&files(TWO), stays), stays, "not raised");
+        }
+        // (A list that has lines gets none added, though a file of the mod isn't in it.)
+        let mut two = files(TWO);
+        two.push(("job/y".to_string(), "ask(1)\n".to_string()));
+        assert_eq!(RULE.written(&two, "2 read job/x: y\n"), "2 read job/x: y\n");
+    }
+}
