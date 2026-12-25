@@ -9,6 +9,8 @@ local threat = require("scripts.combat.threat")
 local arms = require("scripts.combat.arms")
 local gunproto = require("scripts.core.gun_proto")
 local by_type = require("scripts.core.built")
+local containers = require("scripts.core.containers")
+local jobs_supply = require("scripts.job.jobs_supply")
 
 -- Gun turrets: below AMMO_LOW magazines the upkeep tops them up to AMMO_FILL; a new turret gets AMMO_START at once.
 local AMMO_LOW, AMMO_FILL, AMMO_START = 10, 25, 10
@@ -59,12 +61,12 @@ local function ammo_for(e, ammo, turret_entity, center, n, wave)
   local each = math.ceil(needed / size * threat.KILL_MARGIN / math.max(n, 1))
   return math.min(math.max(each, floor_), cap), count
 end
--- The engineer's own buildings of some types on its surface, by unit number.
+-- The engineer's own buildings of some types on its surface, by unit number (no chest a player marked for another engineer).
 local function owned(rec, types)
   local out = {}
   for t in pairs(types) do
     for _, entity in pairs(by_type.of(rec, t)) do
-      if entity.valid then out[#out + 1] = entity end
+      if entity.valid and not (containers.is_chest(t) and jobs_supply.siblings(rec, entity)) then out[#out + 1] = entity end
     end
   end
   table.sort(out, function(a, b) return a.unit_number < b.unit_number end)

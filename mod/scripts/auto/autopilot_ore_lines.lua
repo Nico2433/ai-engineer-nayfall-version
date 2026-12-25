@@ -506,6 +506,9 @@ local function ore_lines(rec, w, limited)
     if not work.done then return nil, "ore lines: planning the layout" end
     s.lines_work = nil
     log("AI engineer: ore lines planned in " .. work.steps .. " steps")
+    -- (A layout with two parts on one spot is one that doesn't fit: said, and tried again in a few minutes.)
+    local twice = work.plan and ap_place.doubled(work.plan.places)
+    if twice then work.stale, work.why, work.plan = nil, "the layout puts " .. twice, nil end
     -- (Checked again now: the goals' columns kept out of it only from here on.)
     local clash = work.plan and M.lines_clash(rec, work)
     if clash then work.stale, work.why, work.plan = true, clash, nil end
@@ -538,9 +541,16 @@ local function ore_lines(rec, w, limited)
       .. serpent.line(plan.site) .. ". Gathering what they need first.")
   end
   if not plan.done then
+    -- (A plan from before the belt router kept off its own tiles may hold two parts on one: planned again. A new one
+    -- like it isn't published, above, so this comes once.)
+    if ap_place.doubled(plan.places) then
+      s.ore_plan = nil
+      plan_changed(rec)
+      return nil, "ore lines: planning the layout"
+    end
     if limited then return nil, "ore lines wait: " .. limited end
     local action, waiting, steps, list = place_all(rec, w, plan.places, nil, "ore lines", s.works)
-    if not steps then return action or move_pair(rec, w, list), waiting end
+    if not steps then return action or list and move_pair(rec, w, list), waiting end
     -- What of the engineer's is in a part's way is moved right before that part goes in (M.clear_way).
     steps = M.clear_way(rec, steps, plan.places)
     local got, got_why, busy = ap_place.gather(rec, w, steps, "ore lines")
@@ -552,7 +562,8 @@ local function ore_lines(rec, w, limited)
     end
     plan.done = true
     plan_changed(rec)
-    tell(rec, "The ore lines are built: iron, copper and coal come by belt to the smelting area, plates go into its chests.")
+    tell(rec, steps.out and "The ore lines are built but for what was taken out by hand, which stays out."
+      or "The ore lines are built: iron, copper and coal come by belt to the smelting area, plates go into its chests.")
   end
   -- Once ore reaches the furnaces, the drill/furnace pairs on iron and copper come out.
   local running = false

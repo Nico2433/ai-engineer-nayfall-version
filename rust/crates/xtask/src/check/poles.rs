@@ -61,5 +61,18 @@ pub(super) fn sources_outside_owner(shown: &str, line: &str) -> bool {
     static PAIR: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let pair = PAIR
         .get_or_init(|| regex::Regex::new(&format!("{power},{power}")).expect("a fixed pattern"));
-    pair.captures_iter(line).any(|c| c[1] != c[2])
+    // (And the same names as a set, `{generator = true, …}`; a table that gives each something of its own asks another question.
+    // What stays open: one a line, or a set filled field by field.)
+    static KEY: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let key = KEY.get_or_init(|| {
+        regex::Regex::new(&format!(r"[{{,](?:\[{power}\]|(generator))=true\b"))
+            .expect("a fixed pattern")
+    });
+    let mut keys: Vec<&str> = key
+        .captures_iter(line)
+        .filter_map(|c| c.get(1).or(c.get(2)).map(|m| m.as_str()))
+        .collect();
+    keys.sort_unstable();
+    keys.dedup();
+    pair.captures_iter(line).any(|c| c[1] != c[2]) || keys.len() > 1
 }

@@ -61,6 +61,7 @@ pub mod roster_follow;
 pub mod route;
 pub mod route_bench;
 pub mod search;
+pub mod selectors;
 pub mod slow_ticks;
 pub mod smelter;
 pub mod soak;

@@ -75,18 +75,6 @@ function P.init(M, shared)
     return out
   end
 
-  -- Whether `item` is a seed or a product of a plant grown from one (what an agricultural tower can farm).
-  function M.farm_item(item)
-    local it = prototypes.item[item]
-    if it and it.plant_result then return true end
-    for _, si in pairs(prototypes.item) do
-      if si.plant_result then
-        for _, p in ipairs(plant_products(si.plant_result.name)) do if p == item then return true end end
-      end
-    end
-    return false
-  end
-
   -- A farm for `item` (a plant's product, or a seed: farming what it grows), or nil and why the best plant can't
   -- be farmed yet (nil, nil: no plant gives it). `g` is the goal's game graph (its reach context around home).
   function M.farm_plan(rec, g, item)

@@ -21,8 +21,8 @@ local MAX_DEPTH = 15
 M.trigger_text = techs.trigger_text -- (for the modules that only have plan)
 
 -- Recipes that are real ways to make things: not hidden, not recycling, not blueprint parameters,
--- and not filling or emptying barrels (water and crude oil come from pumps).
-local NOT_MAKING = {["fill-barrel"] = true, ["empty-barrel"] = true}
+-- and not emptying barrels, which only gives back what filling put in (water and crude oil come from pumps).
+local NOT_MAKING = {["empty-barrel"] = true}
 local RECYCLING = {recycling = true}
 local function usable(recipe)
   return not recipe.hidden and not util.crafted_by(recipe, RECYCLING) and not recipe.name:find("parameter", 1, true) and

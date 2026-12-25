@@ -171,12 +171,34 @@ pub fn repeats(sections: &[Vec<(f64, f64)>]) -> Vec<(f64, f64)> {
     out
 }
 
+/// What a failure by a time limit carries. A run that failed by nothing else is written down as `slow` (case.rs), which
+/// `round.sh` asks again on a quiet core before it counts.
+pub const LIMIT: &str = " [time limit]";
+
+/// The mark for a sum of `failures`: theirs, when every one is a time limit.
+pub fn all_limits(failures: &[String]) -> &'static str {
+    let all = !failures.is_empty() && failures.iter().all(|f| f.contains(LIMIT));
+    if all { LIMIT } else { "" }
+}
+
+/// A run's `error` with another beside it that is no time limit (the game's log, closing the server): neither a limit's mark nor
+/// one to run again is left, so that no good rerun drops it and the run isn't written `slow`.
+pub fn besides(error: &str, other: &str) -> String {
+    format!("{}\n{other}", error.replace(AGAIN, "").replace(LIMIT, ""))
+}
+
+/// `case::ensure` for a time limit measured once.
+pub fn limit(case: &str, ok: bool, what: String) -> R<()> {
+    crate::case::ensure(case, ok, format!("{what}{LIMIT}"))
+}
+
 /// `case::ensure` for a timing limit: a failure with runs left is one that [`retrying`] runs again.
 pub fn check(case: &str, key: &str, ok: bool, what: String) -> R<()> {
     if ok {
         return crate::case::ensure(case, true, what);
     }
     let mut seen = seen();
+    let what = format!("{what}{LIMIT}");
     let failed = &mut seen.entry(key.to_string()).or_default().1;
     *failed += 1;
     let again = if *failed < ATTEMPTS { AGAIN } else { "" };
@@ -250,11 +272,35 @@ mod tests {
             })
             .await;
             if slow_every_run {
-                assert_eq!((done, runs), (Err("[t] 9 ms".into()), 3));
+                assert_eq!((done, runs), (Err("[t] 9 ms [time limit]".into()), 3));
             } else {
                 assert_eq!((done, runs), (Ok(()), 2));
             }
         }
+    }
+
+    #[test]
+    fn a_sum_of_failures_is_a_time_limit_only_when_each_is() {
+        let slow = limit("t", false, "9 ms".into()).unwrap_err();
+        let wrong = "[t] wrong answer".to_string();
+        assert_eq!(all_limits(&[slow.clone(), slow.clone()]), LIMIT);
+        assert_eq!(all_limits(&[slow, wrong]), "");
+        assert_eq!(all_limits(&[]), "");
+    }
+
+    #[tokio::test]
+    async fn a_fault_beside_a_time_limit_is_neither_run_again_nor_a_time_limit() {
+        let mut runs = 0;
+        let done: R<()> = retrying(async || {
+            runs += 1;
+            let slow = check("t", "t/fault", false, "9 ms".into()).unwrap_err();
+            Err(besides(&slow, "Error while running event"))
+        })
+        .await;
+        let e = done.unwrap_err();
+        assert!(runs == 1 && !e.contains(LIMIT) && !e.contains(AGAIN), "{e}");
+        assert!(e.contains("9 ms") && e.ends_with("\nError while running event"));
+        assert_eq!(all_limits(&[e]), "");
     }
 
     #[tokio::test]
@@ -271,7 +317,7 @@ mod tests {
             })
             .await;
             if slow_every_run {
-                assert_eq!((done, runs), (Err("[t] 9 ms".into()), 3));
+                assert_eq!((done, runs), (Err("[t] 9 ms [time limit]".into()), 3));
             } else {
                 assert_eq!((done, runs), (Ok(()), 2));
             }

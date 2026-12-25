@@ -14,7 +14,7 @@ const MAY_REFUSE: [&str; 4] = [
 ];
 
 /// What `VA` takes: the vehicle cases and the fights on foot.
-fn names() -> Vec<&'static str> {
+pub(crate) fn names() -> Vec<&'static str> {
     let vehicles = [
         "spider-few-plain",
         "spider-few-explosive",
@@ -176,9 +176,8 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
         // The owner's report (conversation 6fe5ff4d): what the estimate says to 119 spawners and 9 behemoth worms against a spidertron with
         // a fitted grid and 200 plain or 200 explosive rockets, then the same fight forced (`wreck_limit` high), three times each.
         OWNER_NEST.store(true, std::sync::atomic::Ordering::SeqCst);
-        let only_ammo = std::env::var("VA_AMMO").ok();
-        let forced_runs: u32 = std::env::var("VA_RUNS")
-            .ok()
+        let only_ammo = crate::case::selector("VA_AMMO");
+        let forced_runs: u32 = crate::case::selector("VA_RUNS")
             .and_then(|v| v.parse().ok())
             .unwrap_or(2);
         let kinds: [(&str, [(&str, u32); 2]); 3] = [
@@ -294,7 +293,7 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
                         && m.contains("what would make it possible"),
                     "a worm it can't survive is refused with the numbers: {m}"
                 );
-            } else if real >= 0.0 && std::env::var("FOOT_FUDGE").is_err() {
+            } else if real >= 0.0 && crate::case::selector("FOOT_FUDGE").is_none() {
                 // (Never optimistic: the prediction is at least what the fight took.)
                 check!(
                     "defense/vehammo",
@@ -452,7 +451,7 @@ async fn atomic_slot2(server: &Server, feed: &mut Feed) -> R<()> {
         .await?;
     // (The standing kit on, as in the live game: its gun choice runs beside the job.)
     set_kit(server, true).await?;
-    if std::env::var("AT_HACK").is_ok() {
+    if crate::case::selector("AT_HACK").is_some() {
         modl(
             server,
             "mod('threat').ammo('atomic-bomb').own=70 rcon.print(1)",

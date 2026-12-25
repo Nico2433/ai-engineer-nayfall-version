@@ -333,6 +333,8 @@ end
 -- An ingredient's result merged into the frame's candidate, which is dropped once it can't beat the best.
 local function take(f, result)
   merge(f.o, result)
+  -- (It needs something already being made further up, or what can only be had so: it goes round. See goals_rank.)
+  if result.round or (f.o.cycle and next(f.o.cycle)) then f.o.round = true end
   if result.hand then f.o.hand = true end
   if f.hand and f.o.hand then
     f.why = f.why or {recipe = f.o.recipe, text = "it takes " .. f.r.ingredients[f.ii].name .. ", which is only picked up by hand here"}
@@ -351,8 +353,9 @@ local function close(m, f)
   local best = f.best
   -- (A tile of the fluid with no pump for it: that blocker, unless a recipe does better.)
   if f.pump and (not best or better(f.pump, best)) then best = f.pump end
-  if f.hand and (not best or best.blockers[1]) then
-    local why = best and {recipe = best.recipe, text = best.blockers[1].text} or f.why
+  -- (Nor does one that goes round, which gives none, however little stands in its way: goals_rank.)
+  if f.hand and (not best or best.round or best.blockers[1]) then
+    local why = best and {recipe = best.recipe, text = best.blockers[1] and best.blockers[1].text or "it goes round"} or f.why
     best = copies.shallow(f.hand)
     best.tried = why
   elseif f.hand then

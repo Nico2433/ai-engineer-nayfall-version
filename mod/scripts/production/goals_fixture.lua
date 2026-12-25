@@ -537,8 +537,7 @@ function P.init(M, shared)
         local out = {}
         for _, x in ipairs(xs or {}) do
           out[#out + 1] = {name = x.name or x[1], amount = x.amount or x[2] or 1, type = x.type or x[3] or "item", probability = x.probability,
-            extra_count_fraction = x.extra_count_fraction, independent_probability = x.independent_probability, shared_probability = x.shared_probability,
-            ignored_by_productivity = x.ignored_by_productivity}
+            extra_count_fraction = x.extra_count_fraction, independent_probability = x.independent_probability, shared_probability = x.shared_probability}
         end
         return out
       end

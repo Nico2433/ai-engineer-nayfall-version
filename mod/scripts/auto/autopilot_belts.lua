@@ -180,10 +180,35 @@ local function belt_route(e, from, from_dir, to, to_dir, keep_out, reserved, ug,
     local d = m % 4
     return d ~= (from_dir + 2) % 4 and (m < 4 or d == from_dir)
   end
+  -- The exit of the underground entrance in state `st`: the tile before the one the belt goes on to.
+  local function exit_of(st, after)
+    local side = SIDES[st % 4]
+    return (after - after % 8) / 8 - (side[1] * H + side[2])
+  end
+  -- Whether state `ps`, going on to `st`, would put a second part on a tile the way from `st` uses: a belt that has to
+  -- come at an entrance from behind would loop round over itself. (The last LOOK steps: a loop to turn round is short;
+  -- a longer one is caught on the finished route.)
+  local LOOK = 16
+  local function crosses(ps, st)
+    local a = (ps - ps % 8) / 8
+    local b = ps % 8 >= 4 and exit_of(ps, st) or a
+    local cur = st
+    for _ = 1, LOOK do
+      if not cur then return false end
+      local t = (cur - cur % 8) / 8
+      if t == a or t == b then return true end
+      if cur % 8 >= 4 then
+        local x = exit_of(cur, nxt[cur])
+        if x == a or x == b then return true end
+      end
+      cur = nxt[cur]
+    end
+    return false
+  end
   local function relax(ps, nc, st)
     local ti = (ps - ps % 8) / 8
     if clear[ti] then nc = nc + CLEAR_COST end
-    if reach[ti] and (not cost[ps] or nc < cost[ps]) then
+    if reach[ti] and (not cost[ps] or nc < cost[ps]) and not crosses(ps, st) then
       cost[ps], nxt[ps] = nc, st
       push(nc + est(ti) - nc / 4096, ps, nc)
     end
@@ -253,6 +278,12 @@ local function belt_route(e, from, from_dir, to, to_dir, keep_out, reserved, ug,
     if cost[cur] == 0 then break end
     cur = nxt[cur]
     if not cur then return nil, "the belt route broke off" end
+  end
+  local used = {}
+  for _, b in ipairs(belts) do
+    local k = b.position.x .. "," .. b.position.y
+    if used[k] then return nil, "the only belt route crosses itself at " .. k end
+    used[k] = true
   end
   return belts
 end

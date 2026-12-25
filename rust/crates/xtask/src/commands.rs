@@ -15,7 +15,7 @@ const fn s(name: &'static str, needs: &'static str) -> Suite {
 pub const SUITES: &[Suite] = &[
     s(
         "game",
-        "CASE=a,b (any alone; names in game/mod.rs), TEST_SPACE_AGE=1 adds Space Age; PERF_REPORT_ONLY; UPDATE_FIXTURES=1 writes the tool catalog's snapshot",
+        "CASE=a,b (any alone), TEST_SPACE_AGE=1 adds Space Age; PERF_REPORT_ONLY; UPDATE_FIXTURES=1 writes the tool catalog's snapshot",
     ),
     s(
         "game-agent",
@@ -40,7 +40,7 @@ pub const SUITES: &[Suite] = &[
     s("imports", ""),
     s(
         "audit",
-        "ONLY=raises,during,pruned,names,goals,sources,pollution,prune,idle,column,poles,way,edge,moved,half,fed,part,replan,turns,farm,cancel,emptied,stale,built_farm,refuel; TEST_SPACE_AGE=1 for built_farm",
+        "ONLY=a,b; TEST_SPACE_AGE=1 for its Space Age cases",
     ),
     s("memory", ""),
     s("order", ""),
@@ -55,11 +55,11 @@ pub const SUITES: &[Suite] = &[
     s("corpse", ""),
     s(
         "defense",
-        "CASE=arm,fortify,biters,upkeep,artillery,vehicle (later ones need fortify); vehammo, perf, perfchart, keepwait, kitetrace only by CASE",
+        "CASE=a,b (vehicle and later ones need fortify); vehammo, perf, perfchart, keepwait, kitetrace only by CASE",
     ),
     s(
         "tasks",
-        "CASE=chain (a queued task and its order, however it ends), CASE=inside (what is refused alone, inside steps and queue)",
+        "CASE=chain (a queued task and its order, however it ends), inside (what is refused alone, inside steps and queue), …",
     ),
     s("search", ""),
     s(
@@ -152,14 +152,46 @@ pub fn list() {
     println!("{:<16} needs", "suite");
     for s in SUITES {
         println!("{:<16} {}", s.name, s.needs);
+        for (var, names) in crate::suites::selectors::selectors(s.name) {
+            for line in wrapped(&format!("{var}:"), &names) {
+                println!("{:<18}{line}", "");
+            }
+        }
     }
     println!(
         "{:<16} the Rust app and a running local model; PLANET, SCENARIO, MINUTES, TURNS, QUIET, AIE_APP_BIN, MODEL, CONTEXT",
         "eval planets"
     );
+    println!("\nplain variables, by the file under rust/crates/xtask/src that reads them:");
+    let src = crate::server::root().join("rust/crates/xtask/src");
+    for (file, names) in crate::suites::selectors::variables(&src) {
+        for line in wrapped(&format!("{file}:"), &names) {
+            println!("  {line}");
+        }
+    }
     println!(
         "\nother: check, check-version, list, test <suite>, diag <base|lines|red|spot> <save> …, smoke-app, eval planets, mod package"
     );
+}
+
+/// `head` and the names after it, in lines of a readable length.
+fn wrapped(head: &str, names: &[String]) -> Vec<String> {
+    let mut out = vec![head.to_string()];
+    for name in names {
+        // (A name with spaces in it is read as one.)
+        let name = if name.contains(' ') {
+            format!("\"{name}\"")
+        } else {
+            name.clone()
+        };
+        let last = out.len() - 1;
+        if out[last].len() + name.len() >= 110 {
+            out.push(format!("  {name}"));
+        } else {
+            out[last] = format!("{} {name}", out[last]);
+        }
+    }
+    out
 }
 
 pub fn unknown(name: &str) -> R<()> {
