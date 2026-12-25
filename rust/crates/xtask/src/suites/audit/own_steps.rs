@@ -42,9 +42,11 @@ const GOAL: &str = r#"e.teleport({-18, -18}) storage.goals, storage.parts, stora
     put("small-electric-pole", 2.5, 0.5) put("electric-energy-interface", 5, 0)
     local goal = {id = "g301", item = "iron-gear-wheel", recipe = "iron-gear-wheel", status = "ACTIVE", surface = s.name, origin = "AUTONOMOUS", trace = {}, made = 0,
       kind = "automate", rate = 10, samples = {}, units = {}, created = game.tick - 60000,
+      kit = {chest = "wooden-chest", inserter = "inserter", long = "long-handed-inserter", pole = "small-electric-pole"},
       block = {placed = true, cells = {{x = 0.5, y = 0.5}}, machines = {"assembling-machine-1"}, recipes = {"iron-gear-wheel"}, outputs = {}},
       tasks = {{id = "s", kind = "SUPPLY", target = "stone", rate = 30, status = "AVAILABLE", depends = {}},
         {id = "b", kind = "BUILD", target = "iron-gear-wheel", count = 1, status = "AVAILABLE", depends = {}}, {id = "v", kind = "VERIFY", status = "VERIFYING", depends = {"b"}}}}
+    goal.block.kit = goal.kit
     storage.goals[rec.id] = {next = 302, list = {goal}}
     local function made(from, to, n)
       goal.samples, goal.made, goal.units, goal.evaluated = {}, n, {}, nil
@@ -364,7 +366,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         goal.lets_on = nil goal.up_since = game.tick - 36000 made(30000, 0, 28) look()
         assert(goal.status == "ACTIVE" and #said == 1 and move(), "one that never keeps its rate stays off the bus for good")
         m.destroy() assert(not move() and not goal.block and not goal.lets_on, "still as measured before") assert(not move() and G.has_work(rec, true))
-        goal.block = {placed = true, cells = {}, recipes = {}, machines = {}, outputs = {}} goal.tasks[2].status = "COMPLETE"
+        goal.block = {placed = true, cells = {}, recipes = {}, machines = {}, outputs = {}, kit = goal.kit} goal.tasks[2].status = "COMPLETE"
         goal.lets_on = true assert(not move() and S.moved.g301, "moved twice")"#,
     )
     .await?;

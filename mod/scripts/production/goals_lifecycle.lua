@@ -535,6 +535,8 @@ function P.init(M, shared)
         return M.block_bill(rec, goal, why, bill)
       end
     end
+    -- (One whose layout a change of mods dropped has no parts chosen: it waits for the pass on its own planet to plan it.)
+    if not goal.kit and goal.surface ~= rec.entity.surface.name then return end
     M.take_up(rec.id, goal)
     goal.awaits, goal.seen_outside = nil, nil
   end
