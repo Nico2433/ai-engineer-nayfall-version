@@ -41,7 +41,7 @@ pub(in super::super::super) async fn check_delivery(w: &World<'_>) -> R<String> 
     };
     let events0 = number(&w.lua(&format!(r##"{pre}local n = 0 for _, x in ipairs(storage.events) do if x.owner == 0 and x.kind:find("^keep_busy") then n = n + 1 end end rcon.print(n)"##)).await?);
     let all = || lines.borrow().join(" / ");
-    let body = async {
+    let said = async {
         w.game.test_keep_busy(true).await?;
         let a = run(2).await?;
         check!(
@@ -83,13 +83,13 @@ pub(in super::super::super) async fn check_delivery(w: &World<'_>) -> R<String> 
             num(&d["events"]) - events0
         ))
     }
-    .await;
+    .await?;
     w.game.test_keep_busy(false).await?;
     w.lua(&format!(
         r##"{pre}MS.current = aie_test.current A.carry_out = aie_test.carry G.runnable = aie_test.runnable C.decide = aie_test.decide storage.test_mode = nil rec.auto = nil storage.milestones = nil if rec.job then rec.job = nil end e.remove_item{{name = "coal", count = 1000}} rcon.print(1)"##
     ))
     .await?;
-    body
+    Ok(said)
 }
 
 // Fulgora past what hand-crafting reaches (every technology it does by hand marked done): green circuits, then iron and copper

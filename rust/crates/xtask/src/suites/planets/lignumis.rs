@@ -117,7 +117,7 @@ pub(super) async fn check_outpost_blockers(w: &World<'_>) -> R<String> {
         ))
         .await?;
     let mut stone_id = Value::Null;
-    let body = async {
+    async {
         let stone = mine("stone").await?;
         stone_id = stone["id"].clone();
         let mut got = stone.clone();
@@ -151,8 +151,8 @@ pub(super) async fn check_outpost_blockers(w: &World<'_>) -> R<String> {
         );
         by_hand(reason)
     }
-    .await;
-    // (Cancelled before the belts come back, so a goal still ACTIVE after a failure can't go on to build.)
+    .await?;
+    // (Cancelled before the belts come back, so no goal still ACTIVE builds with them.)
     if !falsy(&stone_id) {
         let _ = tool(w, "goal", json!({"action": "cancel", "id": stone_id})).await;
     }
@@ -161,7 +161,6 @@ pub(super) async fn check_outpost_blockers(w: &World<'_>) -> R<String> {
         &[("S", &s), ("B", &json!(belts))],
     ))
     .await?;
-    body?;
     Ok("outpost blockers: mixed peat UNSUPPORTED, no belt RATE_LIMIT, both naming drill + chest by hand".into())
 }
 
@@ -247,7 +246,7 @@ pub(super) async fn check_supply_chest(w: &World<'_>) -> R<String> {
             .await?,
         )
     };
-    let body = async {
+    async {
         // (The made-up players stand on Nauvis, so the mark names the surface.)
         let command = format!("supply [gps={},{},{}]", at["x"], at["y"], w.surface);
         let pickup = re("^One pickup of peat")?;
@@ -306,7 +305,7 @@ pub(super) async fn check_supply_chest(w: &World<'_>) -> R<String> {
         );
         Ok::<(), String>(())
     }
-    .await;
+    .await?;
     w.lua("game.speed = 1").await?;
     tool(w, "stop", json!({})).await?;
     w.lua(&format!(
@@ -316,7 +315,6 @@ pub(super) async fn check_supply_chest(w: &World<'_>) -> R<String> {
         at["home"]["y"]
     ))
     .await?;
-    body?;
     Ok(format!(
         "supply: a player without permission refused; the chest an allowed guest marked gave the {} peat the automatic mine was short of",
         target - held
