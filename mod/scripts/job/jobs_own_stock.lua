@@ -105,7 +105,7 @@ local function machines_with(rec, item, exclude)
   if not found then
     found = {}
     for _, m in ipairs(view.list) do
-      if m.valid and m.unit_number ~= exclude and memory.role_of(rec, m) ~= "kit"
+      if m.valid and m.unit_number ~= exclude and not base_supply.kit(rec, m)
         and (takeable(m, item) > 0 or making(m, item) or fed_by_drill(m, item)) then
         found[#found + 1] = m
       end
@@ -137,7 +137,7 @@ local function own_ready(rec, item, exclude)
   if n then return n end
   n = 0
   for _, m in ipairs(view.list) do
-    if m.valid and m.unit_number ~= exclude and memory.role_of(rec, m) ~= "kit" then n = n + takeable(m, item) end
+    if m.valid and m.unit_number ~= exclude and not base_supply.kit(rec, m) then n = n + takeable(m, item) end
   end
   view.ready[key] = n
   return n
@@ -150,7 +150,7 @@ local function stocked(rec, exclude, given_only)
   local built, known, given = rec.built or {}, {}, {}
   if not given_only then
     for _, m in ipairs(own_sources(rec)) do
-      if m.valid and memory.role_of(rec, m) ~= "kit" then known[m.unit_number] = true end
+      if m.valid and not base_supply.kit(rec, m) then known[m.unit_number] = true end
     end
   end
   for _, c in ipairs(M.given_chests(rec, nil, exclude)) do

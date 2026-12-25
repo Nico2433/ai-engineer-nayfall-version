@@ -1,0 +1,110 @@
+//! Scenes beside a second engineer, Zed, of another player: a clean field, a setup, one order or one thing the first engineer does by itself,
+//! and what is left where and was said once it is done.
+use super::super::util::wait_ticks;
+use crate::server::Server;
+use crate::{R, check};
+use serde_json::Value;
+
+const PRE: &str = concat!(
+    "__ai-engineer-nayfall__ local s,f=game.surfaces[1],game.forces.player local rec,Z=storage.engineers[0],storage.engineers[2] local e=rec.entity ",
+    "local B,J,M,S=mod('base_supply'),mod('jobs'),mod('memory'),mod('supply') ",
+    "local function put(name,x,y,dir) local b=s.create_entity{name=name,position={x,y},direction=dir,force=f} assert(b,name) return b end ",
+    "local function own(r,m) r.built[m.unit_number]=m return m end ",
+    "local function chest(x,y,item,n,kind) local c=put(kind or 'steel-chest',x,y) if n then c.insert{name=item,count=n} end return c end ",
+    "local function fed(x,y,item,n,kind) put('transport-belt',x-2,y) put('burner-inserter',x-1,y,defines.direction.west) return chest(x,y,item,n,kind) end ",
+    "local function made(x,y,item,n) local m=put('stone-furnace',x,y) m.get_output_inventory().insert{name=item,count=n} return m end ",
+    "local function at(x,y,item) local n=0 for _,m in ipairs(s.find_entities_filtered{position={x,y},type={'container','furnace','logistic-container','cargo-landing-pad','car'}}) do n=n+m.get_item_count(item or 'iron-plate') end return n end ",
+    "local function thing(x,y) return s.find_entities_filtered{position={x,y},type={'container','furnace','logistic-container'}}[1] end ",
+    "local function ping(x,y) storage.request_points[0]={{x=x,y=y,surface=s.name,tick=game.tick,by='message',index=rec.owner}} rec.given_view=nil end ",
+    "local function tool(name,args) local ok,r=pcall(mod('tools').run,0,name,args) SAID=ok and '' or (type(r)=='table' and r.message or tostring(r)) end ",
+);
+
+const CLEAN: &str = concat!(
+    "for _,r in ipairs({rec,Z}) do pcall(J.cancel,r) end ",
+    "for _,x in pairs(s.find_entities_filtered{area={{-160,-70},{160,71}}}) do if x.type~='character' then x.destroy() end end ",
+    "for _,r in ipairs({rec,Z}) do r.built={} for _,k in ipairs({'built_index','built_info','memory','job','crafts','starter','held_order','given_view','own_view','auto','shown','marked'}) do r[k]=nil end r.entity.clear_items_inside() end ",
+    "storage.base_supply=nil storage.pads=nil storage.standing=nil storage.keep_busy={} storage.goals={} storage.drill_fed=nil storage.sources_seen=nil storage.events={} storage.pings=nil storage.request_points={} storage.find_index=nil SAID='' ",
+    "for _,r in ipairs({rec,Z}) do r.defense={kit_on=false} end e.teleport({0,0}) Z.entity.teleport({3,20}) ",
+);
+
+const NOW: &str = "local why=SAID for _,x in ipairs(storage.events) do if x.kind=='job_done' or x.kind=='job_failed' then why=helpers.table_to_json(x.data) end end local said=why or '' ";
+
+pub(super) struct Scene {
+    pub(super) name: &'static str,
+    /// "Take from the force's production".
+    pub(super) on: bool,
+    pub(super) setup: &'static str,
+    pub(super) act: &'static str,
+    /// Lua run every 30 ticks while the job goes on (`T`: a table that stays between them).
+    pub(super) meanwhile: &'static str,
+    /// Lua expressions that must be true at the end (`said`: the job's result, or the refusal).
+    pub(super) want: &'static [&'static str],
+}
+
+/// The base looked through round the engineer.
+async fn ready(server: &Server) -> R<()> {
+    for _ in 0..40 {
+        wait_ticks(server, 30).await?;
+        let ready = server
+            .lua(&format!("{PRE} rcon.print(tostring(B.ready(rec)))"))
+            .await?;
+        if ready.trim() == "true" {
+            break;
+        }
+    }
+    Ok(())
+}
+
+async fn play(server: &Server, scene: &Scene) -> R<Vec<String>> {
+    let on = scene.on;
+    server
+        .lua(&format!(
+            "{PRE}{CLEAN} settings.global['ai-engineer-use-force-production']={{value={on}}} T={{}} {} B.ready(rec) rcon.print(1)",
+            scene.setup
+        ))
+        .await?;
+    ready(server).await?;
+    server
+        .lua(&format!("{PRE} {} rcon.print(1)", scene.act))
+        .await?;
+    for i in 0..240 {
+        wait_ticks(server, 30).await?;
+        let busy = server
+            .lua(&format!(
+                "{PRE} {} rcon.print(tostring(rec.job~=nil or e.crafting_queue_size>0))",
+                scene.meanwhile
+            ))
+            .await?;
+        if i >= 3 && busy.trim() == "false" {
+            break;
+        }
+    }
+    ready(server).await?;
+    let mut code = format!("{PRE}{NOW}local bad={{}} ");
+    for want in scene.want {
+        code += &format!(
+            "do local ok,v=pcall(function() return {want} end) if not (ok and v==true) then bad[#bad+1]=[==[{want}]==]..' is '..tostring(v) end end "
+        );
+    }
+    code += "local pack={} for _,c in ipairs(e.get_main_inventory().get_contents()) do pack[#pack+1]=c.count..' '..c.name end rcon.print(helpers.table_to_json({bad=bad,said=said,pack=table.concat(pack,', '),x=math.floor(e.position.x)}))";
+    let now: Value = server.lua_json(&code).await?;
+    println!(
+        "scene | {} | {} | at {} with {} | {}",
+        scene.name, now["bad"], now["x"], now["pack"], now["said"]
+    );
+    Ok(now["bad"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|b| format!("{}: {}", scene.name, b.as_str().unwrap_or_default()))
+        .collect())
+}
+
+pub(super) async fn run(server: &Server, case: &str, scenes: &[Scene]) -> R<()> {
+    let mut wrong = vec![];
+    for scene in scenes {
+        wrong.extend(play(server, scene).await?);
+    }
+    check!(case, wrong.is_empty(), "{wrong:#?}");
+    Ok(())
+}

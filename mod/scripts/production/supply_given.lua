@@ -2,7 +2,7 @@
 -- told to remember, as jobs_chests.given_chests lists them, kept a moment and ranked, without the kit: that is held for arming, though an
 -- order of the owner's may take from it.
 local util = require("scripts.core.util")
-local memory = require("scripts.crew.memory")
+local base_supply = require("scripts.production.base_supply")
 local shared = require("scripts.job.jobs_shared")
 require("scripts.job.jobs_chests") -- (defines the facade's given_chests and chest_group)
 
@@ -19,14 +19,9 @@ function P.list(rec)
     return v.list
   end
   local jobs = shared.facade
-  local list, kit = {}, {}
-  -- (The kit chest brings its row: the gear is kept there, never fuel.)
-  for _, c in ipairs(memory.chests(rec, "kit")) do
-    kit[c.unit_number] = true
-    for _, g in ipairs(jobs.chest_group(c)) do kit[g.unit_number] = true end
-  end
+  local list = {}
   for _, c in ipairs(jobs.given_chests(rec)) do
-    if not kit[c.unit_number] then list[#list + 1] = c end
+    if not base_supply.kit(rec, c) then list[#list + 1] = c end
   end
   table.sort(list, function(a, b) return a.unit_number < b.unit_number end)
   rec.given_view = {tick = game.tick, surface = e.surface.index, list = list}

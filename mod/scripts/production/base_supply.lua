@@ -412,6 +412,8 @@ local function describe(entry)
   return "the " .. entry.entity.name
 end
 
+local shared -- (the parts' helpers, below)
+
 -- Takes up to `need` of `item` (or its working stock of it) from the source `src` (from find), the engineer beside it. Everything is
 -- checked again first (the setting, the same building, force, surface, how it's fed, reservations of it
 -- and of a belt tile's chest, stock); returns {taken, left, receipt}, or nil and why when anything changed
@@ -430,6 +432,8 @@ function M.withdraw(rec, src, item, quality, need)
     return nil, "the " .. ent.name .. " at " .. serpent.line(util.pos(ent.position)) .. " isn't production output any more"
   end
   if entry_reserved(entry, M.reservations(ent.surface, true), true) then return nil, "a goal reserves the " .. ent.name end
+  local ok, why = M.may_take(rec, ent, nil, entry)
+  if not ok then return nil, "I may not take from the " .. ent.name .. " at " .. serpent.line(util.pos(ent.position)) .. ": " .. why end
   local have = stock(entry, item, quality)
   -- (The cached entry's snapshot follows what's really there, so later decisions don't count it again.)
   local cached = src.entry and src.entry.stock
@@ -447,15 +451,7 @@ function M.withdraw(rec, src, item, quality, need)
     return nil, "only " .. have .. " " .. item .. " left there"
   end
   -- (The source's own stacks, each item's state kept; what doesn't fit stays.)
-  local kept = 0
-  if entry.kind == "belt" or entry.kind == "line" then
-    lanes(entry, function(line)
-      local most = entry.kind == "line" and math.floor(line.get_item_count(id) / 2) or want
-      if kept < want then kept = kept + util.move_off_line(line, main, item, quality, math.min(most, want - kept)) end
-    end)
-  else
-    kept = util.move_items(inventory_of(entry), main, item, quality, want)
-  end
+  local kept = shared.draw(rec, entry, item, quality, want)
   local left = stock(entry, item, quality)
   if cached then M.set_snapshot(cached, item_key(item, quality), left) end
   local p = util.pos(ent.position)
@@ -466,7 +462,7 @@ end
 
 -- The scan (base_supply_scan.lua) and the views and queries (base_supply_view.lua) add their functions to M,
 -- given the local helpers they share.
-local shared = {data = data, key_of = key_of, cell_key = cell_key, cell_of = cell_of, classify = classify,
+shared = {lanes = lanes, inventory_of = inventory_of, data = data, key_of = key_of, cell_key = cell_key, cell_of = cell_of, classify = classify,
   item_key = item_key, entry_reserved = entry_reserved, stock = stock}
 require("scripts.production.base_supply_scan")(M, shared)
 require("scripts.production.base_supply_view")(M, shared)

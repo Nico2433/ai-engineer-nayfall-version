@@ -5,8 +5,8 @@ use crate::{R, server::root};
 use std::collections::BTreeMap;
 
 const LIST: &str = "rust/crates/xtask/hands.txt";
-/// The hand, and the moves it is made of.
-const HAND: [&str; 2] = ["production/base_supply_hand", "core/inventory"];
+/// The hand, and the moves it is made of (`core/util` only passes them on).
+const HAND: [&str; 3] = ["production/base_supply_hand", "core/inventory", "core/util"];
 /// The supply engine: `base_supply` and its parts, and `supply`.
 fn supply(file: &str) -> bool {
     file == "production/supply"
@@ -14,13 +14,13 @@ fn supply(file: &str) -> bool {
         || file.starts_with("production/base_supply_")
 }
 
-/// What a line does that is on the list: moves of items, things mined whole, and reads of the setting.
+/// What a line does that is on the list: moves (called, or only named: a move under another name is one too) of items, things mined whole, and reads of the setting.
 fn used(file: &str, line: &str) -> Vec<String> {
     let line = line.split("--").next().unwrap_or("");
     let mut out = vec![];
     if !HAND.contains(&file) {
         let moves = crate::js_regex!(
-            r"\b(move_from|move_items|move_stack|move_off_line|transfer_stack|transfer_from_stack|swap_stack|remove_item|mine_entity)\b\s*[({]|\.(remove)\{|\b(mining_state) = \{mining = true"
+            r"\b(move_from|move_items|move_stack|move_off_line|transfer_stack|transfer_from_stack|swap_stack|remove_item|mine_entity)\b|\.(remove|mine) ?\(?\{|\b(mining_state) = \{mining = true"
         );
         for c in moves.captures_iter(line) {
             let name = c.get(1).or(c.get(2)).or(c.get(3));
@@ -60,6 +60,15 @@ fn problems(files: &[(String, String)], list: &BTreeMap<(String, String), usize>
         }
     }
     let mut bad = vec![];
+    // (`withdraw` once stood on the list, "checked by its own rules", and took what `may_take` refuses.)
+    for (what, file) in list
+        .keys()
+        .filter(|(what, file)| what != "setting" && supply(file))
+    {
+        bad.push(format!(
+            "{LIST}: {what} in {file}: the supply engine takes through its own hand (base_supply_hand), it is never listed"
+        ));
+    }
     for ((what, file), lines) in &found {
         let n = lines.len();
         match list.get(&(what.clone(), file.clone())) {
@@ -130,6 +139,9 @@ mod tests {
             "e.remove_item{name = item}",
             "inv.remove{name = item}",
             "e.mine_entity(chest, true)",
+            "inv.remove({name = item})",
+            "chest.mine{inventory = main}",
+            "local move = util.move_items",
             "e.mining_state = {mining = true, position = p}",
         ] {
             assert_eq!(told("job/x", other, "").len(), 1, "{other}");
@@ -142,6 +154,13 @@ mod tests {
         ] {
             assert!(told("job/x", none, "").is_empty(), "{none}");
         }
+    }
+
+    #[test]
+    fn the_supply_engine_is_never_listed() {
+        let line = "util.move_items(inventory_of(entry), main, item)\n";
+        let list = "1 move_items production/base_supply # by its own rules\n";
+        assert!(told("production/base_supply", line, list)[0].contains("never listed"));
     }
 
     #[test]

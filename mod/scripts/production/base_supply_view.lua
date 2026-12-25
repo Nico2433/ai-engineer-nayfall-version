@@ -2,13 +2,12 @@
 -- asked of it (find, available, surplus, ready, sources). Installed on base_supply's table by base_supply.lua
 -- (`install(M, H)`; H: its local helpers), so nothing here requires it back.
 local util = require("scripts.core.util")
-local containers = require("scripts.core.containers")
 local geometry = require("scripts.core.geometry")
 local working_stock = require("scripts.job.working_stock")
 
 return function(M, H)
 local data, key_of, cell_key, item_key = H.data, H.key_of, H.cell_key, H.item_key
-local entry_reserved, stock, classify = H.entry_reserved, H.stock, H.classify
+local entry_reserved, stock = H.entry_reserved, H.stock
 
 -- Whether anything reserved touches a cell (else its entries need no check of their own).
 local function cell_reserved(cx, cy, res)
@@ -260,7 +259,7 @@ function M.find(rec, item, quality, need, skip)
         local kind = entry.kind
         local avail = cnt - FL[kind]
         local unit = entry.unit
-        if avail > 0 and ds[i] <= r2 and not (skip and skip[unit]) and not gone[unit] then
+        if avail > 0 and ds[i] <= r2 and not (skip and skip[unit]) and not gone[unit] and not H.not_for(rec, entry) then
           local covers = avail >= need
           local belt = kind == "belt" or kind == "line"
           local j, ja, jc
@@ -305,7 +304,7 @@ function M.available(rec, item, quality, skip)
   for _, i in ipairs(list) do
     local entry = es[i]
     local cnt = entry.stock[key]
-    if cnt and cnt > FL[entry.kind] and not (skip and skip[entry.unit]) then n = n + cnt - FL[entry.kind] end
+    if cnt and cnt > FL[entry.kind] and not (skip and skip[entry.unit]) and not H.not_for(rec, entry) then n = n + cnt - FL[entry.kind] end
   end
   return n
 end
@@ -331,7 +330,7 @@ function M.surplus(rec, limit)
   local by, order = {}, {}
   for _, i in ipairs(ordered(view)) do
     local entry = view.e[i]
-    for k, count in pairs(entry.stock or {}) do
+    for k, count in pairs(not H.not_for(rec, entry) and entry.stock or {}) do
       local n = count - M.FLOOR[entry.kind]
       if n > 0 then
         local b = by[k]
@@ -387,11 +386,9 @@ function M.worth(item, need, full, have, d)
 end
 
 -- Why `chest` may not be taken from, or nil.
-local function refusal(rec, chest, res, theirs)
-  if containers.hands_off(chest) then return "hands_off" end
-  if theirs(rec, chest) then return "it's another engineer's" end
-  if M.reserved(chest, res) then return "a goal reserves it" end
-  if not classify(chest) then return "nothing of the base's fills it, or something takes from it" end
+local function refusal(rec, chest)
+  if M.kit(rec, chest) then return "the kit chest is kept for arming" end
+  return select(2, M.may_take(rec, chest))
 end
 
 -- Whether engineer `rec` is due to be told about a refusal of `item` (and if so, that it now is).
@@ -408,10 +405,10 @@ end
 -- Several chests that only together hold `need` of `item` past their floors, nearest first, at most FAR_STOPS of them, each near
 -- enough for what it gives: {{entity, unit, avail}, ...}, or nil when those don't add up to it. For when no one chest does (M.far).
 local FAR_STOPS = 4
-function M.far_several(rec, item, need, theirs, skip)
+function M.far_several(rec, item, need, skip)
   if not M.on() then return nil end
   local e, floor_kept = rec.entity, M.FLOOR.chest
-  local res, found = M.reservations(e.surface), {}
+  local found = {}
   for _, chest in ipairs(M.standing(e.surface, e.force, "container")) do
     local have = chest.get_item_count(item) - floor_kept
     if have > 0 and not (skip and skip[chest.unit_number]) then
@@ -428,7 +425,7 @@ function M.far_several(rec, item, need, theirs, skip)
     local n = math.min(c.have, left)
     if c.d <= M.FAR_TILES * n then
       tries = tries + 1
-      if not refusal(rec, c.entity, res, theirs) then
+      if not refusal(rec, c.entity) then
         out[#out + 1] = {entity = c.entity, unit = c.unit, avail = n}
         left = left - n
       end
@@ -439,9 +436,8 @@ end
 
 -- The nearest chest of the force on the surface (or burner drill in a ring) that may be taken from and holds `need` of `item`
 -- past its floor, near enough to be worth the walk: {entity, unit, kind, avail}, `avail` what it would bring (M.worth). Else nil
--- and, when it looked afresh, why the nearest chest holding it was refused. `theirs(rec, chest)`: whether it is another engineer's; `skip`: unit numbers
--- left out.
-function M.far(rec, item, need, theirs, skip)
+-- and, when it looked afresh, why the nearest chest holding it was refused. `skip`: unit numbers left out.
+function M.far(rec, item, need, skip)
   if not M.on() then return nil end
   local e, now = rec.entity, game.tick
   local d_ = data()
@@ -458,10 +454,9 @@ function M.far(rec, item, need, theirs, skip)
     local n = M.worth(item, need, full, count - M.FLOOR[kind], d)
     return n and {entity = chest, unit = chest.unit_number, kind = kind, avail = n} or nil, d
   end
-  local res = M.reservations(e.surface)
   if last and now - last.tick < M.FAR_TICKS then
     local chest = last.chest
-    if chest and chest.valid and not (skip and skip[chest.unit_number]) and not refusal(rec, chest, res, theirs) then
+    if chest and chest.valid and not (skip and skip[chest.unit_number]) and not refusal(rec, chest) then
       local src = source(chest, chest.get_item_count(item))
       if src then return src end
     end
@@ -489,7 +484,7 @@ function M.far(rec, item, need, theirs, skip)
   local refused, why
   for i = 1, math.min(#found, M.FAR_TRIES) do
     local src = found[i].src
-    local no = refusal(rec, src.entity, res, theirs)
+    local no = refusal(rec, src.entity)
     if not no then
       last.chest = src.entity
       return src

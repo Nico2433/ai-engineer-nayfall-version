@@ -37,13 +37,6 @@
 # Its own furnaces, emptied of what would never clear by itself.
 1 move_items core/smelter
 
-# Off a belt: asks may_take a tile.
-1 move_off_line job/kind_take
-
-# The supply engine's errand: it checks the source by its own rules as it takes (withdraw).
-1 move_items production/base_supply
-1 move_off_line production/base_supply
-
 # Off the ground, and what is mined whole: nature, its corpse, its own turrets, what it was told to pick up or is marked for it, what shuts
 # it in (put back as it was), and the belts of a bus it taps.
 1 mine_entity crew/engineer_care

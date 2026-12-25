@@ -14,7 +14,7 @@ local working_stock = require("scripts.job.working_stock")
 local jobs_machines = require("scripts.job.jobs_machines")
 local keep_waiting, making, output_blocked, short_input = jobs_machines.keep_waiting, jobs_machines.making, jobs_machines.output_blocked, jobs_machines.short_input
 local jobs_supply = require("scripts.job.jobs_supply")
-local may_take, take_out = jobs_supply.may_take, jobs_supply.take_out
+local take_off, take_out = jobs_supply.take_off, jobs_supply.take_out
 local jobs_chests = require("scripts.job.jobs_chests")
 local container_at = jobs_chests.container_at
 
@@ -43,17 +43,9 @@ end
 -- 8), never another belt that runs by; with `only` that tile alone (a step's `belt_only`). `as`: jobs_supply.may_take's.
 local function take_off_belt(rec, belt, item, count, only, as)
   local e = rec.entity
-  local inv = e.get_main_inventory()
   local got = 0
   for _, tile in ipairs(only and {belt} or belt_line(e, belt)) do
-    for l = 1, may_take(rec, tile, as) and tile.get_max_transport_line_index() or 0 do
-      local line = tile.get_transport_line(l)
-      local n = math.min(line.get_item_count(item), count - got)
-      if n > 0 and inv.can_insert{name = item, count = n} then
-        -- (The belt's own stacks, each item's state kept; what doesn't fit stays on the belt.)
-        got = got + util.move_off_line(line, inv, item, nil, n)
-      end
-    end
+    got = got + take_off(rec, tile, item, count - got, as)
     if got >= count then break end
   end
   return got
