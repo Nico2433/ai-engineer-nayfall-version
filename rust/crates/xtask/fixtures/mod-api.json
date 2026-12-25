@@ -692,7 +692,8 @@
     "price": "function",
     "recipe": "function",
     "standing_step": "function",
-    "step": "function"
+    "step": "function",
+    "step_as": "function"
   },
   "block_goal": {
     "accepted": "function",
@@ -749,6 +750,7 @@
   },
   "block_site": {
     "entity_name": "function",
+    "kept": "function",
     "place_of": "function",
     "start": "function",
     "step": "function",
@@ -1689,6 +1691,7 @@
   "drills": {
     "fed": "function",
     "feeders": "function",
+    "mining_area": "function",
     "ore_under": "function",
     "reach": "function",
     "target": "function"
@@ -2040,6 +2043,7 @@
     "chest_at": "function",
     "chosen_recipes": "function",
     "claims_near": "function",
+    "column_power": "function",
     "counted_chests": "function",
     "describe": "function",
     "drop_job": "function",
@@ -2917,6 +2921,7 @@
     "types": "function"
   },
   "layout": {
+    "bounded": "function",
     "entity_of": "function",
     "inserter_toward": "function",
     "item_for": "function",
@@ -3165,13 +3170,17 @@
     "lost": "function",
     "marked": "function",
     "moved": "function",
+    "of_other_goal": "function",
+    "on_spot": "function",
     "placed": "function",
     "plan": "function",
     "removed": "function",
     "removed_at": "function",
     "restore": "function",
+    "stands": "function",
     "taken": "function",
     "tick": "function",
+    "tier_at": "function",
     "tile_key": "function",
     "works_news": "function"
   },
@@ -3249,6 +3258,7 @@
     "usable": "function",
     "way": "function",
     "wire": "function",
+    "wire_at": "function",
     "wire_of": "function"
   },
   "pollution": {
@@ -3322,6 +3332,7 @@
     "burner_watts": "function",
     "count": "function",
     "drill": "function",
+    "own_productivity": "function",
     "standing_bonus": "function",
     "yield": "function"
   },

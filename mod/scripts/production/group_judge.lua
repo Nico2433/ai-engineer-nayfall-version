@@ -195,13 +195,14 @@ local function candidates(r)
     local recipe = group.recipe_of(real)
     for _, p in ipairs(bigger(force, real, function(p) return p.get_crafting_speed("normal") end,
         function(p) return proto.crafted_by(recipe.prototype, p.crafting_categories) end)) do
-      local changes = {}
+      local changes, kept = {}, false
       for i, x in ipairs(block.entities) do
         if x.kind == "machine" and x.item == e.item then
-          changes[i] = changed(x, "step", changed(x.step, "per_s", p.get_crafting_speed("normal") / recipe.prototype.energy))
+          local step, modules = F.step_as(x.step, r.read.real[i], p, x.item, recipe)
+          changes[i], kept = changed(x, "step", step), kept or modules
         end
       end
-      out[#out + 1] = {name = p.name .. "s in place of the " .. real.name .. "s", changes = changes}
+      out[#out + 1] = {name = p.name .. "s in place of the " .. real.name .. "s" .. (kept and ", their modules moved over," or ""), changes = changes}
     end
     return out, "only more machines, or modules, would lift it"
   elseif e and l.what == "a belt lane" then
@@ -215,6 +216,7 @@ local function candidates(r)
     end
     return out, "no faster belt is researched"
   end
+  if l.what == "the loader" then return out, "a faster loader and belt there would lift it" end
   return out, "another inserter into the chest would help"
 end
 
@@ -236,6 +238,7 @@ local function named(r, limit, block)
         end
         return "the inserter feeding the " .. (to and to.valid and to.name or "?") .. " at " .. place(real)
       elseif e.kind == "machine" then return "the " .. e.item .. " machines, at full speed"
+      elseif e.kind == "loader" then return "the " .. real.name .. " at " .. place(real)
       elseif limit.what == "a belt lane" then return "a belt lane at " .. place(real) .. " (" .. num(limit.capacity) .. "/s)"
       end
     end
