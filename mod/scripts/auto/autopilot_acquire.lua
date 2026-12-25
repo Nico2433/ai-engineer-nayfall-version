@@ -18,6 +18,7 @@ local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
 local by_type = require("scripts.core.built")
+local containers = require("scripts.core.containers")
 local poles = require("scripts.knowledge.poles")
 local base_ready = require("scripts.job.jobs_own_stock").base_ready
 local FURNACE = ap_core.FURNACE
