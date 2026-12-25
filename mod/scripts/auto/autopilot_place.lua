@@ -5,6 +5,7 @@ local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local ap_acquire = require("scripts.auto.autopilot_acquire")
 local parts = require("scripts.production.parts")
+local jobs = require("scripts.job.jobs")
 local get_items = ap_acquire.get_items
 local P = {}
 
@@ -62,17 +63,24 @@ local function place_all(rec, w, places, extra, label, works, opts)
   end
   local counts, order, steps = {}, {}, {}
   -- (What a player took out of the goal being decided, or of the works, is not put back: production/parts.lua.)
-  local open = parts.filter(rec, works or rec.deciding_goal, places)
+  local holder = works or rec.deciding_goal
+  local open = parts.filter(rec, holder, places)
   if works and #open < #places then steps.out = label .. ": part of it was taken out by hand and stays out; put it back, or turn autopilot off and on" end
+  -- (What was destroyed and the base's robots are putting back isn't built by hand too.)
+  local robots = holder and holder.lost and jobs.robots_rebuild(rec, holder, parts.lost(holder)) or {}
+  local theirs = 0
   for _, pl in ipairs(open) do
     local item, at = pl[1], pl[2]
-    if not util.standing(e.surface, e.force, prototypes.item[item].place_result.name, at.position) then
+    if robots[parts.tile_key(at.position)] then
+      theirs = theirs + 1
+    elseif not util.standing(e.surface, e.force, prototypes.item[item].place_result.name, at.position) then
       if not counts[item] then counts[item] = 0; order[#order + 1] = item end
       counts[item] = counts[item] + 1
       steps[#steps + 1] = {action = "place", item = item, x = at.position.x, y = at.position.y, direction = at.direction, recipe = at.recipe,
         belt_type = at.belt_type, farm_chest = at.farm_chest, seed = at.seed, guard = at.guard, exact = true}
     end
   end
+  if theirs > 0 and #steps == 0 then return nil, label .. ": the base's robots are putting " .. theirs .. " back" end
   local list = {}
   for _, item in ipairs(order) do list[#list + 1] = {item, counts[item]} end
   for _, x in ipairs(extra or {}) do list[#list + 1] = x end

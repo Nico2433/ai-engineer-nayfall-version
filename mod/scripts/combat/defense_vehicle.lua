@@ -197,7 +197,7 @@ local function strike(d)
     if ent.valid and ent.health < ent.max_health then n = n + 1 else d.repairs[unit] = nil end
   end
   d.repairs_n = n
-  if n == 0 then d.repairs, d.repairs_n = nil, nil end
+  if n == 0 then d.repairs, d.repairs_n, d.robots = nil, nil, nil end
 end
 local function repair_pack(e)
   for _, name in ipairs(items_of_type("repair-tool")) do
@@ -222,6 +222,20 @@ local function packs_to_be_had(rec)
   end
   return pack_in_chest(rec) ~= nil
 end
+-- The remembered buildings that are the engineer's to mend: not those the base's robots see to.
+local function by_hand(rec)
+  local list = {}
+  for _, ent in pairs(rec.defense and rec.defense.repairs or {}) do
+    if ent.valid then list[#list + 1] = ent end
+  end
+  table.sort(list, function(a, b) return a.unit_number < b.unit_number end)
+  if not list[1] then return list end
+  local robots, own = jobs.robots_mend(rec, list), {}
+  for _, ent in ipairs(list) do
+    if not robots[ent.unit_number] then own[#own + 1] = ent end
+  end
+  return own
+end
 -- Walks to each damaged building, one at a time, and restores its health from a repair pack's durability. The game's own
 -- repair (`repair_state`) does nothing for a character without a player (probed on 2.1.28: it reads back false and restores
 -- nothing), so this is done by script at the pack's own numbers: at most `speed * repair_speed_modifier` health a tick, and a point
@@ -240,10 +254,8 @@ jobs.kinds.repair = {
   start = function(rec)
     local d = rec.defense or {}
     strike(d)
-    local queue = {}
-    for _, ent in pairs(d.repairs or {}) do queue[#queue + 1] = ent end
-    table.sort(queue, function(a, b) return a.unit_number < b.unit_number end)
-    if #queue == 0 then util.fail("Nothing of yours is damaged that I know of") end
+    local queue = by_hand(rec)
+    if #queue == 0 then util.fail(d.repairs and "The base's construction robots see to what is damaged" or "Nothing of yours is damaged that I know of") end
     return {queue = queue, restored = 0, used = 0, packs = 0, defense = "repair", describe = "repairing " .. #queue .. " damaged building(s)"}
   end,
   tick = function(rec, job)
@@ -326,7 +338,7 @@ local function repairs(rec)
   if not crafts.free_hands(rec) then return end
   if d.low or game.tick < (d.next_repair or 0) then return end
   strike(d)
-  if not d.repairs then return end
+  if not d.repairs or not by_hand(rec)[1] then return end
   -- (Nothing to repair with and none to be had: the buildings stay on the list and no job starts. Said once, until packs are had again.
   -- The "no" is kept 10 s: asking costs about 1.6 ms, and this is reached every 2.5 s for as long as something is damaged.)
   if not repair_pack(rec.entity) then

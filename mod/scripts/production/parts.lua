@@ -17,6 +17,7 @@
 
 local util = require("scripts.core.util")
 local ledger = require("scripts.production.goals_ledger")
+local by_type = require("scripts.core.built")
 
 local M = {}
 
@@ -299,6 +300,27 @@ function M.counts_text(by_name)
 end
 local counts_text = M.counts_text
 
+-- The part is out by a player's choice.
+local function take(ref, part, player_index)
+  local P, goal = storage.parts, ref.goal
+  part.unit, part.removed = nil, true
+  if goal.fluid then M.fluid_taken(goal, part) end
+  if not (goal.works or goal.parts_news or goal.parts_out) then P.watch[#P.watch + 1] = {owner = ref.owner, goal = goal} end
+  local news = goal.parts_news or {counts = {}}
+  goal.parts_news = news
+  news.tick = game.tick
+  news.counts[part.name] = (news.counts[part.name] or 0) + 1
+  local player = player_index and game.get_player(player_index)
+  if player then
+    local own = false
+    for _, id in ipairs(util.engineer_ids(player_index)) do own = own or id == ref.owner end
+    if not own then news.by = player.name end
+  end
+  -- (A block on the bus counts nothing as made: its own watch says when it gives too little.)
+  if not (goal.works or goal.hung) then goal.parts_out = {tick = game.tick, at = progress(goal)} end
+  if running(goal) and vital(goal, part) then pause(ref.owner, goal, "the " .. part.name .. " at (" .. part.x .. "," .. part.y .. ") was taken out") end
+end
+
 -- A player's hand took `entity` (player_index: theirs, when known): it mined it, or robots did what it marked, or the
 -- engineer did it on its order.
 function M.taken(unit, player_index)
@@ -307,28 +329,31 @@ function M.taken(unit, player_index)
   player_index = player_index or P.marked[unit]
   P.marked[unit] = nil
   for _, x in ipairs(live(P.units[unit])) do
-    local ref, part = x[1], x[2]
-    local goal = ref.goal
-    if part.unit == unit then
-      part.unit, part.removed = nil, true
-      if goal.fluid then M.fluid_taken(goal, part) end
-      if not (goal.works or goal.parts_news or goal.parts_out) then P.watch[#P.watch + 1] = {owner = ref.owner, goal = goal} end
-      local news = goal.parts_news or {counts = {}}
-      goal.parts_news = news
-      news.tick = game.tick
-      news.counts[part.name] = (news.counts[part.name] or 0) + 1
-      local player = player_index and game.get_player(player_index)
-      if player then
-        local own = false
-        for _, id in ipairs(util.engineer_ids(player_index)) do own = own or id == ref.owner end
-        if not own then news.by = player.name end
-      end
-      -- (A block on the bus counts nothing as made: its own watch says when it gives too little.)
-      if not (goal.works or goal.hung) then goal.parts_out = {tick = game.tick, at = progress(goal)} end
-      if running(goal) and vital(goal, part) then pause(ref.owner, goal, "the " .. part.name .. " at (" .. part.x .. "," .. part.y .. ") was taken out") end
-    end
+    if x[2].unit == unit then take(x[1], x[2], player_index) end
   end
   P.units[unit] = nil
+end
+
+-- A construction robot built `entity`, asked before M.built binds it: where a part of the engineer's own died, it is its own again, as
+-- what it built itself (a player's building a goal leaned on doesn't become its own).
+function M.robot_built(entity)
+  local P = storage.parts
+  if not (P and entity and entity.valid and entity.unit_number) then return end
+  local tiles = P.tiles[entity.surface.name]
+  for _, x in ipairs(live(tiles and tiles[tile_key(entity.position)])) do
+    local rec, part = storage.engineers[x[1].owner], x[2]
+    if rec and part.mine and not part.unit and not part.removed and part.type == entity.type then by_type.add(rec, entity) end
+  end
+end
+
+-- A player removed the ghost on the spot of a part that was destroyed: taken out, like the building itself.
+function M.ghost_taken(ghost, player_index)
+  local P = storage.parts
+  local tiles = P and P.tiles[ghost.surface.name]
+  for _, x in ipairs(live(tiles and tiles[tile_key(ghost.position)])) do
+    local ref, part = x[1], x[2]
+    if not part.unit and not part.removed and ref.goal.lost and part.name == ghost.ghost_name then take(ref, part, player_index) end
+  end
 end
 
 -- Binds what a save from before kept bound its own way (an outpost's units, a fluid line's, a farm's tower and chest).
@@ -356,8 +381,13 @@ function M.died(entity)
   for _, x in ipairs(live(storage.parts.units[entity.unit_number])) do
     if x[2].unit == entity.unit_number then
       x[2].unit = nil
+      local rec = storage.engineers[x[1].owner]
+      x[2].mine = rec ~= nil and (rec.built or {})[entity.unit_number] ~= nil
       if x[1].goal.works then note(x[2], entity) end
       x[1].goal.lost = true
+      -- (Patience for the robots starts anew.)
+      local robots, key = x[1].goal.robots, tile_key(entity.position)
+      if robots then robots.since[key], robots.gave_up[key] = nil, nil end
     end
   end
   storage.parts.units[entity.unit_number] = nil

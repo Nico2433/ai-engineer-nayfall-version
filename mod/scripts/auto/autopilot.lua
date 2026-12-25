@@ -117,6 +117,7 @@ local P_defend = require("scripts.auto.autopilot_defend")
 local turrets_first = P_defend.turrets_first
 P_defend.init(M)
 M.attacked = P_defend.attacked
+M.robot_built, M.ghost_taken = P_defend.robot_built, P_defend.ghost_taken
 M.guard_first = P_defend.guard_first
 M.planned_tiles = P_defend.planned_tiles
 M.rebuild = require("scripts.auto.autopilot_rebuild")

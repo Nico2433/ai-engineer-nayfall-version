@@ -4,7 +4,16 @@ local goals = require("scripts.production.goals")
 local util = require("scripts.core.util")
 local base_supply = require("scripts.production.base_supply")
 local parts = require("scripts.production.parts")
+local jobs = require("scripts.job.jobs")
+local autopilot = require("scripts.auto.autopilot")
 local built = require("scripts.core.built")
+
+-- A player removed a ghost: what of the engineer's would have stood there stays out.
+local function ghost_taken(ghost, player_index)
+  if not (ghost and ghost.valid and ghost.type == "entity-ghost") then return end
+  parts.ghost_taken(ghost, player_index)
+  autopilot.ghost_taken(ghost)
+end
 
 -- A building mined by a player or robot: a compat pack's helpers for it go at once (Obsidiax's heater under one
 -- of our buildings, which would otherwise stop the next building on that spot getting Obsidiax's own).
@@ -29,7 +38,10 @@ script.on_event(defines.events.on_built_entity, function(event)
 end)
 script.on_event(defines.events.on_robot_built_entity, function(event)
   built.replaced(event.entity)
+  parts.robot_built(event.entity)
   parts.built(event.entity)
+  jobs.robots_built(event.robot and event.robot.valid and event.robot.logistic_network)
+  autopilot.robot_built(event.entity)
   tower_built(event)
 end)
 -- An upgrade of an engineer's building leaves it the engineer's (core/built.lua): by hand it is built over; by robots it is
@@ -40,12 +52,14 @@ script.on_event(defines.events.on_pre_build, function(event)
   for _, entity in ipairs(player.surface.find_entities_filtered{position = event.position, force = player.force}) do built.replacing(entity) end
 end)
 script.on_event({defines.events.script_raised_built, defines.events.script_raised_revive}, tower_built)
+script.on_event(defines.events.on_pre_ghost_deconstructed, function(event) ghost_taken(event.ghost, event.player_index) end)
 script.on_event(defines.events.on_marked_for_deconstruction, function(event) parts.marked(event.entity, event.player_index) end)
 script.on_event(defines.events.script_raised_destroy, function(event) util.stir(event.entity) goals.outlet_event(event.entity) base_supply.pads_changed(event.entity) end)
 -- A pump or an underground end turned toward a tank changes what is connected to it.
 script.on_event({defines.events.on_player_rotated_entity, defines.events.on_player_flipped_entity}, function(event) goals.outlet_event(event.entity) end)
 script.on_event({defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity}, function(event)
   util.stir(event.entity)
+  ghost_taken(event.entity, event.player_index)
   built.replacing(event.entity)
   compat.removed(event.entity.unit_number)
   goals.outlet_event(event.entity)
