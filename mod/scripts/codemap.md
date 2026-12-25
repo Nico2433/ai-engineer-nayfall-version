@@ -29,6 +29,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/inventory.lua` | Inventory contents; moves that keep each item's state |
 | `core/labs.lua` | The one owner of labs: the types the force can make, which stand and whose, powered or fuelled, what is in them, which take a technology's packs |
 | `core/standing.lua` | The one kept look at every chest, drill and lab of a force on a surface (600 ticks, told of builds and losses) |
+| `core/put_away.lua` | What an order had it put into a chest, which its own work leaves there; never in a chest a drill or an arm fills |
 | `core/drills.lua` | The one owner of "which drill feeds what": where a drill drops, the drills feeding a machine or chest, what drills feed round a spot, the ore under one |
 | `core/layout.lua` | Which way an inserter faces; which item places which entity |
 | `core/names.lua` | Natural item names, how a name is compared, and guesses for wrong ones |
