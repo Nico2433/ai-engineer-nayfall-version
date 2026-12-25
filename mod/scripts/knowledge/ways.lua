@@ -9,10 +9,11 @@ local M = {}
 local RECYCLING = {recycling = true}
 
 -- The recipe that makes `item` (its main product) on the surface of the engineer `e`: {name, by_hand} of the first enabled one,
--- else {name, by_hand, locked = true} of the first one left to research; nil when none does.
+-- else {name, by_hand, locked = true} of the first one left to research; nil when none does. The recipe named after the item
+-- comes first (else a foundry's casting, first by name, would stand for the ordinary one).
 function M.recipe(e, item)
   local locked
-  for _, name in ipairs(core_proto.recipes_making(item)) do
+  for _, name in ipairs({item, table.unpack(core_proto.recipes_making(item))}) do
     local own = e.force.recipes[name]
     local proto = own and own.prototype
     local main = proto and (proto.main_product or proto.products[1])

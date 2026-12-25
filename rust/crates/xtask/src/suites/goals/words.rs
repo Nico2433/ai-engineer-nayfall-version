@@ -131,6 +131,16 @@ pub(super) async fn words(server: &Server) -> R<()> {
         ),
     )
     .await?;
+    // The recipe named after a thing stands for it, not a foundry's casting that sorts before it.
+    if space_age() {
+        let how = lua(
+            server,
+            &format!("{REC}local how = mod('ways').recipe(e, 'iron-stick') rcon.print(how.name)"),
+        )
+        .await?;
+        check!(C, how == "iron-stick", "iron-stick's recipe: {how}");
+    }
+
     bus(server).await?;
     if !space_age() {
         skip("goals/words: the planets", "needs TEST_SPACE_AGE=1");
