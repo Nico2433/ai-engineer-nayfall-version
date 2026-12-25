@@ -307,8 +307,8 @@ function M.insert_tick(rec, job)
     if inserted > 0 and not rec.job.auto and containers.is_chest(job.target.type) then
       local unit = job.target.unit_number
       rec.put_away = rec.put_away or {}
-      rec.put_away[unit] = rec.put_away[unit] or {}
-      rec.put_away[unit][job.item] = true
+      rec.put_away[unit] = rec.put_away[unit] or {chest = job.target, items = {}}
+      rec.put_away[unit].items[job.item] = true
     end
     -- A furnace still smelting with no room left: wait for room, as a player feeding it would (a batch of
     -- ore for one furnace can arrive before the last batch is smelted).
