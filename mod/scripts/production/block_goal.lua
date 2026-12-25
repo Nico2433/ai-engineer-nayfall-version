@@ -36,6 +36,7 @@ goal_kinds.add("hung", {
     local b = block_build.get(goal.hung.block)
     return b ~= nil and b.lacks ~= nil and block_parts.arrived(b, rec) and block_build.resume(goal)
   end,
+  resume = function(goal) return block_build.resume(goal) end,
   -- (block_build.lua does its work and measures it.)
   decide = function(_, _, goal) return nil, goal.status == "ACTIVE" and goal.hung.doing or nil end,
   measure = function() end,
@@ -200,7 +201,7 @@ function M.measured(rec, hung)
     -- have starved it: planned again later, it would be fed beside the block.)
     if g ~= hung and hand_fed(g) and g.item == hung.item and g.surface == hung.surface and not g.superseded
         and (g.status == "ACTIVE" or g.status == "COMPLETE" or g.status == "BLOCKED" or (g.status == "PAUSED" and g.paused_from)) then
-      if g.status ~= "PAUSED" then goals.pause(rec.id, g) end
+      if g.status ~= "PAUSED" then goals.pause(rec.id, g, nil, "autopilot") end
       g.superseded, g.reason_before, g.reason = hung.id, g.reason, "the block on the bus makes it now"
       goals.touch(g, rec.id)
       n = n + 1
@@ -214,7 +215,11 @@ function M.released(rec, goal_id)
   local busy = (storage.keep_busy or {})[rec.id]
   for _, g in ipairs(goals.list(rec.id)) do
     if g.superseded == goal_id and g.status == "PAUSED" then
-      if busy then g.status, g.paused_from = g.paused_from or "ACTIVE", nil end
+      -- (One a player paused stays so. A save from before kept nobody: the block paused it.)
+      if g.paused_by ~= "player" then
+        if busy then g.status, g.paused_from, g.paused_by = g.paused_from or "ACTIVE", nil, nil
+        else g.paused_by = "autopilot" end
+      end
       g.reason, g.superseded, g.reason_before = g.reason_before, nil, nil
       goals.touch(g, rec.id)
     end
@@ -232,11 +237,13 @@ function M.try(rec, item, at, rate, recipe)
   local before
   if there then
     if there.status == "PAUSED" then goals.take_up(rec.id, there) end
-    if there.status ~= "BLOCKED" then
-      local b = block_build.get(there.hung.block)
-      -- (What was asked before, or any step's of the block once it is planned.)
-      if recipe and recipe ~= there.hung.recipe and not (b and b.step_recipes and b.step_recipes[recipe])
-          and recipe ~= (b and b.product_recipe or not there.hung.recipe and item) then
+    local b = block_build.get(there.hung.block)
+    -- (What was asked before, or any step's of the block once it is planned.)
+    local other = recipe and recipe ~= there.hung.recipe and not (b and b.step_recipes and b.step_recipes[recipe])
+        and recipe ~= (b and b.product_recipe or not there.hung.recipe and item)
+    -- (A blocked one with something of it standing goes on with it, unless another place or recipe is named.)
+    if there.status ~= "BLOCKED" or not (at or other) and goals.go_on(rec, there) then
+      if other then
         util.fail("Goal " .. there.id .. " already hangs a block for " .. item .. ": cancel it, then add again with this recipe")
       end
       -- (Keep-busy's own, asked for: the owner's from here.)
