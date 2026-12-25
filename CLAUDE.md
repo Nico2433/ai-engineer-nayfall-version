@@ -51,7 +51,7 @@ Combat
 
 - A change to a tool changes `net/catalog.lua` and its handler together; the tests compare with `suites/mod_catalog.json` (rewrite it with `UPDATE_FIXTURES=1 rust/tools/xtask.sh test game`). `PROTOCOL` (mod and app, now 8) goes up only when an old app or mod couldn't work with the new one.
 - Every reply costs the player money or time: let one call do more rather than adding turns. An engineer has one job at a time. A result with `started` as text ends the turn and waits for the job's event (the mod says it, `tool/tools.lua`); the catalog's `job` flag only refuses a second job in one reply.
-- Conversations are append-only. What is sent is derived from the saved file (`compaction.rs`, `handoff.rs`); every tool call has its result, also after a stop. Claude's thinking blocks are bound to the exact prompt and tools.
+- Conversations are append-only, with one exception: loading a file, `mend` (`agent/history.rs`) takes out replies with nothing to send and renames a call id used twice, with the reasoning saved before that, because a server refuses the whole conversation over them. What is sent is derived from the saved file (`compaction.rs`, `handoff.rs`); every tool call has its result, also after a stop. Claude's thinking blocks are bound to the exact prompt and tools.
 - Tool results and errors are read by small models: say what happened, whose it is and the next call to make, in one or two short sentences.
 - The coding CLIs (Claude Code, Codex, OpenCode) run locked down, in private folders, with only the game's tools; see [docs/coding-clis.md](docs/coding-clis.md). Never write to the owner's own CLI configuration.
 - Use `credentials.rs` for keys. Never put one in `config.json`, a log, a command line or an error message.

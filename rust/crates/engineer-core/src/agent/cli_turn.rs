@@ -78,7 +78,11 @@ impl CliTurn<'_> {
         let mut text = match self.hooks.tool(name, args).await {
             Ok(ToolResult::Ok(result)) => {
                 started = started_job(&result);
-                wire::stringify(&if result.is_null() { json!({}) } else { result })
+                let text = wire::stringify(&if result.is_null() { json!({}) } else { result });
+                if name == "goal" {
+                    self.agent.note_goal(args, &text);
+                }
+                text
             }
             Ok(ToolResult::Err(e)) => {
                 let mut st = self.state.borrow_mut();
@@ -95,6 +99,7 @@ impl CliTurn<'_> {
             st.repeated.worked(name, args);
             if started {
                 st.job_started = true;
+                self.agent.st.borrow_mut().jobs.running = Some(call_key(name, args));
                 text.push_str("\n[Job started: it runs in the game and you'll be woken with job_done or job_failed. Tell your owner what you started in one short sentence and stop.]");
             }
         }
@@ -165,6 +170,10 @@ impl Agent {
             &done,
             Detail::Full,
         ));
+        // (The stop this turn's input says.)
+        if messages.get(turn_start).is_some_and(after_stop) {
+            entries.push(HandoffEntry::new(STOP_KIND, String::new()));
+        }
         let from = entries.len().saturating_sub(HANDOFF_ENTRIES);
         handoff_text(&entries[from..], HANDOFF_CHARS)
     }
@@ -234,7 +243,7 @@ impl Agent {
                 if let Some(id) = &outcome.session {
                     self.st.borrow_mut().cli_sessions.insert(kind, id.clone());
                 }
-                if outcome.texts.is_empty() {
+                if outcome.texts.iter().all(|t| t.trim().is_empty()) {
                     self.save().map_err(AgentError::Other)
                 } else {
                     self.append(json!({"role": "assistant", "content": [{"type": "text", "text": outcome.texts.join("\n\n")}]}))

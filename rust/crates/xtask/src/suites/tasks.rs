@@ -72,6 +72,38 @@ fn status_of(q: &Value, title: &str) -> R<Value> {
         .unwrap_or(Value::Null))
 }
 
+/// A task whose tool answers without a job ends like any other: its own answer as the result, and the queue runs out aloud.
+async fn answered_at_once(server: &Server, feed: &mut Feed) -> R<()> {
+    feed.poll().await?;
+    let ran_out = feed.count("queue_done");
+    queue(feed, json!({"action": "resume"})).await?;
+    queue(
+        feed,
+        json!({"tool": "recover_corpse", "args": {"forget": true}, "title": "at once"}),
+    )
+    .await?;
+    feed.until(server, "the queue to run out", 20.0, |f| {
+        f.count("queue_done") > ran_out
+    })
+    .await?;
+    check!(
+        "tasks/at-once-done",
+        done("at once")(feed),
+        "task_done is said"
+    );
+    let result = tasks_of(&queue(feed, json!({"action": "list"})).await?)?
+        .iter()
+        .find(|t| t["title"] == "at once")
+        .map(|t| t["result"].clone())
+        .unwrap_or(Value::Null);
+    check!(
+        "tasks/at-once-result",
+        result.is_object(),
+        "the result is the tool's answer: {result}"
+    );
+    Ok(())
+}
+
 async fn body(server: &Server) -> R<()> {
     let mut feed = Feed::new(server.game("tasks-test"));
     server.lua("rcon.print(1)").await?;
@@ -243,6 +275,7 @@ async fn body(server: &Server) -> R<()> {
         "clear cancels every open task"
     );
     check!("tasks/ids-grow", int(&b) > int(&a), "task ids grow");
+    answered_at_once(server, &mut feed).await?;
     fed_furnace(server, &mut feed).await?;
     long_craft(server, &mut feed).await?;
     empty_take(server, &mut feed).await?;

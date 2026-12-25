@@ -154,9 +154,10 @@ pub(super) fn status_page(
                 ui.horizontal(|ui| {
                     let text = format!("/ai-pair {code}");
                     ui.label(RichText::new(&text).monospace().size(18.0).color(ACCENT));
-                    if button(ui, if st.copied { "Copied" } else { "Copy" }).clicked() {
+                    let copied = st.copied.as_ref() == Some(code);
+                    if button(ui, if copied { "Copied" } else { "Copy" }).clicked() {
                         ui.ctx().copy_text(text);
-                        st.copied = true;
+                        st.copied = Some(code.clone());
                     }
                 });
             }

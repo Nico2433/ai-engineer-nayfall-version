@@ -127,7 +127,8 @@ function P.own_far(rec, item, need, skip)
 end
 
 -- The force's chest on the surface holding the most of `item` out of what planning counts (not own or given, and with the
--- force's production on not within its radius; a kit chest and what may not be named left out): {n, x, y, more}, or nil.
+-- force's production on not within its radius; a kit chest and what may not be named left out): {n, x, y, more, own}, or nil. And, with
+-- the production off, what machines within SUPPLY_RADIUS that are not its own hold ready: {n, name, x, y} of the fullest, or nil.
 function P.stocked(rec, item)
   local e, counted = rec.entity, {}
   for _, list in ipairs({jobs_own_stock.own_sources(rec), supply_given.list(rec)}) do
@@ -144,12 +145,22 @@ function P.stocked(rec, item)
       if n > 0 and not counted[c.unit_number] and not (radius and util.distance(c.position, e.position) <= radius) and
           memory.role_of(rec, c) ~= "kit" and may_name(rec, c, res) then
         holders = holders + 1
-        if not best or n > best.n then best = {n = n, x = c.position.x, y = c.position.y} end
+        if not best or n > best.n then best = {n = n, x = c.position.x, y = c.position.y, own = base_supply.owned(rec, c)} end
       end
     end
   end
   if best then best.more = holders > 1 end
-  return best
+  if radius then return best end
+  local fullest, most, total = nil, 0, 0
+  for _, m in ipairs(e.surface.find_entities_filtered{type = {"furnace", "assembling-machine"}, force = e.force, position = e.position,
+      radius = jobs_supply.SUPPLY_RADIUS}) do
+    local n = holding(m, {name = item, quality = "normal"})
+    if n > 0 and not base_supply.owned(rec, m) and may_name(rec, m, res) then
+      total = total + n
+      if n > most then fullest, most = m, n end
+    end
+  end
+  return best, fullest and {n = total, name = fullest.name, x = fullest.position.x, y = fullest.position.y}
 end
 
 -- How many a take of `item` from `m` may bring once it is there, its working stock included (kind_take), or nil: half of what a

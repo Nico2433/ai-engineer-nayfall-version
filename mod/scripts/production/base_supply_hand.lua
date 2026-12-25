@@ -1,0 +1,82 @@
+-- base_supply, the hand: whether an engineer may take from a building now (M.may_take, the one answer), and the one place where things
+-- leave a building for its pack (M.take_out), which asks it however the building was found. Installed on base_supply's table by
+-- base_supply.lua (`install(M, H)`). Another way out of a building than this hand is refused by `check` (xtask, hands.txt).
+local util = require("scripts.core.util")
+local containers = require("scripts.core.containers")
+local geometry = require("scripts.core.geometry")
+local memory = require("scripts.crew.memory")
+local ledger = require("scripts.production.goals_ledger")
+local shared = require("scripts.job.jobs_shared")
+
+return function(M, H)
+  -- Whether `m` is one of the engineer's own buildings.
+  function M.owned(rec, m)
+    return m.unit_number ~= nil and (rec.built or {})[m.unit_number] == m
+  end
+
+  -- Whether `m` is a building of another engineer (any record's `built` but `rec`'s): its private stock, never collected as
+  -- the base's by this one, with using the base off or on.
+  function M.siblings(rec, m)
+    local unit = m.unit_number
+    if unit == nil then return false end
+    for _, id in ipairs(util.engineer_order()) do
+      local other = storage.engineers[id]
+      if other ~= rec and (other.built or {})[unit] == m then return true end
+    end
+    return false
+  end
+
+  -- Whether `m` is the engineer's own or a chest given to it (jobs_chests: remembered, or shown for this request).
+  function M.its_own(rec, m)
+    return M.owned(rec, m) or shared.facade.given(rec, m)
+  end
+
+  -- Whether engineer `rec` may take things out of `m` now: true, or nil and why not. `as` says what for:
+  --   nil      it gathers what an order or a need lacks: its own (no goal's machine, no line's fuel chest) and what it was given;
+  --   "work"   a planned step of its own work, at a building it named itself: any of its own;
+  --   "gear"   the same for arming, turrets and the like: the kit chest too;
+  --   "asked"  somebody asked for it at that very spot.
+  -- The force's production, with the map setting on and by the rules above, comes after those in every case.
+  function M.may_take(rec, m, as)
+    local e = rec.entity
+    if not (m and m.valid) then return nil, "it is gone" end
+    if m.surface ~= e.surface then return nil, "it is on another surface" end
+    if m.force ~= e.force then
+      -- (The map's own containers: a wreck's, a crash site's.)
+      if as and m.force.name == "neutral" and containers.is_chest(m.type) then return true end
+      return nil, "it is another force's"
+    end
+    if as == "asked" then return true end
+    local role = memory.role_of(rec, m)
+    if containers.hands_off(m) and not role then return nil, "it is for its owner to load and empty" end
+    if role == "kit" and as ~= "gear" and rec.job and rec.job.auto then return nil, "the kit chest is kept for arming" end
+    if role then return true end
+    if M.owned(rec, m) then
+      if as then return true end
+      if ledger.fuel_chest(m) then return nil, "it holds a belt line's fuel" end
+      if not containers.is_chest(m.type) and M.reserved(m, M.reservations(m.surface, true)) then return nil, "a goal reserves it" end
+      return true
+    end
+    if shared.facade.given(rec, m) then return true end
+    if M.siblings(rec, m) then return nil, "it is another engineer's" end
+    if ledger.fuel_chest(m) then return nil, "it holds a belt line's fuel" end
+    if not M.on() then return nil, "it is neither the engineer's own nor given to it, and " .. M.OFF_SAID end
+    if M.reserved(m, M.reservations(m.surface, true)) then return nil, "a goal reserves it" end
+    if not H.classify(m) then return nil, "nothing of the base's fills it, or something takes from it" end
+    return true
+  end
+
+  -- Moves up to `count` of `item` out of building `m` into the engineer's pack, each item's state kept (a machine's output first,
+  -- util.move_from); returns how many, and when it may not (M.may_take) 0 and why: whoever found the building should not have, so the
+  -- game's log has it too (the tests fail on that).
+  function M.take_out(rec, m, item, count, quality, as)
+    if count <= 0 then return 0 end
+    local ok, why = M.may_take(rec, m, as)
+    if not ok then
+      util.unexpected("taking " .. item .. " from the " .. (m.valid and (m.name .. " at " .. geometry.short_text(m.position)) or "building"), why)
+      return 0, why
+    end
+    storage.own_rev = (storage.own_rev or 0) + 1 -- (what the own tier's kept answers say is out of date)
+    return util.move_from(m, rec.entity.get_main_inventory(), item, quality, count)
+  end
+end
