@@ -9,6 +9,7 @@
     "find_player": "function",
     "may_talk": "function",
     "may_use": "function",
+    "may_work": "function",
     "name_of": "function",
     "owned_selected": "function",
     "owner_since": "function",
@@ -170,6 +171,8 @@
     "ore_patch_near": "function",
     "outlet_productive": "function",
     "outlets": "function",
+    "pair_for": "function",
+    "pairs_back": "function",
     "parts": "table",
     "place_box": "function",
     "plan_changed": "function",
@@ -178,6 +181,7 @@
     "producing": "function",
     "progress_of": "function",
     "pursue": "function",
+    "put_back": "function",
     "reach": "table",
     "rebuild": "table",
     "reclaimable": "function",
@@ -255,6 +259,7 @@
   "autopilot_build": {
     "build": "function",
     "build_electric": "function",
+    "put_back": "function",
     "repair": "function"
   },
   "autopilot_build_order": {
@@ -263,6 +268,8 @@
     "init": "function",
     "later_steps": "function",
     "next_goal": "function",
+    "pair_for": "function",
+    "pairs_back": "function",
     "progress": "function",
     "research": "function"
   },
@@ -562,14 +569,12 @@
     "CELL": "number",
     "CELLS_PER_TICK": "number",
     "DRILL_REACH": "number",
-    "FAR_REACH": "number",
     "FAR_TICKS": "number",
     "FAR_TILES": "number",
     "FAR_TOLD": "number",
     "FAR_TRIES": "number",
     "FLOOR": "table",
     "MAX_AGE": "number",
-    "MAX_REACH": "number",
     "NEAR": "number",
     "OFF": "number",
     "RADIUS": "number",
@@ -884,6 +889,7 @@
   },
   "bus_find": {
     "RADIUS": "number",
+    "belt_count": "function",
     "possible": "function",
     "start": "function",
     "step": "function"
@@ -1143,12 +1149,15 @@
   "containers": {
     "CHEST_SET": "table",
     "CHEST_TYPES": "table",
+    "STARTER_RADIUS": "number",
     "VEHICLE_TYPES": "table",
     "ammo_of": "function",
     "hands_off": "function",
     "hold_on": "function",
     "is_chest": "function",
     "is_vehicle": "function",
+    "starter_contents": "function",
+    "starters": "function",
     "stays": "function",
     "take_from": "function",
     "trunk_of": "function"
@@ -1822,6 +1831,15 @@
   "faster": {
     "<module>": "function"
   },
+  "feeders": {
+    "FAR_REACH": "number",
+    "MAX_REACH": "number",
+    "around": "function",
+    "giving": "function",
+    "on": "function",
+    "taking": "function",
+    "tiles": "function"
+  },
   "fluid_line": {
     "LOW_SAMPLES": "number",
     "OUTLET_COST": "number",
@@ -1957,7 +1975,6 @@
     "PRUNE_EVERY": "number",
     "PRUNE_TICKS": "number",
     "REPLAN_UNITS": "number",
-    "STARTER_RADIUS": "number",
     "SUPPLIED": "table",
     "WAIT_BLOCK_TICKS": "number",
     "WILD_LOW": "number",
@@ -1986,6 +2003,7 @@
     "cell_recipe": "function",
     "cells_of": "function",
     "check_makers": "function",
+    "chest_at": "function",
     "chosen_recipes": "function",
     "claims_near": "function",
     "counted_chests": "function",
@@ -2051,6 +2069,7 @@
     "on_unblocked": "function",
     "once": "function",
     "outlet_event": "function",
+    "output_chests": "function",
     "output_spots": "function",
     "outside": "table",
     "over": "function",
@@ -2399,6 +2418,7 @@
     "TTL": "number",
     "TYPES": "table",
     "chunk_made": "function",
+    "every": "function",
     "get": "function",
     "groups": "function",
     "list_ground": "function",
@@ -2861,6 +2881,13 @@
     "text": "function",
     "where": "function"
   },
+  "lightning": {
+    "held_rod": "function",
+    "rod_items": "function",
+    "stormy": "function",
+    "strikes": "function",
+    "waits_for_dawn": "function"
+  },
   "lines": {
     "DIRECT_MAX": "number",
     "burn": "function",
@@ -3163,6 +3190,7 @@
     "line_count": "function",
     "network": "function",
     "network_step": "function",
+    "powered": "function",
     "source_filter": "function",
     "stock": "function",
     "supplier": "function",
@@ -3249,6 +3277,7 @@
     "fuel_for": "function",
     "fuels": "function",
     "had_tick": "function",
+    "held_fuel": "function",
     "makeable": "function",
     "now": "function",
     "plant_hint": "function",
@@ -3437,6 +3466,8 @@
     "spoils_into": "function",
     "start_fuel": "function",
     "tiles_present": "function",
+    "tower_areas": "function",
+    "tower_box": "function",
     "warm": "function",
     "yield": "function"
   },
@@ -3693,6 +3724,7 @@
     "labs_for": "function",
     "makeable_labs": "function",
     "may_use": "function",
+    "may_work": "function",
     "move_from": "function",
     "move_items": "function",
     "move_off_line": "function",

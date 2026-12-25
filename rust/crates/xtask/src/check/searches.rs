@@ -78,6 +78,14 @@ const ENGINES: &[(&str, &str)] = &[
         "what stands at a spot, whether something can be built there",
     ),
     ("core/labs", "how many labs take these packs"),
+    (
+        "core/containers",
+        "what the starter chests near a spot hold, the hold on a silo",
+    ),
+    (
+        "core/feeders",
+        "which arms and loaders take from or feed a building or tiles",
+    ),
     ("core/geometry", "what is in a footprint's way"),
     ("core/rings", "the nearest tile of a resource"),
     ("core/group", "a connected group, the nearest of a query"),

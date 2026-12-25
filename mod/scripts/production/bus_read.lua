@@ -14,6 +14,7 @@
 local frame = require("scripts.core.frame")
 local geometry = require("scripts.core.geometry")
 local sorted = require("scripts.core.sorted")
+local feeders = require("scripts.core.feeders")
 local block_facts = require("scripts.production.block_facts")
 
 local M = {}
@@ -123,9 +124,9 @@ local function feeds(surface, force, bus, lines)
   end
   local by_row, count = {}, {}
   for _, l in ipairs(lines) do by_row[l.y] = l end
-  -- (An inserter reaches two tiles, a long one; its own tile is beside the row.)
-  for _, e in ipairs(surface.find_entities_filtered{type = "inserter", force = force,
-      area = frame.box(bus.m, bus.o, lo, a - 2, hi + 1, b + 3)}) do
+  local on = frame.box(bus.m, bus.o, lo, a, hi + 1, b + 1)
+  for _, e in ipairs((feeders.around(surface, math.floor(on.left_top.x), math.floor(on.left_top.y), math.ceil(on.right_bottom.x) - 1,
+      math.ceil(on.right_bottom.y) - 1, force))) do
     for _, p in ipairs({e.pickup_position, e.drop_position}) do
       local i, j = M.tile_of(bus, p)
       local l = by_row[j]

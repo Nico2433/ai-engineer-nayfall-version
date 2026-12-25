@@ -110,10 +110,7 @@ function P.init(M, shared)
       if not made then return math.huge end
       local item = made.name
       local held = crafts_queue.free(rec, item) + output_count(c.entity, item)
-      for _, o in ipairs(b.outputs or {}) do
-        local chest = o.chest and util.standing(e.surface, e.force, kit(b).chest, o.chest)
-        if chest then held = held + chest.get_item_count(item) end
-      end
+      for _, chest in ipairs(goals.output_chests(e, goal)) do held = held + chest.get_item_count(item) end
       return math.max(0, math.ceil((mall_stock.keep(rec, item) - held) / (made.amount or 1)))
     end
     -- What each machine is short of. An input slot holds one stack (10 coal a grenade is 5 crafts a stack),
@@ -241,13 +238,7 @@ function P.init(M, shared)
         for _, g in ipairs(goals.here(rec)) do
           local gb = g.block
           if g ~= goal and g.origin == "PLAYER" and g.item ~= "mall" and gb then
-            local spots = {gb.fluid and gb.fluid.chest}
-            for _, u in ipairs(gb.direct and gb.direct.units or {}) do spots[#spots + 1] = u.chest end
-            for _, o in ipairs(gb.outputs or {}) do if o.chest then spots[#spots + 1] = o.chest end end
-            for _, p in pairs(spots) do
-              local found = util.standing(e.surface, e.force, kit(gb).chest, p)
-              if found and found.unit_number then owners[found.unit_number] = true end
-            end
+            for _, found in ipairs(goals.output_chests(e, g)) do owners[found.unit_number] = true end
           end
         end
       end

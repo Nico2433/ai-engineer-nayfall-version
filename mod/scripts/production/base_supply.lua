@@ -9,7 +9,7 @@
 --   mining drill's drop position lands on (its `drop_position`; one that can't be read rules the chest out). An inserter picking up
 --   from the chest (any force, even idle), a feeder taking from anything else, a loader beside it, or no
 --   feeder at all rule it out. Logistic containers never count. Inserters are looked for as far as they
---   reach, and to MAX_REACH where a mod lets players move their ends (see inserters_around);
+--   reach, and farther where a mod lets players move their ends (core/feeders.lua);
 -- - belts: only a terminal belt tile unloaded by an inserter into a qualifying chest (the chest first).
 -- - burner drills that feed each other round a ring: the fuel in them past what keeps them running (kind "ring");
 -- - belts a drill feeds while they are backed up to it (the drill waits for room): half of what lies on the tiles by that drill
@@ -26,6 +26,7 @@
 -- cell's sources are kept in storage for TTL ticks. A question asked while the cache is cold answers
 -- "scanning" and asks for the scan; nothing here waits on production.
 local containers = require("scripts.core.containers")
+local feeders = require("scripts.core.feeders")
 local util = require("scripts.core.util")
 local working_stock = require("scripts.job.working_stock")
 local ledger = require("scripts.production.goals_ledger")
@@ -40,8 +41,6 @@ M.CELL = 8
 M.CELLS_PER_TICK = 8
 M.UNITS_PER_TICK = 12
 M.DRILL_REACH = 5 -- a drill centre is within this many tiles of what it drops on (the biggest drills are 5x5)
-M.MAX_REACH = 6 -- an inserter whose ends a player can move (a mod's custom vectors) is looked for this far (tiles)
-M.FAR_REACH = 32 -- and one that throws further by itself, by its name, up to this far
 -- Left in each source: a few in a chest, one in a result slot or on a belt tile.
 -- (A line's half is kept by `on_belt`; five coal keep a burner drill going, as in the engineer's own loops.)
 M.FLOOR = {chest = 5, machine = 1, belt = 1, pad = 0, ring = 5, line = 0}
@@ -76,53 +75,7 @@ local function key_of(surface, force) return surface.index .. "|" .. force.index
 local function cell_key(cx, cy) return cx * 1048576 + cy end
 local function cell_of(p) return math.floor(p.x / M.CELL), math.floor(p.y / M.CELL) end
 
--- How far inserters reach (pickup or drop, tiles), from prototypes only: the same on every peer, worked out
--- once per load (the stated exception to "no state outside storage", like reach.lua's tables). `near`: the
--- box all of them are looked for in; `far` and `names`: the few that reach past MAX_REACH.
-local REACH
-local function reach()
-  if REACH then return REACH end
-  local near, far, names = 0, 0, {}
-  for name, p in pairs(prototypes.get_entity_filtered{{filter = "type", type = "inserter"}}) do
-    local pick, drop = p.inserter_pickup_position, p.inserter_drop_position
-    local most = 0
-    for _, v in ipairs({pick or {}, drop or {}}) do
-      most = math.max(most, math.abs(v.x or v[1] or 0), math.abs(v.y or v[2] or 0))
-    end
-    most = math.ceil(most + 0.5)
-    if p.allow_custom_vectors or not (pick and drop) then most = math.max(most, M.MAX_REACH) end
-    if most > M.MAX_REACH then
-      far, names[#names + 1] = math.max(far, math.min(most, M.FAR_REACH)), name
-    else
-      near = math.max(near, most)
-    end
-  end
-  REACH = {near = near, far = far, names = names}
-  return REACH
-end
-
--- The inserters (`force`'s, or anyone's) that may pick up from or drop onto the tiles x0, y0 .. x1, y1; their
--- real ends are read from each (`on_tiles`). And the units the search cost.
-local function inserters_around(surface, x0, y0, x1, y1, force)
-  local r = reach()
-  local function within(d, names)
-    return surface.find_entities_filtered{area = {{x0 - d, y0 - d}, {x1 + 1 + d, y1 + 1 + d}}, type = "inserter", name = names, force = force}
-  end
-  local list = within(r.near)
-  if #r.names == 0 then return list, 1 end
-  for _, ins in ipairs(within(r.far, r.names)) do list[#list + 1] = ins end
-  return list, 2
-end
-
--- The tiles an entity covers, as integer bounds (inclusive).
-local function tiles_of(entity)
-  local b = entity.bounding_box
-  return math.floor(b.left_top.x), math.floor(b.left_top.y), math.ceil(b.right_bottom.x) - 1, math.ceil(b.right_bottom.y) - 1
-end
-local function on_tiles(p, x0, y0, x1, y1)
-  local x, y = math.floor(p.x), math.floor(p.y)
-  return x >= x0 and x <= x1 and y >= y0 and y <= y1
-end
+local tiles_of, on_tiles, inserters_around = feeders.tiles, feeders.on, feeders.around
 
 -- Whether a plain chest qualifies as production output (see the top of the file); and the units it cost.
 local function chest_ok(chest)

@@ -72,6 +72,19 @@ function M.fed(sources)
   end
 end
 
+-- `force`'s poles that `where` (find_entities_filtered's area, or position and radius) finds on a network with a power source
+-- (any force's, anywhere on the surface).
+function M.powered(surface, force, where)
+  local fed = M.fed(surface.find_entities_filtered{type = M.SOURCES})
+  local query = {type = "electric-pole", force = force}
+  for k, v in pairs(where) do query[k] = v end
+  local out = {}
+  for _, pole in ipairs(surface.find_entities_filtered(query)) do
+    if fed(pole) then out[#out + 1] = pole end
+  end
+  return out
+end
+
 -- How far a pole of `name` reaches by wire.
 function M.wire_of(name, quality)
   local p = prototypes.entity[name]

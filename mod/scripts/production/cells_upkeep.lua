@@ -18,7 +18,6 @@ function P.init(M, shared)
   local feed = shared.feed
   local keep_belt = shared.keep_belt
   local keep_fluid = shared.keep_fluid
-  local kit = shared.kit
   local next_research = shared.next_research
   local research = shared.research
   local take_down = shared.take_down
@@ -119,7 +118,7 @@ function P.init(M, shared)
     for _, o in ipairs(b.outputs or {}) do if o.chest then spots[#spots + 1] = o.chest end end
     local takes = {}
     for _, p in ipairs(spots) do
-      local chest = util.standing(rec.entity.surface, rec.entity.force, kit(b).chest, p)
+      local chest = goals.chest_at(rec.entity.surface, rec.entity.force, p)
       if chest and chest.unit_number and (rec.built or {})[chest.unit_number] == chest then
         for _, it in ipairs(chest.get_inventory(defines.inventory.chest).get_contents()) do
           if not allowed[it.name] then takes[#takes + 1] = h.take(chest, it.name, it.count) end

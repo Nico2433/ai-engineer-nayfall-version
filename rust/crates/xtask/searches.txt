@@ -20,7 +20,6 @@
 2 N auto/pollution: to route: are there nests (core/enemies); how wooded it is round home
 1 N auto/replace: to route: room for a replacement vehicle (production/claims)
 2 G auto/stash: its storage chests, room for one more
-1 G combat/arm_better: its own question: the gear in any chest or machine now (production/index reads up to 10 s behind)
 1 G combat/capsule: its own question: combat robots already out
 1 G combat/clear_estimate: a free spot to run to from a blast
 1 G combat/clear_siege: room at the fall-back spot
@@ -38,10 +37,8 @@
 4 G combat/vehicle_route: what its vehicle would scrape; the list of the force's vehicles
 3 G compat/lignumis: that mod's own rockets
 2 G compat/obsidiax: that mod's lava and heaters
-1 G core/containers: the hold chest on a silo
 1 G crew/engineer_body: a free spot for a new body
 1 G crew/engineer_care: its own question: a fish within reach
-1 N crew/engineer_kit: no engine: what the starter chests hold
 1 G crew/left_pack: the chest that replaced mine at this spot
 2 G crew/marks: what stands at a pinged point
 4 G crew/memory: whether what was at a saved place still is
@@ -67,25 +64,22 @@
 1 G job/travel_ride: free ground at spawn
 2 N knowledge/plan: to route: labs of the force (core/labs)
 4 G knowledge/world_facts: which resources, fluids and kinds of tree, rock and fish are round home, for its brief
-1 N knowledge/world_profile: no engine: what the starter chests hold
 1 G net/bridge_test_ops: test op: the entity at a spot
 8 N production/belt_line: no engine: where the ore tiles are; its own row
-4 N production/block_build: to route: which poles are fed (knowledge/poles); its parts
-1 N production/block_goal: to route: did the belts near home change (bus_find)
+2 G production/block_build: does its part stand, or a ghost of it, where it builds
 4 G production/block_parts: does its part or ghost stand here
 1 G production/block_site: anything solid in its box
 6 G production/block_taps: the bus belt and its parts at a tile
 3 G production/block_watch: its part at this tile
-1 N production/bus_budget: no engine: which machines of the force make things
 1 G production/bus_meter: the belt on its lane tile
-6 N production/cells_build: no engine: starter chests; its layout's own tiles
+3 G production/cells_build: its layout's own box and machines
 1 G production/cells_feed: its own machine at its spot
 3 G production/cells_geometry: is the ground of its layout clear
-5 N production/cells_labs: to route: labs of a tech, a live pole; no engine: arms feeding
-2 N production/chest_spare: no engine: who takes from a chest, into what
+2 G production/cells_labs: its own lab and part at their spots
+1 N production/chest_spare: no engine: what an arm drops into before it has run
 2 G production/farm_loop: its plants in its area
 2 G production/farm_run: its plants in its area
-4 N production/farm_site: no engine: which arm takes from a tower; its planting ground
+3 N production/farm_site: no engine: what an arm drops into before it has run; its planting ground
 1 G production/fluid_line_geometry: fluid boxes that would join its layout
 2 G production/fluid_line_place: does its line's part stand here
 2 G production/fluid_line_routes: underground pipes that would pair with its own
@@ -93,13 +87,11 @@
 3 N production/fluid_line_sites: no engine: where the resource tiles are; its spots
 4 G production/fluid_line_verify: fluid boxes touching its connections
 2 G production/goals_capabilities: any power source near (poles' own filter)
-7 N production/goals_farms: no engine: starter and output chests; to route: a scrap patch
-1 N production/goals_shared: no engine: a goal's chest at a spot
-2 N production/goals_supply: no engine: what makes things; a goal's output chests
+3 N production/goals_farms: to route: a scrap patch near home (knowledge/sources); its towers
+1 G production/goals_shared: the chest at a goal's own output spot
 1 G production/group_read: the group of machines the owner pointed at
 2 N production/lines: no engine: where the ore tiles are; its drills' area
 1 G production/mined_out: its drill at this spot
-1 N production/outpost_run: no engine: does an arm take from my chest; its parts
 1 N production/outpost_search: to route: is the resource near (knowledge/sources)
 4 G production/outpost_site: ore, obstacles and belts inside its layout
 1 G production/piped_column: its pipe or its ghost

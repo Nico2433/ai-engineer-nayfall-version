@@ -9,6 +9,7 @@ local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
 local deaths = require("scripts.crew.deaths")
 local jobs = require("scripts.job.jobs")
+local gui = require("scripts.ui.gui")
 local supply_given = require("scripts.production.supply_given")
 local threat = require("scripts.combat.threat")
 local M = require("scripts.combat.defense_shared")
@@ -315,8 +316,21 @@ local function repairs(rec)
   if d.low or game.tick < (d.next_repair or 0) then return end
   strike(d)
   if not d.repairs then return end
-  -- (Nothing to repair with and none to be had: the buildings stay on the list and no job starts, without a word.)
-  if not packs_to_be_had(rec) then return end
+  -- (Nothing to repair with and none to be had: the buildings stay on the list and no job starts. Said once, until packs are had again.
+  -- The "no" is kept 10 s: asking costs about 1.6 ms, and this is reached every 2.5 s for as long as something is damaged.)
+  if not repair_pack(rec.entity) then
+    if game.tick < (d.no_packs_till or 0) then return end
+    if not packs_to_be_had(rec) then
+      d.no_packs_till = game.tick + 600
+      if not d.no_packs_told then
+        d.no_packs_told = true
+        gui.log(rec.id, rec.name or "Engineer", (d.repairs_n == 1 and "1 building is" or (d.repairs_n .. " buildings are")) ..
+          " damaged and I have no repair packs: " .. why_not(rec.entity, items_of_type("repair-tool")[1] or "repair-pack"), true)
+      end
+      return
+    end
+  end
+  d.no_packs_till, d.no_packs_told = nil, nil
   local ok, err = pcall(jobs.start, rec, "repair", {defense = "repair"})
   if not ok then util.unexpected("job repair", err) end
   if not ok then d.next_repair = game.tick + 1800 end

@@ -27,6 +27,18 @@ pub(super) async fn repair_list(server: &Server) -> R<()> {
             Ok(None)
         })
         .await?;
+    // With none to be had it says so once, however often upkeep comes by.
+    ask("d.next_repair, d.no_packs_till = nil, nil rcon.print(1)").await?;
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    let said = ask("local lines = {} for _, x in ipairs(storage.chat_log[rec.id] or {}) do if x.text:find('damaged and I have no repair packs', 1, true) then lines[#lines + 1] = x.text end end \
+        rcon.print(helpers.table_to_json({said = lines}))").await?;
+    check_eq!(
+        case,
+        said["said"].as_array().map(Vec::len),
+        Some(1),
+        "said once, with what is short: {said}"
+    );
+    println!("repair list: said once: {}", said["said"][0]);
     // Packs put into a given chest: it is repaired without an order.
     ask("local c = s.create_entity{name = 'steel-chest', position = {-5.5, 0.5}, force = e.force} c.insert{name = 'repair-pack', count = 5} \
         mod('memory').designate(rec, c, 'storage') storage.t_chest = c d.next_repair = nil rcon.print(1)").await?;
