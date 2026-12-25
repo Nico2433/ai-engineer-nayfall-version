@@ -20,7 +20,7 @@ flowchart LR
 2. [Getting you an item](#2-getting-you-an-item)
 3. [What autopilot does next](#3-what-autopilot-does-next)
 4. [A goal, from asked to measured](#4-a-goal-from-asked-to-measured)
-5. [Machines hung from your main bus](#5-machines-hung-from-your-main-bus)
+5. [Machines on your main bus](#5-machines-on-your-main-bus)
 6. [What interrupts what](#6-what-interrupts-what)
 7. [Under attack](#7-under-attack)
 8. [Death and coming back](#8-death-and-coming-back)
@@ -83,6 +83,8 @@ flowchart TD
 
 Its own machines and the chests you gave it are always allowed. Other people's are not, unless that map setting is on. "Too much" is more than 10 of an ore that a drill could dig, or an order over 50 with fewer than three drills on it.
 
+Something only a plant, a farm, a recycler or another planet gives can come from a chest or machine that has it. If none does, the order ends at "says what is missing", and for another planet's item it asks you to bring it. Ask for a goal instead (diagram 4): farms and recyclers are built that way.
+
 "Craft" is stricter: it never digs, and it names what is missing. Crafting and building may also walk to chests farther off when that is worth the trip.
 
 ## 3. What autopilot does next
@@ -139,7 +141,7 @@ A goal is only done when its output has been measured. It is worked on between j
 
 A blocked goal is planned again when a missing item, fuel or recipe may have turned up. No room is different: ask it to resume, with a place if you like. A goal whose job failed three times is picked up again after five minutes, up to three times.
 
-## 5. Machines hung from your main bus
+## 5. Machines on your main bus
 
 ```mermaid
 flowchart TD

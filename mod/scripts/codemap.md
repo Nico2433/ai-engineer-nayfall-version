@@ -418,7 +418,17 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 
 ## What a free engineer does first
 
-Corpse, then the queue, then `autopilot_decide`: keep-fed orders before ordinary upkeep; defense, scouting and rebuilding on the vanilla autopilot route; room in its pack; moving old columns to the bus; the player's goals; with autopilot, its build order and its own goals. It waits until the model has been silent for three seconds. A `give` or `insert` that lacks material is set aside while it builds the drills for it.
+Every half second (`events/events_ticks.lua`): its corpse, then the queue, then a pack the kit left in a chest (`kit.back`), then autopilot, then going out for a base under attack (`sally`). With autopilot on, a turret that wants its upkeep gets its turn before the decision (`upkeep_turn`). It waits until the model has been silent for three seconds.
+
+`autopilot_decide` takes the first of these with something to do. Those marked * only with autopilot on:
+
+1. Keep-fed orders.
+2. Fuel: a dry drill of a fuel line (`line_fuel_drill`), on Nauvis the first coal loop (`coal_first`)*, then ordinary upkeep.
+3. On Nauvis*: turret ammo, turrets, the plate pairs and other parts put back, gun ammo, scouting, repairs; then room in its pack.
+4. On Nauvis: old columns moved to the bus.
+5. The player's goals.
+6. The drills a `give` or `insert` waits for; that order is set aside until they stand.
+7. Packs for the labs*, the build order or the planet's milestones*, its own goals and research*.
 
 A production goal can have `RESEARCH`, `POWER`, `SUPPLY`, `BUILD` and `VERIFY` tasks. Rate checks require 80% of the target over a minute. Malls verify product kinds and recycling counts items in the output chest. The player's goals run with autopilot on or off, on the engineer's current surface.
 
