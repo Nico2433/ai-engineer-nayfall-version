@@ -8,6 +8,7 @@
 -- The cloud is measured, not predicted, so trees (and grass, water) soaking up pollution count by
 -- themselves: a forest map runs more drills before it's held back. Sparse land (desert) spreads it
 -- fastest, so there the buffer is a chunk wider.
+local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local enemies = require("scripts.core.enemies")
@@ -337,7 +338,7 @@ local function candidates(rec, toward)
       elseif ore == "iron-ore" or ore == "copper-ore" then rank = 2
       elseif ore == "coal" and entity.name ~= "burner-mining-drill" then
         local target = util.drill_target(entity)
-        if target and target.type == "container" and util.held(target, "coal") >= FULL_CHEST then rank = 1 end
+        if target and containers.is_chest(target.type) and util.held(target, "coal") >= FULL_CHEST then rank = 1 end
       end
       if ore then running[ore] = (running[ore] or 0) + 1 end
       if rank then list[#list + 1] = {entity = entity, ore = ore, rank = rank, d = util.distance(entity.position, toward)} end

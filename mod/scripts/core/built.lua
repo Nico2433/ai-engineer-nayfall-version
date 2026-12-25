@@ -6,11 +6,13 @@
 -- Every group keeps rec.built's own order, which the order of a decision's lists comes from.
 -- The groups are made again when rec.built is another table or holds another number of entries than they know (an older save's
 -- first use; a test writing rec.built itself). Groups are read, never written, by callers.
+local containers = require("scripts.core.containers")
+
 local M = {}
 
 -- What the autopilot's survey reads (auto/autopilot_survey.lua): the rest (belts, pipes, walls) it never looks at.
 local SURVEYED = {["mining-drill"] = true, furnace = true, ["assembling-machine"] = true, inserter = true, ["electric-pole"] = true,
-  ["ammo-turret"] = true, container = true, boiler = true, generator = true, lab = true}
+  ["ammo-turret"] = true, container = true, ["logistic-container"] = true, boiler = true, generator = true, lab = true}
 local PRUNE_EVERY = 600
 local NONE = {}
 local EMPTY = {all = NONE, surveyed = NONE, types = NONE}
@@ -104,7 +106,7 @@ function M.replacing(old)
 end
 
 -- `new` was built by a player or a robot: where it took the place of an engineer's building, in this tick, it is the
--- engineer's now.
+-- engineer's now. (A plain chest and a logistic one are one chest: upgraded into each other, it is still the engineer's.)
 function M.replaced(new)
   if not (storage.replacing and new and new.valid and new.unit_number) then return end
   local key = spot(new)
@@ -112,7 +114,7 @@ function M.replaced(new)
   if not note or note.old.valid then return end
   storage.replacing[key] = nil
   local rec = storage.engineers[note.owner]
-  if note.tick == game.tick and rec and (rec.built or {})[note.unit] and new.type == note.type then
+  if note.tick == game.tick and rec and (rec.built or {})[note.unit] and (new.type == note.type or containers.is_chest(new.type) and containers.CHEST_SET[note.type]) then
     M.remove(rec, note.unit)
     M.add(rec, new)
   end

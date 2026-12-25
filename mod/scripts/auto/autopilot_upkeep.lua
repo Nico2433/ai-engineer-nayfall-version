@@ -1,5 +1,6 @@
 -- Keeping machines running: refuel and collect plates (maintenance), the boilers' fuel, stuck drills.
 
+local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
 local put_away = require("scripts.core.put_away")
 local goals = require("scripts.production.goals")
@@ -104,7 +105,7 @@ function P.report_stuck_drills(rec)
       local ore = ore_under(entity)
       local at = serpent.line(util.pos(entity.position))
       s.told_drills[entity.unit_number] = game.tick
-      if target and target.type == "container" then
+      if target and containers.is_chest(target.type) then
         tell(rec, "The " .. entity.name .. " at " .. at .. " is stopped: its chest is full of " .. tostring(ore) .. ". I take from it when I need that; empty it or add a chest to keep it running.")
       elseif target and target.type == "mining-drill" and ore and not sources.feeds_drills(ore, goals.fuel_item(entity.surface, entity.force)) then
         tell(rec, "The " .. entity.name .. " at " .. at .. " is stuck: " .. ore .. " brings something its neighbour's burner can't take, and drills feeding each other stop for good. Give each drill a chest instead.")

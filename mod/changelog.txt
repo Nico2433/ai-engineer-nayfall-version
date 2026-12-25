@@ -19,6 +19,7 @@ Version: 0.2.81
     - Fix: on a disk that keeps no file permissions (exFAT, some network shares), Claude Code and Codex don't start; the app's log says how to keep its data on another disk.
     - Fix: after Stop, a standing order to replace a destroyed vehicle waits, like the keep-fed orders, instead of setting out for a new one.
     - Fix: after Stop the engineer does not go back to its corpse by itself, also when it was dead or had not set out yet; a new message, Autopilot or asking sends it.
+    - Fix: a part of what the engineer built stays its own after you or robots upgrade it, a chest made a logistic one too: it is still moved, fed, emptied and not asked for again.
     - Fix: the engineer no longer picks ground the game refuses to build on, like bare ice on Aquilo or a drill's spot with no ore.
     - Fix: placing a building where another tier of it stands replaces it, keeping its recipe, contents and direction, instead of building inside it; a worse one goes in only when you ask for it.
     - Fix: "replace it with the best" takes the best vehicle that can be had, such as one in the pack, instead of waiting for one that can't be made.
