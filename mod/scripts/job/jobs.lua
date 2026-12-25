@@ -128,6 +128,9 @@ end
 -- cancelled, replaced, the engineer dead.
 function M.release(job)
   M.stop_moving(job)
+  -- (What a kind holds as long as the job lasts, waiting or not, goes back now.)
+  local kind = job and job.kind and kinds[job.kind]
+  if kind and kind.ended then kind.ended(job) end
   local list = job and job.siege and job.siege.filtered
   if not list then return end
   for _, t in ipairs(list) do
@@ -481,7 +484,14 @@ function M.tick()
         finish(rec, job, true, result)
       end
     end
-    if e and e.valid then crafts.tick(rec) end
+    if e and e.valid then
+      -- (A job that waits may still have something of its own out in the world to look after.)
+      chain.find(rec, function(waiting)
+        local kind = waiting ~= rec.job and kinds[waiting.kind]
+        if kind and kind.waiting then kind.waiting(rec, waiting) end
+      end)
+      crafts.tick(rec)
+    end
     if rec.remind and game.tick >= rec.remind.tick then
       util.emit(rec.id, "reminder", {note = rec.remind.note})
       rec.remind = nil

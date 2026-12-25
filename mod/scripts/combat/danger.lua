@@ -52,7 +52,8 @@ end
 
 -- {level = "safe" | "risky" | "deadly", reasons = {...}} for the engineer of `force` standing at `position`.
 -- `bases` (a route's, `bases_along`, already read): what to judge by, instead of searching round the spot.
-function M.assess(surface, position, force, bases)
+-- `riding`: in a vehicle, which what can't be read on foot doesn't forbid.
+function M.assess(surface, position, force, bases, riding)
   local hostile = enemies.attackers(surface, force)
   if #hostile == 0 then return {level = "safe"} end
   local level, reasons = 0, {}
@@ -101,7 +102,7 @@ function M.assess(surface, position, force, bases)
   for name, n in pairs(kinds) do named[#named + 1] = n .. " " .. name end
   table.sort(named)
   local what = roaming .. " enemies roaming nearby (" .. table.concat(named, ", ") .. ")"
-  if unread then worse("deadly", what .. ": the harm of " .. unread .. " can't be read")
+  if unread and not riding then worse("deadly", what .. ": the harm of " .. unread .. " can't be read")
   elseif roaming >= 10 then worse("deadly", what)
   elseif roaming > 0 then worse("risky", what) end
   -- One death alone says nothing (its corpse is always where it died, and a killer still around is found
@@ -135,7 +136,7 @@ local function bases_along(surface, from, to, force)
 end
 
 -- The worst spot on the straight line from `from` to `to` (the path walked can differ, but it goes the same way).
-function M.assess_route(surface, from, to, force)
+function M.assess_route(surface, from, to, force, riding)
   local d = util.distance(from, to)
   local steps = math.max(1, math.ceil(d / ROUTE_STEP))
   local worst = {level = "safe"}
@@ -143,7 +144,7 @@ function M.assess_route(surface, from, to, force)
   for i = 1, steps do
     local t = i / steps
     local at = {x = from.x + (to.x - from.x) * t, y = from.y + (to.y - from.y) * t}
-    local a = M.assess(surface, at, force, bases)
+    local a = M.assess(surface, at, force, bases, riding)
     if LEVELS[a.level] > LEVELS[worst.level] then
       worst = a
       worst.at = util.pos(at)

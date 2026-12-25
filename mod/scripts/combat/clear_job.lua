@@ -136,7 +136,7 @@ function stages.combat(rec, job)
   if v.health < job.full * 0.4 then return leave("the " .. route.name(v) .. " was getting wrecked") end
   -- (Little fuel left anywhere it can reach: out while it lasts, with none on foot at once.)
   local _, left
-  if v.type == "car" then _, left = defense.vehicle_fuel(e, v) end
+  if v.type == "car" and game.tick % 60 == 0 then _, left = defense.vehicle_fuel(e, v) end -- (once a second: it counts pack and trunk)
   if left then
     if left <= 0 then
       job.left_vehicle = {vehicle = route.name(v), at = util.pos(v.position), why = "out of fuel", health = math.floor(v.health)}
@@ -214,7 +214,7 @@ function stages.leave(rec, job)
   end
   if job.home and not job.parked then
     local _, left
-    if v.type == "car" then _, left = defense.vehicle_fuel(e, v) end
+    if v.type == "car" and game.tick % 60 == 0 then _, left = defense.vehicle_fuel(e, v) end
     job.home_since = job.home_since or game.tick
     if util.distance(v.position, job.home) <= 20 then job.parked = true
     elseif left and left <= 0 then job.parked, job.abandoned = true, "out of fuel"
@@ -417,8 +417,9 @@ jobs.kinds.clear = {
   start = function(_, args) return args end,
   release = function(job)
     if job.volley then volley.release(job.volley) end
-    if job.fleet then fleet.release(job) end
   end,
+  ended = function(job) if job.fleet then fleet.release(job) end end,
+  waiting = function(rec, job) if job.fleet then fleet.waiting(rec, job) end end,
   tick = function(rec, job)
     local done, result = stalled(rec, job)
     if done then return result end

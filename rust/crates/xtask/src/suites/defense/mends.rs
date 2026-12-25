@@ -1,6 +1,6 @@
 //! What the combat judgements must not get wrong: harm a prototype doesn't tell (stompers, demolishers), a blast asked again when it
 //! fires, friends in it, another force's turrets, what judging a route costs, and the reasons given for a refusal.
-//! `CASE=unread,holdgun,lateblast,friendly,lateflare,flownshell,rival,routecost,losthunt,fewrounds,farnests`.
+//! `CASE=unread,holdgun,lateblast,friendly,lateflare,flownshell,fleetaside,rival,routecost,losthunt,fewrounds,farnests`.
 use super::*;
 
 /// The flat world cleared, the engineer at 0,0 in heavy armor with `gear` ({{item, count}, ...}).
@@ -310,6 +310,74 @@ async fn flownshell(server: &Server, feed: &mut Feed) -> R<()> {
     Ok(())
 }
 
+/// Bitten at home during a group clear: the clear waits, its spidertrons fight on; a hurt one still goes home, and the targeting
+/// goes back when the job is over.
+async fn fleetaside(server: &Server, feed: &mut Feed) -> R<()> {
+    modl(server, &format!("{} storage.g={{}} for i=1,2 do local v=s.create_entity{{name='spidertron',position={{-20,i*8-12}},force='player'}} v.get_inventory(defines.inventory.spider_ammo).insert{{name='rocket',count=200}} \
+        v.vehicle_automatic_targeting_parameters={{auto_target_without_gunner=false,auto_target_with_gunner=false}} mod('memory').set_vehicle(r,v,'S'..i) storage.g[i]=v end \
+        for i=0,17 do s.create_entity{{name='biter-spawner',position={{126+(i%6)*6,-12+math.floor(i/6)*9}},force='enemy'}} end for i=1,4 do s.create_entity{{name='medium-worm-turret',position={{118+i*6,-20+(i%2)*4}},force='enemy'}} end rcon.print(1)", stage(""))).await?;
+    feed.poll().await?;
+    let r = feed
+        .game
+        .tool(
+            "clear",
+            json!({"all": true, "x": 138, "y": 0, "radius": 45}),
+        )
+        .await?;
+    check!("defense/fleetaside", r.ok, "they are sent: {}", r.error);
+    server
+        .until("in the fight", 120.0, async || {
+            Ok((say(
+                server,
+                "rcon.print(tostring(storage.g[1].get_item_count('rocket')<195))",
+            )
+            .await?
+                == "true")
+                .then_some(()))
+        })
+        .await?;
+    modl(server, "local e=storage.engineers[0].entity for i=1,3 do local u=e.surface.create_entity{name='small-spitter',position={-24,i*3-6},force='enemy'} u.commandable.set_command{type=defines.command.attack,target=e,distraction=defines.distraction.none} end rcon.print(1)").await?;
+    server
+        .until("getting away", 60.0, async || {
+            Ok((say(
+                server,
+                "local j=storage.engineers[0].job rcon.print(tostring(j and j.kind))",
+            )
+            .await?
+                == "evade")
+                .then_some(()))
+        })
+        .await?;
+    let aim = "local function a(v) return tostring(v.vehicle_automatic_targeting_parameters.auto_target_without_gunner) end rcon.print(a(storage.g[1])..' '..a(storage.g[2]))";
+    check_eq!(
+        "defense/fleetaside",
+        say(server, aim).await?.as_str(),
+        "true true",
+        "they still shoot while the clear waits"
+    );
+    modl(
+        server,
+        "local v=storage.g[1] v.health=v.max_health*0.3 rcon.print(1)",
+    )
+    .await?;
+    wait_ticks(server, 45).await?;
+    let hurt = say(server, "local j=storage.engineers[0].job local v=storage.g[1] local d=v.autopilot_destination rcon.print(j.kind..' '..tostring(d~=nil and d.x<0)..' '..tostring(v.vehicle_automatic_targeting_parameters.auto_target_without_gunner))").await?;
+    check_eq!(
+        "defense/fleetaside",
+        hurt.as_str(),
+        "evade true false",
+        "the hurt one is sent home meanwhile, its targeting the owner's"
+    );
+    feed.game.tool("stop", json!({})).await?;
+    check_eq!(
+        "defense/fleetaside",
+        say(server, aim).await?.as_str(),
+        "false false",
+        "the owner's targeting is back once the job is over"
+    );
+    Ok(())
+}
+
 const RIVAL: &str = "if not game.forces.rival then game.create_force('rival') end for i=1,8 do local t=s.create_entity{name='gun-turret',position={60,-9+i*2},force='rival'} t.insert{name='piercing-rounds-magazine',count=50} end ";
 
 /// Another player's loaded turrets: danger and the reaction see them; `clear` never takes them and says what stands there.
@@ -479,6 +547,7 @@ pub(super) const NAMES: &[&str] = &[
     "friendly",
     "lateflare",
     "flownshell",
+    "fleetaside",
     "rival",
     "routecost",
     "losthunt",
@@ -509,6 +578,7 @@ pub(super) async fn mends(server: &Server) -> R<()> {
             "friendly" => friendly(server, &mut feed).await,
             "lateflare" => lateflare(server, &mut feed).await,
             "flownshell" => flownshell(server, &mut feed).await,
+            "fleetaside" => fleetaside(server, &mut feed).await,
             "rival" => rival(server, &mut feed).await,
             "routecost" => routecost(server).await,
             "losthunt" => losthunt(server, &mut feed).await,
