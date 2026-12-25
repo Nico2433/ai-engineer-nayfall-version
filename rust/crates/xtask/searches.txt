@@ -76,7 +76,6 @@
 3 G production/cells_geometry: is the ground of its layout clear
 2 G production/cells_labs: its own lab and part at their spots
 1 N production/chest_spare: no engine: what an arm drops into before it has run
-1 G production/claims: whether anything of a recycling site stands at its own spots
 2 G production/farm_loop: its plants in its area
 2 G production/farm_run: its plants in its area
 3 N production/farm_site: no engine: what an arm drops into before it has run; its planting ground
@@ -95,7 +94,7 @@
 1 G production/mined_out: its drill at this spot
 4 G production/outpost_site: ore, obstacles and belts inside its layout
 1 G production/piped_column: its pipe or its ghost
-8 N production/salvage: to route: a furnace, a recycler (core/built); its cells
+7 N production/salvage: to route: a furnace, a recycler (core/built); its cells
 2 G production/salvage_sort: ore under its cell and drill
 1 G production/supply: its own question: what machines it may not take from hold near it, for the reply
 1 G tool/tools_action: is the point a seed loop's part

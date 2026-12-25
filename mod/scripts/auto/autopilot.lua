@@ -318,7 +318,7 @@ local function run(eid, rec, keep_busy)
   if action.kind == "mine" and not action.args.home then action.args.home = util.pos(M.search_center(rec)) end
   local info = action.info or {goal = action.goal and id(action.goal), label = action.goal and action.goal.label, spot = action.spot, fix = action.fix,
     partial = action.partial, upgrade = action.upgrade, grow_power = action.grow_power, mine = action.mine, turrets = action.turrets,
-    guard_turrets = action.guard_turrets}
+    guard_turrets = action.guard_turrets, tries = action.tries}
   if action.starter_order then info.starter_order = true end
   info.what, info.essential, info.for_goal = action.describe, action.essential, action.for_goal
   local ok, err = pcall(jobs.start, rec, action.kind, action.args, info)
@@ -330,6 +330,13 @@ end
 function M.finished(rec, job, ok, result)
   local s, info = state(rec), job.auto
   s.idle = nil
+  -- (A recycler's site or sorting cell gets so many jobs that ran to their end: one cut off never gets here.)
+  if info.tries then
+    local goal = info.goal_id and goals.get(rec.id, info.goal_id)
+    local holder = goal and goal.recycle or s
+    -- (Not `tries`: keep-busy's state has its failed jobs under that name, autopilot_core's tally.)
+    holder.site_tries = (holder.site_tries or 0) + 1
+  end
   -- (After an upkeep trip the goals get as long as it took before the next: refuelling never takes the whole day.)
   if info.upkeep then s.upkeep_after = game.tick + math.min(M.UPKEEP_HOLD, game.tick - info.upkeep) end
   if info.order_supply then return end

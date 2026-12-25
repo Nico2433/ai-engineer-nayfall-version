@@ -81,7 +81,7 @@ local HOLD = 36000
 
 -- Whether engineer `owner`'s recycling site `spot` (`kind`: "sort" the sorting cell, "salvage" the hand-fed recycler) on
 -- `surface` is in use: a goal under way builds or runs there, an unlock step did lately, or something of it stands (of any
--- tier: the engineer's own building of that kind at one of its spots, and no other goal's).
+-- tier: the engineer's own building that can be one of its parts at that part's spot, and no other goal's).
 local function in_use(owner, kind, spot, surface)
   for _, goal in ipairs(goals.list(owner.id)) do
     local R = goal.recycle
@@ -94,10 +94,9 @@ local function in_use(owner, kind, spot, surface)
   local body = owner.entity
   local force = body and body.valid and body.force or nil
   for _, p in ipairs(spot.parts or {}) do
-    for _, x in ipairs(surface.find_entities_filtered{position = p, radius = 0.3, type = p.type, force = force}) do
-      local unit = x.unit_number
-      if unit and (owner.built or {})[unit] == x and not parts.of_other_goal(unit) then return true end
-    end
+    local x = parts.stands_at(surface, force, p.name, p, nil, 0.3)
+    local unit = x and x.unit_number
+    if unit and (owner.built or {})[unit] == x and not parts.of_other_goal(unit) then return true end
   end
   return false
 end
