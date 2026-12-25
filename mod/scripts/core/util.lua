@@ -130,6 +130,18 @@ M.DIG_TICKS = 20 * 60
 function M.tower_ok() return true end
 -- (site.lua sets warm_ok too: where machines freeze, a machine goes only where it stays warm, site.stays_warm.)
 function M.warm_ok() return true end
+-- Another building of `name`'s fast-replace group on the ground: the game's check calls that free (it could be replaced), but a script
+-- builds on top of it (job/build_site.lua replaces or refuses), so a site search goes round. Not a belt under a splitter (a bus row).
+local function group_taken(surface, name, p, dir, removable)
+  local proto = prototypes.entity[name]
+  local group = proto.fast_replaceable_group
+  if not group then return false end
+  for _, o in ipairs(surface.find_entities_filtered{area = geometry.footprint(proto, p, dir, 0.1)}) do
+    if o.type ~= "entity-ghost" and o.prototype.fast_replaceable_group == group and not (proto.type == "splitter" and o.type == "transport-belt")
+        and not (removable and removable[o.unit_number]) then return true end
+  end
+  return false
+end
 -- `own_tower` (a unit number): a part of that tower's seed loop: its area allows it, and plants there are chopped too.
 -- `can_place_cold` is the spot check without warmth: a planner that tells "it freezes here" apart from "no room" (belt lines' NO_WARM_SITE,
 -- outposts, fluid lines, farms, the hand machines' fallback spot) asks it and checks warmth itself; `can_build` is it plus warmth, asked
@@ -138,7 +150,7 @@ function M.can_place_cold(surface, force, name, p, dir, removable, adjacent, own
   if not M.tower_ok(surface, name, p, dir, adjacent, own_tower) then return false end
   -- (The game would turn the same building standing there, a turret that swung round to shoot too: that spot is taken, unless it goes first.)
   if surface.can_place_entity{name = name, position = p, direction = M.direction_arg(dir), force = force,
-    build_check_type = defines.build_check_type.manual} and not surface.find_entity(name, p) then return true end
+    build_check_type = defines.build_check_type.manual} and not surface.find_entity(name, p) then return not group_taken(surface, name, p, dir, removable) end
   local foot = geometry.footprint(prototypes.entity[name], p, dir)
   local area = {{foot.left_top.x, foot.left_top.y}, {foot.right_bottom.x, foot.right_bottom.y}}
   if surface.count_tiles_filtered{area = area, collision_mask = "water_tile"} > 0 then return false end

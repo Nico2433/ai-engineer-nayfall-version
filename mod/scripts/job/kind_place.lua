@@ -271,7 +271,7 @@ local kind_place = {
     -- (Created at the held stack's quality, by the shared build_site: a script's build, there is no character build action.)
     local placed, quality, why, replaced = build_site.create(e, {name = job.entity, position = job.position, direction = job.direction,
       force = e.force, type = job.belt_type, raise_built = not job.out_chest, create_build_effect_smoke = false}, job.item,
-      {asked = job.asked, keep_direction = job.no_direction})
+      {rec = rec, asked = job.asked, keep_direction = job.no_direction})
     if why then util.fail("Not placed: " .. why) end
     if not placed then
       -- (Allowed by the check but not created.)

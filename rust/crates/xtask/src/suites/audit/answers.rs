@@ -85,7 +85,22 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             assert(p and there(2.5) == 'splitter', 'splitter over a belt: ' .. there(2.5)) \
             put('inserter', 4.5, 30.5).force = 'enemy' p = make('fast-inserter', 4.5, {{asked = true}}) assert(not p and there(4.5) == 'inserter', 'another force: ' .. there(4.5)) \
             local m = put('assembling-machine-1', 9.5, 30.5) m.set_recipe('iron-gear-wheel') p = make('assembling-machine-2', 9.5) \
-            assert(p and there(9.5) == 'assembling-machine-2' and p.get_recipe().name == 'iron-gear-wheel', 'recipe: ' .. there(9.5))"
+            assert(p and there(9.5) == 'assembling-machine-2' and p.get_recipe().name == 'iron-gear-wheel', 'recipe: ' .. there(9.5)) \
+            put('pipe-to-ground', 11.5, 30.5) p, why = make('pipe', 11.5) \
+            assert(not p and why:find('another kind', 1, true) and there(11.5) == 'pipe-to-ground', 'another kind: ' .. there(11.5) .. ' ' .. tostring(why)) \
+            p = make('pipe', 11.5, {{asked = true}}) assert(p and there(11.5) == 'pipe', 'another kind, asked: ' .. there(11.5)) \
+            local util = mod('core.util') \
+            put('iron-chest', -10.5, 30.5) assert(not util.can_build(s, f, 'wooden-chest', {{x = -10.5, y = 30.5}}, 0), 'a better one keeps the spot') \
+            put('wooden-chest', -12.5, 30.5) assert(not util.can_build(s, f, 'iron-chest', {{x = -12.5, y = 30.5}}, 0), 'a worse one of ours too') \
+            local proto = prototypes.entity['inserter'] \
+            local fays = {{name = 'inserter', type = 'inserter', prototype = proto, force = f, position = {{x = 13.5, y = 30.5}}, direction = 0, \
+              quality = {{name = 'normal'}}, last_user = {{name = 'fay', index = 9}}}} \
+            local fake = {{find_entities_filtered = function() return {{fays}} end}} \
+            local function ask(o) return B.in_place(fake, {{name = 'fast-inserter', position = fays.position, force = f}}, 'normal', o) end \
+            local r, no = ask({{rec = rec}}) assert(not r and no:find(\"is fay's\", 1, true), 'whose: ' .. tostring(no)) \
+            assert(ask({{rec = rec, asked = true}}), 'asked by name, as mine') \
+            storage.grants = storage.grants or {{}} local before = storage.grants[rec.id] storage.grants[rec.id] = {{[9] = true}} \
+            r = ask({{rec = rec}}) storage.grants[rec.id] = before assert(r, 'who may use me: theirs may be worked')"
         ),
     )
     .await?;
