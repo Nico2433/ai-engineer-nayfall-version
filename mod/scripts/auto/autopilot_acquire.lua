@@ -74,7 +74,7 @@ end
 
 -- Whether a furnace is making these plates, or has the ore to go on with. Plates it holds are stock, not production.
 local function makes(furnace, plate)
-  if furnace.get_item_count(ORE_OF[plate]) > 0 then return true end
+  if util.held(furnace, ORE_OF[plate]) > 0 then return true end
   local recipe = furnace.is_crafting() and furnace.get_recipe()
   return recipe and recipe.name == plate or false
 end
@@ -116,8 +116,9 @@ local function bootstrap(rec, w, plate, wanted, recipe)
     if action or crafts_queue.busy(rec) then return action, "putting back the " .. back.label end
   end
   local goal = {kind = "pair", ore = ORE_OF[plate]}
+  if not prototypes.item[FURNACE] then return nil, "no stone furnace in this game to smelt " .. plate .. " by hand" end
   if e.get_item_count(FURNACE) == 0 and not crafts_queue.busy(rec) then
-    if e.get_item_count("stone") < 5 then return mine("stone", 10, "mining stone for a furnace") end
+    if util.held(e, "stone") < 5 then return mine("stone", 10, "mining stone for a furnace") end
     craft(rec, FURNACE, 1)
   end
   -- (This world's fuel: coal where the map makes it.)
@@ -248,7 +249,7 @@ local function acquire(rec, w, raw)
   if raw.stone then
     local todo, got = {}, 0
     for _, chest in ipairs(w.chests) do
-      local n = chest.get_item_count("stone")
+      local n = util.held(chest, "stone")
       if n > 0 and got < raw.stone then todo[#todo + 1] = take(chest, "stone"); got = got + n end
     end
     -- (w.chests are the engineer's own: survey reads rec.built. What they hold is taken even when short;
@@ -334,8 +335,13 @@ local function acquire(rec, w, raw)
         end
       elseif not s.base_done then
         -- Still smelting: stock up meanwhile (while the base goes up; after that, wood is collected instead).
-        if e.get_item_count("coal") < COAL_RESERVE then return get_coal(rec, w, COAL_RESERVE) end
-        if e.get_item_count("stone") < STONE_RESERVE then return mine("stone", STONE_RESERVE, "mining stone") end
+        local fuel_item = goals.fuel_item(e.surface, e.force)
+        if prototypes.item[fuel_item] and e.get_item_count(fuel_item) < COAL_RESERVE then
+          if fuel_item == "coal" then return get_coal(rec, w, COAL_RESERVE) end
+          local action = M.obtain(rec, w, fuel_item, COAL_RESERVE)
+          if action then return action end
+        end
+        if prototypes.item.stone and e.get_item_count("stone") < STONE_RESERVE then return mine("stone", STONE_RESERVE, "mining stone") end
       end
       return nil, "waiting for " .. (wanted - ready) .. " more " .. plate .. " to smelt"
     end
@@ -421,13 +427,7 @@ end
 -- How long what a trip takes stays the job's (the trip), and how long after all of it is in the pack (the job's steps
 -- use it): meanwhile it isn't spare for the standing kit (defense_ammo's surplus_ok).
 local FETCH_TRIP, FETCH_USE = 3600, 600
-local function fetching(rec, items)
-  local s = state(rec)
-  local f = s.fetched and game.tick < s.fetched.till and s.fetched or {items = {}}
-  for name in pairs(items) do f.items[name] = true end
-  f.till = game.tick + FETCH_TRIP
-  s.fetched = f
-end
+local function fetching(rec, items) crafts_queue.for_trip(rec, items, FETCH_TRIP) end
 
 -- Past this many of one ingredient, more chests aren't counted: each one looked at is checked for what it feeds.
 local PLENTY = 1000
@@ -561,7 +561,7 @@ local function get_items(rec, w, list, label, opts)
       return nil, label .. ": crafting " .. crafts[1][1] .. " doesn't start (crafting is stopped, its parts are set aside, or the game can't chain it)", true
     end
   end
-  local f = state(rec).fetched
+  local f = crafts_queue.trip(rec)
   if f then f.till = math.min(f.till, game.tick + FETCH_USE) end
   return nil, nil, false
 end

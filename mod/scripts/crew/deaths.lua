@@ -141,15 +141,79 @@ end
 -- A fight that keeps killing it. The first death of a fight is told as always; the deaths after it fold into `rec.deaths.fold` and
 -- are told by `tick` in ONE event with a count, when the fight has been quiet for a while (or long, every few minutes).
 
+-- What became of what it carried when it died on `surface`: `entry` is the corpse kept to go back for (add_corpse), if any.
+-- {kind = "ground" | "aboard" | "nothing" | "lost" (ship_lost), ship, surface}.
+function M.fate(surface, entry)
+  if not entry then return {kind = "nothing"} end
+  local platform = game.surfaces[surface].platform
+  if not platform then return {kind = "ground"} end
+  return {kind = "aboard", ship = platform.name, surface = surface}
+end
+
+local ALONE = {
+  ground = "Its inventory is in the corpse at that position. It respawns at the starting area and goes back for " ..
+    "the corpse by itself when the way is safe; otherwise its owner decides (recover_corpse).",
+  nothing = "It carried nothing worth going back for. It respawns at the starting area.",
+  aboard = "What it carried is in its corpse aboard the ship %s (a space platform), where nobody walks: it won't go for it. " ..
+    "It respawns on a planet.",
+  lost = "What it carried was lost with the ship %s: there is no corpse to go back for. It respawns on a planet.",
+}
+-- (In a fight's summary, after "What it carried is ".)
+local AMONG = {
+  ground = "in corpses on the ground (recover_corpse takes them once the way is clear; it goes for none by itself while hostile units are near it)",
+  aboard = "in a corpse aboard the ship %s, which it won't go for",
+  lost = "lost with the ship %s, with no corpse",
+}
+
+-- What the news of one death says of it.
+function M.note(fate) return ALONE[fate.kind]:format(fate.ship) end
+
+-- A death of a fight already told: kept for its summary.
+function M.fold_fate(rec, fate)
+  local f = rec.deaths and rec.deaths.fold
+  if f and f.fates then f.fates[#f.fates + 1] = fate end
+end
+
+local function things(fates)
+  if not fates then return "What it carried is in the corpses it left" end -- (a fight begun before the update)
+  local seen, where = {}, {}
+  for _, fate in ipairs(fates) do
+    local said = AMONG[fate.kind] and AMONG[fate.kind]:format(fate.ship)
+    if said and not seen[said] then
+      seen[said] = true
+      where[#where + 1] = said
+    end
+  end
+  if #where == 0 then return "It carried nothing worth going back for" end
+  return "What it carried is " .. table.concat(where, ", and ")
+end
+
+-- A ship's hub destroyed: whoever was aboard died first, with the hub still whole, so what was just told of them is put right,
+-- and so is every corpse aboard that a fight's summary is still to tell of.
+function M.ship_lost(platform)
+  local surface = platform.surface.name
+  for _, ev in ipairs(storage.events) do
+    if ev.kind == "engineer_died" and ev.tick == game.tick and ev.data.surface == surface and not ev.data.count then
+      ev.data.note = M.note({kind = "lost", ship = platform.name})
+    end
+  end
+  for _, id in ipairs(util.engineer_order()) do
+    local d = storage.engineers[id].deaths
+    for _, fate in ipairs(d and d.fold and d.fold.fates or {}) do
+      if fate.surface == surface then fate.kind = "lost" end
+    end
+  end
+end
+
 -- Records a death. Returns true when it joins a fight already told (its events are held back: engineer_died, respawned, engineer_attacked,
 -- corpse_unsafe; not job_failed: a job that ended with it is always said).
-function M.record(rec, position, cause)
+function M.record(rec, position, cause, surface)
   local d = rec.deaths or {}
   rec.deaths = d
   local f = d.fold
   local joined = f ~= nil and game.tick - f.last <= M.WINDOW
-  if not joined then f = {count = 0, first = game.tick, told = game.tick, told_count = 1} end
-  f.count, f.last, f.cause, f.position = f.count + 1, game.tick, cause, util.pos(position)
+  if not joined then f = {count = 0, first = game.tick, told = game.tick, told_count = 1, fates = {}} end
+  f.count, f.last, f.cause, f.position, f.surface = f.count + 1, game.tick, cause, util.pos(position), surface
   d.fold = f
   return joined
 end
@@ -163,24 +227,23 @@ end
 -- Every couple of seconds: the folded deaths told in ONE event (kind engineer_died, with `count`), once the fight has been quiet for
 -- a while or has gone on for long; a told fight is closed after WINDOW with no death.
 function M.tick()
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
+  util.each_engineer("the fight summary", function(rec, id)
     local f = rec.deaths and rec.deaths.fold
     if f then
       local quiet = game.tick - f.last >= M.QUIET
       if f.count > f.told_count and (quiet or game.tick - f.told >= M.TELL_EVERY) then
         local more = f.count - f.told_count
         f.told, f.told_count = game.tick, f.count
-        util.emit(id, "engineer_died", {position = f.position, cause = f.cause, count = f.count, more = more,
+        util.emit(id, "engineer_died", {position = f.position, surface = f.surface, cause = f.cause, count = f.count, more = more,
           note = "That is " .. more .. " more death" .. (more == 1 and "" or "s") .. " since the last report (" .. f.count .. " in this fight, within " ..
-            math.floor((f.last - f.first) / 60) .. " s): what it carried is in the corpses it left. Whatever it was doing ended with it, " ..
-            "unfinished: do not report it as done. It does not go for a corpse by itself while hostile units are near it. Don't send " ..
-            "it back into the fight with a pistol: arm it, get help, or wait until they leave (recover_corpse takes its corpses once the way is clear)."})
+            math.floor((f.last - f.first) / 60) .. " s). " .. things(f.fates) .. ". Whatever it was doing ended with it, " ..
+            "unfinished: do not report it as done. Don't send it back into the fight with a pistol: arm it, get help, or wait until they leave."})
+        if f.fates then f.fates = {} end
       end
       -- (Closed only once WINDOW has passed: a death within it after the report still joins this fight and isn't a wake of its own.)
       if f.count <= f.told_count and game.tick - f.last > M.WINDOW then rec.deaths.fold = nil end
     end
-  end
+  end)
 end
 
 return M

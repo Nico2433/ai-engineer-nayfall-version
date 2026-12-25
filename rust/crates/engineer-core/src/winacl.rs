@@ -147,6 +147,24 @@ pub fn apply_private_acl(path: &Path) -> std::io::Result<()> {
     })
 }
 
+/// The same ACL on this one object, handed down to nothing: `SetFileSecurityW` ("security applied to a directory is not
+/// inherited by its children"). Not for a link.
+pub fn set_private_acl_alone(path: &Path) -> std::io::Result<()> {
+    use windows::Win32::Security::{
+        DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, SetFileSecurityW,
+    };
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: the descriptor is valid while with_user_descriptor lends it; the path is NUL-terminated.
+    with_user_descriptor(|descriptor| unsafe {
+        let what = DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION;
+        if SetFileSecurityW(PCWSTR(wide.as_ptr()), what, descriptor).as_bool() {
+            Ok(())
+        } else {
+            Err(std::io::Error::last_os_error())
+        }
+    })
+}
+
 /// Reads the folder's security back and requires: the owner is the current user, the DACL is protected (no inheritance), and
 /// it has exactly one entry: an *allow* for the current user's SID with full control. Nothing else.
 pub fn verify_owner_only(path: &Path) -> Result<(), String> {

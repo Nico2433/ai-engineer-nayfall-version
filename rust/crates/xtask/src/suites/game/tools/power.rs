@@ -54,7 +54,7 @@ pub(super) async fn power_and_steps(c: &Ctx<'_>) -> R<()> {
                 check_match!(
                     "game/walk",
                     text(&lake["data"]["reason"]),
-                    r"No path to .* \(water/lava or cliffs in the way\)",
+                    r"No path to .* \(no way there on foot: water, lava, cliffs or buildings in between\)",
                     "lake refusal"
                 );
             }

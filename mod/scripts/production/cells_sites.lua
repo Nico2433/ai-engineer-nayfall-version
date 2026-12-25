@@ -102,7 +102,7 @@ function P.init(M, shared)
   -- third lab's place for slot 0. Nil when the bus's lab doesn't take it, or no lane is free.
   local function science_lane(s, product, k, force)
     local r = type(product) == "string" and prototypes.recipe[product]
-    local pack = r and r.main_product and r.main_product.name
+    local pack = r and handcraft.product(r)
     local lab, built = handcraft.enabled_for(force, "lab"), prototypes.entity["lab"]
     if not (pack and lab and lab.enabled and built and plan.fits_column(built) and labs.takes_item(built, pack) and can_long(force)) then return nil end
     local used = {}

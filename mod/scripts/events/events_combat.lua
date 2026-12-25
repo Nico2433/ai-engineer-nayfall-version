@@ -33,6 +33,10 @@ end
 
 script.on_event(defines.events.on_entity_died, function(event)
   local entity = event.entity
+  if entity.type == "space-platform-hub" then
+    if entity.surface.platform then deaths.ship_lost(entity.surface.platform) end
+    return
+  end
   parts.died(entity)
   if not told[entity.type] then return end
   if entity.force.name ~= "enemy" and entity.force.name ~= "neutral" then util.stir(entity) end
@@ -67,7 +71,7 @@ script.on_event(defines.events.on_entity_died, function(event)
       local cause = event.cause and event.cause.valid and event.cause.name or nil
       corpse.died(rec, entity, cause)
       -- A death soon after another is one fight: told once, with a count, by deaths.tick (not a wake per death).
-      local joined = deaths.record(rec, entity.position, cause)
+      local joined = deaths.record(rec, entity.position, cause, entity.surface.name)
       -- The job it was on ended with it, unfinished: said as a failure, so nobody takes it for done (a model told its owner "the nests
       -- are cleared" the moment after the engineer died on the way to them).
       if dropped then
@@ -80,12 +84,12 @@ script.on_event(defines.events.on_entity_died, function(event)
         util.emit(rec.id, "job_failed", {job = dropped.describe, reason = "The engineer died" .. (cause and (" (killed by " .. cause .. ")") or "") ..
           " at " .. serpent.line(util.pos(entity.position)) .. " and the job ended with it, unfinished: nothing it was doing is done" ..
           (left and (" (" .. left .. ")") or "") .. ". Do not report it as done." ..
-          (dropped.task and " Its queued task waits at the front of the queue, which is paused." or "")})
+          (dropped.task and " Its queued task waits at the front of the queue, which is paused." or
+            dropped.queue_paused and " The queue is paused: the tasks in it wait." or "") .. (dropped.freed and (" " .. dropped.freed) or "")})
       end
       if not joined then
-        util.emit(rec.id, "engineer_died", {position = util.pos(entity.position), cause = cause,
-          note = "Its inventory is in the corpse at that position. It respawns at the starting area and goes back for " ..
-            "the corpse by itself when the way is safe; otherwise its owner decides (recover_corpse)."})
+        -- (Said by corpse.post_died, which has the corpse: the body is empty by now.)
+        rec.dying_told = {position = util.pos(entity.position), surface = entity.surface.name, cause = cause}
       end
     end
   end

@@ -340,6 +340,11 @@ function M.finished(rec, job, ok, result)
   -- (After an upkeep trip the goals get as long as it took before the next: refuelling never takes the whole day.)
   if info.upkeep then s.upkeep_after = game.tick + math.min(M.UPKEEP_HOLD, game.tick - info.upkeep) end
   if info.order_supply then return end
+  -- (The engineer was taken to another surface in the middle of it: nothing failed, and the order it held up ends too.)
+  if job.moved then
+    if info.held_order then jobs.take_back(rec) end
+    return
+  end
   -- (A job that put the same part down too often, job/churn.lua, comes here as failed. A goal's is blocked for it, the ore
   -- lines rest and are planned anew, another step of keep-busy's is given up.)
   if job.churned and not ok then
@@ -445,7 +450,6 @@ function M.forget_missing()
     for _, state in ipairs(states) do
       gone.drop_naming(state)
       gone.drop_keys(state.hand_mined)
-      gone.drop_keys(state.fetched and state.fetched.items)
     end
     rec.starved, rec.fuel_cycle, rec.farm_tried, rec.farm_why, rec.seed_tried, rec.supply_tried = nil, nil, nil, nil, nil, nil
   end
@@ -492,8 +496,7 @@ end
 -- Every tick but the decision's own: the searches under way get their shares of the tick's budget (util.turn: one a
 -- tick), whether the engineer is busy or not. A dead one's wait until it's back: they need where it stands.
 function M.step_searches()
-  for _, eid in ipairs(util.decision_order()) do
-    local rec = storage.engineers[eid]
+  util.each_engineer("the searches", function(rec, eid)
     local e = rec.entity
     if e and e.valid and not where.aboard(rec) then
       local keep_busy = (storage.keep_busy or {})[eid] == true
@@ -522,13 +525,12 @@ function M.step_searches()
         end
       end
     end
-  end
+  end, util.decision_order())
 end
 
 function M.tick()
   -- (In the order of the decision turns, so the engineer served last is looked at last: util.decision_turn.)
-  for _, eid in ipairs(util.decision_order()) do
-    local rec = storage.engineers[eid]
+  util.each_engineer("the build order", function(rec, eid)
     local keep_busy = (storage.keep_busy or {})[eid] == true
     -- (A coal belt's search left behind: autopilot_coal.)
     local work = rec.auto and rec.auto.coal_work
@@ -550,7 +552,7 @@ function M.tick()
         util.unexpected("the build order", err)
       end
     end
-  end
+  end, util.decision_order())
 end
 
 -- Keep-busy turned on or off: start over on skipped goals, and stop a build order job when it's off (but

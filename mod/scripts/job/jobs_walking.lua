@@ -2,6 +2,7 @@
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
+local walkable = require("scripts.core.walkable")
 local danger = require("scripts.combat.danger")
 local deaths = require("scripts.crew.deaths")
 local enemies = require("scripts.core.enemies")
@@ -63,22 +64,39 @@ end
 ---------------------------------------------------------------------------
 -- Walking
 
+-- Where a path is asked from. (Pressed against water its box reaches over the shore, and the pathfinder answers "no path" to
+-- everything asked from there, reachable or not: then from the nearest spot beside it that is free.)
+local function path_start(e)
+  local box, p = prototypes.entity.character.collision_box, e.position
+  for _, x in ipairs({p.x + box.left_top.x, p.x + box.right_bottom.x}) do
+    for _, y in ipairs({p.y + box.left_top.y, p.y + box.right_bottom.y}) do
+      local tile = e.surface.get_tile(x, y)
+      if tile.valid and tile.collides_with("player") then -- (not valid: ground the game has yet to make)
+        return e.surface.find_non_colliding_position("character", p, 2, 0.1) or p
+      end
+    end
+  end
+  return p
+end
+
 local function request_path(rec, walk)
   local e = rec.entity
   local proto = prototypes.entity.character
   walk.path, walk.index = nil, 1
   -- Armor that gives flight (a mech armor, with charge in its grid): a script character in it walks over water, cliffs and buildings
   -- (tested: across a lake, where it stops at the shore without), so the route is planned with the flying collision mask.
-  local mask = proto.collision_mask
+  local mask, flying = proto.collision_mask, false
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
   -- (Not again once a walk got stuck on such a path: it didn't carry it over what it planned over, a cliff line, and the ground path is the
   -- one that can be followed.)
   if armor and armor.valid_for_read and not walk.ground_only then
     local ok, flies = pcall(function() return armor.prototype.provides_flight end)
-    if ok and flies and armor.grid and armor.grid.available_in_batteries > 0 and proto.flying_collision_mask then mask = proto.flying_collision_mask end
+    if ok and flies and armor.grid and armor.grid.available_in_batteries > 0 and proto.flying_collision_mask then
+      mask, flying = proto.flying_collision_mask, true
+    end
   end
   walk.request = e.surface.request_path{bounding_box = proto.collision_box, collision_mask = mask,
-    start = e.position, goal = walk.by or walk.target, force = e.force, radius = walk.by and 3 or math.max(walk.radius - 0.5, 0.5),
+    start = flying and e.position or path_start(e), goal = walk.by or walk.target, force = e.force, radius = walk.by and 3 or math.max(walk.radius - 0.5, 0.5),
     entity_to_ignore = e, can_open_gates = true, pathfind_flags = {cache = false}}
   storage.path_requests[walk.request] = rec
 end
@@ -128,7 +146,7 @@ end
 local function unstick(rec, walk)
   local e = rec.entity
   if settings.global["ai-engineer-teleport-when-stuck"].value then
-    local spot = e.surface.find_non_colliding_position("character", walk.target, walk.radius + 4, 0.5)
+    local spot = walkable.spot(e.surface, e.force, walk.target, walk.target, walk.radius + 4)
     if spot then
       -- (The job that asked for the walk says so in its result, whatever it was for: jobs.lua `finish`.)
       rec.job.teleported = (rec.job.teleported or 0) + math.floor(util.distance(e.position, spot))
@@ -169,7 +187,9 @@ local function step_walk(rec, walk, job)
   if walk.no_path then
     e.walking_state = {walking = false}
     local t = util.pos(walk.target)
-    return "No path to (" .. t.x .. "," .. t.y .. ") from here (water/lava or cliffs in the way)"
+    local why = shut_in.crowd(rec)
+    return "No path to (" .. t.x .. "," .. t.y .. ") from here" ..
+      (why and (": " .. why) or " (no way there on foot: water, lava, cliffs or buildings in between)")
   end
   if not walk.path then
     e.walking_state = {walking = false}
@@ -227,7 +247,7 @@ local function step_walk(rec, walk, job)
           walk.escaped, walk.repaths = true, 0
           return nil
         end
-        walk.shut = why or nil
+        walk.shut = why or (walk.blocked and shut_in.crowd(rec)) or nil
         return unstick(rec, walk)
       end
       walk.path = nil

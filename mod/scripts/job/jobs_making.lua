@@ -13,11 +13,12 @@ local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
 local base_supply = require("scripts.production.base_supply")
 local jobs_find = require("scripts.job.jobs_find")
+local craft_queue = require("scripts.job.crafts")
 local SMELTING = jobs_find.SMELTING
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
 local snapped = jobs_place_spot.snapped
 local jobs_policy = require("scripts.job.jobs_policy")
-local HAND_MAX, by_itself, from_patch, home_of, too_much_by_hand = jobs_policy.HAND_MAX, jobs_policy.by_itself, jobs_policy.from_patch, jobs_policy.home_of, jobs_policy.too_much_by_hand
+local HAND_MAX, by_build_order, by_itself, from_patch, home_of, too_much_by_hand = jobs_policy.HAND_MAX, jobs_policy.by_build_order, jobs_policy.by_itself, jobs_policy.from_patch, jobs_policy.home_of, jobs_policy.too_much_by_hand
 local jobs_machines = require("scripts.job.jobs_machines")
 local drill_gives, fed_by_drill, making = jobs_machines.drill_gives, jobs_machines.fed_by_drill, jobs_machines.making
 local jobs_supply = require("scripts.job.jobs_supply")
@@ -43,8 +44,7 @@ local function smelted_from(rec, item, stock)
   local names = sorted.keys(prototypes.get_recipe_filtered{{filter = "has-product-item", elem_filters = {{filter = "name", name = item}}}})
   for _, name in ipairs(names) do
     local r = e.force.recipes[name]
-    local p = r and r.prototype.main_product
-    if r and r.enabled and p and p.name == item and util.crafted_by(r, SMELTING) and #r.ingredients == 1
+    if r and r.enabled and handcraft.gives(r.prototype, item) and util.crafted_by(r, SMELTING) and #r.ingredients == 1
       and reach.surface_ok(r.prototype, e.surface) then
       local ore = r.ingredients[1].name
       if in_store(rec, ore, stock) > 0 then return r end
@@ -76,8 +76,10 @@ end
 -- buildings, the chests given to it and the force's production hold of the item and of each intermediate is used
 -- after what's held and before crafting it, partly too; the third result says how much of each
 -- (name -> count) to collect.
-local function raw_for(e, item, count, stock)
-  local x = handcraft.expand(e, {{item, count}}, {stock = stock})
+local function raw_for(e, item, count, stock, back)
+  local avail = {}
+  for name, k in pairs(back or {}) do avail[name] = e.get_item_count(name) + k end
+  local x = handcraft.expand(e, {{item, count}}, {stock = stock, avail = avail})
   local top = x.crafts[#x.crafts]
   local crafts = {} -- what is crafted by name: the item, and before it what the game wouldn't pick by itself
   for _, c in ipairs(x.crafts) do
@@ -283,10 +285,11 @@ end
 -- them again: it collects from them, or ends. `exclude`: a unit number never taken from or smelted in (an
 -- insert's destination). What's stocked (the engineer's own buildings, the chests given to it, the force's
 -- production) of the item and its intermediates is collected first and only the rest planned.
-local function make_steps(rec, item, count, player, drills_ready, exclude)
+-- `back` ({[item] = n}): counted as held too (crafts.give_way's question).
+local function plan_steps(rec, item, count, player, drills_ready, exclude, back)
   local e = rec.entity
   local stock = stocked(rec, exclude)
-  local raw, times, used, crafts = raw_for(e, item, count, stock)
+  local raw, times, used, crafts = raw_for(e, item, count, stock, back)
   local steps, smelts, missing, starter = {}, {}, {}, {}
   local names = sorted.keys(used)
   for _, name in ipairs(names) do
@@ -334,6 +337,16 @@ local function make_steps(rec, item, count, player, drills_ready, exclude)
   steps[#steps + 1] = {action = "give", item = item, count = count, player = player or "owner", made = true}
   return steps
 end
+-- An order that can't be had while a craft of the kit or keep-busy holds what it lacks: that craft gives way, and it is planned again.
+local function make_steps(rec, item, count, player, drills_ready, exclude)
+  local steps, why, ores = plan_steps(rec, item, count, player, drills_ready, exclude)
+  if not steps and not by_build_order(rec) and craft_queue.give_way(rec, function(back)
+    return plan_steps(rec, item, count, player, drills_ready, exclude, back) ~= nil
+  end) then
+    return plan_steps(rec, item, count, player, drills_ready, exclude)
+  end
+  return steps, why, ores
+end
 M.make_steps = make_steps -- for test-game (give needs a player, which a headless test has none of)
 
 -- An order (give or insert) that needs drills first: the build order builds keep-busy's early base for it
@@ -353,10 +366,14 @@ local function wait_for_drills(rec, why, ores, order)
   -- (A coal loop only where the drills burn coal: autopilot's M.starter builds one only then.)
   local loop = big and M.starter_fuel(rec) == "coal"
   local left = not_taken(rec, order.args.item)
+  -- (The drills are begun when the engineer is free: a job that never ends by itself goes, as it would for the order itself. Else the
+  -- drills would be promised with nobody to build them, and every other order refused.)
+  local ended = M.drop_where(rec, function(job) return kinds[job.kind].endless end)
   -- (`pending`: from a running job's tick this ends the job as pending, not failed: M.tick.)
   error({expected = true, pending = true, message = "Not started yet: " .. why .. ". You're building the drills for it now (" ..
     table.concat(parts, ", ") .. (loop and ", and a coal loop to fuel them" or "") .. ") with no more tool calls, then you do this " ..
-    order.kind .. "; you'll get its job_done. Tell your owner in a sentence what you're building (\"I'm building a drill...\", " ..
+    order.kind .. "; you'll get its job_done. " .. (ended and ("For it you stop " .. ended.describe .. ": say so, and it can be asked again afterwards. ") or "") ..
+    "Tell your owner in a sentence what you're building (\"I'm building a drill...\", " ..
     "never that the game or anyone else builds it) and start nothing else meanwhile" .. (left and (". Not taken: " .. left) or "")}, 0)
 end
 M.wait_for_drills = wait_for_drills

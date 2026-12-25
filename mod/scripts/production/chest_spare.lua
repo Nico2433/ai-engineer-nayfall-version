@@ -2,6 +2,7 @@
 -- engineer is on its way to take. Read from the world and the other engineers' jobs each time: nothing is kept.
 local util = require("scripts.core.util")
 local group = require("scripts.core.group")
+local core_proto = require("scripts.core.proto")
 local feeders = require("scripts.core.feeders")
 
 local M = {}
@@ -11,7 +12,7 @@ local function needs(m, item)
   local proto, t = prototypes.item[item], m.type
   if t == "container" or t == "logistic-container" then return false end
   local burner = m.burner
-  if burner and proto.fuel_category and burner.fuel_categories[proto.fuel_category] then return true end
+  if burner and core_proto.burns(proto, burner.fuel_categories) then return true end
   if t == "assembling-machine" or t == "furnace" or t == "rocket-silo" then
     local r = group.recipe_of(m)
     if not r then return nil end

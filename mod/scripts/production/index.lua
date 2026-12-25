@@ -12,6 +12,7 @@
 local rates = require("scripts.core.rates")
 local status = require("scripts.core.status")
 local group = require("scripts.core.group")
+local handcraft = require("scripts.core.handcraft")
 
 local M = {}
 
@@ -47,13 +48,49 @@ end
 
 M.mined = mined -- (ore, items a second) a drill gives, or nil
 
+-- What a machine on each recipe is listed under, by the recipe's name: everything it is a way to (handcraft.gives) and every
+-- by-product beside a main one, {name, beside} each. `beside`: not what the recipe is for, nor what it is named after. Of
+-- the prototype alone, so worked out once a load.
+local listed = {}
+local function listed_under(proto)
+  local out = listed[proto.name]
+  if out then return out end
+  local main, seen = proto.main_product, {}
+  out = {}
+  for _, p in ipairs(proto.products) do
+    local name = p.name
+    if not seen[name] and (main and main.name ~= name or handcraft.gives(proto, name)) then
+      seen[name] = true
+      out[#out + 1] = {name = name, beside = not (main and main.name == name or proto.name == name) or nil}
+    end
+  end
+  listed[proto.name] = out
+  return out
+end
+
+-- What crafter `m` gives: {name, items a second, beside} for all its recipe lists it under.
 local function crafted(m)
   local recipe = group.recipe_of(m)
-  if not recipe then return group.product(m) end
-  local proto = recipe.prototype
-  local main = proto.main_product or recipe.products[1]
-  if not main then return nil end
-  return main.name, m.crafting_speed / proto.energy * rates.yield(recipe, main.name, rates.standing_bonus(m, recipe))
+  if not recipe then
+    local name = group.product(m)
+    return name and {{name}} or {}
+  end
+  local proto, out = recipe.prototype, {}
+  local per_s, bonus = m.crafting_speed / proto.energy, rates.standing_bonus(m, recipe)
+  for i, x in ipairs(listed_under(proto)) do
+    out[i] = {x.name, per_s * rates.yield(recipe, x.name, bonus), x.beside}
+  end
+  return out
+end
+
+-- The records of the reading `data` that make `name`: what their recipe is for, or what they dig. With `beside`, instead
+-- those it only comes to beside something else (a recycler's scrap, kovarex): no goal counts those as making it. nil: none.
+function M.makers(data, name, beside)
+  local out = {}
+  for _, x in ipairs(data.machines[name] or {}) do
+    if (x.beside == true) == (beside == true) then out[#out + 1] = x end
+  end
+  return out[1] and out
 end
 
 -- Reads `c` into `data`; the units it cost.
@@ -67,13 +104,18 @@ local function read(data, c)
   local units = 1
   if kind == "furnace" or kind == "assembling-machine" or kind == "mining-drill" then
     units = 2 -- (its recipe and rate are read too)
-    local product, rate
-    if kind == "mining-drill" then product, rate = mined(c) else product, rate = crafted(c) end
-    if product then
-      local state = WORDS[status.kind(c.status) or ""] or "idle"
-      local by = c.last_user
-      add(data.machines, product, record(c, {entity = c, unit = c.unit_number, name = c.name, state = state,
-        rate = state == "working" and rate or 0, by = by and by.name or nil}))
+    local made
+    if kind == "mining-drill" then
+      local product, rate = mined(c)
+      made = product and {{product, rate}} or {}
+    else
+      made = crafted(c)
+    end
+    local state = WORDS[status.kind(c.status) or ""] or "idle"
+    local by = c.last_user
+    for _, x in ipairs(made) do
+      add(data.machines, x[1], record(c, {entity = c, unit = c.unit_number, name = c.name, state = state,
+        rate = state == "working" and x[2] or 0, beside = x[3], by = by and by.name or nil}))
     end
   end
   local inv

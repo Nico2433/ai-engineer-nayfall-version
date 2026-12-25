@@ -306,6 +306,34 @@ function M.network(e, near)
   return out
 end
 
+-- Of `network` (nearest `near` first, as M.network gives it), the pole nearest `p`: the first of those as near.
+function M.nearest(network, near, p)
+  local best, d
+  local off = util.distance(near, p)
+  for _, pole in ipairs(network) do
+    local at = pole.position
+    -- (From here on none can be nearer.)
+    if d and util.distance(at, near) - off > d then break end
+    local pd = util.distance(at, p)
+    if not d or pd < d then best, d = pole, pd end
+  end
+  return best
+end
+
+-- Whether a `pole` goes on the spot `p`. `asked`: what a search asked before in the same tick, `n` the questions put to the game: its
+-- runs from one network to spots side by side pass the same tiles hundreds of times.
+local function takes(e, pole, p, asked)
+  if not asked then return util.can_build(e.surface, e.force, pole, p, 0) end
+  local seen = asked[pole]
+  if not seen then seen = {} asked[pole] = seen end
+  local k = p.x * 8388608 + p.y -- (a map is a million tiles each way)
+  if seen[k] == nil then
+    asked.n = asked.n + 1
+    seen[k] = util.can_build(e.surface, e.force, pole, p, 0)
+  end
+  return seen[k]
+end
+
 -- Whether the tile of the spot `p` is in one of `avoid`. (By numbers: no box made per test, a long list is looked through for
 -- every tile tried.)
 local function held(p, avoid)
@@ -318,20 +346,19 @@ end
 
 -- Poles from `from` (a powered pole) to `to`, each in wire reach of the last and placeable, outside the
 -- keep-out areas; nil if there's no such line.
-local function segment(e, from, to, wire, avoid, pole)
+local function segment(e, from, to, wire, avoid, pole, asked)
   local d = util.distance(from, to)
   if d <= wire then return {} end
   local n = math.ceil(d / (wire - 0.5)) - 1
   local line, last = {}, from
   for i = 1, n do
     local tx, ty = from.x + (to.x - from.x) * i / (n + 1), from.y + (to.y - from.y) * i / (n + 1)
-    local best
+    local best, off
     for dx = -1, 1 do
       for dy = -1, 1 do
         local p = {x = math.floor(tx) + dx + 0.5, y = math.floor(ty) + dy + 0.5}
-        if not held(p, avoid) and util.distance(p, last) <= wire and util.can_build(e.surface, e.force, pole, p, 0) then
-          if not best or util.distance(p, {x = tx, y = ty}) < util.distance(best, {x = tx, y = ty}) then best = p end
-        end
+        local d = util.distance(p, {x = tx, y = ty})
+        if (not off or d < off) and util.distance(p, last) <= wire and not held(p, avoid) and takes(e, pole, p, asked) then best, off = p, d end
       end
     end
     if not best then return nil end
@@ -377,17 +404,17 @@ end
 
 -- The same, run straight along the map's axes: one straight line, or two meeting at a corner pole (an
 -- L), and only a slanted line when neither fits.
-local function neat(e, from, to, wire, avoid, pole)
+local function neat(e, from, to, wire, avoid, pole, asked)
   if math.abs(from.x - to.x) < 1 or math.abs(from.y - to.y) < 1 or util.distance(from, to) <= wire then
-    return segment(e, from, to, wire, avoid, pole)
+    return segment(e, from, to, wire, avoid, pole, asked)
   end
   for _, corner in ipairs({{x = to.x, y = from.y}, {x = from.x, y = to.y}}) do
     local c = {x = math.floor(corner.x) + 0.5, y = math.floor(corner.y) + 0.5}
     local inside = false
     for _, k in ipairs(avoid) do if overlaps(box(c.x - 0.5, c.y - 0.5, c.x + 0.5, c.y + 0.5), k) then inside = true end end
-    if not inside and util.can_build(e.surface, e.force, pole, c, 0) then
-      local a = segment(e, from, c, wire, avoid, pole)
-      local b = a and segment(e, c, to, wire, avoid, pole)
+    if not inside and takes(e, pole, c, asked) then
+      local a = segment(e, from, c, wire, avoid, pole, asked)
+      local b = a and segment(e, c, to, wire, avoid, pole, asked)
       if b then
         a[#a + 1] = c
         for _, p in ipairs(b) do a[#a + 1] = p end
@@ -395,20 +422,20 @@ local function neat(e, from, to, wire, avoid, pole)
       end
     end
   end
-  return segment(e, from, to, wire, avoid, pole)
+  return segment(e, from, to, wire, avoid, pole, asked)
 end
 
 -- The same, and where those spots can't take poles (water, a cliff, a building across the way), pole by pole round it.
 -- `round`: only for a caller that has settled on its spot. A walk that gets nowhere costs some milliseconds, too much for
 -- a search that tries spot after spot and can take another one.
-function M.line(e, from, to, wire, avoid, pole, round)
+function M.line(e, from, to, wire, avoid, pole, round, asked)
   -- (A hop is the shorter wire's of the two, and a shorter-reaching pole at `from` holds the whole run to it.)
   wire = math.min(wire, M.wire_at(e, from, pole))
-  return neat(e, from, to, wire, avoid, pole) or (round and walk(e, from, to, wire, avoid, pole) or nil)
+  return neat(e, from, to, wire, avoid, pole, asked) or (round and walk(e, from, to, wire, avoid, pole) or nil)
 end
 
 -- Like `segment`, for a pole of any size between ends with their own reach: a hop to an end is the shorter wire's.
-local function stretch(e, from, to, p, from_wire, to_wire, avoid)
+local function stretch(e, from, to, p, from_wire, to_wire, avoid, asked)
   local d = util.distance(from, to)
   local n = M.line_count(p, d, from_wire, to_wire)
   if n == 0 then return {} end
@@ -419,16 +446,16 @@ local function stretch(e, from, to, p, from_wire, to_wire, avoid)
   for i = 1, n do
     local along = n == 1 and math.max(0, math.min(d, (first + d - last_hop) / 2)) or first + (d - first - last_hop) * (i - 1) / (n - 1)
     local tx, ty = from.x + (to.x - from.x) * along / d, from.y + (to.y - from.y) * along / d
-    local reach, best = i == 1 and first + M.SLACK or p.wire, nil
+    local reach, best, off = i == 1 and first + M.SLACK or p.wire, nil, nil
     for dx = -p.w, p.w do
       for dy = -p.h, p.h do
         local q = {x = snap(tx) + dx, y = snap(ty) + dy}
         local k = box(q.x - half, q.y - half, q.x + half, q.y + half)
         -- (The last one must reach the far end too.)
-        local clear = util.distance(q, at) <= reach and (i < n or util.distance(q, to) <= math.min(p.wire, to_wire))
-        for _, a in ipairs(avoid) do clear = clear and not overlaps(k, a) end
-        if clear and util.can_build(e.surface, e.force, p.name, q, 0)
-            and (not best or util.distance(q, {x = tx, y = ty}) < util.distance(best, {x = tx, y = ty})) then best = q end
+        local d = util.distance(q, {x = tx, y = ty})
+        local clear = (not off or d < off) and util.distance(q, at) <= reach and (i < n or util.distance(q, to) <= math.min(p.wire, to_wire))
+        for _, a in ipairs(clear and avoid or {}) do clear = clear and not overlaps(k, a) end
+        if clear and takes(e, p.name, q, asked) then best, off = q, d end
       end
     end
     if not best then return nil end
@@ -441,22 +468,30 @@ end
 -- The poles for the way from the pole at `from` (standing, or planned: wire_at) to the spot of a `default` pole at `to`:
 -- the positions, and the item to place there. A better pole from `list` (usable's) only when all it takes is held or
 -- can be crafted now, so nothing waits for it; else, and with none better, the `default` pole's line as ever
--- (`slack`: the wire that line keeps short of its reach).
-function M.way(e, list, default, from, to, avoid, slack, round)
+-- (`slack`: the wire that line keeps short of its reach; `asked`: a search's, see `takes`).
+function M.way(e, list, default, from, to, avoid, slack, round, asked)
   local plain = M.wire_of(default)
   local from_wire = M.wire_at(e, from, default)
+  -- (Of the ground to keep off, what lies about a straight way: a big base claims hundreds of boxes, each tile tried is held against all.)
+  if not round then
+    local along, about = box(math.min(from.x, to.x) - 5, math.min(from.y, to.y) - 5, math.max(from.x, to.x) + 5, math.max(from.y, to.y) + 5), {}
+    for _, k in ipairs(avoid) do
+      if overlaps(along, k) then about[#about + 1] = k end
+    end
+    avoid = about
+  end
   if #list > 1 or (list[1] and list[1].name ~= default) then
     local pick = M.choose(list, "line", {distance = util.distance(from, to), from = from_wire, to = plain})
     local p = pick and pick.line
     if p and p.name ~= default and p.ready >= M.line_count(p, util.distance(from, to), from_wire, plain) then
-      local line = stretch(e, from, to, p, from_wire, plain, avoid)
+      local line = stretch(e, from, to, p, from_wire, plain, avoid, asked)
       if line then
         p.ready = p.ready - #line -- (spoken for: the next line chosen from this list counts what's left)
         return line, p.item
       end
     end
   end
-  return M.line(e, from, to, plain - (slack or M.SLACK), avoid, default, round), default
+  return M.line(e, from, to, plain - (slack or M.SLACK), avoid, default, round, asked), default
 end
 
 -- The pole that powers a `w` x `h` field's machines in fewer than the `default` one does: one tile (the layouts leave

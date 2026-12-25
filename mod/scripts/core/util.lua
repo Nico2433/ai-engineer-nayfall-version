@@ -36,6 +36,7 @@ M.settled = proto.settled
 M.remote_driving = proto.remote_driving
 
 M.contents = inventory.contents
+M.held = inventory.held
 M.move_stack = inventory.move_stack
 M.move_items = inventory.move_items
 M.move_off_line = inventory.move_off_line
@@ -276,6 +277,26 @@ function M.unexpected(what, err)
   if logged[text] then return end
   logged[text] = true
   log("[ai-engineer] " .. text)
+end
+
+-- One engineer's turn of a pass over them: a fault of ours there costs that engineer this look and a line in the log, not the
+-- player's game. (Whatever reaches this far is said, an error of util.fail's too.) False after a fault, else true and fn's first answer.
+function M.guarded(what, id, fn, ...)
+  local ok, out = pcall(fn, ...)
+  if not ok then M.unexpected(what .. " of engineer #" .. id, M.words(out)) return false end
+  return true, out
+end
+
+-- A tick handler's pass over the engineers: `fn(rec, id)` for each in `order` (nil: the one order), each guarded. `fn` answering true
+-- ends the pass.
+function M.each_engineer(what, fn, order)
+  for _, id in ipairs(order or M.engineer_order()) do
+    local rec = storage.engineers[id] -- (the pass itself may remove one)
+    if rec then
+      local _, done = M.guarded(what, id, fn, rec, id)
+      if done then return end
+    end
+  end
 end
 
 -- The color engineer `rec` talks in, as "r,g,b" for rich text: its own (/ai color), lightened as far as the chat's dark background needs, as the

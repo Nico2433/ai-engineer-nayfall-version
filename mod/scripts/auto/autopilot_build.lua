@@ -70,7 +70,11 @@ local function build(rec, w, goal)
   -- No more burner drills once the coal belt runs (electric drills are in by then), but for one in the pack that puts a lost pair back
   -- and a dry pair that is moved (`from`: it got an electric one beside it instead, again and again).
   if (goal.kind == "pair" or goal.kind == "chest") and w.count.coal_belt and not goal.from and not (goal.back and e.get_item_count(DRILL) > 0) then return P.build_electric(rec, w, goal) end
-  if (goal.kind == "loop" or goal.kind == "ring") and not sources.feeds_drills(goal.ore, goal.burn or goal.ore) then
+  local round = goal.kind == "loop" or goal.kind == "ring"
+  if round and not reach.burns(reach.burner(prototypes.entity[DRILL]), goal.burn or goal.ore) then
+    return nil, goal.ore .. " doesn't burn in a " .. DRILL .. ", so drills can't feed each other on it", true
+  end
+  if round and not sources.feeds_drills(goal.ore, goal.burn or goal.ore) then
     return nil, goal.ore .. " gives more than fuel, which would jam drills feeding each other", true
   end
   if goal.kind == "ring" then
@@ -87,8 +91,9 @@ local function build(rec, w, goal)
   end
   local p, why = reuse, nil
   if not p then
-    p, why = find_spot(rec, w, goal)
-    if not p then return nil, why, true end
+    local looking
+    p, why, looking = find_spot(rec, w, goal)
+    if not p then return nil, why, not looking end
   end
   -- Fuel for the drill and its furnace: goal.fuel when an order sized it (M.starter), else 5 each; this
   -- world's fuel (coal on Nauvis, Lignumis's peat). Coal loops and rings burn the coal they mine.

@@ -15,6 +15,7 @@ local jobs = require("scripts.job.jobs")
 local cells = require("scripts.production.cells")
 local claims = require("scripts.production.claims")
 local bus = require("scripts.production.bus")
+local reach = require("scripts.knowledge.reach")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_steps = require("scripts.auto.autopilot_steps")
 local ap_survey = require("scripts.auto.autopilot_survey")
@@ -337,7 +338,7 @@ do
     -- (work.stale). The engineer's removable buildings don't count: they're moved when building (clear_way).
     for _, pl in ipairs(places) do
       local name = prototypes.item[pl[1]].place_result.name
-      if not (ledger.stands_at(e.surface, e.force, name, pl[2].position, pl[2].direction)
+      if not (ledger.stands_at(e.surface, e.force, name, pl[2].position, pl[2].direction or 0)
           or can_place(e.surface, e.force, name, pl[2].position, pl[2].direction, work.removable)) then
         work.done, work.stale = true, true
         work.why = "something got built where a " .. pl[1] .. " goes (" .. serpent.line(util.pos(pl[2].position)) .. ") while they were planned"
@@ -359,6 +360,10 @@ do
     local work = {stage = "fields", i = 1, steps = 0}
     local bases = util.enemy_bases(surface, s.home, 256 + util.NEST_CLEARANCE)
     local lines = {}
+    if not reach.burns(reach.burner(prototypes.entity[FURNACE]), "coal") then
+      work.done, work.why = true, "coal doesn't burn in a " .. FURNACE .. ", and the lines' furnaces are fed coal"
+      return work
+    end
     for _, l in ipairs(ORE_LINES) do lines[#lines + 1] = {ore = l.ore, drills = l.drills} end
     lines[#lines + 1] = {ore = "coal", drills = LINE_COAL_DRILLS}
     local center = {x = 0, y = 0}
@@ -443,7 +448,7 @@ do
       for _, a in ipairs(areas) do
         if overlaps(a, box) then why = "a goal's machines went where a " .. pl[1] .. " goes (" .. serpent.line(util.pos(p)) .. ") while they were planned"; break end
       end
-      if not why and not ledger.stands_at(e.surface, e.force, name, p, pl[2].direction) and not can_place(e.surface, e.force, name, p, pl[2].direction, work.removable) then
+      if not why and not ledger.stands_at(e.surface, e.force, name, p, pl[2].direction or 0) and not can_place(e.surface, e.force, name, p, pl[2].direction, work.removable) then
         why = "something got built where a " .. pl[1] .. " goes (" .. serpent.line(util.pos(p)) .. ") while they were planned"
       end
       if why then break end

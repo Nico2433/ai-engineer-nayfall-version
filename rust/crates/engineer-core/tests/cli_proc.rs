@@ -222,6 +222,36 @@ fn a_link_in_the_way_of_a_private_folder_is_refused_and_its_target_left_alone() 
     assert_eq!((mode(&open), mode(&open.join("home"))), (0o700, 0o700));
 }
 
+/// What Windows closes object by object: no link is listed, nor anything behind one.
+#[test]
+fn the_walk_of_a_private_tree_lists_no_link_and_goes_into_none() {
+    let root = TempDir::new("walk");
+    let elsewhere = TempDir::new("walk-target");
+    std::fs::write(elsewhere.join("credentials"), "x").unwrap();
+    std::fs::create_dir_all(root.join("conv/home")).unwrap();
+    std::fs::write(root.join("conv/home/file"), "x").unwrap();
+    std::os::unix::fs::symlink(elsewhere.join("credentials"), root.join("conv/home/login"))
+        .unwrap();
+    std::os::unix::fs::symlink(elsewhere.path(), root.join("conv/folder")).unwrap();
+    let found = engineer_core::fsx::below_without_links(root.path());
+    // (What a folder holds comes before the folder.)
+    assert_eq!(
+        found,
+        ["conv/home/file", "conv/home", "conv"].map(|p| root.join(p))
+    );
+}
+
+/// The kernel refuses a mode change under /proc, as a disk with no permissions may.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_folder_of_ours_that_cant_be_closed_says_where_to_keep_the_data() {
+    let me = std::path::PathBuf::from(format!("/proc/{}", std::process::id()));
+    let e = ensure_private_dir(&me.join("fd"), &me)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("AI_ENGINEER_HOME"), "{e}");
+}
+
 /// This leader's Child is never waited on before Drop: its group id stays pinned.
 struct Reaper(std::process::Child);
 

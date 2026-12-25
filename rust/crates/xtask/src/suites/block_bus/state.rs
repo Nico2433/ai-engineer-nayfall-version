@@ -407,19 +407,28 @@ async fn finished_parts(server: &Server) -> R<()> {
     let added = goal(server, json!({"item": CASES[0].goal, "x": x, "y": y})).await?;
     remember(server, &added["id"]).await?;
     wait(server, "done", |s| s["phase"] == json!("done")).await?;
-    // Two machines of one recipe: the first is destroyed, the second taken out as events_build.lua does it.
+    // Four machines (the first two of one recipe): the first is destroyed, the second taken out as events_build.lua does it, the third taken
+    // away by a script that raises the event, the fourth by one that says nothing.
     modj(server, "local b = mod('block_build').get(storage.block) storage.two = {} for _, t in ipairs(b.todo) do \
-          if t.recipe and t.recipe == (storage.two[1] or t).recipe and #storage.two < 2 then storage.two[#storage.two + 1] = t end end \
+          if t.recipe and (#storage.two ~= 1 or t.recipe == storage.two[1].recipe) and #storage.two < 4 then storage.two[#storage.two + 1] = t end end \
         local function at(t) return game.surfaces[1].find_entity(t.name, t.position) end at(storage.two[1]).die() \
-        local m = at(storage.two[2]) mod('parts').taken(m.unit_number) m.destroy() rcon.print('{}')").await?;
+        local m = at(storage.two[2]) mod('parts').taken(m.unit_number) m.destroy() \
+        at(storage.two[3]).destroy{raise_destroy = true} at(storage.two[4]).destroy() \
+        mod('goals').get(storage.who, mod('block_build').get(storage.block).goal_id).check_at = nil rcon.print('{}')").await?;
     let state = "local function at(t) local m = game.surfaces[1].find_entity(t.name, t.position) return m and m.get_recipe() and m.get_recipe().name == t.recipe or false end \
         local g = mod('goals').get(storage.who, mod('block_build').get(storage.block).goal_id) \
-        rcon.print(helpers.table_to_json({died = at(storage.two[1]), taken = at(storage.two[2]), status = g.status, id = g.id}))";
+        rcon.print(helpers.table_to_json({died = at(storage.two[1]), taken = at(storage.two[2]), raised = at(storage.two[3]), silent = at(storage.two[4]), status = g.status, id = g.id}))";
     server
         .until(
-            "the destroyed machine to be built again",
+            "the destroyed and the removed machines to be built again",
             120.0,
-            async || Ok((modj(server, state).await?["died"] == json!(true)).then_some(())),
+            async || {
+                let got = modj(server, state).await?;
+                Ok(["died", "raised", "silent"]
+                    .iter()
+                    .all(|k| got[*k] == json!(true))
+                    .then_some(()))
+            },
         )
         .await?;
     later(server, 3600).await?;
@@ -437,6 +446,30 @@ async fn finished_parts(server: &Server) -> R<()> {
             async || Ok((modj(server, state).await?["taken"] == json!(true)).then_some(())),
         )
         .await?;
+    // Another mod upgrades two of its inserters, one saying so and one not: they are still the block's, nothing is put over them.
+    modj(server, "local b = mod('block_build').get(storage.block) local s, n = game.surfaces[1], 0 storage.up = {} \
+          for _, t in ipairs(b.todo) do local m = n < 2 and t.name == 'inserter' and s.find_entity(t.name, t.position) \
+            if m then n = n + 1 storage.up[n] = m.position \
+              s.create_entity{name = 'fast-inserter', position = m.position, direction = m.direction, force = m.force, fast_replace = true, spill = false, raise_built = n == 1} end end \
+          assert(n == 2, 'two inserters') rcon.print('{}')").await?;
+    // (Asked in one go, before anything has had a tick to mend it: what the goal has there, and what it says is down.)
+    let got = modj(server, "local b = mod('block_build').get(storage.block) local s, g, P = game.surfaces[1], mod('goals').get(storage.who, b.goal_id), mod('parts') \
+        local said = P.tier_at(g, storage.up[1]) g.check_at = nil local down = #P.lost(g) \
+        rcon.print(helpers.table_to_json({said = said, silent = P.tier_at(g, storage.up[2]), down = down}))").await?;
+    check!(
+        T,
+        got == json!({"said": "fast-inserter", "silent": "fast-inserter", "down": 0}),
+        "an upgrade by another mod is bound, said or silent: {got}"
+    );
+    later(server, 3600).await?;
+    let got = modj(server, "local s, g = game.surfaces[1], mod('goals').get(storage.who, mod('block_build').get(storage.block).goal_id) local fast, ghosts = 0, 0 \
+        for _, p in ipairs(storage.up) do fast = fast + s.count_entities_filtered{name = 'fast-inserter', position = p} ghosts = ghosts + s.count_entities_filtered{name = 'entity-ghost', position = p} end \
+        rcon.print(helpers.table_to_json({fast = fast, ghosts = ghosts, down = #mod('parts').lost(g), status = g.status}))").await?;
+    check!(
+        T,
+        got == json!({"fast": 2, "ghosts": 0, "down": 0, "status": "COMPLETE"}),
+        "upgraded by another mod, they are still its parts: {got}"
+    );
     Ok(())
 }
 

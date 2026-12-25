@@ -50,7 +50,7 @@ function stages.siege_prepare(rec, job)
   local e, plan = rec.entity, job.plan
   for _, want in ipairs({{plan.turret, plan.n}, {plan.tammo, plan.n * plan.each}, {plan.ammo, plan.mags}}) do
     local short = want[2] - (want[1] == plan.tammo and util.turret_spare(e, want[1]) or e.get_item_count(want[1]))
-    if short > 0 and (crafts.pending(rec, want[1]) or H.craft(rec, want[1], short, true) > 0) then return end
+    if short > 0 and (crafts.awaits(rec, job, want[1]) or H.craft(rec, want[1], short, true) > 0) then return end
   end
   local left = alive(job.group)
   if #left == 0 then next_stage(job, "pick") return end -- (the last fell while it picked its turrets up)
@@ -83,7 +83,7 @@ local function fortify_siege(rec, job)
     -- (The walls stay after the siege: not on claimed ground. Its turrets are picked up again and may stand there.)
     local claimed = claims.claimed_in(rec, geometry.box_around(at, 12))
     for k = -4, 4 do
-      if e.get_item_count("stone-wall") == 0 then break end
+      if util.held(e, "stone-wall") == 0 then break end
       local p = {x = at.x + ux * 4.5 - uy * k * 1.0, y = at.y + uy * 4.5 + ux * k * 1.0}
       if not claimed(prototypes.entity["stone-wall"], p) and util.can_build(e.surface, e.force, "stone-wall", p, 0) and util.distance(p, first) > util.distance(at, first) - 6 then
         if build_site.place(rec, {name = "stone-wall", position = p, force = e.force}) then walls = walls + 1 end

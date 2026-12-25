@@ -343,7 +343,7 @@ function P.init(M, shared)
     -- The scrap drill (when the force has one and a scrap patch is near): it runs on the same lightning as the recycler, so the
     -- energy per scrap is both machines'; without it the engineer carries the scrap and the recycler alone uses the lightning.
     local home = locate.home(rec)
-    local drilled = salvage.drill_now(e) ~= nil and sources.present(e.surface, "scrap", {"scrap"}, home)
+  local drilled = salvage.drill_now(e) ~= nil and prototypes.entity.scrap ~= nil and sources.present(e.surface, "scrap", {"scrap"}, home)
     local most, acc, by_hand = salvage.sort_limit(e, route, assume or salvage.accumulators(e), drilled)
     local how = function(n) return n .. " accumulator" .. (n == 1 and "" or "s") end
     -- Nothing the lightning could power: said before anything is built.

@@ -47,7 +47,6 @@ local can_place = ap_layout.can_place
 local offsets = ap_layout.offsets
 local get_items = ap_acquire.get_items
 local place_all = ap_place.place_all
-local overlaps = ap_claims.overlaps
 local box_at = ap_claims.box_at
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
@@ -354,30 +353,34 @@ local function radar(rec, w)
   if s.radar_spot and s.works and parts.removed_at(s.works, s.radar_spot) then return nil end
   local spot = s.radar_spot
   if not (spot and (ledger.stands_at(e.surface, e.force, RADAR, spot) or can_place(e.surface, e.force, RADAR, spot, NORTH))) then
-    spot = nil
-    local sx, sy, n = 0, 0, 0
-    for _, entity in pairs(by_type.here(rec)) do
-      if entity.valid then sx, sy, n = sx + entity.position.x, sy + entity.position.y, n + 1 end
+    -- (The network's poles, nearest the middle first, are kept while it looks: a full base has a thousand, 81 spots each.)
+    local at = s.radar_poles
+    if not at then
+      local sx, sy, n = 0, 0, 0
+      for _, entity in pairs(by_type.here(rec)) do
+        if entity.valid then sx, sy, n = sx + entity.position.x, sy + entity.position.y, n + 1 end
+      end
+      if n == 0 then return nil end
+      at = {}
+      for i, pole in ipairs(cells.network_poles(e, {x = sx / n, y = sy / n})) do at[i] = pole.position end
     end
-    if n == 0 then return nil end
-    local middle = {x = sx / n, y = sy / n}
     local keep = claims.keep_out(rec)
     local reach = pole_facts.supply_of(POLE)
-    for _, pole in ipairs(cells.network_poles(e, middle)) do
-      local c = pole.position
-      for _, o in ipairs(offsets()) do
-        if math.abs(o[1]) <= 4 and math.abs(o[2]) <= 4 then
-          local p = {x = math.floor(c.x) + o[1] + 0.5, y = math.floor(c.y) + o[2] + 0.5}
-          local box = box_at(p, 1.5)
-          local ok = pole_rules.supplies(c, reach, box) and can_place(e.surface, e.force, RADAR, p, NORTH)
-          for _, k in ipairs(ok and keep or {}) do
-            if overlaps(box, k) then ok = false end
-          end
-          if ok then spot = p; break end
-        end
-      end
-      if spot then break end
+    local ring = {}
+    for _, o in ipairs(offsets()) do
+      if math.abs(o[1]) <= 4 and math.abs(o[2]) <= 4 then ring[#ring + 1] = o end
     end
+    local looking
+    spot, looking = ap_layout.look(rec, "radar", #at * #ring, function(i, asked)
+      local c, o = at[math.ceil(i / #ring)], ring[(i - 1) % #ring + 1]
+      local p = {x = math.floor(c.x) + o[1] + 0.5, y = math.floor(c.y) + o[2] + 0.5}
+      local box = box_at(p, 1.5)
+      if not (pole_rules.supplies(c, reach, box) and claims.free(keep, box)) then return nil end
+      asked.n = asked.n + ap_layout.SPOT
+      return can_place(e.surface, e.force, RADAR, p, NORTH) and p
+    end)
+    s.radar_poles = looking and at or nil
+    if looking then return nil, "looking for a clear spot for a radar" end
     if not spot then
       s.skipped.radar = true
       ap_core.tell_once(rec, "radar", "There's no room for a radar by a power pole in the middle of the base.")

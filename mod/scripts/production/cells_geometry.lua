@@ -71,7 +71,7 @@ function P.init(M, shared)
     local r = prototypes.recipe[name]
     f = false
     if r then
-      f = {made = r.main_product and r.main_product.name, uses = {}}
+      f = {made = handcraft.product(r), uses = {}}
       for _, i in ipairs(r.ingredients) do f.uses[i.name] = true end
     end
     recipe_known[name] = f

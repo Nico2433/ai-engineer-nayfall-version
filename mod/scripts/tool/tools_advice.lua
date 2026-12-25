@@ -68,8 +68,7 @@ local function how_to_get(rec, item, ctx)
   local machine, short, locked, locked_rank
   for _, rname in ipairs(core_proto.recipes_making(item)) do
     local recipe = e.force.recipes[rname]
-    local product = recipe.prototype.main_product
-    if product and product.name == item and reach.surface_ok(recipe.prototype, e.surface) then
+    if handcraft.gives(recipe.prototype, item) and reach.surface_ok(recipe.prototype, e.surface) then
       local parts, lacking = {}, nil
       for _, i in ipairs(recipe.ingredients) do
         parts[#parts + 1] = i.amount .. " " .. i.name

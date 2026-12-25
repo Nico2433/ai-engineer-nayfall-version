@@ -17,6 +17,7 @@ M.FIELDS = {
   corpse_unsafe = {"position", "danger"}, corpse_recovered = {"recovered"}, corpse_failed = {"reason"},
   travel_waiting = {"job", "note"}, follow_waiting = {"job", "note"},
   task_started = {"id", "title"}, task_done = {"id", "title"}, task_failed = {"id", "title", "reason"}, queue_done = {"last"},
+  queue_waiting = {"note"},
   message = {"text"}, stop = {"by", "how"}, paired = {}, reset = {},
 }
 

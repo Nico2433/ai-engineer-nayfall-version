@@ -242,9 +242,9 @@ table.sort(g, function(a, b) return a.position.x < b.position.x end) g[2].destro
     check_eq!(case, r["kind"], json!("job_done"), "the job goes on: {r}");
     check_eq!(
         case,
-        r["data"]["result"]["built_by_robots"],
+        r["data"]["result"]["built_by_others"],
         json!([{"name":"stone-path","count":1}]),
-        "the tile laid meanwhile counts as built, the cancelled one doesn't: {r}"
+        "the tile laid meanwhile counts as built by somebody else, the cancelled one doesn't: {r}"
     );
     Ok(())
 }

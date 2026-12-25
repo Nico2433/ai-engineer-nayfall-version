@@ -710,6 +710,7 @@ pub fn all() -> R<()> {
     crate::size::check()?;
     crate::kept::check()?;
     crate::hands::check()?;
+    crate::names::check()?;
     crate::defined::check()?;
     crate::copies::check()?;
     crate::twice::check()?;

@@ -52,7 +52,15 @@ function M.fuel_note(rec, entity, how)
 end
 -- The drill an order's starter places (autopilot's DRILL, built by M.starter), and the fuel it gets there:
 -- goals.burner_fuel for it (coal on Nauvis, peat on Lignumis), nil when nothing here burns in it.
-M.STARTER_DRILL = "burner-mining-drill"
+M.STARTER_DRILL, M.STARTER_FURNACE, M.STARTER_CHEST = "burner-mining-drill", "stone-furnace", "wooden-chest"
+
+-- Whether this game has what a starter is built of: a mod pack may not.
+function M.starter_set()
+  for _, name in ipairs({M.STARTER_DRILL, M.STARTER_FURNACE, M.STARTER_CHEST}) do
+    if not (prototypes.item[name] and prototypes.entity[name]) then return false end
+  end
+  return true
+end
 
 function M.starter_fuel(rec)
   local e, place = rec.entity, prototypes.entity[M.STARTER_DRILL]
@@ -73,7 +81,7 @@ local function from_patch(item, rec)
   for _, name in ipairs(sources.by_yield(item, names) or names) do
     if prototypes.entity[name].type == "resource" then hand_patch = true; break end
   end
-  if not hand_patch then return false end
+  if not (hand_patch and M.starter_set()) then return false end
   local e = rec.entity
   return reach.drilled_here(reach.context(e.force, e.surface, home_of(rec)), item, M.STARTER_DRILL)
     and M.starter_fuel(rec) ~= nil
@@ -156,7 +164,7 @@ end
 
 -- Whom a key stands for now: their character (or, in the map editor, god, spectator or remote view where a player has none, the player
 -- themself: it has a position, a surface and an insert like a character), their name (nil: the owner) and, when they can't be reached,
--- why. Walking to or following any same-force engineer is fine; giving to one needs what giving to its owner needs (`giving`).
+-- why (and true when that is because they are on another surface). Walking to or following any same-force engineer is fine; giving to one needs what giving to its owner needs (`giving`).
 local function person(rec, key, giving)
   local id = engineer_key(key)
   if id then
@@ -171,7 +179,7 @@ local function person(rec, key, giving)
     end
     local e = other.entity
     if not (e and e.valid) then return nil, label, "is dead and waits to respawn" end
-    if e.surface ~= rec.entity.surface then return nil, label, "is on " .. e.surface.name .. " (I can travel there if you want me to; I don't go by myself)" end
+    if e.surface ~= rec.entity.surface then return nil, label, "is on " .. e.surface.name .. " (I can travel there if you want me to; I don't go by myself)", true end
     return e, label
   end
   local player
@@ -189,7 +197,7 @@ local function person(rec, key, giving)
   if character then return character, key end
   local there = player and player.connected and (player.character or player)
   if there and there.valid then
-    return nil, key, "is on " .. there.surface.name .. " (I can travel there if you want me to; I don't go by myself)"
+    return nil, key, "is on " .. there.surface.name .. " (I can travel there if you want me to; I don't go by myself)", true
   end
   return nil, key, (player and not player.connected) and "isn't connected" or "isn't here (not in the game, or on another surface)"
 end

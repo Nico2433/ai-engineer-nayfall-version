@@ -5,7 +5,8 @@ local M = shared.facade
 local util = require("scripts.core.util")
 local parts = require("scripts.production.parts")
 local engineer = require("scripts.crew.engineer")
-local kind_pickup = require("scripts.job.kind_pickup").kind_pickup
+local pickup = require("scripts.job.kind_pickup")
+local kind_pickup = pickup.kind_pickup
 local kind_mine = require("scripts.job.kind_mine")
 
 local approach = require("scripts.job.jobs_walking").approach
@@ -126,9 +127,13 @@ local kind_unmark = {
         -- (Gone: mined by us, or by a robot; unmarked meanwhile: nothing to do.)
         if not target.valid then
           job.skip[cur.key] = true
-          parts.taken(cur.unit) -- (marked, and taken down on somebody's order: a goal's part is taken out)
-          job.removed[cur.name] = (job.removed[cur.name] or 0) + 1
-          job.total = job.total + 1
+          if pickup.got(e, cur) then
+            parts.taken(cur.unit) -- (marked, and taken down on somebody's order: a goal's part is taken out)
+            job.removed[cur.name] = (job.removed[cur.name] or 0) + 1
+            job.total = job.total + 1
+          else
+            job.skipped[#job.skipped + 1] = {name = cur.name, why = pickup.GONE}
+          end
         end
         job.current = nil
         e.mining_state = {mining = false}
@@ -141,7 +146,16 @@ local kind_unmark = {
       end
       -- (A tree or rock is mined from the closer resource reach, like kind_mine does: from a building's reach the mining never progresses.)
       if target.type == "tree" or target.type == "simple-entity" then
-        if not approach(rec, cur, target.position, e.resource_reach_distance - 0.5) then return nil end
+        local ok, there = pcall(approach, rec, cur, target.position, e.resource_reach_distance - 0.5)
+        if not ok then
+          util.unexpected("deconstruct: walking", there)
+          job.skipped[#job.skipped + 1] = {name = cur.name, why = type(there) == "table" and there.message or tostring(there)}
+          job.skip[cur.key] = true
+          job.current = nil
+          engineer.halt(rec)
+          return nil
+        end
+        if not there then return nil end
         cur.since = cur.since or game.tick
         if game.tick - cur.since > util.DIG_TICKS then
           job.skipped[#job.skipped + 1] = {name = cur.name, why = "couldn't be mined"}
@@ -153,6 +167,7 @@ local kind_unmark = {
         -- Select the target itself, as kind_mine does: by position an overlapping tree can be selected instead.
         e.selected = target
         if e.selected ~= target then e.update_selected_entity(target.position) end
+        pickup.mining(e, cur)
         e.mining_state = {mining = true, position = target.position}
         return nil
       end
@@ -172,7 +187,8 @@ local kind_unmark = {
       return result(rec, job)
     end
     local t = nxt.entity
-    job.current = {target = t, name = t.name, unit = t.unit_number, key = nxt.key, describe = "picking up " .. t.name}
+    -- (Somebody's order, for what is in it too: kind_pickup asks the hand as for one asked at that spot.)
+    job.current = {target = t, name = t.name, unit = t.unit_number, key = nxt.key, ordered = true, describe = "picking up " .. t.name}
     return nil
   end,
 }

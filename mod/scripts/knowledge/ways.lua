@@ -19,8 +19,7 @@ function M.recipe(e, item, planner)
   for _, name in ipairs({item, table.unpack(core_proto.recipes_making(item))}) do
     local own = e.force.recipes[name]
     local proto = own and own.prototype
-    local main = proto and (proto.main_product or proto.products[1])
-    if main and main.name == item and not proto.hidden and not util.crafted_by(proto, RECYCLING) and core_proto.surface_ok(proto, e.surface) then
+    if proto and handcraft.gives(proto, item) and not proto.hidden and not util.crafted_by(proto, RECYCLING) and core_proto.surface_ok(proto, e.surface) then
       local how = {name = name, by_hand = handcraft.by_hand(own, e.prototype.crafting_categories) and true or false}
       local m = not how.by_hand
       if m then

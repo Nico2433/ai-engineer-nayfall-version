@@ -120,8 +120,8 @@ function M.give_tick(rec, job)
         wait_for_drills(rec, job.why, job.ores, {kind = "give", args = {item = job.item, count = job.count, player = job.player or "owner"}})
       end
     end
-    local character, label = person(rec, job.player, true)
-    if not character then util.fail((label or "Your owner") .. " left before the items could be handed over") end
+    local character, label, why = person(rec, job.player, true)
+    if not character then util.fail((label or "Your owner") .. " " .. why .. ", so nothing was handed over") end
     -- Re-target only when the owner has moved away from the current goal, as follow_me does.
     local goal = job.walk and job.walk.target
     if not goal or util.distance(goal, character.position) > 3 then goal = character.position end
