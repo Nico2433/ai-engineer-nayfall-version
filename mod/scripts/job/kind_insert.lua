@@ -5,11 +5,11 @@ local kinds = shared.kinds
 local util = require("scripts.core.util")
 local containers = require("scripts.core.containers")
 local smelter = require("scripts.core.smelter")
+local core_proto = require("scripts.core.proto")
 local inventory = require("scripts.core.inventory")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
-local base_supply = require("scripts.production.base_supply")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_find = require("scripts.job.jobs_find")
@@ -119,8 +119,12 @@ local kind_insert = {
       local current = target.get_recipe()
       if (not current or current.name ~= args.recipe) and smelter.may_set(rec, target) and target.get_output_inventory().is_empty()
           and target.get_inventory(defines.inventory.crafter_input).is_empty() and not target.is_crafting() then
-        local ok, err = pcall(target.set_recipe, args.recipe)
-        if not ok then util.fail("The " .. target.name .. " can't be set to " .. tostring(args.recipe) .. ": " .. util.words(err)) end
+        local recipe = target.force.recipes[args.recipe]
+        if not recipe then util.fail("Unknown recipe " .. tostring(args.recipe)) end
+        if not recipe.enabled then util.fail(args.recipe .. " isn't researched yet") end
+        local why = core_proto.recipe_refusal(target.prototype, recipe)
+        if why then util.fail(why) end
+        if not core_proto.set_recipe(target, args.recipe) then util.fail("The " .. target.name .. " can't be set to " .. args.recipe) end
       end
     end
     -- (`gun_part`, a turret's load by the engineer's own doing (tag "ammo"): its own gun keeps its magazines.)
@@ -132,10 +136,10 @@ local kind_insert = {
       return job
     end
     local have = rec.entity.get_item_count(args.item)
-    -- With base_supply's setting on: the engineer's own buildings, then the force's production (never the
+    -- The engineer's own buildings and the chests given to it, then the force's production (never the
     -- building it's putting them into), then the rest is planned (M.stock_stage).
     if args.count and have < math.min(args.count, INSERT_BATCH)
-        and (base_supply.on() or #M.allowed_chests(rec, args.item, target.unit_number) > 0) then
+        and M.in_stock(rec, args.item, math.min(args.count, INSERT_BATCH) - have, args.drills_ready, target.unit_number) then
       M.stock_stage(rec, job, args.item, math.min(args.count, INSERT_BATCH), args.drills_ready, target.unit_number)
       job.plan_args = {x = args.x, y = args.y, item = args.item, count = args.count, drills_ready = args.drills_ready}
       job.describe = "taking " .. args.item .. " from the base for the " .. target.name
@@ -157,7 +161,9 @@ local kind_insert = {
       if not kinds.steps.tick(rec, job.making) then return nil end
       job.making, job.walk = nil, nil
     end
-    return M.insert_tick(rec, job)
+    local out = M.insert_tick(rec, job)
+    if out then out.not_taken = job.not_taken end
+    return out
   end,
 }
 
@@ -193,6 +199,8 @@ end
 function M.insert_plan(rec, job, args)
   local target = job.target
   local have = rec.entity.get_item_count(args.item)
+  -- (Said in the result: what it left alone although it had to dig or make.)
+  job.not_taken = args.count and have < args.count and M.not_taken(rec, args.item) or nil
   do
     if args.count and start_gathering(rec, job, args.item, math.min(args.count, INSERT_BATCH), target.position) then
       job.describe = "getting " .. args.item .. " for the " .. target.name
@@ -207,7 +215,7 @@ function M.insert_plan(rec, job, args)
       elseif ores then
         M.wait_for_drills(rec, why, ores, {kind = "insert", args = {x = args.x, y = args.y, item = args.item, count = args.count}})
       elseif have == 0 then
-        util.fail("No " .. args.item .. " in inventory, and you can't make it here: " .. why)
+        util.fail("No " .. args.item .. " in inventory, and you can't make it here: " .. why .. (job.not_taken and (". Not taken: " .. job.not_taken) or ""))
       end
     elseif have == 0 then
       util.fail("No " .. args.item .. " in inventory")

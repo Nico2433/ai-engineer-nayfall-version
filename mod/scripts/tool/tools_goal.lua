@@ -103,7 +103,7 @@ tools.goal = function(rec, args)
       or existing and ("Already a goal for " .. args.item .. ": " .. goal.id .. " (" .. goal.status .. "); nothing new was started. It's being worked on: check it with goal status." ..
         (rate and goal.rate and rate > goal.rate and " Its rate stays as it was; a goal's rate can't be changed." or "") ..
         (site_arg(args) and not goal.hung and not goal.farm and " It stays where it is, not at the x, y given." or ""))
-      or "Started: the engineer works on it by itself between your jobs (also with keep-busy off), and a goal_done event comes once its output is measured. Don't build it yourself."
+      or "Started: the engineer works on it by itself between your jobs (also with Autopilot off), and a goal_done event comes once its output is measured. Don't build it yourself."
     if goal.farm then d.farm_note = "A farm ends at its harvest chest: the engineer plants, fuels and seeds the tower and its inserter fills the chest. Nothing carries the harvest on to furnaces or machines; that is up to you or another goal." end
     if goal.farm and goal.farm.at and goal.status ~= "BLOCKED" then
       d.automated = "planting, the tower's fuel and seeds, and the harvest into a chest beside it"

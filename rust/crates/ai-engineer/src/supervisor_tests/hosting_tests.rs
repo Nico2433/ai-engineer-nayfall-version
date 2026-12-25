@@ -610,3 +610,13 @@ fn an_engineer_that_cant_be_made_is_tried_less_and_less_often_and_said_once() {
         assert_eq!(r.sup.ids(), vec![11]);
     });
 }
+
+#[test]
+fn an_unknown_engineer_sends_the_owner_to_the_command_that_lists_them() {
+    run(async {
+        let r = rig("unknown-engineer", &TWO);
+        r.start().await;
+        let said = r.sup.follow_default(Who::Number(9)).unwrap_err();
+        assert!(said.ends_with("`model` lists them."), "{said}");
+    });
+}

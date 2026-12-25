@@ -262,8 +262,12 @@ function M.cancel(rec)
   return had and had.describe
 end
 
--- Stop, new chat, removal: that, and an order still waiting for its drills.
+-- Stop, new chat, removal: that, and an order still waiting for its drills. Whoever stops is not overruled: a kind's `stopped`
+-- takes what its job had still to do off the list that would start it again (a cut by anything else leaves the list alone).
 function M.stop(rec)
+  for _, job in ipairs(chain.jobs(rec)) do
+    if kinds[job.kind].stopped then kinds[job.kind].stopped(rec, job) end
+  end
   local st, had = rec.starter, M.cancel(rec)
   if st then
     M.drop_starter(rec, true)

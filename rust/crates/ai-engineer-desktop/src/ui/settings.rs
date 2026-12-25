@@ -191,7 +191,6 @@ pub(super) fn mod_card(ui: &mut Ui, view: &ViewState, actions: &mut Vec<Action>)
         })
         .header_response
         .hand();
-    notice_line(ui, view);
 }
 
 /// Installing an update, when this copy can update itself (else why not, in words).

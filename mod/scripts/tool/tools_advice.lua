@@ -276,7 +276,7 @@ end
 -- give's "can't get or make it" failure (only that one) says who can bring it, as goals do: jobs.lua uses
 -- this hook, so the wording lives in one place.
 jobs.import_note = function(rec, item, count) return (import_note(rec, item, count)) end
-jobs.far_note = function(rec, item) return goals.outside.far_note(rec, item) end
+jobs.far_note = function(rec, item, plain) return goals.outside.far_note(rec, item, nil, plain) end
 
 M.plant_note = plant_note
 M.how_to_get = how_to_get

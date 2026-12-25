@@ -94,14 +94,14 @@ To add a job kind:
 | `job/jobs_policy.lua` | The hand-mining limit, notes on fuel and home |
 | `job/jobs_walking.lua` | Paths, getting stuck, approaching, unsafe targets |
 | `job/shut_in.lua` | The engineer closed in by buildings: takes one or two down, walks out, puts them back |
-| `job/jobs_chests.lua` | Which chests it may take from (`allowed_chests`), chest groups, `/ai supply` |
+| `job/jobs_chests.lua` | Which chests are given to it (`allowed_chests`, `given_chests`, `given`), chest groups, `/ai supply` |
 | `job/jobs_break.lua` | Who may cut the job it is at (`may_break`): danger, a reload, a sally, a queued step, a block; what the job then becomes |
 | `job/jobs_group.lua` | `take` round a line of machines until it has the count |
 | `job/jobs_find.lua` | Finding what to mine, the nearest source, the entity at a spot |
 | `job/jobs_gather.lua` | Mining what is missing before another job |
 | `job/jobs_making.lua` | The steps to make something: raw needs, smelting, drills |
 | `job/jobs_machines.lua` | What a machine makes, holds and is blocked by |
-| `job/jobs_own_stock.lua` | What its own machines and chests hold |
+| `job/jobs_own_stock.lua` | Where every order looks for an item: its own machines and chests, the chests given to it, the force's production (`machines_with`, `stocked`, `kind_collect`) |
 | `job/jobs_supply.lua` | Trips to take from the base's production |
 | `job/working_stock.lua` | How many of a raw material it keeps on it, by its prototype: what it fills up to at a source it went to anyway, and past what `auto/stash.lua` puts away |
 | `job/jobs_place_spot.lua` | Where a building fits: nature cleared, drills, outlets |
@@ -280,6 +280,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/base_supply.lua` | Opt-in force production: machine and tower outputs, inserter- or drill-fed chests, belt ends, burner drills in a ring, the belt by a drill while it is backed up; reservations and withdrawal |
 | `production/base_supply_scan.lua` | Its incremental scan of the map in cells, with the cache's pruning |
 | `production/base_supply_view.lua` | Its per-engineer views and the queries on them (find, available, surplus), far chests and burner rings, one at a time (`worth` the walk) or several chests that together hold enough |
+| `production/base_supply_hand.lua` | Whether an engineer may take from a building now (`may_take`, the one answer) and the one hand that does (`take_out`, which asks it) |
 | `production/base_supply_pads.lua` | Cargo landing pads: taken from like the base's production, wherever they stand; the one kept look at every chest and drill of the force on a surface (`standing`) |
 | `production/supply.lua` | `find` over own stock, given chests and opt-in force production; `craft` and lab orders search all three |
 | `production/supply_given.lua` | Given chests from `allowed_chests` and saved places, without the kit; a chest only a place brings is never a sibling's (`rec.given_view`) |

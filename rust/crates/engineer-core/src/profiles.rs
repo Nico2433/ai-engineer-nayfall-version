@@ -129,6 +129,23 @@ pub fn same_model(a: &StoredProfile, b: &StoredProfile) -> bool {
     a.backend == b.backend && trim_url(&a.url) == trim_url(&b.url) && a.model == b.model
 }
 
+/// The model `model` at `url` as it was set up before (the block in use included): its own switches. None: never set up,
+/// and it starts with them off, whatever the model in use has.
+pub fn saved_model(
+    config: &Config,
+    backend: Backend,
+    url: &str,
+    model: &str,
+) -> Option<StoredProfile> {
+    let mut copy = config.clone();
+    materialize(&mut copy);
+    let url = trim_url(url);
+    copy.profiles
+        .into_iter()
+        .flatten()
+        .find(|p| p.backend == backend && trim_url(&p.url) == url && p.model == model.trim())
+}
+
 /// The local or OpenAI-compatible block in use as a profile's fields (no name yet).
 pub fn legacy_block(config: &Config, backend: Backend) -> Option<StoredProfile> {
     let block = if backend == Backend::Local {

@@ -54,8 +54,9 @@ end
 tools.follow_me = function(rec, args) return jobs.start_after(rec, "follow", {player = args.player, engineer = args.engineer}) end
 tools.come_to_me = function(rec, args) return jobs.start_after(rec, "come", {player = args.player, engineer = args.engineer}) end
 -- Small models hand-mine ore for plates that are already waiting in furnaces: say so when they do.
-local function plates_waiting(e, ore)
-  local waiting = waiting_output(e, FURTHER_RADIUS)
+local function plates_waiting(rec, ore)
+  local e = rec.entity
+  local waiting = waiting_output(rec, FURTHER_RADIUS)
   for _, rname in ipairs(core_proto.recipes_using(ore)) do
     local recipe = e.force.recipes[rname]
     local i, p = recipe.ingredients[1], recipe.prototype.main_product
@@ -103,7 +104,7 @@ tools.mine = function(rec, args)
   end
   local proto = prototypes.entity[tostring(args.name)]
   local ore = (proto and proto.type == "resource" and args.name) or (prototypes.item[tostring(args.name)] and args.name)
-  local note = ore and type(result) == "table" and plates_waiting(rec.entity, ore)
+  local note = ore and type(result) == "table" and plates_waiting(rec, ore)
   if note then result.note = result.note and (result.note .. ". " .. note) or note end
   return result
 end

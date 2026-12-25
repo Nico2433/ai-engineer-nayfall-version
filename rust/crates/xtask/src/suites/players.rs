@@ -427,6 +427,52 @@ async fn give(server: &Server, ann: &mut Client, feed: &mut Feed, id: i64) -> R<
     )
     .await?;
     check!(C, near == "true", "it came to ann");
+    // Asked for what only a chest of hers holds, with the force's production off: refused, the chest named and left alone; the
+    // same chest given to the engineer is used.
+    let chest = "(function() for _, c in ipairs(game.surfaces[1].find_entities_filtered{name = 'steel-chest', position = {4.5, 6.5}, radius = 1}) do return c end end)()";
+    modl(server, "game.surfaces[1].create_entity{name = 'steel-chest', position = {4.5, 6.5}, force = 'player', raise_built = true}.insert{name = 'low-density-structure', count = 50} rcon.print(1)").await?;
+    let ask = json!({"item": "low-density-structure", "count": 10});
+    let r = feed.game.tool("give", ask.clone()).await?;
+    let left = value(
+        server,
+        &format!("{chest}.get_item_count('low-density-structure')"),
+    )
+    .await?;
+    check!(
+        C,
+        !r.ok
+            && r.error
+                .contains("50 low-density-structure in the chest at (4.5,6.5)")
+            && r.error.contains("not mine to take")
+            && left == "50",
+        "her chest is named and left alone: {left} left, {} {}",
+        r.result,
+        r.error
+    );
+    modl(
+        server,
+        &format!(
+            "mod('memory').designate(storage.engineers[{id}], {chest}, 'build') rcon.print(1)"
+        ),
+    )
+    .await?;
+    let done = feed.count("job_done");
+    started(feed, "give", ask).await?;
+    feed.until(server, "the give out of the chest given to it", 60.0, |f| {
+        f.count("job_done") > done
+    })
+    .await?;
+    let left = value(
+        server,
+        &format!("{chest}.get_item_count('low-density-structure')"),
+    )
+    .await?;
+    check!(
+        C,
+        left == "40",
+        "given to it, the chest is used: {left} left"
+    );
+    modl(server, &format!("{chest}.destroy() rcon.print(1)")).await?;
     Ok(())
 }
 

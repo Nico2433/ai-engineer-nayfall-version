@@ -31,6 +31,29 @@ function M.crafted_by(recipe, set)
   end
 end
 
+-- Why crafting machine prototype `p` can't be set to `recipe`, or nil when one of the recipe's categories is its own: the engine takes
+-- any other without a word, so this is asked first. The sentence names what does make it (by hand, and the machines).
+function M.recipe_refusal(p, recipe)
+  if M.crafted_by(recipe, p.crafting_categories) then return nil end
+  local names, seen = {}, {}
+  for _, c in ipairs(M.categories(recipe)) do
+    for name, m in pairs(prototypes.get_entity_filtered{{filter = "crafting-category", crafting_category = c}}) do
+      if m.type ~= "character" and not m.hidden and not seen[name] then seen[name] = true; names[#names + 1] = name end
+    end
+  end
+  table.sort(names)
+  local hand = prototypes.entity.character
+  if hand and M.crafted_by(recipe, hand.crafting_categories) then table.insert(names, 1, "hand (craft)") end
+  return "A " .. p.name .. " doesn't make " .. recipe.name .. (#names > 0 and (": it is made by " .. table.concat(names, ", ")) or ": nothing here makes it")
+end
+
+-- Sets `machine` to `recipe`: whether it has it now, read back from the machine (set_recipe raises nothing for one it can't take).
+function M.set_recipe(machine, recipe)
+  local ok = pcall(machine.set_recipe, recipe)
+  local now = ok and machine.get_recipe()
+  return now ~= nil and now ~= false and now.name == recipe
+end
+
 -- Whether item prototype `item` burns in `categories` (a burner's fuel_categories: a set by name).
 function M.burns(item, categories)
   local ok, cats = pcall(function() return item.fuel_categories end)

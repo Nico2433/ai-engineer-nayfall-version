@@ -247,7 +247,7 @@ local function maintenance(rec, w, refuel_only)
       -- Then the force's production (tier 3, its map setting on), the errand get_items uses: before get_coal's and the mine's hand-mining.
       -- While the base is still being looked through (`looking`), nothing is mined or said: it decides again once the view is made.
       local looking
-      if not action and M.base.on() then
+      if not action then
         local why
         action, why = M.from_base(rec, {{fuel_item, e.get_item_count(fuel_item) + want}}, {})
         looking = not action and why
