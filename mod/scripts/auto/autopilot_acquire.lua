@@ -240,6 +240,24 @@ function P.can_gather(rec, item, n, left, depth)
 end
 
 -- One job toward the missing raw materials, or nil and what it's waiting for.
+-- What the sweep brings of `plate`: out of a furnace that doesn't keep it for what it feeds (a belt, a machine), and the plate chests.
+local function sweepable(spare, furnace, plate)
+  local n = furnace.get_output_inventory().get_item_count(plate)
+  return n > 0 and spare(furnace, plate, true) > 0 and n or 0
+end
+
+-- What of `name` the sweep has ready nearer than `within`.
+local function swept_ready(rec, w, spare, name, within)
+  local at, sum = rec.entity.position, 0
+  for _, chest in ipairs(w.plate_chests) do
+    if util.distance(chest.position, at) < within then sum = sum + chest.get_item_count(name) end
+  end
+  for _, furnace in ipairs(w.furnaces) do
+    if util.distance(furnace.position, at) < within then sum = sum + sweepable(spare, furnace, name) end
+  end
+  return sum
+end
+
 local function acquire(rec, w, raw)
   local s, e = state(rec), rec.entity
   -- (A fuel ready where the fuel drills put it, whatever it is: the loops' spare, a belt line's feeder. Coal's: get_coal.)
@@ -311,8 +329,9 @@ local function acquire(rec, w, raw)
         local n = chest.get_item_count(plate)
         if n > 0 and ready < wanted then todo[#todo + 1] = take(chest, plate, n); ready = ready + n end
       end
+      local spare = chest_spare.counter(rec)
       for _, furnace in ipairs(w.furnaces) do
-        local n = furnace.get_output_inventory().get_item_count(plate)
+        local n = sweepable(spare, furnace, plate)
         if n > 0 then todo[#todo + 1] = take(furnace); ready = ready + n end
       end
       -- (Fed by hand: whatever is done is taken at once, since maintenance only collects 40 at a time. So is
@@ -504,7 +523,15 @@ local function get_items(rec, w, list, label, opts)
       end
       -- (A craft on the spot beats a walk that brings less than it costs.)
       if have > 0 and util.distance(m.position, e.position) > base_supply.FAR_TILES * have then
-        local made = handcraft.expand(e, {{item[1], e.get_item_count(item[1]) + have}})
+        -- (From what is held, and what lies ready nearer: the sweep's, and the given chests'.)
+        local far = util.distance(m.position, e.position)
+        local made = handcraft.expand(e, {{item[1], e.get_item_count(item[1]) + have}}, {avail = {}, stock = function(name)
+          local sum = swept_ready(rec, w, spare, name, far)
+          for _, chest in ipairs(sources) do
+            if given[chest.unit_number] and util.distance(chest.position, e.position) < far then sum = sum + math.max(0, left(chest, name)) end
+          end
+          return sum
+        end})
         if not next(made.raw) and not made.unknown then have = 0 end
       end
       if have > 0 then fetch(m, item[1], have) end
@@ -573,7 +600,9 @@ local function get_items(rec, w, list, label, opts)
   if unknown then return nil, label .. ": seeing what can be had here", true end
   -- Then the force's production (base_supply, its map setting on): the items themselves, then what they're
   -- crafted from, before crafting and gathering.
-  local from, looking = look(M.from_base, rec, list, raw)
+  -- (Its own before the base's: what the sweep has all of isn't looked for there.)
+  local function own(name) return swept_ready(rec, w, spare, name, math.huge) end
+  local from, looking = look(M.from_base, rec, list, raw, own)
   if from then
     from.describe = label .. ": " .. from.describe
     fetching(rec, {[from.args.item] = true})
@@ -617,12 +646,12 @@ P.get_items = get_items -- (maintenance, above, asks for fuel with it)
 -- itself, then the hand-crafted intermediates it's made of, then its raw materials (`raw`, by name), the
 -- first the base has past its floors becomes one trip (a `supply` job), then the build order decides again.
 -- Nil, why while the base is still being looked through; nil, nil when it has none of them.
-function P.from_base(rec, list, raw)
+function P.from_base(rec, list, raw, own)
   local e = rec.entity
   local main = e.get_main_inventory()
   local order, seen = {}, {}
   local function add(name, n)
-    if n > 0 and not seen[name] and prototypes.item[name] then
+    if n > 0 and not seen[name] and prototypes.item[name] and not (own and own(name) >= n) then
       seen[name] = true
       order[#order + 1] = {name, n}
     end
