@@ -3,7 +3,7 @@
 -- supply_given), 3 the force's production (base_supply, only with its map setting on) within its radius and its landing pads, 4 farther off:
 -- its own chests past the first (`own`: an outpost's) and the force's anywhere on the surface (base_supply.far, the same setting) - and
 -- supply_choice.lua says to which of them it goes, by what each brings and how far it is. The tiers' order only decides between about
--- equally good ones. Past base_supply.NEAR (own, given) or base_supply's radius a place counts only when what it gives is worth the walk
+-- equally good ones. Past base_supply.WALK (own, given) or base_supply's radius a place counts only when what it gives is worth the walk
 -- (base_supply.worth). No storage of its own: tier 1 and 3 keep theirs (rec.own_view, base_supply's views), tier 2 rec.given_view.
 -- Who owns what: tier 1's own_ok and tier 2's jobs_chests.allowed_chests decide what may be taken; tier 3's rules are base_supply's.
 local util = require("scripts.core.util")
