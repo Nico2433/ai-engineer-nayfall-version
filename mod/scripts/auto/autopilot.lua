@@ -369,7 +369,7 @@ function M.finished(rec, job, ok, result)
   if guns and tostring(result):find(guns.message, 1, true) then
     local goal = info.goal_id and goals.get(rec.id, info.goal_id)
     if goal then
-      goals.block(rec, goal, "ENEMY_NEAR", guns.message .. ": it goes on by itself once that gun is gone", guns)
+      goals.block_on_guns(rec, goal, guns)
       return
     elseif not info.goal_id then
       for _ = 2, MAX_FAILS do P_core.tally(rec, info.what or job.describe, ok, result, info.upkeep or info.held_order or info.essential) end

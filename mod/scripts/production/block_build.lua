@@ -1,7 +1,6 @@
--- Hanging a block from a standing bus, from the request to the last tap (docs/plans/bus-blocks.md, sections 4 and 8). One
--- engineer each, everything in the save: read the bus, what its lines have left (bus_budget), the block (block_plan,
--- block_shape), a site (block_site), ghosts the engineer builds by hand (the job `ghosts`; robots take what they can), then
--- the taps. A step a tick.
+-- Hanging a block from a standing bus, from the request to the last tap (docs/plans/bus-blocks.md, sections 4 and 8). One engineer
+-- each, everything in the save: read the bus, what its lines have left (bus_budget), the block (block_plan, block_shape), a site
+-- (block_site), ghosts the engineer builds by hand (the job `ghosts`; robots take what they can), then the taps. A step a tick.
 --
 -- The taps go in last and all in one tick: every line the block takes is tapped, or none is. So no death, save or failure can
 -- leave a line half done. What each step undoes to is written to the block first, and run back when one of them fails.
@@ -772,8 +771,7 @@ function M.tick()
     if last and last.block == b.id and b.heard ~= last.tick then
       b.heard = last.tick
       if last.cut then b.tries, b.tried = math.max(b.tries - 1, 0), nil else b.job_error = last.why end
-      local goal = last.guns and goal_of(b)
-      if goal then goals.block(worker, goal, "ENEMY_NEAR", last.guns.message .. ": it goes on by itself once that gun is gone", last.guns) end
+      if last.guns and goal_of(b) then goals.block_on_guns(worker, goal_of(b), last.guns) end
     end
     if not over(b) and b.phase ~= "cancelled" then
       local rec = storage.engineers[b.engineer]
