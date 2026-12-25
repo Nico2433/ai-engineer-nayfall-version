@@ -341,8 +341,8 @@ local function radar(rec, w)
       return nil
     end
   end
+  if s.radar_spot and s.works and parts.removed_at(s.works, s.radar_spot) then return nil end
   local spot = s.radar_spot
-  if spot and s.works and parts.removed_at(s.works, spot) then return nil end
   if not (spot and (util.standing(e.surface, e.force, RADAR, spot) or can_place(e.surface, e.force, RADAR, spot, NORTH))) then
     spot = nil
     local sx, sy, n = 0, 0, 0

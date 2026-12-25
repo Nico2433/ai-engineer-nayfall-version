@@ -199,7 +199,7 @@ function P.init(M, shared)
     local replaced = {}
     for _, goal in ipairs(origin == "PLAYER" and book.list or {}) do
       if (goal.kind == "automate" or goal.kind == "recycle") and goal.item == item and goal.surface == e.surface.name
-          and goal.status ~= "CANCELLED" and goal.status ~= "COMPLETE" then
+          and goal.status ~= "CANCELLED" and not M.built_up(goal) then
         if recipe and not uses(goal, recipe) then
           for _, t in ipairs(goal.tasks) do
             if t.kind == "BUILD" and ((t.built or 0) > 0 or t.status == "COMPLETE") then

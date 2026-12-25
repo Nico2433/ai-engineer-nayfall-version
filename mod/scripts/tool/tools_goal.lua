@@ -49,10 +49,10 @@ tools.goal = function(rec, args)
       rate = math.floor(asked * 60 * 1e9 + 0.5) / 1e9
     end
     local goal, existing, not_hung
-    -- (A pack whose goal here is COMPLETE already: asking again is more of it, not the next pack.)
+    -- (A pack whose goal's machines here run already: asking again is more of it, not the next pack.)
     local done_before
     for _, g in ipairs(goals.here(rec)) do
-      if g.item == args.item and g.status == "COMPLETE" then done_before = g.id end
+      if g.item == args.item and goals.built_up(g) then done_before = g end
     end
     if args.item == "mall" then goal, existing = goals.add_mall(rec, "PLAYER")
     else
@@ -89,9 +89,9 @@ tools.goal = function(rec, args)
     if not existing and args.item ~= "mall" then d.base_already_makes = index_view.made(rec, args.item) end
     -- (The app keeps an owner's "automate a science pack" open until such a goal; a mod's pack may not be named one.)
     d.lab_input = labs.is_pack(goal.item) or nil
-    if d.lab_input and done_before and goal.id ~= done_before then
+    if d.lab_input and done_before and goal ~= done_before then
       local next_note = pack_goal_note(rec, first_pack(rec))
-      d.already_automated = args.item .. " is already automated (" .. done_before .. " COMPLETE); this is a second goal for more of it" ..
+      d.already_automated = args.item .. " is already automated (" .. done_before.id .. " " .. done_before.status .. "); this is a second goal for more of it" ..
         (next_note and (". For the next pack: " .. next_note) or "")
     end
     d.plant_path = (not goal.farm) and plant_note(rec, args.item) or nil

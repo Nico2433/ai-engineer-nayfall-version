@@ -295,6 +295,37 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         rec.goal_turn = "g302" assert(G.runnable(rec, true)[1] == goal) rec.goal_turn = "g301" assert(G.runnable(rec, true)[1] == other, "it is fed first every time") rec.goal_turn = nil"#,
     )
     .await?;
+    // Machines the engineer feeds by hand move to the bus once they only are measured, also those that never keep their rate; not while some
+    // are being built, and moved they are being built again.
+    goal(
+        "goal_moves",
+        r#"local cells, S = mod('cells'), {bus_slots = {}, fails = {}, skipped = {}} goal.block.poles = {{x = 2.5, y = 0.5}}
+        local h = {state = function() return S end, tell = function() end}
+        local function move() return cells.move_to_bus(rec, {science = {}, inserters = {}}, h, true) end
+        assert(not move() and G.has_work(rec, true), "moved while it is being built")
+        made(3600, 60, 11) look() assert(goal.status == "ACTIVE" and goal.lets_on, goal.status)
+        local job = move() assert(job and job.describe:find("iron-gear-wheel", 1, true), "it waits for five minutes of its rate: " .. serpent.line(job))
+        assert(not G.has_work(rec, true), "it says there is something left to build")
+        local other = {id = "g302", item = "pipe", status = "ACTIVE", surface = s.name, origin = "AUTONOMOUS", tasks = {}, trace = {}} table.insert(storage.goals[rec.id].list, other)
+        assert(not move(), "moved while another is being built") table.remove(storage.goals[rec.id].list)
+        goal.lets_on = nil goal.up_since = game.tick - 36000 made(30000, 0, 28) look()
+        assert(goal.status == "ACTIVE" and #said == 1 and move(), "one that never keeps its rate stays off the bus for good")
+        m.destroy() assert(not move() and not goal.block and not goal.lets_on, "still as measured before") assert(not move() and G.has_work(rec, true))
+        goal.block = {placed = true, cells = {}, recipes = {}, machines = {}, outputs = {}} goal.tasks[2].status = "COMPLETE"
+        goal.lets_on = true assert(not move() and S.moved.g301, "moved twice")"#,
+    )
+    .await?;
+    // A measured one's missing part that can't be put back three times: it still works, it isn't blocked.
+    goal(
+        "goal_part_lost",
+        r#"made(3600, 60, 11) look() assert(goal.lets_on)
+        local A = mod('autopilot') local was = rec.auto rec.auto = {fails = {["goal:g301"] = 2}, home = {x = 0, y = 0}, skip = {}, skipped = {}}
+        local ok, err = pcall(function()
+          A.finished(rec, {describe = "putting an inserter back", auto = {goal_id = "g301", origin = "AUTONOMOUS", label = "iron-gear-wheel machines"}}, false, "in the way")
+          assert(goal.status == "ACTIVE", goal.status .. ": " .. tostring(goal.reason)) assert(goal.parts_checked == game.tick, "tried again at once")
+        end) rec.auto = was assert(ok, err)"#,
+    )
+    .await?;
     let run = |name: &'static str, body: &'static str| {
         let code = [
             LINE,
