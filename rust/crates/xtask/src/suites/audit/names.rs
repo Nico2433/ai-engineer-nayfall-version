@@ -13,5 +13,5 @@ pub(super) const CASES: &[&str] = &[
     "recipe_refused", "clear_filter", "blueprint_hand", "asked_for",
     "kept_column", "foreign_part", "bounded_said", "cell_taken", "site_taken", "cold_column", "ground_back", "by_hand", "claimed_spot", "stray_building",
     "far_lab", "drill_feeds", "their_boilers", "stash_room", "ghost_held",
-    "wire_hop", "judge_modules", "judge_loader", "part_tiers", "wire_river", "step_own", "spot_no_walk",
+    "wire_hop", "judge_modules", "judge_loader", "part_tiers", "wire_river", "step_own", "spot_no_walk", "doubled_plan", "churn", "smelting_tiers", "growth_claims", "coal_claims", "growth_poles",
 ];

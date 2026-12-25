@@ -31,9 +31,10 @@ const PORT: u16 = ports::FLUID_LINES;
 const HOLDER: &str = "storage.test_goals[1]";
 
 /// (name, planet, optional), in the TS order.
-const CASES: [(&str, &str, bool); 35] = [
+const CASES: [(&str, &str, bool); 36] = [
     ("planner", "nauvis", false),
     ("wrongbox", "nauvis", false),
+    ("corner", "nauvis", false),
     ("upgraded", "nauvis", false),
     ("saveload", "nauvis", false),
     ("legacy", "nauvis", false),
@@ -612,6 +613,7 @@ async fn run_case(cx: &Cx<'_>, name: &str) -> R<Done> {
         "offsets-desync" => return Box::pin(planner::offsets_desync(cx)).await,
         "planner" => Box::pin(planner::planner(cx)).await,
         "wrongbox" => Box::pin(planner::wrongbox(cx)).await,
+        "corner" => Box::pin(planner::corner(cx)).await,
         "upgraded" => Box::pin(planner::upgraded(cx)).await,
         "legacy" => Box::pin(planner::legacy(cx)).await,
         "reach" => Box::pin(planner::reach(cx)).await,
