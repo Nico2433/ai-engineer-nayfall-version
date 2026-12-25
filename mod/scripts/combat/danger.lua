@@ -133,12 +133,23 @@ end
 -- reach of a worm seen on the map, and neither end is within it: a point outside that reach, on the side the path already passes,
 -- to go by. The first such worm along the path; nil: none. A worm never seen isn't known.
 local DETOUR_CLEAR = 10 -- tiles beyond the reach the way goes by
+local STRETCH = 32 -- waypoints of a path looked at together
 function M.way_round(surface, force, path, from, to)
   local hostile = enemies.forces(force)
   if #hostile == 0 or #path < 2 then return nil end
+  -- (The path in stretches, each with its box: a worm whose reach touches none of them costs a few comparisons, not every waypoint.)
+  local stretches, box = {}, nil
   local left, top, right, bottom = from.x, from.y, from.x, from.y
-  for _, w in ipairs(path) do
+  for i, w in ipairs(path) do
     local p = w.position
+    if not box or i - box.first >= STRETCH then
+      box = {first = i, last = i, left = p.x, top = p.y, right = p.x, bottom = p.y}
+      stretches[#stretches + 1] = box
+    else
+      box.last = i
+      box.left, box.top = math.min(box.left, p.x), math.min(box.top, p.y)
+      box.right, box.bottom = math.max(box.right, p.x), math.max(box.bottom, p.y)
+    end
     left, top, right, bottom = math.min(left, p.x), math.min(top, p.y), math.max(right, p.x), math.max(bottom, p.y)
   end
   local first, at, closest
@@ -147,11 +158,16 @@ function M.way_round(surface, force, path, from, to)
     if util.distance(from, c) > r and util.distance(to, c) > r and locate.seen_ground(force, surface, c.x, c.y) then
       -- (Its first waypoint inside, and the closest the path comes to it.)
       local enters, near, nearest
-      for i, w in ipairs(path) do
-        local d = util.distance(w.position, c)
-        if d < r then
-          enters = enters or i
-          if not near or d < near then near, nearest = d, w.position end
+      for _, s in ipairs(stretches) do
+        if c.x > s.left - r and c.x < s.right + r and c.y > s.top - r and c.y < s.bottom + r then
+          for i = s.first, s.last do
+            local p = path[i].position
+            local d = util.distance(p, c)
+            if d < r then
+              enters = enters or i
+              if not near or d < near then near, nearest = d, p end
+            end
+          end
         end
       end
       if enters and (not at or enters < at) then first, at, closest = worm, enters, nearest end
