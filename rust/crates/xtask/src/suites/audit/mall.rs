@@ -46,7 +46,7 @@ async fn until(server: &Server, name: &str, cond: &str) -> R<()> {
         .until(name, 600.0, async || {
             last = modl(
                 server,
-                &format!("{HEAD} local g = storage.goals[rec.id].list[1] rcon.print(({cond}) and 'yes' or serpent.line({{g.status, g.reason, g.waiting}}))"),
+                &format!("{HEAD} local g = storage.goals[rec.id].list[1] rcon.print(({cond}) and 'yes' or serpent.line({{g.status, g.reason, left = G.parts_left(rec, g), pack = rec.entity.get_main_inventory().get_contents()}}, {{comment = false}}))"),
             )
             .await?;
             Ok((last.trim() == "yes").then_some(()))
