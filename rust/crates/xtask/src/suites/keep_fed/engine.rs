@@ -83,17 +83,68 @@ const ARM_FED: &str = "f.recipes['automation-science-pack'].enabled = true e.rem
     local function look() return ask('iron-gear-wheel', 5):find('take iron-gear-wheel', 1, true) and 'takes' or 'leaves' end \
     local fed = look() arm.destroy() local said = fed .. ' ' .. look() ";
 
-/// What was put in a chest of its own that no drill fills stays there.
-const PUT: &str = "e.remove_item{name = 'iron-gear-wheel', count = 100000} local c = own(s.create_entity{name = 'iron-chest', position = {6.5, 4.5}, force = f}) c.insert{name = 'iron-gear-wheel', count = 60} \
-    local said = ask('iron-gear-wheel', 20):find('take iron-gear-wheel', 1, true) and 'takes' or 'leaves' ";
+/// What a player had it put away in a chest of its own stays there.
+const PUT: &str = "e.remove_item{name = 'iron-gear-wheel', count = 100000} e.insert{name = 'iron-gear-wheel', count = 60} local c = own(s.create_entity{name = 'iron-chest', position = {6.5, 4.5}, force = f}) \
+    mod('tools').run(0, 'insert', {item = 'iron-gear-wheel', count = 60, x = 6.5, y = 4.5}) for _ = 1, 30 do if rec.job then mod('jobs').tick() end end \
+    local said = c.get_item_count('iron-gear-wheel') .. ' ' .. (ask('iron-gear-wheel', 20):find('take iron-gear-wheel', 1, true) and 'takes' or 'leaves') mod('jobs').cancel(rec) ";
 
-/// What feeds a belt keeps what it feeds: a drill's chest an arm empties onto one, and a furnace whose plates go onto one.
+/// A chest of its own without a drill is a source near by as it is far off.
+const NEAR_CHEST: &str = "local c = own(s.create_entity{name = 'iron-chest', position = {12.5, 0.5}, force = f}) c.insert{name = 'coal', count = 200} \
+    local said = ask('coal', 20) == 'take coal at 12.5,0.5' and 'takes' or ask('coal', 20) ";
+
+/// The last few coal in a chest of its own are taken where there is none to dig.
+const LAST_COAL: &str = "local kept = {} for _, r in ipairs(s.find_entities_filtered{name = 'coal'}) do kept[#kept + 1] = {r.position, r.amount} r.destroy() end \
+    own(s.create_entity{name = 'iron-chest', position = {12.5, 0.5}, force = f}).insert{name = 'coal', count = 5} \
+    own(s.create_entity{name = 'stone-furnace', position = {4, 8}, force = f}) storage.sources_seen = nil \
+    local a = mod('autopilot_upkeep').maintenance(rec, mod('autopilot_survey').survey(rec), false) storage.sources_seen = nil \
+    local st = a and a.args.steps and a.args.steps[1] local said = st and (st.action .. ' ' .. st.item) or (a and a.kind or 'nothing') \
+    for _, k in ipairs(kept) do s.create_entity{name = 'coal', position = k[1], amount = k[2]} end ";
+
+/// Iron ore under the engineer's reach (plates are swept out of its furnaces where ore is), and a furnace of its own with `n` plates.
+const FURNACE: &str = "for i = -4, 4 do for j = -4, 4 do made[#made + 1] = s.create_entity{name = 'iron-ore', position = {-20 + i + 0.5, -20 + j + 0.5}, amount = 1000} end end storage.sources_seen = nil \
+    local function furnace(x, y, n) local m = own(s.create_entity{name = 'stone-furnace', position = {x, y}, force = f}) m.get_output_inventory().insert{name = 'iron-plate', count = n} return m end \
+    e.remove_item{name = 'iron-plate', count = 100000} e.remove_item{name = 'iron-gear-wheel', count = 100000} storage.stock.remove_item{name = 'iron-plate', count = 100000} ";
+
+/// What a walk would bring is weighed against crafting from what lies near, not only what is held.
+const FAR_PLATES: &str = "local m = own(s.create_entity{name = 'assembling-machine-1', position = {-90.5, 8.5}, force = f}) m.set_recipe('iron-gear-wheel') m.get_output_inventory().insert{name = 'iron-gear-wheel', count = 1} \
+    furnace(10, 8, 100) local got = ask('iron-gear-wheel', 10) storage.sources_seen = nil \
+    local said = got:find('take iron-gear-wheel', 1, true) and got or got:find('take nil at', 1, true) and 'sweeps' or got ";
+
+/// A furnace whose plates go onto a belt keeps them.
+const BELT_FURNACE: &str = "furnace(-12, -8, 30) made[#made + 1] = s.create_entity{name = 'inserter', position = {-10.5, -8.5}, direction = defines.direction.west, force = f} \
+    made[#made + 1] = s.create_entity{name = 'transport-belt', position = {-9.5, -8.5}, direction = defines.direction.east, force = f} \
+    local got = ask('iron-plate', 20) storage.sources_seen = nil local said = got:find('take nil at', 1, true) and 'takes' or 'leaves' ";
+
+/// Its own plates before the base's, with the base's production used.
+const OWN_FIRST: &str = "local set = settings.global['ai-engineer-use-force-production'].value settings.global['ai-engineer-use-force-production'] = {value = true} \
+    furnace(10, 8, 60) local got = ask('iron-plate', 50) settings.global['ai-engineer-use-force-production'] = {value = set} storage.sources_seen = nil \
+    local said = got:find('take nil at', 1, true) and 'sweeps' or got ";
+
+/// What the sweep doesn't empty is not left to it: a recycler is a furnace too.
+const RECYCLER: &str = "e.remove_item{name = 'iron-gear-wheel', count = 100000} local r = own(s.create_entity{name = 'recycler', position = {9, 1}, force = f}) \
+    local n = r.get_output_inventory().insert{name = 'iron-gear-wheel', count = 40} \
+    local said = n .. ' ' .. (ask('iron-gear-wheel', 10):find('take iron-gear-wheel', 1, true) and 'takes' or 'leaves') ";
+
+/// A better ghost's part comes from the nearest source that keeps nothing of it: not the machine that feeds another, nor the oldest.
+const GHOST_SOURCE: &str = "if not (prototypes.quality.uncommon and prototypes.quality.uncommon.valid) then rcon.print('no quality') return end \
+    local function chest(x, y) local c = own(s.create_entity{name = 'iron-chest', position = {x, y}, force = f}) c.insert{name = 'inserter', count = 3, quality = 'uncommon'} return c end \
+    f.recipes['inserter'].enabled = true f.recipes['logistic-science-pack'].enabled = true chest(-60.5, 0.5) \
+    local function am(x, recipe) local m = own(s.create_entity{name = 'assembling-machine-1', position = {x, 8.5}, force = f}) m.set_recipe(recipe) return m end \
+    am(4.5, 'inserter').get_output_inventory().insert{name = 'inserter', count = 3, quality = 'uncommon'} am(8.5, 'logistic-science-pack') \
+    made[#made + 1] = s.create_entity{name = 'inserter', position = {6.5, 8.5}, direction = defines.direction.west, force = f} \
+    local c = chest(10.5, 0.5) made[#made + 1] = s.create_entity{name = 'entity-ghost', inner_name = 'inserter', quality = 'uncommon', position = {0.5, 4.5}, force = f} \
+    pcall(function() mod('tools').run(0, 'build_ghosts', {x = 1, y = 4, radius = 3}) end) local job = rec.job \
+    for _ = 1, 5 do if job and rec.job == job and not job.making then mod('jobs').tick() end end \
+    local m = job and job.making local t = m and m.target local said = t and (t.unit_number == c.unit_number and 'near' or t.name .. ' ' .. t.position.x) or 'none' \
+    mod('jobs').cancel(rec) ";
+
+/// What feeds a belt keeps what it feeds: a drill's chest an arm empties onto one, and a machine whose output goes onto one.
 const BELT: &str = "local function arm(x, y, dir) local a = s.create_entity{name = 'inserter', position = {x, y}, direction = dir, force = f} made[#made + 1] = a end \
     local function belt(x, y) made[#made + 1] = s.create_entity{name = 'transport-belt', position = {x, y}, direction = defines.direction.east, force = f} end \
     local _, c = drill_with_chest(10, -12, {coal = 80}) arm(c.position.x + 1, c.position.y, defines.direction.west) belt(c.position.x + 2, c.position.y) \
-    e.remove_item{name = 'iron-plate', count = 100000} storage.stock.remove_item{name = 'iron-plate', count = 100000} \
-    local fu = own(s.create_entity{name = 'stone-furnace', position = {-12, -12}, force = f}) fu.get_output_inventory().insert{name = 'iron-plate', count = 30} arm(-10.5, -12.5, defines.direction.west) belt(-9.5, -12.5) \
-    local said = (ask('coal', 50):find('take coal at ' .. c.position.x, 1, true) and 'takes' or 'leaves') .. ' ' .. (ask('iron-plate', 20):find('take iron-plate at ' .. fu.position.x, 1, true) and 'takes' or 'leaves') ";
+    e.remove_item{name = 'iron-gear-wheel', count = 100000} \
+    local m = own(s.create_entity{name = 'assembling-machine-1', position = {-12.5, -12.5}, force = f}) m.set_recipe('iron-gear-wheel') m.get_output_inventory().insert{name = 'iron-gear-wheel', count = 30} arm(-10.5, -12.5, defines.direction.west) belt(-9.5, -12.5) \
+    local said = (ask('coal', 50):find('take coal at ' .. c.position.x, 1, true) and 'takes' or 'leaves') .. ' ' .. (ask('iron-gear-wheel', 20):find('take iron-gear-wheel at ' .. m.position.x, 1, true) and 'takes' or 'leaves') ";
 
 /// A craft on the spot beats a walk that brings less than it costs; a short walk still takes.
 const FAR_ONE: &str = "e.remove_item{name = 'iron-gear-wheel', count = 100000} e.insert{name = 'iron-plate', count = 60} \
@@ -116,6 +167,12 @@ const NONE_LEFT: &str = "local kept = {} for _, r in ipairs(s.find_entities_filt
     local ap = mod('autopilot') local st = ap.H.state(rec) local told = st.no_fuel_said st.no_fuel_said = nil \
     storage.sources_seen = nil local n = 0 for _ = 1, 2 do st.news = nil mod('autopilot_upkeep').maintenance(rec, mod('autopilot_survey').survey(rec), false) if st.news and st.news:find('No coal is left', 1, true) then n = n + 1 end end \
     storage.sources_seen = nil st.no_fuel_said = told for _, k in ipairs(kept) do s.create_entity{name = 'coal', position = k[1], amount = k[2]} end local said = tostring(n) ";
+
+/// Plates in several furnaces of its own are swept in one trip, however few are wanted: the one way of emptying furnaces.
+const SWEEP: &str = "e.remove_item{name = 'iron-plate', count = 100000} storage.stock.remove_item{name = 'iron-plate', count = 100000} \
+    for i = -4, 4 do for j = -4, 4 do made[#made + 1] = s.create_entity{name = 'iron-ore', position = {-20 + i + 0.5, -20 + j + 0.5}, amount = 1000} end end storage.sources_seen = nil \
+    for i = 0, 4 do own(s.create_entity{name = 'stone-furnace', position = {-12 + i * 3, -8}, force = f}).get_output_inventory().insert{name = 'iron-plate', count = 10} end \
+    local _, n = ask('iron-plate', 12):gsub('take nil at', '') storage.sources_seen = nil local said = tostring(n) ";
 
 pub(super) async fn cases(server: &Server) -> R<()> {
     let ask = async |case: &str| modl(server, &format!("{PRELUDE}{case}{CLEANUP}")).await;
@@ -164,12 +221,35 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     );
     for (case, want, what) in [
         (NONE_LEFT, "1", "no fuel left is said once"),
-        (PUT, "leaves", "what was put in a chest stays"),
+        (PUT, "60 leaves", "what was put in a chest stays"),
+        (
+            NEAR_CHEST,
+            "takes",
+            "a chest of its own near by is a source",
+        ),
+        (LAST_COAL, "take coal", "the last coal is taken"),
         (BELT, "leaves leaves", "what feeds a belt keeps it"),
         (FAR_ONE, "leaves takes", "a long walk for one piece"),
         (DEAD, "mine", "everything dead: it digs"),
+        (SWEEP, "5", "furnaces are swept in one trip"),
     ] {
         let got = ask(case).await?;
+        check!(T, got.trim() == want, "{what}: {got}");
+    }
+    for (case, want, what) in [
+        (
+            FAR_PLATES,
+            "sweeps",
+            "plates near by count before a far walk",
+        ),
+        (
+            BELT_FURNACE,
+            "leaves",
+            "a furnace onto a belt keeps its plates",
+        ),
+        (OWN_FIRST, "sweeps", "its own plates before the base's"),
+    ] {
+        let got = ask(&format!("{FURNACE}{case}")).await?;
         check!(T, got.trim() == want, "{what}: {got}");
     }
     let stash = ask(STASH).await?;
@@ -179,6 +259,18 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         "a storage spot is the engineer's own chest, on its planet: {stash}"
     );
     if space_age() {
+        let recycler = ask(RECYCLER).await?;
+        check!(
+            T,
+            recycler.trim() == "40 takes",
+            "its own recycler is a source: {recycler}"
+        );
+        let source = ask(GHOST_SOURCE).await?;
+        check!(
+            T,
+            source.trim() == "near",
+            "a better ghost's part from the nearest that keeps none: {source}"
+        );
         let ghost = ask(GHOST).await?;
         check!(
             T,

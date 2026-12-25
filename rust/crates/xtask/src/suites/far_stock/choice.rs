@@ -14,6 +14,13 @@ macro_rules! armed {
     };
 }
 
+// (A machine of its own with gears ready: its furnaces keep-busy empties another way.)
+macro_rules! gears {
+    () => {
+        "local function gears(x,y,n) local m=own(rec,put('assembling-machine-1',x,y)) m.set_recipe('iron-gear-wheel') m.get_output_inventory().insert{name='iron-gear-wheel',count=n} end"
+    };
+}
+
 fn scenes() -> Vec<Scene> {
     let scene = |name, on, setup, act, meanwhile, want| Scene {
         name,
@@ -112,7 +119,7 @@ fn scenes() -> Vec<Scene> {
         scene(
             "the column, by itself: one trip",
             false,
-            "for y=-20,18,2 do own(rec,made(12,y,'iron-gear-wheel',5)) end",
+            concat!(gears!(), " for y=-24,21,3 do gears(12.5,y+0.5,5) end"),
             "local ap=mod('autopilot') local a=ap.H.get_items(rec,ap.survey(rec),{{'iron-gear-wheel',80}},'keep-busy') T.steps=a and #a.args.steps",
             "",
             &["T.steps==16"],
@@ -120,12 +127,15 @@ fn scenes() -> Vec<Scene> {
         scene(
             "a gear machine that an arm empties, by itself",
             false,
-            "own(rec,made(12,0,'iron-gear-wheel',20)) put('inserter',13.5,0.5,defines.direction.west) put('wooden-chest',14.5,0.5) own(rec,made(-12,0,'iron-gear-wheel',20))",
+            concat!(
+                gears!(),
+                " gears(12.5,0.5,20) put('inserter',14.5,0.5,defines.direction.west) put('wooden-chest',15.5,0.5) gears(-12.5,0.5,20)"
+            ),
             "local ap=mod('autopilot') local a=ap.H.get_items(rec,ap.survey(rec),{{'iron-gear-wheel',10}},'keep-busy') OUT=a and helpers.table_to_json(a) or 'none'",
             "",
             &[
-                "OUT:find('\"x\":-12',1,true)~=nil",
-                "OUT:find('\"x\":12',1,true)==nil",
+                "OUT:find('\"x\":-12.5',1,true)~=nil",
+                "OUT:find('\"x\":12.5',1,true)==nil",
             ],
         ),
         scene(

@@ -280,6 +280,13 @@ function M.insert_tick(rec, job)
       inserted = job.gun_part and util.feed_turret(e, into, job.item, count) or util.move_from(e, into, job.item, job.quality, count)
     end
     if inserted > 0 and goals.farm_inserted then goals.farm_inserted(rec, job.target, job.item, inserted) end
+    -- (What an order had it put into a chest is left there by its own work: get_items.)
+    if inserted > 0 and not rec.job.auto and containers.is_chest(job.target.type) then
+      local unit = job.target.unit_number
+      rec.put_away = rec.put_away or {}
+      rec.put_away[unit] = rec.put_away[unit] or {}
+      rec.put_away[unit][job.item] = true
+    end
     -- A furnace still smelting with no room left: wait for room, as a player feeding it would (a batch of
     -- ore for one furnace can arrive before the last batch is smelted).
     if inserted > 0 or not job.progress_at then job.progress_at = game.tick end

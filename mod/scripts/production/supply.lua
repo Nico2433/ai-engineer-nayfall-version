@@ -163,6 +163,20 @@ function P.find(rec, item, quality, need, opts)
   return stops[1], stops[1] == nil and why or nil
 end
 
+-- The building it has or was given to go to first for `need` of `item` of `quality` (P.plan), one that keeps none of it for what it feeds, or
+-- nil. On base_supply's table: build_ghosts asks it, and the job layer may not require this file.
+local SOURCES = 12 -- most buildings looked at
+function base_supply.source_near(rec, item, quality, need)
+  local used, spare = {}, chest_spare.counter(rec)
+  for _ = 1, SOURCES do
+    local src = P.find(rec, item, quality, need, {max_tier = 2, exclude = used})
+    if type(src) ~= "table" then return nil end
+    used[src.unit] = true
+    local m = src.entity
+    if not base_supply.barred(rec, m) and base_supply.may_take(rec, m) and spare(m, item, true, false, quality) > 0 then return m end
+  end
+end
+
 -- The force's chest on the surface holding the most of `item` out of what planning counts (not own or given, and with the
 -- force's production on not within its radius; a kit chest and what may not be named left out): {n, x, y, more, own}, or nil. And, with
 -- the production off, what machines within SUPPLY_RADIUS that are not its own hold ready: {n, name, x, y} of the fullest, or nil.
