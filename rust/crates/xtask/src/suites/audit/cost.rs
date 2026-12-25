@@ -280,13 +280,13 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         local function step() return W.frontier_step(job, f, s, e.position) end
         while (job.step or 1) < 7 do step() end
         step()
-        -- (The step again, as for its next slice or another try.)
+        -- (The step again, as for its next slice or another try. With more than a slice of technologies, as under Space Age, it
+        -- takes several calls.)
         job.step, job.at = 7, nil
         local asked, was = 0, plan.have_recipe_for
         plan.have_recipe_for = function(...) asked = asked + 1 return was(...) end
-        step()
+        while job.step == 7 do step() end
         plan.have_recipe_for = was
-        assert(job.step == 8, "step 7 didn't end")
         assert(asked == 0, "asked about machines again, " .. asked .. " times")"#,
     )
     .await?;
@@ -339,8 +339,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         local job = {}
         local function step() return W.frontier_step(job, g, s, e.position) end
         while (job.step or 1) < 7 do step() end
-        step()
-        assert(job.step == 8, "step 7 didn't end")
+        while job.step == 7 do step() end
         local whole = serpent.line({job.top, job.usable}, {comment = false, sortkeys = true})
         job.step, job.at, job.top, job.usable, job.sliced = 7, nil, nil, nil, true
         local asked, was = 0, R.makeable
@@ -349,8 +348,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         R.makeable = was
         assert(job.step == 7, "it didn't stop, asked " .. asked)
         assert((job.at or 1) > 1, "it starts the slice over")
-        step()
-        assert(job.step == 8, "step 7 didn't end")
+        while job.step == 7 do step() end
         local got = serpent.line({job.top, job.usable}, {comment = false, sortkeys = true})
         assert(got == whole, "another answer: " .. got .. " for " .. whole)"#,
     )
