@@ -4,6 +4,7 @@
 //! furnaces far to one side, one engineer who builds the block by hand. Measured: the science that reaches the chests, the
 //! side it stands on, and every line still carrying to its end.
 mod keep_busy;
+mod power;
 mod reading;
 mod room;
 mod short;

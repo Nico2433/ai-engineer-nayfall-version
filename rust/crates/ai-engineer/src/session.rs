@@ -355,7 +355,7 @@ async fn connect(r: &RconSettings, quiet: bool) -> Result<Rcon, Ended> {
                 if let RconError::Password = e {
                     return Err(Ended::Fatal(format!(
                         "Factorio rejected the RCON password. Enter the right one {}.",
-                        Front::current().game_settings()
+                        Front::current().key_settings(Slot::Rcon)
                     )));
                 }
                 if !warned {
