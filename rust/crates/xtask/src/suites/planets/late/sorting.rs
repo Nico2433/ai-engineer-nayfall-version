@@ -254,11 +254,26 @@ rcon.print(helpers.table_to_json(o))"##;
         (goal.clone(), Value::Null, String::new(), Vec::new());
     let mut cell_at = Value::Null;
     let mut idle = 0;
+    // Three bolts in three seconds kill anyone, so a death by lightning is part of a run: it comes back (no player here to
+    // bring it) and the goal still has to finish.
+    let back = r##"__ai-engineer-nayfall__ mod('engineer').respawn({force = game.forces.player, color = {r = 1, g = 1, b = 1}, surface = game.surfaces.fulgora}, storage.engineers[0]) rcon.print(1)"##;
+    let dead = r##"__ai-engineer-nayfall__ rcon.print(storage.engineers[0].entity.valid and "" or "dead")"##;
+    let mut struck_down = Vec::new();
     for _ in 0..2400 {
         if got["status"] != "ACTIVE" {
             break;
         }
         sleep(Duration::from_millis(1000)).await;
+        if !w.lua(dead).await?.is_empty() {
+            let hits = w.hits().await?;
+            if let Some(last) = hits
+                .iter()
+                .rfind(|h| h["died"] == true && h["type"] == "electric")
+            {
+                struck_down.push(last["tick"].to_string());
+                w.lua(back).await?;
+            }
+        }
         w.game.poll(0).await?;
         got = tool(w, "goal", json!({"action": "status", "id": id})).await?["result"].clone();
         state = parse(&w.lua(read).await?)?;
@@ -295,18 +310,26 @@ rcon.print(helpers.table_to_json(o))"##;
             said[said.len().saturating_sub(60)..].join("\n")
         );
     }
-    // (A dead engineer ends the loop: the goal can't be asked while it is gone, and here, with no owner online, it stays so.)
+    // (A death by anything else ends the loop: the goal can't be asked while it is gone, and here it stays so.)
     let hits = w.hits().await?;
     let storm = w
         .lua("__ai-engineer-nayfall__ rcon.print(helpers.table_to_json(storage.engineers[0].storm or {}))")
         .await?;
     check!(
         case,
-        !hits.iter().any(|h| h["died"] == true),
-        "the engineer stays alive. The storm module's state: {storm}. Its last steps: {}. The hits, the last one the death: {}",
+        hits.iter()
+            .all(|h| h["died"] != true || h["type"] == "electric"),
+        "the engineer is killed by nothing but lightning. The storm module's state: {storm}. Its last steps: {}. The hits: {}",
         said[said.len().saturating_sub(4)..].join(" ;; "),
         Value::from(hits[hits.len().saturating_sub(6)..].to_vec())
     );
+    if !struck_down.is_empty() {
+        println!(
+            "  {case}: died to lightning {} time(s), at tick {}, came back and went on",
+            struck_down.len(),
+            struck_down.join(", ")
+        );
+    }
     check!(
         case,
         state["researched"]["recycling"] == json!(true)

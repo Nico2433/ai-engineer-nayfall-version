@@ -242,6 +242,7 @@ All for the next version (owner). From the app's log, the conversation file and 
 
 ## Combat
 
+- (open) **Long walks through a night of lightning.** With no rod and nothing over it, three bolts in three seconds kill. The corpse trip now waits for dawn (`storm.waits_for_dawn`); keep-busy's other trips (fetching stock, upkeep) don't: they are steps inside many job kinds, with no one place where a job's way is known before it starts. Hold those there once jobs say where they go; never the player's asks or a goal's own work.
 - (open) **Tank routes.** Tanks can come within two tiles of nests and hit friendly buildings. Plan waypoints around the group at a speed that allows the turns.
 - (tried and dropped: the tank circled out of gun range and lost) Penalize headings near nests.
 - (tried and dropped: safe, but fights took twice as long) Look a turning circle ahead in combat.

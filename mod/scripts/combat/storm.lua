@@ -23,6 +23,7 @@ local HURT, HEALED = 0.7, 0.9 -- of its health: below the first (a bolt takes 0.
 local NO_WAY = 1800      -- ticks before a shelter it couldn't walk to is tried again
 M.KIT_RODS = 2           -- rods the kit carries where lightning strikes
 local QUIET = 600        -- ticks without a strike before going back to work
+local OPEN_WALK = 30     -- tiles: further than this with no rod in hand is better walked after dawn
 
 local function lightning(surface)
   local md = prototypes.mod_data["ai-engineer-storms"]
@@ -37,6 +38,17 @@ function M.strikes(surface)
   if not l then return false end
   if t >= surface.dusk and t <= surface.dawn then return l.night > 0 end
   return l.day > 0
+end
+
+-- Whether a walk of its own from where `e` stands to `to` had better wait for dawn: lightning strikes now and stops by day,
+-- there is no rod in hand, and the way is a long one.
+function M.waits_for_dawn(e, to)
+  local l = lightning(e.surface)
+  if not (l and l.day == 0 and M.strikes(e.surface)) or util.distance(e.position, to) <= OPEN_WALK then return false end
+  for _, name in ipairs(M.rod_items()) do
+    if e.get_item_count(name) > 0 then return false end
+  end
+  return true
 end
 
 local function hurt(e) return e.health < e.max_health * HURT end
