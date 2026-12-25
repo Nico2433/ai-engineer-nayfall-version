@@ -2,6 +2,7 @@
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local threat = require("scripts.combat.threat")
 local util = require("scripts.core.util")
+local enemies = require("scripts.core.enemies")
 local built = require("scripts.core.built")
 local arms = require("scripts.combat.arms")
 local sorted = require("scripts.core.sorted")
@@ -118,7 +119,7 @@ function stages.guard(rec, job)
   local nearest, nd
   for _, u in ipairs(defense.hostile_near(e, 50)) do
     local d = util.distance(e.position, u.position)
-    if u.type ~= "turret" and u.type ~= "unit-spawner" and (not nd or d < nd) then nearest, nd = u, d end
+    if enemies.moves(u.type) and (not nd or d < nd) then nearest, nd = u, d end
   end
   if nearest then
     job.quiet_since = game.tick
@@ -345,7 +346,7 @@ local function aim(e, job, from, range)
   if not unit then
     local units = {}
     for _, u in ipairs(nearby(e, job, range)) do
-      if u.type ~= "turret" and u.type ~= "unit-spawner" then units[#units + 1] = u end
+      if enemies.moves(u.type) then units[#units + 1] = u end
     end
     unit = units[1] and threat.priority(units, from, threat.worn(e), foe, range)
     job.foe = unit and {target = unit, tick = foe and foe.target == unit and foe.tick or game.tick, seen = game.tick} or nil
@@ -403,7 +404,7 @@ function stages.fight(rec, job)
     if game.tick >= (job.close_at or 0) then
       job.close_at, job.close = game.tick + 5, false
       for _, u in ipairs(defense.hostile_near(e, plan.blast + 6)) do
-        if u.type ~= "unit-spawner" and u.type ~= "turret" then job.close = true break end
+        if enemies.moves(u.type) then job.close = true break end
       end
     end
     if job.close then

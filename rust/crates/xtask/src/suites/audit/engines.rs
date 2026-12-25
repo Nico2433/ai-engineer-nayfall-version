@@ -82,23 +82,32 @@ const ARMS_LOOK: &str = r#"local F = mod('feeders')
     storage.t_arms = nil
     assert(#bad == 0, #bad .. ' wrong (' .. table.concat(told, ', ') .. '): ' .. table.concat(bad, '; ', 1, math.min(#bad, 6)))"#;
 
-/// An outpost chest a loader empties is one that is taken from as it fills, like with an arm. The loader is built a moment
-/// before the look, as any standing one: its `loader_container` is set by the game's next tick.
-const LOADER_SET: &str = r#"clear({{20, 20}, {30, 30}})
+/// An outpost chest a loader empties is one that is taken from as it fills, like with an arm; one with a loader beside it that
+/// empties another chest is not. The loaders are built a moment before the look, as any standing one: their `loader_container` is
+/// set by the game's next tick.
+const LOADER_SET: &str = r#"clear({{20, 20}, {30, 34}})
     put('wooden-chest', 24.5, 24.5)
     s.create_entity{name = 'loader-1x1', position = {25.5, 24.5}, direction = defines.direction.east, type = 'output', force = f}
+    put('wooden-chest', 24.5, 30.5)
+    put('wooden-chest', 23.5, 31.5)
+    s.create_entity{name = 'loader-1x1', position = {24.5, 31.5}, direction = defines.direction.east, type = 'output', force = f}
     rcon.print('ok')"#;
 
-const LOADER_DRAIN: &str = r#"local chest = s.find_entity('wooden-chest', {24.5, 24.5})
-    local O = {places = {{'wooden-chest', {position = chest.position}}}, chest_idx = 1, units = {chest.unit_number}, chest = chest.position,
-      drills = {}, drill = {entity = 'burner-mining-drill'}, product = 'iron-ore', expect_s = 1, fuel_chests = {}, mode = 'burner', delivered = 0}
-    local goal = {id = 'g95', kind = 'automate', item = 'iron-ore', rate = 1, status = 'ACTIVE', surface = s.name, force = f.name, origin = 'PLAYER',
-      outpost = O, trace = {}, tasks = {{id = 'g95/build', kind = 'BUILD'}, {id = 'g95/verify', kind = 'VERIFY'}}}
-    storage.goals = {[0] = {next = 96, list = {goal}}}
-    mod('outpost').evaluate(rec, goal)
-    local drained = O.drained
-    storage.goals = {} for _, x in pairs(s.find_entities_filtered{area = {{20, 20}, {30, 30}}}) do if x ~= e then x.destroy() end end
-    assert(drained, 'not seen as emptied')"#;
+const LOADER_DRAIN: &str = r#"local function drained(y)
+      local chest = s.find_entity('wooden-chest', {24.5, y})
+      local O = {places = {{'wooden-chest', {position = chest.position}}}, chest_idx = 1, units = {chest.unit_number}, chest = chest.position,
+        drills = {}, drill = {entity = 'burner-mining-drill'}, product = 'iron-ore', expect_s = 1, fuel_chests = {}, mode = 'burner', delivered = 0}
+      local goal = {id = 'g95', kind = 'automate', item = 'iron-ore', rate = 1, status = 'ACTIVE', surface = s.name, force = f.name, origin = 'PLAYER',
+        outpost = O, trace = {}, tasks = {{id = 'g95/build', kind = 'BUILD'}, {id = 'g95/verify', kind = 'VERIFY'}}}
+      storage.goals = {[0] = {next = 96, list = {goal}}}
+      mod('outpost').evaluate(rec, goal)
+      storage.goals = {}
+      return O.drained and true or false
+    end
+    local own, beside = drained(24.5), drained(30.5)
+    for _, x in pairs(s.find_entities_filtered{area = {{20, 20}, {30, 34}}}) do if x ~= e then x.destroy() end end
+    assert(own, 'not seen as emptied')
+    assert(not beside, 'a loader that empties another chest counts')"#;
 
 /// What a pad is asked to keep is left to a loader that takes it off, as to an arm.
 const PAD_SET: &str = r#"clear({{18, 18}, {34, 34}})

@@ -49,6 +49,7 @@
     "items_of_type": "function",
     "launcher": "function",
     "makeable": "function",
+    "named": "function",
     "needs_power": "function",
     "neighbours": "function",
     "own_in_line": "function",
@@ -590,6 +591,7 @@
     "VIEW_TTL": "number",
     "around": "function",
     "available": "function",
+    "barred": "function",
     "build_views": "function",
     "classify": "function",
     "drop": "function",
@@ -600,6 +602,7 @@
     "find": "function",
     "forget": "function",
     "its_own": "function",
+    "kit": "function",
     "may_take": "function",
     "on": "function",
     "owned": "function",
@@ -610,6 +613,7 @@
     "pads_changed": "function",
     "prune": "function",
     "ready": "function",
+    "refused": "function",
     "reservations": "function",
     "reserved": "function",
     "set_snapshot": "function",
@@ -618,6 +622,7 @@
     "sources": "function",
     "standing": "function",
     "surplus": "function",
+    "take_off": "function",
     "take_out": "function",
     "tell_due": "function",
     "tick": "function",
@@ -1025,6 +1030,7 @@
   },
   "claims": {
     "claimed_in": "function",
+    "emptied": "function",
     "free": "function",
     "keep_out": "function",
     "others": "function",
@@ -1056,8 +1062,11 @@
     "board_load": "function",
     "choose": "function",
     "describe_units": "function",
+    "fired_at": "function",
     "fleet_guns": "function",
+    "in_blast": "function",
     "outmatched": "function",
+    "outmatched_crowd": "function",
     "retarget": "function",
     "roamers": "function",
     "run_speed": "function",
@@ -1068,7 +1077,8 @@
   },
   "clear_fleet": {
     "release": "function",
-    "start": "function"
+    "start": "function",
+    "waiting": "function"
   },
   "clear_job": {
     "adopt": "function",
@@ -1133,6 +1143,7 @@
     "shoot": "function"
   },
   "clear_vehicle": {
+    "FUEL_RESERVE": "number",
     "board_load": "function",
     "fleet_guns": "function",
     "held_report": "function",
@@ -1148,6 +1159,7 @@
     "HUNT_RADIUS": "number",
     "HUNT_TICKS": "number",
     "away": "function",
+    "count_dead": "function",
     "finish": "function",
     "fleets": "table",
     "ground": "function",
@@ -1266,6 +1278,7 @@
     "attack_state": "function",
     "best_fuel": "function",
     "better": "function",
+    "blast_blocker": "function",
     "carried": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
@@ -1306,6 +1319,7 @@
     "run": "function",
     "sally": "table",
     "set_target_filter": "function",
+    "shell_blast": "function",
     "shells_in_pack": "function",
     "short": "function",
     "slots_to_fill": "function",
@@ -1427,6 +1441,7 @@
     "attack_state": "function",
     "best_fuel": "function",
     "better": "function",
+    "blast_blocker": "function",
     "carried": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
@@ -1467,6 +1482,7 @@
     "run": "function",
     "sally": "table",
     "set_target_filter": "function",
+    "shell_blast": "function",
     "shells_in_pack": "function",
     "short": "function",
     "slots_to_fill": "function",
@@ -1528,6 +1544,7 @@
     "attack_state": "function",
     "best_fuel": "function",
     "better": "function",
+    "blast_blocker": "function",
     "carried": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
@@ -1568,6 +1585,7 @@
     "run": "function",
     "sally": "table",
     "set_target_filter": "function",
+    "shell_blast": "function",
     "shells_in_pack": "function",
     "short": "function",
     "slots_to_fill": "function",
@@ -1600,6 +1618,7 @@
     "attack_state": "function",
     "best_fuel": "function",
     "better": "function",
+    "blast_blocker": "function",
     "carried": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
@@ -1640,6 +1659,7 @@
     "run": "function",
     "sally": "table",
     "set_target_filter": "function",
+    "shell_blast": "function",
     "shells_in_pack": "function",
     "short": "function",
     "slots_to_fill": "function",
@@ -1696,7 +1716,9 @@
     "target": "function"
   },
   "enemies": {
+    "ARMED_TYPES": "table",
     "BASE_TYPES": "table",
+    "DANGER_TYPES": "table",
     "HOSTILE_TYPES": "table",
     "NEST_CLEARANCE": "number",
     "ROAMING_TYPES": "table",
@@ -1710,8 +1732,10 @@
     "ground": "function",
     "hostile": "function",
     "hostile_force": "function",
+    "is_gun": "function",
     "is_roaming": "function",
     "keeps_off": "function",
+    "moves": "function",
     "near": "function",
     "near_route": "function",
     "nearest": "function",
@@ -1719,6 +1743,7 @@
     "off_nests": "function",
     "reach": "function",
     "sends": "function",
+    "spared": "function",
     "spawned": "function"
   },
   "engineer": {
@@ -2694,13 +2719,16 @@
   "jobs_supply": {
     "SUPPLY_RADIUS": "number",
     "SUPPLY_SCAN_TICKS": "number",
+    "barred": "function",
     "kind_supply": "table",
+    "kit": "function",
     "may_take": "function",
     "owned": "function",
     "siblings": "function",
     "supply_done": "function",
     "supply_errand": "function",
     "supply_report": "function",
+    "take_off": "function",
     "take_out": "function"
   },
   "jobs_walking": {
@@ -3555,6 +3583,7 @@
   },
   "standing": {
     "changed": "function",
+    "chest_rev": "function",
     "of": "function"
   },
   "stash": {

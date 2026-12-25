@@ -9,7 +9,6 @@ local util = require("scripts.core.util")
 local containers = require("scripts.core.containers")
 local goals = require("scripts.production.goals")
 local base_supply = require("scripts.production.base_supply")
-local memory = require("scripts.crew.memory")
 local supply_given = require("scripts.production.supply_given")
 local by_type = require("scripts.core.built")
 local jobs_supply = require("scripts.job.jobs_supply")
@@ -42,7 +41,7 @@ local function nearest(rec, list, id, skip, ok)
   local pos = rec.entity.position
   local best, best_n, best_inv, best_d, best_u
   for _, m in ipairs(list) do
-    if m.valid and not skip[m.unit_number] and memory.role_of(rec, m) ~= "kit" then
+    if m.valid and not skip[m.unit_number] and not base_supply.kit(rec, m) then
       local n, inv = holding(m, id)
       if n > 0 and not goals.fuel_chest(m) and ok(m) then
         local d = util.distance(m.position, pos)
@@ -97,7 +96,7 @@ function P.find(rec, item, quality, need, opts)
   end
   if why or max < 4 or quality ~= "normal" then return why end
   -- (Why the nearest chest holding it was refused, when none may be taken from, comes second.)
-  local far, refused = base_supply.far(rec, item, need or 1, jobs_supply.siblings, skip)
+  local far, refused = base_supply.far(rec, item, need or 1, skip)
   if far then far.tier, far.x, far.y = 4, far.entity.position.x, far.entity.position.y end
   local own, own_d = P.own_far(rec, item, need or 1, passed)
   if own and not (far and util.distance(far, rec.entity.position) <= own_d) then return own end
@@ -112,7 +111,7 @@ function P.own_far(rec, item, need, skip)
   local best, best_d
   for unit, c in pairs(by_type.of(rec, "container")) do -- (the nearest, then the lower unit number: the order is no decision)
     local n = c.valid and not skip[unit] and c.get_item_count(item) or 0
-    if n >= need and jobs_own_stock.own_ok(rec, c, res) and memory.role_of(rec, c) ~= "kit" then
+    if n >= need and jobs_own_stock.own_ok(rec, c, res) and not base_supply.kit(rec, c) then
       full = full or working_stock.load(rec, item, need, math.huge)
       local d = util.distance(c.position, e.position)
       local avail = d > jobs_supply.SUPPLY_RADIUS and base_supply.worth(item, need, full, n, d)
@@ -143,7 +142,7 @@ function P.stocked(rec, item)
     for _, c in ipairs(base_supply.standing(e.surface, e.force, type)) do
       local n = c.get_item_count(item)
       if n > 0 and not counted[c.unit_number] and not (radius and util.distance(c.position, e.position) <= radius) and
-          memory.role_of(rec, c) ~= "kit" and may_name(rec, c, res) then
+          not base_supply.kit(rec, c) and may_name(rec, c, res) then
         holders = holders + 1
         if not best or n > best.n then best = {n = n, x = c.position.x, y = c.position.y, own = base_supply.owned(rec, c)} end
       end
@@ -182,7 +181,7 @@ function P.take_steps(rec, item, left, steps)
     if left <= 0 then break end
     local src, why = P.find(rec, item, "normal", left, {exclude = used})
     if type(src) ~= "table" then
-      local several = src ~= "scanning" and base_supply.on() and base_supply.far_several(rec, item, left, jobs_supply.siblings,
+      local several = src ~= "scanning" and base_supply.on() and base_supply.far_several(rec, item, left,
         apart(rec, skipped(used)))
       if not several then return left, fetched, src == "scanning", why end
       for _, c in ipairs(several) do

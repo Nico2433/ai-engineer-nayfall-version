@@ -294,3 +294,68 @@ pub(super) async fn shut_in(server: &Server, feed: &mut Feed) -> R<()> {
     );
     Ok(())
 }
+
+/// A chest the game lets no automation take from, for the ring below.
+pub(super) fn hold_mod() -> (String, Vec<(String, String)>) {
+    let info = json!({"name": "aie-test-hold", "version": "1.0.0", "title": "aie-test-hold", "author": "test", "factorio_version": "2.1",
+        "dependencies": ["base"]});
+    let data = "local c = table.deepcopy(data.raw.container['wooden-chest']) c.name = 'aie-test-hold' c.minable = {mining_time = 0.1, result = 'aie-test-hold'} \
+        c.flags = {'no-automated-item-removal', 'placeable-neutral', 'player-creation'} \
+        local i = table.deepcopy(data.raw.item['wooden-chest']) i.name, i.place_result = 'aie-test-hold', 'aie-test-hold' data:extend{c, i}";
+    let files = [
+        ("info.json", info.to_string()),
+        ("data.lua", data.to_string()),
+    ];
+    (
+        "aie-test-hold".to_string(),
+        files.map(|(f, text)| (f.to_string(), text)).into(),
+    )
+}
+
+/// Ringed by eight chests (a role takes twelve at most) of its own force, one of which it could take down: not one with a role, a wired one, or one that stays. With
+/// nothing else to open the ring it says what closes it in and takes nothing.
+pub(super) async fn kept_rings(server: &Server, feed: &mut Feed) -> R<()> {
+    for (case, chest, each) in [
+        ("plain", "wooden-chest", ""),
+        (
+            "role",
+            "wooden-chest",
+            "mod('memory').designate(rec, c, 'storage')",
+        ),
+        (
+            "wired",
+            "wooden-chest",
+            "local w = c.get_wire_connector(defines.wire_connector_id.circuit_red, true) if last then w.connect_to(last) end last = w",
+        ),
+        ("stays", "aie-test-hold", ""),
+    ] {
+        let setup = format!(
+            "local ok, err = pcall(function() local _, rec = next(storage.engineers) local e = rec.entity e.teleport({{0.5, 0.5}}) e.clear_items_inside() local last \
+             for x = -1, 1 do for y = -1, 1 do if x ~= 0 or y ~= 0 then \
+               local c = e.surface.create_entity{{name = '{chest}', position = {{x + 0.5, y + 0.5}}, force = e.force}} {each} end end end end) rcon.print(ok and 1 or serpent.line(err))"
+        );
+        let (ok, said) = walk_out(server, feed, &setup).await?;
+        let left = server
+            .lua(&format!(
+                "rcon.print(game.surfaces[1].count_entities_filtered{{name = '{chest}', area = {{{{-3, -3}}, {{4, 4}}}}}})"
+            ))
+            .await?;
+        if case == "plain" {
+            check!(
+                "tasks/shut-chests",
+                ok && said.contains("I was shut in: took down wooden-chest"),
+                "a ring of plain chests: {said}"
+            );
+        } else {
+            check!(
+                "tasks/shut-kept",
+                !ok && said.contains(&format!("shut in by {chest} (your force's)"))
+                    && said.contains("taking one or two of mine down wouldn't get me out")
+                    && left.trim() == "8",
+                "a ring of {case} chests, {} left: {said}",
+                left.trim()
+            );
+        }
+    }
+    Ok(())
+}

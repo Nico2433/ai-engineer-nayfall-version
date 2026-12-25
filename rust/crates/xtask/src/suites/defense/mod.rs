@@ -3,7 +3,7 @@
 //! ammo upkeep reloads a drained turret (and says so when it can't get ammo); artillery switches mode and a manual flare makes it fire;
 //! a car and a spidertron take the engineer 60+ tiles around a lake and it gets out when asked. `CASE=arm,fortify,biters,upkeep,
 //! artillery,vehicle,loadout,audit` runs some (the later ones need the earlier fortify).
-use super::util::{Feed, flat, modj, modl, tick, wait_ticks};
+use super::util::{Feed, each, flat, list, modj, modl, tick, wait_ticks};
 use crate::case::{Selection, filter, number, select, skip};
 use crate::harness::{Session, with_session};
 use crate::planets;
@@ -16,12 +16,13 @@ use std::sync::OnceLock;
 mod acid;
 mod arm;
 mod arms;
-mod artygun;
+pub(super) mod artygun;
 mod artyhold;
 mod attacks;
 mod audit;
 mod bites;
 mod byname;
+mod bystanders;
 mod c79;
 mod capsules;
 mod clear;
@@ -35,10 +36,12 @@ mod kitammo;
 mod kitchests;
 mod kitnext;
 mod layout;
+mod mends;
 mod natives;
 mod perf;
 mod powered;
 mod reach;
+mod reading;
 mod remote;
 mod repairlist;
 mod sally;
@@ -46,7 +49,7 @@ mod searches;
 mod siege;
 mod targets;
 mod turrets;
-mod vehammo;
+pub(super) mod vehammo;
 mod vehicle;
 
 use acid::*;
@@ -58,6 +61,7 @@ use attacks::*;
 use audit::*;
 use bites::*;
 use byname::{byname, renamed_recipes_mod};
+use bystanders::bystanders;
 use c79::*;
 use capsules::*;
 use clear::*;
@@ -71,10 +75,12 @@ use kitammo::{clear_sizing, upgrade_holds, worm_walk};
 use kitchests::*;
 use kitnext::*;
 use layout::*;
+use mends::*;
 use natives::*;
 use perf::*;
 use powered::*;
 use reach::*;
+use reading::reading;
 use remote::*;
 use repairlist::repair_list;
 use sally::*;
@@ -85,13 +91,19 @@ use turrets::*;
 use vehammo::*;
 use vehicle::*;
 
+/// A case that needs the owner's mods, left out without them: the run is then only `part` of the suite.
+fn no_mods(case: &str) {
+    crate::case::narrow();
+    skip(case, "set FACTORIO_MODS");
+}
+
 pub async fn run() -> R<()> {
     let _ = ASKED.set(select("CASE", CASES)?);
     with_session("defense", async |session: &Session| {
-        if std::env::var("CASE").map_or(true, |v| !matches!(v.trim(), "perf" | "perfchart")) {
+        if crate::case::selector("CASE").is_none_or(|v| !matches!(v.trim(), "perf" | "perfchart")) {
             let mut o = StartOptions::port(ports::DEFENSE_BODY);
             // (A measurement against another release of the mod: `KITE_REF=v0.2.76 CASE=kitetrace`.)
-            if let Ok(reference) = std::env::var("KITE_REF") {
+            if let Some(reference) = crate::case::selector("KITE_REF") {
                 let cache = crate::server::private_dir(&[".local", "old-mod"])?;
                 o.mod_dir = Some(crate::suites::migration::old_mod_dir(
                     &crate::server::root(),
@@ -117,7 +129,7 @@ pub async fn run() -> R<()> {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_REMOTE + 4)?;
                 session.server(o, remote_mods).await?;
             } else {
-                skip("remote-mods", "set FACTORIO_MODS");
+                no_mods("remote-mods");
             }
         }
         // (Grid, vehicle, memory, roster and travel fixes; with qualities.)
@@ -166,6 +178,11 @@ pub async fn run() -> R<()> {
             let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
             o.space_age = true;
             session.server(o, upgrade_ahead).await?;
+        }
+        if wanted("reading") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, reading).await?;
         }
         if wanted("gunpart") {
             let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
@@ -239,7 +256,7 @@ pub async fn run() -> R<()> {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_COMBAT)?;
                 session.server(o, families).await?;
             } else {
-                skip("combat", "set FACTORIO_MODS");
+                no_mods("combat");
             }
         }
         if wanted("capsules") {
@@ -251,7 +268,7 @@ pub async fn run() -> R<()> {
         if wanted("artyhold") {
             let mut o = StartOptions::port(ports::DEFENSE_CLEAR);
             // (`KITE_REF=<commit>` runs the scene against another commit's mod, for the before-and-after table.)
-            if let Ok(reference) = std::env::var("KITE_REF") {
+            if let Some(reference) = crate::case::selector("KITE_REF") {
                 let cache = crate::server::private_dir(&[".local", "old-mod"])?;
                 o.mod_dir = Some(crate::suites::migration::old_mod_dir(
                     &crate::server::root(),
@@ -261,14 +278,14 @@ pub async fn run() -> R<()> {
             }
             // (An unknown `VA` is refused unless it is one of vehammo's, asked for in the same run.)
             if !ASKED.get().is_some_and(|a| a.names("vehammo")) {
-                filter("VA", &["scene", "volley", "gun", "cost", "probe"])?;
+                filter("VA", &VA)?;
             }
-            match std::env::var("VA").as_deref() {
-                Ok("scene") => session.server(o, scene).await?,
-                Ok("volley") => session.server(o, volley).await?,
-                Ok("gun") => session.server(o, guns).await?,
-                Ok("cost") => session.server(o, cost).await?,
-                Ok("probe") => session.server(o, probe).await?,
+            match crate::case::selector("VA").as_deref() {
+                Some("scene") => session.server(o, scene).await?,
+                Some("volley") => session.server(o, volley).await?,
+                Some("gun") => session.server(o, guns).await?,
+                Some("cost") => session.server(o, cost).await?,
+                Some("probe") => session.server(o, probe).await?,
                 _ => {
                     session.server(o, artyhold).await?;
                     let o = StartOptions::port(ports::DEFENSE_CLEAR);
@@ -282,7 +299,7 @@ pub async fn run() -> R<()> {
         if opt_in("vehammo") {
             let mut o = StartOptions::port(ports::DEFENSE_CLEAR);
             // (`KITE_REF=<commit>` runs the same case against the mod of another commit, for before-and-after numbers.)
-            if let Ok(reference) = std::env::var("KITE_REF") {
+            if let Some(reference) = crate::case::selector("KITE_REF") {
                 let cache = crate::server::private_dir(&[".local", "old-mod"])?;
                 o.mod_dir = Some(crate::suites::migration::old_mod_dir(
                     &crate::server::root(),
@@ -331,7 +348,7 @@ pub async fn run() -> R<()> {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_MIXED)?;
                 session.server(o, mixed).await?;
             } else {
-                skip("mixed", "set FACTORIO_MODS");
+                no_mods("mixed");
             }
         }
         if wanted("aim") {
@@ -370,7 +387,7 @@ pub async fn run() -> R<()> {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_CHOICE)?;
                 session.server(o, choice).await?;
             } else {
-                skip("choice", "set FACTORIO_MODS");
+                no_mods("choice");
             }
         }
         if wanted("atomic") {
@@ -383,7 +400,7 @@ pub async fn run() -> R<()> {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_SIEGE)?;
                 session.server(o, siege).await?;
             } else {
-                skip("siege", "set FACTORIO_MODS");
+                no_mods("siege");
             }
         }
         if wanted("siegeshort") {
@@ -391,7 +408,7 @@ pub async fn run() -> R<()> {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_SIEGE)?;
                 session.server(o, siege_short).await?;
             } else {
-                skip("siegeshort", "set FACTORIO_MODS");
+                no_mods("siegeshort");
             }
         }
         if wanted("turretsized") {
@@ -399,7 +416,7 @@ pub async fn run() -> R<()> {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_SIEGE)?;
                 session.server(o, turrets_sized).await?;
             } else {
-                skip("turretsized", "set FACTORIO_MODS");
+                no_mods("turretsized");
             }
         }
         if opt_in("layers") {
@@ -407,7 +424,7 @@ pub async fn run() -> R<()> {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_LAYERS)?;
                 session.server(o, layers).await?;
             } else {
-                skip("layers", "set FACTORIO_MODS");
+                no_mods("layers");
             }
         }
         if wanted("target") {
@@ -479,6 +496,16 @@ pub async fn run() -> R<()> {
             o.fixture_mods = vec![c79_fixture_mod()];
             session.server(o, c79).await?;
         }
+        if mends::NAMES.iter().any(|c| wanted(c)) {
+            let mut o = StartOptions::port(ports::DEFENSE_MENDS);
+            o.space_age = true;
+            session.server(o, mends).await?;
+        }
+        if wanted("bystanders") {
+            session
+                .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), bystanders)
+                .await?;
+        }
         if wanted("arms") {
             session
                 .server(StartOptions::port(ports::DEFENSE_SLOTS), arms)
@@ -536,21 +563,25 @@ pub async fn run() -> R<()> {
     .await
 }
 
+/// What `VA` takes beside vehammo's own.
+pub(super) const VA: [&str; 5] = ["scene", "volley", "gun", "cost", "probe"];
+
 /// Every case's name, in the order they run: what `CASE` takes.
 #[rustfmt::skip]
-const CASES: &[&str] = &[
+pub(super) const CASES: &[&str] = &[
     "remote-engine", "remote", "remote-mods", "audit", "loadout", "threat", "bites", "combat", "capsules", "artyhold",
     "vehammo", "clear", "perf", "damagescope", "slots", "perfchart", "mixed", "aim", "grenades", "spacing", "layers-gun",
     "reload", "gridkeep", "choice", "atomic", "siege", "siegeshort", "turretsized", "layers", "target", "basedrive",
     "outmatched", "research", "priority", "roamers", "byname", "combatfix", "c79", "c79-robots", "c79-blast", "c79-set",
     "c79-layout", "c79-ammo", "c79-grid", "c79-vehicle", "c79-drive", "c79-ride", "c79-hoard", "c79-hunt", "c79-taken",
-    "c79-audit", "c79-guns", "c79-pickup", "c79-tune", "c79-trunk", "c79-refusal", "c79-line", "arms", "armchests",
+    "c79-audit", "c79-guns", "c79-pickup", "c79-tune", "c79-trunk", "c79-refusal", "c79-line", "unread", "holdgun", "lateblast", "friendly", "lateflare", "flownshell", "fleetaside", "rival", "routecost", "losthunt", "fewrounds", "farnests", "arms", "armchests",
     "discharge", "keepwait", "fights", "gleba", "storm", "stormwork", "lignumis",
     // (The cases of the default server's body.)
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
     "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
     "acid", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
-    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "gunpart", "upgradeholds", "clearsizing", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
+    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "gunpart", "upgradeholds", "clearsizing", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
+    "bystanders",
 ];
 
 static ASKED: OnceLock<Selection> = OnceLock::new();

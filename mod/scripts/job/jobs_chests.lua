@@ -304,7 +304,7 @@ end
 function M.given_chests(rec, item, exclude)
   local e, out, seen, kit = rec.entity, {}, {}, by_build_order(rec)
   local function add(c)
-    if not seen[c.unit_number] and not (kit and memory.role_of(rec, c) == "kit") then out[#out + 1] = c end
+    if not seen[c.unit_number] and not (kit and base_supply.kit(rec, c)) then out[#out + 1] = c end
     seen[c.unit_number] = true
   end
   for _, c in ipairs(M.allowed_chests(rec, item, exclude)) do add(c) end
