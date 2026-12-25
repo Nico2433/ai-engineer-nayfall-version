@@ -156,7 +156,7 @@ end
 
 -- Whom a key stands for now: their character (or, in the map editor, god, spectator or remote view where a player has none, the player
 -- themself: it has a position, a surface and an insert like a character), their name (nil: the owner) and, when they can't be reached,
--- why. Walking to or following any same-force engineer is fine; giving to one needs what giving to its owner needs (`giving`).
+-- why (and true when that is because they are on another surface). Walking to or following any same-force engineer is fine; giving to one needs what giving to its owner needs (`giving`).
 local function person(rec, key, giving)
   local id = engineer_key(key)
   if id then
@@ -171,7 +171,7 @@ local function person(rec, key, giving)
     end
     local e = other.entity
     if not (e and e.valid) then return nil, label, "is dead and waits to respawn" end
-    if e.surface ~= rec.entity.surface then return nil, label, "is on " .. e.surface.name .. " (I can travel there if you want me to; I don't go by myself)" end
+    if e.surface ~= rec.entity.surface then return nil, label, "is on " .. e.surface.name .. " (I can travel there if you want me to; I don't go by myself)", true end
     return e, label
   end
   local player
@@ -189,7 +189,7 @@ local function person(rec, key, giving)
   if character then return character, key end
   local there = player and player.connected and (player.character or player)
   if there and there.valid then
-    return nil, key, "is on " .. there.surface.name .. " (I can travel there if you want me to; I don't go by myself)"
+    return nil, key, "is on " .. there.surface.name .. " (I can travel there if you want me to; I don't go by myself)", true
   end
   return nil, key, (player and not player.connected) and "isn't connected" or "isn't here (not in the game, or on another surface)"
 end

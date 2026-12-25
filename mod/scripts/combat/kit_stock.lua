@@ -677,7 +677,7 @@ local STAGES = {
       local recipe = handcraft.enabled_for(e.force, name)
       -- (A roboport item is fitted by arm's grid pass; robots are made only with a roboport worn or held.)
       -- (Rods keep it alive here: made as soon as they can be, not only from what is spare, but never of what was just fetched for a job.)
-      local may = def.key == "rods" and not H.uses_fetched(rec, name) or H.surplus_ok(rec, name)
+      local may = def.key == "rods" and not crafts.trip_uses(rec, name) or H.surplus_ok(rec, name)
       if recipe and recipe.enabled and H.can_craft(e, name) and may then
         -- (A few at a time: a long queue would keep the kit, and the engineer's hands, busy for minutes.)
         local n = math.max(1, math.min(def.want - def.have, handcraft.count(e, name) - (def.key == "rods" and 0 or 1), 5))

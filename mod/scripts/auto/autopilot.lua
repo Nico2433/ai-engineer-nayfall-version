@@ -437,7 +437,6 @@ function M.forget_missing()
     for _, state in ipairs(states) do
       gone.drop_naming(state)
       gone.drop_keys(state.hand_mined)
-      gone.drop_keys(state.fetched and state.fetched.items)
     end
     rec.starved, rec.fuel_cycle, rec.farm_tried, rec.farm_why, rec.seed_tried, rec.supply_tried = nil, nil, nil, nil, nil, nil
   end

@@ -63,22 +63,38 @@ end
 ---------------------------------------------------------------------------
 -- Walking
 
+-- Where a path is asked from. (Pressed against water its box reaches over the shore, and the pathfinder answers "no path" to
+-- everything asked from there, reachable or not: then from the nearest spot beside it that is free.)
+local function path_start(e)
+  local box, p = prototypes.entity.character.collision_box, e.position
+  for _, x in ipairs({p.x + box.left_top.x, p.x + box.right_bottom.x}) do
+    for _, y in ipairs({p.y + box.left_top.y, p.y + box.right_bottom.y}) do
+      if e.surface.get_tile(x, y).collides_with("player") then
+        return e.surface.find_non_colliding_position("character", p, 2, 0.1) or p
+      end
+    end
+  end
+  return p
+end
+
 local function request_path(rec, walk)
   local e = rec.entity
   local proto = prototypes.entity.character
   walk.path, walk.index = nil, 1
   -- Armor that gives flight (a mech armor, with charge in its grid): a script character in it walks over water, cliffs and buildings
   -- (tested: across a lake, where it stops at the shore without), so the route is planned with the flying collision mask.
-  local mask = proto.collision_mask
+  local mask, flying = proto.collision_mask, false
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
   -- (Not again once a walk got stuck on such a path: it didn't carry it over what it planned over, a cliff line, and the ground path is the
   -- one that can be followed.)
   if armor and armor.valid_for_read and not walk.ground_only then
     local ok, flies = pcall(function() return armor.prototype.provides_flight end)
-    if ok and flies and armor.grid and armor.grid.available_in_batteries > 0 and proto.flying_collision_mask then mask = proto.flying_collision_mask end
+    if ok and flies and armor.grid and armor.grid.available_in_batteries > 0 and proto.flying_collision_mask then
+      mask, flying = proto.flying_collision_mask, true
+    end
   end
   walk.request = e.surface.request_path{bounding_box = proto.collision_box, collision_mask = mask,
-    start = e.position, goal = walk.by or walk.target, force = e.force, radius = walk.by and 3 or math.max(walk.radius - 0.5, 0.5),
+    start = flying and e.position or path_start(e), goal = walk.by or walk.target, force = e.force, radius = walk.by and 3 or math.max(walk.radius - 0.5, 0.5),
     entity_to_ignore = e, can_open_gates = true, pathfind_flags = {cache = false}}
   storage.path_requests[walk.request] = rec
 end

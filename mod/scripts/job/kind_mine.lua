@@ -15,7 +15,8 @@ local smelts_into = jobs_find.smelts_into
 
 local P = {}
 
-local UNREACHED = 5 -- so many in a row that can't be walked to: what is left is across the same water or wall
+-- What can't be walked to puts off all within SAME_SPOT of it; after UNREACHED such spots in a row the rest is given up.
+local SAME_SPOT, UNREACHED = 12, 5 -- (12: a patch ten tiles by ten across water is one spot)
 local MINE_STALL_TICKS = 90 -- no mining progress for this long: try another target
 
 local BITER_RADIUS = 24 -- biters this close stop a mine job
@@ -156,15 +157,28 @@ local kind_mine = {
       -- to spare them). Skipped like a stalled target, then the search goes on.
       -- (The tower areas collected once, then filtered inside the search: one pass, not one search per plant skipped.)
       local towers = seen.towers
-      local function pick(names)
-        return M.nearest(e.surface, names, e.position, job.skip, nil, avoid, job.home, want, towers)
+      local failed = job.unreached and job.unreached.spots
+      local off = failed and function(p)
+        for _, q in ipairs(failed) do
+          if util.distance(p, q) <= SAME_SPOT then return true end
+        end
+        return false
+      end or nil
+      local function pick(names, put_off)
+        return M.nearest(e.surface, names, e.position, job.skip, nil, avoid, job.home, want, towers, put_off)
       end
       if job.first then
-        target = pick(job.first)
+        target = pick(job.first, off)
         -- (None within reach: by-products only from now on, without these wide searches again.)
         if not target then job.first = nil end
       end
-      target = target or pick(job.rest or job.names)
+      target = target or pick(job.rest or job.names, off)
+      -- (Only what lies by such a spot is left: the nearest of it is tried, and failing that too all of it is given up.)
+      job.last_try = nil
+      if not target and off then
+        target = pick(job.names)
+        job.last_try = target and true or nil
+      end
       job.target, job.walk, job.stalled_since, job.mining_seen = target, nil, nil, nil
       -- Still "mining" the last target, the character can't select another (after a rock it never mines
       -- again): let go for a tick first.
@@ -194,14 +208,16 @@ local kind_mine = {
     local ok, there = pcall(approach, rec, job, target.position, e.resource_reach_distance - 0.5)
     if not ok then
       util.unexpected("mine: walking", there)
-      job.unreached = job.unreached or {n = 0}
+      job.unreached = job.unreached or {n = 0, spots = {}}
+      job.unreached.spots[#job.unreached.spots + 1] = {x = target.position.x, y = target.position.y}
       job.unreached.n, job.unreached.why = job.unreached.n + 1, type(there) == "table" and there.message or tostring(there)
       job.unreached.row = (job.unreached.row or 0) + 1
       job.skip[target.position.x .. "," .. target.position.y] = true
       job.target, job.walk, job.stalled_since = nil, nil, nil
       engineer.halt(rec)
-      if job.unreached.row < UNREACHED then return nil end
-      local why = UNREACHED .. " in a row can't be reached, so what is left is given up: " .. job.unreached.why
+      if job.unreached.row < UNREACHED and not job.last_try then return nil end
+      local why = (job.last_try and ("what is left lies by the " .. (#job.unreached.spots - 1) .. " spot(s) I couldn't walk to") or
+        (UNREACHED .. " spots in a row can't be reached")) .. ", so it is given up: " .. job.unreached.why
       if progress > 0 then return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, note = why}, job) end
       util.fail(why)
     end

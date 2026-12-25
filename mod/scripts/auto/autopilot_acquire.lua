@@ -422,13 +422,7 @@ end
 -- How long what a trip takes stays the job's (the trip), and how long after all of it is in the pack (the job's steps
 -- use it): meanwhile it isn't spare for the standing kit (defense_ammo's surplus_ok).
 local FETCH_TRIP, FETCH_USE = 3600, 600
-local function fetching(rec, items)
-  local s = state(rec)
-  local f = s.fetched and game.tick < s.fetched.till and s.fetched or {items = {}}
-  for name in pairs(items) do f.items[name] = true end
-  f.till = game.tick + FETCH_TRIP
-  s.fetched = f
-end
+local function fetching(rec, items) crafts_queue.for_trip(rec, items, FETCH_TRIP) end
 
 -- Past this many of one ingredient, more chests aren't counted: each one looked at is checked for what it feeds.
 local PLENTY = 1000
@@ -555,7 +549,7 @@ local function get_items(rec, w, list, label, opts)
       return nil, label .. ": crafting " .. crafts[1][1] .. " doesn't start (crafting is stopped, its parts are set aside, or the game can't chain it)", true
     end
   end
-  local f = state(rec).fetched
+  local f = crafts_queue.trip(rec)
   if f then f.till = math.min(f.till, game.tick + FETCH_USE) end
   return nil, nil, false
 end

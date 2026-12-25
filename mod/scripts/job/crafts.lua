@@ -30,9 +30,10 @@ function M.held(rec)
   return rec.crafts and rec.crafts.held or nil
 end
 
--- (What is spoken for: reservations, a build's hold, what an order has on the way. crafts_spoken.lua.)
+-- (What is spoken for: reservations, a build's hold, what an order has on the way, what a trip is after. crafts_spoken.lua.)
 local within, tidy, live, let_go, on_the_way, spoken_for = spoken.within, spoken.tidy, spoken.live, spoken.let_go, spoken.on_the_way, spoken.spoken_for
 M.reserve, M.release, M.free, M.asked, M.for_builds = spoken.reserve, spoken.release, spoken.free, spoken.asked, spoken.for_builds
+M.for_trip, M.trip, M.trip_uses = spoken.for_trip, spoken.trip, spoken.trip_uses
 local TTL = 3 * 60 * 60 -- (a shortfall nobody read is let go after this)
 
 -- Whether an automatic kind may not craft this: crafting was stopped, or the batch's ingredients are set aside (for a request, or
@@ -172,9 +173,9 @@ local function come_back(rec)
   local at = 1
   for _, o in ipairs(y.list) do
     -- (What the player made or brought meanwhile isn't made again.)
-    local came = o.item and math.max(0, rec.entity.get_item_count(o.item) - o.had) or 0
+    local came = o.had and math.max(0, rec.entity.get_item_count(o.item) - o.had) or 0
     if came > 0 then o.count = o.count - math.floor(came / handcraft.makes(prototypes.recipe[o.recipe], o.item)) end
-    o.item, o.had = nil, nil
+    o.had = nil
     if o.count > 0 then
       table.insert(c.list, at, o)
       at = at + 1
@@ -200,7 +201,7 @@ local function advance(rec)
     -- (Releasing a reservation may have dropped the empty table.)
     if started > 0 then
       rec.crafts = rec.crafts or {}
-      rec.crafts.now = {id = order.id, by = order.by, quiet = order.quiet, count = started, build = order.build, mine = order.mine}
+      rec.crafts.now = {id = order.id, item = order.item, by = order.by, quiet = order.quiet, count = started, build = order.build, mine = order.mine}
     end
     c = rec.crafts
   end
@@ -303,6 +304,14 @@ local function cancel_entries(rec, index)
   return cancelled
 end
 
+-- The item an order is for: what was asked for by name, else the recipe's main product, else its first.
+local function ordered(recipe, asked)
+  local proto = prototypes.recipe[recipe]
+  if prototypes.item[asked] and handcraft.makes(proto, asked) > 0 then return asked end
+  local main = proto.main_product or proto.products[1]
+  return main and main.type == "item" and main.name or nil
+end
+
 -- Takes what runs off the game's queue, back to the front of the waiting ones with what is left of it.
 local function interrupt(rec)
   local e, c = rec.entity, rec.crafts
@@ -314,7 +323,7 @@ local function interrupt(rec)
   cancel_entries(rec)
   c.list = c.list or {}
   for i, o in ipairs(left) do
-    table.insert(c.list, i, {id = i == 1 and now.id or new_id(), recipe = o.recipe, count = o.count, by = now.by, quiet = now.quiet, build = now.build, mine = now.mine, waited = true})
+    table.insert(c.list, i, {id = i == 1 and now.id or new_id(), item = i == 1 and now.item or ordered(o.recipe, o.recipe), recipe = o.recipe, count = o.count, by = now.by, quiet = now.quiet, build = now.build, mine = now.mine, waited = true})
   end
   c.now = nil
 end
@@ -332,8 +341,7 @@ function M.give_way(rec, can)
   local aside = c.yielded and c.yielded.list or {}
   for _ = 1, #c.list - before do
     local o = table.remove(c.list, 1)
-    local item = prototypes.recipe[o.recipe].products[1]
-    if item and item.type == "item" then o.item, o.had = item.name, e.get_item_count(item.name) end
+    if o.item then o.had = e.get_item_count(o.item) end
     aside[#aside + 1] = o
   end
   c.yielded = {tick = game.tick, list = aside}
@@ -373,7 +381,7 @@ function M.order(rec, args)
     order.quiet = order.quiet and args.quiet or nil
     order.build = order.build or within.building or nil
   else
-    order = {id = new_id(), recipe = recipe, count = count, by = by, quiet = args.quiet or nil, build = within.building or nil, mine = mine}
+    order = {id = new_id(), recipe = recipe, item = ordered(recipe, args.recipe), count = count, by = by, quiet = args.quiet or nil, build = within.building or nil, mine = mine}
     c.list[#c.list + 1] = order
   end
   local id, quiet = order.id, order.quiet
@@ -601,6 +609,7 @@ function M.forget_missing()
         if gone.is(item) then c.build = nil break end
       end
       for _, r in pairs(c.reserved or {}) do gone.drop_keys(r.items) end
+      gone.drop_keys(c.trip and c.trip.items)
       sync(rec)
       tidy(rec)
     end

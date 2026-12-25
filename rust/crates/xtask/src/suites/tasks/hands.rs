@@ -459,8 +459,10 @@ pub(super) async fn hands(server: &Server) -> R<()> {
         held_for_another_planet,
         moved_to_another_surface,
         kit_gives_way,
+        kit_magazines,
         taken_along,
         killed_at_its_own_work,
+        trees_past_water,
         ore_across_water
     );
     let failed = failed.into_inner();

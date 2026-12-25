@@ -20,7 +20,9 @@ Version: 0.2.81
     - Fix: a ghost somebody else built or took away is no longer put down to construction robots.
     - Fix: giving items to an engineer that died says they died.
     - Fix: an order that needs drills built first now stops a follow and builds them, instead of leaving everything waiting.
-    - Fix: with teleport off, one tree or rock out of reach no longer ends the whole mining or clearing; when five in a row can't be reached, mining gives up and says why.
+    - Fix: after a walk that ended against water, the engineer no longer says there is no way to places it can walk to.
+    - Coming to you, the engineer now waits, as when following, if one of you goes to another planet first.
+    - Fix: with teleport off, one tree or rock out of reach no longer ends the whole mining or clearing; mining goes on with what it can walk to, and says why when nothing is.
     - Fix: a long mining step that is going well is no longer stopped after three minutes.
     - Fix: walls taken down to get out are not lost when the engineer dies.
     - Fix: a queued task kept for another planet says so.

@@ -332,6 +332,46 @@ fn kit_crafting(plates: u32) -> String {
 const MAGAZINES: &str = "local q = e.crafting_queue_size > 0 and e.crafting_queue[1] \
     rcon.print((q and q.recipe or '-') .. ' ' .. (q and q.count or 0))";
 
+/// The standing kit's own pass, asked as it asks: ten magazines of the plates for the pistol.
+const KIT_ARMS: &str = "e.get_inventory(defines.inventory.character_armor).insert{name = 'heavy-armor'} \
+    e.get_inventory(defines.inventory.character_guns).insert{name = 'pistol'} e.insert{name = 'iron-plate', count = 70} game.speed = 1 \
+    mod('combat.defense').arm(rec, {surplus = true, quiet = true, unread = true})";
+
+pub(super) async fn kit_magazines(server: &Server, feed: &mut Feed) -> R<()> {
+    scene(server, KIT_ARMS).await?;
+    let running = run(server, MAGAZINES).await?;
+    let r = feed
+        .game
+        .tool("craft", json!({"recipe": "iron-gear-wheel", "count": 30}))
+        .await?;
+    check!(
+        "tasks/kit-arm-gives-way",
+        running == "firearm-magazine 10" && r.ok && r.result["crafting"] == json!(30),
+        "the kit's own magazines give way to an order: {running}, {} {}",
+        r.result,
+        r.error
+    );
+    // With a biter about they are survival, and stay.
+    scene(
+        server,
+        &format!("s.create_entity{{name = 'small-biter', position = {{30, 0}}, force = 'enemy'}}.disabled_by_script = true {KIT_ARMS}"),
+    )
+    .await?;
+    let r = feed
+        .game
+        .tool("craft", json!({"recipe": "iron-gear-wheel", "count": 30}))
+        .await?;
+    let running = run(server, MAGAZINES).await?;
+    check!(
+        "tasks/kit-arm-under-attack",
+        running == "firearm-magazine 10" && r.result["crafting"] != json!(30),
+        "under attack they stay: {running}, {} {}",
+        r.result,
+        r.error
+    );
+    Ok(())
+}
+
 pub(super) async fn kit_gives_way(server: &Server, feed: &mut Feed) -> R<()> {
     scene(server, &kit_crafting(70)).await?;
     let from = mark(feed).await?;
@@ -446,39 +486,62 @@ pub(super) async fn taken_along(server: &Server, feed: &mut Feed) -> R<()> {
     call(feed, "follow_me", json!({"engineer": "Yan"})).await?;
     run(server, &both).await?;
     wait_ticks(server, 120).await?;
-    let follows = run(server, at).await?;
-    let from = mark(feed).await?;
-    run(server, "e.teleport({0, 0}, s) rcon.print('ok')").await?;
-    let r = next(
-        server,
-        feed,
-        from,
-        "the follow to end without the one it follows",
-    )
-    .await?;
+    let both_go = run(server, at).await?;
     check!(
         "tasks/follow-along",
-        follows == "follow other"
-            && r["kind"] == "job_failed"
-            && r["data"]["reason"]
-                .as_str()
-                .unwrap_or("")
-                .contains("on nauvis"),
-        "it goes on when both are moved, and ends when only the engineer is: {follows} {r}"
+        both_go == "follow other",
+        "it goes on when both are moved: {both_go}"
     );
+    // The engineer first, the one it follows two seconds later: and the same for coming.
+    let ahead = format!("{OTHER} e.teleport({{0, 0}}, o) rcon.print('ok')");
+    let after = format!("{OTHER} z.teleport({{30, 0}}, o) rcon.print('ok')");
+    let back = "storage.engineers[3].entity.teleport({30, 0}, s)";
+    for tool in ["follow_me", "come_to_me"] {
+        feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+        scene(server, back).await?;
+        let from = mark(feed).await?;
+        call(feed, tool, json!({"engineer": "Yan"})).await?;
+        run(server, &ahead).await?;
+        wait_ticks(server, 120).await?;
+        let waits = run(server, at).await?;
+        run(server, &after).await?;
+        if tool == "come_to_me" {
+            let r = next(
+                server,
+                feed,
+                from,
+                "the engineer to come on the other surface",
+            )
+            .await?;
+            check!(
+                "tasks/come-first",
+                waits == "come other" && r["kind"] == "job_done",
+                "it waits for the one it comes to: {waits} {r}"
+            );
+        } else {
+            wait_ticks(server, 120).await?;
+            let goes = run(server, at).await?;
+            check!(
+                "tasks/follow-first",
+                waits == "follow other" && goes == "follow other",
+                "it waits for the one it follows: {waits} then {goes}"
+            );
+        }
+    }
+    // Nobody comes after it: said, and at the limit ended with the reason.
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
-    scene(server, "storage.engineers[3].entity.teleport({30, 0}, s)").await?;
+    scene(server, back).await?;
     let from = mark(feed).await?;
     call(feed, "come_to_me", json!({"engineer": "Yan"})).await?;
-    run(server, &both).await?;
-    let r = next(
-        server,
-        feed,
-        from,
-        "the engineer to come on the other surface",
-    )
-    .await?;
-    let there = run(server, at).await?;
+    run(server, &format!("{ahead} game.speed = 10")).await?;
+    wait_ticks(server, 700).await?;
+    feed.poll().await?;
+    let said = feed.events[from..]
+        .iter()
+        .filter(|e| e["kind"] == "follow_waiting")
+        .count();
+    run(server, "rec.job.away = game.tick - 36000 rcon.print('ok')").await?;
+    let r = next(server, feed, from, "the wait to end").await?;
     // (Back again for the scenes after it, before anything can fail.)
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     run(
@@ -487,9 +550,14 @@ pub(super) async fn taken_along(server: &Server, feed: &mut Feed) -> R<()> {
     )
     .await?;
     check!(
-        "tasks/come-along",
-        r["kind"] == "job_done" && there == "- other",
-        "coming to somebody taken along goes on: {there} {r}"
+        "tasks/wait-ends",
+        said == 1
+            && r["kind"] == "job_failed"
+            && r["data"]["reason"]
+                .as_str()
+                .unwrap_or("")
+                .contains("is on nauvis"),
+        "said once, then ended: {said} {r}"
     );
     Ok(())
 }
@@ -520,15 +588,54 @@ pub(super) async fn killed_at_its_own_work(server: &Server, feed: &mut Feed) -> 
     Ok(())
 }
 
-/// Ore behind a moat, teleporting off.
+/// Teleporting off, and nobody standing round.
+const NO_WAY: &str = "for _, x in pairs(s.find_entities_filtered{type = 'character'}) do if x ~= e then x.destroy() end end \
+    settings.global['ai-engineer-teleport-when-stuck'] = {value = false} game.speed = 10";
+
+/// Thirty trees on an islet, and others behind it that can be walked to.
+pub(super) async fn trees_past_water(server: &Server, feed: &mut Feed) -> R<()> {
+    scene(
+        server,
+        &format!("{NO_WAY} local tiles = {{}} for x = -6, 6 do for y = -6, 6 do if math.max(math.abs(x), math.abs(y)) >= 4 then \
+         tiles[#tiles + 1] = {{name = 'deepwater', position = {{20 + x, y}}}} end end end s.set_tiles(tiles) \
+         for x = 18, 23 do for y = -2, 2 do s.create_entity{{name = 'tree-01', position = {{x + 0.5, y + 0.5}}}} end end \
+         for i = 0, 4 do s.create_entity{{name = 'tree-01', position = {{40.5, i * 2 + 0.5}}}} end"),
+    )
+    .await?;
+    let from = mark(feed).await?;
+    call(feed, "mine", json!({"name": "tree-01", "count": 3})).await?;
+    let r = next(
+        server,
+        feed,
+        from,
+        "the trees behind the islet to be felled",
+    )
+    .await?;
+    let left = run(
+        server,
+        "rcon.print(s.count_entities_filtered{name = 'tree-01', area = {{36, -4}, {44, 12}}})",
+    )
+    .await?;
+    check!(
+        "tasks/mine-past",
+        r["kind"] == "job_done"
+            && left == "4"
+            && r["data"]["result"]["note"]
+                .as_str()
+                .unwrap_or("")
+                .contains("Passed over 1 "),
+        "one walk for the islet, then what can be walked to: {left} {r}"
+    );
+    Ok(())
+}
+
+/// An ore patch of a hundred tiles behind a moat.
 pub(super) async fn ore_across_water(server: &Server, feed: &mut Feed) -> R<()> {
     scene(
         server,
-        "for _, x in pairs(s.find_entities_filtered{type = 'character'}) do if x ~= e then x.destroy() end end \
-         local tiles = {} for x = -6, 6 do for y = -6, 6 do if math.max(math.abs(x), math.abs(y)) >= 4 then \
-         tiles[#tiles + 1] = {name = 'deepwater', position = {20 + x, y}} end end end s.set_tiles(tiles) \
-         for x = 18, 22 do for y = -2, 2 do s.create_entity{name = 'iron-ore', position = {x + 0.5, y + 0.5}, amount = 500} end end \
-         settings.global['ai-engineer-teleport-when-stuck'] = {value = false} game.speed = 10",
+        &format!("{NO_WAY} local tiles = {{}} for x = 11, 28 do for y = -9, 8 do if x < 15 or x >= 25 or y < -5 or y >= 5 then \
+         tiles[#tiles + 1] = {{name = 'deepwater', position = {{x, y}}}} end end end s.set_tiles(tiles) \
+         for x = 15, 24 do for y = -5, 4 do s.create_entity{{name = 'iron-ore', position = {{x + 0.5, y + 0.5}}, amount = 500}} end end"),
     )
     .await?;
     let from = mark(feed).await?;
@@ -540,14 +647,11 @@ pub(super) async fn ore_across_water(server: &Server, feed: &mut Feed) -> R<()> 
         "the patch across the water to be given up",
     )
     .await?;
+    let why = r["data"]["reason"].as_str().unwrap_or("");
     check!(
         "tasks/mine-gives-up",
-        r["kind"] == "job_failed"
-            && r["data"]["reason"]
-                .as_str()
-                .unwrap_or("")
-                .contains("in a row can't be reached"),
-        "not tile after tile: {r}"
+        r["kind"] == "job_failed" && why.contains("by the 1 spot(s)"),
+        "two walks, not tile after tile: {r}"
     );
     Ok(())
 }

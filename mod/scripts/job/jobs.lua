@@ -477,19 +477,18 @@ function M.forget_missing()
 end
 
 -- The one list of what goes on though the engineer isn't on the surface the job was started on: the trip itself, the walk back to
--- its corpses (kind_recover looks at theirs) and vehicles sent by remote, which drive by themselves.
+-- its corpses (kind_recover looks at theirs) and vehicles sent by remote, which drive by themselves. (Follow and come: left_behind.)
 local function goes_elsewhere(job)
   return job.kind == "travel" or job.kind == "recover" or job.kind == "drive" and (job.remote or job.members) and true or false
 end
 
 -- Why a job can't go on where the engineer is now, or nil. The places and entities it holds are of the surface it was started on: a
 -- death's new body, a rocket or another mod's portal may have taken the engineer off it.
-local function left_behind(rec, job, surface)
+local function left_behind(job, surface)
   job.on_surface = job.on_surface or surface.index -- (a job from an old save)
   if job.on_surface == surface.index or goes_elsewhere(job) then return nil end
-  -- (Following or coming to somebody who is where the engineer now is, a portal taken together: it goes on there.)
-  local there = kinds[job.kind].there
-  if there and there(rec, job) then
+  -- (Following or coming to somebody holds nothing of a surface: it goes on here, and waits for them if they aren't here.)
+  if job.kind == "follow" or job.kind == "come" then
     job.on_surface, job.walk = surface.index, nil
     return nil
   end
@@ -512,7 +511,7 @@ local function tick_one(rec, eid)
   end
   -- (A walk stopped halfway out of a ring still puts back what it took down.)
   if not job and rec.escape and e and e.valid then shut_in.tick(rec) end
-  local moved = job and e and e.valid and left_behind(rec, job, e.surface)
+  local moved = job and e and e.valid and left_behind(job, e.surface)
   if moved then
     job.moved = true -- (autopilot's M.finished: no failure of the build order's)
     finish(rec, job, false, moved)

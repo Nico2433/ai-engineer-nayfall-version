@@ -211,6 +211,41 @@ local function on_the_way(rec)
   return out
 end
 
+-- What a trip of the autopilot's is after (taken from a chest, mined or chopped): `rec.crafts.trip = {till = tick, items =
+-- {[item] = true}}`. No count, and only the kit's spare crafts are kept off it: what it is gathered for the autopilot crafts itself.
+function M.for_trip(rec, items, ticks)
+  rec.crafts = rec.crafts or {}
+  local t = rec.crafts.trip
+  if not t or game.tick >= t.till then t = {items = {}} end
+  for name in pairs(items) do t.items[name] = true end
+  t.till = game.tick + ticks
+  rec.crafts.trip = t
+end
+
+-- The trip's mark in force, or nil.
+function M.trip(rec)
+  local t = rec.crafts and rec.crafts.trip
+  if t and game.tick >= t.till then
+    rec.crafts.trip, t = nil, nil
+    tidy(rec)
+  end
+  return t
+end
+
+-- Whether making `recipe` would use something a trip is after.
+function M.trip_uses(rec, recipe)
+  local t = M.trip(rec)
+  if not t then return false end
+  local made = handcraft.expand(rec.entity, {{recipe, 1}}, {fresh = true})
+  for item in pairs(made.raw) do
+    if t.items[item] then return true end
+  end
+  for _, mid in ipairs(made.mid) do
+    if t.items[mid[1]] then return true end
+  end
+  return false
+end
+
 -- How many of `item` the engineer holds that no other task has reserved (`task`'s own reservation counts as free to it).
 function M.free(rec, item, task)
   local held = rec.entity.get_item_count(item)
