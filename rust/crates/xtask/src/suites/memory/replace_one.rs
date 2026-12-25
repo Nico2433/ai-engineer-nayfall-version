@@ -37,6 +37,28 @@ pub(super) async fn run(server: &Server, app: &Game) -> R<()> {
         json!({"name": "tank", "named": 1, "tanks": 1, "cars": 0}),
         "one vehicle built, the tank, and one memory of the name"
     );
+    // The best that can be had: with the tank's recipe locked again, the car in the pack is placed, not a tank waited for.
+    lua(server, "rec.entity.insert{name = 'car', count = 1} s.create_entity{name = 'car', position = {60, -60}, force = 'player'}.destroy() rec.entity.force.recipes['tank'].enabled = false storage.ai_turn = {} M.vehicle(rec, 'my car').entity.die() rcon.print('ok')").await?;
+    until(
+        server,
+        "the replacement by what can be had",
+        "M.replacing(rec) == nil and M.vehicle(rec, 'my car') ~= nil",
+    )
+    .await?;
+    check_eq!(
+        case,
+        json_of(server, "{M.vehicle(rec, 'my car').entity.name}").await?,
+        json!(["car"]),
+        "the car held stands in for the tank that can't be made"
+    );
+    // (The tank again, for what comes after.)
+    lua(server, "rec.entity.force.recipes['tank'].enabled = true rec.entity.insert{name = 'tank', count = 1} storage.ai_turn = {} M.vehicle(rec, 'my car').entity.die() rcon.print('ok')").await?;
+    until(
+        server,
+        "the tank again",
+        "M.replacing(rec) == nil and M.vehicle(rec, 'my car') ~= nil and M.vehicle(rec, 'my car').entity.name == 'tank'",
+    )
+    .await?;
     check_eq!(
         case,
         json_of(server, "(function() for i = #rec.memory.entries, 1, -1 do if rec.memory.entries[i].replace then table.remove(rec.memory.entries, i) end end local _, a = M.add(rec, 'order', 'a new one please', 'my car', 'same', 'Ann') local _, b = M.add(rec, 'order', 'the best please', 'my car', 'best', 'Bo') local e, c = M.add(rec, 'order', 'just the same', 'my car', 'same') local n = 0 for _, x in ipairs(rec.memory.entries) do if x.replace then n = n + 1 end end M.forget(rec, e.id) return {first = a, guest = b, owner = c, left = n} end)()").await?,

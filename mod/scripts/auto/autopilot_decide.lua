@@ -110,7 +110,7 @@ local function goal_work(rec, w, origin, keep_busy)
         action = nil
       end
       -- (What stood once and is put back isn't growth.)
-      local held = action and origin == "AUTONOMOUS" and goal.status == "ACTIVE" and pollution.held(rec, action)
+      local held = action and origin == "AUTONOMOUS" and goals.building(goal) and pollution.held(rec, action)
       if held then
         waiting, action = held, nil
         goals.note_waiting(rec, goal, nil, waiting)

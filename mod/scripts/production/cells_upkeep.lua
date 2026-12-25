@@ -33,7 +33,7 @@ function P.init(M, shared)
     local runnable = goals.runnable(rec, keep_busy)
     local red, building
     for _, goal in ipairs(runnable) do
-      building = building or goal.status == "ACTIVE"
+      building = building or goals.building(goal)
       if goal.item == "automation-science-pack" and goal.block and goal.block.bus then red = goal end
     end
     local function pick(entities, describe, fix)
@@ -43,7 +43,9 @@ function P.init(M, shared)
     -- bus's red science reaches labs by belt, or research would stop; but while another goal is being built
     -- too, since that can take a long time and the old one keeps the engineer fetching plates for it.)
     local belted = s.science_lanes and s.science_lanes["automation-science-pack"]
-    if keep_busy and red and red.status == "COMPLETE" and belted and #w.science > 0 and (s.fails["move:science"] or 0) < 3 then
+    -- (One only measured still has to give some: slow can be nothing at all.)
+    local gives = red and goals.built_up(red) and (red.status == "COMPLETE" or (red.tasks[#red.tasks].measured or 0) > 0)
+    if keep_busy and gives and belted and #w.science > 0 and (s.fails["move:science"] or 0) < 3 then
       s.skipped.science, s.skipped.science_gears, s.skipped.more_science = true, true, true
       local set, entities = {}, {}
       local function add(ent)
@@ -71,7 +73,7 @@ function P.init(M, shared)
       s.moved = s.moved or {}
       -- (Not a fluid line: it stands by its shore; nor a line, on a belt or not: its own drills feed it. Its furnaces picked up,
       -- the build order gave the drills new ones, and so on for ever.)
-      if goal.status == "COMPLETE" and goal.block and not goal.block.bus and not goal.fluid and not goal.line and not s.moved[goal.id] and (s.fails[fix] or 0) < 3 then
+      if goals.built_up(goal) and goal.block and not goal.block.bus and not goal.fluid and not goal.line and not s.moved[goal.id] and (s.fails[fix] or 0) < 3 then
         local entities = {}
         for _, pl in ipairs(block_places(goal.block, cell_tasks(goal))) do
           if prototypes.item[pl[1]].place_result.type ~= "electric-pole" then
@@ -88,7 +90,7 @@ function P.init(M, shared)
         parts.forget(goal)
         goal.block, goal.parts_checked = nil, nil
         goals.take_up(rec.id, goal)
-        goal.samples = {}
+        goals.measured_anew(goal)
         for _, t in ipairs(goal.tasks) do
           if t.kind == "VERIFY" then t.status, t.measured = "BLOCKED", nil end
         end
@@ -159,7 +161,8 @@ function P.init(M, shared)
       for _, t in ipairs(goal.tasks) do
         if t.kind == "BUILD" and t.status ~= "COMPLETE" and not kept then building = true end
       end
-      if building then
+      -- (One that ran gets a lost part put back as a finished one does, below.)
+      if building and goals.building(goal) then
         local stuck, code
         action, why, stuck, code = build(rec, w, goal, h)
         if stuck then
@@ -201,7 +204,7 @@ function P.init(M, shared)
     -- A finished column gets what's missing from it (a part destroyed, or one added since it was built,
     -- like the inserters between cells), but nothing is torn down if that can't be done.
     -- Checked every 10 minutes (it looks at every part).
-    if goal.status == "COMPLETE" and goal.block and not goal.fluid and game.tick - (goal.parts_checked or -36000) >= 36000 then
+    if goals.built_up(goal) and goal.block and not goal.fluid and game.tick - (goal.parts_checked or -36000) >= 36000 then
       local fill, waiting = build(rec, w, goal, h)
       if goal.status == "BLOCKED" then return nil, waiting end
       if fill then

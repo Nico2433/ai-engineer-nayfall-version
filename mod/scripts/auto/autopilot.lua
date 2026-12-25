@@ -375,7 +375,7 @@ function M.finished(rec, job, ok, result)
     s.status = job.describe .. " failed: " .. reason
     s.fails[key] = (s.fails[key] or 0) + 1
     local goal = goals.get(rec.id, info.goal_id)
-    if goal and s.fails[key] >= MAX_FAILS and goal.status == "COMPLETE" then
+    if goal and s.fails[key] >= MAX_FAILS and goals.built_up(goal) then
       -- (Filling in a finished goal's missing parts: it still works, so it isn't blocked, only left till the
       -- next check.)
       s.fails[key], goal.parts_checked = nil, game.tick
@@ -399,8 +399,8 @@ function M.finished(rec, job, ok, result)
     if info.upgrade then tell(rec, "Replaced a burner drill on " .. info.upgrade .. " with an electric drill.") end
     if info.grow_power then tell(rec, "Added steam engines to the power plant.") end
     if info.mine and not info.partial then tell(rec, "Built an electric coal drill filling a chest for the boilers.") end
-    if info.turrets then tell(rec, info.turrets == 1 and "Put back a gun turret where biters destroyed one." or "Put up two gun turrets where biters attacked.") end
-    if info.guard_turrets then tell(rec, "Put up two gun turrets on the side pollution is spreading toward a nest.") end
+    if info.turrets then tell(rec, info.turrets == 1 and "Put back a turret where biters destroyed one." or "Put up two turrets where biters attacked.") end
+    if info.guard_turrets then tell(rec, "Put up two turrets on the side pollution is spreading toward a nest.") end
     return
   end
   local reason = tostring(result)

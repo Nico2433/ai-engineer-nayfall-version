@@ -83,6 +83,16 @@ pub(super) async fn check_fresh_walk(w: &World<'_>) -> R<String> {
         near.contains("the basic-gun-turret research"),
         "pollution names this pack's turret research ({near})"
     );
+    // Attacked with no turret, the autopilot researches this pack's turret first.
+    let first = w
+        .lua(r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local f = rec.entity.force local had = {} for n, p in pairs(f.technologies['basic-gun-turret'].prerequisites) do had[n] = p.researched p.researched = true end local was, mine, queue = rec.auto, rec.own_research, {} for i, q in ipairs(f.research_queue) do queue[i] = q.name end f.research_queue = {} rec.auto = {fails = {}, skip = {}, skipped = {}, home = rec.entity.position, attacks = {{position = rec.entity.position, tick = game.tick}}} mod('autopilot_defend').turrets_first(rec) local got = f.current_research and f.current_research.name or 'nothing' f.research_queue = queue rec.auto, rec.own_research = was, mine for n, p in pairs(had) do f.technologies[n].researched = p end rcon.print(got)"##)
+        .await?;
+    check_eq!(
+        case,
+        first.trim(),
+        "basic-gun-turret",
+        "attacked: its turret is researched first"
+    );
     // A technology with no packs says so, and wood is sought where it surely comes, not in the peat that gives it now and then.
     let plan = tool(w, "plan", json!({"goal": "automation-science-pack"})).await?;
     let said = plan["result"].to_string();

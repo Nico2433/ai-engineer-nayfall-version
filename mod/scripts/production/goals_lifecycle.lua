@@ -123,7 +123,7 @@ function P.init(M, shared)
     -- (One that lets the others on while it is fed and measured takes turns with them: after its own trip they go first.)
     local last = rec.goal_turn
     for i, goal in ipairs(out) do
-      if goal.id == last and goal.lets_on and goal.status == "ACTIVE" and goal.origin == "AUTONOMOUS" then
+      if goal.id == last and goal.status == "ACTIVE" and M.built_up(goal) and goal.origin == "AUTONOMOUS" then
         table.insert(out, table.remove(out, i))
         break
       end
@@ -131,10 +131,24 @@ function P.init(M, shared)
     return out
   end
 
+  -- Whether the goal's machines all stand and run: it is done, or only measured still (`lets_on`: a good minute, or slow for long; for good,
+  -- when it never keeps its rate). An ACTIVE one that isn't is being built (M.building). Every "still to come?" and "made here already?" asks these.
+  function M.built_up(goal)
+    return goal.status == "COMPLETE" or goal.status == "ACTIVE" and goal.lets_on == true and goal.block ~= nil and goal.block.placed == true
+  end
+
+  function M.building(goal) return goal.status == "ACTIVE" and not M.built_up(goal) end
+
+  -- Built anew: what was measured of it says nothing any more.
+  function M.measured_anew(goal)
+    goal.samples, goal.lets_on, goal.up_since = {}, nil, nil
+    M.over(goal, "slow")
+  end
+
   -- Whether a goal still has work beyond keeping its machines fed.
   function M.has_work(rec, keep_busy)
     for _, goal in ipairs(M.runnable(rec, keep_busy)) do
-      if goal.status == "ACTIVE" then return true end
+      if M.building(goal) then return true end
     end
     return false
   end
@@ -250,7 +264,7 @@ function P.init(M, shared)
     for _, goal in ipairs(here) do
       -- (A block on the bus being built, and what one stands in for, hold nothing else up, nor does one whose machines all stand and that is
       -- only measured, or has been slow for long: goals_measure.)
-      if goal.origin == "AUTONOMOUS" and (goal.status == "ACTIVE" and not goal.lets_on or goal.status == "PAUSED") and not (goal.hung or goal.superseded) then
+      if goal.origin == "AUTONOMOUS" and (M.building(goal) or goal.status == "PAUSED") and not (goal.hung or goal.superseded) then
         return nil
       end
     end
