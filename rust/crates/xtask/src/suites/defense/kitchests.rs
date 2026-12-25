@@ -37,12 +37,17 @@ pub(super) async fn kit_chests(server: &Server, feed: &mut Feed) -> R<()> {
         from("submachine-gun") == Some(json!(-113.5)),
         "the gun from the other: {plan}"
     );
-    let done = feed.count("job_done");
     tool(feed, "defense", json!({"action": "arm"})).await?;
-    feed.until(server, "arming from two kit chests", 180.0, |f| {
-        f.count("job_done") > done
-    })
-    .await?;
+    // (Waited for by what it claims: any job's end is not the arming's.)
+    let armed = format!(
+        "local e={E} local a=e.get_inventory(defines.inventory.character_armor)[1] local g=e.get_inventory(defines.inventory.character_guns) local gun=false for i=1,#g do if g[i].valid_for_read and g[i].name=='submachine-gun' then gun=true end end rcon.print(tostring(gun and a.valid_for_read and a.name=='heavy-armor'))"
+    );
+    // (What is missing after the limit is said by the checks below.)
+    let _ = server
+        .until("arming from two kit chests", 180.0, async || {
+            Ok((modl(server, &armed).await?.trim() == "true").then_some(()))
+        })
+        .await;
     let held = modj(server, &format!("local e={E} local a=e.get_inventory(defines.inventory.character_armor)[1] local g=e.get_inventory(defines.inventory.character_guns) local guns={{}} for i=1,#g do if g[i].valid_for_read then guns[#guns+1]=g[i].name end end rcon.print(helpers.table_to_json({{armor=a.valid_for_read and a.name or 'none',guns=guns}}))")).await?;
     check_eq!(
         case,
@@ -66,12 +71,15 @@ pub(super) async fn kit_chests(server: &Server, feed: &mut Feed) -> R<()> {
          local full=store(-116,'storeA') full.insert{{name='stone',count=800}} store(-130,'storeB') \
          e.insert{{name='battery-equipment',count=3}} e.insert{{name='solar-panel-equipment',count=4}} rcon.print(1)"
     )).await?;
-    let done = feed.count("job_done");
     let stow = tool(feed, "defense", json!({"action": "stow"})).await?;
     check!(case, stow["full"].is_null(), "something takes it: {stow}");
-    feed.until(server, "the stowing", 120.0, |f| f.count("job_done") > done)
-        .await?;
-    let where_ = modj(server, "local function n(c) return c.get_item_count('battery-equipment') + c.get_item_count('solar-panel-equipment') end rcon.print(helpers.table_to_json({a=n(storage.storeA),b=n(storage.storeB)}))").await?;
+    let stowed = "local function n(c) return c.get_item_count('battery-equipment') + c.get_item_count('solar-panel-equipment') end rcon.print(helpers.table_to_json({a=n(storage.storeA),b=n(storage.storeB)}))";
+    let _ = server
+        .until("the stowing", 120.0, async || {
+            Ok((modj(server, stowed).await?["b"] == json!(7)).then_some(()))
+        })
+        .await;
+    let where_ = modj(server, stowed).await?;
     check_eq!(
         case,
         where_,

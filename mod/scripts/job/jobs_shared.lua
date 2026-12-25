@@ -3,5 +3,5 @@
 return {
   facade = {},
   kinds = {},
-  state = {}, -- starting_auto: nil outside jobs.start (see jobs_policy.by_build_order)
+  state = {}, -- starting_auto, starting_itself: nil outside jobs.start (see jobs_policy.by_build_order, by_itself)
 }

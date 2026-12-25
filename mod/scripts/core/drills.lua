@@ -53,15 +53,21 @@ function M.fed(surface, force, position, radius)
   return out
 end
 
--- The box a drill named `name` mines when it stands at `p`, and the tiles along a side of it.
-function M.mining_area(name, p)
-  local r = prototypes.entity[name].mining_drill_radius
+-- The box a drill named `name` mines when it stands at `p` (wider with its `quality`), and the tiles along a side of it.
+function M.mining_area(name, p, quality)
+  local r = prototypes.entity[name].get_mining_drill_radius(quality)
   return {{p.x - r, p.y - r}, {p.x + r, p.y + r}}, math.floor(2 * r + 0.5)
 end
 
--- The first resource in `drill`'s mining area, or nil.
+-- The resource `drill` digs: the one it is on, else the first in its mining area that it can mine (not an oil well beside
+-- the ore). nil: none.
 function M.ore_under(drill)
-  return drill.surface.find_entities_filtered{type = "resource", area = (M.mining_area(drill.name, drill.position)), limit = 1}[1]
+  if drill.mining_target then return drill.mining_target end
+  local mines = drill.prototype.resource_categories
+  local area = M.mining_area(drill.name, drill.position, drill.quality)
+  for _, found in ipairs(drill.surface.find_entities_filtered{type = "resource", area = area}) do
+    if mines[found.prototype.resource_category] then return found end
+  end
 end
 
 return M

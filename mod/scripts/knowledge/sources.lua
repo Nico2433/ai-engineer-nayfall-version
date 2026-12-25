@@ -138,7 +138,8 @@ function M.plant_text(item, hint)
     or (item .. " is given by the " .. hint.plant)
   local by_hand = #hint.harvest > 0 and ("; mine " .. table.concat(hint.harvest, ", ") .. " by hand to harvest (a mining drill can't mine living things)") or ""
   return chain .. by_hand .. ". To farm it: plant " .. hint.seed ..
-    (hint.seed_from == "makeable" and " (made from other items here)" or "") .. " with a " .. hint.tower ..
+    (hint.seed_from == "makeable" and " (made from other items here)" or hint.seed_from == "held" and " (you hold some)" or
+      hint.seed_from == "starter chest" and " (in the starter chest)" or "") .. " with a " .. hint.tower ..
     ": `goal` for " .. hint.seed
 end
 

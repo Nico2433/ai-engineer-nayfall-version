@@ -60,6 +60,7 @@ pub(super) async fn reading(server: &Server) -> R<()> {
         trunk_fuel(server, &mut feed).await,
         fuelled_home(server, &mut feed).await,
         little_fuel(server, &mut feed).await,
+        chest_fuel(server, &mut feed).await,
         bitten_at_home(server).await,
     ]
     .into_iter()
@@ -377,6 +378,32 @@ async fn little_fuel(server: &Server, feed: &mut Feed) -> R<()> {
         said.contains("has fuel for about") && at.trim() == "4",
         "refused where it stands: {said}, tank at x {at}"
     );
+    Ok(())
+}
+
+/// Too little fuel, and some in a chest of the owner's: fetched before setting out.
+async fn chest_fuel(server: &Server, feed: &mut Feed) -> R<()> {
+    let case = "defense/reading-chest";
+    modl(server, &format!("{} local v=s.create_entity{{name='tank',position={{4,4}},force=e.force}} v.insert{{name='coal',count=2}} v.insert{{name='cannon-shell',count=150}} v.insert{{name='uranium-rounds-magazine',count=100}} storage.tank=v \
+        local c=s.create_entity{{name='steel-chest',position={{-3.5,0.5}},force=e.force}} c.insert{{name='coal',count=100}} mod('memory').designate(r,c,'kit',{{{{name='fuel'}}}}) \
+        for i=0,7 do s.create_entity{{name='biter-spawner',position={{110+(i%4)*7,-8+math.floor(i/4)*14}},force='enemy'}} end rcon.print(1)", stage("{'submachine-gun',1},{'piercing-rounds-magazine',100}"))).await?;
+    feed.poll().await?;
+    let r = feed
+        .game
+        .tool("clear", json!({"x": 118, "y": 0, "vehicle": "tank"}))
+        .await?;
+    let said = r.result.to_string();
+    check!(
+        case,
+        r.ok && said.contains("coal"),
+        "it fetches coal first: {said} {}",
+        r.error
+    );
+    modl(
+        server,
+        "mod('jobs').cancel(storage.engineers[0]) rcon.print(1)",
+    )
+    .await?;
     Ok(())
 }
 

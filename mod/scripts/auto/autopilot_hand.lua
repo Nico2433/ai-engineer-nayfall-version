@@ -397,8 +397,10 @@ function P.burner_lab(rec, w, name)
     spot = {x = p.x, y = p.y, name = name}
     s.burner_lab = spot
   end
-  local action, waiting, steps = place_all(rec, w, {{item.name, {position = {x = spot.x, y = spot.y}}}}, fuel_item and {{fuel_item, 5}} or nil, "lab")
+  local action, waiting, steps = place_all(rec, w, {{item.name, {position = {x = spot.x, y = spot.y}}}}, fuel_item and {{fuel_item, 5}} or nil, "lab",
+    not rec.deciding_goal and s.works or nil)
   if not steps then return action, waiting end
+  if #steps == 0 and steps.out then return nil, steps.out end
   if fuel_item then steps[#steps + 1] = {action = "insert", item = fuel_item, count = 5, x = spot.x, y = spot.y} end
   return {kind = "steps", describe = "building a " .. name .. " near home", args = {steps = steps}}
 end

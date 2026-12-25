@@ -344,10 +344,15 @@ function M.stuck(p, location, flyer)
   end
 end
 
--- Whether `p`'s schedule has a stop at `location` (it is heading there, or will).
+-- Whether `p`'s schedule has a stop at `location` (it is heading there, or will): its own, or one an interrupt sends it to.
 function M.heads_for(p, location)
-  for _, r in ipairs(p.get_schedule().get_records() or {}) do
-    if r.station == location then return true end
+  local schedule = p.get_schedule()
+  local lists = {schedule.get_records() or {}}
+  for _, interrupt in ipairs(schedule.get_interrupts()) do lists[#lists + 1] = interrupt.targets end
+  for _, list in ipairs(lists) do
+    for _, r in ipairs(list) do
+      if r.station == location then return true end
+    end
   end
   return false
 end
