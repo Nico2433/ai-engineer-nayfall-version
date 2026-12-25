@@ -3,6 +3,7 @@
 //! runs in the background into a cache (`ModelCatalog`), never in the runner's tick; `catalog::choices_found` is the
 //! pure part that merges config and cache.
 use crate::cli::backends::{child_env, process_env};
+use crate::cli::proc::PrivateDir;
 use crate::cli::resolve::managed_settings;
 use crate::cli::resolve::{parse_version, run_quiet, version_verdict, which};
 use crate::config::*;
@@ -638,17 +639,15 @@ impl DetectDeps for RealDeps {
                 (vars, cwd, 60, None)
             }
             _ => {
-                let scratch =
-                    std::env::temp_dir().join(format!("aie-det-{}", uuid::Uuid::new_v4().simple()));
-                std::fs::create_dir_all(&scratch).ok()?;
+                let scratch = PrivateDir::new().ok()?;
                 (
                     child_env(
                         &process_env(),
-                        &scratch.to_string_lossy(),
+                        &scratch.path.to_string_lossy(),
                         false,
                         &BTreeMap::new(),
                     ),
-                    scratch.clone(),
+                    scratch.path.clone(),
                     20,
                     Some(scratch),
                 )
@@ -663,9 +662,7 @@ impl DetectDeps for RealDeps {
         .await
         .ok()
         .flatten();
-        if let Some(s) = scratch {
-            let _ = std::fs::remove_dir_all(s);
-        }
+        drop(scratch);
         // (Only a program that succeeded: its words, as cli/resolve reads --version; a failed one's stderr is no version.)
         match ran {
             Some((0, text)) => Some(text),
