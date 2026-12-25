@@ -145,9 +145,9 @@ const FILLED: &str = "local _, c = drill_with_chest(6, -4, {coal = 30}) e.insert
     mod('tools').run(0, 'insert', {item = 'coal', count = 5, x = c.position.x, y = c.position.y}) for _ = 1, 30 do if rec.job then mod('jobs').tick() end end \
     local said = ask('coal', 20):find('take coal at ' .. c.position.x, 1, true) and 'takes' or 'leaves' mod('jobs').cancel(rec) e.remove_item{name = 'coal', count = 100000} ";
 
-/// Chests of a save from before the record was kept: what lies where nothing fills counts as put away.
+/// Chests of a save from before the record was kept: what lies where nothing fills counts as put away, but what burns.
 const OLD_CHEST: &str = "e.remove_item{name = 'iron-gear-wheel', count = 100000} local c = own(s.create_entity{name = 'iron-chest', position = {6.5, 4.5}, force = f}) c.insert{name = 'iron-gear-wheel', count = 60} \
-    local _, d = drill_with_chest(10, -12, {coal = 30}) mod('stash').mark_old(rec) \
+    local d = own(s.create_entity{name = 'iron-chest', position = {-6.5, 2.5}, force = f}) d.insert{name = 'coal', count = 30} mod('stash').mark_old(rec) \
     local said = (ask('iron-gear-wheel', 20):find('take iron-gear-wheel', 1, true) and 'takes' or 'leaves') .. ' ' .. (ask('coal', 20):find('take coal at ' .. d.position.x, 1, true) and 'takes' or 'leaves') \
     rec.put_away = nil mod('crafts').stop(rec) mod('crafts').resume(rec) ";
 
@@ -156,8 +156,16 @@ const FAR_PUT: &str = "local kept = {} for _, r in ipairs(s.find_entities_filter
     local c = own(s.create_entity{name = 'iron-chest', position = {110.5, 0.5}, force = f}) c.insert{name = 'coal', count = 100} rec.put_away = {[c.unit_number] = {chest = c, items = {coal = true}}} \
     own(s.create_entity{name = 'stone-furnace', position = {4, 8}, force = f}) local st = mod('autopilot').H.state(rec) local told = st.no_fuel_said st.no_fuel_said = nil st.news = nil storage.sources_seen = nil \
     local a = mod('autopilot_upkeep').maintenance(rec, mod('autopilot_survey').survey(rec), false) storage.sources_seen = nil \
-    local said = (a and a.kind or 'nothing') .. ' ' .. ((st.news or ''):find('100 coal put in the chest', 1, true) and 'said' or tostring(st.news)) \
+    local said = (a and a.kind or 'nothing') .. ' ' .. ((st.news or ''):find('100 coal put in the chest', 1, true) and (st.news or ''):find('`take` takes it', 1, true) and 'said' or tostring(st.news)) \
     st.no_fuel_said = told rec.put_away = nil for _, k in ipairs(kept) do s.create_entity{name = 'coal', position = k[1], amount = k[2]} end ";
+
+/// What was put away on another surface isn't named: there is none left here.
+const AWAY_PUT: &str = "local kept = {} for _, r in ipairs(s.find_entities_filtered{name = 'coal'}) do kept[#kept + 1] = {r.position, r.amount} r.destroy() end \
+    local o = game.create_surface('kit_case') local c = o.create_entity{name = 'iron-chest', position = {0.5, 0.5}, force = f} c.insert{name = 'coal', count = 100} rec.put_away = {[c.unit_number] = {chest = c, items = {coal = true}}} \
+    own(s.create_entity{name = 'stone-furnace', position = {4, 8}, force = f}) local st = mod('autopilot').H.state(rec) local told = st.no_fuel_said st.no_fuel_said = nil st.news = nil storage.sources_seen = nil \
+    mod('autopilot_upkeep').maintenance(rec, mod('autopilot_survey').survey(rec), false) storage.sources_seen = nil \
+    local said = (st.news or ''):find('No coal is left', 1, true) and 'none here' or tostring(st.news) \
+    st.no_fuel_said = told rec.put_away = nil game.delete_surface(o) for _, k in ipairs(kept) do s.create_entity{name = 'coal', position = k[1], amount = k[2]} end ";
 
 /// A better ghost's part comes out of the chest given to build from, though an arm empties it onto a belt: it is the part itself.
 const GHOST_KIT: &str = "if not (prototypes.quality.uncommon and prototypes.quality.uncommon.valid) then rcon.print('no quality') return end \
@@ -260,6 +268,11 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         ),
         (LAST_COAL, "take coal", "the last coal is taken"),
         (FILLED, "takes", "a filled chest is never closed"),
+        (
+            AWAY_PUT,
+            "none here",
+            "a chest on another surface isn't named",
+        ),
         (
             FAR_PUT,
             "nothing said",
