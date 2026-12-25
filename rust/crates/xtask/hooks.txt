@@ -47,6 +47,7 @@ job/tasks.run_tool tool/tools
 knowledge/poles.stock auto/autopilot_acquire
 knowledge/sources.cold_budget knowledge/reach knowledge/world_profile production/goals_planning production/goals_capabilities
 knowledge/sources.pinned production/goals_planning production/goals_graph
+knowledge/sources.asks production/goals_planning
 production/goals.drop_job events/events_wiring
 production/goals.how_to_get tool/tools_advice
 production/goals.on_change auto/autopilot

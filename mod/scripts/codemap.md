@@ -163,6 +163,7 @@ To add a job kind:
 | `knowledge/tech.lua` | Which technology opens a recipe, the first to research on the way, how a trigger unlocks |
 | `knowledge/poles.lua` | Which electric pole for a use (powering machines, a long way), from prototype facts and what's at hand |
 | `knowledge/reach.lua` | What the force can really make where it stands |
+| `knowledge/reach_salvage.lua` | What only comes out of a recycler, and the step that gives it |
 | `knowledge/sources.lua` | Where items come from without a recipe: mined, planted, spoiled; what to keep first when not all fits |
 | `knowledge/imports.lua` | What a planet can never give, and who does |
 | `knowledge/power.lua` | Water, and steam power laid out beside it |

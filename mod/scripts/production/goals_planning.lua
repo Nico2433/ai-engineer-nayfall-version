@@ -4,6 +4,7 @@
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 local locate = require("scripts.core.where")
 local search = require("scripts.production.goals_search")
+local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
 
 local P = {}
@@ -11,6 +12,8 @@ local P = {}
 -- A tick's allowance: a search step costs STEP of it and every name a research path takes in one, and one that has to look over
 -- the map ends the tick.
 local WORK, STEP = 800, 100
+-- And how many new questions of what can be made here (reach.context's `asking`).
+local ASKS = 100
 -- How long a plan is looked for after it was last asked for, and kept once it is there: an engineer busy with a job asks only after it.
 local KEEP_TICKS = 3600
 
@@ -54,7 +57,7 @@ function P.init(M, shared)
       -- (The first building is that tick's work. Told by the job, never by the cache: a peer that joined later builds its own
       -- and goes on in the same tick, as the others do.)
       if not job.built then job.built = true return nil end
-      g.work, sources.cold_budget = {left = WORK}, {left = 1}
+      g.work, sources.cold_budget, sources.asks = {left = WORK}, {left = 1}, {left = ASKS}
       local m = job.machine
       if not m then
         local out = {pcall(finish, g)}
@@ -75,7 +78,7 @@ function P.init(M, shared)
       return nil
     end)
     if job.machine then job.machine.ctx.g = nil end
-    sources.cold_budget, sources.pinned = nil, nil
+    sources.cold_budget, sources.asks, sources.pinned = nil, nil, nil
     if not ok then error(a, 0) end
     return a, b, c
   end
@@ -107,7 +110,7 @@ function P.init(M, shared)
     end
     job.asked = game.tick
     -- (The choices hold at any rate; which parts other goals can spare doesn't.)
-    if job.rate ~= rate then job.rate, job.done = rate, nil end
+    if job.rate ~= rate then job.rate, job.done, job.asks = rate, nil, nil end
     return job.done ~= nil
   end
 
@@ -118,22 +121,37 @@ function P.init(M, shared)
     if not (job and job.done) then return nil end
     local list = storage.goal_plans[rec.id]
     for i = #list, 1, -1 do if list[i] == job then table.remove(list, i) end end
-    g.choices, g.paths, g.unlocked, g.item_unlocks, g.rctx.memo = job.choices, job.paths, job.unlocked, job.item_unlocks, job.pins.reach
+    g.choices, g.paths, g.unlocked, g.item_unlocks = job.choices, job.paths, job.unlocked, job.item_unlocks
+    g.rctx.memo, g.makes.memo = job.pins.reach, job.pins.made
     return job.supplied
   end
 
-  -- What M.add asks of the graph for a new goal, once: every choice it will need.
+  -- What M.add asks of the graph for a new goal, once: every choice it will need, then the parts of its cells and what of it only comes
+  -- out of a recycler (`job.asks`), each in ticks of their own.
   local function finish(rec, job, g)
     job.supplied = job.supplied or M.supplied_here(g, job.item ~= "mall" and job.item or nil)
     if job.item == "mall" then M.mall_plan(rec, g, job.supplied) return true end
+    local asks = job.asks
+    if asks and not asks.at then
+      -- (Whether each can be had here is asked of the same graph.)
+      M.cell_kit(rec.entity.force, asks.electric, g.rctx, nil, function(name) return M.outside.have(rec, name) > 0 end)
+      asks.at = 1
+      return nil
+    elseif asks then
+      while asks.items[asks.at] do
+        local name = asks.items[asks.at]
+        if prototypes.item[name] and reach.recycle_for(g.makes, name) then return true end
+        asks.at = asks.at + 1
+      end
+      return true
+    end
     local farmed = M.farmed_items(rec)
     local function resolve(supplied) return M.resolve(g, job.item, job.rate, {recipe = job.recipe, supplied = supplied, farmed = farmed}) end
     local p = M.with_given(rec, job.item, resolve(job.supplied), job.supplied, resolve)
-    -- (The parts of its cells: whether each can be had here is asked of the same graph.)
-    local electric = false
-    for _, entry in ipairs(p.recipes) do electric = electric or entry.machine and shared.electric(entry.machine) end
-    M.cell_kit(rec.entity.force, electric, g.rctx, nil, function(name) return M.outside.have(rec, name) > 0 end)
-    return true
+    asks = {items = p.blockers[1] and M.recycler_asks(p, job.item) or {job.item}, electric = false}
+    for _, entry in ipairs(p.recipes) do asks.electric = asks.electric or entry.machine and shared.electric(entry.machine) or false end
+    job.asks = asks
+    return nil
   end
 
   -- What is outside this surface's own (outside.lua), as the job first read it.
@@ -166,6 +184,11 @@ function P.init(M, shared)
     for _, job in ipairs(list) do
       if not job.done and game.surfaces[job.surface] and game.forces[job.force] then return job end
     end
+  end
+
+  -- What is looked for or there for `rec` is of no use any more: the world changed.
+  function M.drop_plans(rec)
+    if storage.goal_plans then storage.goal_plans[rec.id] = nil end
   end
 
   -- One tick's share of it (autopilot.step_searches).

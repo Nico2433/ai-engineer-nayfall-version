@@ -661,6 +661,7 @@
     "machine": "function",
     "price": "function",
     "recipe": "function",
+    "standing_step": "function",
     "step": "function"
   },
   "block_goal": {
@@ -676,6 +677,7 @@
   },
   "block_parts": {
     "TRIES": "number",
+    "arrived": "function",
     "awaiting": "function",
     "bind_taps": "function",
     "build": "function",
@@ -683,6 +685,7 @@
     "init": "function",
     "item_of": "function",
     "keep_holes": "function",
+    "lacking": "function",
     "mend": "function",
     "ordered": "function",
     "start_job": "function",
@@ -690,6 +693,7 @@
     "taps_parts": "function"
   },
   "block_plan": {
+    "had": "function",
     "search": "function",
     "spec": "function",
     "step": "function"
@@ -1171,6 +1175,7 @@
     "reset": "function",
     "resume": "function",
     "running": "function",
+    "shortfall": "function",
     "size": "function",
     "stands": "function",
     "stop": "function",
@@ -2017,9 +2022,11 @@
     "list": "function",
     "loop_tower": "function",
     "machine_pos": "function",
+    "mall_plan": "function",
     "migrate": "function",
     "needs_power": "function",
     "nets_text": "function",
+    "new_job": "function",
     "new_pins": "function",
     "news": "function",
     "next_autonomous": "function",
@@ -2035,6 +2042,7 @@
     "part_placed": "function",
     "part_rebuilt": "function",
     "part_taken": "function",
+    "part_tier": "function",
     "parts_adopt": "function",
     "parts_forget": "function",
     "parts_removed": "function",
@@ -2046,11 +2054,16 @@
     "per_second": "function",
     "pins_compare": "function",
     "place_guard": "function",
+    "plan_step": "function",
+    "plan_wanted": "function",
+    "planned": "function",
     "planned_now": "function",
     "power_sources": "function",
     "prune": "function",
+    "recycler_asks": "function",
     "refusals": "function",
     "rename_surface": "function",
+    "replan_now": "function",
     "replan_tick": "function",
     "research_changed": "function",
     "reservation": "function",
@@ -2066,18 +2079,22 @@
     "size_row": "function",
     "spoils_chain": "function",
     "starter_takes": "function",
+    "stopped_by": "function",
     "summary": "function",
     "supplied_here": "function",
     "suppliers": "function",
     "supply_chests": "function",
     "supply_short": "function",
     "take_again": "function",
+    "take_choices": "function",
     "take_out": "function",
     "take_up": "function",
     "takes_supply": "function",
     "touch": "function",
     "verified_text": "function",
-    "watch_wild": "function"
+    "watch_wild": "function",
+    "with_given": "function",
+    "work_on": "function"
   },
   "goals_balance": {
     "init": "function"
@@ -2124,6 +2141,9 @@
     "init": "function"
   },
   "goals_measure": {
+    "init": "function"
+  },
+  "goals_planning": {
     "init": "function"
   },
   "goals_rank": {
@@ -3195,7 +3215,6 @@
     "yield": "function"
   },
   "reach": {
-    "MAX_DEPTH": "number",
     "burner": "function",
     "burns": "function",
     "context": "function",
@@ -3206,6 +3225,7 @@
     "fuels": "function",
     "had_tick": "function",
     "makeable": "function",
+    "now": "function",
     "plant_hint": "function",
     "planting": "function",
     "present": "function",
@@ -3215,6 +3235,9 @@
     "spoils_into": "function",
     "surface_ok": "function",
     "warm": "function"
+  },
+  "reach_salvage": {
+    "<module>": "function"
   },
   "replace": {
     "busy": "function",

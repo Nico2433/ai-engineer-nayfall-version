@@ -332,7 +332,7 @@ function P.init(M, shared)
   -- Something a blocked goal of `rec`'s waits for is here: its goals are looked at again, with no plan made from before.
   function M.replan_now(rec, book)
     book.replan_at = 0
-    if storage.goal_plans then storage.goal_plans[rec.id] = nil end
+    M.drop_plans(rec)
   end
 
   -- What a goal names that the game no longer has (core/gone.lua), or nil.

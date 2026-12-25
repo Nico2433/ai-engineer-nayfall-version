@@ -28,7 +28,8 @@ function P.init(M, shared)
   -- What a job's graph reads of the world, each kept at its first read (plain data, for storage): presence and counts on the map
   -- (sources.pinned), recipes enabled, technology states, its reach contexts' answers, fuels and power.
   function M.new_pins()
-    return {seen = {}, count = {}, recipe = {}, tech = {}, reach = {}, reach_fuel = {}, reach_hand = {}, fuel = {}, nets = {}, one = {}}
+    return {seen = {}, count = {}, recipe = {}, tech = {}, reach = {}, reach_fuel = {}, reach_hand = {}, made = {}, fuel = {}, nets = {}, one = {},
+      asking = {reach = {}, reach_fuel = {}, reach_hand = {}, made = {}}} -- (by memo: the question a tick had no room for, reach.context)
   end
 
   -- What graphs take from the prototypes alone, kept for the load and only read: the names of the recipes making an item ("item:" or
@@ -39,7 +40,7 @@ function P.init(M, shared)
   -- same pins says the same.
   function M.game_graph(force, surface, center, at_hand, pins, any_size)
     center = center or force.get_spawn_position(surface)
-    local rctx = reach.context(force, surface, center, pins and {pins = pins, memo = pins.reach})
+    local rctx = reach.context(force, surface, center, pins and {pins = pins, memo = pins.reach, asking = pins.asking and pins.asking.reach})
     local chk = imports.checker(force, surface, center, rctx)
     local mgs = surface.map_gen_settings
     -- (With the surface: a burner machine counts only when something obtainable here fuels it. For a fluid line's
@@ -102,7 +103,9 @@ function P.init(M, shared)
     local plain = plan.context(force, nil, nil, pins)
     plain.column = not any_size
     local found, machines, unfit = {}, {}, {}
-    local g = {rctx = rctx, planet = chk.planet, import = chk.import, native = chk.native, elsewhere = chk.elsewhere}
+    -- (`makes`: with fluids counted too, for what a recycler is asked about, reach.recycle_for.)
+    local makes = reach.context(force, surface, center, {fluids = true, pins = pins, memo = pins and pins.made, asking = pins and pins.asking and pins.asking.made})
+    local g = {rctx = rctx, makes = makes, planet = chk.planet, import = chk.import, native = chk.native, elsewhere = chk.elsewhere}
     g.kind = function(name) return not prototypes.item[name] and prototypes.fluid[name] and "fluid" or "item" end
     -- Electricity the engineer can't supply here: no power source near home (evaluate's POWER) and no water
     -- tiles for the steam it builds (Obsidiax). Asked only when a category has both burners and other machines.

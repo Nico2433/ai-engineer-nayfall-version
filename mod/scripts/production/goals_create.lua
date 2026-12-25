@@ -341,7 +341,7 @@ function P.init(M, shared)
     end
     -- Red science where its copper plates only come out of a recycler (Fulgora): the sorting cell with an assembler making the packs.
     if not recipe and item == "automation-science-pack" then
-      local rctx = reach.context(e.force, e.surface, home, {fluids = true})
+      local rctx = g.makes
       local route = reach.recycle_for(rctx, "copper-plate") or reach.recycle_for(rctx, "copper-plate", true)
       local machine = "assembling-machine-1"
       local function on(name) return handcraft.enabled_for(e.force, name) ~= nil end
@@ -361,7 +361,7 @@ function P.init(M, shared)
     end
     -- What only a recycler gives (and one can be run here now): a recycle goal; else the plan as it is (its blocker names the step).
     if not recipe and prototypes.item[item] then
-      local route = reach.recycle_for(reach.context(e.force, e.surface, home, {fluids = true}), item)
+      local route = reach.recycle_for(g.makes, item)
       if route and route.item == item and not route.blocker then
         for _, goal in ipairs(book.list) do
           if goal.recycle and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == item then
@@ -467,7 +467,7 @@ function P.init(M, shared)
     end
     if #blockers > 0 then
       -- Said first (observe cuts a long reason): what here only a recycler gives.
-      local step = recycler_blocker(rec, p, item, home)
+      local step = recycler_blocker(rec, p, item, g.makes)
       if step then table.insert(blockers, 1, step) end
       M.blocked(goal, blockers)
       goal.trace[#goal.trace + 1] = "blocked: " .. goal.reason
