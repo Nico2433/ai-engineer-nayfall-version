@@ -305,7 +305,7 @@ async fn body(server: &Server) -> R<()> {
 
     // How long one look takes with thousands of chests standing: a hit and a miss.
     let ms = server
-        .lua("__ai-engineer-nayfall__ local s=game.surfaces[1] local n=0 for x=-128,127,2 do for y=20,66,2 do local c=s.create_entity{name='wooden-chest',position={x+0.5,y+0.5},force='player'} if c then n=n+1 c.insert{name='iron-plate',count=50} end end end local rec=storage.engineers[0] storage.pads=nil local B=mod('base_supply') local function none() return false end local miss=helpers.create_profiler() B.far(rec,'uranium-ore',20,none) miss.stop() local hit=helpers.create_profiler() B.far(rec,'iron-plate',20,none) hit.stop() rcon.print({'',n,' chests; nothing holds it: ',miss,'; all hold it, none fed: ',hit})")
+        .lua("__ai-engineer-nayfall__ local s=game.surfaces[1] local n=0 for x=-128,127,2 do for y=20,66,2 do local c=s.create_entity{name='wooden-chest',position={x+0.5,y+0.5},force='player'} if c then n=n+1 c.insert{name='iron-plate',count=50} end end end local rec=storage.engineers[0] storage.standing=nil local B=mod('base_supply') local function none() return false end local miss=helpers.create_profiler() B.far(rec,'uranium-ore',20,none) miss.stop() local hit=helpers.create_profiler() B.far(rec,'iron-plate',20,none) hit.stop() rcon.print({'',n,' chests; nothing holds it: ',miss,'; all hold it, none fed: ',hit})")
         .await?;
     println!("far look: {ms}");
 
