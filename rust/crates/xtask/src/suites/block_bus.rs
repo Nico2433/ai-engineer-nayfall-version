@@ -3,6 +3,7 @@
 //! lines, groups of four, and one bus with both. Each is a world of its own: lines fed by loaders, plates counted from
 //! furnaces far to one side, one engineer who builds the block by hand. Measured: the science that reaches the chests, the
 //! side it stands on, and every line still carrying to its end.
+mod going_up;
 mod keep_busy;
 mod power;
 mod reading;

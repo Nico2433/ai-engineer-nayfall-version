@@ -18,7 +18,8 @@ local bus_find = require("scripts.production.bus_find")
 local bus_budget = require("scripts.production.bus_budget")
 local block_plan = require("scripts.production.block_plan")
 local block_shape = require("scripts.production.block_shape")
-local standing = require("scripts.production.parts").on_spot
+local parts = require("scripts.production.parts")
+local standing = parts.on_spot
 local block_site = require("scripts.production.block_site")
 local goals = require("scripts.production.goals")
 local can_have = require("scripts.knowledge.reach")
@@ -79,7 +80,7 @@ local function had(rec, force)
 end
 
 -- The pole and chest of a block nobody named them for: the goals' (goals.cell_kit).
-local function parts(rec, force)
+local function kit_of(rec, force)
   local ctx, has = had(rec, force)
   return goals.cell_kit(force, true, ctx, nil, has, has)
 end
@@ -89,7 +90,7 @@ end
 -- goal_id (its goal, block_goal.lua), auto (keep-busy's: any bus near home that will do, and no question to anyone)}.
 -- Returns the block's id.
 function M.start(rec, args)
-  local kit = parts(rec, rec.entity.force)
+  local kit = kit_of(rec, rec.entity.force)
   local all = store()
   local id = all.next
   all.next = id + 1
@@ -102,11 +103,23 @@ end
 
 function M.get(id) return store().list[id] end
 
--- A cancelled goal's block: its ghosts go and its taps are taken out, the lines whole again. What stands, stays.
+-- The ghosts of `b` still unbuilt, the ones put back for destroyed parts too: gone at once, which needs no engineer (robots
+-- would build them).
+local function drop_ghosts(b)
+  for _, list in ipairs({b.ghosts or {}, b.mend and b.mend.ghosts or {}}) do
+    for _, g in ipairs(list) do
+      if g.valid then g.destroy{raise_destroy = true} end
+    end
+  end
+  b.ghosts, b.mend = nil, nil
+end
+
+-- A cancelled goal's block: its ghosts go, and its engineer takes its taps out, the lines whole again. What stands, stays.
 function M.cancel(goal)
   local b = goal.hung and store().list[goal.hung.block]
   if not b or b.phase == "cancelled" then return end
   block_parts.keep_holes(b, goal)
+  drop_ghosts(b)
   b.phase, b.tries, b.tried = "cancel", 0, nil
   b.search, b.recipes, b.budget, b.shape, b.siting = nil, nil, nil, nil, nil
   local rec = storage.engineers[b.engineer]
@@ -114,9 +127,7 @@ function M.cancel(goal)
 end
 
 local function drop(id)
-  for _, g in ipairs(store().list[id].ghosts or {}) do
-    if g.valid then g.destroy{raise_destroy = true} end
-  end
+  drop_ghosts(store().list[id])
   store().list[id] = nil
 end
 
@@ -171,7 +182,7 @@ function M.forget_missing()
       drop(id)
       if goes_on then
         local belt = b.asked_belt and prototypes.entity[b.asked_belt] and b.asked_belt or nil
-        local kit = parts(rec, game.forces[b.force])
+        local kit = kit_of(rec, game.forces[b.force])
         list[id] = {id = id, engineer = b.engineer, goal = b.goal, goal_id = b.goal_id, mark = b.mark, rate = b.rate, force = b.force,
           names = {pole = kit.pole, chest = kit.chest, belt = belt}, asked_belt = belt,
           phase = "blocked", started = game.tick, tries = 0}
@@ -612,7 +623,10 @@ function phases.ghosts(b, rec)
   local e = rec.entity
   for i = b.made + 1, math.min(#b.todo, b.made + GHOSTS_AT_ONCE) do
     local t = b.todo[i]
-    local there = standing(e.surface, e.force, t.name, t.position, t.dir)
+    local goal = goal_of(b)
+    -- (What a player took out stays out.)
+    local out = goal and parts.removed_at(goal, t.position)
+    local there = out or standing(e.surface, e.force, t.name, t.position, t.dir)
     if not there and not util.can_build(e.surface, e.force, t.name, t.position, t.dir) then
       -- (Someone built there since the site was chosen: ours go, and another place is looked for, once.)
       for _, g in ipairs(b.ghosts) do
@@ -620,7 +634,6 @@ function phases.ghosts(b, rec)
       end
       if b.resited then return blocked(b, "NO_ROOM: something was built on the block's ground at " .. geometry.short_text(t.position)) end
       b.resited, b.todo, b.ghosts = true, nil, nil
-      local goal = goal_of(b)
       if goal and goal.hung then goal.hung.boxes = {}; goals.touch(goal, rec.id) end
       b.siting = site_search(b)
       b.phase = "site"
@@ -637,6 +650,8 @@ function phases.ghosts(b, rec)
     if ghost then
       if t.recipe then ghost.set_recipe(t.recipe) end
       b.ghosts[#b.ghosts + 1] = ghost
+      b.ghost_t = b.ghost_t or {}
+      b.ghost_t[#b.ghosts] = i -- (which of b.todo it is: bound once it stands)
     end
   end
   b.made = b.made + GHOSTS_AT_ONCE
