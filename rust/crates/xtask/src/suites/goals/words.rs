@@ -81,6 +81,56 @@ pub(super) async fn words(server: &Server) -> R<()> {
         "the site of a goal that stands: {site}, {again}"
     );
 
+    // What a starter chest holds is named, not crafted or gone exploring for.
+    lua(
+        server,
+        &format!(
+            "{REC}local at = e.surface.find_non_colliding_position('wooden-chest', {{e.position.x + 3, e.position.y + 3}}, 20, 1) \
+             storage.starter = e.surface.create_entity{{name = 'wooden-chest', position = at, force = 'neutral'}} storage.starter.insert{{name = 'iron-stick', count = 7}} rcon.print(1)"
+        ),
+    )
+    .await?;
+    let r = game.tool("find", json!({"name": "iron-stick"})).await?;
+    check!(
+        C,
+        !r.ok && r.error.contains("the starter chest at") && r.error.contains("holds 7"),
+        "in the starter chest: {} {}",
+        r.result,
+        r.error
+    );
+    lua(server, "storage.starter.destroy() rcon.print(1)").await?;
+
+    // Research a mod keeps shut is "not open yet", not "nothing unlocks it".
+    lua(
+        server,
+        &format!(
+            "{REC}local t = e.force.technologies['automation-2'] t.researched = false t.enabled = false rcon.print(1)"
+        ),
+    )
+    .await?;
+    let goal = tool(&game, "goal", json!({"item": "assembling-machine-2"}))
+        .await?
+        .to_string();
+    check!(
+        C,
+        goal.contains("isn't open yet"),
+        "a goal behind shut research: {goal}"
+    );
+    let plan = tool(&game, "plan", json!({"goal": "automation-2"})).await?;
+    check!(
+        C,
+        plan["next"]
+            .as_str()
+            .is_some_and(|n| n.contains("isn't open yet")),
+        "a plan behind shut research: {plan}"
+    );
+    lua(
+        server,
+        &format!(
+            "{REC}local t = e.force.technologies['automation-2'] t.enabled = true t.researched = true rcon.print(1)"
+        ),
+    )
+    .await?;
     bus(server).await?;
     if !space_age() {
         skip("goals/words: the planets", "needs TEST_SPACE_AGE=1");
@@ -111,6 +161,23 @@ pub(super) async fn words(server: &Server) -> R<()> {
         );
     }
 
+    // Of two plants that give it, the farm is the one whose seed is in the starter chest, told by its own route.
+    let plant = lua(
+        server,
+        &format!(
+            "{REC}local chest = e.surface.create_entity{{name = 'wooden-chest', position = e.surface.find_non_colliding_position('wooden-chest', {{e.position.x + 3, e.position.y}}, 20, 1), force = 'neutral'}} \
+             chest.insert{{name = 'yumako-seed', count = 2}} local reach = mod('reach') \
+             local hint = reach.plant_hint(reach.context(e.force, e.surface, e.position), 'spoilage') chest.destroy() \
+             rcon.print(hint and (hint.plant .. ' ' .. table.concat(hint.via, ',')) or 'none')"
+        ),
+    )
+    .await?;
+    check!(
+        C,
+        plant == "yumako-tree yumako",
+        "spoilage's plant: {plant}"
+    );
+
     // Vulcanus: carbon lies about in rocks and has a recipe a machine runs: the recipe is planned.
     land(server, "vulcanus").await?;
     let carbon = tool(&game, "goal", json!({"item": "carbon"})).await?;
@@ -119,6 +186,27 @@ pub(super) async fn words(server: &Server) -> R<()> {
         C,
         !said.contains("NOT_MADE") && !said.contains("by hand from"),
         "carbon: {said}"
+    );
+
+    // Wood is only another planet's: the goal asks for wood, as find does, not for an ingredient of some other way.
+    let wood = tool(&game, "goal", json!({"item": "wood"}))
+        .await?
+        .to_string();
+    check!(
+        C,
+        wood.contains("wood can't be made on vulcanus; ask your owner to bring it"),
+        "wood on Vulcanus: {wood}"
+    );
+
+    // Aquilo: steel is found where it is made, not only where ruins drop some.
+    land(server, "aquilo").await?;
+    let r = game.tool("find", json!({"name": "steel-plate"})).await?;
+    check!(
+        C,
+        !r.ok && r.error.contains("found on") && r.error.contains("nauvis"),
+        "steel from Aquilo: {} {}",
+        r.result,
+        r.error
     );
 
     // Fulgora: gears come out of recycling scrap, and there is no coal to explore for.
