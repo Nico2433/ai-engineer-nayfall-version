@@ -5,8 +5,8 @@ use crate::server::Server;
 
 /// (Goal, its fields besides a goal's own, the answers as y or n.) In order: keep-busy's own counts as fed by hand (block_goal),
 /// cancelled long ago it is kept (goals_lifecycle.prune), another goal may count on what it makes (goals_shared), it takes supply
-/// (goals_supply), its measured rate is shown and it is said to be fed by hand (goals_view), blocked it is planned again
-/// (goals_lifecycle), and cancelled it holds no search (goals_index).
+/// (goals_supply), its measured rate is shown and it is said to be fed by hand (goals_view), blocked its plan is looked for and
+/// it is planned again (goals_lifecycle), and cancelled it holds no search (goals_index).
 const ROWS: [(&str, &str, &str); 15] = [
     ("plain", "", "ynyyyyyy"),
     ("line", "line = LINE", "nnynynyy"),
@@ -309,9 +309,16 @@ const ASK: &str = r#"local bus, bad = mod('production.block_goal'), {}
         local add, turn, left = G.add, util.turn, util.budget_left
         G.add = function() asked = true util.fail("not now") end
         util.turn, util.budget_left = function() return true end, function() return 1000 end
+        -- (First its plan is looked for, over ticks; with that there it is planned again.)
+        G.drop_plans(rec)
         local ok, err = pcall(G.replan_tick, rec)
+        local early = asked
+        local looked = plan_out(rec)
+        if ok then ok, err = pcall(G.replan_tick, rec) end
         G.add, util.turn, util.budget_left = add, turn, left
+        G.drop_plans(rec)
         assert(ok and g.status == "BLOCKED", tostring(err) .. " " .. g.status)
+        assert(not early and looked == asked, "planned again before its plan was looked for, or without")
         return asked
       end,
       function(fields)
