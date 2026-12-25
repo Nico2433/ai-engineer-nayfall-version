@@ -19,7 +19,8 @@ pub struct Session {
 
 impl Session {
     /// Starts a server, runs `body` on it (a panic is an error) and closes it: whatever ends the body, the server is stopped and
-    /// waited for. A failed body prints the server's log tail and keeps the world for loading again.
+    /// waited for. A failed body prints the server's log tail and keeps the world for loading again, as the body left it: a case
+    /// cleans up only after success (`?` on the body before the cleanup).
     pub async fn server<F>(&self, options: StartOptions, body: F) -> R<()>
     where
         F: AsyncFnOnce(&Server) -> R<()>,
@@ -32,6 +33,11 @@ impl Session {
             Ok(r) => r,
             Err(p) => Err(format!("panicked: {}", panic_text(&p))),
         };
+        // (A case fails at the speed it ran at: back to 1 at once, or the world that is kept has run on that many times as far.)
+        if result.is_err() {
+            let slow = server.command_raw("/sc game.speed = 1");
+            let _ = tokio::time::timeout(Duration::from_secs(5), slow).await;
+        }
         // An error in the game's log fails the run as a failed check does (its tail is shown and the world kept).
         let result = match (result, server.faults().await) {
             (r, Ok(())) => r,

@@ -10,6 +10,7 @@ local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_policy = require("scripts.job.jobs_policy")
 local short_note = jobs_policy.short_note
+local working_stock = require("scripts.job.working_stock")
 local jobs_machines = require("scripts.job.jobs_machines")
 local keep_waiting, making, output_blocked, short_input, take_out = jobs_machines.keep_waiting, jobs_machines.making, jobs_machines.output_blocked, jobs_machines.short_input, jobs_machines.take_out
 local jobs_chests = require("scripts.job.jobs_chests")
@@ -69,7 +70,7 @@ local kind_take = {
     -- (A take with no tag is the model's or the owner's own, on purpose: the gear it brings is not given back by arm or the idle give-back for a
     -- while. The ones of arm, the kit, fortify and the like carry a tag.)
     return {target = target, item = args.item, count = args.count, only = belt and args.belt_only or nil, describe = "taking from " .. target.name,
-      on_purpose = args.tag == nil or nil, external = args.external, optional = args.optional, quality = args.quality}
+      on_purpose = args.tag == nil or nil, upto = args.upto, external = args.external, optional = args.optional, quality = args.quality}
   end,
   tick = function(rec, job)
     local e = rec.entity
@@ -93,7 +94,7 @@ local kind_take = {
     local wanted = {}
     if job.item then
       wanted[1] = {name = job.item, quality = job.quality,
-        count = math.min(job.count or math.huge, job.target.get_item_count({name = job.item, quality = job.quality or "normal"}))}
+        count = math.min(job.upto and working_stock.load(rec, job.item, job.count, job.upto) or job.count or math.huge, job.target.get_item_count({name = job.item, quality = job.quality or "normal"}))}
     else
       local output = job.target.get_output_inventory() or job.target.get_inventory(defines.inventory.chest)
       for _, stack in ipairs(output and output.get_contents() or {}) do wanted[#wanted + 1] = {name = stack.name, count = stack.count, quality = stack.quality} end

@@ -647,6 +647,9 @@ function M.busy(rec)
   return rec.entity.crafting_queue_size > 0 or (rec.crafts and rec.crafts.list and #rec.crafts.list > 0) or false
 end
 
+-- Whether an order `by` would interrupt the craft that runs: who has such an order needn't wait for the hands to be free.
+M.preempts = preempts
+
 -- Entries running and orders waiting.
 function M.size(rec)
   return rec.entity.crafting_queue_size + #(rec.crafts and rec.crafts.list or {})
@@ -682,6 +685,17 @@ function M.running(rec, item)
     if proto and handcraft.makes(proto, item) > 0 then return true end
   end
   return false
+end
+
+-- How many of `item` a build's list or a request asks for now.
+function M.asked(rec, item)
+  local n = 0
+  local h = rec.crafts and rec.crafts.build
+  for _, x in ipairs(h and h.list or {}) do
+    if x[1] == item then n = n + x[2] end
+  end
+  for _, v in pairs(live(rec) or {}) do n = n + (v.items[item] or 0) end
+  return n
 end
 
 -- Whether `item` is on its way.

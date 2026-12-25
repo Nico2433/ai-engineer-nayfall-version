@@ -11,7 +11,7 @@ use crate::suites::ports;
 use crate::{R, check};
 use serde_json::{Value, json};
 
-pub(super) const NAMES: [&str; 16] = [
+pub(super) const NAMES: [&str; 20] = [
     "another bus and a removed engineer",
     "a tap that fails",
     "a tap that raises",
@@ -28,6 +28,10 @@ pub(super) const NAMES: [&str; 16] = [
     "no steel",
     "steel in a chest",
     "steel runs out",
+    "an unfed chest",
+    "the getting says",
+    "steel smelted by hand",
+    "a few plates",
 ];
 
 /// Each of them in a world of its own, those `only` picks.
@@ -36,7 +40,19 @@ pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
         if only.take(name) {
             println!("{name}");
             s.server(
-                StartOptions::port(ports::BLOCK_BUS),
+                StartOptions {
+                    fixture_mods: [
+                        "no steel",
+                        "an unfed chest",
+                        "steel runs out",
+                        "the getting says",
+                    ]
+                    .contains(&name)
+                    .then(short::two_in)
+                    .into_iter()
+                    .collect(),
+                    ..StartOptions::port(ports::BLOCK_BUS)
+                },
                 async |server: &Server| match name {
                     "a tap that fails" => tap(server, false).await,
                     "a tap that raises" => tap(server, true).await,
@@ -53,6 +69,10 @@ pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
                     "no steel" => short::none(server).await,
                     "steel in a chest" => short::stocked(server).await,
                     "steel runs out" => short::runs_out(server).await,
+                    "an unfed chest" => short::unfed(server).await,
+                    "the getting says" => short::getting_says(server).await,
+                    "steel smelted by hand" => short::smelted(server).await,
+                    "a few plates" => short::few_plates(server).await,
                     _ => forgotten(server).await,
                 },
             )

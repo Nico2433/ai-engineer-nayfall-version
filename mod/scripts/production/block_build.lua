@@ -5,6 +5,7 @@
 --
 -- The taps go in last and all in one tick: every line the block takes is tapped, or none is. So no death, save or failure can
 -- leave a line half done. What each step undoes to is written to the block first, and run back when one of them fails.
+local base_ready = require("scripts.job.jobs_own_stock").base_ready
 local util = require("scripts.core.util")
 local where = require("scripts.core.where")
 local sorted = require("scripts.core.sorted")
@@ -78,7 +79,7 @@ end
 -- The pole and chest of a block nobody named them for: the goals' (goals.cell_kit).
 local function parts(rec, force)
   local ctx, has = had(rec, force)
-  return goals.cell_kit(force, true, ctx, nil, has, true)
+  return goals.cell_kit(force, true, ctx, nil, has, has)
 end
 
 -- `args`: {item, x, y (the mark; nil: the bus near home is looked for first), rate (items a second, or nil), pole, chest, belt (entity names, each with a default),
@@ -210,7 +211,7 @@ function M.resume(goal)
   local b = goal.hung and store().list[goal.hung.block]
   if not b then return false end
   local from = b.from
-  b.tries, b.tried, b.why, b.job_error, b.resited, b.short, b.lacks = 0, nil, nil, nil, nil, nil, nil
+  b.tries, b.tried, b.why, b.job_error, b.resited, b.short, b.lacks, b.getting = 0, nil, nil, nil, nil, nil, nil, nil
   if from == "taps" or from == "measure" then b.phase = from
   elseif b.todo then b.phase, b.made, b.ghosts = "ghosts", 0, {}
   else b.phase = b.mark and "read" or "find" end
@@ -378,8 +379,11 @@ end
 function phases.plan(b, rec)
   local e = rec.entity
   local pole = prototypes.entity[b.names.pole]
+  -- (The force's production reads as empty until it has been looked at.)
+  b.looked = b.looked or game.tick
+  if not base_ready(rec, b.looked) then return end
   local ctx, has = had(rec, e.force)
-  local tier = goals.part_tier(e.force, ctx, has, true)
+  local tier = goals.part_tier(e.force, ctx, has, has)
   local found
   found, b.tier_note = block_plan.had(b.found, e.force, e.surface, tier)
   local spec, why = block_plan.spec{item = b.goal, bus = b.left, force = e.force, surface = e.surface, center = b.mark,

@@ -1,10 +1,12 @@
 -- The lab on a pole and the red science line: lab_spot/powered_lab, science_spot, science_plan, science, more_science, feed_science.
 
+local pole_facts = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local crafts_queue = require("scripts.job.crafts")
 local power = require("scripts.knowledge.power")
 local geometry = require("scripts.core.geometry")
 local goals = require("scripts.production.goals")
+local cells = require("scripts.production.cells")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_steps = require("scripts.auto.autopilot_steps")
 local ap_actions = require("scripts.auto.autopilot_actions")
@@ -36,7 +38,6 @@ local can_place = ap_layout.can_place
 local offsets = ap_layout.offsets
 local get_items = ap_acquire.get_items
 local unlocked = ap_place.unlocked
-local unlock_hint = ap_place.unlock_hint
 local place_all = ap_place.place_all
 local cleared = require("scripts.auto.autopilot_footprint").cleared
 local overlaps = ap_claims.overlaps
@@ -57,7 +58,7 @@ local M = P -- (replaced by the facade in init: its hooks are read at call time)
 -- first), then along it, and toward the water last.
 local MAX_LAB_POLES = 12
 local function lab_spot(e, engine, room, home, growth)
-  local reach, wire = prototypes.entity[POLE].get_supply_area_distance(), wire_reach()
+  local reach, wire = pole_facts.supply_of(POLE), wire_reach()
   local lab_half = prototypes.entity[LAB].collision_box.right_bottom.x
   local engine_box, keep = engine.bounding_box, grow(room, 1)
   local c = engine.position
@@ -156,7 +157,7 @@ local function grid_lab_spot(rec, taken, name)
   local half = proto.collision_box.right_bottom.x
   -- (A lab an odd number of tiles wide stands on a tile's middle, an even one on a corner.)
   local shift = proto.tile_width % 2 == 1 and 0.5 or 0
-  local reach, wire = prototypes.entity[POLE].get_supply_area_distance(), wire_reach()
+  local reach, wire = pole_facts.supply_of(POLE), wire_reach()
   local function clear(box)
     for _, t in ipairs(taken) do
       if overlaps(box, t) then return false end
@@ -197,7 +198,7 @@ local function grid_lab_spot(rec, taken, name)
         return nil, "looking for a clear spot for a lab by the power poles", false
       end
       tried = tried + 1
-      local lab = lab_under(pole.position, pole.prototype.get_supply_area_distance(pole.quality))
+      local lab = lab_under(pole.position, pole_facts.supply_of(pole.name, pole.quality))
       if lab then return {}, lab end
       for _, o in ipairs(offsets()) do
         local q = {x = math.floor(pole.position.x) + o[1] + 0.5, y = math.floor(pole.position.y) + o[2] + 0.5}
@@ -229,7 +230,7 @@ end
 local function lab_on_power(rec, w, name)
   local s, e = state(rec), rec.entity
   local ok, missing = unlocked(e.force, {prototypes.entity[name].items_to_place_this[1].name, POLE})
-  if not ok then return nil, "lab: waiting for " .. unlock_hint(e.force, missing) end
+  if not ok then return M.unlock.waits(rec, w, "lab", missing, M.H) end
   -- Planned once (kept while half built), like the power plant.
   local spot = s.lab_spot
   if not (spot and (spot.name or LAB) == name
@@ -413,7 +414,7 @@ local function science(rec, w, goal)
   local s, e = state(rec), rec.entity
   goal = goal or SCIENCE
   local ok, missing = unlocked(e.force, {ASSEMBLER, INSERTER, POLE, CHEST})
-  if not ok then return nil, "science assembler: waiting for " .. unlock_hint(e.force, missing) end
+  if not ok then return M.unlock.waits(rec, w, "science assembler", missing, M.H) end
   local spot = science_plan(rec, w)
   if not spot then
     return nil, "there's no room by the lab for the science and gear assemblers with their inserters, chests and poles", true
@@ -483,6 +484,9 @@ end
 -- no gear assembler).
 local CHEST_LOW, CHEST_FILL = 20, 100
 local function feed_science(rec, w)
+  -- (Not once a goal makes the pack and has some to carry to the labs: carrying is cheaper than making more.)
+  local goal = M.goal_making(rec, PACK)
+  if goal and goal.status == "COMPLETE" and #cells.holding(rec, PACK) > 0 then return nil end
   local function fill(entity, inventory, item, low, full)
     return {entity = entity, inv = entity.get_inventory(inventory), item = item, low = low, full = full}
   end

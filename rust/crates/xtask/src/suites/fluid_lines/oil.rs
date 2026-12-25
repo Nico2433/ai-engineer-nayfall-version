@@ -199,6 +199,7 @@ pub(super) async fn acid(cx: &Cx<'_>) -> R<String> {
 
 pub(super) async fn plastic(cx: &Cx<'_>) -> R<String> {
     cx.lua(l::PLASTIC_1).await?;
+    cx.lua(l::HOLD_SEARCH).await?;
     let r = cx
         .start_goal(json!({"item": "plastic-bar", "per_second": 0.2}))
         .await?;

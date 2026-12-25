@@ -71,6 +71,7 @@ M.outlet_productive = P_acquire.outlet_productive
 M.outlets = P_acquire.outlets
 M.producing = P_acquire.producing
 M.to_hand = P_acquire.to_hand
+M.can_gather = P_acquire.can_gather
 local P_build = require("scripts.auto.autopilot_build")
 local build = P_build.build
 local P_steam = require("scripts.auto.autopilot_steam")
@@ -155,6 +156,7 @@ M.hand_spot = P_hand.hand_spot
 M.is_hand_machine = P_hand.is_hand_machine
 M.machine_fuel = P_hand.machine_fuel
 M.machine_list = P_hand.machine_list
+M.burner_machines = P_hand.burner_machines
 M.makes = P_hand.makes
 M.nested = P_hand.nested
 M.obtain = P_hand.obtain
@@ -389,7 +391,7 @@ function M.finished(rec, job, ok, result)
     if info.upgrade then tell(rec, "Replaced a burner drill on " .. info.upgrade .. " with an electric drill.") end
     if info.grow_power then tell(rec, "Added steam engines to the power plant.") end
     if info.mine and not info.partial then tell(rec, "Built an electric coal drill filling a chest for the boilers.") end
-    if info.turrets then tell(rec, "Put up two gun turrets where biters attacked.") end
+    if info.turrets then tell(rec, info.turrets == 1 and "Put back a gun turret where biters destroyed one." or "Put up two gun turrets where biters attacked.") end
     if info.guard_turrets then tell(rec, "Put up two gun turrets on the side pollution is spreading toward a nest.") end
     return
   end

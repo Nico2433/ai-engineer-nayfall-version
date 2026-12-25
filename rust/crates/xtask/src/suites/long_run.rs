@@ -2,6 +2,10 @@
 //! (`long_run.lua`): RUN_HOURS (3), ENGINEERS (1; each its own owner), TEST_SPACE_AGE=1, MAP_SEED, RUN_SAVE=<copy of a run's save to go on from>, RUN_OUT=<folder> gets `rec.txt` (what
 //! happened), `slow.txt` (ticks over SLOW ms with what ran), `hist.txt`, the game's log and a save each half hour.
 //! RUN_MODS=<copy of a mods folder> for a save that has others. RUN_PAUSED=<file> only pauses RUN_SAVE and saves it there: runs from that one all begin on the same tick, so their records can be compared.
+//! At the end the science done is held against a floor for the runs that have one (`floor.rs`). RUN_RECORD=<folder of a run> only judges its
+//! record, without a game (with the ENGINEERS, MAP_SEED.. it was played with).
+mod floor;
+
 use super::slow_ticks::one_line;
 use super::util::{modl, space_age};
 use crate::R;
@@ -16,6 +20,10 @@ const SLOW: f64 = 10.0;
 const HALF: u64 = 108_000;
 
 pub async fn run() -> R<()> {
+    if let Some(of) = std::env::var_os("RUN_RECORD") {
+        crate::case::ran("record");
+        return floor::judge(Path::new(&of));
+    }
     let o = StartOptions {
         space_age: space_age(),
         save: std::env::var_os("RUN_SAVE").map(PathBuf::from),
@@ -268,5 +276,9 @@ async fn body(server: &Server) -> R<()> {
     );
     let _ = std::fs::copy(&log_path, out.join("game.log"));
     // (A run the server didn't live through isn't a pass.)
-    if why == "done" { Ok(()) } else { Err(why) }
+    if why != "done" {
+        return Err(why);
+    }
+    drop(rec);
+    floor::judge(&out)
 }

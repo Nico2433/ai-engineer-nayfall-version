@@ -5,6 +5,7 @@
 -- (belt, inserter, boiler in a line), and in the fuel lane it runs straight along the line more boilers go
 -- in, so each later boiler gets an inserter off it.
 
+local pole_facts = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local power = require("scripts.knowledge.power")
@@ -27,7 +28,6 @@ local PASSABLE = ap_layout.PASSABLE
 local can_place = ap_layout.can_place
 local owner_clear = ap_layout.owner_clear
 local unlocked = ap_place.unlocked
-local unlock_hint = ap_place.unlock_hint
 local place_all = ap_place.place_all
 local cleared = require("scripts.auto.autopilot_footprint").cleared
 local overlaps = ap_claims.overlaps
@@ -424,7 +424,7 @@ end
 -- Poles for the coal line: from the nearest pole on the network to the inserter, then along the belt to
 -- the drills, at most a wire's length apart.
 local function coal_line_poles(e, w, plan)
-  local reach, wire = prototypes.entity[POLE].get_supply_area_distance(), wire_reach()
+  local reach, wire = pole_facts.supply_of(POLE), wire_reach()
   local a = plan.area
   local H = a.y1 - a.y0 + 1
   local taken = plan.taken
@@ -527,7 +527,7 @@ end
 local function coal_belt(rec, w)
   local s, e = state(rec), rec.entity
   local ok, missing = unlocked(e.force, {EDRILL, BELT, INSERTER, POLE})
-  if not ok then return nil, "coal belt: waiting for " .. unlock_hint(e.force, missing) end
+  if not ok then return M.unlock.waits(rec, w, "coal belt", missing, M.H) end
   if not w.engine then
     local engines = e.surface.count_entities_filtered{type = "generator", force = e.force, limit = 1}
     return nil, engines > 0 and "the coal belt feeds a power plant of mine, and I have none: the engines standing aren't mine"

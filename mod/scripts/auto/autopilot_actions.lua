@@ -7,6 +7,8 @@ local state = ap_core.state
 local tell = ap_core.tell
 local base_supply = require("scripts.production.base_supply")
 local supply = require("scripts.production.supply")
+local sources = require("scripts.knowledge.sources")
+local jobs = require("scripts.job.jobs")
 local fuel = ap_survey.fuel
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
@@ -40,16 +42,35 @@ local function route(rec, todo, describe)
   return {kind = "steps", args = {steps = out}, describe = describe}
 end
 
+-- Whether digging `count` of `name` where a mine job would (jobs.nearest) is less effort than fetching what `src` gives.
+local function sooner_dug(rec, src, name, count, home)
+  if not M.minable_near(rec, name) then return false end
+  local surface, here = rec.entity.surface, rec.entity.position
+  home = home or here
+  local function trip(p) return util.distance(here, p) + util.distance(p, home) end
+  local names = {table.unpack(sources.hand(name))}
+  local nests = util.enemy_bases(surface, here, sources.REACH + util.NEST_CLEARANCE, rec.entity.force)
+  local target = jobs.nearest(surface, names, here, nil, nil, nests, home, {item = name, count = count})
+  return target ~= nil and sources.effort(target, name, count, trip(target.position)) < sources.fetch_effort(src.avail, trip(src))
+end
+
 -- What to do instead of gathering `count` of `name` by hand when the force's stock has it (supply.find past the engineer's
 -- own and given chests, which the callers took from first): a supply job; nil and why while the base is being looked
--- through; nil when nothing has it. A far chest that is refused is said once in a while.
-local function from_stock(rec, name, count)
+-- through; nil when nothing has it. A far chest that is refused is said once in a while. `dig` (mine's {home}): a far source is
+-- left when digging it is less effort for each one brought back (sources.effort, the way back counted for both).
+local function from_stock(rec, name, count, dig)
   if not (rec and prototypes.item[name]) then return nil end
   local src, told = supply.find(rec, name, "normal", count, {min_tier = 3})
   if src == "scanning" then return nil, "looking through the base for " .. name end
   if told and base_supply.tell_due(rec, name) then tell(rec, told) end
-  if not src then return nil end
-  return {kind = "supply", args = {item = name, count = math.min(src.avail, src.tier == 4 and src.avail or count), trips = 1,
+  if not src or dig and src.tier == 4 and sooner_dug(rec, src, name, count, dig.home) then return nil end
+  if src.own then
+    local visit = take(src.entity, name, math.min(src.avail, count))
+    visit.step.upto = supply.upto(rec, src.entity, name)
+    return route(rec, {visit}, "taking " .. name .. " from a chest of mine")
+  end
+  local along = src.kind == "line" -- (a few at a stop: along the belt in one go)
+  return {kind = "supply", args = {item = name, count = along and count or math.min(src.avail, count), trips = not along and 1 or nil,
     from = src.tier == 4 and {x = src.x, y = src.y, unit = src.unit} or nil}, describe = "taking " .. name .. " from the base"}
 end
 
@@ -58,7 +79,7 @@ end
 -- for, M.deciding), nil and why: the decision moves on to other work.
 local function mine(name, count, describe, home)
   local rec = M.deciding
-  local stored, looking = from_stock(rec, name, count)
+  local stored, looking = from_stock(rec, name, count, {home = home})
   if stored or looking then return stored, looking end
   local wait = rec and rec.auto and rec.auto.grow_wait and rec.auto.grow_wait[name]
   if wait and game.tick < wait.till then

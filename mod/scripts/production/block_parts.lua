@@ -16,6 +16,7 @@ function P.init(hooks) blocked, doing, goal_of = hooks.blocked, hooks.doing, hoo
 
 P.TRIES = 5 -- jobs started again for what one left unbuilt
 local TRIES = P.TRIES
+local GETTING = 30 * 60 * 60 -- how long parts being got hold off giving up
 local RETRY = 600 -- ticks between them
 local PARTS_RETRY, PARTS_WAIT = 120, 36000 -- ticks between two looks for the taps' parts, and without one more of them
 local CHEST_SLOTS = 10
@@ -129,12 +130,25 @@ function P.lacking(b, rec, left)
     if short > 0 then bill[item] = short end
   end
   local lack = next(bill) and jobs.bill_lacks(rec, bill) or nil
-  b.lacks = lack and bill or nil
+  b.lacks, b.lacks_stock = lack and bill or nil, nil
+  -- (Should the bill say nothing and the getting still can't: what the getting says, and then that item held or takeable.)
+  for _, item in ipairs(not lack and sorted.keys(bill) or {}) do
+    local ok, action, why = pcall(jobs.get_items, rec, {{item, bill[item]}}, "block")
+    if ok and action then return table.concat(parts, ", "), nil, true end -- it is being got
+    local need = ok and why and why:match("needs ([%w%-_]+)")
+    if need then
+      b.lacks, b.lacks_stock = {[need] = 1}, true
+      lack = need
+      break
+    end
+  end
   return table.concat(parts, ", "), lack
 end
 
 function P.arrived(b, rec)
-  return not jobs.bill_lacks(rec, b.lacks)
+  if not b.lacks_stock then return not jobs.bill_lacks(rec, b.lacks) end
+  local need = next(b.lacks)
+  return rec.entity.get_item_count(need) > 0 or jobs.to_hand(rec)(need) > 0
 end
 
 -- The `build` phase: the ghosts built by hand, then each machine given its recipe.
@@ -149,7 +163,15 @@ function P.build(b, rec)
     if b.left_at and #left < b.left_at then b.tries = 0 end
     if b.tried and game.tick - b.tried < RETRY then return end
     if b.tries >= TRIES then
-      local what, lack = P.lacking(b, rec, left)
+      local what, lack, getting = P.lacking(b, rec, left)
+      -- (Still being got, smelted by hand say: not a failed try. Not for ever.)
+      if getting then
+        b.getting = b.getting or game.tick
+        if game.tick - b.getting < GETTING then
+          b.tries = 0
+          return
+        end
+      end
       if lack then
         return blocked(b, "NO_MATERIAL: the block waits for " .. lack .. ", for " .. what .. ". What stands stays. I go on when it is there: bring it (to a chest you give me)")
       end

@@ -276,7 +276,8 @@ async fn body(server: &Server) -> R<()> {
             goals_line
         );
         max_broken = max_broken.max(f(&c, "broken"));
-        if order_done_at.is_some() {
+        // (From the base on: by the end of the build order the stock is being spent, and what was left at that moment was 38 to 90.)
+        if base_at.is_some() {
             max_gears = max_gears.max(f(&c, "gears"));
         }
         max_ring = max_ring.max(f(&c, "ring"));

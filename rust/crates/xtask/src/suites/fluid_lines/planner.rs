@@ -477,3 +477,43 @@ pub(super) async fn combined(cx: &Cx<'_>) -> R<String> {
         d(&res["planned"])
     ))
 }
+
+/// A pole whose wire is shorter than the small pole's, as some mods have.
+pub(super) fn short_pole_mod() -> (String, Vec<(String, String)>) {
+    let info = r#"{"name":"aie-short-pole","version":"0.0.1","title":"short pole fixture","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
+    let data = r#"local pole = table.deepcopy(data.raw["electric-pole"]["small-electric-pole"])
+pole.name, pole.minable.result, pole.maximum_wire_distance = "aie-short-pole", "aie-short-pole", 4
+local item = table.deepcopy(data.raw.item["small-electric-pole"])
+item.name, item.place_result = "aie-short-pole", "aie-short-pole"
+data:extend{pole, item}
+"#;
+    (
+        "aie-short-pole".to_string(),
+        vec![
+            ("info.json".to_string(), info.to_string()),
+            ("data.lua".to_string(), data.to_string()),
+        ],
+    )
+}
+
+/// The power line of a water line is spaced by the wire of the pole the goal lays, not the small pole's.
+pub(super) async fn short_pole(cx: &Cx<'_>) -> R<String> {
+    cx.lua(
+        r#"@FL@@POND@local q = s.find_non_colliding_position("electric-energy-interface", {math.floor(o.x) + 14, math.floor(o.y) + 24}, 10, 1, true) local eei = s.create_entity{name = "electric-energy-interface", position = q, force = "player"} eei.power_production = 10000000 / 60 eei.electric_buffer_size = 100000000 s.create_entity{name = "small-electric-pole", position = s.find_non_colliding_position("small-electric-pole", {q.x + 2, q.y}, 10, 1, true), force = "player"} rec.entity.insert{name = "aie-short-pole", count = 100} storage.test_goals = {fake(1, "water", "sulfur")} storage.test_goals[1].kit.pole = "aie-short-pole" rcon.print(1)"#,
+    )
+    .await?;
+    cx.plan(HOLDER, "water line", 80, "function() return {} end")
+        .await?;
+    // Every pole of the line is wired to the network by hops the short pole reaches.
+    let read = cx
+        .last(
+            r#"@FL@local F = storage.test_goals[1].block.fluid local todo = {} for _, p in ipairs(F.line or {}) do todo[#todo + 1] = p end todo[#todo + 1] = F.pole local at, n, grew = {F.line.from}, #todo, true while grew do grew = false for i = #todo, 1, -1 do for _, a in ipairs(at) do if (todo[i].x - a.x) ^ 2 + (todo[i].y - a.y) ^ 2 <= 16.01 then at[#at + 1] = table.remove(todo, i) grew = true break end end end end rcon.print(#todo .. " of " .. n)"#,
+        )
+        .await?;
+    check!(
+        &cx.id,
+        read.starts_with("0 of ") && read != "0 of 1",
+        "poles of the line that its own wire doesn't reach: {read}"
+    );
+    Ok(format!("poles out of reach: {read}"))
+}

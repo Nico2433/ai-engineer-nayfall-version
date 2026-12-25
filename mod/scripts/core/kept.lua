@@ -104,6 +104,7 @@ M.KEYS = {
   own_tags = {"crew/marks", "engineer"},
   pads = {"production/base_supply_pads", mods = true},
   ["pads.lists"] = {"production/base_supply_pads", "surface|force"},
+  ["pads.stores"] = {"production/base_supply_pads", "surface|force"},
   pair_fails = {"net/bridge_app", "player"},
   pairing = {"net/bridge_app", always = true}, -- by code: {app, tick}
   pairing_seq = {"net/bridge_app"},

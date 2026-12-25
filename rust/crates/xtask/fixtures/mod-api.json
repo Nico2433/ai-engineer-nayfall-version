@@ -109,6 +109,7 @@
     "belt_world": "function",
     "built": "table",
     "burner_lab": "function",
+    "can_gather": "function",
     "carry_out": "function",
     "clear_way": "function",
     "coal_first": "function",
@@ -209,6 +210,8 @@
     "vanilla_here": "function"
   },
   "autopilot_acquire": {
+    "ORE_OF": "table",
+    "can_gather": "function",
     "craft": "function",
     "from_base": "function",
     "get_items": "function",
@@ -342,6 +345,7 @@
     "attacked": "function",
     "defend": "function",
     "guard_first": "function",
+    "gun_ammo": "function",
     "init": "function",
     "planned_tiles": "function",
     "radar": "function",
@@ -443,7 +447,6 @@
   "autopilot_place": {
     "gather": "function",
     "place_all": "function",
-    "unlock_hint": "function",
     "unlocked": "function"
   },
   "autopilot_rebuild": {
@@ -595,11 +598,13 @@
     "reserved": "function",
     "set_snapshot": "function",
     "sources": "function",
+    "standing": "function",
     "surplus": "function",
     "tell_due": "function",
     "tick": "function",
     "touch": "function",
-    "withdraw": "function"
+    "withdraw": "function",
+    "worth": "function"
   },
   "base_supply_pads": {
     "<module>": "function"
@@ -945,6 +950,7 @@
     "move_to_bus": "function",
     "network_poles": "function",
     "pick_lab": "function",
+    "pick_research": "function",
     "placed_labs": "function",
     "plan_site": "function",
     "pole_line": "function",
@@ -986,7 +992,8 @@
     "tick": "function"
   },
   "chest_spare": {
-    "counter": "function"
+    "counter": "function",
+    "half": "function"
   },
   "claims": {
     "claimed_in": "function",
@@ -1157,6 +1164,7 @@
     "plan_list": "function"
   },
   "crafts": {
+    "asked": "function",
     "available": "function",
     "busy": "function",
     "cancel": "function",
@@ -2406,7 +2414,8 @@
     "move_items": "function",
     "move_off_line": "function",
     "move_stack": "function",
-    "turret_spare": "function"
+    "turret_spare": "function",
+    "turret_total": "function"
   },
   "job_chain": {
     "find": "function",
@@ -2421,6 +2430,7 @@
     "abandon": "function",
     "allowed_chests": "function",
     "asked": "function",
+    "at_fight": "function",
     "big_order": "function",
     "bill_lacks": "function",
     "cancel": "function",
@@ -2866,6 +2876,11 @@
     "tick": "function",
     "tips": "function"
   },
+  "mall_stock": {
+    "keep": "function",
+    "reserve": "function",
+    "slots": "function"
+  },
   "marks": {
     "CHEST_RADIUS": "number",
     "annotate": "function",
@@ -2980,11 +2995,11 @@
     "request_text": "function",
     "research_changed": "function",
     "research_rev": "function",
+    "set_aside": "function",
     "set_state": "function",
     "skip": "function",
     "skip_for": "function",
     "skipped": "function",
-    "skipped_unasked": "function",
     "text": "function",
     "tick": "function",
     "unskip": "function"
@@ -3398,6 +3413,7 @@
     "effort": "function",
     "effort_floor": "function",
     "feeds_drills": "function",
+    "fetch_effort": "function",
     "forget": "function",
     "growing": "function",
     "grown_in": "function",
@@ -3448,8 +3464,10 @@
   },
   "supply": {
     "find": "function",
+    "own_far": "function",
     "stocked": "function",
-    "take_steps": "function"
+    "take_steps": "function",
+    "upto": "function"
   },
   "supply_given": {
     "list": "function",
@@ -3608,7 +3626,9 @@
     "need": "function"
   },
   "unlock": {
-    "advance": "function"
+    "advance": "function",
+    "toward": "function",
+    "waits": "function"
   },
   "util": {
     "DIG_TICKS": "number",
@@ -3688,6 +3708,7 @@
     "tower_ok": "function",
     "turn": "function",
     "turret_spare": "function",
+    "turret_total": "function",
     "unexpected": "function",
     "unlockers": "function",
     "warm_ok": "function",
@@ -3744,6 +3765,13 @@
     "home_or_spawn": "function",
     "owner_player": "function",
     "player_of": "function"
+  },
+  "working_stock": {
+    "KEEP": "table",
+    "MIN_FREE": "number",
+    "keep": "function",
+    "load": "function",
+    "raw": "function"
   },
   "world": {
     "BRIEF_MAX": "number",

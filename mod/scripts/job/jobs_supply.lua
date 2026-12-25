@@ -48,10 +48,10 @@ local function supply_errand(rec, item, target, opts)
   if opts.exclude then skip[opts.exclude] = true end
   -- (`from`: {x, y, unit} of a chest already chosen, far past what find looks at; withdraw checks it on arrival.)
   local from = opts.from
-  local chest = from and rec.entity.surface.find_entities_filtered{type = {"container", "cargo-landing-pad"}, position = {from.x, from.y}, radius = 0.5}[1]
+  local chest = from and rec.entity.surface.find_entities_filtered{type = {"container", "cargo-landing-pad", "mining-drill"}, position = {from.x, from.y}, radius = 0.5}[1]
   return {item = item, quality = "normal", target = target, trips = 0, max = opts.trips or SUPPLY_TRIPS, skip = skip,
     receipts = {}, taken = 0, ghost = opts.ghost, plates = opts.plates,
-    trip = chest and chest.unit_number == from.unit and {entity = chest, unit = from.unit, kind = "chest"} or nil}
+    trip = chest and chest.unit_number == from.unit and {entity = chest, unit = from.unit, kind = chest.type == "mining-drill" and "ring" or "chest"} or nil}
 end
 
 -- Advances the errand `ph` of `job` (which walks); true once it's over: enough held, no room for more, nothing more to be

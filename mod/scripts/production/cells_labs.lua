@@ -1,6 +1,7 @@
 -- Labs and research: lab chains, science rate, growing and filling labs.
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local pole_facts = require("scripts.knowledge.poles")
 local research_own = require("scripts.production.research_own")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
@@ -217,10 +218,10 @@ function P.init(M, shared)
     return lab_for(w, tech), nil
   end
 
-  -- Whether a pack reaches the lab hand_lab chose without the engineer.
-  local function by_itself(w, belted, pack)
+  -- Whether a pack reaches `lab` without the engineer: by the science belt, or from a science assembler that supplies it now.
+  local function by_itself(w, belted, pack, lab)
     if belted then return belted[pack] ~= nil end
-    return pack == "automation-science-pack" and w.count.science ~= nil
+    return pack == "automation-science-pack" and (w.red_labs or {})[lab.unit_number] == true
   end
 
   local function research(rec, w, goal, h)
@@ -372,7 +373,7 @@ function P.init(M, shared)
     for _, edge in ipairs(chain.edges) do
       if not edge.inserter and not edge.blocked then
         local powered = edge.from.is_connected_to_electric_network() and edge.to.is_connected_to_electric_network()
-        local K = goals.cell_kit(e.force, powered, reach.context(e.force, e.surface, e.position))
+        local K = goals.cell_kit(e.force, powered, reach.context(e.force, e.surface, e.position), nil, goals.outside.holdings(rec))
         local mid = edge.mid
         local dir = inserter_toward(edge.v[1], edge.v[2])
         local pole_at
@@ -420,7 +421,7 @@ function P.init(M, shared)
       local at = {x = tail.position.x + d * v[1], y = tail.position.y + d * v[2]}
       local mid = {x = tail.position.x + d / 2 * v[1], y = tail.position.y + d / 2 * v[2]}
       local perp = {v[2] ~= 0 and 1 or 0, v[1] ~= 0 and 1 or 0}
-      local K = goals.cell_kit(force, powered, reach.context(force, surface, at))
+      local K = goals.cell_kit(force, powered, reach.context(force, surface, at), nil, goals.outside.holdings(rec))
       local pole_at = powered and K and K.pole and {x = mid.x + perp[1], y = mid.y + perp[2]} or nil
       if K and K.inserter and util.can_build(surface, force, tail.name, at, defines.direction.north)
           and util.can_build(surface, force, K.inserter, mid, inserter_toward(v[1], v[2]))
@@ -485,8 +486,7 @@ function P.init(M, shared)
   -- Where one small pole gives `lab` power: its supply reaching the lab, within wire reach of a pole on a network that
   -- already feeds a lab near by. Nil when no one pole will do.
   local function pole_spot(e, lab, name)
-    local proto = prototypes.entity[name]
-    local supply, wire = proto.get_supply_area_distance(), proto.get_max_wire_distance()
+    local supply, wire = pole_facts.supply_of(name), pole_facts.wire_of(name)
     local live = {}
     for _, other in ipairs(e.surface.find_entities_filtered{type = "lab", force = e.force, position = lab.position, radius = 24}) do
       if other.electric_network_id then live[other.electric_network_id] = true end
@@ -549,7 +549,7 @@ function P.init(M, shared)
     local lab, belted = choose()
     -- A lab without power at the chain's head (or its own only lab): connected, when one pole will do.
     local dark = dark_lab(own, tech, lab)
-    local K = dark and goals.cell_kit(force, true, reach.context(force, e.surface, e.position))
+    local K = dark and goals.cell_kit(force, true, reach.context(force, e.surface, e.position), nil, goals.outside.holdings(rec))
     local spot = K and K.pole and pole_spot(e, dark, K.pole)
     if spot then
       local action, waiting, steps = h.place_all(rec, own, {{K.pole, {position = spot}}}, nil, "lab power")
@@ -615,7 +615,7 @@ function P.init(M, shared)
         local in_lab = each.get_inventory(defines.inventory.lab_input).get_item_count(i.name)
         local theirs = based and in_lab < LAB_LOW and brought(each, i.name)
         if theirs and in_lab == 0 then awaited = awaited or i.name end
-        if not by_itself(w, belted, i.name) and in_lab < LAB_LOW and not theirs then
+        if not by_itself(w, belted, i.name, each) and in_lab < LAB_LOW and not theirs then
           local n = stock(i.name)
           if n > 0 then
             local give = math.min(n, 50)
@@ -694,6 +694,13 @@ function P.init(M, shared)
     return best
   end
 
+  -- With nothing being researched, the next technology the base's science pays for is queued. Returns it, or nil (none, or no lab).
+  function M.pick_research(rec, w, h)
+    local tech = hand_lab(rec, w, h) and next_tech(rec.entity.force, made_by_machines(rec))
+    if tech and research_own.queue(rec, tech) then h.tell(rec, "Researching " .. tech.name .. ".") end
+    return tech or nil
+  end
+
   -- Keeps the lab researching the next technology the base's science can pay for, and keeps it stocked
   -- (red science comes by inserter from the build order's science assembler, other packs from the chests
   -- the goals fill). Returns a job, or nil and what it's doing; nil, nil when there's nothing to research.
@@ -702,25 +709,32 @@ function P.init(M, shared)
     local force = e.force
     local lab, belted = hand_lab(rec, w, h, force.current_research)
     if not lab then return nil end
-    local tech = force.current_research
-    if not tech then
-      tech = next_tech(force, made_by_machines(rec))
-      if not tech then return nil end
-      if research_own.queue(rec, tech) then h.tell(rec, "Researching " .. tech.name .. ".") end
+    local tech = force.current_research or M.pick_research(rec, w, h)
+    if not tech then return nil end
+    -- (Every lab of the group, but those an inserter feeds from the next.)
+    local takes, inserts, have = {}, {}, {}
+    local labs, tails = {lab}, not belted and M.lab_chain(w, tech, lab).tails or {}
+    for _, other in ipairs(M.lab_group(w, tech)) do
+      if other ~= lab and not tails[other.unit_number] then labs[#labs + 1] = other end
     end
-    local takes, inserts = {}, {}
-    local inv = lab.get_inventory(defines.inventory.lab_input)
-    for _, i in ipairs(tech.research_unit_ingredients) do
-      if not by_itself(w, belted, i.name) and inv.get_item_count(i.name) < LAB_LOW then
-        local have = e.get_item_count(i.name)
-        if have < PACK_BATCH then
-          for _, chest in ipairs(M.holding(rec, i.name)) do
-            local n = math.min(chest.get_item_count(i.name), 50)
-            takes[#takes + 1] = h.take(chest, i.name, n)
-            have = have + n
+    for _, each in ipairs(labs) do
+      local inv = each.get_inventory(defines.inventory.lab_input)
+      for _, i in ipairs(tech.research_unit_ingredients) do
+        if not by_itself(w, belted, i.name, each) and inv.get_item_count(i.name) < LAB_LOW then
+          local n = have[i.name]
+          if not n then
+            n = e.get_item_count(i.name)
+            if n < PACK_BATCH then
+              for _, chest in ipairs(M.holding(rec, i.name)) do
+                local m = math.min(chest.get_item_count(i.name), 50)
+                takes[#takes + 1] = h.take(chest, i.name, m)
+                n = n + m
+              end
+            end
           end
+          if n > 0 then inserts[#inserts + 1] = h.insert(each, i.name, math.min(n, 50)) end
+          have[i.name] = n - math.min(n, 50)
         end
-        if have > 0 then inserts[#inserts + 1] = h.insert(lab, i.name, math.min(have, 50)) end
       end
     end
     if #inserts > 0 then

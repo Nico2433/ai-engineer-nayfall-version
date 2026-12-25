@@ -1,6 +1,5 @@
--- Placing a step's parts: what's unlocked (and the hint when it isn't), what's already there, and place_all (every missing part of one placement).
+-- Placing a step's parts: what's unlocked, what's already there, and place_all (every missing part of one placement).
 
-local techs = require("scripts.knowledge.tech")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local ap_acquire = require("scripts.auto.autopilot_acquire")
@@ -16,17 +15,11 @@ local function unlocked(force, items)
   return true
 end
 
--- What unlocks an item's recipe, in words, for the status.
-local function unlock_hint(force, item)
-  local tech = techs.opening(force, item)
-  return tech and techs.text(tech) or "research"
-end
-
 -- Place steps for `places` ({item, {position, direction, recipe}}), leaving out what's already there (a
 -- build cut short carries on), once the items (and `extra`) are gathered and crafted. Returns the steps,
--- or nil and the action or why it waits while gathering. `works`: the holder of keep-busy's own works, when it is a step of its own; with
--- nothing to place because a player took out what is missing, `steps.out` says so.
-local function place_all(rec, w, places, extra, label, works)
+-- or nil, the action or why it waits while gathering, nil and what it gathers ({{item, n}..}). `works`: the holder of keep-busy's own works, when it is a step of its own; with
+-- nothing to place because a player took out what is missing, `steps.out` says so. `opts`: the getting's (autopilot_acquire).
+local function place_all(rec, w, places, extra, label, works, opts)
   local e = rec.entity
   local counts, order, steps = {}, {}, {}
   -- (What a player took out of the goal being decided, or of the works, is not put back: production/parts.lua.)
@@ -44,8 +37,8 @@ local function place_all(rec, w, places, extra, label, works)
   local list = {}
   for _, item in ipairs(order) do list[#list + 1] = {item, counts[item]} end
   for _, x in ipairs(extra or {}) do list[#list + 1] = x end
-  local action, waiting, busy = get_items(rec, w, list, label)
-  if busy then return action, waiting end
+  local action, waiting, busy = get_items(rec, w, list, label, opts)
+  if busy then return action, waiting, nil, list end
   return nil, nil, steps
 end
 
@@ -66,6 +59,5 @@ function P.gather(rec, w, steps, label)
 end
 
 P.unlocked = unlocked
-P.unlock_hint = unlock_hint
 P.place_all = place_all
 return P

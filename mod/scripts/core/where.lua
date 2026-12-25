@@ -30,4 +30,11 @@ function M.aboard(rec)
   return e ~= nil and e.valid and e.surface.platform ~= nil
 end
 
+-- Whether `force` has the ground at (x, y) on its map: the chunk charted, or asked to be charted a moment ago (a headless game
+-- with nobody connected never finishes the second: the same ground).
+function M.seen_ground(force, surface, x, y)
+  local c = {math.floor(x / 32), math.floor(y / 32)}
+  return force.is_chunk_charted(surface, c) or force.is_chunk_requested_for_charting(surface, c)
+end
+
 return M

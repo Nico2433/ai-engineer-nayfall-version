@@ -14,7 +14,10 @@ local ap_layout = require("scripts.auto.autopilot_layout")
 local ap_acquire = require("scripts.auto.autopilot_acquire")
 local DRILL = ap_core.DRILL
 -- The chest a drill drops into: one that can be had where the engineer stands (goals.cell_kit), not a wooden one where no wood is.
-local function chest_for(e) return goals.cell_kit(e.force, false, reach.context(e.force, e.surface, e.position)).chest end
+local function chest_for(rec)
+  local e = rec.entity
+  return goals.cell_kit(e.force, false, reach.context(e.force, e.surface, e.position), nil, goals.outside.holdings(rec)).chest
+end
 local FURNACE = ap_core.FURNACE
 local EAST = ap_core.EAST
 local NORTH = ap_core.NORTH
@@ -90,15 +93,18 @@ local function build(rec, w, goal)
   local fuel = goal.fuel or {drill = 5, furnace = 5}
   -- (goal.burn: an order's starter, the fuel jobs.starter_fuel found for the drill.)
   local burn = goal.burn or ((goal.kind == "pair" or goal.kind == "chest") and goals.fuel_item(e.surface, e.force)) or "coal"
-  local chest = goal.kind == "chest" and chest_for(e) or nil
+  local chest = goal.kind == "chest" and chest_for(rec) or nil
   local list
-  if goal.kind == "pair" then list = {{DRILL, 1}, {FURNACE, reuse and 0 or 1}, {burn, fuel.drill + fuel.furnace}}
+  -- (goal.from: a pair whose ore ran out, picked up and put here.)
+  local from = goal.from
+  if goal.kind == "pair" then list = {{DRILL, from and 0 or 1}, {FURNACE, (from or reuse) and 0 or 1}, {burn, fuel.drill + fuel.furnace}}
   elseif goal.kind == "loop" then list = {{DRILL, 2}, {burn, 1}}
   elseif goal.kind == "ring" then list = {{DRILL, 4}, {burn, 1}}
   else list = {{DRILL, 1}, {chest, 1}, {burn, fuel.drill}} end
   local action, waiting, busy = get_items(rec, w, list, goal.label)
   if busy then return action, waiting end
   local steps = {}
+  for _, x in ipairs(from and {from.drill, from.furnace} or {}) do steps[#steps + 1] = {action = "pick_up", x = x.position.x, y = x.position.y} end
   if goal.kind == "pair" then
     steps[#steps + 1] = {action = "place", item = DRILL, x = p.x, y = p.y, direction = SOUTH}
     if not reuse then steps[#steps + 1] = {action = "place", item = FURNACE, x = p.x, y = p.y + 2} end
@@ -119,7 +125,7 @@ local function build(rec, w, goal)
     steps[2] = {action = "place", item = chest, x = c.x, y = c.y, exact = true}
     steps[3] = {action = "insert", item = burn, count = fuel.drill, x = p.x, y = p.y}
   end
-  return {kind = "steps", args = {steps = steps}, describe = "building a " .. goal.label, goal = goal, spot = p}
+  return {kind = "steps", args = {steps = steps}, describe = (from and "moving a dry " or "building a ") .. goal.label, goal = goal, spot = p}
 end
 
 -- Coal drills that don't come round in a loop (a ring or loop built wrong or cut short) are picked up, so
@@ -172,7 +178,7 @@ local function repair(rec, w)
     else
       local item, spot
       if u.ore == "stone" then
-        item = chest_for(e)
+        item = chest_for(rec)
         local p = drill.drop_position
         spot = {x = math.floor(p.x) + 0.5, y = math.floor(p.y) + 0.5}
       else

@@ -12,6 +12,9 @@ local P = {}
 local STUCK_TICKS = 120   -- no movement for this long counts as stuck
 
 local REPATHS = 2         -- path requests before giving up / teleporting
+local DETOURS = 4         -- points to go round worms by, a walk
+-- Jobs that weigh enemies on their way by their own rules: no way round is added to their walks.
+local OWN_WAY = {clear = true, recover = true, drive = true, evade = true}
 
 ---------------------------------------------------------------------------
 -- Its own robots: a careful player lets the personal construction robots dock before going far, or they chase it and run dry.
@@ -75,7 +78,7 @@ local function request_path(rec, walk)
     if ok and flies and armor.grid and armor.grid.available_in_batteries > 0 and proto.flying_collision_mask then mask = proto.flying_collision_mask end
   end
   walk.request = e.surface.request_path{bounding_box = proto.collision_box, collision_mask = mask,
-    start = e.position, goal = walk.target, force = e.force, radius = math.max(walk.radius - 0.5, 0.5),
+    start = e.position, goal = walk.by or walk.target, force = e.force, radius = walk.by and 3 or math.max(walk.radius - 0.5, 0.5),
     entity_to_ignore = e, can_open_gates = true, pathfind_flags = {cache = false}}
   storage.path_requests[walk.request] = rec
 end
@@ -96,10 +99,15 @@ function M.path_finished(event)
   if not walk then return end
   walk.request = nil
   if event.path then
-    walk.path, walk.index = event.path, 1
+    walk.path, walk.index, walk.looked = event.path, 1, nil
     return
   elseif event.try_again_later then
     walk.retry_at = game.tick + 30
+    return
+  end
+  -- (No way to the point round a worm: straight for the target, then, as before there was one.)
+  if walk.by then
+    walk.by, walk.detours = nil, DETOURS
     return
   end
   -- (No way at all: the engineer may be closed in, step_walk looks.)
@@ -167,6 +175,20 @@ local function step_walk(rec, walk, job)
     e.walking_state = {walking = false}
     if not walk.request and game.tick >= (walk.retry_at or 0) and not (job and not job.urgent and wait_for_robots(rec, job, walk.target)) then request_path(rec, walk) end
     return nil
+  end
+  if walk.by and util.distance(e.position, walk.by) <= 4 then
+    walk.by, walk.path = nil, nil -- (round it: on to the target)
+    return nil
+  end
+  if not walk.looked then
+    walk.looked = true
+    if (walk.detours or 0) < DETOURS and not (rec.job and OWN_WAY[rec.job.kind]) then
+      local by = danger.way_round(e.surface, e.force, walk.path, e.position, walk.by or walk.target)
+      if by then
+        walk.by, walk.path, walk.detours = e.surface.find_non_colliding_position("character", by, 8, 0.5) or by, nil, (walk.detours or 0) + 1
+        return nil
+      end
+    end
   end
   local waypoint = walk.path[walk.index]
   while waypoint and util.distance(e.position, waypoint.position) < 0.6 do

@@ -12,6 +12,7 @@
 -- edge (the engineer reveals the map around it as it goes, `run`), so the cloud can grow once there's
 -- nothing there, or the nest that is gets watched.
 
+local pole_facts = require("scripts.knowledge.poles")
 local research_own = require("scripts.production.research_own")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
@@ -20,6 +21,9 @@ local cells = require("scripts.production.cells")
 local pollution = require("scripts.auto.pollution")
 local arms = require("scripts.combat.arms")
 local threat = require("scripts.combat.threat")
+local defense_expect = require("scripts.combat.defense_expect")
+local gather = require("scripts.job.craft_gather")
+local crafts_queue = require("scripts.job.crafts")
 local gunproto = require("scripts.core.gun_proto")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_layout = require("scripts.auto.autopilot_layout")
@@ -50,7 +54,7 @@ local TURRET_TECH = "gun-turret"
 local TURRET_COVER, ATTACK_MEMORY = pollution.COVER, 60 * 60 * 60
 -- New turrets go up as soon as they can, with this many magazines each; the upkeep fills them up afterwards.
 local AMMO_START, AMMO_BATCH = 2, 10
--- Rounds carried for the engineer's own gun while pollution nears a nest.
+-- The most magazines gathered for the engineer's own gun while pollution nears a nest.
 local AMMO_RESERVE = 30
 -- Turret spots for pollution that failed: left alone this long.
 local GUARD_RETRY = 10 * 3600
@@ -64,13 +68,25 @@ function P.attacked(entity)
       and util.distance(entity.position, s.home or rec.entity.position) < 200 then
       s.attacks = s.attacks or {}
       if entity.type ~= "character" then s.lost_at = game.tick end
+      -- (A turret lost is put back though another still covers the spot: as many as stood there are to stand again.)
+      local want, at
+      if entity.type == "ammo-turret" then
+        want, at = 1, {x = entity.position.x, y = entity.position.y}
+        for _, t in ipairs(arms.defenders(entity.surface, entity.force, at, TURRET_COVER)) do
+          if t ~= entity then want = want + 1 end
+        end
+      end
       -- (Each engineer's own record: an attack already noted for one never skips the others.)
       local known
       for _, a in ipairs(s.attacks) do
-        if util.distance(a.position, entity.position) < TURRET_COVER then a.tick = game.tick; known = true; break end
+        if util.distance(a.position, entity.position) < TURRET_COVER then
+          a.tick, known = game.tick, true
+          if want and want > (a.want or 1) then a.want, a.position = want, at end
+          break
+        end
       end
       if not known then
-        s.attacks[#s.attacks + 1] = {position = {x = entity.position.x, y = entity.position.y}, tick = game.tick}
+        s.attacks[#s.attacks + 1] = {position = {x = entity.position.x, y = entity.position.y}, tick = game.tick, want = want}
         while #s.attacks > 10 do table.remove(s.attacks, 1) end
       end
     end
@@ -171,20 +187,21 @@ local function defend(rec, w)
   ctx.e, ctx.holder, ctx.recipe = e, e, true
   local ammo = arms.supply(ctx)
   if not ammo then return nil end
-  -- Two turrets with a few magazines each.
+  -- Two turrets (`b` nil: one) with a few magazines each.
   local function turrets_at(a, b, describe, flag)
-    local action, waiting, steps = place_all(rec, w, {{turret, {position = a}}, {turret, {position = b}}}, {{ammo, 2 * AMMO_START}}, "turrets")
+    local spots, places = {a, b}, {}
+    for i, p in ipairs(spots) do places[i] = {turret, {position = p}} end
+    local action, waiting, steps = place_all(rec, w, places, {{ammo, #spots * AMMO_START}}, "turrets", nil, {urgent = true})
     if not steps then return action, waiting end
-    steps[#steps + 1] = {action = "insert", item = ammo, count = AMMO_START, x = a.x, y = a.y}
-    steps[#steps + 1] = {action = "insert", item = ammo, count = AMMO_START, x = b.x, y = b.y}
+    for _, p in ipairs(spots) do steps[#steps + 1] = {action = "insert", item = ammo, count = AMMO_START, x = p.x, y = p.y} end
     local out = {kind = "steps", args = {steps = steps}, describe = describe, fix = "turrets"}
-    out[flag] = true
+    out[flag] = #spots
     return out
   end
   -- Turrets where we were attacked.
   for i = #(s.attacks or {}), 1, -1 do
     local a = s.attacks[i]
-    if pollution.guarded(rec, a.position) or game.tick - a.tick > ATTACK_MEMORY then
+    if pollution.guarded(rec, a.position, a.want) or game.tick - a.tick > ATTACK_MEMORY then
       table.remove(s.attacks, i)
     elseif not ap_core.sally_holds(e.surface.index, force.index, a.position) then
       -- (Not where somebody goes to kill what bites: turrets only if it bites on after that, or nobody can.)
@@ -193,6 +210,8 @@ local function defend(rec, w)
         no_room(rec, a.position)
         table.remove(s.attacks, i)
       else
+        -- (One short of what stood here, some still standing: that one.)
+        if a.want and a.want > 1 and pollution.guarded(rec, a.position, a.want - 1) then q = nil end
         return turrets_at(p, q, "putting up gun turrets where biters attacked", "turrets")
       end
     end
@@ -208,27 +227,89 @@ local function defend(rec, w)
   end
 end
 
--- What to make for the guns: what the upkeep can neither load nor craft from the pack for the turrets (defense_upkeep's
--- `short.make`), a batch at a time (the upkeep loads it); and, while pollution nears a nest, ammo for the engineer's own gun (the
--- standing kit only crafts from what is spare, and is off until turrets can be had or it was hit). Gathered as for a build.
+-- Gathered as for a build, or nil when it's all in the pack or being crafted.
+local function fetch(rec, w, name, n, label)
+  local action, _, busy = get_items(rec, w, {{name, n}}, label)
+  return busy and action or nil
+end
+
+-- What to make for the turrets: what the upkeep can neither load nor craft from the pack (defense_upkeep's `short.make`), a batch at a
+-- time (the upkeep loads it).
 local function turret_ammo(rec, w)
-  local s, e = state(rec), rec.entity
-  local function fetch(name, n, label)
-    local action, _, busy = get_items(rec, w, {{name, n}}, label)
-    return busy and action or nil
-  end
   local short = rec.defense and rec.defense.low and rec.defense.short
-  if short and short.make and e.get_item_count(short.make) < AMMO_BATCH then
-    local action = fetch(short.make, AMMO_BATCH, "turret ammo")
-    if action then return action end
-  end
+  if short and short.make and rec.entity.get_item_count(short.make) < AMMO_BATCH then return fetch(rec, w, short.make, AMMO_BATCH, "turret ammo") end
+end
+
+-- What the engineer's own gun lacks against the group to come (defense_expect's) while pollution nears a nest: rounds of any kind that hurt
+-- it, those that need no steel first. After power, fuel, rebuilding and guard turrets (s.ammo_waits). A better kind than what does,
+-- or more of it, is a comfort: the standing kit makes that from what is spare, never this before the labs' packs.
+-- `carried`: only what the pack makes as it is, set aside for a build or not (survival, like the turrets' upkeep). That takes no trip, so it
+-- is asked first, whatever else is to do.
+local function gun_ammo(rec, w, carried)
+  local s, e = state(rec), rec.entity
   local gun = e.get_inventory(defines.inventory.character_guns)[e.selected_gun_index or 1]
   if not (gun and gun.valid_for_read and pollution.threatened(rec, s.home or e.position)) then return nil end
+  if game.tick < (s.gun_crafting_till or 0) then return nil end
+  if not carried and s.ammo_waits then return nil end
   local ap = gunproto.attack(gun.prototype)
-  local name = arms.supply{e = e, holder = e, cats = arms.categories(ap), force = e.force, ap = ap, enemies = {}, recipe = true,
-    filter = function(n) return threat.blast(n) == 0 end}
-  if not name or e.get_item_count(name) >= AMMO_RESERVE then return nil end
-  return fetch(name, AMMO_RESERVE, "ammo for my gun")
+  local cats, wave = arms.categories(ap), defense_expect.wave(rec, s.home or e.position)
+  -- The magazines of `name` that kill it, within what is carried; nil: they can't hurt one of them (under half a point a shot).
+  local function enough(name)
+    local info, mult = threat.ammo(name), threat.shot_stats(e.force, ap, name).mult
+    for _, foe in ipairs(wave.entries) do
+      if threat.per_shot(info, foe.resist, mult) + threat.over_time(info, foe.resist, mult) < 0.5 then return nil end
+    end
+    local shots = threat.rounds_to_kill(wave.entries, info, mult) * threat.KILL_MARGIN
+    return math.max(AMMO_BATCH, math.min(AMMO_RESERVE, math.ceil(shots / prototypes.item[name].magazine_size)))
+  end
+  local share = 0 -- (of what it takes, over all the kinds held)
+  for _, a in ipairs(arms.ammo_list()) do
+    local held = cats[a.category] and e.get_item_count(a.name) or 0
+    local n = held > 0 and enough(a.name)
+    if n then share = share + held / n end
+  end
+  if share >= 1 then return nil end
+  local lacking = {}
+  local function supply(simple)
+    return arms.supply{e = e, holder = e, cats = cats, force = e.force, ap = ap, enemies = wave.entries, recipe = true, filter = function(n)
+      if threat.blast(n) > 0 or lacking[n] or not enough(n) then return false end
+      for item in pairs(simple and (ap_acquire.plan_crafts(e, {{n, e.get_item_count(n) + 1}})) or {}) do
+        if not ap_acquire.ORE_OF[item] then return false end
+      end
+      return true
+    end}
+  end
+  local name = supply(true)
+  local more = name and math.ceil(enough(name) * (1 - share))
+  if carried then
+    local recipe = name and handcraft.enabled_for(e.force, name)
+    local want = recipe and math.ceil(more / math.max(handcraft.makes(recipe, name), 1))
+    local n = recipe and math.min(want, crafts_queue.available(rec, recipe.name, "upkeep", want)) or 0
+    if n > 0 and crafts_queue.order(rec, {recipe = recipe.name, count = n, by = "upkeep", quiet = true}) then
+      s.gun_crafting_till = game.tick + math.ceil(n * recipe.energy * 60) + 60
+    end
+    return nil
+  end
+  if name then return fetch(rec, w, name, e.get_item_count(name) + more, "ammo for my gun") end
+  -- (Steel: a furnace is set going and what comes out is collected when it's done, not stood at.)
+  if game.tick < (s.gun_smelting_till or 0) then return nil end
+  local steps, short
+  repeat
+    if name then lacking[name] = true end
+    name = supply(false)
+    local recipe = name and handcraft.enabled_for(e.force, name)
+    if not recipe then return nil end
+    more = math.ceil(enough(name) * (1 - share))
+    steps, short = gather.plan(rec, recipe, math.ceil(more / math.max(handcraft.makes(recipe, name), 1)), true)
+  until not short
+  if not steps then return fetch(rec, w, name, e.get_item_count(name) + more, "ammo for my gun") end
+  local first, smelting = {}, 0
+  for _, step in ipairs(steps) do
+    if step.smelted then smelting = math.max(smelting, step.smelted) elseif step.action ~= "craft" then first[#first + 1] = step end
+  end
+  if smelting == 0 then return {kind = "steps", args = {steps = steps}, describe = "ammo for my gun: making " .. name} end
+  s.gun_smelting_till = game.tick + smelting
+  return {kind = "steps", args = {steps = first, tolerant = true}, describe = "ammo for my gun: setting the plates smelting for " .. name}
 end
 
 local RADAR = "radar"
@@ -249,7 +330,7 @@ local function radar(rec, w)
     if n == 0 then return nil end
     local middle = {x = sx / n, y = sy / n}
     local keep = claims.keep_out(rec)
-    local reach = prototypes.entity[POLE].get_supply_area_distance()
+    local reach = pole_facts.supply_of(POLE)
     for _, pole in ipairs(cells.network_poles(e, middle)) do
       local c = pole.position
       for _, o in ipairs(offsets()) do
@@ -311,6 +392,7 @@ function P.init(facade) M = facade end
 P.turrets_first = turrets_first
 P.defend = defend
 P.turret_ammo = turret_ammo
+P.gun_ammo = gun_ammo
 P.radar = radar
 P.scout = scout
 return P

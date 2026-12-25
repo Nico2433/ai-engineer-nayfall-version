@@ -48,11 +48,18 @@ function M.count(e, recipe)
   return known[name]
 end
 
--- `fn(...)`, which only looks: nothing in it changes what `e` holds or can make (one within another shares its counts).
-function M.look(e, fn, ...)
-  if M.looking and M.looking.e == e then return fn(...) end
-  return util.during(M, "looking", {e = e, counts = {}}, fn, ...)
+-- A way to call functions that only look, all sharing one set of answers: nothing in them, or between the calls, changes what
+-- `e` holds or can make. look(fn, ...) is fn(...) (within another look, that one's answers).
+function M.looks(e)
+  local seen = {e = e, counts = {}, lists = {}}
+  return function(fn, ...)
+    if M.looking and M.looking.e == e then return fn(...) end
+    return util.during(M, "looking", seen, fn, ...)
+  end
 end
+
+-- One such call.
+function M.look(e, fn, ...) return M.looks(e)(fn, ...) end
 
 -- How many of `item` one craft of `recipe` (a prototype or LuaRecipe) makes, on average.
 function M.makes(recipe, item)
@@ -136,13 +143,19 @@ end
 -- can be had here (M.had_here, set by knowledge/reach, which requires this file), else the first. nil: none.
 -- Second result: true while what can be had isn't known yet, so the choice may change.
 function M.recipe_for(e, item, n)
-  local function ok(r) return r and not r.hidden and M.can(e, r) end
-  local own = e.force.recipes[item]
-  local list = {}
-  if ok(own) then list[1] = own end
-  for _, name in ipairs(proto.recipes_making(item)) do
-    local r = name ~= item and e.force.recipes[name]
-    if r and ok(r) and another(r, item) then list[#list + 1] = r end
+  -- (The recipes to choose from don't depend on the count: within a look, listed once an item.)
+  local lists = M.looking and M.looking.e == e and M.looking.lists
+  local list = lists and lists[item]
+  if not list then
+    local function ok(r) return r and not r.hidden and M.can(e, r) end
+    local own = e.force.recipes[item]
+    list = {}
+    if ok(own) then list[1] = own end
+    for _, name in ipairs(proto.recipes_making(item)) do
+      local r = name ~= item and e.force.recipes[name]
+      if r and ok(r) and another(r, item) then list[#list + 1] = r end
+    end
+    if lists then lists[item] = list end
   end
   if #list < 2 then return list[1] end
   local function times(r) return math.ceil((n or 1) / math.max(M.makes(r, item), 1e-6)) end

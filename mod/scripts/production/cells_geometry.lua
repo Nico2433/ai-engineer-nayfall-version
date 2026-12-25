@@ -43,14 +43,12 @@ function P.init(M, shared)
 
   local MAX_STEPS = 20
 
-  -- Stacks of each item the mall's chests hold.
-  local MALL_STACKS = 2
-
   local box = geometry.box
 
   local overlaps = geometry.overlaps
 
-  local function wire_reach() return poles.wire_of(POLE) end
+  -- (`pole`: the one the line is laid with, the goal kit's where it places those; by default the small pole.)
+  local function wire_reach(pole) return poles.wire_of(pole or POLE) end
 
   -- The powered network's poles nearest `near` (knowledge/poles.lua), with what counts as its power here.
   local function network_poles(e, near) return poles.network(e, near) end
@@ -365,7 +363,6 @@ function P.init(M, shared)
   shared.LAB_LOW = LAB_LOW
   shared.LONG = LONG
   shared.LOW_CRAFTS = LOW_CRAFTS
-  shared.MALL_STACKS = MALL_STACKS
   shared.MAX_STEPS = MAX_STEPS
   shared.PACK_BATCH = PACK_BATCH
   shared.PASSABLE = PASSABLE

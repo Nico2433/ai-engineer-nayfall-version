@@ -8,6 +8,7 @@ local crafts_queue = require("scripts.job.crafts")
 local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
 local supply_given = require("scripts.production.supply_given")
+local supply = require("scripts.production.supply")
 local chest_spare = require("scripts.production.chest_spare")
 local stash = require("scripts.auto.stash")
 local ap_survey = require("scripts.auto.autopilot_survey")
@@ -55,15 +56,16 @@ end
 
 P.plan_crafts = plan_crafts -- (job/craft_gather.lua: what a craft request fetches)
 
-local function craft(rec, recipe, count)
-  crafts_queue.order(rec, {recipe = recipe, count = count, by = "autopilot", quiet = true})
+local function craft(rec, recipe, count, by)
+  crafts_queue.order(rec, {recipe = recipe, count = count, by = by or "autopilot", quiet = true})
 end
 
-local function queue(rec, crafts)
-  for _, c in ipairs(crafts) do craft(rec, c[1], c[2]) end
+local function queue(rec, crafts, by)
+  for _, c in ipairs(crafts) do craft(rec, c[1], c[2], by) end
 end
 
 local ORE_OF = {["iron-plate"] = "iron-ore", ["copper-plate"] = "copper-ore"}
+P.ORE_OF = ORE_OF
 
 -- The ore lines given up on (MAX_FAILS failed builds) before they were done.
 function P.lines_given_up(s)
@@ -203,6 +205,31 @@ function P.supplied(rec, plate, wanted)
   if coming and goal and goals.takes_supply(goal) then return nil, "waiting for " .. plate .. " from its supply goal" end
 end
 
+-- THE answer to whether `rec`'s getting has a way to the raw thing `item` besides what its chests and the base hold
+-- (jobs.to_hand): the ways `acquire` below goes. Asked while planning (jobs.bill_lacks, the ghosts job) and where
+-- `acquire` gives up, so the two can't differ. (Not reach.makeable, which asks what a factory could make: a furnace line
+-- takes a smelt of two things, the engineer by hand one.)
+-- `left(name)`: how many of `name` are still free for a smelt, in the pack and the chests (a bill's other parts take
+-- theirs first); nil: all of them.
+function P.can_gather(rec, item, n, left, depth)
+  depth = depth or 0
+  if M.minable_near(rec, item) or goals.farms_of(rec, item)[1] then return true end
+  if ORE_OF[item] and M.ore_patch_near(rec, ORE_OF[item]) then return true end -- (drill and furnace pairs)
+  if M.outlets(rec, item)[1] then return true end
+  local chests, coming = goals.supply_chests(rec, item)
+  if chests[1] or coming then return true end
+  if supply.find(rec, item, "normal", n, {min_tier = 4}) then return true end -- (fetched from farther off: from_stock)
+  for _, from in ipairs(M.reach.spoils_into(item)) do
+    if M.obtainable(rec, from, depth + 1) then return true end
+  end
+  -- (Smelted by hand: enough of what it's smelted from, held or in the chests, or a way to that. One plate held isn't forty.)
+  local recipe = depth < 4 and M.smelt_recipe(rec, item, 0, true)
+  if not recipe then return false end
+  local ingredient, count = handcraft.ore_for(recipe, item, n)
+  count = count - (left and left(ingredient) or rec.entity.get_item_count(ingredient) + M.to_hand(rec)(ingredient))
+  return count <= 0 or M.can_gather(rec, ingredient, count, left, depth + 1)
+end
+
 -- One job toward the missing raw materials, or nil and what it's waiting for.
 local function acquire(rec, w, raw)
   local s, e = state(rec), rec.entity
@@ -244,6 +271,11 @@ local function acquire(rec, w, raw)
     -- (What an owned drill's furnace already finished of an item that isn't a plate of an ore, bricks: collected first.)
     local finished = wanted and not ORE_OF[plate] and M.from_drills(rec, w, plate, wanted)
     if finished then return finished end
+    -- (What isn't a plate of an ore, steel, comes from a store farther off before it's smelted by hand; those: bootstrap.)
+    if wanted and not ORE_OF[plate] then
+      local stored, looking = from_stock(rec, plate, wanted, {home = M.search_center(rec)})
+      if stored or looking then return stored, looking end
+    end
     -- (Any smelting recipe here: what's already smelted is collected even when no more ingredient is left.
     -- Iron and copper plates come from pairs on their ore's patch, or like the rest where there's none.)
     local paired = ORE_OF[plate] and M.ore_patch_near(rec, ORE_OF[plate])
@@ -301,6 +333,9 @@ local function acquire(rec, w, raw)
     end
   end
   local other = rest[1] or next(raw)
+  for _, name in ipairs(rest) do
+    if not M.can_gather(rec, name, raw[name]) then other = name break end
+  end
   -- (A fuel that only a machine burning it makes: that cycle, with the one thing that starts it.)
   local c = rec.fuel_cycle
   if c and game.tick - c.tick < 600 and raw[c.item] then return nil, c.text end
@@ -344,7 +379,8 @@ local function item_sources(rec, opts, wanted)
 end
 
 -- How many of an item a build can have without crafting or gathering, past what's held: in get_items' own chests and,
--- with its setting on, the force's production (0 there until it has been looked through: P.looking).
+-- with its setting on, the force's production (0 there until it has been looked through: P.looking). And, as a second
+-- answer, P.can_gather of `rec`, for who asks both (the bills).
 function P.to_hand(rec)
   local sources, _, _, given = item_sources(rec)
   local skip, spare = {}, chest_spare.counter(rec)
@@ -354,7 +390,7 @@ function P.to_hand(rec)
     for _, chest in ipairs(sources) do n = n + spare(chest, item, given[chest.unit_number], true) end
     if M.base.on() then n = n + M.base.available(rec, item, "normal", skip) end
     return n
-  end
+  end, function(item, n, left) return M.can_gather(rec, item, n, left) end
 end
 poles.stock = P.to_hand
 
@@ -420,7 +456,9 @@ local function get_items(rec, w, list, label, opts)
   -- their ore). Only when something is missing: what the pack can make, it makes.
   local rest = {}
   for _, item in ipairs(list) do rest[#rest + 1] = {item[1], item[2] - (taking[item[1]] or 0)} end
-  local short = handcraft.expand(e, rest)
+  -- (The bill is walked up to five times below, nothing changing what is held before the last: the walks share their answers.)
+  local look = handcraft.looks(e)
+  local short = look(handcraft.expand, e, rest)
   if next(short.raw) and not short.unknown then
     local function stock(name, n)
       local sum = 0
@@ -439,10 +477,10 @@ local function get_items(rec, w, list, label, opts)
     end
     local want, avail = rest, {}
     for _ = 1, 3 do
-      local raw = handcraft.expand(e, want, {stock = stock, avail = avail}).raw
+      local raw = look(handcraft.expand, e, want, {stock = stock, avail = avail}).raw
       want = {}
       for _, name in ipairs(sorted.keys(raw)) do
-        local recipe = M.smelt_recipe(rec, name, 0, true)
+        local recipe = look(M.smelt_recipe, rec, name, 0, true)
         if recipe then
           want[#want + 1] = {handcraft.ore_for(recipe, name, raw[name])}
         end
@@ -450,7 +488,11 @@ local function get_items(rec, w, list, label, opts)
       if not next(want) then break end
     end
   end
-  for _, t in ipairs(trips) do todo[#todo + 1] = take(t.chest, t.item, planned[t.key]) end
+  for _, t in ipairs(trips) do
+    local visit = take(t.chest, t.item, planned[t.key])
+    visit.step.upto = supply.upto(rec, t.chest, t.item)
+    todo[#todo + 1] = visit
+  end
   if #todo > 0 then
     local job = route(rec, todo, "taking what's needed from the mall and storage")
     job.describe = label .. ": " .. job.describe
@@ -462,13 +504,13 @@ local function get_items(rec, w, list, label, opts)
     for _, item in ipairs(list) do have = have + e.get_item_count(item[1]) end
     if still_coming(rec, "counted:" .. label, have) then return nil, label .. ": " .. wait, true end
   end
-  local raw, crafts, unknown = plan_crafts(rec.entity, list)
+  local raw, crafts, unknown = look(plan_crafts, rec.entity, list)
   -- (Which recipe isn't known for a few ticks: neither gathered nor crafted by a guess.)
   if unknown then return nil, label .. ": seeing what can be had here", true end
   -- Then the force's production (base_supply, its map setting on): the items themselves, then what they're
   -- crafted from, before crafting and gathering.
   if M.base.on() then
-    local action, why = M.from_base(rec, list, raw)
+    local action, why = look(M.from_base, rec, list, raw)
     if action or why then
       if action then
         action.describe = label .. ": " .. action.describe
@@ -487,8 +529,10 @@ local function get_items(rec, w, list, label, opts)
   if #crafts > 0 then
     -- (Held, the orders would be refused without a word, and what needs them would start without them.)
     if crafts_queue.held(rec) then return nil, label .. ": hand crafting is stopped until you ask me for something again", true end
-    if crafts_queue.busy(rec) then return nil, label .. ": waiting for crafting", true end
-    queue(rec, crafts)
+    -- (`opts.urgent`: this can't wait behind growth's crafts - it goes ahead of them, as upkeep's do.)
+    local urgent = opts and opts.urgent and "upkeep" or nil
+    if crafts_queue.busy(rec) and not (urgent and crafts_queue.preempts(rec, urgent)) then return nil, label .. ": waiting for crafting", true end
+    queue(rec, crafts, urgent)
     -- (Refused, or the game can't start it: said, not waited for in silence.)
     if not crafts_queue.busy(rec) then
       return nil, label .. ": crafting " .. crafts[1][1] .. " doesn't start (crafting is stopped, its parts are set aside, or the game can't chain it)", true
@@ -528,7 +572,9 @@ function P.from_base(rec, list, raw)
       if scanning then return nil, "looking through the base for " .. order[1][1] end
       if src then
         -- (`all`: the whole of it, for one that goes round several sources in one errand.)
-        return {kind = "supply", args = {item = want[1], count = math.min(want[2], src.avail), trips = 1, all = want[2]},
+        -- (A line's few coal a stop: along the belt in one go.)
+        local along = src.kind == "line"
+        return {kind = "supply", args = {item = want[1], count = along and want[2] or math.min(want[2], src.avail), trips = not along and 1 or nil, all = want[2]},
           describe = "taking " .. want[1] .. " from the base"}
       end
     end

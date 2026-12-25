@@ -67,21 +67,23 @@ local function electric_note(rec, reach)
   return "; " .. table.concat(out, ", ") .. " would out-reach it, but electric turrets need a power supply on the spot and I carry none that far (a pole line or portable power to the nest first)"
 end
 -- ", 22 x (30 wanted, 8 held or makeable)" when `have` is under `need`, with x added to `short` ({item, total}); else "".
-local function lacking(e, short, item, need, have)
+-- (`turrets`: it is for turrets, so what is to be held in all counts the gun's part on top: util.turret_total.)
+local function lacking(e, short, item, need, have, turrets)
   if have >= need then return "" end
-  short[#short + 1] = {item, need}
+  short[#short + 1] = {item, turrets and util.turret_total(e, item, need) or need}
   short.missing = (short.missing or 0) + need - have
   return ", " .. (need - have) .. " " .. item .. " (" .. need .. " wanted, " .. have .. " held or makeable from the pack)"
 end
 local function turret_plan(rec, group)
   local e = rec.entity
-  local held = function(n) return e.get_item_count(n) end
+  local held = function(n) return util.turret_spare(e, n) end
   local expect = expect_of(e, group, true)
   local turret, turret_why = arms.item_for(e.force, "ammo-turret", held, e, nil, expect)
   if not turret then return nil, "no gun turret can be made yet" end
   local proto = prototypes.item[turret].place_result
   local cats = arms.categories(gunproto.attack(proto))
   -- (Ammo by what it does against the enemies expected, as the turret was chosen: ten held, else hand-craftable, else any held, else researched.)
+  -- (The kind is chosen by all that is held, the gun's part too; how many there are for turrets is counted without it.)
   local ammo = arms.supply{e = e, cats = cats, force = e.force, ap = gunproto.attack(proto), enemies = expect.enemies, turret = proto.name,
     full = 10, recipe = true}
   if not ammo then return nil, "no ammo for " .. turret .. " can be made yet" end
@@ -95,7 +97,7 @@ local function turret_plan(rec, group)
   if worm_reach > range_of(ammo) then
     local far, far_r
     -- (The held ammo, ten or more, with the longest reach that is no area ammo.)
-    far = arms.pick{holder = e, cats = cats, least = 10, filter = function(n) return threat.blast(n) == 0 end, score = range_of}
+    far = arms.pick{holder = util.for_turrets(e), cats = cats, least = 10, filter = function(n) return threat.blast(n) == 0 end, score = range_of}
     far_r = far and range_of(far)
     if far and far_r <= range_of(ammo) then far, far_r = nil, nil end
     if far then
@@ -127,7 +129,7 @@ local function turret_plan(rec, group)
   end
   if turrets < n or rounds < magazines then
     local short = {}
-    local why = lacking(e, short, turret, n, turrets) .. lacking(e, short, ammo, magazines, rounds)
+    local why = lacking(e, short, turret, n, turrets) .. lacking(e, short, ammo, magazines, rounds, true)
     return nil, "short " .. why:sub(3), short
   end
   return {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range, why = reach_note,
@@ -438,11 +440,11 @@ local function support_plan(e, reach, front)
     local ok, placed = pcall(function() return prototypes.item[st.name].place_result end)
     if ok and placed and placed.type == "ammo-turret" and placed.name ~= front then
       local ap = gunproto.attack(placed)
-      local ammo = arms.pick{holder = e, cats = arms.categories(ap), least = 4}
+      local ammo = arms.pick{holder = util.for_turrets(e), cats = arms.categories(ap), least = 4}
       local range = ap and ammo and arms.range_with(ap, ammo)
       if range and range >= reach * 0.8 and (not best or range > best.range) then
         best = {item = st.name, proto = placed.name, ammo = ammo, range = range, n = math.min(st.count, 3),
-          each = math.max(math.min(math.floor(e.get_item_count(ammo) / math.min(st.count, 3)), 20), 1)}
+          each = math.max(math.min(math.floor(util.turret_spare(e, ammo) / math.min(st.count, 3)), 20), 1)}
       end
     end
   end
@@ -472,7 +474,7 @@ local function siege_plan(rec, group)
   local own = lacking(e, short, gun.ammo, mags, e.get_item_count(gun.ammo) + craftable(e, gun.ammo))
   -- Front turrets for the waves: the units the nests send over the siege (the units present now, the ones a spawn cooldown a nest brings,
   -- each by its damage and health), the same arithmetic as the assault's.
-  local held = function(n) return e.get_item_count(n) end
+  local held = function(n) return util.turret_spare(e, n) end
   local expect = expect_of(e, group)
   local turret, turret_why = arms.item_for(e.force, "ammo-turret", held, e, nil, expect)
   local front
@@ -490,7 +492,7 @@ local function siege_plan(rec, group)
       local n, magazines = need and need.n or turret_need.SIEGE_FRONT, need and need.magazines or turret_need.SIEGE_FRONT * 10
       if n > TURRET_CAP then return nil, "siege: the waves would take " .. n .. " " .. turret .. " (over " .. TURRET_CAP .. ")" end
       local have_t, have_a = held(turret) + craftable(e, turret), held(ammo) + craftable(e, ammo)
-      own = own .. lacking(e, short, turret, n, have_t) .. lacking(e, short, ammo, magazines, have_a)
+      own = own .. lacking(e, short, turret, n, have_t) .. lacking(e, short, ammo, magazines, have_a, true)
       front = {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = arms.range_with(ap, ammo), choice = turret_why, gap = M.gap_for(expect)}
     end
   end
