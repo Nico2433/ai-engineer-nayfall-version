@@ -121,7 +121,7 @@ local function rectangle(search, rec, at)
   -- (Two free tiles to a neighbour: a walking player and a pole line.)
   local apart = frame.box(at.m, at.o, -2, 1, block.w + 2, block.h + 2)
   -- (What every goal's search keeps out of, this engineer's own plant room and plans too: only what reaches `apart`.)
-  if not claims.free(claims.keep_out(rec, {without_bus = own_bus(rec, search.bus), near = apart}), apart) then
+  if not claims.free(claims.site_keep_out(rec, {without_bus = own_bus(rec, search.bus), near = apart}), apart) then
     return "ground another plan or goal holds"
   end
 end

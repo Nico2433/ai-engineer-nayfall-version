@@ -18,7 +18,7 @@ M.START_ORES = {"iron-ore", "copper-ore", "coal", "stone"}
 local PRESENT_TICKS = 1800
 
 local TYPES = {"resource", "tree", "simple-entity", "fish", "plant"}
-local mined_from, spoiled_from, smelted_by -- item -> list
+local mined_from, spoiled_from, smelted_by, launched_by -- item -> list
 
 local add = sorted.push
 
@@ -42,8 +42,12 @@ local STAGES = {
     end},
   {list = function(_, budget) return staged.names("item", budget) end,
     each = function(out, name)
-      local result = prototypes.item[name].spoil_result
+      local proto = prototypes.item[name]
+      local result = proto.spoil_result
       if result then add(out.spoiled, result.name, name) end
+      for _, product in ipairs(proto.rocket_launch_products or {}) do
+        add(out.launched, product.name, {name = name, amount = core_proto.average(product)})
+      end
     end},
   -- Recipes of one item ingredient making the item (smelting-shaped; the caller checks the machine).
   {list = function(_, budget) return staged.names("recipe", budget) end,
@@ -59,11 +63,12 @@ local STAGES = {
 }
 local build = staged.new(STAGES, function()
   local character = prototypes.entity.character
-  return {mined = {}, spoiled = {}, smelted = {}, categories = character and character.resource_categories or {["basic-solid"] = true}}
+  return {mined = {}, spoiled = {}, smelted = {}, launched = {}, categories = character and character.resource_categories or {["basic-solid"] = true}}
 end, function(out)
   for _, list in pairs(out.mined) do table.sort(list, function(a, b) return a.name < b.name end) end
   for _, list in pairs(out.spoiled) do table.sort(list) end
   for _, list in pairs(out.smelted) do table.sort(list) end
+  for _, list in pairs(out.launched) do table.sort(list, function(a, b) return a.name < b.name end) end
 end)
 
 -- The index a slice at a time (core/staged.lua), for callers that spread the build over ticks.
@@ -71,7 +76,7 @@ function M.warm(budget)
   if mined_from then return true end
   local out = build(budget)
   if not out then return false end
-  mined_from, spoiled_from, smelted_by = out.mined, out.spoiled, out.smelted
+  mined_from, spoiled_from, smelted_by, launched_by = out.mined, out.spoiled, out.smelted, out.launched
   return true
 end
 
@@ -135,6 +140,13 @@ function M.plant_text(item, hint)
   return chain .. by_hand .. ". To farm it: plant " .. hint.seed ..
     (hint.seed_from == "makeable" and " (made from other items here)" or "") .. " with a " .. hint.tower ..
     ": `goal` for " .. hint.seed
+end
+
+-- How a rocket launch gives `item` (an item's `rocket_launch_products`: no recipe does), in words; nil when none does.
+function M.launch_text(item)
+  if not mined_from then M.warm() end
+  local from = launched_by[item] and launched_by[item][1]
+  return from and ("it comes from launching " .. from.name .. " in a rocket (" .. from.amount .. " a launch; I don't launch cargo, your owner does)")
 end
 
 -- Whether any entity in `names` is within REACH of `center` on `surface`. A wide search, so the answer is
@@ -382,6 +394,18 @@ function M.present(surface, key, names, center)
   return seen_near(surface, key, center, function()
     return free_count(surface, names, center, 1)
   end)
+end
+
+-- Where the tiles of resource `name` are, within `where` ({position, radius} or {area}, and a `limit`): {x, y (its position), amount}, in no
+-- order. THE one question for a site search; asked of the map each time (a search that takes several calls keeps its own list).
+function M.tiles(surface, name, where)
+  local out = {}
+  for _, t in ipairs(surface.find_entities_filtered{name = name, position = where.position, radius = where.radius, area = where.area,
+    limit = where.limit}) do
+    local p = t.position
+    out[#out + 1] = {x = p.x, y = p.y, amount = t.amount}
+  end
+  return out
 end
 
 -- Whether `entity` is a plant still growing: mined by hand before `tick_grown` it gives nothing and is gone
