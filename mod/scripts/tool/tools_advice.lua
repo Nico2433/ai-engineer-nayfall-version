@@ -138,7 +138,7 @@ end
 -- where water can be pumped here.
 local function lab_note(rec)
   local e = rec.entity
-  local standing = labs.standing(e.surface, e.force)
+  local standing = {table.unpack(labs.standing(e.surface, e.force))} -- (a copy: sorted below)
   if #standing == 0 or util.labs_for(e.force, e.surface, e.force.current_research) == 0 then
     -- (The lab the force can make that takes the current research's packs, by name.)
     local lab, why = util.lab_to_make(e.force, e.surface, e.force.current_research)

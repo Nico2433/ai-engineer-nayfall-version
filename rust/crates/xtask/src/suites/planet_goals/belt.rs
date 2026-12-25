@@ -69,10 +69,11 @@ async fn log_now(world: &World<'_>) -> R<Vec<String>> {
 /// Lines of the build log that mine fuel by hand after the goal first measured its rate (the line running). The mod words
 /// it "mining coal", "gathering coal for fuel" or plain "gathering coal". `run`: the log to the goal's completion, `now`:
 /// the mod's afterwards (all of it later, when the "automated" line has dropped off it). None: the run never said a goal
-/// was automated, or there's no log now.
+/// was automated (nor does the mod's log), or there's no log now.
 fn hand_mined(run: &[String], now: &[String]) -> Option<usize> {
     let automated = |log: &[String]| log.iter().position(|t| t.contains("is automated: "));
-    automated(run)?;
+    // (The watcher reads the log before the goal's status: completed in between, the line is only in the log read now.)
+    automated(run).or(automated(now))?;
     if now.is_empty() {
         return None;
     }

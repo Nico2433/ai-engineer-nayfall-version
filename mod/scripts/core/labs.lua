@@ -1,6 +1,7 @@
 -- The one owner of labs: which lab types the force can make, which labs stand, whose, powered or fuelled, what is in them
 -- and which take a technology's packs.
 local core_proto = require("scripts.core.proto")
+local standing = require("scripts.core.standing")
 
 local M = {}
 
@@ -23,14 +24,15 @@ function M.packs(force, units, amount, drain)
   return math.ceil(units * amount * (drain or 1) / (1 + force.laboratory_productivity_bonus) - 1e-9)
 end
 
--- The labs of `force` standing on `surface`, however far apart, in the game's order. `near` ({position, radius}): only those
--- round a point.
+-- The labs of `force` standing on `surface`. Without `near`, all of them however far apart, by unit number, from the one kept look
+-- at what stands (core/standing.lua: read, never written). `near` ({position, radius}): those round a point, searched for.
 function M.standing(surface, force, near)
-  return surface.find_entities_filtered{type = "lab", force = force, position = near and near.position, radius = near and near.radius}
+  if not near then return standing.of(surface, force, "lab") end
+  return surface.find_entities_filtered{type = "lab", force = force, position = near.position, radius = near.radius}
 end
 
 -- How many of them there are.
-function M.count(surface, force) return surface.count_entities_filtered{type = "lab", force = force} end
+function M.count(surface, force) return #M.standing(surface, force) end
 
 -- The lab at `position`, anybody's, or nil.
 function M.at(surface, position) return surface.find_entities_filtered{type = "lab", position = position, radius = 0.5, limit = 1}[1] end

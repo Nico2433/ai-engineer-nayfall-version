@@ -104,7 +104,6 @@ M.KEYS = {
   own_tags = {"crew/marks", "engineer"},
   pads = {"production/base_supply_pads", mods = true},
   ["pads.lists"] = {"production/base_supply_pads", "surface|force"},
-  ["pads.stores"] = {"production/base_supply_pads", "surface|force"},
   pair_fails = {"net/bridge_app", "player"},
   pairing = {"net/bridge_app", always = true}, -- by code: {app, tick}
   pairing_seq = {"net/bridge_app"},
@@ -133,6 +132,7 @@ M.KEYS = {
   sources_refresh = {"knowledge/sources"},
   sources_seen = {"knowledge/sources", "surface_name|*"},
   sources_sets = {"knowledge/sources", mods = true}, -- (an older version's)
+  standing = {"core/standing", "surface|force", mods = true},
   status = {"ui/gui_chat", "engineer", always = true},
   stir = {"core/util"},
   tasks = {"job/tasks", "engineer"},

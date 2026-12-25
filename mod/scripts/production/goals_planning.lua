@@ -145,24 +145,18 @@ function P.init(M, shared)
         asks.at = asks.at + 1
       end
       asks.items = {} -- (one there is is the answer: the rest aren't asked)
-      -- (Around home for a line, and where it stands as M.outside asks, there also of the burners the graph asked it about: answers
-      -- reach.fuel_for keeps a while for everybody.)
-      local e, surface = rec.entity, g.rctx.surface
-      asks.near.at = asks.near.at or {x = e.position.x, y = e.position.y}
-      local function fuels(spot, names)
-        local ctx = reach.context(e.force, surface, spot.at, {memo = spot.memo, asking = spot.asking})
-        for _, name in ipairs(names) do reach.fuel_for(prototypes.entity[name], surface, e.force, spot.at, ctx) end
+      -- (Also of the burners the graph asked M.outside about: answers reach.fuel_for keeps a while for everybody.)
+      local force, surface = rec.entity.force, g.rctx.surface
+      local ctx = reach.context(force, surface, job.center, {memo = asks.memo, asking = asks.asking})
+      for _, names in ipairs({asks.burners, sorted.keys(job.pins.brought_fuel or {})}) do
+        for _, name in ipairs(names) do reach.fuel_for(prototypes.entity[name], surface, force, job.center, ctx) end
       end
-      fuels(asks.home, asks.burners)
-      fuels(asks.near, asks.burners)
-      fuels(asks.near, sorted.keys(job.pins.brought_fuel or {}))
       return true
     end
     local farmed = M.farmed_items(rec)
     local function resolve(supplied) return M.resolve(g, job.item, job.rate, {recipe = job.recipe, supplied = supplied, farmed = farmed}) end
     local p = M.with_given(rec, job.item, resolve(job.supplied), job.supplied, resolve)
-    asks = {items = p.blockers[1] and M.recycler_asks(p, job.item) or {job.item}, electric = false, burners = {},
-      home = {at = job.center, memo = {}, asking = {}}, near = {memo = {}, asking = {}}}
+    asks = {items = p.blockers[1] and M.recycler_asks(p, job.item) or {job.item}, electric = false, burners = {}, memo = {}, asking = {}}
     for _, entry in ipairs(p.recipes) do
       asks.electric = asks.electric or entry.machine and shared.electric(entry.machine) or false
       local proto = entry.machine and prototypes.entity[entry.machine]

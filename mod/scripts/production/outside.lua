@@ -7,6 +7,7 @@ local geometry = require("scripts.core.geometry")
 local sorted = require("scripts.core.sorted")
 local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
+local locate = require("scripts.core.where")
 local handcraft = require("scripts.core.handcraft")
 local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
@@ -274,11 +275,12 @@ function M.brought_fuel(rec, proto)
   if fuel_tick ~= game.tick then fuel_tick, fuel_seen = game.tick, {} end
   local key = rec.id .. "|" .. proto.name
   if fuel_seen[key] == nil then
-    local e, found = rec.entity, false
-    if not goals.burner_fuel(proto, e.surface, e.force, e.position) then
+    -- (Around home, as goals and the build order look for fuel.)
+    local e, home, found = rec.entity, locate.home(rec), false
+    if not goals.burner_fuel(proto, e.surface, e.force, home) then
       found = util.during(within, "max_age", M.CHECK_TICKS, function()
-        local here = reach.now(e.force, e.surface, e.position)
-        local elsewhere = imports.checker(e.force, e.surface, e.position, here).elsewhere
+        local here = reach.now(e.force, e.surface, home)
+        local elsewhere = imports.checker(e.force, e.surface, home, here).elsewhere
         for _, f in ipairs(reach.fuels()) do
           -- (Whether any came first: what can be made here is the dear question.)
           if reach.burns(burner, f.name) and came(rec, f.name) and not reach.makeable(here, f.name) and #elsewhere(f.name) > 0
@@ -364,7 +366,7 @@ local function parts_of(rec, goal, p, need)
   end
   local avail = {}
   for item in pairs(need) do avail[item] = 0 end -- (held of a pile's item is counted with the pile)
-  handcraft.expand(e, list, {avail = avail, leaf = function(name, n)
+  handcraft.look(e, handcraft.expand, e, list, {avail = avail, leaf = function(name, n)
     if not need[name] then return false end
     cost[name] = (cost[name] or 0) + n
     return true

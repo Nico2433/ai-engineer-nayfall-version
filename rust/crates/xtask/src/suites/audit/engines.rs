@@ -1,6 +1,6 @@
 //! The audit's cases of one owner for labs, for which drill feeds what, for the power plant's coal and for which chest
 //! takes what is put away.
-use super::{case, wanted};
+use super::case;
 use crate::R;
 use crate::server::Server;
 
@@ -14,6 +14,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         local tiles = {} for x = 316, 324 do for y = -4, 4 do tiles[#tiles + 1] = {name = "grass-1", position = {x, y}} end end s.set_tiles(tiles)
         e.teleport({0, 0})
         local lab = put("lab", 320.5, 0.5)
+        mod('standing').changed(lab)
         local note = mod('tools_advice').lab_note(rec)
         lab.destroy()
         assert(note and note:find("no power") , "with a lab 320 tiles off: " .. tostring(note))"#,
@@ -108,17 +109,4 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
     Ok(())
-}
-
-/// Whether any case here is asked for.
-pub(super) fn any() -> bool {
-    [
-        "far_lab",
-        "drill_feeds",
-        "their_boilers",
-        "stash_room",
-        "ghost_held",
-    ]
-    .into_iter()
-    .any(wanted)
 }

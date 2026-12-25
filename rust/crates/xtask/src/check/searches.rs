@@ -82,6 +82,10 @@ const ENGINES: &[(&str, &str)] = &[
         "which labs stand, what is in them, which take these packs",
     ),
     (
+        "core/standing",
+        "every chest, drill and lab of a force on a surface, kept",
+    ),
+    (
         "core/drills",
         "which drill feeds what, and the ore under a drill",
     ),
