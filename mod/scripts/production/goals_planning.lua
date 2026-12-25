@@ -3,6 +3,7 @@
 -- finds every choice made (M.take_choices) and decides as it always does. A block's recipes (block_plan) are looked for by the same M.work_on.
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 local locate = require("scripts.core.where")
+local sorted = require("scripts.core.sorted")
 local search = require("scripts.production.goals_search")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
@@ -144,17 +145,24 @@ function P.init(M, shared)
         asks.at = asks.at + 1
       end
       asks.items = {} -- (one there is is the answer: the rest aren't asked)
-      -- (Around where it stands, as M.outside asks: an answer reach.fuel_for keeps a while for everybody.)
-      local e = rec.entity
-      asks.near = asks.near or {x = e.position.x, y = e.position.y}
-      local ctx = reach.context(e.force, g.rctx.surface, asks.near, {memo = asks.memo, asking = asks.asking})
-      for _, name in ipairs(asks.burners) do reach.fuel_for(prototypes.entity[name], g.rctx.surface, e.force, asks.near, ctx) end
+      -- (Around home for a line, and where it stands as M.outside asks, there also of the burners the graph asked it about: answers
+      -- reach.fuel_for keeps a while for everybody.)
+      local e, surface = rec.entity, g.rctx.surface
+      asks.near.at = asks.near.at or {x = e.position.x, y = e.position.y}
+      local function fuels(spot, names)
+        local ctx = reach.context(e.force, surface, spot.at, {memo = spot.memo, asking = spot.asking})
+        for _, name in ipairs(names) do reach.fuel_for(prototypes.entity[name], surface, e.force, spot.at, ctx) end
+      end
+      fuels(asks.home, asks.burners)
+      fuels(asks.near, asks.burners)
+      fuels(asks.near, sorted.keys(job.pins.brought_fuel or {}))
       return true
     end
     local farmed = M.farmed_items(rec)
     local function resolve(supplied) return M.resolve(g, job.item, job.rate, {recipe = job.recipe, supplied = supplied, farmed = farmed}) end
     local p = M.with_given(rec, job.item, resolve(job.supplied), job.supplied, resolve)
-    asks = {items = p.blockers[1] and M.recycler_asks(p, job.item) or {job.item}, electric = false, burners = {}, memo = {}, asking = {}}
+    asks = {items = p.blockers[1] and M.recycler_asks(p, job.item) or {job.item}, electric = false, burners = {},
+      home = {at = job.center, memo = {}, asking = {}}, near = {memo = {}, asking = {}}}
     for _, entry in ipairs(p.recipes) do
       asks.electric = asks.electric or entry.machine and shared.electric(entry.machine) or false
       local proto = entry.machine and prototypes.entity[entry.machine]
