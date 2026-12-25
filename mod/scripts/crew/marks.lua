@@ -12,6 +12,7 @@
 -- and tag/untag (a lasting chart tag; only the ones it put itself, storage.own_tags[id]). At most PER_MINUTE of either a minute.
 local group = require("scripts.core.group")
 local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
 local geometry = require("scripts.core.geometry")
 local names = require("scripts.core.names")
 local enemies = require("scripts.core.enemies")
@@ -96,18 +97,13 @@ end
 -- buildings, ore, or nil for nothing special. Counts are capped. Once per message and ping.
 local COUNT_CAP = 50
 M.CHEST_RADIUS = 4 -- the tiles around a point its chests are counted in (jobs_chests and memory read it)
--- (A chunk charted, or asked to be charted a moment ago - a headless game with nobody connected never finishes the second: the same ground.)
-local function seen(force, surface, x, y)
-  local c = {math.floor(x / 32), math.floor(y / 32)}
-  return force.is_chunk_charted(surface, c) or force.is_chunk_requested_for_charting(surface, c)
-end
 local function capped(n) return n >= COUNT_CAP and (COUNT_CAP .. "+") or tostring(n) end
 local function describe(e, p)
   local surface, force = e.surface, e.force
-  if not seen(force, surface, p.x, p.y) then return "not charted" end
+  if not locate.seen_ground(force, surface, p.x, p.y) then return "not charted" end
   local pos = {x = p.x, y = p.y}
   local parts = {}
-  local function known(ent) return seen(force, surface, ent.position.x, ent.position.y) end
+  local function known(ent) return locate.seen_ground(force, surface, ent.position.x, ent.position.y) end
   -- A machine at the point: the line it is in (core/group.lua's rule).
   local machine = group.nearest(surface, pos, 2, {force = force, type = group.MACHINE_TYPES}, known)
   if machine then

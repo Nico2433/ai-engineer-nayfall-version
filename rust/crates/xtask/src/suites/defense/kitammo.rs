@@ -125,3 +125,43 @@ pub(super) async fn clear_sizing(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// A walk to a place behind a charted worm goes round its reach, not through it.
+pub(super) async fn worm_walk(server: &Server) -> R<()> {
+    let case = "defense/wormwalk";
+    let mut feed = kitnext::world(server).await?;
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} e.clear_items_inside() e.teleport({{0,0}}) game.forces.enemy.set_evolution_factor(0,s) \
+             storage.worm=s.create_entity{{name='small-worm-turret',position={{45,2}},force='enemy'}} game.forces.player.chart(s,{{{{-64,-96}},{{160,96}}}}) \
+             storage.near=1000 script.on_nth_tick(1,function() local w=storage.worm if w.valid and e.valid then local dx,dy=e.position.x-w.position.x,e.position.y-w.position.y \
+             storage.near=math.min(storage.near,math.sqrt(dx*dx+dy*dy)) end end) rcon.print(1)"
+        ))
+        .await?;
+    // (With no player connected the game takes a chart request and never draws it: asked for is as good as charted, as crew/marks has it.)
+    let seen = server.lua("local s,f=game.surfaces[1],game.forces.player rcon.print(tostring(f.is_chunk_charted(s,{1,0}) or f.is_chunk_requested_for_charting(s,{1,0})))").await?;
+    check_eq!(case, seen.trim(), "true", "the worm's ground is seen");
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    tool(&feed, "walk_to", json!({"x": 90, "y": 0})).await?;
+    // (A walk into the worm never ends: what it did is judged, not waited for.)
+    let ended = feed
+        .until(server, "the walk", 60.0, |f| {
+            f.count("job_done") > done || f.count("job_failed") > failed
+        })
+        .await;
+    let seen = server
+        .lua(&format!(
+            "script.on_nth_tick(1,nil) local e={E} rcon.print(math.floor(storage.near)..' '..math.floor(e.max_health-e.health)..' '..math.floor(e.position.x))"
+        ))
+        .await?;
+    let n: Vec<i64> = seen
+        .split_whitespace()
+        .filter_map(|x| x.parse().ok())
+        .collect();
+    check!(
+        case,
+        n.len() == 3 && n[0] > 25 && n[1] == 0 && n[2] >= 88,
+        "round the worm's reach of 25, unhurt and there (closest, health lost, x): {seen} {ended:?}"
+    );
+    Ok(())
+}

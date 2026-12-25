@@ -3,6 +3,7 @@
 -- and the corpse is only fetched from a "safe" one unless the owner insists.
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
+local locate = require("scripts.core.where")
 local M = {}
 
 local SEARCH = 160              -- tiles around a spot searched for nests and worms
@@ -126,6 +127,44 @@ function M.assess_route(surface, from, to, force)
     end
   end
   return worst
+end
+
+-- The way round a worm: `path` (waypoints from the pathfinder, which knows nothing of enemies) from `from` to `to` passes within the
+-- reach of a worm seen on the map, and neither end is within it: a point outside that reach, on the side the path already passes,
+-- to go by. The first such worm along the path; nil: none. A worm never seen isn't known.
+local DETOUR_CLEAR = 10 -- tiles beyond the reach the way goes by
+function M.way_round(surface, force, path, from, to)
+  local hostile = enemies.forces(force)
+  if #hostile == 0 or #path < 2 then return nil end
+  local left, top, right, bottom = from.x, from.y, from.x, from.y
+  for _, w in ipairs(path) do
+    local p = w.position
+    left, top, right, bottom = math.min(left, p.x), math.min(top, p.y), math.max(right, p.x), math.max(bottom, p.y)
+  end
+  local first, at, closest
+  for _, worm in ipairs(surface.find_entities_filtered{area = {{left - 64, top - 64}, {right + 64, bottom + 64}}, force = hostile, type = "turret"}) do
+    local r, c = reach(worm), worm.position
+    if util.distance(from, c) > r and util.distance(to, c) > r and locate.seen_ground(force, surface, c.x, c.y) then
+      -- (Its first waypoint inside, and the closest the path comes to it.)
+      local enters, near, nearest
+      for i, w in ipairs(path) do
+        local d = util.distance(w.position, c)
+        if d < r then
+          enters = enters or i
+          if not near or d < near then near, nearest = d, w.position end
+        end
+      end
+      if enters and (not at or enters < at) then first, at, closest = worm, enters, nearest end
+    end
+  end
+  if not first then return nil end
+  local c, r = first.position, reach(first) + DETOUR_CLEAR
+  -- (Across the way from the worm, to the side the path is on.)
+  local dx, dy = to.x - from.x, to.y - from.y
+  local len = math.max(math.sqrt(dx * dx + dy * dy), 0.1)
+  local ux, uy = -dy / len, dx / len
+  if (closest.x - c.x) * ux + (closest.y - c.y) * uy < 0 then ux, uy = -ux, -uy end
+  return {x = c.x + ux * r, y = c.y + uy * r}
 end
 
 -- A readable summary: "deadly: within reach of an enemy medium-worm-turret (20 tiles away)".
