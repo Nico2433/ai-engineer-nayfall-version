@@ -410,10 +410,12 @@ local function neat(e, from, to, wire, avoid, pole)
 end
 
 -- The same, and where those spots can't take poles (water, a cliff, a building across the way), pole by pole round it.
-function M.line(e, from, to, wire, avoid, pole)
+-- `quick`: not round it. For a search that tries spot after spot and takes another one: a walk that gets nowhere costs
+-- some milliseconds each.
+function M.line(e, from, to, wire, avoid, pole, quick)
   -- (A hop is the shorter wire's of the two, and a shorter-reaching pole at `from` holds the whole run to it.)
   wire = math.min(wire, M.wire_at(e, from, pole))
-  return neat(e, from, to, wire, avoid, pole) or walk(e, from, to, wire, avoid, pole)
+  return neat(e, from, to, wire, avoid, pole) or (not quick and walk(e, from, to, wire, avoid, pole) or nil)
 end
 
 -- Like `segment`, for a pole of any size between ends with their own reach: a hop to an end is the shorter wire's.
@@ -451,7 +453,7 @@ end
 -- the positions, and the item to place there. A better pole from `list` (usable's) only when all it takes is held or
 -- can be crafted now, so nothing waits for it; else, and with none better, the `default` pole's line as ever
 -- (`slack`: the wire that line keeps short of its reach).
-function M.way(e, list, default, from, to, avoid, slack)
+function M.way(e, list, default, from, to, avoid, slack, quick)
   local plain = M.wire_of(default)
   local from_wire = M.wire_at(e, from, default)
   if #list > 1 or (list[1] and list[1].name ~= default) then
@@ -465,7 +467,7 @@ function M.way(e, list, default, from, to, avoid, slack)
       end
     end
   end
-  return M.line(e, from, to, plain - (slack or M.SLACK), avoid, default), default
+  return M.line(e, from, to, plain - (slack or M.SLACK), avoid, default, quick), default
 end
 
 -- The pole that powers a `w` x `h` field's machines in fewer than the `default` one does: one tile (the layouts leave

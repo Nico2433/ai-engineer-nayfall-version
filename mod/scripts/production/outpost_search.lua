@@ -660,7 +660,7 @@ function P.init(M, shared)
           end
         end
       end
-      local line = C.pole_line(e, ba, bb, wire, boxes, pole)
+      local line = C.pole_line(e, ba, bb, wire, boxes, pole, true)
       if not line then return nil, "no room for the poles to join across the field" end
       for _, p in ipairs(line) do
         extra[#extra + 1] = p
@@ -702,7 +702,7 @@ function P.init(M, shared)
     for i = 1, math.min(#tried, 3) do
       local t = tried[i]
       if t.d <= math.min(wire, poles.wire_at(e, t.from, kits.of(O).pole)) then return extra end
-      local line, item = poles.way(e, usable, kits.of(O).pole, t.from, t.near, boxes)
+      local line, item = poles.way(e, usable, kits.of(O).pole, t.from, t.near, boxes, nil, true)
       if line then
         for _, p in ipairs(line) do
           if item ~= kits.of(O).pole then p.item, p.half = item, prototypes.item[item].place_result.tile_width / 2 end
