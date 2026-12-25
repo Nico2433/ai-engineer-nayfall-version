@@ -93,7 +93,8 @@ function P.init(shared)
   end
 
   -- Running steps of `set` that together take again all they make, as {[recipe] = crafts of it once round}; nil for none. (Farkas:
-  -- one thing at a time is cancelled out between each step that makes it and each that takes it.)
+  -- one thing at a time is cancelled out between each step that makes it and each that takes it. A summed row is scaled back to one
+  -- craft of its most run step, or small amounts multiply under the 1e-9 that counts as nothing and a ring that gives passes for one.)
   local function ring_in(ctx, set)
     local rows, things = {}, {}
     for _, name in ipairs(set) do
@@ -124,6 +125,10 @@ function P.init(shared)
             for key, v in pairs(part[1].net) do sum.net[key] = (sum.net[key] or 0) + v * part[2] end
             for name, v in pairs(part[1].times) do sum.times[name] = (sum.times[name] or 0) + v * part[2] end
           end
+          local most = 0
+          for _, v in pairs(sum.times) do most = math.max(most, v) end
+          for key, v in pairs(sum.net) do sum.net[key] = v / most end
+          for name, v in pairs(sum.times) do sum.times[name] = v / most end
           left[#left + 1] = sum
         end
       end
@@ -358,7 +363,7 @@ function P.init(shared)
     -- fit the fluid it makes beside it (Krastorio's lithium and its chlorine): that plan comes out short of the solid, and says so (`ctx.short`).
     local grown = false
     local share, piles = cut_short(cols)
-    if share and share < 1e-6 then ctx.none = true; no_outlet(names[1]) return end
+    if share and share < 1e-6 then no_outlet(names[1]) return end
     if share then
       local beside, piled = "nothing takes all the " .. table.concat(names, " and ") .. " made beside it", table.concat(piles, " and ")
       ctx.short = {rate = goal_rate * share, stopped = beside .. (piles[1] and (", and there is no room for more " .. piled) or ""), text = "gives " .. util.rate_text_down(goal_rate * share) .. " of the " .. util.rate_text(goal_rate) ..

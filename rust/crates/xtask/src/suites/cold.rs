@@ -15,7 +15,7 @@ use tokio::time::sleep;
 const LUA: &str = include_str!("cold.lua");
 const GROUND: &str = include_str!("cold_ground.lua");
 const COST: &str = include_str!("cold_cost.lua");
-const ALL: [&str; 6] = [
+pub(super) const ALL: [&str; 6] = [
     "aquilo",
     "paracelsin",
     "frozeta",
@@ -57,10 +57,7 @@ fn things(planet: &str) -> (String, String, String) {
 }
 
 pub async fn run() -> R<()> {
-    let wanted = std::env::var("PLANET")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| ALL.join(","));
+    let wanted = crate::case::selector("PLANET").unwrap_or_else(|| ALL.join(","));
     let seconds = env_num("SECONDS", 14.0);
     with_session("cold", async |session| {
         let mut failed = 0;
@@ -163,7 +160,7 @@ async fn one(name: &str, server: &Server, seconds: f64) -> R<()> {
         .mod_lua(&tpl(GROUND, &[("SURFACE", &surface)]))
         .await?;
     println!("  ground: {}", ground.trim());
-    if std::env::var_os("COST").is_some() {
+    if crate::case::selector("COST").is_some() {
         println!("  cost of 20000 spot checks (least of 5 wall times, ms; each variant alone):");
         for thing in ["assembling-machine-2", "transport-belt", "wooden-chest"] {
             let mut row = vec![];
@@ -252,7 +249,27 @@ rcon.print(helpers.table_to_json({far = a, warm = b, item = item}))"##,
             sleep(Duration::from_millis(250)).await;
         }
         println!("  place {label}: {said}");
-        let _ = r;
+        // (A silent answer would pass where no note is wanted: the call starts a job, and it places the thing.)
+        let stands = w
+            .server
+            .mod_lua(&tpl(
+                "rcon.print(#game.surfaces[@SURFACE@].find_entities_filtered{name = '@ITEM@', position = {@X@, @Y@}, radius = 1})",
+                &[
+                    ("SURFACE", &surface),
+                    ("ITEM", &spots["item"].as_str().unwrap_or_default()),
+                    ("X", &p["x"]),
+                    ("Y", &p["y"]),
+                ],
+            ))
+            .await?;
+        check!(
+            &case,
+            r.ok && r.result["started"].is_string() && !said.is_empty() && stands.trim() == "1",
+            "place {label}: it starts, ends and stands: {} {} said {said}, {} there",
+            r.result,
+            r.error,
+            stands.trim()
+        );
         check!(
             &case,
             said.contains("no heat source reaches it") == note,

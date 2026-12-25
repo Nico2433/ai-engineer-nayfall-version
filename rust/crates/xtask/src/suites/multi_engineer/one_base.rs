@@ -569,12 +569,12 @@ pub(super) async fn first(server: &Server, save: &std::path::Path) -> R<(Value, 
         .map_err(|e| e.to_string())?
         .captures(&survey)
         .and_then(|c| c[1].parse::<f64>().ok())
-        .unwrap_or(f64::NAN);
-    check!(
+        .ok_or_else(|| format!("[multi/survey] the surveys weren't timed: {survey}"))?;
+    crate::timing::limit(
         "multi/survey",
         ms < 10.0,
-        "the whole tick of three engineers' order checks took {ms} ms"
-    );
+        format!("the whole tick of three engineers' order checks took {ms} ms"),
+    )?;
 
     // Starvation: twelve ready engineers, the production cadence (a decision every 30 ticks, in turn): every planner waiting for its turn
     // is served again and again, none gives up its place.

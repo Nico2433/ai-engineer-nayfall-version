@@ -6,6 +6,7 @@ local containers = require("scripts.core.containers")
 local sorted = require("scripts.core.sorted")
 local ledger = require("scripts.production.goals_ledger")
 local goal_kinds = require("scripts.production.goal_kinds")
+local base_supply = require("scripts.production.base_supply")
 
 local P = {}
 
@@ -157,7 +158,9 @@ function P.init(M)
         local b = g.id == c.goal and makes_it(g, want[1]) and g.block
         if b then
           local held = 0
-          for _, chest in ipairs(M.output_chests(e, g)) do out[#out + 1] = chest; held = held + chest.get_item_count(want[1]) end
+          for _, chest in ipairs(M.output_chests(e, g)) do
+            if not base_supply.barred(rec, chest) then out[#out + 1] = chest; held = held + chest.get_item_count(want[1]) end
+          end
           -- (It runs: what it makes comes. Not built or stopped: made by hand like any other part.)
           if held == 0 and b.placed and not g.waiting then wait = wait or ("waiting for " .. want[1] .. " from goal " .. g.id) end
         end

@@ -4,6 +4,7 @@ local goals = require("scripts.production.goals")
 local util = require("scripts.core.util")
 local base_supply = require("scripts.production.base_supply")
 local parts = require("scripts.production.parts")
+local built = require("scripts.core.built")
 
 -- A building mined by a player or robot: a compat pack's helpers for it go at once (Obsidiax's heater under one
 -- of our buildings, which would otherwise stop the next building on that spot getting Obsidiax's own).
@@ -22,12 +23,21 @@ local function tower_built(event)
 end
 script.on_event(defines.events.on_built_entity, function(event)
   if event.entity and event.entity.valid then goals.part_rebuilt(event.entity, event.player_index) end
+  built.replaced(event.entity)
   parts.built(event.entity)
   tower_built(event)
 end)
 script.on_event(defines.events.on_robot_built_entity, function(event)
+  built.replaced(event.entity)
   parts.built(event.entity)
   tower_built(event)
+end)
+-- An upgrade of an engineer's building leaves it the engineer's (core/built.lua): by hand it is built over; by robots it is
+-- mined and the new one built in the same tick (below).
+script.on_event(defines.events.on_pre_build, function(event)
+  local player = game.get_player(event.player_index)
+  if not player then return end
+  for _, entity in ipairs(player.surface.find_entities_filtered{position = event.position, force = player.force}) do built.replacing(entity) end
 end)
 script.on_event({defines.events.script_raised_built, defines.events.script_raised_revive}, tower_built)
 script.on_event(defines.events.on_marked_for_deconstruction, function(event) parts.marked(event.entity, event.player_index) end)
@@ -36,6 +46,7 @@ script.on_event(defines.events.script_raised_destroy, function(event) util.stir(
 script.on_event({defines.events.on_player_rotated_entity, defines.events.on_player_flipped_entity}, function(event) goals.outlet_event(event.entity) end)
 script.on_event({defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity}, function(event)
   util.stir(event.entity)
+  built.replacing(event.entity)
   compat.removed(event.entity.unit_number)
   goals.outlet_event(event.entity)
   parts.taken(event.entity.unit_number, event.player_index)
