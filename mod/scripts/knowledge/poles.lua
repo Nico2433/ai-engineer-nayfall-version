@@ -73,10 +73,17 @@ function M.fed(sources)
 end
 
 -- How far a pole of `name` reaches by wire.
-function M.wire_of(name)
+function M.wire_of(name, quality)
   local p = prototypes.entity[name]
-  local ok, v = pcall(function() return p.get_max_wire_distance() end)
+  local ok, v = pcall(function() return p.get_max_wire_distance(quality) end)
   return (ok and v) or p.max_wire_distance or 7.5
+end
+
+-- Half the side of the square it powers (0 for none).
+function M.supply_of(name, quality)
+  local p = prototypes.entity[name]
+  local ok, v = pcall(function() return p.get_supply_area_distance(quality) end)
+  return ok and v or 2.5
 end
 
 -- How far apart two poles may stand and still be wired: the shorter wire of the two.

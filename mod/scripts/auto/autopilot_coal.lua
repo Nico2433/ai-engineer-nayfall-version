@@ -5,6 +5,7 @@
 -- (belt, inserter, boiler in a line), and in the fuel lane it runs straight along the line more boilers go
 -- in, so each later boiler gets an inserter off it.
 
+local pole_facts = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local power = require("scripts.knowledge.power")
@@ -423,7 +424,7 @@ end
 -- Poles for the coal line: from the nearest pole on the network to the inserter, then along the belt to
 -- the drills, at most a wire's length apart.
 local function coal_line_poles(e, w, plan)
-  local reach, wire = prototypes.entity[POLE].get_supply_area_distance(), wire_reach()
+  local reach, wire = pole_facts.supply_of(POLE), wire_reach()
   local a = plan.area
   local H = a.y1 - a.y0 + 1
   local taken = plan.taken

@@ -1,6 +1,7 @@
 -- Labs and research: lab chains, science rate, growing and filling labs.
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local pole_facts = require("scripts.knowledge.poles")
 local research_own = require("scripts.production.research_own")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
@@ -372,7 +373,7 @@ function P.init(M, shared)
     for _, edge in ipairs(chain.edges) do
       if not edge.inserter and not edge.blocked then
         local powered = edge.from.is_connected_to_electric_network() and edge.to.is_connected_to_electric_network()
-        local K = goals.cell_kit(e.force, powered, reach.context(e.force, e.surface, e.position))
+        local K = goals.cell_kit(e.force, powered, reach.context(e.force, e.surface, e.position), nil, goals.outside.holdings(rec))
         local mid = edge.mid
         local dir = inserter_toward(edge.v[1], edge.v[2])
         local pole_at
@@ -420,7 +421,7 @@ function P.init(M, shared)
       local at = {x = tail.position.x + d * v[1], y = tail.position.y + d * v[2]}
       local mid = {x = tail.position.x + d / 2 * v[1], y = tail.position.y + d / 2 * v[2]}
       local perp = {v[2] ~= 0 and 1 or 0, v[1] ~= 0 and 1 or 0}
-      local K = goals.cell_kit(force, powered, reach.context(force, surface, at))
+      local K = goals.cell_kit(force, powered, reach.context(force, surface, at), nil, goals.outside.holdings(rec))
       local pole_at = powered and K and K.pole and {x = mid.x + perp[1], y = mid.y + perp[2]} or nil
       if K and K.inserter and util.can_build(surface, force, tail.name, at, defines.direction.north)
           and util.can_build(surface, force, K.inserter, mid, inserter_toward(v[1], v[2]))
@@ -485,8 +486,7 @@ function P.init(M, shared)
   -- Where one small pole gives `lab` power: its supply reaching the lab, within wire reach of a pole on a network that
   -- already feeds a lab near by. Nil when no one pole will do.
   local function pole_spot(e, lab, name)
-    local proto = prototypes.entity[name]
-    local supply, wire = proto.get_supply_area_distance(), proto.get_max_wire_distance()
+    local supply, wire = pole_facts.supply_of(name), pole_facts.wire_of(name)
     local live = {}
     for _, other in ipairs(e.surface.find_entities_filtered{type = "lab", force = e.force, position = lab.position, radius = 24}) do
       if other.electric_network_id then live[other.electric_network_id] = true end
@@ -549,7 +549,7 @@ function P.init(M, shared)
     local lab, belted = choose()
     -- A lab without power at the chain's head (or its own only lab): connected, when one pole will do.
     local dark = dark_lab(own, tech, lab)
-    local K = dark and goals.cell_kit(force, true, reach.context(force, e.surface, e.position))
+    local K = dark and goals.cell_kit(force, true, reach.context(force, e.surface, e.position), nil, goals.outside.holdings(rec))
     local spot = K and K.pole and pole_spot(e, dark, K.pole)
     if spot then
       local action, waiting, steps = h.place_all(rec, own, {{K.pole, {position = spot}}}, nil, "lab power")

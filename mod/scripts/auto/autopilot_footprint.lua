@@ -55,8 +55,7 @@ end
 -- every pole the old one is wired to... or nil.
 local function pole_swap(e, old, avoid)
   local surface, force = e.surface, e.force
-  local proto = prototypes.entity[POLE]
-  local reach, wire = proto.get_supply_area_distance(), wire_reach()
+  local reach, wire = poles.supply_of(POLE), wire_reach()
   local o = old.position
   local powered = {}
   for _, x in ipairs(surface.find_entities_filtered{area = {{o.x - reach, o.y - reach}, {o.x + reach, o.y + reach}}, force = force}) do

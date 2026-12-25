@@ -307,7 +307,7 @@ function P.init(M, shared)
     local kitb = O.kit_b
     if not kitb then
       O.kit_step = O.kit_step or {}
-      O.kit_b = goals.cell_kit(force, false, ctx, O.kit_step)
+      O.kit_b = goals.cell_kit(force, false, ctx, O.kit_step, goals.outside.holdings(rec))
       if O.kit_b then O.kit_step = nil end
       return "more"
     end
@@ -347,8 +347,12 @@ function P.init(M, shared)
       O.kit_ins = ins
       return "more"
     elseif mode == "electric" then
-      kit = {inserter = O.kit_ins, chest = kitb.chest, pole = goals.cell_kit(force, true, ctx).pole}
-      O.kit_ins = nil
+      -- (Sliced as the burner one: what is held is not searched for there, so the searches would all fall to this call.)
+      O.kit_step = O.kit_step or {}
+      local electric = goals.cell_kit(force, true, ctx, O.kit_step, goals.outside.holdings(rec))
+      if not electric then return "more" end
+      kit = {inserter = O.kit_ins, chest = kitb.chest, pole = electric.pole}
+      O.kit_ins, O.kit_step = nil, nil
     else
       if kitb.pole or not prototypes.entity[kitb.inserter].burner_prototype then
         return no("NO_POWER_OR_FUEL", "no burner inserter can be made here to feed the " .. drill.item .. "s their " .. fuel)
@@ -510,9 +514,7 @@ function P.init(M, shared)
   -- round the outlet for its inserters). nil and why when a drill or an inserter can't be covered.
   local function choose_poles(surface, force, O, L, wire, avoid, pole)
     pole = pole or POLE
-    local pp = prototypes.entity[pole]
-    local ok_s, supply = pcall(function() return pp.get_supply_area_distance() end)
-    supply = ok_s and supply or 2.5
+    local supply = poles.supply_of(pole)
     local w = O.w
     local targets = {} -- boxes to cover: {left, top, right, bottom}
     local half = w / 2
@@ -622,8 +624,8 @@ function P.init(M, shared)
 
   -- The poles that join the chosen ones into one piece (cells.pole_line between pieces, nearest pair first), and the
   -- boxes a further line keeps out of; or nil and why.
-  local function join_poles(e, C, L, chosen, avoid)
-    local plain = C.wire_reach()
+  local function join_poles(e, C, L, chosen, avoid, pole)
+    local plain = C.wire_reach(pole)
     local wire = plain - 0.5
     -- (A pole that isn't the kit's own says its reach, and its spot is known: no slack.)
     local function apart(a, b) return (a.wire or b.wire) and math.min(a.wire or plain, b.wire or plain) or wire end
@@ -658,7 +660,7 @@ function P.init(M, shared)
           end
         end
       end
-      local line = C.pole_line(e, ba, bb, wire, boxes)
+      local line = C.pole_line(e, ba, bb, wire, boxes, pole)
       if not line then return nil, "no room for the poles to join across the field" end
       for _, p in ipairs(line) do
         extra[#extra + 1] = p
@@ -672,8 +674,8 @@ function P.init(M, shared)
   -- from the nearest network pole. The new poles, or nil and why.
   local function link_poles(rec, C, O, L, chosen, avoid)
     local e = rec.entity
-    local wire = C.wire_reach() - 0.5
-    local extra, boxes = join_poles(e, C, L, chosen, avoid)
+    local wire = C.wire_reach(kits.of(O).pole) - 0.5
+    local extra, boxes = join_poles(e, C, L, chosen, avoid, kits.of(O).pole)
     if not extra then return nil, boxes end
     -- To the network: from its poles nearest the field (up to three tried, each from its nearest field pole, the straight and
     -- the bent runs cells.pole_line makes), the first line that can be laid.

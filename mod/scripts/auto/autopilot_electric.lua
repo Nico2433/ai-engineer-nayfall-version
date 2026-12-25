@@ -84,7 +84,7 @@ local function epair_spot(rec, w, pair)
       local n = #avoid
       avoid[n + 1] = geometry.box_around(parts.drill, 1.5)
       avoid[n + 2] = geometry.box_around(parts.chest or parts.furnace, parts.chest and 0.5 or 1)
-      local line, item = poles.way(e, usable, POLE, nearest.position, nearest.prototype.get_max_wire_distance(), parts.pole, avoid)
+      local line, item = poles.way(e, usable, POLE, nearest.position, poles.wire_of(nearest.name), parts.pole, avoid)
       avoid[n + 1], avoid[n + 2] = nil, nil
       if line then
         parts.line, parts.line_item = line, item
