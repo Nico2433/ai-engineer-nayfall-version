@@ -244,6 +244,7 @@ Version: 0.2.81
     - Fix: an engineer that dies aboard a ship says where its things are, or that they are lost, instead of saying it will fetch them.
     - Fix: engineers that appear together have room to walk, and one shut in by others says so instead of blaming water or cliffs.
     - Fix: getting back armor alone no longer reports 0 items.
+    - Fix: after several deaths in one fight, the summary says when things are aboard a ship or lost with it.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

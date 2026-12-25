@@ -39,11 +39,13 @@ function M.post_died(event)
       for _, c in ipairs(event.corpses or {}) do
         if c.valid and c.type == "character-corpse" then entry = deaths.add_corpse(rec, c) or entry end
       end
-      local told = rec.dying_told
+      local told, fate = rec.dying_told, deaths.fate(game.surfaces[event.surface_index].name, entry)
       if told then
         rec.dying_told = nil
         util.emit(rec.id, "engineer_died", {position = told.position, surface = told.surface, cause = told.cause,
-          note = deaths.left(told.surface, entry)})
+          note = deaths.note(fate)})
+      else
+        deaths.fold_fate(rec, fate)
       end
     end
   end
