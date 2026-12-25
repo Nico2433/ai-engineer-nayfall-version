@@ -20,6 +20,8 @@ local jobs_own_stock = require("scripts.job.jobs_own_stock")
 local P = {}
 
 -- (What `m` holds of the item, and the inventory it comes out of: a machine's output, a chest's contents.)
+local SOURCES = 12 -- most sources one item is taken from
+
 local function holding(m, id)
   local inv = m.get_output_inventory() or m.get_inventory(defines.inventory.chest)
   return inv and inv.get_item_count(id) or 0, inv
@@ -103,6 +105,19 @@ function P.find(rec, item, quality, need, opts)
   return far, refused
 end
 
+-- The nearest building it has or was given that holds `item` of `quality` and keeps none of it for what it feeds, or nil. On
+-- base_supply's table: build_ghosts asks it, and the job layer may not require this file.
+function base_supply.source_near(rec, item, quality, need)
+  local used, spare = {}, chest_spare.counter(rec)
+  for _ = 1, SOURCES do
+    local src = P.find(rec, item, quality, need, {max_tier = 2, exclude = used})
+    if type(src) ~= "table" then return nil end
+    used[src.unit] = true
+    local m = src.entity
+    if not base_supply.barred(rec, m) and base_supply.may_take(rec, m) and spare(m, item, true, false, quality) > 0 then return m end
+  end
+end
+
 -- The nearest of the engineer's own chests past where tier 1 looks that alone holds `need` and is worth the walk, as `find`
 -- gives it, and how far it is; or nil. With the force's production on or off: it is its own.
 function P.own_far(rec, item, need, skip)
@@ -169,8 +184,6 @@ function P.upto(rec, m, item)
   if containers.is_chest(m.type) then return chest_spare.half(rec, m, item) end
   return math.floor(holding(m, {name = item, quality = "normal"}) / 2)
 end
-
-local SOURCES = 12 -- most sources one item is taken from
 
 -- Appends to `steps` the takes that bring `left` more of `item`. Returns what no source has, how many the steps bring,
 -- whether the base is still being looked through (not a shortage yet), why the nearest chest holding it was refused, and from

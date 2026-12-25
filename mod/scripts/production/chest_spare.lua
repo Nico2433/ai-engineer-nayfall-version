@@ -81,11 +81,11 @@ function M.half(rec, chest, item)
   return math.floor(M.counter(rec)(chest, item, true) / 2)
 end
 
--- A counter for one decision: (chest, item, given, part) -> how many it has to spare. What a chest feeds is looked up once.
+-- A counter for one decision: (chest, item, given, part, quality) -> how many it has to spare. What a chest feeds is looked up once.
 function M.counter(rec)
   local fed = {}
-  return function(chest, item, given, part)
-    local n = chest.get_item_count(item)
+  return function(chest, item, given, part, quality)
+    local n = chest.get_item_count(quality and {name = item, quality = quality} or item)
     if n <= 0 then return 0 end
     if given then
       local unit = chest.unit_number
