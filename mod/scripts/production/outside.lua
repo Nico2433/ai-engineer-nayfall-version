@@ -247,13 +247,14 @@ function M.far_note(rec, item, per_minute, plain, order)
   return plain and text or (" (" .. text .. ")")
 end
 
--- Asked once: again only after the pad had none of it.
+-- Asked once on a planet: again only after the pad had none of it, or on another, whose pad is another one.
 function M.ask_take(rec, item, locked)
   local asked = data().asked
   local key = rec.id .. "|" .. item
   if not locked then asked[key] = nil return end
-  if asked[key] then return end
-  asked[key] = true
+  local here = rec.entity.surface.index
+  if asked[key] == here then return end
+  asked[key] = here
   ap_core.tell(rec, (M.locked_text(item, locked):gsub("^t", "T")))
 end
 

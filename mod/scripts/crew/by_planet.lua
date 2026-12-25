@@ -36,12 +36,23 @@ local function move(list, from, to)
   return to
 end
 
+-- What it said (autopilot_core's `log`, numbered) is the engineer's own: the app asks for what came after the last number it had, so the
+-- numbers never start again, and a line said as it lands, before this is called, isn't put away unread with the planet it left.
+local function keep_log(rec, was)
+  if not (was and was.log) then return end
+  rec.auto = rec.auto or {fails = {}, skip = {}, skipped = {}}
+  rec.auto.log, rec.auto.log_n = was.log, was.log_n
+  if rec.auto ~= was then was.log, was.log_n = nil, nil end
+end
+
 -- It left the surface named `from` and is on `to` now.
 function M.switch(rec, from, to)
   if from == to then return end
   for _, key in ipairs({"auto_by_surface", "defense_by_surface", "left_by_surface"}) do rec[key] = rec[key] or {} end
   if rec.auto then rec.auto.coal_work = nil end -- (a search's tables: not kept for a planet that was left)
-  rec.auto_by_surface[from], rec.auto = rec.auto, rec.auto_by_surface[to]
+  local was = rec.auto
+  rec.auto_by_surface[from], rec.auto = was, rec.auto_by_surface[to]
+  keep_log(rec, was)
   rec.left_by_surface[from] = move(STAYS, rec, {})
   rec.defense_by_surface[from] = move(WAR, rec.defense or {}, {})
   move(STAYS, rec.left_by_surface[to] or {}, rec)
@@ -60,7 +71,9 @@ end
 
 -- The surface it is on, or was last, is gone, or cleared: what it has of it goes.
 function M.forget_here(rec)
+  local was = rec.auto
   rec.auto = nil
+  keep_log(rec, was)
   move(STAYS, rec, {})
   move(WAR, rec.defense or {}, {})
 end

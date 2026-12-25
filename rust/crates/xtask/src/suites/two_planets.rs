@@ -30,9 +30,9 @@ const HEAD: &str = r#"local G, A, S, B = mod('goals'), mod('autopilot'), mod('sh
 
 /// Every case's name: what `ONLY` takes.
 #[rustfmt::skip]
-pub(super) const CASES: [&str; 19] = [
+pub(super) const CASES: [&str; 20] = [
     "home", "goal_left_behind", "goal_told", "task_told", "pack_left", "nothing_left", "pollution", "full_chest", "next_pack", "radar", "same_place", "remembered", "drills_restarted",
-    "back", "older_index", "home_mended", "lists", "surface_gone", "cost",
+    "back", "older_index", "home_mended", "said", "lists", "surface_gone", "cost",
 ];
 
 struct Cases<'a> {
@@ -379,6 +379,21 @@ async fn back(c: &Cases<'_>) -> R<()> {
         B.remove(rec, next(B.here(rec))) B.remove(rec, next(B.here(rec))) rec.auto, rec.auto_by_surface = state(40.5, 2.5), nil homes("nothing built here: chosen at the next decision", nil, nil)
         rec.auto = state(6, 6) homes("nothing built here, and where it stood", 6, nil)
         rec.built, rec.auto = {}, state(300, 300) put(nauvis, "iron-chest", -290.5, 0.5) homes("an engineer that never left has the home it chose", 300, nil)"#,
+    )
+    .await?;
+    // What it says is heard wherever it is: a pad asked about on one planet doesn't silence the question on another, a line said between the
+    // landing and the sweep isn't put away with the planet it left, and the numbers the app asks by never start again.
+    c.run(
+        "said",
+        r#"forget() local O, C = mod('outside'), mod('autopilot_core')
+        local last = 0
+        local function hears(n, what, when)
+          local l = A.log(rec, last) or {} assert(#l == n and (n == 0 or l[n].text:find(what, 1, true)), when .. ": " .. serpent.line(l) .. " after " .. last)
+          if n > 0 then last = l[n].n end end
+        O.ask_take(rec, "iron-plate", {x = 1, y = 1}) hears(1, "may I take it", "asked on the first") O.ask_take(rec, "iron-plate", {x = 1, y = 1}) hears(0, "", "asked once")
+        e.teleport({0, 0}, nauvis) O.ask_take(rec, "iron-plate", {x = 9, y = 9}) S.sweep() hears(1, "(9,9)", "asked on the second, as it landed")
+        O.ask_take(rec, "iron-plate", {x = 9, y = 9}) hears(0, "", "asked once there too") C.tell(rec, "one") C.tell(rec, "two") hears(2, "two", "on the second")
+        go(old) C.tell(rec, "back") hears(1, "back", "on the first again") S.forget_surface(nil, "old") C.tell(rec, "cleared") hears(1, "cleared", "its planet cleared")"#,
     )
     .await?;
     // Every field its record has by now is on a list of what stays with a planet or goes along (`check` reads the assignments only).
