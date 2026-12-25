@@ -248,7 +248,7 @@ async fn lake(server: &Server) -> R<()> {
 }
 
 /// What the game hasn't made yet is no ground: asked about it, the search finds nothing and raises nothing, asks for none to be
-/// made, and finds no way round through it. A dead engineer due back there waits until there is ground.
+/// made, and finds no way round through it. For a body asked for there (a dead engineer due back) the ground is made: nobody else would.
 async fn unmade(server: &Server) -> R<()> {
     let got = modj(server, "local s = game.create_surface('unmade') \
         local ok, out = pcall(mod('walkable').spot, s, game.forces.player, {x = 0.5, y = 0.5}, {x = 2.5, y = 0.5}, 16, 1.5) \
@@ -261,24 +261,13 @@ async fn unmade(server: &Server) -> R<()> {
     let due = "local B, p = mod('engineer_body'), {index = 65, name = 'P', connected = true, valid = true, force = game.forces.player, surface = game.surfaces[1], color = {1, 1, 1}} ";
     let got = modj(server, &format!("{due} local r = B.create(65, game.surfaces[1], game.forces.player, {{x = 20, y = 40}}, {{1, 1, 1}}, 'Due', 765) r.entity.die() r.died_on = 'unmade' \
         local ok, out, why = pcall(B.respawn, p, r) \
-        rcon.print(helpers.table_to_json({{ok = ok, error = not ok and tostring(out) or nil, body = r.entity and r.entity.valid or false, why = why, made = game.surfaces.unmade.is_chunk_generated({{0, 0}})}}))")).await?;
-    check!(
-        "losses/unmade-due",
-        got["ok"] == json!(true)
-            && got["body"] == json!(false)
-            && got["made"] == json!(false)
-            && got["why"].as_str().is_some_and(|w| w.contains("ground")),
-        "due back where there is no ground yet, it waits: {got}"
-    );
-    let got = modj(server, &format!("{due} local s, r = game.surfaces.unmade, storage.engineers[765] s.request_to_generate_chunks({{0, 0}}, 1) s.force_generate_chunk_requests() \
-        B.respawn_dead(function(i) return i == 65 and p or nil end) \
-        rcon.print(helpers.table_to_json({{on = r.entity and r.entity.valid and r.entity.surface.name or false}})) \
+        rcon.print(helpers.table_to_json({{ok = ok, error = not ok and tostring(out) or nil, why = why, on = r.entity and r.entity.valid and r.entity.surface.name or false}})) \
         if r.entity then r.entity.destroy() end storage.engineers[765], storage.engineer_order = nil, nil")).await?;
     check_eq!(
-        "losses/unmade-back",
+        "losses/unmade-due",
         got,
-        json!({"on": "unmade"}),
-        "and comes back once there is"
+        json!({"ok": true, "on": "unmade"}),
+        "due back where nobody has been yet, it stands there at once"
     );
     // (One chunk made, a line of water right across it: the only way past is through what isn't made.)
     let got = modj(server, "local s = game.create_surface('gap') s.request_to_generate_chunks({0, 0}, 0) s.force_generate_chunk_requests() \

@@ -153,6 +153,11 @@ end
 -- ones in the middle can't walk away). Nil and why when there is no ground for one: nothing has changed then.
 local APART, SEARCH = 1.5, 16
 local function new_body(surface, force, near, color)
+  -- (Ground nobody has been to yet is made for it, as the game does for a player: a dead engineer due there would wait for good.)
+  if not surface.is_chunk_generated({math.floor(near.x / 32), math.floor(near.y / 32)}) then
+    surface.request_to_generate_chunks(near, 1)
+    surface.force_generate_chunk_requests()
+  end
   local position = walkable.spot(surface, force, near, {x = near.x + 2, y = near.y}, SEARCH, APART)
   if not position then return nil, "There is no ground to stand on within " .. SEARCH .. " tiles of " .. geometry.short_text(near) end
   local entity = surface.create_entity{name = "character", position = position, force = force}
