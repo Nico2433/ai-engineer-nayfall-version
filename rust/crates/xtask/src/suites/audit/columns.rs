@@ -185,6 +185,25 @@ const LOST_PARTS: &str = r#"for _, item in ipairs({'iron-gear-wheel', 'mall'}) d
     assert(there('container', chest), item .. ': a finished one waits for its next look')
   end fresh(58)"#;
 
+/// A belt laid across a planned ore line, a drill or an arm facing another way, is not the line's own part: it is planned again.
+/// The same way (a player's faster belt) it is.
+const CROSSING: &str = r#"fresh(30) e.teleport({0, 20})
+  local ore = mod('autopilot')
+  local bad = {}
+  for _, t in ipairs({{'free ground', 'transport-belt', 1}, {'a belt across', 'transport-belt', 1, 'transport-belt', 0, true},
+      {'a belt against it', 'transport-belt', 1, 'transport-belt', 3, true}, {'a fast belt across', 'transport-belt', 1, 'fast-transport-belt', 0, true},
+      {'a fast belt the same way', 'transport-belt', 1, 'fast-transport-belt', 1}, {'a drill turned', 'electric-mining-drill', 1, 'electric-mining-drill', 3, true},
+      {'an arm turned', 'inserter', 0, 'inserter', 2, true}, {'a chest', 'iron-chest', 0, 'iron-chest', 0}, {'a furnace', 'stone-furnace', 0, 'stone-furnace', 0, false, 1, 9}}) do
+    clean(30)
+    local label, item, dir, name, turned, stale, x, y = table.unpack(t)
+    x, y = x or 0.5, y or 8.5
+    if name then assert(s.create_entity{name = name, position = {x, y}, direction = turned * 4, force = f}, label) end
+    local why = ore.lines_clash(rec, {removable = {}, plan = {places = {{item, {position = {x = x, y = y}, direction = dir}}}, parts = {}, chests = {}}})
+    if (why ~= nil) ~= (stale == true) then bad[#bad + 1] = label .. ': ' .. tostring(why) end
+  end
+  assert(#bad == 0, table.concat(bad, '; '))
+  fresh(30)"#;
+
 /// Another force's building on a lost part's spot is no part of the goal.
 const FOREIGN: &str = r#"fresh(30)
   local m = put('assembling-machine-1', 0.5, 0.5)
@@ -392,6 +411,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     for (name, body) in [
         ("bare_ground", BARE),
         ("upgraded_bus", BUS),
+        ("crossing_line", CROSSING),
         ("kept_column", KEPT),
         ("lost_parts", LOST_PARTS),
         ("foreign_part", FOREIGN),

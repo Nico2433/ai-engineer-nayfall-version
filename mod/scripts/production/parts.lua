@@ -257,18 +257,24 @@ local function replaces(name, entity)
     and other.tile_width == planned.tile_width and other.tile_height == planned.tile_height
 end
 
--- What stands where `name` was planned: {name, position, direction 0-3 (inserters; nil: turned any way)}, the building that
+-- What turns with its direction: one of these facing another way than planned is somebody's own, not the part.
+local TURNS = {["transport-belt"] = true, ["underground-belt"] = true, splitter = true, inserter = true, ["mining-drill"] = true,
+  ["offshore-pump"] = true, ["pipe-to-ground"] = true, pump = true}
+local function faces(entity, dir) return not dir or not TURNS[entity.type] or entity.direction == dir * 4 end
+
+-- What stands where `name` was planned: {name, position, direction 0-3 (nil: turned any way)}, the building that
 -- can be it (replaces) exactly there, whatever a player has made it since.
 function M.on_spot(surface, force, name, position, dir)
   for _, entity in ipairs(surface.find_entities_filtered{force = force, position = position}) do
     if entity.position.x == position.x and entity.position.y == position.y and replaces(name, entity)
-        and (entity.type ~= "inserter" or not dir or entity.direction == dir * 4) then return entity end
+        and faces(entity, dir) then return entity end
   end
 end
 
 -- The building planned as `name` at `position`: by name (within `radius`), else what stands there in its place (on_spot).
 function M.stands_at(surface, force, name, position, dir, radius)
-  return util.standing(surface, force, name, position, radius) or M.on_spot(surface, force, name, position, dir)
+  local named = util.standing(surface, force, name, position, radius)
+  return named and faces(named, dir) and named or M.on_spot(surface, force, name, position, dir)
 end
 
 -- Whether nothing is left to build where `name` was planned: it stands there, or a part of its kind that does no less (a player's
