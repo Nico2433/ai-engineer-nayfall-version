@@ -38,7 +38,7 @@ const CASES: &[&str] = &[
     "turns", "farm", "cancel", "stale", "emptied", "built_farm", "refuel", "drill_supply", "boiler_supply", "solar_load",
     "claimed_drill", "hung_ground", "claimed_shore", "poles", "powered", "pair-line", "way", "build_list", "given_up", "fails_apart", "feed_eaten", "feed_lot", "lab_packs", "not_here", "held_plate", "long_wait", "not_yet", "starved_maker", "mine_line", "belt_line", "plant_line", "planned_spot", "farm_line", "catalyst", "module_yield", "watch_bonus", "budget_bonus", "take_bonus", "locked_hint", "ammo_hint", "chance_told", "part_taken", "part_died", "part_vital",
     "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "had_here", "shut_cost",
-    "lab_spot_cost", "gun_slot", "kit_look", "hand_once", "goals_cost", "done_pace", "spare_power", "kinds", "kinds_ground", "kinds_view", "plan_walks", "ladder", "scrap_chance", "lab_poles",
+    "lab_spot_cost", "gun_slot", "kit_look", "hand_once", "goals_cost", "done_pace", "tops_once", "spare_power", "kinds", "kinds_ground", "kinds_view", "plan_walks", "ladder", "scrap_chance", "lab_poles",
 ];
 
 static ONLY: OnceLock<Selection> = OnceLock::new();
