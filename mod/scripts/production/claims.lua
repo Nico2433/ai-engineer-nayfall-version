@@ -65,13 +65,14 @@ function M.unbuilt(s, here)
   return out
 end
 
--- The ground of what players took out of the build order's works on `rec`'s surface: nothing more of them is planned there
--- (docs/decisions.md: what a player takes out by hand stays out).
+-- The ground of what players took out of the build order's works, and of the goal being decided, on `rec`'s surface: nothing more of
+-- them is planned there (docs/decisions.md: what a player takes out by hand stays out).
 function M.emptied(rec)
-  local works, out = (rec.auto or {}).works, {}
-  if not works or works.surface ~= rec.entity.surface.name then return out end
-  for _, part in pairs(works.parts) do
-    if part.removed then out[#out + 1] = M.place_box(part_place(part)) end
+  local out = {}
+  for _, holder in pairs({works = (rec.auto or {}).works, goal = rec.deciding_goal}) do
+    for _, part in pairs(holder.surface == rec.entity.surface.name and holder.parts or {}) do
+      if part.removed then out[#out + 1] = M.place_box(part_place(part)) end
+    end
   end
   return out
 end
@@ -81,7 +82,7 @@ local HOLD = 36000
 
 -- Whether engineer `owner`'s recycling site `spot` (`kind`: "sort" the sorting cell, "salvage" the hand-fed recycler) on
 -- `surface` is in use: a goal under way builds or runs there, an unlock step did lately, or something of it stands (of any
--- tier: the engineer's own building of that kind at one of its spots, and no other goal's).
+-- tier: the engineer's own building that can be one of its parts at that part's spot, and no other goal's).
 local function in_use(owner, kind, spot, surface)
   for _, goal in ipairs(goals.list(owner.id)) do
     local R = goal.recycle
@@ -94,10 +95,9 @@ local function in_use(owner, kind, spot, surface)
   local body = owner.entity
   local force = body and body.valid and body.force or nil
   for _, p in ipairs(spot.parts or {}) do
-    for _, x in ipairs(surface.find_entities_filtered{position = p, radius = 0.3, type = p.type, force = force}) do
-      local unit = x.unit_number
-      if unit and (owner.built or {})[unit] == x and not parts.of_other_goal(unit) then return true end
-    end
+    local x = parts.stands_at(surface, force, p.name, p, nil, 0.3)
+    local unit = x and x.unit_number
+    if unit and (owner.built or {})[unit] == x and not parts.of_other_goal(unit) then return true end
   end
   return false
 end
@@ -121,6 +121,7 @@ function M.planned(s, without_bus, surface, default)
   local function here(plan) return not (surface and plan) or (plan.surface or default or surface) == surface end
   if s.science_spot and s.science_spot.places and here(s.science_spot) then out[#out + 1] = places_box(s.science_spot.places) end
   if s.ore_plan and s.ore_plan.box and here(s.ore_plan) then out[#out + 1] = s.ore_plan.box end
+  if s.old_lines and s.old_lines.box and here(s.old_lines) then out[#out + 1] = s.old_lines.box end
   local sb = here(s.ore_plan) and s.ore_plan and s.ore_plan.box
   for _, pl in ipairs(M.unbuilt(s, here)) do
     local p = pl[2].position
@@ -144,7 +145,7 @@ function M.others(rec)
     local other = storage.engineers[id]
     local os = other ~= rec and other.auto
     -- (Each plan carries the surface it was made on; one from an older save has the body's, or the one it died on.)
-    local where = other.entity and other.entity.valid and other.entity.surface.name or other.died_on
+    local where = other.entity and other.entity.valid and other.entity.surface.name or other.died_on or other.auto_at
     if os then
       local plant = os.plant
       if plant and plant.room and (plant.surface or where) == name then out[#out + 1] = power.growth_area(plant) end

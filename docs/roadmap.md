@@ -202,6 +202,7 @@ All for the next version (owner). From the app's log, the conversation file and 
 
 ## Production
 
+- (open) A save whose ore lines had a plan with two parts on one spot drops that plan and lays out a new one; what stood of the old lines is left standing, unused.
 - (open) **Goal cancellation on Nauvis.** The general route distinguishes explicit cancellations from replans. The vanilla science ladder still treats a cancelled pack as untried.
 - (open, owner 2026-12-23) **Crafting while it builds.** A build by hand stands while the next part is crafted. Tried (358e6c08, reverted): place
   parts in hand meanwhile and queue every kind's crafts at the start. On a copy of the owner's base, two runs each, game minutes to
@@ -227,6 +228,8 @@ All for the next version (owner). From the app's log, the conversation file and 
 - (open, 2026-12-22, next version) **Something to do off Nauvis.** With no goal or milestone left the engineer stands still, though it could extend what is running, stock up, or see to defenses, which only the Nauvis route does (`autopilot_decide`, `autopilot_routes.general`).
 - (open) **Calls still over 16 ms** (2026-12-22, 226 mods). Building and diagnosing a fluid line (20-34), the first spot for a drill or furnace (13-21), the first `recipes` call (~40), `plant_note` once per load (57).
 - (open) Start a tree farm earlier on Lignumis-like starts. Gathering wood by hand takes about 13 game minutes.
+- (open, 2026-12-25) **Gleba: the craft trigger for artificial soil competes with science.** One hour from the start (seed 4242): gathering its spoilage took 3.7 of the 11 minutes between the first lab (17.1) and the first red pack (28.5), and 7.4 more after it.
+- (open, 2026-12-25) **Gleba: a long wait for a shore, cause unknown.** In the same hour the science goal said it was looking for a shore for the offshore pump from minute 7.9 to 16.0, while the engineer worked on research triggers. Power came at 16.5.
 - (open, what is left of the owner's priority of 2026-12-20) **Search cost.** On a copy of the owner's save (226 mods, 2026-12-22) an idle engineer costs 0.07 ms a tick, 5 ms at worst in a game minute (was 45 to 80); the worst tick after a load went from 490 to 30-35 ms. Measure keep-busy at work in that game next.
 - (open) **Smaller long ticks** left by the 2026-12-22 measurement, not yet fixed: the `clear` tool's estimate of every plan runs in one call (about 65 ms once per request); placing a belt line is one shot (about 25 ms once per line); assorted 5 to 16 ms calls (lab cells, `inserter_toward`, the threat cache once a load). On frozen planets a machine row's site search still reads the nearest liquid of each kind in one call (`power.nearest_fluids`, 60 to 230 ms on a loaded PC, once a search).
 - (in progress, first into the next version, `refs/perf1/land` then `refs/perf1/n6b`) **The planner over several ticks.** A research that ends still stops the game for up to 2 s with those mods, and `goal add` or `plan` for 0.5 to 1.6. The first part (the search as steps, every fact it reads kept with its job) is done and green but changes nothing a player sees by itself; the rest has never run in a game, and its passes over several goals have to be thought through first.
@@ -239,15 +242,22 @@ All for the next version (owner). From the app's log, the conversation file and 
 - (open) Save the engineer's own lines as blueprints.
 - (open) Add a `calc` tool and a planner tab in the window.
 - (open) Build heat-pipe networks on cold planets.
+- (open, found 2026-12-25) **Fights, small leftovers.** Fuel for a vehicle is chosen by kind, not by whether it is enough (one solid fuel is fetched and 100 coal beside it left), and a dry car isn't fuelled from the chests. Better rounds are never planned while a turret is low; in a closed fort the walk for them starts and stops every nine seconds. A loose line of biters nine tiles apart is weighed as one crowd. A gun's shell from farther back than the nearest gun isn't counted once its flare is gone. While a `clear` waits, its spidertrons shoot only what is in reach. A trip near a stomper is refused with advice to `clear` it by vehicle, which is refused too.
+- (open, found 2026-12-25) **A better vehicle that can't be made.** The choice of a vehicle can wait for a tank there is nothing to make of, with a car at hand.
+- (open, found 2026-12-25) **A drill over two ores** can be remembered under the one it gives less of.
+- (open, found 2026-12-25) **A planet's conditions, two places left.** A machine fed by hand or by a drill gets its recipe set without asking whether the planet allows it (`recipe_for`; nothing of Space Age is caught by it), and a hand craft the planet forbids is refused as "missing items" instead of naming the planet.
+- (open, found 2026-12-25) **A stuck arm at a drill, boiler or lab** isn't freed, only at the machines of a goal.
 - (open, found 2026-12-25) **A goal that stops half-fed.** One with something standing that runs out of a part it can't get stays ACTIVE instead of BLOCKED; it says so in its status, but nothing wakes the owner.
 - (open, found 2026-12-25) **A blocked goal wakes late.** It looks again every five minutes at most, so it can go on that long after what it lacked is there.
 - (open, found 2026-12-25) **Leftovers of a pruned plan.** When a step that gives nothing is taken out of a plan, the research and the "blocked" reasons it brought stay in it: the search's merged result doesn't keep which step added what.
+- (open) **A heat exchanger where a boiler was planned.** The plan places a boiler there and the place job refuses it (another kind of thing). Counting it as served isn't enough: the steam upkeep would then feed a heat exchanger coal; it has to be read as a source of its own.
 
 ## Combat
 
 - (open, found 2026-12-25) **Under a cease-fire of ours it holds its ground and dies.** Its guns and turrets fire nothing at biters that still attack it (it doesn't use the game's "shoot selected"): three medium biters kill it, standing or going to turrets. It should flee or shelter; `stance` must ask whether its guns fire.
 - (open, found 2026-12-25) **`fortify` under a cease-fire of ours** places and loads turrets that won't fire, and `base_attacked` still says to call it.
 - (open, found 2026-12-25) **A cease-fire set during a clear** isn't noticed: the turrets are placed and lost.
+- (open, found 2026-12-25) **The ordinary reload walks up to an empty turret under attack** (the upkeep's low-turret path), whatever bites it. The better-ammo upgrade loads from where no enemy reaches (`far_side` in `ammo_upgrade.lua`): that is the piece to share.
 - (open, found 2026-12-25) **Another player's armed tank or spidertron isn't seen as danger** (`car`, `spider-vehicle` aren't in `enemies.ARMED_TYPES`; only one that is armed and has a driver or a remote counts): it reads safe, and a spidertron has killed the engineer there.
 - (open, found 2026-12-25) **Little coal, a near clear.** With 3 coal a clear of nests 60 tiles off is refused that was won before, and one under way turns back at the 20 s fuel reserve.
 - (open, found 2026-12-25) **A loose line of biters is one crowd.** 14 biters in a line 9 tiles apart are refused (`TOGETHER`, 10 tiles); they were won before.

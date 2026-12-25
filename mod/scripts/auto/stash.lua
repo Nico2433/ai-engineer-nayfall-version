@@ -7,6 +7,7 @@ local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local memory = require("scripts.crew.memory")
 local working_stock = require("scripts.job.working_stock")
+local claims = require("scripts.production.claims")
 local M = {}
 
 M.CHEST = "iron-chest"
@@ -23,6 +24,7 @@ for _, t in ipairs(geometry.PASSABLE) do passes[t] = true end
 -- The storage chests still standing.
 function M.chests(rec, s)
   local out = {}
+  if not prototypes.entity[M.CHEST] then return out end
   for _, p in ipairs(s.stash or {}) do
     local c = rec.entity.surface.find_entities_filtered{name = M.CHEST, position = p, radius = 0.5}[1]
     if c then out[#out + 1] = c end
@@ -65,28 +67,31 @@ end
 
 -- A spot for a new storage chest: beside the last one, else near home, out of the areas planned for other
 -- things (the power plant's room, the ore lines and bus, goals' columns), with nothing beside it (an
--- inserter there would take from it).
+-- inserter there would take from it). Nil and true while it is still looking (ap_layout.look).
 local function spot(rec, s, h, avoid)
   local e = rec.entity
   local surface = e.surface
   local last = s.stash and s.stash[#s.stash]
   local anchor = last or s.home or e.position
   local ax, ay = math.floor(anchor.x), math.floor(anchor.y)
-  for _, off in ipairs(h.offsets()) do
-    local p = {x = ax + off[1] + 0.5, y = ay + off[2] + 0.5}
-    local ok = not (last and p.x == last.x and p.y == last.y)
-      and util.can_build(surface, e.force, M.CHEST, p, 0)
-    for _, a in ipairs(ok and avoid or {}) do
-      if overlaps(box(p, 1.5), a) then ok = false; break end
-    end
-    -- Only other storage chests next to it.
-    if ok then
-      for _, other in ipairs(surface.find_entities_filtered{area = {{p.x - 1.5, p.y - 1.5}, {p.x + 1.5, p.y + 1.5}}}) do
-        if other.name ~= M.CHEST and not passes[other.type] then ok = false; break end
-      end
-    end
-    if ok then return p end
+  local ring, taken, emptied = h.offsets(), {}, claims.emptied(rec)
+  for _, a in ipairs(avoid) do
+    if overlaps(box(anchor, 24), a) then taken[#taken + 1] = a end
   end
+  return h.look(rec, "chest " .. ax .. "," .. ay, #ring, function(i, asked)
+    local p = {x = ax + ring[i][1] + 0.5, y = ay + ring[i][2] + 0.5}
+    for _, a in ipairs(taken) do
+      if overlaps(box(p, 1.5), a) then return nil end
+    end
+    if not claims.free(emptied, box(p, 0.5)) then return nil end
+    asked.n = asked.n + h.SPOT
+    if last and p.x == last.x and p.y == last.y or not util.can_build(surface, e.force, M.CHEST, p, 0) then return nil end
+    -- Only other storage chests next to it.
+    for _, other in ipairs(surface.find_entities_filtered{area = {{p.x - 1.5, p.y - 1.5}, {p.x + 1.5, p.y + 1.5}}}) do
+      if other.name ~= M.CHEST and not passes[other.type] then return nil end
+    end
+    return p
+  end)
 end
 
 M.spot = spot -- (tests)
@@ -116,9 +121,12 @@ function M.decide(rec, w, h, avoid)
   end
   local steps, at = {}, chest and chest.position
   if not at then
-    at = spot(rec, s, h, avoid)
+    if not (prototypes.item[M.CHEST] and prototypes.entity[M.CHEST]) then s.stashing = nil; return nil end
+    local looking
+    at, looking = spot(rec, s, h, avoid)
+    if looking then return nil, "looking for a clear spot for a storage chest" end
     if not at then s.stashing = nil; return nil end
-    local action, waiting, place = h.place_all(rec, w, {{M.CHEST, {position = at}}}, nil, "storage chest")
+    local action, waiting, place = h.place_all(rec, w, {{M.CHEST, {position = at}}}, nil, "storage chest", s.works)
     if not place then return action, waiting end
     for _, step in ipairs(place) do steps[#steps + 1] = step end
     s.stash = s.stash or {}

@@ -266,6 +266,24 @@ function M.gun_at(surface, force, position)
   return false
 end
 
+-- Whether `result` (a job's failure) is the walk refused for a gun that `rec.guns_refused` holds.
+function M.refused_by_gun(rec, result)
+  local guns = rec.guns_refused
+  local text = type(result) == "table" and result.message or result
+  return guns and tostring(text):find(guns.message, 1, true) and guns or nil
+end
+
+-- Whether autopilot leaves the machine at (x, y) out: a walk to it was refused for a gun that still stands.
+function M.left_out(rec, x, y)
+  local key = x .. "," .. y
+  local gun = rec.guns_left and rec.guns_left[key]
+  if not gun then return false end
+  local e = rec.entity
+  if M.gun_at(e.surface, e.force, gun) then return true end
+  rec.guns_left[key] = nil
+  return false
+end
+
 -- The hostile entities of `types` within `radius` of `position`.
 function M.near(surface, force, position, radius, types)
   -- (Nothing of these types there at all, the usual answer: given before the forces are gone through, which costs more than looking.)

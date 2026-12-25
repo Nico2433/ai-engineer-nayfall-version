@@ -24,8 +24,11 @@ impl Worker {
             Action::DismissError | Action::Quit => {}
             Action::Unpair => self.say_to_app("unpair"),
             Action::OpenLogFolder => {
-                if let Some(dir) = applog::log_dir(&opts) {
-                    let _ = std::fs::create_dir_all(&dir);
+                if let Some(dir) = applog::log_dir(&opts)
+                    && let Some(data) = dir.parent()
+                {
+                    // Private like the log itself; one that is a link is opened as it is.
+                    let _ = engineer_core::fsx::ensure_private_dir(&dir, data);
                     open_folder(&dir);
                 }
             }

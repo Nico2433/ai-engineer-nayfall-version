@@ -20,6 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 mod advice;
+mod burns;
 mod late;
 mod lignumis;
 mod machines;
@@ -373,6 +374,35 @@ pub async fn run() -> R<()> {
                         "fulgora sorting cell (science {science}, drill {drill}): FAILED {e}"
                     );
                 }
+            }
+        }
+        if names.iter().any(|n| n == "gleba") {
+            let o = options("gleba", ports::PLANETS)?;
+            let r = session
+                .server(o, async |server: &Server| {
+                    let w = start_planet(server, "gleba", None).await?;
+                    println!("  {}", burns::check_gleba(&w).await?);
+                    Ok(())
+                })
+                .await;
+            if let Err(e) = r {
+                failed += 1;
+                eprintln!("gleba burns: FAILED {e}");
+            }
+        }
+        if names.iter().any(|n| n == "nauvis") {
+            let mut o = options("nauvis", ports::PLANETS)?;
+            burns::coal_no_fuel(&mut o);
+            let r = session
+                .server(o, async |server: &Server| {
+                    let w = start_planet(server, "nauvis", None).await?;
+                    println!("  {}", burns::check_coal_no_fuel(&w).await?);
+                    Ok(())
+                })
+                .await;
+            if let Err(e) = r {
+                failed += 1;
+                eprintln!("coal no fuel: FAILED {e}");
             }
         }
         if names.iter().any(|n| n == "obsidiax") {

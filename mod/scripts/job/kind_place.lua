@@ -18,7 +18,7 @@ local shut_in = require("scripts.job.shut_in")
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
 local CONTAINERS, check_drill_spot, chest_item, clear_nature, clear_spot, container_at_drill, drill_output_note, furnace_input_note, in_the_way, own_drill, snapped, tile_of = jobs_place_spot.CONTAINERS, jobs_place_spot.check_drill_spot, jobs_place_spot.chest_item, jobs_place_spot.clear_nature, jobs_place_spot.clear_spot, jobs_place_spot.container_at_drill, jobs_place_spot.drill_output_note, jobs_place_spot.furnace_input_note, jobs_place_spot.in_the_way, jobs_place_spot.own_drill, jobs_place_spot.snapped, jobs_place_spot.tile_of
 local jobs_policy = require("scripts.job.jobs_policy")
-local craft_one = jobs_policy.craft_one
+local craft_one, by_build_order = jobs_policy.craft_one, jobs_policy.by_build_order
 local jobs_gather = require("scripts.job.jobs_gather")
 local gathered, start_gathering = jobs_gather.gathered, jobs_gather.start_gathering
 
@@ -82,6 +82,7 @@ local kind_place = {
       end
       craft_first = true
       local ok, rest = jobs_find.can_have(e, recipe)
+      if not ok and not by_build_order(rec) and crafts.give_way_for(rec, recipe.name, 1) then ok, rest = jobs_find.can_have(e, recipe) end
       if not ok then
         util.fail("No " .. args.item .. " in inventory, and crafting one needs " .. table.concat(rest, ", ") .. " (see recipes)" .. left_there(rec, args.item))
       end
@@ -92,7 +93,7 @@ local kind_place = {
       if item.place_result.type ~= "assembling-machine" then util.fail(args.item .. " doesn't take a recipe") end
       if not recipe then util.fail("Unknown recipe " .. tostring(args.recipe)) end
       if not recipe.enabled then util.fail(args.recipe .. " isn't researched yet") end
-      local why = core_proto.recipe_refusal(item.place_result, recipe)
+      local why = core_proto.recipe_refusal(item.place_result, recipe, rec.entity.surface)
       if why then util.fail(why) end
     end
     local direction = util.direction_arg(args.direction)
@@ -165,7 +166,7 @@ local kind_place = {
     if craft_first and not to_gather then craft_one(rec, args.item) end
     -- Where the game will really put it, so stepping out of the way checks the right spot.
     return {item = args.item, entity = item.place_result.name, position = at, recipe = args.recipe, own_tower = own_tower, adjacent = adjacent, snap_drill = snap_drill and snap_drill.unit_number or nil,
-      direction = direction, belt_type = args.belt_type, note = note, to_gather = to_gather, guard = args.guard, out_chest = out_chest,
+      direction = direction, no_direction = args.direction == nil, asked = args.snap or args.asked, belt_type = args.belt_type, note = note, to_gather = to_gather, guard = args.guard, out_chest = out_chest,
       describe = ((to_gather and "getting what a " .. args.item .. " needs, then placing it") or "placing " .. args.item) ..
         (item.place_result.type == "agricultural-tower" and note and (" (" .. note .. ")") or "")}
   end,
@@ -200,7 +201,7 @@ local kind_place = {
     if not approach(rec, job, job.position, math.max(e.build_distance - 1, 2)) then return nil end
     -- Crafted on the way (see start): wait for it.
     if e.get_item_count(job.item) == 0 then
-      if crafts.pending(rec, job.item) then
+      if crafts.awaits(rec, job, job.item) then
         if game.tick % 60 == 0 then job.describe = crafts.wait_text(rec, job.item) end
         return nil
       end
@@ -208,7 +209,7 @@ local kind_place = {
     end
     -- (The drill's chest, when asked for, crafted on the way too.)
     if job.out_chest and e.get_item_count(job.out_chest) == 0 then
-      if crafts.pending(rec, job.out_chest) then return nil end
+      if crafts.awaits(rec, job, job.out_chest) then return nil end
       util.fail("No " .. job.out_chest .. " for the drill's output")
     end
     local spec = {name = job.entity, position = job.position, direction = job.direction, force = e.force,
@@ -280,22 +281,12 @@ local kind_place = {
     end
     -- (With output = "chest" the drill is staged: made without its build events, published only once its chest stands too.)
     -- (Created at the held stack's quality, by the shared build_site: a script's build, there is no character build action.)
-    local placed, quality = build_site.create(e, {name = job.entity, position = job.position, direction = job.direction,
-      force = e.force, type = job.belt_type, raise_built = not job.out_chest, create_build_effect_smoke = false}, job.item)
+    local placed, quality, why, replaced = build_site.create(e, {name = job.entity, position = job.position, direction = job.direction,
+      force = e.force, type = job.belt_type, raise_built = not job.out_chest, create_build_effect_smoke = false}, job.item,
+      {rec = rec, asked = job.asked, keep_direction = job.no_direction})
+    if why then util.fail("Not placed: " .. why) end
     if not placed then
-      -- Allowed because it replaces what's there, like a splitter put into a belt (a bus row laid through
-      -- a slot before that slot was taken): replaced the way a player would, the belt back in the inventory.
-      local group = prototypes.entity[job.entity].fast_replaceable_group
-      for _, other in ipairs(group and e.surface.find_entities_filtered{position = job.position, radius = 1, force = e.force} or {}) do
-        if other.prototype.fast_replaceable_group == group then
-          placed, quality = build_site.create(e, {name = job.entity, position = job.position, direction = job.direction,
-            force = e.force, type = job.belt_type, raise_built = true, create_build_effect_smoke = false}, job.item, {fast_replace = true})
-          break
-        end
-      end
-    end
-    if not placed then
-      -- (Allowed by the check but not created: usually something it could only fast-replace is there.)
+      -- (Allowed by the check but not created.)
       local there = {}
       for _, other in ipairs(e.surface.find_entities_filtered{position = job.position, radius = 1}) do
         if other.type ~= "resource" then there[#there + 1] = other.name .. " at " .. serpent.line(util.pos(other.position)) end
@@ -375,7 +366,12 @@ local kind_place = {
         site.heat_help(e.surface, placed.position) .. ". An ordinary furnace or boiler doesn't heat nearby buildings" ..
         (#site.heaters() == 0 and "; build a heat source such as a heating tower" or "")
     end
-    return util.by_script({placed = placed.name, position = util.pos(placed.position), recipe = recipe_set and job.recipe or nil, note = note},
+    if replaced then
+      local said = "it replaced the " .. replaced.name .. " that stood there" .. (replaced.worse and ", a better one than this" or "")
+      note = note and (note .. ". " .. said) or said
+    end
+    return util.by_script({placed = placed.name, position = util.pos(placed.position), recipe = recipe_set and job.recipe or nil,
+      replaced = replaced and replaced.name or nil, note = note},
       "built at once by script (a character has no build action: no build time)")
   end,
 }

@@ -25,7 +25,7 @@ local kits = require("scripts.production.goal_kit")
 local M = {}
 
 local SEARCH = 200 -- tiles from home searched for room on the resource
-local TILES = 600 -- of them tried as the row's corner, nearest home first
+local TILES, SHARE = 600, 100 -- of them tried as the row's corner, nearest home first, and how many a call
 
 local function obtainable(force, item)
   return handcraft.enabled_for(force, item) ~= nil
@@ -79,7 +79,7 @@ local function pick_belt(force, ctx, need, held)
   local list, locked = {}, {}
   for name, e in pairs(prototypes.get_entity_filtered({{filter = "type", type = "transport-belt"}})) do
     local item = e.items_to_place_this and e.items_to_place_this[1]
-    local r = item and (handcraft.enabled_for(force, item.name) or force.recipes[item.name])
+    local r = item and handcraft.item_recipe(force, item.name)
     if r and not r.hidden and not e.hidden and reach.surface_ok(e, ctx.surface) then
       if r.enabled and (reach.makeable(ctx, item.name) or (held and held(item.name))) then
         list[#list + 1] = {entity = name, item = item.name, lane = lane_rate(e)}
@@ -338,40 +338,69 @@ local function fits(e, line, kit, units, area, avoid)
   return true
 end
 
--- The block for a goal with a `line` (goals.add), at the nearest place on the resource with room, or nil and why.
-function M.place(rec, goal, home, avoid)
-  local e, line, kit = rec.entity, goal.line, kits.of(goal)
-  local tiles = sources.tiles(e.surface, line.resource, {position = home, radius = SEARCH})
-  if #tiles == 0 then return nil, "there's no " .. line.resource .. " within " .. SEARCH .. " tiles" end
+-- The tiles of `line`'s resource tried, nearest home first, and how many there are.
+local function corners(e, line, home, avoid)
+  -- (Wider until there are as many as are tried: rich patches have tens of thousands, not to be read and sorted for these.)
+  local tiles, total
+  for _, radius in ipairs({25, 50, 100, SEARCH}) do
+    tiles = sources.tiles(e.surface, line.resource, {position = home, radius = radius})
+    if #tiles == 0 and radius == SEARCH then return nil end
+    tiles = enemies.off_nests(tiles, avoid)
+    total = #tiles
+    if #tiles >= TILES and radius < SEARCH then
+      total = sources.count_tiles(e.surface, line.resource, {position = home, radius = SEARCH})
+      break
+    end
+  end
   table.sort(tiles, function(a, b)
     local p, q = util.distance(a, home), util.distance(b, home)
     if p ~= q then return p < q end
     if a.x ~= b.x then return a.x < b.x end
     return a.y < b.y
   end)
-  tiles = enemies.off_nests(tiles, avoid)
-  local tried = {}
+  local out, seen = {}, {}
   for i = 1, math.min(#tiles, TILES) do
-    local p = tiles[i]
-    local x, y = math.floor(p.x), math.floor(p.y)
+    local x, y = math.floor(tiles[i].x), math.floor(tiles[i].y)
     local k = x .. "," .. y
-    if not tried[k] then
-      tried[k] = true
-      local units, area = unit_layout(line, kit, x, y)
-      if fits(e, line, kit, units, area, avoid) then
-        local b = {cells = {}, machines = {}, recipes = {}, outputs = {}, area = area, kit = kit,
-          direct = {units = units, drill = line.drill, dir = inserter_toward(kit.inserter, 0, 1)}}
-        for j, u in ipairs(units) do
-          -- (goals.machine_pos puts a 2x2 machine half a tile from its cell, so the cell is the furnace minus that.)
-          b.cells[j] = {x = u.furnace.x - 0.5, y = u.furnace.y - 0.5}
-          b.machines[j], b.recipes[j] = line.furnace, line.recipe
-        end
-        return b
-      end
+    if not seen[k] then
+      seen[k] = true
+      out[#out + 1] = {x = x, y = y}
     end
   end
+  return out, total
+end
+
+-- The block for a goal with a `line` (goals.add), at the nearest place on the resource with room, or nil and why; nil alone while it
+-- is still looking, SHARE corners a call (`goal.line_search`).
+function M.place(rec, goal, home, avoid)
+  local e, line, kit = rec.entity, goal.line, kits.of(goal)
+  local S = goal.line_search
+  if not S then
+    local list, total = corners(e, line, home, avoid)
+    if not list then return nil, "there's no " .. line.resource .. " within " .. SEARCH .. " tiles" end
+    S = {list = list, total = total, i = 1}
+    goal.line_search = S
+  end
+  local last = math.min(#S.list, S.i + SHARE - 1)
+  for i = S.i, last do
+    local x, y = S.list[i].x, S.list[i].y
+    local units, area = unit_layout(line, kit, x, y)
+    if fits(e, line, kit, units, area, avoid) then
+      local b = {cells = {}, machines = {}, recipes = {}, outputs = {}, area = area, kit = kit,
+        direct = {units = units, drill = line.drill, dir = inserter_toward(kit.inserter, 0, 1)}}
+      for j, u in ipairs(units) do
+        -- (goals.machine_pos puts a 2x2 machine half a tile from its cell, so the cell is the furnace minus that.)
+        b.cells[j] = {x = u.furnace.x - 0.5, y = u.furnace.y - 0.5}
+        b.machines[j], b.recipes[j] = line.furnace, line.recipe
+      end
+      goal.line_search = nil
+      return b
+    end
+  end
+  if last < #S.list then S.i = last + 1 return nil end
+  goal.line_search = nil
   return nil, "there's no room for " .. line.units .. " " .. line.drill .. "s in a row on the " .. line.resource .. " near home" ..
-    layout.bounded(TILES, #tiles, line.resource, "goal resume with x, y on a free part of the patch")
+    layout.bounded(TILES, S.total, line.resource, "goal resume with x, y on a free part of the patch")
 end
 
 -- What the line's block is made of, in the order it goes up: drills, furnaces, then the inserters and chests.
@@ -386,6 +415,6 @@ function M.places(b)
   return out
 end
 
-goal_kinds.add("line", {unsupplied = true, tells_fed = true, resource = function(goal) return goal.line.resource end})
+goal_kinds.add("line", {stays = true, unsupplied = true, tells_fed = true, resource = function(goal) return goal.line.resource end})
 
 return M

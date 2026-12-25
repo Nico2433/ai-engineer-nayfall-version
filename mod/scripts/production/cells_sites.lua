@@ -5,6 +5,7 @@ local poles = require("scripts.knowledge.poles")
 local handcraft = require("scripts.core.handcraft")
 local plan = require("scripts.knowledge.plan")
 local util = require("scripts.core.util")
+local parts = require("scripts.production.parts")
 local labs = require("scripts.core.labs")
 local goals = require("scripts.production.goals")
 local bus = require("scripts.production.bus")
@@ -101,7 +102,7 @@ function P.init(M, shared)
   -- third lab's place for slot 0. Nil when the bus's lab doesn't take it, or no lane is free.
   local function science_lane(s, product, k, force)
     local r = type(product) == "string" and prototypes.recipe[product]
-    local pack = r and r.main_product and r.main_product.name
+    local pack = r and handcraft.product(r)
     local lab, built = handcraft.enabled_for(force, "lab"), prototypes.entity["lab"]
     if not (pack and lab and lab.enabled and built and plan.fits_column(built) and labs.takes_item(built, pack) and can_long(force)) then return nil end
     local used = {}
@@ -157,7 +158,8 @@ function P.init(M, shared)
         local tiles = {c.area}
         for _, pl in ipairs(fits and places or {}) do
           local name, p = prototypes.item[pl[1]].place_result.name, pl[2].position
-          if not (skip[key(p)] or util.standing(surface, force, name, p) or util.can_build(surface, force, name, p, pl[2].direction or 0)) then
+          local dir = pl[2].direction or 0
+          if not (skip[key(p)] or parts.stands_at(surface, force, name, p, dir) or util.can_build(surface, force, name, p, dir)) then
             fits = false
             break
           end
@@ -182,7 +184,7 @@ function P.init(M, shared)
           for _, p in ipairs(network_poles(e, o)) do known[#known + 1] = p.position end
           local targets = {}
           for _, pl in ipairs(places) do
-            if pl[1] == POLE and not util.standing(surface, e.force, POLE, pl[2].position) then targets[#targets + 1] = pl[2].position end
+            if pl[1] == POLE and not parts.stands_at(surface, e.force, POLE, pl[2].position) then targets[#targets + 1] = pl[2].position end
           end
           targets[#targets + 1] = c.west[1]
           for _, b in ipairs(bus.corridor(g)) do tiles[#tiles + 1] = b end

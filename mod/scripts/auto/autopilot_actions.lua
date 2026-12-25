@@ -112,7 +112,7 @@ local function get_coal(rec, w, amount, item)
   end
   -- The coal mine's chests first: electric drills fill them much faster than loops make spare coal.
   for _, chest in ipairs(item == "coal" and w.mine_chests or {}) do
-    local n = chest.valid and (rec.built or {})[chest.unit_number] and chest.get_item_count("coal") or 0 -- (one a player put by its drill is theirs)
+    local n = chest.valid and (rec.built or {})[chest.unit_number] and util.held(chest, "coal") or 0 -- (one a player put by its drill is theirs)
     if n >= 10 and got < amount then
       todo[#todo + 1] = take(chest, "coal", math.min(n, amount - got + 50))
       got = got + n

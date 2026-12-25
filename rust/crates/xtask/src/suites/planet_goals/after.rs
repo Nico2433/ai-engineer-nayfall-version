@@ -239,9 +239,9 @@ async fn fluid_upkeep(world: &World<'_>) -> R<String> {
         Duration::from_millis(1000),
     );
     let s0 = state().await?;
-    // (At the suite's speed a pipe can be back between two looks: the break is watched at the game's own.)
+    // (Watched at the game's own speed, or the pipe is back between two looks. The chest's cubes may be burned by now: ten again.)
     let gone = world
-        .lua(&on(r#"storage.test_speed = game.speed game.speed = 1 local p = F.pipes[math.ceil(#F.pipes / 2)] s.find_entities_filtered{name = "pipe", position = p, radius = 0.6}[1].destroy() rcon.print(serpent.line(p))"#))
+        .lua(&on(r#"storage.test_speed = game.speed game.speed = 1 local p = F.pipes[math.ceil(#F.pipes / 2)] s.find_entities_filtered{name = "pipe", position = p, radius = 0.6}[1].destroy() local c = s.find_entities_filtered{name = "failed-engineer"}[1] local n = 10 - c.get_item_count("obsidiax-obsidian-cube") if n > 0 then c.insert{name = "obsidiax-obsidian-cube", count = n} end rcon.print(serpent.line(p))"#))
         .await?;
     println!(
         "  upkeep: made {}, chest cubes {}; destroyed the pipe at {gone}",

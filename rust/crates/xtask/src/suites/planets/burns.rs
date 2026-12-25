@@ -1,0 +1,103 @@
+//! What a burner is given where coal is not the fuel (Gleba has none, a pack may take coal's fuel value away), and a trigger's
+//! crafts made of what is held before anything more is gathered.
+use crate::planets::World;
+use crate::server::StartOptions;
+use crate::{R, check, check_eq};
+
+const PRE: &str = r#"__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local s, f = e.surface, e.force rec.auto = rec.auto or {fails = {}, skip = {}, skipped = {}} rec.auto.home = e.position local function seen() return mod('autopilot').survey(rec) end "#;
+
+/// Gleba: wood is held and there's no coal: the plant and the furnace pairs take wood; and gears are crafted from the plates held
+/// at once, the next batch being all that is asked for.
+pub(super) async fn check_gleba(w: &World<'_>) -> R<String> {
+    let case = "planets/gleba-burns";
+    let got = w
+        .lua(&format!(
+            r#"{PRE}e.clear_items_inside() for n, c in pairs({{wood = 40, ["electric-mining-drill"] = 1, ["stone-furnace"] = 1, ["small-electric-pole"] = 1}}) do e.insert{{name = n, count = c}} end
+            local p = e.position local plan = {{line = {{}}, pole = {{x = p.x + 4.5, y = p.y + 4.5}}, drill = {{x = p.x + 6.5, y = p.y + 4.5}}, furnace = {{x = p.x + 6, y = p.y + 7}}}}
+            local a, why, steps = mod('autopilot_electric').epair_build(rec, seen(), plan, "probe") local last = steps and steps[#steps]
+            rcon.print(tostring(last and last.item or why) .. " " .. tostring(mod('goals').carried_fuel and mod('goals').carried_fuel(prototypes.entity["boiler"], e, p, 20)))"#
+        ))
+        .await?;
+    check_eq!(
+        case,
+        got,
+        "wood wood",
+        "the furnace and the boiler get the wood held"
+    );
+    let stub = r#"{name = "probe", prototype = {research_trigger = {type = "craft-item", item = "iron-gear-wheel", count = 1000}}}"#;
+    let got = w
+        .lua(&format!(
+            r#"{PRE}e.clear_items_inside() e.insert{{name = "iron-plate", count = 10}} local U, A = mod('unlock'), mod('autopilot') local a, why = U.advance(rec, seen(), {stub}, A.H)
+            local q = e.crafting_queue_size > 0 and e.crafting_queue[1] rcon.print(tostring(q and q.count))"#
+        ))
+        .await?;
+    check_eq!(case, got, "5", "the plates held are crafted at once");
+    let said = w
+        .lua(&format!(
+            r#"{PRE}while e.crafting_queue_size > 0 do e.cancel_crafting{{index = 1, count = 1000}} end rec.crafts, rec.queued = nil, nil e.clear_items_inside() local U, A = mod('unlock'), mod('autopilot') local asked
+            local h = setmetatable({{get_items = function(_, _, list) asked = list[1][2] .. " " .. list[1][1] return nil, "asked" end}}, {{__index = A.H}}) U.advance(rec, seen(), {stub}, h)
+            rcon.print(tostring(asked))"#
+        ))
+        .await?;
+    check_eq!(
+        case,
+        said,
+        "100 iron-plate",
+        "with nothing held, one batch is asked for"
+    );
+    Ok("gleba: wood in the furnace and the boiler; held plates crafted first, then a batch".into())
+}
+
+/// A pack in which coal is no fuel: it is not the engineer's fuel, and drills are not fed round on it.
+pub(super) async fn check_coal_no_fuel(w: &World<'_>) -> R<String> {
+    let case = "planets/coal-no-fuel";
+    let got = w
+        .lua(&format!(
+            r#"{PRE}local fuel = mod('goals').fuel_item(s, f) local a, why = mod('autopilot_build').build(rec, seen(), {{kind = "loop", ore = "coal", target = 1, label = "coal loop"}})
+            rcon.print(tostring(fuel) .. "|" .. tostring(why))"#
+        ))
+        .await?;
+    check!(
+        case,
+        !got.starts_with("coal|") && got.contains("coal doesn't burn"),
+        "coal is not taken for fuel: {got}"
+    );
+    // The coal belt to the boiler, the coal mine for it and the ore lines (their furnaces fed coal) aren't built either.
+    let rest = w
+        .lua(&format!(
+            r#"{PRE}rec.auto.home = e.position local w = mod('autopilot').survey(rec) local _, belt = mod('autopilot_coal').coal_belt(rec, w)
+            f.recipes['electric-mining-drill'].enabled = true e.insert{{name = 'electric-mining-drill', count = 4}} e.insert{{name = 'wooden-chest', count = 4}} e.insert{{name = 'small-electric-pole', count = 4}}
+            local b = s.create_entity{{name = 'boiler', position = s.find_non_colliding_position('boiler', e.position, 30, 1), force = f}} rec.built = rec.built or {{}} rec.built[b.unit_number] = b w.engine = b
+            local a, why = mod('autopilot_steam').coal_mine(rec, w) local lines = mod('autopilot').lines_plan(rec, mod('autopilot').survey(rec))
+            rcon.print(tostring(belt) .. "|" .. tostring(a and a.kind or why) .. "|" .. tostring(lines.why))"#
+        ))
+        .await?;
+    check_eq!(
+        case,
+        rest,
+        "coal doesn't burn in a boiler|nil|coal doesn't burn in a stone-furnace, and the lines' furnaces are fed coal",
+        "no coal belt, coal mine or ore lines"
+    );
+    Ok(format!("coal no fuel: {got}"))
+}
+
+/// The pack: coal without a fuel value.
+pub(super) fn coal_no_fuel(o: &mut StartOptions) {
+    let name = "aie-test-coal-no-fuel";
+    o.fixture_mods = vec![(
+        name.into(),
+        vec![
+            (
+                "info.json".into(),
+                serde_json::json!({"name": name, "version": "1.0.0", "title": name, "author": "test",
+                    "factorio_version": "2.1", "dependencies": ["base"]})
+                .to_string(),
+            ),
+            (
+                "data-updates.lua".into(),
+                "local c = data.raw.item.coal c.fuel_value, c.fuel_category, c.fuel_emissions_multiplier = nil, nil, nil\n"
+                    .into(),
+            ),
+        ],
+    )];
+}

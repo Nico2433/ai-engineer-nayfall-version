@@ -1,12 +1,13 @@
 -- Shared by autopilot's parts: the build order's constants, its state record (rec.auto) and its log (note, tell).
 
+local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local where = require("scripts.core.where")
 local gui = require("scripts.ui.gui")
 local P = {}
 
 -- (DRILL is what an order's starter places: jobs.from_patch checks exactly that drill.)
-local DRILL, FURNACE, CHEST = jobs.STARTER_DRILL, "stone-furnace", "wooden-chest"
+local DRILL, FURNACE, CHEST = jobs.STARTER_DRILL, jobs.STARTER_FURNACE, jobs.STARTER_CHEST
 local POLE, LAB, PACK = "small-electric-pole", "lab", "automation-science-pack"
 local NORTH, EAST, SOUTH, WEST = 0, 1, 2, 3 -- tool direction arguments
 
@@ -103,6 +104,15 @@ P.MAX_FAILS = MAX_FAILS
 local ASIDE_FOR, ASIDE_MOST, FORGET = 5 * 3600, 60 * 3600, 60 * 3600
 local function same(text) return (tostring(text):gsub("%d+", "#")) end
 function P.open(rec, action)
+  -- (A machine another force's guns keep it from is left out of a round, the others are served.)
+  if action and action.kind == "steps" and rec.guns_left and not action.args.tolerant then
+    local kept = {}
+    for _, s in ipairs(action.args.steps) do
+      if not ((s.action == "insert" or s.action == "take") and enemies.left_out(rec, s.x, s.y)) then kept[#kept + 1] = s end
+    end
+    if #kept == 0 then return nil end
+    action.args.steps = kept
+  end
   local aside = action and rec.auto and rec.auto.aside
   local entry = aside and aside[same(action.describe)]
   return (not entry or game.tick >= entry.till) and action or nil
@@ -111,23 +121,6 @@ end
 function P.why_aside(rec, action)
   local entry = rec.auto.aside[same(action.describe)]
   return tostring(entry.why)
-end
--- A build job that went through, yet put down a part where it had put the same one down CHURN times in CHURN_TICKS: what
--- it builds doesn't stay, and counting failures never sees it. The words for it, or nil.
-local CHURN, CHURN_TICKS = 5, 10 * 3600
-function P.churn(rec, steps)
-  local s, now, said = P.state(rec), game.tick, nil
-  s.placed = s.placed or {}
-  for k, x in pairs(s.placed) do if now - x.tick > CHURN_TICKS then s.placed[k] = nil end end
-  for _, st in ipairs(steps or {}) do
-    if st.action == "place" and st.x then
-      local k = st.item .. " at " .. st.x .. "," .. st.y
-      local x = s.placed[k] or {n = 0, tick = now}
-      s.placed[k], x.n = x, x.n + 1
-      if x.n >= CHURN then said, s.placed[k] = "the " .. k .. " was put down " .. CHURN .. " times and never stayed", nil end
-    end
-  end
-  return said
 end
 function P.tally(rec, what, ok, result, essential)
   local s, key, now = P.state(rec), same(what), game.tick

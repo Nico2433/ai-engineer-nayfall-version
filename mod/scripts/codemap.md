@@ -47,6 +47,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/built.lua` | The engineer's own buildings (`rec.built`, every planet's) and their groups by surface and type (`rec.built_index`): the one place that writes both. Readers get those of the surface the engineer stands on; `everywhere` gives all |
 | `core/sorted.lua` | Tables in a fixed order |
 | `core/where.lua` | Where an engineer is based, and who owns it |
+| `core/walkable.lua` | The ground one can walk on round a spot, flooded from its middle: whether a way leads out, where a new body may stand |
 
 ## crew: the engineers
 
@@ -95,6 +96,7 @@ To add a job kind:
 | `job/jobs_walking.lua` | Paths, getting stuck, approaching, unsafe targets |
 | `job/shut_in.lua` | The engineer closed in by buildings: takes one or two down, walks out, puts them back |
 | `job/jobs_chests.lua` | Which chests are given to it (`allowed_chests`, `given_chests`, `given`), chest groups, `/ai supply` |
+| `job/churn.lua` | A build that puts the same part down again and again: counted at every part placed, the job ends as failed |
 | `job/jobs_break.lua` | Who may cut the job it is at (`may_break`): danger, a reload, a sally, a queued step, a block; what the job then becomes |
 | `job/jobs_group.lua` | `take` round a line of machines until it has the count |
 | `job/jobs_find.lua` | Finding what to mine, the nearest source, the entity at a spot |
@@ -112,7 +114,8 @@ To add a job kind:
 | `job/kind_craft.lua` | Hand-crafting |
 | `job/kind_fetch_craft.lua` | A craft short of materials while the base is being looked through |
 | `job/craft_gather.lua` | What a `craft` request fetches first: missing raw materials from supply, or the ore for them and their smelting, as one steps job, reserved for the request; a craft the owner asked for also takes from the chests given for gear (the kit chest) |
-| `job/crafts.lua` | The one hand-crafting queue: priorities, interruption, `crafting_done`, request reservations and the hold on automatic crafts |
+| `job/crafts.lua` | The one hand-crafting queue: priorities, interruption, an automatic craft giving way to an order short of what it holds, `crafting_done` |
+| `job/crafts_spoken.lua` | What is spoken for, so no automatic craft takes it: a request's reservations, a build's hold, what an order's job has on the way, what a trip is after (kept from the kit) |
 | `job/kind_place.lua` | Placing a building |
 | `job/kind_pickup.lua` | Picking one up |
 | `job/kind_insert.lua` | Putting items into a machine or chest |
@@ -171,6 +174,7 @@ To add a job kind:
 | `knowledge/reach_salvage.lua` | What only comes out of a recycler, and the step that gives it |
 | `knowledge/sources.lua` | Where items come from without a recipe: mined, planted, spoiled; what to keep first when not all fits |
 | `knowledge/imports.lua` | What a planet can never give, and who does |
+| `knowledge/ways.lua` | How a thing is had here by recipe or recycling: the one answer for goal refusals, find and plan |
 | `knowledge/power.lua` | Water, and steam power laid out beside it; which power plant stands, the engineer's own boilers, and the coal on the belt |
 | `knowledge/world.lua` | Facade: the world's profile, per planet and around home |
 | `knowledge/world_facts.lua` | The facts it is made from |
@@ -244,6 +248,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/bus_budget.lua` | What a bus's lines have left: made less taken, stepped |
 | `production/block_site.lua` | Where a block stands beside its bus, stepped |
 | `production/block_build.lua` | The request to the last tap: a phase a tick, in the save |
+| `production/block_power.lua` | The poles that bring a block its power from a powered one |
 | `production/block_parts.lua` | What a block's build gets and places: its ghosts' retries and its taps' parts |
 | `production/research_own.lua` | The research the engineer queues by itself: the one writer of the queue for it |
 | `production/block_watch.lua` | What a block's machines make and take, and the watch over one that stands in for hand-fed machines |
@@ -424,7 +429,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 
 Corpse, then the queue, then `autopilot_decide`: keep-fed orders before ordinary upkeep; defense, scouting and rebuilding on the vanilla autopilot route; room in its pack; moving old columns to the bus; the player's goals; with autopilot, its build order and its own goals. It waits until the model has been silent for three seconds. A `give` or `insert` that lacks material is set aside while it builds the drills for it.
 
-A production goal can have `RESEARCH`, `POWER`, `SUPPLY`, `BUILD` and `VERIFY` tasks. Rate checks require 80% of the target over a minute. Malls verify product kinds and recycling counts items in the output chest. The player's goals run with autopilot on or off, on the engineer's current surface.
+A production goal can have `RESEARCH`, `POWER`, `SUPPLY`, `BUILD` and `VERIFY` tasks. Rate checks require 80% of the target over five minutes (or four crafts of the slowest machine); an autonomous goal with one good minute, or slow for ten, lets the next ones start. Malls verify product kinds and recycling counts items in the output chest. The player's goals run with autopilot on or off, on the engineer's current surface.
 
 ## Changing something
 

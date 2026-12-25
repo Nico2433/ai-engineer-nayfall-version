@@ -475,10 +475,9 @@ function M.fetch_left(rec)
 end
 -- Back where it left its pack: that first, before keep-busy decides anything.
 function M.back()
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
+  util.each_engineer("the kit's pack fetch", function(rec)
     if rec.pack_left and rec.pack_left.fresh then M.fetch_left(rec) end
-  end
+  end)
 end
 -- Whether enemies are on the engineer (roaming units within CHASE_RADIUS; a quiet nest or worm doesn't count): a fetch or a restock toward the
 -- chests then leads them to the chests, so none starts. The one test the arm/kit fetch and the vehicle lane's top-ups share.
@@ -678,7 +677,7 @@ local STAGES = {
       local recipe = handcraft.enabled_for(e.force, name)
       -- (A roboport item is fitted by arm's grid pass; robots are made only with a roboport worn or held.)
       -- (Rods keep it alive here: made as soon as they can be, not only from what is spare, but never of what was just fetched for a job.)
-      local may = def.key == "rods" and not H.uses_fetched(rec, name) or H.surplus_ok(rec, name)
+      local may = def.key == "rods" and not crafts.trip_uses(rec, name) or H.surplus_ok(rec, name)
       if recipe and recipe.enabled and H.can_craft(e, name) and may then
         -- (A few at a time: a long queue would keep the kit, and the engineer's hands, busy for minutes.)
         local n = math.max(1, math.min(def.want - def.have, handcraft.count(e, name) - (def.key == "rods" and 0 or 1), 5))
@@ -711,13 +710,13 @@ local function step(rec)
 end
 -- Every tick: one part of one engineer's pass, when one is under way.
 function M.step_all()
-  for _, id in ipairs(util.engineer_order()) do
-    local d = storage.engineers[id].defense
+  util.each_engineer("the kit pass", function(rec)
+    local d = rec.defense
     if d and d.kit_run and d.kit_run.tick < game.tick then
-      step(storage.engineers[id])
-      return
+      step(rec)
+      return true
     end
-  end
+  end)
 end
 -- After a change of mods: the pass under way and what the last one lacked are made again, and what was taken or put away of things that
 -- are gone is forgotten.

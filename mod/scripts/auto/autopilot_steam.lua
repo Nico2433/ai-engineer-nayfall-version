@@ -23,6 +23,7 @@ local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
 local ledger = require("scripts.production.parts")
 local cells = require("scripts.production.cells")
+local reach = require("scripts.knowledge.reach")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_steps = require("scripts.auto.autopilot_steps")
 local ap_actions = require("scripts.auto.autopilot_actions")
@@ -50,6 +51,7 @@ local xy = ap_actions.xy
 local can_place = ap_layout.can_place
 local owner_clear = ap_layout.owner_clear
 local offsets = ap_layout.offsets
+local look, SPOT, WAY = ap_layout.look, ap_layout.SPOT, ap_layout.WAY
 local unlocked = ap_place.unlocked
 local place_all = ap_place.place_all
 local overlaps = ap_claims.overlaps
@@ -66,7 +68,7 @@ local GROW_LOAD = ap_electric.GROW_LOAD
 local UNIT = ap_footprint.UNIT
 local snap = ap_footprint.snap
 local part_fits = ap_footprint.part_fits
-local pole_swap = ap_footprint.pole_swap
+local pole_bypass = ap_footprint.pole_bypass
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
@@ -121,7 +123,7 @@ local function steam(rec, w)
   if not water then return nil, "there's no water within 512 tiles", true end
   -- Plan once: the layout is kept (also while it's half built), so gathering for its pipes doesn't change it.
   local spot = s.plant
-  if not (spot and (util.standing(e.surface, e.force, "boiler", spot.boiler.position)
+  if not (spot and (ledger.stands_at(e.surface, e.force, "boiler", spot.boiler.position)
       or can_place(e.surface, e.force, "boiler", spot.boiler.position, spot.boiler.direction))) then
     local pumps = P.shore(rec)
     if not pumps then return nil, "steam power: looking for a shore for the offshore pump" end
@@ -139,11 +141,25 @@ local function steam(rec, w)
     s.plant = nil
     return nil, "steam power: the planned plant " .. clash .. "; planning it again", true
   end
-  local action, waiting, steps = place_all(rec, w, places, {{"coal", 20}}, STEAM.label, s.works)
+  local fuel = goals.carried_fuel(prototypes.entity["boiler"], e, s.home, 20)
+  if not fuel then return nil, "steam power: nothing that burns in a boiler can be had here" end
+  local action, waiting, steps = place_all(rec, w, places, {{fuel, 20}}, STEAM.label, s.works)
   if not steps then return action, waiting end
   if #steps == 0 and steps.out then return nil, steps.out end
-  steps[#steps + 1] = {action = "insert", item = "coal", count = 20, x = spot.boiler.position.x, y = spot.boiler.position.y}
-  return {kind = "steps", describe = "building a " .. STEAM.label, goal = STEAM, args = {steps = steps}}
+  -- (What has come to stand on any part's spot since: moved if it is the engineer's to move, else the plant is planned beside it at once.)
+  local all, stuck
+  steps, all, stuck = ap_footprint.cleared(rec, steps, places, STEAM.count)
+  if not steps then
+    s.plant = nil
+    goals.bump(e.surface.name)
+    return nil, "steam power: planned again (" .. all .. ")", stuck
+  end
+  local got, got_why, busy = ap_place.gather(rec, w, steps, STEAM.label)
+  if busy then return got, got_why end
+  -- (A steps job holds 20: the fuel comes with the last of them.)
+  all = all and #steps < 20
+  if all then steps[#steps + 1] = {action = "insert", item = fuel, count = 20, x = spot.boiler.position.x, y = spot.boiler.position.y} end
+  return {kind = "steps", describe = "building a " .. STEAM.label, goal = STEAM, args = {steps = steps}, partial = not all}
 end
 
 -- Positions in the plant's frame: a tiles further back from the water than the first boiler, c to its
@@ -189,6 +205,14 @@ local function boiler_feed(e, at, a, built)
   return parts
 end
 
+-- Whether an engineer put `entity` up (any of them: what one planned is in the other's way too).
+local function engineers_own(entity)
+  for _, id in ipairs(util.engineer_order()) do
+    if (storage.engineers[id].built or {})[entity.unit_number] == entity then return true end
+  end
+  return false
+end
+
 -- The parts still to build for the next growth step, or nil and why there's none. First a second engine on
 -- the first boiler, then rows, each a few tiles further back where it fits (a belt or pole of the coal
 -- line may be in the first spot).
@@ -219,17 +243,26 @@ local function power_parts(rec, s)
       if not ok then
         if not blockers or #blockers == 0 then return false, why end
         for _, b in ipairs(blockers) do
-          -- Only our own poles (the owner's are left alone).
-          local ours = b.type == "electric-pole" and b.name == POLE and b.unit_number and (rec.built or {})[b.unit_number]
-          local to = ours and pole_swap(e, b, avoid)
+          -- Only the engineers' own poles (a player's are left alone, and a goal's, which it would put back there).
+          local to = b.type == "electric-pole" and b.name == POLE and engineers_own(b) and not ledger.of_goal(b.unit_number) and pole_bypass(e, b, avoid)
           if not to then return false, why end
           moves[#moves + 1] = {from = b.position, to = to}
-          avoid[#avoid + 1] = {{to.x - 0.5, to.y - 0.5}, {to.x + 0.5, to.y + 0.5}}
+          for _, p in ipairs(to) do avoid[#avoid + 1] = {{p.x - 0.5, p.y - 0.5}, {p.x + 0.5, p.y + 0.5}} end
         end
       end
     end
     s.pole_moves = #moves > 0 and moves or nil
     return true
+  end
+  -- (A plant sited anew, for want of room at the one before: it comes first.)
+  local base = {}
+  for _, pl in ipairs(s.plants and P.first_places(s.plant) or {}) do base[#base + 1] = {pl[1], pl[2].position, pl[2].direction} end
+  if base[1] then base[#base + 1] = {POLE, snap(at(2, 3.5))} end
+  base = missing(base)
+  if #base > 0 then
+    local ok, why = check(base)
+    if ok then return base end
+    return nil, why
   end
   local first = missing({{"steam-engine", at(0, 8.5), turned}, {POLE, snap(at(2, 3.5))}, {POLE, snap(at(2, 8.5))}})
   if #first > 0 then
@@ -261,6 +294,38 @@ local function power_parts(rec, s)
   return nil, why
 end
 
+-- The plant can't grow where it is (its room is full, or what stands in it isn't the engineers' to move), which nothing changes by itself:
+-- another one by the water, with room to grow, on the same network (power_parts builds it). Said once. Nil, and why it waits.
+local ANEW_RETRY, APART = 30 * 3600, 20
+function P.plant_anew(rec, why)
+  local s, e = state(rec), rec.entity
+  local pumps = P.shore(rec)
+  if not pumps then return nil, "more steam power: looking for a shore for the offshore pump" end
+  s.pump_spots = nil
+  s.plants = s.plants or {}
+  local avoid, open = fluid_claims(rec), {}
+  local old = {s.plant, table.unpack(s.plants)}
+  for _, plant in ipairs(old) do avoid[#avoid + 1] = power.growth_area(plant) end
+  for _, p in ipairs(pumps) do
+    local clear = true
+    for _, plant in ipairs(old) do clear = clear and util.distance(p.position, plant.offshore_pump.position) > APART end
+    if clear then open[#open + 1] = p end
+  end
+  local spot = power.plant(e.surface, e.force, open, s.home or e.position, (unlocked(e.force, {"pipe"})), avoid)
+  if not (spot and spot.room) or M.footprint_clash(rec, P.first_places(spot)) then
+    if #s.plants == 0 then s.plants = nil end
+    s.power_retry = game.tick + ANEW_RETRY
+    ap_core.tell_once(rec, "plant_room", "The power plant can't grow: " .. why .. ". There's no room by the water near home for another one either.")
+    return nil
+  end
+  spot.surface = e.surface.name
+  table.insert(s.plants, 1, s.plant)
+  s.plant = spot
+  goals.bump(e.surface.name)
+  ap_core.tell_once(rec, "plant_anew:" .. #s.plants, "The power plant can't grow: " .. why .. ". I build another one at " .. serpent.line(util.pos(spot.boiler.position)) .. ".")
+  return nil
+end
+
 -- `limited`: what pollutes is held back (pollution.hold), so only steam engines are added (a boiler's second engine), no
 -- boilers, which burn coal and pollute.
 local function more_power(rec, w, load, limited)
@@ -279,15 +344,17 @@ local function more_power(rec, w, load, limited)
     end
   end
   if not parts or #parts == 0 then
-    -- Tried again later: a belt or pole may move.
-    tell(rec, "The power plant can't grow yet: " .. tostring(why) .. ".")
+    -- (Another plant is boilers too: not while they are held back.)
+    if not limited then return P.plant_anew(rec, tostring(why)) end
     s.power_retry = game.tick + util.RETRY_TICKS
     return nil
   end
   -- Our poles in the way move first: the new one goes up before the old one comes down, so nothing loses power.
   if s.pole_moves then
     local places = {}
-    for _, m in ipairs(s.pole_moves) do places[#places + 1] = {POLE, {position = m.to}} end
+    for _, m in ipairs(s.pole_moves) do
+      for _, p in ipairs(m.to) do places[#places + 1] = {POLE, {position = p}} end
+    end
     local action, waiting, steps = place_all(rec, w, places, nil, "moving a pole for the power plant", s.works)
     if not steps then return action, waiting end
     for _, m in ipairs(s.pole_moves) do steps[#steps + 1] = {action = "pick_up", x = m.from.x, y = m.from.y} end
@@ -316,11 +383,16 @@ local function more_power(rec, w, load, limited)
     places[#places + 1] = {part[1], {position = part[2], direction = part[3]}}
     if part[1] == "boiler" then boiler = part[2] end
   end
-  local action, waiting, steps = place_all(rec, w, places, boiler and {{"coal", 20}} or nil, "more steam power", s.works)
+  local fuel = boiler and goals.carried_fuel(prototypes.entity["boiler"], e, s.home, 20)
+  if boiler and not fuel then return nil end
+  local action, waiting, steps = place_all(rec, w, places, boiler and {{fuel, 20}} or nil, "more steam power", s.works)
   if not steps then return action, waiting end
-  if boiler then steps[#steps + 1] = {action = "insert", item = "coal", count = 20, x = boiler.x, y = boiler.y} end
+  -- (A steps job holds 20: the way to a plant sited anew may take more, the rest follows.)
+  local partial = #steps > 19
+  while #steps > 19 do table.remove(steps) end
+  if boiler and not partial then steps[#steps + 1] = {action = "insert", item = fuel, count = 20, x = boiler.x, y = boiler.y} end
   return {kind = "steps", args = {steps = steps}, describe = "adding to the power plant (power at " .. math.floor(load * 100) .. "%)",
-    fix = "power", grow_power = true}
+    fix = "power", grow_power = not partial or nil, partial = partial}
 end
 
 local function upgrade(rec, w)
@@ -340,8 +412,10 @@ local function upgrade(rec, w)
     if ((metal and s.skipped.ore_lines) or pair.kind == "chest") and (s.fails[fix] or 0) < 2 and not pair.drill.disabled_by_script then
       -- Planned once per pair (kept while half built, so a build cut short carries on).
       local plan = s.upgrades[unit]
-      if not (plan and (util.standing(e.surface, e.force, EDRILL, plan.drill) or can_place(e.surface, e.force, EDRILL, plan.drill, SOUTH))) then
-        plan = epair_spot(rec, w, pair)
+      if not (plan and (ledger.stands_at(e.surface, e.force, EDRILL, plan.drill) or can_place(e.surface, e.force, EDRILL, plan.drill, SOUTH))) then
+        local looking
+        plan, looking = epair_spot(rec, pair)
+        if looking then return nil, "looking for a clear spot for an electric drill on " .. pair.ore end
         s.upgrades[unit] = plan
         if not plan and not s.upgrade_room_told then
           s.upgrade_room_told = true
@@ -371,7 +445,7 @@ local BELT_DRILLS_PER_BOILER = 1
 -- A spot for one more drill on `ore` onto a belt (`belts`: {position, direction 0-3}, in the order they flow),
 -- nearest its start: beside a belt tile over the ore, else (with `extend`) beside the belt made up to that
 -- many tiles longer, straight back from its start (it often starts at the ore's edge, with the field behind
--- it). {drill, dir, pole, line, belts (the new ones, furthest first)}, or nil. `removable`: the engineer's
+-- it). {drill, dir, pole, line, belts (the new ones, furthest first)}, or nil, and true while it is still looking (ap_layout.look). `removable`: the engineer's
 -- things that count as clear (clear_way moves them first). (On M: this file is at Lua's limit of local names.)
 function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
   local surface, force = e.surface, e.force
@@ -383,7 +457,7 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
   for _, b in ipairs(belts) do on_belt[math.floor(b.position.x) .. "," .. math.floor(b.position.y)] = true end
   local tiles = {}
   for _, b in ipairs(belts) do tiles[#tiles + 1] = {position = b.position, direction = b.direction, new = 0} end
-  local taken, emptied = rec and claims.keep_out(rec) or {}, rec and claims.emptied(rec) or {}
+  local taken, emptied = claims.keep_out(rec), claims.emptied(rec)
   for _, box in ipairs(emptied) do taken[#taken + 1] = box end
   local first = belts[1]
   local back = SIDES[(first.direction + 2) % 4]
@@ -407,48 +481,49 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
   local function powers(pole) return fed(pole) and not (removable and removable[pole.unit_number]) end
   local usable = poles.usable(e, rec)
   -- (The pole line keeps off what others hold; the plant's own strip it may cross.)
-  local claimed = rec and claims.keep_out(rec, {without_plant = true}) or {}
-  for _, b in ipairs(tiles) do
-    local t = b.position
-    for _, turn in ipairs({1, 3}) do
-      local side = SIDES[(b.direction + turn) % 4]
-      local dir = (b.direction + turn + 2) % 4
-      local c = {x = t.x + 2 * side[1], y = t.y + 2 * side[2]}
-      local vx, vy = rotate(v, dir)
-      local counts = jobs.drill_resources(surface, proto, c)
-      local drill_box = box_at(c, 1.5)
-      if math.floor(c.x + vx) == math.floor(t.x) and math.floor(c.y + vy) == math.floor(t.y)
-        and (counts[ore] or 0) >= MIN_COAL and table_size(counts) == 1 and not (room and overlaps(drill_box, room)) and claims.free(taken, drill_box)
-        -- (can_place allows a drill where one stands: it would only be turned.)
-        and not util.standing(surface, e.force, EDRILL, c) and can_place(surface, force, EDRILL, c, dir, removable) and owner_clear(surface, force, c) then
-        local body = geometry.footprint(proto, c, dir, 0)
-        if poles.supplier(surface, force, body, powers) then return {drill = c, dir = dir, line = {}, belts = new_belts(b.new)} end
-        for _, o in ipairs(offsets()) do
-          if math.abs(o[1]) <= 3 and math.abs(o[2]) <= 3 then
-            local p = {x = math.floor(c.x) + o[1] + 0.5, y = math.floor(c.y) + o[2] + 0.5}
-            local pbox = box_at(p, 0.5)
-            if not overlaps(pbox, drill_box) and poles.supplies(p, reach, body) and not on_belt[math.floor(p.x) .. "," .. math.floor(p.y)]
-              and not (room and overlaps(pbox, room)) and claims.free(taken, pbox) and can_place(surface, force, POLE, p, NORTH) then
-              local nearest = network[1]
-              for _, pole in ipairs(network) do
-                if util.distance(pole.position, p) < util.distance(nearest.position, p) then nearest = pole end
-              end
-              local line, item
-              if nearest then
-                -- (Off the drill's own ground and the belts it makes the line longer by.)
-                local avoid = {drill_box, table.unpack(emptied)}
-                avoid[#avoid + 1] = room
-                for j = 1, b.new do table.insert(avoid, 2, box_at(added[j].position, 0.5)) end
-                for _, k in ipairs(claimed) do avoid[#avoid + 1] = k end
-                line, item = poles.way(e, usable, POLE, nearest.position, p, avoid)
-              end
-              if line then return {drill = c, dir = dir, pole = p, line = line, line_item = item, belts = new_belts(b.new)} end
-            end
-          end
+  local claimed = claims.keep_out(rec, {without_plant = true})
+  for _, box in ipairs(emptied) do claimed[#claimed + 1] = box end
+  local ring = {}
+  for _, o in ipairs(offsets()) do
+    if math.abs(o[1]) <= 3 and math.abs(o[2]) <= 3 then ring[#ring + 1] = o end
+  end
+  -- (Either side of each tile.)
+  return look(rec, "belt " .. ore .. " " .. first.position.x .. "," .. first.position.y, 2 * #tiles, function(i, asked)
+    local b = tiles[math.ceil(i / 2)]
+    local t, turn = b.position, i % 2 == 1 and 1 or 3
+    local side = SIDES[(b.direction + turn) % 4]
+    local dir = (b.direction + turn + 2) % 4
+    local c = {x = t.x + 2 * side[1], y = t.y + 2 * side[2]}
+    local vx, vy = rotate(v, dir)
+    local drill_box = box_at(c, 1.5)
+    if math.floor(c.x + vx) ~= math.floor(t.x) or math.floor(c.y + vy) ~= math.floor(t.y)
+        or room and overlaps(drill_box, room) or not claims.free(taken, drill_box) then return nil end
+    asked.n = asked.n + SPOT
+    local counts = jobs.drill_resources(surface, proto, c)
+    -- (can_place allows a drill where one stands: it would only be turned.)
+    if (counts[ore] or 0) < MIN_COAL or table_size(counts) ~= 1 or ledger.stands_at(surface, e.force, EDRILL, c)
+        or not can_place(surface, force, EDRILL, c, dir, removable) or not owner_clear(surface, force, c) then return nil end
+    local body = geometry.footprint(proto, c, dir, 0)
+    if poles.supplier(surface, force, body, powers) then return {drill = c, dir = dir, line = {}, belts = new_belts(b.new)} end
+    -- (The way to its pole: off the drill's own ground and the belts it makes the line longer by.)
+    local avoid = {drill_box, room}
+    for j = 1, b.new do table.insert(avoid, 2, box_at(added[j].position, 0.5)) end
+    for _, k in ipairs(claimed) do avoid[#avoid + 1] = k end
+    for _, o in ipairs(ring) do
+      local p = {x = math.floor(c.x) + o[1] + 0.5, y = math.floor(c.y) + o[2] + 0.5}
+      local pbox = box_at(p, 0.5)
+      if not overlaps(pbox, drill_box) and poles.supplies(p, reach, body) and not on_belt[math.floor(p.x) .. "," .. math.floor(p.y)]
+          and not (room and overlaps(pbox, room)) and claims.free(taken, pbox) and can_place(surface, force, POLE, p, NORTH) then
+        local nearest = poles.nearest(network, first.position, p)
+        asked.n = asked.n + WAY
+        local line, item
+        if nearest then
+          line, item = poles.way(e, usable, POLE, nearest.position, p, avoid, nil, nil, asked)
         end
+        if line then return {drill = c, dir = dir, pole = p, line = line, line_item = item, belts = new_belts(b.new)} end
       end
     end
-  end
+  end)
 end
 
 -- `limited`: what pollutes is held back (pollution.hold), so no more drills (inserters still go in).
@@ -476,13 +551,15 @@ local function feed_boilers(rec, w, limited)
   for _, part in ipairs(w.mine_parts or {}) do if part.unit_number then removable[part.unit_number] = true end end
   -- A drill planned before and now built: its belts are the coal belt's start now.
   local plan = s.belt_drill
-  if plan and plan.belts and util.standing(e.surface, e.force, EDRILL, plan.drill) then
+  if plan and plan.belts and ledger.stands_at(e.surface, e.force, EDRILL, plan.drill) then
     for i = #plan.belts, 1, -1 do table.insert(s.coal_line.belts, 1, plan.belts[i]) end
     plan.belts = nil
   end
   if #places == 0 and not limited and (w.belt_drills or 0) < wanted and game.tick >= (s.belt_drills_retry_at or 0) then
-    if not (plan and (util.standing(e.surface, e.force, EDRILL, plan.drill) or can_place(e.surface, e.force, EDRILL, plan.drill, plan.dir, removable))) then
-      plan = M.belt_drill_spot(e, s.coal_line.belts, "coal", s.plant.room, 12, removable, rec)
+    if not (plan and (ledger.stands_at(e.surface, e.force, EDRILL, plan.drill) or can_place(e.surface, e.force, EDRILL, plan.drill, plan.dir, removable))) then
+      local looking
+      plan, looking = M.belt_drill_spot(e, s.coal_line.belts, "coal", s.plant.room, 12, removable, rec)
+      if looking then return nil, "looking for a clear spot for an electric drill on the coal belt" end
       if not plan then
         s.belt_drills_retry_at = game.tick + 5 * 60 * 60
         if not s.belt_drills_told then
@@ -516,24 +593,10 @@ end
 
 local MINE_DRILLS_PER_BOILER, MAX_MINE_DRILLS = 2, 8
 
--- A mine drill at p (its center) facing south into a chest, with a pole beside it.
-local function mine_parts(p)
-  local v = prototypes.entity[EDRILL].vector_to_place_result or {0, -2.3}
-  local vx, vy = rotate(v, SOUTH)
-  return {drill = p, chest = {x = math.floor(p.x + vx) + 0.5, y = math.floor(p.y + vy) + 0.5}, pole = {x = p.x + 2, y = p.y}}
-end
-
-local function mine_fits(surface, force, p)
-  local parts = mine_parts(p)
-  local counts = jobs.drill_resources(surface, prototypes.entity[EDRILL], p)
-  local name, n = next(counts)
-  return name == "coal" and next(counts, name) == nil and n >= 12 and can_place(surface, force, EDRILL, p, SOUTH)
-    and can_place(surface, force, CHEST, parts.chest, NORTH) and can_place(surface, force, POLE, parts.pole, NORTH)
-end
-
 local function coal_mine(rec, w)
   local s, e = state(rec), rec.entity
   local recipe = handcraft.enabled_for(e.force, EDRILL)
+  if not reach.burns(reach.burner(prototypes.entity["boiler"]), "coal") then return nil end
   if not (recipe and recipe.enabled) or s.skipped.coal_mine or (s.fails.coal_mine or 0) >= MAX_FAILS or not w.engine then return nil end
   local boilers = power.own_boilers(rec, s.home or e.position, 256)
   -- Boilers the belt feeds and has drills enough for.
@@ -542,7 +605,7 @@ local function coal_mine(rec, w)
   if (w.mine_drills or 0) >= wanted then return nil end
   -- Next to the mine's last drill, else on the coal nearest home.
   local plan = s.mine_plan
-  if not (plan and (util.standing(e.surface, e.force, EDRILL, plan.drill) or mine_fits(e.surface, e.force, plan.drill))) or util.standing(e.surface, e.force, EDRILL, plan.drill) then
+  if not (plan and (ledger.stands_at(e.surface, e.force, EDRILL, plan.drill) or ap_electric.epair_fits(e.surface, e.force, "coal", plan.drill, "chest"))) or ledger.stands_at(e.surface, e.force, EDRILL, plan.drill) then
     plan = nil
     local anchor = s.mine_anchor
     if not anchor then
@@ -555,38 +618,9 @@ local function coal_mine(rec, w)
       end
       anchor = coal.position
     end
-    local network = cells.network_poles(e, anchor)
-    local usable = poles.usable(e, rec)
-    local ax, ay = math.floor(anchor.x), math.floor(anchor.y)
-    local avoid = claims.keep_out(rec)
-    for _, box in ipairs(claims.emptied(rec)) do avoid[#avoid + 1] = box end
-    local taken = claims.round(avoid, geometry.box_around(anchor, 26))
-    local function unclaimed(p)
-      local parts = mine_parts(p)
-      return claims.free(taken, geometry.box_around(parts.drill, 1.5)) and claims.free(taken, geometry.box_around(parts.chest, 0.5))
-        and claims.free(taken, geometry.box_around(parts.pole, 0.5))
-    end
-    for _, o in ipairs(offsets()) do
-      local p = {x = ax + o[1] + 0.5, y = ay + o[2] + 0.5}
-      if not s.skip[p.x .. "," .. p.y] and mine_fits(e.surface, e.force, p) and unclaimed(p) and owner_clear(e.surface, e.force, p) then
-        local parts = mine_parts(p)
-        local nearest = network[1]
-        for _, pole in ipairs(network) do
-          if util.distance(pole.position, parts.pole) < util.distance(nearest.position, parts.pole) then nearest = pole end
-        end
-        if nearest then
-          -- (The way there stays off the ground the mine's own drill and chest are about to take.)
-          local n = #avoid
-          avoid[n + 1], avoid[n + 2] = geometry.box_around(parts.drill, 1.5), geometry.box_around(parts.chest, 0.5)
-          parts.line, parts.line_item = poles.way(e, usable, POLE, nearest.position, parts.pole, avoid)
-          avoid[n + 1], avoid[n + 2] = nil, nil
-        end
-        if parts.line then
-          plan = parts
-          break
-        end
-      end
-    end
+    local looking
+    plan, looking = epair_spot(rec, {drill = {position = anchor}, ore = "coal", kind = "chest", off = claims.emptied(rec)})
+    if looking then return nil, "looking for a clear spot for an electric drill on the coal for the boilers" end
     if not plan then
       s.skipped.coal_mine = true
       ap_core.tell_once(rec, "coal_mine", "There's no room for electric drills on the coal near " .. serpent.line(util.pos(anchor)) .. " with power to them, off ground that's taken.")

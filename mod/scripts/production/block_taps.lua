@@ -221,10 +221,6 @@ end
 
 function T.cancel(b, rec)
   local undo = b.undo
-  for _, g in ipairs(b.ghosts or {}) do
-    if g.valid then g.destroy{raise_destroy = true} end
-  end
-  b.ghosts = nil
   -- (The building job, not the walk back to the taps.)
   jobs.drop_where(rec, function(job) return job.block == b.id and job.kind == "ghosts" end)
   if not undo then b.phase = "cancelled" return end

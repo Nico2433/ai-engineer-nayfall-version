@@ -46,6 +46,20 @@ Measured on a copy of a late modded world (live, over 6 ms) and a Space Age one 
 | A plan's last slices (live) | 9 of 360 over 10 ms; worst 79-142, the first plan after a load (`wood-science-pack`), then 22. | Not looked into: the first one fills what is read once a load. |
 | A goal planned in one go: asked by a player with no main bus near, with a recipe named, or when no block makes it (`block_goal.column`) (live) | 54 of 70 over 100 ms, 159 in the middle, worst 587 (`steam-science-pack`), then 305. The ask itself, with a main bus near, only hangs the goal: 30-51 ms in the middle, worst 100-143 (seven runs). | The goal tool answering that the plan is being worked out, and the goal following some seconds later. |
 
+### Searches for a spot (2026-12-25)
+
+Keep-busy's searches for a spot go through `look` (`auto/autopilot_layout.lua`): 300 questions a decision, the next decision goes on. Worst call before (one run) and after (each call's best of three runs, quiet core), in scenes made for it (a 20 wide lake between the network and 41x41 coal; ground with no free tile, 1,600 poles): electric pair 944-3,466 to 12 ms, belt drill 1,359-1,430 to 13, radar 2,914 to 9, burner pair 119 to 13, stash 85 to 6, `lines.place` 72 to 16.5. Questions are counted in `audit` (`sea_spots`, `full_spots`), not milliseconds.
+
+**Left**: what still looks at every spot, or a whole pole's, in one call:
+
+| What | Worst made to happen | What it would take |
+|---|---|---|
+| A column's first poles beside generators no pole reaches (`cells_search.generator_poles`) | 195-249 ms once a search, 693 solar panels and no pole | A search over ticks: the poles tried are spread over all the generators, so all are asked. |
+| A lab by the grid (`autopilot_science.grid_lab_spot`), one pole a decision | 52 ms a call, 40 calls (86 before the sort read each place once), 1,600 poles on full ground | Less than a pole a decision, with what it learnt of the tiles kept between. |
+| A building fed by hand (`autopilot_hand.hand_spot`) | 16 ms once, 200 claims on full ground (33 before) | `look`, if it is ever seen in a real base (5 ms on live). |
+| `lines.place`, its first call | 16.5 ms: finding and sorting the tiles | Reading them a call before. |
+| The block's walk to the network (`block_build`), the coal line's poles (`autopilot_coal.coal_line_poles`) | Read only, not measured: some 225 questions a pole, up to about 20 and 70 poles | `poles.way`, or a budget of their own. |
+
 ## Timing checks in the harness
 
 LuaProfiler measures wall time, so a preempted call reads slow. For a timing check over its limit, `rust/crates/xtask/src/timing.rs` takes up to three runs and checks each call's minimum against the same limit. Repeatable measurements run again in place. A planner changes its search state, so its case runs again on a fresh server with cold caches. Timing retries don't cover functional failures. Use `timing::best` and `timing::check` for new assertions; don't raise limits to hide noise.

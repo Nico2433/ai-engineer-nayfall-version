@@ -7,6 +7,7 @@ local core_proto = require("scripts.core.proto")
 local util = require("scripts.core.util")
 local plan = require("scripts.knowledge.plan")
 local sorted = require("scripts.core.sorted")
+local ways = require("scripts.knowledge.ways")
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
@@ -203,6 +204,13 @@ function P.init(M, shared)
       end
       return out
     end
+    -- The first technology unlocking recipe `name` that is still to research but can't be (it, or one before it, is disabled).
+    g.shut = function(name)
+      for _, t in ipairs(util.unlockers(name)) do
+        local state = tech_state(t)
+        if state >= 2 and not prototypes.technology[t].hidden and not techs.can_open(t, tech_state, passable) then return t end
+      end
+    end
     -- (Kept for the graph's life: a plan asks for the same technologies for every recipe they unlock.)
     local techs = {}
     g.tech = function(name)
@@ -250,6 +258,16 @@ function P.init(M, shared)
         found[key] = s
       end
       return found[key] or nil
+    end
+    g.seeded = function(item) return ways.seeded(surface, item) end
+    g.recycled = function(item)
+      return ways.recycled(force, surface, item, function(from)
+        local s = g.source(from)
+        return s ~= nil and s.kind == "mine"
+      end)
+    end
+    g.patch_way = function(item)
+      if M.patch_way then return M.patch_way(surface, rctx.center, item) end
     end
     -- The resource that gives `fluid` (a name), when one does, whether or not a well is here: for the NO_WELL blocker.
     g.wells = function(fluid)
@@ -476,7 +494,8 @@ function P.init(M, shared)
     end
     -- A fuel to ask the owner for when nothing here fuels burner `nf` (g.machine's no_fuel): one it burns that
     -- can't be made here now (whatever this planet gives later: Fulgora's coal synthesis) but another planet
-    -- gives; a mined resource's first (coal), then ones that don't spoil, then by fuel value and name.
+    -- gives; a mined resource's first (coal), then ones that don't spoil, then by fuel value and name. One that is never
+    -- dug or picked up and that this planet gives itself (Obsidiax's cubes, a by-product) is researched to, not asked for.
     -- {item, planets, per_machine (IMPORT_MINUTES of one machine at full use), hint} or nil.
     g.fuel_import = function(nf)
       if not chk.elsewhere then return nil end
@@ -486,7 +505,8 @@ function P.init(M, shared)
       for _, f in ipairs(reach.fuels()) do
         local fits = false
         for _, c in ipairs(f.categories) do if cats[c] then fits = true end end
-        local planets = fits and not reach.makeable(rctx, f.name) and chk.elsewhere(f.name)
+        local planets = fits and not reach.makeable(rctx, f.name) and not (not sources.of(f.name)[1] and chk.native(f.name)) and
+          chk.elsewhere(f.name)
         if planets and #planets > 0 then
           local it = prototypes.item[f.name]
           local rank = ((imports.protos().resources[f.name] or {})[1] ~= nil and 0 or 2) + ((it.get_spoil_ticks() or 0) > 0 and 1 or 0)
@@ -566,6 +586,7 @@ function P.init(M, shared)
     return {
       planet = f.planet or "this planet",
       import = import,
+      manufactured = function(item) return producers[item] ~= nil end, -- (its items have no prototypes to ask)
       native = function(item) return native[item] == true end,
       elsewhere = function(item) return elsewhere and elsewhere[item] or {} end,
       kind = function(name) return only_fluids[name] and "fluid" or "item" end,

@@ -9,6 +9,7 @@ local gui = require("scripts.ui.gui")
 local kit = require("scripts.crew.engineer_kit")
 local deaths = require("scripts.crew.deaths")
 local route = require("scripts.combat.vehicle_route")
+local walkable = require("scripts.core.walkable")
 local M = {}
 
 -- Identity: `storage.engineers[id] = rec`, with `rec.id` (immutable, save-local, never
@@ -147,11 +148,20 @@ function M.allocate(want)
   return id
 end
 
--- A new character near `near`, by script: the game makes one only for a player (fails when it can't be made: nothing else has changed then).
+-- A new character near `near`, by script (the game makes one only for a player): on ground it can walk from (core/walkable.lua),
+-- and clear of the others if there is room (engineers that came back together half a tile apart stand round each other, and the
+-- ones in the middle can't walk away). Nil and why when there is no ground for one: nothing has changed then.
+local APART, SEARCH = 1.5, 16
 local function new_body(surface, force, near, color)
-  local position = surface.find_non_colliding_position("character", {x = near.x + 2, y = near.y}, 16, 0.5) or near
+  -- (Ground nobody has been to yet is made for it, as the game does for a player: a dead engineer due there would wait for good.)
+  if not surface.is_chunk_generated({math.floor(near.x / 32), math.floor(near.y / 32)}) then
+    surface.request_to_generate_chunks(near, 1)
+    surface.force_generate_chunk_requests()
+  end
+  local position = walkable.spot(surface, force, near, {x = near.x + 2, y = near.y}, SEARCH, APART)
+  if not position then return nil, "There is no ground to stand on within " .. SEARCH .. " tiles of " .. geometry.short_text(near) end
   local entity = surface.create_entity{name = "character", position = position, force = force}
-  if not entity then util.fail("Could not create the engineer near " .. geometry.short_text(near)) end
+  if not entity then return nil, "Could not create the engineer near " .. geometry.short_text(near) end
   entity.color = color
   return entity
 end
@@ -179,11 +189,16 @@ local function embody(rec, entity)
   return rec
 end
 
--- Put `owner`'s first engineer in the world near `near`: a new body for the record the owner already has, else a
--- new record (the creation service of the roster).
+-- Put `owner`'s first engineer in the world near `near`: a new body for the record the owner already has (one whose body
+-- stands is left alone), else a new record (the creation service of the roster).
 function M.spawn_at(owner, surface, force, near, color, name, want_id)
   local rec = M.first_of(owner)
-  if rec then return embody(rec, new_body(surface, force, near, rec.color or color)) end
+  if rec and M.get(rec.id) then return rec end
+  if rec then
+    local entity, why = new_body(surface, force, near, rec.color or color)
+    if not entity then util.fail(why) end
+    return embody(rec, entity)
+  end
   return M.create(owner, surface, force, near, color, name, want_id)
 end
 
@@ -191,7 +206,8 @@ end
 -- body can't be made or `want_id` (tests) is taken.
 function M.create(owner, surface, force, near, color, name, want_id)
   if want_id and storage.engineers[want_id] then util.fail("Engineer id " .. want_id .. " is taken") end
-  local entity = new_body(surface, force, near, color)
+  local entity, why = new_body(surface, force, near, color)
+  if not entity then util.fail(why) end
   local used = {}
   for _, other in ipairs(util.engineer_ids(owner)) do used[storage.engineers[other].number or 0] = true end
   local number = 1
@@ -258,7 +274,9 @@ function M.safe_respawn_spot(surface, force, spawn)
 end
 
 function M.respawn(player, rec)
-  local surface = rec.died_on and game.surfaces[rec.died_on] or game.surfaces.nauvis or player.surface
+  -- (Where it died; a body that went without dying - a script took it - was where `auto_at` says.)
+  local gone = rec.died_on or rec.auto_at
+  local surface = gone and game.surfaces[gone] or game.surfaces.nauvis or player.surface
   -- (A death on a platform - a ship's hostile eggs - brings it back on the planet the ship orbits, else nauvis: a platform has no spawn.)
   if surface and surface.platform then
     local at = surface.platform.space_location
@@ -266,7 +284,10 @@ function M.respawn(player, rec)
   end
   local spawn = player.force.get_spawn_position(surface)
   local at, why = M.safe_respawn_spot(surface, player.force, spawn)
-  local out = embody(rec, new_body(surface, player.force, at, rec.color or player.color))
+  local entity, none = new_body(surface, player.force, at, rec.color or player.color)
+  if not entity then return nil, none end
+  local out = embody(rec, entity)
+  rec.died_on = nil -- (used: the next loss says its own place)
   rec.respawn_note = why and ("Came back " .. why .. " at " .. geometry.short_text(rec.entity.position) ..
     ", not at the starting area: enemies are near it.") or nil
   return out
@@ -277,12 +298,16 @@ end
 -- player. A comeback in the middle of a fight (`deaths.folding`) isn't told as an event of its own: `deaths.tick` tells it all once.
 function M.respawn_dead(lookup)
   local n = 0
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
+  util.each_engineer("the comeback", function(rec)
     if not (rec.entity and rec.entity.valid) then
       local player = rec.owner > 0 and lookup(rec.owner) or nil
       if player and player.connected then
-        M.respawn(player, rec)
+        local back, none = M.respawn(player, rec)
+        if not back then
+          -- (Tried again at the next pass; said once.)
+          if rec.respawn_note ~= none then rec.respawn_note = none gui.note(rec.id, none) end
+          return
+        end
         if not deaths.folding(rec) then
           util.emit(rec.id, "engineer_respawned", {position = util.pos(rec.entity.position), note = rec.respawn_note})
           if rec.respawn_note then gui.note(rec.id, rec.respawn_note) end
@@ -290,7 +315,7 @@ function M.respawn_dead(lookup)
         n = n + 1
       end
     end
-  end
+  end)
   return n
 end
 

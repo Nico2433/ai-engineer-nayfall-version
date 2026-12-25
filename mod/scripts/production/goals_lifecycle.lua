@@ -39,7 +39,8 @@ function P.init(M, shared)
     local kind = text:gsub("%d+", "#")
     if goal.waiting and goal.waiting.kind == kind then goal.waiting.text = text
     else goal.waiting = {text = text, kind = kind, since = game.tick} end
-    if game.tick - goal.waiting.since >= M.WAIT_BLOCK_TICKS then
+    -- (Not while a lost part of it is out: the rest stands, and blocked it would be planned again, a second set beside it.)
+    if game.tick - goal.waiting.since >= M.WAIT_BLOCK_TICKS and not goal.lost then
       for _, pattern in ipairs(PERMANENT) do
         if why:find(pattern) then
           goal.waiting = nil
@@ -126,13 +127,71 @@ function P.init(M, shared)
         end
       end
     end
+    -- (Those that let the others on while they are fed and measured take turns: the one whose trip is longest ago first among them, and after a
+    -- trip of any of them all the others.)
+    local slow, last = {}, false
+    for i, goal in ipairs(out) do
+      if goal.status == "ACTIVE" and goal.origin == "AUTONOMOUS" and M.built_up(goal) then
+        slow[#slow + 1] = {goal = goal, i = i, at = goal.turn_at or 0}
+        last = last or goal.id == rec.goal_turn
+      end
+    end
+    local places = {}
+    for k, x in ipairs(slow) do places[k] = x.i end
+    if last then
+      for k = #slow, 1, -1 do table.remove(out, places[k]) end
+      for k = 1, #slow do places[k] = #out + k end
+    end
+    table.sort(slow, function(a, b) if a.at ~= b.at then return a.at < b.at end return a.i < b.i end)
+    for k, x in ipairs(slow) do out[places[k]] = x.goal end
     return out
+  end
+
+  -- Whether the goal's machines all stand and run: it is done, or only measured still (`lets_on`: a good minute, or slow for long; for good,
+  -- when it never keeps its rate). An ACTIVE one that isn't is being built (M.building). Every "still to come?" and "made here already?" asks these.
+  function M.built_up(goal)
+    return goal.status == "COMPLETE" or goal.status == "ACTIVE" and goal.lets_on == true and (goal.block or goal.outpost or {}).placed == true
+  end
+
+  function M.building(goal) return goal.status == "ACTIVE" and not M.built_up(goal) end
+
+  -- Whether its column stood once, so that what is built of it now is put back: one that runs, or that lost a part before it was measured or
+  -- while it is blocked. Nothing is torn down for that, and it isn't growth.
+  function M.stood(goal)
+    return M.built_up(goal) or (goal.status == "ACTIVE" or goal.status == "BLOCKED") and goal.lost == true and goal.block ~= nil and goal.block.placed == true
+  end
+
+  -- The blocked goals here whose column lost a part: it is put back whatever the goal waits for. (A kind with steps of its own, a fluid line
+  -- and a block on the bus see to theirs. One stopped for a plan that can't stand, or a part that never stays, waits for its resume.)
+  function M.hurt(rec, keep_busy)
+    local out = {}
+    for _, goal in ipairs(M.here(rec)) do
+      if goal.status == "BLOCKED" and M.stood(goal) and not (goal.fluid or goal.hung or goal_kinds.of(goal).decide or M.blocked_by(goal, "LAYOUT_CONFLICT"))
+          and (goal.origin == "PLAYER" or keep_busy) then out[#out + 1] = goal end
+    end
+    return out
+  end
+
+  -- Whether it gives its rate as last measured: made here already. (Built up is no more than that: one that gives nothing or far too
+  -- little is the goal to look at when somebody wants more, not one to build a second beside.)
+  function M.gives(goal)
+    if goal.status == "COMPLETE" then return true end
+    return M.built_up(goal) and (goal.tasks[#goal.tasks].measured or 0) >= shared.VERIFY_SHARE * goal.rate
+  end
+
+  -- Whether it was slow for long and still is: no more is coming from it. (Until then a bad minute may be a chest that fills.)
+  function M.slow(goal) return goal.status == "ACTIVE" and M.built_up(goal) and (goal.told or {}).slow == true end
+
+  -- Built anew: what was measured of it says nothing any more.
+  function M.measured_anew(goal)
+    goal.samples, goal.lets_on, goal.up_since = {}, nil, nil
+    M.over(goal, "slow")
   end
 
   -- Whether a goal still has work beyond keeping its machines fed.
   function M.has_work(rec, keep_busy)
     for _, goal in ipairs(M.runnable(rec, keep_busy)) do
-      if goal.status == "ACTIVE" then return true end
+      if M.building(goal) then return true end
     end
     return false
   end
@@ -246,8 +305,9 @@ function P.init(M, shared)
       if goal.origin == "AUTONOMOUS" and revive(goal) then return nil, nil, goal end
     end
     for _, goal in ipairs(here) do
-      -- (A block on the bus being built, and what one stands in for, hold nothing else up.)
-      if goal.origin == "AUTONOMOUS" and (goal.status == "ACTIVE" or goal.status == "PAUSED") and not (goal.hung or goal.superseded) then
+      -- (A block on the bus being built, and what one stands in for, hold nothing else up, nor does one whose machines all stand and that is
+      -- only measured, or has been slow for long: goals_measure.)
+      if goal.origin == "AUTONOMOUS" and (M.building(goal) or goal.status == "PAUSED") and not (goal.hung or goal.superseded) then
         return nil
       end
     end
@@ -314,7 +374,10 @@ function P.init(M, shared)
       local n, dark = M.column_power(rec.entity.surface, goal.block)
       lit = n > 0 and not dark
     end
-    if not (lit or again and again(rec, goal, M)) then return false end
+    -- (Held for a gun that is gone: it goes on as it stands, nothing planned anew.)
+    local held = goal.blockers and goal.blockers[1] and goal.blockers[1].nest
+    local clear = held and held.gun and not enemies.gun_at(rec.entity.surface, rec.entity.force, held)
+    if not (lit or clear or again and again(rec, goal, M)) then return false end
     M.take_up(rec.id, goal)
     goal.awaits, goal.seen_outside = nil, nil
     goal.trace[#goal.trace + 1] = "taken up again: what it was blocked for is there"
@@ -323,7 +386,7 @@ function P.init(M, shared)
   end
 
   -- What the world may change.
-  local REPLAN_CODES = {NO_FUEL = true, NO_SOURCE = true, NEEDS_IMPORT = true, NOT_MADE = true, NO_MATERIAL = true, NO_INGREDIENT = true}
+  local REPLAN_CODES = {NOT_OPEN = true, NO_FUEL = true, NO_SOURCE = true, NEEDS_IMPORT = true, NOT_MADE = true, NO_MATERIAL = true, NO_INGREDIENT = true}
 
   -- Whether the nest a goal was blocked for (`n`: where, and the reach it had) still holds as much. Asked past the kept boxes,
   -- which are dropped once it doesn't, so that the plan made next sees the same.

@@ -71,7 +71,7 @@ function P.init(M, shared)
     local r = prototypes.recipe[name]
     f = false
     if r then
-      f = {made = r.main_product and r.main_product.name, uses = {}}
+      f = {made = handcraft.product(r), uses = {}}
       for _, i in ipairs(r.ingredients) do f.uses[i.name] = true end
     end
     recipe_known[name] = f
@@ -330,8 +330,10 @@ function P.init(M, shared)
     for _, entity in ipairs(surface.find_entities_filtered{area = area}) do
       if not PASSABLE[entity.type] then return false end
     end
-    local ok, water = pcall(surface.count_tiles_filtered, {area = area, collision_mask = "water_tile"})
-    if ok and water > 0 then return false end
+    -- (Water, and ground that refuses machines with nothing on it: Aquilo's ice, the "meltable" layer of Space Age.)
+    local layers = prototypes.collision_layer.meltable and {"water_tile", "meltable"} or "water_tile"
+    local ok, bad = pcall(surface.count_tiles_filtered, {area = area, collision_mask = layers})
+    if ok and bad > 0 then return false end
     return true
   end
 

@@ -123,11 +123,23 @@ end
 -- Every 30 ticks, after the corpse and before keep-busy's build order: start the next task when the engineer
 -- is free (or only doing build-order work, which a task replaces like any request of the owner's).
 function M.tick()
-  for _, eid in ipairs(util.engineer_order()) do
+  util.each_engineer("the task queue", function(_, eid)
     local q = (storage.tasks or {})[eid]
     local rec = q and storage.engineers[eid]
     local e = rec and rec.entity
     if q and not q.paused and e and e.valid and not locate.aboard(rec) and jobs.may_break(rec, "queue") then
+      local held, here
+      for _, t in ipairs(q.list) do
+        if t.status == "queued" then
+          if not t.surface or t.surface == e.surface.name then here = true else held = held or t end
+        end
+      end
+      -- (Nothing to start here and something kept for another planet: said once, not left unsaid.)
+      if held and not here and not rec.job and q.held_told ~= held.id then
+        q.held_told = held.id
+        util.emit(eid, "queue_waiting", {note = "The queued task \"" .. held.title .. "\" waits until I'm on " .. held.surface ..
+          ", where it was asked for; travel there, or cancel it."})
+      end
       for _, t in ipairs(q.list) do
         if t.status == "queued" and (not t.surface or t.surface == e.surface.name) then
           local before = rec.job
@@ -159,7 +171,7 @@ function M.tick()
         end
       end
     end
-  end
+  end)
 end
 
 -- Puts task `t` (number `i`) back at the front of the queue, to be started again.
@@ -169,8 +181,8 @@ local function put_back(q, t, i)
   table.insert(q.list, 1, t)
 end
 
--- `stop` said while the engineer is dead: the queue pauses, so nothing of it starts after the respawn. Returns the title of the task that
--- would have, if there is one.
+-- `stop` (jobs.on_stopped, and the tool's own call for a dead engineer): the queue pauses, so no task waiting in it starts. Returns the
+-- title of the one that would have, if there is one.
 function M.stopped_while_dead(id)
   local q = queue_of(id)
   M.settle(id)
@@ -238,25 +250,36 @@ jobs.on_task_finished = function(rec, job, ok, result)
   local q = queue_of(rec.id)
   local t = find(q, job.task)
   if not (t and open(t)) then return end
+  -- (Marked only once it is told: a fault before that leaves it "running", and on_task_lost says it failed.)
   if ok then
-    t.status, t.result = "done", result
     util.emit(rec.id, "task_done", {id = t.id, title = t.title, result = result})
+    t.status, t.result = "done", result
     local left = false
     for _, other in ipairs(q.list) do if other.status == "queued" then left = true; break end end
     if not left then util.emit(rec.id, "queue_done", {last = t.title}) end
   else
-    t.status, t.reason = "failed", result
     q.paused = true
     util.emit(rec.id, "task_failed", {id = t.id, title = t.title, reason = result, note = "The queue is paused."})
+    t.status, t.reason = "failed", result
   end
   trim(q)
   M.changed(rec.id)
+end
+
+-- The ending of task `id`'s job raised: if nobody was told how it ended, it failed.
+jobs.on_task_lost = function(rec, id, why)
+  local t = find(queue_of(rec.id), id)
+  if t and t.status == "running" then jobs.on_task_finished(rec, {task = id}, false, "its ending went wrong: " .. why) end
 end
 
 -- Whether the task is still running (jobs.task_running, for an order restarted after its drills).
 jobs.task_running = function(rec, id)
   local t = find(queue_of(rec.id), id)
   return t ~= nil and t.status == "running"
+end
+
+jobs.on_stopped = function(rec)
+  return (storage.tasks or {})[rec.id] and M.stopped_while_dead(rec.id) or nil
 end
 
 -- A direct job replaced the task's (back to the front of the queue), or stop cancelled it (and pauses the queue).

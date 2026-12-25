@@ -413,6 +413,7 @@ pub(super) async fn walks(server: &Server) -> R<()> {
             r#"f.recipes["repair-pack"].enabled = true
             local d = rec.defense
             assert(d.last_repair.ok == false and d.last_repair.why:find("No repair pack to repair with and none can be crafted", 1, true), serpent.line(d.last_repair))
+            assert(d.repairs and d.repairs[storage.t_wall.unit_number], "the wall still waits to be mended")
             local wait = d.next_repair - game.tick
             assert(wait > 1200 and wait <= 1800, "tries again in " .. wait .. " ticks")
             storage.t_wall = nil"#,

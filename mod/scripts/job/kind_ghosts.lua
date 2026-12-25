@@ -6,6 +6,7 @@ local kinds = shared.kinds
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local engineer = require("scripts.crew.engineer")
+local chain = require("scripts.core.job_chain")
 local base_supply = require("scripts.production.base_supply")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
@@ -65,6 +66,35 @@ local function stands(e, g)
   return e.surface.find_entities_filtered{name = g.name, position = g.pos, radius = 0.5, force = e.force, limit = 1}[1] ~= nil
 end
 
+local function spot(name, p) return name .. "@" .. math.floor(p.x) .. "," .. math.floor(p.y) end
+
+-- Construction robots built `name` at `position` (events_build): a ghost job under way on that surface remembers it was theirs.
+function M.robot_built(surface_index, name, position)
+  for _, rec in pairs(storage.engineers or {}) do
+    local job = chain.find(rec, function(j) return j.kind == "ghosts" end)
+    if job and rec.entity and rec.entity.valid and rec.entity.surface.index == surface_index then
+      job.robot_built = job.robot_built or {}
+      job.robot_built[spot(name, position)] = true
+    end
+  end
+end
+
+-- Ghost entry `g` is no more and the engineer didn't build it: counted as the robots' work, somebody else's, or taken away.
+local function count_gone(rec, job, g)
+  if not g.pos then return end -- (a job from an older save)
+  local into = not stands(rec.entity, g) and "removed" or (job.robot_built or {})[spot(g.name, g.pos)] and "by_robots" or "by_others"
+  job[into] = job[into] or {}
+  job[into][g.name] = (job[into][g.name] or 0) + 1
+end
+
+-- {name, count} by name.
+local function listed(map)
+  local out = {}
+  for name, n in pairs(map or {}) do out[#out + 1] = {name = name, count = n} end
+  table.sort(out, function(a, b) return a.name < b.name end)
+  return out
+end
+
 -- The ghost job's result: what was built and what was skipped, by name (and why), plus anything left.
 local function ghost_result(job, left)
   local built, skipped, waiting = {}, {}, {}
@@ -74,9 +104,12 @@ local function ghost_result(job, left)
     built_total = built_total + n
   end
   table.sort(built, function(a, b) return a.name < b.name end)
-  local robots = {}
-  for name, n in pairs(job.by_robots or {}) do robots[#robots + 1] = {name = name, count = n} end
-  table.sort(robots, function(a, b) return a.name < b.name end)
+  local robots, others, removed = listed(job.by_robots), listed(job.by_others), listed(job.removed)
+  local said = {}
+  if job.to_robots then said[#said + 1] = "Left " .. job.to_robots .. " ghosts to the construction robots now that they cover them (in range, powered and stocked with what they take)." end
+  if #robots > 0 then said[#said + 1] = "Construction robots built the ones under built_by_robots before the engineer got there." end
+  if #others > 0 then said[#said + 1] = "Somebody else built the ones under built_by_others before the engineer got there." end
+  if #removed > 0 then said[#said + 1] = "The ghosts of those under removed_before were taken away before the engineer got there: they aren't built." end
   local by = {}
   for _, s in ipairs(job.skipped) do
     local k = s.name .. "\0" .. s.why
@@ -94,15 +127,18 @@ local function ghost_result(job, left)
   table.sort(waiting, function(a, b) return a.name < b.name end)
   return {robots_lack = job.robots_lack, built = #built > 0 and built or nil, skipped = #skipped > 0 and skipped or nil,
     items_not_delivered = #waiting > 0 and waiting or nil,
-    note = (#robots > 0 or #waiting > 0 or job.to_robots) and ((job.to_robots and ("Left " .. job.to_robots .. " ghosts to the construction robots now that they cover them (in range, powered and stocked with what they take). ") or "") .. (#robots > 0 and "Construction robots built the ones under built_by_robots before the engineer got there. " or "") ..
-      (#waiting > 0 and "The blueprint also asks for items (modules, fuel) in the buildings listed under items_not_delivered: insert them" or "")) or nil,
+    note = (function()
+      if #waiting > 0 then said[#said + 1] = "The blueprint also asks for items (modules, fuel) in the buildings listed under items_not_delivered: insert them" end
+      return #said > 0 and table.concat(said, " ") or nil
+    end)(),
     left = left, stopped = left and ("Stopped after " .. math.floor(GHOST_JOB_TICKS / 3600) .. " minutes; " .. left .. " ghosts left: call " ..
       (job.blueprint and "build_ghosts at the blueprint's place" or "build_ghosts") .. " again for them") or nil,
     blueprint = job.blueprint and {name = job.blueprint.name, ghosts = job.blueprint.ghosts, built = built_total} or nil,
     mined_by_hand = next(job.mined) and job.mined or nil,
     built_by_robots = #robots > 0 and robots or nil,
+    built_by_others = #others > 0 and others or nil, removed_before = #removed > 0 and removed or nil,
     left_to_robots = job.to_robots,
-    nothing_built = (#built == 0 and #robots == 0 and not job.to_robots) or nil,
+    nothing_built = (#built == 0 and #robots == 0 and #others == 0 and not job.to_robots) or nil,
     by_script = #built > 0 and "built at once by script (revive: no build time)" or nil}
 end
 
@@ -178,7 +214,7 @@ local function hand_over(rec, job)
   -- (Those they built before the engineer got to them.)
   for i = job.index, #job.todo do
     local g = job.todo[i]
-    if not g.ghost.valid and stands(rec.entity, g) then job.by_robots[g.name] = (job.by_robots[g.name] or 0) + 1 end
+    if not g.ghost.valid then count_gone(rec, job, g) end
   end
   job.making = nil
   job.to_robots = #rest
@@ -274,7 +310,10 @@ local kind_ghosts = {
       if not ok then
         if key then job.cant[key] = "couldn't get " .. g.item .. ": " .. (type(done) == "table" and done.message or tostring(done)) end
       elseif not done and game.tick - job.making_since > GHOST_MAKING then
-        if key then job.cant[key] = "getting " .. g.item .. " took over " .. math.floor(GHOST_MAKING / 3600) .. " minutes" end
+        if key then
+          job.cant[key] = "getting " .. g.item .. " took over " .. math.floor(GHOST_MAKING / 3600) .. " minutes" ..
+            (crafts.busy(rec) and not crafts.moving(rec) and (": " .. crafts.stands(rec)) or "")
+        end
         done = true
       end
       if not ok or done then
@@ -312,10 +351,8 @@ local kind_ghosts = {
         return ghost_result(job, nil)
       end
       if not g.ghost.valid then
-        -- (Built or removed by someone else meanwhile. Built: the entity stands there now, the robots' work: counted, not "nothing built".)
-        if stands(e, g) then
-          job.by_robots[g.name] = (job.by_robots[g.name] or 0) + 1
-        end
+        -- (Built or removed by someone else meanwhile: counted either way, never passed over unsaid.)
+        count_gone(rec, job, g)
         job.index, job.walk, job.since = job.index + 1, nil, nil
         g = nil
       elseif not g.checked then
@@ -352,7 +389,18 @@ local kind_ghosts = {
     local ghost, per = g.ghost, g.per
     local stack = {name = g.item, quality = g.quality}
     if e.get_item_count(stack) < per then
-      if crafts.busy(rec) then return nil end -- (crafting it, or something it needs)
+      -- (A craft of the kit or keep-busy may hold what the part is made of: asked before it is waited for, after it the materials are
+      -- gone. ghost_unobtainable has that craft give way when only that makes the part possible.)
+      local craft = crafts.now_id(rec)
+      if g.quality == "normal" and crafts.busy(rec) and (craft ~= job.way_craft or game.tick - (job.way_since or -60) >= 60) then
+        job.way_craft, job.way_since = craft, game.tick
+        job.ctx = job.ctx or {}
+        ghost_unobtainable(rec, g.item, per - e.get_item_count(stack), job.ctx)
+      end
+      -- (Crafting it, or something it needs.)
+      local ok, waits = pcall(crafts.awaits, rec, job)
+      if not ok then util.unexpected("ghosts: crafting", waits) job.cant[key] = waits.message or tostring(waits) end
+      if not ok or waits then return nil end
       -- Another quality can't be made here: it is taken from a chest it may use that holds it, else from the force's production
       -- (the supply engine's own look, by quality), for the ghosts near ahead too.
       if g.quality ~= "normal" then

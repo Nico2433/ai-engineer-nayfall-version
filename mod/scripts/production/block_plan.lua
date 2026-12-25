@@ -1,5 +1,6 @@
 -- What block_shape.lua is given for a goal hung from a bus: the recipes and machines the goal planner itself chooses
 -- (goals.resolve, goals_rank) with the bus's lines as what is supplied, and the facts of them.
+local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local util = require("scripts.core.util")
 local proto = require("scripts.core.proto")
@@ -13,9 +14,9 @@ local RATE = 60 -- a minute: the choice of recipes doesn't depend on it
 
 -- The recipes of a goal hung from a bus, chosen as goals.resolve does with the bus's lines as what is supplied, over several
 -- ticks: a job for M.step, plain data (goals_planning's). `carried`: {[item on a line] = anything}.
-function M.search(item, carried, force, surface, center)
+function M.search(item, carried, force, surface, center, recipe)
   local job = goals.new_job(force, surface, center)
-  job.item, job.supplied = item, {}
+  job.item, job.supplied, job.recipe = item, {}, recipe
   for name in pairs(carried) do job.supplied[name] = true end -- (a set's copy: no order in it)
   return job
 end
@@ -52,8 +53,13 @@ end
 -- it is only for want of items the bus doesn't carry.
 local function chosen(job, g, force)
   local item = job.item
-  local p = goals.resolve(g, item, RATE, {supplied = job.supplied})
+  local p = goals.resolve(g, item, RATE, {supplied = job.supplied, recipe = job.recipe})
   if p.blockers[1] then return nil, p.blockers[1].text end
+  if job.recipe then
+    local used = false
+    for _, e in ipairs(p.recipes) do used = used or e.recipe == job.recipe end
+    if not used then return nil, "the recipe " .. job.recipe .. " is no step of making " .. item .. " from this bus" end
+  end
   local lacks = not_carried(job, p, force)
   if lacks then return nil, item .. " takes " .. lacks .. ", which no line of the bus carries", true end
   for _, r in ipairs(p.raw) do
@@ -116,7 +122,7 @@ function M.had(found, force, surface, tier)
     else
       steps[item], machines[name] = facts.step(item, step.recipe, name, force), facts.machine(name)
       local why = "the " .. step.machine .. " can't be had here"
-      local r = force.recipes[fact.item]
+      local r = handcraft.item_recipe(force, fact.item)
       for _, i in ipairs(r and r.ingredients or {}) do
         if i.type == "item" and tier(i.name) > 0 then why = "there is no " .. i.name .. " for the " .. step.machine break end
       end
@@ -132,7 +138,7 @@ function M.step(job)
   -- (One saved half-way by a version that kept it another way: begun again.)
   if not job.choices then
     local surface = game.surfaces[job.surface]
-    local anew = M.search(job.item, job.supplied, game.forces[job.force], surface, job.center)
+    local anew = M.search(job.item, job.supplied, game.forces[job.force], surface, job.center, job.recipe)
     for k in pairs(job) do job[k] = nil end
     for k, v in pairs(anew) do job[k] = v end
   end
@@ -159,13 +165,11 @@ function M.spec(opts)
     repeat found, why = M.step(job) until found ~= nil
     if not found then return nil, why end
   end
-  local can = opts.can or function(name)
-    local r = force.recipes[name]
-    return r ~= nil and r.enabled
-  end
+  local function unlocked(name) return handcraft.enabled_for(force, name) ~= nil end
+  local can = opts.can or unlocked
   local arms = facts.inserters(force, can)
   -- (No arm can be had: planned with what the force has, and the build waits for it.)
-  if not arms[1] and opts.can then arms = facts.inserters(force, function(name) local r = force.recipes[name] return r ~= nil and r.enabled end) end
+  if not arms[1] and opts.can then arms = facts.inserters(force, unlocked) end
   return {goal = item, plan = {product = item, steps = found.steps}, left = left, rate = opts.rate,
     inserters = arms, lane = facts.lane_rate(prototypes.entity[opts.belt].belt_speed),
     machines = found.machines, pole = opts.pole}

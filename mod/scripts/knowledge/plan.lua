@@ -3,6 +3,7 @@
 -- the game itself rather than a hand-written plan.
 local techs = require("scripts.knowledge.tech")
 local rates = require("scripts.core.rates")
+local ways = require("scripts.knowledge.ways")
 local sources = require("scripts.knowledge.sources")
 local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
@@ -650,28 +651,14 @@ local function resolve(ctx, goal)
   if prototypes.item[goal] or prototypes.fluid[goal] then
     if have_recipe_for(ctx, goal) or not ctx.index[goal] then return nil, goal, goal end
     local unlock = unlocking_tech(ctx, goal)
-    if not unlock then util.fail("No technology left to research unlocks a recipe for " .. goal) end
+    if not unlock then
+      util.fail(techs.not_open_for(force, ctx.index[goal], goal) or "No technology left to research unlocks a recipe for " .. goal)
+    end
     return unlock, goal, goal
   end
   local close = tech_suggestions(force, goal)
   util.fail("No technology or item called " .. tostring(goal) .. "." ..
     (#close > 0 and (" Technologies with that in the name: " .. table.concat(close, ", ") .. ".") or util.did_you_mean(goal)))
-end
-
-local function research_line(tech)
-  local trigger = tech.prototype.research_trigger
-  local text
-  if trigger then
-    text = tech.name .. ": unlocks when you " .. M.trigger_text(trigger)
-  else
-    local parts = {}
-    for _, i in ipairs(tech.research_unit_ingredients) do parts[#parts + 1] = i.name end
-    local minutes = tech.research_unit_count * tech.research_unit_energy / 3600
-    text = tech.name .. ": " .. (#parts > 0 and (tech.research_unit_count .. " x (" .. table.concat(parts, " + ") .. ") in labs") or
-      "in labs, no science packs") .. ", about " ..
-      math.max(1, math.ceil(minutes)) .. " lab-minutes"
-  end
-  return text .. (ready(tech) and " (ready now)" or "")
 end
 
 -- For goals.lua, which plans from the same recipes.
@@ -729,8 +716,9 @@ function M.run(rec, args, here)
     expand(ctx, pack, rate, 0, {})
   end
   -- A goal material gets a production line too; a goal building is just crafted when it's unlocked.
-  local proto = item and prototypes.item[item]
-  if item and not packs[item] and not (proto and proto.place_result) then expand(ctx, item, rate, 0, {}) end
+  -- (A building asked without a rate isn't expanded: it is made once. Nor is what no recipe makes here.)
+  local once = item and not packs[item] and ways.once(e, item, args.per_second or args.per_minute, M)
+  if item and not packs[item] and not once then expand(ctx, item, rate, 0, {}) end
   -- Recipes planned that aren't unlocked yet: what to research for each (Obsidiax's iron-bacteria-raw:
   -- obsidiax-welcome), in the build lines and, with nothing else to research, as the next step.
   ctx.unlocks = {}
@@ -744,22 +732,27 @@ function M.run(rec, args, here)
     end
   end
 
+  local below = not once and "build the machines below"
+    or #ctx.made_order > 0 and ("build the machines below for the research and " .. once) or once
+
   -- The one next thing to do.
   local current = force.current_research
-  local next_text
+  local next_text, shut = nil, techs.shut(path)
   local first
   for _, t in ipairs(path) do if ready(t) then first = t; break end end
-  if not first and locked then
-    next_text = "Unlock the recipe " .. locked .. ": research " .. ctx.unlocks[locked] .. ", then build the machines below"
+  if shut then
+    next_text = techs.shut_text(shut)
+  elseif not first and locked then
+    next_text = "Unlock the recipe " .. locked .. ": research " .. ctx.unlocks[locked] .. ", then " .. below
   elseif not first and item and not ctx.index[item] and sources.launch_text(item) then
     next_text = item .. ": " .. sources.launch_text(item)
   elseif not first then
-    next_text = "Nothing to research: build the machines below to make " .. tostring(item or goal)
+    next_text = "Nothing to research: " .. (once or "build the machines below to make " .. tostring(item or goal))
   elseif first.prototype.research_trigger then
     next_text = "Unlock " .. first.name .. ": " .. M.trigger_text(first.prototype.research_trigger)
   elseif current and current.name == first.name and util.labs_for(force, e.surface, first) > 0 then
     next_text = "The labs are researching " .. first.name .. " (" .. math.floor(force.research_progress * 100) ..
-      "%): keep them stocked with science packs, and build the machines below meanwhile"
+      "%): keep them stocked with science packs, and " .. below .. " meanwhile"
   else
     local missing, launch = {}, nil
     for _, i in ipairs(first.research_unit_ingredients) do
@@ -790,7 +783,7 @@ function M.run(rec, args, here)
       research[#research + 1] = "... and " .. (#path - RESEARCH_LIMIT) .. " more"
       break
     end
-    research[#research + 1] = research_line(t)
+    research[#research + 1] = techs.line(t)
   end
   return {goal = goal, next = next_text, research = #research > 0 and research or nil,
     science_packs = #pack_lines > 0 and pack_lines or nil, per_second = util.per_s(rate),

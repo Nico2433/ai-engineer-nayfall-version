@@ -298,6 +298,8 @@ local function craft(rec, args)
       return started
     end
   end
+  -- (What the kit or keep-busy is crafting may hold what it lacks: that gives way.)
+  if can < wanted and crafts.give_way_for(rec, args.recipe, wanted) then can = handcraft.count(e, args.recipe) end
   if can == 0 then
     local import = away()
     if import then util.fail(import) end

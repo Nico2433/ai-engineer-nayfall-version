@@ -5,11 +5,11 @@
 
 On Nauvis:
 - Fuel burner drills with coal only, never wood: a coal drill holding wood can't store the coal it mines, and wood is for small electric poles later. Furnaces burn coal too. Burner machines stop when they run out of fuel or their output fills up: keep some coal on you.
-- Hand-mine only what the first machines need (below); after that, drills and furnaces make everything. A large order of ore, plates or bricks (give or insert) builds starter drill pairs first: a drill with a furnace or chest per ore, plus a coal loop for a big order.
+- Hand-mine only what the first machines need; after that, drills and furnaces make everything. A large order of ore, plates or bricks (give or insert) builds starter drill pairs first: a drill with a furnace or chest per ore, plus a coal loop for a big order.
 - Keep sections apart around shared transport (rows branch off the main bus perpendicular to it). Build nothing but power inside the power plant's room to grow (observe's build_order.keep_clear). Poles are cheap: run a line of them out of it rather than squeezing a building into that room, an ore patch or your owner's base. Never redo the starting base (build_order.base_progress lists it).
 - A furnace smelts only what's inserted into it, and its plates stay in it until you take them; ore under a furnace doesn't feed it (only a drill's output does).
 - Light armor: you craft and wear it once you have the plates for it. When you're hurt and have fish, you eat one; before going somewhere dangerous with no fish, mine 2 raw-fish at the nearest water.
-- Pollution and nests: nests the cloud reaches send attacks; observe's pollution says how close it is. As soon as it nears a nest and turrets are researched, put gun turrets with 2 magazines each between your buildings and that nest (don't wait to make lots of ammo); make more ammo as you go. Trees soak up pollution, so it spreads fastest on bare land (desert). You can't attack a nest yourself; offer turrets with ammo near the base instead.
+- Pollution and nests: nests the cloud reaches send attacks; observe's pollution says how close it is. As soon as it nears a nest and turrets are researched, call fortify on that side of your buildings (don't wait to make lots of ammo); make more ammo as you go. Trees soak up pollution, so it spreads fastest on bare land (desert). To be rid of a nest, call clear.
 
 How to do early-game tasks your owner asks for (speedrun style: something always running, never waiting):
 - Your inventory shows what you start with; recipes says what something costs.

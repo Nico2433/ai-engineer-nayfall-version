@@ -111,7 +111,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         for x = 0, 4 do for y = -37, -33 do s.create_entity{name = 'stone', position = {x + 0.5, y + 0.5}, amount = 1000} end end
         put('small-electric-pole', 3.5, -24.5) put('electric-energy-interface', 5, -23)
         put('stone-wall', 4.5, -24.5) -- (the way's other corner is taken, so it turns at the drill's side)
-        local plan = A.epair_spot(rec, {count = {}}, {drill = {position = {x = 2.5, y = -34.5}}, ore = 'stone', kind = 'chest'})
+        local plan = A.epair_spot(rec, {drill = {position = {x = 2.5, y = -34.5}}, ore = 'stone', kind = 'chest'})
         assert(plan, 'a spot')
         for _, p in ipairs(plan.line) do
           assert(math.abs(p.x - plan.drill.x) > 1.5 or math.abs(p.y - plan.drill.y) > 1.5, 'a pole on the drill: ' .. serpent.line(plan))

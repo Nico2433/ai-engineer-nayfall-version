@@ -83,10 +83,16 @@ fn hand_mined(run: &[String], now: &[String]) -> Option<usize> {
             t,
         )
     };
+    // (Followed by the round that refuels what is loose, a drill of its own beside the line among it, it wasn't for the line.)
+    let after = &now[automated(now).unwrap_or(0)..];
+    let loose = |i: usize| {
+        after
+            .get(i + 1)
+            .is_some_and(|t| t.contains("refueling machines"))
+    };
     Some(
-        now[automated(now).unwrap_or(0)..]
-            .iter()
-            .filter(mined)
+        (0..after.len())
+            .filter(|&i| mined(&&after[i]) && !loose(i))
             .count(),
     )
 }

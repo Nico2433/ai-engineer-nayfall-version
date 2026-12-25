@@ -45,6 +45,9 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     tile_ghost_gone(c).await?;
     nearest_avoided(c).await?;
     mined_not_replaced(c).await?;
+    if crate::suites::util::space_age() {
+        recipe_the_planet_forbids(c).await?;
+    }
     run_lua(
         c,
         "rec.job = nil e.teleport(storage.builds_from) storage.builds_from = nil",
@@ -239,9 +242,9 @@ table.sort(g, function(a, b) return a.position.x < b.position.x end) g[2].destro
     check_eq!(case, r["kind"], json!("job_done"), "the job goes on: {r}");
     check_eq!(
         case,
-        r["data"]["result"]["built_by_robots"],
+        r["data"]["result"]["built_by_others"],
         json!([{"name":"stone-path","count":1}]),
-        "the tile laid meanwhile counts as built, the cancelled one doesn't: {r}"
+        "the tile laid meanwhile counts as built by somebody else, the cancelled one doesn't: {r}"
     );
     Ok(())
 }
@@ -293,5 +296,59 @@ rec.memory = saved rcon.print(helpers.table_to_json(out))"###,
     )
     .await?;
     check_eq!(case, r, json!(["none", "nauvis"]), "{r}");
+    Ok(())
+}
+
+/// A recipe whose surface conditions don't hold here (Fulgora's lightning rod on Nauvis) is refused by place and insert: the game
+/// takes it from a script and the machine then crafts it.
+async fn recipe_the_planet_forbids(c: &Ctx<'_>) -> R<()> {
+    let at = lua(
+        c,
+        r###"rec.job = nil local x, y = math.floor(e.position.x) + 8, math.floor(e.position.y) + 8 flat(x, y, 6)
+storage.rod = e.force.recipes["lightning-rod"].enabled e.force.recipes["lightning-rod"].enabled = true
+e.insert{name = "assembling-machine-3", count = 1} e.insert{name = "steel-plate", count = 8}
+s.create_entity{name = "assembling-machine-3", position = {x + 3.5, y + 0.5}, force = e.force}
+rcon.print(helpers.table_to_json({x = x, y = y}))"###,
+    )
+    .await?;
+    let (x, y) = (
+        at["x"].as_f64().unwrap_or(0.0),
+        at["y"].as_f64().unwrap_or(0.0),
+    );
+    let r = c
+        .game
+        .tool(
+            "place",
+            json!({"item": "assembling-machine-3", "x": x - 2.5, "y": y + 0.5, "recipe": "lightning-rod"}),
+        )
+        .await?;
+    check!(
+        "game/forbidden-recipe",
+        !r.ok && r.error.contains("on nauvis"),
+        "place refuses a recipe the planet forbids: {} {}",
+        r.result,
+        r.error
+    );
+    // (insert's `recipe` is only the mod's own steps': no tool call carries it.)
+    let got = lua(
+        c,
+        &format!(
+            r#"rec.job = nil local ok, err = pcall(mod("jobs").start, rec, "insert", {{item = "steel-plate", count = 8, x = {}, y = {}, recipe = "lightning-rod"}})
+rcon.print(helpers.table_to_json({{ok = ok, error = type(err) == "table" and err.message or tostring(err)}}))"#,
+            x + 3.5,
+            y + 0.5
+        ),
+    )
+    .await?;
+    check!(
+        "game/forbidden-recipe",
+        got["ok"] == json!(false) && got["error"].as_str().unwrap_or("").contains("on nauvis"),
+        "so does the insert job: {got}"
+    );
+    run_lua(
+        c,
+        "rec.job = nil e.force.recipes['lightning-rod'].enabled = storage.rod storage.rod = nil e.remove_item{name = 'assembling-machine-3', count = 1} e.remove_item{name = 'steel-plate', count = 8}",
+    )
+    .await?;
     Ok(())
 }

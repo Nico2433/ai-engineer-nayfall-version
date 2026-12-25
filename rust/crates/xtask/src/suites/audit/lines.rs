@@ -88,11 +88,47 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         for x = -5, 5 do for y = 5, 15 do s.create_entity{name = 'coal', position = {x + 0.5, y + 0.5}, amount = 1000} end end
         local U = mod('util') local real, n = U.can_build, 0
         U.can_build = function(...) n = n + 1 return real(...) end
-        local ok, plan = pcall(mod('autopilot_electric').epair_spot, rec, {}, {drill = {position = {x = 0.5, y = 10.5}}, ore = 'coal', kind = 'chest'})
+        local ok, plan = pcall(mod('autopilot_electric').epair_spot, rec, {drill = {position = {x = 0.5, y = 10.5}}, ore = 'coal', kind = 'chest'})
         U.can_build = real
         s.set_tiles((function() for _, x in ipairs(t) do x.name = 'grass-1' end return t end)(), true, false)
         assert(ok, plan) assert(not plan, 'a way over the sea')
         assert(n < 6000, 'can_build ' .. n .. ' times')"#].concat(),
+    )
+    .await?;
+    // A column whose only room is across a river: found, its poles round; across a sea it says what is in the way.
+    case(
+        server,
+        "column_river",
+        &[CLEAN, r#"local cells, h = mod('cells'), mod('autopilot_helpers').H
+        for _, x in ipairs({'big-electric-pole', 'substation'}) do f.recipes[x].enabled = false end
+        for _, x in ipairs({'assembling-machine-1', 'inserter', 'long-handed-inserter', 'wooden-chest', 'transport-belt', 'medium-electric-pole'}) do e.insert{name = x, count = 60} end
+        e.teleport({-40, -40}) put('electric-energy-interface', 0, -2) put('small-electric-pole', 0.5, 0.5) h.state(rec).home = {x = 0, y = 0}
+        local function water(name, y0, wide) local t = {} for x = -58, 57 do for y = y0, y0 + wide - 1 do t[#t + 1] = {name = name, position = {x, y}} end end s.set_tiles(t, true, false) end
+        for x = -50, 50, 2 do for y = -50, 8 do if (y < -4 or y > 1 or x < -2 or x > 2) and s.can_place_entity{name = 'stone-wall', position = {x + 0.5, y + 0.5}, force = f} then put('stone-wall', x + 0.5, y + 0.5) end end end
+        local function ask(y0, wide)
+          -- (The walls on the water go with it.)
+          for _, w in pairs(s.find_entities_filtered{name = 'stone-wall', area = {{-58, y0}, {58, 58}}}) do w.destroy() end
+          water('water', y0, wide)
+          local goal = {id = 'g77', item = 'iron-gear-wheel', site = {x = 0, y = y0 + wide + 9}}
+          local col, why, looking
+          for _ = 1, 600 do
+            storage.tick_budget, storage.outpost_turn = nil, nil
+            col, why, looking = cells.find_column(rec, h.state(rec), {'iron-gear-wheel'}, 'iron-gear-wheel', {'assembling-machine-1'}, h, nil, goal)
+            if col or (why and not looking) then break end
+          end
+          water('grass-1', y0, wide)
+          return col, why
+        end
+        local lost = {}
+        for y0 = 3, 9 do
+          local col = ask(y0, 5)
+          if not (col and col.area.left_top.y >= y0 + 5) then lost[#lost + 1] = y0 end
+        end
+        local col, why = ask(3, 12)
+        for _, x in ipairs({'big-electric-pole', 'substation'}) do f.recipes[x].enabled = true end
+        assert(#lost == 0, 'no column across the river at y ' .. table.concat(lost, ' '))
+        assert(not col or col.area.left_top.y < 3, 'a column across the sea')
+        assert(col or why:find('no way for poles', 1, true), why)"#].concat(),
     )
     .await?;
     loader(server).await?;

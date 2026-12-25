@@ -1,7 +1,9 @@
 //! What the combat judgements must not get wrong: harm a prototype doesn't tell (stompers, demolishers), a blast asked again when it
 //! fires, friends in it, another force's turrets, what judging a route costs, and the reasons given for a refusal.
-//! `CASE=unread,holdgun,lateblast,friendly,lateflare,flownshell,fleetaside,rival,routecost,losthunt,fewrounds,farnests,gunloop,deadgun,gungoal`.
+//! `CASE=unread,holdgun,lateblast,friendly,lateflare,flownshell,fleetaside,rival,routecost,losthunt,fewrounds,farnests,gunloop,deadgun,gungoal,gpast,gorder,gauto,gdone`.
 use super::*;
+
+mod guns;
 
 /// The flat world cleared, the engineer at 0,0 in heavy armor with `gear` ({{item, count}, ...}).
 fn stage(gear: &str) -> String {
@@ -453,150 +455,6 @@ async fn rival(server: &Server, feed: &mut Feed) -> R<()> {
     Ok(())
 }
 
-/// The guns come while it is on its way: it gets away, and the job it set aside ends with whose gun and where instead of
-/// walking back; the same order again is refused in the same words; told of the attack once.
-async fn gunloop(server: &Server, feed: &mut Feed) -> R<()> {
-    modl(server, &format!("{} local c=s.create_entity{{name='wooden-chest',position={{56,0}},force='player'}} c.insert{{name='iron-ore',count=50}} rcon.print(1)", stage("{'submachine-gun',1},{'piercing-rounds-magazine',200}"))).await?;
-    feed.poll().await?;
-    let (before, told) = (jobs(feed), feed.count("engineer_attacked"));
-    let take = json!({"x": 56, "y": 0, "item": "iron-ore", "count": 10});
-    let steps = json!({"steps": [{"action": "walk_to", "x": 0, "y": 6}, {"action": "take", "x": 56, "y": 0, "item": "iron-ore", "count": 10}]});
-    let r = feed.game.tool("steps", steps).await?;
-    check!("defense/gunloop", r.ok, "it sets out: {}", r.error);
-    server
-        .until("on its way", 30.0, async || {
-            Ok((say(
-                server,
-                "rcon.print(tostring(storage.engineers[0].entity.position.x>15))",
-            )
-            .await?
-                == "true")
-                .then_some(()))
-        })
-        .await?;
-    modl(
-        server,
-        &format!("local s=storage.engineers[0].entity.surface {RIVAL} rcon.print(1)"),
-    )
-    .await?;
-    let end = ended(server, feed, "gunloop", before, 60.0).await?;
-    println!("gunloop: {end}");
-    check!(
-        "defense/gunloop",
-        end.contains("job_failed")
-            && end.contains("Enemy gun-turret at (")
-            && end.contains("reaches that place")
-            && end.contains("first step is done"),
-        "the job ends at its step, naming the gun: {end}"
-    );
-    wait_ticks(server, 120).await?;
-    let at = "local e=storage.engineers[0].entity rcon.print(math.floor(e.position.x)..' '..math.floor(e.health))";
-    let stood = say(server, at).await?;
-    let before = jobs(feed);
-    let r = feed.game.tool("take", take).await?;
-    let again = if r.ok {
-        ended(server, feed, "gunloop again", before, 30.0).await?
-    } else {
-        r.error.clone()
-    };
-    println!("gunloop: again: {again}");
-    check!(
-        "defense/gunloop",
-        again.contains("Enemy gun-turret at (") && again.contains("reaches that place"),
-        "asked again, refused in the same words: {again}"
-    );
-    check_eq!(
-        "defense/gunloop",
-        say(server, at).await?,
-        stood,
-        "and not walked"
-    );
-    feed.poll().await?;
-    check_eq!(
-        "defense/gunloop",
-        feed.count("engineer_attacked") - told,
-        1,
-        "told of the attack once"
-    );
-    Ok(())
-}
-
-/// A turret with no ammunition, or no power, is no danger.
-async fn deadgun(server: &Server, feed: &mut Feed) -> R<()> {
-    modl(server, &format!("{} if not game.forces.rival then game.create_force('rival') end s.create_entity{{name='gun-turret',position={{60,0}},force='rival'}} s.create_entity{{name='laser-turret',position={{60,5}},force='rival'}} rcon.print(1)", stage(""))).await?;
-    let level = say(server, "local e=storage.engineers[0].entity rcon.print(mod('danger').assess(e.surface,{x=50,y=0},e.force).level)").await?;
-    check_eq!(
-        "defense/deadgun",
-        level.as_str(),
-        "safe",
-        "10 tiles from an empty gun turret and an unpowered laser"
-    );
-    let before = jobs(feed);
-    let r = feed.game.tool("walk_to", json!({"x": 52, "y": 0})).await?;
-    let end = if r.ok {
-        ended(server, feed, "deadgun", before, 30.0).await?
-    } else {
-        r.error.clone()
-    };
-    check!(
-        "defense/deadgun",
-        end.contains("job_done"),
-        "and walks there: {end}"
-    );
-    Ok(())
-}
-
-/// A goal whose job a gun is in the way of is blocked on that gun, and goes on when the gun is gone.
-async fn gungoal(server: &Server, feed: &mut Feed) -> R<()> {
-    modl(server, &format!("{} {RIVAL} local c=s.create_entity{{name='wooden-chest',position={{56,0}},force='player'}} c.insert{{name='iron-ore',count=50}} rcon.print(1)", stage(""))).await?;
-    feed.poll().await?;
-    let r = feed
-        .game
-        .tool("goal", json!({"item": "iron-plate", "per_minute": 6}))
-        .await?;
-    check!("defense/gungoal", r.ok, "the goal is taken: {}", r.error);
-    // (A job of the goal's own that goes there: the planner's choice of a site isn't what is asked here.)
-    modl(server, "local r=storage.engineers[0] local J=mod('jobs') J.cancel(r) local g=mod('goals').list(0) g=g[#g] J.start(r,'take',{x=56,y=0,item='iron-ore',count=5},{goal_id=g.id,label='probe'}) rcon.print(1)").await?;
-    let state = "local g=mod('goals').list(0) g=g[#g] local b=(g.blockers or {})[1] rcon.print(g.status..' '..tostring(b and b.code)..' '..tostring(g.reason))";
-    server
-        .until("blocked on the gun", 30.0, async || {
-            Ok((say(server, state).await?.starts_with("BLOCKED ENEMY_NEAR")).then_some(()))
-        })
-        .await?;
-    let blocked = say(server, state).await?;
-    println!("gungoal: {blocked}");
-    check!(
-        "defense/gungoal",
-        blocked.contains("gun-turret at (")
-            && say(
-                server,
-                "local e=storage.engineers[0].entity rcon.print(tostring(e.position.x<5))"
-            )
-            .await?
-                == "true",
-        "the gun is named, and nothing was walked: {blocked}"
-    );
-    // (Its look again, 5 minutes apart, is brought forward: with the guns there, and with them gone.)
-    let look =
-        "local r=storage.engineers[0] mod('goals').research_changed(r.entity.force) rcon.print(1)";
-    modl(server, look).await?;
-    wait_ticks(server, 120).await?;
-    check!(
-        "defense/gungoal",
-        say(server, state).await?.starts_with("BLOCKED"),
-        "it stays blocked while the guns stand"
-    );
-    modl(server, "for _,t in pairs(game.surfaces[1].find_entities_filtered{force='rival'}) do t.destroy() end rcon.print(1)").await?;
-    modl(server, look).await?;
-    server
-        .until("no longer held for the gun", 30.0, async || {
-            Ok((!say(server, state).await?.starts_with("BLOCKED ENEMY_NEAR")).then_some(()))
-        })
-        .await?;
-    modl(server, "local r=storage.engineers[0] for _,g in ipairs(mod('goals').list(0)) do g.status='CANCELLED' end mod('jobs').cancel(r) rcon.print(1)").await?;
-    Ok(())
-}
-
 /// Judging a route past many quiet nests searches round none of them, and costs little.
 async fn routecost(server: &Server) -> R<()> {
     for n in [59, 299] {
@@ -709,6 +567,10 @@ pub(super) const NAMES: &[&str] = &[
     "gunloop",
     "deadgun",
     "gungoal",
+    "gpast",
+    "gorder",
+    "gauto",
+    "gdone",
 ];
 
 pub(super) async fn mends(server: &Server) -> R<()> {
@@ -739,9 +601,13 @@ pub(super) async fn mends(server: &Server) -> R<()> {
             "routecost" => routecost(server).await,
             "losthunt" => losthunt(server, &mut feed).await,
             "fewrounds" => fewrounds(server, &mut feed).await,
-            "gunloop" => gunloop(server, &mut feed).await,
-            "deadgun" => deadgun(server, &mut feed).await,
-            "gungoal" => gungoal(server, &mut feed).await,
+            "gunloop" => guns::gunloop(server, &mut feed).await,
+            "deadgun" => guns::deadgun(server, &mut feed).await,
+            "gungoal" => guns::gungoal(server, &mut feed).await,
+            "gpast" => guns::gpast(server, &mut feed).await,
+            "gorder" => guns::gorder(server, &mut feed).await,
+            "gauto" => guns::gauto(server, &mut feed).await,
+            "gdone" => guns::gdone(server, &mut feed).await,
             _ => farnests(server, &mut feed).await,
         };
         if let Err(e) = r {

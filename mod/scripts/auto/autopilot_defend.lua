@@ -15,6 +15,7 @@
 local pole_facts = require("scripts.knowledge.poles")
 local research_own = require("scripts.production.research_own")
 local util = require("scripts.core.util")
+local ledger = require("scripts.production.parts")
 local handcraft = require("scripts.core.handcraft")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
@@ -33,6 +34,7 @@ local ap_claims = require("scripts.auto.autopilot_claims")
 local ap_footprint = require("scripts.auto.autopilot_footprint")
 local by_type = require("scripts.core.built")
 local claims = require("scripts.production.claims")
+local parts = require("scripts.production.parts")
 local geometry = require("scripts.core.geometry")
 local pole_rules = require("scripts.knowledge.poles")
 local footprint = ap_footprint.footprint
@@ -45,12 +47,10 @@ local can_place = ap_layout.can_place
 local offsets = ap_layout.offsets
 local get_items = ap_acquire.get_items
 local place_all = ap_place.place_all
-local overlaps = ap_claims.overlaps
 local box_at = ap_claims.box_at
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
-local TURRET_TECH = "gun-turret"
 local TURRET_COVER, ATTACK_MEMORY = pollution.COVER, 60 * 60 * 60
 -- New turrets go up as soon as they can, with this many magazines each; the upkeep fills them up afterwards.
 local AMMO_START, AMMO_BATCH = 2, 10
@@ -125,13 +125,17 @@ local function turret_spot(e, proto, near, planned, rec)
   end
 end
 
--- Said once: a place that wants turrets has no ground for them.
+-- A place that wants turrets has no ground for them: said once a place, which is left GUARD_RETRY before it is looked at again.
+local function place_key(at) return math.floor(at.x) .. "," .. math.floor(at.y) end
 local function no_room(rec, at)
   local s = state(rec)
-  if s.turret_room_told then return end
-  s.turret_room_told = true
-  tell(rec, "There's no room for gun turrets near " .. serpent.line(util.pos(at)) .. ": the ground there is taken or built on.")
+  s.no_turret_room = s.no_turret_room or {}
+  for k, till in pairs(s.no_turret_room) do if game.tick >= till then s.no_turret_room[k] = nil end end
+  s.no_turret_room[place_key(at)] = game.tick + GUARD_RETRY
+  ap_core.tell_once(rec, "turret_room:" .. place_key(at),
+    "There's no room for turrets near " .. serpent.line(util.pos(at)) .. ": the ground there is taken or built on.")
 end
+local function no_room_at(s, at) return at ~= nil and game.tick < ((s.no_turret_room or {})[place_key(at)] or 0) end
 
 -- The tiles of the planned parts still to be built (claims.unbuilt) ("x,y"). (On M: this file is at Lua's
 -- limit of local names.)
@@ -146,14 +150,22 @@ function P.planned_tiles(s)
   return out
 end
 
+-- Whether no ammo turret can be made yet, and the technology to research for one (arms' question, whatever the mods call it;
+-- nil: none leads to one).
+local function no_turret(force)
+  if arms.available(force, "ammo-turret", function() return 0 end) then return false end
+  local name = arms.turret_research(force)
+  return true, name and force.technologies[name]
+end
+
 -- Under attack, or pollution nearing a nest, without turrets: research them first (in labs; the build
 -- order's lab may not be up yet). A switch, not a job, so it's done while the engineer is busy too. 2.0
 -- keeps the progress of what was being researched.
 local function turrets_first(rec)
   local s, e = state(rec), rec.entity
   local force = e.force
-  local tech = force.technologies[TURRET_TECH]
-  if not tech or tech.researched or (force.current_research and force.current_research.name == TURRET_TECH) then return end
+  local _, tech = no_turret(force)
+  if not tech or (force.current_research and force.current_research.name == tech.name) then return end
   local threatened = pollution.threatened(rec, s.home or e.position)
   if not (threatened or (s.attacks and #s.attacks > 0)) then return end
   for _, pre in pairs(tech.prerequisites) do
@@ -161,19 +173,21 @@ local function turrets_first(rec)
   end
   -- (The queue drops what can't be researched, so this is said once.)
   if research_own.turrets_first(rec, tech) then
-    tell(rec, "Researching gun turrets first: " .. (threatened and "pollution is nearing an enemy nest." or "biters attacked."))
+    tell(rec, "Researching turrets first (" .. tech.name .. "): " .. (threatened and "pollution is nearing an enemy nest." or "biters attacked."))
   end
 end
 
 -- Whether guarding comes before more drills in the opening (build_order's next_goal): the cloud comes near a nest (pollution.threatened: it
 -- is within what it covers while power, a lab and the packs are got) and no turret stands yet. Not where turrets can't come of it: no
--- such research, power or the lab given up on, no room for them or their spots left alone a while.
+-- such research, power or the lab given up on, no room there or their spots left alone a while.
 function P.guard_first(rec, w)
-  local s, tech = state(rec), rec.entity.force.technologies[TURRET_TECH]
-  if not tech or #w.turrets > 0 or s.skipped.steam or s.skipped.lab or s.turret_room_told or game.tick < (s.guard_retry or 0) then return false end
+  local s = state(rec)
+  if #w.turrets > 0 or s.skipped.steam or s.skipped.lab or game.tick < (s.guard_retry or 0) then return false end
   local threatened, p = pollution.threatened(rec, s.home or rec.entity.position)
-  if not threatened then return false end
-  return not tech.researched or (p.guards[1] ~= nil and not pollution.guarded(rec, p.guards[1]))
+  if not threatened or no_room_at(s, p.guards[1]) then return false end
+  local none, tech = no_turret(rec.entity.force)
+  if none then return tech ~= nil end
+  return p.guards[1] ~= nil and not pollution.guarded(rec, p.guards[1])
 end
 
 local function defend(rec, w)
@@ -222,7 +236,7 @@ local function defend(rec, w)
       else
         -- (One short of what stood here, some still standing: that one.)
         if a.want and a.want > 1 and pollution.guarded(rec, a.position, a.want - 1) then q = nil end
-        return turrets_at(p, q, "putting up gun turrets where biters attacked", "turrets")
+        return turrets_at(p, q, "putting up turrets where biters attacked", "turrets")
       end
     end
     i = i + 1
@@ -230,11 +244,11 @@ local function defend(rec, w)
   -- Pollution nearing a nest: turrets by our buildings on that side, before any attack.
   for _, guard in ipairs(threatened and game.tick >= (s.guard_retry or 0) and p.guards or {}) do
     local a, b
-    if not pollution.guarded(rec, guard) then
+    if not pollution.guarded(rec, guard) and not no_room_at(s, guard) then
       a, b = turret_spot(e, proto, guard, M.planned_tiles(s), rec)
       if not a then no_room(rec, guard) end
     end
-    if a then return turrets_at(a, b, "putting up gun turrets toward the nest pollution is spreading to", "guard_turrets") end
+    if a then return turrets_at(a, b, "putting up turrets toward the nest pollution is spreading to", "guard_turrets") end
   end
 end
 
@@ -329,34 +343,44 @@ local function radar(rec, w)
   local recipe = handcraft.enabled_for(e.force, RADAR)
   if not (recipe and recipe.enabled) or s.skipped.radar or (s.fails.radar or 0) >= MAX_FAILS then return nil end
   for _, entity in pairs(by_type.of(rec, "radar")) do
-    if entity.valid then return nil end
-  end
-  local spot = s.radar_spot
-  if not (spot and (util.standing(e.surface, e.force, RADAR, spot) or can_place(e.surface, e.force, RADAR, spot, NORTH))) then
-    spot = nil
-    local sx, sy, n = 0, 0, 0
-    for _, entity in pairs(by_type.here(rec)) do
-      if entity.valid then sx, sy, n = sx + entity.position.x, sy + entity.position.y, n + 1 end
+    if entity.valid then
+      -- (One of the works like the rest, one from before it was too: a player's hand on it is known.)
+      if s.works and not parts.bound(entity.unit_number) then parts.bind(rec.id, s.works, entity) end
+      s.radar_spot = s.radar_spot or util.pos(entity.position)
+      return nil
     end
-    if n == 0 then return nil end
-    local middle = {x = sx / n, y = sy / n}
+  end
+  if s.radar_spot and s.works and parts.removed_at(s.works, s.radar_spot) then return nil end
+  local spot = s.radar_spot
+  if not (spot and (ledger.stands_at(e.surface, e.force, RADAR, spot) or can_place(e.surface, e.force, RADAR, spot, NORTH))) then
+    -- (The network's poles, nearest the middle first, are kept while it looks: a full base has a thousand, 81 spots each.)
+    local at = s.radar_poles
+    if not at then
+      local sx, sy, n = 0, 0, 0
+      for _, entity in pairs(by_type.here(rec)) do
+        if entity.valid then sx, sy, n = sx + entity.position.x, sy + entity.position.y, n + 1 end
+      end
+      if n == 0 then return nil end
+      at = {}
+      for i, pole in ipairs(cells.network_poles(e, {x = sx / n, y = sy / n})) do at[i] = pole.position end
+    end
     local keep = claims.keep_out(rec)
     local reach = pole_facts.supply_of(POLE)
-    for _, pole in ipairs(cells.network_poles(e, middle)) do
-      local c = pole.position
-      for _, o in ipairs(offsets()) do
-        if math.abs(o[1]) <= 4 and math.abs(o[2]) <= 4 then
-          local p = {x = math.floor(c.x) + o[1] + 0.5, y = math.floor(c.y) + o[2] + 0.5}
-          local box = box_at(p, 1.5)
-          local ok = pole_rules.supplies(c, reach, box) and can_place(e.surface, e.force, RADAR, p, NORTH)
-          for _, k in ipairs(ok and keep or {}) do
-            if overlaps(box, k) then ok = false end
-          end
-          if ok then spot = p; break end
-        end
-      end
-      if spot then break end
+    local ring = {}
+    for _, o in ipairs(offsets()) do
+      if math.abs(o[1]) <= 4 and math.abs(o[2]) <= 4 then ring[#ring + 1] = o end
     end
+    local looking
+    spot, looking = ap_layout.look(rec, "radar", #at * #ring, function(i, asked)
+      local c, o = at[math.ceil(i / #ring)], ring[(i - 1) % #ring + 1]
+      local p = {x = math.floor(c.x) + o[1] + 0.5, y = math.floor(c.y) + o[2] + 0.5}
+      local box = box_at(p, 1.5)
+      if not (pole_rules.supplies(c, reach, box) and claims.free(keep, box)) then return nil end
+      asked.n = asked.n + ap_layout.SPOT
+      return can_place(e.surface, e.force, RADAR, p, NORTH) and p
+    end)
+    s.radar_poles = looking and at or nil
+    if looking then return nil, "looking for a clear spot for a radar" end
     if not spot then
       s.skipped.radar = true
       ap_core.tell_once(rec, "radar", "There's no room for a radar by a power pole in the middle of the base.")
@@ -364,12 +388,10 @@ local function radar(rec, w)
     end
     s.radar_spot = spot
   end
-  local action, waiting, steps = place_all(rec, w, {{RADAR, {position = spot}}}, nil, "radar")
+  local action, waiting, steps = place_all(rec, w, {{RADAR, {position = spot}}}, nil, "radar", s.works)
   if not steps then return action, waiting end
-  if #steps == 0 then
-    s.radar_spot = nil
-    return nil
-  end
+  -- (A radar stands there that isn't the engineer's, a player's better one, say: it is the base's.)
+  if #steps == 0 then return nil end
   return {kind = "steps", args = {steps = steps}, describe = "putting up a radar in the middle of the base", fix = "radar"}
 end
 

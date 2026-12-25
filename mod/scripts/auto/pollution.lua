@@ -9,7 +9,6 @@
 -- themselves: a forest map runs more drills before it's held back. Sparse land (desert) spreads it
 -- fastest, so there the buffer is a chunk wider.
 local util = require("scripts.core.util")
-local handcraft = require("scripts.core.handcraft")
 local geometry = require("scripts.core.geometry")
 local enemies = require("scripts.core.enemies")
 local by_type = require("scripts.core.built")
@@ -43,7 +42,6 @@ local PAUSED_AT_ONCE = 3
 local KEEP = {["iron-ore"] = 2, ["copper-ore"] = 1}
 -- A coal mine drill whose chest holds this much is spare.
 local FULL_CHEST = 200
-local TURRET = "gun-turret"
 -- A turret that can fire this near a spot covers it.
 M.COVER = 15
 -- Turret spots go this far from our building toward the nest.
@@ -59,8 +57,7 @@ local function chunk_center(cx, cy) return {x = cx * CHUNK + CHUNK / 2, y = cy *
 
 -- From how many chunks off the cloud is at a nest now: wider on sparse land and before turrets are researched.
 local function buffer(p, force)
-  local recipe = handcraft.enabled_for(force, TURRET)
-  return BUFFER + (p.sparse and 1 or 0) + ((recipe and recipe.enabled) and 0 or 1)
+  return BUFFER + (p.sparse and 1 or 0) + (arms.available(force, "ammo-turret", function() return 0 end) and 0 or 1)
 end
 
 -- Where the engineer's buildings here stand, poles left out: read once for all the nests of a reading.
@@ -340,7 +337,7 @@ local function candidates(rec, toward)
       elseif ore == "iron-ore" or ore == "copper-ore" then rank = 2
       elseif ore == "coal" and entity.name ~= "burner-mining-drill" then
         local target = util.drill_target(entity)
-        if target and target.type == "container" and target.get_item_count("coal") >= FULL_CHEST then rank = 1 end
+        if target and target.type == "container" and util.held(target, "coal") >= FULL_CHEST then rank = 1 end
       end
       if ore then running[ore] = (running[ore] or 0) + 1 end
       if rank then list[#list + 1] = {entity = entity, ore = ore, rank = rank, d = util.distance(entity.position, toward)} end
@@ -383,9 +380,9 @@ function M.manage(rec, home, tell)
     if p.level == "reached" then
       tell("Pollution has reached the enemy nest at " .. where(p.nest) .. ": attacks will come from that side.")
     else
-      local recipe = rec.entity.force.recipes[TURRET]
+      local turret = arms.available(rec.entity.force, "ammo-turret", function() return 0 end)
       tell("Pollution is spreading toward the enemy nest at " .. where(p.nest) .. " (" .. p.gap .. " chunks away)" ..
-        ((recipe and recipe.enabled) and ": getting gun turrets and ammo ready on that side." or "."))
+        (turret and ": getting turrets and ammo ready on that side." or "."))
     end
   end
   if not why then return end

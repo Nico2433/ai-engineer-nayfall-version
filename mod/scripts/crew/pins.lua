@@ -22,8 +22,7 @@ end
 
 -- Every couple of seconds (events_ticks): `rec.pins` is what was on it at the last look, and on which body and surface.
 function M.sweep()
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
+  util.each_engineer("the pins", function(rec)
     local e, was = rec.entity, rec.pins
     if e and e.valid then
       local now = read(e)
@@ -40,7 +39,7 @@ function M.sweep()
       end
       rec.pins = {unit = e.unit_number, surface = e.surface.index, list = now}
     end
-  end
+  end)
 end
 
 return M

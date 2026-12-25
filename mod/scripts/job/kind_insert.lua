@@ -82,6 +82,41 @@ local function store_tick(rec, job)
   return {into = job.target.name, inserted = tally(put), did_not_fit = tally(left)}
 end
 
+-- The next batch of an insert is got: from the base where that has some, else mined or made (M.insert_plan).
+local function fetch(rec, job, args)
+  local target, want = job.target, args.count and math.min(args.count, INSERT_BATCH)
+  local have = rec.entity.get_item_count(args.item)
+  -- The engineer's own buildings and the chests given to it, then the force's production (never the
+  -- building it's putting them into), then the rest is planned (M.stock_stage).
+  if want and have < want and M.in_stock(rec, args.item, want - have, args.drills_ready, target.unit_number) then
+    M.stock_stage(rec, job, args.item, want, args.drills_ready, target.unit_number)
+    job.describe = "taking " .. args.item .. " from the base for the " .. target.name
+  else
+    M.insert_plan(rec, job, args)
+  end
+end
+
+-- Past its first batch an order whose way ends stops with what is in and says why; before that it fails.
+local function carry_on(rec, job, fn, ...)
+  if (job.done or 0) == 0 then return fn(...) end
+  local ok, out = pcall(fn, ...)
+  if ok then return out end
+  util.unexpected("insert batch", out)
+  job.ran_out = type(out) == "table" and out.message or tostring(out)
+  job.stock, job.collect, job.gather, job.making = nil, nil, nil, nil
+  return true
+end
+
+-- One batch is in and more is asked for: the next is got as the first was. False: there is nothing more to put.
+local function next_batch(rec, job)
+  local at = job.plan_args or job.target.position
+  -- (No drills for a later batch: part of the order is in, and the order that starts again after them would be the whole of it.)
+  job.plan_args = {x = at.x, y = at.y, item = job.item, count = job.count - job.done, drills_ready = true}
+  job.walk = nil
+  carry_on(rec, job, fetch, rec, job, job.plan_args)
+  return job.stock ~= nil or job.gather ~= nil or job.making ~= nil or rec.entity.get_item_count(job.item) > 0
+end
+
 local kind_insert = {
   start = function(rec, args)
     if args.all then
@@ -122,7 +157,7 @@ local kind_insert = {
         local recipe = target.force.recipes[args.recipe]
         if not recipe then util.fail("Unknown recipe " .. tostring(args.recipe)) end
         if not recipe.enabled then util.fail(args.recipe .. " isn't researched yet") end
-        local why = core_proto.recipe_refusal(target.prototype, recipe)
+        local why = core_proto.recipe_refusal(target.prototype, recipe, target.surface)
         if why then util.fail(why) end
         if not core_proto.set_recipe(target, args.recipe) then util.fail("The " .. target.name .. " can't be set to " .. args.recipe) end
       end
@@ -135,17 +170,8 @@ local kind_insert = {
       job.quality = args.quality
       return job
     end
-    local have = rec.entity.get_item_count(args.item)
-    -- The engineer's own buildings and the chests given to it, then the force's production (never the
-    -- building it's putting them into), then the rest is planned (M.stock_stage).
-    if args.count and have < math.min(args.count, INSERT_BATCH)
-        and M.in_stock(rec, args.item, math.min(args.count, INSERT_BATCH) - have, args.drills_ready, target.unit_number) then
-      M.stock_stage(rec, job, args.item, math.min(args.count, INSERT_BATCH), args.drills_ready, target.unit_number)
-      job.plan_args = {x = args.x, y = args.y, item = args.item, count = args.count, drills_ready = args.drills_ready}
-      job.describe = "taking " .. args.item .. " from the base for the " .. target.name
-      return job
-    end
-    M.insert_plan(rec, job, args)
+    job.plan_args = {x = args.x, y = args.y, item = args.item, count = args.count, drills_ready = args.drills_ready}
+    fetch(rec, job, job.plan_args)
     return job
   end,
   tick = function(rec, job)
@@ -153,12 +179,12 @@ local kind_insert = {
     if job.all then return store_tick(rec, job) end
     if job.direct and M.order_pickup(rec, job) then return nil end
     if job.stock then
-      if not M.stock_done(rec, job) then return nil end
-      M.insert_plan(rec, job, job.plan_args)
+      if not carry_on(rec, job, M.stock_done, rec, job) then return nil end
+      if not job.ran_out then carry_on(rec, job, M.insert_plan, rec, job, job.plan_args) end
       return nil
     end
     if job.making then
-      if not kinds.steps.tick(rec, job.making) then return nil end
+      if not carry_on(rec, job, kinds.steps.tick, rec, job.making) then return nil end
       job.making, job.walk = nil, nil
     end
     local out = M.insert_tick(rec, job)
@@ -204,7 +230,7 @@ function M.insert_plan(rec, job, args)
   do
     if args.count and start_gathering(rec, job, args.item, math.min(args.count, INSERT_BATCH), target.position) then
       job.describe = "getting " .. args.item .. " for the " .. target.name
-    elseif args.count and have < args.count then
+    elseif args.count and have < math.min(args.count, INSERT_BATCH) then
       -- Plates, bricks or anything hand-crafted: made as give makes them ("put 100 plates in a chest").
       local steps, why, ores = M.make_steps(rec, args.item, math.min(args.count, INSERT_BATCH), nil, args.drills_ready, target.unit_number)
       if steps then
@@ -301,13 +327,12 @@ function M.insert_tick(rec, job)
     job.done = done + inserted
     local full = not job.target.can_insert({name = job.item, quality = job.quality})
     -- More to go: mine the next batch and come back.
-    if job.count and job.done < job.count and not full and not job.exhausted and inserted == count
-      and start_gathering(rec, job, job.item, math.min(job.count - job.done, INSERT_BATCH), job.target.position) then
-      job.walk = nil
+    if job.count and job.done < job.count and not full and not job.exhausted and inserted == count and inserted > 0
+        and next_batch(rec, job) then
       return nil
     end
     local note = short_note(job.done, job.count, job.item,
-      full and "it's full" or job.exhausted and "none left nearby to mine" or "that's all you had")
+      full and "it's full" or job.exhausted and "none left nearby to mine" or job.ran_out or "that's all you had")
     if filled then note = "That fills its fuel; you kept the rest (give count to put more)" end
     -- A burner machine given ore but no fuel just sits there.
     local fuel = job.target.get_fuel_inventory()

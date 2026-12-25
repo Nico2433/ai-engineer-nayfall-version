@@ -148,7 +148,7 @@ function M.entity(e, o)
   if e.type == "assembling-machine" or e.type == "furnace" then
     local recipe = e.get_recipe()
     if not recipe then return nil end
-    local item = recipe.products[1].name
+    local item = handcraft.product(recipe.prototype) or recipe.products[1].name
     out.kind, out.w, out.h, out.item = "machine", box, proto.tile_height, item
     out.step = M.standing_step(e, item, recipe)
   elseif e.type == "inserter" then

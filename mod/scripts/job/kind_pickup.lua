@@ -40,6 +40,34 @@ function P.kept_chests(rec)
   end
 end
 
+-- What every mining of an entity gives, by name: the items the pack must gain when it was the engineer that took it.
+local function sure_products(prototype)
+  local out = {}
+  for _, p in ipairs(prototype.mineable_properties.products or {}) do
+    if p.type == "item" and (p.probability or 1) >= 1 and (p.amount or p.amount_min or 0) > 0 then out[#out + 1] = p.name end
+  end
+  return out
+end
+
+-- Before each tick it mines `job.target`: what the pack holds of what that gives.
+function P.mining(e, job)
+  job.had = {}
+  for _, name in ipairs(sure_products(job.target.prototype)) do job.had[name] = e.get_item_count(name) end
+end
+
+-- The target is gone: whether the engineer is the one that got it. It was mining it, and its pack gained what that gives.
+function P.got(e, job)
+  if not job.had then return false end
+  local sure = false
+  for name, n in pairs(job.had) do
+    if e.get_item_count(name) > n then return true end
+    sure = true
+  end
+  return not sure -- (nothing it surely gives: mining it is all there is to go by)
+end
+
+P.GONE = "gone before I got it (somebody else took it, or it was destroyed)"
+
 local kind_pickup = {
   start = function(rec, args)
     -- Not wreckage: a destroyed building's remnants are a corpse, which a character can't mine.
@@ -61,39 +89,39 @@ local kind_pickup = {
             or "to get things out of it use take (item, count); to mine the chest itself anyway: force true"))
       end
     end
-    return {target = target, name = target.name, unit = target.unit_number, ordered = args.external, describe = "picking up " .. target.name}
+    return {target = target, name = target.name, unit = target.unit_number, where = geometry.short_text(target.position), ordered = args.external,
+      describe = "picking up " .. target.name}
   end,
   tick = function(rec, job)
     local e = rec.entity
     if not job.target.valid then
       engineer.halt(rec)
       compat.removed(job.unit) -- (a mod's helper entities for it, like Obsidiax's heater)
+      if not P.got(e, job) then
+        -- (Somebody's order says so; a move of the engineer's own has nothing left to do.)
+        if job.ordered then util.fail("The " .. job.name .. " at " .. tostring(job.where) .. " was " .. P.GONE .. ": nothing of it is in my pack") end
+        return {gone = job.name}
+      end
       -- (Mined on somebody's order: taken out, as if their own hand had. The engineer's own moves aren't.)
       if job.ordered then parts.taken(job.unit) else parts.moved(job.unit) end
       return {picked_up = job.name}
     end
     if job.target.type == "character-corpse" then
       -- (A character's corpse is taken whole in one tick, not mined for seconds.)
-      if deaths.find(rec, job.target) then
-        local got = M.grab_corpse(rec)
-        if got then return {picked_up = job.name, recovered = got.recovered, inventory = got.inventory} end
+      local got, which
+      if deaths.find(rec, job.target) then got, which = M.grab_corpse(rec) end
+      -- (The grab takes the nearest own corpse in reach: another one first, maybe.)
+      if not (got and (not job.target.valid or which.entity == job.target)) then
+        if not approach(rec, job, job.target.position, e.reach_distance - 1) then return nil end
+        got = M.take_corpse(rec, job.target)
       end
-      if approach(rec, job, job.target.position, e.reach_distance - 1) then
-        local before = e.get_main_inventory().get_item_count()
-        if e.mine_entity(job.target, true) then
-          if M.corpse_grabbed then
-            local ok, err = pcall(M.corpse_grabbed, rec)
-            if not ok then util.unexpected("arming from the corpse", err) end
-          end
-          return {picked_up = job.name, recovered = e.get_main_inventory().get_item_count() - before}
-        end
-      end
-      return nil
+      return {picked_up = not got.needs_room and job.name or nil, recovered = got.recovered, inventory = got.inventory,
+        left_in_corpse = got.left_in_corpse, needs_room = got.needs_room}
     end
     if not approach(rec, job, job.target.position, e.reach_distance - 0.5) then return nil end
     -- (A chest or furnace mined whole brings what it holds along: by itself, only from where it may take.)
-    if not job.ordered and (containers.is_chest(job.target.type) or smelter.is(job.target)) and job.target.get_item_count() > 0 then
-      local ok, reason = jobs_supply.may_take(rec, job.target, "work")
+    if (containers.is_chest(job.target.type) or smelter.is(job.target)) and job.target.get_item_count() > 0 then
+      local ok, reason = jobs_supply.may_take(rec, job.target, job.ordered and "asked" or "work")
       if not ok then util.fail("The " .. job.name .. " at " .. geometry.short_text(job.target.position) .. " isn't picked up with what it holds: " .. reason) end
     end
     -- Picking up takes a second or two; one that never finishes would hold up everything else.
@@ -111,6 +139,7 @@ local kind_pickup = {
     -- Select the target itself: by position, a tree overlapping it can be selected instead (and mined).
     e.selected = job.target
     if e.selected ~= job.target then e.update_selected_entity(job.target.position) end
+    P.mining(e, job)
     e.mining_state = {mining = true, position = job.target.position}
     return nil
   end,

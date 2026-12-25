@@ -383,20 +383,30 @@ fn main() -> eframe::Result {
     let fixture = fixtures::from_env();
     let live = fixture.is_none();
     let opts = ConfigOptions::default();
+    // The reads made here, before the worker has its sink: what they have to say goes to the log.
+    let read = ConfigOptions {
+        warn: Some(Arc::new(|line| {
+            engineer_core::applog::append(&ConfigOptions::default(), line)
+        })),
+        ..opts.clone()
+    };
     // One window per computer: a second start asks the first to show itself, then ends.
     let mut guard = None;
     if live {
         // (A copy already running wrote the token this user's second start must show.)
-        let running_token = engineer_core::settings::read_stop_token(&opts);
+        let running_token = engineer_core::settings::read_stop_token(&read);
         if running_token
             .as_deref()
             .is_some_and(|t| engineer_core::instance::request_show(port(), t).unwrap_or(false))
         {
             return Ok(());
         }
-        match engineer_core::settings::claim_app(&opts, port()) {
+        match engineer_core::settings::claim_app(&read, port()) {
             Claim::Other => {
-                eprintln!("AI Engineer is already running (in the console or another window).");
+                let running = "AI Engineer is already running (in the console or another window).";
+                // (A start from the launcher has no terminal.)
+                engineer_core::applog::append(&opts, running);
+                eprintln!("{running}");
                 return Ok(());
             }
             Claim::Held(g) => guard = Some(g),
@@ -406,7 +416,7 @@ fn main() -> eframe::Result {
         engineer_core::cli::proc::install_panic_hook();
         engineer_core::cli::proc::remove_stale(&std::env::temp_dir());
     }
-    if live && let Some(newer) = saved_newer(&opts) {
+    if live && let Some(newer) = saved_newer(&read) {
         // (The new one takes the single-instance place.)
         drop(guard.take());
         let vars = engineer_core::paths::process_vars();
@@ -419,7 +429,7 @@ fn main() -> eframe::Result {
     }
     // The login start follows the version that is running (not a development build's, under target/).
     if live && !cfg!(debug_assertions) {
-        engineer_core::settings::renew_start_with_os(&opts);
+        engineer_core::settings::renew_start_with_os(&read);
     }
     // Linux: the launcher and icons a Wayland taskbar finds the icon from (not for a development build, which would
     // register a path under target/; `ai-engineer integrate` does it on demand).
@@ -443,6 +453,7 @@ fn main() -> eframe::Result {
             .with_inner_size(window_size())
             .with_min_inner_size([720.0, 480.0]);
         let (fx, gd, slot2, opts) = (fixture.take(), guard.take(), slot.clone(), opts.clone());
+        let read = read.clone();
         result = eframe::run_native(
             TITLE,
             eframe::NativeOptions {
@@ -474,8 +485,8 @@ fn main() -> eframe::Result {
                     }
                     None => {
                         let (tx, rx) = worker::spawn(cc.egui_ctx.clone(), opts.clone());
-                        let tray_handle = tray::start(shared.clone(), &cc.egui_ctx);
-                        let mut view = first_view(&opts);
+                        let tray_handle = tray::start(shared.clone(), &cc.egui_ctx, &opts);
+                        let mut view = first_view(&read);
                         view.tray_host = tray_host;
                         (view, ui::UiState::new(), Some(tx), Some(rx), tray_handle)
                     }
