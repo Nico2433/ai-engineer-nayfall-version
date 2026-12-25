@@ -177,6 +177,23 @@ local function held_now(rec, surface)
   return {set = set, surface = surface.index, tick = game.tick}
 end
 
+-- How many of `name` lie in the engineer's own furnaces and crafting machines here; no end of them while one is making it.
+function M.in_machines(rec, name)
+  local n = 0
+  for _, type in ipairs({"furnace", "assembling-machine"}) do
+    for _, m in pairs(by_type.of(rec, type)) do
+      if m.valid and m.surface == rec.entity.surface then
+        local recipe = m.is_crafting() and m.get_recipe()
+        for _, p in ipairs(recipe and recipe.products or {}) do
+          if p.name == name then return math.huge end
+        end
+        n = n + m.get_item_count(name)
+      end
+    end
+  end
+  return n
+end
+
 function M.holdings(rec)
   return function(item)
     local e = rec.entity

@@ -67,6 +67,10 @@ fn off(plan: &Value, goal: &str, rate: f64) -> Vec<String> {
     out
 }
 
+fn has_step(plan: &Value, recipe: &str) -> bool {
+    list(&plan["recipes"]).iter().any(|r| r["recipe"] == recipe)
+}
+
 /// A can filled with juice and emptied back into it, and one consumer of the full can.
 fn cannery(consumer: Value) -> Value {
     json!({
@@ -95,9 +99,10 @@ pub(super) async fn loops(c: &Ctx<'_>) -> R<()> {
     ] {
         let plan = c.game.test_plan(cannery(consumer), goal, json!({})).await?;
         let wrong = off(&plan, goal, 60.0);
+        // (The emptying only fed the filling, and the filling only the emptying: both are out of the plan.)
         check!(
             C,
-            wrong.is_empty(),
+            wrong.is_empty() && !has_step(&plan, "empty-can") && !has_step(&plan, "fill-can"),
             "{what}: {wrong:?} in {}",
             plan["trace"]
         );
@@ -109,8 +114,26 @@ pub(super) async fn loops(c: &Ctx<'_>) -> R<()> {
     let wrong = off(&plan, "label", 60.0);
     check!(
         C,
-        wrong.is_empty(),
+        wrong.is_empty() && !has_step(&plan, "empty-can") && !has_step(&plan, "fill-can"),
         "a take planned down: {wrong:?} {}",
+        plan["trace"]
+    );
+    // A ring that goes round less often than one of its steps runs keeps the rest of that step: the soak takes juice beside a full
+    // can, so more is emptied than filled.
+    let soak = json!({"name": "soak", "ingredients": [["full-can", 1], ["juice", 100, "fluid"]], "products": [["soaked", 1]], "enabled": true});
+    let plan = c.game.test_plan(cannery(soak), "soaked", json!({})).await?;
+    let wrong = off(&plan, "soaked", 60.0);
+    let emptied = list(&plan["recipes"])
+        .iter()
+        .find(|r| r["recipe"] == "empty-can")
+        .map_or(0.0, |r| num(&r["crafts"]));
+    check!(
+        C,
+        wrong.is_empty()
+            && !has_step(&plan, "fill-can")
+            && (emptied - 60.0).abs() < TOL
+            && list(&plan["trace"]).contains(&json!("juice: 100 units/s made, 100 used")),
+        "the part of a ring that gives: {wrong:?}, emptied {emptied} in {}",
         plan["trace"]
     );
     // The goal is the fluid in the can itself, and the empty can comes from emptying a can of something else.
@@ -141,7 +164,7 @@ pub(super) async fn loops(c: &Ctx<'_>) -> R<()> {
     let plan = c.game.test_plan(ring.clone(), "can", json!({})).await?;
     check!(
         C,
-        has_code(&plan, "NO_OUTLET") && plan["short"].is_null(),
+        has_code(&plan, "NO_OUTLET") && plan["short"].is_null() && has_step(&plan, "empty-can"),
         "a ring alone gives none, not a part of what is asked: {}",
         plan["trace"]
     );

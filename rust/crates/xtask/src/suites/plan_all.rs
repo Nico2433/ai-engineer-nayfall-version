@@ -1,5 +1,5 @@
 //! Every item and fluid some recipe of the loaded mods makes is planned once, as a goal for it would be: a plan or a reason why not, never an
-//! error, and it asks for no more of a raw than its own steps use, nor less. Space Age on each of its planets; with `FACTORIO_MODS=<mods folder>` that folder's mods instead (one command to try a pack), on
+//! error, it asks for no more of a raw than its own steps use, nor less, and no steps only hand things round. Space Age on each of its planets; with `FACTORIO_MODS=<mods folder>` that folder's mods instead (one command to try a pack), on
 //! Nauvis or `PLANET=<name>`. With nothing researched and with everything. The five slowest are named; none may take LIMIT.
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
@@ -27,6 +27,26 @@ const ITEMS: &str = "local items, seen = {}, {} plan_all_items = items \
     for _, r in pairs(prototypes.recipe) do if not r.hidden then for _, p in ipairs(r.products) do \
       if not seen[p.name] then seen[p.name] = true items[#items + 1] = p.name end end end end table.sort(items) ";
 
+/// `round(p)`: recipes of running steps of `p` that together take again all they make, or nil. A step that gives a thing none of
+/// the others takes, or takes one none gives, is no part of it; in what is left, one thing at a time is cancelled out.
+const ROUND: &str = "local function round(p) local set = {} \
+    for _, e in ipairs(p.recipes) do if e.crafts > 1e-6 then local net = {} \
+      for _, x in ipairs(e.outs) do local k = x.kind .. ' ' .. x.name net[k] = (net[k] or 0) + x.amount end \
+      for _, x in ipairs(e.ins) do local k = x.kind .. ' ' .. x.name net[k] = (net[k] or 0) - x.amount end \
+      set[#set + 1] = {net = net, names = e.recipe} end end \
+    local peeled = true while peeled do peeled = false local gives, takes = {}, {} \
+      for _, r in ipairs(set) do for k, v in pairs(r.net) do if v > 1e-9 then gives[k] = true elseif v < -1e-9 then takes[k] = true end end end \
+      for i = #set, 1, -1 do for k, v in pairs(set[i].net) do if v > 1e-9 and not takes[k] or v < -1e-9 and not gives[k] then \
+        table.remove(set, i) peeled = true break end end end end \
+    local things = {} for _, r in ipairs(set) do for k in pairs(r.net) do things[k] = true end end \
+    for k in pairs(things) do local rest, up, down = {}, {}, {} \
+      for _, r in ipairs(set) do local v = r.net[k] or 0 local to = v > 1e-9 and up or v < -1e-9 and down or rest to[#to + 1] = r end \
+      for _, a in ipairs(up) do for _, b in ipairs(down) do local net, x, y = {}, -b.net[k], a.net[k] \
+        for t, v in pairs(a.net) do net[t] = v * x end for t, v in pairs(b.net) do net[t] = (net[t] or 0) + v * y end \
+        rest[#rest + 1] = {net = net, names = a.names .. ' + ' .. b.names} end end \
+      set = rest end \
+    return set[1] and set[1].names end ";
+
 /// `off(p)`: what plan `p` asks of a raw that its steps don't take, or lacks, a minute; nil for a plan refused over its by-products (it isn't
 /// sized). `spare`: the raws one of its steps also gives beside its own item, which nothing counts on (a fluid's by-products are balanced).
 /// `cut`: the solids it is short of because the step that makes them was cut down to fit the fluid it makes beside (see goals_balance): named, and
@@ -47,7 +67,8 @@ const OFF: &str = "local function unsized(p) for _, b in ipairs(p.blockers) do i
       local u, m = used[k] or 0, made[k] or 0 local d = x.rate - math.max(0, u - m) \
       if d > 1e-6 * math.max(1, u) and not x.fluid and m > 0 and x.rate <= u * (1 + 1e-6) then spare[#spare + 1] = x.item \
       elseif p.recipe and math.abs(d) > 1e-6 * math.max(1, u) then out[#out + 1] = string.format('%s asked for %.4g, used %.4g, made %.4g', k, x.rate, u, m) end end \
-    if cut[1] then return nil, spare, cut end \
+    local idle = round(p) if idle then out[#out + 1] = 'steps that only hand things round: ' .. idle end \
+    if cut[1] and not idle then return nil, spare, cut end \
     if out[1] then local steps = {} for _, e in ipairs(p.recipes) do steps[#steps + 1] = string.format('%s x %.4g', e.recipe, e.crafts) end \
       out[#out + 1] = 'its steps a minute: ' .. table.concat(steps, ', ') end \
     return out[1] and table.concat(out, '; '), spare, cut end ";
@@ -96,7 +117,7 @@ async fn plan_all(server: &Server, planet: &str, researched: bool) -> R<()> {
     let mut slow: Vec<(Duration, String)> = vec![];
     for i in 1..=n {
         let asked = format!(
-            "{OFF}local item = plan_all_items[{i}] local G, s, out = mod('goals'), game.planets['{planet}'].surface, {{}} \
+            "{ROUND}{OFF}local item = plan_all_items[{i}] local G, s, out = mod('goals'), game.planets['{planet}'].surface, {{}} \
              local ok, p = pcall(function() local g = G.game_graph(game.forces.player, s, {{x = 0, y = 0}}) \
                return G.resolve(g, item, 10, {{supplied = G.supplied_here(g, item)}}) end) \
              if not ok then out[1] = 'raised ' .. item .. ': ' .. (type(p) == 'table' and p.message or tostring(p)) \
