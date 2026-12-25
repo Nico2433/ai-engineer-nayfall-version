@@ -488,7 +488,7 @@ function P.init(M, shared)
         if (not best_d or d < best_d) and poles_rules.supplies(p, supply, box)
             and util.can_build(e.surface, e.force, name, p, defines.direction.north) then
           for _, pole in ipairs(poles) do
-            if geometry.distance(pole.position, p) <= wire then best, best_d = p, d break end
+            if geometry.distance(pole.position, p) <= math.min(wire, pole_facts.wire_of(pole.name, pole.quality)) then best, best_d = p, d break end
           end
         end
       end

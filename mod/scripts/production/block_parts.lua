@@ -186,7 +186,7 @@ function P.build(b, rec)
   -- Every ghost is gone: built, or taken away.
   local surface, goal = rec.entity.surface, goal_of(b)
   for _, t in ipairs(b.todo) do
-    local built = surface.find_entity(t.name, t.position)
+    local built = parts.on_spot(surface, rec.entity.force, t.name, t.position, t.dir)
     if not built then return blocked(b, "the " .. t.name .. " at " .. geometry.short_text(t.position) .. " isn't there: its ghost was taken away") end
     dress(built, t)
     if goal then parts.bind(b.engineer, goal, built) end -- (from here on they are the goal's parts)
@@ -196,12 +196,12 @@ function P.build(b, rec)
 end
 
 -- The entries of `list` that are down and to be put back; one that stands again is bound.
-local function missing(b, goal, surface, list, down, skip)
+local function missing(b, goal, e, list, down, skip)
   local lost = {}
   for _, t in ipairs(list) do
     local key = parts.key(t.position)
     if down[key] and not (skip and skip[key]) then
-      local built = surface.find_entity(t.name, t.position)
+      local built = parts.on_spot(e.surface, e.force, t.name, t.position, t.dir)
       if built then
         dress(built, t)
         parts.bind(b.engineer, goal, built)
@@ -221,8 +221,8 @@ function P.mend(b, rec, goal)
   local surface, taps = e.surface, {}
   for _, t in ipairs(b.tap_parts or {}) do taps[parts.key(t.position)] = true end
   -- (The taps first: until they stand, somebody's line is cut.)
-  local lost = missing(b, goal, surface, b.tap_parts or {}, down)
-  if not lost[1] then lost = missing(b, goal, surface, b.todo, down, taps) end
+  local lost = missing(b, goal, e, b.tap_parts or {}, down)
+  if not lost[1] then lost = missing(b, goal, e, b.todo, down, taps) end
   if not lost[1] then b.mend = nil return end
   local m = b.mend or {tries = 0, at = -RETRY}
   b.mend = m
@@ -241,10 +241,13 @@ function P.mend(b, rec, goal)
   m.tries, m.left = m.tries + 1, #lost
   local ghosts = {}
   for _, t in ipairs(lost) do
-    local ghost = surface.find_entities_filtered{ghost_name = t.name, position = t.position, force = e.force}[1]
-    if not ghost and util.can_build(surface, e.force, t.name, t.position, t.dir) then
-      ghost = surface.create_entity{name = "entity-ghost", inner_name = t.name, force = e.force, position = t.position,
-        direction = t.dir * 4, type = t.type, raise_built = true}
+    -- (What stood there, a player's upgrade of it too.)
+    local name, quality = parts.tier_at(goal, t.position)
+    name = name or t.name
+    local ghost = surface.find_entities_filtered{ghost_name = name, position = t.position, force = e.force}[1]
+    if not ghost and util.can_build(surface, e.force, name, t.position, t.dir) then
+      ghost = surface.create_entity{name = "entity-ghost", inner_name = name, quality = quality, force = e.force,
+        position = t.position, direction = t.dir * 4, type = t.type, raise_built = true}
     end
     if ghost then
       if t.recipe then ghost.set_recipe(t.recipe) end

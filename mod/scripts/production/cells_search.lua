@@ -442,7 +442,7 @@ function P.init(M, shared)
             c.kit = cells_kit
             work = work - 50
             local line, item
-            if warm(e.surface, c, S) then line, item = poles.way(e, usable, default, anchor, nil, c.poles[1], {c.area, table.unpack(avoid)}) end
+            if warm(e.surface, c, S) then line, item = poles.way(e, usable, default, anchor, c.poles[1], {c.area, table.unpack(avoid)}) end
             if line then
               -- (A spot of the line says what stands there when that isn't the kit's own pole.)
               if item ~= default then for _, at in ipairs(line) do at.item = item end end
