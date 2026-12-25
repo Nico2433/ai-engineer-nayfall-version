@@ -148,10 +148,11 @@ local function grid_lab_spot(rec, taken, name)
   local e, s = rec.entity, state(rec)
   local home = s.home or e.position
   local poles = e.surface.find_entities_filtered{type = "electric-pole", force = e.force, position = home, radius = GRID_REACH}
+  -- (Each asked where it stands once: a big base has thousands, and a sort compares each some twenty times.)
+  for i, pole in ipairs(poles) do poles[i] = {entity = pole, d = util.distance(pole.position, home), id = pole.unit_number} end
   table.sort(poles, function(a, b)
-    local x, y = util.distance(a.position, home), util.distance(b.position, home)
-    if x ~= y then return x < y end
-    return a.unit_number < b.unit_number
+    if a.d ~= b.d then return a.d < b.d end
+    return a.id < b.id
   end)
   local proto = prototypes.entity[name]
   local half = proto.collision_box.right_bottom.x
@@ -186,7 +187,8 @@ local function grid_lab_spot(rec, taken, name)
   local from = s.lab_look or 0
   s.lab_look = nil
   local interfaces = power.interfaces(e.surface, e.force, home)
-  for _, pole in ipairs(poles) do
+  for _, at in ipairs(poles) do
+    local pole = at.entity
     local id = pole.electric_network_id
     if verdicts[id] == nil then verdicts[id] = {serves(pole, interfaces)} end
     local ok = verdicts[id][1]
