@@ -54,6 +54,9 @@ pub(super) async fn reading(server: &Server) -> R<()> {
         cease(server, &mut feed).await,
         dry_tank(server, &mut feed).await,
         boarded(server, &mut feed).await,
+        hunt_counts_the_dead(server, &mut feed).await,
+        loaded_not_empty(server, &mut feed).await,
+        refuelled(server, &mut feed).await,
     ]
     .into_iter()
     .filter_map(Result::err)
@@ -165,9 +168,15 @@ async fn strafers(server: &Server) -> R<()> {
 /// A bite far from where a clear is fighting is remembered like any other; one at the fight is the fight.
 async fn untold(server: &Server) -> R<()> {
     let case = "defense/reading-untold";
-    for (at, remembered) in [(300, true), (30, false)] {
+    let hunt = |at: i32| format!("hunt_from={{x={at},y=0}},");
+    for (at, from, remembered) in [
+        (300, hunt(300), true),
+        (30, hunt(30), false),
+        // (The engineer at home while spidertrons fight elsewhere.)
+        (0, "fleet={},".to_string(), true),
+    ] {
         let out = modl(server, &format!("{} local chest=s.create_entity{{name='steel-chest',position={{-20.5,0.5}},force=e.force}} r.auto={{home={{x=0,y=0}}}} e.teleport({{{at},0}}) \
-            mod('jobs').start(r,'clear',{{stage='hunt',hunt_from={{x={at},y=0}},since=game.tick,groups={{}},all={{}},total=0,spawners=0,methods={{}},placed=0,recovered=0,lost=0,ammo_used=0,flares=0,describe='a clear'}}) \
+            mod('jobs').start(r,'clear',{{stage='hunt',{from}since=game.tick,groups={{}},all={{}},total=0,spawners=0,methods={{}},placed=0,recovered=0,lost=0,ammo_used=0,flares=0,describe='a clear'}}) \
             r.defense.last=nil mod('defense').note_attack(chest) rcon.print(tostring(r.defense.last~=nil)..' '..tostring(r.job and r.job.kind)) mod('jobs').cancel(r)", stage(""))).await?;
         check_eq!(
             case,
@@ -187,10 +196,21 @@ async fn cease(server: &Server, feed: &mut Feed) -> R<()> {
     let r = feed.game.tool("clear", json!({"x": 100, "y": 0})).await?;
     check!(
         case,
-        !r.ok && r.error.contains("cease-fire") && r.error.contains("set_cease_fire"),
-        "refused with the reason and what lifts it: ok {} {} {}",
+        !r.ok && r.error.contains("cease-fire") && !r.error.contains("set_cease_fire"),
+        "refused with the reason and who lifts it, no console command: ok {} {} {}",
         r.ok,
         r.result,
+        r.error
+    );
+    let r = feed
+        .game
+        .tool("clear", json!({"all": true, "x": 100, "y": 0}))
+        .await?;
+    check!(
+        case,
+        !r.ok && r.error.contains("cease-fire"),
+        "a group is told of the cease-fire, not that there is no nest: {} {}",
+        r.ok,
         r.error
     );
     // Nor is a hunt of loose biters offered, or gone to by itself, that the gun would not fire at.
@@ -206,13 +226,89 @@ async fn cease(server: &Server, feed: &mut Feed) -> R<()> {
     Ok(())
 }
 
-/// A tank that runs dry among the nests is left, and said.
-async fn dry_tank(server: &Server, feed: &mut Feed) -> R<()> {
-    let case = "defense/reading-fuel";
-    modl(server, &format!("{} local v=s.create_entity{{name='tank',position={{4,4}},force=e.force}} v.insert{{name='coal',count=20}} v.insert{{name='cannon-shell',count=150}} v.insert{{name='uranium-rounds-magazine',count=100}} storage.tank=v \
-        for i=0,7 do s.create_entity{{name='biter-spawner',position={{110+(i%4)*7,-8+math.floor(i/4)*14}},force='enemy'}} end rcon.print(1)", stage("{'submachine-gun',1},{'piercing-rounds-magazine',100}"))).await?;
+/// What died is what was killed: biters only out of the hunt's sight are not.
+async fn hunt_counts_the_dead(server: &Server, feed: &mut Feed) -> R<()> {
+    let case = "defense/reading-counted";
+    modl(server, &format!("{} storage.b={{}} for i=1,14 do local u=s.create_entity{{name='small-biter',position={{50+(i%4),i}},force='enemy'}} u.disabled_by_script=true storage.b[i]=u end rcon.print(1)",
+        stage("{'submachine-gun',1},{'piercing-rounds-magazine',100}"))).await?;
     feed.poll().await?;
     let before = ends(feed);
+    let r = feed
+        .game
+        .tool("clear", json!({"x": 52, "y": 7, "radius": 30}))
+        .await?;
+    check!(case, r.ok, "the hunt started: {}", r.error);
+    server
+        .until_every(case, 30.0, Duration::from_millis(100), async || {
+            Ok((modl(
+                server,
+                "local j=storage.engineers[0].job rcon.print(tostring(j and j.units_left))",
+            )
+            .await?
+            .trim()
+                == "14")
+                .then_some(()))
+        })
+        .await?;
+    modl(server, "for i,u in ipairs(storage.b) do if i<=6 then u.die() else u.teleport({300+i,i}) end end rcon.print(1)").await?;
+    let ev = ended(server, feed, case, before, 30.0).await?;
+    check_eq!(
+        case,
+        ev["data"]["result"]["units_killed"],
+        json!(6),
+        "six died, eight left: {ev}"
+    );
+    Ok(())
+}
+
+/// Loaded turrets are not told of as empty.
+async fn loaded_not_empty(server: &Server, feed: &mut Feed) -> R<()> {
+    let case = "defense/reading-loaded";
+    modl(server, &format!("{} for i=1,3 do local t=s.create_entity{{name='gun-turret',position={{20+8*math.cos(i*2.09),8*math.sin(i*2.09)}},force=e.force}} t.insert{{name='firearm-magazine',count=40}} end rcon.print(1)", stage("{'stone-wall',60}"))).await?;
+    feed.poll().await?;
+    let before = ends(feed);
+    let r = feed
+        .game
+        .tool(
+            "fortify",
+            json!({"x": 20, "y": 0, "turrets": 3, "walls": true}),
+        )
+        .await?;
+    check!(
+        case,
+        r.ok && !r.result["note"]
+            .as_str()
+            .is_some_and(|n| n.contains("stand empty")),
+        "no turret there is empty: {} {}",
+        r.result,
+        r.error
+    );
+    ended(server, feed, case, before, 90.0).await?;
+    Ok(())
+}
+
+/// A tank dry with fuel in the pack is fuelled and fights on.
+async fn refuelled(server: &Server, feed: &mut Feed) -> R<()> {
+    let case = "defense/reading-refuel";
+    in_the_tank(server, feed, case, ",{'coal',100}").await?;
+    modl(server, "local v=storage.tank v.get_fuel_inventory().clear() v.burner.currently_burning=nil rcon.print(1)").await?;
+    wait_ticks(server, 120).await?;
+    let out = modl(server, "local r=storage.engineers[0] rcon.print(tostring(r.job and r.job.stage)..' '..tostring(r.entity.vehicle~=nil)..' '..tostring(not storage.tank.get_fuel_inventory().is_empty())) mod('jobs').cancel(r)").await?;
+    check_eq!(
+        case,
+        out.trim(),
+        "combat true true",
+        "stage, aboard, fuelled from the pack"
+    );
+    Ok(())
+}
+
+/// A clear in a tank among eight nests, waited for until it fights.
+async fn in_the_tank(server: &Server, feed: &mut Feed, case: &str, more: &str) -> R<()> {
+    let gear = format!("{{'submachine-gun',1}},{{'piercing-rounds-magazine',100}}{more}");
+    modl(server, &format!("{} local v=s.create_entity{{name='tank',position={{4,4}},force=e.force}} v.insert{{name='coal',count=20}} v.insert{{name='cannon-shell',count=150}} v.insert{{name='uranium-rounds-magazine',count=100}} storage.tank=v \
+        for i=0,7 do s.create_entity{{name='biter-spawner',position={{110+(i%4)*7,-8+math.floor(i/4)*14}},force='enemy'}} end rcon.print(1)", stage(&gear))).await?;
+    feed.poll().await?;
     let r = feed
         .game
         .tool("clear", json!({"x": 118, "y": 0, "vehicle": "tank"}))
@@ -230,6 +326,14 @@ async fn dry_tank(server: &Server, feed: &mut Feed) -> R<()> {
                 .then_some(()))
         })
         .await?;
+    Ok(())
+}
+
+/// A tank that runs dry among the nests is left, and said.
+async fn dry_tank(server: &Server, feed: &mut Feed) -> R<()> {
+    let case = "defense/reading-fuel";
+    in_the_tank(server, feed, case, "").await?;
+    let before = ends(feed);
     modl(server, "local v=storage.tank v.get_fuel_inventory().clear() v.burner.currently_burning=nil rcon.print(1)").await?;
     let ev = ended(server, feed, case, before, 30.0).await?;
     let out = modl(

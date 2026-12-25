@@ -60,11 +60,12 @@ local finish = clear_walk.finish
 local loose = clear_walk.loose
 local next_stage = clear_walk.next_stage
 local walk = clear_walk.walk
+local count_dead = clear_walk.count_dead
 local stages = clear_walk.stages
 
-local function ceased(e, force)
-  return "our side holds a cease-fire with the " .. force .. " force, so neither my gun nor our turrets fire at it. Whoever set it lifts it " ..
-    "(a mod, a script, or an admin: game.forces['" .. e.force.name .. "'].set_cease_fire('" .. force .. "', false))"
+local function ceased(force)
+  return "our side holds a cease-fire with the " .. force .. " force, so neither my gun nor our turrets fire at it. " ..
+    "Whoever set the cease-fire (a mod, a scenario, an admin) lifts it"
 end
 
 -- In a car or tank: driven (the drive job's own steering) until it is nearly in range, then it fights without stopping.
@@ -133,6 +134,7 @@ function stages.combat(rec, job)
   if v.health < job.full * 0.4 then return leave("the " .. route.name(v) .. " was getting wrecked") end
   -- (Nothing left to put in the burner: out while what is in it lasts, else on foot at once.)
   local fuel = v.type == "car" and v.get_fuel_inventory()
+  if fuel and fuel.is_empty() then defense.vehicle_fuel(e, v) end -- (from the pack first)
   if fuel and fuel.is_empty() then
     local left = v.burner.remaining_burning_fuel
     if left <= 0 then
@@ -277,14 +279,15 @@ function stages.hunt(rec, job)
   job.hunt_seen = units
   if job.after_hunt and #units == 0 then
     cease(e)
-    job.stage, job.after_hunt, job.units_start, job.units_left, job.killed, job.move, job.biting, job.hunt_seen =
+    job.stage, job.after_hunt, job.units_left, job.killed, job.met, job.move, job.biting, job.hunt_seen =
       job.after_hunt, nil, nil, nil, nil, nil, nil, nil
     job.sweep_short = nil
     return
   end
   job.units_left = #units
-  job.units_start = math.max(job.units_start or 0, #units)
-  job.killed = job.units_start - #units
+  job.met, job.killed = job.met or {}, job.killed or 0
+  for _, u in ipairs(units) do job.met[u.unit_number] = u end
+  count_dead(job)
   if #units == 0 then
     cease(e)
     return finish(job, nil, rec)
@@ -587,10 +590,12 @@ function M.tool(rec, args)
   local list = (named or args.polluted) and targets(e, center, math.min(radius, SCAN), not named, args.polluted) or {}
   -- "The nearest nest": with no point, no radius and nothing near the base, the nearest group of nests on charted ground at any
   -- distance (it was 451 tiles away and clear said there was nothing).
-  local far
+  local far, spared
   if #list == 0 and not named and not args.polluted then
     local best, best_d
-    for _, t in ipairs((fired_at(e, targets(e, nil, nil, true)))) do
+    local anywhere
+    anywhere, spared = fired_at(e, targets(e, nil, nil, true))
+    for _, t in ipairs(anywhere) do
       local d = util.distance(t.position, e.position)
       if not best_d or d < best_d then best, best_d = t, d end
     end
@@ -599,14 +604,17 @@ function M.tool(rec, args)
       list = targets(e, center, 60)
     end
   end
-  local spared
-  list, spared = fired_at(e, list)
-  if #list == 0 and remote.is_group(args) then util.fail("No enemy nests or worms there for them to take: nothing was sent") end
+  local here
+  list, here = fired_at(e, list)
+  spared = here or spared
+  if #list == 0 and remote.is_group(args) then
+    util.fail(spared and ("Not started: " .. ceased(spared)) or "No enemy nests or worms there for them to take: nothing was sent")
+  end
   if #list == 0 then
     local units, spared_units = fired_at(e, args.polluted and {} or loose(e, center, math.min(radius, SCAN)))
     if #units == 0 then
       spared = spared or spared_units
-      if spared then util.fail("Not started: " .. ceased(e, spared)) end
+      if spared then util.fail("Not started: " .. ceased(spared)) end
       if not named and not args.polluted then
         util.fail("No enemy nests or worms on charted ground or in sight, at any distance, and no loose units near the base")
       end

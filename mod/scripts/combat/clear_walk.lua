@@ -55,6 +55,12 @@ local function hunt_job(center, n)
     lost = 0, ammo_used = 0, flares = 0, since = game.tick, hunt_from = center,
     describe = "hunting " .. n .. " enemy units near " .. serpent.line(util.pos(center))}
 end
+-- The loose units a hunt has had in sight (`job.met`, by unit number): one gone is dead, one only out of sight isn't.
+local function count_dead(job)
+  for unit, u in pairs(job.met or {}) do
+    if not u.valid then job.killed, job.met[unit] = (job.killed or 0) + 1, nil end
+  end
+end
 -- (clear_fleet.lua fills these in: what each of its spidertrons lost, as a list and as words.)
 local fleets = {}
 local function report(job, stopped)
@@ -85,6 +91,7 @@ local function report(job, stopped)
 end
 local function finish(job, stopped, rec)
   if rec then settle(rec, job) end
+  count_dead(job)
   -- (A sally says what it did itself, once: its end is otherwise quiet, as a fight that resumes what was set aside is.)
   local place = job.sally and storage.sally and storage.sally[job.sally]
   if place then place.done = game.tick end
@@ -341,4 +348,4 @@ local function move(rec, job)
 end
 local stages = {}
 
-return {fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}
+return {count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}
