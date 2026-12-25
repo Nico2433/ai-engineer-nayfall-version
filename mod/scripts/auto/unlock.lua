@@ -104,7 +104,7 @@ local function craft(rec, w, tech, trigger, h)
     list[#list + 1] = {i.name, i.amount * times}
     -- (An ingredient this surface can't give now, and too few held: given up on, not waited for.)
     local need = i.amount * times
-    if e.get_item_count(i.name) < need and not goals.enough(rec, i.name, need, h.search_center(rec), ctx) then
+    if e.get_item_count(i.name) < need and not goals.can_have(rec, i.name, need, h.search_center(rec), ctx) then
       rec.unlock_short = {item = i.name, need = need, tick = game.tick}
       return nil, recipe.name .. " needs " .. i.name .. ", which can't be had here now (" .. tech.name .. ")", "NO_INGREDIENT"
     end

@@ -249,9 +249,14 @@ function P.init(M, shared)
   -- every engineer asks at once.
   M.REPLAN_UNITS = 16
 
-  -- Whether `item` can be had as things are: from the world around `center` (home without it), a farm's chest, or what is in hand.
-  -- `ctx`: an empty table kept between asks of one decision.
-  function M.can_have(rec, item, center, ctx)
+  -- Whether `need` of `item` can be got by engineer `rec`, for a goal or one of its steps: the world gives it (reach.makeable: what
+  -- could be made here), or what is only in hand covers that many. THE question for a goal: give `need` wherever it is known (nil
+  -- asks for any at all: a few bacteria left in the pack make a few plates, not the forty a pump takes, and a goal waited for the
+  -- rest for ever). In hand counts in the pack, chests and machines, as itself or smelted into it; what a hand recipe makes isn't
+  -- counted (yes). Not autopilot's can_gather (jobs.to_hand's second answer), which is whether the engineer's own getting has a way
+  -- to a raw thing now (mine, outlet, smelt by hand), for a build's bill. `center` defaults to home; `ctx`: reach's contexts, kept
+  -- by a caller that asks of several items.
+  function M.can_have(rec, item, need, center, ctx)
     local e = rec.entity
     center, ctx = center or locate.home(rec), ctx or {}
     ctx.world = ctx.world or reach.context(e.force, e.surface, center)
@@ -262,23 +267,12 @@ function P.init(M, shared)
       ctx.hand = reach.context(e.force, e.surface, center)
       ctx.hand.farmed, ctx.hand.held = ctx.world.farmed, M.outside.holdings(rec)
     end
-    return reach.makeable(ctx.hand, item)
-  end
-
-  -- Whether `need` of `item` can be got: the world gives it, or what is only in hand covers it. M.can_have says yes to any at all
-  -- in hand: a few bacteria left in the pack make a few plates, not the forty a pump takes, and the goal waited for the rest for
-  -- ever. Counted in the pack, chests and machines, as itself or smelted into it; what a hand recipe makes isn't counted (yes).
-  -- `ctx`: can_have's.
-  function M.enough(rec, item, need, center, ctx)
-    local asked = {world = ctx and ctx.world}
-    local can = M.can_have(rec, item, center, asked)
-    if ctx then ctx.world = asked.world end
-    if not (can and asked.hand) or handcraft.recipe_for(rec.entity, item) then return can end
+    if not reach.makeable(ctx.hand, item) then return false end
+    if not need or handcraft.recipe_for(e, item) then return true end
     local function held(name) return M.outside.have(rec, name) + M.outside.in_machines(rec, name) end
     local n = held(item)
     for _, from in ipairs(sources.spoils_into(item)) do n = n + held(from) end
-    local force = rec.entity.force
-    local smelt, yield = sources.best_smelt(item, function(r) return force.recipes[r.name].enabled end)
+    local smelt, yield = sources.best_smelt(item, function(r) return e.force.recipes[r.name].enabled end)
     if smelt then n = n + math.floor(held(smelt.ingredients[1].name) * yield) end
     return n >= need
   end
@@ -302,8 +296,8 @@ function P.init(M, shared)
     -- One of those in the way, or a trip the owner could spare it by bringing something: only space travel alone is final.
     for _, b in ipairs(goal.blockers or {}) do
       -- (Blocked for want of an item that still can't be had, `b.item`: planned again it would only be refused again.)
-      -- (`b.need`: as many as that; a save from before has none.)
-      if b.item and not (b.need and M.enough(rec, b.item, b.need) or not b.need and M.can_have(rec, b.item)) then return false end
+      -- (`b.need`: as many as that. A block saved before it was kept has none, and any at all is all that can be asked of it.)
+      if b.item and not M.can_have(rec, b.item, b.need) then return false end
       if REPLAN_CODES[b.code] or b.bring then return true end
     end
     return false
