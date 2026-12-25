@@ -17,5 +17,5 @@ pub(in crate::suites) const CASES: &[&str] = &[
     "wire_hop", "judge_modules", "judge_loader", "part_tiers", "wire_river", "step_own", "spot_no_walk", "column_river", "doubled_plan", "churn", "smelting_tiers", "growth_claims", "coal_claims", "growth_poles",
     "grow_taken", "grow_gone", "round_stopped",
     "doubled_goal", "conflict_resume", "rest_keeps", "died_any",
-    "one_building", "same_answer", "other_quality", "asked_by_name", "bare_ground", "upgraded_bus", "bare_ice",
+    "one_building", "same_answer", "other_quality", "asked_by_name", "bare_ground", "upgraded_bus", "bare_ice", "crossing_line",
 ];
