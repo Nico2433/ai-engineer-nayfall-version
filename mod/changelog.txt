@@ -23,6 +23,13 @@ Version: 0.2.81
     - Fix: building a blueprint by hand does so also where construction robots cover it.
     - Fix: what the engineer says to do next names the right arguments, and its refusals about players, queued tasks and remembered chests say what is wrong.
     - Fix: a number out of range in the AI's call is taken as the nearest allowed instead of failing without saying the limit.
+    - Fix: machines a goal built are kept when the power goes, and the goal goes on with them once it's back, instead of building a second set.
+    - Fix: no machines are built where they would freeze on a powered network; the goal says the ground freezes.
+    - Fix: a chest or part you take out of the sorting cell or the recycler's site stays out, and the goal goes on.
+    - Fix: other goals no longer plan over the sorting cell or the recycler's site while they are in use.
+    - Fix: the recycler and sorting cell are no longer built over another goal's ground.
+    - Fix: "no room on the ore" now says how much of a big patch was tried, and how to have the rest looked at.
+    - Fix: another force's building on a lost part's spot is no longer taken for yours.
     - Fix: an outpost whose chest is emptied as it fills no longer reports more ore a second than its drills mine.
     - Fix: an inserter with a long hand, or a loader, that already takes from a tower, an outpost chest or a landing pad is seen as doing so.
     - Fix: a lab without power gets its pole from the side that has a power source, not from dead poles beside another lab.

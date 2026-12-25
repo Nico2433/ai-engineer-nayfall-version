@@ -225,7 +225,7 @@ return out .. holds()[1].get_item_count("coal") end)()"#).await?;
     );
     lua(server, r#"for _, h in ipairs(holds()) do h.get_inventory(defines.inventory.chest).clear() end rcon.print("{}")"#).await?;
     let free = say(server, r#"(function() local c = s.create_entity{name = "aie-test-output-chest", position = {-4.5, -6.5}, force = f} c.insert{name = "coal", count = 3}
-local had = count(a.entity, "coal") local ok, err = pcall(mod("jobs").start, a, "take", {x = c.position.x, y = c.position.y, item = "coal", count = 3}) storage.t_had = had
+local had = count(a.entity, "coal") local ok, err = pcall(mod("jobs").start, a, "take", {x = c.position.x, y = c.position.y, item = "coal", count = 3, external = true}) storage.t_had = had
 return tostring(mod("containers").hands_off(c)) .. " " .. tostring(ok) end)()"#).await?;
     check_eq!(
         T,

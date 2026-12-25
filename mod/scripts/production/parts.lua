@@ -203,6 +203,22 @@ function M.removed_at(goal, position)
   return part ~= nil and part.removed == true
 end
 
+-- Whether the building `unit` is a part of a goal that is no recycling site's: a column's, a line's.
+function M.of_other_goal(unit)
+  for _, x in ipairs(live(storage.parts and storage.parts.units[unit])) do
+    if x[2].unit == unit and not x[1].goal.recycle then return true end
+  end
+  return false
+end
+
+-- Whether any of `goal`'s parts stands.
+function M.stands(goal)
+  for _, part in pairs(goal.parts or {}) do
+    if part.unit then return true end
+  end
+  return false
+end
+
 -- How many of `goal`'s parts a player has taken out, and their counts by name.
 function M.removed(goal)
   local n, by_name = 0, {}
@@ -354,7 +370,11 @@ function M.built(entity)
   for _, x in ipairs(live(tiles and tiles[tile_key(entity.position)])) do
     local ref, part = x[1], x[2]
     local goal = ref.goal
-    if part.unit ~= entity.unit_number and part.type == entity.type and (entity.type ~= "inserter" or part.dir == entity.direction)
+    -- (Another force's building on the spot is no part of its owner's.)
+    local body = storage.engineers[ref.owner] and storage.engineers[ref.owner].entity
+    local force = body and body.valid and body.force.name or goal.force
+    if part.unit ~= entity.unit_number and part.type == entity.type and (not force or entity.force.name == force)
+        and (entity.type ~= "inserter" or part.dir == entity.direction)
         and not (goal.fluid and M.fluid_built(goal, entity, part)) then
       local was = part.removed
       M.bind(ref.owner, goal, entity)
