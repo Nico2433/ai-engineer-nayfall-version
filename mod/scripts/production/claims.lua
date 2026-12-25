@@ -8,6 +8,7 @@ local bus = require("scripts.production.bus")
 local site = require("scripts.production.site")
 local parts = require("scripts.production.parts")
 local ledger = require("scripts.production.goals_ledger")
+local copies = require("scripts.core.copy")
 
 local M = {}
 local overlaps = geometry.overlaps
@@ -120,8 +121,10 @@ function M.keep_out(rec, opts)
   opts = opts or {}
   local e, s, out = rec.entity, rec.auto or {}, {}
   local surface, near = e.surface, opts.near
+  -- (Copies: the boxes are goals' and plans' own tables, and a search keeps this list in `storage`, where its engineer's would then be
+  -- another's too.)
   local function add(boxes)
-    for _, box in ipairs(boxes) do out[#out + 1] = box end
+    for _, box in ipairs(boxes) do out[#out + 1] = copies.deep(box) end
   end
   if not opts.without_plant and s.plant and s.plant.room then add({power.growth_area(s.plant)}) end
   add(near and goals.areas_near(surface.name, near) or goals.areas_on(surface.name))

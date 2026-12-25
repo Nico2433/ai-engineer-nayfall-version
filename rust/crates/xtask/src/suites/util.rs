@@ -344,6 +344,40 @@ pub async fn without_kits(server: &Server, case: &str) -> R<()> {
     Ok(())
 }
 
+/// Lua that defines `own_tables()`: 'ok', or what in `storage` is a table that lives as long as the process (`held`: a module's own,
+/// or one a private cache hands out) and what two engineers' data hold in common (`shared`, which catches a cache not named here).
+/// Either is a desync for a joining player, who holds two tables where the server holds one. Needs `PRELUDE`.
+pub(super) const OWN_TABLES: &str = concat!(
+    "local function own_tables() ",
+    "local memo = {} local function note(t, what) if type(t) ~= 'table' or memo[t] then return end memo[t] = what for _, v in pairs(t) do note(v, what) end end ",
+    "for name, m in pairs(all_modules()) do note(m, 'module ' .. name) end ",
+    "local P, S, A, sm = mod('core.proto'), mod('knowledge.sources'), mod('combat.arms'), mod('core.smelter') ",
+    "for name in pairs(prototypes.item) do note(P.recipes_making(name), 'recipes_making') note(P.recipes_making_raw(name), 'recipes_making_raw') ",
+    "note(P.recipes_using(name), 'recipes_using') note(S.of(name), 'sources.of') note(S.hand(name), 'sources.hand') note(S.spoils_into(name), 'sources.spoils_into') ",
+    "note(S.smelted_by(name), 'sources.smelted_by') note(sm.by_input(name), 'smelter.by_input') end ",
+    "for name in pairs(prototypes.recipe) do note(P.unlockers(name), 'unlockers') end ",
+    "note(mod('core.labs').ladder(), 'labs.ladder') note(mod('knowledge.reach').fuels(), 'reach.fuels') note(mod('knowledge.imports').protos(), 'imports.protos') ",
+    "note(A.ammo_list(), 'arms.ammo_list') note(A.hand_guns(), 'arms.hand_guns') note(A.vehicle_items(), 'arms.vehicle_items') ",
+    "note(A.electric_turret_items(), 'arms.electric_turret_items') note(sm.burner_items(), 'smelter.burner_items') note(mod('core.frame').all(), 'frame.all') ",
+    "local ids = {} for id in pairs(storage.engineers) do ids[#ids + 1] = id end table.sort(ids) ",
+    "local e for _, id in ipairs(ids) do local r = storage.engineers[id] if not e and r.entity and r.entity.valid then e = r.entity end end ",
+    "if e then local g = mod('goals').game_graph(e.force, e.surface, e.position) ",
+    "for name in pairs(prototypes.item) do note(g.producers(name, 'item'), 'the graph, producers') end ",
+    "for name in pairs(prototypes.fluid) do note(g.producers(name, 'fluid'), 'the graph, producers') end ",
+    "for name in pairs(prototypes.recipe) do local f = g.recipe(name) note(f.ingredients, 'the graph, recipe facts') note(f.products, 'the graph, recipe facts') end end ",
+    "local held, seen = {}, {} local function walk(t, path) if type(t) ~= 'table' or seen[t] then return end seen[t] = true ",
+    "if memo[t] then held[#held + 1] = path .. ' (' .. memo[t] .. ')' return end for k, v in pairs(t) do walk(v, path .. '.' .. tostring(k)) end end ",
+    "walk(storage, 'storage') ",
+    "local keys = {'engineers', 'goals', 'milestones', 'keep_busy', 'tasks', 'grants', 'status', 'pings', 'readings', 'own_tags', 'hands_off', ",
+    "'request_points', 'request_since', 'ai_turn', 'chat_log', 'event_lost', 'msg_tick', 'mark_ticks'} ",
+    "local owner, first, shared, told = {}, {}, {}, {} for _, id in ipairs(ids) do local function mine(t, path) if type(t) ~= 'table' then return end ",
+    "if owner[t] then if owner[t] ~= id and not told[t] then told[t] = true shared[#shared + 1] = path .. ' (also ' .. first[t] .. ')' end return end ",
+    "owner[t], first[t] = id, path for k, v in pairs(t) do mine(v, path .. '.' .. tostring(k)) end end ",
+    "for _, key in ipairs(keys) do if storage[key] then mine(storage[key][id], 'storage.' .. key .. '.' .. id) end end end ",
+    "if not held[1] and not shared[1] then return 'ok' end ",
+    "return 'held: ' .. table.concat(held, ', ', 1, math.min(#held, 8)) .. '; shared: ' .. table.concat(shared, ', ', 1, math.min(#shared, 8)) end ",
+);
+
 #[cfg(test)]
 mod tests {
     use super::positive;

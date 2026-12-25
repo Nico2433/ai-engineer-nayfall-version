@@ -8,4 +8,11 @@ function M.shallow(t)
   return c
 end
 
+-- The same, and the tables in it copied too (plain data: no metatables, no cycles).
+function M.deep(t)
+  local c = {}
+  for k, v in pairs(t) do c[k] = type(v) == "table" and M.deep(v) or v end
+  return c
+end
+
 return M

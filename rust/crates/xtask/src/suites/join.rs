@@ -20,7 +20,7 @@ mod going;
 
 use super::block_build::ITEMS;
 use super::block_bus;
-use super::util::{LUA_OBJ, PRELUDE, errors_in, modj, space_age};
+use super::util::{LUA_OBJ, OWN_TABLES, PRELUDE, errors_in, modj, space_age};
 use crate::case::{Selection, select};
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions, private_dir};
@@ -67,7 +67,7 @@ const DUMP: &str = concat!(
     "local seen = {} local function walk(p, v) if type(v) ~= 'table' then emit(p, lit(v)) return end ",
     "if seen[v] then emit(p, '=the table at ' .. seen[v]) return end seen[v] = p ",
     "if getmetatable(v) then emit(p .. '.<metatable>', 'set') end ",
-    "local keys = {} for k, x in pairs(v) do keys[#keys + 1] = {t = type(k), s = type(k) == 'number' and k or lit(k), x = x} end ",
+    "local keys, n = {}, 0 for k, x in pairs(v) do n = n + 1 local s = k if type(k) == 'table' then s = '<' .. (seen[k] or 'key ' .. n) .. '>' elseif type(k) ~= 'number' then s = lit(k) end keys[#keys + 1] = {t = type(k), s = s, x = x} end ",
     "table.sort(keys, function(a, b) if a.t ~= b.t then return a.t < b.t end return a.s < b.s end) ",
     "if #keys == 0 then emit(p, '{}') end for _, e in ipairs(keys) do walk(p .. '.' .. tostring(e.s), e.x) end end ",
     "walk('storage', storage) seen = {} ",
@@ -245,6 +245,19 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
+    /// What `server` (`side` of point `name`) holds in `storage` that a joiner wouldn't (`util::OWN_TABLES`) fails the run.
+    async fn walk(&self, server: &Server, name: &str, side: &str) -> R<()> {
+        let said = server
+            .mod_lua(&format!("{PRELUDE} {OWN_TABLES} rcon.print(own_tables())"))
+            .await?;
+        println!("  {name}, {side}: own-tables {}", said.trim());
+        if said.trim() != "ok" {
+            let found = format!("{name}, {side}, own-tables: {}", said.trim());
+            self.failed.borrow_mut().push(found);
+        }
+        Ok(())
+    }
+
     /// One save point on A: waits for `when` (Lua, with the helpers), saves in the same command, runs both and compares.
     async fn point(&self, a: &Server, name: &str, when: &str) -> R<()> {
         self.sampled(a, name, when, "").await.map(|_| ())
@@ -317,6 +330,9 @@ impl Run<'_> {
                 *warm.borrow_mut() = dump(a, name).await?;
                 stands_at(b, end).await?;
                 *cold.borrow_mut() = dump(b, name).await?;
+                // (After both dumps: the walk itself fills caches.)
+                self.walk(a, name, "warm").await?;
+                self.walk(b, name, "cold").await?;
                 if !sample.is_empty() {
                     let now = b
                         .mod_lua(&format!(
