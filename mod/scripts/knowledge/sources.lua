@@ -162,8 +162,11 @@ M.YIELD = {}
 local SWEEP_EVERY = 300
 -- An expired answer is kept this much longer (STALE_TICKS) and served while the tick's refresh allowance (REFRESH_PER_TICK wide searches) is used up,
 -- so answers that all began in one tick don't all come due in one tick: each key also lives PRESENT_TICKS plus a spread (JITTER) derived from the key
--- itself (same on every peer), and an absent answer lives ABSENT_TICKS (a missing source is looked for again less often).
+-- itself (same on every peer), and an absent answer lives ABSENT_TICKS (a missing source is looked for again less often). "Not here"
+-- over ground not made yet says little: it lives only UNMADE_TICKS and a spread, which still isn't a search each decision where a far
+-- edge stays unmade for good (a platform, a narrow map).
 local ABSENT_TICKS = 3600
+local UNMADE_TICKS = 300
 local JITTER = 900
 local STALE_TICKS = 1800
 local REFRESH_PER_TICK = 1
@@ -171,6 +174,25 @@ local function spread(k)
   local h = 0
   for i = 1, #k do h = (h * 31 + k:byte(i)) % 1000003 end
   return h % JITTER
+end
+-- Whether every chunk within REACH of `center` is made.
+local function all_made(surface, center)
+  local r = M.REACH
+  for cx = math.floor((center.x - r) / 32), math.floor((center.x + r) / 32) do
+    local dx = math.max(cx * 32 - center.x, center.x - cx * 32 - 32, 0)
+    for cy = math.floor((center.y - r) / 32), math.floor((center.y + r) / 32) do
+      local dy = math.max(cy * 32 - center.y, center.y - cy * 32 - 32, 0)
+      if dx * dx + dy * dy <= r * r and not surface.is_chunk_generated({cx, cy}) then return false end
+    end
+  end
+  return true
+end
+-- How long key `k`'s answer lives: `whole` is whether it found all that was asked, else `made` says whether the ground it
+-- looked over is all made.
+local function life(k, whole, made)
+  if whole then return PRESENT_TICKS + spread(k) end
+  if made then return ABSENT_TICKS + spread(k) end
+  return UNMADE_TICKS + spread(k) % UNMADE_TICKS
 end
 local function sweep(seen)
   if seen.swept and game.tick - seen.swept < SWEEP_EVERY then return end
@@ -199,7 +221,7 @@ local function pinned(field, k, look)
   return v
 end
 
-local function kept(surface, k, count)
+local function kept(surface, k, count, center)
   storage.sources_seen = storage.sources_seen or {}
   local seen = storage.sources_seen
   local hit = seen[k]
@@ -212,7 +234,7 @@ local function kept(surface, k, count)
     budget.left = budget.left - 1
   end
   local found = count() > 0
-  seen[k] = {found = found, till = game.tick + (found and PRESENT_TICKS or ABSENT_TICKS) + spread(k)}
+  seen[k] = {found = found, till = game.tick + life(k, found, not found and all_made(surface, center))}
   return found
 end
 
@@ -220,8 +242,8 @@ local function near_key(surface, center, key) return surface.name .. "|" .. math
 
 local function seen_near(surface, key, center, count)
   local k = near_key(surface, center, key)
-  if M.pinned then return pinned("seen", k, function() return kept(surface, k, count) end) end
-  return kept(surface, k, count)
+  if M.pinned then return pinned("seen", k, function() return kept(surface, k, count, center) end) end
+  return kept(surface, k, count, center)
 end
 
 -- A plant in an agricultural tower's planting area is the tower's crop: a mine job never takes it (jobs_find's `towers`), so it is
@@ -322,9 +344,11 @@ function M.prime(surface, groups, center, tiles)
   -- (A single one is `present`'s own search.)
   if #open < 2 then return end
   sweep(seen)
+  local made -- (looked up once: every group asks over the same ground)
   local function answer(g, found)
     local k = at .. g.key
-    seen[k] = {found = found, till = game.tick + (found and PRESENT_TICKS or ABSENT_TICKS) + spread(k)}
+    if not found and made == nil then made = all_made(surface, center) end
+    seen[k] = {found = found, till = game.tick + life(k, found, made)}
     if pins then pins[k] = found end
   end
   local budget = M.cold_budget
@@ -375,7 +399,9 @@ local function kept_count(surface, k, names, center, limit)
     budget.left = budget.left - 1
   end
   local n = free_count(surface, names, center, limit)
-  seen[k] = {n = n, limit = limit, till = game.tick + PRESENT_TICKS + spread(k)}
+  -- (A count short of its limit is partly an absence; over made ground it is a count like any other.)
+  local whole = n >= limit or all_made(surface, center)
+  seen[k] = {n = n, limit = limit, till = game.tick + life(k, whole)}
   return n
 end
 

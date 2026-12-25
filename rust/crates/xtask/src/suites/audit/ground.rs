@@ -138,6 +138,7 @@ async fn robot_upgrade(server: &Server) -> R<()> {
 
 pub(super) async fn cases(server: &Server) -> R<()> {
     robot_upgrade(server).await?;
+    unmade_ground(server).await?;
     // What the build order grows keeps off ground a goal holds, and is claimed itself while it is under way.
     case(
         server,
@@ -247,6 +248,53 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         if storage.goals[7] then local g = storage.goals[7].list[1] g.status = 'CANCELLED' G.touch(g) storage.goals[7] = nil end
         clear() rec.auto = was e.clear_items_inside()
         assert(ok, err)"#,
+    )
+    .await
+}
+
+/// "Not here" over ground not made yet is kept only a moment: the chunks come and what is in them is seen. Over made ground
+/// it is kept a minute, as before. (A chest stands for the trees: the map never puts one there by itself.)
+async fn unmade_ground(server: &Server) -> R<()> {
+    const NAME: &str = "unmade_ground";
+    if !super::wanted(NAME) {
+        return Ok(());
+    }
+    const ASK: &str = r#"local S, o = mod('sources'), {x = 0, y = 0}
+        local function ask(f, ...) storage.sources_refresh = nil return f(...) end
+        local u = game.surfaces['aie-unmade'] or game.create_surface('aie-unmade')
+        local function chest() return ask(S.present, u, 'u-wood', {'wooden-chest'}, o) end
+        local function chests() return ask(S.count_near, u, 'u-count', {'wooden-chest'}, o, 3) end
+        local function prime() ask(S.prime, u, {{key = 'u-one', names = {'wooden-chest'}}, {key = 'u-two', names = {'steel-chest'}}}, o) end
+        local function one() return ask(S.present, u, 'u-one', {'wooden-chest'}, o) end
+        local function iron() return ask(S.present, u, 'u-iron', {'iron-chest'}, o) end
+        "#;
+    case(
+        server,
+        NAME,
+        &[
+            ASK,
+            r#"assert(not u.is_chunk_generated({7, 7}), 'the ground is made already')
+            prime()
+            assert(not chest() and chests() == 0 and not one(), 'a chest on unmade ground')
+            u.request_to_generate_chunks(o, 9) u.force_generate_chunk_requests()
+            assert(not iron(), 'a chest nobody built')
+            u.create_entity{name = 'wooden-chest', position = {10.5, 10.5}, force = f}
+            u.create_entity{name = 'iron-chest', position = {12.5, 10.5}, force = f}"#,
+        ]
+        .concat(),
+    )
+    .await?;
+    wait_ticks(server, 660).await?;
+    case(
+        server,
+        NAME,
+        &[
+            ASK,
+            r#"local got = {chest(), chests(), one(), iron()}
+            game.delete_surface(u)
+            assert(got[1] and got[2] == 1 and got[3] and not got[4], 'after the ground was made: ' .. serpent.line(got))"#,
+        ]
+        .concat(),
     )
     .await
 }

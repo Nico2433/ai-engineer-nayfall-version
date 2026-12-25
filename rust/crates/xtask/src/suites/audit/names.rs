@@ -15,7 +15,7 @@ pub(in crate::suites) const CASES: &[&str] = &[
     "kept_column", "lost_parts", "foreign_part", "bounded_said", "cell_taken", "site_taken", "cold_column", "ground_back", "by_hand", "claimed_spot", "stray_building",
     "cell_upgraded", "site_upgraded", "cell_poles", "cut_tries", "farm_upgraded", "own_site_tries", "chest_logistic", "slot_away", "outpost_short",
     "far_lab", "drill_feeds", "drill_digs", "ground_research", "power_kinds", "their_boilers", "stash_room", "ghost_held",
-    "wire_hop", "judge_modules", "judge_loader", "part_tiers", "wire_river", "step_own", "spot_no_walk", "column_river", "doubled_plan", "churn", "smelting_tiers", "growth_claims", "coal_claims", "growth_poles",
+    "wire_hop", "judge_modules", "judge_loader", "part_tiers", "wire_river", "step_own", "spot_no_walk", "column_river", "doubled_plan", "churn", "smelting_tiers", "growth_claims", "coal_claims", "growth_poles", "unmade_ground",
     "grow_taken", "grow_gone", "round_stopped", "kept_again", "asked_only", "paused_by", "site_wakes",
     "doubled_goal", "conflict_resume", "rest_keeps", "died_any",
     "one_building", "same_answer", "other_quality", "asked_by_name", "bare_ground", "upgraded_bus", "bare_ice", "crossing_line",

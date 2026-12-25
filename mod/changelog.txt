@@ -38,6 +38,7 @@ Version: 0.2.81
     - Fix: a goal no longer says something is only collected by hand when a recipe or scrap recycling makes it; carbon on Vulcanus is now automated.
     - Fix: a plan for a building says what it is built from instead of "build the machines below" with none listed.
     - Fix: a science pack of another planet is no longer promised as a goal.
+    - Fix: something not found on ground the game hasn't generated yet, such as trees on a planet just reached, is looked for again within seconds, not a minute later.
     - Fix: looking for something a planet's ground never has, the engineer says so and what brings it, instead of "explore further".
     - Fix: a goal with a recipe asked for at a main bus hangs from the bus, and no goal says belts can't be used.
     - Fix: a goal for pentapod eggs, or what needs them, says to bring the first egg.
