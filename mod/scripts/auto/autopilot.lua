@@ -470,7 +470,6 @@ function M.forget_surface(_, name)
   end
 end
 
-goals.gathers = function(rec, bill) return M.H.gathers(rec, bill) end
 goals.on_unblocked = function(rec, goal)
   tell(rec, "The " .. goal.item .. " goal (" .. goal.id .. ") isn't blocked any more: it can be planned now, and goes ahead.")
 end

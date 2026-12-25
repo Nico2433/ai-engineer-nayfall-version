@@ -2,6 +2,7 @@
 local labs = require("scripts.core.labs")
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
+local autopilot = require("scripts.auto.autopilot")
 local bus = require("scripts.production.bus")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
@@ -149,7 +150,7 @@ tools.goal = function(rec, args)
     goal.column_search = nil
     if goal.recycle then goal.recycle.site_tries = nil end
   elseif action == "resume" and goal.status == "BLOCKED" then
-    goals.resume_blocked(rec, goal)
+    goals.resume_blocked(rec, goal, autopilot.H.gathers)
   elseif action == "cancel" then
     -- (`owner_cancelled`: keep-busy never adds a goal for this item here again; a new goal asked for ends that.)
     goal.owner_cancelled = true
