@@ -632,7 +632,8 @@ async fn body(server: &Server) -> R<()> {
     );
     // Stone isn't wasted: a stone-wall goal (bricks into walls) started while the engineer holds plenty of bricks: the brick furnace's
     // raw input is not refilled (no stone mined for it) and the wall assembler is given bricks by hand instead. (The finished military
-    // goal is no longer fed.)
+    // goal is paused: it would be fed on, with the iron plates meant for this one's machines, and there is no ore here.)
+    tool(&game, "goal", json!({"action": "pause", "id": id})).await?;
     server
         .lua(concat!(
             "local s=game.surfaces[1] local c=s.find_entities_filtered{type=\"character\"}[1] ",
