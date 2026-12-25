@@ -83,10 +83,12 @@ const ARM_FED: &str = "f.recipes['automation-science-pack'].enabled = true e.rem
     local function look() return ask('iron-gear-wheel', 5):find('take iron-gear-wheel', 1, true) and 'takes' or 'leaves' end \
     local fed = look() arm.destroy() local said = fed .. ' ' .. look() ";
 
-/// What a player had it put away in a chest of its own stays there.
+/// What a player had it put away in a chest of its own stays there, until the chest has been emptied of it.
 const PUT: &str = "e.remove_item{name = 'iron-gear-wheel', count = 100000} e.insert{name = 'iron-gear-wheel', count = 60} local c = own(s.create_entity{name = 'iron-chest', position = {6.5, 4.5}, force = f}) \
     mod('tools').run(0, 'insert', {item = 'iron-gear-wheel', count = 60, x = 6.5, y = 4.5}) for _ = 1, 30 do if rec.job then mod('jobs').tick() end end \
-    local said = c.get_item_count('iron-gear-wheel') .. ' ' .. (ask('iron-gear-wheel', 20):find('take iron-gear-wheel', 1, true) and 'takes' or 'leaves') mod('jobs').cancel(rec) ";
+    local said = c.get_item_count('iron-gear-wheel') .. ' ' .. (ask('iron-gear-wheel', 20):find('take iron-gear-wheel', 1, true) and 'takes' or 'leaves') \
+    c.remove_item{name = 'iron-gear-wheel', count = 60} ask('iron-gear-wheel', 20) c.insert{name = 'iron-gear-wheel', count = 60} \
+    said = said .. ' ' .. (ask('iron-gear-wheel', 20):find('take iron-gear-wheel', 1, true) and 'takes' or 'leaves') mod('crafts').stop(rec) mod('crafts').resume(rec) mod('jobs').cancel(rec) ";
 
 /// A chest of its own without a drill is a source near by as it is far off.
 const NEAR_CHEST: &str = "local c = own(s.create_entity{name = 'iron-chest', position = {12.5, 0.5}, force = f}) c.insert{name = 'coal', count = 200} \
@@ -221,7 +223,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     );
     for (case, want, what) in [
         (NONE_LEFT, "1", "no fuel left is said once"),
-        (PUT, "60 leaves", "what was put in a chest stays"),
+        (PUT, "60 leaves takes", "what was put in a chest stays"),
         (
             NEAR_CHEST,
             "takes",
