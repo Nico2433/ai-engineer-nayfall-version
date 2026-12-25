@@ -116,8 +116,7 @@ local function refusal_key(rec, item) return rec.entity.force.name .. "|" .. rec
 -- look's table, so that the belts are counted once in it.
 local function decided_on(rec, seen)
   local e = rec.entity
-  seen.belts = seen.belts or e.surface.count_entities_filtered{force = e.force,
-    type = {"transport-belt", "underground-belt", "splitter"}, position = where.home(rec), radius = bus_find.RADIUS}
+  seen.belts = seen.belts or bus_find.belt_count(e.surface, e.force, where.home(rec))
   return milestones.research_rev(e.force) .. "|" .. seen.belts
 end
 

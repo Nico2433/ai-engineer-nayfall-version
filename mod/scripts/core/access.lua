@@ -36,6 +36,12 @@ function M.may_use(rec, player)
   return M.may_talk(rec.owner, player)
 end
 
+-- Whether `rec`'s engineer may work the standing building `entity`: of its force, and not placed by a player who can't use it.
+function M.may_work(rec, entity)
+  local user = entity.last_user
+  return entity.force == rec.entity.force and (user == nil or M.may_use(rec, user))
+end
+
 -- The model an owner's new engineers start with (the default their app published), or nil.
 function M.default_model(owner)
   for app, index in pairs(storage.apps) do

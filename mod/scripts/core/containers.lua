@@ -1,5 +1,5 @@
 -- The chests that give stock and take it back: the plain and the logistic container (not linked or infinity ones,
--- machines or vehicles). Pure.
+-- machines or vehicles), and what the map's starter chests hold.
 local M = {}
 
 M.CHEST_TYPES = {"container", "logistic-container"}
@@ -8,6 +8,27 @@ M.CHEST_SET = {container = true, ["logistic-container"] = true}
 -- Whether an entity type is one of the chests.
 function M.is_chest(type)
   return type == "container" or type == "logistic-container"
+end
+
+-- Starter chests: the map's own (neutral force), within STARTER_RADIUS tiles of `center`, in position order.
+M.STARTER_RADIUS = 64
+function M.starters(surface, center)
+  local chests = surface.find_entities_filtered{position = center, radius = M.STARTER_RADIUS, type = M.CHEST_TYPES, force = "neutral"}
+  table.sort(chests, function(a, b)
+    if a.position.x ~= b.position.x then return a.position.x < b.position.x end
+    return a.position.y < b.position.y
+  end)
+  return chests
+end
+
+-- What they hold together: {item = count}.
+function M.starter_contents(surface, center)
+  local out = {}
+  for _, c in ipairs(M.starters(surface, center)) do
+    local inv = c.get_inventory(defines.inventory.chest)
+    for _, s in ipairs(inv and inv.get_contents() or {}) do out[s.name] = (out[s.name] or 0) + s.count end
+  end
+  return out
 end
 
 -- What is driven: the one list and test of it.

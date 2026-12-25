@@ -74,8 +74,10 @@ local function walk(c, item, n, depth)
     if smelt then
       walk(c, c.h.fuel_item(e), 2, at + 1)
       walk(c, smelt.ingredients[1].name, smelt.ingredients[1].amount * short, at + 1)
-      if e.surface.count_entities_filtered{name = "stone-furnace", force = e.force, position = c.h.search_center(c.rec), radius = 64, limit = 1} == 0 then
-        walk(c, "stone-furnace", 1, at + 1)
+      -- (The furnace hand smelting uses, autopilot's: the engineer's own stone furnace wherever that one crafts it.)
+      local furnace = c.h.hand_machine(c.rec, smelt.prototype)
+      if furnace and e.surface.count_entities_filtered{name = furnace, force = e.force, position = c.h.search_center(c.rec), radius = 64, limit = 1} == 0 then
+        walk(c, prototypes.entity[furnace].items_to_place_this[1].name, 1, at + 1)
       end
       todo.smelt = todo.smelt or {name, short}
       return true
@@ -141,7 +143,7 @@ local function own(rec, name)
   if not best then
     local home = locate.home(rec)
     for _, entity in ipairs(rec.entity.surface.find_entities_filtered{name = name, force = rec.entity.force, position = home, radius = 64}) do
-      if not in_cell(entity) and (not id or entity.unit_number < id) then
+      if not in_cell(entity) and (not id or entity.unit_number < id) and util.may_work(rec, entity) then
         best, id = entity, entity.unit_number
       end
     end

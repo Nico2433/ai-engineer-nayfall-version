@@ -1,6 +1,7 @@
 -- World profile: what a surface offers and what the force can make from it (the decision walk over recipes and technologies), the
 -- research frontier as data for keep-busy, and the profile itself (static part + dynamic part around home).
 local util = require("scripts.core.util")
+local containers = require("scripts.core.containers")
 local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
@@ -631,14 +632,10 @@ function M.profile(force, surface, center, static, engineer)
   made.materials = cap(sorted_keys(materials), MATERIALS_MAX)
   -- Planting (step E): for each plant static facts tie to this surface, seed -> plant -> products and whether
   -- it grows near home, the seed is at hand and a tower that takes it is usable now. Supplies: what the
-  -- force's engineers here carry and starter chests near home (neutral containers within 64 tiles) hold.
+  -- force's engineers here carry and starter chests near home hold.
   local planting = {}
   if #(static.planted or NONE) > 0 then
-    local supplies = {held = {}, chest = {}}
-    for _, c in ipairs(surface.find_entities_filtered{position = center, radius = 64, type = "container", force = "neutral"}) do
-      local inv = c.get_inventory(defines.inventory.chest)
-      for _, s in ipairs(inv and inv.get_contents() or NONE) do supplies.chest[s.name] = true end
-    end
+    local supplies = {held = {}, chest = containers.starter_contents(surface, center)}
     -- (Held: only the asking engineer's, owner isolation; no engineer, nothing held.)
     local rec = engineer and storage.engineers and storage.engineers[engineer]
     local e = rec and rec.entity

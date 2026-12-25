@@ -28,18 +28,10 @@ function P.init(M, shared)
   -- is held, in a starter chest or makeable, with a fuel it burns or a power network near home, and the
   -- inserter and chest can be had.
 
-  -- Starter chests: the map's own containers (neutral force) within this many tiles of home.
-  M.STARTER_RADIUS = 64
-
   -- What's at hand for farming: {held = {item = count}, chest = {item = count}}: the engineer's own inventory
-  -- (owner isolation) and starter chests near `home`.
+  -- (owner isolation) and starter chests near `home` (core/containers).
   function M.farm_supplies(e, home)
-    local supplies = {held = {}, chest = {}}
-    for _, c in ipairs(e.surface.find_entities_filtered{position = home, radius = M.STARTER_RADIUS,
-        type = containers.CHEST_TYPES, force = "neutral"}) do
-      local inv = c.get_inventory(defines.inventory.chest)
-      for _, s in ipairs(inv and inv.get_contents() or {}) do supplies.chest[s.name] = (supplies.chest[s.name] or 0) + s.count end
-    end
+    local supplies = {held = {}, chest = containers.starter_contents(e.surface, home)}
     local inv = e.get_main_inventory()
     for _, s in ipairs(inv and inv.get_contents() or {}) do supplies.held[s.name] = (supplies.held[s.name] or 0) + s.count end
     return supplies
@@ -48,12 +40,7 @@ function P.init(M, shared)
   -- Steps taking `wants` ({item, count}) from the starter chests near `home`, in a fixed order: steps, and {item = count} they give.
   function M.starter_takes(e, home, wants)
     local steps, got = {}, {}
-    local chests = e.surface.find_entities_filtered{position = home, radius = M.STARTER_RADIUS,
-      type = containers.CHEST_TYPES, force = "neutral"}
-    table.sort(chests, function(a, b)
-      if a.position.x ~= b.position.x then return a.position.x < b.position.x end
-      return a.position.y < b.position.y
-    end)
+    local chests = containers.starters(e.surface, home)
     for _, want in ipairs(wants) do
       local item, n = want[1], want[2]
       local takes, k = containers.take_from(chests, item, n)
@@ -224,8 +211,7 @@ function P.init(M, shared)
     local tower = surface.find_entities_filtered{type = "agricultural-tower", position = at, radius = 2}[1]
     local where = serpent.line(util.pos(at))
     if not tower then util.fail("No agricultural tower at " .. where .. " (observe or marks give positions)") end
-    local user = tower.last_user
-    if tower.force ~= e.force or (user and not util.may_use(rec, user)) then
+    if not util.may_work(rec, tower) then
       util.fail("The " .. tower.name .. " at " .. where .. " isn't one you may use (another force's, or placed by a player who can't use you)")
     end
     local proto = tower.prototype
@@ -485,10 +471,7 @@ function P.init(M, shared)
   function M.farm_stock(rec, item)
     local n, chests = 0, {}
     for _, goal in ipairs(M.farms_of(rec, item)) do
-      local F = goal.farm
-      local at = F.site and F.site.chest
-      local chest = at and rec.entity.surface.find_entities_filtered{type = "container", force = rec.entity.force, position = at, radius = 0.5}[1]
-      if chest then
+      for _, chest in ipairs(M.output_chests(rec.entity, goal)) do
         n = n + chest.get_item_count(item)
         chests[#chests + 1] = chest
       end
@@ -507,11 +490,11 @@ function P.init(M, shared)
   function M.seed_stock(rec, seed)
     local n, chests = 0, {}
     for _, goal in ipairs(M.here(rec)) do
-      local at = goal.kind == "automate" and goal.item == seed and goal.status ~= "CANCELLED" and goal.block and goal.block.fluid and goal.block.fluid.chest
-      local chest = at and rec.entity.surface.find_entities_filtered{type = "container", force = rec.entity.force, position = at, radius = 0.5}[1]
-      if chest then
-        n = n + chest.get_item_count(seed)
-        chests[#chests + 1] = chest
+      if goal.kind == "automate" and goal.item == seed and goal.status ~= "CANCELLED" then
+        for _, chest in ipairs(M.output_chests(rec.entity, goal)) do
+          n = n + chest.get_item_count(seed)
+          chests[#chests + 1] = chest
+        end
       end
     end
     return n, chests

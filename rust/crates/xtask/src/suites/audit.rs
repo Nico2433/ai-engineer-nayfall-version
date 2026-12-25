@@ -2,6 +2,7 @@
 //! tool call is a raw Lua error, a goal counts its own machines only, a cached list drops what was destroyed, an idle engineer looks less
 //! often, one search that can't run doesn't hold the others. `ONLY=<name>,...` runs those of `CASES`.
 mod cost;
+mod engines;
 mod kinds;
 mod ladder;
 mod owners;
@@ -39,6 +40,7 @@ const CASES: &[&str] = &[
     "claimed_drill", "hung_ground", "claimed_shore", "poles", "relinked", "powered", "pair-line", "way", "build_list", "given_up", "fails_apart", "feed_eaten", "feed_lot", "lab_packs", "not_here", "held_plate", "long_wait", "not_yet", "starved_maker", "set_aside", "mine_line", "belt_line", "plant_line", "planned_spot", "farm_line", "catalyst", "module_yield", "watch_bonus", "budget_bonus", "take_bonus", "locked_hint", "ammo_hint", "chance_told", "part_taken", "part_died", "part_vital",
     "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "source_searches", "had_here", "shut_cost",
     "lab_spot_cost", "gun_slot", "kit_look", "hand_once", "goals_cost", "done_pace", "tops_once", "tops_searches", "hand_machines", "bill_once", "spare_power", "kinds", "kinds_ground", "kinds_view", "plan_walks", "ladder", "scrap_chance", "lab_poles",
+    "arm_shapes", "loader_drain", "pad_loader", "seed_cells", "starter_logistic", "their_building", "dead_pole", "tower_arm",
 ];
 
 static ONLY: OnceLock<Selection> = OnceLock::new();
@@ -568,6 +570,7 @@ async fn body(server: &Server) -> R<()> {
     refuel(server, &game).await?;
     ladder::ladder(server).await?;
     poles::relinked(server).await?;
+    engines::cases(server).await?;
     Ok(())
 }
 
