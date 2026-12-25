@@ -3259,6 +3259,7 @@
   },
   "parts": {
     "adopt_saved": "function",
+    "adopt_works": "function",
     "bind": "function",
     "bound": "function",
     "built": "function",
