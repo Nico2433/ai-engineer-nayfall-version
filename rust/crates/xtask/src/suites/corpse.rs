@@ -328,21 +328,27 @@ async fn stopped(server: &Server, feed: &mut Feed) -> R<()> {
     // (Where the audit left the engineer isn't known: it is given a body first.)
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     let die = "local c = storage.engineers[0].entity c.teleport({60, 60}) c.insert{name = 'stone-brick', count = 40} c.die() ";
-    mod_ctx(server, &format!("{SAY}{die}say('stop') rcon.print(1)")).await?;
+    // (Stopped with no trip under way: the corpse it leaves isn't due for ten seconds yet.)
+    mod_ctx(server, &format!("{die}for _, c in ipairs(storage.engineers[0].corpses) do c.next_check = game.tick + 600 end rcon.print(1)")).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    mod_ctx(server, &format!("{SAY}say('stop') rcon.print(1)")).await?;
+    tokio::time::sleep(Duration::from_secs(9)).await;
+    let early = looked(server).await?;
+    mod_ctx(
+        server,
+        &format!("{SAY}say('carry on') {die}say('stop') rcon.print(1)"),
+    )
+    .await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     let dead = looked(server).await?;
     mod_ctx(server, &format!("{die}rcon.print(1)")).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     let again = looked(server).await?;
-    // (Let go and stopped in one call, the corpses not due for three seconds yet: no trip is under way.)
-    mod_ctx(server, &format!("{SAY}say('carry on') for _, c in ipairs(storage.engineers[0].corpses) do c.next_check = game.tick + 180 end say('stop') rcon.print(1)")).await?;
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    let early = looked(server).await?;
     check_eq!(
         "corpse/stopped",
-        [dead.as_str(), again.as_str(), early.as_str()],
+        [early.as_str(), dead.as_str(), again.as_str()],
         ["idle"; 3],
-        "stopped while dead, a death after it, stopped before the corpse was due: it doesn't go back by itself"
+        "stopped before the corpse was due, stopped while dead, a death after that: it doesn't go back by itself"
     );
 
     mod_ctx(server, &format!("{SAY}say('carry on') rcon.print(1)")).await?;
