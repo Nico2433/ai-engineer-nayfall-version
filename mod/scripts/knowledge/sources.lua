@@ -6,6 +6,7 @@
 local sorted = require("scripts.core.sorted")
 local core_proto = require("scripts.core.proto")
 local staged = require("scripts.core.staged")
+local geometry = require("scripts.core.geometry")
 local M = {}
 
 -- How far from a search center sources count, for planning (reach.makeable, autopilot) and for the mine
@@ -209,6 +210,57 @@ local function seen_near(surface, key, center, count)
   return kept(surface, k, count)
 end
 
+-- A plant in an agricultural tower's planting area is the tower's crop: a mine job never takes it (jobs_find's `towers`), so it is
+-- neither a source nor worth waiting for.
+-- A tower's planting area: (2 * agricultural_tower_radius + 1) cells of growth_grid_tile_size tiles, centered
+-- on its position (Obsidiax's tower: radius 2, 3-tile cells, 15x15 tiles). Nil for anything else.
+function M.tower_box(proto, p)
+  if proto.type ~= "agricultural-tower" then return nil end
+  local r, g = proto.agricultural_tower_radius or 0, proto.growth_grid_tile_size or 3
+  local half = (2 * r + 1) * g / 2
+  return {left_top = {x = p.x - half, y = p.y - half}, right_bottom = {x = p.x + half, y = p.y + half}}
+end
+
+-- The planting areas of towers within `radius` of `center`, as keep-out boxes (cells.keep_out).
+function M.tower_areas(surface, center, radius)
+  local out = {}
+  for _, t in ipairs(surface.find_entities_filtered{type = "agricultural-tower", position = center, radius = radius}) do
+    out[#out + 1] = M.tower_box(t.prototype, t.position)
+  end
+  table.sort(out, function(a, b)
+    if a.left_top.x ~= b.left_top.x then return a.left_top.x < b.left_top.x end
+    return a.left_top.y < b.left_top.y
+  end)
+  return out
+end
+local function tower_areas(surface, center) return M.tower_areas(surface, center, M.REACH + 32) end
+local function cropped(entity, towers)
+  if entity.type ~= "plant" then return false end
+  local p = entity.position
+  for _, box in ipairs(towers) do
+    if geometry.inside(p, box) then return true end
+  end
+  return false
+end
+
+-- How many of `names` stand within REACH of `center` and aren't a tower's crop, up to `limit`.
+local function free_count(surface, names, center, limit)
+  local function count(n) return surface.count_entities_filtered{name = names, position = center, radius = M.REACH, limit = n} end
+  local n = count(limit)
+  if n == 0 then return 0 end
+  local crops, seen = 0, {}
+  for _, box in ipairs(tower_areas(surface, center)) do
+    for _, e in ipairs(surface.find_entities_filtered{name = names, area = box}) do
+      local p = e.position
+      local at = p.x .. "," .. p.y -- (areas overlap: each counted once)
+      local dx, dy = p.x - center.x, p.y - center.y
+      if e.type == "plant" and not seen[at] and dx * dx + dy * dy <= M.REACH * M.REACH then seen[at], crops = true, crops + 1 end
+    end
+  end
+  if crops == 0 then return n end
+  return math.max(0, math.min(limit, count(limit + crops) - crops))
+end
+
 -- Answers many `present` (or, with `tiles`, `tiles_present`) questions ahead of them: `groups` = {{key, names}, ...}, then asked
 -- one by one. One wide search takes every name not yet answered at once; each one it finds settles the groups holding it, and when
 -- it finds nothing the rest are absent. So it costs one search a thing found (and one), not one a group. Every search counts
@@ -249,11 +301,15 @@ function M.prime(surface, groups, center, tiles)
     local filter = {name = names, position = center, radius = M.REACH, limit = 1}
     local find = tiles and surface.find_tiles_filtered or surface.find_entities_filtered
     local one = find(filter)[1]
+    -- (A tower's crop answers nothing: its groups are left to be asked one by one.)
+    local crop = one ~= nil and not tiles and cropped(one, tower_areas(surface, center))
     local rest = {}
     for _, g in ipairs(open) do
       local holds = false
       for _, n in ipairs(g.names) do holds = holds or (one ~= nil and n == one.name) end
-      if holds then answer(g, true) elseif one then rest[#rest + 1] = g else answer(g, false) end
+      if holds then
+        if not crop then answer(g, true) end
+      elseif one then rest[#rest + 1] = g else answer(g, false) end
     end
     -- (What was found is in no group: nothing more can be told from it.)
     if #rest == #open then return end
@@ -277,7 +333,7 @@ local function kept_count(surface, k, names, center, limit)
     if budget.left <= 0 then error(M.YIELD, 0) end
     budget.left = budget.left - 1
   end
-  local n = surface.count_entities_filtered{name = names, position = center, radius = M.REACH, limit = limit}
+  local n = free_count(surface, names, center, limit)
   seen[k] = {n = n, limit = limit, till = game.tick + PRESENT_TICKS + spread(k)}
   return n
 end
@@ -296,7 +352,7 @@ end
 function M.present(surface, key, names, center)
   if #names == 0 then return false end
   return seen_near(surface, key, center, function()
-    return surface.count_entities_filtered{name = names, position = center, radius = M.REACH, limit = 1}
+    return free_count(surface, names, center, 1)
   end)
 end
 
@@ -317,9 +373,10 @@ function M.grown_in(surface, names, center)
   end
   if #plants == 0 then return nil end
   local soon, which
+  local towers = tower_areas(surface, center)
   for _, e in ipairs(surface.find_entities_filtered{name = plants, position = center, radius = M.REACH}) do
     local t = (e.tick_grown or 0) - game.tick
-    if t > 0 and (not soon or t < soon or (t == soon and e.name < which)) then soon, which = t, e.name end
+    if t > 0 and not cropped(e, towers) and (not soon or t < soon or (t == soon and e.name < which)) then soon, which = t, e.name end
   end
   return soon, which
 end
