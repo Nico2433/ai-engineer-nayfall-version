@@ -1,6 +1,6 @@
 //! What the combat judgements must not get wrong: harm a prototype doesn't tell (stompers, demolishers), a blast asked again when it
 //! fires, friends in it, another force's turrets, what judging a route costs, and the reasons given for a refusal.
-//! `CASE=unread,holdgun,lateblast,friendly,lateflare,rival,routecost,losthunt,fewrounds,farnests`.
+//! `CASE=unread,holdgun,lateblast,friendly,lateflare,flownshell,rival,routecost,losthunt,fewrounds,farnests`.
 use super::*;
 
 /// The flat world cleared, the engineer at 0,0 in heavy armor with `gear` ({{item, count}, ...}).
@@ -56,6 +56,14 @@ async fn say(server: &Server, lua: &str) -> R<String> {
 async fn unread(server: &Server, feed: &mut Feed) -> R<()> {
     let harmless = say(server, "local T=mod('threat') local out={} for _,n in ipairs({'small-biter','medium-biter','medium-strafer-pentapod','small-stomper-pentapod','big-stomper-pentapod','small-demolisher','big-demolisher'}) do out[#out+1]=n..'='..(T.bite(prototypes.entity[n]).unread and 'unread' or 'read') end rcon.print(table.concat(out,' '))").await?;
     println!("unread: {harmless}");
+    modl(server, &format!("{} s.create_entity{{name='medium-stomper-pentapod',position={{60,0}},force='enemy'}}.disabled_by_script=true rcon.print(1)", stage(""))).await?;
+    let near = say(server, "local e=storage.engineers[0].entity rcon.print(mod('danger').assess(e.surface,{x=40,y=0},e.force).level)").await?;
+    check_eq!(
+        "defense/unread",
+        near.as_str(),
+        "deadly",
+        "one stomper 20 tiles off"
+    );
     check!(
         "defense/unread",
         harmless.contains("small-biter=read")
@@ -277,6 +285,31 @@ async fn lateflare(server: &Server, feed: &mut Feed) -> R<()> {
     Ok(())
 }
 
+/// The same, but the chest comes when the gun has fired: the shell is counted and the chest told of.
+async fn flownshell(server: &Server, feed: &mut Feed) -> R<()> {
+    modl(server, &format!("{} local g=s.create_entity{{name='artillery-turret',position={{-10,0}},force='player'}} g.insert{{name='artillery-shell',count=10}} g.artillery_auto_targeting=false \
+        for _,x in pairs(s.find_entities_filtered{{type={{'artillery-flare','artillery-projectile'}}}}) do x.destroy() end s.create_entity{{name='biter-spawner',position={{200,0}},force='enemy'}} for i=1,4 do s.create_entity{{name='gun-turret',position={{-10,-8+i*4}},force='player'}}.insert{{name='firearm-magazine',count=20}} end \
+        game.forces.player.chart(s,{{{{150,-50}},{{250,50}}}}) rcon.print(1)", stage("{'submachine-gun',1},{'firearm-magazine',50}"))).await?;
+    let before = jobs(feed);
+    let r = feed
+        .game
+        .tool(
+            "defense",
+            json!({"action": "artillery", "mode": "fire", "x": 200, "y": 0, "force": true}),
+        )
+        .await?;
+    check!("defense/flownshell", r.ok, "the volley starts: {}", r.error);
+    server.until("a shell flying at a flare still down", 30.0, async || Ok((say(server, "local s=game.surfaces[1] local f=s.find_entities_filtered{type='artillery-flare'}[1] local go=f and s.count_entities_filtered{type='artillery-projectile'}>0 if go then s.create_entity{name='steel-chest',position={f.position.x+3.5,f.position.y+0.5},force='player'} end rcon.print(tostring(go==true))").await? == "true").then_some(()))).await?;
+    let end = ended(server, feed, "the volley over", before, 120.0).await?;
+    println!("flownshell: {end}");
+    check!(
+        "defense/flownshell",
+        end.contains("\"shells_fired\":1") && end.contains("fired_with_yours_in_the_blast"),
+        "a shell in flight is told as fired: {end}"
+    );
+    Ok(())
+}
+
 const RIVAL: &str = "if not game.forces.rival then game.create_force('rival') end for i=1,8 do local t=s.create_entity{name='gun-turret',position={60,-9+i*2},force='rival'} t.insert{name='piercing-rounds-magazine',count=50} end ";
 
 /// Another player's loaded turrets: danger and the reaction see them; `clear` never takes them and says what stands there.
@@ -295,6 +328,13 @@ async fn rival(server: &Server, feed: &mut Feed) -> R<()> {
         seen.as_str(),
         "deadly deadly 8",
         "10 tiles from 8 loaded turrets, the way past them, and what threat reads there"
+    );
+    let peaceful = say(server, "local e=storage.engineers[0].entity local s=e.surface local was=s.peaceful_mode s.peaceful_mode=true local l=mod('danger').assess(s,{x=50,y=0},e.force).level s.peaceful_mode=was rcon.print(l)").await?;
+    check_eq!(
+        "defense/rival",
+        peaceful.as_str(),
+        "deadly",
+        "they shoot on a peaceful map as well"
     );
     let r = feed
         .game
@@ -371,6 +411,18 @@ async fn losthunt(server: &Server, feed: &mut Feed) -> R<()> {
         r.ok,
         r.error
     );
+    modl(server, &format!("{} for i=1,28 do local g=math.ceil(i/4) local a=g/7*6.283 s.create_entity{{name='medium-biter',position={{70+45*math.cos(a)+(i%2)*2,45*math.sin(a)+(i%4)}},force='enemy'}}.disabled_by_script=true end rcon.print(1)", stage("{'submachine-gun',1},{'piercing-rounds-magazine',200}"))).await?;
+    let r = feed
+        .game
+        .tool("clear", json!({"x": 70, "y": 0, "radius": 60}))
+        .await?;
+    println!("losthunt: groups: ok {} {}", r.ok, r.error);
+    check!(
+        "defense/losthunt",
+        r.ok,
+        "28 in groups of 4 round about don't come at once: {}",
+        r.error
+    );
     Ok(())
 }
 
@@ -384,7 +436,9 @@ async fn fewrounds(server: &Server, feed: &mut Feed) -> R<()> {
     println!("fewrounds:: ok {} {}", r.ok, r.error);
     check!(
         "defense/fewrounds",
-        !r.ok && r.error.contains("not the rounds") && !r.error.contains("damage against"),
+        !r.ok
+            && r.error.contains("magazines of firearm-magazine")
+            && !r.error.contains("damage against"),
         "short of rounds is said, not a damage figure: ok {} {}",
         r.ok,
         r.error
@@ -424,6 +478,7 @@ pub(super) const NAMES: &[&str] = &[
     "lateblast",
     "friendly",
     "lateflare",
+    "flownshell",
     "rival",
     "routecost",
     "losthunt",
@@ -453,6 +508,7 @@ pub(super) async fn mends(server: &Server) -> R<()> {
             "lateblast" => lateblast(server, &mut feed).await,
             "friendly" => friendly(server, &mut feed).await,
             "lateflare" => lateflare(server, &mut feed).await,
+            "flownshell" => flownshell(server, &mut feed).await,
             "rival" => rival(server, &mut feed).await,
             "routecost" => routecost(server).await,
             "losthunt" => losthunt(server, &mut feed).await,

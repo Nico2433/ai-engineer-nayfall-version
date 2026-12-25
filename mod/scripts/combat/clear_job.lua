@@ -28,6 +28,7 @@ local ROAMER_SEEN = clear_estimate.ROAMER_SEEN
 local choose = clear_estimate.choose
 local describe_units = clear_estimate.describe_units
 local outmatched = clear_estimate.outmatched
+local outmatched_crowd = clear_estimate.outmatched_crowd
 local retarget = clear_estimate.retarget
 local board_load = clear_estimate.board_load
 local roamers = clear_estimate.roamers
@@ -510,7 +511,7 @@ defense.hunt_note = function(rec, entity)
   local e, at = rec.entity, entity.position
   if e.vehicle or enemies.any_near(e.surface, e.force, at, HUNT_CALL_RADIUS, enemies.BASE_TYPES) then return nil end
   local units = fired_at(e, roamers(e, at, HUNT_CALL_RADIUS))
-  if #units == 0 or outmatched(rec, units) then return nil end
+  if #units == 0 or outmatched_crowd(rec, units) then return nil end
   return string.format("I can take the %d there with my own gun: call clear (x %d, y %d, radius %d) to hunt them now (it replaces the job I'm on, " ..
     "a queued task goes back to the queue; hand-crafting goes on). Fortify (urgent true, x, y) only if more keep coming.",
     #units, math.floor(at.x), math.floor(at.y), HUNT_CALL_RADIUS)
@@ -642,9 +643,9 @@ function M.tool(rec, args)
         geometry.short_text(center) .. "." .. other .. armed_there())
     end
     defense.arm_up(rec, {held_only = true, unread = true, x = center.x, y = center.y})
-    local why = outmatched(rec, units)
+    local why, crowd = outmatched_crowd(rec, units)
     if why then
-      util.fail("Not started: " .. describe_units(units) .. " near " .. geometry.short_text(center) .. ", which I can't meet on foot (" .. why .. ")")
+      util.fail("Not started: " .. describe_units(crowd) .. " together near " .. geometry.short_text(crowd[1].position) .. ", which I can't meet on foot (" .. why .. ")")
     end
     local job = clear_walk.hunt_job(center, #units)
     local started = jobs.start(rec, "clear", job)

@@ -360,13 +360,52 @@ local function outmatched(rec, units)
         local survives = (cost - absorbed) * MARGIN <= (budget - shield) * 0.6
         if survives and rounds >= needed then return nil end
         local damage = "about " .. math.floor(cost) .. " damage against " .. math.floor(budget) .. " health, shield and healing with " .. gun.name
-        local ammo = "not the rounds for them: " .. rounds .. " of " .. slot.name .. " and about " .. needed .. " needed"
+        -- (Counted in rounds, said in magazines.)
+        local size = math.max(prototypes.item[slot.name].magazine_size or 1, 1)
+        local ammo = "not the rounds for them: " .. e.get_item_count(slot.name) .. " magazines of " .. slot.name .. " and about " ..
+          math.ceil(needed / size) .. " needed"
         if survives then short = ammo
         else why = damage .. (rounds < needed and ("; and " .. ammo) or "") end
       else why = incoming .. " resists " .. slot.name end
     end
   end
   return short or why
+end
+local TOGETHER = 10 -- tiles from one unit to the next within which they stand together, and one answers with the other
+-- Whether the engineer comes through each crowd in `units`, met one at a time (the units of a whole radius don't come at once):
+-- nil when it does, else why not and the crowd it is.
+local function outmatched_crowd(rec, units)
+  local cells, taken = {}, {}
+  local function cell(x, y) return x .. "," .. y end
+  for i, u in ipairs(units) do
+    local k = cell(math.floor(u.position.x / TOGETHER), math.floor(u.position.y / TOGETHER))
+    cells[k] = cells[k] or {}
+    table.insert(cells[k], i)
+  end
+  for first, unit in ipairs(units) do
+    if not taken[first] then
+      taken[first] = true
+      local crowd, at = {unit}, 1
+      while crowd[at] do
+        local p = crowd[at].position
+        local x, y = math.floor(p.x / TOGETHER), math.floor(p.y / TOGETHER)
+        for dx = -1, 1 do
+          for dy = -1, 1 do
+            for _, i in ipairs(cells[cell(x + dx, y + dy)] or {}) do
+              local q = units[i].position
+              if not taken[i] and (p.x - q.x) ^ 2 + (p.y - q.y) ^ 2 <= TOGETHER ^ 2 then
+                taken[i] = true
+                crowd[#crowd + 1] = units[i]
+              end
+            end
+          end
+        end
+        at = at + 1
+      end
+      local why = outmatched(rec, crowd)
+      if why then return why, crowd end
+    end
+  end
 end
 -- (defense's stance: whether a crowd is one it comes through, on its feet.)
 defense.comes_through = function(rec, units) return not rec.entity.vehicle and outmatched(rec, units) == nil end
@@ -677,4 +716,4 @@ end
 ---------------------------------------------------------------------------
 -- The job
 
-return {in_blast = in_blast, fleet_guns = fleet_guns, wreck_limit = wreck_limit, tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, fired_at = fired_at, choose = choose, retarget = retarget, board_load = board_load, describe_units = describe_units, outmatched = outmatched, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}
+return {in_blast = in_blast, fleet_guns = fleet_guns, wreck_limit = wreck_limit, tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, fired_at = fired_at, choose = choose, retarget = retarget, board_load = board_load, describe_units = describe_units, outmatched = outmatched, outmatched_crowd = outmatched_crowd, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}

@@ -284,6 +284,10 @@ Version: 0.2.81
     - Fix: judging a route past many enemy nests no longer stalls the game.
     - Fix: asked to clear loose enemies it can't beat, it says so, and whether it is short of health or of ammunition, instead of setting out.
     - Fix: artillery fired at a group says which nests are out of range instead of calling them too close to your buildings.
+    - Fix: enemies in separate small groups are hunted again; only a single group too big to meet on foot is refused.
+    - Fix: an artillery shell already flying is counted as fired, and said when something of yours came into its blast.
+    - Fix: a stomper nearby is called deadly, so the engineer doesn't walk past one to fetch its corpse.
+    - Fix: another player's turrets are seen as danger on a peaceful map too.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

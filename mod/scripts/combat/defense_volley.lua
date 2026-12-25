@@ -141,21 +141,58 @@ local function note_modes(v, guns)
     g.artillery_auto_targeting = false
   end
 end
--- The flares looked at again: one a gun took is a shell in flight; one whose target is dead (or that waited too long) is taken away.
-local function follow_flares(e, v, targets, radius)
+local ACROSS = 2.5 -- tiles off the line from gun to flare that its shell flies within
+-- Whether a gun has already fired at flare `f`, which stays on the ground while the shell flies: a shell on the line from a gun to
+-- it that none of those already counted accounts for.
+local function fired_on(e, v, f, guns)
+  local shells = e.surface.find_entities_filtered{position = f, radius = f.dist + 16, type = "artillery-projectile"}
+  local taken = {}
+  local function claim(to)
+    for _, g in ipairs(guns) do
+      local from = g.position
+      local dx, dy = to.x - from.x, to.y - from.y
+      local len = math.sqrt(dx * dx + dy * dy)
+      for i, p in ipairs(shells) do
+        local x, y = p.position.x - from.x, p.position.y - from.y
+        local along = (x * dx + y * dy) / len
+        if not taken[i] and along >= 0 and along <= len + 2 and math.abs(x * dy - y * dx) / len <= ACROSS then
+          taken[i] = true
+          return true
+        end
+      end
+    end
+  end
+  for _, s in ipairs(v.inflight) do claim(s) end
+  return claim(f)
+end
+local function count_shell(v, f)
+  v.shots, v.last_shot = v.shots + 1, game.tick
+  v.inflight[#v.inflight + 1] = {x = f.x, y = f.y, land = game.tick + math.ceil(f.dist / SHELL_SPEED) + LAND_SLACK}
+end
+-- The flares looked at again: one a gun took is a shell in flight; one whose target is dead (or that waited too long) is taken away,
+-- its shell counted if it was fired already.
+local function follow_flares(e, v, targets, radius, guns)
   local live, flying = {}, {}
   v.inflight = v.inflight or {}
   for _, f in ipairs(v.live or {}) do
     if not f.entity.valid then
-      v.shots, v.last_shot = v.shots + 1, game.tick
-      v.inflight[#v.inflight + 1] = {x = f.x, y = f.y, land = game.tick + math.ceil(f.dist / SHELL_SPEED) + LAND_SLACK}
+      count_shell(v, f)
     else
       local wanted = false
       for _, t in ipairs(targets) do
         if (t.x - f.x) ^ 2 + (t.y - f.y) ^ 2 <= (radius + 2) ^ 2 then wanted = true break end
       end
       -- (And what has come into the blast since it was put down: taken away before a gun takes it.)
-      if wanted and game.tick - f.tick < FLARE_MAX_AGE and not M.blast_blocker(e, f, radius) then live[#live + 1] = f else f.entity.destroy() end
+      local blocked = M.blast_blocker(e, f, radius)
+      if wanted and game.tick - f.tick < FLARE_MAX_AGE and not blocked then
+        live[#live + 1] = f
+      else
+        if fired_on(e, v, f, guns) then
+          count_shell(v, f)
+          if blocked then v.under_shell = (v.under_shell or 0) + 1 end
+        end
+        f.entity.destroy()
+      end
     end
   end
   for _, s in ipairs(v.inflight) do if s.land > game.tick then flying[#flying + 1] = s end end
@@ -173,7 +210,9 @@ local function report(rec, v, guns, targets, why)
   end
   return {guns_used = #guns, flares = v.flares, shells_fired = v.shots, group_size = v.total, targets_left = #targets, nearest_left = where,
     too_close_to_yours = unsafe > 0 and unsafe or nil, out_of_reach = far > 0 and far or nil,
-    refused = other > 0 and {count = other, why = why_other} or nil, destroyed = v.total - #targets, shells_in_the_guns = shells,
+    refused = other > 0 and {count = other, why = why_other} or nil,
+    fired_with_yours_in_the_blast = v.under_shell and
+      (v.under_shell .. " shell(s) were already flying when something of yours came into the blast: check what stands there") or nil, destroyed = v.total - #targets, shells_in_the_guns = shells,
     shells_in_my_pack = v.item and rec.entity.get_item_count(v.item) or nil, ended = why,
     note = v.total == 0 and "No nest or worm stands within " .. SEED .. " tiles of that point: nothing was fired at."
       or #targets > 0 and "Some nests or worms still stand; ask again for more shells or another way." or "Everything in the group round the target is destroyed."}
@@ -263,7 +302,7 @@ function V.step(rec, v, job)
   if #guns == 0 then util.fail("The artillery that reached " .. serpent.line(util.pos(v.target)) .. " is gone") end
   note_modes(v, guns)
   local radius = blast_of(v.item, guns)
-  follow_flares(e, v, targets, radius)
+  follow_flares(e, v, targets, radius, guns)
   local function done(why)
     if v.going then job.current = nil engineer.halt(rec) end
     V.release(v)

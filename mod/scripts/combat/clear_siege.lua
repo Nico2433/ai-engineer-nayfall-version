@@ -225,6 +225,14 @@ end
 function stages.siege_over(rec, job) return finish(job, job.siege.why, rec) end
 
 ---------------------------------------------------------------------------
+-- The rocket put in the plan's gun slot, whatever else was there back in the pack; the slot.
+local function load_rocket(e, plan)
+  local slots = e.get_inventory(defines.inventory.character_ammo)
+  local slot = slots[plan.gun]
+  if slot.valid_for_read and slot.name ~= plan.ammo then util.move_stack(slot, e.get_main_inventory()) end
+  if not slot.valid_for_read then util.move_items(e.get_main_inventory(), slots, plan.ammo, plan.quality, 1) end
+  return slot
+end
 -- The atomic rocket: to the firing place, load it, fire, run, wait for it to land.
 function stages.atomic_go(rec, job)
   local e, plan = rec.entity, job.plan
@@ -243,10 +251,7 @@ function stages.atomic_go(rec, job)
   local there, why = walk(rec, job, ground(e, plan.fire), true)
   if why then return finish(job, why, rec) end
   if not there then return end
-  local slots = e.get_inventory(defines.inventory.character_ammo)
-  local slot = slots[plan.gun]
-  if slot.valid_for_read and slot.name ~= plan.ammo then util.move_stack(slot, e.get_main_inventory()) end
-  if not slot.valid_for_read then util.move_items(e.get_main_inventory(), slots, plan.ammo, plan.quality, 1) end
+  local slot = load_rocket(e, plan)
   if not (slot.valid_for_read and slot.name == plan.ammo) then return finish(job, "the atomic rocket couldn't be loaded", rec) end
   job.atomic_held, job.since, job.armed_tick = e.get_item_count({name = plan.ammo, quality = plan.quality}), game.tick, game.tick
   job.hold_gun = true -- (engineer.defend and the kit leave the gun in hand and the trigger alone until the rocket is away)
@@ -329,11 +334,7 @@ function stages.atomic_fire(rec, job)
       and stand_by(e, job, plan) then
     return
   end
-  if not (slot.valid_for_read and slot.name == plan.ammo) then
-    local slots = e.get_inventory(defines.inventory.character_ammo)
-    if slot.valid_for_read then util.move_stack(slot, e.get_main_inventory()) end
-    util.move_items(e.get_main_inventory(), slots, plan.ammo, plan.quality, 1)
-  end
+  load_rocket(e, plan)
   job.hold_gun = true
   e.selected_gun_index = plan.gun
   -- Within the launcher's reach of the impact (a shot aimed past it isn't fired at all: the walk can stop a tile or two short of the

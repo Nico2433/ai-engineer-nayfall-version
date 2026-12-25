@@ -3,6 +3,7 @@
 -- and the corpse is only fetched from a "safe" one unless the owner insists.
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
+local threat = require("scripts.combat.threat")
 local locate = require("scripts.core.where")
 local M = {}
 
@@ -89,16 +90,19 @@ function M.assess(surface, position, force, bases)
     end
   end
   local base = level == LEVELS.deadly or nil -- (deadly by a nest or worm alone, before the roaming ones are counted)
-  local roaming, kinds = 0, {}
+  local roaming, kinds, unread = 0, {}, nil
   for _, enemy in ipairs(surface.find_entities_filtered{position = position, radius = ROAMING_RADIUS, force = hostile, type = ROAMING}) do
     roaming = roaming + 1
     kinds[enemy.name] = (kinds[enemy.name] or 0) + 1
+    -- (One whose harm can't be read is deadly alone: `clear` won't meet it on foot, and no walk goes into it.)
+    if not unread and threat.bite(enemy.prototype).unread then unread = enemy.name end
   end
   local named = {}
   for name, n in pairs(kinds) do named[#named + 1] = n .. " " .. name end
   table.sort(named)
   local what = roaming .. " enemies roaming nearby (" .. table.concat(named, ", ") .. ")"
-  if roaming >= 10 then worse("deadly", what)
+  if unread then worse("deadly", what .. ": the harm of " .. unread .. " can't be read")
+  elseif roaming >= 10 then worse("deadly", what)
   elseif roaming > 0 then worse("risky", what) end
   -- One death alone says nothing (its corpse is always where it died, and a killer still around is found
   -- above); dying there again is a trap the checks above miss.

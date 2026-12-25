@@ -192,13 +192,15 @@ function M.forces(force)
   return out
 end
 
--- Of the forces hostile to `force`, those that would attack it on `surface` unprovoked: none on a peaceful map, and not one that
+-- Of the forces hostile to `force`, those that would attack it on `surface` unprovoked: not the map's enemy on a peaceful map
+-- (another force's turrets shoot there all the same), and not one that
 -- holds its own fire (cease-fire on its side) unless it has attacked. THE rule for where the engineer may go and build.
 function M.attackers(surface, force)
-  if surface.peaceful_mode then return {} end
   local out, struck = {}, force and (storage.aggressors or {})[force.name] or {}
   for _, name in ipairs(M.forces(force)) do
-    if not force or game.forces[name].is_enemy(force) or struck[name] then out[#out + 1] = name end
+    if not (surface.peaceful_mode and name == "enemy") and (not force or game.forces[name].is_enemy(force) or struck[name]) then
+      out[#out + 1] = name
+    end
   end
   return out
 end
