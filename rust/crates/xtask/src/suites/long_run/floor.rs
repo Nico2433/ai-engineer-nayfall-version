@@ -10,29 +10,28 @@ struct Reached {
     techs: u64,
 }
 
-/// A run with a floor: MAP_SEED, ENGINEERS, Space Age, RUN_HOURS.
-type Played = (&'static str, u64, bool, u64);
+/// A run with a floor: MAP_SEED, ENGINEERS, Space Age, RUN_HOURS, RESPECT_POLLUTION. `suite_record::VARIANTS` names each.
+type Played = (&'static str, u64, bool, u64, bool);
 
 /// About half of the lower of two good runs of each. Green packs used / labs standing / technologies done, 2026-12-24, on a head
 /// before 71cb28b3 and on 0ce4b8aa:
 /// 1177: 449/3/25 and 611/3/28; 90210: 616/3/27 and 474/3/27; 1177 with two engineers: 877/8/30 and 931/6/31;
 /// 90210 in Space Age, four hours: 848/3/29 and 978/3/32. (The bad ones of 71cb28b3: 0/1/17, 0/1/17, 836/5/30, 60/3/21.)
+/// With pollution not respected there is no good run yet (56243273 used no green pack, twice): it is held to what 1177 is held to.
 #[rustfmt::skip]
 const FLOORS: &[(Played, Reached)] = &[
-    (("1177", 1, false, 3), Reached { green: 220, labs: 2, techs: 12 }),
-    (("90210", 1, false, 3), Reached { green: 240, labs: 2, techs: 13 }),
-    (("1177", 2, false, 3), Reached { green: 430, labs: 3, techs: 15 }),
-    (("90210", 1, true, 4), Reached { green: 420, labs: 2, techs: 14 }),
+    (("1177", 1, false, 3, true), Reached { green: 220, labs: 2, techs: 12 }),
+    (("90210", 1, false, 3, true), Reached { green: 240, labs: 2, techs: 13 }),
+    (("1177", 2, false, 3, true), Reached { green: 430, labs: 3, techs: 15 }),
+    (("90210", 1, true, 4, true), Reached { green: 420, labs: 2, techs: 14 }),
+    (("1177", 1, false, 3, false), Reached { green: 220, labs: 2, techs: 12 }),
 ];
 
 /// The floor of the run `value` (an environment variable's value) describes; none for one that goes on from a save, plays with other mods or rules,
 /// or has another seed, length or number of engineers.
 fn floor_of(value: impl Fn(&str) -> Option<String>) -> Option<Reached> {
     let number = |key: &str, or: f64| value(key).and_then(|v| v.parse().ok()).unwrap_or(or);
-    if value("RUN_SAVE").is_some()
-        || value("RUN_MODS").is_some()
-        || number("RESPECT_POLLUTION", 1.0) == 0.0
-    {
+    if value("RUN_SAVE").is_some() || value("RUN_MODS").is_some() {
         return None;
     }
     let (seed, age) = (
@@ -41,11 +40,12 @@ fn floor_of(value: impl Fn(&str) -> Option<String>) -> Option<Reached> {
     );
     FLOORS
         .iter()
-        .find(|((s, engineers, space_age, hours), _)| {
+        .find(|((s, engineers, space_age, hours, pollution), _)| {
             *s == seed
                 && *engineers as f64 == number("ENGINEERS", 1.0)
                 && *space_age == age
                 && *hours as f64 == number("RUN_HOURS", 3.0)
+                && *pollution == (number("RESPECT_POLLUTION", 1.0) != 0.0)
         })
         .map(|f| f.1)
 }
@@ -94,28 +94,41 @@ fn short(got: Reached, floor: Reached) -> Vec<String> {
     .collect()
 }
 
-/// Prints what the run whose record lies in `folder` reached, and fails it when that is under its floor.
+/// Prints what the run whose record lies in `folder` reached, and fails it when that is under its floor or it shows what no run
+/// may (`health.rs`).
 pub(super) fn judge(folder: &Path) -> R<()> {
     let file = folder.join("rec.txt");
     let record = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let got = reached(&String::from_utf8_lossy(&record))?;
+    let record = String::from_utf8_lossy(&record);
+    let got = reached(&record)?;
     println!(
         "at the end: {} green packs used, {} labs, {} technologies",
         got.green, got.labs, got.techs
     );
-    let Some(floor) = floor_of(|key| std::env::var(key).ok().filter(|v| !v.is_empty())) else {
-        println!("(no floor for this seed, length and way of playing: nothing asked)");
-        return Ok(());
-    };
-    let short = short(got, floor);
-    if short.is_empty() {
-        println!(
-            "floor reached: {} green packs, {} labs, {} technologies",
-            floor.green, floor.labs, floor.techs
-        );
+    let mut wrong = super::health::ailments(&record);
+    match floor_of(crate::case::selector) {
+        Some(floor) => {
+            let short = short(got, floor);
+            if short.is_empty() {
+                println!(
+                    "floor reached: {} green packs, {} labs, {} technologies",
+                    floor.green, floor.labs, floor.techs
+                );
+            } else {
+                wrong.push(format!("too little science: {}", short.join("; ")));
+            }
+        }
+        None => {
+            crate::case::narrow();
+            println!(
+                "(no floor for this seed, length and way of playing: the science isn't asked, and this run isn't the release's)"
+            );
+        }
+    }
+    if wrong.is_empty() {
         return Ok(());
     }
-    Err(format!("too little science: {}", short.join("; ")))
+    Err(wrong.join("; "))
 }
 
 #[cfg(test)]
@@ -151,10 +164,27 @@ mod tests {
             &[("MAP_SEED", "1177"), ("RUN_HOURS", "1.5")],
             &[("MAP_SEED", "1177"), ("RUN_SAVE", "x.zip")],
             &[("MAP_SEED", "1177"), ("TEST_SPACE_AGE", "1")],
-            &[("MAP_SEED", "1177"), ("RESPECT_POLLUTION", "0")],
+            &[("MAP_SEED", "90210"), ("RESPECT_POLLUTION", "0")],
         ] {
             assert_eq!(floor_of(env(other)), None, "{other:?}");
         }
+    }
+
+    #[test]
+    fn every_long_run_a_release_asks_for_has_its_own_floor() {
+        let mut asked = 0;
+        for variant in crate::suite_record::VARIANTS {
+            let Some(switches) = variant.strip_prefix("long-run ") else {
+                continue;
+            };
+            asked += 1;
+            let value = |key: &str| {
+                let mut set = switches.split(' ').filter_map(|s| s.split_once('='));
+                set.find(|s| s.0 == key).map(|s| s.1.to_string())
+            };
+            assert!(floor_of(value).is_some(), "{variant}: no floor");
+        }
+        assert_eq!(asked, FLOORS.len(), "a floor no release run asks for");
     }
 
     #[test]

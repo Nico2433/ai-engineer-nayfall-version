@@ -14,11 +14,10 @@ pub(super) async fn perf(server: &Server) -> R<()> {
         .await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
-    let nests: i32 = std::env::var("PERF_NESTS")
-        .ok()
+    let nests: i32 = crate::case::selector("PERF_NESTS")
         .and_then(|v| v.parse().ok())
         .unwrap_or(5);
-    let speed = std::env::var("PERF_SPEED").unwrap_or_else(|_| "5".into());
+    let speed = crate::case::selector("PERF_SPEED").unwrap_or_else(|| "5".into());
     server
         .lua(&format!(
             "local s=game.surfaces[1] local e={E} game.forces.enemy.set_evolution_factor(0.3,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
@@ -175,16 +174,15 @@ pub(super) async fn perfchart(server: &Server) -> R<()> {
     server.lua("rcon.print(1)").await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
-    let ticks: f64 = std::env::var("PC_TICKS")
-        .ok()
+    let ticks: f64 = crate::case::selector("PC_TICKS")
         .and_then(|v| v.parse().ok())
         .unwrap_or(4000.0);
-    let speeds: Vec<f64> = std::env::var("PC_SPEEDS")
-        .unwrap_or_else(|_| "0.15,0.6".into())
+    let speeds: Vec<f64> = crate::case::selector("PC_SPEEDS")
+        .unwrap_or_else(|| "0.15,0.6".into())
         .split(',')
         .filter_map(|v| v.trim().parse().ok())
         .collect();
-    let variants = std::env::var("PC_VARIANTS").unwrap_or_else(|_| "off;64:2:32".into());
+    let variants = crate::case::selector("PC_VARIANTS").unwrap_or_else(|| "off;64:2:32".into());
     let setup = server
         .mod_lua(
             "local C = mod('chart') \

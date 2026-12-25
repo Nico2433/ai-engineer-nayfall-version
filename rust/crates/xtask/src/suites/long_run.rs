@@ -2,9 +2,10 @@
 //! (`long_run.lua`): RUN_HOURS (3), ENGINEERS (1; each its own owner), TEST_SPACE_AGE=1, MAP_SEED, RUN_SAVE=<copy of a run's save to go on from>, RUN_OUT=<folder> gets `rec.txt` (what
 //! happened), `slow.txt` (ticks over SLOW ms with what ran), `hist.txt`, the game's log and a save each half hour.
 //! RUN_MODS=<copy of a mods folder> for a save that has others. RUN_PAUSED=<file> only pauses RUN_SAVE and saves it there: runs from that one all begin on the same tick, so their records can be compared.
-//! At the end the science done is held against a floor for the runs that have one (`floor.rs`). RUN_RECORD=<folder of a run> only judges its
+//! At the end every run is asked what none may show (`health.rs`), and the science done is held against a floor for the runs that have one (`floor.rs`). RUN_RECORD=<folder of a run> only judges its
 //! record, without a game (with the ENGINEERS, MAP_SEED.. it was played with).
 mod floor;
+mod health;
 
 use super::slow_ticks::one_line;
 use super::util::{modl, space_age};
@@ -22,20 +23,21 @@ const HALF: u64 = 108_000;
 pub async fn run() -> R<()> {
     if let Some(of) = std::env::var_os("RUN_RECORD") {
         crate::case::ran("record");
+        // (A record judged again isn't a run.)
+        crate::case::narrow();
         return floor::judge(Path::new(&of));
     }
     let o = StartOptions {
         space_age: space_age(),
-        save: std::env::var_os("RUN_SAVE").map(PathBuf::from),
-        mods_from: std::env::var_os("RUN_MODS").map(PathBuf::from),
+        save: crate::case::selector("RUN_SAVE").map(PathBuf::from),
+        mods_from: crate::case::selector("RUN_MODS").map(PathBuf::from),
         ..StartOptions::default()
     };
     with_server("long-run", o, body).await
 }
 
 fn number(name: &str, or: f64) -> f64 {
-    std::env::var(name)
-        .ok()
+    crate::case::selector(name)
         .and_then(|v| v.parse().ok())
         .unwrap_or(or)
 }
@@ -149,7 +151,7 @@ async fn body(server: &Server) -> R<()> {
     let game = server.game("long-run");
     server.lua("rcon.print(1)").await?;
     // (Runs that are to be compared must all begin on one tick: they go on from a save made paused.)
-    if let Some(to) = std::env::var_os("RUN_PAUSED") {
+    if let Some(to) = crate::case::selector("RUN_PAUSED") {
         server.lua("game.tick_paused = true rcon.print(1)").await?;
         return server
             .keep_save_within(
@@ -164,7 +166,7 @@ async fn body(server: &Server) -> R<()> {
         .await?;
     println!("map: {}", first.trim());
     // (A save's engineers are there, with autopilot as it was.)
-    let engineers = if std::env::var_os("RUN_SAVE").is_some() {
+    let engineers = if crate::case::selector("RUN_SAVE").is_some() {
         0
     } else {
         number("ENGINEERS", 1.0) as i64

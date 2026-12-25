@@ -53,7 +53,7 @@ local key_of = names.plain
 local memory_text = require("scripts.crew.memory_text")
 local function render(m, rec) return memory_text.render(m, rec, {ship_text = M.ship_text, followed = M.followed, role_order = ROLE_ORDER, max_block = MAX_BLOCK}) end
 
-local function changed(rec) local m = store(rec); m.text = render(m, rec) end
+local function changed(rec) local m = store(rec); m.text, rec.marked = render(m, rec), nil end
 -- The cached text again (the engineer changed surface: what is "here" changed).
 function M.changed_text(rec) if rec.memory then changed(rec) end end
 

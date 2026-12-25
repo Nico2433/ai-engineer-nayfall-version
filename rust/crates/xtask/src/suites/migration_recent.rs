@@ -442,7 +442,7 @@ pub async fn run(session: &Session, old_mod: PathBuf, old_ref: &str) -> R<()> {
             no_errors(server)
         })
         .await?;
-    if std::env::var_os("KEEP_SAVES").is_none() {
+    if crate::case::selector("KEEP_SAVES").is_none() {
         for save in [&save1, &save2] {
             let _ = std::fs::remove_file(save);
         }
