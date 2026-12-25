@@ -94,7 +94,7 @@ function M.bind(owner, goal, entity)
   local old = goal.parts[key]
   if old and old.unit and old.unit ~= entity.unit_number then store().units[old.unit] = nil end
   local part = {name = entity.name, type = entity.type, x = entity.position.x, y = entity.position.y,
-    dir = entity.direction, unit = entity.unit_number}
+    dir = entity.direction, unit = entity.unit_number, quality = entity.quality.name}
   if goal.works then note(part, entity) end
   goal.parts[key] = part
   index(owner, goal, key, part)
@@ -195,6 +195,22 @@ function M.filter(rec, goal, places)
     end
   end
   return out
+end
+
+-- What stands where `name` was planned: {name, position, direction 0-3 (inserters)}, the building of that kind exactly there,
+-- whatever its tier or quality (a player's upgrade leaves it what it was).
+function M.on_spot(surface, force, name, position, dir)
+  local kind = prototypes.entity[name].type
+  for _, entity in ipairs(surface.find_entities_filtered{type = kind, force = force, position = position}) do
+    if entity.position.x == position.x and entity.position.y == position.y
+        and (kind ~= "inserter" or entity.direction == dir * 4) then return entity end
+  end
+end
+
+-- The name and quality of the part `goal` has at `position` (what stands, or stood, there), or nil.
+function M.tier_at(goal, position)
+  local part = goal.parts and goal.parts[tile_key(position)]
+  if part then return part.name, part.quality end
 end
 
 -- Whether a player took out what `goal` has at `position`.

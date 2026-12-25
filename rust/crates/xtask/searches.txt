@@ -63,11 +63,11 @@
 4 G knowledge/world_facts: which resources, fluids and kinds of tree, rock and fish are round home, for its brief
 1 G net/bridge_test_ops: test op: the entity at a spot
 8 N production/belt_line: no engine: where the ore tiles are; its own row
-2 G production/block_build: does its part stand, or a ghost of it, where it builds
-4 G production/block_parts: does its part or ghost stand here
+2 G production/block_parts: does its part or ghost stand here
 1 G production/block_site: anything solid in its box
 6 G production/block_taps: the bus belt and its parts at a tile
-3 G production/block_watch: its part at this tile
+1 G production/block_watch: its part at this tile
+1 G production/parts: the building of one kind exactly on a planned spot
 1 G production/bus_meter: the belt on its lane tile
 3 G production/cells_build: its layout's own box and machines
 1 G production/cells_feed: its own machine at its spot
