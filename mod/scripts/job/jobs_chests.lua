@@ -19,6 +19,7 @@ local siblings, supply_done, supply_errand, supply_report = jobs_supply.siblings
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
 local base_ready, collected, machines_with, stocked = jobs_own_stock.base_ready, jobs_own_stock.collected, jobs_own_stock.machines_with, jobs_own_stock.stocked
 local by_build_order = require("scripts.job.jobs_policy").by_build_order
+local takeable = require("scripts.job.jobs_machines").takeable
 
 local P = {}
 
@@ -321,11 +322,35 @@ function M.given_chests(rec, item, exclude)
   return out
 end
 
--- Whether `m` is one of them, or was when the order under way was planned (base_supply.may_take).
-function M.given(rec, m)
-  if not (m.unit_number and containers.is_chest(m.type)) then return false end
+local MACHINE = {}
+for _, t in ipairs(group.MACHINE_TYPES) do MACHINE[t] = true end
+
+-- The machines a point of the request is on that have `item` ready: what they made is given for the order, as a pinged chest is.
+function M.given_machines(rec, item, exclude)
+  local e, out, seen = rec.entity, {}, {}
+  for _, p in ipairs(marks.current(rec.id)) do
+    if p.surface == e.surface.name then
+      for _, m in ipairs(e.surface.find_entities_filtered{position = {p.x, p.y}, radius = 0.1, force = e.force, type = group.MACHINE_TYPES}) do
+        if not seen[m.unit_number] and m.unit_number ~= exclude and (not item or takeable(m, item) > 0) then
+          seen[m.unit_number], out[#out + 1] = true, m
+          note_shown(rec, m.unit_number)
+        end
+      end
+    end
+  end
+  return out
+end
+
+-- Whether `m` is one of them, or was when the order under way was planned (base_supply.may_take, whose `look` keeps the request's points).
+function M.given(rec, m, look)
+  if not (m.unit_number and (containers.is_chest(m.type) or MACHINE[m.type])) then return false end
   local at = rec.shown and rec.shown[m.unit_number]
   if at and game.tick - at <= SHOWN then return true end
+  if MACHINE[m.type] then
+    local points = look and look.points or marks.current(rec.id)
+    if look then look.points = points end
+    return marks.names(rec, m, points)
+  end
   for _, c in ipairs(M.given_chests(rec)) do if c == m then return true end end
   return false
 end

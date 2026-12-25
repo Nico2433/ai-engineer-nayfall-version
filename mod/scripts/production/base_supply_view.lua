@@ -404,7 +404,7 @@ function M.going(rec, m, item, need, have)
 end
 
 -- Why `chest` may not be taken from, or nil.
-local function refusal(rec, chest) return select(2, H.source(rec, chest)) end
+local function refusal(rec, chest, look) return select(2, H.source(rec, chest, nil, look)) end
 
 -- Whether engineer `rec` is due to be told about a refusal of `item` (and if so, that it now is).
 function M.tell_due(rec, item)
@@ -467,10 +467,10 @@ function M.far(rec, item, need, skip)
     if a.d ~= b.d then return a.d < b.d end
     return a.unit < b.unit
   end)
-  local out, chests, refused, why = {}, {}, nil, nil
+  local out, chests, refused, why, look = {}, {}, nil, nil, {}
   for i = 1, math.min(#found, M.FAR_TRIES) do
     local src = found[i]
-    local no = refusal(rec, src.entity)
+    local no = refusal(rec, src.entity, look)
     if not no then
       out[#out + 1], chests[#chests + 1] = src, src.entity
       if src.avail >= need then break end
@@ -480,6 +480,6 @@ function M.far(rec, item, need, skip)
   end
   looks[key] = {tick = now, need = need, chests = chests, none = not held or nil}
   if #out > 0 or not refused then return out end
-  return out, "The chest at " .. geometry.short_text(refused.position) .. " has " .. refused.get_item_count(item) .. " " .. item .. ": " .. why .. "."
+  return out, "The chest at " .. geometry.short_text(refused.position) .. " has " .. refused.get_item_count(item) .. " " .. item .. ": " .. (M.left_alone(rec, refused, look) or why) .. "."
 end
 end

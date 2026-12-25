@@ -220,8 +220,9 @@ function M.locked_text(item, locked)
 end
 
 -- What an ask for `item` adds when a chest planning doesn't count holds some, or a machine it may not take from: the owner decides about
--- a stock. `per_minute`: what is needed, when it is a rate. "" when there is none; `plain`: without the brackets, nil when none.
-function M.far_note(rec, item, per_minute, plain)
+-- a stock. Each with why it is left and what would change that (base_supply.left_alone). `per_minute`: what is needed, when it is a rate. "" when
+-- there is none; `plain`: without the brackets, nil when none; `order`: said of something to fetch now, not of a supply.
+function M.far_note(rec, item, per_minute, plain, order)
   local far, machines
   if prototypes.item[item] then far, machines = supply.stocked(rec, item) end
   local said = {}
@@ -231,17 +232,17 @@ function M.far_note(rec, item, per_minute, plain)
       local minutes = math.floor(far.n / per_minute)
       lasts = ", enough for " .. (minutes < 1 and "under a minute" or ("about " .. minutes .. (minutes == 1 and " minute" or " minutes"))) .. " of this"
     end
-    said[1] = far.n .. " " .. item .. " in the chest at " .. geometry.short_text(far) .. (far.more and ", more in other chests" or "") ..
-      ": a stock, not a supply" .. lasts
+    local why = base_supply.left_alone(rec, far.entity)
+    local off = order and not why and math.floor(util.distance(far, rec.entity.position))
+    said[1] = far.n .. " " .. item .. " in the chest at " .. geometry.short_text(far) .. (far.more and ", more in other chests" or "") .. ": " ..
+      (off and (off .. " tiles off, too far for me to fetch for this: take it from there first") or
+        table.concat({not order and ("a stock, not a supply" .. lasts) or why, not order and why or nil}, "; "))
   end
   if machines then
-    said[#said + 1] = machines.n .. (far and "" or (" " .. item)) .. " in machines, the most in the " .. machines.name .. " at " .. geometry.short_text(machines)
+    said[#said + 1] = machines.n .. (far and "" or (" " .. item)) .. " in machines, the most in the " .. machines.name .. " at " ..
+      geometry.short_text(machines) .. ": " .. (base_supply.left_alone(rec, machines.entity) or "take it from there first")
   end
   if #said == 0 then return not plain and "" or nil end
-  -- (With the force's production off, what others built is left alone until somebody says otherwise.)
-  if (machines or not far.own) and not base_supply.on() then
-    said[#said + 1] = "not mine to take: ping it, or turn on \"Take from the force's production\" in the map settings"
-  end
   local text = table.concat(said, "; ")
   return plain and text or (" (" .. text .. ")")
 end

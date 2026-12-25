@@ -141,7 +141,7 @@ local kind_take = {
       local output = job.target.get_output_inventory() or job.target.get_inventory(defines.inventory.chest)
       if output and CHESTS[job.target.type] then
         local list = {}
-        for _, st in ipairs(output.get_contents()) do list[#list + 1] = st.name .. " x" .. st.count end
+        for _, st in ipairs(output.get_contents()) do list[#list + 1] = st.name .. " x" .. st.count .. (st.quality ~= "normal" and (" (" .. st.quality .. ")") or "") end
         table.sort(list)
         holds = #list == 0 and " (it is empty)" or (" (it holds: " .. table.concat(list, ", ", 1, math.min(#list, 12)) .. (#list > 12 and ", ..." or "") .. ")")
       end

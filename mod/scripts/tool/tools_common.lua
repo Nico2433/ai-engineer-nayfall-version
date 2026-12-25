@@ -21,10 +21,10 @@ local OUTPUT_TYPES = {"furnace", "assembling-machine"}
 -- Finished items waiting in machines' outputs near the engineer, by item: {item = {count, at = {positions}}}.
 -- Small models smelt more plates while 100 sit in a furnace, so observe and craft point these out: only those it may take from.
 local function waiting_output(rec, radius)
-  local e, found = rec.entity, {}
+  local e, found, look = rec.entity, {}, {}
   for _, entity in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius, force = e.force, type = OUTPUT_TYPES}) do
     local output = entity.get_output_inventory()
-    if output and (output.is_empty() or not base_supply.may_take(rec, entity, "work")) then output = nil end
+    if output and (output.is_empty() or not base_supply.may_take(rec, entity, "work", look)) then output = nil end
     for _, stack in ipairs(output and util.contents(output) or {}) do
       local f = found[stack.name] or {count = 0, at = {}}
       f.count = f.count + stack.count

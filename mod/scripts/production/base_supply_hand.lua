@@ -12,6 +12,7 @@ local by_type = require("scripts.core.built")
 
 local ANOTHERS, KIT, RESERVED = "it is another engineer's", "the kit chest is kept for arming", "a goal reserves it"
 local NOT_FED = "nothing of the base's fills it, or something takes from it"
+local NOT_GIVEN, FUEL = "it is neither the engineer's own nor given to it", "it holds a belt line's fuel"
 
 return function(M, H)
   H.NOT_FED = NOT_FED
@@ -42,6 +43,13 @@ return function(M, H)
     end
     rec.marked = k
     return k
+  end
+
+  -- What goals reserve now, where `m` stands; once for a whole look.
+  local function reserving(m, look)
+    if not look then return M.reservations(m.surface, true) end
+    look.res = look.res or M.reservations(m.surface, true)
+    return look.res
   end
 
   local function built(rec, unit) return (rec.built or {})[unit] ~= nil end
@@ -118,8 +126,9 @@ return function(M, H)
   --   "work"   a planned step of its own work, at a building it named itself: any of its own;
   --   "gear"   the same for arming, turrets and the like: the kit chest too;
   --   "asked"  somebody asked for it at that very spot.
-  -- The force's production, with the map setting on, comes after those in every case (H.source).
-  function M.may_take(rec, m, as)
+  -- The force's production, with the map setting on, comes after those in every case (H.source). `look`: a table of the caller's for one look
+  -- over many buildings: what is the same for all of them (what goals reserve, the request's points) is read once.
+  function M.may_take(rec, m, as, look)
     local e = rec.entity
     if not (m and m.valid) then return nil, "it is gone" end
     if m.surface ~= e.surface then return nil, "it is on another surface" end
@@ -135,29 +144,40 @@ return function(M, H)
     if role then return true end
     if M.owned(rec, m) and not M.siblings(rec, m) then
       if as then return true end
-      if ledger.fuel_chest(m) then return nil, "it holds a belt line's fuel" end
-      if not containers.is_chest(m.type) and M.reserved(m, M.reservations(m.surface, true)) then return nil, RESERVED end
+      if ledger.fuel_chest(m) then return nil, FUEL end
+      if not containers.is_chest(m.type) and M.reserved(m, reserving(m, look)) and not shared.facade.given(rec, m, look) then return nil, RESERVED end
       return true
     end
-    if shared.facade.given(rec, m) then return true end
+    if shared.facade.given(rec, m, look) then return true end
     if M.siblings(rec, m) then return nil, ANOTHERS end
-    if not M.on() then return nil, "it is neither the engineer's own nor given to it, and " .. M.OFF_SAID end
-    local entry, why = H.source(rec, m)
+    if not M.on() then return nil, NOT_GIVEN .. ", and " .. M.OFF_SAID end
+    local entry, why = H.source(rec, m, nil, look)
     return entry ~= nil or nil, why
+  end
+
+  -- Why `rec` doesn't take from `m` by itself, with what would let it, or nil when it may. THE one text for both: a ping gives it any building of
+  -- the force but a belt line's fuel and a rocket's hold; the map setting only what the base's production fills.
+  function M.left_alone(rec, m, look)
+    local ok, why = M.may_take(rec, m, nil, look)
+    if ok then return nil end
+    if why:sub(1, #NOT_GIVEN) == NOT_GIVEN then
+      return "not mine to take: ping it" .. (H.source(rec, m, nil, look) and ", or turn on \"Take from the force's production\" in the map settings" or "")
+    end
+    return why .. ((why == ANOTHERS or why == RESERVED or why == NOT_FED) and ": ping it if I may" or "")
   end
 
   -- What `m` is as a source of the force's production that `rec` may take from now (an entry of the scan, read afresh), or nil and why not. THE one
   -- question about production: the look over the surface (M.far), the errand beside it (M.withdraw) and may_take ask it. Its own and what
   -- it was given it takes by the hand above, never as production. `drill`: the one that fills a belt taken from.
-  function H.source(rec, m, drill)
-    if ledger.fuel_chest(m) then return nil, "it holds a belt line's fuel" end
+  function H.source(rec, m, drill, look)
+    if ledger.fuel_chest(m) then return nil, FUEL end
     if containers.hands_off(m) then return nil, "it is for its owner to load and empty" end
     if m.type ~= "cargo-landing-pad" and M.siblings(rec, m) then return nil, ANOTHERS end
     local entry = H.classify(drill or m)
     if not entry then return nil, NOT_FED end
     local no, why = H.not_for(rec, entry)
     if no then return nil, why end
-    if H.entry_reserved(entry, M.reservations(m.surface, true), true) then return nil, RESERVED end
+    if H.entry_reserved(entry, reserving(m, look), true) then return nil, RESERVED end
     return entry
   end
 

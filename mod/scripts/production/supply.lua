@@ -1,6 +1,6 @@
 -- Supply: where can `item` be had, THE one choice. All that hold some are gathered - 1 own (the engineer's own buildings and the chests it
--- was given to build from or store in: jobs_own_stock), 2 given (the owner's chests and those inside the places it remembers:
--- supply_given), 3 the force's production (base_supply, only with its map setting on) within its radius and its landing pads, 4 farther off:
+-- was given to build from or store in: jobs_own_stock), 2 given (the owner's chests, those inside the places it remembers:
+-- supply_given, and a machine pinged for this order), 3 the force's production (base_supply, only with its map setting on) within its radius and its landing pads, 4 farther off:
 -- its own chests past the first (`own`: an outpost's) and the force's anywhere on the surface (base_supply.far, the same setting) - and
 -- supply_choice.lua says to which of them it goes, by what each brings and how far it is. The tiers' order only decides between about
 -- equally good ones. Past base_supply.WALK (own, given) or base_supply's radius a place counts only when what it gives is worth the walk
@@ -22,6 +22,7 @@ local marks = require("scripts.crew.marks")
 local sorted = require("scripts.core.sorted")
 local chest_spare = require("scripts.production.chest_spare")
 local may_name = require("scripts.job.jobs_chests").may_name
+local jobs = require("scripts.job.jobs_shared").facade
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
 
 local P = {}
@@ -44,9 +45,18 @@ local function skipped(exclude)
   return out
 end
 
+-- What was given: the chests, and the machines pinged for this order.
+local function given_places(rec)
+  local out = {}
+  for _, list in ipairs({supply_given.list(rec), jobs.given_machines(rec)}) do
+    for _, m in ipairs(list) do out[#out + 1] = m end
+  end
+  return out
+end
+
 -- (Tiers 3 and 4 never count an own or given building: the shared sum leaves them out.)
 local function apart(rec, skip)
-  for _, c in ipairs(supply_given.list(rec)) do skip[c.unit_number] = true end
+  for _, c in ipairs(given_places(rec)) do skip[c.unit_number] = true end
   local own = rec.built or {}
   return setmetatable(skip, {__index = function(_, unit) return own[unit] ~= nil end})
 end
@@ -109,7 +119,7 @@ function P.plan(rec, item, quality, need, opts)
   for _, m in ipairs(own_list) do
     if min <= 1 and m.valid and not skip[m.unit_number] and not base_supply.kit(rec, m) then add(1, m) end
   end
-  local given = max >= 2 and supply_given.list(rec) or {}
+  local given = max >= 2 and given_places(rec) or {}
   for _, c in ipairs(own_list) do skip[c.unit_number] = true end
   for _, c in ipairs(given) do
     if min <= 2 and not skip[c.unit_number] then add(2, c) end
@@ -181,12 +191,13 @@ function base_supply.source_near(rec, item, quality, need)
   end
 end
 
--- The force's chest on the surface holding the most of `item` out of what planning counts (not own or given, and with the
--- force's production on not within its radius; a kit chest and what may not be named left out): {n, x, y, more, own}, or nil. And, with
--- the production off, what machines within SUPPLY_RADIUS that are not its own hold ready: {n, name, x, y} of the fullest, or nil.
+-- The force's chest on the surface holding the most of `item` out of what planning counts (not own or given, nor, with the force's
+-- production on, one within its radius that it may take from; a kit chest and what may not be named left out): {n, x, y, more, entity}, or
+-- nil. And, with the production off, what machines within SUPPLY_RADIUS that are not its own hold ready: {n, name, x, y, entity} of the fullest, or nil.
 function P.stocked(rec, item)
   local e, counted = rec.entity, {}
-  for _, list in ipairs({jobs_own_stock.own_sources(rec), supply_given.list(rec)}) do
+  local look = {}
+  for _, list in ipairs({jobs_own_stock.own_sources(rec), given_places(rec)}) do
     for _, c in ipairs(list) do
       if c.valid then counted[c.unit_number] = true end
     end
@@ -197,10 +208,10 @@ function P.stocked(rec, item)
   for _, type in ipairs({"container", "logistic-container"}) do
     for _, c in ipairs(base_supply.standing(e.surface, e.force, type)) do
       local n = c.get_item_count(item)
-      if n > 0 and not counted[c.unit_number] and not (radius and util.distance(c.position, e.position) <= radius) and
-          not base_supply.kit(rec, c) and may_name(rec, c, res) then
+      if n > 0 and not counted[c.unit_number] and not base_supply.kit(rec, c) and may_name(rec, c, res) and
+          not (radius and util.distance(c.position, e.position) <= radius and base_supply.may_take(rec, c, nil, look)) then
         holders = holders + 1
-        if not best or n > best.n then best = {n = n, x = c.position.x, y = c.position.y, own = base_supply.owned(rec, c)} end
+        if not best or n > best.n then best = {n = n, x = c.position.x, y = c.position.y, entity = c} end
       end
     end
   end
@@ -210,12 +221,12 @@ function P.stocked(rec, item)
   for _, m in ipairs(e.surface.find_entities_filtered{type = {"furnace", "assembling-machine"}, force = e.force, position = e.position,
       radius = jobs_supply.SUPPLY_RADIUS}) do
     local n = holding(m, {name = item, quality = "normal"})
-    if n > 0 and not base_supply.owned(rec, m) and may_name(rec, m, res) then
+    if n > 0 and not counted[m.unit_number] and not base_supply.owned(rec, m) and may_name(rec, m, res) then
       total = total + n
       if n > most then fullest, most = m, n end
     end
   end
-  return best, fullest and {n = total, name = fullest.name, x = fullest.position.x, y = fullest.position.y}
+  return best, fullest and {n = total, name = fullest.name, x = fullest.position.x, y = fullest.position.y, entity = fullest}
 end
 
 -- How many a take of `item` from `m` may bring once it is there, its working stock included (kind_take), or nil: half of what a

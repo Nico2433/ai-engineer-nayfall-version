@@ -52,17 +52,17 @@ function M.line_at(rec, args)
   if not asked and not (args.external and (shown or not exact(e, args.x, args.y))) then return nil end
   -- (The machines it may take from by itself, or the line the owner pointed at, theirs to give: never a farm goal's seed loop, nor
   -- another engineer's.)
-  local refused
+  local refused, look = nil, {}
   local function accept(c)
     if shown then return not ledger.fuel_chest(c) and not jobs_supply.siblings(rec, c) end
-    local ok, why = base_supply.may_take(rec, c)
-    refused = refused or why
+    local ok = base_supply.may_take(rec, c, nil, look)
+    refused = refused or not ok and c or nil
     return ok
   end
   local seed = group.nearest(e.surface, {x = args.x, y = args.y}, SEED_RADIUS, {force = e.force, type = group.MACHINE_TYPES},
     function(c) return group.gives(c, args.item) and accept(c) end)
   if not seed then
-    if asked and refused then util.fail("I may not take from the line there: " .. refused .. ". Your owner can ping it, or turn that map setting on") end
+    if asked and refused then util.fail("I may not take from the line there: " .. base_supply.left_alone(rec, refused, look)) end
     return nil
   end
   local list = group.machines(seed, accept)

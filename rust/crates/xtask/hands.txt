@@ -71,4 +71,4 @@
 1 setting production/block_goal
 2 setting production/cells_labs
 1 setting production/goals_supply
-3 setting production/outside
+2 setting production/outside

@@ -311,10 +311,12 @@ function M.current(id)
   return out
 end
 
--- Whether a point of the current request lies on `thing` (its selection box): the one rule for "this ping means that".
-function M.names(rec, thing)
+-- Whether a point of the current request (`points`: M.current's, already read) lies on `thing` (its selection box): the one rule for "this ping means that".
+function M.names(rec, thing, points)
+  points = points or M.current(rec.id)
+  if not points[1] then return false end
   local box = thing.selection_box
-  for _, p in ipairs(M.current(rec.id)) do
+  for _, p in ipairs(points) do
     if p.surface == thing.surface.name and p.x >= box.left_top.x and p.x <= box.right_bottom.x
       and p.y >= box.left_top.y and p.y <= box.right_bottom.y then
       return true
