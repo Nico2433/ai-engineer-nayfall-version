@@ -248,10 +248,12 @@ local function maintenance(rec, w, refuel_only)
         return M.get_items(rec, w, {{fuel_item, e.get_item_count(fuel_item) + want}}, fuel_item .. " for fuel",
           {least = M.minable_near(rec, fuel_item) and math.min(want, 10) or 1})
       end, "fuel:" .. fuel_item)
-      if action then return action end
+      -- (Fuel is coming: when it is out of reach again, that is said again.)
+      if action then state(rec).no_fuel_said = nil return action end
       local looking = state(rec).base_look_at == game.tick
       -- Nothing that burns is coming (the loops' spare is waited for, and a loop that is paused never has any): dug.
       if not looking and not rec.fuel_loops and M.minable_near(rec, fuel_item) then
+        state(rec).no_fuel_said = nil
         return mine(fuel_item, want, "gathering " .. fuel_item .. " for fuel")
       end
       -- (Said once, in its own words; nothing while the base is still being looked through.)
