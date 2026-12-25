@@ -1,7 +1,7 @@
 -- A column of machines powered by a piped fluid (Lignumis's steam assembler): which of them are, the pipes that carry the fluid
 -- down the column, and what keeps it joined to the force's own net (pipe_net). The piped machines stand last in the column, turned
 -- so their ports face up and down it: one pipe in each gap between them, and a straight run below the last to the joint.
-local util = require("scripts.core.util")
+local parts = require("scripts.production.parts")
 local frame = require("scripts.core.frame")
 local layout = require("scripts.core.layout")
 local plan = require("scripts.knowledge.plan")
@@ -110,7 +110,7 @@ end
 
 local function joint_standing(e, P)
   local at = P.run[#P.run]
-  if util.standing(e.surface, e.force, prototypes.item[P.item].place_result.name, at) then return true end
+  if parts.stands_at(e.surface, e.force, prototypes.item[P.item].place_result.name, at) then return true end
   -- (A ghost: it was destroyed, not taken out.)
   return e.surface.count_entities_filtered{type = "entity-ghost", position = at, radius = 0.4} > 0
 end
@@ -133,7 +133,7 @@ function M.watch(rec, goal, tell)
   P.look_at = game.tick + DRY_EVERY
   local e = rec.entity
   local at = P.run[#P.run]
-  local pipe = util.standing(e.surface, e.force, prototypes.item[P.item].place_result.name, at)
+  local pipe = parts.stands_at(e.surface, e.force, prototypes.item[P.item].place_result.name, at)
   if not pipe then return end
   local net = pipe_net.read(pipe)
   local dry = not net or net.made < net.taken
