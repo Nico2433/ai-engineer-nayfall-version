@@ -1029,6 +1029,7 @@
   },
   "claims": {
     "claimed_in": "function",
+    "emptied": "function",
     "free": "function",
     "keep_out": "function",
     "others": "function",
