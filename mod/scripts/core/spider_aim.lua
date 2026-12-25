@@ -1,6 +1,7 @@
 -- A spidertron's own targeting while engineers switch it: what its owner had set, however many hold it. A holder is
--- an engineer's defense (rec.defense.aim) or a member of a fleet job (rec.job.fleet), each with {vehicle, was}.
+-- an engineer's defense (rec.defense.aim) or a member of a fleet job (its .fleet, the job waiting or not), each with {vehicle, was}.
 local util = require("scripts.core.util")
+local chain = require("scripts.core.job_chain")
 
 local M = {}
 
@@ -9,8 +10,10 @@ local function holder(v, mine)
     local rec = storage.engineers[id]
     local aim = rec.defense and rec.defense.aim
     if aim and aim ~= mine and aim.vehicle == v then return aim end
-    for _, m in ipairs(rec.job and rec.job.fleet or {}) do
-      if m ~= mine and m.was ~= nil and m.vehicle == v then return m end
+    for _, job in ipairs(chain.jobs(rec)) do
+      for _, m in ipairs(job.fleet or {}) do
+        if m ~= mine and m.was ~= nil and m.vehicle == v then return m end
+      end
     end
   end
 end

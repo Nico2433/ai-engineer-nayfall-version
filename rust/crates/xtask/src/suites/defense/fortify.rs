@@ -92,14 +92,13 @@ pub(super) async fn fortify(server: &Server, feed: &mut Feed) -> R<()> {
             "loaded with 10 magazines: {t}"
         );
     }
-    for w in geo["walls"].as_array().into_iter().flatten() {
-        let d = w.as_f64().unwrap_or(0.0);
-        check!(
-            "defense/ring",
-            (10.0..=15.5).contains(&d),
-            "a wall at {d:.1} tiles: outside the turrets, never past the radius plus the gap"
-        );
-    }
+    check!(
+        "defense/ring",
+        each(list(&geo["walls"]), |w| (10.0..=15.5)
+            .contains(&w.as_f64().unwrap_or(0.0))),
+        "walls stand, outside the turrets, never past the radius plus the gap: {}",
+        geo["walls"]
+    );
     let st = tool(feed, "defense", json!({})).await?;
     check_eq!(
         "defense/status",
