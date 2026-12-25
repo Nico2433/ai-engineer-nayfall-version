@@ -20,14 +20,21 @@ local ATTACKED_TYPES = {"character", "mining-drill", "furnace", "assembling-mach
   "offshore-pump", "lab", "inserter", "container", "transport-belt", "underground-belt", "splitter",
   "pipe", "pipe-to-ground", "ammo-turret", "electric-turret", "fluid-turret", "gate",
   "radar", "roboport", "solar-panel", "accumulator"}
+-- Every death but nature's and the enemy's is told: a part of anything may be of any type (parts.died). What else is done
+-- for one is done for the types above, as before.
+local told = {}
+for _, t in ipairs(ATTACKED_TYPES) do told[t] = true end
+for _, t in ipairs({"logistic-container", "car", "spider-vehicle", "cargo-landing-pad"}) do told[t] = true end
 local died_filters = {}
-for _, t in ipairs(ATTACKED_TYPES) do died_filters[#died_filters + 1] = {filter = "type", type = t} end
-for _, t in ipairs({"logistic-container", "car", "spider-vehicle", "cargo-landing-pad"}) do died_filters[#died_filters + 1] = {filter = "type", type = t} end
+for i, t in ipairs({"unit", "unit-spawner", "turret", "tree", "fish", "simple-entity"}) do
+  died_filters[i] = {filter = "type", type = t, invert = true, mode = "and"}
+end
 
 script.on_event(defines.events.on_entity_died, function(event)
   local entity = event.entity
-  if entity.force.name ~= "enemy" and entity.force.name ~= "neutral" then util.stir(entity) end
   parts.died(entity)
+  if not told[entity.type] then return end
+  if entity.force.name ~= "enemy" and entity.force.name ~= "neutral" then util.stir(entity) end
   if entity.type == "car" or entity.type == "spider-vehicle" then
     compat.removed(entity.unit_number)
     memory.vehicle_died(entity) -- (only a destroyed one is replaced: auto/replace.lua)

@@ -18,6 +18,7 @@ pub(super) async fn searches(server: &Server, feed: &mut Feed) -> R<()> {
     brief_tells_trees_by_a_tower(server).await?;
     stow_asks_may_name(server).await?;
     better_names_what_take_moves(server).await?;
+    better_names_nobody_elses(server).await?;
     ghost_stops_no_rocket(server).await?;
     fetch_takes_the_quality(server, feed).await?;
     modl(server, "local rec = storage.engineers[0] mod('jobs').cancel(rec) rec.memory = nil rec.entity.clear_items_inside() rcon.print(1)").await?;
@@ -73,6 +74,45 @@ async fn better_names_what_take_moves(server: &Server) -> R<()> {
         "{got}"
     );
     println!("searches better: names only what take moves");
+    Ok(())
+}
+
+/// The better armor in another engineer's chest, or in one a goal reserves, is not named; the same armor in a chest of nobody's is.
+async fn better_names_nobody_elses(server: &Server) -> R<()> {
+    for (whose, theirs) in [
+        (
+            "another engineer",
+            "local two = mod('engineer').create(2, s, e.force, {x = -20, y = 0}, {1, 0, 0}, 'Two') two.built = {[c.unit_number] = c} \
+             local function done() two.entity.destroy() storage.engineers[two.id] = nil storage.engineer_order = nil end",
+        ),
+        (
+            "a goal",
+            "storage.goals = storage.goals or {} local had = storage.goals[99] \
+             storage.goals[99] = {list = {{status = 'ACTIVE', surface = s.name, block = {area = {left_top = {x = 2, y = -1}, right_bottom = {x = 5, y = 2}}}}}} \
+             local function done() storage.goals[99] = had end",
+        ),
+    ] {
+        let got = ask(server, &format!("local c = chest(3.5, 0.5, {{'modular-armor', 1}}) {theirs} \
+            local function told() storage.find_index = nil if storage.base_supply then storage.base_supply.res = nil end \
+              return table.concat(mod('defense_shared').better(rec, {{}}) or {{}}, '; ') end \
+            local alone = told() local b = chest(8.5, 0.5, {{'modular-armor', 1}}) local beside = told() done() c.destroy() b.destroy() \
+            rcon.print(helpers.table_to_json({{alone = alone, beside = beside}}))")).await?;
+        check!(
+            "defense/searches-better",
+            !got["alone"]
+                .as_str()
+                .unwrap_or("?")
+                .contains("modular-armor"),
+            "the armor in the chest of {whose} isn't named: {got}"
+        );
+        check_match!(
+            "defense/searches-better",
+            got["beside"].as_str().unwrap_or("?"),
+            r"modular-armor x1 in the steel-chest at \(8.5, 0.5\)",
+            "beside the chest of {whose}, the free one is: {got}"
+        );
+    }
+    println!("searches better: nobody else's chest is named");
     Ok(())
 }
 

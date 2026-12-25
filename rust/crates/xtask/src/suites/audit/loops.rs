@@ -110,5 +110,79 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         G.cancel(rec.id, goal)
         assert(ok, err)"#,
     )
+    .await?;
+    // A goal stopped this way is resumed: its one planning anew is had again, and a doubled plan is dropped.
+    case(
+        server,
+        "conflict_resume",
+        r#"local T = mod('tools')
+        local goal = G.add(rec, 'iron-gear-wheel', 30, 'PLAYER')
+        goal.block, goal.replanned, goal.plan_doubled = {cells = {}}, true, true
+        rec.placed = {x = {n = 4, tick = game.tick}}
+        G.block(rec, goal, 'LAYOUT_CONFLICT', 'two parts on one spot')
+        local ok, err = pcall(function()
+          T.run(rec.id, 'goal', {action = 'resume', id = goal.id})
+          assert(goal.status == 'ACTIVE' and not goal.replanned and not goal.block and not rec.placed,
+            serpent.line({goal.status, goal.replanned, goal.block ~= nil, rec.placed ~= nil}))
+        end)
+        G.cancel(rec.id, goal)
+        assert(ok, err)"#,
+    )
+    .await?;
+    // The ore lines resting keep a plan of which something stands, and drop one of which nothing does; a doubled one that
+    // stands in part goes on counting while the next is laid out.
+    case(
+        server,
+        "rest_keeps",
+        r#"local ap, lines = mod('autopilot'), mod('autopilot_ore_lines')
+        local was = rec.auto
+        rec.auto = {fails = {}, skip = {}, skipped = {}}
+        local st = rec.auto
+        local furnace = put('stone-furnace', 25, -25)
+        local places = {{'stone-furnace', {position = {x = 25, y = -25}, direction = 0}},
+          {'transport-belt', {position = {x = 27.5, y = -24.5}, direction = 1}}}
+        local function plan(list) return {done = false, surface = s.name, places = list, parts = {['25,-25'] = 'stone-furnace'}} end
+        local ok, err = pcall(function()
+          local standing = plan(places)
+          st.ore_plan = standing
+          lines.rest(rec, 'never stayed')
+          assert(st.ore_plan == standing and st.lines_rest > game.tick, 'a plan that stands in part is dropped')
+          st.ore_plan = plan({places[2]})
+          lines.rest(rec, 'never stayed')
+          assert(not st.ore_plan and st.skipped.ore_lines, 'a plan with nothing standing is kept')
+          st.lines_rest = nil
+          st.ore_plan = plan({places[1], places[2], {'underground-belt', {position = {x = 27.5, y = -24.5}, direction = 2}}})
+          lines.ore_lines(rec, ap.survey(rec))
+          assert(not st.ore_plan and st.old_lines, 'what stands of a doubled plan is forgotten')
+          local counted = false
+          for _, f in ipairs(ap.survey(rec).line_furnaces) do counted = counted or f == furnace end
+          assert(counted, 'its furnace is no longer the lines\'')
+        end)
+        rec.auto = was furnace.destroy()
+        assert(ok, err)"#,
+    )
+    .await?;
+    // A part an enemy destroys is put back as often as it takes, whatever its type.
+    case(
+        server,
+        "died_any",
+        r#"local J = mod('jobs')
+        local goal = G.add(rec, 'iron-gear-wheel', 30, 'PLAYER')
+        rec.placed = nil
+        local ok, err = pcall(function()
+          for _ = 1, 8 do
+            local tank = put('storage-tank', 30.5, -25.5)
+            local job = {kind = 'steps', describe = 'building', auto = {goal_id = goal.id, label = 'line'}}
+            rec.job = job
+            J.on_placed(rec, tank)
+            J.finish(rec, job, true)
+            tank.die('enemy')
+          end
+          assert(goal.status ~= 'BLOCKED', tostring(goal.reason))
+        end)
+        G.cancel(rec.id, goal)
+        rec.job, rec.placed = nil, nil
+        assert(ok, err)"#,
+    )
     .await
 }

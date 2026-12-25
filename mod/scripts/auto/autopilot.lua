@@ -338,7 +338,7 @@ function M.finished(rec, job, ok, result)
   if job.churned and not ok then
     local goal = info.goal_id and goals.get(rec.id, info.goal_id)
     s.status = job.describe .. " failed: " .. tostring(result)
-    if goal then return goals.block(rec, goal, "LAYOUT_CONFLICT", s.status) end
+    if goal then return goals.block(rec, goal, "LAYOUT_CONFLICT", s.status .. "; to try again: resume goal " .. goal.id) end
     if info.fix == "ore_lines" then return P_ore_lines.rest(rec, result) end
     if info.fix or info.goal then s.fails[info.fix or info.goal] = MAX_FAILS - 1 end
   end

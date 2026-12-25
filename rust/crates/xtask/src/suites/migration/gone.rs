@@ -56,7 +56,7 @@ const WORLD: &str = concat!(
 
 /// What each case puts in the save, in the mod's own shapes: through its tools and functions where one can be had in a moment.
 /// Engineers 0 (memory, crafts, goals, kit), 3 (the flight), 5 (jobs), 7 (facts, an outpost) and 9 (kit) are the test owner's.
-const CASES: [(&str, &str); 10] = [
+pub(in crate::suites) const CASES: [(&str, &str); 10] = [
     (
         "place",
         "mod('memory').set_place(rec(0), 'gold field', {x = 21, y = -35}, 'nauvis')",
@@ -126,7 +126,7 @@ const CASES: [(&str, &str); 10] = [
 ];
 
 fn picked(name: &str) -> bool {
-    std::env::var("GONE").map_or(true, |v| v.split(',').any(|x| x == name))
+    crate::case::selector("GONE").is_none_or(|v| v.split(',').any(|x| x == name))
 }
 
 const REC: &str = "local function rec(id) return storage.engineers[id] end ";
@@ -265,7 +265,9 @@ async fn check_loaded(server: &Server) -> R<()> {
 pub async fn run(session: &Session) -> R<()> {
     let save = private_dir(&[".local"])?.join(format!(
         "migration-gone{}.zip",
-        std::env::var("GONE").unwrap_or_default().replace(',', "-")
+        crate::case::selector("GONE")
+            .unwrap_or_default()
+            .replace(',', "-")
     ));
     let mut o = StartOptions::port(ports::MIGRATION);
     o.fixture_mods = vec![fixture()];
@@ -277,7 +279,7 @@ pub async fn run(session: &Session) -> R<()> {
     let result = session
         .server(o, async |server: &Server| check_loaded(server).await)
         .await;
-    if std::env::var_os("KEEP_SAVES").is_none() {
+    if crate::case::selector("KEEP_SAVES").is_none() {
         let _ = std::fs::remove_file(&save);
     }
     result?;

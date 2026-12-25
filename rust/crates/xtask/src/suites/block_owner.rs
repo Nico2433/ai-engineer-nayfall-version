@@ -1,5 +1,9 @@
 //! The block on the owner's own bus: a copy of their save with a copy of their mods, both from private copies. Red then
-//! green science asked for as `goal add` does, built and measured, with what the owner's machines got before and meanwhile. Skipped without OWNER_SAVE (the save) and OWNER_MODS (its mods folder).
+//! green science asked for as `goal add` does, built and measured, with what the owner's machines got before and meanwhile.
+//! Red has to be built. Green is built, or refused for want of room that the suite's own look confirms (`room.rs`).
+//! Skipped without OWNER_SAVE (the save) and OWNER_MODS (its mods folder).
+mod room;
+
 use super::util::modj;
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions};
@@ -9,6 +13,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 const T: &str = "block-owner";
+const RED: &str = "automation-science-pack";
+const GREEN: &str = "logistic-science-pack";
 
 /// A point of the owner's bus (two lines heading east), and where their mark would be.
 const MARK: (i64, i64) = (10, 70);
@@ -151,14 +157,16 @@ const SHORT: &str = "local b = mod('block_build').get(storage.block) local rec =
 /// OWNER_DRY: every Lua piece of this suite asked once in a few minutes, to find the harness's own slips before a real run: the
 /// windows are seconds long, the block's ghosts are raised by script with its bill in the pack, and nothing is judged.
 fn dry() -> bool {
-    std::env::var_os("OWNER_DRY").is_some()
+    crate::case::selector("OWNER_DRY").is_some()
 }
 
 async fn hang(server: &Server, goal: &str) -> R<()> {
     println!("\n== {goal}");
     let from = server.script_output("ticks.txt").lines().count();
-    // (OWNER_NOMARK: no place named; the bus near home is looked for.)
-    let at = if std::env::var_os("OWNER_NOMARK").is_some() {
+    // (OWNER_NOMARK: no place named; the bus near home is looked for. The look for room goes by the mark, so without it
+    // no refusal is confirmed.)
+    let marked = crate::case::selector("OWNER_NOMARK").is_none();
+    let at = if !marked {
         "nil".to_string()
     } else {
         format!("{{x = {}, y = {}}}", MARK.0, MARK.1)
@@ -175,6 +183,7 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
     let mut made_room = false;
     let mut said = 0.0;
     let mut raised = false;
+    let mut confirmed = false;
     let end = server
         .until_every("the taps", 1500.0, Duration::from_secs(1), async || {
             let s = modj(server, "local b = mod('block_build').get(storage.block) local left = 0 for _, g in ipairs(b.ghosts or {}) do if g.valid then left = left + 1 end end \
@@ -191,7 +200,7 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
                 println!("needs: {}", s["bill"]);
                 println!("to craft (not in the engineer's inventory): {}", s["to_craft"]);
                 // (By itself unless OWNER_GIVE: giving it its parts hid a build that gave them up.)
-                if std::env::var_os("OWNER_GIVE").is_some() {
+                if crate::case::selector("OWNER_GIVE").is_some() {
                     modj(server, "local b = mod('block_build').get(storage.block) local e = storage.engineers[b.engineer].entity for name, n in pairs(b.to_craft) do e.insert{name = name, count = n} end rcon.print('{}')").await?;
                 }
             }
@@ -209,10 +218,24 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
                     for _, g in ipairs(b.ghosts or {}) do if g.valid then g.revive{raise_revive = true} end end rcon.print('{}')").await?;
                 println!("dry run: ghosts raised by script");
             }
-            if !made_room && s["phase"] == serde_json::json!("blocked") && s["why"].as_str().is_some_and(|w| w.starts_with("NO_ROOM")) {
-                made_room = true;
-                println!("room made on this copy: {}", modj(server, MAKE_ROOM).await?);
-                return Ok(None);
+            let refused = s["why"].as_str().filter(|_| s["phase"] == serde_json::json!("blocked"));
+            if let Some(why) = refused.filter(|w| w.starts_with("NO_ROOM")) {
+                // (Every refusal is looked into, on the world it was said in: before ground is cleared and after.)
+                let size = room::needs(why).filter(|_| marked);
+                if let Some(size) = size {
+                    room::none_free(server, MARK.0, size).await?;
+                    confirmed = true;
+                }
+                if !made_room {
+                    made_room = true;
+                    let made = modj(server, MAKE_ROOM).await?;
+                    println!("room made on this copy: {made}");
+                    if let Some(size) = size.filter(|_| made["none"].is_null()) {
+                        room::finds_the_cleared(server, MARK.0, size).await?;
+                    }
+                    confirmed = false;
+                    return Ok(None);
+                }
             }
             Ok(["measure", "done", "blocked", "cancelled"].iter().any(|p| s["phase"] == serde_json::json!(p)).then_some(s))
         })
@@ -221,6 +244,11 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
         println!("short of: {}", modj(server, SHORT).await?);
     }
     println!("told the player:\n{}", server.script_output("notes.txt"));
+    if goal == GREEN && confirmed && end["phase"] == serde_json::json!("blocked") {
+        println!("{goal} is refused for want of room, and the suite finds none either");
+        ticks(server, from);
+        return Ok(());
+    }
     check!(
         T,
         dry()
@@ -235,7 +263,7 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
     let chest = "local b = mod('block_build').get(storage.block) local n = 0 for _, t in ipairs(b.todo) do if t.name == 'wooden-chest' then \
         for _, x in ipairs(game.surfaces.nauvis.find_entity(t.name, t.position).get_inventory(defines.inventory.chest).get_contents()) do n = n + x.count end end end \
         rcon.print(helpers.table_to_json({n = n, tick = game.tick}))";
-    if std::env::var_os("OWNER_QUICK").is_some() {
+    if crate::case::selector("OWNER_QUICK").is_some() {
         server
             .until_every("the block to be measured", 500.0, Duration::from_secs(2), async || {
                 let s = modj(server, "rcon.print(helpers.table_to_json({phase = mod('block_build').get(storage.block).phase}))").await?;
@@ -303,19 +331,20 @@ pub async fn run() -> R<()> {
             modj(server, "local B = mod('block_build') local run = B.tick B.tick = function() local b = storage.block and B.get(storage.block) local phase = b and b.phase \
                 local prof = helpers.create_profiler() run() prof.stop() if phase and phase ~= 'done' then helpers.write_file('ticks.txt', {'', phase, ' ', prof, '\\n'}, true) end end rcon.print('{}')").await?;
             modj(server, "local gui = mod('gui') local note = gui.note gui.note = function(id, text, ...) helpers.write_file('notes.txt', game.tick .. ' ' .. text .. '\\n', true) return note(id, text, ...) end rcon.print('{}')").await?;
-            let befores: &[i32] = if dry() || std::env::var_os("OWNER_QUICK").is_some() { &[] } else { &[1, 2] };
+            room::bus(server, MARK).await?;
+            let befores: &[i32] = if dry() || crate::case::selector("OWNER_QUICK").is_some() { &[] } else { &[1, 2] };
             for again in befores {
                 println!("\nthe machines that stand, crafts a minute, before ({again}): {}", takers(server, 14400).await?);
             }
             // (The control: the same stretch of game with nothing built, to tell a drop from the save's own drift.)
-            if std::env::var_os("OWNER_CONTROL").is_some() {
+            if crate::case::selector("OWNER_CONTROL").is_some() {
                 for window in 3..=6 {
                     takers(server, 10800).await?;
                     println!("\nthe machines that stand, crafts a minute, nothing built ({window}): {}", takers(server, 14400).await?);
                 }
                 return Ok(());
             }
-            for goal in ["automation-science-pack", "logistic-science-pack"] {
+            for goal in [RED, GREEN] {
                 hang(server, goal).await?;
                 if dry() {
                     break;

@@ -65,6 +65,17 @@ function M.unbuilt(s, here)
   return out
 end
 
+-- The ground of what players took out of the build order's works on `rec`'s surface: nothing more of them is planned there
+-- (docs/decisions.md: what a player takes out by hand stays out).
+function M.emptied(rec)
+  local works, out = (rec.auto or {}).works, {}
+  if not works or works.surface ~= rec.entity.surface.name then return out end
+  for _, part in pairs(works.parts) do
+    if part.removed then out[#out + 1] = M.place_box(part_place(part)) end
+  end
+  return out
+end
+
 -- How long an unlock step of keep-busy's, which has no goal, holds its site after it last looked at it.
 local HOLD = 36000
 
@@ -110,6 +121,7 @@ function M.planned(s, without_bus, surface, default)
   local function here(plan) return not (surface and plan) or (plan.surface or default or surface) == surface end
   if s.science_spot and s.science_spot.places and here(s.science_spot) then out[#out + 1] = places_box(s.science_spot.places) end
   if s.ore_plan and s.ore_plan.box and here(s.ore_plan) then out[#out + 1] = s.ore_plan.box end
+  if s.old_lines and s.old_lines.box and here(s.old_lines) then out[#out + 1] = s.old_lines.box end
   local sb = here(s.ore_plan) and s.ore_plan and s.ore_plan.box
   for _, pl in ipairs(M.unbuilt(s, here)) do
     local p = pl[2].position

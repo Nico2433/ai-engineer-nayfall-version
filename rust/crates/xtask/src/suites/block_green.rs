@@ -118,10 +118,11 @@ async fn sliced(server: &Server) -> R<()> {
         "stepped: {got}; {} steps timed, worst {worst:.1} ms",
         costs.len()
     );
+    check!(T, !costs.is_empty(), "the planner's steps were timed");
     timing::check(
         T,
         T,
-        !costs.is_empty() && worst <= WORST_MS,
+        worst <= WORST_MS,
         format!("the worst planner step is {worst:.2} ms (limit {WORST_MS})"),
     )?;
     check_eq!(

@@ -3,6 +3,7 @@
 mod fed;
 mod groups;
 mod replace_one;
+mod unbuilt;
 mod vehicles;
 
 use crate::R;
@@ -509,6 +510,7 @@ async fn first(server: &Server) -> R<String> {
         "a new car, fuelled, under the old name"
     );
     until(server, "the job to end", "rec.job == nil").await?;
+    unbuilt::run(server, &app).await?;
     replace_one::run(server, &app).await?;
     until(server, "the job to end", "rec.job == nil").await?;
     memory(&app, json!({"action": "forget", "name": "main base"})).await?;

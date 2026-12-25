@@ -12,7 +12,7 @@ local handcraft = require("scripts.core.handcraft")
 local making = require("scripts.job.jobs_making")
 local jobs = require("scripts.job.jobs")
 local jobs_chests = require("scripts.job.jobs_chests")
-local memory = require("scripts.crew.memory")
+local jobs_supply = require("scripts.job.jobs_supply")
 
 local P = {}
 
@@ -83,7 +83,7 @@ function P.from_gear_chests(rec, item, need, steps, said)
     got = got + take.count
   end
   if got > 0 then
-    for _, c in ipairs(chests) do kit = kit or memory.role_of(rec, c) == "kit" end
+    for _, c in ipairs(chests) do kit = kit or jobs_supply.kit(rec, c) end
     said[#said + 1] = got .. " " .. item .. " from " .. (kit and "the kit chest" or "the chests you showed me") .. "."
   end
   return got

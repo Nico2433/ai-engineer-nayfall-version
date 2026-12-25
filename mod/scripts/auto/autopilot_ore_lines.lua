@@ -9,6 +9,7 @@
 -- fewest obstacles, away from nests. Four iron drills, two copper, one coal (the stone drill is upgrade's).
 
 local util = require("scripts.core.util")
+local parts = require("scripts.production.parts")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
 local cells = require("scripts.production.cells")
@@ -482,15 +483,25 @@ local function move_pair(rec, w, list)
   return action
 end
 
--- The ore lines' building doesn't stay (`why`): left half an hour, then, unless they stand already, planned anew; the drill
--- and furnace pairs go on meanwhile, and goals don't wait for the bus.
+-- Whether anything of `plan` stands.
+local function any_stands(e, plan)
+  for _, pl in ipairs(plan.places) do
+    if parts.stands_at(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position, pl[2].direction) then return true end
+  end
+  return false
+end
+
+-- The ore lines' building doesn't stay (`why`): left half an hour. While anything of the plan stands it is kept, and goes on
+-- from there; with nothing of it standing it is laid out anew, the drill and furnace pairs going on meanwhile. Goals don't
+-- wait for the bus.
 local REST = 30 * 3600
 function P.rest(rec, why)
   local s = state(rec)
   s.lines_rest, s.lines_work = game.tick + REST, nil
-  if not (s.ore_plan and s.ore_plan.done) then
+  s.lines_failures = 6
+  if not (s.ore_plan and (s.ore_plan.done or any_stands(rec.entity, s.ore_plan))) then
     s.ore_plan, s.skipped.ore_lines, s.lines_why = nil, true, tostring(why)
-    s.lines_retry_at, s.lines_tried_ug, s.lines_failures = s.lines_rest, true, 6
+    s.lines_retry_at, s.lines_tried_ug = s.lines_rest, true
     plan_changed(rec)
   end
   tell(rec, "I stop building the ore lines for half an hour, then try again: " .. tostring(why))
@@ -558,6 +569,8 @@ local function ore_lines(rec, w, limited)
     -- (A plan from before the belt router kept off its own tiles may hold two parts on one: planned again. A new one
     -- like it isn't published, above, so this comes once.)
     if ap_place.doubled(plan.places) then
+      -- (What stands of it goes on counting and being fed until the new one is built.)
+      s.old_lines = any_stands(e, plan) and plan or s.old_lines
       s.ore_plan = nil
       plan_changed(rec)
       return nil, "ore lines: planning the layout"
@@ -574,9 +587,10 @@ local function ore_lines(rec, w, limited)
       while #steps > 20 do table.remove(steps) end
       return {kind = "steps", args = {steps = steps}, describe = "building the ore lines to the smelting area", fix = "ore_lines", partial = partial}
     end
-    plan.done = true
+    plan.done, s.old_lines = true, nil
     plan_changed(rec)
-    tell(rec, "The ore lines are built: iron, copper and coal come by belt to the smelting area, plates go into its chests.")
+    tell(rec, steps.out and "The ore lines are built but for what was taken out by hand, which stays out."
+      or "The ore lines are built: iron, copper and coal come by belt to the smelting area, plates go into its chests.")
   end
   -- Once ore reaches the furnaces, the drill/furnace pairs on iron and copper come out.
   local running = false

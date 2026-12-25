@@ -8,6 +8,7 @@ local goal_kinds = require("scripts.production.goal_kinds")
 local supply_goals = require("scripts.production.supply_goals")
 local parts = require("scripts.production.parts")
 local piped = require("scripts.production.piped_column")
+local base_supply = require("scripts.production.base_supply")
 
 local P = {}
 
@@ -119,7 +120,7 @@ function P.init(M, shared)
     local takes = {}
     for _, p in ipairs(spots) do
       local chest = goals.chest_at(rec.entity.surface, rec.entity.force, p)
-      if chest and chest.unit_number and (rec.built or {})[chest.unit_number] == chest then
+      if chest and chest.unit_number and (rec.built or {})[chest.unit_number] == chest and not base_supply.barred(rec, chest) then
         for _, it in ipairs(chest.get_inventory(defines.inventory.chest).get_contents()) do
           if not allowed[it.name] then takes[#takes + 1] = h.take(chest, it.name, it.count) end
         end
@@ -245,9 +246,21 @@ function P.init(M, shared)
       if goal.outpost then goal.outpost.places = nil end
       goals.touch(goal, rec.id)
     else
-      goals.block(rec, goal, "LAYOUT_CONFLICT", twice)
+      goal.plan_doubled = true
+      goals.block(rec, goal, "LAYOUT_CONFLICT", twice .. "; to try again: resume goal " .. goal.id)
     end
     return twice
+  end
+
+  -- `goal resume` of one stopped for a plan that can't stand (the count of job/churn.lua, or two parts on one spot): the
+  -- count starts over, so does the one planning anew, a doubled plan is dropped, and it goes on with what stands.
+  function M.resume_conflict(rec, goal)
+    rec.placed, goal.replanned = nil, nil
+    if goal.plan_doubled then
+      goal.plan_doubled, goal.block = nil, nil
+      if goal.outpost then goal.outpost.places = nil end
+    end
+    goals.take_up(rec.id, goal)
   end
 
   -- The goal's next job, or nil and what it waits for; what it waits for is kept on the goal (goals.note_waiting) so its status says it.

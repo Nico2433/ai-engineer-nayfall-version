@@ -2,7 +2,7 @@
 
 /// Every case's name: what `ONLY` takes.
 #[rustfmt::skip]
-pub(super) const CASES: &[&str] = &[
+pub(in crate::suites) const CASES: &[&str] = &[
     "raises", "during", "pruned", "names", "logged", "kept", "why_no_farm",
     "args", "nest_site", "nest_walk", "nest_back", "nest_peace", "nest_rings", "goals", "sources", "pollution", "prune", "idle", "column", "edge", "moved", "fed", "half", "part", "replan",
     "turns", "farm", "cancel", "stale", "emptied", "built_farm", "refuel", "drill_supply", "boiler_supply", "solar_load",
@@ -14,4 +14,5 @@ pub(super) const CASES: &[&str] = &[
     "kept_column", "foreign_part", "bounded_said", "cell_taken", "site_taken", "cold_column", "ground_back", "by_hand", "claimed_spot", "stray_building",
     "far_lab", "drill_feeds", "their_boilers", "stash_room", "ghost_held",
     "wire_hop", "judge_modules", "judge_loader", "part_tiers", "wire_river", "step_own", "spot_no_walk", "doubled_plan", "churn", "doubled_goal", "smelting_tiers", "growth_claims", "coal_claims", "growth_poles",
+    "grow_taken", "grow_gone", "round_stopped", "conflict_resume", "rest_keeps", "died_any",
 ];
