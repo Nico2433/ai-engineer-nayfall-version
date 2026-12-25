@@ -139,9 +139,17 @@ pub(super) async fn gauto(server: &Server, _feed: &mut Feed) -> R<()> {
         ),
     )
     .await?;
+    fuelled(server, "the home furnace fed", "10").await?;
     for k in 1..=3 {
-        fuelled(server, &format!("the home furnace fed, {k}"), "10").await?;
         modl(server, "local f=storage.f[1] f.get_fuel_inventory().clear() f.burner.remaining_burning_fuel=0 rcon.print(1)").await?;
+        // (A minute of the game: well within the five a round set aside would wait.)
+        wait_ticks(server, 3600).await?;
+        check_eq!(
+            "defense/gauto",
+            say(server, FUELLED).await?,
+            "10",
+            "the home furnace fed again, {k}"
+        );
     }
     check_eq!(
         "defense/gauto",
@@ -164,13 +172,7 @@ pub(super) async fn gdone(server: &Server, feed: &mut Feed) -> R<()> {
         .await?;
     check!("defense/gdone", r.ok, "the goal is taken: {}", r.error);
     modl(server, "local r=storage.engineers[0] local J=mod('jobs') J.cancel(r) local g=mod('goals').list(0) g=g[#g] g.status='COMPLETE' g.reason=nil J.start(r,'take',{x=56,y=0,item='iron-ore',count=5},{goal_id=g.id,label='feeding'}) rcon.print(1)").await?;
-    let left =
-        "local r=storage.engineers[0] rcon.print(tostring(mod('enemies').left_out(r,56.5,0.5)))";
-    server
-        .until("left out", 30.0, async || {
-            Ok((say(server, left).await? == "true").then_some(()))
-        })
-        .await?;
+    server.until("the job ended", 30.0, async || Ok((say(server, "local r=storage.engineers[0] rcon.print(tostring(r.job==nil or r.job.kind~='take'))").await? == "true").then_some(()))).await?;
     wait_ticks(server, 120).await?;
     let state = say(
         server,
@@ -188,6 +190,17 @@ pub(super) async fn gdone(server: &Server, feed: &mut Feed) -> R<()> {
         say(server, UNHURT).await?,
         "true",
         "unhurt"
+    );
+    let left = say(
+        server,
+        "local r=storage.engineers[0] rcon.print(tostring(mod('enemies').left_out(r,56.5,0.5)))",
+    )
+    .await?;
+    check_eq!(
+        "defense/gdone",
+        left.as_str(),
+        "true",
+        "and that machine is left out"
     );
     modl(server, HOME_END).await?;
     Ok(())
