@@ -48,11 +48,6 @@ const FEEDER: &str = "local d = s.create_entity{name = 'burner-mining-drill', po
       block = {belt = {drills = {}, outs = {}, feeder = {drills = {{position = d.position}}, belts = {{position = b.position}}}}}} \
     local ok, said = pcall(ask, 'solid-fuel', 4) list[n + 1] = nil said = tostring(said) ";
 
-/// An own logistic chest far off is one of the far sources.
-const FAR_LOGISTIC: &str = "e.remove_item{name = 'iron-plate', count = 100000} local c = own(s.create_entity{name = 'passive-provider-chest', position = {150.5, 20.5}, force = f}) \
-    c.insert{name = 'iron-plate', count = 200} local src = mod('supply').find(rec, 'iron-plate', 'normal', 50, {min_tier = 3}) \
-    local said = type(src) == 'table' and src.unit == c.unit_number and 'found' or tostring(src and type(src) or src) ";
-
 /// Stock lying in a given chest counts: for the cells' packs, and for whether a research has its packs.
 const GIVEN_STOCK: &str = "local held, research = mod('cells').holding(rec, 'automation-science-pack'), mod('research_own') local n = 0 \
     for _, c in ipairs(held) do if c == storage.stock then n = 1 end end \
@@ -67,12 +62,6 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     let by = ask(BYPRODUCT).await?;
     let feeder = ask(FEEDER).await?;
     let few = ask(LEAST).await?;
-    let far = ask(FAR_LOGISTIC).await?;
-    check!(
-        T,
-        far.trim() == "found",
-        "an own logistic chest far off: {far}"
-    );
     let given = ask(GIVEN_STOCK).await?;
     check!(
         T,

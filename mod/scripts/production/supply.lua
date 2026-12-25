@@ -110,7 +110,7 @@ function P.own_far(rec, item, need, skip)
   local e = rec.entity
   local res, full = base_supply.reservations(e.surface), nil
   local best, best_d
-  local function look(unit, c) -- (the nearest, then the lower unit number: the order is no decision)
+  for unit, c in pairs(by_type.of(rec, "container")) do -- (the nearest, then the lower unit number: the order is no decision)
     local n = c.valid and not skip[unit] and c.get_item_count(item) or 0
     if n >= need and jobs_own_stock.own_ok(rec, c, res) and memory.role_of(rec, c) ~= "kit" then
       full = full or working_stock.load(rec, item, need, math.huge)
@@ -122,9 +122,6 @@ function P.own_far(rec, item, need, skip)
           x = c.position.x, y = c.position.y}
       end
     end
-  end
-  for _, type in ipairs(containers.CHEST_TYPES) do
-    for unit, c in pairs(by_type.of(rec, type)) do look(unit, c) end
   end
   return best, best_d
 end
