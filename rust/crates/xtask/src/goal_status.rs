@@ -17,7 +17,7 @@ pub const RULE: Rule = Rule {
     command: "goal-status",
     list: "rust/crates/xtask/goal_status.txt",
     hits,
-    ask: "for \"is it being built\" ask goals.building, for \"do its machines run\" goals.built_up, and set it through the engine; to say it, or for the exact state, say why",
+    ask: |_| "for \"is it being built\" ask goals.building, for \"do its machines run\" goals.built_up, and set it through the engine; to say it, or for the exact state, say why",
 };
 
 /// Whether what holds a status is a goal's step.

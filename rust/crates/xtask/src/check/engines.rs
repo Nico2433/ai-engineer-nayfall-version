@@ -1,0 +1,200 @@
+//! Every other question and action that has an engine (a part of `check`): a row each, counted outside the files that own it
+//! against `engines.txt` (counted.rs). A row with no line there is locked: nobody but its owners does it. A new row is a line
+//! of `ROWS`; its sample is what shows the pattern sees anything.
+//!
+//! A pattern with a `"` in it reads strings, the others don't. Not seen, by any row: a thing done through a local or a
+//! function of another name, and what `NOT_ASKED` cuts. A question only one row can't see is said at the row.
+//!
+//! Covered elsewhere, so no row: searches of the world (searches.txt), what takes items or mines, "Take from the force's
+//! production" and a hand set mining (hands.txt), writes of `storage` and of a job (writers.txt), `util.standing`, a goal's
+//! status. Left out as mostly noise: reads of `rec.job`, of a technology's `researched`, of a machine's fuel slot
+//! (`get_fuel_inventory`), of the walking and shooting states, `insert`, `set_filter`/`set_bar`, `game.players` (who is
+//! there, not who may).
+use crate::{R, counted::Rule, server::root};
+use std::sync::LazyLock;
+
+/// (what, pattern, a line it catches, the owners under mod/scripts (`*`: a prefix), what is said of another file)
+type Row = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+);
+
+#[rustfmt::skip]
+const ROWS: &[Row] = &[
+    // What the players and the map set.
+    ("setting", r"\bsettings\.(?:global|startup|player|player_default)\b|\bget_player_settings\b", "local s=settings.global", "compat/* core/access auto/pollution crew/chart crew/roster job/jobs_walking production/base_supply net/bridge_ops tool/tools_cheat", "a map setting is read by the one file it is about: ask that"),
+    ("set-access", r#""ai-engineer-(?:access|whitelist|blacklist)""#, r#"s["ai-engineer-access"]"#, "core/access", "ask access.may_talk or access.may_use"),
+    ("set-cheats", r#""ai-engineer-allow-cheats""#, r#"s["ai-engineer-allow-cheats"]"#, "tool/tools_cheat", "whether cheats are allowed is tools_cheat's to say"),
+    ("set-pollution", r#""ai-engineer-respect-pollution""#, r#"s["ai-engineer-respect-pollution"]"#, "auto/pollution", "ask auto/pollution"),
+    ("set-chart", r#""ai-engineer-chart-around-engineers""#, r#"s["ai-engineer-chart-around-engineers"]"#, "crew/chart", "ask crew/chart"),
+    ("set-limit", r#""ai-engineer-max-per-player""#, r#"s["ai-engineer-max-per-player"]"#, "crew/roster", "ask roster.cap"),
+    ("set-stuck", r#""ai-engineer-teleport-when-stuck""#, r#"s["ai-engineer-teleport-when-stuck"]"#, "job/jobs_walking", "ask job/jobs_walking"),
+    // An engineer's switches.
+    ("keep-busy", r"\bstorage\.keep_busy\b", "if storage.keep_busy[id]then", "auto/autopilot", "whether it is kept busy is auto/autopilot's to say"),
+    ("kit-on", r"\.kit_on\b", "if d.kit_on==false then", "combat/defense_status", "whether the kit is on is combat/defense_status's to say"),
+    ("paused", r"\brec\.keep_held\b", "if rec.keep_held then", "net/bridge_chat", "whether it was told to stop is set by net/bridge_chat: ask one question"),
+    ("stay-in", r"\.stay_in\b", "rec.stay_in=v", "combat/vehicle", "whether it stays in the vehicle is combat/vehicle's to say"),
+    ("hold-fire", r"\.hold_gun\b", "job.hold_gun=true", "combat/clear_siege", "whether it holds its fire is combat/clear_siege's to say"),
+    // The queue: what it is at and what waits.
+    ("held-order", r"\.held_order\b", "if rec.held_order then", "job/jobs*", "what is held back is the job engine's: ask job/jobs"),
+    ("job-chain", r"\bjob\.aside\b|\.(?:then_job|aside_upkeep)\b", "rec.job.then_job=job", "job/jobs* core/job_chain", "what waits on a job is walked by core/job_chain"),
+    ("tasks", r"\bstorage\.tasks\b", "for _,q in pairs(storage.tasks)do", "job/tasks", "the task list is job/tasks'"),
+    // The body.
+    ("walking", r"\.walking_state=[^=]", "e.walking_state={walking=false}", "job/jobs_walking", "walking is job/jobs_walking's"),
+    ("shooting", r"\.shooting_state=[^=]", "e.shooting_state={state=s}", "crew/engineer_reflex", "shooting is crew/engineer_reflex's"),
+    ("teleport", r"[.:]teleport\(", "e.teleport(spot)", "job/jobs_walking", "moving without walking is job/jobs_walking's"),
+    ("driving", r"\.(?:riding_state|autopilot_destination)=[^=]|[.:](?:set_driver|set_passenger|add_autopilot_destination)\b", "v.set_driver(nil)", "combat/vehicle*", "driving and boarding are the vehicle engine's (combat/vehicle*)"),
+    ("path", r"\brequest_path\b", "s.request_path{}", "job/jobs_walking combat/vehicle_route", "a path is asked by the two that move: job/jobs_walking, combat/vehicle_route"),
+    // Building and taking down.
+    ("create", r"\bcreate_entity\b", "s.create_entity{}", "job/build_site", "a building is put down by job/build_site, with every hook a player's build has"),
+    ("can-place", r"\bcan_place_entity\b", "s.can_place_entity{}", "core/util", "ask util.can_place"),
+    ("set-recipe", r"[.:]set_recipe\b", "m.set_recipe(r)", "core/proto core/smelter", "set a recipe through core/proto's set_recipe"),
+    ("revive", r"[.:]revive\b", "g.revive{}", "job/kind_ghosts", "ghosts are built by job/kind_ghosts"),
+    ("destroy", r"[.:]destroy\b", "e.destroy()", "ui/*", "destroying takes from the world what nobody gets back: say what it is"),
+    ("orders", r"\b(?:order_deconstruction|order_upgrade|cancel_deconstruction|cancel_upgrade|deconstruct_area|upgrade_area|cancel_deconstruct_area)\b", "t.order_deconstruction(f)", "tool/tools_deconstruct", "marking for the robots is tool/tools_deconstruct's"),
+    ("flags", r"\.(?:minable|operable|destructible|rotatable|disabled_by_script|custom_status)=[^=]", "e.disabled_by_script=true", "auto/pollution", "switching an entity off or locking it: say who switches it back"),
+    ("damage", r"[.:](?:damage|die)\(", "e.die()", "", "nothing harms an entity by script"),
+    ("fluid", r"\b(?:insert_fluid|remove_fluid|clear_fluid_inside|set_fluid)\b", "e.insert_fluid(f)", "", "nothing makes or voids fluid by script"),
+    ("platform", r"\b(?:launch_rocket|create_space_platform|create_cargo_pod|apply_starter_pack)\b|\.cargo_pod_destination=[^=]", "silo.launch_rocket()", "job/kind_travel crew/ship", "space travel is job/kind_travel's and crew/ship's"),
+    ("chart", r"[.:](?:chart|rechart|chart_all|unchart_chunk)\(", "f.chart(s,a)", "crew/chart", "revealing the map is crew/chart's"),
+    // Crafting and research.
+    ("crafting", r"\.crafting_queue\b|\b(?:begin_crafting|cancel_crafting)\b", "e.begin_crafting{}", "job/crafts", "hand-crafting has one queue: job/crafts"),
+    ("research", r"\b(?:add_research|research_queue|cancel_current_research)\b|\.current_research=[^=]", "f.add_research(t)", "production/research_own", "the research queue is production/research_own's"),
+    ("researched", r"\.researched=[^=]|\bresearch_all_technologies\b", "tech.researched=true", "job/triggers", "a technology is given by its trigger alone (job/triggers)"),
+    // Power and robots.
+    ("powered", r"\b(?:is_connected_to_electric_network|electric_network_id)\b", "m.is_connected_to_electric_network()", "knowledge/poles", "whether and by what it is powered: ask knowledge/poles"),
+    ("robots", r"\blogistic_network\b|\bfind_(?:closest_)?logistic_network", "s.find_logistic_networks_by_construction_area(p,f)", "job/jobs_ghost_rules", "what robots do without it is job/jobs_ghost_rules'"),
+    // Recipes and fuel. (Only an item's recipe by `name`, `item`, `made` or `x.item` is seen; `x.name` is taken for a recipe's.)
+    ("item-recipe", r"force\.recipes\[(?:name|rname|item|made|[\w.]+\.item)\]", "force.recipes[item]", "core/handcraft", "an item's recipe need not bear its name: ask handcraft.item_recipe or enabled_for"),
+    ("first-product", r"\bproducts\[1\]|\bmain_product\b", "r.products[1]", "core/handcraft core/proto", "what a recipe makes is not its first product: ask core/handcraft"),
+    ("fuel-kind", r"\bfuel_categor(?:y|ies)\b", "b.fuel_categories[c]", "core/proto knowledge/reach*", "what a burner takes: ask reach.burns or core/proto"),
+    ("fuel-value", r"\bfuel_value\b", "p.fuel_value>0", "core/proto knowledge/reach* core/rates", "ask core/rates or core/proto"),
+    ("coal", r#""coal"|\bitem\.coal\b"#, r#"item="coal""#, "core/proto production/goals_capabilities", "coal isn't every world's fuel: ask goals.burner_fuel or goals.carried_fuel"),
+    // Whose it is, who may ask, who is an enemy.
+    ("last-user", r"\.last_user\b", "local u=e.last_user", "core/access", "whose a building is: ask access.may_work"),
+    ("owner", r"(?:\.index|\bplayer_index)(?:==|~=)[\w.]*\.owner\b|\.owner(?:==|~=)(?:[\w.]*\.index|player_index)\b", "if player.index~=rec.owner then", "core/access", "who may is core/access's: ask access.may_use"),
+    ("admin", r"\.admin\b", "if player.admin then", "core/access", "who may is core/access's"),
+    ("enemy", r"\b(?:is_enemy|is_friend|get_friend|set_friend|get_cease_fire|set_cease_fire)\b", "f.is_enemy(g)", "core/enemies", "who is an enemy: ask core/enemies"),
+    // Words, and the game around the mod.
+    ("print", r"[\w\]][.:]print\(", "p.print(x)", "core/util events/* net/bridge_chat ui/*", "players are told by util.say; a command's answer is its own"),
+    ("events", r"\bscript\.on_(?:event|nth_tick|init|load|configuration_changed)\b", "script.on_nth_tick(60,f)", "events/*", "the game's events are registered in events/"),
+    ("mods", r"\bscript\.active_mods\b", "if script.active_mods[n]then", "compat/*", "what another mod changes is its pack's (compat/)"),
+];
+
+/// Cut before a line is read: a command's answer to the console, and the engine's own name for a recipe's setting.
+const NOT_ASKED: &str = r"\brcon\.print\(|\b(?:core_proto|proto)\.set_recipe\b";
+
+fn owns(owners: &str, file: &str) -> bool {
+    owners
+        .split_whitespace()
+        .any(|o| match o.strip_suffix('*') {
+            Some(start) => file.starts_with(start),
+            None => file == o,
+        })
+}
+
+fn hits(file: &str, line: &str) -> Vec<&'static str> {
+    static PATTERNS: LazyLock<Vec<regex::Regex>> = LazyLock::new(|| {
+        ROWS.iter()
+            .map(|r| regex::Regex::new(r.1).expect("a valid pattern"))
+            .collect()
+    });
+    let line = crate::js_regex!(NOT_ASKED).replace_all(line, "");
+    let code = crate::js_regex!(r#""(?:\\.|[^"\\])*""#).replace_all(&line, "\"\"");
+    let mut out = vec![];
+    for (&(what, pattern, _, owners, _), found) in ROWS.iter().zip(PATTERNS.iter()) {
+        if !owns(owners, file) {
+            let text = if pattern.contains('"') { &line } else { &code };
+            out.extend(found.find_iter(text).map(|_| what));
+        }
+    }
+    out
+}
+
+pub const RULE: Rule = Rule {
+    name: "what has an engine is asked of it",
+    command: "engines",
+    list: "rust/crates/xtask/engines.txt",
+    hits,
+    ask: |what| ROWS.iter().find(|r| r.0 == what).map_or("", |r| r.4),
+};
+
+/// An owner that no file of the mod answers to (renamed or gone): its row would count the new one.
+fn gone(files: &[(String, String)]) -> Vec<String> {
+    ROWS.iter()
+        .flat_map(|r| r.3.split_whitespace().map(move |o| (r.0, o)))
+        .filter(|(_, o)| !files.iter().any(|(f, _)| owns(o, f)))
+        .map(|(what, o)| format!("row {what}: no file answers to its owner {o}"))
+        .collect()
+}
+
+pub fn check() -> R<()> {
+    let gone = gone(&crate::size::scripts(&root())?);
+    if !gone.is_empty() {
+        return Err(format!("{}:\n  {}", RULE.name, gone.join("\n  ")));
+    }
+    RULE.check()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn counted(file: &str, line: &str) -> Vec<&'static str> {
+        hits(file, &crate::text_views::lua_lines(line)[0])
+    }
+
+    #[test]
+    fn every_row_sees_its_sample_outside_its_owners_and_not_inside() {
+        let mut names = std::collections::BTreeSet::new();
+        for &(what, _, sample, owners, ask) in ROWS {
+            assert!(names.insert(what), "{what}: two rows");
+            assert!(
+                what.chars().all(|c| c.is_ascii_lowercase() || c == '-'),
+                "{what}: not a name a list line can hold"
+            );
+            assert!(!ask.is_empty(), "{what}: nothing to ask instead");
+            assert!(counted("zz/x", sample).contains(&what), "{what}: {sample}");
+            for owner in owners.split_whitespace() {
+                let file = owner.replace('*', "_part");
+                assert!(!counted(&file, sample).contains(&what), "{what}: {file}");
+            }
+        }
+    }
+
+    #[test]
+    fn comments_strings_and_the_engines_own_names_are_not_counted() {
+        for line in [
+            "-- e.walking_state = {walking = false}",
+            "log(\"e.walking_state = x\")",
+            "if e.walking_state == nil then",
+            "rcon.print(\"done\")",
+            "core_proto.set_recipe(target, recipe)",
+        ] {
+            assert_eq!(counted("zz/x", line), Vec::<&str>::new(), "{line}");
+        }
+        assert_eq!(
+            counted("zz/x", "a.walking_state = b c.walking_state = d"),
+            ["walking", "walking"]
+        );
+        assert_eq!(
+            counted("zz/x", "s[\"ai-engineer-whitelist\"]"),
+            ["set-access"]
+        );
+    }
+
+    #[test]
+    fn an_owner_that_is_gone_is_told() {
+        let files = |f: &str| vec![(f.to_string(), String::new())];
+        assert!(!gone(&files("job/jobs_walking")).is_empty());
+        let all: Vec<_> = ROWS
+            .iter()
+            .flat_map(|r| r.3.split_whitespace())
+            .map(|o| (o.replace('*', ""), String::new()))
+            .collect();
+        assert_eq!(gone(&all), Vec::<String>::new());
+    }
+}

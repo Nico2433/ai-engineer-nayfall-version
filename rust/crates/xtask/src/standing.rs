@@ -10,7 +10,7 @@ pub const RULE: Rule = Rule {
     command: "standing",
     list: "rust/crates/xtask/standing.txt",
     hits,
-    ask: "util.standing doesn't see a part upgraded since it was planned: ask parts.stands_at or parts.served; where only the planned name will do, say why",
+    ask: |_| "util.standing doesn't see a part upgraded since it was planned: ask parts.stands_at or parts.served; where only the planned name will do, say why",
 };
 
 fn hits(file: &str, line: &str) -> Vec<&'static str> {

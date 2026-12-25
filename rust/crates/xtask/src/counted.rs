@@ -14,8 +14,8 @@ pub struct Rule {
     /// What one line of a file (under mod/scripts, without `.lua`, as `lua_lines` writes it) adds to the count: the `what`
     /// of each, `""` for a rule that counts one thing.
     pub hits: fn(&str, &str) -> Vec<&'static str>,
-    /// What is said of a file with more than its list has.
-    pub ask: &'static str,
+    /// What is said of a file with more than its list has, by the `what` it has more of.
+    pub ask: fn(&str) -> &'static str,
 }
 
 /// (what, file)
@@ -33,7 +33,7 @@ fn comment(line: &str) -> bool {
 }
 
 fn entry(line: &str) -> Option<Entry<'_>> {
-    let c = crate::js_regex!(r"^(\d+) (?:([a-z]+) )?([\w/]+): (\S.*)$").captures(line)?;
+    let c = crate::js_regex!(r"^(\d+) (?:([a-z][a-z-]*) )?([\w/]+): (\S.*)$").captures(line)?;
     let what = c.get(2).map_or("", |m| m.as_str());
     Some(Entry {
         times: c.get(1)?.as_str().parse().ok()?,
@@ -99,7 +99,7 @@ impl Rule {
                     key.0,
                     was.map_or("none".to_string(), |w| w.to_string()),
                     self.list,
-                    self.ask
+                    (self.ask)(&key.0)
                 ));
             }
         }
@@ -193,7 +193,7 @@ mod tests {
         command: "x",
         list: "x.txt",
         hits: |_, line| (0..line.matches("ask(").count()).map(|_| "read").collect(),
-        ask: "ask the engine",
+        ask: |_| "ask the engine",
     };
 
     fn files(text: &str) -> Vec<(String, String)> {
