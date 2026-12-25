@@ -1,4 +1,1 @@
 # What is meant to be defined twice (`check`, one function defined once): `<file or hub> <table.name>`, and why.
-# (Not meant, found by the rule's first run and left for the mod's side: the `function M.farm_item` of 685d7730, for the goal
-# tool, has never run, the older one below it replaces it.)
-production/goals_farms M.farm_item
