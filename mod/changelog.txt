@@ -11,6 +11,7 @@ Version: 0.2.81
   Changes:
     - Fix: a plan with containers that are emptied and filled again no longer runs a step, or asks you for them, less than zero times.
     - Fix: asked for an empty container, the engineer no longer plans to empty full ones that could only be filled with it; it takes the recipe that makes one.
+    - Fix: a plan no longer builds machines that only fill containers to empty them again.
     - Fix: labs no longer stand without red science while chests hold it, because the first science assembler had run out.
     - Fix: the mall keeps about as many of each building as are in use, not two full stacks, and leaves the plates for science.
     - Fix: feeding the mall, the engineer makes up a full load of cable or gears before the trip instead of carrying a few at a time, and fills the other machines it passes.
