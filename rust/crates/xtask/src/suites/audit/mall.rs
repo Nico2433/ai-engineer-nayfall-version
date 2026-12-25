@@ -40,7 +40,7 @@ const RESUME: &str = "mod('tools').run(0, 'goal', {action = 'resume', id = g.id}
 const CLEAR: &str = r#"game.speed = 1 local T = mod('tools')
     pcall(T.run, 0, 'stop', {crafting = true}) pcall(T.run, 0, 'queue', {action = 'clear'})
     for _, o in ipairs(s.find_entities_filtered{force = f, area = {{-64, -64}, {64, 64}}}) do if o ~= e then o.destroy() end end
-    e.clear_items_inside() rec.crafts, rec.unmade, rec.placed = nil, nil, nil storage.goals, storage.sources_seen = {}, nil "#;
+    e.clear_items_inside() rec.crafts, rec.unmade = nil, nil storage.goals, storage.sources_seen = {}, nil "#;
 
 /// Waits until `cond` holds of the first goal `g`, however long the ticks take.
 async fn until(server: &Server, name: &str, cond: &str) -> R<()> {
@@ -108,7 +108,9 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         if !std::env::var("TEST_SPACE_AGE").is_ok_and(|v| v == "1") {
             skip("mall_oldplan", "needs TEST_SPACE_AGE=1");
         } else {
-            run(r#"local fulgora = game.planets.fulgora.create_surface()
+            // Twice: the new plan goes ahead, or waits itself (made to, here) and is what the goal keeps even so.
+            for waits in [false, true] {
+                run(r#"local fulgora = game.planets.fulgora.create_surface()
                 fulgora.request_to_generate_chunks({0, 0}, 4) fulgora.force_generate_chunk_requests()
                 storage.goals, storage.sources_seen, rec.job = {}, nil, nil e.clear_items_inside()
                 storage.was_at = {e.position.x, e.position.y}
@@ -119,8 +121,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
                 rec.unlock_short = {bill = {['wooden-chest'] = 9}, tick = game.tick}
                 G.block(rec, g, 'NO_INGREDIENT', 'waits for wood')
                 storage.goals[rec.id].replan_at = 0 game.speed = 10 rcon.print(1)"#.into()).await?;
-            wait_ticks(server, 3600).await?;
-            case(
+                wait_ticks(server, 3600).await?;
+                case(
                 server,
                 "mall_oldplan",
                 r#"local g = storage.goals[rec.id].list[1]
@@ -128,13 +130,20 @@ pub(super) async fn cases(server: &Server) -> R<()> {
                 g.old_plan = true storage.goals[rec.id].replan_at = 0"#,
             )
             .await?;
-            until(
-                server,
-                "mall_oldplan",
-                "g.kit.chest == 'iron-chest' and not g.old_plan",
-            )
-            .await?;
-            run(format!("{CLEAR} e.teleport(storage.was_at, game.surfaces[1]) storage.was_at = nil rcon.print(1)")).await?;
+                if waits {
+                    run("local real = G.add_mall G.add_mall = function(...) G.add_mall = real local g, had = real(...) G.blocked(g, {{code = 'NEEDS_IMPORT', text = 'the case'}}) return g, had end rcon.print(1)".into()).await?;
+                }
+                until(
+                    server,
+                    "mall_oldplan",
+                    "g.kit.chest == 'iron-chest' and not g.old_plan",
+                )
+                .await?;
+                if waits {
+                    case(server, "mall_oldplan", "local g = storage.goals[rec.id].list[1] assert(g.status == 'BLOCKED' and g.reason:find('the case', 1, true), g.status .. ' ' .. tostring(g.reason))").await?;
+                }
+                run(format!("{CLEAR} e.teleport(storage.was_at, game.surfaces[1]) storage.was_at = nil rcon.print(1)")).await?;
+            }
         }
     }
 
