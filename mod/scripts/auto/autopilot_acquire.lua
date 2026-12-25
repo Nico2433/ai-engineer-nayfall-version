@@ -501,6 +501,11 @@ local function get_items(rec, w, list, label, opts)
       if not containers.is_chest(m.type) or drills.feeders(m)[1] then
         have = math.min(n, src.avail, spare(m, item[1], true) - (planned[m.unit_number .. item[1]] or 0))
       end
+      -- (A craft on the spot beats a walk that brings less than it costs.)
+      if have > 0 and util.distance(m.position, e.position) > base_supply.FAR_TILES * have then
+        local made = handcraft.expand(e, {{item[1], e.get_item_count(item[1]) + have}})
+        if not next(made.raw) and not made.unknown then have = 0 end
+      end
       if have > 0 then fetch(m, item[1], have) end
     end
   end
