@@ -415,7 +415,6 @@ H.gathers = function(rec, bill)
   return not jobs.bill_lacks(rec, bill, function(name) return goals.outside.in_machines(rec, name) end)
 end
 H.hand_machine = M.hand_machine
-H.can_gather = ap_acquire.can_gather
 H.hand_spot = M.hand_spot
 -- (A goal's prerequisite steps, salvage.lua's: the same executor keep-busy's trigger steps use.)
 H.unlock_advance = function(rec, w, tech, h) return M.unlock.advance(rec, w, tech, h) end
