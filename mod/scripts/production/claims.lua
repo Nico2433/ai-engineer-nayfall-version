@@ -120,6 +120,7 @@ function M.planned(s, without_bus, surface, default)
   local function here(plan) return not (surface and plan) or (plan.surface or default or surface) == surface end
   if s.science_spot and s.science_spot.places and here(s.science_spot) then out[#out + 1] = places_box(s.science_spot.places) end
   if s.ore_plan and s.ore_plan.box and here(s.ore_plan) then out[#out + 1] = s.ore_plan.box end
+  if s.old_lines and s.old_lines.box and here(s.old_lines) then out[#out + 1] = s.old_lines.box end
   local sb = here(s.ore_plan) and s.ore_plan and s.ore_plan.box
   for _, pl in ipairs(M.unbuilt(s, here)) do
     local p = pl[2].position

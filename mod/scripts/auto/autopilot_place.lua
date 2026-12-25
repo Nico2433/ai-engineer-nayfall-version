@@ -58,6 +58,8 @@ local function place_all(rec, w, places, extra, label, works, opts)
   if twice then
     local why = "I can't build the " .. label .. ": its plan puts " .. twice
     ap_core.tell_once(rec, "doubled:" .. label, why)
+    -- (A goal's plan: M.decide, production/cells_upkeep.lua, has it planned anew or blocks it.)
+    if rec.deciding_goal and not works then rec.deciding_goal.doubled = why end
     return nil, why
   end
   local counts, order, steps = {}, {}, {}

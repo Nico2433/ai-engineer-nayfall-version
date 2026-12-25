@@ -16,6 +16,7 @@
 -- Its parts also keep `recipe`, `belt_type` and `fuel` (a belt that carried some), and what the engineer moves itself is forgotten.
 
 local util = require("scripts.core.util")
+local churn = require("scripts.job.churn")
 local ledger = require("scripts.production.goals_ledger")
 
 local M = {}
@@ -371,6 +372,7 @@ end
 
 -- `entity` was destroyed: its part is lost, and built again like any other.
 function M.died(entity)
+  if entity and entity.valid and entity.unit_number then churn.died(entity) end
   if not (entity and entity.valid and entity.unit_number and storage.parts) then return end
   for _, x in ipairs(live(storage.parts.units[entity.unit_number])) do
     if x[2].unit == entity.unit_number then

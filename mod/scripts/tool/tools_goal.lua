@@ -4,6 +4,7 @@ local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local bus = require("scripts.production.bus")
 local goals = require("scripts.production.goals")
+local cells = require("scripts.production.cells")
 local outpost = require("scripts.production.outpost")
 local block_goal = require("scripts.production.block_goal")
 local block_build = require("scripts.production.block_build")
@@ -128,6 +129,8 @@ tools.goal = function(rec, args)
   elseif action == "resume" and goal.status == "BLOCKED" and goal.hung then
     -- (Before the next: a block's own error is EXECUTOR_ERROR too, and marking its goal alone left the block where it was.)
     if block_build.resume(goal) then goals.take_up(rec.id, goal) end
+  elseif action == "resume" and goal.status == "BLOCKED" and goals.blocked_by(goal, "LAYOUT_CONFLICT") then
+    cells.resume_conflict(rec, goal)
   elseif action == "resume" and goal.status == "BLOCKED"
       and (goals.blocked_by(goal, "NO_PLACEMENT") or goals.blocked_by(goal, "NO_SITE") or goals.blocked_by(goal, "EXECUTOR_ERROR") or goals.blocked_by(goal, "INSUFFICIENT_POWER")) then
     -- (No room for it, or its jobs kept failing: tried again, from the site x,y name if given. A column that stands moves

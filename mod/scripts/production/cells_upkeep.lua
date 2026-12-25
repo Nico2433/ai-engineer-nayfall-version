@@ -235,10 +235,51 @@ function P.init(M, shared)
     end
   end
 
+  -- A plan with two parts on one spot (place_all said so): planned anew once where nothing of it stands, else the goal is
+  -- blocked. Why, or nil for a plan without that fault.
+  function M.doubled_plan(rec, goal)
+    local twice = goal.doubled
+    if not twice then return nil end
+    goal.doubled = nil
+    if not goal.replanned and not parts.stands(goal) and (goal.block or goal.outpost) then
+      goal.replanned, goal.block = true, nil
+      if goal.outpost then goal.outpost.places = nil end
+      goals.touch(goal, rec.id)
+    else
+      goal.plan_doubled = true
+      goals.block(rec, goal, "LAYOUT_CONFLICT", twice .. "; to try again: resume goal " .. goal.id)
+    end
+    return twice
+  end
+
+  -- `goal resume` of one stopped for a plan that can't stand (the count of job/churn.lua, or two parts on one spot): the
+  -- count starts over, so does the one planning anew, and it goes on with what stands. A doubled plan can't be gone on with:
+  -- dropped where nothing of it stands; a column's standing machines are taken up first (cells_build's move_site), so that
+  -- no second column goes up beside them.
+  function M.resume_conflict(rec, goal)
+    if goal.plan_doubled then
+      local b, standing = goal.block, parts.stands(goal)
+      local column = b and not (b.bus or goal.line or goal.fluid or goal.outpost)
+      if standing and not column then
+        util.fail("Goal " .. goal.id .. "'s plan puts two parts on one spot and part of it stands: cancel it and ask again")
+      end
+      if standing then goal.moving, goal.was_complete, b.placed = true, nil, nil
+      else
+        goal.block = nil
+        if goal.outpost then goal.outpost.places = nil end
+      end
+      goal.plan_doubled, goal.column_search = nil, nil
+    end
+    rec.placed, goal.replanned = nil, nil
+    goals.take_up(rec.id, goal)
+  end
+
   -- The goal's next job, or nil and what it waits for; what it waits for is kept on the goal (goals.note_waiting) so its status says it.
   function M.decide(rec, w, goal, h)
     supply_goals.step(rec, goal, h.tell)
     local action, why = util.during(rec, "deciding_goal", goal, decide_goal, rec, w, goal, h)
+    local twice = M.doubled_plan(rec, goal)
+    if twice then action, why = nil, twice end
     -- (Nothing to do, and a machine of the engineer's short of a fuel nothing gives it now: that is what the goal waits for.)
     -- (Short of a plant's product the wild plants no longer give: a farm goal for it, once; the goal waits for its harvest.)
     if goal.status == "ACTIVE" and goal.watch then goals.watch_wild(rec, goal) end

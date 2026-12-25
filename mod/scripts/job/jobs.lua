@@ -29,6 +29,7 @@ local gone = require("scripts.core.gone")
 local chain = require("scripts.core.job_chain")
 local shut_in = require("scripts.job.shut_in")
 local engineer = require("scripts.crew.engineer")
+local churn = require("scripts.job.churn")
 
 -- Parts, in dependency order (each requires what it uses; none requires this file).
 require("scripts.job.jobs_walking")
@@ -397,11 +398,13 @@ end
 
 local function finish(rec, job, ok, result)
   if rec.job ~= job then return end
+  local churned = churn.judge(rec, job, ok)
+  if churned then ok, result = false, churned end
   M.log(rec, ok and "done" or "failed", job)
   M.release(job)
   rec.job = nil
   -- (How the last job ended, for a status or a post-mortem: kind, whether it worked, why not.)
-  rec.last_end = {tick = game.tick, kind = job.kind, ok = ok, block = job.block, why = (not ok) and tostring(type(result) == "table" and result.message or result):sub(1, 200) or nil}
+  rec.last_end = {tick = game.tick, kind = job.kind, ok = ok, block = job.block, churned = churned ~= nil or nil, why = (not ok) and tostring(type(result) == "table" and result.message or result):sub(1, 200) or nil}
   engineer.halt(rec)
   if ok and job.freed and type(result) == "table" then result.freed = job.freed end
   if ok and job.teleported and type(result) == "table" then
@@ -425,6 +428,8 @@ local function finish(rec, job, ok, result)
   util.emit(rec.id, ok and "job_done" or "job_failed",
     {job = job.describe, result = ok and result or nil, reason = (not ok) and result or nil})
 end
+
+M.finish = finish
 
 -- After a change of mods: a job that is about something gone ends with the reason, as one that failed; what it had set aside goes on.
 function M.forget_missing()
