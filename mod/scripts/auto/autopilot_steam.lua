@@ -51,6 +51,7 @@ local xy = ap_actions.xy
 local can_place = ap_layout.can_place
 local owner_clear = ap_layout.owner_clear
 local offsets = ap_layout.offsets
+local look, SPOT, WAY = ap_layout.look, ap_layout.SPOT, ap_layout.WAY
 local unlocked = ap_place.unlocked
 local place_all = ap_place.place_all
 local overlaps = ap_claims.overlaps
@@ -412,7 +413,9 @@ local function upgrade(rec, w)
       -- Planned once per pair (kept while half built, so a build cut short carries on).
       local plan = s.upgrades[unit]
       if not (plan and (ledger.stands_at(e.surface, e.force, EDRILL, plan.drill) or can_place(e.surface, e.force, EDRILL, plan.drill, SOUTH))) then
-        plan = epair_spot(rec, w, pair)
+        local looking
+        plan, looking = epair_spot(rec, pair)
+        if looking then return nil, "looking for a clear spot for an electric drill on " .. pair.ore end
         s.upgrades[unit] = plan
         if not plan and not s.upgrade_room_told then
           s.upgrade_room_told = true
@@ -442,7 +445,7 @@ local BELT_DRILLS_PER_BOILER = 1
 -- A spot for one more drill on `ore` onto a belt (`belts`: {position, direction 0-3}, in the order they flow),
 -- nearest its start: beside a belt tile over the ore, else (with `extend`) beside the belt made up to that
 -- many tiles longer, straight back from its start (it often starts at the ore's edge, with the field behind
--- it). {drill, dir, pole, line, belts (the new ones, furthest first)}, or nil. `removable`: the engineer's
+-- it). {drill, dir, pole, line, belts (the new ones, furthest first)}, or nil, and true while it is still looking (ap_layout.look). `removable`: the engineer's
 -- things that count as clear (clear_way moves them first). (On M: this file is at Lua's limit of local names.)
 function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
   local surface, force = e.surface, e.force
@@ -454,7 +457,7 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
   for _, b in ipairs(belts) do on_belt[math.floor(b.position.x) .. "," .. math.floor(b.position.y)] = true end
   local tiles = {}
   for _, b in ipairs(belts) do tiles[#tiles + 1] = {position = b.position, direction = b.direction, new = 0} end
-  local taken, emptied = rec and claims.keep_out(rec) or {}, rec and claims.emptied(rec) or {}
+  local taken, emptied = claims.keep_out(rec), claims.emptied(rec)
   for _, box in ipairs(emptied) do taken[#taken + 1] = box end
   local first = belts[1]
   local back = SIDES[(first.direction + 2) % 4]
@@ -478,48 +481,49 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
   local function powers(pole) return fed(pole) and not (removable and removable[pole.unit_number]) end
   local usable = poles.usable(e, rec)
   -- (The pole line keeps off what others hold; the plant's own strip it may cross.)
-  local claimed = rec and claims.keep_out(rec, {without_plant = true}) or {}
-  for _, b in ipairs(tiles) do
-    local t = b.position
-    for _, turn in ipairs({1, 3}) do
-      local side = SIDES[(b.direction + turn) % 4]
-      local dir = (b.direction + turn + 2) % 4
-      local c = {x = t.x + 2 * side[1], y = t.y + 2 * side[2]}
-      local vx, vy = rotate(v, dir)
-      local counts = jobs.drill_resources(surface, proto, c)
-      local drill_box = box_at(c, 1.5)
-      if math.floor(c.x + vx) == math.floor(t.x) and math.floor(c.y + vy) == math.floor(t.y)
-        and (counts[ore] or 0) >= MIN_COAL and table_size(counts) == 1 and not (room and overlaps(drill_box, room)) and claims.free(taken, drill_box)
-        -- (can_place allows a drill where one stands: it would only be turned.)
-        and not ledger.stands_at(surface, e.force, EDRILL, c) and can_place(surface, force, EDRILL, c, dir, removable) and owner_clear(surface, force, c) then
-        local body = geometry.footprint(proto, c, dir, 0)
-        if poles.supplier(surface, force, body, powers) then return {drill = c, dir = dir, line = {}, belts = new_belts(b.new)} end
-        for _, o in ipairs(offsets()) do
-          if math.abs(o[1]) <= 3 and math.abs(o[2]) <= 3 then
-            local p = {x = math.floor(c.x) + o[1] + 0.5, y = math.floor(c.y) + o[2] + 0.5}
-            local pbox = box_at(p, 0.5)
-            if not overlaps(pbox, drill_box) and poles.supplies(p, reach, body) and not on_belt[math.floor(p.x) .. "," .. math.floor(p.y)]
-              and not (room and overlaps(pbox, room)) and claims.free(taken, pbox) and can_place(surface, force, POLE, p, NORTH) then
-              local nearest = network[1]
-              for _, pole in ipairs(network) do
-                if util.distance(pole.position, p) < util.distance(nearest.position, p) then nearest = pole end
-              end
-              local line, item
-              if nearest then
-                -- (Off the drill's own ground and the belts it makes the line longer by.)
-                local avoid = {drill_box, table.unpack(emptied)}
-                avoid[#avoid + 1] = room
-                for j = 1, b.new do table.insert(avoid, 2, box_at(added[j].position, 0.5)) end
-                for _, k in ipairs(claimed) do avoid[#avoid + 1] = k end
-                line, item = poles.way(e, usable, POLE, nearest.position, p, avoid)
-              end
-              if line then return {drill = c, dir = dir, pole = p, line = line, line_item = item, belts = new_belts(b.new)} end
-            end
-          end
+  local claimed = claims.keep_out(rec, {without_plant = true})
+  for _, box in ipairs(emptied) do claimed[#claimed + 1] = box end
+  local ring = {}
+  for _, o in ipairs(offsets()) do
+    if math.abs(o[1]) <= 3 and math.abs(o[2]) <= 3 then ring[#ring + 1] = o end
+  end
+  -- (Either side of each tile.)
+  return look(rec, "belt " .. ore .. " " .. first.position.x .. "," .. first.position.y, 2 * #tiles, function(i, asked)
+    local b = tiles[math.ceil(i / 2)]
+    local t, turn = b.position, i % 2 == 1 and 1 or 3
+    local side = SIDES[(b.direction + turn) % 4]
+    local dir = (b.direction + turn + 2) % 4
+    local c = {x = t.x + 2 * side[1], y = t.y + 2 * side[2]}
+    local vx, vy = rotate(v, dir)
+    local drill_box = box_at(c, 1.5)
+    if math.floor(c.x + vx) ~= math.floor(t.x) or math.floor(c.y + vy) ~= math.floor(t.y)
+        or room and overlaps(drill_box, room) or not claims.free(taken, drill_box) then return nil end
+    asked.n = asked.n + SPOT
+    local counts = jobs.drill_resources(surface, proto, c)
+    -- (can_place allows a drill where one stands: it would only be turned.)
+    if (counts[ore] or 0) < MIN_COAL or table_size(counts) ~= 1 or ledger.stands_at(surface, e.force, EDRILL, c)
+        or not can_place(surface, force, EDRILL, c, dir, removable) or not owner_clear(surface, force, c) then return nil end
+    local body = geometry.footprint(proto, c, dir, 0)
+    if poles.supplier(surface, force, body, powers) then return {drill = c, dir = dir, line = {}, belts = new_belts(b.new)} end
+    -- (The way to its pole: off the drill's own ground and the belts it makes the line longer by.)
+    local avoid = {drill_box, room}
+    for j = 1, b.new do table.insert(avoid, 2, box_at(added[j].position, 0.5)) end
+    for _, k in ipairs(claimed) do avoid[#avoid + 1] = k end
+    for _, o in ipairs(ring) do
+      local p = {x = math.floor(c.x) + o[1] + 0.5, y = math.floor(c.y) + o[2] + 0.5}
+      local pbox = box_at(p, 0.5)
+      if not overlaps(pbox, drill_box) and poles.supplies(p, reach, body) and not on_belt[math.floor(p.x) .. "," .. math.floor(p.y)]
+          and not (room and overlaps(pbox, room)) and claims.free(taken, pbox) and can_place(surface, force, POLE, p, NORTH) then
+        local nearest = poles.nearest(network, first.position, p)
+        asked.n = asked.n + WAY
+        local line, item
+        if nearest then
+          line, item = poles.way(e, usable, POLE, nearest.position, p, avoid, nil, nil, asked)
         end
+        if line then return {drill = c, dir = dir, pole = p, line = line, line_item = item, belts = new_belts(b.new)} end
       end
     end
-  end
+  end)
 end
 
 -- `limited`: what pollutes is held back (pollution.hold), so no more drills (inserters still go in).
@@ -553,7 +557,9 @@ local function feed_boilers(rec, w, limited)
   end
   if #places == 0 and not limited and (w.belt_drills or 0) < wanted and game.tick >= (s.belt_drills_retry_at or 0) then
     if not (plan and (ledger.stands_at(e.surface, e.force, EDRILL, plan.drill) or can_place(e.surface, e.force, EDRILL, plan.drill, plan.dir, removable))) then
-      plan = M.belt_drill_spot(e, s.coal_line.belts, "coal", s.plant.room, 12, removable, rec)
+      local looking
+      plan, looking = M.belt_drill_spot(e, s.coal_line.belts, "coal", s.plant.room, 12, removable, rec)
+      if looking then return nil, "looking for a clear spot for an electric drill on the coal belt" end
       if not plan then
         s.belt_drills_retry_at = game.tick + 5 * 60 * 60
         if not s.belt_drills_told then
@@ -587,21 +593,6 @@ end
 
 local MINE_DRILLS_PER_BOILER, MAX_MINE_DRILLS = 2, 8
 
--- A mine drill at p (its center) facing south into a chest, with a pole beside it.
-local function mine_parts(p)
-  local v = prototypes.entity[EDRILL].vector_to_place_result or {0, -2.3}
-  local vx, vy = rotate(v, SOUTH)
-  return {drill = p, chest = {x = math.floor(p.x + vx) + 0.5, y = math.floor(p.y + vy) + 0.5}, pole = {x = p.x + 2, y = p.y}}
-end
-
-local function mine_fits(surface, force, p)
-  local parts = mine_parts(p)
-  local counts = jobs.drill_resources(surface, prototypes.entity[EDRILL], p)
-  local name, n = next(counts)
-  return name == "coal" and next(counts, name) == nil and n >= 12 and can_place(surface, force, EDRILL, p, SOUTH)
-    and can_place(surface, force, CHEST, parts.chest, NORTH) and can_place(surface, force, POLE, parts.pole, NORTH)
-end
-
 local function coal_mine(rec, w)
   local s, e = state(rec), rec.entity
   local recipe = handcraft.enabled_for(e.force, EDRILL)
@@ -614,7 +605,7 @@ local function coal_mine(rec, w)
   if (w.mine_drills or 0) >= wanted then return nil end
   -- Next to the mine's last drill, else on the coal nearest home.
   local plan = s.mine_plan
-  if not (plan and (ledger.stands_at(e.surface, e.force, EDRILL, plan.drill) or mine_fits(e.surface, e.force, plan.drill))) or ledger.stands_at(e.surface, e.force, EDRILL, plan.drill) then
+  if not (plan and (ledger.stands_at(e.surface, e.force, EDRILL, plan.drill) or ap_electric.epair_fits(e.surface, e.force, "coal", plan.drill, "chest"))) or ledger.stands_at(e.surface, e.force, EDRILL, plan.drill) then
     plan = nil
     local anchor = s.mine_anchor
     if not anchor then
@@ -627,38 +618,9 @@ local function coal_mine(rec, w)
       end
       anchor = coal.position
     end
-    local network = cells.network_poles(e, anchor)
-    local usable = poles.usable(e, rec)
-    local ax, ay = math.floor(anchor.x), math.floor(anchor.y)
-    local avoid = claims.keep_out(rec)
-    for _, box in ipairs(claims.emptied(rec)) do avoid[#avoid + 1] = box end
-    local taken = claims.round(avoid, geometry.box_around(anchor, 26))
-    local function unclaimed(p)
-      local parts = mine_parts(p)
-      return claims.free(taken, geometry.box_around(parts.drill, 1.5)) and claims.free(taken, geometry.box_around(parts.chest, 0.5))
-        and claims.free(taken, geometry.box_around(parts.pole, 0.5))
-    end
-    for _, o in ipairs(offsets()) do
-      local p = {x = ax + o[1] + 0.5, y = ay + o[2] + 0.5}
-      if not s.skip[p.x .. "," .. p.y] and mine_fits(e.surface, e.force, p) and unclaimed(p) and owner_clear(e.surface, e.force, p) then
-        local parts = mine_parts(p)
-        local nearest = network[1]
-        for _, pole in ipairs(network) do
-          if util.distance(pole.position, parts.pole) < util.distance(nearest.position, parts.pole) then nearest = pole end
-        end
-        if nearest then
-          -- (The way there stays off the ground the mine's own drill and chest are about to take.)
-          local n = #avoid
-          avoid[n + 1], avoid[n + 2] = geometry.box_around(parts.drill, 1.5), geometry.box_around(parts.chest, 0.5)
-          parts.line, parts.line_item = poles.way(e, usable, POLE, nearest.position, parts.pole, avoid)
-          avoid[n + 1], avoid[n + 2] = nil, nil
-        end
-        if parts.line then
-          plan = parts
-          break
-        end
-      end
-    end
+    local looking
+    plan, looking = epair_spot(rec, {drill = {position = anchor}, ore = "coal", kind = "chest", off = claims.emptied(rec)})
+    if looking then return nil, "looking for a clear spot for an electric drill on the coal for the boilers" end
     if not plan then
       s.skipped.coal_mine = true
       ap_core.tell_once(rec, "coal_mine", "There's no room for electric drills on the coal near " .. serpent.line(util.pos(anchor)) .. " with power to them, off ground that's taken.")

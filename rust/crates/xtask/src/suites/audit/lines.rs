@@ -88,7 +88,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         for x = -5, 5 do for y = 5, 15 do s.create_entity{name = 'coal', position = {x + 0.5, y + 0.5}, amount = 1000} end end
         local U = mod('util') local real, n = U.can_build, 0
         U.can_build = function(...) n = n + 1 return real(...) end
-        local ok, plan = pcall(mod('autopilot_electric').epair_spot, rec, {}, {drill = {position = {x = 0.5, y = 10.5}}, ore = 'coal', kind = 'chest'})
+        local ok, plan = pcall(mod('autopilot_electric').epair_spot, rec, {drill = {position = {x = 0.5, y = 10.5}}, ore = 'coal', kind = 'chest'})
         U.can_build = real
         s.set_tiles((function() for _, x in ipairs(t) do x.name = 'grass-1' end return t end)(), true, false)
         assert(ok, plan) assert(not plan, 'a way over the sea')

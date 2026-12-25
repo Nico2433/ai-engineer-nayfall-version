@@ -19,14 +19,12 @@ function P.init(M, shared)
     local s, e, L = h.state(rec), rec.entity, goal.line
     local belt = L.mode == "belt"
     local b, code, why
-    if belt then
-      if goal.id and not util.turn(rec.id .. ":" .. goal.id, nil, util.budget_left() >= util.SEARCH_UNITS) then
-        return nil, "planning the " .. goal.item .. " belt line"
-      end
-      util.take(util.SEARCH_UNITS)
-      b, code, why = belt_line.step(rec, goal, goal.site or s.home or e.position, keep_out(rec, s, h))
+    local looking = "planning the " .. goal.item .. (belt and " belt line" or " line")
+    if goal.id and not util.turn(rec.id .. ":" .. goal.id, nil, util.budget_left() >= util.SEARCH_UNITS) then return nil, looking end
+    util.take(util.SEARCH_UNITS)
+    if belt then b, code, why = belt_line.step(rec, goal, goal.site or s.home or e.position, keep_out(rec, s, h))
     else b, why = lines.place(rec, goal, goal.site or s.home or e.position, keep_out(rec, s, h)) end
-    if not b and belt and not code then return nil, "planning the " .. goal.item .. " belt line" end
+    if not (b or code or why) then return nil, looking end
     if not b then return nil, why, true, code end
     goal.block = b goals.touch(goal, rec.id)
     if belt then

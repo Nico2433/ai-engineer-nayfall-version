@@ -91,8 +91,9 @@ local function build(rec, w, goal)
   end
   local p, why = reuse, nil
   if not p then
-    p, why = find_spot(rec, w, goal)
-    if not p then return nil, why, true end
+    local looking
+    p, why, looking = find_spot(rec, w, goal)
+    if not p then return nil, why, not looking end
   end
   -- Fuel for the drill and its furnace: goal.fuel when an order sized it (M.starter), else 5 each; this
   -- world's fuel (coal on Nauvis, Lignumis's peat). Coal loops and rings burn the coal they mine.

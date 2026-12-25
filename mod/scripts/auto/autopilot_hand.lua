@@ -20,6 +20,7 @@ local ap_place = require("scripts.auto.autopilot_place")
 local ap_helpers = require("scripts.auto.autopilot_helpers")
 local ap_sources = require("scripts.auto.autopilot_sources")
 local by_type = require("scripts.core.built")
+local claims = require("scripts.production.claims")
 local FURNACE = ap_core.FURNACE
 local NORTH = ap_core.NORTH
 local state = ap_core.state
@@ -348,16 +349,14 @@ local function hand_spot(rec, name)
     -- (A ring no heat reaches has no warm spot: looked through only for the fallback.)
     local heated = not cold or M.site.heat_reaches(e.surface, geometry.box_around({x = hx, y = hy}, REACH + half + 1))
     local ring = (heated or (fallback and not first)) and offsets() or {}
+    -- (Of all that is claimed on the surface only what lies about this ring.)
+    local taken = claims.round(avoid, geometry.box_around({x = hx, y = hy}, REACH + half + 1))
     for _, o in ipairs(ring) do
       local p = {x = hx + o[1] + odd, y = hy + o[2] + odd}
       local area = geometry.box_around(p, half)
       -- (With the fallback settled only a warm spot can still win: asked first, it costs least.)
       local warm = cold and M.site.stays_warm(e.surface, name, p, 0)
-      local clear = (not cold or warm or (fallback and not first)) and not s.skip[p.x .. "," .. p.y]
-      for _, a in ipairs(avoid) do
-        if clear and a.left_top.x < area.right_bottom.x and area.left_top.x < a.right_bottom.x
-            and a.left_top.y < area.right_bottom.y and area.left_top.y < a.right_bottom.y then clear = false end
-      end
+      local clear = (not cold or warm or (fallback and not first)) and not s.skip[p.x .. "," .. p.y] and claims.free(taken, area)
       if clear and e.surface.count_entities_filtered{area = area, type = "resource", limit = 1} == 0
           and util.can_place_cold(e.surface, e.force, name, p, NORTH) and owner_clear(e.surface, e.force, p) then
         -- (A spot that doesn't stay warm is the fallback `first` below, not a refused one.)

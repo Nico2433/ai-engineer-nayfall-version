@@ -120,6 +120,8 @@ Version: 0.2.81
     - Fix: a gun turret that biters destroy is put back also when another one still stands there, and turrets after an attack no longer wait behind the crafts for a bigger base.
     - Fix: a spot biters hit no longer waits for its turrets while later ones are served first, nor is it forgotten when many are hit.
     - Fix: walking, the engineer goes round worms it has seen on the map instead of straight past them.
+    - Fix: the game no longer stops for one to three seconds while keep-busy looks for a place for an electric drill beside ore that power can't reach, or for a radar in a base with no room.
+    - Fix: the coal drills for the boilers keep away from enemy nests, as the other drills do.
     - At a chest or machine for iron, copper, steel, coal or another raw material it needs, the engineer now takes a stack to keep on it, not just the few it was short of, so it walks back far less. It leaves at least half there, and takes only what it needs during a fight or with a nearly full pack.
     - With its pack nearly full, the engineer also stores the ores and fuels of other planets and mods, not only iron, copper, stone, wood and coal. It keeps four stacks of a mined fuel, two of what it crafts with by hand, and none of an ore only machines use.
     - Fix: when a mod puts a technology ahead of one the first base needs (Krastorio 2 before steam power), the engineer now researches it instead of waiting for good.

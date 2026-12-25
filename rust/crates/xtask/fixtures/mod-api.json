@@ -370,6 +370,7 @@
     "GROW_LOAD": "number",
     "MAX_LOAD": "number",
     "epair_build": "function",
+    "epair_fits": "function",
     "epair_spot": "function",
     "init": "function",
     "power_load": "function"
@@ -430,11 +431,14 @@
   "autopilot_layout": {
     "PASSABLE": "table",
     "RING": "table",
+    "SPOT": "number",
+    "WAY": "number",
     "can_place": "function",
     "chest_spot": "function",
     "drill_fits": "function",
     "find_spot": "function",
     "fits": "function",
+    "look": "function",
     "offsets": "function",
     "owner_clear": "function"
   },
@@ -3357,6 +3361,7 @@
     "field": "function",
     "line": "function",
     "line_count": "function",
+    "nearest": "function",
     "network": "function",
     "network_step": "function",
     "powered": "function",
@@ -3634,6 +3639,7 @@
     "best_smelt": "function",
     "by_yield": "function",
     "count_near": "function",
+    "count_tiles": "function",
     "cropped": "function",
     "effort": "function",
     "effort_floor": "function",
