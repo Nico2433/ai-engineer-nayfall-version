@@ -240,6 +240,11 @@ All for the next version (owner). From the app's log, the conversation file and 
 - (open) Save the engineer's own lines as blueprints.
 - (open) Add a `calc` tool and a planner tab in the window.
 - (open) Build heat-pipe networks on cold planets.
+- (open, found 2026-12-25) **Fights, small leftovers.** Fuel for a vehicle is chosen by kind, not by whether it is enough (one solid fuel is fetched and 100 coal beside it left), and a dry car isn't fuelled from the chests. Better rounds are never planned while a turret is low; in a closed fort the walk for them starts and stops every nine seconds. A loose line of biters nine tiles apart is weighed as one crowd. A gun's shell from farther back than the nearest gun isn't counted once its flare is gone. While a `clear` waits, its spidertrons shoot only what is in reach. A trip near a stomper is refused with advice to `clear` it by vehicle, which is refused too.
+- (open, found 2026-12-25) **A better vehicle that can't be made.** The choice of a vehicle can wait for a tank there is nothing to make of, with a car at hand.
+- (open, found 2026-12-25) **A drill over two ores** can be remembered under the one it gives less of.
+- (open, found 2026-12-25) **A planet's conditions, two places left.** A machine fed by hand or by a drill gets its recipe set without asking whether the planet allows it (`recipe_for`; nothing of Space Age is caught by it), and a hand craft the planet forbids is refused as "missing items" instead of naming the planet.
+- (open, found 2026-12-25) **A stuck arm at a drill, boiler or lab** isn't freed, only at the machines of a goal.
 - (open, found 2026-12-25) **A goal that stops half-fed.** One with something standing that runs out of a part it can't get stays ACTIVE instead of BLOCKED; it says so in its status, but nothing wakes the owner.
 - (open, found 2026-12-25) **A blocked goal wakes late.** It looks again every five minutes at most, so it can go on that long after what it lacked is there.
 - (open, found 2026-12-25) **Leftovers of a pruned plan.** When a step that gives nothing is taken out of a plan, the research and the "blocked" reasons it brought stay in it: the search's merged result doesn't keep which step added what.

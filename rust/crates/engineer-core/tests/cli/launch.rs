@@ -644,3 +644,42 @@ async fn a_run_refuses_to_start_under_project_configuration() {
     })
     .await;
 }
+
+/// A `--version` runs in a home only this user can enter, and nothing of it stays.
+#[cfg(unix)]
+#[tokio::test(flavor = "current_thread")]
+async fn a_version_is_asked_in_a_private_home_that_goes_afterwards() {
+    use engineer_core::detect::{DetectDeps, RealDeps};
+    use std::os::unix::fs::PermissionsExt;
+    let bin = TempDir::new("version-home");
+    let program = bin.join("claude");
+    let seen = bin.join("seen");
+    let script = format!(
+        "#!/bin/sh\nls -ld \"$HOME\" | cut -c1-10 > '{0}'\necho \"$HOME\" >> '{0}'\necho '2.1.332 (Claude Code)'\n",
+        seen.display()
+    );
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let check = || {
+        let text = std::fs::read_to_string(&seen).unwrap();
+        let (mode, home) = text.trim().split_once('\n').unwrap();
+        assert_eq!(mode, "drwx------");
+        assert!(!Path::new(home).exists(), "{home}");
+        std::fs::remove_file(&seen).unwrap();
+    };
+    let options = ResolveOptions {
+        path: Some(bin.path().to_string_lossy().into_owned()),
+        ..Default::default()
+    };
+    resolve_cli(CliKind::ClaudeCode, &options).unwrap();
+    check();
+    let deps = RealDeps {
+        options: Default::default(),
+        opencode_env: None,
+    };
+    let program = program.to_str().unwrap();
+    deps.run(program, &["--version"], CliKind::ClaudeCode)
+        .await
+        .unwrap();
+    check();
+}

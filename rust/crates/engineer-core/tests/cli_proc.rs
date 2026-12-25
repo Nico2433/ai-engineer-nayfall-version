@@ -200,6 +200,28 @@ fn a_login_folder_is_made_private_or_the_check_fails_closed() {
     }
 }
 
+/// Nothing is changed or made through a link, and a folder left open to others is closed.
+#[test]
+fn a_link_in_the_way_of_a_private_folder_is_refused_and_its_target_left_alone() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let root = TempDir::new("link-root");
+    let elsewhere = TempDir::new("link-target");
+    std::fs::set_permissions(elsewhere.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    // The link as the folder asked for, and as one above it.
+    std::os::unix::fs::symlink(elsewhere.path(), root.join("conv")).unwrap();
+    assert!(ensure_private_dir(&root.join("conv"), root.path()).is_err());
+    assert!(ensure_private_dir(&root.join("conv/chat/home"), root.path()).is_err());
+    assert_eq!(mode(elsewhere.path()), 0o755);
+    assert_eq!(std::fs::read_dir(elsewhere.path()).unwrap().count(), 0);
+    // A folder of another mode is tightened, not refused.
+    let open = root.join("login");
+    std::fs::create_dir(&open).unwrap();
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
+    ensure_private_dir(&open.join("home"), root.path()).unwrap();
+    assert_eq!((mode(&open), mode(&open.join("home"))), (0o700, 0o700));
+}
+
 /// This leader's Child is never waited on before Drop: its group id stays pinned.
 struct Reaper(std::process::Child);
 

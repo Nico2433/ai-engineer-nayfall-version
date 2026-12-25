@@ -214,7 +214,7 @@ pub fn ensure(options: &ConfigOptions, exe: &Path) -> bool {
             changed
         }
         Err(e) => {
-            eprintln!("desktop integration: {e}");
+            crate::applog::append(options, &format!("desktop integration: {e}"));
             false
         }
     }

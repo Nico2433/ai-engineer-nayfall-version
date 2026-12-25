@@ -240,10 +240,10 @@ pub(super) async fn made_for_insert(server: &Server, feed: &mut Feed) -> R<()> {
         .mod_lua("local _, rec = next(storage.engineers) local e = rec.entity e.teleport({0, 0}) e.clear_items_inside() e.insert{name = 'iron-plate', count = 70} e.force.recipes['transport-belt'].enabled = true e.surface.create_entity{name = 'wooden-chest', position = {20.5, 0.5}, force = e.force} game.speed = 1 rcon.print(1)")
         .await?;
     feed.game.tool("stop", json!({})).await?;
-    // (`stop crafting` held the automatic kinds: let go.)
+    // (`stop crafting` held the automatic kinds: let go; but for the kit's, whose magazines would take the gears' plates.)
     server
         .mod_lua(
-            "local _, rec = next(storage.engineers) mod('job/crafts').resume(rec) rcon.print(1)",
+            "local _, rec = next(storage.engineers) rec.defense = rec.defense or {} rec.defense.kit_on = false mod('job/crafts').resume(rec) rcon.print(1)",
         )
         .await?;
     let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
@@ -269,7 +269,7 @@ pub(super) async fn made_for_insert(server: &Server, feed: &mut Feed) -> R<()> {
     })
     .await?;
     let got = server
-        .mod_lua("local _, rec = next(storage.engineers) local c = rec.entity.surface.find_entity('wooden-chest', {20.5, 0.5}) rcon.print(c.get_item_count('iron-gear-wheel'))")
+        .mod_lua("local _, rec = next(storage.engineers) local c = rec.entity.surface.find_entity('wooden-chest', {20.5, 0.5}) rec.defense.kit_on = nil rcon.print(c.get_item_count('iron-gear-wheel'))")
         .await?;
     check!(
         "tasks/made-in",
