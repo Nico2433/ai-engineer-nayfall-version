@@ -6,6 +6,7 @@ local kinds = shared.kinds
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local engineer = require("scripts.crew.engineer")
+local memory = require("scripts.crew.memory")
 local base_supply = require("scripts.production.base_supply")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
@@ -370,10 +371,14 @@ local kind_ghosts = {
           sub.kind = kind
           job.making, job.making_since, job.walk = sub, game.tick, nil
         end
-        for _, c in ipairs(M.allowed_chests(rec)) do
-          if c.get_item_count(id) > 0 then
-            return go("take", {x = c.position.x, y = c.position.y, item = g.item, quality = g.quality, optional = true,
-              count = short(), tag = "ghosts", expect_unit = c.unit_number})
+        -- (Chests it may use, then its own buildings as the supply engine lists them, then the force's production.)
+        for _, list in ipairs({M.allowed_chests(rec), jobs_own_stock.own_sources(rec)}) do
+          for _, c in ipairs(list) do
+            local inv = c.valid and (c.get_output_inventory() or c.get_inventory(defines.inventory.chest))
+            if inv and inv.get_item_count(id) > 0 and not base_supply.siblings(rec, c) and memory.role_of(rec, c) ~= "kit" then
+              return go("take", {x = c.position.x, y = c.position.y, item = g.item, quality = g.quality, optional = true,
+                count = short(), tag = "ghosts", expect_unit = c.unit_number})
+            end
           end
         end
         local src, status

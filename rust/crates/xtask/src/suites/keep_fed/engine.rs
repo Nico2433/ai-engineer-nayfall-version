@@ -2,7 +2,7 @@
 //! asked in one tick, in keep-fed's world with the autopilot off, and nothing it says is carried out.
 use super::T;
 use crate::server::Server;
-use crate::suites::util::modl;
+use crate::suites::util::{modl, space_age};
 use crate::{R, check};
 
 /// No coal in the pack or the given chest; a burner drill of its own on coal at (x, y) with its chest holding `items`.
@@ -65,6 +65,16 @@ const STASH: &str = "local stash = mod('stash') local mine = own(s.create_entity
     local theirs = s.create_entity{name = 'iron-chest', position = {-8.5, -8.5}, force = f} made[#made + 1] = theirs \
     local said = own_n .. ' ' .. away .. ' ' .. #stash.chests(rec, noted) ";
 
+/// A ghost of a better quality gets its part from a chest of the engineer's own (the first steps of the job, in one tick).
+const GHOST: &str = "if not (prototypes.quality.uncommon and prototypes.quality.uncommon.valid) then rcon.print('no quality') return end \
+    local c = own(s.create_entity{name = 'iron-chest', position = {6.5, 8.5}, force = f}) c.insert{name = 'inserter', count = 3, quality = 'uncommon'} \
+    local g = s.create_entity{name = 'entity-ghost', inner_name = 'inserter', quality = 'uncommon', position = {0.5, 4.5}, force = f} made[#made + 1] = g \
+    local ok, err = pcall(function() return mod('tools').run(0, 'build_ghosts', {x = 1, y = 4, radius = 8}) end) \
+    local job = rec.job \
+    for _ = 1, 5 do if job and rec.job == job and not job.making then mod('jobs').tick() end end \
+    local m = job and job.making local said = m and (m.kind .. ' ' .. tostring(m.target and m.target.unit_number == c.unit_number)) or serpent.line({ok, err, job and job.cant}, {comment = false, maxlevel = 3}) \
+    mod('jobs').cancel(rec) ";
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     let ask = async |case: &str| modl(server, &format!("{PRELUDE}{case}{CLEANUP}")).await;
     let own = ask(OWN_CHEST).await?;
@@ -110,5 +120,13 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         stash.trim() == "1 0 0",
         "a storage spot is the engineer's own chest, on its planet: {stash}"
     );
+    if space_age() {
+        let ghost = ask(GHOST).await?;
+        check!(
+            T,
+            ghost.trim() == "take true",
+            "a better ghost's part comes from its own chest: {ghost}"
+        );
+    }
     Ok(())
 }
