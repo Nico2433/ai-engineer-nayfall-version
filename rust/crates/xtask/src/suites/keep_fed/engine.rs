@@ -75,6 +75,14 @@ const GHOST: &str = "if not (prototypes.quality.uncommon and prototypes.quality.
     local m = job and job.making local said = m and (m.kind .. ' ' .. tostring(m.target and m.target.unit_number == c.unit_number)) or serpent.line({ok, err, job and job.cant}, {comment = false, maxlevel = 3}) \
     mod('jobs').cancel(rec) ";
 
+/// A machine an arm empties into another is not a source: it is already delivering. One nothing takes from is.
+const ARM_FED: &str = "f.recipes['automation-science-pack'].enabled = true e.remove_item{name = 'iron-gear-wheel', count = 100000} \
+    local function am(x, recipe) local m = own(s.create_entity{name = 'assembling-machine-1', position = {x, -14.5}, force = f}) m.set_recipe(recipe) return m end \
+    local gears, packs = am(10.5, 'iron-gear-wheel'), am(14.5, 'automation-science-pack') gears.get_output_inventory().insert{name = 'iron-gear-wheel', count = 20} \
+    local arm = s.create_entity{name = 'inserter', position = {12.5, -14.5}, direction = defines.direction.west, force = f} made[#made + 1] = arm \
+    local function look() return ask('iron-gear-wheel', 5):find('take iron-gear-wheel', 1, true) and 'takes' or 'leaves' end \
+    local fed = look() arm.destroy() local said = fed .. ' ' .. look() ";
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     let ask = async |case: &str| modl(server, &format!("{PRELUDE}{case}{CLEANUP}")).await;
     let own = ask(OWN_CHEST).await?;
@@ -113,6 +121,12 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         T,
         few.trim() != "steps",
         "no walk to a chest for fewer than asked: {few}"
+    );
+    let arm = ask(ARM_FED).await?;
+    check!(
+        T,
+        arm.trim() == "leaves takes",
+        "a machine an arm empties keeps its output: {arm}"
     );
     let stash = ask(STASH).await?;
     check!(

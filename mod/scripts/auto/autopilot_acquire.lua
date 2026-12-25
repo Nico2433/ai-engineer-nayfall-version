@@ -9,7 +9,6 @@ local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
 local supply_given = require("scripts.production.supply_given")
 local supply = require("scripts.production.supply")
-local containers = require("scripts.core.containers")
 local chest_spare = require("scripts.production.chest_spare")
 local stash = require("scripts.auto.stash")
 local ap_survey = require("scripts.auto.autopilot_survey")
@@ -483,8 +482,8 @@ local function get_items(rec, w, list, label, opts)
       end
     end
   end
-  -- Then its own buildings, as an order's takes ask (supply's tier 1: a drill's chest, what a furnace finished), a chest
-  -- keeping what it feeds.
+  -- Then its own buildings, as an order's takes ask (supply's tier 1: a drill's chest, what a furnace finished), each keeping
+  -- what it feeds: a machine an arm empties into another is already delivering.
   for _, chest in ipairs(sources) do withheld[chest.unit_number] = true end
   for _, item in ipairs(list) do
     local used = {}
@@ -495,8 +494,7 @@ local function get_items(rec, w, list, label, opts)
       if type(src) ~= "table" then break end
       used[src.unit] = true
       local m = src.entity
-      local have = src.avail
-      if containers.is_chest(m.type) then have = spare(m, item[1], true, true) - (planned[m.unit_number .. item[1]] or 0) end
+      local have = math.min(src.avail, spare(m, item[1], true, true) - (planned[m.unit_number .. item[1]] or 0))
       if math.min(n, have) > 0 then fetch(m, item[1], math.min(n, have)) end
     end
   end
