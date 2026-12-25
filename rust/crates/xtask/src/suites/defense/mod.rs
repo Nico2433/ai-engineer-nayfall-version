@@ -47,6 +47,7 @@ mod searches;
 mod siege;
 mod targets;
 mod turrets;
+mod upgrades;
 mod vehammo;
 mod vehicle;
 
@@ -84,6 +85,7 @@ use searches::searches;
 use siege::*;
 use targets::*;
 use turrets::*;
+use upgrades::*;
 use vehammo::*;
 use vehicle::*;
 
