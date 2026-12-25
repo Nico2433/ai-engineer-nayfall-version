@@ -525,9 +525,9 @@ pub(super) async fn whose(
         setting(server, "ai-engineer-use-force-production", json!(on)).await?;
         rules(server, id, theirs).await?;
         allowed(server, id).await?;
-        ground(server, bob.index.into(), id, theirs).await?;
-        words(server, bob.index.into(), feed, other, id, theirs).await?;
-        own_part_put_back(server, bob.index.into(), feed, id).await?;
+        ground(server, bob.index, id, theirs).await?;
+        words(server, bob.index, feed, other, id, theirs).await?;
+        own_part_put_back(server, bob.index, feed, id).await?;
     }
     setting(server, "ai-engineer-use-force-production", json!(false)).await?;
     server.lua(&flat(64, true)).await?;
