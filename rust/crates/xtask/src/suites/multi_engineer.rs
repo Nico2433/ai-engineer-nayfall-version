@@ -392,8 +392,8 @@ async fn own_tables(server: &Server) -> R<()> {
     let said = ml(
         server,
         &format!(
-            "{OWN_TABLES} for _, id in ipairs({{11, 12}}) do for _, item in ipairs({{'iron-plate', 'iron-gear-wheel', 'electronic-circuit', 'plastic-bar', \\
-             'automation-science-pack', 'petroleum-gas'}}) do run(id, 'goal', {{item = item, per_minute = 1}}) end end \\
+            "{OWN_TABLES} for _, id in ipairs({{11, 12}}) do for _, item in ipairs({{'iron-plate', 'iron-gear-wheel', 'electronic-circuit', 'plastic-bar', \
+             'automation-science-pack', 'petroleum-gas'}}) do run(id, 'goal', {{item = item, per_minute = 1}}) end end \
              rcon.print(#storage.goals[12].list .. ' ' .. own_tables())"
         ),
     )

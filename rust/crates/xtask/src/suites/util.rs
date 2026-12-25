@@ -344,27 +344,13 @@ pub async fn without_kits(server: &Server, case: &str) -> R<()> {
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::positive;
-    use serde_json::json;
-
-    #[test]
-    fn a_reading_that_is_missing_is_not_above_zero() {
-        assert!(positive(&json!(2)));
-        for none in [json!(null), json!(0), json!(-1), json!("2")] {
-            assert!(!positive(&none), "{none}");
-        }
-    }
-}
-
 /// Lua that defines `own_tables()`: 'ok', or what in `storage` is a table that lives as long as the process (`held`: a module's own,
 /// or one a private cache hands out) and what two engineers' data hold in common (`shared`, which catches a cache not named here).
 /// Either is a desync for a joining player, who holds two tables where the server holds one. Needs `PRELUDE`.
 pub(super) const OWN_TABLES: &str = concat!(
     "local function own_tables() ",
     "local memo = {} local function note(t, what) if type(t) ~= 'table' or memo[t] then return end memo[t] = what for _, v in pairs(t) do note(v, what) end end ",
-    "for name, m in pairs(package.loaded) do note(m, 'module ' .. name) end ",
+    "for name, m in pairs(all_modules()) do note(m, 'module ' .. name) end ",
     "local P, S, A, sm = mod('core.proto'), mod('knowledge.sources'), mod('combat.arms'), mod('core.smelter') ",
     "for name in pairs(prototypes.item) do note(P.recipes_making(name), 'recipes_making') note(P.recipes_making_raw(name), 'recipes_making_raw') ",
     "note(P.recipes_using(name), 'recipes_using') note(S.of(name), 'sources.of') note(S.hand(name), 'sources.hand') note(S.spoils_into(name), 'sources.spoils_into') ",
@@ -391,3 +377,17 @@ pub(super) const OWN_TABLES: &str = concat!(
     "if not held[1] and not shared[1] then return 'ok' end ",
     "return 'held: ' .. table.concat(held, ', ', 1, math.min(#held, 8)) .. '; shared: ' .. table.concat(shared, ', ', 1, math.min(#shared, 8)) end ",
 );
+
+#[cfg(test)]
+mod tests {
+    use super::positive;
+    use serde_json::json;
+
+    #[test]
+    fn a_reading_that_is_missing_is_not_above_zero() {
+        assert!(positive(&json!(2)));
+        for none in [json!(null), json!(0), json!(-1), json!("2")] {
+            assert!(!positive(&none), "{none}");
+        }
+    }
+}
