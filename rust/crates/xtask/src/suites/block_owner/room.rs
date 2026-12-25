@@ -100,7 +100,7 @@ mod tests {
 
     #[test]
     fn a_refusal_for_want_of_room_names_its_size_and_nothing_else_does() {
-        let why = "NO_ROOM: the block needs 14 by 42 tiles beside the bus and its taps on the lines. north of the bus: x";
+        let why = "NO_ROOM: the block needs 14 by 42 tiles beside the bus, with a free tile on both sides and past its end, and its taps on the lines. north of the bus: x";
         assert_eq!(needs(why), Some((14, 42)));
         for other in [
             "NO_ROOM: something was built on the block's ground at (1,2)",
