@@ -347,7 +347,12 @@ local function acquire(rec, w, raw)
   -- (A fuel that only a machine burning it makes: that cycle, with the one thing that starts it.)
   local c = rec.fuel_cycle
   if c and game.tick - c.tick < 600 and raw[c.item] then return nil, c.text end
-  if other then return nil, "needs " .. other .. ", which can't be made yet" end
+  if other then
+    local text = "needs " .. other .. ", which can't be made yet"
+    -- (What a goal that waits on this is asked about, with the parts get_items was after: autopilot_decide's goal_work.)
+    rec.unmade = {text = text, tick = game.tick}
+    return nil, text
+  end
 end
 
 -- The chests a build takes from, in order, the goals whose harvest chests are among them, what it waits for, and which were
@@ -532,6 +537,11 @@ local function get_items(rec, w, list, label, opts)
   if next(raw) then
     local action, why = acquire(rec, w, raw)
     if action then action.describe = label .. ": " .. action.describe end
+    local unmade = rec.unmade
+    if why and unmade and unmade.tick == game.tick and why:find(unmade.text, 1, true) then
+      unmade.bill = {}
+      for _, item in ipairs(list) do unmade.bill[item[1]] = (unmade.bill[item[1]] or 0) + item[2] end
+    end
     return action, why and (label .. ": " .. why) or nil, true
   end
   if #crafts > 0 then

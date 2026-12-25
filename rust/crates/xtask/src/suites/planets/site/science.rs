@@ -297,6 +297,166 @@ pub(crate) async fn check_no_flip(w: &World<'_>) -> R<String> {
     Ok(format!("no flip: {}", now["reason"]))
 }
 
+// Steam power asks for iron plates themselves (a craft trigger on a smelted item): with a few ores' worth of them left and no
+// patch, the goal that needs it says so. (Last on its server: it takes every iron patch away.)
+pub(crate) async fn check_plate_trigger(w: &World<'_>) -> R<String> {
+    let case = "planets/plate-trigger";
+    let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    tool(w, "stop", json!({})).await?;
+    w.lua(&format!(r##"{ai}for _, g in ipairs(storage.goals and storage.goals[0] and storage.goals[0].list or {{}}) do g.status = "CANCELLED" end f.technologies["electronics"].researched = true f.technologies["steam-power"].researched = false for _, r in pairs(e.surface.find_entities_filtered{{name = "iron-ore"}}) do r.destroy() end for _, n in ipairs({{"iron-ore", "iron-plate"}}) do e.remove_item{{name = n, count = 100000}} for _, c in pairs(e.surface.find_entities_filtered{{type = {{"container", "furnace", "assembling-machine", "mining-drill"}}}}) do c.remove_item{{name = n, count = 100000}} end end e.insert{{name = "iron-ore", count = 5}} storage.sources_seen = {{}} storage.fuel_for = {{}} rcon.print(1)"##)).await?;
+    let id = tool(w, "goal", json!({"item": "boiler"})).await?["result"]["id"].clone();
+    let state = format!(
+        r##"{ai}local said = 0 for _, ev in ipairs(storage.events or {{}}) do if ev.kind == "goal_blocked" and ev.data.goal == {id} then said = said + 1 end end for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then rcon.print(helpers.table_to_json({{status = x.status, reason = x.reason or "", waiting = x.waiting and x.waiting.text or "", job = rec.job and rec.job.describe or "", ore = e.get_item_count("iron-ore"), plates = e.get_item_count("iron-plate"), said = said}})) end end"##
+    );
+    w.lua("game.speed = 10 rcon.print(1)").await?;
+    let budget = GameWait::start(w, 2).await?;
+    let mut now = parse(&w.lua(&state).await?)?;
+    let mut polls = 0;
+    while now["status"] != "BLOCKED" && budget.left(w).await? {
+        if polls % 6 == 0 {
+            println!("    plate-trigger {now}");
+        }
+        polls += 1;
+        sleep(Duration::from_millis(500)).await;
+        now = parse(&w.lua(&state).await?)?;
+    }
+    budget.done(w, case).await?;
+    check!(
+        case,
+        now["status"] == "BLOCKED"
+            && now["reason"]
+                .as_str()
+                .is_some_and(|r| r.contains("iron-plate")),
+        "blocked for want of the plates ({now})"
+    );
+    for _ in 0..3 {
+        w.lua(&format!(
+            r##"{ai}mod("goals").research_changed(f) rcon.print(1)"##
+        ))
+        .await?;
+        sleep(Duration::from_secs(3)).await;
+    }
+    let later = parse(&w.lua(&state).await?)?;
+    check!(
+        case,
+        later["status"] == "BLOCKED" && later["said"] == 1,
+        "re-planning leaves it blocked, said once ({later})"
+    );
+    tool(w, "goal", json!({"action": "cancel", "id": id})).await?;
+    w.lua(&format!(
+        r##"{ai}f.technologies["steam-power"].researched = true rcon.print(1)"##
+    ))
+    .await?;
+    let parts = check_parts_wait(w).await?;
+    w.lua("game.speed = 1 rcon.print(1)").await?;
+    Ok(format!("plate trigger: {}; {parts}", now["reason"]))
+}
+
+// The same for a build's parts (the steam plant's): blocked with what they lack, it stays blocked while nothing arrives, and it
+// goes on by itself once any level of them is there: plates, the parts themselves, or ore to dig.
+async fn check_parts_wait(w: &World<'_>) -> R<String> {
+    let case = "planets/parts-wait";
+    let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    // (What a case before left behind: nothing of iron but a few ores, the rest the plant is made of.)
+    let reset = format!(
+        r##"{ai}for _, g in ipairs(storage.goals[0].list) do g.status = "CANCELLED" end while e.crafting_queue_size > 0 do e.cancel_crafting{{index = 1, count = 1000}} end e.get_main_inventory().clear() for _, c in pairs(e.surface.find_entities_filtered{{type = {{"container", "furnace", "assembling-machine", "mining-drill"}}}}) do c.clear_items_inside() end if storage.test_chest and storage.test_chest.valid then storage.test_chest.destroy() end for _, r in pairs(e.surface.find_entities_filtered{{name = "iron-ore"}}) do r.destroy() end for n, k in pairs({{coal = 30, stone = 40, wood = 20, ["copper-plate"] = 100, ["iron-ore"] = 5}}) do e.insert{{name = n, count = k}} end storage.sources_seen = {{}} rcon.print(1)"##
+    );
+    let helps = [
+        (
+            "plates in the pack",
+            format!(r##"{ai}e.insert{{name = "iron-plate", count = 200}} rcon.print(1)"##),
+        ),
+        (
+            "the parts in a given chest",
+            format!(
+                r##"{ai}local c = e.surface.create_entity{{name = "steel-chest", position = e.surface.find_non_colliding_position("steel-chest", {{e.position.x + 4, e.position.y}}, 30, 1), force = f}} storage.test_chest = c mod("memory").designate(rec, c, "storage") for _, g in ipairs(storage.goals[0].list) do if g.status == "BLOCKED" then for n, k in pairs(g.blockers[1].bill) do c.insert{{name = n, count = k}} storage.test_given = (storage.test_given or 0) + k end end end rcon.print(1)"##
+            ),
+        ),
+        (
+            "an ore patch",
+            format!(
+                r##"{ai}for dx = 6, 13 do for dy = 6, 13 do e.surface.create_entity{{name = "iron-ore", position = {{e.position.x + dx, e.position.y + dy}}, amount = 2000}} end end rcon.print(1)"##
+            ),
+        ),
+    ];
+    let again = format!(r##"{ai}mod("goals").research_changed(f) rcon.print(1)"##);
+    let mut said = String::new();
+    for (what, help) in helps {
+        tool(w, "stop", json!({})).await?;
+        w.lua(&reset).await?;
+        let id = tool(
+            w,
+            "goal",
+            json!({"item": "iron-gear-wheel", "per_minute": 10}),
+        )
+        .await?["result"]["id"]
+            .clone();
+        let state = format!(
+            r##"{ai}local said = 0 for _, ev in ipairs(storage.events or {{}}) do if ev.kind == "goal_blocked" and ev.data.goal == {id} then said = said + 1 end end for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then rcon.print(helpers.table_to_json({{status = x.status, reason = x.reason or "", waiting = x.waiting and x.waiting.text or "", said = said}})) end end"##
+        );
+        w.lua("game.speed = 10 rcon.print(1)").await?;
+        let budget = GameWait::start(w, 3).await?;
+        let mut now = parse(&w.lua(&state).await?)?;
+        while now["status"] != "BLOCKED" && budget.left(w).await? {
+            sleep(Duration::from_millis(500)).await;
+            now = parse(&w.lua(&state).await?)?;
+        }
+        budget.done(w, case).await?;
+        check!(
+            case,
+            now["status"] == "BLOCKED"
+                && now["reason"]
+                    .as_str()
+                    .is_some_and(|r| r.contains("iron-ore") && r.contains("parts themselves")),
+            "{what}: blocked for want of the parts ({now})"
+        );
+        said = now["reason"].as_str().unwrap_or("").to_string();
+        for _ in 0..3 {
+            w.lua(&again).await?;
+            sleep(Duration::from_secs(2)).await;
+        }
+        let later = parse(&w.lua(&state).await?)?;
+        check!(
+            case,
+            later["status"] == "BLOCKED" && later["said"] == 1,
+            "{what}: with nothing arriving it stays blocked, said once ({later})"
+        );
+        w.lua(&help).await?;
+        let budget = GameWait::start(w, 3).await?;
+        let mut now = later;
+        while now["status"] != "ACTIVE" && budget.left(w).await? {
+            w.lua(&again).await?;
+            sleep(Duration::from_secs(2)).await;
+            now = parse(&w.lua(&state).await?)?;
+        }
+        check!(
+            case,
+            now["status"] == "ACTIVE",
+            "{what}: it goes on ({now})"
+        );
+        sleep(Duration::from_secs(5)).await;
+        let on = parse(&w.lua(&state).await?)?;
+        // (The chest holds one batch of what is lacked: it takes it, and may then say it lacks the next.)
+        if what == "the parts in a given chest" {
+            let left = w.lua(&format!(r##"{ai}local n = 0 for _, x in pairs(storage.test_chest.get_inventory(defines.inventory.chest).get_contents()) do n = n + x.count end rcon.print(n .. " of " .. storage.test_given)"##)).await?;
+            let (left, given) = left.trim().split_once(" of ").unwrap_or(("0", "0"));
+            check!(
+                case,
+                number(left) < number(given),
+                "{what}: taken from it ({left} of {given} left, {on})"
+            );
+        } else {
+            check!(
+                case,
+                on["status"] == "ACTIVE",
+                "{what}: and stays so ({on})"
+            );
+        }
+    }
+    tool(w, "stop", json!({})).await?;
+    Ok(format!("parts: {said}"))
+}
+
 pub(crate) async fn check_burner_science(w: &World<'_>) -> R<String> {
     let case = "planets/burner-science";
     let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";

@@ -119,10 +119,15 @@ local function lacking(rec, item, n, ctx)
 end
 
 -- The raw things a whole bill ({[item] = n}) takes that neither the pack, those chests nor this surface gives, in one go
--- ("12 wood, coal"): for saying it before a build starts. Nil when nothing.
-function M.bill_lacks(rec, bill)
+-- ("12 wood, coal"): for saying it before a build starts. Nil when nothing. `more(name)`: how many are on their way besides,
+-- counted at every level (goals.can_have: what the engineer's machines hold or are making).
+function M.bill_lacks(rec, bill, more)
   local e, want = rec.entity, {}
   local to_hand, can_gather = M.to_hand(rec)
+  if more then
+    local there = to_hand
+    to_hand = function(name) return there(name) + more(name) end
+  end
   for _, name in ipairs(sorted.keys(bill)) do want[#want + 1] = {name, bill[name]} end
   local avail = {}
   local x = handcraft.expand(e, want, {depth = 9, avail = avail, stock = function(name, used)
