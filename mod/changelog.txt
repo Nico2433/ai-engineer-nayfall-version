@@ -125,7 +125,7 @@ Version: 0.2.81
     - At a chest or machine for iron, copper, steel, coal or another raw material it needs, the engineer now takes a stack to keep on it, not just the few it was short of, so it walks back far less. It leaves at least half there, and takes only what it needs during a fight or with a nearly full pack.
     - With its pack nearly full, the engineer also stores the ores and fuels of other planets and mods, not only iron, copper, stone, wood and coal. It keeps four stacks of a mined fuel, two of what it crafts with by hand, and none of an ore only machines use.
     - Fix: when a mod puts a technology ahead of one the first base needs (Krastorio 2 before steam power), the engineer now researches it instead of waiting for good.
-    - Fix: the wood or ore the engineer gathers for a technology unlocked by crafting no longer goes into its own magazines first, to be gathered again.
+    - Fix: the wood, ore or plates the engineer gathers for what it is building or unlocking, or that you just had it take, no longer go into its own magazines, gear and armor first. Only the five magazines its gun keeps come before, and with enemies near it makes what it can.
     - Fix: a plan with containers that are emptied and filled again no longer runs a step, or asks you for them, less than zero times.
     - Fix: asked for a barrel or another container, the engineer no longer plans to empty full ones that would first have to be filled; it takes the recipe that makes one.
     - Fix: a filled barrel can be a goal; it used to say that nothing makes it.

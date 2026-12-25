@@ -635,7 +635,7 @@ local function signature(rec, e, d)
   for _, v in ipairs({(storage.research_rev or {})[e.force.index] or 0, e.surface.index, math.floor(p.x / 32), math.floor(p.y / 32),
       defense.any_hostile(e, 45) and 1 or 0, e.is_flying and 1 or 0, foes(rec, e, d), taken, d.last and d.last.tick or 0, d.clear_target and d.clear_target.tick or 0,
       ping and (ping.x .. "," .. ping.y) or "", d.low and 1 or 0, d.short and 1 or 0,
-      jobs.saving_plates and jobs.saving_plates(rec) and 1 or 0}) do
+      jobs.saving_plates and jobs.saving_plates(rec) and 1 or 0, crafts.trip(rec) and 1 or 0}) do
     parts[#parts + 1] = tostring(v)
   end
   return table.concat(parts, "|")
@@ -676,12 +676,12 @@ local STAGES = {
       local name = def.item
       local recipe = handcraft.enabled_for(e.force, name)
       -- (A roboport item is fitted by arm's grid pass; robots are made only with a roboport worn or held.)
-      -- (Rods keep it alive here: made as soon as they can be, not only from what is spare, but never of what was just fetched for a job.)
-      local may = def.key == "rods" and not crafts.trip_uses(rec, name) or H.surplus_ok(rec, name)
+      -- (Rods keep it alive here: made as soon as they can be, the last set of materials too, but never of what is somebody else's.)
+      local may = def.key == "rods" or H.surplus_ok(rec, name)
       if recipe and recipe.enabled and H.can_craft(e, name) and may then
         -- (A few at a time: a long queue would keep the kit, and the engineer's hands, busy for minutes.)
-        local n = math.max(1, math.min(def.want - def.have, handcraft.count(e, name) - (def.key == "rods" and 0 or 1), 5))
-        if H.craft(rec, name, n, true, "kit") > 0 then return true end
+        local n = crafts.spare(rec, name, math.max(1, math.min(def.want - def.have, handcraft.count(e, name) - (def.key == "rods" and 0 or 1), 5)))
+        if n > 0 and H.craft(rec, name, n, true, "kit") > 0 then return true end
       end
     end
     if not rec.job and not crafts.busy(rec) and signature(rec, e, d) == run.sig then

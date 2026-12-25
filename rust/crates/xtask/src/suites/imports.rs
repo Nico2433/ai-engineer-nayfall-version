@@ -76,9 +76,9 @@ async fn body(server: &Server) -> R<()> {
     let w = start_planet(server, "lignumis", None).await?;
     w.lua(&format!("{PRE}{SET}true}} rec.adopted=true f.research_all_technologies() game.speed=10 rcon.print(1)")).await?;
 
-    // (Power and parts given, so the plates that come are for the gears.)
+    // (Power and parts given, and the gun's five magazines, so the plates that come are for the gears.)
     w.lua(&format!(
-        "{PRE}local at={{math.floor(e.position.x)-10,math.floor(e.position.y)}} for _,n in ipairs({{'electric-energy-interface','substation'}}) do local q=s.find_non_colliding_position(n,at,30,1) assert(s.create_entity{{name=n,position=q,force=f}},n) end for _,i in ipairs({{{{'assembling-machine-3',4}},{{'inserter',8}},{{'wooden-chest',8}},{{'small-electric-pole',40}},{{'medium-electric-pole',20}}}}) do if prototypes.item[i[1]] then e.insert{{name=i[1],count=i[2]}} end end rcon.print(1)"
+        "{PRE}local at={{math.floor(e.position.x)-10,math.floor(e.position.y)}} for _,n in ipairs({{'electric-energy-interface','substation'}}) do local q=s.find_non_colliding_position(n,at,30,1) assert(s.create_entity{{name=n,position=q,force=f}},n) end for _,i in ipairs({{{{'assembling-machine-3',4}},{{'inserter',8}},{{'wooden-chest',8}},{{'small-electric-pole',40}},{{'medium-electric-pole',20}},{{'firearm-magazine',5}}}}) do if prototypes.item[i[1]] then e.insert{{name=i[1],count=i[2]}} end end rcon.print(1)"
     ))
     .await?;
 
@@ -406,8 +406,9 @@ async fn maker_cancelled(w: &World<'_>) -> R<()> {
 
 // A pile has one count: each engineer's parts first, then what nobody else counts on.
 async fn one_pile(w: &World<'_>) -> R<()> {
-    // Inserters aren't carried: two, six plates' worth, come out of the pile before any gear.
-    let held = "{'assembling-machine-3',2},{'electronic-circuit',4},{'wooden-chest',4},{'medium-electric-pole',10},{'small-electric-pole',20}";
+    // Inserters aren't carried: two, six plates' worth, come out of the pile before any gear. (The gun's five magazines are: they
+    // would come out of it too. No armor is: it isn't made of what the goal fetched.)
+    let held = "{'assembling-machine-3',2},{'electronic-circuit',4},{'wooden-chest',4},{'medium-electric-pole',10},{'small-electric-pole',20},{'firearm-magazine',5}";
     fresh(w, 100, held).await?;
     ask_gears(w).await?;
     w.game

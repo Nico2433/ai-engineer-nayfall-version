@@ -1,6 +1,8 @@
 -- What the engineer carries or is about to make that is spoken for, so that no automatic craft takes it (crafts.lua's part, which
--- puts these on its own table): a request's reservations, the hold of a build's list and what an order's job has on the way.
+-- puts these on its own table): a request's reservations, the hold of a build's list, what an order's job has on the way, and what an
+-- order just fetched or the autopilot gathers for its step (`rec.crafts.trip`).
 local util = require("scripts.core.util")
+local enemies = require("scripts.core.enemies")
 local handcraft = require("scripts.core.handcraft")
 
 local M = {}
@@ -156,12 +158,79 @@ local function hold(rec, key, need, list)
   return true
 end
 
+-- `rec.crafts.trip` = {[item] = {n, till}}: what the engineer is sent for, however it is had (a chest, a machine, dug, chopped): by the
+-- autopilot for its step, or by an order's take. The kit and the armor it makes itself leave it alone (`free` for "kit"); the machines
+-- don't: much of it is gathered for them. Each item for itself: a trip for fuel leaves the wood of the next step as it was.
+local USE = 600 -- ticks to use it once all of the list is in the pack
+local TOOK = 30 * 60 -- ticks what an order took is left alone: the engineer is about to be asked to use it
+local function trip(rec)
+  local t = rec.crafts and rec.crafts.trip
+  if not t then return nil end
+  for item, x in pairs(t) do
+    if type(x) ~= "table" or (x.till or 0) <= game.tick then t[item] = nil end
+  end
+  if next(t) then return t end
+  rec.crafts.trip = nil
+  tidy(rec)
+end
+
+local function new_trip(rec)
+  local t = trip(rec) or {} -- (first: the last of an old one takes the empty `rec.crafts` with it)
+  rec.crafts = rec.crafts or {}
+  rec.crafts.trip = t
+  return t
+end
+
+-- An order just took `items` ({[item] = n}). (Not the autopilot, whose gathering notes its own, nor what the kit and the turrets fetch.)
+function M.took(rec, items)
+  if rec.job and (rec.job.auto or rec.job.defense) then return end
+  local t = new_trip(rec)
+  for item, n in pairs(items) do
+    t[item] = {n = n + (t[item] and t[item].n or 0), till = math.max(game.tick + TOOK, t[item] and t[item].till or 0)}
+  end
+end
+
+-- The machines `item` was brought for are still fed with it, `n` of it now: the rest stays theirs, however slowly they use it.
+-- (A goal brings all it needs in one trip: three minutes on, self-care made armor of the forty plates its machine hadn't got to.)
+function M.feeds(rec, item, n)
+  local t = trip(rec)
+  local x = t and t[item]
+  if not x then return end
+  x.n = x.n - (n or 0)
+  if x.n > 0 then x.till = math.max(x.till, game.tick + HOLD) else t[item] = nil end
+end
+
+-- Notes what a gathering of `list` (`need`: what its crafts take) goes for (`going`), or that all of it is at hand.
+local function note_step(rec, list, need, going)
+  local t = going and new_trip(rec) or trip(rec)
+  if not t then return end
+  local wants = {}
+  for item, n in pairs(need) do wants[item] = n end
+  for _, x in ipairs(list) do wants[x[1]] = (wants[x[1]] or 0) + x[2] end
+  for item, n in pairs(wants) do
+    local x = t[item]
+    if x and x.n > n then
+      -- A larger one's is left as it is, to its own end. (Three plates for an inserter left a goal's fifty to the kit.)
+    elseif going then
+      t[item] = {n = n, till = game.tick + HOLD}
+    elseif x then
+      x.till = math.min(x.till, game.tick + USE)
+    end
+  end
+end
+
 -- `gather` (get_items: rec, w, list, label, opts -> action, why, busy) holding what a build's list needs while it gathers it. A build
 -- inside another's gathering is part of it; one inside a plain gathering (the stone drill, while stone is got for furnaces) holds.
 -- A list that would craft from what is set aside for another waits.
+-- Whichever it is, what it goes for is on the trip (note_step).
 function M.for_builds(gather)
+  local function noted(rec, w, list, label, opts, need)
+    local action, why, busy = gather(rec, w, list, label, opts)
+    if action or not busy then note_step(rec, list, need, action ~= nil) end
+    return action, why, busy
+  end
   return function(rec, w, list, label, opts)
-    if within.building then return gather(rec, w, list, label, opts) end
+    if within.building then return noted(rec, w, list, label, opts, takes(rec.entity, list)) end
     local placed = {}
     for _, x in ipairs(list) do
       local item = prototypes.item[x[1]]
@@ -181,10 +250,10 @@ function M.for_builds(gather)
           return nil, label .. ": waiting, the " .. item .. " carried is set aside to build " .. h.key, true
         end
       end
-      return gather(rec, w, list, label, opts)
+      return noted(rec, w, list, label, opts, need)
     end
     rec.crafts.build.label = label
-    local action, why, busy = util.during(within, "building", true, gather, rec, w, list, label, opts)
+    local action, why, busy = util.during(within, "building", true, noted, rec, w, list, label, opts, need)
     local c = rec.crafts
     if not busy and c and c.build and c.build.key == key then
       c.build.done = true
@@ -211,54 +280,39 @@ local function on_the_way(rec)
   return out
 end
 
--- What a trip of the autopilot's is after (taken from a chest, mined or chopped): `rec.crafts.trip = {till = tick, items =
--- {[item] = true}}`. No count, and only the kit's spare crafts are kept off it: what it is gathered for the autopilot crafts itself.
-function M.for_trip(rec, items, ticks)
-  rec.crafts = rec.crafts or {}
-  local t = rec.crafts.trip
-  if not t or game.tick >= t.till then t = {items = {}} end
-  for name in pairs(items) do t.items[name] = true end
-  t.till = game.tick + ticks
-  rec.crafts.trip = t
-end
-
--- The trip's mark in force, or nil.
-function M.trip(rec)
-  local t = rec.crafts and rec.crafts.trip
-  if t and game.tick >= t.till then
-    rec.crafts.trip, t = nil, nil
-    tidy(rec)
-  end
-  return t
-end
-
--- Whether making `recipe` would use something a trip is after.
-function M.trip_uses(rec, recipe)
-  local t = M.trip(rec)
-  if not t then return false end
-  local made = handcraft.expand(rec.entity, {{recipe, 1}}, {fresh = true})
-  for item in pairs(made.raw) do
-    if t.items[item] then return true end
-  end
-  for _, mid in ipairs(made.mid) do
-    if t.items[mid[1]] then return true end
-  end
-  return false
-end
-
--- How many of `item` the engineer holds that no other task has reserved (`task`'s own reservation counts as free to it).
+-- How many of `item` the engineer holds that no other task has reserved (`task`'s own reservation counts as free to it). For the "kit"
+-- what a trip is for isn't free either.
 function M.free(rec, item, task)
   local held = rec.entity.get_item_count(item)
   for t, v in pairs(live(rec) or {}) do
     if t ~= task then held = held - (v.items[item] or 0) end
   end
-  local h = set_aside(rec)
-  return math.max(0, held - (h and h.items[item] or 0) - (on_the_way(rec)[item] or 0))
+  local h, t = set_aside(rec), task == "kit" and trip(rec)
+  -- (A build's trip is in both: one need.)
+  local kept = math.max(h and h.items[item] or 0, t and t[item] and t[item].n or 0)
+  return math.max(0, held - kept - (on_the_way(rec)[item] or 0))
 end
 
--- Whether a part of `count` crafts of `recipe` that it carries is set aside for something else.
-local function spoken_for(rec, recipe, count)
-  if not (live(rec) or set_aside(rec) or next(on_the_way(rec))) then return false end
+-- How many crafts of `recipe` the part of the engineer's own gun is short of (inventory.GUN_PART): 0 for what isn't its gun's ammo.
+function M.gun_short(rec, recipe)
+  for _, p in ipairs(prototypes.recipe[recipe].products) do
+    if p.type == "item" and prototypes.item[p.name].type == "ammo" then
+      local short = util.turret_total(rec.entity, p.name, 0) - rec.entity.get_item_count(p.name)
+      return math.max(0, math.ceil(short / handcraft.makes(prototypes.recipe[recipe], p.name)))
+    end
+  end
+  return 0
+end
+
+-- Whether a part of `count` crafts of `recipe` that it carries is set aside for something else than `task`. From the "kit" nothing is
+-- kept with enemies near, nor what the gun's own part takes: it is alive first.
+M.NEAR = 45
+local function spoken_for(rec, recipe, count, task)
+  local kit = task == "kit"
+  if not (live(rec) or set_aside(rec) or next(on_the_way(rec)) or kit and trip(rec)) then return false end
+  if kit and (count <= M.gun_short(rec, recipe) or enemies.any_near(rec.entity.surface, rec.entity.force, rec.entity.position, M.NEAR)) then
+    return false
+  end
   -- (Only what is carried but spoken for: a part it doesn't carry is made on the way, of what is free.)
   local e, parts = rec.entity, {}
   for _, i in ipairs(prototypes.recipe[recipe].ingredients) do
@@ -267,10 +321,17 @@ local function spoken_for(rec, recipe, count)
   local need = takes(e, parts)
   for _, x in ipairs(parts) do need[x[1]] = (need[x[1]] or 0) + math.min(x[2], e.get_item_count(x[1])) end
   for item, n in pairs(need) do
-    local free = M.free(rec, item)
+    local free = M.free(rec, item, task)
     if free < n and free < e.get_item_count(item) then return true end
   end
   return false
+end
+
+-- How many of `n` crafts of `recipe` the standing kit can make now of what is nobody else's.
+function M.spare(rec, recipe, n)
+  n = math.min(n, handcraft.count(rec.entity, recipe))
+  while n > 0 and spoken_for(rec, recipe, n, "kit") do n = math.floor(n / 2) end
+  return n
 end
 
 -- How many of `item` a build's list or a request asks for now.
@@ -284,6 +345,6 @@ function M.asked(rec, item)
   return n
 end
 
-M.within, M.tidy, M.live, M.let_go, M.on_the_way, M.spoken_for = within, tidy, live, let_go, on_the_way, spoken_for
+M.within, M.tidy, M.live, M.let_go, M.on_the_way, M.spoken_for, M.trip = within, tidy, live, let_go, on_the_way, spoken_for, trip
 
 return M

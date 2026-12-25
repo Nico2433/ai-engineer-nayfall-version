@@ -152,7 +152,7 @@ pub(super) async fn kit(server: &Server, feed: &mut Feed) -> R<()> {
         })
         .await?;
 
-    // Spare materials only. One set of repair-pack materials: nothing is crafted; a goal saving plates: nothing; plenty: crafted.
+    // Spare materials only. One set of repair-pack materials: nothing is crafted; a goal saving plates: only an empty gun's five magazines; plenty: crafted.
     server
         .lua(&format!(
             "local e={E} e.clear_items_inside() e.insert{{name=\"light-armor\"}} \
@@ -189,7 +189,7 @@ pub(super) async fn kit(server: &Server, feed: &mut Feed) -> R<()> {
             "local e={E} e.insert{{name='iron-plate',count=200}} e.insert{{name='copper-plate',count=100}} storage.plates_before=e.get_item_count('iron-plate') rcon.print(1)"
         ))
         .await?;
-    server.mod_lua("local r=storage.engineers[0] r.auto=r.auto or {} r.auto.saving_plates={till=game.tick+1000000} r.entity.insert{name='submachine-gun',count=1} rcon.print(1)").await?;
+    server.mod_lua("local r=storage.engineers[0] r.auto=r.auto or {} r.auto.saving_plates={till=game.tick+1000000} r.entity.insert{name='submachine-gun',count=1} r.entity.insert{name='firearm-magazine',count=5} rcon.print(1)").await?;
     wait_ticks(server, 7500).await?;
     let held = server
         .lua(&format!("local e={E} rcon.print(e.get_item_count('iron-plate')..' queue='..e.crafting_queue_size)"))
@@ -202,6 +202,22 @@ pub(super) async fn kit(server: &Server, feed: &mut Feed) -> R<()> {
                 num(server, "rcon.print(storage.plates_before)").await? as i64
             )),
         "a goal saving plates: the kit leaves them: {held}"
+    );
+    // The gun's own five magazines come before what is saved, and no more than those.
+    server
+        .lua(&format!(
+            "local e={E} e.remove_item{{name='firearm-magazine',count=100}} rcon.print(1)"
+        ))
+        .await?;
+    wait_ticks(server, 2400).await?;
+    let first = server
+        .lua(&format!("local e={E} rcon.print(e.get_item_count('firearm-magazine')..' magazines of '..(storage.plates_before-e.get_item_count('iron-plate'))..' plates')"))
+        .await?;
+    check_eq!(
+        "defense/kit-surplus",
+        first.trim(),
+        "5 magazines of 20 plates",
+        "an empty gun gets its five of the saved plates"
     );
     server
         .mod_lua("local r=storage.engineers[0] r.auto.saving_plates=nil rcon.print(1)")

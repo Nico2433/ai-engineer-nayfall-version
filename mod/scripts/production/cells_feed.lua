@@ -176,6 +176,7 @@ function P.init(M, shared)
         -- On the bus, plates come to assemblers by belt.
         local by_belt = (b.bus and not smelter.is(m) and bus.PLATES[i.name]) or linked[c.cell .. ":" .. i.name]
           or (saving and bus.PLATES[i.name])
+        if not by_belt then crafts_queue.feeds(rec, i.name) end
         local have = input_count(m, i.name)
         local full = math.min(i.amount * crafts,
           prototypes.item[i.name].stack_size * (m.type == "furnace" and #input_inventory(m) or 1))
@@ -379,6 +380,7 @@ function P.init(M, shared)
       end
       return nil, "waiting for " .. table.concat(order, ", ") .. " for the " .. goal.item .. " machines"
     end
+    for _, x in ipairs(inserts) do crafts_queue.feeds(rec, x.step.item, x.step.count) end
     local job = h.route(rec, takes, "feeding the " .. goal.item .. " machines")
     local rest = h.route(rec, inserts, "")
     for _, step in ipairs(rest.args.steps) do

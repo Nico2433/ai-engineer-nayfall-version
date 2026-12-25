@@ -306,3 +306,58 @@ pub(super) async fn set_aside(server: &Server) -> R<()> {
     )
     .await
 }
+
+/// What it was sent for isn't what it makes its armor of: forty-five plates an order took from a chest, then as many keep-busy went for,
+/// stay plates; with an enemy near it is alive first.
+pub(super) async fn sent_for(server: &Server) -> R<()> {
+    const NAME: &str = "sent_for";
+    const PLATES: &str = r#"assert(e.get_item_count("iron-plate") == 45 and e.crafting_queue_size == 0 and e.get_item_count("light-armor") == 0,
+          e.get_item_count("iron-plate") .. " plates, " .. e.crafting_queue_size .. " crafts, armor " .. e.get_item_count("light-armor")) "#;
+    if !super::wanted(NAME) {
+        return Ok(());
+    }
+    let fresh = format!(
+        r#"{HEAD} for _, x in pairs(s.find_entities_filtered{{area = {{{{-60, -60}}, {{60, 60}}}}}}) do if x ~= e then x.destroy() end end
+        mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.last_end, rec.armor_again = nil, nil
+        rec.crafts = {{trip = {{coal = {{n = 1, till = 0}}}}}} -- (an old one that is over)
+        e.clear_items_inside() e.teleport({{0, 0}}) rec.memory, rec.built = nil, {{}}
+        rec.defense = {{kit_on = false}}
+        local chest = put("iron-chest", 3, 0) chest.insert{{name = "iron-plate", count = 45}} rec.built[chest.unit_number] = chest "#
+    );
+    for start in [
+        r#"mod('jobs').start(rec, "take", {x = 3, y = 0, item = "iron-plate", count = 45})"#,
+        r#"rec.auto = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, base_done = true}
+        rec.built = {} mod('memory').set_place(rec, "yard", {x = 0, y = 0}, s.name, nil, 30) rec.given_view = nil
+        local AP = mod('autopilot') local a, why = AP.get_items(rec, AP.survey(rec), {{"iron-plate", 45}}, "x") assert(a, why)
+        mod('jobs').start(rec, a.kind, a.args, {label = "x"})"#,
+    ] {
+        modl(server, &format!("{fresh} {start} rcon.print('')")).await?;
+        wait_ticks(server, 240).await?;
+        case(server, NAME, PLATES).await?;
+    }
+    // A smaller gathering beside it (three plates for an inserter), and its end, leave the larger's as it is.
+    case(
+        server,
+        NAME,
+        r#"local C = mod('crafts') local function gather(n, action) C.for_builds(function() return action end)(rec, nil, {{"iron-plate", n}}, "x") end
+        rec.crafts = nil gather(45, {}) gather(3, {}) gather(3)
+        local x = C.trip(rec)["iron-plate"] assert(x.n == 45 and x.till > game.tick + 600, serpent.line(x))
+        C.feeds(rec, "iron-plate", 40) assert(C.trip(rec)["iron-plate"].n == 5, serpent.line(C.trip(rec)))
+        C.feeds(rec, "iron-plate", 5) assert(not C.trip(rec), "all of it is in the machines")"#,
+    )
+    .await?;
+    modl(
+        server,
+        &format!("{HEAD} rec.armor_again = nil storage.t_worm = s.create_entity{{name = 'small-worm-turret', position = {{40, 0}}, force = 'enemy'}} rcon.print('')"),
+    )
+    .await?;
+    wait_ticks(server, 60).await?;
+    case(
+        server,
+        NAME,
+        r#"storage.t_worm.destroy() storage.t_worm = nil
+        assert(e.get_item_count("iron-plate") == 5, "with an enemy near the armor is made: " .. e.get_item_count("iron-plate") .. " plates")
+        mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts, rec.defense = nil, nil e.clear_items_inside()"#,
+    )
+    .await
+}
