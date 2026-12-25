@@ -47,6 +47,10 @@ Version: 0.2.81
     - Fix: with "Take from the force's production" on, the engineer no longer takes from another engineer's machines and chests, those you gave that one included, nor by itself from its own kit chests.
     - Fix: a chest you mark for one engineer is that one's, also when another engineer built it.
     - Fix: when several places hold what it needs, the engineer goes where all of it comes for the shortest walk, no longer across the map for the one plate in a chest you gave it. Several far chests of its own count together, and a chest that is gone, emptied or upgraded on its way makes it look again instead of ending the order.
+    - Ping a furnace or another machine and the engineer takes what it has made for that order, as it does from a chest you ping.
+    - Fix: what the engineer leaves alone is named with the true reason and what would let it take it (a ping, or the map setting only where that helps).
+    - Fix: a fetch that brings too little is no longer reported as simply done: it says how much came and why.
+    - Fix: the engineer no longer fetches things for a furnace or turret that never takes them.
     - Before a long walk to a chest the engineer compares it with digging what it needs near by, and does what takes less time for each item. Chests at its own outposts farther than 100 tiles count now too, by the same measure.
     - With "Take from the force's production" on, the engineer also takes coal from burner drills that feed each other, and coal or ore from the belt beside a drill while that belt is full. It leaves the drills running and half of what lies there.
     - Fix: a machine that burns something other than the world's fuel is refueled with what the engineer holds, also while it can't get more.
