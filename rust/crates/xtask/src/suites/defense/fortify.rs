@@ -250,11 +250,12 @@ pub(super) async fn upkeep(server: &Server, feed: &mut Feed) -> R<()> {
         })
         .await?;
     let gun = format!("rcon.print({E}.get_inventory(defines.inventory.character_ammo)[1].count)");
-    check_eq!(
+    // (At least its part: what is still being made lands in the gun's slot before upkeep takes it on to the turret.)
+    let held = num(server, &gun).await?;
+    check!(
         "defense/upkeep",
-        num(server, &gun).await?,
-        5.0,
-        "the gun has its part still"
+        held >= 5.0,
+        "the gun has its part still: {held}"
     );
     Ok(())
 }

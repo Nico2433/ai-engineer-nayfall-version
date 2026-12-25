@@ -37,7 +37,6 @@ local can_place = ap_layout.can_place
 local offsets = ap_layout.offsets
 local get_items = ap_acquire.get_items
 local unlocked = ap_place.unlocked
-local unlock_hint = ap_place.unlock_hint
 local place_all = ap_place.place_all
 local cleared = require("scripts.auto.autopilot_footprint").cleared
 local overlaps = ap_claims.overlaps
@@ -230,7 +229,7 @@ end
 local function lab_on_power(rec, w, name)
   local s, e = state(rec), rec.entity
   local ok, missing = unlocked(e.force, {prototypes.entity[name].items_to_place_this[1].name, POLE})
-  if not ok then return nil, "lab: waiting for " .. unlock_hint(e.force, missing) end
+  if not ok then return M.unlock.waits(rec, w, "lab", missing, M.H) end
   -- Planned once (kept while half built), like the power plant.
   local spot = s.lab_spot
   if not (spot and (spot.name or LAB) == name
@@ -414,7 +413,7 @@ local function science(rec, w, goal)
   local s, e = state(rec), rec.entity
   goal = goal or SCIENCE
   local ok, missing = unlocked(e.force, {ASSEMBLER, INSERTER, POLE, CHEST})
-  if not ok then return nil, "science assembler: waiting for " .. unlock_hint(e.force, missing) end
+  if not ok then return M.unlock.waits(rec, w, "science assembler", missing, M.H) end
   local spot = science_plan(rec, w)
   if not spot then
     return nil, "there's no room by the lab for the science and gear assemblers with their inserters, chests and poles", true

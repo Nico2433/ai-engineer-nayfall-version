@@ -55,15 +55,22 @@ async fn cases(server: &Server) -> R<()> {
     // 1. Two empty turrets of its own, both kinds of magazine held: keep-busy's engineer loads the turrets' own.
     modl(server, "local rec = storage.engineers[0] local e = rec.entity local s = e.surface \
         for _, x in pairs(s.find_entities_filtered{area = {{-100, -60}, {100, 60}}}) do if x ~= e then x.destroy() end end \
-        e.teleport({0, 0}) e.insert{name = 'firearm-magazine', count = 40} e.insert{name = 't110-rifle-magazine', count = 60} storage.t = {} \
+        e.teleport({0, 0}) e.insert{name = 'firearm-magazine', count = 40} e.insert{name = 't110-rifle-magazine', count = 70} storage.t = {} \
         for i = 1, 2 do storage.t[i] = s.create_entity{name = 'gun-turret', position = {4 + 3 * i, 0}, force = e.force} mod('built').add(rec, storage.t[i]) end \
         mod('bridge_chat').set_busy(0, true) rcon.print(1)").await?;
     wait_for(server, "the turrets loaded", "rcon.print(tostring(storage.t[1].get_item_count('t110-rifle-magazine') >= 10 and storage.t[2].get_item_count('t110-rifle-magazine') >= 10))").await?;
     println!("turrets loaded with their own ammo");
 
-    // 1b. A turret low on a weaker kind (its one slot): the old comes out into the pack and the better one goes in.
+    // 1b. A turret low on a weaker kind (its one slot): the old comes out into the pack and the better one goes in. (Of the 70
+    // rounds the two turrets took 50; of the 20 left the engineer's own pistol keeps 5, so there are 15 for this one.)
     modl(server, "local t = storage.t[1] t.clear_items_inside() t.insert{name = 't110-weak-magazine', count = 4} rcon.print(1)").await?;
     wait_for(server, "the weaker kind swapped out", "rcon.print(tostring(storage.t[1].get_item_count('t110-rifle-magazine') >= 10 and storage.t[1].get_item_count('t110-weak-magazine') == 0 and storage.engineers[0].entity.get_item_count('t110-weak-magazine') == 4))").await?;
+    let gun = modl(server, "rcon.print(storage.engineers[0].entity.get_inventory(defines.inventory.character_ammo)[1].count)").await?;
+    check!(
+        "turret-ammo",
+        gun.trim() == "5",
+        "the gun keeps its five rounds: {gun}"
+    );
     println!("weaker ammo swapped out");
 
     // 1c. A few of each kind, in the turret and in the pack: what is worth more stays in (they were swapped back and forth for ever).
