@@ -332,11 +332,44 @@ local function gives(o)
   return known
 end
 
+-- Asking a planet reads every recipe, and the whole answer is one call's work when the warm-up hasn't got there yet: only where
+-- planets x recipes is small (Space Age: a few thousand; a pack of 44 planets and 25000 recipes would hold the game for seconds).
+-- Beyond it, the one-step look. From prototypes alone, so every player's game decides alike.
+local DEEP = 100000
+local function deep(others) return #others * #prototypes.recipe <= DEEP end
+
+-- Whether planet `o` places something that drops `item`, or the sources of every item ingredient of a recipe for it that
+-- works there.
+local function one_step(o, item, index)
+  local function dug(name)
+    for _, s in ipairs(sources.of(name)) do
+      if placed(o.mgs, s.name) then return true end
+    end
+    return false
+  end
+  if dug(item) then return true end
+  for _, r in ipairs(index[item] or NONE) do
+    if planet_ok(r, o.proto) then
+      local all, raw = true, 0
+      for _, i in ipairs(r.ingredients) do
+        if i.type == "item" then
+          raw = raw + 1
+          if not dug(i.name) then all = false break end
+        end
+      end
+      if raw > 0 and all then return true end
+    end
+  end
+  return false
+end
+
 -- The other planets' answers for `surface`'s engineers, built ahead (warm.lua): a slice of one planet's recipes, or one
 -- planet's answer, a call (never both: each is a tick's worth). Whether all are there.
 local sliced = {} -- planet name -> its recipes are all read
 function M.warm_others(surface, budget)
-  for _, o in ipairs(M.others(surface)) do
+  local others = M.others(surface)
+  if not deep(others) then return true end
+  for _, o in ipairs(others) do
     if not planet_gives[o.name] then
       if sliced[o.name] then gives(o)
       else sliced[o.name] = M.warm(stand_in(o), budget) end
@@ -357,8 +390,9 @@ function M.origins(item, others, index)
   local known = of[item]
   if known then return known end
   local out = {}
+  local all = deep(others)
   for _, o in ipairs(others) do
-    if gives(o)[item] then out[#out + 1] = o.name end
+    if all and gives(o)[item] or not all and one_step(o, item, index) then out[#out + 1] = o.name end
   end
   if not out[1] then
     for _, o in ipairs(others) do
