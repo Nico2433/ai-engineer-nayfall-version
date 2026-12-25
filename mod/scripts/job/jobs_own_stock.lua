@@ -93,7 +93,7 @@ end
 
 -- Where an order looks for `item`: the engineer's own buildings near it with some ready or being made and those a drill feeds it to
 -- (the nearest MOST), so "give me 10 plates" collects them like a player would instead of handing over what's in hand; then the chests
--- given to it that hold some (jobs_chests' given_chests). What others built is never on it: with the map setting on that is taken by
+-- given to it that hold some (jobs_chests' given_chests) and the machines pinged for this order. What others built is never on it: with the map setting on that is taken by
 -- errands, never waited on. `exclude`: a unit number left out (an insert's destination). `need`: a given chest farther off than
 -- SUPPLY_RADIUS only when what it gives of that many is worth the walk.
 local MOST = 5
@@ -124,8 +124,10 @@ local function machines_with(rec, item, exclude, need)
   for _, m in ipairs(found) do
     if m.valid then out[#out + 1], have[m.unit_number] = m, true end
   end
-  for _, c in ipairs(M.given_chests(rec, item, exclude)) do
-    if not have[c.unit_number] and (not need or base_supply.going(rec, c, item, need, c.get_item_count(item))) then out[#out + 1] = c end
+  for _, list in ipairs({M.given_chests(rec, item, exclude), M.given_machines(rec, item, exclude)}) do
+    for _, c in ipairs(list) do
+      if not have[c.unit_number] and (not need or base_supply.going(rec, c, item, need, takeable(c, item))) then out[#out + 1] = c end
+    end
   end
   return out
 end
@@ -154,8 +156,10 @@ local function stocked(rec, exclude, given_only)
       if m.valid and not base_supply.kit(rec, m) then known[m.unit_number] = true end
     end
   end
-  for _, c in ipairs(M.given_chests(rec, nil, exclude)) do
-    if not known[c.unit_number] then given[#given + 1], known[c.unit_number] = c, true end
+  for _, list in ipairs({M.given_chests(rec, nil, exclude), M.given_machines(rec, nil, exclude)}) do
+    for _, c in ipairs(list) do
+      if not known[c.unit_number] then given[#given + 1], known[c.unit_number] = c, true end
+    end
   end
   -- (A lookup, not stored: own and given buildings and the excluded unit.)
   local skip = setmetatable({}, {__index = function(_, unit) return unit == exclude or built[unit] ~= nil or known[unit] == true end})
@@ -165,7 +169,7 @@ local function stocked(rec, exclude, given_only)
     if n == nil then
       n = given_only and 0 or own_ready(rec, name, exclude) + base_supply.available(rec, name, "normal", skip)
       for _, c in ipairs(given) do
-        if c.valid then n = n + c.get_item_count({name = name, quality = "normal"}) end
+        if c.valid then n = n + takeable(c, name) end
       end
     end
     if used then n = n - used end

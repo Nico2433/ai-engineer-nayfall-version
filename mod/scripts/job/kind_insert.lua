@@ -35,6 +35,8 @@ local STORES = {container = "chest", ["logistic-container"] = "chest", ["linked-
   ["temporary-container"] = "chest", ["cargo-wagon"] = "cargo_wagon", car = "car_trunk", ["spider-vehicle"] = "spider_trunk",
   ["cargo-landing-pad"] = "cargo_landing_pad_main", ["space-platform-hub"] = "hub_main"}
 
+local AMMO_SLOTS = {["ammo-turret"] = true, ["artillery-turret"] = true, ["artillery-wagon"] = true}
+
 local function store_of(target)
   local id = STORES[target.type]
   return id and target.get_inventory(defines.inventory[id])
@@ -136,6 +138,9 @@ local kind_insert = {
       return job
     end
     local have = rec.entity.get_item_count(args.item)
+    -- (What it never takes isn't fetched first.)
+    local never = have < (args.count or 1) and M.never_takes(target, args.item)
+    if never then util.fail(target.name .. " won't accept " .. args.item .. never) end
     -- The engineer's own buildings and the chests given to it, then the force's production (never the
     -- building it's putting them into), then the rest is planned (M.stock_stage).
     if args.count and have < math.min(args.count, INSERT_BATCH)
@@ -167,6 +172,24 @@ local kind_insert = {
   end,
 }
 
+-- Why `target` never takes `item`, whatever it holds now, as a sentence to append; nil when it may. Asked of furnaces and turrets.
+function M.never_takes(target, item)
+  if target.type == "furnace" then
+    local p = target.prototype
+    local burner = p.burner_prototype
+    local module = prototypes.item[item].type == "module" and target.get_module_inventory()
+    if module or burner and reach.burns(burner, item) then return nil end
+    for _, r in pairs(prototypes.get_recipe_filtered{{filter = "has-ingredient-item", elem_filters = {{filter = "name", name = item}}}}) do
+      if core_proto.crafted_by(r, p.crafting_categories) then return nil end
+    end
+    return ": nothing is made of it there, nor is it a fuel it burns"
+  end
+  if AMMO_SLOTS[target.type] and prototypes.item[item].type ~= "ammo" then
+    local fuel = target.get_fuel_inventory()
+    if not (fuel and fuel.can_insert{name = item, count = 1}) then return M.refusal_why(target, item) end
+  end
+end
+
 -- Why a building takes no `item`, as a sentence to append: a chest that is full, an ammo slot that takes other ammo categories only.
 function M.refusal_why(target, item)
   -- (Only a chest has slots to be full: index 1 of a silo or a vehicle is its fuel.)
@@ -178,8 +201,8 @@ function M.refusal_why(target, item)
       return ": it is full (" .. used .. " of " .. #inv .. " slots used)"
     end
   end
-  local ammo = target.get_inventory(defines.inventory.turret_ammo) or target.get_inventory(defines.inventory.artillery_turret_ammo)
-    or target.get_inventory(defines.inventory.artillery_wagon_ammo)
+  -- (Inventory numbers repeat between types: a furnace has one where a turret has its ammo.)
+  local ammo = AMMO_SLOTS[target.type]
   local okc, category = pcall(function() return prototypes.item[item].ammo_category end) -- (an item that isn't ammo may raise)
   if not okc then category = nil end
   if ammo then

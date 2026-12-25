@@ -9,6 +9,7 @@ mod named;
 mod orders;
 mod ore;
 mod quality;
+mod said;
 mod scenes;
 mod theirs;
 mod trips;
@@ -141,6 +142,9 @@ async fn body(server: &Server) -> R<()> {
             .await?;
         if std::env::var("THEIRS").is_ok() {
             return theirs::cases(server).await;
+        }
+        if std::env::var("SAID").is_ok() {
+            return said::cases(server).await;
         }
         return choice::cases(server).await;
     }
@@ -351,6 +355,7 @@ async fn body(server: &Server) -> R<()> {
         .await?;
     gate::cases(server).await?;
     choice::cases(server).await?;
+    said::cases(server).await?;
     walks::cases(server).await?;
     working::cases(server).await?;
     coal::cases(server).await?;

@@ -1,0 +1,188 @@
+//! What is said of what it leaves alone: the true reason and the cure that works for it, one text everywhere (`base_supply.left_alone`); a pinged
+//! machine is given for the order as a chest is; a fetch that brought too little says so.
+use super::scenes::{Scene, run};
+use crate::R;
+use crate::server::Server;
+
+// (A chest of its own to put things into, and `T.say(words)`: whether the first reply has them.)
+macro_rules! beside {
+    ($more:literal) => {
+        concat!(
+            $more,
+            " own(rec,chest(4.5,4.5,nil,nil,'iron-chest')) T.say=function(x) return (T.first or SAID):find(x,1,true)~=nil end"
+        )
+    };
+}
+
+fn scenes() -> Vec<Scene> {
+    let scene = |name, on, setup, act, meanwhile, want| Scene {
+        name,
+        on,
+        setup,
+        act,
+        meanwhile,
+        want,
+    };
+    let put = "tool('insert',{item='iron-plate',count=8,x=4.5,y=4.5}) T.first=SAID";
+    let hand = beside!("chest(12.5,8.5,'iron-plate',300)");
+    let line = "for i=0,2 do own(Z,made(10+2*i,0,'iron-plate',30)) end";
+    let group = "tool('take',{item='iron-plate',count=30,x=10,y=0,group=true}) T.first=SAID";
+    let anothers: &'static [&'static str] = &[
+        "T.first:find(\"another engineer's\",1,true)~=nil",
+        "T.first:find('ping it',1,true)~=nil",
+        "T.first:find('map setting',1,true)==nil",
+        "at(10,0)==30",
+    ];
+    vec![
+        scene(
+            "a furnace of a player's, pinged for an insert",
+            false,
+            beside!("made(12,0,'iron-plate',60)"),
+            "tool('insert',{item='iron-plate',count=8,x=4.5,y=4.5}) T.first=SAID ping(12,0) tool('insert',{item='iron-plate',count=8,x=4.5,y=4.5})",
+            "",
+            &["T.say('ping it')", "at(4.5,4.5)==8", "at(12,0)==52"],
+        ),
+        scene(
+            "the same for a craft",
+            false,
+            "made(12,0,'iron-plate',60)",
+            "ping(12,0) tool('craft',{recipe='iron-chest',count=1})",
+            "",
+            &["e.get_item_count('iron-chest')==1", "at(12,0)<=52"],
+        ),
+        scene(
+            "another engineer's furnace, pinged",
+            true,
+            "own(Z,made(12,0,'iron-plate',60))",
+            "ping(12,0) tool('craft',{recipe='iron-chest',count=1})",
+            "",
+            &["e.get_item_count('iron-chest')==1"],
+        ),
+        scene(
+            "a point beside a furnace gives nothing",
+            false,
+            "made(12,0,'iron-plate',60)",
+            "ping(14.5,0) tool('craft',{recipe='iron-chest',count=1})",
+            "",
+            &["e.get_item_count('iron-chest')==0", "at(12,0)==60"],
+        ),
+        scene(
+            "a chest filled by hand, production on, an insert",
+            true,
+            hand,
+            put,
+            "",
+            &[
+                "T.say('300 iron-plate in the chest at (12.5,8.5)')",
+                "T.say(\"nothing of the base's fills it\")",
+                "T.say('ping it')",
+                "not T.say('a stock')",
+            ],
+        ),
+        scene(
+            "the same, a craft",
+            true,
+            hand,
+            "tool('craft',{recipe='iron-chest',count=1}) T.first=SAID",
+            "",
+            &[
+                "T.say(\"nothing of the base's fills it\")",
+                "T.say('ping it')",
+            ],
+        ),
+        scene(
+            "the same with it off: the setting wouldn't help",
+            false,
+            hand,
+            put,
+            "",
+            &["T.say('ping it')", "not T.say('map settings')"],
+        ),
+        scene(
+            "a production chest too far for an insert",
+            true,
+            beside!("fed(110.5,0.5,'iron-plate',800)"),
+            put,
+            "",
+            &[
+                "T.say('800 iron-plate in the chest at (110.5,0.5)')",
+                "T.say('tiles off')",
+                "not T.say('a stock')",
+            ],
+        ),
+        scene(
+            "another engineer's line, production off",
+            false,
+            line,
+            group,
+            "",
+            anothers,
+        ),
+        scene(
+            "another engineer's line, production on",
+            true,
+            line,
+            group,
+            "",
+            anothers,
+        ),
+        scene(
+            "a player's line, production off",
+            false,
+            "for i=0,2 do made(10+2*i,0,'iron-plate',30) end",
+            group,
+            "",
+            &[
+                "T.first:find('ping it, or turn on',1,true)~=nil",
+                "at(10,0)==30",
+            ],
+        ),
+        scene(
+            "the setting goes off on the way",
+            true,
+            "fed(50.5,0.5,'iron-plate',300)",
+            "tool('craft',{recipe='iron-chest',count=1})",
+            "if e.position.x>15 then settings.global['ai-engineer-use-force-production']={value=false} end",
+            &[
+                "e.get_item_count('iron-chest')==0",
+                "said:find('0 of the 8 iron-plate',1,true)~=nil",
+                "said:find('is off in the map settings',1,true)~=nil",
+            ],
+        ),
+        scene(
+            "plates of a better quality only",
+            false,
+            "own(rec,chest(6.5,8.5)).insert{name='iron-plate',count=50,quality=prototypes.quality.uncommon and 'uncommon' or 'normal'}",
+            "J.start(rec,'take',{item='iron-plate',count=20,x=6.5,y=8.5})",
+            "",
+            &[
+                "not prototypes.quality.uncommon or said:find('iron-plate x50 (uncommon)',1,true)~=nil",
+            ],
+        ),
+        scene(
+            "what a furnace never takes isn't fetched",
+            false,
+            "own(rec,made(12,0,'copper-plate',27)) own(rec,put('stone-furnace',5,5))",
+            "tool('insert',{item='copper-plate',count=20,x=5,y=5}) T.first=SAID",
+            "",
+            &[
+                "at(12,0,'copper-plate')==27",
+                "e.get_item_count('copper-plate')==0",
+                "said:find(\"won't accept copper-plate\",1,true)~=nil",
+                "said:find('ammo',1,true)==nil",
+            ],
+        ),
+        scene(
+            "what goals reserve is read once for a look",
+            true,
+            "for x=-30,30,3 do for y=10,30,4 do made(x,y,'iron-plate',5) end end",
+            "local n,was=0,B.reservations B.reservations=function(...) n=n+1 return was(...) end local w=mod('tools_common').waiting_output(rec,256) B.reservations=was T.n=n T.found=w['iron-plate'].count",
+            "",
+            &["T.found==630", "T.n<=2"],
+        ),
+    ]
+}
+
+pub(super) async fn cases(server: &Server) -> R<()> {
+    run(server, "far-stock/said", &scenes()).await
+}

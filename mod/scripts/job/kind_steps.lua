@@ -28,7 +28,19 @@ local function step_failure(job, result, describe)
   local current = describe or job.current and job.current.describe or job.steps[math.max(job.index, 1)].action
   local done = job.index - 1
   util.fail("Step " .. job.index .. " of " .. #job.steps .. " failed (" .. current .. "): " .. message ..
-    (done > 0 and (". The " .. (done == 1 and "first step is" or ("first " .. done .. " steps are")) .. " done.") or ""))
+    (done > 0 and (". The " .. (done == 1 and "first step is" or ("first " .. done .. " steps are")) .. " done" ..
+      (job.low and (", but " .. table.concat(job.low, "; ")) or "") .. ".") or ""))
+end
+
+-- A fetch that is over but brought less than it was for: said in its result, and by the step that then fails for want of it.
+local function brought_little(job, result)
+  local step, item = job.steps[job.index], job.current.item
+  local got = job.current.kind == "collect" and result.collected or job.current.kind == "take" and result.taken and result.taken[1] and result.taken[1].count
+  if not (got and item and type(step.count) == "number" and got < step.count) then return end
+  local why = result.changed
+  job.low = job.low or {}
+  job.low[#job.low + 1] = "step " .. job.index .. " brought " .. got .. " of the " .. step.count .. " " .. item .. (why and (" (" .. why .. ")") or "")
+  result.note = result.note or ("Only " .. got .. " of the " .. step.count .. " " .. item .. " asked for")
 end
 
 -- Whether the list takes `step`'s item from another place as well: a round over several machines.
@@ -105,6 +117,8 @@ local function ask_again(rec, job)
   if looking and not long then return "wait" end
   job.again = nil
   if left > 0 then return false end
+  if job.low and not again.why then table.remove(job.low) end -- (what it lacked is fetched elsewhere)
+  if job.low and not job.low[1] then job.low = nil end
   job.asks = (job.asks or 0) + 1
   for i = last, job.index + 1, -1 do table.remove(job.steps, i) end
   for i, s in ipairs(fresh) do table.insert(job.steps, job.index + i, s) end
@@ -222,6 +236,7 @@ local kind_steps = {
           job.took[job.current.item] = true
         end
         job.results[#job.results + 1] = result
+        brought_little(job, result)
         came_short(rec, job)
       end
       job.current = nil
