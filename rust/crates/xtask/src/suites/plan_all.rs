@@ -77,7 +77,7 @@ async fn body(server: &Server) -> R<()> {
     // (The first command only warns about achievements.)
     server.lua("rcon.print(1)").await?;
     server.lua("rcon.print(1)").await?;
-    let asked = std::env::var("PLANET").ok();
+    let asked = crate::case::selector("PLANET");
     let planets = match (&asked, std::env::var_os("FACTORIO_MODS")) {
         (Some(planet), _) => planet.clone(),
         (None, Some(_)) => "nauvis".into(),

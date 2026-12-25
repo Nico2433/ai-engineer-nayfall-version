@@ -112,6 +112,23 @@ function P.why_aside(rec, action)
   local entry = rec.auto.aside[same(action.describe)]
   return tostring(entry.why)
 end
+-- A build job that went through, yet put down a part where it had put the same one down CHURN times in CHURN_TICKS: what
+-- it builds doesn't stay, and counting failures never sees it. The words for it, or nil.
+local CHURN, CHURN_TICKS = 5, 10 * 3600
+function P.churn(rec, steps)
+  local s, now, said = P.state(rec), game.tick, nil
+  s.placed = s.placed or {}
+  for k, x in pairs(s.placed) do if now - x.tick > CHURN_TICKS then s.placed[k] = nil end end
+  for _, st in ipairs(steps or {}) do
+    if st.action == "place" and st.x then
+      local k = st.item .. " at " .. st.x .. "," .. st.y
+      local x = s.placed[k] or {n = 0, tick = now}
+      s.placed[k], x.n = x, x.n + 1
+      if x.n >= CHURN then said, s.placed[k] = "the " .. k .. " was put down " .. CHURN .. " times and never stayed", nil end
+    end
+  end
+  return said
+end
 function P.tally(rec, what, ok, result, essential)
   local s, key, now = P.state(rec), same(what), game.tick
   s.tries, s.aside = s.tries or {}, s.aside or {}

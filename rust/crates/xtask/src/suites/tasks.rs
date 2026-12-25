@@ -22,9 +22,12 @@ use ending::{line, over_build_order, stopped};
 use shut_in::{pipe_rings, placed, shore, shut_in};
 use waiting::{by_a_tower, goal_parts, made_for_insert, obstructed, short_orders, waits_on_crafts};
 
+/// The parts `CASE` takes; without it all run.
+pub(super) const ONLY: [&str; 5] = ["chain", "cuts", "inside", "made", "short"];
+
 pub async fn run() -> R<()> {
     with_server("tasks", StartOptions::port(ports::TASKS), body).await?;
-    if std::env::var_os("CASE").is_some() {
+    if crate::case::selector("CASE").is_some() {
         return Ok(());
     }
     // (An agricultural tower is Space Age's.)
@@ -111,7 +114,7 @@ async fn body(server: &Server) -> R<()> {
     server.lua(&flat(120, true)).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
-    let only = filter("CASE", &["chain", "cuts", "inside", "made", "short"])?;
+    let only = filter("CASE", &ONLY)?;
     if only.names("chain") {
         return chain(server).await;
     }

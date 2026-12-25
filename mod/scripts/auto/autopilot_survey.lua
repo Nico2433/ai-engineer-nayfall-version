@@ -53,6 +53,11 @@ local function add(w, k, entity)
   w.first[k] = w.first[k] or entity
 end
 
+local function planned(name, t)
+  local p = name and prototypes.entity[name]
+  return p and p.type == t
+end
+
 -- The engineer's buildings by role. count["pair:iron-ore"] is the number of iron drills feeding a furnace,
 -- count["loop:coal"] the coal drills in loops (drills feeding each other round in a circle),
 -- count["ring:coal"] the loops of four, count["chest:stone"] stone drills into a chest, count.steam the
@@ -149,7 +154,8 @@ local function survey(rec)
     local t, name = kinds[id], names[id]
     if not entity.valid then
       by_type.remove(rec, id)
-    elseif next(line_at) and line_at[key_of(entity.position)] == name then
+    -- (By its type: a player's upgrade leaves it the lines' part.)
+    elseif next(line_at) and planned(line_at[key_of(entity.position)], t) then
       if smelter.is_kind(t, name) then w.line_furnaces[#w.line_furnaces + 1] = entity
       elseif t == "container" then
         if not barred(rec, entity) then w.plate_chests[#w.plate_chests + 1] = entity end

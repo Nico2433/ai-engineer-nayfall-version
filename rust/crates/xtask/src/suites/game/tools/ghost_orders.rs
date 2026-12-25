@@ -92,12 +92,17 @@ pub(super) async fn ghosts(c: &Ctx<'_>) -> R<()> {
         json!([{"name":"transport-belt","count":300}]),
         "300 belt ghosts"
     );
-    check!(
+    // (The start is one sample of one call, not repeatable: 15.8 ms was seen on a machine running other builds; the ticks are many.)
+    crate::check!(
         case,
-        // (The start is one sample of one call, not repeatable: 15.8 ms was seen on a machine running other builds; the ticks are many.)
-        start_ms <= 25. && times.iter().all(|t| *t <= 15.),
-        "no tick of the ghost job over 15 ms (start {start_ms}, longest tick {longest})"
+        start_ms.is_finite() && !times.is_empty(),
+        "the ghost job was timed: {start} {ticks}"
     );
+    crate::timing::limit(
+        case,
+        start_ms <= 25. && times.iter().all(|t| *t <= 15.),
+        format!("no tick of the ghost job over 15 ms (start {start_ms}, longest tick {longest})"),
+    )?;
     c.lua(r###"local s=game.surfaces[1] local e=s.find_entities_filtered{type="character"}[1] for _,d in pairs(s.find_entities_filtered{name="burner-mining-drill"}) do local t=d.drop_target if d.mining_target and d.mining_target.name=="stone" then if t then t.destroy() end d.destroy() end end for _,c in pairs(s.find_entities_filtered{type="container",force="player"}) do c.remove_item{name="stone",count=10000} end for _,n in pairs({"stone","stone-furnace"}) do e.remove_item{name=n,count=10000} end e.insert{name="burner-mining-drill",count=2} e.insert{name="wooden-chest",count=2} e.insert{name="coal",count=20} for i=0,2 do s.create_entity{name="entity-ghost",inner_name="stone-furnace",position={i*3,52},force="player"} end rcon.print(1)"###).await?;
     refused(c,case,"build_ghosts",json!({"x":3,"y":52,"radius":5}),"Not started yet: the ghosts take more stone than is mined by hand.*a drill and chest, for stone").await?;
     let stone = done(c, case, 300_000).await?;
