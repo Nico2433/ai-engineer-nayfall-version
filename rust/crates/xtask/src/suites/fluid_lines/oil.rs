@@ -163,7 +163,8 @@ pub(super) async fn acid(cx: &Cx<'_>) -> R<String> {
         .collect();
     let burst_key = format!("{} burst", cx.id);
     let ms = timing::paced(&burst_key, STICK, &samples);
-    let at = |i: usize| ms.get(i).copied().unwrap_or(f64::NAN);
+    check!(&cx.id, ms.len() >= 2, "both bursts were timed: {rest}");
+    let at = |i: usize| ms[i];
     println!(
         "  burst: 300 far events {} ms, 300 near {} ms, {burst}",
         at(0),

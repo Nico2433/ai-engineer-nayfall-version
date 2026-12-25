@@ -396,10 +396,10 @@ pub(super) async fn check(server: &Server, ctx: &Ctx, built: &Built) -> R<(Value
     early["stop"] = stop_a;
     let protocol = normalize(&early, "");
     // Only `UPDATE_FIXTURES=1` regenerates the fixture; unset or empty compares; anything else is a mistake worth stopping for.
-    let update = match std::env::var("UPDATE_FIXTURES").as_deref() {
-        Ok("1") => true,
-        Err(_) | Ok("") => false,
-        Ok(other) => {
+    let update = match crate::case::selector("UPDATE_FIXTURES").as_deref() {
+        Some("1") => true,
+        None => false,
+        Some(other) => {
             return Err(format!(
                 "UPDATE_FIXTURES={other:?}: only 1 regenerates the fixture (unset it to compare)"
             ));

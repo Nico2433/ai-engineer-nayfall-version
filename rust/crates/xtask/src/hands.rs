@@ -100,15 +100,7 @@ fn problems(files: &[(String, String)], list: &BTreeMap<(String, String), usize>
 pub fn check() -> R<()> {
     println!("==> who takes things out of a building");
     let repo = root();
-    let mut files = vec![];
-    for path in crate::size::sources(&repo)? {
-        let name = path
-            .strip_prefix("mod/scripts/")
-            .and_then(|p| p.strip_suffix(".lua"));
-        if let (Some(name), Ok(text)) = (name, crate::disk::text(&repo.join(&path))) {
-            files.push((name.to_string(), text));
-        }
-    }
+    let files = crate::size::scripts(&repo)?;
     let text = crate::disk::text(&repo.join(LIST)).map_err(|e| format!("{LIST}: {e}"))?;
     let bad = problems(&files, &listed(&text)?);
     if !bad.is_empty() {

@@ -306,6 +306,11 @@ fn crafting_outside_owner(shown: &str, line: &str) -> bool {
         || crate::js_regex!(r"\brec\.crafting(_quiet)?(\s*,\s*[\w.]+)*\s*=([^=]|$)").is_match(code)
 }
 
+/// Whether a Lua line (of `lua_lines`) queues research: asks the force to, or writes its queue.
+fn queues_research(line: &str) -> bool {
+    line.contains("add_research(") || crate::js_regex!(r"research_queue=([^=]|$)").is_match(line)
+}
+
 /// Whether a Lua line puts together its own claims on the ground from the goals' areas (`production/claims.lua` keep_out).
 fn claims_outside_owner(shown: &str, line: &str) -> bool {
     // (autopilot_claims' list is block_site's, another lane's file.)
@@ -333,12 +338,17 @@ fn shore_outside_owner(shown: &str, line: &str) -> bool {
 fn buildings_outside_owner(shown: &str, line: &str) -> bool {
     shown != "mod/scripts/core/built.lua"
         && !line.trim_start().starts_with("--")
-        && crate::js_regex!(r"\b(pairs|next)\(\(?(rec|other)\.built\b").is_match(line)
+        && crate::js_regex!(
+            r"\b(pairs|next)\(\(?((rec|other|r|record|worker|engineer)|storage\.engineers\[[^\]]*\])\.built\b"
+        )
+        .is_match(line)
 }
 
-/// Whether a Lua line pauses a goal over a part a player took out by itself (parts.lua decides that).
+/// Whether a Lua line pauses a goal over a part a player took out by itself (parts.lua decides that): hands the status on or
+/// gives it. What stays open: the status kept in a variable or a table first.
 fn parts_outside_owner(shown: &str, line: &str) -> bool {
-    shown != "mod/scripts/production/parts.lua" && line.contains(",\"PAUSED_BY_OWNER\"")
+    shown != "mod/scripts/production/parts.lua"
+        && (line.contains(",\"PAUSED_BY_OWNER\"") || line.contains("status=\"PAUSED_BY_OWNER\""))
 }
 
 /// The `local function`s whose name stands nowhere else in the file: (line, name). A mention in a comment or a string counts
@@ -515,7 +525,8 @@ pub fn mod_rules() -> R<()> {
     for f in mod_lua {
         let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
         let text = crate::disk::text(&f).map_err(|e| format!("{shown}: {e}"))?;
-        let lines = crate::text_views::lua_lines(&text);
+        // (A name for the thing written out, so that the owner rules below aren't passed by naming it first: alias.rs.)
+        let lines = crate::text_views::lua_lines(&crate::alias::expand(&text));
         let radii = supply_names(&lines);
         for (i, line) in lines.iter().enumerate() {
             for why in hints::wrong(line, &tools) {
@@ -587,7 +598,7 @@ pub fn mod_rules() -> R<()> {
         }
         let text = crate::disk::text(f).map_err(|e| format!("{shown}: {e}"))?;
         for (i, line) in crate::text_views::lua_lines(&text).iter().enumerate() {
-            if line.contains("add_research(") || line.contains("research_queue =") {
+            if queues_research(line) {
                 bad.push(format!(
                     "{shown}:{}: only production/research_own.lua queues research by itself",
                     i + 1
@@ -699,6 +710,7 @@ pub fn all() -> R<()> {
     crate::size::check()?;
     crate::kept::check()?;
     crate::hands::check()?;
+    crate::defined::check()?;
     crate::copies::check()?;
     crate::twice::check()?;
     crate::layers::check()?;
