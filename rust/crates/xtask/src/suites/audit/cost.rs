@@ -124,6 +124,31 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
 
+    // A question about ores is one search of the map: towers are looked for only where a plant could be their crop, and once for
+    // every such question from a spot.
+    case(
+        server,
+        "source_searches",
+        r#"local S, searches = mod('sources'), 0
+        local function counted(method) return function(q) searches = searches + 1 return s[method](q) end end
+        local spy = {name = s.name, count_entities_filtered = counted("count_entities_filtered"), find_entities_filtered = counted("find_entities_filtered")}
+        local plant -- (none without Space Age: then the ore alone is asked)
+        for n in pairs(prototypes.get_entity_filtered{{filter = "type", type = "plant"}}) do if not plant or n < plant then plant = n end end
+        local made = {s.create_entity{name = "iron-ore", position = {6.5, 6.5}, amount = 100}}
+        assert(made[1])
+        local function asked(key, name) searches = 0 assert(S.present(spy, key, {name}, {x = 0, y = 0}), name .. " is there") return searches end
+        storage.sources_seen = nil
+        local ore = asked("test:ore", "iron-ore")
+        assert(ore == 1, "searches for a question about ore: " .. ore)
+        if plant then
+          made[2] = assert(s.create_entity{name = plant, position = {-20, -20}})
+          local first, second = asked("test:plant", plant), asked("test:again", plant)
+          assert(first == 2 and second == 1, "searches for a plant, and a plant again: " .. first .. ", " .. second)
+        end
+        for _, m in ipairs(made) do m.destroy() end storage.sources_seen = nil"#,
+)
+    .await?;
+
     // The question before each building put down by hand, on flat ground with a few machines about. (0.44 ms.)
     timed(
         server,
