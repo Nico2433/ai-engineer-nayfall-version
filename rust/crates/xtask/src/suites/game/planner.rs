@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 mod beside;
 mod lines;
+mod loops;
 
 fn codes(p: &Value) -> Vec<Value> {
     list(&p["blockers"])
@@ -471,6 +472,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         "the direct recipes are chosen ({})",
         looped["recipes"]
     );
+    loops::loops(c).await?;
     lines::lines(c).await?;
     beside::beside(c).await?;
     super::fluid::fluid_lines_and_goals(c).await

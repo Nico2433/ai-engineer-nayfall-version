@@ -280,14 +280,50 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         local function step() return W.frontier_step(job, f, s, e.position) end
         while (job.step or 1) < 7 do step() end
         step()
-        -- (The step again, as for its next slice or another try.)
+        -- (The step again, as for its next slice or another try. With more than a slice of technologies, as under Space Age, it
+        -- takes several calls.)
         job.step, job.at = 7, nil
         local asked, was = 0, plan.have_recipe_for
         plan.have_recipe_for = function(...) asked = asked + 1 return was(...) end
-        step()
+        while job.step == 7 do step() end
         plan.have_recipe_for = was
-        assert(job.step == 8, "step 7 didn't end")
         assert(asked == 0, "asked about machines again, " .. asked .. " times")"#,
+    )
+    .await?;
+
+    // Which machine the engineer would smelt in by hand: only those that could make the recipe are asked about (asked of every
+    // machine of a big pack first, it was a third of what getting a build's items took).
+    case(
+        server,
+        "hand_machines",
+        r#"local A, H = mod('autopilot'), mod('handcraft')
+        local asked, was = 0, H.enabled_for
+        H.enabled_for = function(...) asked = asked + 1 return was(...) end
+        local got = A.hand_machine(rec, prototypes.recipe["iron-gear-wheel"])
+        H.enabled_for = was
+        assert(not got, "a gear is smelted in " .. tostring(got))
+        assert(asked == 0, "asked about " .. asked .. " machines that don't make it")"#,
+    )
+    .await?;
+
+    // Walks of one bill that share their answers list an item's recipes once.
+    case(
+        server,
+        "bill_once",
+        r#"local H = mod('handcraft')
+        local look = H.looks(e)
+        local bill = {{"inserter", 5}, {"transport-belt", 20}}
+        local first = look(H.expand, e, bill)
+        local asked, was = 0, H.can
+        H.can = function(x, r) if type(r) ~= "string" then asked = asked + 1 end return was(x, r) end
+        local listed = 0
+        for _, i in ipairs({"inserter", "transport-belt", "iron-gear-wheel"}) do
+          assert(look(H.recipe_for, e, i, 1), "no recipe for " .. i)
+          listed = asked
+        end
+        H.can = was
+        assert(listed == 0, "recipes listed again, " .. listed .. " asked")
+        assert(serpent.line(look(H.expand, e, bill).raw) == serpent.line(first.raw))"#,
     )
     .await?;
 

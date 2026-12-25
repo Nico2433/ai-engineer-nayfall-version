@@ -93,6 +93,9 @@ local progress = P_build_order.progress
 P_build_order.init(M)
 M.next_goal = P_build_order.next_goal
 M.coal_first = P_build_order.coal_first
+M.pairs_back = P_build_order.pairs_back
+M.pair_for = P_build_order.pair_for
+M.put_back = P_build.put_back
 local P_electric = require("scripts.auto.autopilot_electric")
 P_electric.init(M)
 local P_ore_lines = require("scripts.auto.autopilot_ore_lines")
@@ -156,6 +159,7 @@ M.hand_spot = P_hand.hand_spot
 M.is_hand_machine = P_hand.is_hand_machine
 M.machine_fuel = P_hand.machine_fuel
 M.machine_list = P_hand.machine_list
+M.burner_machines = P_hand.burner_machines
 M.makes = P_hand.makes
 M.nested = P_hand.nested
 M.obtain = P_hand.obtain
@@ -390,7 +394,7 @@ function M.finished(rec, job, ok, result)
     if info.upgrade then tell(rec, "Replaced a burner drill on " .. info.upgrade .. " with an electric drill.") end
     if info.grow_power then tell(rec, "Added steam engines to the power plant.") end
     if info.mine and not info.partial then tell(rec, "Built an electric coal drill filling a chest for the boilers.") end
-    if info.turrets then tell(rec, "Put up two gun turrets where biters attacked.") end
+    if info.turrets then tell(rec, info.turrets == 1 and "Put back a gun turret where biters destroyed one." or "Put up two gun turrets where biters attacked.") end
     if info.guard_turrets then tell(rec, "Put up two gun turrets on the side pollution is spreading toward a nest.") end
     return
   end

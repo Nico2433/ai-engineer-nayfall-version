@@ -328,22 +328,26 @@ async fn dry_pair(server: &Server) -> R<()> {
         own('burner-mining-drill', 122, -78, 8) own('stone-furnace', 122, -76) storage.t_dry = own('burner-mining-drill', 122, -50, 8) own('stone-furnace', 122, -48) \
         storage.t_kept = kept rcon.print('{}')").await?;
     // (Asked until the base has been looked through for the belts.)
-    let ask = async |belts: u32| -> R<String> {
+    let ask = async |belts: u32, coal: &str| -> R<String> {
         server
             .until("an answer", 60.0, async || {
                 let t = ml(server, &format!("local a = storage.engineers[11] local st, places = a.auto, {{}} for i = 0, {belts} - 1 do places[i + 1] = {{'transport-belt', {{position = {{x = 90.5 + i % 40, y = -40.5 + math.floor(i / 40)}}, direction = 0}}}} end \
-                    st.ore_plan = {{places = places, parts = {{}}, surface = 'nauvis'}} local act, why = mod('autopilot_ore_lines').ore_lines(a, mod('autopilot').survey(a)) \
-                    if act then mod('jobs').start(a, act.kind, act.args, {{what = act.describe}}) end rcon.print(act and act.describe or tostring(why))")).await?;
+                    st.ore_plan = {{places = places, parts = {{}}, surface = 'nauvis'}} local w = mod('autopilot').survey(a) w.count.coal_belt = {coal} local act, why = mod('autopilot_ore_lines').ore_lines(a, w) \
+                    if act and {coal} then mod('jobs').start(a, act.kind, act.args, {{what = act.describe}}) end rcon.print(act and act.describe or tostring(why))")).await?;
                 Ok((!t.contains("looking through")).then(|| t.trim().to_string()))
             })
             .await
     };
-    let (nearly, far) = (ask(8).await?, ask(400).await?);
-    println!("dry pair: {nearly} / {far}");
+    // (Once the coal belt runs new pairs are electric; a dry one is moved all the same, it doesn't get an electric one beside it each time.)
+    let nearly = ask(8, "nil").await?;
+    let (first, far) = (ask(400, "nil").await?, ask(400, "1").await?);
+    println!("dry pair: {nearly} / {first} / with the coal belt {far}");
     check!(
         C,
-        far == "moving a dry iron drill and furnace" && nearly.contains("more iron-plate to smelt"),
-        "moved when the wait is long, left when it is nearly over: {nearly} / {far}"
+        first == "moving a dry iron drill and furnace"
+            && far == first
+            && nearly.contains("more iron-plate to smelt"),
+        "moved when the wait is long, left when it is nearly over: {nearly} / {first} / {far}"
     );
     server
         .until("the pair moved", 60.0, async || {

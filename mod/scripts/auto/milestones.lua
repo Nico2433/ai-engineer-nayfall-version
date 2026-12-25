@@ -284,9 +284,11 @@ end
 -- left out until research, goals or the place change (`sticky`: until research or the place does), and
 -- chosen from the cached candidates again on the next call. Returns whether `why` is new for this key
 -- (then it's worth telling the owner).
-function M.skip(cache, key, why, sticky)
+-- `cant`: it can't be done by itself (trying again changes nothing until what it needs does). `owner`: what the owner has to
+-- do about it, as said after "waiting for you to".
+function M.skip(cache, key, why, sticky, cant, owner)
   cache.skip = cache.skip or {}
-  cache.skip[key] = {why = why, sticky = sticky or nil, world = world_part(cache.rev)}
+  cache.skip[key] = {why = why, sticky = sticky or nil, cant = cant or nil, owner = owner, world = world_part(cache.rev)}
   cache.again = true
   cache.told = cache.told or {}
   if cache.told[key] == why then return false end
@@ -528,21 +530,27 @@ function M.skipped(id, n)
   return out
 end
 
--- The sorted keys given up on here that weren't asked of the owner (`requests`: the record's): work that is tried
--- again by itself, not something to wait for the owner on.
-function M.skipped_unasked(id, requests)
+-- What was set aside here and isn't asked of the owner (`requests`: the record's), by what would bring it back: what the owner
+-- has to do (as said after "waiting for you to"), why the rest can't be done by itself, the keys really tried again, and in
+-- how many minutes.
+function M.set_aside(id, requests, tick)
   local cache = storage.milestones and storage.milestones[id]
-  local out = {}
-  for k in pairs(cache and cache.skip or {}) do
-    if not (requests or {})[k] then out[#out + 1] = k end
+  local waits, cant, again, said = {}, {}, {}, {}
+  for _, key in ipairs(sorted.keys(cache and cache.skip or {})) do
+    local v = cache.skip[key]
+    if not requests[key] then
+      if v.owner then
+        if not said[v.owner] then said[v.owner] = true; waits[#waits + 1] = v.owner end
+      elseif v.cant or v.sticky then cant[#cant + 1] = v.why
+      else again[#again + 1] = (key:gsub(":", " ", 1)) end
+    end
   end
-  table.sort(out)
-  return out
+  return waits, cant, again, math.max(1, math.ceil(((cache and cache.skip_till or tick) - tick) / 3600))
 end
 
 -- Skips `key` for the owner's engineer (M.skip on its cache).
-function M.skip_for(rec, key, why, sticky)
-  return M.skip(cache_of(rec.id), key, why, sticky)
+function M.skip_for(rec, key, why, sticky, cant, owner)
+  return M.skip(cache_of(rec.id), key, why, sticky, cant, owner)
 end
 
 return M

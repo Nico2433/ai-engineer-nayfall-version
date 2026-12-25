@@ -159,12 +159,12 @@ pub(super) fn describe_event(item: &PollItem) -> String {
         "keep_busy_needs_owner" => {
             if truthy("told_owner") {
                 format!(
-                    "keep_busy_needs_owner: autopilot already asked your owner in the chat window{}. Don't repeat the request; autopilot carries on by itself once it's here. Answer only if they ask, and don't start other work.",
+                    "keep_busy_needs_owner: autopilot already told your owner in the chat window what it waits for{}. Don't repeat it; autopilot carries on by itself once that's done. Answer only if they ask, and don't start other work.",
                     after(": ", "reason")
                 )
             } else {
                 format!(
-                    "keep_busy_needs_owner: autopilot can't go further on this planet without your owner{}. Tell your owner in a sentence what to bring; autopilot carries on by itself once it's here. Don't start other work.",
+                    "keep_busy_needs_owner: autopilot can't go further on this planet without your owner{}. Tell your owner in a sentence what it waits for; autopilot carries on by itself once that's done. Don't start other work.",
                     after(": ", "reason")
                 )
             }

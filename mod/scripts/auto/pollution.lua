@@ -262,9 +262,9 @@ function M.threatened(rec, home)
   return not p.off and p.level ~= "clear", p
 end
 
--- Whether a turret that can fire covers `at`.
-function M.guarded(rec, at)
-  return #arms.defenders(rec.entity.surface, rec.entity.force, at, M.COVER, 1) > 0
+-- Whether turrets that can fire, `want` of them (one), cover `at`.
+function M.guarded(rec, at, want)
+  return #arms.defenders(rec.entity.surface, rec.entity.force, at, M.COVER, want or 1) >= (want or 1)
 end
 
 -- Why nothing that pollutes is built now, or nil when it may be (see the top). Looked at once a reading, a loss at once.

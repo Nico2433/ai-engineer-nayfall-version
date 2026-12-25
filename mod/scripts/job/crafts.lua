@@ -647,6 +647,9 @@ function M.busy(rec)
   return rec.entity.crafting_queue_size > 0 or (rec.crafts and rec.crafts.list and #rec.crafts.list > 0) or false
 end
 
+-- Whether an order `by` would interrupt the craft that runs: who has such an order needn't wait for the hands to be free.
+M.preempts = preempts
+
 -- Entries running and orders waiting.
 function M.size(rec)
   return rec.entity.crafting_queue_size + #(rec.crafts and rec.crafts.list or {})
