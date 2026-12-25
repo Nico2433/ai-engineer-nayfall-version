@@ -62,8 +62,9 @@ function P.init(M, shared)
     local e = rec.entity
     if not (e and e.valid) then return nil end
     local of = goal_kinds.of(goal).resource
-    local resource = of and of(goal)
-    local home = goal.site or locate.home(rec)
+    local resource, from
+    if of then resource, from = of(goal) end
+    local home = from or goal.site or locate.home(rec)
     local best, best_d
     for _, box in ipairs(enemies.ground(e.surface, e.force, home, 320)) do
       -- (The resource on its ground; a goal with none: the ground round home.)

@@ -10,6 +10,7 @@ local parts = require("scripts.production.parts")
 local ledger = require("scripts.production.goals_ledger")
 local copies = require("scripts.core.copy")
 local enemies = require("scripts.core.enemies")
+local goal_kinds = require("scripts.production.goal_kinds")
 
 local M = {}
 local overlaps = geometry.overlaps
@@ -149,7 +150,9 @@ function M.site_keep_out(rec, opts)
   local out = M.keep_out(rec, opts)
   local e, near = rec.entity, opts and opts.near
   local goal = rec.deciding_goal
-  local center = goal and goal.site or rec.auto and rec.auto.home or e.position
+  local of, from = goal and goal_kinds.of(goal).resource, nil
+  if of then _, from = of(goal) end
+  local center = from or goal and goal.site or rec.auto and rec.auto.home or e.position
   local radius = THREAT_RADIUS
   if near then
     center = {x = (near.left_top.x + near.right_bottom.x) / 2, y = (near.left_top.y + near.right_bottom.y) / 2}

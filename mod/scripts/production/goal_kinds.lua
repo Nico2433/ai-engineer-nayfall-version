@@ -8,7 +8,7 @@
 --   measure(rec, goal, goals)  its tasks' status read from the world, and its end (goals_measure)
 --   view(goal, d)              what it says of itself, into `d` (goals_view)
 --   task(t)                    the words of one of its tasks; nil: a plain goal's
---   resource(goal)             what it stands on, which its site is looked for by
+--   resource(goal)             what it stands on, which its site is looked for by, and where when not from its site or home
 --   boxes(goal, out)           adds the ground it holds besides its block's to `out`
 --   fuel_at(goal, p, assembler) whether a chest (or the assembler) at p is its own fuel's, besides its belt's
 --   reserves(goal, area, spot) says what nobody takes from, besides its block's: area(box, chests_may_be_used), spot(position)
