@@ -71,6 +71,30 @@ function M.makes(recipe, item)
   return n
 end
 
+-- Whether the recipe prototype `recipe` is a way to `item`: its main product is; of one with none, everything it gives more
+-- of than it takes (uranium processing gives both uraniums).
+function M.gives(recipe, item)
+  local main = recipe.main_product
+  if main then return main.name == item end
+  local taken = 0
+  for _, i in ipairs(recipe.ingredients) do
+    if i.name == item then taken = taken + i.amount end
+  end
+  return M.makes(recipe, item) > taken
+end
+
+-- What the recipe prototype `recipe` is for, where one name is wanted: its main product, else the item it is named after,
+-- else the first item it gives.
+function M.product(recipe)
+  if recipe.main_product then return recipe.main_product.name end
+  local first
+  for _, p in ipairs(recipe.products) do
+    if p.name == recipe.name then return p.name end
+    if p.type == "item" then first = first or p.name end
+  end
+  return first
+end
+
 -- How many of `item` one craft of `recipe` gives for certain (0 for a roll): what the crafts for a count are worked out by.
 function M.sure(recipe, item)
   local n = 0

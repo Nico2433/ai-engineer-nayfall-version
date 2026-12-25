@@ -251,8 +251,8 @@ end
 local function smelts_into(force, item)
   for _, name in ipairs(smelter.by_input(item)) do
     local r = prototypes.recipe[name]
-    local recipe = #r.ingredients == 1 and r.main_product and force.recipes[name]
-    if recipe and recipe.enabled then return r.main_product.name end
+    local out = #r.ingredients == 1 and handcraft.product(r)
+    if out and force.recipes[name] and force.recipes[name].enabled then return out end
   end
 end
 

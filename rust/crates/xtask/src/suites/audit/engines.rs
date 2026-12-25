@@ -225,6 +225,53 @@ const BURNER_CHEST: &str = r#"clear({{-8, -8}, {8, 8}})
     local n = mod('chest_spare').counter(rec)(chest, 'coal', true)
     assert(n == 0, 'spare of the furnace\'s coal: ' .. n)"#;
 
+/// What a recipe of two products makes is both: uranium processing is where uranium-238 comes from too.
+const BYPRODUCT: &str = r#"clear({{-8, -8}, {8, 8}})
+    put('electric-energy-interface', -5, 0) put('substation', -5, 4)
+    local m = put('centrifuge', 0.5, 0.5) m.set_recipe('uranium-processing')
+    local index = mod('index') storage.find_index = nil
+    local data for _ = 1, 5000 do data = index.get(s, f) if data then break end index.tick() end
+    assert(data, 'no reading')
+    assert(data.machines['uranium-235'] and data.machines['uranium-238'], 'listed under: ' .. serpent.line((function() local t = {} for k in pairs(data.machines) do t[#t + 1] = k end return t end)()))
+    assert(not index.makers(data, 'uranium-238') and #index.makers(data, 'uranium-238', true) == 1, 'counted as its maker')
+    local view = mod('index_view')
+    assert(not view.made(rec, 'uranium-238'), 'a goal would hear: ' .. serpent.line(view.made(rec, 'uranium-238')))
+    local found = view.report(rec, 'uranium-238')
+    assert(found and found.made and found.made[1]:find('among other things', 1, true), 'find says: ' .. serpent.line(found))
+    local later = f.recipes['nuclear-fuel-reprocessing'] local was = later.enabled later.enabled = false
+    local how = mod('ways').recipe(e, 'uranium-238', mod('plan'))
+    local said = mod('goals').how_to_get(rec, 'uranium-238')
+    later.enabled = was
+    assert(how and how.name == 'uranium-processing', 'how u-238 is made: ' .. serpent.line(how))
+    assert(said:find('uranium-ore', 1, true), 'advice: ' .. said)"#;
+
+/// A recipe of several products and no main one is for the item it is named after, wherever that stands among them.
+const RECIPE_FOR: &str = r#"local H = mod('handcraft')
+    local function r(name, ...) local out = {} for _, n in ipairs({...}) do out[#out + 1] = {type = 'item', name = n, amount = 1} end
+      return {name = name, products = out, ingredients = {{type = 'item', name = 'stone', amount = 2}}} end
+    local chest = r('iron-chest', 'stone', 'iron-chest')
+    assert(H.product(chest) == 'iron-chest', H.product(chest))
+    assert(H.gives(chest, 'iron-chest') and not H.gives(chest, 'stone'), 'gives')"#;
+
+/// A mall feeds its machine for a finished product only up to what is kept of it: six short of that, three crafts of belts.
+const MALL_BOUND: &str = r#"clear({{-8, -8}, {8, 8}})
+    local was, built, goals = rec.auto, rec.built, storage.goals
+    mod('jobs').stop(rec) e.clear_items_inside() e.teleport({-6, 0})
+    rec.auto, rec.built, storage.goals = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, base_done = true}, {}, {}
+    local m = put('assembling-machine-1', 0.5, 0.5) rec.built[m.unit_number] = m m.set_recipe('transport-belt')
+    local kit = {inserter = 'inserter', pole = 'small-electric-pole', chest = 'wooden-chest', long = 'long-handed-inserter'}
+    local goal = {id = 'g1', kind = 'mall', item = 'mall', products = {'transport-belt'}, surface = s.name, origin = 'PLAYER', status = 'ACTIVE',
+      made = 0, units = {}, samples = {}, tasks = {}, kit = kit, block = {bus = true, placed = true, kit = kit, cells = {{x = 0.5, y = 0.5}},
+      machines = {'assembling-machine-1'}, recipes = {'transport-belt'}, outputs = {}}}
+    local keep = mod('mall_stock').keep(rec, 'transport-belt') assert(keep > 6, 'kept: ' .. keep)
+    e.insert{name = 'transport-belt', count = keep - 6} e.insert{name = 'iron-plate', count = 50} e.insert{name = 'iron-gear-wheel', count = 50}
+    local ok, a, why = pcall(mod('cells').feed, rec, mod('autopilot_survey').survey(rec), goal, mod('autopilot_helpers').H)
+    rec.auto, rec.built, storage.goals = was, built, goals e.clear_items_inside()
+    assert(ok, a)
+    local gears = 0
+    for _, st in ipairs(a and a.args.steps or {}) do if st.action == 'insert' and st.item == 'iron-gear-wheel' then gears = gears + st.count end end
+    assert(gears == 3, 'gears put in: ' .. gears .. ' ' .. serpent.line(a or why))"#;
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     if wanted("arm_shapes") {
         let out = modl(server, &[HEAD, CLEAR, ARMS_SET].concat()).await?;
@@ -252,6 +299,9 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     }
     with_clear(server, "seed_cells", SEED_CELLS).await?;
     with_clear(server, "burner_chest", BURNER_CHEST).await?;
+    with_clear(server, "byproduct", BYPRODUCT).await?;
+    case(server, "recipe_for", RECIPE_FOR).await?;
+    with_clear(server, "mall_bound", MALL_BOUND).await?;
     with_clear(server, "starter_logistic", STARTER_LOGISTIC).await?;
     with_clear(server, "their_building", THEIRS).await?;
     with_clear(server, "dead_pole", DEAD_POLE).await?;
