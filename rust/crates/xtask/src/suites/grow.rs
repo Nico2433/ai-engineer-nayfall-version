@@ -49,8 +49,8 @@ async fn counts(server: &Server) -> R<Value> {
 
 /// Calls grow_smelting until it has nothing more to do; returns what its jobs were.
 async fn grow(server: &Server) -> R<Vec<String>> {
-    // (Looking for a side belt's row takes a turn each.)
-    work(server, "(function() for _ = 1, 40 do local j, y = ap.grow_smelting(rec, ap.survey(rec), false) if j or not next(st.branch_at or {}) then return j, y end end end)()").await
+    // (Looking for a side belt's row takes a turn each, and what is next after a job is the next turn's.)
+    work(server, "(function() local y for _ = 1, 40 do local j, why = ap.grow_smelting(rec, ap.survey(rec), false) if j then return j end y = why end return nil, y end)()").await
 }
 
 /// Calls `next` until it has nothing more to do, the engineer carrying out each job (walking, reach, items, the steps' order: the
