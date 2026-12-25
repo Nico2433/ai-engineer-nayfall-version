@@ -126,7 +126,7 @@ end
 -- being built, and this one could be hung after it. `stall`: ticks without progress after which the usual way goes on.
 local function auto(rec, item, rate, stall, seen)
   local e = rec.entity
-  if not (prototypes.item[item] and base_supply.on()) or standing(rec, item) then return nil end
+  if not (prototypes.item[item] and base_supply.may_tap()) or standing(rec, item) then return nil end
   local recipe = handcraft.enabled_for(e.force, item)
   if not recipe then return nil end
   for _, i in ipairs(recipe.ingredients) do
@@ -154,7 +154,7 @@ end
 -- Whether a bus may stand near home for a goal that is an item's, fed by hand.
 function M.bus_near(rec, goal)
   local e = rec.entity
-  return goal.kind == "automate" and prototypes.item[goal.item] ~= nil and base_supply.on()
+  return goal.kind == "automate" and prototypes.item[goal.item] ~= nil and base_supply.may_tap()
     and bus_find.possible(e.surface, e.force, where.home(rec))
 end
 
@@ -181,8 +181,8 @@ function M.refused(rec, goal, why)
   local said = (storage.bus_refused[key] or {}).said
   storage.bus_refused[key] = {on = decided_on(rec, {}), said = kind,
     till = why:find("^RATE_LIMIT") and game.tick + RATE_AGAIN or nil}
-  goal.status, goal.reason = "CANCELLED", "not hung from the bus: " .. why
-  goals.touch(goal, rec.id)
+  goals.cancel(rec.id, goal)
+  goal.reason = "not hung from the bus: " .. why
   -- (Asked again and answered the same: not said again.)
   if said ~= kind then ap_core.tell(rec, goal.item .. " isn't hung from the bus (" .. why .. "): made the usual way.") end
 end
@@ -217,7 +217,10 @@ function M.released(rec, goal_id)
     if g.superseded == goal_id and g.status == "PAUSED" then
       -- (One a player paused stays so. A save from before kept nobody: the block paused it.)
       if g.paused_by ~= "player" then
-        if busy then g.status, g.paused_from, g.paused_by = g.paused_from or "ACTIVE", nil, nil
+        if g.origin == "PLAYER" or busy then
+          local blockers = g.blockers -- (one stood in for while blocked is blocked again, for the same reasons)
+          goals.take_up(rec.id, g)
+          g.blockers = blockers
         else g.paused_by = "autopilot" end
       end
       g.reason, g.superseded, g.reason_before = g.reason_before, nil, nil
@@ -270,13 +273,13 @@ function M.try(rec, item, at, rate, recipe)
     if not (bus and by(bus, at)) then
       return nil, nil, "no bus within " .. NEAR .. " tiles of (" .. math.floor(at.x) .. "," .. math.floor(at.y) .. ")"
     end
-    if not base_supply.on() and not pinged(rec, bus) then
+    if not base_supply.may_tap() and not pinged(rec, bus) then
       util.fail("Tapping that bus takes the base's production, which the map setting ai-engineer-use-force-production has off. " ..
         "Your owner can ping the bus and ask again, or turn the setting on.")
     end
   else
     -- (Nobody pointed at a bus: none is tapped with the base's production off, and a standing goal isn't asked twice.)
-    if has_goal(rec, item) or not base_supply.on() then return nil end
+    if has_goal(rec, item) or not base_supply.may_tap() then return nil end
     if not bus_find.possible(e.surface, e.force, where.home(rec)) then
       return nil, nil, "no main bus within " .. bus_find.RADIUS .. " tiles of home"
     end
