@@ -57,7 +57,7 @@ function P.init(M, shared)
     local avoid, default = keep_out(rec, h.state(rec), h), b.kit and b.kit.pole or POLE
     for i, from in ipairs(network_poles(e, to)) do
       if i > 5 then break end
-      local line, item = poles.way(e, poles.usable(e, rec), default, util.pos(from.position), nil, to, avoid)
+      local line, item = poles.way(e, poles.usable(e, rec), default, util.pos(from.position), to, avoid, nil, true)
       if line and #line > 0 then
         for j, at in ipairs(line) do
           at.item = item ~= default and item or nil
@@ -199,7 +199,7 @@ function P.init(M, shared)
             end
             table.remove(targets, at or 1)
             local line, item
-            if from then line, item = poles.way(e, usable, POLE, from, nil, to, tiles) end
+            if from then line, item = poles.way(e, usable, POLE, from, to, tiles) end
             if not line then
               fits = false
               break
