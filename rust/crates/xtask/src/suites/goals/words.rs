@@ -66,6 +66,36 @@ pub(super) async fn words(server: &Server) -> R<()> {
         "two patches: {found}"
     );
 
+    // Asked at a rate, a building is made by a line: its machines are listed.
+    let belts = tool(
+        &game,
+        "plan",
+        json!({"goal": "transport-belt", "per_minute": 60}),
+    )
+    .await?;
+    check!(
+        C,
+        !belts.to_string().contains("once from")
+            && belts["build"].as_array().is_some_and(|b| !b.is_empty()),
+        "a building at a rate: {belts}"
+    );
+
+    // Finding ore costs no more on a big patch than on a small one (it was flooded tile by tile: 900 ms for this one).
+    let spent = lua(
+        server,
+        &format!(
+            "{REC}for x = 0, 99 do for y = 0, 99 do e.surface.create_entity{{name = 'iron-ore', position = {{e.position.x + 60 + x, e.position.y + 60 + y}}, amount = 100}} end end \
+             local p = helpers.create_profiler() mod('tools').run(0, 'find', {{name = 'iron-ore', limit = 10}}) p.stop() rcon.print(p)"
+        ),
+    )
+    .await?;
+    let ms: f64 = spent
+        .split_whitespace()
+        .nth(1)
+        .and_then(|w| w.trim_end_matches("ms").parse().ok())
+        .ok_or_else(|| format!("no time in `{spent}`"))?;
+    check!(C, ms < 60.0, "find on a patch of 100 by 100: {spent}");
+
     // Asked again with another place, a standing goal stays where it is.
     let add = |x: i32, y: i32| json!({"item": "iron-gear-wheel", "x": x, "y": y});
     tool(&game, "goal", add(30, 30)).await?;
@@ -142,10 +172,48 @@ pub(super) async fn words(server: &Server) -> R<()> {
     }
 
     bus(server).await?;
+    // A hung goal asked again with the recipe of one of its steps is that goal.
+    let ask = json!({"item": "electronic-circuit", "x": 0, "y": 71, "recipe": "copper-cable"});
+    tool(&game, "goal", ask.clone()).await?;
+    lua(server, "game.speed = 30").await?;
+    // (Who makes the lines' plates: furnaces backed up with their own, beside the bus.)
+    lua(
+        server,
+        &format!(
+            "{REC}for x = 0, 7 do for y, ore in pairs({{[62] = 'iron', [65] = 'copper'}}) do \
+             local f = e.surface.create_entity{{name = 'stone-furnace', position = {{x * 3, y}}, force = e.force}} \
+             f.insert{{name = 'coal', count = 20}} f.insert{{name = ore .. '-ore', count = 50}} f.get_output_inventory().insert{{name = ore .. '-plate', count = 100}} end end rcon.print(1)"
+        ),
+    )
+    .await?;
+    let planned = "local r = '' for _, g in ipairs(mod('goals').list(0)) do if g.item == 'electronic-circuit' and g.hung then \
+        local b = mod('block_build').get(g.hung.block) r = tostring(b and b.product_recipe) .. ' ' .. tostring(g.status) .. ' ' .. tostring(g.reason) end end rcon.print(r)";
+    server
+        .until("the block planned", 300.0, async || {
+            Ok(lua(server, planned)
+                .await?
+                .starts_with("electronic-circuit")
+                .then_some(()))
+        })
+        .await?;
+    lua(server, "game.speed = 1").await?;
+    let again = game.tool("goal", ask).await?;
+    check!(C, again.ok, "a step's recipe asked again: {}", again.error);
+
     if !space_age() {
         skip("goals/words: the planets", "needs TEST_SPACE_AGE=1");
         return Ok(());
     }
+
+    // A building whose recipe wants another planet: said, not an empty list of machines.
+    let foundry = tool(&game, "plan", json!({"goal": "foundry"})).await?;
+    check!(
+        C,
+        foundry["next"]
+            .as_str()
+            .is_some_and(|n| n.contains("can't be made on nauvis")),
+        "a building of another planet's: {foundry}"
+    );
 
     // A pack whose recipe doesn't work here isn't promised.
     let space = tool(&game, "plan", json!({"goal": "space-science-pack"}))
@@ -208,6 +276,18 @@ pub(super) async fn words(server: &Server) -> R<()> {
         "wood on Vulcanus: {wood}"
     );
 
+    // Picked up here, and the recipes for it can't be run to their end: the pick-up and its words stay.
+    for item in ["stone", "sulfur"] {
+        let said = tool(&game, "goal", json!({"item": item}))
+            .await?
+            .to_string();
+        check!(
+            C,
+            said.contains("collected by hand"),
+            "{item} on Vulcanus: {said}"
+        );
+    }
+
     // Aquilo: steel is found where it is made, not only where ruins drop some.
     land(server, "aquilo").await?;
     let r = game.tool("find", json!({"name": "steel-plate"})).await?;
@@ -219,6 +299,11 @@ pub(super) async fn words(server: &Server) -> R<()> {
         r.error
     );
 
+    let ice = tool(&game, "goal", json!({"item": "ice"}))
+        .await?
+        .to_string();
+    check!(C, ice.contains("collected by hand"), "ice on Aquilo: {ice}");
+
     // Fulgora: gears come out of recycling scrap, and there is no coal to explore for.
     land(server, "fulgora").await?;
     let gears = tool(&game, "goal", json!({"item": "iron-gear-wheel"}))
@@ -229,6 +314,16 @@ pub(super) async fn words(server: &Server) -> R<()> {
         !gears.contains("collected by hand") && !gears.contains("nothing here makes it"),
         "gears on Fulgora: {gears}"
     );
+    // No crusher works here: its recipes don't "make it here".
+    for name in ["iron-ore", "coal"] {
+        let r = game.tool("find", json!({"name": name})).await?;
+        check!(
+            C,
+            !r.ok && !r.error.contains("asteroid"),
+            "{name} on Fulgora: {}",
+            r.error
+        );
+    }
     let r = game.tool("find", json!({"name": "coal"})).await?;
     check!(
         C,

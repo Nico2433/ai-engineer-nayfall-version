@@ -181,7 +181,20 @@ fn what_the_prompts_say_to_call_exists() {
     ];
     // (Words that follow "call" or "use" without naming a tool.)
     let ordinary = [
-        "a", "again", "for", "it", "returns", "says", "that", "the", "them", "this", "to",
+        "item",
+        "direction",
+        "a",
+        "again",
+        "for",
+        "it",
+        "returns",
+        "s",
+        "says",
+        "that",
+        "the",
+        "them",
+        "this",
+        "to",
         "without",
     ];
     let mut seen = 0;
