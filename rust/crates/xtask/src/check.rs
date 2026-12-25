@@ -694,6 +694,7 @@ pub fn all() -> R<()> {
     mod_rules()?;
     crate::size::check()?;
     crate::kept::check()?;
+    crate::names::check()?;
     crate::copies::check()?;
     crate::twice::check()?;
     crate::layers::check()?;

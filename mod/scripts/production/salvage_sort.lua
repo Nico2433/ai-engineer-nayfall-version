@@ -63,12 +63,14 @@ function P.init(M, shared)
 
   -- Whether `route` (a recycle_for step) is one the sorting cell serves: copper plates off low-density structure.
   function M.sort_route(route, loose)
+    -- (The cell is written with these: a pack without one of them has no such cell.)
     return route ~= nil and route.item == "copper-plate" and route.from == "low-density-structure" and (loose or not route.blocker)
+      and prototypes.item.accumulator ~= nil and prototypes.item.scrap ~= nil and prototypes.item[GEAR] ~= nil
   end
 
   -- How many accumulators the cell can have: those held, craftable or standing near it, at most MAX_ACC.
   local function accumulators(e)
-    local n = e.get_item_count("accumulator") + handcraft.count(e, "accumulator")
+    local n = util.held(e, "accumulator") + handcraft.count(e, "accumulator")
     return math.min(M.MAX_ACC, n)
   end
   M.accumulators = accumulators

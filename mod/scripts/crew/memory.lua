@@ -156,6 +156,24 @@ local function tell(rec, text)
   gui.log(rec.id, rec.name or "Engineer", text)
 end
 
+-- (core/kept.lua) A surface deleted or cleared: what a place named there stood for says nothing any more.
+function M.forget_surface(_, name)
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local m = peek(rec)
+    local kept, gone = {}, {}
+    for _, p in ipairs(m and m.places or {}) do
+      local list = p.surface == name and gone or kept
+      list[#list + 1] = p
+    end
+    if gone[1] then
+      m.places, m.cursor = kept, nil
+      for _, p in ipairs(gone) do tell(rec, "The surface of your place '" .. p.name .. "' (" .. name .. ") is gone; it's forgotten.") end
+      changed(rec)
+    end
+  end
+end
+
 -- Chests and vehicles that are gone (mined or destroyed, by anyone) are dropped, and notes past their age.
 function M.prune(rec)
   local m = peek(rec)

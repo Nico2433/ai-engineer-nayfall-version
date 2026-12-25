@@ -2,6 +2,11 @@
 local M = {}
 local gunproto = require("scripts.core.gun_proto")
 
+-- How many of `name` `x` (an entity, inventory or line) holds; none of a name this game hasn't got, which the game raises on.
+function M.held(x, name)
+  return prototypes.item[name] and x.get_item_count(name) or 0
+end
+
 -- Magazines of its own gun that no turret gets, whatever loads turrets and in what order.
 M.GUN_PART = 5
 

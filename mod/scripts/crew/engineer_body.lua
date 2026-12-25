@@ -179,10 +179,11 @@ local function embody(rec, entity)
   return rec
 end
 
--- Put `owner`'s first engineer in the world near `near`: a new body for the record the owner already has, else a
--- new record (the creation service of the roster).
+-- Put `owner`'s first engineer in the world near `near`: a new body for the record the owner already has (one whose body
+-- stands is left alone), else a new record (the creation service of the roster).
 function M.spawn_at(owner, surface, force, near, color, name, want_id)
   local rec = M.first_of(owner)
+  if rec and M.get(rec.id) then return rec end
   if rec then return embody(rec, new_body(surface, force, near, rec.color or color)) end
   return M.create(owner, surface, force, near, color, name, want_id)
 end
@@ -258,7 +259,9 @@ function M.safe_respawn_spot(surface, force, spawn)
 end
 
 function M.respawn(player, rec)
-  local surface = rec.died_on and game.surfaces[rec.died_on] or game.surfaces.nauvis or player.surface
+  -- (Where it died; a body that went without dying - a script took it - was where `auto_at` says.)
+  local gone = rec.died_on or rec.auto_at
+  local surface = gone and game.surfaces[gone] or game.surfaces.nauvis or player.surface
   -- (A death on a platform - a ship's hostile eggs - brings it back on the planet the ship orbits, else nauvis: a platform has no spawn.)
   if surface and surface.platform then
     local at = surface.platform.space_location
@@ -267,6 +270,7 @@ function M.respawn(player, rec)
   local spawn = player.force.get_spawn_position(surface)
   local at, why = M.safe_respawn_spot(surface, player.force, spawn)
   local out = embody(rec, new_body(surface, player.force, at, rec.color or player.color))
+  rec.died_on = nil -- (used: the next loss says its own place)
   rec.respawn_note = why and ("Came back " .. why .. " at " .. geometry.short_text(rec.entity.position) ..
     ", not at the starting area: enemies are near it.") or nil
   return out

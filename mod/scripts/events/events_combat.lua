@@ -19,7 +19,9 @@ local base_supply = require("scripts.production.base_supply")
 local ATTACKED_TYPES = {"character", "mining-drill", "furnace", "assembling-machine", "electric-pole", "boiler", "generator",
   "offshore-pump", "lab", "inserter", "container", "transport-belt", "underground-belt", "splitter",
   "pipe", "pipe-to-ground", "ammo-turret", "electric-turret", "fluid-turret", "gate",
-  "radar", "roboport", "solar-panel", "accumulator"}
+  "radar", "roboport", "solar-panel", "accumulator",
+  -- (What else a goal's parts may be: a part not heard of dying is never built again.)
+  "agricultural-tower", "storage-tank", "pump", "beacon", "reactor", "heat-pipe", "lightning-attractor", "rocket-silo"}
 local died_filters = {}
 for _, t in ipairs(ATTACKED_TYPES) do died_filters[#died_filters + 1] = {filter = "type", type = t} end
 for _, t in ipairs({"logistic-container", "car", "spider-vehicle", "cargo-landing-pad"}) do died_filters[#died_filters + 1] = {filter = "type", type = t} end

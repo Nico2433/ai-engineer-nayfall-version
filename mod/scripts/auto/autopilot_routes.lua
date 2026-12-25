@@ -53,12 +53,24 @@ local function past_start(force)
   return false
 end
 
+-- Said once: why the fixed opening isn't taken here.
+local function no_opening(rec, s, why)
+  if s.opening_told or not (storage.keep_busy or {})[rec.id] then return end
+  s.opening_told = true
+  tell(rec, "The usual starting base can't be built here (" .. why .. "), so I work from what this base can make.")
+end
+
 -- The fixed opening ("vanilla") is for a start on Nauvis: where its own ore lines stand (or are being built) it goes on, as it
 -- grows them; elsewhere until the start is behind (for good), and only while what it still needs can be had here. Else the
 -- general route. Asked on every decision, so kept until research (or mods: events_boot) changes.
 function P.route(rec)
   if not ap_core.on_nauvis(rec) then return "general" end
   local s, e = state(rec), rec.entity
+  local absent = ap_steps.lacking_prototype()
+  if absent then
+    no_opening(rec, s, "this game has no " .. absent)
+    return "general"
+  end
   if s.past_opening then return "general" end
   local stamp = e.surface.index .. "|" .. M.milestones.research_rev(e.force) -- (no key of the save)
   local opening = s.opening
@@ -71,11 +83,7 @@ function P.route(rec)
     if not rec.adopted then return "vanilla" end
     opening = {stamp = stamp, lacking = lacking(rec)}
     s.opening = opening
-    if opening.lacking and not s.opening_told then
-      s.opening_told = true
-      tell(rec, "The usual starting base can't be built here (no " .. opening.lacking ..
-        " to be had), so I work from what this base can make.")
-    end
+    if opening.lacking then no_opening(rec, s, "no " .. opening.lacking .. " to be had") end
   end
   return opening.lacking and "general" or "vanilla"
 end

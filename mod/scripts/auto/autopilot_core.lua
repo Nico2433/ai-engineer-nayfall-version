@@ -6,7 +6,7 @@ local gui = require("scripts.ui.gui")
 local P = {}
 
 -- (DRILL is what an order's starter places: jobs.from_patch checks exactly that drill.)
-local DRILL, FURNACE, CHEST = jobs.STARTER_DRILL, "stone-furnace", "wooden-chest"
+local DRILL, FURNACE, CHEST = jobs.STARTER_DRILL, jobs.STARTER_FURNACE, jobs.STARTER_CHEST
 local POLE, LAB, PACK = "small-electric-pole", "lab", "automation-science-pack"
 local NORTH, EAST, SOUTH, WEST = 0, 1, 2, 3 -- tool direction arguments
 

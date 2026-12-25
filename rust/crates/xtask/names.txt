@@ -1,0 +1,13 @@
+# Prototype names written into the mod that stand already (names.rs): <times> <name> <file under mod/scripts>. It may only shrink.
+1 coal auto/autopilot_acquire
+1 stone auto/autopilot_acquire
+1 underground-belt auto/autopilot_belts
+1 iron-plate auto/autopilot_build_order
+1 coal auto/autopilot_coal
+1 wood auto/autopilot_decide
+1 coal auto/autopilot_ore_growth
+1 firearm-magazine crew/engineer_body
+1 pistol crew/engineer_body
+1 lab production/cells_labs
+1 scrap production/goals_farms
+2 scrap production/salvage_sort

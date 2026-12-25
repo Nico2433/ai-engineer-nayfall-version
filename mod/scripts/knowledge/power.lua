@@ -31,7 +31,7 @@ end
 function M.coal_on_belts(surface, force, position)
   local best, best_n
   for _, belt in ipairs(surface.find_entities_filtered{type = "transport-belt", force = force, position = position, radius = 12}) do
-    local n = belt.get_transport_line(1).get_item_count("coal") + belt.get_transport_line(2).get_item_count("coal")
+    local n = util.held(belt.get_transport_line(1), "coal") + util.held(belt.get_transport_line(2), "coal")
     if not best_n or n > best_n then best, best_n = belt, n end
   end
   return best, best_n
