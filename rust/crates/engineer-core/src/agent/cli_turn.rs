@@ -78,7 +78,11 @@ impl CliTurn<'_> {
         let mut text = match self.hooks.tool(name, args).await {
             Ok(ToolResult::Ok(result)) => {
                 started = started_job(&result);
-                wire::stringify(&if result.is_null() { json!({}) } else { result })
+                let text = wire::stringify(&if result.is_null() { json!({}) } else { result });
+                if name == "goal" {
+                    self.agent.note_goal(args, &text);
+                }
+                text
             }
             Ok(ToolResult::Err(e)) => {
                 let mut st = self.state.borrow_mut();

@@ -211,6 +211,22 @@ impl Agent {
         self.save()
     }
 
+    /// A `goal` call's result: the goal it added is under way until something reports on it.
+    pub(super) fn note_goal(&self, input: &Value, result: &str) {
+        let Ok(goal) = serde_json::from_str::<Value>(result) else {
+            return;
+        };
+        let Some(id) = goal["id"].as_str() else {
+            return;
+        };
+        let mut s = self.st.borrow_mut();
+        if !goal_is_active(&goal) {
+            s.fresh_goals.remove(id);
+        } else if goal_add_item("goal", input).is_some() && goal["already_planned"] != true {
+            s.fresh_goals.insert(id.to_string(), Instant::now());
+        }
+    }
+
     /// Nothing asked before is waited for any more.
     pub fn drop_open(&self) {
         let mut s = self.st.borrow_mut();
@@ -221,9 +237,15 @@ impl Agent {
     /// The owner pressed stop: nothing is left open, and the next input says so to the model (else the request above still
     /// reads as the one to act on). A turn that is running marks it at its end, so that its own input doesn't take it.
     pub fn stopped(&self) {
-        // (A job that still runs or an input still unanswered: with neither, and no turn, there is nothing to stop.)
-        let going = self.st.borrow().jobs.running.is_some() || self.unfinished();
+        // (A job that still runs, a goal the model added that nothing has reported on, or an input still unanswered: with
+        // none of them and no turn, there is nothing to stop.)
+        let going = {
+            let s = self.st.borrow();
+            s.jobs.running.is_some() || !s.fresh_goals.is_empty()
+        } || self.unfinished();
         self.drop_open();
+        // (The mod's Stop pauses the goals.)
+        self.st.borrow_mut().fresh_goals.clear();
         if self.running.get() {
             self.stop_due.set(true);
         } else if going {

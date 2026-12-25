@@ -593,21 +593,8 @@ impl Agent {
                 {
                     a.goals.retain(|g| tool_input["id"] != g.as_str());
                 }
-                if name == "goal"
-                    && !is_error
-                    && let Some(goal) = result["content"]
-                        .as_str()
-                        .and_then(|t| serde_json::from_str::<Value>(t).ok())
-                    && let Some(goal_id) = goal["id"].as_str()
-                {
-                    let mut s = self.st.borrow_mut();
-                    if !goal_is_active(&goal) {
-                        s.fresh_goals.remove(goal_id);
-                    } else if goal_add_item(name, &tool_input).is_some()
-                        && goal["already_planned"] != true
-                    {
-                        s.fresh_goals.insert(goal_id.to_string(), Instant::now());
-                    }
+                if name == "goal" && !is_error {
+                    self.note_goal(&tool_input, result["content"].as_str().unwrap_or(""));
                 }
                 if is_error && !unheard && result["content"].is_string() {
                     let text = result["content"].as_str().unwrap().to_string();

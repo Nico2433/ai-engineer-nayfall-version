@@ -631,3 +631,35 @@ async fn a_stop_is_said_to_the_model_that_takes_over() {
         })
         .await;
 }
+
+/// The turn had ended with words and left only a goal: the mod's Stop pauses it, and the model is told.
+#[tokio::test(flavor = "current_thread")]
+async fn a_stop_with_only_a_goal_under_way_is_said() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let add = json!({"action": "add", "item": "automation-science-pack"});
+            let t = setup(vec![
+                reply("tool_use", vec![call("t1", "goal", add)]),
+                end("On it."),
+                end("ok"),
+                end("ok"),
+            ]);
+            t.game.on_tool("goal", |_| {
+                Box::pin(async { ToolResult::Ok(json!({"id": "g1", "status": "ACTIVE"})) })
+            });
+            t.turn().await;
+            t.say("automate red science").await;
+            t.game.push("stop", json!({}));
+            t.turn().await;
+            t.say("how many plates do we have?").await;
+            let sent = t.req(t.api.request_count() - 1)["messages"].to_string();
+            assert_eq!(sent.matches("Your owner stopped you").count(), 1, "{sent}");
+            // (Said once: a second stop, with nothing under way, adds none.)
+            t.game.push("stop", json!({}));
+            t.turn().await;
+            t.say("and gears?").await;
+            let sent = t.req(t.api.request_count() - 1)["messages"].to_string();
+            assert_eq!(sent.matches("Your owner stopped you").count(), 1, "{sent}");
+        })
+        .await;
+}

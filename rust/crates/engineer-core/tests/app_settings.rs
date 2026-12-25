@@ -402,15 +402,13 @@ fn the_login_entry_is_renewed_when_it_names_an_older_release_or_a_file_that_is_g
 #[test]
 fn a_percent_sign_in_the_apps_path_stays_one() {
     let home = TempDir::new("percent");
-    let folder = home.path().join("50%funny My%20Games");
+    let folder = home.path().join("50%funny My%20Games a=b");
     std::fs::create_dir_all(&folder).unwrap();
     let app = folder.join("app");
     std::fs::write(&app, "x").unwrap();
     let entry = engineer_core::integration::desktop_file(&app);
-    let line = format!(
-        "Exec=env \"{}\"\n",
-        app.display().to_string().replace('%', "%%")
-    );
+    let quoted = app.display().to_string().replace('%', "%%");
+    let line = format!("Exec=nice -n 0 \"{quoted}\"\n");
     assert!(entry.contains(&line), "{entry}");
     // Without one the entry is what it always was.
     let plain = home.path().join("plain folder/app");
@@ -420,7 +418,11 @@ fn a_percent_sign_in_the_apps_path_stays_one() {
         "{entry}"
     );
     linux_autostart_set(home.path(), &app, true).unwrap();
-    // Read back as the same program, so nothing is rewritten.
+    // Read back as the same program, so nothing is rewritten; so is an entry an earlier build wrote with `env`.
+    assert!(!renew_autostart(home.path(), &app));
+    let file = home.path().join("autostart/ai-engineer.desktop");
+    let written = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, written.replace("Exec=nice -n 0 ", "Exec=env ")).unwrap();
     assert!(!renew_autostart(home.path(), &app));
 }
 

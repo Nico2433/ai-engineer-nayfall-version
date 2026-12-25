@@ -254,3 +254,26 @@ fn what_the_apps_say_to_run_exists() {
     }
     assert!(seen > 20, "{seen}");
 }
+
+/// The window is drawn on the thread that plays: a locked keyring would ask to be unlocked at each overview, and one that
+/// doesn't answer would hold the game's polls and Stop.
+#[test]
+fn an_overview_reads_nothing_from_the_keyring() {
+    let fx = Fx::new("no-keyring");
+    set_up(&fx);
+    save_server(&fx.opts(), &hosted(URL, "m", None), false).unwrap();
+    set_key(&fx.opts(), Slot::Anthropic, Some(KEY), false).unwrap();
+    fx.store.touched.lock().unwrap().clear();
+    *fx.store.hang.lock().unwrap() = Some(std::time::Duration::from_secs(60));
+    let at = std::time::Instant::now();
+    let o = overview(&fx.opts(), &Detection::default()).unwrap();
+    assert!(
+        at.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        at.elapsed()
+    );
+    assert_eq!(*fx.store.touched.lock().unwrap(), Vec::<String>::new());
+    let shown = |slot| o.keys.iter().find(|(s, _)| *s == slot).unwrap().1;
+    assert_eq!(shown(Slot::Openai), KeyState::Saved);
+    assert_eq!(shown(Slot::Anthropic), KeyState::Saved);
+}

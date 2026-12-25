@@ -107,19 +107,13 @@ impl Overview {
     }
 }
 
-/// What the window shows of a key: what a start would find, asked of the one that decides it (`resolve_credential`).
-fn key_state(config: &Config, slot: Slot, opts: &ConfigOptions) -> KeyState {
-    // (Looking changes nothing and warns of nothing.)
-    let looking = ConfigOptions {
-        read_only: true,
-        warn: Some(std::sync::Arc::new(|_| {})),
-        ..opts.clone()
-    };
-    let binding = config.credentials.as_ref().and_then(|c| c.get(&slot));
-    match resolve_credential(config, slot, &looking).value {
-        None => KeyState::NotSet,
-        Some(_) if binding.is_some_and(|b| b.source == Source::Saved) => KeyState::Saved,
-        Some(_) => KeyState::FromEnvironment,
+/// What the window shows of a key: where a start would look for it (`key_place`). Nothing is read from the credential store:
+/// an overview is made on the thread that plays, and a keyring may be locked or not answer.
+fn key_state(config: &Config, slot: Slot, env: &Env) -> KeyState {
+    match key_place(config, slot, env) {
+        Place::Store(..) => KeyState::Saved,
+        Place::Variable(_) => KeyState::FromEnvironment,
+        Place::Nowhere | Place::Unconfirmed(_) | Place::Missing(_) => KeyState::NotSet,
     }
 }
 
@@ -197,7 +191,7 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
     }
     let keys: Vec<(Slot, KeyState)> = [Slot::Anthropic, Slot::Openai, Slot::Local, Slot::Rcon]
         .into_iter()
-        .map(|s| (s, key_state(&config, s, opts)))
+        .map(|s| (s, key_state(&config, s, &env)))
         .collect();
     let claude_active = current.is_some_and(|c| c.provider == "claude");
     let claude_key = keys
