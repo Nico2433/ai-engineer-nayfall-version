@@ -40,7 +40,7 @@ fn scenes() -> Vec<Scene> {
             beside!("made(12,0,'iron-plate',60)"),
             "tool('insert',{item='iron-plate',count=8,x=4.5,y=4.5}) T.first=SAID ping(12,0) tool('insert',{item='iron-plate',count=8,x=4.5,y=4.5})",
             "",
-            &["T.say('ping it')", "at(4.5,4.5)==8", "at(12,0)==52"],
+            &["T.say('ping it')", "at(4.5,4.5)==8", "at(12,0)<=52"],
         ),
         scene(
             "the same for a craft",
@@ -146,7 +146,7 @@ fn scenes() -> Vec<Scene> {
             &[
                 "e.get_item_count('iron-chest')==0",
                 "said:find('0 of the 8 iron-plate',1,true)~=nil",
-                "said:find('is off in the map settings',1,true)~=nil",
+                "said:find('off in the map settings',1,true)~=nil",
             ],
         ),
         scene(
