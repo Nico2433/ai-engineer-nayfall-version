@@ -78,6 +78,13 @@ local function goal_work(rec, w, origin, keep_busy)
         goals.block(rec, goal, "EXECUTOR_ERROR", type(action) == "table" and tostring(action.message) or tostring(action))
         action = nil
       end
+      -- (The parts of something it waits for that nothing gives, and too few in hand: blocked with that, not waited for for ever.)
+      local unmade = not action and rec.unmade
+      if unmade and unmade.tick == game.tick and goal.status == "ACTIVE" and type(waiting) == "string" and waiting:find(unmade.text, 1, true)
+          and not goals.can_have(rec, unmade.item, unmade.need, M.can_gather, M.search_center(rec)) then
+        rec.unlock_short = {item = unmade.item, need = unmade.need, tick = game.tick}
+        goals.block(rec, goal, "NO_INGREDIENT", waiting)
+      end
       -- (A job that keeps failing is set aside, see tally: the goals behind this one get their turn, and it says why.)
       if action and not open(rec, action) then
         waiting = "'" .. action.describe .. "' keeps failing (" .. ap_core.why_aside(rec, action) .. "): left a while"

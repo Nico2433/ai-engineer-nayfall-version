@@ -342,8 +342,38 @@ pub(crate) async fn check_plate_trigger(w: &World<'_>) -> R<String> {
         later["status"] == "BLOCKED" && later["said"] == 1,
         "re-planning leaves it blocked, said once ({later})"
     );
-    w.lua("game.speed = 1 rcon.print(1)").await?;
+    // The same for a build's parts (steam power researched: now its plant wants them): the goal that waits on it says so too.
     tool(w, "goal", json!({"action": "cancel", "id": id})).await?;
+    w.lua(&format!(
+        r##"{ai}f.technologies["steam-power"].researched = true rcon.print(1)"##
+    ))
+    .await?;
+    let gear = tool(
+        w,
+        "goal",
+        json!({"item": "iron-gear-wheel", "per_minute": 10}),
+    )
+    .await?["result"]["id"]
+        .clone();
+    let state = state.replace(&format!("== {id} "), &format!("== {gear} "));
+    w.lua("game.speed = 10 rcon.print(1)").await?;
+    let budget = GameWait::start(w, 3).await?;
+    let mut parts = parse(&w.lua(&state).await?)?;
+    while parts["status"] != "BLOCKED" && budget.left(w).await? {
+        sleep(Duration::from_millis(500)).await;
+        parts = parse(&w.lua(&state).await?)?;
+    }
+    budget.done(w, case).await?;
+    check!(
+        case,
+        parts["status"] == "BLOCKED"
+            && parts["reason"]
+                .as_str()
+                .is_some_and(|r| r.contains("iron-ore")),
+        "blocked for want of the parts' ore ({parts})"
+    );
+    w.lua("game.speed = 1 rcon.print(1)").await?;
+    tool(w, "goal", json!({"action": "cancel", "id": gear})).await?;
     Ok(format!("plate trigger: {}", now["reason"]))
 }
 

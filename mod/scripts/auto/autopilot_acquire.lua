@@ -347,7 +347,12 @@ local function acquire(rec, w, raw)
   -- (A fuel that only a machine burning it makes: that cycle, with the one thing that starts it.)
   local c = rec.fuel_cycle
   if c and game.tick - c.tick < 600 and raw[c.item] then return nil, c.text end
-  if other then return nil, "needs " .. other .. ", which can't be made yet" end
+  if other then
+    local text = "needs " .. other .. ", which can't be made yet"
+    -- (What a goal that waits on this is asked about: autopilot_decide's goal_work.)
+    rec.unmade = {item = other, need = goals.outside.have(rec, other) + math.ceil(raw[other]), text = text, tick = game.tick}
+    return nil, text
+  end
 end
 
 -- The chests a build takes from, in order, the goals whose harvest chests are among them, what it waits for, and which were
