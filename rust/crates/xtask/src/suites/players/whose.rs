@@ -225,8 +225,7 @@ async fn rules(server: &Server, id: i64, theirs: i64) -> R<()> {
     check!(
         "players/whose-shut-in",
         said(&ann, "shut").contains("(bob's)")
-            && said(&ann, "shut")
-                .contains("taking one or two of mine down wouldn't get me out"),
+            && said(&ann, "shut").contains("taking one or two of mine down wouldn't get me out"),
         "ann's engineer shut in by bob's furnaces: {ann}"
     );
     let bob = verdict(server, theirs).await?;
@@ -405,7 +404,10 @@ async fn words(
     let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
     let r = feed
         .game
-        .tool("build_ghosts", json!({"x": GHOSTS.0, "y": GHOSTS.1, "radius": 6}))
+        .tool(
+            "build_ghosts",
+            json!({"x": GHOSTS.0, "y": GHOSTS.1, "radius": 6}),
+        )
         .await?;
     let mut answer = format!("{} {}", r.result, r.error);
     if r.ok && r.result["started"].is_string() {
@@ -414,7 +416,11 @@ async fn words(
         })
         .await?;
         for kind in ["job_done", "job_failed"] {
-            answer += &feed.of(kind).last().map(|e| e.to_string()).unwrap_or_default();
+            answer += &feed
+                .of(kind)
+                .last()
+                .map(|e| e.to_string())
+                .unwrap_or_default();
         }
     }
     let left = server

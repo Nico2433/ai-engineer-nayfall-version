@@ -302,8 +302,14 @@ pub(super) fn hold_mod() -> (String, Vec<(String, String)>) {
     let data = "local c = table.deepcopy(data.raw.container['wooden-chest']) c.name = 'aie-test-hold' c.minable = {mining_time = 0.1, result = 'aie-test-hold'} \
         c.flags = {'no-automated-item-removal', 'placeable-neutral', 'player-creation'} \
         local i = table.deepcopy(data.raw.item['wooden-chest']) i.name, i.place_result = 'aie-test-hold', 'aie-test-hold' data:extend{c, i}";
-    let files = [("info.json", info.to_string()), ("data.lua", data.to_string())];
-    ("aie-test-hold".to_string(), files.map(|(f, text)| (f.to_string(), text)).into())
+    let files = [
+        ("info.json", info.to_string()),
+        ("data.lua", data.to_string()),
+    ];
+    (
+        "aie-test-hold".to_string(),
+        files.map(|(f, text)| (f.to_string(), text)).into(),
+    )
 }
 
 /// Ringed by eight chests (a role takes twelve at most) of its own force, one of which it could take down: not one with a role, a wired one, or one that stays. With
@@ -311,7 +317,11 @@ pub(super) fn hold_mod() -> (String, Vec<(String, String)>) {
 pub(super) async fn kept_rings(server: &Server, feed: &mut Feed) -> R<()> {
     for (case, chest, each) in [
         ("plain", "wooden-chest", ""),
-        ("role", "wooden-chest", "mod('memory').designate(rec, c, 'storage')"),
+        (
+            "role",
+            "wooden-chest",
+            "mod('memory').designate(rec, c, 'storage')",
+        ),
         (
             "wired",
             "wooden-chest",
@@ -339,8 +349,7 @@ pub(super) async fn kept_rings(server: &Server, feed: &mut Feed) -> R<()> {
         } else {
             check!(
                 "tasks/shut-kept",
-                !ok
-                    && said.contains(&format!("shut in by {chest} (your force's)"))
+                !ok && said.contains(&format!("shut in by {chest} (your force's)"))
                     && said.contains("taking one or two of mine down wouldn't get me out")
                     && left.trim() == "8",
                 "a ring of {case} chests, {} left: {said}",

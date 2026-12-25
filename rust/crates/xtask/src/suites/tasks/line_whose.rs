@@ -13,13 +13,17 @@ const SET: &str = "local b = storage.engineers[41] local a for id, rec in pairs(
 async fn ask(server: &Server, code: &str) -> R<String> {
     server.lua(&flat(120, true)).await?;
     // (An error left to the command line with a table for its value takes the game down.)
-    let code = format!("local ok, err = pcall(function() {SET} {code} end) if not ok then rcon.print(serpent.line(err)) end");
+    let code = format!(
+        "local ok, err = pcall(function() {SET} {code} end) if not ok then rcon.print(serpent.line(err)) end"
+    );
     Ok(server.mod_lua(&code).await?.trim().to_string())
 }
 
 pub(super) async fn line_whose(server: &Server, feed: &mut Feed) -> R<()> {
     feed.game.tool("stop", json!({})).await?;
-    feed.game.test_engineer(9, 41, Some("Other"), Some((-40.0, 0.0))).await?;
+    feed.game
+        .test_engineer(9, 41, Some("Other"), Some((-40.0, 0.0)))
+        .await?;
 
     // Another engineer is already on its way to the nearest machine: this one goes to another.
     let claimed = "local J = mod('jobs') local list, floor, as = J.line_at(a, args) \
@@ -28,7 +32,12 @@ pub(super) async fn line_whose(server: &Server, feed: &mut Feed) -> R<()> {
         local job = J.group_job(b, {item = args.item}, {table.unpack(list)}, floor, as) J.group_tick(b, job) J.group_tick(b, job) a.job = was \
         rcon.print(#list .. ' ' .. tostring(job.target ~= nil) .. ' ' .. tostring(job.target == row[1]))";
     let said = ask(server, claimed).await?;
-    check_eq!("tasks/line-claimed", said, "6 true false", "the other's machine is left to them");
+    check_eq!(
+        "tasks/line-claimed",
+        said,
+        "6 true false",
+        "the other's machine is left to them"
+    );
 
     // The other's machine and a farm's assembler are no part of the line, asked for by itself or pointed at.
     let others = "local J = mod('jobs') local was = b.built b.built = {[row[3].unit_number] = row[3]} \
@@ -63,6 +72,8 @@ pub(super) async fn line_whose(server: &Server, feed: &mut Feed) -> R<()> {
         "only the chest it may name: {said}"
     );
     // (The cases after this one take the one engineer there is.)
-    server.mod_lua("mod('roster').remove_engineer(41, true) rcon.print(1)").await?;
+    server
+        .mod_lua("mod('roster').remove_engineer(41, true) rcon.print(1)")
+        .await?;
     Ok(())
 }
