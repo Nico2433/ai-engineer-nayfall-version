@@ -29,6 +29,7 @@ local gone = require("scripts.core.gone")
 local chain = require("scripts.core.job_chain")
 local shut_in = require("scripts.job.shut_in")
 local engineer = require("scripts.crew.engineer")
+local churn = require("scripts.job.churn")
 
 -- Parts, in dependency order (each requires what it uses; none requires this file).
 require("scripts.job.jobs_walking")
@@ -72,9 +73,6 @@ M.kinds = kinds -- (tests: test:game times the ghost job's ticks)
 
 -- `auto`: keep-busy's build order started it (see autopilot.lua); its end doesn't wake the AI.
 -- A ring of the last job changes (tick, what happened, who asked, the job's kind): a job that vanishes shows in it. Dumped by the tests.
--- What a job set on the world that must not outlive it: the target filters a siege put on its support turrets (priority_targets and
--- ignore_unprioritised_targets) - the turrets would shoot only worms and nests for good. Called wherever a job ends: done, failed,
--- cancelled, replaced, the engineer dead.
 -- What a kind left going stops (a remote-driven car keeps its last riding_state), for the job and its `current`; nothing else is touched.
 function M.stop_moving(job)
   local kind = job and job.kind and kinds[job.kind]
@@ -126,8 +124,14 @@ function M.take_back(rec)
   end
 end
 
+-- What a job set on the world that must not outlive it: the target filters a siege put on its support turrets (priority_targets and
+-- ignore_unprioritised_targets) - the turrets would shoot only worms and nests for good. Called wherever a job ends: done, failed,
+-- cancelled, replaced, the engineer dead.
 function M.release(job)
   M.stop_moving(job)
+  -- (What a kind holds as long as the job lasts, waiting or not, goes back now.)
+  local kind = job and job.kind and kinds[job.kind]
+  if kind and kind.ended then kind.ended(job) end
   local list = job and job.siege and job.siege.filtered
   if not list then return end
   for _, t in ipairs(list) do
@@ -209,7 +213,8 @@ engineer_body.lost_job = M.lost
 function M.start(rec, kind, args, whose, waiting)
   local block = whose and whose.block
   local auto = not block and whose or nil
-  local job = util.during(state, "starting_auto", auto ~= nil, kinds[kind].start, rec, args)
+  local itself = whose ~= nil or args ~= nil and args.defense ~= nil
+  local job = util.during(state, "starting_itself", itself, util.during, state, "starting_auto", auto ~= nil, kinds[kind].start, rec, args)
   -- Every job but the drive job is done on foot (vehicle.lua).
   if kind ~= "drive" then engineer.leave_vehicle(rec) end
   local replaced = M.asked(rec) or rec.job
@@ -394,11 +399,13 @@ end
 
 local function finish(rec, job, ok, result)
   if rec.job ~= job then return end
+  local churned = churn.judge(rec, job, ok)
+  if churned then ok, result = false, churned end
   M.log(rec, ok and "done" or "failed", job)
   M.release(job)
   rec.job = nil
   -- (How the last job ended, for a status or a post-mortem: kind, whether it worked, why not.)
-  rec.last_end = {tick = game.tick, kind = job.kind, ok = ok, block = job.block, why = (not ok) and tostring(type(result) == "table" and result.message or result):sub(1, 200) or nil}
+  rec.last_end = {tick = game.tick, kind = job.kind, ok = ok, block = job.block, churned = churned ~= nil or nil, why = (not ok) and tostring(type(result) == "table" and result.message or result):sub(1, 200) or nil}
   engineer.halt(rec)
   if ok and job.freed and type(result) == "table" then result.freed = job.freed end
   if ok and job.teleported and type(result) == "table" then
@@ -422,6 +429,8 @@ local function finish(rec, job, ok, result)
   util.emit(rec.id, ok and "job_done" or "job_failed",
     {job = job.describe, result = ok and result or nil, reason = (not ok) and result or nil})
 end
+
+M.finish = finish
 
 -- After a change of mods: a job that is about something gone ends with the reason, as one that failed; what it had set aside goes on.
 function M.forget_missing()
@@ -481,7 +490,14 @@ function M.tick()
         finish(rec, job, true, result)
       end
     end
-    if e and e.valid then crafts.tick(rec) end
+    if e and e.valid then
+      -- (A job that waits may still have something of its own out in the world to look after.)
+      chain.find(rec, function(waiting)
+        local kind = waiting ~= rec.job and kinds[waiting.kind]
+        if kind and kind.waiting then kind.waiting(rec, waiting) end
+      end)
+      crafts.tick(rec)
+    end
     if rec.remind and game.tick >= rec.remind.tick then
       util.emit(rec.id, "reminder", {note = rec.remind.note})
       rec.remind = nil

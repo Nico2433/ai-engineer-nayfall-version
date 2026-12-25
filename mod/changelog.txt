@@ -9,7 +9,22 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: the engineer no longer picks ground the game refuses to build on, like bare ice on Aquilo or a drill's spot with no ore.
+    - Fix: placing a building where another tier of it stands replaces it, keeping its recipe, contents and direction, instead of building inside it; a worse one goes in only when you ask for it.
+    - Fix: "replace it with the best" takes the best vehicle that can be had, such as one in the pack, instead of waiting for one that can't be made.
+    - Fix: a lab (or other building) whose recipe has another name, as in some mods, is no longer called locked.
+    - Fix: a drill beside an oil well is no longer counted as an oil drill.
+    - Fix: a ship that goes to a planet by a schedule interrupt is no longer said to have no stop there.
+    - Fix: Autopilot researches your mods' turret when attacked, not only the gun turret.
+    - Fix: lightning rods and fusion generators count as power the engineer can make.
     - Fix: the game no longer hangs after you mine a drill the engineer had added to an ore line; that spot stays empty.
+    - Fix: a goal is done by the rate it keeps over five minutes, not by one good minute. When a goal of the autopilot's own stays slow, it says once what is short and goes on with the next ones.
+    - Fix: machines the engineer feeds by hand move to the main bus also when they never keep their rate.
+    - Fix: a radar, storage chest or lab pole of the engineer's that you mine stays out.
+    - Fix: what the engineer does by itself for its turrets is no longer called your order, and no drills are built for it.
+    - Fix: the percentage shown with a technology is that technology's own.
+    - Fix: the power plant grows around the engineer's own poles, and goes up a second time elsewhere when yours are in the way.
+    - Fix: one place without room for turrets no longer keeps the engineer from guarding the others.
     - Fix: the engineer no longer packs up and rides a rocket to a ship that can't move (no thrusters, or paused): it says so first.
     - Fix: with no turret to build, the engineer names the turret research of your mods, not always the gun turret.
     - Fix: what only a rocket launch gives (space science without Space Age) is said to come from a launch.
@@ -33,6 +48,11 @@ Version: 0.2.81
     - Fix: a chest or part you take out of the sorting cell or the recycler's site stays out, and the goal goes on.
     - Fix: other goals no longer plan over the sorting cell or the recycler's site while they are in use.
     - Fix: the recycler and sorting cell are no longer built over another goal's ground.
+    - Fix: a sorting cell, recycler or farm you upgrade, or a chest you make a logistic one, is still the goal's.
+    - Fix: the sorting cell is built with big electric poles researched.
+    - Fix: orders that cut the recycler's jobs no longer block its goal.
+    - Fix: cancelling a bus goal from another planet gives its slot back.
+    - Fix: a mining outpost short of a part you took carries on or says so.
     - Fix: "no room on the ore" now says how much of a big patch was tried, and how to have the rest looked at.
     - Fix: another force's building on a lost part's spot is no longer taken for yours.
     - Fix: an outpost whose chest is emptied as it fills no longer reports more ore a second than its drills mine.
@@ -284,9 +304,38 @@ Version: 0.2.81
     - Fix: a small local model's saved reasoning is no longer dropped at every start.
     - Fix: a command cut off while it was being sent to the game no longer garbles the next one.
     - Fix: the message that something broke in the app is no longer lost while the game can't take it.
+    - Fix: a turret destroyed or mined while better ammo was being made for it no longer stops the game.
+    - Fix: stopping a repair stops it: those buildings aren't taken up again until they are hit again.
+    - Fix: getting into one of the engineer's spidertrons during a group clear gives it to you at once, with your targeting settings back.
+    - Fix: a tank or car low on fuel is fuelled from the pack and goes on; a tank's fuel is fetched from your chests first; with too little for a clear it says so before setting out.
+    - Fix: better turret ammo is made a turret's share or two at a time, also when there aren't materials for all of them.
+    - Fix: a turret under attack whose rounds do nothing gets better ones, loaded from where the enemy doesn't reach.
+    - Fix: bitten at home while its spidertrons clear elsewhere, the engineer gets away instead of standing there.
+    - Fix: while the engineer clears a nest elsewhere, an attack on the base is told and remembered.
+    - Fix: under a cease-fire of your side it no longer plans or starts a hunt its gun won't fire at, and says why.
+    - Fix: choosing a vehicle's rockets, spider-legged enemies count like any other.
+    - Fix: a hunt cut short says how many died, not how many went out of sight.
+    - Fix: fortify no longer names ammo nobody has, and a failed artillery loading says why.
+    - Fix: the engineer no longer walks out to stompers or demolishers on foot as if they were harmless, and counts a demolisher's reach as deadly.
+    - Fix: the atomic rocket isn't fired if something of yours has come into the blast since it set out, and it defends itself while the rocket waits.
+    - Fix: the engineer no longer throws a poison capsule onto other players or engineers standing near the enemy.
+    - Fix: a friend's or a peaceful player's buildings and characters stop artillery, grenades and the atomic rocket as your own do.
+    - Fix: another player's turrets and characters at war with you are seen as danger. Clearing still never targets them.
+    - Fix: judging a route past many enemy nests no longer stalls the game.
+    - Fix: asked to clear loose enemies it can't beat, it says so, and whether it is short of health or of ammunition, instead of setting out.
+    - Fix: artillery fired at a group says which nests are out of range instead of calling them too close to your buildings.
+    - Fix: enemies in separate small groups are hunted again; only a single group too big to meet on foot is refused.
+    - Fix: an artillery shell already flying is counted as fired, and said when something of yours came into its blast.
+    - Fix: a stomper nearby is called deadly, so the engineer doesn't walk past one to fetch its corpse.
+    - Fix: another player's turrets are seen as danger on a peaceful map too.
+    - Fix: under another player's turrets the engineer walks out of their range at once instead of circling in it.
+    - Fix: while the engineer gets away from a bite, its spidertrons go on fighting at the nests instead of standing there without shooting.
     - Fix: a pole line from a shorter-reaching pole of yours no longer starts too far away from it to connect.
     - Fix: a pole line gets past water, cliffs and buildings it has to go round; when it can't, a block on the bus says what is in the way.
     - Fix: a destroyed part of a better quality than can be had is built again at one that can, and doesn't hold up what is destroyed after it.
+    - Fix: a block cancelled while the engineer is away is no longer built all the same: its own ghosts go at once, yours stay.
+    - Fix: what is destroyed while a block is still going up is built again.
+    - Fix: machines with no pole line to any clear spot say so, not that there's no clear area, and one run round water is tried.
     - Fix: the poles to a block on the main bus keep off ground other goals hold; when there is no way round, it says so.
     - Fix: upgrading a block's machines no longer makes the engineer think the block stopped, and a destroyed one is built again as you upgraded it.
     - Fix: "what limits this?" counts your modules, and the faster machine's own productivity, when it weighs one.
@@ -306,6 +355,10 @@ Version: 0.2.81
     - Fix: you are asked to bring something only when that is all that is in the way, and then for all of it at once.
     - Fix: a fluid line with no well or shore no longer suggests asking for less.
     - Fix: with "use force production" on, two engineers no longer count the same plates for their goals.
+    - Fix: a goal whose build keeps putting the same part down, or whose plan has two parts on one spot, is blocked and says why instead of going on for ever.
+    - Fix: ore lines stopped that way rest half an hour and then go on from what stands; with nothing standing they are laid out anew.
+    - Fix: "goal resume" takes a goal stopped that way up again.
+    - Fix: a farm tower, tank or wall destroyed by enemies again and again no longer counts as a build that doesn't stay.
 
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80

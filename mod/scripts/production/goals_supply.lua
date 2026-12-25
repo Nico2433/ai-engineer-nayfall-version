@@ -225,6 +225,14 @@ function P.init(M, shared)
     return short
   end
 
+  -- Why a goal whose machines all stand doesn't give its rate, in words: what `t` (its VERIFY task) found wrong, and what the base makes too
+  -- little of without the engineer's hands (what is carried counts as short here, however little it is).
+  function M.slow_text(rec, goal, t)
+    local short = M.lacks(rec, goal, t)
+    return "The " .. goal.item .. " goal (" .. goal.id .. ") gives " .. M.per_second(t.measured) .. "/s of " .. (goal.asked_per_second or M.per_second(goal.rate)) ..
+      "/s: " .. (#short > 0 and table.concat(short, "; ") or "its machines wait for their ingredients")
+  end
+
   -- What `goal` is short of from the base: {{item, need, have (a minute), ore (the mined prototype), per_item}} in task order.
   -- Nothing while the ore for all its plates is no more than the engineer keeps up by hand. The goals before it
   -- have counted on theirs first.

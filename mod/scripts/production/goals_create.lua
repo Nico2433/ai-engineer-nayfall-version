@@ -226,15 +226,15 @@ function P.init(M, shared)
     local beside = {}
     local had = standing(rec, book, key, origin, asked, rate, beside)
     if had then return had, true end
-    -- Asked for again at another rate (or naming the recipe it already uses) while it's still being worked on: that goal,
-    -- never a second one. A blocked one goes on with what stands, or is planned again; keep-busy's own adds are left alone.
-    -- For a need nobody asked for just now, one being worked on is counted on, and a paused or blocked one is left as it
-    -- is: this one is made beside it.
+    -- Asked for again at another rate (or naming the recipe it already uses) while it's still being worked on, or built
+    -- and short of its rate: that goal, never a second one. A blocked one goes on with what stands, or is planned again;
+    -- keep-busy's own adds are left alone. For a need nobody asked for just now, one being worked on is counted on, and a
+    -- paused or blocked one is left as it is: this one is made beside it.
     -- (Naming a recipe it doesn't use changes it: planned anew, as long as none of its machines stands.)
     local replaced, aside = {}, nil
     for _, goal in ipairs(origin == "PLAYER" and book.list or {}) do
       if (goal.kind == "automate" or goal.kind == "recycle") and goal.item == item and goal.surface == e.surface.name
-          and goal.status ~= "CANCELLED" and goal.status ~= "COMPLETE" then
+          and goal.status ~= "CANCELLED" and not M.gives(goal) then
         if not asked then
           if goal.status == "ACTIVE" then return goal, true end
           aside = aside or goal
@@ -398,7 +398,7 @@ function P.init(M, shared)
       if route and route.item == item and not route.blocker then
         let_go_recycle(rec, book, item)
         local sorter = salvage.sort_route(route) and M.cell_kit(e.force, true, g.rctx, nil, has).sorter
-        local sort = sorter and e.force.recipes[sorter] and e.force.recipes[sorter].enabled
+        local sort = sorter and handcraft.enabled_for(e.force, sorter)
         if sort then return M.add_sorting(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx, nil, has, true), item) end
         return add_recycle(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx, nil, has, true))
       end

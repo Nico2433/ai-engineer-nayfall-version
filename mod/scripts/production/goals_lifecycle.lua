@@ -157,13 +157,45 @@ function P.init(M, shared)
         end
       end
     end
+    -- (One that lets the others on while it is fed and measured takes turns with them: after its own trip they go first.)
+    local last = rec.goal_turn
+    for i, goal in ipairs(out) do
+      if goal.id == last and goal.status == "ACTIVE" and M.built_up(goal) and goal.origin == "AUTONOMOUS" then
+        table.insert(out, table.remove(out, i))
+        break
+      end
+    end
     return out
+  end
+
+  -- Whether the goal's machines all stand and run: it is done, or only measured still (`lets_on`: a good minute, or slow for long; for good,
+  -- when it never keeps its rate). An ACTIVE one that isn't is being built (M.building). Every "still to come?" and "made here already?" asks these.
+  function M.built_up(goal)
+    return goal.status == "COMPLETE" or goal.status == "ACTIVE" and goal.lets_on == true and goal.block ~= nil and goal.block.placed == true
+  end
+
+  function M.building(goal) return goal.status == "ACTIVE" and not M.built_up(goal) end
+
+  -- Whether it gives its rate as last measured: made here already. (Built up is no more than that: one that gives nothing or far too
+  -- little is the goal to look at when somebody wants more, not one to build a second beside.)
+  function M.gives(goal)
+    if goal.status == "COMPLETE" then return true end
+    return M.built_up(goal) and (goal.tasks[#goal.tasks].measured or 0) >= shared.VERIFY_SHARE * goal.rate
+  end
+
+  -- Whether it was slow for long and still is: no more is coming from it. (Until then a bad minute may be a chest that fills.)
+  function M.slow(goal) return goal.status == "ACTIVE" and M.built_up(goal) and (goal.told or {}).slow == true end
+
+  -- Built anew: what was measured of it says nothing any more.
+  function M.measured_anew(goal)
+    goal.samples, goal.lets_on, goal.up_since = {}, nil, nil
+    M.over(goal, "slow")
   end
 
   -- Whether a goal still has work beyond keeping its machines fed.
   function M.has_work(rec, keep_busy)
     for _, goal in ipairs(M.runnable(rec, keep_busy)) do
-      if goal.status == "ACTIVE" then return true end
+      if M.building(goal) then return true end
     end
     return false
   end
@@ -298,8 +330,9 @@ function P.init(M, shared)
       if goal.origin == "AUTONOMOUS" and revive(goal) then return nil, nil, goal end
     end
     for _, goal in ipairs(here) do
-      -- (A block on the bus being built, what one stands in for and what a player paused hold nothing else up.)
-      if goal.origin == "AUTONOMOUS" and (goal.status == "ACTIVE" or goal.status == "PAUSED" and goal.paused_by == "autopilot") and not (goal.hung or goal.superseded) then
+      -- (A block on the bus being built, what one stands in for and what a player paused hold nothing else up, nor does one
+      -- whose machines all stand and that is only measured, or has been slow for long: goals_measure.)
+      if goal.origin == "AUTONOMOUS" and (M.building(goal) or goal.status == "PAUSED" and goal.paused_by == "autopilot") and not (goal.hung or goal.superseded) then
         return nil
       end
     end

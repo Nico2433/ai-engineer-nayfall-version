@@ -67,7 +67,7 @@ local function research(rec, w)
     s.researching = tech.name
     tell(rec, "Researching " .. tech.name .. ".")
   end
-  local progress = "researching " .. tech.name .. " (" .. math.floor(force.research_progress * 100) .. "%)"
+  local progress = "researching " .. tech.name .. " (" .. math.floor(techs.progress(force, tech) * 100) .. "%)"
   -- The science assembler makes the packs once it's up; it only needs feeding.
   if w.count.science then
     local action, waiting = feed_science(rec, w)

@@ -23,7 +23,7 @@ function P.init(M, shared)
 
   local EVAL_TICKS = 120
 
-  -- Output is measured over a minute, and has to reach this share of the goal's rate.
+  -- What a minute gives has to reach this share of the goal's rate (a goal is done by a rate it keeps longer: goals_measure's KEEP_TICKS).
   local VERIFY_TICKS, VERIFY_SHARE = 60 * 60, 0.8
 
   -- Items the cells get from the burner base (or by hand) instead of from machines of their own, when they're

@@ -7,6 +7,7 @@ use crate::suites::roster::setting;
 use crate::suites::util::{Feed, flat, modj, tpl};
 use crate::{R, check};
 use serde_json::{Value, json};
+use std::time::Duration;
 
 const C: &str = "players/whose";
 /// Where bob's robots ring whoever stands here with furnaces.
@@ -18,27 +19,43 @@ const TOWER: (f64, f64) = (20.5, 40.5);
 const ASSEMBLER: (f64, f64) = (2.5, 20.5);
 const CHEST: (f64, f64) = (12.5, 20.5);
 
+/// Clicks `at` on bob's screen until `there` counts something. (The client learns a moment late what it was given to hold, and a
+/// click before it does places nothing: it is clicked again.)
+async fn click_until(
+    server: &Server,
+    bob: &mut Client,
+    (px, py): (f64, f64),
+    what: &str,
+    there: &str,
+) -> R<()> {
+    server
+        .until_every(what, 30.0, Duration::from_secs(1), async || {
+            if server.lua(there).await?.trim() != "0" {
+                return Ok(Some(()));
+            }
+            bob.click(px, py, 1, 0.1).await?;
+            Ok(None)
+        })
+        .await
+}
+
 /// Bob's character goes beside (x, y) and clicks there with `item` in hand; what stands there then is theirs.
 async fn by_hand(server: &Server, bob: &mut Client, item: &str, (x, y): (f64, f64)) -> R<()> {
     place(server, bob, x - 6.0, y).await?;
     server
         .lua(&format!(
-            "game.get_player({}).cursor_stack.set_stack{{name = '{item}', count = 1}} rcon.print(1)",
+            // (Two: a second click finds the hand still full, and opens nothing.)
+            "game.get_player({}).cursor_stack.set_stack{{name = '{item}', count = 2}} rcon.print(1)",
             bob.index
         ))
         .await?;
-    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-    let (px, py) = pixel(6.0, 0.0);
-    bob.click(px, py, 1, 0.1).await?;
-    let found = format!(
+    let theirs = format!(
         "local e = game.surfaces[1].find_entities_filtered{{name = '{item}', position = {{{x}, {y}}}, radius = 2}}[1] \
-         rcon.print(e and e.last_user and e.last_user.index or 0)"
+         rcon.print((e and e.last_user and e.last_user.index == {}) and 1 or 0)",
+        bob.index
     );
-    server
-        .until(&format!("bob's {item} to stand"), 30.0, async || {
-            Ok((server.lua(&found).await?.trim() == bob.index.to_string()).then_some(()))
-        })
-        .await
+    let what = format!("bob's {item} to stand");
+    click_until(server, bob, pixel(6.0, 0.0), &what, &theirs).await
 }
 
 /// Bob stamps a blueprint of `entities` centred on (x, y) with a click.
@@ -52,18 +69,11 @@ async fn stamp(server: &Server, bob: &mut Client, entities: &str, (x, y): (f64, 
         ))
         .await?;
     check!(C, held.trim() == "true", "bob holds the blueprint: {held}");
-    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-    let (px, py) = pixel(-8.0, 0.0);
-    bob.click(px, py, 1, 0.1).await?;
-    // (The click reaches the server a moment later: the blueprint stays in hand until what it places is there.)
+    // (The blueprint stays in hand until what it places is there.)
     let there = format!(
         "rcon.print(game.surfaces[1].count_entities_filtered{{type = 'entity-ghost', position = {{{x}, {y}}}, radius = 5}})"
     );
-    server
-        .until("bob's ghosts", 30.0, async || {
-            Ok((server.lua(&there).await?.trim() != "0").then_some(()))
-        })
-        .await?;
+    click_until(server, bob, pixel(-8.0, 0.0), "bob's ghosts", &there).await?;
     server
         .lua(&format!(
             "game.get_player({}).cursor_stack.clear() rcon.print(1)",
@@ -259,7 +269,9 @@ async fn allowed(server: &Server, id: i64) -> R<()> {
     setting(server, "ai-engineer-whitelist", json!("")).await
 }
 
-/// The rules with no engineer to ask: what the autopilot builds near, what it moves or adopts, and whose a bitten building is.
+/// What the autopilot builds near, what it moves or adopts, whose a bitten building is, and another force's tower: asked of engineer
+/// `id` about bob's things and about what its own owner has put down, which is the owner's and not the engineer's. `theirs` is the
+/// other engineer.
 async fn ground(server: &Server, bob: i64, id: i64, theirs: i64) -> R<()> {
     let v = modj(
         server,
@@ -269,16 +281,20 @@ local out = {}
 local chest = s.find_entity('wooden-chest', {@cx@, @cy@})
 local own = mod('autopilot_layout').owner_clear
 out.near_bob = own(s, f, chest.position)
+local owners = s.create_entity{name = 'stone-furnace', position = {40, 40}, force = f}
+owners.last_user = game.get_player(rec.owner)
+out.near_owner = own(s, f, owners.position)
 out.clear = own(s, f, {x = 40, y = -40})
 -- (The engineer built these two, bob has since put their hand to the first: that one stays where it is.)
 local touched = s.find_entities_filtered{name = 'stone-furnace', position = {@rx@ + 2, @ry@}, radius = 0.5}[1]
 local plain = s.create_entity{name = 'stone-furnace', position = {40, -20}, force = f}
 local was = rec.built
-rec.built = {[touched.unit_number] = touched, [plain.unit_number] = plain}
+rec.built = {[touched.unit_number] = touched, [plain.unit_number] = plain, [owners.unit_number] = owners}
 local taken = mod('autopilot_footprint').taken
 local hit = taken(rec, {'stone-furnace', touched.position, 0})
 out.touched = hit ~= nil and hit == touched
 out.plain = taken(rec, {'stone-furnace', plain.position, 0}) == nil
+out.owners = taken(rec, {'stone-furnace', owners.position, 0}) == owners
 -- (A save from before buildings were tracked, one engineer in it.)
 local other = storage.engineers[@theirs@]
 storage.engineers[@theirs@] = nil
@@ -295,6 +311,20 @@ mod('sally').on_bite(touched)
 for _, x in pairs(storage.sally or {}) do out.bitten = x.user end
 storage.sally = sally
 plain.destroy()
+owners.destroy()
+-- (A force at peace and friends with it, and the neutral one: no player's hand on either tower, only the force says no.)
+local friend = game.forces.other or game.create_force('other')
+local function at_peace(on) for _, p in ipairs({{f, friend}, {friend, f}}) do p[1].set_friend(p[2], on) p[1].set_cease_fire(p[2], on) end end
+at_peace(true)
+local spot = 40.5
+for name, force in pairs({friend = friend, neutral = game.forces.neutral}) do
+  local tower = s.create_entity{name = 'agricultural-tower', position = {spot, 10.5}, force = force}
+  local ok, why = pcall(mod('goals').add_farm_at, rec, 'iron-plate', tower.position)
+  out[name] = ok and 'made' or (type(why) == 'table' and why.message or tostring(why))
+  tower.destroy()
+  spot = spot + 10
+end
+at_peace(false)
 rcon.print(helpers.table_to_json(out))"#,
             &[
                 ("id", &id),
@@ -309,24 +339,31 @@ rcon.print(helpers.table_to_json(out))"#,
     .await?;
     check!(
         "players/whose-space",
-        v["near_bob"] == false && v["clear"] == true,
-        "the autopilot builds beside bob's chest: {v}"
+        v["near_bob"] == false && v["near_owner"] == false && v["clear"] == true,
+        "the autopilot builds beside what a player put down: {v}"
     );
     check!(
         "players/whose-moved",
-        v["touched"] == true && v["plain"] == true,
-        "what bob has touched stays where a part should go: {v}"
+        v["touched"] == true && v["owners"] == true && v["plain"] == true,
+        "what a player has touched stays where a part should go: {v}"
     );
     check!(
         "players/whose-adopted",
         v["adopted_bob"] == false && v["adopted_plain"] == true,
-        "an old save's engineer adopts bob's buildings: {v}"
+        "an old save's engineer adopts a player's buildings: {v}"
     );
     check!(
         "players/whose-bitten",
         v["bitten"] == bob,
         "a bite on bob's building is bob's: {v}"
     );
+    for force in ["friend", "neutral"] {
+        check!(
+            "players/whose-force",
+            said(&v, force).contains("isn't one you may use"),
+            "engineer {id}, a farm on a {force} force's tower: {v}"
+        );
+    }
     Ok(())
 }
 
@@ -382,18 +419,18 @@ async fn words(
         "bob's engineer reads them: {own} {own_marks}"
     );
     let want = "bob's";
+    let mut told = String::new();
     server
         .until(
             "ann's engineer to be told the chest is bob's",
             60.0,
             async || {
-                Ok(call(feed, "find", json!({"name": "copper-plate"}))
-                    .await?
-                    .contains(want)
-                    .then_some(()))
+                told = call(feed, "find", json!({"name": "copper-plate"})).await?;
+                Ok(told.contains(want).then_some(()))
             },
         )
-        .await?;
+        .await
+        .map_err(|e| format!("[players/whose-stored] {e}; last told: {told}"))?;
     let made = call(feed, "find", json!({"name": "iron-gear-wheel"})).await?;
     check!(
         "players/whose-made",
@@ -526,6 +563,7 @@ pub(super) async fn whose(
         rules(server, id, theirs).await?;
         allowed(server, id).await?;
         ground(server, bob.index, id, theirs).await?;
+        ground(server, bob.index, theirs, id).await?;
         words(server, bob.index, feed, other, id, theirs).await?;
         own_part_put_back(server, bob.index, feed, id).await?;
     }

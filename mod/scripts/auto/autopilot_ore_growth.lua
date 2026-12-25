@@ -417,7 +417,7 @@ function P.grow_smelting(rec, w, limited)
   -- Nothing left to place, and none of its drills or furnaces stands: taken out by hand, not built.
   local added = 0
   for _, pl in ipairs(job.places) do
-    if (pl[1] == EDRILL or pl[1] == FURNACE) and util.standing(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position) then added = added + 1 end
+    if (pl[1] == EDRILL or pl[1] == FURNACE) and parts.stands_at(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position, pl[2].direction) then added = added + 1 end
   end
   if added == 0 then
     if job.kind == "column" then s.grow_blocked["column:" .. job.ore] = true else s.field_retry_at[job.ore] = game.tick + 3 * FIELD_RETRY end
