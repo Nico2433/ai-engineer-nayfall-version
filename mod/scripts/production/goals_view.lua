@@ -96,7 +96,7 @@ function P.init(M, shared)
     -- A goal asked for per second says the value it was asked, exactly (the minute rate is that times 60).
     if goal.asked_per_second then d.per_second = goal.asked_per_second end
     d.operating, d.beside = goal.operating or d.operating, goal.beside
-    -- The target in items a second, and for a plain goal what was measured over a minute against it (a finished goal says both,
+    -- The target in items a second, and for a plain goal what was measured against it (over the time it has run, five minutes at least once done) (a finished goal says both,
     -- with how it is fed: `verified`). Outposts have their own measure (above); farms and the mall measure something else.
     d.target_per_second = d.per_second or per_s(goal.rate)
     local last = goal.tasks[#goal.tasks]
