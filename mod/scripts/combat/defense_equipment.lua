@@ -431,34 +431,7 @@ local function grid_report(grid, robots)
     solar_kw = solar > 0 and (math.floor(solar * 10 + 0.5) / 10) or nil,
     generation_kw = math.floor(gen / 1000), sustained_kw = math.floor(use / 1000), burst_kw = math.floor((use + peak) / 1000)}
 end
--- Which of `names` (item names) to burn for `categories` (a set of fuel category names), or nil: nothing that is planted while anything
--- else burns, then the most energy, then the name. The one choice of fuel for a grid, a vehicle and the kit's fetch.
-local function best_fuel(names, categories)
-  local best, value, planted
-  for _, name in ipairs(names) do
-    local it = prototypes.item[name]
-    local power = read(it, "fuel_value") or 0
-    if power > 0 and proto.burns(it, categories) then
-      local seed = read(it, "plant_result") ~= nil
-      if not best or (planted and not seed) or (planted == seed and (power > value or (power == value and name < best))) then
-        best, value, planted = name, power, seed
-      end
-    end
-  end
-  return best
-end
--- The best of what `inv` holds that burns in `categories`, or nil: its name and the quality held (normal where there is that), which
--- is what has to be asked for to move it.
-local function fuel_for(inv, categories)
-  local names, quality = {}, {}
-  for _, s in ipairs(inv.get_contents()) do
-    names[#names + 1] = s.name
-    local q = quality_name(s.quality)
-    if not quality[s.name] or q == "normal" then quality[s.name] = q end
-  end
-  local name = best_fuel(names, categories)
-  if name then return name, quality[name] end
-end
+local best_fuel, fuel_for = proto.best_fuel, proto.held_fuel
 -- The fuel categories of a burner vehicle (nil: none).
 local function fuel_categories(v)
   local ok, b = pcall(function() return v.prototype.burner_prototype end)
