@@ -233,6 +233,18 @@ function P.init(M, shared)
         return goal, true
       end
     end
+    -- (Keep-busy's own with something of it standing, still being built or blocked, is its goal for the item at whatever
+    -- rate: never a second set. One with nothing built yet is sized anew as before.)
+    if origin == "AUTONOMOUS" and not (asked or tag) then
+      for _, goal in ipairs(book.list) do
+        if goal.kind == "automate" and goal.item == item and goal.surface == e.surface.name and goal.origin == "AUTONOMOUS"
+            and not (goal.succeeded or goal.key:find("#", 1, true))
+            and (goal.status == "BLOCKED" or M.building(goal)) and M.holds(goal) then
+          M.go_on(rec, goal)
+          return goal, true
+        end
+      end
+    end
     local beside = {}
     local had = standing(rec, book, key, origin, asked, rate, beside)
     if had then return had, true end
@@ -472,10 +484,10 @@ function P.init(M, shared)
           end
         end
       end
-      blockers[#blockers + 1] = {code = "NEEDS_SPACE_TRAVEL", what = tech, bring = bring, text = why .. ", which means travelling to " ..
+      local stock = bring and M.outside and M.outside.far_note(rec, bring.item, bring.count / IMPORT_MINUTES) or ""
+      blockers[#blockers + 1] = {code = "NEEDS_SPACE_TRAVEL", what = tech, bring = bring, far = stock, text = why .. ", which means travelling to " ..
         tostring(place) .. " first; that's beyond what the engineer can do by itself" ..
-        (bring and (", or: " .. imports.ask_text(bring.item, g.planet, bring.count, bring.planets or {}) ..
-          (M.outside and M.outside.far_note(rec, bring.item, bring.count / IMPORT_MINUTES) or "")) or "")}
+        (bring and (", or: " .. imports.ask_text(bring.item, g.planet, bring.count, bring.planets or {}) .. stock) or "")}
       ask_owner = ask_owner or bring
     end
     goal.ask_owner = ask_owner

@@ -328,6 +328,19 @@ function P.init(M, shared)
     end
   end
 
+  -- A save from before pauses noted who made them (on_configuration_changed): keep-busy's own, with its switch off, were
+  -- paused by the switch; every other one by a player.
+  function M.migrate_pauses()
+    for _, id in ipairs(sorted.keys(storage.engineers)) do
+      for _, goal in ipairs(ledger.book(id).list) do
+        if goal.status == "PAUSED" and not goal.paused_by then
+          local switched = goal.origin == "AUTONOMOUS" and not (storage.keep_busy or {})[id]
+          goal.paused_by = switched and "autopilot" or "player"
+        end
+      end
+    end
+  end
+
   -- The owner said stop: their goals pause too (the goal tool resumes them). Keep-busy's own are paused as its switch,
   -- which stop turns off, pauses them.
   function M.pause_all(rec)
@@ -748,10 +761,13 @@ function P.init(M, shared)
     end
   end
 
-  -- Forget keep-busy's blocked goals, so turning it on again tries them again.
+  -- Keep-busy's blocked goals, so turning it on again tries them again: one with something standing goes on with it, the
+  -- rest are forgotten.
   function M.retry_blocked(rec)
     for _, goal in ipairs(ledger.book(rec.id).list) do
-      if goal.origin == "AUTONOMOUS" and goal.status == "BLOCKED" then M.cancel(rec.id, goal) end
+      if goal.origin == "AUTONOMOUS" and goal.status == "BLOCKED" then
+        if M.holds(goal) then M.go_on(rec, goal) else M.cancel(rec.id, goal) end
+      end
     end
   end
 end

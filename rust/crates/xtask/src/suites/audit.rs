@@ -14,6 +14,7 @@ mod ladder;
 mod lines;
 mod loops;
 mod mall;
+mod measure;
 pub(super) mod names;
 mod nests;
 mod own_steps;
@@ -238,6 +239,7 @@ async fn body(server: &Server) -> R<()> {
     ground::cases(server).await?;
     nests::cases(server).await?;
     loops::cases(server).await?;
+    measure::cases(server).await?;
     parts::cases(server).await?;
     robot_rebuild::cases(server).await?;
     own_steps::cases(server).await?;

@@ -78,6 +78,6 @@ script.on_event({defines.events.on_player_mined_entity, defines.events.on_robot_
   built.replacing(event.entity)
   compat.removed(event.entity.unit_number)
   goals.outlet_event(event.entity)
-  parts.taken(event.entity.unit_number, event.player_index)
+  parts.taken(event.entity.unit_number, event.player_index, event.entity)
   base_supply.pads_changed(event.entity)
 end)

@@ -106,7 +106,7 @@ local function standing(rec, item)
     if g.item == item then
       if g.status == "CANCELLED" then
         if g.owner_cancelled then return true end
-      elseif not hand_fed(g) then return true end
+      elseif not hand_fed(g) or g.status == "BLOCKED" and goals.holds(g) then return true end
     end
   end
   return false
@@ -226,6 +226,11 @@ function M.released(rec, goal_id)
   end
 end
 
+-- Whether `at` names the place `before` (what somebody pointed at first).
+local function same_place(at, before)
+  return before ~= nil and math.abs(at.x - before.x) < 1 and math.abs(at.y - before.y) < 1
+end
+
 -- A goal for `item` hung from the bus at `at` (a position, or nil: the asker's last ping, else the bus near home, looked
 -- for over some ticks), at `rate` a minute (or nil), by `recipe` (or nil: the planner's choice).
 -- Returns the goal and whether it was there already; nil for the usual column, with why when a place was named.
@@ -242,7 +247,7 @@ function M.try(rec, item, at, rate, recipe)
     local other = recipe and recipe ~= there.hung.recipe and not (b and b.step_recipes and b.step_recipes[recipe])
         and recipe ~= (b and b.product_recipe or not there.hung.recipe and item)
     -- (A blocked one with something of it standing goes on with it, unless another place or recipe is named.)
-    if there.status ~= "BLOCKED" or not (at or other) and goals.go_on(rec, there) then
+    if there.status ~= "BLOCKED" or not other and (not at or same_place(at, block_build.pointed(there))) and goals.go_on(rec, there) then
       if other then
         util.fail("Goal " .. there.id .. " already hangs a block for " .. item .. ": cancel it, then add again with this recipe")
       end

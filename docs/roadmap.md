@@ -202,6 +202,7 @@ All for the next version (owner). From the app's log, the conversation file and 
 
 ## Production
 
+- (open) **A running goal can't grow to a higher rate.** Keep-busy wanting more labs' worth of a pack, or a player asking again at another rate, keeps the goal at its old rate: no second set, and no more machines.
 - (open) A save whose ore lines had a plan with two parts on one spot drops that plan and lays out a new one; what stood of the old lines is left standing, unused.
 - (open) **Goal cancellation on Nauvis.** The general route distinguishes explicit cancellations from replans. The vanilla science ladder still treats a cancelled pack as untried.
 - (open, owner 2026-12-23) **Crafting while it builds.** A build by hand stands while the next part is crafted. Tried (358e6c08, reverted): place

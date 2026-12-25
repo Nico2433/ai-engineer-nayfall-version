@@ -259,7 +259,11 @@ function P.init(M, shared)
   -- list (M.blocked_by), never the words. (`bring`: what the owner could bring instead of the trip, on NEEDS_SPACE_TRAVEL.)
   function M.blocked(goal, blockers)
     local list, texts = {}, {}
-    for i, b in ipairs(blockers) do list[i], texts[i] = {code = b.code, bring = b.bring, way = b.way, item = b.code == "NO_INGREDIENT" and b.item or nil, bill = b.bill, nest = b.nest}, b.code .. ": " .. b.text end
+    M.one_ask(goal, blockers)
+    for i, b in ipairs(blockers) do
+      list[i] = {code = b.code, bring = b.bring, way = b.way, item = b.code == "NO_INGREDIENT" and b.item or nil, bill = b.bill, nest = b.nest}
+      if not b.silent then texts[#texts + 1] = b.code .. ": " .. b.text end
+    end
     goal.status, goal.reason, goal.blockers = "BLOCKED", table.concat(texts, "; "), list
   end
 

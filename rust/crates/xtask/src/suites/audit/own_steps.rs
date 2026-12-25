@@ -365,7 +365,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         "goal_again",
         r#"goal.origin = "PLAYER" goal.up_since = game.tick - 36000 made(30000, 0, 28) look() assert(goal.lets_on)
         local got, had = G.add(rec, "iron-gear-wheel", 20, "PLAYER", nil, nil, true) assert(got == goal and had, "a second one beside one that gives too little: " .. got.id)
-        local ok, why = pcall(G.add, rec, "iron-gear-wheel", 20, "PLAYER", "copper-cable") assert(not ok and tostring(why.message):find("cancel it", 1, true), tostring(why))
+        local ok, why = pcall(G.add, rec, "iron-gear-wheel", 20, "PLAYER", "copper-cable", nil, true) assert(not ok and tostring(why.message):find("cancel it", 1, true), serpent.line(why))
         goal.told = nil made(3600, 60, 11) goal.tasks[3].measured = 10 got = G.add(rec, "iron-gear-wheel", 20, "PLAYER", nil, nil, true)
         assert(got ~= goal, "more than it gives isn't planned")"#,
     )
