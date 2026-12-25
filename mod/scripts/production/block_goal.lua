@@ -165,7 +165,7 @@ function M.offer(rec, stall)
   rec.bus_offered = game.tick
   local seen = {}
   for _, g in ipairs(goals.here(rec)) do
-    if hand_fed(g) and not g.tag and (g.status == "ACTIVE" or g.status == "COMPLETE") then
+    if hand_fed(g) and not g.tag and goals.running(g) then
       local got = M.auto(rec, g.item, g.rate, stall, seen)
       if got == "wait" then return end
       if got then return got end
@@ -200,7 +200,7 @@ function M.measured(rec, hung)
     -- (One paused with keep-busy off too: it mustn't start again when it's turned on. A blocked one too, the dry bus may
     -- have starved it: planned again later, it would be fed beside the block.)
     if g ~= hung and hand_fed(g) and g.item == hung.item and g.surface == hung.surface and not g.superseded
-        and (g.status == "ACTIVE" or g.status == "COMPLETE" or g.status == "BLOCKED" or (g.status == "PAUSED" and g.paused_from)) then
+        and (goals.running(g) or g.status == "BLOCKED" or (g.status == "PAUSED" and g.paused_from)) then
       if g.status ~= "PAUSED" then goals.pause(rec.id, g, nil, "autopilot") end
       g.superseded, g.reason_before, g.reason = hung.id, g.reason, "the block on the bus makes it now"
       goals.touch(g, rec.id)

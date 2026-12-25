@@ -301,7 +301,7 @@ function P.init(M, shared)
   -- network poles, pole lines).
   function M.decide(rec, w, goal, h, C)
     M.evaluate(rec, goal)
-    if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return nil end
+    if not goals.running(goal) then return nil end
     local O, e = goal.outpost, rec.entity
     if not O.places then
       if goal.status ~= "ACTIVE" then return nil end

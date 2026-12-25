@@ -110,7 +110,7 @@ function P.goal_making(rec, item)
   for _, g in ipairs(goals.here(rec)) do
     -- (Scale goals (reconcile_science) are extras: never the goal that makes the pack.)
     if g.item == item and g.status ~= "CANCELLED" and not M.is_scale(g) then
-      local rank = ((g.status == "ACTIVE" or g.status == "COMPLETE") and 0 or 2) + (g.origin == "PLAYER" and 0 or 1)
+      local rank = (goals.running(g) and 0 or 2) + (g.origin == "PLAYER" and 0 or 1)
       if not best_rank or rank < best_rank then best, best_rank = g, rank end
     end
   end
@@ -157,7 +157,7 @@ function P.reconcile_science(rec, w, tech)
   for _, i in ipairs(tech.research_unit_ingredients or {}) do
     local pack = i.name
     local base = M.goal_making(rec, pack)
-    if base and base.origin ~= "PLAYER" and (base.status == "ACTIVE" or base.status == "COMPLETE") and not M.player_goal_for(rec, pack) then
+    if base and base.origin ~= "PLAYER" and goals.running(base) and not M.player_goal_for(rec, pack) then
       -- The scale goals for the pack here: one the owner paused or cancelled (ours are marked `replaced` when we replace them) is final.
       local scales, pending, final, n = {}, nil, false, 0
       for _, g in ipairs(goals.here(rec)) do
@@ -271,7 +271,7 @@ function P.carry_out(rec, w, intent)
       goal = added
       if goal.status == "ACTIVE" then tell(rec, "Next: automating " .. intent.pack .. " (" .. util.rate_text(rate) .. ") for " .. intent.tech .. ".") end
     end
-    if goal.status == "ACTIVE" or goal.status == "COMPLETE" then
+    if goals.running(goal) then
       return nil, "automating " .. intent.pack .. " (" .. goal.id .. " " .. goal.status:lower() .. ")"
     end
     if goal.origin == "PLAYER" then
@@ -338,7 +338,7 @@ function P.carry_out(rec, w, intent)
     -- bring (item, count, source).
     for _, i in ipairs(tech and tech.research_unit_ingredients or {}) do
       local g = M.goal_making(rec, i.name)
-      if not (g and (g.status == "ACTIVE" or g.status == "COMPLETE")) then
+      if not (g and goals.running(g)) then
         return M.carry_out(rec, w, {kind = "automate", key = intent.key, pack = i.name, tech = intent.tech, text = intent.text})
       end
     end

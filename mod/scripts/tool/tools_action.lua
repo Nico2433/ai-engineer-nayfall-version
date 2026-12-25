@@ -123,7 +123,7 @@ local function lab_advisory(rec, args)
   local lab = labs.at(e.surface, {args.x, args.y})
   if not (lab and labs.takes_item(lab.prototype, args.item)) then return nil end
   for _, goal in ipairs(goals.here(rec)) do
-    if goal.item == args.item and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
+    if goal.item == args.item and goals.running(goal) then
       return "Goal " .. goal.id .. " makes " .. args.item .. ": a science goal keeps labs supplied with packs, so there's no need to insert them by hand in bulk " ..
         "(if research is too slow, cancel it and add it again at a higher rate). This insert goes ahead because it was asked for"
     end

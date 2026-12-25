@@ -186,6 +186,9 @@ function P.init(M, shared)
 
   function M.building(goal) return goal.status == "ACTIVE" and not M.built_up(goal) end
 
+  -- Whether the goal runs: being built, measured or done, not paused, blocked or cancelled.
+  function M.running(goal) return goal.status == "ACTIVE" or goal.status == "COMPLETE" end
+
   -- Whether its column stood once, so that what is built of it now is put back: one that runs, or that lost a part before it was measured or
   -- while it is blocked. Nothing is torn down for that, and it isn't growth.
   function M.stood(goal)

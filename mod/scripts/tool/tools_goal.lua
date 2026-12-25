@@ -121,14 +121,14 @@ tools.goal = function(rec, args)
   end
   local goal = goals.get(rec.id, args.id)
   if not goal then util.fail("No goal " .. tostring(args.id) .. "; status lists them") end
-  if action == "pause" and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
+  if action == "pause" and goals.running(goal) then
     goals.pause(rec.id, goal)
   elseif action == "pause" and goal.status == "PAUSED" and goal.paused_by == "autopilot" then
     goal.paused_by = "player" -- (the switch doesn't take it up again)
   elseif action == "resume" and (goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER") then
     -- (PAUSED_BY_OWNER, a goal a part was taken out of: only an explicit resume, or asking again, puts it back.)
     goals.asked_again(rec.id, goal)
-  elseif action == "resume" and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and goals.parts_removed(goal) > 0 then
+  elseif action == "resume" and goals.running(goal) and goals.parts_removed(goal) > 0 then
     goals.asked_again(rec.id, goal)
   elseif action == "resume" and goal.status == "BLOCKED" and goal.hung then
     -- (Before the next: a block's own error is EXECUTOR_ERROR too, and marking its goal alone left the block where it was.)

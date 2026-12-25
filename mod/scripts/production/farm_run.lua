@@ -383,7 +383,7 @@ function P.init(M, shared)
   -- The next job for a farm goal, or nil and what it waits for. `C` is cells.lua (keep-out areas, power lines).
   function M.decide(rec, w, goal, h, C)
     M.evaluate(rec, goal)
-    if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return nil end
+    if not goals.running(goal) then return nil end
     local F, e = goal.farm, rec.entity
     if not F.site then
       -- (The site: cells_plan, a share now and every tick until it's found.)
@@ -487,15 +487,13 @@ function P.init(M, shared)
     end
   end
 
-  local function running(goal) return goal.status == "ACTIVE" or goal.status == "COMPLETE" end
-
   function M.tower_mined(event)
     local tower, buffer = event.tower, event.buffer
     if not (tower and tower.valid and buffer and buffer.valid) then return end
     each_farm_of(tower, function(goal, F)
       local n = buffer.get_item_count(goal.item)
       if n > 0 then F.harvested = (F.harvested or 0) + n end
-      if F.loop and running(goal) then cap(tower.surface, F, tower) end
+      if F.loop and goals.running(goal) then cap(tower.surface, F, tower) end
     end)
   end
 
@@ -507,7 +505,7 @@ function P.init(M, shared)
       local L = F.loop
       if not L then return end
       L.planted = (L.planted or 0) + 1
-      if running(goal) then cap(tower.surface, F, tower) end
+      if goals.running(goal) then cap(tower.surface, F, tower) end
     end)
   end
 

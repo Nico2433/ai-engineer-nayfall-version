@@ -160,7 +160,7 @@ function P.init(M, shared)
     if decide then return decide(rec, w, goal, h, M, goals) end
     goals.evaluate(rec, goal)
     if goal.status == "BLOCKED" and goals.stood(goal) then return mend(rec, w, goal, h, parts.lost(goal)) end
-    if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return nil end
+    if not goals.running(goal) then return nil end
     local building_why
     -- (A part lost before the goal gave its rate is put back like a finished one's: without its chest it never would. Until all are back.)
     local lost = goal.lost and parts.lost(goal) or {}
