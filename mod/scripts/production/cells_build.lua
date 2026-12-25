@@ -631,7 +631,7 @@ function P.init(M, shared)
       for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
       local c, why, searching, code = find_column(rec, s, rs, product, ms, h, kits.of(goal), goal)
       if not c then
-        if not searching and why:find("there's no clear", 1, true) and shrink_column(goal) then
+        if not searching and (why:find("there's no clear", 1, true) or why:find("no way for poles", 1, true)) and shrink_column(goal) then
           goals.touch(goal, rec.id)
           return nil, "no room for all the " .. goal.item .. " machines; looking for room for fewer"
         end

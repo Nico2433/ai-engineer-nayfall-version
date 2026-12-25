@@ -118,4 +118,6 @@ script.on_event(defines.events.on_entity_damaged, function(event)
     if (source and source.type == "lightning") or (not source and event.damage_type and event.damage_type.name == "electric") then storm.struck(entity) end
   end
 end, damaged_filters)
-script.on_event(defines.events.on_post_entity_died, corpse.post_died, {{filter = "type", type = "character"}})
+script.on_event(defines.events.on_post_entity_died, function(event)
+  if event.prototype.type == "character" then corpse.post_died(event) else parts.post_died(event) end
+end, died_filters)

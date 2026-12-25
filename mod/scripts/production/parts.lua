@@ -377,9 +377,22 @@ function M.died(entity)
       x[2].unit = nil
       if x[1].goal.works then note(x[2], entity) end
       x[1].goal.lost = true
+      if x[1].goal.hung then
+        storage.parts.fell = storage.parts.fell or {}
+        storage.parts.fell[entity.unit_number] = x[1].goal.hung.block
+      end
     end
   end
   storage.parts.units[entity.unit_number] = nil
+end
+
+-- The ghost the game left where a block's part died is the block's own (block_parts.ours).
+function M.post_died(event)
+  local fell = storage.parts and storage.parts.fell
+  local block = fell and event.unit_number and fell[event.unit_number]
+  if not block then return end
+  fell[event.unit_number] = nil
+  if event.ghost and event.ghost.valid then event.ghost.tags = {aie_block = block} end
 end
 
 -- The kind's own plan takes on what now stands at a part's spot.
