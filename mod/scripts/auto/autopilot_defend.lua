@@ -68,13 +68,25 @@ function P.attacked(entity)
       and util.distance(entity.position, s.home or rec.entity.position) < 200 then
       s.attacks = s.attacks or {}
       if entity.type ~= "character" then s.lost_at = game.tick end
+      -- (A turret lost is put back though another still covers the spot: as many as stood there are to stand again.)
+      local want, at
+      if entity.type == "ammo-turret" then
+        want, at = 1, {x = entity.position.x, y = entity.position.y}
+        for _, t in ipairs(arms.defenders(entity.surface, entity.force, at, TURRET_COVER)) do
+          if t ~= entity then want = want + 1 end
+        end
+      end
       -- (Each engineer's own record: an attack already noted for one never skips the others.)
       local known
       for _, a in ipairs(s.attacks) do
-        if util.distance(a.position, entity.position) < TURRET_COVER then a.tick = game.tick; known = true; break end
+        if util.distance(a.position, entity.position) < TURRET_COVER then
+          a.tick, known = game.tick, true
+          if want and want > (a.want or 1) then a.want, a.position = want, at end
+          break
+        end
       end
       if not known then
-        s.attacks[#s.attacks + 1] = {position = {x = entity.position.x, y = entity.position.y}, tick = game.tick}
+        s.attacks[#s.attacks + 1] = {position = {x = entity.position.x, y = entity.position.y}, tick = game.tick, want = want}
         while #s.attacks > 10 do table.remove(s.attacks, 1) end
       end
     end
@@ -175,20 +187,21 @@ local function defend(rec, w)
   ctx.e, ctx.holder, ctx.recipe = e, e, true
   local ammo = arms.supply(ctx)
   if not ammo then return nil end
-  -- Two turrets with a few magazines each.
+  -- Two turrets (`b` nil: one) with a few magazines each.
   local function turrets_at(a, b, describe, flag)
-    local action, waiting, steps = place_all(rec, w, {{turret, {position = a}}, {turret, {position = b}}}, {{ammo, 2 * AMMO_START}}, "turrets")
+    local spots, places = {a, b}, {}
+    for i, p in ipairs(spots) do places[i] = {turret, {position = p}} end
+    local action, waiting, steps = place_all(rec, w, places, {{ammo, #spots * AMMO_START}}, "turrets", nil, {urgent = true})
     if not steps then return action, waiting end
-    steps[#steps + 1] = {action = "insert", item = ammo, count = AMMO_START, x = a.x, y = a.y}
-    steps[#steps + 1] = {action = "insert", item = ammo, count = AMMO_START, x = b.x, y = b.y}
+    for _, p in ipairs(spots) do steps[#steps + 1] = {action = "insert", item = ammo, count = AMMO_START, x = p.x, y = p.y} end
     local out = {kind = "steps", args = {steps = steps}, describe = describe, fix = "turrets"}
-    out[flag] = true
+    out[flag] = #spots
     return out
   end
   -- Turrets where we were attacked.
   for i = #(s.attacks or {}), 1, -1 do
     local a = s.attacks[i]
-    if pollution.guarded(rec, a.position) or game.tick - a.tick > ATTACK_MEMORY then
+    if pollution.guarded(rec, a.position, a.want) or game.tick - a.tick > ATTACK_MEMORY then
       table.remove(s.attacks, i)
     elseif not ap_core.sally_holds(e.surface.index, force.index, a.position) then
       -- (Not where somebody goes to kill what bites: turrets only if it bites on after that, or nobody can.)
@@ -197,6 +210,8 @@ local function defend(rec, w)
         no_room(rec, a.position)
         table.remove(s.attacks, i)
       else
+        -- (One short of what stood here, some still standing: that one.)
+        if a.want and a.want > 1 and pollution.guarded(rec, a.position, a.want - 1) then q = nil end
         return turrets_at(p, q, "putting up gun turrets where biters attacked", "turrets")
       end
     end
