@@ -386,6 +386,6 @@ function M.places(b)
   return out
 end
 
-goal_kinds.add("line", {unsupplied = true, tells_fed = true, resource = function(goal) return goal.line.resource end})
+goal_kinds.add("line", {stays = true, unsupplied = true, tells_fed = true, resource = function(goal) return goal.line.resource end})
 
 return M
