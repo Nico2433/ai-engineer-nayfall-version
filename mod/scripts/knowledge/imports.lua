@@ -333,12 +333,13 @@ local function gives(o)
 end
 
 -- The other planets' answers for `surface`'s engineers, built ahead (warm.lua): a slice of one planet's recipes, or one
--- planet's answer, a call. Whether all are there.
+-- planet's answer, a call (never both: each is a tick's worth). Whether all are there.
+local sliced = {} -- planet name -> its recipes are all read
 function M.warm_others(surface, budget)
   for _, o in ipairs(M.others(surface)) do
     if not planet_gives[o.name] then
-      local there = stand_in(o)
-      if M.warm(there, budget) then gives(o) end
+      if sliced[o.name] then gives(o)
+      else sliced[o.name] = M.warm(stand_in(o), budget) end
       return false
     end
   end

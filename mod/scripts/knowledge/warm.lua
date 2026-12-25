@@ -61,7 +61,7 @@ for _, warm in ipairs({
   end,
   function()
     local e = engineer()
-    return not e or imports.warm_others(e.surface, SLICE * 4)
+    return not e or imports.warm_others(e.surface, SLICE)
   end,
 }) do WARMERS[#WARMERS + 1] = warm end
 -- (A new game's science ladder last: keep-busy's first choices ask for the surface's memos, and for it only once research comes.)
