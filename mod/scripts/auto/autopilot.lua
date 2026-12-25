@@ -340,6 +340,11 @@ function M.finished(rec, job, ok, result)
   -- (After an upkeep trip the goals get as long as it took before the next: refuelling never takes the whole day.)
   if info.upkeep then s.upkeep_after = game.tick + math.min(M.UPKEEP_HOLD, game.tick - info.upkeep) end
   if info.order_supply then return end
+  -- (The engineer was taken to another surface in the middle of it: nothing failed, and the order it held up ends too.)
+  if job.moved then
+    if info.held_order then jobs.take_back(rec) end
+    return
+  end
   -- (A job that put the same part down too often, job/churn.lua, comes here as failed. A goal's is blocked for it, the ore
   -- lines rest and are planned anew, another step of keep-busy's is given up.)
   if job.churned and not ok then
@@ -445,7 +450,6 @@ function M.forget_missing()
     for _, state in ipairs(states) do
       gone.drop_naming(state)
       gone.drop_keys(state.hand_mined)
-      gone.drop_keys(state.fetched and state.fetched.items)
     end
     rec.starved, rec.fuel_cycle, rec.farm_tried, rec.farm_why, rec.seed_tried, rec.supply_tried = nil, nil, nil, nil, nil, nil
   end

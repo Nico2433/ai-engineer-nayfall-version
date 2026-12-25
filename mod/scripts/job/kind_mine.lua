@@ -15,6 +15,8 @@ local smelts_into = jobs_find.smelts_into
 
 local P = {}
 
+-- What can't be walked to puts off all within SAME_SPOT of it; after UNREACHED such spots in a row the rest is given up.
+local SAME_SPOT, UNREACHED = 12, 5 -- (12: a patch ten tiles by ten across water is one spot)
 local MINE_STALL_TICKS = 90 -- no mining progress for this long: try another target
 
 local BITER_RADIUS = 24 -- biters this close stop a mine job
@@ -44,6 +46,8 @@ local function gained(e, job)
 end
 
 local function mined_result(rec, result, job)
+  local out = job and job.unreached
+  if out then result.note = (result.note and (result.note .. ". ") or "") .. "Passed over " .. out.n .. " out of reach: " .. out.why end
   if job and job.start_held then result.got = gained(rec.entity, job) end -- (a job from an old save has no start_held)
   if result.item and (result.mined or 0) > 0 and rec.auto then
     rec.auto.hand_mined = rec.auto.hand_mined or {}
@@ -153,15 +157,28 @@ local kind_mine = {
       -- to spare them). Skipped like a stalled target, then the search goes on.
       -- (The tower areas collected once, then filtered inside the search: one pass, not one search per plant skipped.)
       local towers = seen.towers
-      local function pick(names)
-        return M.nearest(e.surface, names, e.position, job.skip, nil, avoid, job.home, want, towers)
+      local failed = job.unreached and job.unreached.spots
+      local off = failed and function(p)
+        for _, q in ipairs(failed) do
+          if util.distance(p, q) <= SAME_SPOT then return true end
+        end
+        return false
+      end or nil
+      local function pick(names, put_off)
+        return M.nearest(e.surface, names, e.position, job.skip, nil, avoid, job.home, want, towers, put_off)
       end
       if job.first then
-        target = pick(job.first)
+        target = pick(job.first, off)
         -- (None within reach: by-products only from now on, without these wide searches again.)
         if not target then job.first = nil end
       end
-      target = target or pick(job.rest or job.names)
+      target = target or pick(job.rest or job.names, off)
+      -- (Only what lies by such a spot is left: the nearest of it is tried, and failing that too all of it is given up.)
+      job.last_try = nil
+      if not target and off then
+        target = pick(job.names)
+        job.last_try = target and true or nil
+      end
       job.target, job.walk, job.stalled_since, job.mining_seen = target, nil, nil, nil
       -- Still "mining" the last target, the character can't select another (after a rock it never mines
       -- again): let go for a tick first.
@@ -172,6 +189,7 @@ local kind_mine = {
         -- (Planning remembers sources as present for a while: it looks again next time.)
         if job.item then sources.forget(e.surface, job.item) end
         if progress > 0 then return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, note = "nothing left nearby"}, job) end
+        if job.unreached then util.fail("None of it can be reached: " .. job.unreached.why) end
         -- Only plants still growing: say when they're ready (the build order waits that long, M.finished).
         local soon, plant = sources.grown_in(e.surface, job.names, job.home)
         if soon then
@@ -186,7 +204,25 @@ local kind_mine = {
           (#job.bases > 0 and (" that isn't within " .. util.NEST_CLEARANCE .. " tiles of an enemy nest") or "") .. (job.item and M.far_note and M.far_note(rec, job.item) or ""))
       end
     end
-    if not approach(rec, job, target.position, e.resource_reach_distance - 0.5) then return nil end
+    -- (Out of reach, with teleporting off: passed over like a ghost out of reach, the rest is still mined.)
+    local ok, there = pcall(approach, rec, job, target.position, e.resource_reach_distance - 0.5)
+    if not ok then
+      util.unexpected("mine: walking", there)
+      job.unreached = job.unreached or {n = 0, spots = {}}
+      job.unreached.spots[#job.unreached.spots + 1] = {x = target.position.x, y = target.position.y}
+      job.unreached.n, job.unreached.why = job.unreached.n + 1, type(there) == "table" and there.message or tostring(there)
+      job.unreached.row = (job.unreached.row or 0) + 1
+      job.skip[target.position.x .. "," .. target.position.y] = true
+      job.target, job.walk, job.stalled_since = nil, nil, nil
+      engineer.halt(rec)
+      if job.unreached.row < UNREACHED and not job.last_try then return nil end
+      local why = (job.last_try and ("what is left lies by the " .. (#job.unreached.spots - 1) .. " spot(s) I couldn't walk to") or
+        (UNREACHED .. " spots in a row can't be reached")) .. ", so it is given up: " .. job.unreached.why
+      if progress > 0 then return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, note = why}, job) end
+      util.fail(why)
+    end
+    if not there then return nil end
+    if job.unreached then job.unreached.row = 0 end
     if job.released == game.tick then return nil end
     if job.item and not e.can_insert({name = job.item}) then
       engineer.halt(rec)

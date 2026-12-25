@@ -77,9 +77,10 @@ end
 -- With `want` ({item, count}), it's the least effort per useful item on that trip (sources.effort) instead,
 -- looking wider while something farther could still be better, up to 128 tiles once anything was found.
 -- `towers` (boxes, site.tower_areas): plants inside one are a tower's crop and never taken.
+-- `off` (position -> true): what is put off, not looked at.
 -- A forest or an ore patch holds thousands of them: the rings grow in small steps, and an entity is looked at
 -- closer only when its trip alone could still beat the best.
-function M.nearest(surface, names, from, skip, max_radius, bases, home, want, towers)
+function M.nearest(surface, names, from, skip, max_radius, bases, home, want, towers, off)
   local limit = max_radius or sources.REACH
   local best, best_d = nil, math.huge
   local apart = home and util.distance(from, home) or 0
@@ -103,7 +104,7 @@ function M.nearest(surface, names, from, skip, max_radius, bases, home, want, to
     if d >= best_d then return end
     -- (A plant still growing would give nothing and be gone.)
     if (skip and skip[position.x .. "," .. position.y]) or (bases and util.base_near(bases, position))
-      or sources.growing(entity) or in_tower(entity) then return end
+      or (off and off(position)) or sources.growing(entity) or in_tower(entity) then return end
     best, best_d = entity, d
   end
   local function look(center, radius)

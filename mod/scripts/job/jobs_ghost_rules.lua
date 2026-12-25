@@ -8,6 +8,8 @@ local sorted = require("scripts.core.sorted")
 local goals = require("scripts.production.goals")
 local site = require("scripts.production.site")
 local jobs_walking = require("scripts.job.jobs_walking")
+local crafts = require("scripts.job.crafts")
+local by_build_order = require("scripts.job.jobs_policy").by_build_order
 local check_safe = jobs_walking.check_safe
 
 local P = {}
@@ -103,9 +105,10 @@ end
 
 -- What making `n` more of `item` lacks that neither the pack, the chests it takes from (jobs.to_hand) nor this surface has,
 -- in words. `ctx.counted`: `n` is already past what those chests hold of the item itself. Nil when nothing.
-local function lacking(rec, item, n, ctx)
+local function lacking(rec, item, n, ctx, back)
   local to_hand, can_gather = M.to_hand(rec)
   local avail = {[item] = 0}
+  for name, k in pairs(back or {}) do avail[name] = avail[name] or rec.entity.get_item_count(name) + k end
   local x = handcraft.expand(rec.entity, {{item, n}}, {depth = 9, avail = avail, stock = function(name, used)
     if used then return end
     return (ctx.counted and name == item) and 0 or to_hand(name)
@@ -151,6 +154,7 @@ local function ghost_unobtainable(rec, item, n, ctx)
   if not base_ready(rec, ctx.since) then return nil end
   local short = lacking(rec, item, n, ctx)
   if not short then return nil end
+  if not by_build_order(rec) and crafts.give_way(rec, function(back) return not lacking(rec, item, n, ctx, back) end) then return nil end
   return "no " .. item .. " to be had here (not makeable or found near home" .. (short ~= "" and ("; " .. short .. " needed") or "") .. ")"
 end
 

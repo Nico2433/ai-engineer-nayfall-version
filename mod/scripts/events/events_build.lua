@@ -4,6 +4,7 @@ local goals = require("scripts.production.goals")
 local util = require("scripts.core.util")
 local base_supply = require("scripts.production.base_supply")
 local parts = require("scripts.production.parts")
+local jobs = require("scripts.job.jobs")
 local built = require("scripts.core.built")
 
 -- A building mined by a player or robot: a compat pack's helpers for it go at once (Obsidiax's heater under one
@@ -28,9 +29,13 @@ script.on_event(defines.events.on_built_entity, function(event)
   tower_built(event)
 end)
 script.on_event(defines.events.on_robot_built_entity, function(event)
+  jobs.robot_built(event.entity.surface_index, event.entity.name, event.entity.position)
   built.replaced(event.entity)
   parts.built(event.entity)
   tower_built(event)
+end)
+script.on_event(defines.events.on_robot_built_tile, function(event)
+  for _, tile in ipairs(event.tiles) do jobs.robot_built(event.surface_index, event.tile.name, tile.position) end
 end)
 -- An upgrade of an engineer's building leaves it the engineer's (core/built.lua): by hand it is built over; by robots it is
 -- mined and the new one built in the same tick (below).

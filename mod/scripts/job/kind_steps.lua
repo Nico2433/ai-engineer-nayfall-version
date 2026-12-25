@@ -18,7 +18,24 @@ local STEP_KINDS = {}
 for _, action in ipairs(catalog.STEP_ACTIONS) do STEP_KINDS[action] = KIND_NAMES[action] or action end
 M.STEP_ACTIONS = STEP_KINDS
 
-local STEP_TICKS = 3 * 60 * 60 -- a step still going after this long is stuck somewhere: end it, saying where
+local STEP_TICKS = crafts.PATIENCE -- a step that got nowhere for this long is stuck somewhere: end it, saying where
+
+-- Whether the step got somewhere since the last look: something came into the pack or left it, or its walk is nearer than it has been.
+local function advanced(rec, job)
+  local e, cur = rec.entity, job.current
+  local held, walk = e.get_item_count(), cur and (cur.gather or cur).walk
+  local at = walk and walk.target
+  local far = at and util.distance(e.position, at)
+  local mark = job.mark
+  if not mark or mark.held ~= held then
+    job.mark = {held = held, at = at and {x = at.x, y = at.y}, far = far}
+    return true
+  end
+  -- (A new place to walk to starts its own measure: only coming nearer counts, so a walker going to and fro gets nowhere.)
+  if at and not (mark.at and mark.at.x == at.x and mark.at.y == at.y) then mark.at, mark.far = {x = at.x, y = at.y}, far
+  elseif at and far < mark.far - 1 then mark.far = far return true end
+  return false
+end
 
 local function step_failure(job, result)
   local message = type(result) == "table" and result.message or tostring(result)
@@ -84,7 +101,8 @@ local kind_steps = {
   end,
   tick = function(rec, job)
     local e = rec.entity
-    if job.watched ~= job.index then
+    local on = game.tick % 30 == 0 and advanced(rec, job)
+    if job.watched ~= job.index or on then
       job.watched, job.watched_since = job.index, game.tick
     elseif job.current and job.current.own_limit then
       -- (It ends itself: take round a group of machines.)
@@ -97,7 +115,7 @@ local kind_steps = {
       job.watched_since = game.tick
     elseif game.tick - job.watched_since > STEP_TICKS then
       local walk = job.current and (job.current.gather or job.current).walk
-      local why = "it took over 3 minutes (the engineer at " .. serpent.line(util.pos(e.position)) ..
+      local why = "it took over 3 minutes without getting anywhere (the engineer at " .. serpent.line(util.pos(e.position)) ..
         (walk and (", walking to " .. geometry.short_text(walk.target)) or "") ..
         (crafts.busy(rec) and (", " .. crafts.size(rec) .. " crafts queued: " .. crafts.stands(rec)) or "") .. ")"
       if job.tolerant and job.current then

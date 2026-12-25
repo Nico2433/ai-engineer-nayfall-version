@@ -33,6 +33,24 @@ Version: 0.2.81
     - Fix: a goal for pentapod eggs, or what needs them, says to bring the first egg.
     - Fix: looking for ore lists each patch once, not many tiles of the nearest one.
     - Fix: asking again for a goal at another place no longer moves the one that stands.
+    - Fix: an order is no longer refused for plates the engineer's own craft is holding; that craft waits and goes on afterwards.
+    - Fix: with a full pack, the engineer leaves what does not fit in its corpse and says so, instead of dropping it on the ground.
+    - Fix: Stop pauses the task queue whenever a task waits in it, whoever's order was running.
+    - Fix: an order that can't get what it has to craft first gives up and says why, instead of waiting for good.
+    - Fix: inserting more than one load goes on until all of it is in, and what came from your chests is counted as such.
+    - Fix: an order given while the engineer is arming takes the place of the one already waiting.
+    - Fix: what somebody else took is no longer reported as picked up by the engineer.
+    - Fix: clearing marked chests and machines takes them with what is in them.
+    - Fix: a ghost somebody else built or took away is no longer put down to construction robots.
+    - Fix: giving items to an engineer that died says they died.
+    - Fix: an order that needs drills built first now stops a follow and builds them, instead of leaving everything waiting.
+    - Fix: after a walk that ended against water, the engineer no longer says there is no way to places it can walk to.
+    - Coming to you, the engineer now waits, as when following, if one of you goes to another planet first.
+    - Fix: with teleport off, one tree or rock out of reach no longer ends the whole mining or clearing; mining goes on with what it can walk to, and says why when nothing is.
+    - Fix: a long mining step that is going well is no longer stopped after three minutes.
+    - Fix: walls taken down to get out are not lost when the engineer dies.
+    - Fix: a queued task kept for another planet says so.
+    - Fix: a job no longer goes on from another planet after the engineer is moved there; it ends and says why.
     - Fix: the game no longer hangs after you mine a drill the engineer had added to an ore line; that spot stays empty.
     - Fix: a goal is done by the rate it keeps over five minutes, not by one good minute. When a goal of the autopilot's own stays slow, it says once what is short and goes on with the next ones.
     - Fix: machines the engineer feeds by hand move to the main bus also when they never keep their rate.

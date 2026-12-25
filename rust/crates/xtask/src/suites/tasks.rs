@@ -1,7 +1,7 @@
 //! The task queue on a fresh map: queued walks run one after another without waking the AI (task_done rides
 //! along, queue_done at the end), a failing task pauses the queue, a direct job puts the running task back at the front, stop
 //! pauses the queue, and tasks can be moved and cancelled.
-use super::util::{Feed, flat, int, list};
+use super::util::{Feed, flat, int, list, wait_ticks};
 use crate::case::filter;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
@@ -14,6 +14,7 @@ mod chain;
 mod chests;
 mod cuts;
 mod ending;
+mod hands;
 mod line_whose;
 mod shut_in;
 mod waiting;
@@ -25,15 +26,26 @@ use shut_in::{hold_mod, kept_rings, pipe_rings, placed, shore, shut_in};
 use waiting::{by_a_tower, goal_parts, made_for_insert, obstructed, short_orders, waits_on_crafts};
 
 /// The parts `CASE` takes; without it all run.
-pub(super) const ONLY: [&str; 7] = ["chain", "cuts", "inside", "lines", "made", "rings", "short"];
+pub(super) const ONLY: [&str; 8] = [
+    "chain", "cuts", "hands", "inside", "lines", "made", "rings", "short",
+];
 
 pub async fn run() -> R<()> {
+    // (On its own server: it has a second engineer.)
+    let case = crate::case::selector("CASE").unwrap_or_default();
+    if case.is_empty() || case == "hands" {
+        let options = StartOptions::port(ports::TASKS);
+        with_server("tasks-hands", options, hands::hands).await?;
+    }
+    if case == "hands" {
+        return Ok(());
+    }
     let options = StartOptions {
         fixture_mods: vec![hold_mod()],
         ..StartOptions::port(ports::TASKS)
     };
     with_server("tasks", options, body).await?;
-    if crate::case::selector("CASE").is_some() {
+    if !case.is_empty() {
         return Ok(());
     }
     // (An agricultural tower is Space Age's.)

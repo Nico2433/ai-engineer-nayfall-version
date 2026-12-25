@@ -84,7 +84,8 @@ script.on_event(defines.events.on_entity_died, function(event)
         util.emit(rec.id, "job_failed", {job = dropped.describe, reason = "The engineer died" .. (cause and (" (killed by " .. cause .. ")") or "") ..
           " at " .. serpent.line(util.pos(entity.position)) .. " and the job ended with it, unfinished: nothing it was doing is done" ..
           (left and (" (" .. left .. ")") or "") .. ". Do not report it as done." ..
-          (dropped.task and " Its queued task waits at the front of the queue, which is paused." or "")})
+          (dropped.task and " Its queued task waits at the front of the queue, which is paused." or
+            dropped.queue_paused and " The queue is paused: the tasks in it wait." or "") .. (dropped.freed and (" " .. dropped.freed) or "")})
       end
       if not joined then
         -- (Said by corpse.post_died, which has the corpse: the body is empty by now.)

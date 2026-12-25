@@ -77,8 +77,10 @@ function M.tick()
     local e = rec.entity
     if e and e.valid and not rec.job and not e.vehicle and not rec.corpse_forgotten and not locate.aboard(rec) and due(rec) then
       local list = deaths.ranked(deaths.corpses(rec), e.surface, e.position)
+      local no_room = e.get_main_inventory().count_empty_stacks() == 0
       for i, c in ipairs(list) do
-        if game.tick >= (c.next_check or 0) then
+        -- (One it had to leave things in waits until the pack has room again.)
+        if game.tick >= (c.next_check or 0) and not (c.full and no_room) then
           -- (Not through a night of lightning with no rod: that is how it came to lie there.)
           if lightning.waits_for_dawn(e, c.entity.position) then
             c.next_check = game.tick + DAWN_RECHECK
@@ -117,7 +119,11 @@ end
 
 -- A trip started by the mod (quiet) ending: told to the owner and, without waking the AI, to the app.
 jobs.on_quiet_finished = function(rec, job, ok, result)
-  if ok then
+  if ok and result.needs_room then
+    tell(rec, result.needs_room)
+    if result.recovered > 0 then util.emit(rec.id, "corpse_recovered", {recovered = result.recovered, note = result.needs_room})
+    else util.emit(rec.id, "corpse_failed", {reason = result.needs_room}) end
+  elseif ok then
     tell(rec, "Got my things back from my corpse (" .. tostring(result.recovered) .. " items).")
     util.emit(rec.id, "corpse_recovered", {recovered = result.recovered})
   else

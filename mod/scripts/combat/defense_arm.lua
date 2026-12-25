@@ -215,7 +215,10 @@ end
 function M.arm(rec, args)
   args = args or {}
   -- (args.surplus: the standing kit's own call: crafts only from spare materials, quietly. A call from the AI crafts what it can.)
-  local function make(name, n) return (not args.surplus or surplus_ok(rec, name)) and craft(rec, name, n, args.quiet) or 0 end
+  -- (The standing kit's own crafts are the kit's: an order short of what they hold gets it, crafts.give_way. With enemies about they
+  -- are survival, as turret ammo is, and stay.)
+  local by = args.surplus and not M.any_hostile(rec.entity, 45) and "kit" or nil
+  local function make(name, n) return (not args.surplus or surplus_ok(rec, name)) and craft(rec, name, n, args.quiet, by) or 0 end
   local read = not args.unread
   local make_ammo = make -- (the kit's own pass takes no plates a goal is saving for its gun's magazines either; `make` is shadowed below)
   local e = rec.entity
