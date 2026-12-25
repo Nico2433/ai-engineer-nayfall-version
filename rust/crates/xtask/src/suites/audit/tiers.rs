@@ -1,0 +1,210 @@
+//! The audit's cases of keep-busy's plans over what a player did on their spots: another tier of a planned building is that building, and
+//! what stands where a part should go has the plan made anew.
+use super::case;
+use crate::R;
+use crate::server::Server;
+
+/// The first unit of red science built by keep-busy's own plan beside its lab, on power. `better(name, to)`: a player builds `to` over each
+/// `name`, as the build events tell it; `more()`: the step that adds the other units.
+const SCIENCE: &str = r#"e.teleport({-38, -38}) storage.goals, storage.parts = {}, nil
+    for _, x in pairs(s.find_entities_filtered{area = {{-60, -60}, {60, 60}}}) do if x ~= e then x.destroy() end end
+    rec.built = {} local was, parts, built, S, ap = rec.auto, mod('parts'), mod('core.built'), mod('autopilot_science'), mod('autopilot')
+    local works = {works = true, owner = rec.id, id = "works", surface = s.name, status = "ACTIVE", parts = {}, check_at = game.tick + 1e6}
+    rec.auto = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, works = works}
+    local a = rec.auto e.clear_items_inside()
+    for i, n in pairs({["assembling-machine-1"] = 12, inserter = 40, ["wooden-chest"] = 20, ["small-electric-pole"] = 30, lab = 4}) do e.insert{name = i, count = n} end
+    local function own(x) built.add(rec, x) parts.bind(rec.id, works, x) return x end
+    put("electric-energy-interface", 9, 9) own(put("small-electric-pole", 6.5, 6.5)) own(put("small-electric-pole", 2.5, 2.5)) own(put("lab", 0.5, 0.5))
+    local function up(job)
+      for _, st in ipairs(job.args.steps) do
+        local x = s.create_entity{name = st.item, position = {st.x, st.y}, direction = (st.direction or 0) * 4, force = f, recipe = st.recipe} assert(x, serpent.line(st))
+        own(x)
+      end
+    end
+    -- (Arms put up in this same tick don't know their neighbours yet.)
+    local function look()
+      for _, x in ipairs(s.find_entities_filtered{type = "inserter", force = f}) do
+        for _, way in ipairs({"pickup", "drop"}) do
+          x[way .. "_target"] = s.find_entities_filtered{position = x[way .. "_position"], type = {"assembling-machine", "lab", "container"}, force = f}[1]
+        end
+      end
+      return ap.survey(rec)
+    end
+    local job, why = S.science(rec, look()) assert(job and job.args, "the first unit: " .. tostring(why)) up(job)
+    local w = look() assert(w.count.science_gears == 1 and a.science_spot.units == 3, serpent.line({w.count, a.science_spot and a.science_spot.units}))
+    local plan = a.science_spot
+    local function better(name, to, only)
+      for _, x in ipairs(s.find_entities_filtered{name = name, force = f}) do
+        if not only or only(x) then
+          built.replacing(x)
+          local new = s.create_entity{name = to, position = x.position, direction = x.direction, force = f, fast_replace = true, spill = false}
+          assert(new and not x.valid, name .. " isn't replaced") built.replaced(new) parts.built(new)
+        end
+      end
+    end
+    local function recipe(name) return function(x) return x.get_recipe() and x.get_recipe().name == name end end
+    local function more()
+      local w = look() assert(w.count.science_gears == 1, "the upgraded unit still counts")
+      local job, why = S.more_science(rec, w)
+      assert(job and job.args, "no more red science: " .. tostring(why) .. ", replans " .. tostring(a.science_replans) .. ", units " .. tostring(a.science_spot and a.science_spot.units))
+      for _, st in ipairs(job.args.steps) do
+        assert(not s.find_entities_filtered{position = {st.x, st.y}, force = f, type = prototypes.item[st.item].place_result.type}[1], "built over: " .. serpent.line(st))
+      end
+      return job
+    end
+    local function done() rec.auto, rec.built = was, {} e.clear_items_inside() storage.goals, storage.parts = {}, nil
+      for _, x in pairs(s.find_entities_filtered{area = {{-60, -60}, {60, 60}}}) do if x ~= e then x.destroy() end end end
+    "#;
+
+/// A shore 30 tiles west of home and what a power plant takes in the pack; `plant(n)`: keep-busy's step, asked up to n times for a job.
+const SHORE: &str = r#"e.teleport({-18, -18}) storage.goals, storage.parts = {}, nil
+    for _, x in pairs(s.find_entities_filtered{area = {{-60, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end
+    rec.built = {} local was, parts, built, ap = rec.auto, mod('parts'), mod('core.built'), mod('autopilot')
+    local works = {works = true, owner = rec.id, id = "works", surface = s.name, status = "ACTIVE", parts = {}, check_at = game.tick + 1e6}
+    rec.auto = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, works = works}
+    local a, water = rec.auto, {} e.clear_items_inside()
+    for x = -34, -30 do for y = -6, 6 do water[#water + 1] = {name = "water", position = {x, y}} end end s.set_tiles(water)
+    for i, n in pairs({["small-electric-pole"] = 40, ["steam-engine"] = 4, boiler = 2, pipe = 40, ["offshore-pump"] = 3, coal = 50}) do e.insert{name = i, count = n} end
+    local last local function plant(n)
+      for _ = 1, n or 40 do
+        local job, why, stuck = mod('autopilot_steam').steam(rec, {count = {}}) last = why
+        if job or stuck then return job end
+      end
+    end
+    local function up(st)
+      if st.action ~= "place" then return end
+      local x = s.create_entity{name = st.item, position = {st.x, st.y}, direction = (st.direction or 0) * 4, force = f} assert(x, serpent.line(st))
+      built.add(rec, x) parts.bind(rec.id, works, x)
+    end
+    -- Whether all of the job's parts fit where they are to go.
+    local function fits(job)
+      for _, st in ipairs(job.args.steps) do
+        if st.action == "place" then assert(s.can_place_entity{name = st.item, position = {st.x, st.y}, direction = (st.direction or 0) * 4, force = f}, "in the way of " .. serpent.line(st)) end
+      end
+      return true
+    end
+    local function done() for _, t in pairs(water) do t.name = "grass-1" end s.set_tiles(water) rec.auto, rec.built = was, {} e.clear_items_inside() storage.goals, storage.parts = {}, nil
+      for _, x in pairs(s.find_entities_filtered{area = {{-60, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end end
+    "#;
+
+pub(super) async fn cases(server: &Server) -> R<()> {
+    let science = |name: &'static str, body: &'static str| {
+        let code = [
+            SCIENCE,
+            "local ok, err = pcall(function()\n",
+            body,
+            "\nend) done() assert(ok, err)",
+        ]
+        .concat();
+        async move { case(server, name, &code).await }
+    };
+    let shore = |name: &'static str, body: &'static str| {
+        let code = [
+            SHORE,
+            "local ok, err = pcall(function()\n",
+            body,
+            "\nend) done() assert(ok, err)",
+        ]
+        .concat();
+        async move { case(server, name, &code).await }
+    };
+    // The science assembler upgraded: the plan it stands in is as good as before.
+    science(
+        "science_kept",
+        r#"better("assembling-machine-1", "assembling-machine-2", recipe("automation-science-pack")) more()
+        assert(a.science_spot == plan and not a.science_replans, "planned again for an upgraded assembler: " .. tostring(a.science_replans))"#,
+    )
+    .await?;
+    // Planned anew round an upgraded unit (the plan is gone, or was for one unit): what stands is part of it.
+    science(
+        "science_round",
+        r#"better("assembling-machine-1", "assembling-machine-2") better("inserter", "fast-inserter") a.science_spot = nil more()
+        assert(a.science_spot.units == 3, "planned " .. a.science_spot.units .. " units")"#,
+    )
+    .await?;
+    // The gear assembler on the other side of the science assembler, upgraded: the plan goes on from its side.
+    science(
+        "science_side",
+        r#"local function gears() return s.find_entities_filtered{type = "assembling-machine", force = f} end
+        local pack, gear for _, x in ipairs(gears()) do if recipe("iron-gear-wheel")(x) then gear = x else pack = x end end
+        -- (Turned round the line from the lab through the science assembler: the unit's mirror image.)
+        local axis = pack.position.y == 0.5 and "y" or "x"
+        local function mirrored(p) return axis == "y" and {x = p.x, y = 1 - p.y} or {x = 1 - p.x, y = p.y} end
+        local moved = {}
+        for _, pl in ipairs(plan.places) do
+          local x = not pl.extra and s.find_entity(prototypes.item[pl[1]].place_result.name, pl[2].position)
+          local to = x and mirrored(x.position)
+          if x and (to.x ~= x.position.x or to.y ~= x.position.y) then
+            local d = x.direction
+            if x.type == "inserter" and ((axis == "y" and d % 8 == 0) or (axis == "x" and d % 8 == 4)) then d = (d + 8) % 16 end
+            moved[#moved + 1] = {name = x.name, position = to, direction = d, force = f, recipe = x.type == "assembling-machine" and x.get_recipe().name or nil} x.destroy()
+          end
+        end
+        for _, m in ipairs(moved) do own(assert(s.create_entity(m), serpent.line(m))) end
+        better("assembling-machine-1", "assembling-machine-2") a.science_spot = nil
+        local w = look() assert(w.count.science_gears == 1, "the mirrored unit works")
+        gear = w.science[1].gear more()
+        local on for _, pl in ipairs(a.science_spot.places) do on = on or pl[2].recipe == "iron-gear-wheel" and pl[2].position.x == gear.position.x and pl[2].position.y == gear.position.y end
+        assert(on, "planned on the side without the gear assembler")"#,
+    )
+    .await?;
+    // The plan's first pole made a medium one: it is the pole that joins the unit to the network, no second one goes up.
+    science(
+        "science_pole",
+        r#"local first = plan.places[1] assert(first[1] == "small-electric-pole")
+        for _, pl in ipairs(plan.places) do
+          if pl[1] == "small-electric-pole" and not pl.extra then
+            local x = s.find_entity("small-electric-pole", pl[2].position)
+            if x then parts.taken(x.unit_number, nil) x.destroy() local m = put("medium-electric-pole", pl[2].position.x, pl[2].position.y) parts.built(m) end
+          end
+        end
+        a.science_spot = nil local job = more()
+        for _, st in ipairs(job.args.steps) do assert(st.item ~= "small-electric-pole" or not s.find_entities_filtered{type = "electric-pole", position = {st.x, st.y}, radius = 1.2}[1],
+          "a pole beside the upgraded one: " .. serpent.line(st)) end"#,
+    )
+    .await?;
+    // A player's chest on the spot of any part of the planned power plant: the plant is planned beside it.
+    shore(
+        "plant_chest",
+        r#"local job = plant() assert(job, "a plant: " .. tostring(last)) fits(job)
+        for _, part in ipairs({"steam_engine", "offshore_pump", "pipe"}) do
+          local at = part == "pipe" and a.plant.pipes[1] or a.plant[part].position
+          local chest = put("wooden-chest", at.x, at.y)
+          job = plant() assert(job, part .. ": no plant any more: " .. tostring(last)) assert(fits(job) and chest.valid, part)
+        end
+        assert(#job.args.steps <= 20 and job.args.steps[#job.args.steps].item == "coal", serpent.line(job.args.steps[#job.args.steps]))"#,
+    )
+    .await?;
+    // No room by the water for a plant of its own: the lab goes on the force's network near home, as soon as there is one that can carry it.
+    shore(
+        "lab_theirs",
+        r#"local O, power = mod('autopilot_build_order'), mod('power')
+        a.skipped.steam = true e.insert{name = "lab", count = 2}
+        local function step() for _ = 1, 60 do local job, why = O.later_steps(rec, ap.survey(rec)) last = why if job then return job end end end
+        assert(not step() and not a.skipped.lab, "with no network of the force there is nothing to go on from: " .. tostring(last))
+        put("electric-energy-interface", 9, 9) put("small-electric-pole", 6.5, 6.5) put("small-electric-pole", 6.5, 0.5)
+        local own, full = power.pole_load, 1
+        power.pole_load = function(...) return full or own(...) end
+        local ok, err = pcall(function()
+          assert(not step() and tostring(last):find("no spare power", 1, true), tostring(last))
+          local said = 0 for _, l in ipairs(a.log or {}) do if l.text:find("no spare power", 1, true) then said = said + 1 end end
+          assert(said == 1, "said " .. said .. " times: " .. serpent.line(a.log)) assert(not a.skipped.lab, "a full network once ended it")
+          full = nil a.grid_retry = nil
+          local job = step() assert(job, "it stands beside a network with room: " .. tostring(last))
+          local lab for _, st in ipairs(job.args.steps) do lab = lab or st.item == "lab" end assert(lab, serpent.line(job))
+        end)
+        power.pole_load = own assert(ok, err)"#,
+    )
+    .await?;
+    // The same with the plant half up; and what is the engineer's own there it moves itself.
+    shore(
+        "plant_half",
+        r#"local job = plant() assert(job, "a plant: " .. tostring(last))
+        for _, st in ipairs(job.args.steps) do if st.item ~= "steam-engine" then up(st) end end
+        local at = a.plant.steam_engine.position local own = put("wooden-chest", at.x, at.y) built.add(rec, own)
+        job = plant() assert(job, tostring(last)) local picks = false for _, st in ipairs(job.args.steps) do picks = picks or st.action == "pick_up" and st.x == own.position.x and st.y == own.position.y end
+        assert(picks, "its own chest stays in the way: " .. serpent.line(job.args.steps)) own.destroy()
+        put("wooden-chest", at.x, at.y) job = plant() assert(job, "no plant any more: " .. tostring(last)) fits(job)"#,
+    )
+    .await
+}

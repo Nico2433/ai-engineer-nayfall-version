@@ -20,6 +20,7 @@ mod parts;
 mod place;
 mod poles;
 mod state;
+mod tiers;
 mod waits;
 mod walks;
 
@@ -206,6 +207,7 @@ async fn body(server: &Server) -> R<()> {
     loops::cases(server).await?;
     parts::cases(server).await?;
     own_steps::cases(server).await?;
+    tiers::cases(server).await?;
     cost::cases(server).await?;
     columns::cases(server).await?;
     place::build_list(server).await?;
