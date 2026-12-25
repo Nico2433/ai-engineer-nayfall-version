@@ -4,11 +4,10 @@ local proto = require("scripts.core.proto")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs_shared").facade
 local sources = require("scripts.knowledge.sources")
+local handcraft = require("scripts.core.handcraft")
 
 local M = {}
 
--- What storage puts away, past this many of each (what's mined by hand or comes out of picked-up machines).
-M.KEEP = {["iron-ore"] = 0, ["copper-ore"] = 0, ["stone"] = 100, ["wood"] = 100, ["coal"] = 200}
 -- Below this many empty slots storage puts things away: filling up leaves them free.
 M.MIN_FREE = 6
 
@@ -17,29 +16,44 @@ local DANGER = 48 -- an enemy, a nest or a worm this near: it takes what it came
 local ALARM = 1800 -- so it does this long after it was last hit (ticks)
 local SMELTING = {smelting = true}
 
--- Whether `item` is a raw material, by the prototypes: out of an ore patch or a tree (what a ruin happens to give isn't one) or
--- smelted, and used in many recipes; or mined and burnt.
-local raw = {}
-function M.raw(item)
-  local known = raw[item]
-  if known ~= nil then return known end
+-- What the prototypes say of `item`: `patch`, out of an ore patch; `mined`, out of one or a tree (what a ruin happens to give isn't,
+-- nor what other things rot into); `raw`, a material a base always needs: mined or smelted, and used in many recipes, or mined and
+-- burnt; `keep`, how many stay on it.
+local known = {}
+local function about(item)
+  local is = known[item]
+  if is then return is end
+  is = {}
   local p = prototypes.item[item]
-  known = false
-  if p and p.stack_size > 1 and p.get_spoil_ticks("normal") == 0 then
-    local mined, smelted = false, false
+  local fuel, uses = p.fuel_value > 0, proto.recipes_using(item)
+  if p.get_spoil_ticks("normal") == 0 then
     local rot = sources.spoils_into(item)[1] -- (a tree may give spoilage too)
     for _, src in ipairs(sources.of(item)) do
-      mined = mined or src.resource or not rot and prototypes.entity[src.name].type == "tree"
+      is.patch = is.patch or src.resource
+      is.mined = is.mined or src.resource or not rot and prototypes.entity[src.name].type == "tree"
     end
+    local smelted = false
     for _, name in ipairs(proto.recipes_making(item)) do smelted = smelted or proto.crafted_by(prototypes.recipe[name], SMELTING) end
-    known = mined and p.fuel_value > 0 or (mined or smelted) and #proto.recipes_using(item) >= RECIPES
+    is.raw = p.stack_size > 1 and (is.mined and fuel or (is.mined or smelted) and #uses >= RECIPES)
   end
-  raw[item] = known
-  return known
+  local stacks = 2
+  if is.patch and fuel then
+    stacks = 4
+  elseif is.patch then
+    -- (An ore only machines take is of no use in the pack.)
+    local hand, by_hand = prototypes.entity.character.crafting_categories, false
+    for _, name in ipairs(uses) do by_hand = by_hand or handcraft.by_hand(prototypes.recipe[name], hand) end
+    if not by_hand then stacks = 0 end
+  end
+  is.keep = stacks * p.stack_size
+  known[item] = is
+  return is
 end
 
--- How many of a raw material stay on it.
-function M.keep(item) return M.KEEP[item] or 2 * prototypes.item[item].stack_size end
+function M.raw(item) return about(item).raw or false end
+-- Whether storage puts away what is past `keep`: what's mined by hand or comes out of picked-up machines.
+function M.mined(item) return about(item).mined or false end
+function M.keep(item) return about(item).keep end
 
 local function alarmed(rec)
   local hit = (rec.defense or {}).hit

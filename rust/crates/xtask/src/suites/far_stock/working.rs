@@ -38,6 +38,54 @@ const GIVEN: &str = concat!(
     "if FEEDS then put('burner-inserter',21.5,0.5,defines.direction.west) local m=put('assembling-machine-1',23.5,0.5) m.set_recipe('iron-gear-wheel') end rcon.print(1)",
 );
 
+/// (Item, how many stay on it, whether storage puts the rest away.) An ore only machines take: none; a fuel out of a patch: four
+/// stacks; what hands craft with, or a tree gives: two. What no patch or tree gives, a plate or holmium ore, storage leaves alone.
+const KEPT: [(&str, u64, bool); 9] = [
+    ("iron-ore", 0, true),
+    ("copper-ore", 0, true),
+    ("uranium-ore", 0, true),
+    ("coal", 200, true),
+    ("stone", 100, true),
+    ("wood", 200, true),
+    ("iron-plate", 200, false),
+    ("steel-plate", 200, false),
+    ("stone-brick", 200, false),
+];
+const KEPT_SPACE_AGE: [(&str, u64, bool); 4] = [
+    ("calcite", 100, true),
+    ("tungsten-ore", 0, true),
+    ("scrap", 100, true),
+    ("holmium-ore", 100, false),
+];
+
+/// How many of each stay on it, by its prototype alone; storage puts away exactly what is past that.
+async fn kept(server: &Server) -> R<()> {
+    let mut table = KEPT.to_vec();
+    if std::env::var("TEST_SPACE_AGE").is_ok_and(|v| v == "1") {
+        table.extend(KEPT_SPACE_AGE);
+    }
+    let mut wrong = Vec::new();
+    for (item, keep, stored) in table {
+        let seen = server
+            .lua_json(&format!(
+                "{FIELD}local n=e.insert{{name='{item}',count=900}} local spare=mod('stash').spare(rec) e.clear_items_inside() \
+                 rcon.print(helpers.table_to_json({{keep=mod('working_stock').keep('{item}'),spare=spare[1] and n-spare[1][2] or -1,kinds=#spare}}))"
+            ))
+            .await?;
+        println!("kept, {item}: {seen}");
+        let left = if stored { json!(keep) } else { json!(-1) };
+        if seen["keep"] != json!(keep) || seen["spare"] != left {
+            wrong.push(format!("{item}: {seen}, not {keep}, stored {stored}"));
+        }
+    }
+    check!(
+        "far-stock/working",
+        wrong.is_empty(),
+        "what stays on it, by the prototypes: {wrong:?}"
+    );
+    Ok(())
+}
+
 async fn craft_gears(server: &Server, setup: &str) -> R<(u64, u64)> {
     let game = server.game("test-app");
     game.tool("stop", json!({})).await?;
@@ -109,6 +157,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             "{what}: a stack, at most half of what lies there, the need alone where nothing more is right ({got})"
         );
     }
+    kept(server).await?;
     let fed = "fed(20.5,0.5,'iron-plate',2000) rcon.print(1)".to_string();
     for (label, setup, want) in [
         ("the base's chest", fed, (1900, 1900)),
