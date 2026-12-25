@@ -83,18 +83,32 @@ local function grouped(rec, data, tag, list, gap, text)
   return lines(rec, groups, text)
 end
 
-local function made_lines(rec, data, name)
-  return grouped(rec, data, "made " .. name, data.machines[name], group.GAP, function(members, where)
-    local verb = prototypes.entity[members[1].name].type == "mining-drill" and " mining " or " making "
-    return #members .. " " .. members[1].name .. verb .. name .. ", " .. where .. ", " .. most(members) ..
-      (members.rate > 0 and (string.format(", %.3g/s", members.rate)) or "") .. ", " .. whose(rec, members)
+local function maker_lines(rec, data, name, beside)
+  local tag = beside and "beside " or "made "
+  return grouped(rec, data, tag .. name, index.makers(data, name, beside), group.GAP, function(members, where)
+    local verb = prototypes.entity[members[1].name].type == "mining-drill" and " mining " or beside and " giving " or " making "
+    return #members .. " " .. members[1].name .. verb .. name .. (beside and " among other things" or "") .. ", " .. where ..
+      ", " .. most(members) .. (members.rate > 0 and (string.format(", %.3g/s", members.rate)) or "") .. ", " .. whose(rec, members)
   end)
 end
 
--- Who of the base makes `name` already, when that is known within this call, else nil: a note, never a reason to wait.
+-- Who of the base makes `name`, then who only gives it among other things.
+local function made_lines(rec, data, name)
+  local out, waiting = maker_lines(rec, data, name)
+  if waiting then return nil, waiting end
+  local more
+  more, waiting = maker_lines(rec, data, name, true)
+  if waiting then return nil, waiting end
+  if not (out and more) then return out or more end
+  for _, line in ipairs(more) do out[#out + 1] = line end
+  return out
+end
+
+-- Who of the base makes `name` already (makers only: index.makers), when that is known within this call, else nil: a note,
+-- never a reason to wait.
 function M.made(rec, name)
   local data = index.get(rec.entity.surface, rec.entity.force)
-  return data and (made_lines(rec, data, name)) or nil
+  return data and (maker_lines(rec, data, name)) or nil
 end
 
 -- {made, stored, ghosts, scanning} for `name` (an item, fluid or building), or nil when the base has nothing to say.

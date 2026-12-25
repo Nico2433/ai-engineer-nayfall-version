@@ -2,6 +2,7 @@
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local labs = require("scripts.core.labs")
+local handcraft = require("scripts.core.handcraft")
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local smelter = require("scripts.core.smelter")
@@ -95,8 +96,8 @@ function P.init(M, shared)
       local r = m and (m.type == "furnace" and prototypes.recipe[b.recipes[i]] or (m.get_recipe() and m.get_recipe().prototype))
       if r then
         machines[#machines + 1] = {entity = m, recipe = r, cell = i}
-        local product = r.main_product
-        if product then makes[product.name] = makes[product.name] or {}; table.insert(makes[product.name], m) end
+        local product = handcraft.product(r)
+        if product then makes[product] = makes[product] or {}; table.insert(makes[product], m) end
         if m.products_finished > 0 and not made_any then
           made_any = finals[r.name] or false
           for _, p in ipairs(r.products) do
@@ -108,12 +109,11 @@ function P.init(M, shared)
     -- How many more crafts the mall's machine for a building is fed for: up to what is kept (mall_stock), counting what
     -- its chests, the machine and the engineer hold.
     local function room(c)
-      local made = mall and finals[c.recipe.name] and c.recipe.products[1]
-      if not made then return math.huge end
-      local item = made.name
+      local item = mall and finals[c.recipe.name] and handcraft.product(c.recipe)
+      if not item then return math.huge end
       local held = crafts_queue.free(rec, item) + output_count(c.entity, item)
       for _, chest in ipairs(goals.output_chests(e, goal)) do held = held + chest.get_item_count(item) end
-      return math.max(0, math.ceil((mall_stock.keep(rec, item) - held) / (made.amount or 1)))
+      return math.max(0, math.ceil((mall_stock.keep(rec, item) - held) / handcraft.makes(c.recipe, item)))
     end
     -- What each machine is short of. An input slot holds one stack (10 coal a grenade is 5 crafts a stack),
     -- so a machine is filled to that at most, and topped up once it's half empty.
@@ -169,7 +169,7 @@ function P.init(M, shared)
     for _, c in ipairs(machines) do
       local m = c.entity
       local st, since = m.status, starved_since(m)
-      local product = c.recipe.products and c.recipe.products[1] and c.recipe.products[1].name
+      local product = handcraft.product(c.recipe)
       local stocked_up = product and smelter.is(m) and ample(product)
       local crafts = math.min(FEED_CRAFTS, room(c))
       for _, i in ipairs(c.recipe.ingredients) do

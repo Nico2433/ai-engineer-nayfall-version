@@ -12,6 +12,8 @@ Version: 0.2.81
     - Fix: where there is no coal, or coal is no fuel (Gleba, some mods), the steam plant and the furnaces get what is held or can be had, such as wood.
     - Fix: a research that asks for many crafts is started with what is held instead of after everything has been gathered.
     - Fix: the folders that hold a coding CLI's login are closed to other users of the computer, and a link put in their place is refused.
+    - Fix: a chest that feeds a burner machine keeps the machine's fuel for it.
+    - Fix: what a recipe of several products makes is found under each of them, uranium-238 too.
     - Fix: the engineer no longer picks ground the game refuses to build on, like bare ice on Aquilo or a drill's spot with no ore.
     - Fix: placing a building where another tier of it stands replaces it, keeping its recipe, contents and direction, instead of building inside it; a worse one goes in only when you ask for it.
     - Fix: "replace it with the best" takes the best vehicle that can be had, such as one in the pack, instead of waiting for one that can't be made.

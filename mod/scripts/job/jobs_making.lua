@@ -44,8 +44,7 @@ local function smelted_from(rec, item, stock)
   local names = sorted.keys(prototypes.get_recipe_filtered{{filter = "has-product-item", elem_filters = {{filter = "name", name = item}}}})
   for _, name in ipairs(names) do
     local r = e.force.recipes[name]
-    local p = r and r.prototype.main_product
-    if r and r.enabled and p and p.name == item and util.crafted_by(r, SMELTING) and #r.ingredients == 1
+    if r and r.enabled and handcraft.gives(r.prototype, item) and util.crafted_by(r, SMELTING) and #r.ingredients == 1
       and reach.surface_ok(r.prototype, e.surface) then
       local ore = r.ingredients[1].name
       if in_store(rec, ore, stock) > 0 then return r end
