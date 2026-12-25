@@ -302,19 +302,27 @@ pub(super) async fn words(server: &Server) -> R<()> {
         );
     }
 
-    // A combinator is put together: the goal is built from plates brought here (or asks for them), not refused as another planet's.
-    let built = tool(&game, "goal", json!({"item": "arithmetic-combinator"}))
-        .await?
-        .to_string();
-    check!(
-        C,
-        (built.contains("\"ACTIVE\"") || built.contains("needs iron-"))
-            && !built.contains("arithmetic-combinator can't be made"),
-        "a combinator on Aquilo: {built}"
-    );
-
     // Aquilo: steel is found where it is made, not only where ruins drop some.
     land(server, "aquilo").await?;
+
+    // What is put together asks for its parts, though ruins of another planet drop it: brought, those get it built here.
+    for item in ["iron-gear-wheel", "arithmetic-combinator"] {
+        let why = lua(
+            server,
+            &format!(
+                "{REC}local G, s = mod('goals'), e.surface \
+                 local p = G.resolve(G.game_graph(game.forces.player, s, {{x = 0, y = 0}}), '{item}', 1, {{supplied = {{}}}}) \
+                 local out = {{}} for _, b in ipairs(p.blockers) do out[#out + 1] = b.code .. ': ' .. b.text end rcon.print(table.concat(out, '; '))"
+            ),
+        )
+        .await?;
+        check!(
+            C,
+            why.contains("NEEDS_IMPORT: needs ") && !why.contains(&format!("{item} can't be made")),
+            "{item} on Aquilo: {why}"
+        );
+    }
+
     let r = game.tool("find", json!({"name": "steel-plate"})).await?;
     check!(
         C,
