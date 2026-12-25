@@ -290,6 +290,8 @@ Version: 0.2.81
     - Fix: a building of the engineer's that you or your robots upgrade stays its own: an upgraded furnace is still fuelled and counted.
     - Fix: a smelting column grows also after you turned one of its upgraded arms round.
     - Fix: the coal belt is no longer given up for good when a goal takes ground while it is being planned, or when the shore leaves the power plant no room of its own.
+    - Fix: a goal whose build keeps putting the same part down, or whose plan has two parts on one spot, is blocked and says why instead of going on for ever.
+    - Fix: ore lines stopped that way are tried again after half an hour with a new plan.
 
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
