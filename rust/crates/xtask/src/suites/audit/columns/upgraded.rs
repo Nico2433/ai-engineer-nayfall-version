@@ -127,14 +127,76 @@ const OUTPOST_SHORT: &str = r#"fresh(58) e.teleport({-30, 30})
   local belt = s.find_entities_filtered{type = 'transport-belt', force = f}[1]
   assert(belt, 'no belt: ' .. goal.status .. ' ' .. tostring(goal.reason) .. ' placed ' .. tostring(goal.outpost.placed) .. ' places ' .. #(goal.outpost.places or {}) .. ' surface ' .. s.name .. ' notes ' .. tostring(select(2, decide(goal))))
   mod('parts').taken(belt.unit_number) belt.destroy()
-  for i = 1, 2 do
-    goal.evaluated, goal.samples = nil, {{tick = game.tick - 100000, delivered = goal.outpost.delivered or 0}}
+  local O = goal.outpost
+  local function judge(whole_since)
+    O.whole_since = whole_since
+    goal.evaluated, goal.samples = nil, {{tick = game.tick - 3600, delivered = O.delivered or 0}}
     G.evaluate(rec, goal)
-    if goal.status ~= 'ACTIVE' then break end
+    return goal.status
   end
-  local status, reason = goal.status, tostring(goal.reason)
+  local early = judge(game.tick - 3600)
+  local late, reason = judge(game.tick - 100000), tostring(goal.reason)
+  local want = mod('util').rate_text(O.expect_s * 60)
+  -- (Resumed, then a drill taken from the finished outpost.)
+  mod('tools').run(0, 'goal', {action = 'resume', id = goal.id})
+  local drill = s.find_entities_filtered{type = 'mining-drill', force = f}[1]
+  mod('parts').taken(drill.unit_number) drill.destroy()
+  goal.status, goal.evaluated = 'COMPLETE', nil
+  G.evaluate(rec, goal)
+  local problem = tostring(O.problem)
   storage.goals = {} fresh(58)
-  assert(status == 'PAUSED_BY_OWNER' and reason:find('taken out', 1, true), status .. ' ' .. reason)"#;
+  assert(early == 'ACTIVE', 'paused over its first minute: ' .. early)
+  assert(late == 'PAUSED_BY_OWNER' and reason:find('of the ' .. want .. ' ', 1, true), late .. ' ' .. reason .. ' (wanted ' .. want .. ')')
+  assert(not problem:find('powered', 1, true), 'a drill taken out: ' .. problem)"#;
+
+/// Keep-busy's own recycler site counts its tries beside the failed jobs autopilot keeps, not in their place.
+const OWN_TRIES: &str = r#"local tally = mod('autopilot_core')
+  local salvage = mod('salvage')
+  local e_ = rec.entity
+  local ctx = mod('reach').context(e_.force, e_.surface, h.state(rec).home or e_.position, {fluids = true})
+  local intent = {tech = 'automation', recycle = mod('reach').recycle_for(ctx, 'copper-plate')}
+  local tech = f.technologies.automation
+  local was = tech.researched tech.researched = false
+  local ok2, err2 = pcall(function()
+    tally.tally(rec, 'anything', false, 'no way there')
+    local function look()
+      storage.tick_budget, storage.outpost_turn = nil, nil
+      local a, why, cant, code = salvage.advance(rec, mod('autopilot').survey(rec), intent, h, h.unlock_advance)
+      return a, why or cant, code
+    end
+    for i = 1, 6 do
+      local a, why
+      for n = 1, 20 do a, why = look() if a and a.tries then break end end
+      assert(a and a.tries, 'no place job: ' .. tostring(why or a and a.describe))
+      mod('autopilot').finished(rec, {auto = {goal = 'recycle', label = 'recycling', what = a.describe, tries = a.tries}, describe = a.describe}, i % 2 == 0, {})
+      tally.tally(rec, 'anything', false, 'no way there')
+    end
+    local _, why, code = look()
+    assert(code == 'NO_PLACEMENT', 'six jobs ran and it goes on: ' .. tostring(why))
+  end)
+  tech.researched = was
+  assert(ok2, err2)"#;
+
+/// A chest of a site made a logistic one is still its chest: nothing goes on the same tile, and what is in it counts.
+const MADE_LOGISTIC: &str = r#"goal.recycle.sort = nil
+  go(60)
+  assert(upgrade(prototypes.item[goal.recycle.chest].place_result.name, 'passive-provider-chest') == 1, 'no chest to change')
+  local c = s.find_entities_filtered{name = 'passive-provider-chest'}[1]
+  local at = c.position
+  local r = s.find_entities_filtered{name = 'recycler'}[1]
+  r.get_output_inventory().insert{name = 'copper-plate', count = 5}
+  local a, why = decide(goal)
+  local function on_tile() return s.count_entities_filtered{force = f, position = at, radius = 0.3} end
+  assert(on_tile() == 1, on_tile() .. ' buildings on the chest tile')
+  assert(a and tostring(a.describe):find('into the goal', 1, true), 'the site is not run: ' .. tostring(a and a.describe or why))
+  c.insert{name = 'copper-plate', count = 7}
+  goal.evaluated = nil G.evaluate(rec, goal)
+  assert(goal.recycle.collected >= 1, 'what the provider holds is not counted')
+  local _, _, steps = h.place_all(rec, mod('autopilot').survey(rec), {{'wooden-chest', {position = at}}}, nil, 'test')
+  assert(steps and #steps == 0, 'a wooden chest planned on the provider: ' .. tostring(steps and #steps))
+  -- (A way under the ground is not the belt on it.)
+  put('underground-belt', at.x, at.y + 6)
+  assert(not mod('parts').on_spot(s, f, 'transport-belt', {x = at.x, y = at.y + 6}), 'an underground belt taken for a belt')"#;
 
 pub(super) async fn cases(server: &Server) -> R<()> {
     for (name, body) in [("slot_away", SLOT_AWAY), ("outpost_short", OUTPOST_SHORT)] {
@@ -152,6 +214,11 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         ("cell_poles", [RUN, SORT, CELL_POLES, SORT_END].concat()),
         ("cut_tries", [RUN, SORT, CUT_TRIES, SORT_END].concat()),
         ("farm_upgraded", [RUN, UPGRADE, FARM_UPGRADED].concat()),
+        ("own_site_tries", [RUN, SORT, OWN_TRIES, SORT_END].concat()),
+        (
+            "chest_logistic",
+            [RUN, SORT, UPGRADE, MADE_LOGISTIC, SORT_END].concat(),
+        ),
     ] {
         if wanted(name) && space_age(server, name).await? {
             case(server, name, &code).await?;

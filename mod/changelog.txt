@@ -29,7 +29,7 @@ Version: 0.2.81
     - Fix: a chest or part you take out of the sorting cell or the recycler's site stays out, and the goal goes on.
     - Fix: other goals no longer plan over the sorting cell or the recycler's site while they are in use.
     - Fix: the recycler and sorting cell are no longer built over another goal's ground.
-    - Fix: a sorting cell, recycler or farm you upgrade is still the goal's.
+    - Fix: a sorting cell, recycler or farm you upgrade, or a chest you make a logistic one, is still the goal's.
     - Fix: the sorting cell is built with big electric poles researched.
     - Fix: orders that cut the recycler's jobs no longer block its goal.
     - Fix: cancelling a bus goal from another planet gives its slot back.
