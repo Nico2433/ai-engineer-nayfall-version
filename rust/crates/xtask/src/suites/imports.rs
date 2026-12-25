@@ -407,7 +407,8 @@ async fn maker_cancelled(w: &World<'_>) -> R<()> {
 // A pile has one count: each engineer's parts first, then what nobody else counts on.
 async fn one_pile(w: &World<'_>) -> R<()> {
     // Inserters aren't carried: two, six plates' worth, come out of the pile before any gear.
-    let held = "{'assembling-machine-3',2},{'electronic-circuit',4},{'wooden-chest',4},{'medium-electric-pole',10},{'small-electric-pole',20}";
+    // (Armor held: else self-care makes one, of forty of the pile's plates, when that happens to come in here.)
+    let held = "{'assembling-machine-3',2},{'electronic-circuit',4},{'wooden-chest',4},{'medium-electric-pole',10},{'small-electric-pole',20},{'light-armor',1}";
     fresh(w, 100, held).await?;
     ask_gears(w).await?;
     w.game
