@@ -5,6 +5,7 @@ local util = require("scripts.core.util")
 local base_supply = require("scripts.production.base_supply")
 local parts = require("scripts.production.parts")
 local jobs = require("scripts.job.jobs")
+local built = require("scripts.core.built")
 
 -- A building mined by a player or robot: a compat pack's helpers for it go at once (Obsidiax's heater under one
 -- of our buildings, which would otherwise stop the next building on that spot getting Obsidiax's own).
@@ -14,10 +15,8 @@ local jobs = require("scripts.job.jobs")
 -- line and the removal they made is cleared (goals.part_rebuilt).
 -- An agricultural tower's planting area is something a fluid line's final check keeps clear of: the revision it reads moves
 -- when one is built, by a player, a robot, a script or a revive.
-local SCRIPTED = {[defines.events.script_raised_built] = true, [defines.events.script_raised_revive] = true}
-local function built(event)
+local function tower_built(event)
   local entity = event.entity
-  parts.built(entity, SCRIPTED[event.name])
   if entity then util.stir(entity) end
   if entity and entity.valid and entity.type == "agricultural-tower" then goals.bump(entity.surface.name) end
   goals.outlet_event(entity)
@@ -25,17 +24,32 @@ local function built(event)
 end
 script.on_event(defines.events.on_built_entity, function(event)
   if event.entity and event.entity.valid then goals.part_rebuilt(event.entity, event.player_index) end
-  built(event)
+  built.replaced(event.entity)
+  parts.built(event.entity)
+  tower_built(event)
 end)
 script.on_event(defines.events.on_robot_built_entity, function(event)
   jobs.robot_built(event.entity.surface_index, event.entity.name, event.entity.position)
-  built(event)
+  built.replaced(event.entity)
+  parts.built(event.entity)
+  tower_built(event)
 end)
 script.on_event(defines.events.on_robot_built_tile, function(event)
   for _, tile in ipairs(event.tiles) do jobs.robot_built(event.surface_index, event.tile.name, tile.position) end
 end)
--- (A script's build and revive too: a part a player took, put back by another mod, is there again.)
-script.on_event({defines.events.script_raised_built, defines.events.script_raised_revive}, built)
+-- An upgrade of an engineer's building leaves it the engineer's (core/built.lua): by hand it is built over; by robots it is
+-- mined and the new one built in the same tick (below).
+script.on_event(defines.events.on_pre_build, function(event)
+  local player = game.get_player(event.player_index)
+  if not player then return end
+  for _, entity in ipairs(player.surface.find_entities_filtered{position = event.position, force = player.force}) do built.replacing(entity) end
+end)
+-- (A script's build and revive too: a part a player took, put back by another mod, is there again, and another mod's upgrade
+-- of a part is still the part.)
+script.on_event({defines.events.script_raised_built, defines.events.script_raised_revive}, function(event)
+  parts.built(event.entity, true)
+  tower_built(event)
+end)
 script.on_event(defines.events.on_marked_for_deconstruction, function(event) parts.marked(event.entity, event.player_index) end)
 -- (What another mod takes away raising the event is lost, not taken out by a player: built again.)
 script.on_event(defines.events.script_raised_destroy, function(event)
@@ -48,6 +62,7 @@ end)
 script.on_event({defines.events.on_player_rotated_entity, defines.events.on_player_flipped_entity}, function(event) goals.outlet_event(event.entity) end)
 script.on_event({defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity}, function(event)
   util.stir(event.entity)
+  built.replacing(event.entity)
   compat.removed(event.entity.unit_number)
   goals.outlet_event(event.entity)
   parts.taken(event.entity.unit_number, event.player_index)
