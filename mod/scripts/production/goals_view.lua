@@ -30,7 +30,7 @@ function P.init(M, shared)
       what = "build " .. (t.count or "?") .. " " .. tostring(t.machine) .. " making " .. t.item .. " (" .. util.rate_text(t.rate) ..
         (t.drills and (", fed by " .. t.drills .. " drills on the ore") or (t.executor == "fluid_line" or t.executor == "fluid_stage") and ", fed by its own pump"
           or t.executor and ", fed by the engineer" or ", can't build these yet") .. ")" .. (t.built and t.built > 0 and (", " .. t.built .. " built") or "")
-    else what = "check " .. util.rate_text(t.rate) .. " of " .. t.target .. " over " .. shared.keep_minutes(goal) .. " minutes" .. (t.measured and (", now " .. util.rate_text(t.measured)) or "") end
+    else what = "check " .. util.rate_text(t.rate) .. " of " .. t.target .. " over " .. shared.window(goal, t) .. (t.measured and (", now " .. util.rate_text(t.measured)) or "") end
     return "[" .. t.status:lower() .. "] " .. what .. (t.reason and (" (" .. t.reason .. (t.detail and (": " .. t.detail) or "") .. ")") or "")
   end
 

@@ -376,7 +376,7 @@ function M.died(entity)
     if x[2].unit == entity.unit_number then
       x[2].unit = nil
       if x[1].goal.works then note(x[2], entity) end
-      x[1].goal.lost = true
+      x[1].goal.lost, x[1].goal.parts_checked = true, nil -- (Looked at now, not at the next ten minutes' look.)
     end
   end
   storage.parts.units[entity.unit_number] = nil

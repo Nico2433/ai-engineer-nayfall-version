@@ -74,7 +74,8 @@ end
 local function goal_work(rec, w, origin, keep_busy)
   local why
   cells.watch_piped(rec, keep_busy, H)
-  local list = goals.runnable(rec, keep_busy)
+  local list = goals.hurt(rec, keep_busy)
+  for _, goal in ipairs(goals.runnable(rec, keep_busy)) do list[#list + 1] = goal end
   for i, goal in ipairs(list) do
     if goal.origin == origin then
       -- (An error in one goal is that goal's: it is blocked, looked at again later, and those behind get their turn.)
@@ -110,7 +111,7 @@ local function goal_work(rec, w, origin, keep_busy)
         action = nil
       end
       -- (What stood once and is put back isn't growth.)
-      local held = action and origin == "AUTONOMOUS" and goals.building(goal) and pollution.held(rec, action)
+      local held = action and origin == "AUTONOMOUS" and goal.status == "ACTIVE" and not goals.stood(goal) and pollution.held(rec, action)
       if held then
         waiting, action = held, nil
         goals.note_waiting(rec, goal, nil, waiting)
