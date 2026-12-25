@@ -548,7 +548,7 @@ function P.init(M, shared)
   local replan
   -- A blocked goal a player or the model says to go on with: never refused. With something of it standing it goes on; with
   -- nothing it is looked at now: the plan it has while that fits, else a new one. Parts it can't get are said as short today.
-  function M.resume_blocked(rec, goal)
+  function M.resume_blocked(rec, goal, gathers)
     if goal.status ~= "BLOCKED" or M.go_on(rec, goal) then return end
     local kind = goal_kinds.of(goal)
     if kind.resume then
@@ -565,12 +565,14 @@ function P.init(M, shared)
     end
     for _, b in ipairs(goal.blockers or {}) do
       local bill = b.code == "NO_INGREDIENT" and b.bill and (M.parts_left(rec, goal) or b.bill)
-      if bill and goal.surface == rec.entity.surface.name and not M.can_have(rec, bill, M.gathers) then
+      if bill and gathers and goal.surface == rec.entity.surface.name and not M.can_have(rec, bill, gathers) then
         -- (A blocker keeps no text of its own: what was waited for is the reason's, without its old list.)
         local why = goal.reason:gsub("^NO_INGREDIENT: ", ""):gsub("; bring .*$", "")
         return M.block_bill(rec, goal, why, bill)
       end
     end
+    -- (One whose layout a change of mods dropped has no parts chosen: it waits for the pass on its own planet to plan it.)
+    if not goal.kit and goal.surface ~= rec.entity.surface.name then return end
     M.take_up(rec.id, goal)
     goal.awaits, goal.seen_outside = nil, nil
   end

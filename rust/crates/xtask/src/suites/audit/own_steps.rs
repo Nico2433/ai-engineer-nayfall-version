@@ -42,10 +42,12 @@ const GOAL: &str = r#"e.teleport({-18, -18}) storage.goals, storage.parts, stora
     put("small-electric-pole", 2.5, 0.5) put("electric-energy-interface", 5, 0)
     local goal = {id = "g301", item = "iron-gear-wheel", recipe = "iron-gear-wheel", status = "ACTIVE", surface = s.name, origin = "AUTONOMOUS", trace = {}, made = 0,
       kind = "automate", rate = 10, samples = {}, units = {}, created = game.tick - 60000,
+      kit = mod('goal_kit').VANILLA,
       block = {placed = true, cells = {{x = 0.5, y = 0.5}}, machines = {"assembling-machine-1"}, recipes = {"iron-gear-wheel"}, outputs = {},
         kit = mod('goal_kit').VANILLA},
       tasks = {{id = "s", kind = "SUPPLY", target = "stone", rate = 30, status = "AVAILABLE", depends = {}},
         {id = "b", kind = "BUILD", target = "iron-gear-wheel", count = 1, status = "AVAILABLE", depends = {}}, {id = "v", kind = "VERIFY", status = "VERIFYING", depends = {"b"}}}}
+    goal.block.kit = goal.kit
     storage.goals[rec.id] = {next = 302, list = {goal}}
     local function made(from, to, n)
       goal.samples, goal.made, goal.units, goal.evaluated = {}, n, {}, nil
