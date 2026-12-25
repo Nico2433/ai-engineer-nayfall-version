@@ -270,6 +270,27 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
 
+    // Which kinds of machine can be had is worked out once a frontier job, not at every slice of its technologies (nor at every try
+    // of a slice that ran out of map searches).
+    case(
+        server,
+        "tops_once",
+        r#"local W, plan = mod('world'), mod('plan')
+        local job = {}
+        local function step() return W.frontier_step(job, f, s, e.position) end
+        while (job.step or 1) < 7 do step() end
+        step()
+        -- (The step again, as for its next slice or another try.)
+        job.step, job.at = 7, nil
+        local asked, was = 0, plan.have_recipe_for
+        plan.have_recipe_for = function(...) asked = asked + 1 return was(...) end
+        step()
+        plan.have_recipe_for = was
+        assert(job.step == 8, "step 7 didn't end")
+        assert(asked == 0, "asked about machines again, " .. asked .. " times")"#,
+    )
+    .await?;
+
     // Twenty goals looked at in one tick, with a hundred furnaces about. (5.6 ms here with a core to itself, 6.7 beside other
     // servers; the same work done twice over reads 12.9 and fails.)
     // Planning a late pack asks of every locked recipe whether its technology can be had: counted, not timed. The tree is walked once for the
