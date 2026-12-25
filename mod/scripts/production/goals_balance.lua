@@ -363,7 +363,7 @@ function P.init(shared)
     -- fit the fluid it makes beside it (Krastorio's lithium and its chlorine): that plan comes out short of the solid, and says so (`ctx.short`).
     local grown = false
     local share, piles = cut_short(cols)
-    if share and share < 1e-6 then ctx.none = true; no_outlet(names[1]) return end
+    if share and share < 1e-6 then no_outlet(names[1]) return end
     if share then
       local beside, piled = "nothing takes all the " .. table.concat(names, " and ") .. " made beside it", table.concat(piles, " and ")
       ctx.short = {rate = goal_rate * share, stopped = beside .. (piles[1] and (", and there is no room for more " .. piled) or ""), text = "gives " .. util.rate_text_down(goal_rate * share) .. " of the " .. util.rate_text(goal_rate) ..
