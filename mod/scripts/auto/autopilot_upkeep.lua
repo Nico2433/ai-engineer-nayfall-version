@@ -154,6 +154,7 @@ local function maintenance(rec, w, refuel_only)
       end
       if not (burner and burner.fuel_categories) or M.reach.burns(burner, fuel_item) then return fuel_item end
       local f = M.reach.fuel_for(b.prototype, e.surface, e.force, M.search_center(rec))
+      if not f or e.get_item_count(f) == 0 then f = M.reach.held_fuel(burner, e) or f end
       if f and spare[f] == nil then spare[f] = e.get_item_count(f) end
       return f
     end

@@ -179,3 +179,23 @@ pub(in super::super::super) async fn check_brief_stable(w: &World<'_>, brief: &s
         "brief unchanged with {plants} plants removed, after researching {researched} and with the static cache rebuilt"
     ))
 }
+
+// Come back after a death with no lightning rod, it doesn't set off across the open for its corpse while lightning strikes: it
+// waits for dawn.
+pub(in super::super::super) async fn check_night_corpse(w: &World<'_>) -> R<String> {
+    let case = "planets/night-corpse";
+    let trip = r##"mod('corpse').tick() for _, c in ipairs(rec.corpses or {}) do c.next_check = 0 end rcon.print(rec.job and rec.job.kind or "none") "##;
+    let night = w.lua(&format!(r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local s, home = e.surface, e.position
+    s.freeze_daytime = true s.daytime = 0.5 e.insert{{name = "iron-plate", count = 50}}
+    e.teleport(s.find_non_colliding_position("character", {{home.x + 60, home.y}}, 40, 1)) e.die()
+    mod('engineer').respawn({{force = game.forces.player, color = {{r = 1, g = 1, b = 1}}, surface = s}}, rec) {trip}"##)).await?;
+    check_eq!(case, night.as_str(), "none", "at night it waits");
+    let day = w.lua(&format!(r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] rec.entity.surface.daytime = 0 {trip}"##)).await?;
+    check_eq!(
+        case,
+        day.as_str(),
+        "recover",
+        "by day it goes for its things"
+    );
+    Ok("night corpse: fetched by day, not through the night's lightning".to_string())
+}

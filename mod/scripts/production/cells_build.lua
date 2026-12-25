@@ -124,9 +124,8 @@ function P.init(M, shared)
     local surface = e.surface
     local fuel = goals.burner_fuel(proto, surface, e.force, home)
     if fuel then return fuel, true, {} end
-    for _, f in ipairs(reach.fuels()) do
-      if reach.burns(burner, f.name) and e.get_item_count(f.name) > 0 then return f.name, false, {} end
-    end
+    local held = reach.held_fuel(burner, e)
+    if held then return held, false, {} end
     local F = goal.block.fluid
     if goal.origin ~= "PLAYER" or game.tick < (F.chest_at or 0) then return nil, false, {} end
     local chests = surface.find_entities_filtered{position = home, radius = goals.STARTER_RADIUS, type = containers.CHEST_TYPES, force = "neutral"}
@@ -370,12 +369,8 @@ function P.init(M, shared)
           local ifuel = ins and ins.prototype.burner_prototype and ins.get_fuel_inventory()
           if not (ifuel and ifuel.is_empty()) then return false end
           local burner = ins.prototype.burner_prototype
-          local pick
           local world = goals.fuel_item(e.surface, e.force)
-          if reach.burns(burner, world) and e.get_item_count(world) > 0 then pick = world end
-          for _, f in ipairs(pick and {} or reach.fuels()) do
-            if not pick and reach.burns(burner, f.name) and e.get_item_count(f.name) > 0 then pick = f.name end
-          end
+          local pick = reach.burns(burner, world) and e.get_item_count(world) > 0 and world or reach.held_fuel(burner, e)
           if pick then
             steps[#steps + 1] = {action = "insert", item = pick, count = math.min(util.PRIME_FUEL, e.get_item_count(pick)),
               x = ins.position.x, y = ins.position.y, expect_unit = ins.unit_number}

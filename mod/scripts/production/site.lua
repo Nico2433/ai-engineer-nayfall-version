@@ -5,6 +5,7 @@ local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
 local containers = require("scripts.core.containers")
 local compat = require("scripts.compat.loader")
+local sources = require("scripts.knowledge.sources")
 local M = {}
 
 -- While M.scanning runs: what towers and heat sources each area holds, asked once. A spot search asks about thousands of
@@ -46,15 +47,6 @@ end
 ---------------------------------------------------------------------------
 -- Agricultural towers
 
--- A tower's planting area: (2 * agricultural_tower_radius + 1) cells of growth_grid_tile_size tiles, centered
--- on its position (Obsidiax's tower: radius 2, 3-tile cells, 15x15 tiles). Nil for anything else.
-function M.tower_box(proto, p)
-  if proto.type ~= "agricultural-tower" then return nil end
-  local r, g = proto.agricultural_tower_radius or 0, proto.growth_grid_tile_size or 3
-  local half = (2 * r + 1) * g / 2
-  return {left_top = {x = p.x - half, y = p.y - half}, right_bottom = {x = p.x + half, y = p.y + half}}
-end
-
 -- A building's footprint at p facing dir (0-3, as util.can_build), shrunk a little so neighbors don't touch.
 M.footprint = geometry.footprint
 
@@ -82,18 +74,8 @@ function M.towers_over(surface, area)
   return out
 end
 
--- The planting areas of towers within `radius` of `center`, as keep-out boxes (cells.keep_out).
-function M.tower_areas(surface, center, radius)
-  local out = {}
-  for _, t in ipairs(surface.find_entities_filtered{type = "agricultural-tower", position = center, radius = radius}) do
-    out[#out + 1] = M.tower_box(t.prototype, t.position)
-  end
-  table.sort(out, function(a, b)
-    if a.left_top.x ~= b.left_top.x then return a.left_top.x < b.left_top.x end
-    return a.left_top.y < b.left_top.y
-  end)
-  return out
-end
+-- (A tower's planting area is geometry the source checks need too: knowledge/sources.lua owns it.)
+M.tower_box, M.tower_areas = sources.tower_box, sources.tower_areas
 
 -- Logistics allowed in a planting area (automated harvesting needs them, as players build: inserters by the
 -- tower, belts underground across it): they take cells (counted) but aren't refused. Containers only next to a

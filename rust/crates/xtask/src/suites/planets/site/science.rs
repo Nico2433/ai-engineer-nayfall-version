@@ -224,6 +224,20 @@ pub(crate) async fn check_no_flip(w: &World<'_>) -> R<String> {
     let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
     tool(w, "stop", json!({})).await?;
     w.lua(&format!(r##"{ai}for _, g in ipairs(storage.goals[0].list) do g.status = "CANCELLED" end f.technologies["obsidiax-welcome"].researched = true f.technologies["rocks-iron-copper"].researched = false e.remove_item{{name = "iron-plate", count = 100000}} for _, c in pairs(e.surface.find_entities_filtered{{type = "container"}}) do c.remove_item{{name = "iron-plate", count = 100000}} end for _, p in pairs(e.surface.find_entities_filtered{{type = "plant"}}) do p.destroy() end storage.sources_seen = {{}} storage.fuel_for = {{}} rcon.print(1)"##)).await?;
+    // A tower's trees near home are its own crop, never mined by hand: they are neither a source of the plate nor worth waiting
+    // for. (An earlier case leaves a tower that plants its last seeds as soon as the plants are gone, or not, by how long that
+    // case ran: here one stands with a tree for sure.)
+    let tower = w
+        .lua(&format!(
+            r##"{ai}local s = e.surface local p = s.find_non_colliding_position("obsidiax-agricultural-tower", {{e.position.x, e.position.y - 30}}, 60, 1) local t = s.create_entity{{name = "obsidiax-agricultural-tower", position = p, force = f}} local q = p and s.find_non_colliding_position("iron-rock-tree", p, 7, 0.5) local tree = q and s.create_entity{{name = "iron-rock-tree", position = q}} if tree then tree.tick_grown = game.tick + 36000 end storage.test_tower = {{t, tree}} storage.sources_seen = {{}} rcon.print(t and tree and "stands" or ("tower " .. tostring(t ~= nil) .. ", tree " .. tostring(tree ~= nil)))"##
+        ))
+        .await?;
+    check_eq!(
+        case,
+        tower.trim(),
+        "stands",
+        "a tower and a tree of its crop"
+    );
     let id = tool(w, "goal", json!({"item": "copper-rock-seed"})).await?["result"]["id"].clone();
     let state = format!(
         r##"{ai}local said = 0 for _, ev in ipairs(storage.events or {{}}) do if ev.kind == "goal_blocked" and ev.data.goal == {id} then said = said + 1 end end for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then rcon.print(helpers.table_to_json({{status = x.status, reason = x.reason or "", said = said}})) end end"##
@@ -255,6 +269,7 @@ pub(crate) async fn check_no_flip(w: &World<'_>) -> R<String> {
         later["status"] == "BLOCKED" && later["said"] == 1,
         "re-planning leaves it blocked, said once ({later})"
     );
+    w.lua(&format!(r##"{ai}for _, x in pairs(storage.test_tower) do if x.valid then x.destroy() end end storage.test_tower, storage.sources_seen = nil, {{}} rcon.print(1)"##)).await?;
     w.lua(&format!(
         r##"{ai}e.insert{{name = "iron-plate", count = 200}} rcon.print(1)"##
     ))
