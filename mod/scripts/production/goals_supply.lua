@@ -9,6 +9,7 @@ local group = require("scripts.core.group")
 local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
+local imports = require("scripts.knowledge.imports")
 local base_supply = require("scripts.production.base_supply")
 local index = require("scripts.production.index")
 local lines = require("scripts.production.lines")
@@ -18,6 +19,7 @@ local goal_kinds = require("scripts.production.goal_kinds")
 local P = {}
 
 local SCAN_TICKS = 600
+local SMELTING = {smelting = true}
 local TYPES = {"mining-drill", "inserter", "furnace", "assembling-machine"}
 local BELTS = {["transport-belt"] = true, ["underground-belt"] = true, splitter = true, loader = true, ["loader-1x1"] = true,
   ["linked-belt"] = true}
@@ -35,13 +37,20 @@ function P.init(M, shared)
   end
 
   -- The mined thing `item` comes from and how much of it one item takes: itself, or the ore it is smelted from. Nil when no
-  -- drill and furnace give it (wood is cut or farmed): it stays the engineer's to fetch.
-  local function mined_from(item)
+  -- drill and furnace give it here (wood is cut or farmed): it stays the engineer's to fetch. Smelting is what a furnace
+  -- does to an ore of `surface`, not any recipe of one ingredient (scrap recycled into gears).
+  local function mined_from(item, surface)
     local res = plan.resource_for(item)
     if res then return res, 1 end
-    local r, per = sources.best_smelt(item, function(r) return plan.resource_for(r.ingredients[1].name) ~= nil end)
+    local r, per = sources.best_smelt(item, function(r)
+      local ore = util.crafted_by(r, SMELTING) and plan.resource_for(r.ingredients[1].name)
+      return ore and (imports.placed(surface.map_gen_settings, ore.name) or surface.count_entities_filtered{name = ore.name, limit = 1} > 0) or false
+    end)
     if r then return plan.resource_for(r.ingredients[1].name), 1 / per end
   end
+
+  -- Whether `goal` counts on another goal's machines for `item` (it was planned so: goal.counts_on).
+  local function counted(goal, item) return goal.counts_on ~= nil and goal.counts_on[item] ~= nil end
 
   -- Under half of what one basic drill gives (its slowest, a minute) a player wouldn't build for it: fetched by hand.
   local function by_hand_below(force, res, per_item)
@@ -156,8 +165,8 @@ function P.init(M, shared)
   local function plates_of(goal)
     local out = {}
     for _, t in ipairs(goal.tasks) do
-      if t.kind == "SUPPLY" and not t.fluid then
-        local res, per_item = mined_from(t.target)
+      if t.kind == "SUPPLY" and not t.fluid and not counted(goal, t.target) then
+        local res, per_item = mined_from(t.target, game.surfaces[goal.surface])
         -- (Smelted: nothing digs the item itself. A resource's name needn't be its product's.)
         if res and not plan.resource_for(t.target) then out[#out + 1] = {t = t, ore = res, per_item = per_item} end
       end
@@ -165,20 +174,67 @@ function P.init(M, shared)
     return out
   end
 
-  -- What `goal` is short of from the base: {{item, need, have (a minute), ore (the mined prototype), per_item}} in task order.
-  -- Nothing while the ore for all its plates is no more than the engineer keeps up by hand. The goals before it (by number)
-  -- have counted on theirs first.
-  function M.supply_short(rec, goal)
-    if not M.takes_supply(goal) then return {} end
+  -- What the goals before `goal` count on, a minute, by item: this engineer's by number, and with production shared by the
+  -- force those of the force's other engineers asked for earlier.
+  local function claimed_before(rec, goal)
     local claimed = {}
-    for _, g in ipairs(ledger.book(rec.id).list) do
-      if g == goal then break end
+    local function claim(g)
       if M.takes_supply(g) and g.surface == goal.surface and (g.status == "ACTIVE" or (g.status == "COMPLETE" and g.block)) then
         for _, t in ipairs(g.tasks) do
-          if t.kind == "SUPPLY" and not t.fluid then claimed[t.target] = (claimed[t.target] or 0) + t.rate end
+          if t.kind == "SUPPLY" and not t.fluid and not counted(g, t.target) then claimed[t.target] = (claimed[t.target] or 0) + t.rate end
         end
       end
     end
+    if base_supply.on() then
+      for g, owner in ledger.each(goal.surface) do
+        local other = owner ~= rec.id and storage.engineers[owner]
+        local e = other and other.entity
+        if e and e.valid and e.force == rec.entity.force
+            and ((g.created or 0) < (goal.created or 0) or (g.created == goal.created and owner < rec.id)) then
+          claim(g)
+        end
+      end
+    end
+    for _, g in ipairs(ledger.book(rec.id).list) do
+      if g == goal then break end
+      claim(g)
+    end
+    return claimed
+  end
+
+  -- What `goal` lacks to give its rate, in short phrases: what its machines are found wanting (`t`, its VERIFY task), and
+  -- what the base makes too little of without the engineer's hands.
+  function M.lacks(rec, goal, t)
+    local short = {}
+    local reason = t.reason
+    for _, m in ipairs(not reason and M.cells_of(rec, goal.recipe, goal) or {}) do
+      if m.status == defines.entity_status.no_power then reason = "NO_POWER"
+      elseif m.status == defines.entity_status.no_fuel then reason = "NO_FUEL" end
+    end
+    if goal.fluid_problem or reason then short[1] = goal.fluid_problem or (reason == "NO_FUEL" and "its machines run out of fuel" or "there is too little power") end
+    if M.takes_supply(goal) then
+      local made, claimed = M.hands_off(rec), claimed_before(rec, goal)
+      for _, s in ipairs(goal.tasks) do
+        local have = s.kind == "SUPPLY" and not s.fluid and not counted(goal, s.target)
+          and math.max(0, (made[s.target] or 0) - (claimed[s.target] or 0))
+        if have and have < s.rate * VERIFY_SHARE then
+          short[#short + 1] = "too little " .. s.target .. " (" .. math.floor(have + 0.5) .. " of " .. math.ceil(s.rate) .. " a minute, I carry the rest)"
+        end
+      end
+    end
+    local chests = M.output_chests(rec.entity, goal)
+    local full = #chests > 0
+    for _, c in ipairs(chests) do full = full and c.get_inventory(defines.inventory.chest).is_full() end
+    if full then short = {"its output chests are full"} end
+    return short
+  end
+
+  -- What `goal` is short of from the base: {{item, need, have (a minute), ore (the mined prototype), per_item}} in task order.
+  -- Nothing while the ore for all its plates is no more than the engineer keeps up by hand. The goals before it
+  -- have counted on theirs first.
+  function M.supply_short(rec, goal)
+    if not M.takes_supply(goal) then return {} end
+    local claimed = claimed_before(rec, goal)
     local plates, load = plates_of(goal), 0
     for _, p in ipairs(plates) do
       local budget = lines.hand_budget(rec.entity.force, p.ore.name)

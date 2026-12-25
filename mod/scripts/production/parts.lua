@@ -68,11 +68,15 @@ local function index(owner, goal, key, part)
   if part.unit then refs_add(P.units, part.unit, ref) end
 end
 
+local function note_recipe(entity)
+  local recipe = entity.get_recipe()
+  return recipe and recipe.name
+end
+
 -- What putting `entity` back takes besides its name and spot.
 local function note(part, entity)
   if entity.type == "assembling-machine" then
-    local recipe = entity.get_recipe()
-    part.recipe = recipe and recipe.name or part.recipe
+    part.recipe = note_recipe(entity) or part.recipe
   elseif entity.type == "underground-belt" then
     part.belt_type = entity.belt_to_ground_type
   end
@@ -273,6 +277,53 @@ local function vital(goal, part)
   return mine
 end
 
+-- What only a missing pole explains in a machine that stands still, and what no missing part explains.
+local DARK = {no_power = true, not_plugged_in_electric_network = true, low_power = true}
+local OF_ITSELF = {no_minable_resources = true, no_recipe = true}
+local AT_IT = {working = true, waiting_for_plants_to_grow = true}
+local status_names
+
+-- Whether nothing coming of `goal` for a while has another reason than what was taken out, by its machines' own status: one of
+-- them works, its output chests are full, a removed machine has others beside it that do its work, or what they stand on is
+-- nothing the missing part gives.
+local function not_the_part(rec, goal)
+  if not goal.evaluated then return true end
+  if not status_names then
+    status_names = {}
+    for name, v in pairs(defines.entity_status) do status_names[v] = name end
+  end
+  local chests = goal.farm and {} or M.goals.output_chests(rec.entity, goal)
+  local full = #chests > 0
+  for _, c in ipairs(chests) do full = full and c.get_inventory(defines.inventory.chest).is_full() end
+  if full then return true end
+  local idle, beside, stands = {}, {}, {}
+  for _, part in pairs(goal.parts or {}) do
+    -- (What stands on its spot: a player may have upgraded it since.)
+    local x = MAKERS[part.type] and M.stands_at(game.surfaces[goal.surface], rec.entity.force, part.name, {x = part.x, y = part.y})
+    if x then
+      stands[part] = true
+      local status = status_names[x.status]
+      if AT_IT[status] then return true end
+      local recipe = x.type == "assembling-machine" and x.get_recipe()
+      beside[part.type], beside[part.type .. ":" .. (recipe and recipe.name or "")] = true, true
+      idle[#idle + 1] = status or ""
+    end
+  end
+  if #idle == 0 then return false end
+  local pole, other = false, false
+  for _, part in pairs(goal.parts or {}) do
+    if part.removed and not stands[part] then
+      if part.type == "electric-pole" then pole = true
+      -- (One whose recipe isn't known has any machine of its kind beside it.)
+      elseif not MAKERS[part.type] or not beside[part.type .. (part.recipe and (":" .. part.recipe) or "")] then other = true end
+    end
+  end
+  for _, status in ipairs(idle) do
+    if DARK[status] and pole or not DARK[status] and not OF_ITSELF[status] and other then return false end
+  end
+  return true
+end
+
 local function progress(goal)
   if goal.outpost then return goal.outpost.delivered or 0 end
   if goal.farm then return goal.farm.harvested or 0 end
@@ -300,8 +351,8 @@ end
 local counts_text = M.counts_text
 
 -- A player's hand took `entity` (player_index: theirs, when known): it mined it, or robots did what it marked, or the
--- engineer did it on its order.
-function M.taken(unit, player_index)
+-- engineer did it on its order. `entity`: it, while it still stands.
+function M.taken(unit, player_index, entity)
   local P = storage.parts
   if not (unit and P) then return end
   player_index = player_index or P.marked[unit]
@@ -311,6 +362,8 @@ function M.taken(unit, player_index)
     local goal = ref.goal
     if part.unit == unit then
       part.unit, part.removed = nil, true
+      -- (What it made, for whether another beside it does that work: a goal's machine is bound before its recipe is set.)
+      if entity and entity.type == "assembling-machine" then part.recipe = note_recipe(entity) or part.recipe end
       if goal.fluid then M.fluid_taken(goal, part) end
       if not (goal.works or goal.parts_news or goal.parts_out) then P.watch[#P.watch + 1] = {owner = ref.owner, goal = goal} end
       local news = goal.parts_news or {counts = {}}
@@ -489,11 +542,13 @@ function M.tick()
     local out = goal.parts_out
     local rec = out and game.tick - out.tick >= WAIT and running(goal) and storage.engineers[owner]
     if rec and rec.entity and rec.entity.valid then
-      if rec.entity.surface.name == goal.surface then
+      -- (Nothing is judged from another surface: looked at again once the engineer is there.)
+      local here = rec.entity.surface.name == goal.surface
+      if here then
         goal.evaluated = nil
         M.goals.evaluate(rec, goal)
       end
-      if progress(goal) > out.at then
+      if not here or progress(goal) > out.at or running(goal) and not_the_part(rec, goal) then
         out.tick, out.at = game.tick, progress(goal)
       elseif running(goal) then
         goal.parts_out = nil

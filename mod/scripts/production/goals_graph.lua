@@ -252,6 +252,43 @@ function P.init(M, shared)
     return there.locked and (": " .. there.locked.text) or ", and this goes on once it's here"
   end
 
+  -- The owner is asked to bring something only when everything still in the way of `goal` can be brought, and then for all of
+  -- it in one sentence; else the reasons are said with no asking and no promise. (NEEDS_IMPORT, and a trip whose `bring` spares it.)
+  function M.one_ask(goal, blockers)
+    local asks, travel, others = {}, nil, false
+    for _, b in ipairs(blockers) do
+      if b.code == "NEEDS_IMPORT" then asks[#asks + 1] = b
+      elseif b.bring then travel = b
+      else others = true end
+    end
+    if #asks == 0 then return end
+    local surface = game.surfaces[goal.surface]
+    local planet = surface and imports.planet_name(surface) or goal.surface
+    local function found(planets) return #(planets or {}) > 0 and (" (found on " .. table.concat(planets, ", ") .. ")") or "" end
+    local function why(text) return text:match("^(.-), or: needs ") or text end
+    if others then
+      goal.ask_owner = nil
+      for _, b in ipairs(asks) do b.text = "needs " .. b.what .. ", which can't be made on " .. planet .. found(b.planets) end
+      if travel then travel.text = why(travel.text) end
+      return
+    end
+    local all = {}
+    for _, b in ipairs(asks) do all[#all + 1] = b end
+    if travel then
+      travel.text = why(travel.text)
+      all[#all + 1] = {what = travel.bring.item, count = travel.bring.count, planets = travel.bring.planets}
+    end
+    if #all < 2 then return end
+    local names, amounts = {}, {}
+    for i, b in ipairs(all) do
+      names[i], amounts[i] = b.what, (b.count or "some") .. " " .. b.what .. found(b.planets)
+    end
+    local function list(t) return table.concat(t, ", ", 1, #t - 1) .. " and " .. t[#t] end
+    asks[1].text = "needs " .. list(names) .. ", which can't be made on " .. planet .. ": ask your owner to bring " .. list(amounts) ..
+      (asks[1].tail or ", then ask me again")
+    for i = 2, #asks do asks[i].silent = true end
+  end
+
   -- Plans `rate` per minute of `item`: {recipes (upstream first, with machine counts), raw, research
   -- (prerequisites first), blockers, trace}. `opts.recipe` picks the target's recipe, or a part's (one that doesn't make
   -- `item`: taken for what it makes); `opts.supplied` are
@@ -404,6 +441,7 @@ function P.init(M, shared)
         end
         local count = b.per_machine * math.max(1, machines)
         b = {code = b.code, what = b.what, item = b.item, planets = b.planets, count = count, fuel = b.fuel,
+          tail = after(g, b.item) .. far(g, b.what, count / IMPORT_MINUTES) .. (b.hint and ("; or " .. b.hint) or ""),
           text = b.why .. ": " .. imports.ask_text(b.what, g.planet or "this planet", count, b.planets) .. after(g, b.item) .. far(g, b.what, count / IMPORT_MINUTES) ..
             (b.hint and ("; or " .. b.hint) or "")}
         blockers[i] = b
@@ -412,6 +450,7 @@ function P.init(M, shared)
         local need = ctx.raw[b.what] and ctx.raw[b.what].rate or rate
         local count = opts.amount or math.max(1, math.ceil(need * IMPORT_MINUTES - 0.001))
         b = {code = b.code, what = b.what, item = b.item, planets = b.planets, count = count,
+          tail = after(g, b.item) .. far(g, b.what, need),
           text = imports.ask_text(b.what, g.planet or "this planet", count, b.planets) .. after(g, b.item) .. far(g, b.what, need)}
         blockers[i] = b
         ask_owner = ask_owner or {item = b.what, count = count, planets = b.planets}

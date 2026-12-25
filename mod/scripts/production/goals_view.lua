@@ -103,6 +103,11 @@ function P.init(M, shared)
     if last and last.kind == "VERIFY" and last.measured and not kind.measures_itself then
       d.measured_per_second = per_s(last.measured)
       if goal.status == "COMPLETE" then d.verified = verified_text(goal, last.measured, d.fed) end
+      -- (Done, and giving nothing now: what it lacks, looked up as it is asked. It stays done.)
+      if goal.status == "COMPLETE" and last.measured == 0 and e and e.valid and not away then
+        local lacks = M.lacks(rec, goal, last)
+        if #lacks > 0 then d.problem = d.problem or ("it gives nothing now: " .. table.concat(lacks, "; ")) end
+      end
     end
     -- (Plants: harvested, never planted; step E.)
     if goal.harvests then
