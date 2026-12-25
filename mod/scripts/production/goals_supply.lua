@@ -253,7 +253,7 @@ function P.init(M, shared)
       if M.is_supply(g) and (not item or g.item == item)
           and (g.status == "ACTIVE" or g.status == "COMPLETE") and ((b and b.placed) or g.outpost) then
         for _, chest in ipairs(M.output_chests(e, g)) do
-          out[#out + 1] = chest
+          if not base_supply.barred(rec, chest) then out[#out + 1] = chest end
           coming = coming or chest.get_item_count(g.item) > 0
         end
         for _, m in ipairs(b and not coming and M.cells_of(rec, g.recipe, g) or {}) do

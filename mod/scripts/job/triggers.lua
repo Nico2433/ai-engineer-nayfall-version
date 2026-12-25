@@ -44,7 +44,7 @@ local function credit(rec, item, amount)
         if progress >= (trigger.count or 1) then
           storage.trigger_progress[key] = nil
           tech.researched = true
-          force.print({"", "[technology=" .. name .. "] researched: ", rec.name, " crafted ", item, "."})
+          force.print({"ai-engineer.researched-by-crafting", name, rec.name, prototypes.item[item].localised_name})
           rec.unlocked = rec.unlocked or {}
           rec.unlocked[#rec.unlocked + 1] = name
         else
@@ -93,7 +93,7 @@ function M.built(rec, entity)
     local tech = force.technologies[name]
     if tech and tech.enabled and not tech.researched and prerequisites_done(tech) then
       tech.researched = true
-      force.print({"", "[technology=" .. name .. "] researched: ", rec.name, " built ", entity.name, "."})
+      force.print({"ai-engineer.researched-by-building", name, rec.name, entity.localised_name})
       rec.unlocked = rec.unlocked or {}
       rec.unlocked[#rec.unlocked + 1] = name
     end

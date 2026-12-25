@@ -313,10 +313,22 @@ fn job_starts(tree: &Mod) -> Vec<(String, usize, bool)> {
             continue;
         }
         let t = &x.tokens;
+        let required = |n: &str| {
+            let table = tree.names[module].get(n);
+            table.is_some_and(|table| table == "scripts.job.jobs")
+        };
+        // (And under a name it was given from there, `local j = jobs`. What stays open: handed to a function, or kept in a table.)
+        let mut others: Vec<&str> = vec![];
         for i in 0..t.len() {
-            let jobs = name(t, i)
-                .and_then(|n| tree.names[module].get(n))
-                .is_some_and(|table| table == "scripts.job.jobs");
+            if is(t, i, "local")
+                && is(t, i + 2, "=")
+                && let (Some(new), Some(old)) = (name(t, i + 1), name(t, i + 3))
+                && (required(old) || others.contains(&old))
+                && !is(t, i + 4, ".")
+            {
+                others.push(new);
+            }
+            let jobs = name(t, i).is_some_and(|n| required(n) || others.contains(&n));
             if !(jobs && is(t, i + 1, ".") && is(t, i + 2, "start")) {
                 continue;
             }
@@ -573,10 +585,12 @@ mod tests {
             "jobs.start(rec, \"steps\", {steps = {a, b, c, d}})",
             "pcall(jobs.start, rec, f(1, 2, 3), args)",
             "local go = jobs.start",
+            "local j = jobs\nj.start(rec, \"walk\", {})",
         ] {
+            let at = format!("mod/scripts/auto/x.lua:{}:", call.lines().count() + 1);
             one(
                 starts(&start("auto/x", call), ""),
-                &["mod/scripts/auto/x.lua:2:", "Give the fourth argument"],
+                &[&at, "Give the fourth argument"],
             );
             assert!(starts(&start("auto/x", call), "1 auto/x\n").is_empty());
             assert!(starts(&start("job/x", call), "").is_empty());
