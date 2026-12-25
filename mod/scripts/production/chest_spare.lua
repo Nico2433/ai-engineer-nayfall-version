@@ -84,6 +84,12 @@ local function kept(fed, item, part)
   return unsure and not part
 end
 
+-- The most to take of `item` from `chest` when beside it for something it needs (job/working_stock.lua): half of what it has to
+-- spare, nothing past the need out of one that feeds a machine that uses it, or something that can't be told.
+function M.half(rec, chest, item)
+  return math.floor(M.counter(rec)(chest, item, true) / 2)
+end
+
 -- A counter for one decision: (chest, item, given, part) -> how many it has to spare. What a chest feeds is looked up once.
 function M.counter(rec)
   local fed = {}

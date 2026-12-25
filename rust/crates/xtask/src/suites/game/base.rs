@@ -195,8 +195,8 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     );
     check!(
         "game/base",
-        trip["data"]["result"]["taken"] == 10,
-        "the supply job takes 10: {}",
+        trip["data"]["result"]["taken"] == 17,
+        "the supply job, sent for 10, fills up out of half of what lies there: {}",
         trip["data"]
     );
     check_match!(
@@ -204,8 +204,8 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         trip["data"]["result"]["receipts"][0]
             .as_str()
             .ok_or("expected text")?,
-        r###"^Took 10 iron-plate from the output chest at \(249\.5,-7\.5\); 30 remain$"###,
-        "the receipt names the chest and the 30 left: {}",
+        r###"^Took 17 iron-plate from the output chest at \(249\.5,-7\.5\); 23 remain$"###,
+        "the receipt names the chest and the 23 left: {}",
         trip["data"]
     );
     cmd(r###"J.start(rec, "steps", {steps = {{action = "collect", item = "iron-plate", count = 60}}}) rcon.print(1)"###).await?;
@@ -218,12 +218,12 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         many["data"].to_string()
     );
     let got = many["data"]["result"]["results"][0].clone();
-    check!("game/base", got["collected"] == 31, "{}", got.to_string());
+    check!("game/base", got["collected"] == 24, "{}", got.to_string());
     check_match!(
         "game/base",
         got["note"].as_str().ok_or("expected text")?,
-        "Only 31 of the 60",
-        "the note says only 31 of the 60 were there: {}",
+        "Only 24 of the 60",
+        "the note says only 24 of the 60 were there: {}",
         got
     );
     check!(

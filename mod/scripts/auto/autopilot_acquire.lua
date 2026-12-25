@@ -8,6 +8,7 @@ local crafts_queue = require("scripts.job.crafts")
 local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
 local supply_given = require("scripts.production.supply_given")
+local supply = require("scripts.production.supply")
 local chest_spare = require("scripts.production.chest_spare")
 local stash = require("scripts.auto.stash")
 local ap_survey = require("scripts.auto.autopilot_survey")
@@ -217,6 +218,7 @@ function P.can_gather(rec, item, n, left, depth)
   if M.outlets(rec, item)[1] then return true end
   local chests, coming = goals.supply_chests(rec, item)
   if chests[1] or coming then return true end
+  if supply.find(rec, item, "normal", n, {min_tier = 4}) then return true end -- (fetched from farther off: from_stock)
   for _, from in ipairs(M.reach.spoils_into(item)) do
     if M.obtainable(rec, from, depth + 1) then return true end
   end
@@ -269,6 +271,11 @@ local function acquire(rec, w, raw)
     -- (What an owned drill's furnace already finished of an item that isn't a plate of an ore, bricks: collected first.)
     local finished = wanted and not ORE_OF[plate] and M.from_drills(rec, w, plate, wanted)
     if finished then return finished end
+    -- (What isn't a plate of an ore, steel, comes from a store farther off before it's smelted by hand; those: bootstrap.)
+    if wanted and not ORE_OF[plate] then
+      local stored, looking = from_stock(rec, plate, wanted, {home = M.search_center(rec)})
+      if stored or looking then return stored, looking end
+    end
     -- (Any smelting recipe here: what's already smelted is collected even when no more ingredient is left.
     -- Iron and copper plates come from pairs on their ore's patch, or like the rest where there's none.)
     local paired = ORE_OF[plate] and M.ore_patch_near(rec, ORE_OF[plate])
@@ -479,7 +486,11 @@ local function get_items(rec, w, list, label, opts)
       if not next(want) then break end
     end
   end
-  for _, t in ipairs(trips) do todo[#todo + 1] = take(t.chest, t.item, planned[t.key]) end
+  for _, t in ipairs(trips) do
+    local visit = take(t.chest, t.item, planned[t.key])
+    visit.step.upto = supply.upto(rec, t.chest, t.item)
+    todo[#todo + 1] = visit
+  end
   if #todo > 0 then
     local job = route(rec, todo, "taking what's needed from the mall and storage")
     job.describe = label .. ": " .. job.describe
@@ -557,7 +568,9 @@ function P.from_base(rec, list, raw)
       if scanning then return nil, "looking through the base for " .. order[1][1] end
       if src then
         -- (`all`: the whole of it, for one that goes round several sources in one errand.)
-        return {kind = "supply", args = {item = want[1], count = math.min(want[2], src.avail), trips = 1, all = want[2]},
+        -- (A line's few coal a stop: along the belt in one go.)
+        local along = src.kind == "line"
+        return {kind = "supply", args = {item = want[1], count = along and want[2] or math.min(want[2], src.avail), trips = not along and 1 or nil, all = want[2]},
           describe = "taking " .. want[1] .. " from the base"}
       end
     end

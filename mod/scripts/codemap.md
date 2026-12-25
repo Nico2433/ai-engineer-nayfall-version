@@ -99,6 +99,7 @@ To add a job kind:
 | `job/jobs_machines.lua` | What a machine makes, holds and is blocked by |
 | `job/jobs_own_stock.lua` | What its own machines and chests hold |
 | `job/jobs_supply.lua` | Trips to take from the base's production |
+| `job/working_stock.lua` | How many of a raw material it keeps on it: what it fills up to at a source it went to anyway, and past what `auto/stash.lua` puts away |
 | `job/jobs_place_spot.lua` | Where a building fits: nature cleared, drills, outlets |
 | `job/jobs_ghost_rules.lua` | Which ghosts it may build, and why not; what construction robots can do without it |
 | `job/build_site.lua` | The only place that puts a building down, with every hook a player's build has |
@@ -269,10 +270,10 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/outpost_run.lua` | Keeping it running |
 | `production/salvage.lua` | Hand-fed recycling and sorting cells fed by hand or drill on Fulgora-like planets |
 | `production/salvage_sort.lua` | The sorting cell: scrap in, gears, structures and copper plates out, built and run for a recycle goal |
-| `production/base_supply.lua` | Opt-in force production: machine and tower outputs, inserter- or drill-fed chests, belt ends; reservations and withdrawal |
+| `production/base_supply.lua` | Opt-in force production: machine and tower outputs, inserter- or drill-fed chests, belt ends, burner drills in a ring, the belt by a drill while it is backed up; reservations and withdrawal |
 | `production/base_supply_scan.lua` | Its incremental scan of the map in cells, with the cache's pruning |
-| `production/base_supply_view.lua` | Its per-engineer views and the queries on them (find, available, surplus), far chests one at a time or several that together hold enough |
-| `production/base_supply_pads.lua` | Cargo landing pads: taken from like the base's production, wherever they stand |
+| `production/base_supply_view.lua` | Its per-engineer views and the queries on them (find, available, surplus), far chests and burner rings, one at a time (`worth` the walk) or several chests that together hold enough |
+| `production/base_supply_pads.lua` | Cargo landing pads: taken from like the base's production, wherever they stand; the one kept look at every chest and drill of the force on a surface (`standing`) |
 | `production/supply.lua` | `find` over own stock, given chests and opt-in force production; `craft` and lab orders search all three |
 | `production/supply_given.lua` | Given chests from `allowed_chests` and saved places, without the kit; a chest only a place brings is never a sibling's (`rec.given_view`) |
 | `production/chest_spare.lua` | What a source chest has to spare for a build: less what a machine fed from it needs and what another engineer is about to take |
