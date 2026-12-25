@@ -200,7 +200,7 @@ const CLAIMED_SPOT: &str = r#"local geo = mod('geometry')
   assert(not wrong[1], "built on another goal's ground: " .. table.concat(wrong, '; '))"#;
 
 /// Given back, a site's ground stays so under a player's building, or another goal's, on one of its old spots.
-const STRAY: &str = r#"rec.t_most = 0 go(1)
+const STRAY: &str = r#"rec.t_most = 0 go(1) rec.t_most = nil
   local spot = h.state(rec).sort[s.name]
   G.cancel(rec.id, goal)
   local p = spot.parts[1]

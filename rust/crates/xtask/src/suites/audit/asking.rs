@@ -8,11 +8,12 @@ use crate::server::Server;
 /// A powered gear column that stands (`build`), the replan pass (`pass`) and a site search run to its end (`search`).
 const SET: &str = r#"fresh(58) e.teleport({-40, 40}) kit() e.insert{name = 'iron-plate', count = 2000}
   put('electric-energy-interface', 0, -2) put('small-electric-pole', 0.5, 0.5)
+  -- (A case's decisions all come in one tick: keep-busy's guard against a step that comes round in one is for a real tick.)
+  do local once = decide decide = function(goal) local st = h.state(rec) st.rounds, st.resting = nil, nil return once(goal) end end
   local function build(rate)
     local goal = G.add(rec, 'iron-gear-wheel', rate, 'PLAYER', nil, nil, true) plan_out(rec)
-    local last
-    for i = 1, 900 do local a, why = decide(goal) last = why or a and a.describe or last if goal.status ~= 'ACTIVE' or goal.block and goal.block.placed then break end end
-    assert(goal.block and goal.block.placed, 'no column: ' .. goal.status .. ' ' .. tostring(goal.reason) .. '; ' .. tostring(last) .. '; ' .. s.name .. ' ' .. serpent.line(e.position) .. ' ' .. serpent.line(goal.block and goal.block.o))
+    for i = 1, 900 do decide(goal) if goal.status ~= 'ACTIVE' or goal.block and goal.block.placed then break end end
+    assert(goal.block and goal.block.placed, 'no column: ' .. goal.status .. ' ' .. tostring(goal.reason))
     return goal
   end
   local function pass()
@@ -62,6 +63,8 @@ const KEPT_AGAIN: &str = r#"local goal = build(30)
 /// A goal added to feed another, or keep-busy's own, leaves a paused or blocked one as it is and makes its own.
 const ASKED_ONLY: &str = r#"for x = 25, 44 do for y = -5, 14 do s.create_entity{name = 'iron-ore', position = {x + 0.5, y + 0.5}, amount = 100000} end end
   for x = -45, -31 do for y = 10, 24 do s.create_entity{name = 'coal', position = {x + 0.5, y + 0.5}, amount = 100000} end end
+  -- (Put down by script: what an earlier case found absent round home is still kept for a minute.)
+  storage.sources_seen = nil
   local made = G.add(rec, 'iron-plate', 60, 'PLAYER', nil, nil, true) plan_out(rec)
   assert(made.status == 'ACTIVE', 'no plate goal: ' .. made.status .. ' ' .. tostring(made.reason))
   mod('tools').run(0, 'goal', {action = 'pause', id = made.id})
@@ -79,7 +82,7 @@ const ASKED_ONLY: &str = r#"for x = 25, 44 do for y = -5, 14 do s.create_entity{
   local function check(status, why)
     local own, text = needs()
     assert(made.status == status and made.rate == 60, why .. ': the player\'s goal is ' .. made.status .. ' at ' .. made.rate)
-    assert(own, why .. ': no part of its own; ' .. parent.status .. ' no_fuel_mine=' .. tostring(rec.no_fuel_mine) .. ' short=' .. tostring(parent.short) .. ' said=' .. text .. ' book=' .. serpent.line((function() local o = {} for _, g in ipairs(G.list(rec.id)) do o[#o + 1] = g.id .. ':' .. g.item .. ':' .. g.status .. ':' .. tostring(g.add_tag) .. ':' .. g.surface end return o end)()) .. ' surface=' .. s.name)
+    assert(own, why .. ': no part of its own; ' .. tostring(parent.short))
     assert(text:find(made.id .. ' makes iron-plate but is ' .. why, 1, true) and text:find('resume ' .. made.id, 1, true) or why == 'blocked'
       and text:find(made.id .. ' makes iron-plate but is blocked', 1, true), why .. ': said ' .. text)
     G.cancel(rec.id, own) G.supply_short = was
@@ -145,7 +148,7 @@ const PAUSED_BY: &str = r#"local A = mod('autopilot')
 
 /// A goal blocked for want of a site is searched for again by itself once something changed, further apart each time,
 /// and nothing is said until it is found.
-const SITE_WAKES: &str = r#"local function ore(x1, x2, y1, y2) for x = x1, x2 do for y = y1, y2 do s.create_entity{name = 'iron-ore', position = {x + 0.5, y + 0.5}, amount = 100000} end end end
+const SITE_WAKES: &str = r#"local function ore(x1, x2, y1, y2) for x = x1, x2 do for y = y1, y2 do s.create_entity{name = 'iron-ore', position = {x + 0.5, y + 0.5}, amount = 100000} end end storage.sources_seen = nil end
   local function told() local n = 0 for _, v in ipairs(storage.events) do if v.kind == 'goal_blocked' then n = n + 1 end end return n end
   local function something_removed() local w = put('stone-wall', -55.5, -55.5) w.destroy{raise_destroy = true} end
   local function due(goal) goal.finished = game.tick - 200000 if goal.wake then goal.wake.from = goal.finished end end
@@ -171,6 +174,7 @@ const SITE_WAKES: &str = r#"local function ore(x1, x2, y1, y2) for x = x1, x2 do
   -- the same for a fluid line that had no well
   storage.goals = {} clean(58) put('electric-energy-interface', -12, -12) put('small-electric-pole', -10.5, -10.5)
   for x = -45, -31 do for y = 10, 24 do s.create_entity{name = 'coal', position = {x + 0.5, y + 0.5}, amount = 100000} end end
+  storage.sources_seen = nil
   local tiles, old = {}, {}
   for x = -55, -35 do for y = -40, -25 do tiles[#tiles + 1] = {name = 'water', position = {x, y}} old[#old + 1] = {name = s.get_tile(x, y).name, position = {x, y}} end end
   s.set_tiles(tiles)
