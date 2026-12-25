@@ -116,6 +116,25 @@ local function craft(rec, w, tech, trigger, h)
     bill[i.name] = i.amount * times
     wanted[#wanted + 1] = i.amount * times .. " " .. i.name
   end
+  -- (What is held is made before anything more is fetched: the ground may not give the rest.)
+  local held = math.min(handcraft.count(e, recipe), times)
+  if held > 0 and not crafts.held(rec) then
+    h.craft(rec, recipe.name, held)
+    return nil, "crafting " .. held .. " " .. recipe.name .. " to unlock " .. tech.name
+  end
+  -- (Then only the next batch is fetched: a stack of each ingredient at most.)
+  local batch = times
+  for _, i in ipairs(recipe.ingredients) do
+    batch = math.min(batch, math.max(1, math.floor(prototypes.item[i.name].stack_size / i.amount)))
+  end
+  if batch < times then
+    times, list, bill, wanted = batch, {}, {}, {}
+    for _, i in ipairs(recipe.ingredients) do
+      list[#list + 1] = {i.name, i.amount * times}
+      bill[i.name] = i.amount * times
+      wanted[#wanted + 1] = i.amount * times .. " " .. i.name
+    end
+  end
   -- (What this surface can't give and too little of is held for: given up on, not waited for.)
   if not goals.can_have(rec, bill, h.gathers, h.search_center(rec)) then
     rec.unlock_short = {bill = bill, tick = game.tick}

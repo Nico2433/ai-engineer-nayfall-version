@@ -9,6 +9,8 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: where there is no coal, or coal is no fuel (Gleba, some mods), the steam plant and the furnaces get what is held or can be had, such as wood.
+    - Fix: a research that asks for many crafts is started with what is held instead of after everything has been gathered.
     - Fix: the game no longer hangs after you mine a drill the engineer had added to an ore line; that spot stays empty.
     - Fix: a goal is done by the rate it keeps over five minutes, not by one good minute. When a goal of the autopilot's own stays slow, it says once what is short and goes on with the next ones.
     - Fix: a radar, storage chest or lab pole of the engineer's that you mine stays out.

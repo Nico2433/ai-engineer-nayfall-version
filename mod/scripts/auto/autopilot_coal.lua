@@ -9,6 +9,7 @@ local pole_facts = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local power = require("scripts.knowledge.power")
+local reach = require("scripts.knowledge.reach")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_steps = require("scripts.auto.autopilot_steps")
 local ap_layout = require("scripts.auto.autopilot_layout")
@@ -532,6 +533,7 @@ end
 
 local function coal_belt(rec, w)
   local s, e = state(rec), rec.entity
+  if not reach.burns(reach.burner(prototypes.entity["boiler"]), "coal") then return nil, "coal doesn't burn in a boiler", true end
   local ok, missing = unlocked(e.force, {EDRILL, BELT, INSERTER, POLE})
   if not ok then return M.unlock.waits(rec, w, "coal belt", missing, M.H) end
   if not w.engine then
