@@ -203,7 +203,7 @@ local function power_parts(rec, s)
   local function missing(parts)
     local out = {}
     for _, part in ipairs(parts) do
-      if not util.standing(surface, e.force, prototypes.item[part[1]].place_result.name, part[2]) and not (s.works and ledger.removed_at(s.works, part[2])) then out[#out + 1] = part end
+      if not ledger.stands(surface, e.force, prototypes.item[part[1]].place_result.name, part[2], part[3]) and not (s.works and ledger.removed_at(s.works, part[2])) then out[#out + 1] = part end
     end
     return out
   end
@@ -454,7 +454,7 @@ local function feed_boilers(rec, w, limited)
   local at = plant_frame(s.plant)
   for _, a in ipairs(s.plant.rows or {}) do
     for _, part in ipairs(boiler_feed(e, at, a, true)) do
-      if not util.standing(e.surface, e.force, part[1], part[2]) then places[#places + 1] = {part[1], {position = part[2], direction = part[3]}} end
+      if not ledger.stands(e.surface, e.force, prototypes.item[part[1]].place_result.name, part[2], part[3]) then places[#places + 1] = {part[1], {position = part[2], direction = part[3]}} end
     end
   end
   local describe = "putting the boilers on the coal belt"

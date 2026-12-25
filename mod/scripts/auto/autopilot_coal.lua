@@ -420,7 +420,7 @@ end
 
 -- Poles for the coal line: from the nearest pole on the network to the inserter, then along the belt to
 -- the drills, at most a wire's length apart.
-local function coal_line_poles(e, w, plan)
+local function coal_line_poles(e, w, plan, claimed)
   local reach, wire = pole_facts.supply_of(POLE), wire_reach()
   local a = plan.area
   local H = a.y1 - a.y0 + 1
@@ -428,7 +428,7 @@ local function coal_line_poles(e, w, plan)
   taken[math.floor(plan.inserter.x) .. "," .. math.floor(plan.inserter.y)] = true
   local function free(p)
     local x, y = math.floor(p.x), math.floor(p.y)
-    if taken[x .. "," .. y] then return false end
+    if taken[x .. "," .. y] or not claims.free(claimed, box_at(p, 0.5)) then return false end
     if x < a.x0 or x > a.x1 or y < a.y0 or y > a.y1 then return can_place(e.surface, e.force, POLE, p, NORTH) end
     return not plan.blocked[(x - a.x0) * H + (y - a.y0)]
   end
@@ -557,8 +557,14 @@ local function coal_belt(rec, w)
     end
     s.coal_work = nil
     if not plan then return nil, why, true end
-    plan.poles = coal_line_poles(e, w, plan)
+    -- (The search read the claims when it began, decisions ago: the poles keep off what is claimed now, and the whole belt
+    -- is looked at once more before it is published; something taken since means it is planned again.)
+    local claimed = claims.keep_out(rec, {without_plant = true})
+    plan.poles = coal_line_poles(e, w, plan, claimed)
     if not plan.poles then return nil, "there's no way to run poles along the coal belt", true end
+    for _, pl in ipairs(P.coal_places(plan)) do
+      if not claims.free(claimed, claims.place_box(pl)) then return nil, "planning the coal belt" end
+    end
     plan.taken, plan.blocked = nil, nil
     plan.surface = e.surface.name
     s.coal_line = plan

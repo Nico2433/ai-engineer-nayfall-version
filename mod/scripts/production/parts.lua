@@ -207,6 +207,11 @@ function M.on_spot(surface, force, name, position, dir)
   end
 end
 
+-- Whether the building planned as `name` stands at `position`: by name, or in whatever tier a player has made it since.
+function M.stands(surface, force, name, position, dir)
+  return util.standing(surface, force, name, position) or M.on_spot(surface, force, name, position, dir or 0)
+end
+
 -- The name and quality of the part `goal` has at `position` (what stands, or stood, there), or nil.
 function M.tier_at(goal, position)
   local part = goal.parts and goal.parts[tile_key(position)]

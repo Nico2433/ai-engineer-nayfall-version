@@ -3,6 +3,7 @@
 //! often, one search that can't run doesn't hold the others. `ONLY=<name>,...` runs those of `CASES`.
 mod cost;
 mod engines;
+mod ground;
 mod kinds;
 mod labs;
 mod ladder;
@@ -246,6 +247,7 @@ async fn body(server: &Server) -> R<()> {
     poles::cases(server).await?;
     lines::cases(server).await?;
     place::cases(server).await?;
+    ground::cases(server).await?;
     parts::cases(server).await?;
     cost::cases(server).await?;
     place::build_list(server).await?;

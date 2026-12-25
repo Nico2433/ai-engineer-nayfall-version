@@ -77,12 +77,12 @@
 2 G production/farm_loop: its plants in its area
 2 G production/farm_run: its plants in its area
 3 N production/farm_site: no engine: what an arm drops into before it has run; its planting ground
-1 G production/fluid_line_geometry: fluid boxes that would join its layout
+2 G production/fluid_line_geometry: fluid boxes that would join its layout, or a pipe of it
 2 G production/fluid_line_place: does its line's part stand here
 2 G production/fluid_line_routes: underground pipes that would pair with its own
 1 G production/fluid_line_search: water or lava for its pump
 3 N production/fluid_line_sites: no engine: where the resource tiles are; its spots
-4 G production/fluid_line_verify: fluid boxes touching its connections
+2 G production/fluid_line_verify: fluid boxes touching its connections
 2 G production/goals_capabilities: any power source near (poles' own filter)
 3 N production/goals_farms: to route: a scrap patch near home (knowledge/sources); its towers
 1 G production/goals_shared: the chest at a goal's own output spot

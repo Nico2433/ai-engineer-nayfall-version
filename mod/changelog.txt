@@ -239,6 +239,10 @@ Version: 0.2.81
     - Fix: upgrading a block's machines no longer makes the engineer think the block stopped, and a destroyed one is built again as you upgraded it.
     - Fix: "what limits this?" counts your modules when it weighs a faster machine.
     - Fix: "what limits this?" sees machines fed by loaders, instead of saying they are fed by hand.
+    - Fix: a pipe of yours at a corner of a fluid line's route no longer leaves the line a pipe short for good.
+    - Fix: a smelting column whose furnaces, arms or belts you upgraded grows without putting the old ones back, and still grows when all its furnaces are upgraded.
+    - Fix: growing the ore fields and smelting columns, and laying the coal belt, keep off ground another goal has taken, also one taken while they were being planned.
+
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

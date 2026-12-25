@@ -13,6 +13,7 @@ local belts = require("scripts.knowledge.belts")
 local bus = require("scripts.production.bus")
 local cells = require("scripts.production.cells")
 local claims = require("scripts.production.claims")
+local parts = require("scripts.production.parts")
 local poles = require("scripts.knowledge.poles")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_steps = require("scripts.auto.autopilot_steps")
@@ -21,6 +22,7 @@ local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
 local ap_place = require("scripts.auto.autopilot_place")
 local ap_claims = require("scripts.auto.autopilot_claims")
+local plan_changed = ap_claims.plan_changed
 local ap_electric = require("scripts.auto.autopilot_electric")
 local by_type = require("scripts.core.built")
 local CHEST = ap_core.CHEST
@@ -129,9 +131,24 @@ end
 
 P.line_belts = line_belts -- (test belts)
 
+-- Whose ground a growth keeps off: everything claimed but the smelting area's own plan, which it is part of.
+local function ground(rec)
+  local s = state(rec)
+  local taken = claims.keep_out(rec, {without_plan = true})
+  for _, box in ipairs(claims.planned({science_spot = s.science_spot, coal_line = s.coal_line, skipped = s.skipped}, true,
+      rec.entity.surface.name)) do
+    taken[#taken + 1] = box
+  end
+  return taken
+end
+
+local function unclaimed(taken, item, position, direction)
+  return claims.free(taken, claims.place_box({item, {position = position, direction = direction}}))
+end
+
 -- A field's line one step longer upstream (where its belt starts): a drill either side that fits, each
 -- with its pole, and the four belts past them. The places and the step, or nil.
-local function field_more(e, line, ore)
+local function field_more(e, line, ore, taken)
   local k = line.fwd > 0 and line.kmin - 1 or line.kmax + 1
   local al, ac = line.along, line.across
   local function at(t, side) return {x = line.bx + t * al[1] + side * ac[1] + 0.5, y = line.by + t * al[2] + side * ac[2] + 0.5} end
@@ -145,7 +162,8 @@ local function field_more(e, line, ore)
     local pole = {x = c.x + 2 * al[1], y = c.y + 2 * al[2]}
     if math.floor(c.x + vx) == math.floor(front.x) and math.floor(c.y + vy) == math.floor(front.y)
         -- (can_place allows a drill where one stands: it would only be turned.)
-        and not util.standing(e.surface, e.force, EDRILL, c) and edrill_fits(e, ore, c, dir) and can_place(e.surface, e.force, POLE, pole, NORTH) then
+        and not util.standing(e.surface, e.force, EDRILL, c) and edrill_fits(e, ore, c, dir) and can_place(e.surface, e.force, POLE, pole, NORTH)
+        and unclaimed(taken, EDRILL, c, dir) and unclaimed(taken, POLE, pole) then
       places[#places + 1] = {POLE, {position = pole}}
       places[#places + 1] = {EDRILL, {position = c, direction = dir}}
     end
@@ -155,7 +173,7 @@ local function field_more(e, line, ore)
   local t0 = line.fwd > 0 and 4 * k - 1 or 4 * k + 1
   for i = 0, 3 do
     local p = at(t0 + line.fwd * i, 0)
-    if not can_place(e.surface, e.force, BELT, p, dir) then return nil end
+    if not (can_place(e.surface, e.force, BELT, p, dir) and unclaimed(taken, BELT, p, dir)) then return nil end
     places[#places + 1] = {BELT, {position = p, direction = dir}}
   end
   return places, k
@@ -183,6 +201,7 @@ local function field_branch(rec, plan, ore, at)
     end
   end
   table.sort(rows, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.i < b.i end)
+  local kept = ground(rec)
   for i = at.i + 1, at.n < BRANCH_TRIES and #rows or 0 do
     local p, out = rows[i].p, rows[i].out
     local dir = dir_index({-out[1], -out[2]})
@@ -199,7 +218,7 @@ local function field_branch(rec, plan, ore, at)
         if not (free(g) and free(g + 1)) then break end
         local line = {bx = math.floor(p.x) + g * out[1], by = math.floor(p.y) + g * out[2], fwd = -(out[1] + out[2]), kmin = 1, kmax = -1,
           along = {math.abs(out[1]), math.abs(out[2])}, across = {math.abs(out[2]), math.abs(out[1])}}
-        local places = field_more(e, line, ore)
+        local places = field_more(e, line, ore, kept)
         if places then
           for j = g - 3, 1, -1 do places[#places + 1] = {BELT, {position = {x = p.x + j * out[1], y = p.y + j * out[2]}, direction = dir}} end
           local row, field, taken = strip(p, out, 1, g + 1, 0.5), strip(p, out, g - 2, g + 2, 3.5), claims.keep_out(rec)
@@ -226,7 +245,7 @@ end
 
 -- The smelting area laid out again with `ore`'s column two furnaces longer: what's new (all of it
 -- placeable), the new furnace counts; nil if that won't fit in its growth rows or something's in the way.
-local function column_more(e, plan, ore)
+local function column_more(e, plan, ore, taken)
   local L = plan.layout
   -- (Counted as built: in pairs.)
   local n_iron = 2 * math.ceil(L.n_iron / 2) + (ore == "iron-ore" and 2 or 0)
@@ -236,8 +255,9 @@ local function column_more(e, plan, ore)
   local new = {}
   for _, pl in ipairs(places) do
     local name = prototypes.item[pl[1]].place_result.name
-    if not util.standing(e.surface, e.force, name, pl[2].position) then
-      if not can_place(e.surface, e.force, name, pl[2].position, pl[2].direction or NORTH) then return nil end
+    if not parts.stands(e.surface, e.force, name, pl[2].position, pl[2].direction) then
+      if not (can_place(e.surface, e.force, name, pl[2].position, pl[2].direction or NORTH)
+          and unclaimed(taken, pl[1], pl[2].position, pl[2].direction)) then return nil end
       new[#new + 1] = pl
     end
   end
@@ -253,7 +273,8 @@ function P.smelting_sample(rec)
   s.grow_samples = g
   for _, ore in ipairs(ORES) do g[ore] = g[ore] or {n = 0, working = 0, starved = 0, full = 0} end
   for _, f in pairs((by_type.surveyed(rec))) do
-    if f.valid and smelter.is(f) and plan.parts[key_of(f.position)] == f.name then
+    -- (A player's upgrade leaves it the area's furnace.)
+    if f.valid and smelter.is(f) and plan.parts[key_of(f.position)] then
       local c, st = g[column_of(plan, f.position)], f.status
       c.n = c.n + 1
       if st == S.working then c.working = c.working + 1
@@ -278,11 +299,12 @@ local function field_job(rec, s, plan, ore)
     s.want_drills[ore] = nil
     return {kind = "branch", ore = ore, line = x, places = places, describe = "running a side belt with drills into the " .. ore .. " line, over the ore beside it"}
   end
-  local places, k = field_more(e, line, ore)
+  local kept = ground(rec)
+  local places, k = field_more(e, line, ore, kept)
   for _, side in ipairs(plan.branches and plan.branches[ore] or {}) do
     if places then break end
     line = side
-    places, k = field_more(e, line, ore)
+    places, k = field_more(e, line, ore, kept)
   end
   if places then
     return {kind = "field", ore = ore, k = k, line = line, places = places, describe = "making the " .. ore .. " line longer: more drills"}
@@ -325,7 +347,7 @@ local function next_growth(rec, s, plan, have)
     local c = g[ore]
     if c and c.n > 0 and c.full / c.n <= BACKED_UP then
       if c.working / c.n >= BUSY and not s.grow_blocked[ore] and not s.grow_blocked["column:" .. ore] then
-        local places, n_iron, n_copper = column_more(e, plan, ore)
+        local places, n_iron, n_copper = column_more(e, plan, ore, ground(rec))
         if places then
           return {kind = "column", ore = ore, n_iron = n_iron, n_copper = n_copper, places = places,
             describe = "adding two furnaces to the " .. ore .. " column: its plates are used as fast as they're made"}
@@ -364,8 +386,13 @@ function P.grow_smelting(rec, w, limited)
     else s.field_retry_at[s.growing.ore] = game.tick + 3 * FIELD_RETRY end
     ap_core.tell_once(rec, "grow:" .. s.growing.ore, "Gave up " .. s.growing.describe .. ".")
     s.growing, s.fails.grow = nil, nil
+    plan_changed(rec)
   end
-  s.growing = s.growing or next_growth(rec, s, plan, have)
+  if not s.growing then
+    s.growing = next_growth(rec, s, plan, have)
+    -- (Its parts are claimed from now: claims.unbuilt.)
+    if s.growing then plan_changed(rec) end
+  end
   local job = s.growing
   if not job then return nil end
   local load = power_load(e, s.home or e.position)
@@ -403,6 +430,7 @@ function P.grow_smelting(rec, w, limited)
   -- (A longer column is looked at afresh; more drills don't change what the furnaces were doing.)
   if job.kind == "column" then s.grow_samples = nil end
   s.growing = nil
+  plan_changed(rec)
   -- And on to what's next (a column grown wants more drills).
   return M.grow_smelting(rec, w, limited)
 end
