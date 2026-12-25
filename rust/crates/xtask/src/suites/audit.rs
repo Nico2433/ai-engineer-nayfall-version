@@ -7,6 +7,7 @@ mod engines;
 mod kinds;
 mod labs;
 mod ladder;
+mod mall;
 mod names;
 mod nests;
 mod owners;
@@ -568,6 +569,7 @@ async fn body(server: &Server) -> R<()> {
     poles::relinked(server).await?;
     answers::cases(server).await?;
     engines::cases(server).await?;
+    mall::cases(server).await?;
     walks::walks(server).await
 }
 

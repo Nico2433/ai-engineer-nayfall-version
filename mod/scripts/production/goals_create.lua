@@ -19,7 +19,7 @@ local P = {}
 
 -- (Keep-busy's mall: many products, one goal.)
 goal_kinds.add("products", {
-  unsupplied = true, keeps_output = true, measures_itself = true, not_again = true,
+  unsupplied = true, keeps_output = true, measures_itself = true,
   task = function(t)
     if t.target == "mall" then return "check every mall item comes out" .. (t.measured and (", " .. t.measured .. " so far") or "") end
   end,
@@ -153,6 +153,16 @@ function P.init(M, shared)
       if any then p = again(more); supplied = more end
     end
     return M.share_parts(rec, item, p, supplied, again)
+  end
+
+  -- A part of `kit` that is made here by nobody and that nothing held or standing gives (`here`) is asked for (NEEDS_IMPORT).
+  local function import_parts(g, force, kit, here, blockers)
+    for _, part in ipairs(kit_items(kit)) do
+      if handcraft.enabled_for(force, part) and not here(part) then
+        local planets = g.elsewhere(part)
+        blockers[#blockers + 1] = {code = "NEEDS_IMPORT", what = part, item = part, planets = planets, text = imports.ask_text(part, g.planet, "some", planets)}
+      end
+    end
   end
 
   -- (`asked`: a player asked for it just now, not one of the engineer's own needs.)
@@ -452,12 +462,7 @@ function P.init(M, shared)
       if b.code == "NEEDS_IMPORT" and b.item then asked[b.item] = true end
     end
     local here = M.had_here(e.force, g.rctx, function(item) return asked[item] or (goal.outside and goal.outside.need[item]) ~= nil or has(item) end)
-    for _, part in ipairs(kit_items(kit)) do
-      if handcraft.enabled_for(e.force, part) and not here(part) then
-        local planets = g.elsewhere(part)
-        blockers[#blockers + 1] = {code = "NEEDS_IMPORT", what = part, item = part, planets = planets, text = imports.ask_text(part, g.planet, "some", planets)}
-      end
-    end
+    import_parts(g, e.force, kit, here, blockers)
     for _, b in ipairs(blockers) do
       if b.code == "NEEDS_IMPORT" and prototypes.item[b.item] then
         goal.awaits = goal.awaits or {}
@@ -478,13 +483,13 @@ function P.init(M, shared)
   end
 
   -- The mall's plan on graph `g`: what its items' plans take together, and the recipes of the items it can make.
-  function M.mall_plan(rec, g, supplied)
+  function M.mall_plan(rec, g, supplied, parts)
     local e = rec.entity
     local merged = {recipes = {}, raw = {}, research = {}, trace = {}}
     local by_recipe, research_seen, raw_at, products = {}, {}, {}, {}
     for _, item in ipairs(M.MALL) do
       if prototypes.item[item] and handcraft.enabled_for(e.force, item) then
-        local p = M.resolve(g, item, MALL_RATE, {supplied = supplied})
+        local p = M.resolve(g, item, MALL_RATE, {supplied = supplied, parts = parts})
         if #p.blockers == 0 and p.recipe then
           products[#products + 1] = p.recipe
           for _, entry in ipairs(p.recipes) do
@@ -514,13 +519,27 @@ function P.init(M, shared)
     if had then return had, true end
     local g = M.game_graph(e.force, e.surface, locate.home(rec))
     if M.outside then M.outside.on_graph(rec, g) end
-    local merged, products = M.mall_plan(rec, g, M.take_choices(rec, g, "mall") or M.supplied_here(g))
+    local supplied = M.take_choices(rec, g, "mall") or M.supplied_here(g)
+    local merged, products = M.mall_plan(rec, g, supplied)
     if #products == 0 then util.fail("Nothing for a mall can be made yet") end
+    -- (Its parts chosen and planned with it, as M.add's: what they take is researched or asked for with the rest.)
+    local machines, parts = {}, {}
+    for _, entry in ipairs(merged.recipes) do
+      machines[#machines + 1] = entry.machine
+      local item = entry.machine and g.machine(entry.category, entry.recipe).item
+      if item then parts[#parts + 1] = item end
+    end
+    local kit = M.kit_for(rec, g.rctx, machines)
+    for _, item in ipairs(kit_items(kit)) do parts[#parts + 1] = item end
+    merged, products = M.mall_plan(rec, g, supplied, parts)
+    if #products == 0 then util.fail("Nothing for a mall can be made yet: its parts (" .. table.concat(kit_items(kit), ", ") .. ") can't be had") end
     local goal = {id = "g" .. book.next, key = key, kind = "mall", item = "mall", rate = MALL_RATE, products = products, origin = origin,
-      root_origin = origin, status = "ACTIVE", created = game.tick, surface = e.surface.name, trace = merged.trace, made = 0, units = {}, samples = {}}
+      root_origin = origin, status = "ACTIVE", created = game.tick, surface = e.surface.name, force = e.force.name, trace = merged.trace,
+      made = 0, units = {}, samples = {}, kit = kit}
     book.next = book.next + 1
     local tasks, blockers = tasks_for(goal, merged)
     goal.tasks = tasks
+    import_parts(g, e.force, kit, M.had_here(e.force, g.rctx, function(item) return M.outside.have(rec, item) > 0 end), blockers)
     if #blockers > 0 then M.blocked(goal, blockers) end
     book.list[#book.list + 1] = goal
     M.touch(goal, rec.id)

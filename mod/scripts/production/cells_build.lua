@@ -617,7 +617,9 @@ function P.init(M, shared)
         product = {}
         for _, r in ipairs(goal.products) do product[r] = true end
       end
-      local burner_kit = goal.kit ~= nil and not goal.kit.pole
+      -- (A goal saved before kits, with nothing sited yet, chooses now.)
+      goal.kit = goal.kit or goals.kit_for(rec, reach.context(e.force, e.surface, goal.site or s.home or e.position), machines)
+      local burner_kit = not goal.kit.pole
       local order = arrange(recipes, machines, can_long_kit(e.force, kits.of(goal)), not bus.geometry(s.ore_plan) and belt_makeable(e.force, e.surface, goal.site or s.home or e.position, burner_kit), product,
         belt_makeable(e.force, e.surface, goal.site or s.home or e.position, burner_kit))
       order = piped.order(order, recipes, machines)

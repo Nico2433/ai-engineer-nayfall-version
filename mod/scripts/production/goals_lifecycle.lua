@@ -338,7 +338,9 @@ function P.init(M, shared)
 
   local function replan(rec, book, old)
     M.cancel(rec.id, old)
-    local ok, new, dup = pcall(M.add, rec, old.item, old.rate, old.origin, old.add_recipe, old.add_tag)
+    local ok, new, dup
+    if old.kind == "mall" then ok, new, dup = pcall(M.add_mall, rec, old.origin)
+    else ok, new, dup = pcall(M.add, rec, old.item, old.rate, old.origin, old.add_recipe, old.add_tag) end
     -- (A refusal is util.fail's expected error and stays BLOCKED; anything else is a bug: still BLOCKED, but the game log keeps it.)
     if not ok then util.unexpected("goals.replan of " .. tostring(old.item), new) end
     local function drop(goal)
