@@ -48,6 +48,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     if crate::suites::util::space_age() {
         recipe_the_planet_forbids(c).await?;
     }
+    arm_of_a_lost_machine(c).await?;
     run_lua(
         c,
         "rec.job = nil e.teleport(storage.builds_from) storage.builds_from = nil",
@@ -348,6 +349,97 @@ rcon.print(helpers.table_to_json({{ok = ok, error = type(err) == "table" and err
     run_lua(
         c,
         "rec.job = nil e.force.recipes['lightning-rod'].enabled = storage.rod storage.rod = nil e.remove_item{name = 'assembling-machine-3', count = 1} e.remove_item{name = 'steel-plate', count = 8}",
+    )
+    .await?;
+    Ok(())
+}
+
+/// An arm that held something else while its machine was missing is freed once the machine stands again: into the pack with the
+/// engineer near, onto the ground for the robots with it far; a player's own arm keeps what it holds.
+async fn arm_of_a_lost_machine(c: &Ctx<'_>) -> R<()> {
+    run_lua(
+        c,
+        r###"rec.job = nil storage.arm_from = {x = e.position.x, y = e.position.y}
+local x, y = math.floor(e.position.x) + 20, math.floor(e.position.y) + 20 flat(x, y, 10)
+local P = mod("parts") local goal = {id = 999, surface = s.name, force = e.force.name, status = "COMPLETE", item = "iron-gear-wheel"}
+local function lose(at_x, bound)
+  local function machine() local m = s.create_entity{name = "assembling-machine-1", position = {at_x + 0.5, y + 0.5}, force = e.force} m.set_recipe("iron-gear-wheel") return m end
+  local m = machine() local arm = s.create_entity{name = "inserter", position = {at_x + 0.5, y + 2.5}, direction = defines.direction.south, force = e.force}
+  if bound then P.bind(rec.id, goal, m) P.bind(rec.id, goal, arm) end
+  m.die() arm.held_stack.set_stack{name = "copper-plate", count = 1}
+  local again = machine() if bound then P.built(again) else P.bind(rec.id, goal, again) end
+  return arm
+end
+storage.near_arm = lose(x, true) storage.own_arm = lose(x - 6, false) storage.arm_spot = {x = x, y = y}
+storage.had = e.get_item_count("copper-plate") e.teleport({x + 0.5, y + 4.5}) game.speed = 10"###,
+    )
+    .await?;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let near = lua(
+        c,
+        r###"local function held(a) return a.held_stack.valid_for_read and a.held_stack.name or "" end
+rcon.print(helpers.table_to_json({near = held(storage.near_arm), own = held(storage.own_arm), pack = e.get_item_count("copper-plate") - storage.had}))"###,
+    )
+    .await?;
+    check_eq!(
+        "game/stuck-arm",
+        near,
+        json!({"near": "", "own": "copper-plate", "pack": 1}),
+        "the goal's arm is freed into the pack, a player's own is left: {near}"
+    );
+    run_lua(
+        c,
+        r###"local x, y = storage.arm_spot.x, storage.arm_spot.y e.teleport({x + 40, y + 40})
+local P = mod("parts") local arm = storage.near_arm local m = s.find_entities_filtered{type = "assembling-machine", position = {x + 0.5, y + 0.5}}[1]
+m.die() arm.held_stack.set_stack{name = "copper-plate", count = 1}
+local again = s.create_entity{name = "assembling-machine-1", position = {x + 0.5, y + 0.5}, force = e.force} again.set_recipe("iron-gear-wheel") P.built(again)"###,
+    )
+    .await?;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let far = lua(
+        c,
+        r###"local arm, ground = storage.near_arm, {}
+for _, i in ipairs(s.find_entities_filtered{name = "item-on-ground", position = arm.position, radius = 3}) do
+  ground[#ground + 1] = i.stack.name .. (i.to_be_deconstructed() and " marked" or "") i.destroy() end
+rcon.print(helpers.table_to_json({held = arm.held_stack.valid_for_read, ground = ground}))"###,
+    )
+    .await?;
+    check_eq!(
+        "game/stuck-arm",
+        far,
+        json!({"held": false, "ground": ["copper-plate marked"]}),
+        "with nobody near it is laid down for the robots: {far}"
+    );
+    run_lua(
+        c,
+        r###"local x, y = storage.arm_spot.x, storage.arm_spot.y
+local P = mod("parts") local goal = {id = 999, surface = s.name, force = e.force.name, status = "COMPLETE", item = "iron-plate"}
+local f = s.create_entity{name = "stone-furnace", position = {x + 6, y + 1}, force = e.force}
+f.get_fuel_inventory().insert{name = "coal", count = 5} f.get_inventory(defines.inventory.crafter_input).insert{name = "iron-ore", count = 50}
+local function arm(at_x, held) local a = s.create_entity{name = "inserter", position = {at_x, y + 2.5}, direction = defines.direction.south, force = e.force}
+  P.bind(rec.id, goal, a) a.held_stack.set_stack{name = held, count = 1} return a end
+storage.waits, storage.never = arm(x + 5.5, "copper-ore"), arm(x + 6.5, "copper-cable") storage.furnace = f game.speed = 10"###,
+    )
+    .await?;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    run_lua(c, r#"mod("parts").bind(rec.id, {id = 999, surface = s.name, force = e.force.name, status = "COMPLETE", item = "iron-plate"}, storage.furnace)"#).await?;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let turn = lua(
+        c,
+        r###"local function held(a) return a.held_stack.valid_for_read and a.held_stack.name or "" end
+rcon.print(helpers.table_to_json({recipe = storage.furnace.get_recipe() ~= nil, waits = held(storage.waits), never = held(storage.never)}))
+storage.waits, storage.never, storage.furnace = nil, nil, nil"###,
+    )
+    .await?;
+    check_eq!(
+        "game/stuck-arm",
+        turn,
+        json!({"recipe": true, "waits": "copper-ore", "never": ""}),
+        "a working furnace's next ore waits its turn: {turn}"
+    );
+    run_lua(
+        c,
+        "game.speed = 1 e.remove_item{name = 'copper-plate', count = 1} e.teleport(storage.arm_from) storage.arm_from, storage.near_arm, storage.own_arm, storage.arm_spot, storage.had = nil, nil, nil, nil, nil",
     )
     .await?;
     Ok(())

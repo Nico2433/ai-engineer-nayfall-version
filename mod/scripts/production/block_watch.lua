@@ -53,9 +53,19 @@ local function chest_full(b, e)
   return false
 end
 
--- One look at a done block that stands in for hand-fed machines: what it made since the last one.
+-- The watch over a done block from now on, against `per_s` of its product. One that stands in for hand-fed machines gives the item
+-- back when it runs short; any other (`alone`) only says it.
+function W.start(b, per_s, standing_in)
+  b.watch = {measured = per_s, next = game.tick + W.EVERY, alone = not standing_in or nil}
+end
+
+-- One look at a done block: what it made since the last one.
 function W.watch(b, goal_of, released, measured)
   local w = b.watch
+  -- (A block with no plan of its own has nothing to judge.)
+  if not (b.block and b.todo and b.site) then b.watch = false return end
+  -- (Done before every block was watched: from here, against what it was planned to give.)
+  if not w then return W.start(b, b.block.rate, false) end
   w.next = game.tick + W.EVERY
   local rec, goal = storage.engineers[b.engineer], goal_of(b)
   if not (goal and goal.status == "COMPLETE" and rec and rec.entity and rec.entity.valid
@@ -72,20 +82,23 @@ function W.watch(b, goal_of, released, measured)
   -- (Between the two thresholds neither clock runs.)
   w.low = not full and per_s < DRY * w.measured and (w.low or last) or nil
   w.ok = (full or per_s >= W.GOOD * w.measured) and (w.ok or last) or nil
-  if not w.given and w.low and game.tick - w.low >= WATCHED_FOR then
+  if (w.alone or not w.given) and w.low and game.tick - w.low >= WATCHED_FOR then
     w.given = true
-    released(rec, goal.id)
+    if not w.alone then released(rec, goal.id) end
     local short = sorted.keys(dry)
     local why = short[1] and ("the bus no longer brings it enough " .. table.concat(short, " and ")) or "its machines stand still (power?)"
     goal.hung.short = why
-    if w.told ~= why then
-      w.told = why
-      gui.note(rec.id, string.format("The %s block on the bus gives %.2f/s of %.2f/s: %s. I feed my own machines again.",
-        b.goal, per_s, w.measured, why))
+    w.told = w.told or {}
+    if not w.told[why] then
+      w.told[why] = true
+      gui.note(rec.id, string.format("The %s block on the bus gives %.2f/s of %.2f/s: %s.%s",
+        b.goal, per_s, w.measured, why, w.alone and "" or " I feed my own machines again."))
     end
   elseif w.given and w.ok and game.tick - w.ok >= WATCHED_FOR then
-    w.given, goal.hung.short = nil, nil
-    measured(rec, goal)
+    w.given = nil
+    -- (What the block said when it was done still holds.)
+    goal.hung.short = b.short
+    if not w.alone then measured(rec, goal) end
   end
 end
 

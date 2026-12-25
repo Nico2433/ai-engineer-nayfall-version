@@ -5,7 +5,7 @@ use super::super::util::modj;
 use super::state::stage;
 use super::{CASES, T, later, mark};
 use crate::server::Server;
-use crate::{R, check};
+use crate::{R, check, check_eq};
 use serde_json::{Value, json};
 
 async fn ask(server: &Server) -> R<()> {
@@ -229,6 +229,44 @@ pub(super) async fn upgraded(server: &Server) -> R<()> {
         T,
         told["released"].is_null(),
         "a working block taken for dead: {told}"
+    );
+    // A done block with no plan of its own is left out of the watch (it took the game down).
+    modj(server, "storage.blocks.list[997] = {id = 997, engineer = storage.who, phase = 'done', takes = {}} rcon.print('{}')").await?;
+    later(server, 200).await?;
+    let bare = modj(server, "local b = storage.blocks.list[997] storage.blocks.list[997] = nil rcon.print(helpers.table_to_json({watch = b.watch}))").await?;
+    check_eq!(
+        T,
+        bare["watch"],
+        json!(false),
+        "a block with nothing to judge: {bare}"
+    );
+    // A block nothing was released for, with no watch yet (an old save's): from its next look it only says that it stopped,
+    // once for each reason, and takes the words back when it gives again.
+    let said = modj(server, "local B, W, G = mod('block_build'), mod('block_watch'), mod('gui') local b = B.get(storage.block) local rec = storage.engineers[storage.who] \
+        local g = mod('goals').get(storage.who, storage.goal) local note, notes, out = G.note, {}, {released = 0, before = g.hung.short or ''} G.note = function(_, t) notes[#notes + 1] = t end \
+        local function branches(on) for _, br in ipairs(b.site.taps.branches) do local belt = rec.entity.surface.find_entities_filtered{type = {'transport-belt', 'underground-belt'}, position = br.at}[1] \
+            for lane, item in ipairs({br.lanes.left, br.lanes.right}) do local l = belt.get_transport_line(lane) l.clear() if on then for k = 0, 3 do l.insert_at(k / 4, {name = item}) end end end end end \
+        local function watch() W.watch(b, function() return g end, function() out.released = out.released + 1 end, function() end) end \
+        b.watch = nil watch() out.alone, out.planned = b.watch.alone, b.watch.measured == b.block.rate \
+        local function look(made) b.watch.made, b.watch.tick = W.look(b, rec) + made, game.tick - 7200 if made > 0 then b.watch.low = game.tick - 40000 else b.watch.ok = game.tick - 40000 end watch() return #notes end \
+        branches(false) watch() out.cut = {look(1000), look(1000)} out.short = g.hung.short branches(true) out.other = {look(1000), look(1000)} \
+        branches(false) out.flip = {look(1000)} branches(true) out.flip[2] = look(1000) \
+        out.right = look(-100000) out.after = g.hung.short or '' out.notes = notes G.note, b.watch = note, nil branches(false) rcon.print(helpers.table_to_json(out))").await?;
+    check!(
+        T,
+        said["alone"] == json!(true)
+            && said["planned"] == json!(true)
+            && said["released"] == json!(0)
+            && said["cut"] == json!([1, 1])
+            && said["other"] == json!([2, 2])
+            && said["flip"] == json!([2, 2])
+            && said["right"] == json!(2)
+            && said["after"] == said["before"]
+            && said["short"]
+                .as_str()
+                .is_some_and(|w| w.contains("no longer brings it enough"))
+            && !said["notes"].to_string().contains("my own machines"),
+        "a stopped block says so once for each reason: {said}"
     );
     modj(
         server,

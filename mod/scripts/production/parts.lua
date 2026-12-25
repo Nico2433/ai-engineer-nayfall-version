@@ -16,6 +16,8 @@
 -- Its parts also keep `recipe`, `belt_type` and `fuel` (a belt that carried some), and what the engineer moves itself is forgotten.
 
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
+local feeders = require("scripts.core.feeders")
 local churn = require("scripts.job.churn")
 local ledger = require("scripts.production.goals_ledger")
 
@@ -87,6 +89,44 @@ end
 
 M.key = tile_key
 
+local CRAFTS = {["assembling-machine"] = true, furnace = true}
+-- Machines looked at a tick (each is a search for its arms): a base that robots rebuild at once waits its turn.
+local ARMS_A_TICK, ARMS_WAIT = 20, 36000
+
+-- Frees an arm holding what its machine doesn't take. A character has no action for another's hand: by script, what mining the arm
+-- and putting it back would give. With the engineer too far off (robots or a player put the machine back) or its pack full, it is
+-- laid on the ground beside the arm, marked for the robots: nothing is lost, nothing made, and nothing moves to a far pack.
+local function free_arm(rec, arm)
+  local held, e = arm.held_stack, rec and rec.entity
+  if e and e.valid and e.surface == arm.surface and e.can_reach_entity(arm) then
+    local took = e.insert(held)
+    if took >= held.count then held.clear() return end
+    held.count = held.count - took
+  end
+  arm.surface.spill_item_stack{position = arm.position, stack = held, force = arm.force, allow_belts = false}
+  held.clear()
+end
+
+-- The crafting machines bound to a goal since the last look (new ones, and lost ones that stand again): their arms, the ones that
+-- are a goal's or the engineer's own, are freed of what the machine doesn't take. A player's own arms are left alone.
+local function free_arms()
+  local all = storage.parts and storage.parts.arms
+  if not all then return end
+  local units = sorted.keys(all)
+  for i = 1, math.min(#units, ARMS_A_TICK) do
+    local unit = units[i]
+    local x = all[unit]
+    local arms = x.entity.valid and feeders.stuck(x.entity)
+    -- (No recipe yet: looked at again, for a while.)
+    if arms or not x.entity.valid or game.tick - x.tick >= ARMS_WAIT then all[unit] = nil end
+    local rec = storage.engineers[x.owner]
+    for _, arm in ipairs(arms or {}) do
+      if M.bound(arm.unit_number) or (rec and rec.built or {})[arm.unit_number] == arm then free_arm(rec, arm) end
+    end
+  end
+  if not next(all) then storage.parts.arms = nil end
+end
+
 -- `entity` is goal's part now.
 function M.bind(owner, goal, entity)
   if not (entity and entity.valid and entity.unit_number) or goal.surface ~= entity.surface.name then return end
@@ -99,6 +139,12 @@ function M.bind(owner, goal, entity)
   if goal.works then note(part, entity) end
   goal.parts[key] = part
   index(owner, goal, key, part)
+  if CRAFTS[entity.type] then
+    local P = store()
+    P.arms = P.arms or {}
+    -- (Looked at on the next tick of the parts, when its recipe is set.)
+    P.arms[entity.unit_number] = {entity = entity, owner = owner, tick = game.tick}
+  end
 end
 
 -- jobs' place (jobs.on_placed): what the engineer builds for a goal is that goal's part.
@@ -565,6 +611,7 @@ end
 -- Says what was taken out, once it has been quiet for a moment, and pauses a goal that has given nothing since.
 -- Only goals with a part out are looked at.
 function M.tick()
+  free_arms()
   local watch = storage.parts and storage.parts.watch
   for i = #(watch or {}), 1, -1 do
     local owner, goal = watch[i].owner, watch[i].goal
