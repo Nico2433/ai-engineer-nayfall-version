@@ -9,6 +9,8 @@ local goal_kinds = require("scripts.production.goal_kinds")
 local reach = require("scripts.knowledge.reach")
 local locate = require("scripts.core.where")
 local core_proto = require("scripts.core.proto")
+local enemies = require("scripts.core.enemies")
+local geometry = require("scripts.core.geometry")
 
 local P = {}
 
@@ -54,7 +56,35 @@ function P.init(M, shared)
   end
 
   -- A goal stopped by the executor (e.g. nowhere to build), with a reason code.
+  -- What a site search with no room says: when nests hold ground it would have used, which one and what clears it.
+  local SITELESS = {NO_ROOM = true, NO_SITE = true, NO_PLACEMENT = true, NO_WARM_SITE = true, NO_FUEL_SITE = true, NO_WELL = true, NO_PATCH = true}
+  local function nest_in_the_way(rec, goal)
+    local e = rec.entity
+    if not (e and e.valid) then return nil end
+    local of = goal_kinds.of(goal).resource
+    local resource = of and of(goal)
+    local home = goal.site or locate.home(rec)
+    local best, best_d
+    for _, box in ipairs(enemies.ground(e.surface, e.force, home, 320)) do
+      -- (The resource on its ground; a goal with none: the ground round home.)
+      if resource and e.surface.count_entities_filtered{name = resource, area = {box.left_top, box.right_bottom}, limit = 1} > 0
+          or not resource and geometry.overlaps(box, geometry.box_around(home, 48)) then
+        local d = util.distance(box.at, home)
+        if not best or d < best_d then best, best_d = box, d end
+      end
+    end
+    return best, resource
+  end
+
   function M.block(rec, goal, code, text)
+    local nest, resource
+    if SITELESS[code] then nest, resource = nest_in_the_way(rec, goal) end
+    if nest then
+      local at = math.floor(nest.at.x) .. "," .. math.floor(nest.at.y)
+      text = "an enemy " .. nest.enemy .. " at " .. at .. " holds " .. (resource and ("the " .. resource .. " by it") or "ground near home") ..
+        ", and nothing is built within " .. math.floor((nest.right_bottom.x - nest.left_top.x) / 2) .. " tiles of it: destroy it (the clear tool there, or turrets), then resume (" .. text .. ")"
+      code = "ENEMY_NEAR"
+    end
     -- (Short of materials while the fuel that would give more of them depends on itself (autopilot.machine_fuel): that is the reason too.)
     local c = rec.fuel_cycle
     if c and game.tick - c.tick < 3600 and (code == "NO_INGREDIENT" or code == "NO_MATERIAL" or code == "NO_SOURCE" or code == "NO_RECIPE") and not text:find("(cycle)", 1, true) then

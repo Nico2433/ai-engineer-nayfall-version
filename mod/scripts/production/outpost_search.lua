@@ -104,8 +104,8 @@ function P.init(M, shared)
 
   -- One step of the seed search (rings.lua): the seed, or false while looking, or nil when there is none. With `given` only
   -- tiles within GIVEN of the spot count.
-  local function seed_step(surface, O)
-    return rings.step(surface, O.resource, O.seed_from, O.at and {GIVEN} or SEED_RADII, O)
+  local function seed_step(surface, O, nests)
+    return rings.step(surface, O.resource, O.seed_from, O.at and {GIVEN} or SEED_RADII, O, nests)
   end
 
   -- The hand-built way round a blocker, said only for a resource a drill mines without a fluid into items. It is one drill

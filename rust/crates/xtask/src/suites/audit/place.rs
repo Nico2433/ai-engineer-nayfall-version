@@ -15,6 +15,59 @@ const PATCH: &str = r#"e.teleport({-18, -18}) storage.goals = {}
     "#;
 
 pub(super) async fn cases(server: &Server) -> R<()> {
+    // A nest that came after the site was chosen: a goal's build doesn't walk up to it, and says which.
+    case(
+        server,
+        "nest_walk",
+        r#"local kinds = mod('jobs_shared').kinds
+        e.teleport({0, 0}) e.insert{name = 'stone-furnace', count = 1}
+        local nest = s.create_entity{name = 'biter-spawner', position = {48, 0}, force = 'enemy'}
+        local job = kinds.place.start(rec, {item = 'stone-furnace', x = 24, y = 0})
+        local was = rec.job
+        rec.job = {auto = {goal_id = 'g92'}}
+        local ok, err = pcall(kinds.place.tick, rec, job)
+        rec.job = was
+        nest.destroy() e.remove_item{name = 'stone-furnace', count = 1}
+        assert(not ok, 'walks up to the nest')
+        local text = type(err) == 'table' and err.message or tostring(err)
+        assert(text:find('biter-spawner', 1, true), text)"#,
+    )
+    .await?;
+
+    // No goal is sited within reach of a nest: the farther patch is taken, and with none the nest is named, never "no room".
+    case(
+        server,
+        "nest_site",
+        r#"local lines, C, G2 = mod('lines'), mod('cells'), mod('goals')
+        local function ore(x0) for x = x0, x0 + 7 do for y = -4, 3 do s.create_entity{name = 'iron-ore', position = {x + 0.5, y + 0.5}, amount = 5000} end end end
+        local function clear() for _, o in ipairs(s.find_entities_filtered{type = 'resource'}) do o.destroy() end end
+        clear() ore(24) ore(-52)
+        local nest = s.create_entity{name = 'biter-spawner', position = {48, 0}, force = 'enemy'}
+        assert(nest, 'no spawner')
+        local goal = {id = 'g90', item = 'iron-plate', status = 'ACTIVE', surface = s.name, origin = 'AUTO', trace = {}, tasks = {},
+          line = {resource = 'iron-ore', drill = 'burner-mining-drill', furnace = 'stone-furnace', recipe = 'iron-plate', units = 2, mode = 'direct'}}
+        local function place() storage.threats = nil return lines.place(rec, goal, {x = 0, y = 0}, C.keep_out(rec, {}, {})) end
+        local b, why = place()
+        local near = b and b.area.right_bottom.x < 0
+        -- (A near patch of more tiles than the search looks at must not use them up.)
+        for x = 20, 49 do for y = -15, 14 do
+          if #s.find_entities_filtered{type = 'resource', position = {x + 0.5, y + 0.5}} == 0 then s.create_entity{name = 'iron-ore', position = {x + 0.5, y + 0.5}, amount = 5000} end
+        end end
+        local b3, why3 = place()
+        local far = b3 and b3.area.right_bottom.x < 0
+        clear() ore(24)
+        local b2, why2 = place()
+        if not b2 then G2.block(rec, goal, 'NO_PLACEMENT', why2) end
+        nest.destroy() clear() storage.threats = nil
+        assert(b, 'no site: ' .. tostring(why))
+        assert(near, 'sited beside the nest, at ' .. serpent.line(b.area))
+        assert(far, 'beside a big patch by the nest: ' .. tostring(why3 or serpent.line(b3 and b3.area)))
+        assert(not b2, 'sited beside the nest, at ' .. serpent.line(b2 and b2.area))
+        assert(goal.blockers[1].code == 'ENEMY_NEAR', goal.reason)
+        assert(goal.reason:find('biter-spawner', 1, true) and goal.reason:find('48', 1, true), goal.reason)"#,
+    )
+    .await?;
+
     // A drill beside the coal belt is powered by a pole only when the pole's square overlaps it, and only when that pole
     // is on a network a source feeds.
     case(

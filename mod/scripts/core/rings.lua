@@ -1,4 +1,5 @@
 -- The nearest tile of a resource by growing radii, a slice a call: what one search of the whole reach would read at once.
+local enemies = require("scripts.core.enemies")
 local M = {}
 
 local LIST = 250 -- tiles read at the radius one is first found (the nearest of those is the answer)
@@ -7,7 +8,8 @@ local READ = 150 -- of them looked at a call
 -- One step toward the tile of `name` nearest `at` within `radii` (ascending), `S` holding the cursor (in storage; {} to begin). The
 -- tiles of the first radius that holds any are listed in one call (none lies inside the radius before, so they are the ring's) and
 -- looked at a slice a call. Returns the tile, or false while looking, or nil when there is none.
-function M.step(surface, name, at, radii, S)
+-- `nests`: enemy boxes (enemies.ground) whose tiles don't count; with any, a ring is read whole, so theirs can't fill the list.
+function M.step(surface, name, at, radii, S, nests)
   S.sr = S.sr or 1
   local r = radii[S.sr]
   if not r then return nil end
@@ -29,11 +31,14 @@ function M.step(surface, name, at, radii, S)
   end
   if surface.count_entities_filtered{name = name, position = at, radius = r, limit = 1} > 0 then
     S.slist, S.sj = {}, 1
-    for _, t in ipairs(surface.find_entities_filtered{name = name, position = at, radius = r, limit = LIST}) do
-      local pos = t.position
+    local found = surface.find_entities_filtered{name = name, position = at, radius = r, limit = not (nests and nests[1]) and LIST or nil}
+    local tiles = {}
+    for i, t in ipairs(found) do tiles[i] = t.position end
+    for _, pos in ipairs(enemies.off_nests(tiles, nests)) do
       S.slist[#S.slist + 1], S.slist[#S.slist + 2] = math.floor(pos.x), math.floor(pos.y)
     end
-    return false
+    if S.slist[1] then return false end
+    S.slist, S.sj = nil, nil
   end
   S.sr = S.sr + 1
   return false

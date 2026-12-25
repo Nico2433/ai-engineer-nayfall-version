@@ -357,6 +357,17 @@ function M.present(surface, key, names, center)
   end)
 end
 
+-- Where the tiles of resource `name` are, within `where` ({position, radius} or {area}): {x, y (its position), amount}, in no
+-- order. THE one question for a site search; asked of the map each time (a search that takes several calls keeps its own list).
+function M.tiles(surface, name, where)
+  local out = {}
+  for _, t in ipairs(surface.find_entities_filtered{name = name, position = where.position, radius = where.radius, area = where.area}) do
+    local p = t.position
+    out[#out + 1] = {x = p.x, y = p.y, amount = t.amount}
+  end
+  return out
+end
+
 -- Whether `entity` is a plant still growing: mined by hand before `tick_grown` it gives nothing and is gone
 -- (Obsidiax's starter rock plants, created at its first visit, take 5 minutes).
 function M.growing(entity)
