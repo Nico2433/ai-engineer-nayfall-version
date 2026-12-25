@@ -658,7 +658,7 @@ local function resolve(ctx, goal)
 end
 
 local function lab_count(entity)
-  return entity.surface.count_entities_filtered{type = "lab", force = entity.force}
+  return select(2, labs.labs_for(entity.force, entity.surface))
 end
 
 local function research_line(tech)
@@ -710,7 +710,7 @@ function M.run(rec, args, here)
 
   -- Science packs the path needs, in total.
   local packs, pack_order = {}, {}
-  local standing = path[1] and e.surface.find_entities_filtered{type = "lab", force = force, limit = 1}[1]
+  local standing = path[1] and labs.standing(force, e.surface)
   local drain = labs.drain(standing and standing.prototype)
   for _, t in ipairs(path) do
     if not t.prototype.research_trigger then

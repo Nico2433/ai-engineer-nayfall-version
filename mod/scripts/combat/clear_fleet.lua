@@ -152,10 +152,10 @@ local function worst(rec, group, plan, from)
   local MARGIN = 80 -- (past the farthest a worm reaches and the spots stand off)
   area = {{area[1][1] - MARGIN, area[1][2] - MARGIN}, {area[2][1] + MARGIN, area[2][2] + MARGIN}}
   local worms = {}
-  for _, t in ipairs(e.surface.find_entities_filtered{area = area, type = "turret"}) do
-    if clear_scan.hostile(e.force, t) then
-      worms[#worms + 1] = {entity = t, position = t.position, reach = worm_range(t) + 3, ticks = 0, dead = false}
-    end
+  local middle = {x = (area[1][1] + area[2][1]) / 2, y = (area[1][2] + area[2][2]) / 2}
+  local round = math.sqrt((area[2][1] - area[1][1]) ^ 2 + (area[2][2] - area[1][2]) ^ 2) / 2
+  for _, t in ipairs(enemies.near(e.surface, e.force, middle, round, {"turret"})) do
+    worms[#worms + 1] = {entity = t, position = t.position, reach = worm_range(t) + 3, ticks = 0, dead = false}
   end
   -- (Each one's shots at each kind of thing there: a flat resistance bites every shot.)
   local mults = {}

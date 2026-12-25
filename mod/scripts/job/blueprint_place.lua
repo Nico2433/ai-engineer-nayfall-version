@@ -6,6 +6,7 @@
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
+local supply_given = require("scripts.production.supply_given")
 local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
 local source = require("scripts.job.blueprint_source")
 
@@ -23,13 +24,14 @@ for _, t in ipairs(geometry.PASSABLE) do IGNORED[#IGNORED + 1], PASSABLE[t] = t,
 function M.bill(rec, cost)
   local e = rec.entity
   local short, cannot = {}, {}
-  local ctx, chests
+  local ctx, chests, held
   for _, c in ipairs(cost or {}) do
     local quality = c.quality or "normal"
     local have = e.get_item_count{name = c.name, quality = quality}
     if have < c.count then
       chests = chests or jobs.allowed_chests(rec) -- (all of them: asked by item, a chest holding it at another quality only is left out)
-      for _, chest in ipairs(chests) do have = have + chest.get_item_count{name = c.name, quality = quality} end
+      held = held or select(2, supply_given.holdings(chests))
+      have = have + held(c.name, quality)
     end
     if have < c.count then
       local row = {item = c.name, quality = quality ~= "normal" and quality or nil, short = c.count - have}

@@ -10,6 +10,7 @@ local geometry = require("scripts.core.geometry")
 local copies = require("scripts.core.copy")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
+local supply_given = require("scripts.production.supply_given")
 local danger = require("scripts.combat.danger")
 local arms = require("scripts.combat.arms")
 local threat = require("scripts.combat.threat")
@@ -47,8 +48,7 @@ end
 -- surface, not only within SEARCH).
 local function candidates(rec, name, anywhere)
   local e, out = rec.entity, {}
-  for _, v in ipairs(e.surface.find_entities_filtered{position = not anywhere and e.position or nil, radius = not anywhere and SEARCH or nil,
-    force = e.force, type = containers.VEHICLE_TYPES}) do
+  for _, v in ipairs(route.vehicles(e, not anywhere and SEARCH or nil)) do
     if (not name or route.is_kind(v, name)) and route.free_for(rec, v) then out[#out + 1] = v end
   end
   table.sort(out, function(a, b)
@@ -132,35 +132,25 @@ local function carried_fuel(e, v)
 end
 
 -- What the vehicle needs that the engineer doesn't carry and the chests it may take from hold (jobs.allowed_chests: the owner's role
--- chests and the ones at a ping): fuel when it has none, and ammo for its guns with none loaded. {chest, item, count} each, by the
+-- chests and the ones at a ping): fuel when it has none, and ammo for its guns with none loaded. {chest, item, quality (nil: normal), count} each, by the
 -- fuel's categories and the guns' ammo categories, read from the prototypes.
 local function wanted_from_chests(rec, v)
   local e = rec.entity
   local chests = jobs.allowed_chests(rec, nil, nil, true)
   local out = {}
   if #chests == 0 then return out end
-  local function best_in(accepts)
-    local best
-    for _, c in ipairs(chests) do
-      for _, s in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do
-        if s.quality == nil or s.quality == "normal" or (type(s.quality) == "table" and s.quality.name == "normal") then
-          local value = accepts(s.name)
-          if value and (not best or value > best.value) then best = {chest = c, item = s.name, count = s.count, value = value} end
-        end
-      end
-    end
-    return best
-  end
   local fuel = v.get_fuel_inventory()
   local cats = defense.fuel_categories(v)
   if fuel and fuel.is_empty() and cats and not carried_fuel(e, v) then
-    local names = {}
-    for _, c in ipairs(chests) do
-      for _, s in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do names[#names + 1] = s.name end
-    end
+    local rows, names = supply_given.holdings(chests), {}
+    for _, s in ipairs(rows) do names[#names + 1] = s.name end
     local pick = defense.best_fuel(names, cats)
-    local f = pick and best_in(function(name) return name == pick and 1 or nil end)
-    if f then out[#out + 1] = {chest = f.chest, item = f.item, count = math.min(f.count, FUEL_FILL)} end
+    -- (Normal where some chest holds it so, else the quality there is: the fetch is told which.)
+    local f
+    for _, s in ipairs(rows) do
+      if s.name == pick and (not f or (s.quality == "normal" and f.quality ~= "normal")) then f = s end
+    end
+    if f then out[#out + 1] = {chest = f.chest, item = f.name, quality = f.quality, count = math.min(f.count, FUEL_FILL)} end
   end
   local inv = containers.ammo_of(v)
   local okg, guns = pcall(function() return gunproto.guns(v.prototype) end)
@@ -480,7 +470,7 @@ jobs.kinds.drive = {
         job.current.radius = 3
         if not jobs.kinds.walk.tick(rec, job.current) then return nil end
         job.current = nil
-        util.move_items(w.chest.get_inventory(defines.inventory.chest), e.get_main_inventory(), w.item, nil, w.count)
+        util.move_items(w.chest.get_inventory(defines.inventory.chest), e.get_main_inventory(), w.item, w.quality, w.count)
         table.remove(job.fetch, 1)
         return nil
       end

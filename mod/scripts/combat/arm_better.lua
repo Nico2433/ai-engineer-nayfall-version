@@ -9,30 +9,43 @@ local arms = require("scripts.combat.arms")
 local jobs = require("scripts.job.jobs")
 local jobs_chests = require("scripts.job.jobs_chests")
 local base_supply = require("scripts.production.base_supply")
+local index = require("scripts.production.index")
+local sorted = require("scripts.core.sorted")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_arm = require("scripts.combat.defense_arm")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local M = require("scripts.combat.defense_shared")
 
-local STORES = {"container", "logistic-container", "assembling-machine", "furnace"}
-
--- What the force's containers hold, one read of each: {[item] = {total = in all, n = in the nearest holding it, entity}}.
+-- What the force's containers hold at normal quality (all that a plain `take` or a craft moves), one read of each:
+-- {[item] = {total = in all, n = in the nearest holding it, entity}}. Who holds anything is the index's answer; nil while it is still
+-- reading the surface for the first time.
 local function stored(rec, e)
+  local data = index.get(e.surface, e.force)
+  if not data then return nil end
   local res = base_supply.reservations(e.surface)
-  local out, near = {}, {}
-  for _, x in ipairs(e.surface.find_entities_filtered{force = e.force, type = STORES}) do
-    local chest = containers.is_chest(x.type)
+  local out, near, seen = {}, {}, {}
+  local holders = {}
+  for _, name in ipairs(sorted.keys(data.stores)) do
+    for _, held in ipairs(data.stores[name]) do
+      if not seen[held.unit] then seen[held.unit], holders[#holders + 1] = true, held.entity end
+    end
+  end
+  for _, x in ipairs(holders) do
+    local chest = x.valid and containers.is_chest(x.type)
     -- (What may be named to the owner as a place to take from.)
-    local inv = jobs_chests.may_name(rec, x, res) and (chest and x.get_inventory(defines.inventory.chest) or not chest and x.get_output_inventory())
+    local inv = x.valid and jobs_chests.may_name(rec, x, res) and
+      (chest and x.get_inventory(defines.inventory.chest) or not chest and x.get_output_inventory())
     if inv and not inv.is_empty() then
       local d
       for _, s in ipairs(inv.get_contents()) do
+        if s.quality ~= "normal" then goto other end
         d = d or util.distance(x.position, e.position)
         local t = out[s.name]
         if not t then t = {total = 0} out[s.name] = t end
         t.total = t.total + s.count
         if t.entity == x then t.n = t.n + s.count
         elseif not t.entity or d < near[s.name] then t.entity, t.n, near[s.name] = x, s.count, d end
+        ::other::
       end
     end
   end
@@ -51,6 +64,7 @@ function M.better(rec, args)
   local guns = e.get_inventory(defines.inventory.character_guns)
   local worn = e.get_inventory(defines.inventory.character_armor)[1]
   local base = stored(rec, e)
+  if not base then return {"I am still reading what the base's chests hold: ask again shortly"} end
   local open
   -- Whether only the owner's word opens `x`: a chest that is neither a role or pinged chest nor fed by the base's production.
   local function by_hand(x)

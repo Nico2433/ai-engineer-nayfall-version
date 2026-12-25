@@ -244,6 +244,8 @@ local function cropped(entity, towers)
   return false
 end
 
+M.cropped = cropped -- (`towers`: M.tower_areas)
+
 -- How many of `names` stand within REACH of `center` and aren't a tower's crop, up to `limit`.
 local function free_count(surface, names, center, limit)
   local function count(n) return surface.count_entities_filtered{name = names, position = center, radius = M.REACH, limit = n} end
@@ -361,6 +363,15 @@ end
 -- (Obsidiax's starter rock plants, created at its first visit, take 5 minutes).
 function M.growing(entity)
   return entity.type == "plant" and (entity.tick_grown or 0) > game.tick
+end
+
+-- Whether a plant among `names` within REACH of `center` is grown and no tower's crop.
+function M.grown(surface, names, center)
+  local towers = tower_areas(surface, center)
+  for _, e in ipairs(surface.find_entities_filtered{name = names, position = center, radius = M.REACH}) do
+    if (e.tick_grown or 0) <= game.tick and not cropped(e, towers) then return true end
+  end
+  return false
 end
 
 -- Ticks until the first plant among `names` within REACH of `center` is grown, or nil when none of them is

@@ -32,6 +32,9 @@ function M.labs_for(force, surface, tech)
   return compatible, all
 end
 
+-- A lab of `force` standing on `surface`, or nil.
+function M.standing(force, surface) return surface.find_entities_filtered{type = "lab", force = force, limit = 1}[1] end
+
 -- Every lab prototype name, the vanilla lab first, then by name.
 local function lab_names()
   local names = {}

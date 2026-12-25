@@ -283,6 +283,10 @@ function M.held_for(rec, v, name)
   local trunk = containers.trunk_of(v)
   return (trunk and trunk.get_item_count(name) or 0) + rec.entity.get_main_inventory().get_item_count(name)
 end
+-- All of `name` on the engineer and in `v` (nil: none), wherever in them: what is fired is what this falls by.
+function M.carried(rec, v, name)
+  return rec.entity.get_item_count(name) + (v and v.valid and v.get_item_count(name) or 0)
+end
 -- How many of `name` the vehicle itself holds: loaded in its guns and in its trunk.
 function M.aboard(v, name)
   local guns = containers.ammo_of(v)

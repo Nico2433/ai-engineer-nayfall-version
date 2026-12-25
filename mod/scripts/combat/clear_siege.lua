@@ -227,12 +227,13 @@ function stages.atomic_go(rec, job)
   local e, plan = rec.entity, job.plan
   if hurt(rec, job) then return end
   -- The rocket is in a chest: fetched now, since this is the plan chosen.
-  if plan.from_chest and e.get_item_count(plan.ammo) == 0 then
+  local rocket = {name = plan.ammo, quality = plan.quality}
+  if plan.from_chest and e.get_item_count(rocket) == 0 then
     local c = plan.from_chest
-    if not c.valid or c.get_item_count(plan.ammo) == 0 then return finish(job, "the atomic rocket is no longer in the chest", rec) end
+    if not c.valid or c.get_item_count(rocket) == 0 then return finish(job, "the atomic rocket is no longer in the chest", rec) end
     local near = walk(rec, job, c.position, false, false, 3)
     if not near then return end
-    util.move_items(c.get_inventory(defines.inventory.chest), e.get_main_inventory(), plan.ammo, nil, 1)
+    util.move_items(c.get_inventory(defines.inventory.chest), e.get_main_inventory(), plan.ammo, plan.quality, 1)
     job.atomic_fetched = {from = util.pos(c.position), item = plan.ammo}
     job.current = nil
   end
@@ -242,7 +243,7 @@ function stages.atomic_go(rec, job)
   local slots = e.get_inventory(defines.inventory.character_ammo)
   local slot = slots[plan.gun]
   if slot.valid_for_read and slot.name ~= plan.ammo then util.move_stack(slot, e.get_main_inventory()) end
-  if not slot.valid_for_read then util.move_items(e.get_main_inventory(), slots, plan.ammo, nil, 1) end
+  if not slot.valid_for_read then util.move_items(e.get_main_inventory(), slots, plan.ammo, plan.quality, 1) end
   if not (slot.valid_for_read and slot.name == plan.ammo) then return finish(job, "the atomic rocket couldn't be loaded", rec) end
   job.atomic_count, job.since = slot.count, game.tick
   job.hold_gun = true -- (engineer.defend and the kit leave the gun in hand and the trigger alone until the rocket is away)

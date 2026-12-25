@@ -21,7 +21,7 @@ pub(super) async fn audit(server: &Server) -> R<()> {
     server.lua("rcon.print(1)").await?;
     server.lua("rcon.print(1)").await?;
     server.lua(&flat(100, true)).await?;
-    let feed = Feed::new(server.game("defense-audit"));
+    let mut feed = Feed::new(server.game("defense-audit"));
     server
         .lua("game.forces.player.research_all_technologies() rcon.print(1)")
         .await?;
@@ -36,6 +36,7 @@ pub(super) async fn audit(server: &Server) -> R<()> {
     siege_filters_released(server, &feed).await?;
     shells_keep_quality(server).await?;
     spider_aim_shared(server).await?;
+    searches(server, &mut feed).await?;
     Ok(())
 }
 
