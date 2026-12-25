@@ -347,8 +347,12 @@ function P.init(M, shared)
       O.kit_ins = ins
       return "more"
     elseif mode == "electric" then
-      kit = {inserter = O.kit_ins, chest = kitb.chest, pole = goals.cell_kit(force, true, ctx, nil, goals.outside.holdings(rec)).pole}
-      O.kit_ins = nil
+      -- (Sliced as the burner one: what is held is not searched for there, so the searches would all fall to this call.)
+      O.kit_step = O.kit_step or {}
+      local electric = goals.cell_kit(force, true, ctx, O.kit_step, goals.outside.holdings(rec))
+      if not electric then return "more" end
+      kit = {inserter = O.kit_ins, chest = kitb.chest, pole = electric.pole}
+      O.kit_ins, O.kit_step = nil, nil
     else
       if kitb.pole or not prototypes.entity[kitb.inserter].burner_prototype then
         return no("NO_POWER_OR_FUEL", "no burner inserter can be made here to feed the " .. drill.item .. "s their " .. fuel)

@@ -22,12 +22,7 @@ pub(super) fn supply_outside_owner(shown: &str, code: &str, radii: &[String]) ->
 
 /// Whether a Lua line reads how far a pole's wire or supply reaches from a prototype (`knowledge/poles.lua` supply_of / wire_of).
 pub(super) fn pole_reach_outside_owner(shown: &str, code: &str) -> bool {
-    // (goals_capabilities is the bus lane's until its part_tier is in.)
-    ![
-        "mod/scripts/knowledge/poles.lua",
-        "mod/scripts/production/goals_capabilities.lua",
-    ]
-    .contains(&shown)
+    shown != "mod/scripts/knowledge/poles.lua"
         && crate::js_regex!(r"get_supply_area_distance|get_max_wire_distance|max_wire_distance")
             .is_match(code)
 }
