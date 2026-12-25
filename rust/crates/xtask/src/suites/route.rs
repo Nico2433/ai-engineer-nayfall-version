@@ -49,6 +49,27 @@ const LOOP: &str = r#" local s = game.surfaces[1]
     end
     rcon.print(helpers.table_to_json({route = r ~= nil, why = why, twice = twice}))"#;
 
+/// `@SEARCH@`: the ends, and as runs {x, first y, last y} the tiles that were shut and those of the engineer's parts that
+/// could be taken up.
+const SEED_1177: &str = r#"local d = helpers.json_to_table('@SEARCH@') local s = game.surfaces[1]
+    local w = d.window
+    s.request_to_generate_chunks({-35, -40}, 4) s.force_generate_chunk_requests()
+    for _, e in pairs(s.find_entities_filtered{area = {{w[1] - 2, w[2] - 2}, {w[3] + 2, w[4] + 2}}}) do e.destroy() end
+    local tiles = {} for x = w[1] - 2, w[3] + 2 do for y = w[2] - 2, w[4] + 2 do tiles[#tiles + 1] = {name = "grass-1", position = {x, y}} end end s.set_tiles(tiles)
+    local reserved, removable = {}, {}
+    for _, r in ipairs(d.blocked) do for y = r[2], r[3] do reserved[r[1] .. "," .. y] = true end end
+    for _, r in ipairs(d.clear) do for y = r[2], r[3] do
+      removable[s.create_entity{name = "stone-wall", position = {r[1] + 0.5, y + 0.5}, force = "player"}.unit_number] = true
+    end end
+    local route, why = mod('autopilot').belt_route({surface = s}, d.from, d.from_dir, d.to, d.to_dir, {}, reserved, true, removable)
+    local seen, twice = {}, 0
+    for _, b in ipairs(route or {}) do
+      local k = b.position.x .. "," .. b.position.y
+      if seen[k] then twice = twice + 1 end
+      seen[k] = true
+    end
+    rcon.print(helpers.table_to_json({route = route ~= nil, why = why, twice = twice, pieces = route and #route}))"#;
+
 async fn body(server: &Server) -> R<()> {
     server.lua(r#"rcon.print("ok")"#).await?;
     server.lua(r#"rcon.print("ok")"#).await?;
@@ -172,6 +193,19 @@ async fn body(server: &Server) -> R<()> {
             "a route only where there is one without a loop",
         )?;
     }
+    // The search a long run made (seed 1177, pollution off) whose route put an underground entrance on its own belt.
+    let out = server
+        .mod_lua(&SEED_1177.replace("@SEARCH@", include_str!("route_loop_1177.json").trim()))
+        .await?;
+    let got: Value = serde_json::from_str(&out).map_err(|e| format!("{e}: {out}"))?;
+    println!("route/seed-1177: {got}");
+    ensure("route/seed-1177", !falsy(&got["route"]), "there is a route")?;
+    ensure_eq(
+        "route/seed-1177",
+        &got["twice"],
+        &Value::from(0),
+        "no tile is used twice",
+    )?;
     println!("ROUTE TEST PASSED");
     Ok(())
 }
