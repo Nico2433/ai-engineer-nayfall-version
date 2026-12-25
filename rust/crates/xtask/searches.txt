@@ -50,7 +50,6 @@
 2 N job/jobs_group: to route: who else holds it (jobs_chests); the point pinged
 1 N job/jobs_making: no engine: its own furnaces
 5 G job/jobs_place_spot: what to clear; what a drill at a spot would mine; drills beside a furnace or a requested chest
-1 G job/jobs_supply: the source chest already chosen
 3 G job/jobs_walking: a free spot, what covers the walk target
 1 G job/kind_deconstruct: what is marked in the order's area
 2 G job/kind_ghosts: the ghosts a call is about, does the planned thing stand

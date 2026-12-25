@@ -253,11 +253,8 @@ end
 -- a place it remembers), taken before mining it by hand: a trip for what they hold, up to `count`, the nearest first (production/supply.lua
 -- tiers 1 and 2; the force's production, tier 3, is an errand, not a take). Nil when they hold none, or fewer than `least` (default 1).
 function P.from_chests(rec, w, item, count, least)
-  local todo, got, used = {}, 0, {}
-  while got < count and #todo < 20 do
-    local src = supply.find(rec, item, "normal", count - got, {exclude = used, max_tier = 2})
-    if type(src) ~= "table" then break end
-    used[src.unit] = true
+  local todo, got = {}, 0
+  for _, src in ipairs((supply.plan(rec, item, "normal", count, {max_tier = 2}))) do
     local n = math.min(src.avail, count - got)
     todo[#todo + 1] = take(src.entity, item, n)
     got = got + n

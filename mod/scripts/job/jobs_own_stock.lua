@@ -94,9 +94,10 @@ end
 -- Where an order looks for `item`: the engineer's own buildings near it with some ready or being made and those a drill feeds it to
 -- (the nearest MOST), so "give me 10 plates" collects them like a player would instead of handing over what's in hand; then the chests
 -- given to it that hold some (jobs_chests' given_chests). What others built is never on it: with the map setting on that is taken by
--- errands, never waited on. `exclude`: a unit number left out (an insert's destination).
+-- errands, never waited on. `exclude`: a unit number left out (an insert's destination). `need`: a given chest farther off than
+-- SUPPLY_RADIUS only when what it gives of that many is worth the walk.
 local MOST = 5
-local function machines_with(rec, item, exclude)
+local function machines_with(rec, item, exclude, need)
   local pos, view = rec.entity.position, kept_view(rec)
   -- (The answer per item is kept with the own view: `making` and `fed_by_drill` look at recipes and drills, which a few hundred own
   -- buildings make costly to ask every decision. Each source is checked again when it's reached.)
@@ -124,7 +125,8 @@ local function machines_with(rec, item, exclude)
     if m.valid then out[#out + 1], have[m.unit_number] = m, true end
   end
   for _, c in ipairs(M.given_chests(rec, item, exclude)) do
-    if not have[c.unit_number] then out[#out + 1] = c end
+    local d = need and util.distance(c.position, pos) or 0
+    if not have[c.unit_number] and (d <= SUPPLY_RADIUS or base_supply.worth(item, need, need, c.get_item_count(item), d)) then out[#out + 1] = c end
   end
   return out
 end
@@ -229,10 +231,11 @@ end
 local kind_collect = {
   start = function(rec, args)
     local held = rec.entity.get_item_count(args.item)
-    local list = machines_with(rec, args.item, args.exclude)
+    -- (`from`: a source supply.lua chose, that one and no other: what it doesn't bring, kind_steps asks for again.)
+    local list = args.from and {} or machines_with(rec, args.item, args.exclude, args.count)
     return {item = args.item, count = held + args.count, wanted = args.count, held = held, exclude = args.exclude,
       collect = #list > 0 and list or nil, no_wait = not args.wait,
-      supply = args.from and supply_errand(rec, args.item, held + args.count, {exclude = args.exclude, from = args.from}) or nil,
+      supply = args.from and supply_errand(rec, args.item, held + args.count, {exclude = args.exclude, from = args.from, one = true}) or nil,
       describe = "collecting " .. args.count .. " " .. args.item .. " from the base"}
   end,
   tick = function(rec, job)

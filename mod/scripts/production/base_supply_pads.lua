@@ -1,10 +1,12 @@
 -- Cargo landing pads: the force's stock brought from elsewhere, taken from like its production, wherever on the surface the pad
--- stands (the views' radius is no bound: nothing else brings these). Every pad on the surface is read, by type: mods allow more
+-- stands, where what it gives is worth the walk (supply.lua). Every pad on the surface is read, by type: mods allow more
 -- than one. A pad's cargo bays are part of its inventory. Part of base_supply (installed on its facade).
 
 local standing = require("scripts.core.standing")
 
 local feeders = require("scripts.core.feeders")
+
+local LAG = require("scripts.production.supply_choice").LAG
 
 local TYPE = "cargo-landing-pad"
 local REFRESH = 36000 -- ticks a list is kept at most (a script may build one without raising an event): the search is the
@@ -93,19 +95,16 @@ return function(M, H)
     return out
   end
 
-  -- The nearest pad holding `item`, as M.find returns a source, or nil.
-  function M.pad_find(rec, item, quality, skip)
-    local pos = rec.entity.position
-    local best, best_d
+  -- The pads holding `item`, for the choice (M.holders).
+  function M.pad_holders(rec, item, quality, skip)
+    local out = {}
     for _, entry in ipairs(open(rec, skip)) do
       local n = stock(entry, item, quality) - M.pad_keep(entry.entity, item)
-      local dx, dy = entry.x - pos.x, entry.y - pos.y
-      local d = dx * dx + dy * dy
-      if n > 0 and (not best or d < best_d) then
-        best, best_d = {entity = entry.entity, unit = entry.unit, kind = entry.kind, avail = n, x = entry.x, y = entry.y}, d
+      if n > 0 then
+        out[#out + 1] = {entity = entry.entity, unit = entry.unit, kind = entry.kind, avail = n, x = entry.x, y = entry.y, lag = LAG[3]}
       end
     end
-    return best
+    return out
   end
 
   -- How many of `item` the pads could give.

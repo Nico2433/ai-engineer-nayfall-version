@@ -72,7 +72,7 @@ local function from_stock(rec, name, count, dig)
   end
   local along = src.kind == "line" -- (a few at a stop: along the belt in one go)
   return {kind = "supply", args = {item = name, count = along and count or math.min(src.avail, count), trips = not along and 1 or nil,
-    from = src.tier == 4 and {x = src.x, y = src.y, unit = src.unit} or nil}, describe = "taking " .. name .. " from the base"}
+    from = not along and {x = src.x, y = src.y, unit = src.unit} or nil}, describe = "taking " .. name .. " from the base"}
 end
 
 -- `home`: the search center (it also searches around the engineer), the one presence was checked around.

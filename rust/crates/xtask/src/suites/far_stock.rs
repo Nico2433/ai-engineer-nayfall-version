@@ -1,6 +1,8 @@
 //! Before the engineer digs or fells anything by hand it asks the force's stock on the whole surface: a fed chest of wood a
 //! hundred tiles off is used instead of the trees beside it, a stock at a time; with the force's production off the trees are.
+mod choice;
 mod coal;
+mod cost;
 mod gate;
 mod ingredients;
 mod named;
@@ -131,6 +133,9 @@ async fn body(server: &Server) -> R<()> {
     let game = server.game("test-app");
     game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     server.lua("game.speed=10").await?;
+    if std::env::var("COST").is_ok() {
+        return cost::cases(server).await;
+    }
     server.lua(KIT).await?;
 
     // The chest, not the trees, and enough at once that five minutes later it hasn't been back.
@@ -299,7 +304,7 @@ async fn body(server: &Server) -> R<()> {
 
     // A chest that isn't fed is nobody's output: left alone, and said so.
     let said = server
-        .lua("__ai-engineer-nayfall__ local s=game.surfaces[1] local c=s.create_entity{name='steel-chest',position={-100.5,0.5},force='player',raise_built=true} c.insert{name='coal',count=300} local rec=storage.engineers[0] local B=mod('base_supply') local r,why=B.far(rec,'coal',20) rcon.print(tostring(r==nil)..' '..tostring(why~=nil)..' '..tostring(B.tell_due(rec,'coal'))..' '..tostring(B.tell_due(rec,'coal')))")
+        .lua("__ai-engineer-nayfall__ local s=game.surfaces[1] local c=s.create_entity{name='steel-chest',position={-100.5,0.5},force='player',raise_built=true} c.insert{name='coal',count=300} local rec=storage.engineers[0] local B=mod('base_supply') local r,why=B.far(rec,'coal',20) rcon.print(tostring(#r==0)..' '..tostring(why~=nil)..' '..tostring(B.tell_due(rec,'coal'))..' '..tostring(B.tell_due(rec,'coal')))")
         .await?;
     check!(
         "far-stock/refused",
@@ -337,6 +342,7 @@ async fn body(server: &Server) -> R<()> {
     game.test_engineer(5, 2, Some("Zed"), Some((3.0, 0.0)))
         .await?;
     gate::cases(server).await?;
+    choice::cases(server).await?;
     walks::cases(server).await?;
     working::cases(server).await?;
     coal::cases(server).await?;

@@ -4,6 +4,7 @@
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local working_stock = require("scripts.job.working_stock")
+local choice = require("scripts.production.supply_choice")
 
 return function(M, H)
 local data, key_of, cell_key, item_key = H.data, H.key_of, H.cell_key, H.item_key
@@ -218,76 +219,66 @@ function M.ready(rec)
   return not M.on() or around(rec) ~= nil
 end
 
-local VERIFY = 4 -- candidates read live at most per find
-
--- The source to take `item` from: the nearest whose stock past its floor covers `need`, else the one with
--- the most (ties: nearer, then lower unit number); machines and chests before belt tiles. Chosen in one pass
--- over the view's holders of the item (view.keys, made with the view) by their snapshots; the choice is read
--- live (its snapshot updated) and, when it has none past its floor any more, the next is chosen (VERIFY reads
--- at most). Returns {entity, unit, kind, avail, x, y, entry} or nil, and "scanning" while the view that could tell is being
--- made. `skip`: unit numbers left out (tried already, or an insert's own destination).
-function M.find(rec, item, quality, need, skip)
-  if not M.on() then return nil end
-  local view, loose = around(rec, true)
-  if not view then return nil, "scanning" end
-  -- (Not held by what the view knows: a landing pad's, else, from a view made elsewhere, not known yet.)
-  local function elsewhere()
-    local src = M.pad_find(rec, item, quality, skip)
-    if src then return src end
-    return nil, loose and "scanning" or nil
+-- What the force's production round the engineer holds of `item`, past each one's floor, for the choice (supply_choice.lua):
+-- {{entity, unit, kind, avail, x, y, lag, entry}, ...} from the view's snapshots (view.keys, made with the view) and the landing pads,
+-- one past RADIUS where it is worth the walk; and true while it isn't known yet what else there is. `skip`: unit numbers left out (tried already, or an insert's own destination).
+function M.holders(rec, item, quality, need, skip)
+  if not M.on() then return {}, false end
+  local out = {}
+  for _, pad in ipairs(M.pad_holders(rec, item, quality, skip)) do
+    local d = util.distance(pad, rec.entity.position)
+    if d <= M.RADIUS or M.worth(item, need, working_stock.load(rec, item, need, math.huge), pad.avail, d) then out[#out + 1] = pad end
   end
+  local view, loose = around(rec, true)
+  if not view then return out, true end
   local key = item_key(item, quality)
-  local list = view.keys and view.keys[key]
-  if not list then return elsewhere() end
-  local id = {name = item, quality = quality or "normal"}
   local FL, es = M.FLOOR, view.e
   -- (From where the engineer is now, a few tiles from where the view was made.)
   local at, r2 = rec.entity.position, M.RADIUS * M.RADIUS
-  local ds = {}
-  for _, i in ipairs(list) do
-    local dx, dy = es[i].x - at.x, es[i].y - at.y
-    ds[i] = dx * dx + dy * dy
+  for _, i in ipairs(view.keys and view.keys[key] or {}) do
+    local entry = es[i]
+    local avail = (entry.stock[key] or 0) - FL[entry.kind]
+    local dx, dy = entry.x - at.x, entry.y - at.y
+    if avail > 0 and dx * dx + dy * dy <= r2 and not (skip and skip[entry.unit]) and not H.not_for(rec, entry) then
+      local belt = entry.kind == "belt" or entry.kind == "line"
+      out[#out + 1] = {entity = entry.entity, unit = entry.unit, kind = entry.kind, avail = avail, x = entry.x, y = entry.y,
+        lag = choice.LAG[3] + (belt and choice.BELT_LAG or 0), entry = entry}
+    end
   end
-  local gone = {}
+  return out, loose == true
+end
+
+local VERIFY = 4 -- choices read live at most
+
+-- The choice among `list` for `need` (choice.pick), its places read again: a snapshot is of when the view was made. One that has less by now
+-- counts for what it has, and the choice is made again.
+function M.choose(list, need, at, item, quality)
+  local stops, covers, cost
   for _ = 1, VERIFY do
-    -- (Per tier, 1 machines, chests and drills in a ring, 2 belt tiles: index, what's past the floor, whether it covers the need.)
-    local i1, a1, c1, i2, a2, c2
-    for _, i in ipairs(list) do
-      local entry = es[i]
-      local cnt = entry.stock[key]
-      if cnt then
-        local kind = entry.kind
-        local avail = cnt - FL[kind]
-        local unit = entry.unit
-        if avail > 0 and ds[i] <= r2 and not (skip and skip[unit]) and not gone[unit] and not H.not_for(rec, entry) then
-          local covers = avail >= need
-          local belt = kind == "belt" or kind == "line"
-          local j, ja, jc
-          if belt then j, ja, jc = i2, a2, c2 else j, ja, jc = i1, a1, c1 end
-          local better
-          if not j then
-            better = true
-          elseif covers then
-            better = not jc or ds[i] < ds[j] or (ds[i] == ds[j] and unit < es[j].unit)
-          elseif not jc then
-            better = avail > ja or (avail == ja and (ds[i] < ds[j] or (ds[i] == ds[j] and unit < es[j].unit)))
-          end
-          if better then
-            if belt then i2, a2, c2 = i, avail, covers else i1, a1, c1 = i, avail, covers end
-          end
-        end
+    stops, covers, cost = choice.pick(list, need, at)
+    local less = false
+    for _, c in ipairs(stops) do
+      local entry = c.entry
+      if entry then
+        local avail = entry.entity.valid and stock(entry, item, quality) - M.FLOOR[entry.kind] or 0
+        less, c.avail = less or avail < math.min(c.avail, need), avail
       end
     end
-    local pick = i1 or i2
-    if not pick then break end
-    local entry = es[pick]
-    local avail = stock(entry, item, quality, id) - FL[entry.kind]
-    if avail > 0 and entry.entity.valid then
-      return {entity = entry.entity, unit = entry.unit, kind = entry.kind, avail = avail, x = entry.x, y = entry.y, entry = entry}
-    end
-    gone[entry.unit] = true
+    if not less then break end
   end
-  return elsewhere()
+  for i = #stops, 1, -1 do
+    if stops[i].avail <= 0 then table.remove(stops, i) end
+  end
+  return stops, covers, cost
+end
+
+-- The source of the force's production to take `item` from (an errand's next stop): the first of the round that brings `need`, else the
+-- fullest; or nil, and "scanning" while the view that could tell is being made.
+function M.find(rec, item, quality, need, skip)
+  local list, looking = M.holders(rec, item, quality, need, skip)
+  local src = M.choose(list, need, rec.entity.position, item, quality)[1]
+  if src then return src end
+  return nil, looking and "scanning" or nil
 end
 
 -- How many of `item` the base could give (past every floor), from the view's snapshots of its holders: 0
@@ -375,14 +366,13 @@ M.FAR_TRIES = 40 -- chests holding enough that are looked at, nearest first
 M.FAR_TILES = 5
 M.FAR_TOLD = 36000 -- a refused item is said again after this long (ten minutes)
 
--- How many of `item` a walk of `d` tiles to a chest or drill with `have` to give brings, for something short of `need`: that or
--- the working stock (`full`: working_stock.load with no end to what lies there), out of half; nil when it isn't worth the walk.
+-- How many of `item` a walk of `d` tiles to a place with `have` to give brings, for something short of `need`: that or the working stock
+-- (`full`: working_stock.load with no end to what lies there), out of half, or all of it where that is less; nil when it isn't worth the walk.
 -- What no hand digs or smelts counts as a stack: there is no other way to it.
 function M.worth(item, need, full, have, d)
-  if have < need then return nil end
-  local n = math.max(need, math.min(full, math.floor(have / 2)))
+  local n = math.min(have, math.max(need, math.min(full, math.floor(have / 2))))
   local counted = working_stock.raw(item) and n or math.max(n, prototypes.item[item].stack_size)
-  return d <= M.FAR_TILES * counted and n or nil
+  return n > 0 and d <= M.FAR_TILES * counted and n or nil
 end
 
 -- Why `chest` may not be taken from, or nil.
@@ -399,96 +389,69 @@ function M.tell_due(rec, item)
   return true
 end
 
--- Several chests that only together hold `need` of `item` past their floors, nearest first, at most FAR_STOPS of them, each near
--- enough for what it gives: {{entity, unit, avail}, ...}, or nil when those don't add up to it. For when no one chest does (M.far).
-local FAR_STOPS = 4
-function M.far_several(rec, item, need, skip)
-  if not M.on() then return nil end
-  local e, floor_kept = rec.entity, M.FLOOR.chest
-  local found = {}
-  for _, chest in ipairs(M.standing(e.surface, e.force, "container")) do
-    local have = chest.get_item_count(item) - floor_kept
-    if have > 0 and not (skip and skip[chest.unit_number]) then
-      found[#found + 1] = {entity = chest, unit = chest.unit_number, have = have, d = util.distance(chest.position, e.position)}
-    end
-  end
-  table.sort(found, function(a, b)
-    if a.d ~= b.d then return a.d < b.d end
-    return a.unit < b.unit
-  end)
-  local out, left, tries = {}, need, 0
-  for _, c in ipairs(found) do
-    if left <= 0 or #out >= FAR_STOPS or tries >= M.FAR_TRIES then break end
-    local n = math.min(c.have, left)
-    if c.d <= M.FAR_TILES * n then
-      tries = tries + 1
-      if not refusal(rec, c.entity) then
-        out[#out + 1] = {entity = c.entity, unit = c.unit, avail = n}
-        left = left - n
-      end
-    end
-  end
-  return left <= 0 and out or nil
-end
-
--- The nearest chest of the force on the surface (or burner drill in a ring) that may be taken from and holds `need` of `item`
--- past its floor, near enough to be worth the walk: {entity, unit, kind, avail}, `avail` what it would bring (M.worth). Else nil
--- and, when it looked afresh, why the nearest chest holding it was refused. `skip`: unit numbers left out.
+-- The force's chests on the surface (and burner drills in a ring) that may be taken from, hold some of `item` past their floor and are near
+-- enough for what they'd bring, nearest first, up to one that brings `need` by itself: a list for the choice (`avail`: M.worth). And why
+-- the nearest chest holding it was refused, when none may be taken from. `skip`: unit numbers left out.
 function M.far(rec, item, need, skip)
-  if not M.on() then return nil end
+  if not M.on() then return {} end
+  skip = skip or {}
   local e, now = rec.entity, game.tick
   local d_ = data()
   d_.far_look = d_.far_look or {}
   local looks = d_.far_look[rec.id] or {}
   d_.far_look[rec.id] = looks
   local key = e.surface.index .. "|" .. item
-  local last = looks[key]
   local here, full = e.position, working_stock.load(rec, item, need, math.huge)
-  -- (The source and how far it is, for a chest or drill with `count` of the item in it.)
-  local function source(chest, count)
-    local kind = chest.type == "mining-drill" and "ring" or "chest"
-    local d = util.distance(chest.position, here)
-    local n = M.worth(item, need, full, count - M.FLOOR[kind], d)
-    return n and {entity = chest, unit = chest.unit_number, kind = kind, avail = n} or nil, d
+  local function source(m)
+    local kind = m.type == "mining-drill" and "ring" or "chest"
+    local have = m.get_item_count(item) - M.FLOOR[kind]
+    if have <= 0 then return nil end
+    local p = m.position
+    local d = util.distance(p, here)
+    local n = M.worth(item, need, full, have, d)
+    return n and {entity = m, unit = m.unit_number, kind = kind, avail = n, x = p.x, y = p.y, d = d, lag = choice.LAG[4]} or nil
   end
+  local last = looks[key]
   if last and now - last.tick < M.FAR_TICKS then
-    local chest = last.chest
-    if chest and chest.valid and not (skip and skip[chest.unit_number]) and not refusal(rec, chest) then
-      local src = source(chest, chest.get_item_count(item))
-      if src then return src end
-    end
-    -- (A miss answers for as much or more: a smaller ask may be met by a chest the bigger one passed over.)
-    if not chest and need >= last.need then return nil end
-  end
-  last = {tick = now, need = need}
-  looks[key] = last
-  local found = {}
-  local function consider(list)
-    for _, chest in ipairs(list) do
-      local count = chest.get_item_count(item)
-      if count > 0 and not (skip and skip[chest.unit_number]) then
-        local src, d = source(chest, count)
-        if src then found[#found + 1] = {src = src, d = d} end
+    if last.none then return {} end
+    -- (As good as a new look for no more than was looked for then, while all of them still give; or when one of them brings it all.)
+    local out, all, one = {}, last.chests ~= nil and need <= last.need, false
+    for _, m in ipairs(last.chests or {}) do
+      if m.valid and not skip[m.unit_number] and m.get_item_count(item) > 0 and not refusal(rec, m) then
+        local src = source(m)
+        out[#out + 1], one = src, one or src ~= nil and src.avail >= need
+      else
+        all = false
       end
+    end
+    if all or one then return out end
+  end
+  local found, held = {}, false
+  local function consider(list)
+    for _, m in ipairs(list) do
+      if not skip[m.unit_number] then found[#found + 1] = source(m) end
+      held = held or m.get_item_count(item) > 0
     end
   end
   consider(M.standing(e.surface, e.force, "container"))
   if prototypes.item[item].fuel_value > 0 then consider(M.standing(e.surface, e.force, "mining-drill")) end
   table.sort(found, function(a, b)
     if a.d ~= b.d then return a.d < b.d end
-    return a.src.unit < b.src.unit
+    return a.unit < b.unit
   end)
-  local refused, why
+  local out, chests, refused, why = {}, {}, nil, nil
   for i = 1, math.min(#found, M.FAR_TRIES) do
-    local src = found[i].src
+    local src = found[i]
     local no = refusal(rec, src.entity)
     if not no then
-      last.chest = src.entity
-      return src
+      out[#out + 1], chests[#chests + 1] = src, src.entity
+      if src.avail >= need then break end
+    elseif not refused and src.kind == "chest" then
+      refused, why = src.entity, no
     end
-    if not refused and src.kind == "chest" then refused, why = src.entity, no end
   end
-  if not refused then return nil end
-  return nil, "The chest at " .. geometry.short_text(refused.position) .. " has " .. refused.get_item_count(item) .. " " .. item .. ": " .. why .. "."
+  looks[key] = {tick = now, need = need, chests = chests, none = not held or nil}
+  if #out > 0 or not refused then return out end
+  return out, "The chest at " .. geometry.short_text(refused.position) .. " has " .. refused.get_item_count(item) .. " " .. item .. ": " .. why .. "."
 end
 end
