@@ -89,9 +89,8 @@ end
 -- A reload under way whose answer has turned to no (reload_safety), or whose turrets have all fallen, is given up: it gets away
 -- from there, and what it had set aside goes on. Also a reload the escape has set aside: it leaves instead of fighting by them.
 local function turn_back(rec, e, turrets)
-  local escape = rec.job and rec.job.kind == "evade" and rec.job
-  local job = rec.job
-  if escape then job = escape.aside end
+  local escape = rec.job and rec.job.aside and rec.job.aside.reload and rec.job -- (only the escape cuts a reload)
+  local job = escape and escape.aside or rec.job
   if not (job and job.reload) then return end
   local left, no = false, false
   for _, r in ipairs(job.reload) do
