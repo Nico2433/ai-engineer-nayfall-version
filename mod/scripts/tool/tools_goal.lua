@@ -55,13 +55,13 @@ tools.goal = function(rec, args)
     for _, g in ipairs(goals.here(rec)) do
       if g.item == args.item and goals.gives(g) then done_before = g end
     end
-    if args.item == "mall" then goal, existing = goals.add_mall(rec, "PLAYER")
+    if args.item == "mall" then goal, existing = goals.add_mall(rec, "PLAYER", true)
     else
       local at = site_arg(args)
       -- A farm item with an agricultural tower at x,y: the tower farms it (goals.add_farm_at checks it's usable).
       -- Anything else: x,y is where the goal builds (its site search starts there).
       if at and goals.farm_item(args.item) and rec.entity.surface.find_entities_filtered{type = "agricultural-tower", position = at, radius = 2}[1] then
-        goal, existing = goals.add_farm_at(rec, args.item, at, rate, "PLAYER")
+        goal, existing = goals.add_farm_at(rec, args.item, at, rate, "PLAYER", true)
         at = nil
       else
         -- (Hung from a bus when one stands at the place named, or under the asker's ping.)
@@ -121,8 +121,12 @@ tools.goal = function(rec, args)
   end
   local goal = goals.get(rec.id, args.id)
   if not goal then util.fail("No goal " .. tostring(args.id) .. "; status lists them") end
-  if action == "pause" and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
+  -- (A goal paused while blocked is blocked again, and resumed as one.)
+  if action == "resume" and goal.paused_from == "BLOCKED" then goals.come_back(rec.id, goal) end
+  if action == "pause" and (goal.status == "ACTIVE" or goal.status == "COMPLETE" or goal.status == "BLOCKED") then
     goals.pause(rec.id, goal)
+  elseif action == "pause" and goal.status == "PAUSED" and goal.paused_by == "autopilot" then
+    goal.paused_by = "player" -- (the switch doesn't take it up again)
   elseif action == "resume" and (goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER") then
     -- (PAUSED_BY_OWNER, a goal a part was taken out of: only an explicit resume, or asking again, puts it back.)
     goals.asked_again(rec.id, goal)
@@ -144,6 +148,8 @@ tools.goal = function(rec, args)
     goals.take_up(rec.id, goal)
     goal.column_search = nil
     if goal.recycle then goal.recycle.site_tries = nil end
+  elseif action == "resume" and goal.status == "BLOCKED" then
+    goals.resume_blocked(rec, goal)
   elseif action == "cancel" then
     -- (`owner_cancelled`: keep-busy never adds a goal for this item here again; a new goal asked for ends that.)
     goal.owner_cancelled = true

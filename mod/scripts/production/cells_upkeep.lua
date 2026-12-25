@@ -297,6 +297,7 @@ function P.init(M, shared)
     rec.placed, goal.replanned = nil, nil
     goals.take_up(rec.id, goal)
   end
+  goals.resume_conflict = M.resume_conflict
 
   -- The goal's next job, or nil and what it waits for; what it waits for is kept on the goal (goals.note_waiting) so its status says it.
   function M.decide(rec, w, goal, h)

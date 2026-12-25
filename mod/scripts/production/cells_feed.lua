@@ -85,6 +85,9 @@ function P.init(M, shared)
       return nil, "enough " .. goal.item .. " in stock for research"
     end
     local mall = goal.item == "mall"
+    -- (What is still to go up of a half-built goal isn't its machines': fed to them, the build would wait for parts it already had.)
+    local keep = not b.placed and goals.parts_left(rec, goal) or {}
+    local function free(item) return math.max(0, crafts_queue.free(rec, item) - (keep[item] or 0)) end
     local machines, makes = {}, {}
     -- (Whether the goal's own product has come out of any of its machines yet: goal.item, or one of the
     -- mall's product recipes.)
@@ -162,7 +165,7 @@ function P.init(M, shared)
             if i.name == item then need_here = need_here + i.amount * FEED_CRAFTS end
           end
         end
-        ample_cache[item] = need_here > 0 and crafts_queue.free(rec, item) >= need_here
+        ample_cache[item] = need_here > 0 and free(item) >= need_here
       end
       return ample_cache[item]
     end
@@ -250,7 +253,7 @@ function P.init(M, shared)
     -- Take what other cells made first.
     local takes, available, gather, stopped = {}, {}, {}, {}
     for _, item in ipairs(order) do
-      available[item] = crafts_queue.free(rec, item) -- (what a build or a request set aside isn't the machines')
+      available[item] = free(item) -- (what a build or a request set aside isn't the machines')
       -- (Only for one craft from stock: no owner's goal's output, and no more of a machine's than that.)
       local from_stock = not gatherable[item]
       if makes[item] then
@@ -302,7 +305,7 @@ function P.init(M, shared)
       end
     end
     local held = {}
-    for _, item in ipairs(order) do held[item] = crafts_queue.free(rec, item) end
+    for _, item in ipairs(order) do held[item] = free(item) end
     for _, item in ipairs(order) do
       -- (A stalled one is left to the gathering below, after the machines have had what is carried: crafted here it would
       -- take the plates its own maker waits for, over and over.)
@@ -321,7 +324,7 @@ function P.init(M, shared)
     end
     -- (A craft takes its ingredients from the pack at once: what was counted for the machines may have gone into it.)
     for _, item in ipairs(order) do
-      available[item] = available[item] - math.max(0, held[item] - crafts_queue.free(rec, item))
+      available[item] = available[item] - math.max(0, held[item] - free(item))
     end
     local inserts, served, given, short_of = {}, {}, {}, {}
     for _, sh in ipairs(short) do
@@ -348,7 +351,7 @@ function P.init(M, shared)
     for _, t in ipairs(topup) do
       if not short_of[t.machine.unit_number .. ":" .. t.item] and not (mall and makes[t.item] and crafts_queue.pending(rec, t.item))
           and (given[t.machine.unit_number] and (mall or not t.idle) or not t.idle and passed(t.machine)) then
-        available[t.item] = available[t.item] or crafts_queue.free(rec, t.item)
+        available[t.item] = available[t.item] or free(t.item)
         local k = math.min(t.want, available[t.item])
         if k > 0 then
           inserts[#inserts + 1] = h.insert(t.machine, t.item, k)
@@ -370,7 +373,7 @@ function P.init(M, shared)
         local ready = h.to_hand(rec)
         for _, x in ipairs(gather) do
           -- (On top of what is carried but set aside: get_items counts that as held.)
-          x[2] = math.max(math.min(x[2], made_any and 50 or first[x[1]] or 50), math.min(x[2], ready(x[1]))) + e.get_item_count(x[1]) - crafts_queue.free(rec, x[1])
+          x[2] = math.max(math.min(x[2], made_any and 50 or first[x[1]] or 50), math.min(x[2], ready(x[1]))) + e.get_item_count(x[1]) - free(x[1])
         end
         local action, waiting, busy = h.get_items(rec, w, gather, goal.item .. " machines", {counted = goal.counts_on})
         -- (One round of the sources, not a walk there and back for the three plates each furnace holds.)

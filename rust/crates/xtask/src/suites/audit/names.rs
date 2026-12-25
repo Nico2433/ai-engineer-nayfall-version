@@ -4,7 +4,7 @@
 #[rustfmt::skip]
 pub(in crate::suites) const CASES: &[&str] = &[
     "raises", "during", "pruned", "names", "logged", "kept", "why_no_farm",
-    "args", "nest_site", "nest_walk", "nest_back", "nest_peace", "nest_rings", "goals", "sources", "pollution", "prune", "idle", "column", "edge", "moved", "fed", "half", "part", "replan",
+    "args", "mall_kit", "mall_wait", "mall_ground", "mall_midway", "mall_stop", "mall_fulgora", "kitless", "nest_site", "nest_walk", "nest_back", "nest_peace", "nest_rings", "goals", "sources", "pollution", "prune", "idle", "column", "edge", "moved", "fed", "half", "part", "replan",
     "turns", "farm", "cancel", "stale", "emptied", "built_farm", "refuel", "drill_supply", "boiler_supply", "solar_load",
     "claimed_drill", "hung_ground", "claimed_shore", "poles", "relinked", "powered", "pair-line", "way", "build_list", "given_up", "fails_apart", "feed_eaten", "feed_lot", "lab_packs", "not_here", "held_plate", "long_wait", "not_yet", "starved_maker", "set_aside", "mine_line", "belt_line", "plant_line", "planned_spot", "farm_line", "catalyst", "module_yield", "watch_bonus", "budget_bonus", "take_bonus", "locked_hint", "ammo_hint", "chance_told", "robots_rebuild", "robots_enemy", "robots_goal", "robots_repair", "robots_built", "robots_turret", "robots_ghost_removed", "robots_overtaken", "part_taken", "part_died", "part_vital",
     "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "source_searches", "had_here", "shut_cost",
@@ -15,7 +15,7 @@ pub(in crate::suites) const CASES: &[&str] = &[
     "cell_upgraded", "site_upgraded", "cell_poles", "cut_tries", "farm_upgraded", "own_site_tries", "chest_logistic", "slot_away", "outpost_short",
     "far_lab", "drill_feeds", "drill_digs", "ground_research", "power_kinds", "their_boilers", "stash_room", "ghost_held",
     "wire_hop", "judge_modules", "judge_loader", "part_tiers", "wire_river", "step_own", "spot_no_walk", "column_river", "doubled_plan", "churn", "smelting_tiers", "growth_claims", "coal_claims", "growth_poles",
-    "grow_taken", "grow_gone", "round_stopped",
+    "grow_taken", "grow_gone", "round_stopped", "kept_again", "asked_only", "paused_by", "site_wakes",
     "doubled_goal", "conflict_resume", "rest_keeps", "died_any",
     "one_building", "same_answer", "other_quality", "asked_by_name", "bare_ground", "upgraded_bus", "bare_ice", "crossing_line",
     "grow_upgraded", "goal_kept", "goal_slow", "goal_moves", "supply_measured", "goal_again", "goal_part_lost", "pole_round", "plant_anew", "plant_stuck", "radar_taken", "stash_taken", "upkeep_own", "own_progress", "turret_room", "fuel_out",

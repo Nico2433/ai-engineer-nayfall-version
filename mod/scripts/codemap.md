@@ -233,6 +233,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/cells_search.lua` | Column site search over ticks; an explicit `goal.site` takes precedence over the bus and home |
 | `production/cells_sites.lua` | Pole lines, anchors, lanes to the bus |
 | `production/cells_plan.lua` | Finding a goal's site, a share a call: belt line, fluid line, outpost, farm (the decision, and every tick between) |
+| `production/cells_places.lua` | A goal's planned places: ground still free, what still has to go up |
 | `production/cells_build.lua` | Building it |
 | `production/cells_feed.lua` | Feeding it by hand |
 | `production/mall_stock.lua` | How many of each building the mall keeps made: what a build asks for, and a reserve by what one costs |

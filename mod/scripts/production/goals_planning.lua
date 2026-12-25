@@ -131,7 +131,15 @@ function P.init(M, shared)
   -- of a recycler and what its burners are fed (`job.asks`), each in ticks of their own.
   local function finish(rec, job, g)
     job.supplied = job.supplied or M.supplied_here(g, job.item ~= "mall" and job.item or nil)
-    if job.item == "mall" then M.mall_plan(rec, g, job.supplied) return true end
+    if job.item == "mall" then
+      if not job.mall_planned then
+        M.mall_plan(rec, g, job.supplied)
+        job.mall_planned = true
+        return nil
+      end
+      M.cell_kit(rec.entity.force, true, g.rctx, nil, function(name) return M.outside.have(rec, name) > 0 end)
+      return true
+    end
     local asks = job.asks
     if asks and not asks.at then
       -- (Whether each can be had here is asked of the same graph.)

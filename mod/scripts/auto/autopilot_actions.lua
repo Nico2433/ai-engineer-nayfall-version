@@ -88,7 +88,12 @@ local function mine(name, count, describe, home)
   end
   if wait then rec.auto.grow_wait[name] = nil end
   -- (Nothing near home gives it: the job would fail at once, the same way every time, so it isn't made at all.)
-  if rec and prototypes.item[name] and not M.minable_near(rec, name) then return nil, "no " .. name .. " within reach to mine" end
+  if rec and prototypes.item[name] and not M.minable_near(rec, name) then
+    local text = "no " .. name .. " within reach to mine"
+    -- (A goal waiting on this is blocked on what it lacks, as for a part nothing makes: autopilot_decide's goal_work.)
+    rec.unmade = {text = text, tick = game.tick}
+    return nil, text
+  end
   return {kind = "mine", args = {name = name, count = count, home = home and util.pos(home)}, describe = describe}
 end
 
@@ -137,7 +142,9 @@ local function get_coal(rec, w, amount, item)
     end
   end
   -- (A belt line's fuel feeder, for its own burners, before mining by hand.)
-  return M.feeder_fuel(rec, item, math.min(amount, 50)) or mine(item, math.min(amount, 50), "mining " .. item)
+  local action = M.feeder_fuel(rec, item, math.min(amount, 50))
+  if action then return action end
+  return mine(item, math.min(amount, 50), "mining " .. item)
 end
 
 function P.init(facade) M = facade end

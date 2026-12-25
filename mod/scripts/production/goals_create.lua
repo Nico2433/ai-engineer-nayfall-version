@@ -19,7 +19,7 @@ local P = {}
 
 -- (Keep-busy's mall: many products, one goal.)
 goal_kinds.add("products", {
-  unsupplied = true, keeps_output = true, measures_itself = true, not_again = true,
+  unsupplied = true, keeps_output = true, measures_itself = true,
   task = function(t)
     if t.target == "mall" then return "check every mall item comes out" .. (t.measured and (", " .. t.measured .. " so far") or "") end
   end,
@@ -111,23 +111,50 @@ function P.init(M, shared)
   -- Whether a goal of engineer `id`'s was planned this tick: the costly part of a decision, so keep-busy leaves the rest for its next one.
   function M.planned_now(id) return (ledger.peek(id) or {}).planned_at == game.tick end
 
-  -- Whether `goal` is what an asking for `rate` gets: not when it is blocked or all its drills are dry (cancelled, to
-  -- be planned again: the world may have changed), nor when a player asked (`asked`) and its drills with ore are too
-  -- few (mined_out.again: it stays, and `beside[1]` says what it still gives to the answer of the one planned beside it).
+  -- Whether `goal` is what an asking for `rate` gets. A blocked one that was asked for (`asked`) goes on with what stands of
+  -- it (M.go_on); else it is cancelled, to be planned anew: the world may have changed. So is one whose drills are all dry.
+  -- One whose drills with ore are too few, asked for, stays (mined_out.again: `beside[1]` says what it still gives to the
+  -- answer of the one planned beside it).
   local function stands(rec, goal, asked, rate, beside)
     if goal.succeeded then return false end
-    local again = goal.status == "BLOCKED" or mined_out.again(goal, asked, rate)
+    if goal.status == "BLOCKED" then
+      if asked and M.go_on(rec, goal) then return true end
+      M.cancel(rec.id, goal)
+      return false
+    end
+    local again = mined_out.again(goal, asked, rate)
     if again == true then M.cancel(rec.id, goal)
     elseif again then goal.succeeded, beside[1] = true, again end
     return not again
   end
 
-  -- The goal of `book` with `key` that stands, asked for again (the owner's asking makes it theirs).
+  -- The goal of `book` with `key` that stands. Only a player's or the model's asking just now (`asked`) puts it back,
+  -- resumes it, plans it anew or makes it theirs; for any other need it is left exactly as it is (but keep-busy may plan
+  -- its own anew, one with nothing built).
   local function standing(rec, book, key, origin, asked, rate, beside)
     for _, goal in ipairs(book.list) do
-      if goal.key == key and goal.status ~= "CANCELLED" and stands(rec, goal, asked, rate, beside) then
-        if origin == "PLAYER" then M.asked_again(rec.id, goal); goal.origin = "PLAYER" end
-        return goal
+      if goal.key == key and goal.status ~= "CANCELLED" and not goal.succeeded then
+        if not asked and not (origin == "AUTONOMOUS" and goal.origin == "AUTONOMOUS" and not M.holds(goal)) then return goal end
+        if stands(rec, goal, asked, rate, beside) then
+          if asked then M.asked_again(rec.id, goal); goal.origin = "PLAYER" end
+          return goal
+        end
+      end
+    end
+  end
+
+  -- Why a goal is made beside `other`, which makes `item` too: said once, by whoever added it.
+  local function left_alone(other, item)
+    local how = other.status == "BLOCKED" and "blocked" or other.paused_by == "autopilot" and "paused" or "paused by you"
+    return other.id .. " makes " .. item .. " but is " .. how .. ", so this gets its own" ..
+      (how == "blocked" and "" or ("; resume " .. other.id .. " to use that instead"))
+  end
+
+  -- Blocked recycle goals for `item` here with nothing built, let go: the one about to be added takes their place.
+  local function let_go_recycle(rec, book, item)
+    for _, goal in ipairs(book.list) do
+      if goal.recycle and goal.status == "BLOCKED" and goal.surface == rec.entity.surface.name and goal.item == item and not M.holds(goal) then
+        M.cancel(rec.id, goal)
       end
     end
   end
@@ -155,7 +182,18 @@ function P.init(M, shared)
     return M.share_parts(rec, item, p, supplied, again)
   end
 
-  -- (`asked`: a player asked for it just now, not one of the engineer's own needs.)
+  -- A part of `kit` that is made here by nobody and that nothing held or standing gives (`here`) is asked for (NEEDS_IMPORT).
+  local function import_parts(g, force, kit, here, blockers)
+    for _, part in ipairs(kit_items(kit)) do
+      if handcraft.enabled_for(force, part) and not here(part) then
+        local planets = g.elsewhere(part)
+        blockers[#blockers + 1] = {code = "NEEDS_IMPORT", what = part, item = part, planets = planets, text = imports.ask_text(part, g.planet, "some", planets)}
+      end
+    end
+  end
+
+  -- (`asked`: a player or the model asked for it just now; not one of the engineer's own needs.) Returns the goal, whether
+  -- it was there already and, for one made beside a paused or blocked goal for the same item, what to say of that.
   function M.add(rec, item, rate, origin, recipe, tag, asked)
     local e = rec.entity
     rate = rate or DEFAULT_RATE
@@ -174,19 +212,24 @@ function P.init(M, shared)
     for _, name in ipairs(seed_of and g.producers(item) or {}) do
       if g.enabled(name) and g.surface_ok(name) then seed_made = true end
     end
-    -- (An empty farm of it stands: asked again it answers the same, or is taken up if it can be seeded now.)
+    -- (An empty farm of it stands: asked again it answers the same, or is taken up if it can be seeded now. A farm of it
+    -- blocked for something else, asked for, goes on with what stands.)
     for _, goal in ipairs(book.list) do
-      if goal.farm and goal.item == item and goal.surface == e.surface.name and goal.status == "BLOCKED" and M.blocked_by(goal, "NO_SEED") then
-        if origin == "PLAYER" then goal.origin = "PLAYER" end
-        return goal, M.take_again(rec, goal)
+      if goal.farm and goal.item == item and goal.surface == e.surface.name and goal.status == "BLOCKED" then
+        if M.blocked_by(goal, "NO_SEED") then
+          if asked then goal.origin = "PLAYER" end
+          return goal, M.take_again(rec, goal)
+        elseif asked and M.go_on(rec, goal) then
+          goal.origin = "PLAYER"
+          return goal, true
+        end
       end
     end
     -- (A farm of it, or of what its seed grows, already there.)
     for _, goal in ipairs(book.list) do
       if goal.farm and goal.surface == e.surface.name and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED"
           and (goal.item == item or (seed_of and not (recipe or seed_made) and goal.farm.plant == seed_of.name)) then
-        if origin == "PLAYER" then M.asked_again(rec.id, goal) end
-        if origin == "PLAYER" then goal.origin = "PLAYER" end
+        if asked then M.asked_again(rec.id, goal); goal.origin = "PLAYER" end
         return goal, true
       end
     end
@@ -194,13 +237,18 @@ function P.init(M, shared)
     local had = standing(rec, book, key, origin, asked, rate, beside)
     if had then return had, true end
     -- Asked for again at another rate (or naming the recipe it already uses) while it's still being worked on, or built and short of its rate: that goal,
-    -- never a second one. A blocked one is planned again; keep-busy's own adds are left alone.
+    -- never a second one. A blocked one goes on with what stands, or is planned again; keep-busy's own adds are left alone.
+    -- For a need nobody asked for just now, one being worked on is counted on, and a paused or blocked one is left as it
+    -- is: this one is made beside it.
     -- (Naming a recipe it doesn't use changes it: planned anew, as long as none of its machines stands.)
-    local replaced = {}
+    local replaced, aside = {}, nil
     for _, goal in ipairs(origin == "PLAYER" and book.list or {}) do
       if (goal.kind == "automate" or goal.kind == "recycle") and goal.item == item and goal.surface == e.surface.name
           and goal.status ~= "CANCELLED" and not M.gives(goal) then
-        if recipe and not uses(goal, recipe) then
+        if not asked then
+          if goal.status == "ACTIVE" then return goal, true end
+          aside = aside or goal
+        elseif recipe and not uses(goal, recipe) then
           for _, t in ipairs(goal.tasks) do
             if t.kind == "BUILD" and ((t.built or 0) > 0 or t.status == "COMPLETE") then
               util.fail("Goal " .. goal.id .. " already has machines built with other recipes: cancel it, then add again with this recipe")
@@ -323,7 +371,7 @@ function P.init(M, shared)
       if farm then
         -- A blocked farm of the same product here is planned again: this one replaces it.
         for _, goal in ipairs(book.list) do
-          if goal.farm and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == farm.product then
+          if goal.farm and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == farm.product and not M.holds(goal) then
             M.cancel(rec.id, goal)
           end
         end
@@ -349,11 +397,7 @@ function P.init(M, shared)
       local ready = sorter and on(item) and on(machine) and on(sorter) and on("recycler")
       -- (Only where the cell can work: scrap to mine and lightning to power it.)
       if sorter and route then
-        for _, goal in ipairs(book.list) do
-          if goal.recycle and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == item then
-            M.cancel(rec.id, goal)
-          end
-        end
+        let_go_recycle(rec, book, item)
         return M.add_sorting(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx, nil, has, true), item, {machine = machine, recipe = item}, not ready and salvage.MAX_ACC or nil)
       end
     end
@@ -361,11 +405,7 @@ function P.init(M, shared)
     if not recipe and prototypes.item[item] then
       local route = reach.recycle_for(g.makes, item)
       if route and route.item == item and not route.blocker then
-        for _, goal in ipairs(book.list) do
-          if goal.recycle and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == item then
-            M.cancel(rec.id, goal)
-          end
-        end
+        let_go_recycle(rec, book, item)
         local sorter = salvage.sort_route(route) and M.cell_kit(e.force, true, g.rctx, nil, has).sorter
         local sort = sorter and handcraft.enabled_for(e.force, sorter)
         if sort then return M.add_sorting(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx, nil, has, true), item) end
@@ -451,12 +491,7 @@ function P.init(M, shared)
       if b.code == "NEEDS_IMPORT" and b.item then asked[b.item] = true end
     end
     local here = M.had_here(e.force, g.rctx, function(item) return asked[item] or (goal.outside and goal.outside.need[item]) ~= nil or has(item) end)
-    for _, part in ipairs(kit_items(kit)) do
-      if handcraft.enabled_for(e.force, part) and not here(part) then
-        local planets = g.elsewhere(part)
-        blockers[#blockers + 1] = {code = "NEEDS_IMPORT", what = part, item = part, planets = planets, text = imports.ask_text(part, g.planet, "some", planets)}
-      end
-    end
+    import_parts(g, e.force, kit, here, blockers)
     for _, b in ipairs(blockers) do
       if b.code == "NEEDS_IMPORT" and prototypes.item[b.item] then
         goal.awaits = goal.awaits or {}
@@ -471,19 +506,21 @@ function P.init(M, shared)
       goal.trace[#goal.trace + 1] = "blocked: " .. goal.reason
     end
     goal.beside = beside[1]
+    local note = aside and left_alone(aside, item)
+    if note then goal.trace[#goal.trace + 1] = note end
     book.list[#book.list + 1] = goal
     M.touch(goal, rec.id)
-    return goal, false
+    return goal, false, note
   end
 
   -- The mall's plan on graph `g`: what its items' plans take together, and the recipes of the items it can make.
-  function M.mall_plan(rec, g, supplied)
+  function M.mall_plan(rec, g, supplied, parts)
     local e = rec.entity
     local merged = {recipes = {}, raw = {}, research = {}, trace = {}}
     local by_recipe, research_seen, raw_at, products = {}, {}, {}, {}
     for _, item in ipairs(M.MALL) do
       if prototypes.item[item] and handcraft.enabled_for(e.force, item) then
-        local p = M.resolve(g, item, MALL_RATE, {supplied = supplied})
+        local p = M.resolve(g, item, MALL_RATE, {supplied = supplied, parts = parts})
         if #p.blockers == 0 and p.recipe then
           products[#products + 1] = p.recipe
           for _, entry in ipairs(p.recipes) do
@@ -505,21 +542,35 @@ function P.init(M, shared)
 
   -- The mall as one goal (item "mall"): every MALL item whose recipe is unlocked, planned together in one
   -- column (shared parts made once), each finished item filling its own chest. Done once each has been made.
-  function M.add_mall(rec, origin)
+  function M.add_mall(rec, origin, asked)
     local e = rec.entity
     local key = "mall:" .. e.surface.name
     local book = ledger.book(rec.id)
-    local had = standing(rec, book, key, origin, false, 0, {})
+    local had = standing(rec, book, key, origin, asked, 0, {})
     if had then return had, true end
     local g = M.game_graph(e.force, e.surface, locate.home(rec))
     if M.outside then M.outside.on_graph(rec, g) end
-    local merged, products = M.mall_plan(rec, g, M.take_choices(rec, g, "mall") or M.supplied_here(g))
+    local supplied = M.take_choices(rec, g, "mall") or M.supplied_here(g)
+    local merged, products = M.mall_plan(rec, g, supplied)
     if #products == 0 then util.fail("Nothing for a mall can be made yet") end
+    -- (Its parts chosen and planned with it, as M.add's: what they take is researched or asked for with the rest.)
+    local machines, parts = {}, {}
+    for _, entry in ipairs(merged.recipes) do
+      machines[#machines + 1] = entry.machine
+      local item = entry.machine and g.machine(entry.category, entry.recipe).item
+      if item then parts[#parts + 1] = item end
+    end
+    local kit = M.kit_for(rec, g.rctx, machines)
+    for _, item in ipairs(kit_items(kit)) do parts[#parts + 1] = item end
+    merged, products = M.mall_plan(rec, g, supplied, parts)
+    if #products == 0 then util.fail("Nothing for a mall can be made yet: its parts (" .. table.concat(kit_items(kit), ", ") .. ") can't be had") end
     local goal = {id = "g" .. book.next, key = key, kind = "mall", item = "mall", rate = MALL_RATE, products = products, origin = origin,
-      root_origin = origin, status = "ACTIVE", created = game.tick, surface = e.surface.name, trace = merged.trace, made = 0, units = {}, samples = {}}
+      root_origin = origin, status = "ACTIVE", created = game.tick, surface = e.surface.name, force = e.force.name, trace = merged.trace,
+      made = 0, units = {}, samples = {}, kit = kit}
     book.next = book.next + 1
     local tasks, blockers = tasks_for(goal, merged)
     goal.tasks = tasks
+    import_parts(g, e.force, kit, M.had_here(e.force, g.rctx, function(item) return M.outside.have(rec, item) > 0 end), blockers)
     if #blockers > 0 then M.blocked(goal, blockers) end
     book.list[#book.list + 1] = goal
     M.touch(goal, rec.id)

@@ -293,7 +293,11 @@ local function acquire(rec, w, raw)
     if outlet or looking then return outlet, looking end
     return mine("stone", math.max(raw.stone, 10), "mining stone", M.search_center(rec))
   end
-  if raw.wood then return M.from_drills(rec, w, "wood", raw.wood) or mine("wood", raw.wood, "getting wood", M.search_center(rec)) end
+  if raw.wood then
+    local action = M.from_drills(rec, w, "wood", raw.wood)
+    if action then return action end
+    return mine("wood", raw.wood, "getting wood", M.search_center(rec))
+  end
   -- Plates, and anything else: mined by hand where it's found nearby, else smelted from what can be got
   -- (one ingredient, in a furnace), else spoiled from something that can be (M.obtain).
   -- (Iron and copper first, then the rest by name, so every game picks the same.)

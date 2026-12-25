@@ -10,6 +10,7 @@ local goal_kinds = require("scripts.production.goal_kinds")
 
 local parts = require("scripts.production.parts")
 local kits = require("scripts.production.goal_kit")
+local copies = require("scripts.core.copy")
 
 local P = {}
 
@@ -547,6 +548,8 @@ function P.init(M)
     end
   end
 
+  local function old_parts(x) x.kit = x.kit or copies.shallow(kits.VANILLA) end
+
   -- A save from before this version: the index is dropped (made again, stepped), and a baseline of the old shape (a number) is dropped
   -- with the tanks marked as needing a new one. `from`: the version it was saved with. Until 0.2.79 keep-busy left alone what the owner had
   -- cancelled a goal for, by who had asked for it: the mark it goes by since is put on those. Every build from 0.2.81 on writes the mark,
@@ -565,6 +568,21 @@ function P.init(M)
         for code in goal.reason:gmatch("(%u[%u_]+): ") do goal.blockers[#goal.blockers + 1] = {code = code} end
       end
       local b = goal.block
+      -- (A mall or column planned before it chose its parts for the planet: stuck with nothing of it up, it is planned anew, M.replan_tick.)
+      if from and helpers.compare_versions(from, "0.2.81") < 0 and b and not (b.placed or b.belt or b.direct or b.fluid or goal.hung)
+          and (goal.kind == "mall" or goal.kind == "automate") and goal.status ~= "CANCELLED" then goal.old_plan = true end
+      -- (What has a plan of its own, a block, a line's or a fluid line's, was planned with them; so was an outpost.)
+      if b then old_parts(goal) b.kit = b.kit or goal.kit end
+      if goal.line then old_parts(goal) end
+      if goal.fluid then old_parts(goal) end
+      if goal.outpost then old_parts(goal.outpost) end
+      -- (A fluid row's further blocks have their own, and so does the block a search still under way is adding to.)
+      local S = goal.fluid_search and goal.fluid_search.row
+      for _, root in pairs({b, S and S.block}) do
+        if root.fluid then
+          for _, sb in ipairs(fluid_line.slot_blocks(root)) do sb.kit = sb.kit or goal.kit end
+        end
+      end
       for _, F in ipairs(b and b.fluid and fluid_line.fluids(b) or {}) do
         if F.outlet and type(F.outlet.last) ~= "table" then F.outlet.last, F.outlet.dirty = nil, true end
       end

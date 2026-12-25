@@ -220,6 +220,14 @@ local RECIPE_SLICE = 1400
   end
 
   -- The parts a kit puts in every cell, to plan their research and crafting.
+  -- The parts of the cells of a goal whose machines are `machines`, from what `rec` has and can get here: for one that isn't planned
+  -- through M.add (the mall), or was saved without any.
+  function M.kit_for(rec, rctx, machines)
+    local any = false
+    for _, name in pairs(machines) do any = any or name and electric(name) or false end
+    return M.cell_kit(rec.entity.force, any, rctx, nil, function(item) return M.outside.have(rec, item) > 0 end)
+  end
+
   local function kit_items(kit)
     local out = {kit.inserter, kit.chest}
     if kit.pole then out[#out + 1] = kit.pole end

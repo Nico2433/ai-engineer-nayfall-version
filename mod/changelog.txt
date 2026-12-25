@@ -11,6 +11,8 @@ Version: 0.2.81
   Changes:
     - Fix: where there is no coal, or coal is no fuel (Gleba, some mods), the steam plant and the furnaces get what is held or can be had, such as wood.
     - Fix: a research that asks for many crafts is started with what is held instead of after everything has been gathered.
+    - Fix: the mall picks its chests and poles from what this planet has, like other goals, instead of waiting for wood where none grows, and when it can't get a part it says so.
+    - Fix: a goal that waits for parts goes on once they are brought, and a half-built mall keeps them for building. Stop now holds blocked goals too, and "goal resume" takes any blocked goal up again.
     - Fix: the folders that hold a coding CLI's login are closed to other users of the computer, and a link put in their place is refused.
     - Fix: a chest that feeds a burner machine keeps the machine's fuel for it.
     - Fix: what a recipe of several products makes is found under each of them, uranium-238 too.
@@ -86,6 +88,10 @@ Version: 0.2.81
     - Fix: what the engineer says to do next names the right arguments, and its refusals about players, queued tasks and remembered chests say what is wrong.
     - Fix: a number out of range in the AI's call is taken as the nearest allowed instead of failing without saying the limit.
     - Fix: machines a goal built are kept when the power goes, and the goal goes on with them once it's back, instead of building a second set.
+    - Fix: a blocked goal that is planned again, or asked for again, goes on with what it has built instead of building a second set beside it.
+    - Fix: another goal running short no longer resumes a goal you paused, puts back what you took out or replaces a blocked goal of yours: it makes its own, and says so.
+    - Fix: a goal blocked for want of a well or of room is searched for again by itself once something has changed.
+    - Fix: an autopilot goal you pause stays paused when autopilot is switched off and on, and no longer holds up the next one.
     - Fix: no machines are built where they would freeze on a powered network; the goal says the ground freezes.
     - Fix: a chest or part you take out of the sorting cell or the recycler's site stays out, and the goal goes on.
     - Fix: other goals no longer plan over the sorting cell or the recycler's site while they are in use.

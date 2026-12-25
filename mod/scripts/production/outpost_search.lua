@@ -162,8 +162,10 @@ function P.init(M, shared)
     local beside
     for _, goal in ipairs(goals.list(rec.id)) do
       if goal.key == key_ and goal.status ~= "CANCELLED" and not goal.succeeded then
-        -- (A blocked one is planned again, and one whose ore is used up: the world may have changed. One with too few
-        -- drills left, asked for by a player, stays and another is planned beside it: mined_out.again.)
+        -- (A blocked one asked for that has something built goes on with it. Else it is planned again, as is one whose ore
+        -- is used up: the world may have changed. One with too few drills left, asked for by a player, stays and another is
+        -- planned beside it: mined_out.again.)
+        if args.asked and goals.go_on(rec, goal) then return goal, true end
         local again = goal.status == "BLOCKED" or mined_out.again(goal, args.asked)
         if not again then
           goals.asked_again(rec.id, goal)

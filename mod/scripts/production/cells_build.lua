@@ -26,7 +26,7 @@ function P.init(M, shared)
   local CHEST = shared.CHEST
   local INSERTER = shared.INSERTER
   local MAX_STEPS = shared.MAX_STEPS
-  local PASSABLE = shared.PASSABLE
+  local in_the_way = shared.in_the_way
   local take_down = shared.take_down
   local arrange = shared.arrange
   local belt_makeable = shared.belt_makeable
@@ -557,22 +557,6 @@ function P.init(M, shared)
   -- What has been put on the planned ground since the site was chosen (a belt of the owner's): the first thing where a part
   -- is still to be placed, or nil. Trees, rocks, items and characters are cleared or stepped round by the placing job; a
   -- part replaced by another of its kind (an upgraded machine) isn't in the way.
-  local function in_the_way(e, places)
-    for _, pl in ipairs(places) do
-      local proto, at = prototypes.item[pl[1]].place_result, pl[2]
-      if not util.standing(e.surface, e.force, proto.name, at.position) and not e.surface.can_place_entity{name = proto.name,
-          position = at.position, direction = at.direction, force = e.force, build_check_type = defines.build_check_type.manual} then
-        local p = at.position
-        for _, x in ipairs(geometry.in_the_way(e.surface, proto, p, geometry.direction_index(at.direction))) do
-          if not PASSABLE[x.type] and x.type ~= "resource" and x.type ~= "item-entity"
-              and not (x.type == proto.type and math.abs(x.position.x - p.x) < 0.1 and math.abs(x.position.y - p.y) < 0.1) then
-            return x
-          end
-        end
-      end
-    end
-  end
-
   -- A column whose ground was taken moves whole: what this engineer put up of it (rec.built) comes into its pack and a new
   -- site is searched (near the named one, if any). The poles stay: what was built since may draw on them. A finished one is
   -- never moved by itself: it is blocked (NO_PLACEMENT, which resume with x, y takes). Returns the step that does it (or nil
@@ -627,7 +611,9 @@ function P.init(M, shared)
         product = {}
         for _, r in ipairs(goal.products) do product[r] = true end
       end
-      local burner_kit = goal.kit ~= nil and not goal.kit.pole
+      -- (A goal saved before kits, with nothing sited yet, chooses now.)
+      goal.kit = goal.kit or goals.kit_for(rec, reach.context(e.force, e.surface, goal.site or s.home or e.position), machines)
+      local burner_kit = not goal.kit.pole
       local order = arrange(recipes, machines, can_long_kit(e.force, kits.of(goal)), not bus.geometry(s.ore_plan) and belt_makeable(e.force, e.surface, goal.site or s.home or e.position, burner_kit), product,
         belt_makeable(e.force, e.surface, goal.site or s.home or e.position, burner_kit))
       order = piped.order(order, recipes, machines)

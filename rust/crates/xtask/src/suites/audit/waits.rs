@@ -127,7 +127,8 @@ pub(super) async fn starved_maker(server: &Server) -> R<()> {
         own("stone-furnace", -5, 0).get_output_inventory().insert{name = "copper-plate", count = 100}
         storage.t_goal = {id = "g1", kind = "automate", item = "electronic-circuit", recipe = "electronic-circuit", rate = 30, surface = s.name,
           origin = "PLAYER", status = "ACTIVE", made = 0, units = {}, samples = {}, tasks = {},
-          block = {bus = true, placed = true, cells = {{x = 0.5, y = 0.5}, {x = 0.5, y = 4.5}}, machines = {"assembling-machine-1", "assembling-machine-1"},
+          kit = {inserter = "inserter", pole = "small-electric-pole", chest = "wooden-chest", long = "long-handed-inserter"},
+          block = {bus = true, placed = true, kit = {inserter = "inserter", pole = "small-electric-pole", chest = "wooden-chest"}, cells = {{x = 0.5, y = 0.5}, {x = 0.5, y = 4.5}}, machines = {"assembling-machine-1", "assembling-machine-1"},
             recipes = {"copper-cable", "electronic-circuit"}, outputs = {}}}
         rcon.print('')"#
         ),

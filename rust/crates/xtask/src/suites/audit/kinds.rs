@@ -39,14 +39,14 @@ const ROWS: [(&str, &str, &str); 15] = [
     (
         "mall on a bus slot",
         "kind = 'mall', products = {'pipe'}, block = SLOT",
-        "nynnnnny",
+        "nynnnnyy",
     ),
     // (Only another mod's items could make these two.)
     ("line, fluid", "line = LINE, fluid = FLUID", "nnynynyy"),
     (
         "mall, fluid",
         "kind = 'mall', products = {'pipe'}, fluid = FLUID",
-        "nnnnnnny",
+        "nnnnnnyy",
     ),
 ];
 
@@ -306,8 +306,9 @@ const ASK: &str = r#"local bus, bad = mod('production.block_goal'), {}
         G.blocked(g, {{code = "NOT_MADE", text = "a test"}})
         book.replan_at = 0
         local util, asked = mod('core.util'), false
-        local add, turn, left = G.add, util.turn, util.budget_left
+        local add, add_mall, turn, left = G.add, G.add_mall, util.turn, util.budget_left
         G.add = function() asked = true util.fail("not now") end
+        G.add_mall = G.add
         util.turn, util.budget_left = function() return true end, function() return 1000 end
         -- (First its plan is looked for, over ticks; with that there it is planned again.)
         G.drop_plans(rec)
@@ -315,7 +316,7 @@ const ASK: &str = r#"local bus, bad = mod('production.block_goal'), {}
         local early = asked
         local looked = plan_out(rec)
         if ok then ok, err = pcall(G.replan_tick, rec) end
-        G.add, util.turn, util.budget_left = add, turn, left
+        G.add, G.add_mall, util.turn, util.budget_left = add, add_mall, turn, left
         G.drop_plans(rec)
         assert(ok and g.status == "BLOCKED", tostring(err) .. " " .. g.status)
         assert(not early and looked == asked, "planned again before its plan was looked for, or without")

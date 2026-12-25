@@ -322,16 +322,18 @@ pub const LUA_OBJ: &str = concat!(
 
 pub use crate::server::errors_in;
 
-/// Goals as an older version could have saved them, with no kit of their own: every reader takes the parts they were built with.
-/// The kits are taken off, each line's places are read, and the goals are looked at for ten game seconds.
+/// Goals as an older version saved them, with no kit of their own: loading gives each the parts it was built with.
+/// The kits are taken off, the save is migrated, each line's places are read, and the goals are looked at for ten game seconds.
 pub async fn without_kits(server: &Server, case: &str) -> R<()> {
     let read = modl(
         server,
         "local n = 0 for id, book in pairs(storage.goals) do local rec = storage.engineers[id] for _, g in ipairs(book.list or {}) do \
          local b = g.block g.kit = nil if g.outpost then g.outpost.kit = nil end if b then b.kit = nil \
-         if b.fluid then for _, sb in ipairs(mod('fluid_line').slot_blocks(b)) do sb.kit = nil end end \
+         if b.fluid then for _, sb in ipairs(mod('fluid_line').slot_blocks(b)) do sb.kit = nil end end end n = n + 1 end end \
+         mod('goals').migrate('0.2.80') \
+         for id, book in pairs(storage.goals) do local rec = storage.engineers[id] for _, g in ipairs(book.list or {}) do local b = g.block if b then \
          if b.direct then mod('lines').places(b) end \
-         if b.belt then mod('belt_line').places(g) mod('belt_line').fuel_chest(rec, g) end end n = n + 1 end end rcon.print(n)",
+         if b.belt then mod('belt_line').places(g) mod('belt_line').fuel_chest(rec, g) end end end end rcon.print(n)",
     )
     .await?;
     check!(

@@ -3,6 +3,7 @@
 //! often, one search that can't run doesn't hold the others. `ONLY=<name>,...` runs those of `CASES`.
 mod answers;
 mod arguments;
+mod asking;
 mod columns;
 mod cost;
 mod engines;
@@ -12,6 +13,7 @@ mod labs;
 mod ladder;
 mod lines;
 mod loops;
+mod mall;
 pub(super) mod names;
 mod nests;
 mod own_steps;
@@ -243,6 +245,7 @@ async fn body(server: &Server) -> R<()> {
     cost::cases(server).await?;
     spots::cases(server).await?;
     columns::cases(server).await?;
+    asking::cases(server).await?;
     place::build_list(server).await?;
     place::given_up(server).await?;
     place::fails_apart(server).await?;
@@ -438,11 +441,11 @@ async fn body(server: &Server) -> R<()> {
           for _, t in ipairs(goal.tasks) do if t.kind == "BUILD" then t.target = "old" end end
         end
         local a = G.add(rec, "iron-gear-wheel", 30, "PLAYER") other(a)
-        local b = G.add(rec, "iron-gear-wheel", 30, "PLAYER", "iron-gear-wheel")
+        local b = G.add(rec, "iron-gear-wheel", 30, "PLAYER", "iron-gear-wheel", nil, true)
         assert(b ~= a and a.status == "CANCELLED" and b.status == "ACTIVE", a.status .. " " .. b.status)
         other(b)
         for _, t in ipairs(b.tasks) do if t.kind == "BUILD" then t.built = 1 end end
-        local ok, err = pcall(G.add, rec, "iron-gear-wheel", 40, "PLAYER", "iron-gear-wheel")
+        local ok, err = pcall(G.add, rec, "iron-gear-wheel", 40, "PLAYER", "iron-gear-wheel", nil, true)
         assert(not ok and err.message:find("cancel it") and b.status == "ACTIVE", serpent.line(err))
         ok, err = pcall(G.add, rec, "transport-belt", 30, "PLAYER", "copper-cable")
         assert(not ok and err.message:find("makes nothing"), serpent.line(err))
@@ -554,7 +557,7 @@ async fn body(server: &Server) -> R<()> {
         st.ore_plan, st.bus_slots, st.science_lanes, st.science_head = was[1], was[2], was[3], was[4]"#,
     )
     .await?;
-    emptied(server).await?;
+    owners::emptied(server).await?;
     stale(server).await?;
     built_farm(server).await?;
     refuel(server, &game).await?;
@@ -562,6 +565,7 @@ async fn body(server: &Server) -> R<()> {
     poles::relinked(server).await?;
     answers::cases(server).await?;
     engines::cases(server).await?;
+    mall::cases(server).await?;
     walks::walks(server).await
 }
 
@@ -586,51 +590,6 @@ async fn stale(server: &Server) -> R<()> {
         storage.tick_budget = nil"#,
     )
     .await
-}
-
-/// An outpost whose chest an inserter empties as it fills is still measured: by what its working drill mines.
-async fn emptied(server: &Server) -> R<()> {
-    if !wanted("emptied") {
-        return Ok(());
-    }
-    modl(
-        server,
-        &[HEAD, r#"for x = 29, 31 do for y = 29, 31 do s.create_entity{name = 'iron-ore', position = {x + 0.5, -y + 0.5}, amount = 5000} end end
-          local d = put('burner-mining-drill', 30, -29) d.get_fuel_inventory().insert{name = 'coal', count = 50}
-          local at = {x = math.floor(d.drop_position.x) + 0.5, y = math.floor(d.drop_position.y) + 0.5} local c = put('wooden-chest', at.x, at.y)
-          local i = s.create_entity{name = 'burner-inserter', position = {at.x, at.y - 1}, direction = defines.direction.south, force = f}
-          put('wooden-chest', at.x, at.y - 2) -- (The arm has no fuel: it stands as what takes, and the looks below empty the chest.)
-          local O = {places = {{'burner-mining-drill', {position = d.position}}, {'wooden-chest', {position = c.position}}}, units = {d.unit_number, c.unit_number},
-            chest_idx = 2, chest = c.position, drills = {d.position}, drill = {entity = d.name, item = d.name}, kit = {chest = 'wooden-chest', inserter = 'burner-inserter'},
-            mode = 'burner', fuel = 'coal', fuel_chests = {}, product = 'iron-ore', resource = 'iron-ore', expect_s = 0.25, n = 1, placed = true, tiles_used = 4}
-          storage.goals = {[0] = {next = 81, list = {{id = 'g80', item = 'iron-ore', status = 'ACTIVE', surface = s.name, origin = 'PLAYER', outpost = O, trace = {},
-            tasks = {{id = 'g80/build', kind = 'BUILD', target = 'iron-ore'}, {id = 'g80/verify', kind = 'VERIFY', target = 'iron-ore'}}}}}}
-          game.speed = 20 rcon.print(1)"#]
-        .concat(),
-    )
-    .await?;
-    let measured = server
-        .until_every("the emptied outpost measured", 60.0, std::time::Duration::from_millis(100), async || {
-            let out = modl(
-                server,
-                &format!("{HEAD}local g = storage.goals[0].list[1] if game.tick - (g.evaluated or 0) >= 120 then g.looks = (g.looks or 0) + 1 local c = s.find_entity('wooden-chest', g.outpost.chest).get_inventory(defines.inventory.chest) c.clear() if g.looks % 2 == 0 then c.insert{{name = 'iron-ore'}} end end mod('outpost').evaluate(rec, g) rcon.print(g.status == 'COMPLETE' and g.outpost.measured or -1)"),
-            )
-            .await?;
-            Ok(out.trim().parse::<f64>().ok().filter(|n| *n >= 0.0))
-        })
-        .await?;
-    modl(
-        server,
-        &format!("{HEAD}game.speed = 1 storage.goals = {{}} rcon.print(1)"),
-    )
-    .await?;
-    check!(
-        "audit",
-        measured > 0.2 && measured < 0.251,
-        "emptied: measured {measured} of 0.25/s"
-    );
-    println!("ok emptied ({measured:.3}/s)");
-    Ok(())
 }
 
 /// A built farm whose harvest chest is full of a byproduct, so its tower can't harvest: the engineer carries the surplus to a
