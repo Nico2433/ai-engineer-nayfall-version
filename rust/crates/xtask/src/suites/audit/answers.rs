@@ -1,7 +1,8 @@
 //! What a tool answers is what was done: each a call through the tool, on the mod's own answer.
-use super::case;
-use crate::R;
+use super::super::util::modl;
+use super::{case, wanted};
 use crate::server::Server;
+use crate::{R, check};
 
 /// An empty patch of ground at y 30 with the engineer on it, holding nothing; `run(name, args)` gives what the tool said, or its refusal.
 const PATCH: &str = "local T = mod('tools') \
@@ -61,6 +62,35 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
 
+    // Never two buildings of one fast-replace group on a spot: a better one replaces (recipe, contents, direction kept), a worse one
+    // only when somebody named it for that spot, another's never.
+    case(
+        server,
+        "one_building",
+        &format!(
+            "{PATCH}local B = mod('build_site') \
+            local function make(n, x, o, force) e.insert{{name = n}} local p, _, why = B.create(e, {{name = n, position = {{x, 30.5}}, force = force}}, n, o) return p, why end \
+            local function there(x) local out = {{}} for _, o in pairs(s.find_entities_filtered{{area = {{{{x - 0.2, 30.3}}, {{x + 0.2, 30.7}}}}, force = {{f, 'neutral', 'enemy'}}}}) do \
+              if o ~= e and o.type ~= 'item-entity' then out[#out + 1] = o.name end end return table.concat(out, ' ') end \
+            put('fast-inserter', -8.5, 30.5) local p, why = make('inserter', -8.5) \
+            assert(not p and why:find('better', 1, true) and there(-8.5) == 'fast-inserter', 'worse, unasked: ' .. there(-8.5)) \
+            p = make('inserter', -8.5, {{asked = true}}) assert(p and there(-8.5) == 'inserter', 'worse, asked: ' .. there(-8.5)) \
+            local old = put('inserter', -6.5, 30.5) old.direction = defines.direction.east \
+            p = make('fast-inserter', -6.5, {{keep_direction = true}}) assert(p and there(-6.5) == 'fast-inserter' and p.direction == defines.direction.east, 'better: ' .. there(-6.5)) \
+            put('medium-electric-pole', -4.5, 30.5) p = make('small-electric-pole', -4.5) assert(not p and there(-4.5) == 'medium-electric-pole', 'pole: ' .. there(-4.5)) \
+            local chest = put('wooden-chest', -2.5, 30.5) chest.insert{{name = 'coal', count = 7}} p = make('iron-chest', -2.5) \
+            assert(p and there(-2.5) == 'iron-chest' and p.get_item_count('coal') == 7, 'contents: ' .. there(-2.5)) \
+            put('fast-transport-belt', 0.5, 30.5) p = make('transport-belt', 0.5) assert(not p and there(0.5) == 'fast-transport-belt', 'belt: ' .. there(0.5)) \
+            put('transport-belt', 2.5, 30.5) e.insert{{name = 'splitter'}} p = B.create(e, {{name = 'splitter', position = {{3, 30.5}}}}, 'splitter') \
+            assert(p and there(2.5) == 'splitter', 'splitter over a belt: ' .. there(2.5)) \
+            put('inserter', 4.5, 30.5).force = 'enemy' p = make('fast-inserter', 4.5, {{asked = true}}) assert(not p and there(4.5) == 'inserter', 'another force: ' .. there(4.5)) \
+            local m = put('assembling-machine-1', 9.5, 30.5) m.set_recipe('iron-gear-wheel') p = make('assembling-machine-2', 9.5) \
+            assert(p and there(9.5) == 'assembling-machine-2' and p.get_recipe().name == 'iron-gear-wheel', 'recipe: ' .. there(9.5))"
+        ),
+    )
+    .await?;
+    asked_by_name(server).await?;
+
     // `memory` get by the role it asks for, and `queue cancel` without an id.
     case(
         server,
@@ -72,4 +102,42 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         ),
     )
     .await
+}
+
+/// A person's `place`, and a `place` step, put a worse building over a better one: one stands there afterwards, and the result says so.
+async fn asked_by_name(server: &Server) -> R<()> {
+    if !wanted("asked_by_name") {
+        return Ok(());
+    }
+    for (tool, args) in [
+        ("place", "{item = 'stone-furnace', x = 5, y = 31}"),
+        (
+            "steps",
+            "{steps = {{action = 'place', item = 'stone-furnace', x = 5, y = 31}}}",
+        ),
+    ] {
+        let start = format!(
+            "local rec = storage.engineers[0] local e = rec.entity local s = e.surface {PATCH}\
+            s.create_entity{{name = 'steel-furnace', position = {{5, 31}}, force = e.force}} e.insert{{name = 'stone-furnace'}} \
+            local r = run('{tool}', {args}) rcon.print(type(r) == 'table' and 'ok' or r)"
+        );
+        let out = modl(server, &start).await?;
+        check!("audit", out.trim() == "ok", "asked_by_name {tool}: {out}");
+        let mut out = String::new();
+        for _ in 0..100 {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            out = modl(server, "local rec = storage.engineers[0] local e = rec.entity if rec.job then rcon.print('busy') return end \
+                local n = {} for _, o in pairs(e.surface.find_entities_filtered{area = {{4.5, 30.5}, {5.5, 31.5}}, type = 'furnace'}) do n[#n + 1] = o.name end rcon.print(table.concat(n, ' '))").await?;
+            if out.trim() != "busy" {
+                break;
+            }
+        }
+        check!(
+            "audit",
+            out.trim() == "stone-furnace",
+            "asked_by_name {tool}: {out}"
+        );
+    }
+    println!("ok asked_by_name");
+    Ok(())
 }

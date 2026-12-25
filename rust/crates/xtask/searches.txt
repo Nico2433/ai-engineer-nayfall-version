@@ -54,7 +54,8 @@
 3 G job/jobs_walking: a free spot, what covers the walk target
 1 G job/kind_deconstruct: what is marked in the order's area
 2 G job/kind_ghosts: the ghosts a call is about, does the planned thing stand
-4 G job/kind_place: what stands where it places, and the inserter in the gap
+1 G job/build_site: what stands on the ground the new building takes
+3 G job/kind_place: what stands where it places, and the inserter in the gap
 2 N job/kind_take: to route: which belt items it may take; the belt at the point
 2 G job/kind_travel: a landing pad, a free spot
 1 G job/kind_walk: a free spot beside who it follows
