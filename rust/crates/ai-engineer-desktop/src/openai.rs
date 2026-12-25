@@ -27,6 +27,8 @@ pub struct OpenaiForm {
     /// The models the API listed (empty until asked).
     pub models: Vec<String>,
     pub error: Option<String>,
+    /// What was held back when the list was asked (the variable's key).
+    pub note: Option<String>,
     pub loading: bool,
 }
 
@@ -40,6 +42,7 @@ impl Default for OpenaiForm {
             effort: 0,
             models: vec![],
             error: None,
+            note: None,
             loading: false,
         }
     }
@@ -82,7 +85,8 @@ impl OpenaiForm {
             url: self.trimmed_url(),
             model: self.model.trim().into(),
             context: self.context.trim().parse().unwrap_or(0),
-            think: false,
+            // (The form has no switch of its own: what is saved for the model stays.)
+            think: None,
             key: Some(self.key.trim().to_string()).filter(|k| !k.is_empty()),
             effort: (self.effort > 0).then(|| CHOICES[self.effort.min(3)].to_string()),
         }
@@ -211,6 +215,7 @@ impl OpenaiForm {
                 if r.clicked() {
                     me.loading = true;
                     me.error = None;
+                    me.note = None;
                     actions.push(Action::ListModels {
                         url: me.trimmed_url(),
                         key: Some(me.key.trim().to_string()).filter(|k| !k.is_empty()),
@@ -234,6 +239,10 @@ impl OpenaiForm {
             // A list belongs to the address it was asked at.
             self.models.clear();
             self.error = None;
+            self.note = None;
+        }
+        if let Some(note) = &self.note {
+            ui.label(RichText::new(note).color(WARN));
         }
         if let Some(e) = &self.error {
             ui.label(RichText::new(e).color(WARN));

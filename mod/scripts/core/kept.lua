@@ -100,7 +100,7 @@ M.KEYS = {
   ["outside.arrivals"] = {"production/outside", "surface|force"},
   ["outside.asked"] = {"production/outside", "engineer|*"},
   ["outside.handed"] = {"production/outside", "surface|force"},
-  own_rev = {"job/jobs_machines"},
+  own_rev = {"production/base_supply_hand"},
   own_tags = {"crew/marks", "engineer"},
   pads = {"production/base_supply_pads", mods = true},
   ["pads.lists"] = {"production/base_supply_pads", "surface|force"},

@@ -9,10 +9,10 @@ pub use crate::compaction::{local_history, recent_turns};
 pub use crate::config::AgentConfig;
 use crate::config::*;
 use crate::failure::FailureKind;
-use crate::handoff::HANDOFF_ENTRIES;
 pub use crate::handoff::{
     Detail, HandoffEntry, Spoken, completion, handoff_entries, handoff_entries_with, handoff_text,
 };
+use crate::handoff::{HANDOFF_ENTRIES, STOP_KIND, STOP_NOTE, after_stop};
 use crate::inference::small_model;
 use crate::prompt::*;
 use crate::rewound::Rewound;
@@ -45,6 +45,7 @@ pub use blocks::{
     accepts, blocks_of, error_class, failure_guard, limit_tool_calls, text_tool_call, tokens,
     without_reasoning, without_repeats,
 };
+use blocks::{call_ids, own_ids, says_nothing};
 pub(crate) use blocks::{is_user, message_tokens, text_of};
 mod history;
 mod request;
@@ -216,6 +217,8 @@ struct State {
     /// A guest's words the model has read or will read and no turn has got to its end since: whichever turn runs next may carry them
     /// out, so it has the guest's rights. Kept with the conversation; a Stop doesn't take the words out of it.
     guest_open: bool,
+    /// The owner stopped the engineer and no input has said so yet.
+    stopped: bool,
     jobs: JobMemory,
     /// Goals the model added that nothing has reported on since, by id, with when.
     fresh_goals: HashMap<String, Instant>,
@@ -320,6 +323,9 @@ pub struct Agent {
     shortened: RefCell<Option<String>>,
     /// How many times more tokens this model counted than estimated, as far as its refusals tell (1: none).
     dense: Cell<f64>,
+    /// A turn is running, and the owner stopped it: it says so at its end.
+    running: Cell<bool>,
+    stop_due: Cell<bool>,
 }
 
 mod turns;
@@ -392,6 +398,7 @@ impl Agent {
                 rewound: Rewound::default(),
                 asked: Asked::default(),
                 guest_open: false,
+                stopped: false,
                 jobs: JobMemory::default(),
                 fresh_goals: HashMap::new(),
                 cli_sessions: IndexMap::new(),
@@ -409,6 +416,8 @@ impl Agent {
             map_cheats: Cell::new(false),
             shortened: RefCell::new(None),
             dense: Cell::new(1.0),
+            running: Cell::new(false),
+            stop_due: Cell::new(false),
         };
         let notes = agent.fit_notes(world.as_ref());
         agent.st.borrow_mut().world = notes;
@@ -549,6 +558,16 @@ impl Agent {
     /// Whether the conversation ends with something the model hasn't answered: an input, or the results of its calls.
     pub fn unfinished(&self) -> bool {
         self.st.borrow().messages.last().is_some_and(is_user)
+    }
+
+    /// What people said in the turn the conversation ends with: its input and what came while it ran.
+    pub fn turn_words(&self) -> Vec<String> {
+        let s = self.st.borrow();
+        let Some(start) = s.messages.iter().rposition(compaction::starts_turn) else {
+            return vec![];
+        };
+        let said = s.spoken.iter().filter(|x| x.at >= start);
+        said.map(|x| x.text.clone()).collect()
     }
 
     /// The turn the conversation ends in the middle of (`unfinished`): nothing is appended again.

@@ -1,6 +1,7 @@
 -- Defense vehicles: hits on the vehicle it drives, collisions with own buildings and their repair, vehicle weapons.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local base_supply = require("scripts.production.base_supply")
 local spider_aim = require("scripts.core.spider_aim")
 local route = require("scripts.combat.vehicle_route")
 local crafts = require("scripts.job.crafts")
@@ -286,7 +287,7 @@ jobs.kinds.repair = {
           job.current.radius = 3
         end
         if not jobs.kinds.walk.tick(rec, job.current) then return nil end
-        util.move_items(from.chest.get_inventory(defines.inventory.chest), e.get_main_inventory(), from.name, nil, 2)
+        base_supply.take_out(rec, from.chest, from.name, 2, nil, "gear")
         job.fetching, job.current = nil, nil
         return nil
       end

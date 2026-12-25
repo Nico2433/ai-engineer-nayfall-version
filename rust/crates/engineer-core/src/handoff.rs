@@ -232,6 +232,18 @@ pub fn handoff_entries(
     handoff_entries_with(messages, spoken, spoken_from, done, Detail::Brief)
 }
 
+/// What the input after a stop begins with. (Not "[App]": the input it stands before is still a turn's first.)
+pub(crate) const STOP_NOTE: &str = "[Stopped] Your owner stopped you: what was asked before this is over. Don't go on with it unless asked again.";
+
+/// The kind of the line a summary keeps for a stop.
+pub(crate) const STOP_KIND: &str = "stopped";
+
+/// Whether `message` is an input that followed a stop.
+pub(crate) fn after_stop(message: &Value) -> bool {
+    let first = blocks_of(message).into_iter().next();
+    is_user(message) && first.is_some_and(|b| text_of(&b).is_some_and(|t| t.starts_with(STOP_NOTE)))
+}
+
 /// `handoff_entries` with the choice of how much of the history becomes lines.
 pub fn handoff_entries_with(
     messages: &[Value],
@@ -245,6 +257,9 @@ pub fn handoff_entries_with(
     // The tool each call id named, to say what a failed result was for.
     let mut tools: HashMap<String, String> = HashMap::new();
     for (i, message) in messages.iter().enumerate() {
+        if after_stop(message) {
+            out.push(HandoffEntry::new(STOP_KIND, String::new()));
+        }
         if i >= spoken_from {
             for s in spoken.unwrap_or(&[]) {
                 if s.at == i {
@@ -322,9 +337,17 @@ fn header(why: Why) -> &'static str {
 }
 
 fn render(list: &[HandoffEntry], why: Why, live: Option<&str>) -> String {
+    // A stop closes what was asked before it, as a finished job does.
+    let closes = |e: &HandoffEntry| e.kind == "done" || e.kind == STOP_KIND;
+    let stopped = |i: usize| {
+        list[i + 1..]
+            .iter()
+            .find(|e| closes(e))
+            .is_some_and(|e| e.kind == STOP_KIND)
+    };
     let last_done = list
         .iter()
-        .rposition(|e| e.kind == "done")
+        .rposition(closes)
         .map(|i| i as isize)
         .unwrap_or(-1);
     let section = |title: &str, items: Vec<&HandoffEntry>| -> Vec<String> {
@@ -359,6 +382,8 @@ fn render(list: &[HandoffEntry], why: Why, live: Option<&str>) -> String {
             "done"
         } else if mine.iter().any(|e| e.kind == "failed") {
             "failed"
+        } else if stopped(i) {
+            "stopped"
         } else {
             "replaced"
         }
@@ -383,6 +408,15 @@ fn render(list: &[HandoffEntry], why: Why, live: Option<&str>) -> String {
             _ => {}
         }
     }
+    let marked: Vec<HandoffEntry> = list
+        .iter()
+        .enumerate()
+        .filter(|(i, e)| e.kind == "request" && *i as isize <= last_done)
+        .map(|(i, e)| match stopped(i) {
+            true => HandoffEntry::new("request", format!("{} [stopped by your owner]", e.text)),
+            false => e.clone(),
+        })
+        .collect();
     lines.extend(section(
         if past {
             "Earlier requests (past: all closed, done, failed or replaced by a newer one; only your owner's newest request, further down, is current; never do one again unless your owner asks again now)"
@@ -392,11 +426,7 @@ fn render(list: &[HandoffEntry], why: Why, live: Option<&str>) -> String {
         if past {
             asked.iter().collect()
         } else {
-            list.iter()
-                .enumerate()
-                .filter(|(i, e)| e.kind == "request" && *i as isize <= last_done)
-                .map(|(_, e)| e)
-                .collect()
+            marked.iter().collect()
         },
     ));
     lines.extend(section(

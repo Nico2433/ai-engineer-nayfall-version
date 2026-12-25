@@ -173,7 +173,9 @@ impl Agent {
                 hooks.say("Sorry, I can't help with that one.", false).await;
                 return Ok(End::Done);
             }
-            let content: Vec<Value> = message["content"].as_array().cloned().unwrap_or_default();
+            let mut content: Vec<Value> =
+                message["content"].as_array().cloned().unwrap_or_default();
+            own_ids(&mut content, &mut call_ids(&self.st.borrow().messages));
             // Qwen3.5-9B sent ~290 identical calls in one reply: keep each distinct call once, and a few at most.
             let cut_id = (message["stop_reason"] == "max_tokens")
                 .then(|| content.last().filter(|b| b["type"] == "tool_use"))
@@ -188,9 +190,12 @@ impl Agent {
             if ignored > 0 {
                 repeats += 1;
             }
-            // Appended whole and never edited: thinking, compaction and fallback blocks included.
-            self.append(json!({"role": "assistant", "content": content}))
-                .map_err(other)?;
+            // Appended whole and never edited: thinking, compaction and fallback blocks included. A reply with nothing in
+            // it isn't one.
+            if !says_nothing(&content) {
+                self.append(json!({"role": "assistant", "content": content}))
+                    .map_err(other)?;
+            }
             let tool_uses: Vec<&Value> =
                 content.iter().filter(|b| b["type"] == "tool_use").collect();
             for block in &content {
@@ -588,21 +593,8 @@ impl Agent {
                 {
                     a.goals.retain(|g| tool_input["id"] != g.as_str());
                 }
-                if name == "goal"
-                    && !is_error
-                    && let Some(goal) = result["content"]
-                        .as_str()
-                        .and_then(|t| serde_json::from_str::<Value>(t).ok())
-                    && let Some(goal_id) = goal["id"].as_str()
-                {
-                    let mut s = self.st.borrow_mut();
-                    if !goal_is_active(&goal) {
-                        s.fresh_goals.remove(goal_id);
-                    } else if goal_add_item(name, &tool_input).is_some()
-                        && goal["already_planned"] != true
-                    {
-                        s.fresh_goals.insert(goal_id.to_string(), Instant::now());
-                    }
+                if name == "goal" && !is_error {
+                    self.note_goal(&tool_input, result["content"].as_str().unwrap_or(""));
                 }
                 if is_error && !unheard && result["content"].is_string() {
                     let text = result["content"].as_str().unwrap().to_string();

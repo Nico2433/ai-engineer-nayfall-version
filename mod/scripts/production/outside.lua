@@ -219,18 +219,31 @@ function M.locked_text(item, locked)
   return "the " .. item .. " is in the landing pad at " .. geometry.short_text(locked) .. "; may I take it? (turn on Use force production, or hand it to me)"
 end
 
--- What an ask for `item` adds when a chest planning doesn't count holds some: the owner decides about a stock. `per_minute`:
--- what is needed, when it is a rate. "" when there is none.
-function M.far_note(rec, item, per_minute)
-  local far = prototypes.item[item] and supply.stocked(rec, item)
-  if not far then return "" end
-  local lasts = ""
-  if per_minute and per_minute > 0 then
-    local minutes = math.floor(far.n / per_minute)
-    lasts = ", enough for " .. (minutes < 1 and "under a minute" or ("about " .. minutes .. (minutes == 1 and " minute" or " minutes"))) .. " of this"
+-- What an ask for `item` adds when a chest planning doesn't count holds some, or a machine it may not take from: the owner decides about
+-- a stock. `per_minute`: what is needed, when it is a rate. "" when there is none; `plain`: without the brackets, nil when none.
+function M.far_note(rec, item, per_minute, plain)
+  local far, machines
+  if prototypes.item[item] then far, machines = supply.stocked(rec, item) end
+  local said = {}
+  if far then
+    local lasts = ""
+    if per_minute and per_minute > 0 then
+      local minutes = math.floor(far.n / per_minute)
+      lasts = ", enough for " .. (minutes < 1 and "under a minute" or ("about " .. minutes .. (minutes == 1 and " minute" or " minutes"))) .. " of this"
+    end
+    said[1] = far.n .. " " .. item .. " in the chest at " .. geometry.short_text(far) .. (far.more and ", more in other chests" or "") ..
+      ": a stock, not a supply" .. lasts
   end
-  return " (" .. far.n .. " " .. item .. " in the chest at " .. geometry.short_text(far) .. (far.more and ", more in other chests" or "") ..
-    ": a stock, not a supply" .. lasts .. ")"
+  if machines then
+    said[#said + 1] = machines.n .. (far and "" or (" " .. item)) .. " in machines, the most in the " .. machines.name .. " at " .. geometry.short_text(machines)
+  end
+  if #said == 0 then return not plain and "" or nil end
+  -- (With the force's production off, what others built is left alone until somebody says otherwise.)
+  if (machines or not far.own) and not base_supply.on() then
+    said[#said + 1] = "not mine to take: ping it, or turn on \"Take from the force's production\" in the map settings"
+  end
+  local text = table.concat(said, "; ")
+  return plain and text or (" (" .. text .. ")")
 end
 
 -- Asked once: again only after the pad had none of it.
