@@ -134,7 +134,7 @@ const MAKE_ROOM: &str = "local frame, geometry, bus_read, B = mod('frame'), mod(
             and s.count_entities_filtered{area = {{p.x - 1.4, p.y - 1.4}, {p.x + 1.4, p.y + 1.4}}, type = {'transport-belt', 'underground-belt', 'splitter', 'inserter'}} == 0 then to = p end end end end if to then break end end \
       local c = s.create_entity{name = 'steel-chest', position = assert(to, 'no place for a chest near home'), force = x.force} rec.built[c.unit_number] = c mod('memory').designate(rec, c, 'storage') \
       for _, k in ipairs(x.get_inventory(defines.inventory.chest).get_contents()) do local n = c.insert{name = k.name, count = k.count, quality = k.quality} assert(n == k.count, 'the chest is too small') end \
-      moved[#moved + 1] = x.name .. ' ' .. x.position.x .. ',' .. x.position.y .. ' -> a chest of the engineer\'s own by home at ' .. to.x .. ',' .. to.y .. ' with ' .. serpent.line(c.get_inventory(defines.inventory.chest).get_contents()) \
+      moved[#moved + 1] = x.name .. ' ' .. x.position.x .. ',' .. x.position.y .. ' -> a chest given to the engineer by home at ' .. to.x .. ',' .. to.y .. ' with ' .. serpent.line(c.get_inventory(defines.inventory.chest).get_contents()) \
       x.destroy{raise_destroy = true} \
     elseif x.valid then taken[x.name] = (taken[x.name] or 0) + 1 x.destroy{raise_destroy = true} end end \
     local g = mod('goals').get(storage.survey, storage.goal) if B.resume(g) then mod('goals').take_up(storage.survey, g) end \
