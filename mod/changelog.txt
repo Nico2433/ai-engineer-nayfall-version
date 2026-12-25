@@ -11,6 +11,7 @@ Version: 0.2.81
   Changes:
     - Before a long walk to a chest the engineer compares it with digging what it needs near by, and does what takes less time for each item. Chests at its own outposts farther than 100 tiles count now too, by the same measure.
     - With "Take from the force's production" on, the engineer also takes coal from burner drills that feed each other, and coal or ore from the belt beside a drill while that belt is full. It leaves the drills running and half of what lies there.
+    - Fix: walking, the engineer goes round worms it has seen on the map instead of straight past them.
     - At a chest or machine for iron, copper, steel, coal or another raw material it needs, the engineer now takes a stack to keep on it, not just the few it was short of, so it walks back far less. It leaves at least half there, and takes only what it needs during a fight or with a nearly full pack.
     - Fix: when a mod puts a technology ahead of one the first base needs (Krastorio 2 before steam power), the engineer now researches it instead of waiting for good.
     - Fix: labs no longer stand without red science while chests hold it, because the first science assembler had run out.
@@ -79,6 +80,8 @@ Version: 0.2.81
     - Fix: when biters take its coal drills, keep-busy puts new ones up before it refuels anything. It used to burn the coal it had dug for them, again and again.
     - Engineers in keep-busy mode at one base count their first iron and copper drills together, so two of them have power and a lab sooner than one.
     - With a nest near its pollution, keep-busy stops at four iron drills for power, a lab and two loaded gun turrets, then goes on growing. Without one its first steps stay the same.
+    - Fix: keep-busy stayed with a single lab for good when its ore lines were planned early. The other labs and their red science now come first.
+    - Fix: a goal's machines whose power pole was taken up for a belt were given up as having no power. They are wired to the network again.
     - Fix: labs stood for up to half an hour with science packs in them and nothing to research, while keep-busy's machines always wanted something. The next technology is now picked at once.
     - Fix: with pollution near a nest, keep-busy stood smelting steel for better rounds for its own gun before everything else. It now gathers what the attack to come takes, after turrets and repairs, and never waits at the furnace.
     - Fix: keep-busy stood with an empty gun and hundreds of plates that were set aside for a build, or while things were being put back. The rounds the next attack takes are now made on the way.

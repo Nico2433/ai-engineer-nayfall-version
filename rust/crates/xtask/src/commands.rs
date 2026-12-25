@@ -131,7 +131,7 @@ pub const SUITES: &[Suite] = &[
     ),
     s(
         "long-run",
-        "RUN_OUT, RUN_HOURS (3), ENGINEERS, MAP_SEED, TEST_SPACE_AGE",
+        "RUN_OUT, RUN_HOURS (3), ENGINEERS, MAP_SEED, TEST_SPACE_AGE, RUN_RECORD",
     ),
     s("soak", "SOAK_MINUTES (30), SPEED (30); long"),
     s(

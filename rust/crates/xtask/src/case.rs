@@ -238,7 +238,7 @@ fn verdict(suite: &str, t: &Tally) -> Verdict {
     let nothing = if t.cases {
         ran.is_empty()
     } else {
-        t.servers == 0
+        t.servers == 0 && ran.is_empty()
     };
     if nothing {
         return if left_out.is_empty() {
