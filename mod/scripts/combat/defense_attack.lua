@@ -90,12 +90,14 @@ local function attackers_at(entity)
   seen.at[key] = c
   return c.count
 end
--- A bite the clear's own fight draws: near what it is taking on, or near whoever fights it. One elsewhere is an attack like any.
+-- A bite the clear's own fight draws: near what it is taking on, or near whoever fights it (not the engineer who sent spidertrons
+-- and stays behind). One elsewhere is an attack like any.
 local CLEAR_NEAR = 80
 local function clears_own(rec, at)
   local job = rec.job
   if not (job and job.kind == "clear") then return false end
-  if util.distance(at, rec.entity.position) < CLEAR_NEAR or (job.hunt_from and util.distance(at, job.hunt_from) < CLEAR_NEAR) then return true end
+  if not job.fleet and util.distance(at, rec.entity.position) < CLEAR_NEAR then return true end
+  if job.hunt_from and util.distance(at, job.hunt_from) < CLEAR_NEAR then return true end
   for _, t in ipairs(job.group or job.groups[1] or {}) do
     if t.valid and util.distance(at, t.position) < CLEAR_NEAR then return true end
   end
