@@ -24,7 +24,7 @@ pub(super) async fn line_whose(server: &Server, feed: &mut Feed) -> R<()> {
     // Another engineer is already on its way to the nearest machine: this one goes to another.
     let claimed = "local J = mod('jobs') local list, floor, as = J.line_at(a, args) \
         local theirs = J.group_job(a, {item = args.item}, list, floor, as) theirs.target = row[1] local was = a.job a.job = theirs \
-        b.entity.teleport({row[1].position.x, row[1].position.y + 3}) \
+        b.entity.teleport({row[1].position.x, row[1].position.y - 3}) \
         local job = J.group_job(b, {item = args.item}, {table.unpack(list)}, floor, as) J.group_tick(b, job) J.group_tick(b, job) a.job = was \
         rcon.print(#list .. ' ' .. tostring(job.target ~= nil) .. ' ' .. tostring(job.target == row[1]))";
     let said = ask(server, claimed).await?;
