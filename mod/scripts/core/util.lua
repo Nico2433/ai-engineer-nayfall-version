@@ -132,13 +132,22 @@ function M.tower_ok() return true end
 function M.warm_ok() return true end
 -- Another building of `name`'s fast-replace group on the ground: the game's check calls that free (it could be replaced), but a script
 -- builds on top of it (job/build_site.lua replaces or refuses), so a site search goes round. Not a belt under a splitter (a bus row).
+local members = {} -- (the names of each fast-replace group, from the prototypes)
 local function group_taken(surface, name, p, dir, removable)
   local proto = prototypes.entity[name]
   local group = proto.fast_replaceable_group
   if not group then return false end
-  for _, o in ipairs(surface.find_entities_filtered{area = geometry.footprint(proto, p, dir, 0.1)}) do
-    if o.type ~= "entity-ghost" and o.prototype.fast_replaceable_group == group and not (proto.type == "splitter" and o.type == "transport-belt")
-        and not (removable and removable[o.unit_number]) then return true end
+  local names = members[group]
+  if not names then
+    names = {}
+    for other, q in pairs(prototypes.entity) do
+      if q.fast_replaceable_group == group then names[#names + 1] = other end
+    end
+    members[group] = names
+  end
+  -- (By name, so the ore under a drill isn't handed out: this is asked thousands of times a plan.)
+  for _, o in ipairs(surface.find_entities_filtered{area = geometry.footprint(proto, p, dir, 0.1), name = names}) do
+    if not (proto.type == "splitter" and o.type == "transport-belt") and not (removable and removable[o.unit_number]) then return true end
   end
   return false
 end
