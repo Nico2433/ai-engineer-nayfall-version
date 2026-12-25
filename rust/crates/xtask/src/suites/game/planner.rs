@@ -458,13 +458,16 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         )
         .await?;
     let took = started.elapsed().as_secs_f64();
+    check!(
+        "game/planner",
+        codes(&looped).is_empty(),
+        "every item made from every other is planned: {}",
+        looped["blockers"]
+    );
     crate::timing::limit(
         "game/planner",
-        took < 5.0 && codes(&looped).is_empty(),
-        format!(
-            "every item made from every other is planned at once: {took:.1} s, {}",
-            looped["blockers"]
-        ),
+        took < 5.0,
+        format!("every item made from every other is planned at once: {took:.1} s"),
     )?;
     check!(
         "game/planner",

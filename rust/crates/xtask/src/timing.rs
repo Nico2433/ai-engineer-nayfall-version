@@ -181,6 +181,12 @@ pub fn all_limits(failures: &[String]) -> &'static str {
     if all { LIMIT } else { "" }
 }
 
+/// A run's `error` with another beside it that is no time limit (the game's log, closing the server): neither a limit's mark nor
+/// one to run again is left, so that no good rerun drops it and the run isn't written `slow`.
+pub fn besides(error: &str, other: &str) -> String {
+    format!("{}\n{other}", error.replace(AGAIN, "").replace(LIMIT, ""))
+}
+
 /// `case::ensure` for a time limit measured once.
 pub fn limit(case: &str, ok: bool, what: String) -> R<()> {
     crate::case::ensure(case, ok, format!("{what}{LIMIT}"))
@@ -280,6 +286,21 @@ mod tests {
         assert_eq!(all_limits(&[slow.clone(), slow.clone()]), LIMIT);
         assert_eq!(all_limits(&[slow, wrong]), "");
         assert_eq!(all_limits(&[]), "");
+    }
+
+    #[tokio::test]
+    async fn a_fault_beside_a_time_limit_is_neither_run_again_nor_a_time_limit() {
+        let mut runs = 0;
+        let done: R<()> = retrying(async || {
+            runs += 1;
+            let slow = check("t", "t/fault", false, "9 ms".into()).unwrap_err();
+            Err(besides(&slow, "Error while running event"))
+        })
+        .await;
+        let e = done.unwrap_err();
+        assert!(runs == 1 && !e.contains(LIMIT) && !e.contains(AGAIN), "{e}");
+        assert!(e.contains("9 ms") && e.ends_with("\nError while running event"));
+        assert_eq!(all_limits(&[e]), "");
     }
 
     #[tokio::test]

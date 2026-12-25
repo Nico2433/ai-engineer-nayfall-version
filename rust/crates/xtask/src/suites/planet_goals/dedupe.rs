@@ -92,6 +92,11 @@ pub(super) async fn idle_decision(world: &World<'_>, log: &[String]) -> R<String
         )
         .await?;
     let samples = timing::sections(&prof, "cached ").concat();
+    crate::check!(
+        "planet-goals/idle-decision",
+        !samples.is_empty(),
+        "an unchanged idle decision reuses the cached choice ({prof})"
+    );
     let ms = timing::paced("planet-goals idle decision", STICK, &samples)
         .first()
         .copied()
@@ -99,7 +104,7 @@ pub(super) async fn idle_decision(world: &World<'_>, log: &[String]) -> R<String
     crate::timing::limit(
         "planet-goals/idle-decision",
         ms < 1.0,
-        format!("an unchanged idle decision reuses the cached choice, cheaply ({prof})"),
+        format!("the cached choice is reused cheaply ({prof})"),
     )?;
     Ok(format!(
         "idle decision: cached, {ms:.3} ms; {}",

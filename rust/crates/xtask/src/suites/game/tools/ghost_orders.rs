@@ -93,6 +93,11 @@ pub(super) async fn ghosts(c: &Ctx<'_>) -> R<()> {
         "300 belt ghosts"
     );
     // (The start is one sample of one call, not repeatable: 15.8 ms was seen on a machine running other builds; the ticks are many.)
+    crate::check!(
+        case,
+        start_ms.is_finite() && !times.is_empty(),
+        "the ghost job was timed: {start} {ticks}"
+    );
     crate::timing::limit(
         case,
         start_ms <= 25. && times.iter().all(|t| *t <= 15.),
