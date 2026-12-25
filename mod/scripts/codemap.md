@@ -27,7 +27,9 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/group_judge.lua` | What limits a standing group and what would lift it: check, watch, say |
 | `core/geometry.lua` | Positions, directions, boxes, and whether something can be built there |
 | `core/inventory.lua` | Inventory contents; moves that keep each item's state |
-| `core/labs.lua` | Labs the force has or can make, by the packs a technology needs |
+| `core/labs.lua` | The one owner of labs: the types the force can make, which stand and whose, powered or fuelled, what is in them, which take a technology's packs |
+| `core/standing.lua` | The one kept look at every chest, drill and lab of a force on a surface (600 ticks, told of builds and losses) |
+| `core/drills.lua` | The one owner of "which drill feeds what": where a drill drops, the drills feeding a machine or chest, what drills feed round a spot, the ore under one |
 | `core/layout.lua` | Which way an inserter faces; which item places which entity |
 | `core/names.lua` | Natural item names, how a name is compared, and guesses for wrong ones |
 | `core/handcraft.lua` | The pure rules of hand-crafting: can it, how many now, what a craft makes, which recipe, what a recipe tree takes, the ore for what is smelted |
@@ -169,7 +171,7 @@ To add a job kind:
 | `knowledge/reach_salvage.lua` | What only comes out of a recycler, and the step that gives it |
 | `knowledge/sources.lua` | Where items come from without a recipe: mined, planted, spoiled; what to keep first when not all fits |
 | `knowledge/imports.lua` | What a planet can never give, and who does |
-| `knowledge/power.lua` | Water, and steam power laid out beside it |
+| `knowledge/power.lua` | Water, and steam power laid out beside it; which power plant stands, the engineer's own boilers, and the coal on the belt |
 | `knowledge/world.lua` | Facade: the world's profile, per planet and around home |
 | `knowledge/world_facts.lua` | The facts it is made from |
 | `knowledge/world_profile.lua` | What can be made from them; the research frontier |

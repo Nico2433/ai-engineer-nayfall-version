@@ -14,6 +14,11 @@ Version: 0.2.81
     - Fix: a lab without power gets its pole from the side that has a power source, not from dead poles beside another lab.
     - Fix: seeds that a goal's own machines put in their output chest are counted and fetched, and a starter chest of the logistic kind counts like a plain one.
     - Fix: the engineer no longer works a recycler near home that was placed by a player who can't use it.
+    - Fix: research no longer says there is no lab when the labs are more than 200 tiles from the engineer.
+    - Fix: the engineer builds coal drills only for its own boilers, not for yours.
+    - Fix: what the engineer puts away goes into a storage chest that has room for it in a part stack, instead of a new chest.
+    - Fix: looking around, parts in a chest you gave the engineer no longer count as missing for your ghosts.
+    - Fix: with "Take from the force's production" on, ghosts of a higher quality are built with what the base has of it.
     - Fix: trees growing in an agricultural tower's area are the tower's crop: the engineer no longer waits for them to grow or counts on mining them.
     - Fix: a goal no longer waits for ever when the few items left in the pack aren't enough for the next research step; it says it's blocked.
     - Fix: a goal whose build parts or research can't be had any more says it's blocked instead of waiting for ever, and goes on by itself once ore, plates or the parts are there.

@@ -526,7 +526,7 @@ local function coal_mine(rec, w)
   local s, e = state(rec), rec.entity
   local recipe = handcraft.enabled_for(e.force, EDRILL)
   if not (recipe and recipe.enabled) or s.skipped.coal_mine or (s.fails.coal_mine or 0) >= MAX_FAILS or not w.engine then return nil end
-  local boilers = e.surface.count_entities_filtered{type = "boiler", force = e.force, position = s.home or e.position, radius = 256}
+  local boilers = power.own_boilers(rec, s.home or e.position, 256)
   -- Boilers the belt feeds and has drills enough for.
   local fed = math.min(w.belt_boilers or 0, math.floor((w.belt_drills or 0) / BELT_DRILLS_PER_BOILER))
   local wanted = math.min(MINE_DRILLS_PER_BOILER * math.max(boilers - fed, 0), MAX_MINE_DRILLS)

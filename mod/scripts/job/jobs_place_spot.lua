@@ -3,6 +3,7 @@ local shared = require("scripts.job.jobs_shared")
 local handcraft = require("scripts.core.handcraft")
 local M = shared.facade
 local util = require("scripts.core.util")
+local drills = require("scripts.core.drills")
 local smelter = require("scripts.core.smelter")
 local containers = require("scripts.core.containers")
 local ledger = require("scripts.production.goals_ledger")
@@ -259,23 +260,21 @@ function P.set_furnace(placed, own)
     local target = util.drill_target(placed)
     if target and smelter.unset(target, own) then smelter.fed_with(target, mined_item(placed)) end
   elseif smelter.unset(placed, own) then
-    for _, drill in ipairs(placed.surface.find_entities_filtered{type = "mining-drill", force = placed.force, position = placed.position, radius = 4}) do
-      if util.drill_target(drill) == placed and smelter.fed_with(placed, mined_item(drill)) then return end
+    for _, drill in ipairs(drills.feeders(placed)) do
+      if smelter.fed_with(placed, mined_item(drill)) then return end
     end
   end
 end
 
 -- For a just-placed furnace: which drill feeds it, or why a drill next to it doesn't.
 local function furnace_input_note(furnace)
+  local fed = drills.feeders(furnace)[1]
+  if fed then return "Fed by the " .. fed.name .. " at " .. serpent.line(util.pos(fed.position)) end
+  -- (A drill beside it that feeds nothing.)
   local unfed = {}
   for _, drill in ipairs(furnace.surface.find_entities_filtered{type = "mining-drill", force = furnace.force,
     position = furnace.position, radius = 4}) do
-    local target = util.drill_target(drill)
-    if target == furnace then
-      return "Fed by the " .. drill.name .. " at " .. serpent.line(util.pos(drill.position))
-    elseif not target and not util.gives_fluid(drill) then
-      unfed[#unfed + 1] = drill
-    end
+    if not util.drill_target(drill) and not util.gives_fluid(drill) then unfed[#unfed + 1] = drill end
   end
   local drill = unfed[1]
   if not drill then return nil end
@@ -290,22 +289,6 @@ local DRILL_SNAP = 5
 
 local CONTAINERS = containers.CHEST_SET
 
--- How far a drill's center can be from its output tile: the largest drill's half size plus its drop vector (and a tile for the rounding), read from the
--- prototypes once; the search for drills near a requested chest is DRILL_SNAP past it.
-local drill_reach
-
-local function max_drill_reach()
-  if drill_reach then return drill_reach end
-  local r = 0
-  for _, proto in pairs(prototypes.get_entity_filtered({{filter = "type", type = "mining-drill"}})) do
-    local v = proto.vector_to_place_result
-    local vx, vy = v and (v.x or v[1]) or 0, v and (v.y or v[2]) or 0
-    r = math.max(r, math.max(proto.tile_width, proto.tile_height) / 2 + math.sqrt(vx * vx + vy * vy) + 1)
-  end
-  drill_reach = r
-  return r
-end
-
 -- Whether `drill` is the engineer's own, on its surface, still standing: only those are looked into (util.drill_target can write a drop target),
 -- snapped to or reported.
 local function own_drill(rec, drill)
@@ -318,7 +301,7 @@ end
 local function container_at_drill(rec, proto, p)
   local e = rec.entity
   local best, nearest
-  for _, drill in ipairs(e.surface.find_entities_filtered{type = "mining-drill", force = e.force, position = p, radius = DRILL_SNAP + max_drill_reach()}) do
+  for _, drill in ipairs(e.surface.find_entities_filtered{type = "mining-drill", force = e.force, position = p, radius = DRILL_SNAP + drills.reach()}) do
     if own_drill(rec, drill) and not util.gives_fluid(drill) then
       local tile = tile_of(drill.drop_position)
       local target = util.drill_target(drill)

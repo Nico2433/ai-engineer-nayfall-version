@@ -1,8 +1,8 @@
 -- Cargo landing pads: the force's stock brought from elsewhere, taken from like its production, wherever on the surface the pad
 -- stands (the views' radius is no bound: nothing else brings these). Every pad on the surface is read, by type: mods allow more
 -- than one. A pad's cargo bays are part of its inventory. Part of base_supply (installed on its facade).
--- And the one look at every chest, drill and lab of the force on a surface (M.standing), which whoever looks past the views' radius
--- reads: the search costs milliseconds however little it finds, counting in what it found next to nothing.
+
+local standing = require("scripts.core.standing")
 
 local feeders = require("scripts.core.feeders")
 
@@ -10,9 +10,6 @@ local TYPE = "cargo-landing-pad"
 local REFRESH = 36000 -- ticks a list is kept at most (a script may build one without raising an event): the search is the
 -- whole surface's, milliseconds on a big one
 local BUSY = 300 -- ticks what unloads a pad is kept
-local STORES = {["container"] = true, ["logistic-container"] = true, ["mining-drill"] = true, ["lab"] = true}
-local STORE_TYPES = {"container", "logistic-container", "mining-drill", "lab"}
-local LOOK = 600 -- ticks a look at them is kept at most
 
 return function(M, H)
   local key_of, stock, entry_reserved, classify = H.key_of, H.stock, H.entry_reserved, H.classify
@@ -38,36 +35,13 @@ return function(M, H)
     return kept.list
   end
 
-  -- The force's buildings of `type` (one of STORES) on the surface, by unit number: one search for all of them, kept LOOK ticks or
-  -- until one is built. Read, never written, by callers.
-  function M.standing(surface, force, type)
-    local d = data()
-    d.stores = d.stores or {}
-    local key = key_of(surface, force)
-    local kept = d.stores[key]
-    if not (kept and kept[type]) or game.tick - kept.at >= LOOK then
-      kept = {at = game.tick}
-      for _, t in ipairs(STORE_TYPES) do kept[t] = {} end
-      for _, m in ipairs(surface.find_entities_filtered{type = STORE_TYPES, force = force}) do
-        local list = kept[m.type]
-        list[#list + 1] = m
-      end
-      for _, t in ipairs(STORE_TYPES) do table.sort(kept[t], function(a, b) return a.unit_number < b.unit_number end) end
-      d.stores[key] = kept
-    end
-    local list, n = kept[type], 0
-    for i = 1, #list do
-      local m = list[i]
-      list[i] = nil
-      if m.valid then n = n + 1 list[n] = m end
-    end
-    return list
-  end
+  -- The force's chests, drills and labs on the surface (core/standing.lua keeps the look).
+  M.standing = standing.of
 
   -- On build, mine and death: the next reader looks again.
   function M.pads_changed(entity)
-    if not (storage.pads and entity and entity.valid) then return end
-    if entity.type == TYPE then storage.pads = nil elseif STORES[entity.type] then storage.pads.stores = nil end
+    standing.changed(entity)
+    if storage.pads and entity and entity.valid and entity.type == TYPE then storage.pads = nil end
   end
 
   -- Whether an inserter takes `item` off `pad`, read at most every BUSY ticks.

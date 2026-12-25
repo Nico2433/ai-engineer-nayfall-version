@@ -19,6 +19,18 @@ const SETUP: &str = concat!(
     "rcon.print(helpers.table_to_json({bill=cannot and cannot[1].why or short and 'short' or 'held'}))",
 );
 
+// (The base's production: a machine nobody gave it, holding what it made.)
+const BASE: &str = concat!(
+    "__ai-engineer-nayfall__ settings.global['ai-engineer-use-force-production']={value=true} ",
+    "local s=game.surfaces[1] local rec=storage.engineers[0] local e=rec.entity ",
+    "for _,x in pairs(s.find_entities_filtered{area={{-200,-100},{200,100}}}) do if x.type~='character' then x.destroy() end end ",
+    "rec.memory=nil rec.job=nil rec.built=nil rec.given_view=nil rec.own_view=nil e.clear_items_inside() e.teleport({0,45}) ",
+    "local m=s.create_entity{name='assembling-machine-3',position={8.5,45.5},force=e.force} e.force.technologies['automation-3'].researched=true ",
+    "m.set_recipe('inserter','uncommon') m.get_output_inventory().insert{name='inserter',count=10,quality='uncommon'} ",
+    "for x=0,2 do s.create_entity{name='entity-ghost',inner_name='inserter',quality='uncommon',position={x+0.5,40.5},force=e.force} end ",
+    "mod('jobs').start(rec,'ghosts',{x=1,y=40,radius=8,drills_ready=true}) rcon.print(1)",
+);
+
 const BUILT: &str = concat!(
     "local n=0 for _,x in pairs(game.surfaces[1].find_entities_filtered{name='inserter'}) do ",
     "if x.quality.name=='uncommon' then n=n+1 end end rcon.print(n)",
@@ -46,6 +58,23 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         built.trim(),
         "3",
         "built from the chest"
+    );
+    // And from the base's production, through the supply engine.
+    server.game("test-app").tool("stop", json!({})).await?;
+    server.lua(BASE).await?;
+    let mut built = server.lua(BUILT).await?;
+    for _ in 0..60 {
+        if built.trim() == "3" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        built = server.lua(BUILT).await?;
+    }
+    check_eq!(
+        "far-stock/quality",
+        built.trim(),
+        "3",
+        "built from the base's production"
     );
     Ok(())
 }

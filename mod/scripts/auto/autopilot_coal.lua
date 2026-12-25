@@ -111,12 +111,9 @@ end
 -- The first stage of the search: the grid around the boiler and the coal, the inserter, the lane's straight run and the belt's end
 -- as the start of the costs. Nil, or why there's no belt.
 local function coal_grid(e, w, S, room, lane, avoid)
-  local surface, force = e.surface, e.force
+  local surface = e.surface
   local engine = w.engine
-  local boiler
-  for _, b in ipairs(surface.find_entities_filtered{type = "boiler", position = engine.position, radius = 6, force = force}) do
-    boiler = boiler or b
-  end
+  local boiler = power.boiler_by(engine)
   if not boiler then return nil, "there's no boiler by the steam engine" end
   local side = axis({x = engine.position.x - boiler.position.x, y = engine.position.y - boiler.position.y})
   local along = {side[2], -side[1]}
@@ -529,8 +526,7 @@ local function coal_belt(rec, w)
   local ok, missing = unlocked(e.force, {EDRILL, BELT, INSERTER, POLE})
   if not ok then return M.unlock.waits(rec, w, "coal belt", missing, M.H) end
   if not w.engine then
-    local engines = e.surface.count_entities_filtered{type = "generator", force = e.force, limit = 1}
-    return nil, engines > 0 and "the coal belt feeds a power plant of mine, and I have none: the engines standing aren't mine"
+    return nil, power.engines_standing(e.surface, e.force) and "the coal belt feeds a power plant of mine, and I have none: the engines standing aren't mine"
       or "there's no steam engine", true
   end
   local plan = s.coal_line

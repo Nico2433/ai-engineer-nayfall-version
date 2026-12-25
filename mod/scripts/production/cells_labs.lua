@@ -110,13 +110,7 @@ function P.init(M, shared)
     return h.burner_lab(rec, w, name)
   end
 
-  local function powered(lab)
-    if util.energy_kind(lab.prototype) == "electric" then
-      return lab.is_connected_to_electric_network() and lab.status ~= defines.entity_status.no_power
-    end
-    local inv = lab.get_fuel_inventory()
-    return inv ~= nil and (not inv.is_empty() or lab.burner.remaining_burning_fuel > 0)
-  end
+  local powered = core_labs.powered
 
   -- The inserters dropping into `lab`.
   local function feeders(lab) return (arm_ends.giving(lab)) end
@@ -153,7 +147,7 @@ function P.init(M, shared)
     local e = rec.entity
     local reserved = base_supply.reservations(e.surface, true)
     local home, out, key = h.search_center(rec), {}, {}
-    for _, lab in ipairs(base_supply.standing(e.surface, e.force, "lab")) do
+    for _, lab in ipairs(core_labs.standing(e.surface, e.force)) do
       if (rec.built or {})[lab.unit_number] ~= lab and lab_takes(lab.prototype, tech) and powered(lab)
           and not jobs_supply.siblings(rec, lab) and not base_supply.reserved(lab, reserved) then
         local passed = 0

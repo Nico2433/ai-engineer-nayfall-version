@@ -49,7 +49,7 @@ local function supply_errand(rec, item, target, opts)
   -- (`from`: {x, y, unit} of a chest already chosen, far past what find looks at; withdraw checks it on arrival.)
   local from = opts.from
   local chest = from and rec.entity.surface.find_entities_filtered{type = {"container", "cargo-landing-pad", "mining-drill"}, position = {from.x, from.y}, radius = 0.5}[1]
-  return {item = item, quality = "normal", target = target, trips = 0, max = opts.trips or SUPPLY_TRIPS, skip = skip,
+  return {item = item, quality = opts.quality or "normal", target = target, trips = 0, max = opts.trips or SUPPLY_TRIPS, skip = skip,
     receipts = {}, taken = 0, ghost = opts.ghost, plates = opts.plates,
     trip = chest and chest.unit_number == from.unit and {entity = chest, unit = from.unit, kind = chest.type == "mining-drill" and "ring" or "chest"} or nil}
 end
@@ -62,7 +62,7 @@ local function supply_done(rec, job, ph)
     if ph.trip then ph.changed = "using the force's production was turned off in the map settings" end
     return true
   end
-  local need = ph.target - e.get_item_count(ph.item)
+  local need = ph.target - e.get_item_count(ph.quality == "normal" and ph.item or {name = ph.item, quality = ph.quality})
   if need <= 0 or ph.trips >= ph.max then return true end
   local main = e.get_main_inventory()
   if main and main.get_insertable_count({name = ph.item, quality = ph.quality}) == 0 then
@@ -138,7 +138,9 @@ local kind_supply = {
     if not base_supply.on() then util.fail("Taking from the force's production is off in the map settings") end
     if not prototypes.item[args.item] then util.fail("No item called " .. tostring(args.item)) end
     local target = rec.entity.get_item_count(args.item) + args.count
-    return {supply = supply_errand(rec, args.item, target, {trips = args.trips, ghost = args.ghost, plates = args.plates, from = args.from}),
+    if args.quality then target = rec.entity.get_item_count({name = args.item, quality = args.quality}) + args.count end
+    return {supply = supply_errand(rec, args.item, target, {trips = args.trips, ghost = args.ghost, plates = args.plates, from = args.from,
+        quality = args.quality}),
       describe = "taking " .. args.count .. " " .. args.item .. " from the base"}
   end,
   tick = function(rec, job)

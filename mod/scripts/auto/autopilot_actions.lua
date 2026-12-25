@@ -1,6 +1,7 @@
 -- The jobs keep-busy starts: insert/take items, walk (route), mine and fetch coal; each says what it is for.
 
 local util = require("scripts.core.util")
+local power = require("scripts.knowledge.power")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local state = ap_core.state
@@ -102,11 +103,7 @@ local function get_coal(rec, w, amount, item)
   local line = state(rec).coal_line
   if item == "coal" and w.count.coal_belt and line and line.drills then
     local e = rec.entity
-    local best, best_n
-    for _, belt in ipairs(e.surface.find_entities_filtered{type = "transport-belt", force = e.force, position = line.drills[1].position, radius = 12}) do
-      local n = belt.get_transport_line(1).get_item_count("coal") + belt.get_transport_line(2).get_item_count("coal")
-      if not best_n or n > best_n then best, best_n = belt, n end
-    end
+    local best, best_n = power.coal_on_belts(e.surface, e.force, line.drills[1].position)
     if best and best_n >= 4 then
       return {kind = "steps", args = {steps = {{action = "take", item = "coal", count = math.max(amount, 50), x = best.position.x, y = best.position.y}}},
         describe = "taking coal off the coal belt"}

@@ -570,7 +570,7 @@ async fn made(run: &Run<'_>, a: &Server) -> R<()> {
     if run.only.picks("far-look") {
         let set = "settings.global['ai-engineer-use-force-production'] =";
         a.mod_lua(FAR).await?;
-        let age = "(storage.pads and storage.pads.stores and next(storage.pads.stores) and game.tick - storage.pads.stores[next(storage.pads.stores)].at or -1)";
+        let age = "(storage.standing and next(storage.standing) and game.tick - storage.standing[next(storage.standing)].at or -1)";
         run.point(a, "far-look", &format!("{age} >= 60 and {age} < 540"))
             .await?;
         a.mod_lua(&format!("{set} {{value = false}} for _, r in pairs(storage.engineers) do r.entity.insert{{name = 'iron-plate', count = 800}} end rcon.print(1)"))
