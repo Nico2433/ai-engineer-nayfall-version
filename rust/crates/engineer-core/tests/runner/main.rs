@@ -19,6 +19,7 @@ mod world;
 struct T {
     api: Rc<FakeApi>,
     game: Rc<FakeGame>,
+    agent: Rc<Agent>,
     runner: Rc<Runner>,
     dir: TempDir,
 }
@@ -76,6 +77,7 @@ fn build_with(
     T {
         api,
         game,
+        agent,
         runner,
         dir,
     }

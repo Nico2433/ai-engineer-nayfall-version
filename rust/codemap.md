@@ -114,6 +114,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `cmd.rs` | `status`, `model`, `key`, `rcon`, `config` |
 | `appcmd.rs` | `settings`, `autostart`, `update`, `logs`, `pair`, `stop` |
 | `commands.rs` | What the window asks for |
+| `commands_tests/mends.rs` | Tests of `commands.rs`: the environment's key and each model's own switches |
 | `commands_tests/servers_and_keys.rs` | Tests of `commands.rs`: keys, servers and the game connection saved one at a time |
 | `session.rs` | Connecting, pairing and polling |
 | `supervisor.rs` | One agent, conversation and model per engineer, over one connection |

@@ -99,7 +99,7 @@ fn local_gateway_is_detected_and_model_listing_respects_the_key_binding() {
             url: url.clone(),
             model: "local-model".into(),
             context: 16384,
-            think: true,
+            think: Some(true),
             key: Some("test-saved-key".into()),
             effort: None,
         },
@@ -162,7 +162,7 @@ fn a_server_and_the_game_connection_are_saved_with_the_setups_validation() {
         url: url.into(),
         model: model.into(),
         context,
-        think: false,
+        think: Some(false),
         key: key.map(String::from),
         effort: None,
     };
@@ -242,7 +242,7 @@ fn saving_a_server_with_a_context_under_what_the_engineer_needs_says_so_in_the_s
         url: "http://127.0.0.1:9".into(),
         model: "m".into(),
         context,
-        think: false,
+        think: Some(false),
         key: None,
         effort: None,
     };

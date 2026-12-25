@@ -27,6 +27,7 @@ impl Agent {
         };
         if let Some(o) = object {
             s.guest_open = o.get("guestOpen") == Some(&json!(true));
+            s.stopped = o.get("stopped") == Some(&json!(true));
             if let Some(h) = o.get("handoff").and_then(Value::as_array) {
                 s.handoff = h
                     .iter()
@@ -93,11 +94,63 @@ impl Agent {
             != Some(prompt_fingerprint(config.manner.humor, &self.catalog, &s.world).as_str());
         let has = !s.messages.is_empty();
         drop(s);
-        if stale && has {
+        let mended = self.mend();
+        // (Saved reasoning is bound to the messages before it: a mend changes those, as an update changes the prompt.)
+        if mended || (stale && has) {
             self.forget_thinking();
             self.save()?;
         }
         Ok(())
+    }
+
+    /// What a conversation may hold that a server refuses (earlier versions wrote it, or another model did): a reply with
+    /// nothing to send goes, and whatever counts messages moves with it; a call id used twice is renamed, with its result.
+    fn mend(&self) -> bool {
+        let mut s = self.st.borrow_mut();
+        let s = &mut *s;
+        let mut mended = false;
+        let mut taken = HashSet::new();
+        for i in 0..s.messages.len() {
+            if s.messages[i]["role"] != "assistant" {
+                continue;
+            }
+            let Some(content) = s.messages[i]["content"].as_array_mut() else {
+                continue;
+            };
+            let renamed = own_ids(content, &mut taken);
+            mended |= !renamed.is_empty();
+            let Some(results) = s.messages.get_mut(i + 1) else {
+                continue;
+            };
+            let Some(results) = results["content"].as_array_mut() else {
+                continue;
+            };
+            // (Last first: a renamed result no longer counts among those of its old id.)
+            for (old, nth, new) in renamed.into_iter().rev() {
+                let mut same = results
+                    .iter_mut()
+                    .filter(|b| b["type"] == "tool_result" && b["tool_use_id"] == old.as_str());
+                if let Some(result) = same.nth(nth) {
+                    result["tool_use_id"] = json!(new);
+                }
+            }
+        }
+        for i in (0..s.messages.len()).rev() {
+            let m = &s.messages[i];
+            if m["role"] != "assistant" || !says_nothing(&blocks_of(m)) {
+                continue;
+            }
+            s.messages.remove(i);
+            mended = true;
+            let back = |at: &mut usize| *at -= usize::from(*at > i);
+            s.spoken.iter_mut().for_each(|x| back(&mut x.at));
+            s.done.iter_mut().for_each(|x| back(&mut x.at));
+            back(&mut s.spoken_from);
+            back(&mut s.compaction.cut);
+            back(&mut s.compaction.slim);
+            s.rewound.removed(i);
+        }
+        mended
     }
 
     /// After an update changed the system prompt or tools, the saved thinking can no longer be replayed. Remove it once,
@@ -149,6 +202,7 @@ impl Agent {
             s.rewound.clear();
             s.asked = Asked::default();
             s.guest_open = false;
+            s.stopped = false;
             s.jobs = JobMemory::default();
             s.fresh_goals.clear();
             s.cli_sessions.clear();
@@ -157,11 +211,71 @@ impl Agent {
         self.save()
     }
 
-    /// The owner pressed stop: nothing is left open.
-    pub fn stopped(&self) {
+    /// A `goal` call's result: the goal it added is under way until something reports on it.
+    pub(super) fn note_goal(&self, input: &Value, result: &str) {
+        let Ok(goal) = serde_json::from_str::<Value>(result) else {
+            return;
+        };
+        let Some(id) = goal["id"].as_str() else {
+            return;
+        };
+        let mut s = self.st.borrow_mut();
+        if !goal_is_active(&goal) {
+            s.fresh_goals.remove(id);
+        } else if goal_add_item("goal", input).is_some() && goal["already_planned"] != true {
+            s.fresh_goals.insert(id.to_string(), Instant::now());
+        }
+    }
+
+    /// Nothing asked before is waited for any more.
+    pub fn drop_open(&self) {
         let mut s = self.st.borrow_mut();
         s.asked = Asked::default();
         s.jobs = JobMemory::default();
+    }
+
+    /// The owner pressed stop: nothing is left open, and the next input says so to the model (else the request above still
+    /// reads as the one to act on). A turn that is running marks it at its end, so that its own input doesn't take it.
+    pub fn stopped(&self) {
+        // (A job that still runs, a goal the model added that nothing has reported on, or an input still unanswered: with
+        // none of them and no turn, there is nothing to stop.)
+        let going = {
+            let s = self.st.borrow();
+            s.jobs.running.is_some() || !s.fresh_goals.is_empty()
+        } || self.unfinished();
+        self.drop_open();
+        // (The mod's Stop pauses the goals.)
+        self.st.borrow_mut().fresh_goals.clear();
+        if self.running.get() {
+            self.stop_due.set(true);
+        } else if going {
+            self.mark_stopped();
+        }
+    }
+
+    /// The runner's turn, from before its input is in the conversation to after whatever ends it.
+    pub(crate) fn turn_begins(&self) {
+        self.running.set(true);
+        self.stop_due.set(false);
+    }
+
+    pub(crate) fn turn_over(&self) {
+        self.running.set(false);
+        if self.stop_due.take() {
+            self.mark_stopped();
+        }
+    }
+
+    fn mark_stopped(&self) {
+        {
+            let mut s = self.st.borrow_mut();
+            // (Nothing was ever said: nothing to stop.)
+            if s.messages.is_empty() && s.handoff.is_empty() {
+                return;
+            }
+            s.stopped = true;
+        }
+        let _ = self.save();
     }
 
     /// Continues the conversation on another backend (only between turns): the history as it is when the new backend
@@ -180,6 +294,7 @@ impl Agent {
             // Everything is prepared in memory first; the conversation is written once, at the end.
             let to = format_of(config.provider.as_deref());
             let mut outcome = SwitchOutcome::Reused;
+            self.mend();
             let old = self.st.borrow().messages.clone();
             let format = self.st.borrow().format;
             if !old.is_empty() && !accepts(to, format, &old) {
@@ -281,6 +396,9 @@ impl Agent {
             Some(s.spoken_from),
             &done,
         ));
+        if s.stopped {
+            all.push(HandoffEntry::new(STOP_KIND, String::new()));
+        }
         s.handoff = all[all.len().saturating_sub(HANDOFF_ENTRIES)..].to_vec();
         s.messages.clear();
         s.spoken.clear();
@@ -371,9 +489,10 @@ impl Agent {
         }
         saved.insert(
             "fingerprint".into(),
+            // (The whole catalog, as `load` compares it: what a small model is offered now follows the game, not an update.)
             json!(prompt_fingerprint(
                 s.config.manner.humor,
-                &self.offered_for(&s),
+                &self.catalog,
                 &s.world
             )),
         );
@@ -403,6 +522,9 @@ impl Agent {
         s.rewound.save_into(&mut saved);
         if s.guest_open {
             saved.insert("guestOpen".into(), json!(true));
+        }
+        if s.stopped {
+            saved.insert("stopped".into(), json!(true));
         }
         if !s.cli_sessions.is_empty() {
             saved.insert(

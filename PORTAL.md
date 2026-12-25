@@ -30,7 +30,7 @@ Mods can't use the internet, so a small app on your computer connects the game t
 
 ## Install
 
-1. Download the app for Windows or Linux from [GitHub](https://github.com/Nico2433/ai-engineer-nayfall-version/releases). It installs the matching mod and helps you choose a model.
+1. Download the app for Windows or Linux from [GitHub](https://github.com/Nico2433/ai-engineer-nayfall-version/releases). It helps you choose a model and installs the matching mod from Settings → Factorio mod.
 2. Host a multiplayer game (a private one is fine).
 3. Type `/ai-pair <code>` with the code the app shows.
 

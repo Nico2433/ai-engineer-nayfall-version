@@ -165,7 +165,12 @@ pub(super) fn ask_local(
             "(Some models always think.)",
         ],
     );
-    let start_think = start.think.unwrap();
+    // (The switches are the chosen model's own, not those of the one in use.)
+    let own =
+        previous_config.and_then(|c| crate::profiles::saved_model(c, Backend::Local, &url, &model));
+    let start_think = own
+        .as_ref()
+        .map_or(local_defaults().think.unwrap(), |p| p.think);
     let think = !ask(
         host,
         &format!(
@@ -188,7 +193,11 @@ pub(super) fn ask_local(
             "(Who else may talk to the engineer is a map setting too: Settings > Mod settings > Map, in game.)",
         ],
     );
-    let cheats = yes_no(host, "Offer cheats to the model?", start.cheats);
+    let cheats = yes_no(
+        host,
+        "Offer cheats to the model?",
+        own.and_then(|p| p.cheats),
+    );
     LocalModel {
         local_api,
         url: Some(url),
@@ -295,6 +304,11 @@ pub(super) fn ask_openai(
         &start_context.to_string(),
     ));
     let context = valid_context(host, context, start_context);
+    let own = previous_config
+        .and_then(|c| crate::profiles::saved_model(c, Backend::Openai, &url, &model));
+    let think = own
+        .as_ref()
+        .map_or(openai_defaults().think.unwrap(), |p| p.think);
     explain(
         host,
         previous.is_none_or(|p| p.cheats.is_none()),
@@ -303,10 +317,14 @@ pub(super) fn ask_openai(
             "when the map setting \"Allow cheats\" is on too.",
         ],
     );
-    if let Some(w) = crate::room::form_warning(context, start.think.unwrap_or(false)) {
+    if let Some(w) = crate::room::form_warning(context, think) {
         host.say(&format!("\n{w}"));
     }
-    let cheats = yes_no(host, "Offer cheats to the model?", start.cheats);
+    let cheats = yes_no(
+        host,
+        "Offer cheats to the model?",
+        own.and_then(|p| p.cheats),
+    );
     explain(
         host,
         previous.is_none_or(|p| p.effort.is_none()),
@@ -320,7 +338,7 @@ pub(super) fn ask_openai(
         model: Some(model),
         api_key,
         context: Some(context),
-        think: start.think,
+        think: Some(think),
         cheats: Some(cheats),
         effort,
         ..Default::default()
