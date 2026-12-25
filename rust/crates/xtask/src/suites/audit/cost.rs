@@ -327,6 +327,35 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
 
+    // A slice of the frontier's technologies that runs out of map searches goes on from the technology it stopped at, not from the
+    // slice's first again (in a big pack, three tries in four did the same technologies over).
+    case(
+        server,
+        "tops_resume",
+        r#"local W, R, S = mod('world'), mod('reach'), mod('sources')
+        -- (A force of its own, far enough that a technology ready to research unlocks a science pack.)
+        local g = game.create_force("tops-resume")
+        for _, n in ipairs({"electronics", "automation", "automation-science-pack"}) do g.technologies[n].researched = true end
+        local job = {}
+        local function step() return W.frontier_step(job, g, s, e.position) end
+        while (job.step or 1) < 7 do step() end
+        step()
+        assert(job.step == 8, "step 7 didn't end")
+        local whole = serpent.line({job.top, job.usable}, {comment = false, sortkeys = true})
+        job.step, job.at, job.top, job.usable, job.sliced = 7, nil, nil, nil, true
+        local asked, was = 0, R.makeable
+        R.makeable = function(...) asked = asked + 1 if asked == 1 then error(S.YIELD, 0) end return was(...) end
+        step()
+        R.makeable = was
+        assert(job.step == 7, "it didn't stop, asked " .. asked)
+        assert((job.at or 1) > 1, "it starts the slice over")
+        step()
+        assert(job.step == 8, "step 7 didn't end")
+        local got = serpent.line({job.top, job.usable}, {comment = false, sortkeys = true})
+        assert(got == whole, "another answer: " .. got .. " for " .. whole)"#,
+    )
+    .await?;
+
     // Twenty goals looked at in one tick, with a hundred furnaces about. (5.6 ms here with a core to itself, 6.7 beside other
     // servers; the same work done twice over reads 12.9 and fails.)
     // Planning a late pack asks of every locked recipe whether its technology can be had: counted, not timed. The tree is walked once for the
