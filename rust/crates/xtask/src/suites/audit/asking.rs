@@ -151,7 +151,7 @@ const PAUSED_BY: &str = r#"local A = mod('autopilot')
     assert(b.status == 'ACTIVE' and not b.superseded, 'an old save\'s superseded goal never comes back: ' .. b.status)
     a.paused_by, storage.keep_busy = nil, {} G.migrate_pauses()
     assert(a.origin == 'PLAYER' or a.paused_by == 'autopilot', a.paused_by)
-    b.origin, b.paused_by = 'PLAYER', nil G.migrate_pauses()
+    old() b.origin = 'PLAYER' G.migrate_pauses()
     assert(b.paused_by == 'player', 'a player\'s own goal: ' .. tostring(b.paused_by))
   end)
   storage.keep_busy, rec.auto = {}, nil
