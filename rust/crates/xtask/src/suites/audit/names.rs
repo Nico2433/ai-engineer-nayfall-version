@@ -12,5 +12,5 @@ pub(super) const CASES: &[&str] = &[
     "arm_shapes", "loader_drain", "pad_loader", "seed_cells", "starter_logistic", "their_building", "dead_pole", "tower_arm", "furnace_free", "mine_nothing", "mine_full", "mine_stuck", "patch_args", "fortify_bare", "ai_quiet", "left_once", "still_growing", "turns_back", "clear_stalls", "packs_out", "kit_restock", "research_other", "no_fluid", "robots_back", "seeds_said",
     "recipe_refused", "clear_filter", "blueprint_hand", "asked_for",
     "kept_column", "foreign_part", "bounded_said", "cell_taken", "site_taken", "cold_column", "ground_back", "by_hand", "claimed_spot", "stray_building",
-    "far_lab", "drill_feeds", "their_boilers", "stash_room", "ghost_held",
+    "far_lab", "drill_feeds", "their_boilers", "stash_room", "ghost_held", "doubled_plan", "churn",
 ];

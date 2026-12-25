@@ -359,7 +359,7 @@ function P.grow_smelting(rec, w, limited)
   end
   if limited then return nil end
   -- Something that can't be built is given up on (and that field or column isn't grown again).
-  if s.growing and (s.fails.grow or 0) >= MAX_FAILS then
+  if s.growing and ((s.fails.grow or 0) >= MAX_FAILS or ap_place.doubled(s.growing.places)) then
     if s.growing.kind == "column" then s.grow_blocked["column:" .. s.growing.ore] = true
     else s.field_retry_at[s.growing.ore] = game.tick + 3 * FIELD_RETRY end
     ap_core.tell_once(rec, "grow:" .. s.growing.ore, "Gave up " .. s.growing.describe .. ".")

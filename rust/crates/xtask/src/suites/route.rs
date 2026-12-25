@@ -28,6 +28,27 @@ async fn route(server: &Server, ug: bool) -> R<Value> {
     serde_json::from_str(&out).map_err(|e| format!("{e}: {out}"))
 }
 
+/// After `local long = <bool>`: flat ground all reserved but the start's row, a square north of the entrance, the exit and
+/// the end, and with `long` a way round far north.
+const LOOP: &str = r#" local s = game.surfaces[1]
+    for _, e in pairs(s.find_entities_filtered{area = {{-80, -80}, {80, 80}}}) do e.destroy() end
+    local open = {}
+    for _, p in ipairs({{3, 0}, {2, 0}, {1, 0}, {0, 0}, {0, -1}, {-1, -1}, {-1, -2}, {0, -2}, {0, 3}, {0, 4}, {0, 5}}) do open[p[1] .. "," .. p[2]] = true end
+    if long then
+      for y = -12, -1 do open["3," .. y], open["0," .. y] = true, true end
+      for x = 0, 3 do open[x .. ",-12"] = true end
+    end
+    local reserved = {}
+    for x = -40, 45 do for y = -45, 40 do if not open[x .. "," .. y] then reserved[x .. "," .. y] = true end end end
+    local r, why = mod('autopilot').belt_route({surface = s}, {x = 3, y = 0}, 3, {x = 0, y = 5}, 2, {}, reserved, true)
+    local seen, twice = {}, 0
+    for _, b in ipairs(r or {}) do
+      local k = b.position.x .. "," .. b.position.y
+      if seen[k] then twice = twice + 1 end
+      seen[k] = true
+    end
+    rcon.print(helpers.table_to_json({route = r ~= nil, why = why, twice = twice}))"#;
+
 async fn body(server: &Server) -> R<()> {
     server.lua(r#"rcon.print("ok")"#).await?;
     server.lua(r#"rcon.print("ok")"#).await?;
@@ -130,6 +151,27 @@ async fn body(server: &Server) -> R<()> {
         arrived > 0.0,
         "the ore reached the end of the belt",
     )?;
+    // A belt coming west that has to enter an underground pair heading south: the only way to come at the entrance from
+    // behind with just a small square open is a loop over the belt's own tiles, which is no route. With a long way round
+    // open too, that one is taken. No tile ever holds two parts.
+    for (long, name) in [(false, "route/no-loop"), (true, "route/long-way")] {
+        let out = server
+            .mod_lua(&format!("{}{long}{}", r#"local long = "#, LOOP))
+            .await?;
+        let got: Value = serde_json::from_str(&out).map_err(|e| format!("{e}: {out}"))?;
+        println!("{name}: {got}");
+        ensure_eq(
+            name,
+            &got["twice"],
+            &Value::from(0),
+            "no tile is used twice",
+        )?;
+        ensure(
+            name,
+            falsy(&got["route"]) != long,
+            "a route only where there is one without a loop",
+        )?;
+    }
     println!("ROUTE TEST PASSED");
     Ok(())
 }

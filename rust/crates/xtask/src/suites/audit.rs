@@ -8,6 +8,7 @@ mod engines;
 mod kinds;
 mod labs;
 mod ladder;
+mod loops;
 mod names;
 mod nests;
 mod owners;
@@ -248,6 +249,7 @@ async fn body(server: &Server) -> R<()> {
     poles::cases(server).await?;
     place::cases(server).await?;
     nests::cases(server).await?;
+    loops::cases(server).await?;
     parts::cases(server).await?;
     cost::cases(server).await?;
     columns::cases(server).await?;
