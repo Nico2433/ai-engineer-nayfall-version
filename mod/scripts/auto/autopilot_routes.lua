@@ -1,12 +1,12 @@
 -- Which route keep-busy takes (vanilla build order or general goals) and the general route: route, goal_making, autonomous rates, reconcile_science (goal science), carry_out, general, settle.
 
 local util = require("scripts.core.util")
+local core_labs = require("scripts.core.labs")
 local crafts = require("scripts.job.crafts")
 local sorted = require("scripts.core.sorted")
 local triggers = require("scripts.job.triggers")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
-local base_supply = require("scripts.production.base_supply")
 local pollution = require("scripts.auto.pollution")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_helpers = require("scripts.auto.autopilot_helpers")
@@ -88,11 +88,7 @@ local function unmade(rec, w, tech)
     local goal = M.goal_making(rec, pack)
     local there = e.get_item_count(pack) > 0 or #cells.holding(rec, pack) > 0 or (goal and goal.status ~= "BLOCKED")
       or (pack == "automation-science-pack" and next(w.red_labs or {}) ~= nil)
-    for _, lab in ipairs(not there and base_supply.standing(e.surface, e.force, "lab") or {}) do
-      local inv = lab.get_inventory(defines.inventory.lab_input)
-      if inv and inv.get_item_count(pack) > 0 then there = true break end
-    end
-    if not there then return pack end
+    if not (there or core_labs.holding(e.surface, e.force, pack)) then return pack end
   end
 end
 

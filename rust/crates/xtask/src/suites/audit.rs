@@ -2,8 +2,11 @@
 //! tool call is a raw Lua error, a goal counts its own machines only, a cached list drops what was destroyed, an idle engineer looks less
 //! often, one search that can't run doesn't hold the others. `ONLY=<name>,...` runs those of `CASES`.
 mod cost;
+mod engines;
 mod kinds;
+mod labs;
 mod ladder;
+mod names;
 mod nests;
 mod owners;
 mod parts;
@@ -11,6 +14,7 @@ mod place;
 mod poles;
 mod state;
 mod waits;
+mod walks;
 
 use super::util::{flat, modl};
 use crate::case::{Selection, select, skip};
@@ -18,6 +22,7 @@ use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
 use crate::{R, check};
+use names::CASES;
 use std::sync::OnceLock;
 
 pub async fn run() -> R<()> {
@@ -30,17 +35,6 @@ pub async fn run() -> R<()> {
     let _ = ONLY.set(select("ONLY", CASES)?);
     with_server("audit", options, body).await
 }
-
-/// Every case's name: what `ONLY` takes.
-#[rustfmt::skip]
-const CASES: &[&str] = &[
-    "raises", "during", "pruned", "names", "logged", "kept", "why_no_farm",
-    "args", "nest_site", "nest_walk", "nest_back", "nest_peace", "nest_rings", "goals", "sources", "pollution", "prune", "idle", "column", "edge", "moved", "fed", "half", "part", "replan",
-    "turns", "farm", "cancel", "stale", "emptied", "built_farm", "refuel", "drill_supply", "boiler_supply", "solar_load",
-    "claimed_drill", "hung_ground", "claimed_shore", "poles", "relinked", "powered", "pair-line", "way", "build_list", "given_up", "fails_apart", "feed_eaten", "feed_lot", "lab_packs", "not_here", "held_plate", "long_wait", "not_yet", "starved_maker", "set_aside", "mine_line", "belt_line", "plant_line", "planned_spot", "farm_line", "catalyst", "module_yield", "watch_bonus", "budget_bonus", "take_bonus", "locked_hint", "ammo_hint", "chance_told", "part_taken", "part_died", "part_vital",
-    "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "source_searches", "had_here", "shut_cost",
-    "lab_spot_cost", "gun_slot", "kit_look", "hand_once", "goals_cost", "done_pace", "tops_once", "tops_searches", "hand_machines", "bill_once", "spare_power", "kinds", "kinds_ground", "kinds_view", "plan_walks", "ladder", "scrap_chance", "lab_poles",
-];
 
 static ONLY: OnceLock<Selection> = OnceLock::new();
 
@@ -248,6 +242,7 @@ async fn body(server: &Server) -> R<()> {
     )
     .await?;
 
+    labs::cases(server).await?;
     poles::cases(server).await?;
     place::cases(server).await?;
     nests::cases(server).await?;
@@ -570,7 +565,8 @@ async fn body(server: &Server) -> R<()> {
     refuel(server, &game).await?;
     ladder::ladder(server).await?;
     poles::relinked(server).await?;
-    Ok(())
+    engines::cases(server).await?;
+    walks::walks(server).await
 }
 
 // A farm saved by an earlier build (chest_max, no reach) doesn't count its chest twice, and a fluid line's fresh check that
@@ -607,7 +603,7 @@ async fn emptied(server: &Server) -> R<()> {
           local d = put('burner-mining-drill', 30, -29) d.get_fuel_inventory().insert{name = 'coal', count = 50}
           local at = {x = math.floor(d.drop_position.x) + 0.5, y = math.floor(d.drop_position.y) + 0.5} local c = put('wooden-chest', at.x, at.y)
           local i = s.create_entity{name = 'burner-inserter', position = {at.x, at.y - 1}, direction = defines.direction.south, force = f}
-          i.get_fuel_inventory().insert{name = 'coal', count = 50} put('wooden-chest', at.x, at.y - 2)
+          put('wooden-chest', at.x, at.y - 2) -- (The arm has no fuel: it stands as what takes, and the looks below empty the chest.)
           local O = {places = {{'burner-mining-drill', {position = d.position}}, {'wooden-chest', {position = c.position}}}, units = {d.unit_number, c.unit_number},
             chest_idx = 2, chest = c.position, drills = {d.position}, drill = {entity = d.name, item = d.name}, kit = {chest = 'wooden-chest', inserter = 'burner-inserter'},
             mode = 'burner', fuel = 'coal', fuel_chests = {}, product = 'iron-ore', resource = 'iron-ore', expect_s = 0.25, n = 1, placed = true, tiles_used = 4}
@@ -621,7 +617,7 @@ async fn emptied(server: &Server) -> R<()> {
         .until_every("the emptied outpost measured", 60.0, std::time::Duration::from_millis(100), async || {
             let out = modl(
                 server,
-                &format!("{HEAD}local g = storage.goals[0].list[1] mod('outpost').evaluate(rec, g) rcon.print(g.status == 'COMPLETE' and g.outpost.measured or -1)"),
+                &format!("{HEAD}local g = storage.goals[0].list[1] if game.tick - (g.evaluated or 0) >= 120 then g.looks = (g.looks or 0) + 1 local c = s.find_entity('wooden-chest', g.outpost.chest).get_inventory(defines.inventory.chest) c.clear() if g.looks % 2 == 0 then c.insert{{name = 'iron-ore'}} end end mod('outpost').evaluate(rec, g) rcon.print(g.status == 'COMPLETE' and g.outpost.measured or -1)"),
             )
             .await?;
             Ok(out.trim().parse::<f64>().ok().filter(|n| *n >= 0.0))
@@ -634,7 +630,7 @@ async fn emptied(server: &Server) -> R<()> {
     .await?;
     check!(
         "audit",
-        measured > 0.2 && measured < 0.3,
+        measured > 0.2 && measured < 0.251,
         "emptied: measured {measured} of 0.25/s"
     );
     println!("ok emptied ({measured:.3}/s)");

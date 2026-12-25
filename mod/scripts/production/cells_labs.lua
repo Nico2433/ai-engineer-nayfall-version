@@ -2,6 +2,7 @@
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local pole_facts = require("scripts.knowledge.poles")
+local arm_ends = require("scripts.core.feeders")
 local research_own = require("scripts.production.research_own")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
@@ -109,22 +110,10 @@ function P.init(M, shared)
     return h.burner_lab(rec, w, name)
   end
 
-  local function powered(lab)
-    if util.energy_kind(lab.prototype) == "electric" then
-      return lab.is_connected_to_electric_network() and lab.status ~= defines.entity_status.no_power
-    end
-    local inv = lab.get_fuel_inventory()
-    return inv ~= nil and (not inv.is_empty() or lab.burner.remaining_burning_fuel > 0)
-  end
+  local powered = core_labs.powered
 
   -- The inserters dropping into `lab`.
-  local function feeders(lab)
-    local out = {}
-    for _, ins in ipairs(lab.surface.find_entities_filtered{type = "inserter", position = lab.position, radius = 4}) do
-      if ins.drop_target == lab then out[#out + 1] = ins end
-    end
-    return out
-  end
+  local function feeders(lab) return (arm_ends.giving(lab)) end
 
   -- Whether `pack` is really coming to `lab` from the base: an inserter into it from what holds some, from an assembler crafting
   -- it now, or (the lab still has some) from a source of it that is only between lots. Else the engineer brings it like any other.
@@ -158,7 +147,7 @@ function P.init(M, shared)
     local e = rec.entity
     local reserved = base_supply.reservations(e.surface, true)
     local home, out, key = h.search_center(rec), {}, {}
-    for _, lab in ipairs(base_supply.standing(e.surface, e.force, "lab")) do
+    for _, lab in ipairs(core_labs.standing(e.surface, e.force)) do
       if (rec.built or {})[lab.unit_number] ~= lab and lab_takes(lab.prototype, tech) and powered(lab)
           and not jobs_supply.siblings(rec, lab) and not base_supply.reserved(lab, reserved) then
         local passed = 0
@@ -484,17 +473,10 @@ function P.init(M, shared)
   end
 
   -- Where one small pole gives `lab` power: its supply reaching the lab, within wire reach of a pole on a network that
-  -- already feeds a lab near by. Nil when no one pole will do.
+  -- has a power source. Nil when no one pole will do.
   local function pole_spot(e, lab, name)
     local supply, wire = pole_facts.supply_of(name), pole_facts.wire_of(name)
-    local live = {}
-    for _, other in ipairs(e.surface.find_entities_filtered{type = "lab", force = e.force, position = lab.position, radius = 24}) do
-      if other.electric_network_id then live[other.electric_network_id] = true end
-    end
-    local poles = {}
-    for _, pole in ipairs(e.surface.find_entities_filtered{type = "electric-pole", force = e.force, position = lab.position, radius = wire + supply + 2}) do
-      if live[pole.electric_network_id] then poles[#poles + 1] = pole end
-    end
+    local poles = pole_facts.powered(e.surface, e.force, {position = lab.position, radius = wire + supply + 2})
     local best, best_d
     -- (A pole powers what its supply square overlaps: the lab's own box, some mods' are bigger.)
     local box = lab.bounding_box

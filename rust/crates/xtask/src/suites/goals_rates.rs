@@ -216,10 +216,11 @@ async fn body(server: &Server) -> R<()> {
     let held = server
         .mod_lua(
             "local rec = storage.engineers[0] local e = rec.entity for _, n in ipairs({'iron-ore', 'copper-ore', 'stone', 'coal', 'wood'}) do e.insert{name = n, count = 50} end \
+             rec.auto = rec.auto or {fails = {}, skip = {}, skipped = {}} local home = rec.auto.home rec.auto.home = {x = 200000, y = 200000} \
              local asked local h = {smelt_recipe = function() return nil end, search_center = function() return {x = 200000, y = 200000} end, \
-               get_items = function() asked = true return nil, 'getting', true end, craft = function() asked = true end} \
+               get_items = function() asked = true return nil, 'getting', true end, craft = function() asked = true end, gathers = mod('autopilot').H.gathers} \
              local t = e.force.technologies['automation-science-pack'] t.researched = false for _, r in ipairs({'lab', 'electronic-circuit', 'copper-cable', 'transport-belt', 'iron-gear-wheel'}) do e.force.recipes[r].enabled = true end \
-             local _, why, code = mod('unlock').advance(rec, {}, t, h) rcon.print(tostring(code) .. ' ' .. tostring(asked) .. ' ' .. tostring(why))",
+             local _, why, code = mod('unlock').advance(rec, {}, t, h) rec.auto.home = home rcon.print(tostring(code) .. ' ' .. tostring(asked) .. ' ' .. tostring(why))",
         )
         .await?;
     check!(
@@ -245,13 +246,14 @@ async fn body(server: &Server) -> R<()> {
         .mod_lua(
             "local rec = storage.engineers[0] local e = rec.entity e.clear_items_inside() rec.held_stock = nil \
              for _, n in ipairs({'copper-ore', 'stone', 'coal', 'wood'}) do e.insert{name = n, count = 50} end \
+             rec.auto = rec.auto or {fails = {}, skip = {}, skipped = {}} local home = rec.auto.home rec.auto.home = {x = 200000, y = 200000} \
              local h = {smelt_recipe = function() return nil end, search_center = function() return {x = 200000, y = 200000} end, \
-               get_items = function() return nil, 'getting', true end, craft = function() end} \
+               get_items = function() return nil, 'getting', true end, craft = function() end, gathers = mod('autopilot').H.gathers} \
              local t = e.force.technologies['automation-science-pack'] \
              local _, _, before = mod('unlock').advance(rec, {}, t, h) \
              local f = e.surface.create_entity{name = 'stone-furnace', position = {4, 22}, force = e.force} mod('built').add(rec, f) \
              e.insert{name = 'iron-ore', count = 50} mod('util').move_items(e.get_main_inventory(), f.get_inventory(defines.inventory.crafter_input), 'iron-ore') \
-             local _, _, after = mod('unlock').advance(rec, {}, t, h) rcon.print(tostring(before) .. ' ' .. tostring(after))",
+             local _, _, after = mod('unlock').advance(rec, {}, t, h) rec.auto.home = home rcon.print(tostring(before) .. ' ' .. tostring(after))",
         )
         .await?;
     check!(
@@ -318,10 +320,10 @@ async fn plans_over_ticks(server: &Server) -> R<()> {
              mod('kept').changed('research') out.begun_again = G.plan_wanted(rec) == nil \
              local b = G.add(rec, 'steam-engine', 30, 'PLAYER') G.block(rec, b, 'NO_SOURCE', 'for the test') \
              local book = storage.goals[rec.id] book.replan_at, book.replan_cursor = 0, nil storage.goal_plans = nil \
-             G.replan_tick(rec) out.waits = b.status == 'BLOCKED' and G.plan_wanted(rec) ~= nil G.cancel(rec.id, b) \
-             G.replan_now(rec, book) out.dropped = G.plan_wanted(rec) == nil G.replan_tick(rec) out.again = book.replan_cursor == nil and book.replan_at == 0 G.planned(rec, 'steam-engine', 30) \
+             G.replan_tick(rec, mod('autopilot').H.gathers) out.waits = b.status == 'BLOCKED' and G.plan_wanted(rec) ~= nil G.cancel(rec.id, b) \
+             G.replan_now(rec, book) out.dropped = G.plan_wanted(rec) == nil G.replan_tick(rec, mod('autopilot').H.gathers) out.again = book.replan_cursor == nil and book.replan_at == 0 G.planned(rec, 'steam-engine', 30) \
              local job = G.plan_wanted(rec) while job do G.plan_step(rec, job) job = G.plan_wanted(rec) end \
-             for _ = 1, 3 do book.replan_at = 0 G.replan_tick(rec) end out.cancelled = b.status == 'CANCELLED' \
+             for _ = 1, 3 do book.replan_at = 0 G.replan_tick(rec, mod('autopilot').H.gathers) end out.cancelled = b.status == 'CANCELLED' \
              storage.goal_plans = nil rcon.print(helpers.table_to_json(out))",
         )
         .await?;

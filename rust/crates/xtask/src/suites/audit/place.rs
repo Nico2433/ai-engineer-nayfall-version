@@ -661,7 +661,7 @@ pub(super) async fn plan_poles(server: &Server) -> R<()> {
         "mine_line",
         &[PATCH, APART, rec, r#"coal(-2, -2, 2, 2)
         f.technologies["electric-mining-drill"].researched = true
-        put("boiler", 10, 10)
+        mod('built').add(rec, put("boiler", 10, 10)) -- (its own: coal drills are for those)
         put("small-electric-pole", 0.5, -12.5) put("electric-energy-interface", -1, -13)
         put("wooden-chest", 2.5, -12.5) -- (the line's first way round is taken: the other turns where the drill goes)
         rec.auto.mine_anchor = {x = 0.5, y = 0.5}

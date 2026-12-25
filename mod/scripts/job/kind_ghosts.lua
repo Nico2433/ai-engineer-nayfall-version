@@ -355,22 +355,41 @@ local kind_ghosts = {
     local stack = {name = g.item, quality = g.quality}
     if e.get_item_count(stack) < per then
       if crafts.busy(rec) then return nil end -- (crafting it, or something it needs)
-      -- Another quality can't be made here: it is taken from a chest it may use that holds it, for the ghosts near ahead too.
+      -- Another quality can't be made here: it is taken from a chest it may use that holds it, else from the force's production
+      -- (the supply engine's own look, by quality), for the ghosts near ahead too.
       if g.quality ~= "normal" then
         local id = {name = g.item, quality = g.quality}
+        local function short()
+          local want = per
+          for i = job.index + 1, math.min(#job.todo, job.index + 200) do
+            local o = job.todo[i]
+            if o.item == g.item and o.quality == g.quality then want = want + o.per end
+          end
+          return math.min(want - e.get_item_count(id), prototypes.item[g.item].stack_size)
+        end
+        local function go(kind, args)
+          local sub = kinds[kind].start(rec, args)
+          sub.kind = kind
+          job.making, job.making_since, job.walk = sub, game.tick, nil
+        end
         for _, c in ipairs(M.allowed_chests(rec)) do
           if c.get_item_count(id) > 0 then
-            local want = per
-            for i = job.index + 1, math.min(#job.todo, job.index + 200) do
-              local o = job.todo[i]
-              if o.item == g.item and o.quality == g.quality then want = want + o.per end
-            end
-            local sub = kinds.take.start(rec, {x = c.position.x, y = c.position.y, item = g.item, quality = g.quality, optional = true,
-              count = math.min(want - e.get_item_count(id), prototypes.item[g.item].stack_size), tag = "ghosts", expect_unit = c.unit_number})
-            sub.kind = "take"
-            job.making, job.making_since, job.walk = sub, game.tick, nil
-            return nil
+            return go("take", {x = c.position.x, y = c.position.y, item = g.item, quality = g.quality, optional = true,
+              count = short(), tag = "ghosts", expect_unit = c.unit_number})
           end
+        end
+        local src, status
+        if base_supply.on() and (job.tries[key] or 0) < GHOST_TRIES then src, status = base_supply.find(rec, g.item, g.quality, per) end
+        if status == "scanning" then
+          engineer.halt(rec)
+          return nil
+        end
+        if src then
+          -- (An errand that brings something is no failed try, as for any other part.)
+          job.tries[key] = (job.tries[key] or 0) + 1
+          job.before = {}
+          for _, c in ipairs(e.get_main_inventory().get_contents()) do job.before[c.name .. "/" .. c.quality] = c.count end
+          return go("supply", {item = g.item, quality = g.quality, count = short(), ghost = g.ghost})
         end
         job.cant[key] = "needs " .. g.quality .. " " .. g.item .. ", and none is held"
         return nil

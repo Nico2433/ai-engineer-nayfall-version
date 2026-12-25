@@ -202,6 +202,28 @@ pub(super) async fn part_two(server: &Server) -> R<()> {
         "nauvis' own home is back: {home}"
     );
 
+    // The rocket it was to ride can't fly any more when the engineer gets there: the trip ends, saying which silo and why.
+    silo_ready(server).await?;
+    let silo = |off: bool| {
+        format!(
+            "game.surfaces[1].find_entities_filtered{{type='rocket-silo'}}[1].disabled_by_script={off} rcon.print(1)"
+        )
+    };
+    let n = count_ends(server).await?;
+    tool_ok(server, "travel", json!({"to": "Probe Ship"})).await?;
+    server.lua(&silo(true)).await?;
+    let ends = job_ends(server, "the trip with the rocket lost", n).await?;
+    check!(
+        T,
+        ends["failed"]
+            .as_array()
+            .and_then(|f| f.last())
+            .and_then(|f| f["reason"].as_str())
+            .is_some_and(|r| r.contains("has a rocket ready any more")),
+        "it ends saying no rocket is ready: {ends}"
+    );
+    server.lua(&silo(false)).await?;
+
     // Up again and down to a cargo landing pad.
     silo_ready(server).await?;
     let n = count_ends(server).await?;

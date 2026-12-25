@@ -2,7 +2,40 @@
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local poles = require("scripts.knowledge.poles")
+local built = require("scripts.core.built")
 local M = {}
+
+-- Also the one owner of which power plant stands and its coal.
+
+-- The engineer's own boilers that burn fuel, within `radius` of `position` on the surface it stands on: the ones it has to keep in
+-- coal. Somebody else's, and a heat exchanger, aren't.
+function M.own_boilers(rec, position, radius)
+  local n = 0
+  for _, b in pairs(built.of(rec, "boiler")) do
+    if b.valid and b.prototype.burner_prototype and geometry.distance(b.position, position) <= radius then n = n + 1 end
+  end
+  return n
+end
+
+-- The boiler standing by steam engine `engine`, or nil.
+function M.boiler_by(engine)
+  return engine.surface.find_entities_filtered{type = "boiler", position = engine.position, radius = 6, force = engine.force}[1]
+end
+
+-- Whether any engine of `force` stands on `surface`, the engineer's or not.
+function M.engines_standing(surface, force)
+  return surface.count_entities_filtered{type = "generator", force = force, limit = 1} > 0
+end
+
+-- The belt piece of `force` round `position` (a coal drill) with the most coal on it, and how much.
+function M.coal_on_belts(surface, force, position)
+  local best, best_n
+  for _, belt in ipairs(surface.find_entities_filtered{type = "transport-belt", force = force, position = position, radius = 12}) do
+    local n = belt.get_transport_line(1).get_item_count("coal") + belt.get_transport_line(2).get_item_count("coal")
+    if not best_n or n > best_n then best, best_n = belt, n end
+  end
+  return best, best_n
+end
 
 -- What an electric energy interface (many mods' generators are one) can go on giving a tick: what it makes, through its output
 -- limit; what its buffer holds doesn't last. Only a tertiary one, the default, is missing from a network's maximum_production,

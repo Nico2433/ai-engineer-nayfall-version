@@ -119,7 +119,7 @@ local function lab_advisory(rec, args)
   if not (type(args.item) == "string" and type(args.x) == "number" and type(args.y) == "number") then return nil end
   local e = rec.entity
   -- (A pack is whatever the lab at that spot takes as input: the item's own type no longer says, 2.1 has no "tool" type.)
-  local lab = e.surface.find_entities_filtered{type = "lab", position = {args.x, args.y}, radius = 0.5}[1]
+  local lab = labs.at(e.surface, {args.x, args.y})
   if not (lab and labs.takes_item(lab.prototype, args.item)) then return nil end
   for _, goal in ipairs(goals.here(rec)) do
     if goal.item == args.item and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then

@@ -10,6 +10,7 @@ local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
 local base_supply = require("scripts.production.base_supply")
+local index = require("scripts.production.index")
 local lines = require("scripts.production.lines")
 local ledger = require("scripts.production.goals_ledger")
 local goal_kinds = require("scripts.production.goal_kinds")
@@ -56,7 +57,7 @@ function P.init(M, shared)
 
   local function candidates(rec)
     local e = rec.entity
-    if base_supply.on() then return e.surface.find_entities_filtered{force = e.force, type = TYPES} end
+    if base_supply.on() then return index.every(e.surface, e.force, TYPES) end
     local out = {}
     for _, t in ipairs(TYPES) do
       for _, x in pairs(built.of(rec, t)) do
@@ -121,21 +122,11 @@ function P.init(M, shared)
     return made
   end
 
-  -- The output chests of `g`'s built line or outpost that stand.
-  local function chests_of(rec, g)
-    local e, out = rec.entity, {}
-    for _, spot in ipairs(M.output_spots(g)) do
-      local chest = e.surface.find_entities_filtered{type = "container", position = spot, radius = 0.5, force = e.force}[1]
-      if chest then out[#out + 1] = chest end
-    end
-    return out
-  end
-
   -- What a built line gives a minute: as measured, or as planned while unmeasured and while a minute's worth waits in its
   -- chests (it stands still because nothing takes it, which is no shortage).
   local function line_rate(rec, g)
     local last, waiting = g.tasks[#g.tasks], 0
-    for _, chest in ipairs(chests_of(rec, g)) do waiting = waiting + chest.get_item_count(g.item) end
+    for _, chest in ipairs(M.output_chests(rec.entity, g)) do waiting = waiting + chest.get_item_count(g.item) end
     local measured = waiting < g.rate and last.kind == "VERIFY" and last.measured
     return measured or g.rate
   end
@@ -237,7 +228,7 @@ function P.init(M, shared)
       local b = g.block
       if M.is_supply(g) and (not item or g.item == item)
           and (g.status == "ACTIVE" or g.status == "COMPLETE") and ((b and b.placed) or g.outpost) then
-        for _, chest in ipairs(chests_of(rec, g)) do
+        for _, chest in ipairs(M.output_chests(e, g)) do
           out[#out + 1] = chest
           coming = coming or chest.get_item_count(g.item) > 0
         end

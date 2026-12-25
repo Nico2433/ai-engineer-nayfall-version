@@ -6,6 +6,7 @@ local goals = require("scripts.production.goals")
 local goal_parts = require("scripts.production.parts")
 local mined_out = require("scripts.production.mined_out")
 local kits = require("scripts.production.goal_kit")
+local feeders = require("scripts.core.feeders")
 
 local P = {}
 
@@ -123,11 +124,12 @@ function P.init(M, shared)
     local full = chest ~= nil and not chest.get_inventory(defines.inventory.chest).can_insert{name = O.product, count = 1}
     O.full = full
     O.reach = O.reach or {total = O.delivered or 0, last = O.last}
-    -- A chest something takes from as it fills can't tell what reached it (an inserter of the owner's keeps it empty for ever, and the
+    -- A chest something takes from as it fills can't tell what reached it (an arm or loader of the owner's keeps it empty for ever, and the
     -- goal waited for ore that had long gone through): then what the working drills mine counts, and the goal says so.
     local took = chest and O.reach.last and n < O.reach.last
-    for _, i in ipairs(chest and surface.find_entities_filtered{type = "inserter", position = O.chest, radius = 3} or {}) do
-      if i.pickup_target == chest then took = true end
+    if chest then
+      local arms, loaders = feeders.taking(chest)
+      took = took or #arms + #loaders > 0
     end
     if took then O.drained = game.tick end
     O.last = nil
@@ -136,7 +138,9 @@ function P.init(M, shared)
     local drained = O.drained and game.tick - O.drained < 2 * VERIFY_TICKS
     if drained and O.looked and drills > 0 then
       local mined = O.expect_s * working / #O.drills * math.min(game.tick - O.looked, 2 * EVAL) / 60
-      O.reach.total = before + math.max(O.reach.total - before, mined)
+      -- (Instead of the chest's rises, never the larger of the two look by look: an ore caught in the chest has been counted as it was
+      -- mined, and taking it whole again told a 0.25/s drill as 0.31.)
+      O.reach.total = before + mined
     end
     O.looked = game.tick
     O.delivered = O.reach.total

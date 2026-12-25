@@ -1,0 +1,418 @@
+//! Cases for boxes of the flow map (docs/flows) that no other case walked, each on the audit's flat grass cleared first.
+use super::{HEAD, case, wanted};
+use crate::R;
+use crate::check;
+use crate::server::Server;
+use crate::suites::util::modl;
+use serde_json::Value;
+use std::time::Duration;
+
+/// The flat ground empty and the engineer at its middle with nothing: no job, goal, keep-busy or remembered source.
+const CLEAR: &str = r#"for _, x in pairs(s.find_entities_filtered{area = {{-60, -60}, {60, 60}}}) do if x ~= e then x.destroy() end end
+    mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside() e.teleport({0, 0})
+    storage.goals, storage.keep_busy, storage.events, storage.ai_turn, rec.auto, rec.built, rec.defense = {}, {}, {}, nil, nil, {}, nil
+    storage.sources_seen, storage.sources_counts = nil, nil "#;
+
+/// A tower with a tree growing in its area and no seed anywhere or to be made: asked twice, said once. (The seed stands for one
+/// nothing here can make: uranium ore, with no patch.)
+const SEEDS: &str = r#"put("electric-energy-interface", 0, 6) put("medium-electric-pole", 2, 4)
+    local tower = put("agricultural-tower", 6, 0)
+    s.create_entity{name = "tree-plant", position = {10.5, 0.5}, force = f}
+    local F = {tower = "agricultural-tower", entity = "agricultural-tower", chest = "wooden-chest", inserter = "burner-inserter", seed = "uranium-ore", plant = "tree-plant",
+      product = "wood", electric = true, unit = tower.unit_number, force = f.name, harvested = 0, area = {left_top = {x = -5, y = -11}, right_bottom = {x = 17, y = 11}},
+      site = {tower = tower.position, chest = {x = -20.5, y = 0.5}, inserter = {x = -19.5, y = 0.5}, dir = 3, cells = 8, total = 8}}
+    local goal = {id = "g90", kind = "farm", item = "wood", status = "ACTIVE", surface = s.name, force = f.name, origin = "PLAYER", farm = F, trace = {},
+      made = 0, units = {}, samples = {}, tasks = {{id = "g90/build", kind = "BUILD", target = "wood", status = "COMPLETE"}, {id = "g90/verify", kind = "VERIFY", target = "wood"}}}
+    storage.goals = {[0] = {next = 91, list = {goal}}}
+    local cells, H = mod('cells'), mod('autopilot_helpers').H
+    for _ = 1, 2 do cells.decide(rec, mod('autopilot_survey').survey(rec), goal, H) end
+    local said = 0 for _, ev in ipairs(storage.events) do if serpent.line(ev):find("seeds running out", 1, true) then said = said + 1 end end
+    assert(tostring(F.out_of_seeds):find("no more uranium-ore", 1, true), serpent.line({goal.status, goal.reason, F.out_of_seeds}))
+    assert(said == 1, "said " .. said .. " times")
+    assert(goal.status == "ACTIVE", "the farm doesn't go on: " .. goal.status)
+    storage.goals = {}"#;
+
+/// A case that is one call: the ground cleared, then `code`.
+async fn at_once(server: &Server, name: &str, code: &str) -> R<()> {
+    case(server, name, &[CLEAR, code].concat()).await
+}
+
+/// A case that runs a job: the ground cleared and `start`, then the job's end, then `after` with `ended` (its kind and data).
+async fn job(server: &Server, name: &str, start: &str, after: &str) -> R<()> {
+    if !wanted(name) {
+        return Ok(());
+    }
+    let out = modl(server, &format!("{HEAD}{CLEAR}{start} rcon.print('ok')")).await?;
+    check!("audit", out.trim() == "ok", "{name}: {out}");
+    let ended: Value = server
+        .until_every(name, 60.0, Duration::from_millis(250), async || {
+            let out = modl(
+                server,
+                "for _, ev in ipairs(storage.events) do if ev.kind == 'job_done' or ev.kind == 'job_failed' then \
+                 rcon.print(helpers.table_to_json({kind = ev.kind, data = ev.data})) return end end",
+            )
+            .await?;
+            Ok(serde_json::from_str(out.trim()).ok())
+        })
+        .await?;
+    let said = ended.to_string();
+    case(
+        server,
+        name,
+        &format!("local ended = helpers.json_to_table([==[{said}]==]) {after}"),
+    )
+    .await
+}
+
+pub(super) async fn walks(server: &Server) -> R<()> {
+    // Smelting by hand goes into a furnace of its own that stands free: not a busy one, not the owner's, not one a goal keeps.
+    at_once(
+        server,
+        "furnace_free",
+        r#"local function own(x, y) local m = put("stone-furnace", x, y) rec.built[m.unit_number] = m return m end
+        put("stone-furnace", 3, 0) -- the owner's
+        own(0, 4).insert{name = "copper-ore", count = 5} -- busy
+        own(0, -5) -- in a goal's area
+        storage.goals = {[0] = {next = 2, list = {{id = "g1", item = "iron-gear-wheel", status = "ACTIVE", surface = s.name, tasks = {},
+          block = {area = {left_top = {x = -2, y = -7}, right_bottom = {x = 2, y = -3}}, cells = {}, machines = {}, recipes = {}}}}}}
+        if storage.base_supply then storage.base_supply.res = nil end
+        own(10, 0)
+        e.insert{name = "stone-furnace", count = 2} e.insert{name = "coal", count = 20} e.insert{name = "iron-ore", count = 10}
+        local steps, why = mod('jobs').make_steps(rec, "iron-plate", 10)
+        assert(steps, why)
+        local used = {}
+        for _, st in ipairs(steps) do
+          assert(st.action ~= "place", "it places a furnace: " .. serpent.line(steps))
+          if st.x then used[st.x .. "," .. st.y] = true end
+        end
+        assert(serpent.line(used) == serpent.line({["10,0"] = true}), "not the free furnace of its own at 10,0: " .. serpent.line(used))
+        storage.goals = {}"#,
+    )
+    .await?;
+
+    // What nothing gives by hand is refused, saying so, and no job starts.
+    at_once(
+        server,
+        "mine_nothing",
+        r#"local ok, err = pcall(mod('tools').run, 0, "mine", {name = "iron-plate", count = 5})
+        assert(not ok and tostring(err.message):find("Nothing called 'iron-plate' can be mined by hand", 1, true), "mine iron-plate: " .. serpent.line(err))
+        assert(not rec.job, "a job started: " .. tostring(rec.job and rec.job.describe))"#,
+    )
+    .await?;
+
+    // Hand-mining with no room in the pack ends, saying so.
+    job(
+        server,
+        "mine_full",
+        r#"for x = 3, 4 do for y = 3, 4 do s.create_entity{name = "iron-ore", position = {x + 0.5, y + 0.5}, amount = 500} end end
+        e.insert{name = "wooden-chest", count = 100000}
+        assert(not e.can_insert{name = "iron-ore"}, "the pack isn't full")
+        mod('tools').run(0, "mine", {name = "iron-ore", count = 5})"#,
+        r#"assert(ended.kind == "job_failed" and tostring(ended.data.reason):find("Inventory full after mining 0", 1, true), serpent.line(ended))
+        e.clear_items_inside()"#,
+    )
+    .await?;
+
+    // A source that won't be mined is left, and the next one mined.
+    job(
+        server,
+        "mine_stuck",
+        r#"local near = put("tree-01", 4.5, 0.5) near.minable_flag = false storage.t_near = near
+        put("tree-01", 12.5, 0.5)
+        mod('tools').run(0, "mine", {name = "wood", count = 1})"#,
+        r#"assert(ended.kind == "job_done" and e.get_item_count("wood") >= 1, serpent.line(ended))
+        assert(storage.t_near.valid, "the tree that can't be mined is gone")
+        storage.t_near = nil"#,
+    )
+    .await?;
+
+    // A mining field asked for wrongly is refused, saying what to give, and no goal is made.
+    at_once(
+        server,
+        "patch_args",
+        r#"for _, try in ipairs({
+          {{resource = "iron-ore", drills = 2, per_second = 1}, "Give one of per_second, per_minute, drills or whole"},
+          {{resource = "iron-ore", x = 3}, "Give both x and y, or neither"},
+          {{resource = "iron-ore", y = 3}, "Give both x and y, or neither"},
+          {{resource = "iron-plate"}, "No ore patch resource called iron-plate"}}) do
+          local ok, err = pcall(mod('tools').run, 0, "mine_patch", try[1])
+          assert(not ok and tostring(type(err) == "table" and err.message or err):find(try[2], 1, true), serpent.line(try[1]) .. ": " .. serpent.line({ok, err}))
+          assert(#G.list(0) == 0, "a goal was made: " .. serpent.line(try[1]))
+        end"#,
+    )
+    .await?;
+
+    // A fortify with no turret held and none researched is refused, saying what to research.
+    at_once(
+        server,
+        "fortify_bare",
+        r#"local off = {}
+        for name, r in pairs(f.recipes) do
+          local item = r.enabled and prototypes.item[name]
+          if item and item.place_result and item.place_result.type == "ammo-turret" then r.enabled = false off[#off + 1] = r end
+        end
+        local ok, err = pcall(mod('tools').run, 0, "fortify", {x = 10, y = 10})
+        for _, r in ipairs(off) do r.enabled = true end
+        local said = not ok and tostring(type(err) == "table" and err.message or err) or serpent.line(err)
+        assert(not ok and said:find("There is no turret I can build here", 1, true) and said:find("research gun-turret", 1, true), said)
+        assert(not rec.job, "a job started")"#,
+    )
+    .await?;
+
+    // Keep-busy leaves the engineer alone for a moment after the AI acted, and waits longer after each failure, a minute at most.
+    at_once(
+        server,
+        "ai_quiet",
+        r#"local A = mod('autopilot')
+        G.add(rec, "iron-gear-wheel", 30, "PLAYER")
+        local function looks(acted)
+          rec.auto, rec.job, rec.crafting, storage.tick_budget = nil, nil, nil, nil
+          storage.ai_turn = {[0] = acted}
+          A.tick()
+          return rec.job ~= nil or (rec.auto ~= nil and rec.auto.status ~= nil)
+        end
+        assert(not looks(game.tick), "it takes over while the AI is at work")
+        assert(looks(game.tick - A.AI_QUIET_TICKS), "it stays quiet for good")
+        mod('jobs').stop(rec)
+        rec.auto, storage.goals, storage.ai_turn = nil, {}, {}
+        local waits = {}
+        for i = 1, 7 do
+          A.finished(rec, {auto = {what = "x"}, describe = "x"}, false, "no way")
+          waits[i] = rec.auto.pause_until - game.tick
+        end
+        assert(serpent.line(waits) == serpent.line({120, 240, 480, 960, 1920, 3600, 3600}), "waits after failures: " .. serpent.line(waits))
+        A.finished(rec, {auto = {what = "x", goal = "y", label = "y"}, describe = "y"}, true, {})
+        assert(rec.auto.streak == 0, "a job that went through doesn't end the run of failures")"#,
+    )
+    .await?;
+
+    // Nothing left to do is told the AI once, not at every look; so is what the owner is asked for.
+    at_once(
+        server,
+        "left_once",
+        r#"local R, MS = mod('autopilot_routes'), mod('milestones')
+        rec.auto, storage.milestones = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}}, nil
+        local r = MS.record(0, s)
+        local function told(kind) local n = 0 for _, ev in ipairs(storage.events) do if ev.kind == kind then n = n + 1 end end return n end
+        R.settle(rec, r, "nothing_left", "nothing left here")
+        R.settle(rec, r, "nothing_left", "nothing left here")
+        assert(told("keep_busy_done") == 1, "told " .. told("keep_busy_done") .. " times")
+        R.settle(rec, r, "needs_owner", "bring uranium")
+        R.settle(rec, r, "needs_owner", "bring uranium")
+        assert(told("keep_busy_needs_owner") == 1, "asked " .. told("keep_busy_needs_owner") .. " times")
+        R.settle(rec, r, "nothing_left", "nothing left here")
+        assert(told("keep_busy_done") == 1, "the same nothing left told again: " .. told("keep_busy_done"))
+        storage.milestones = nil"#,
+    )
+    .await?;
+
+    // Plants still growing are no failure: it waits till they are grown, said once.
+    at_once(
+        server,
+        "still_growing",
+        r#"local A = mod('autopilot')
+        local why = "tree-plant near home still growing, ready in 30 s; call remind_me(seconds=35) and mine it then"
+        local job = {auto = {what = "mining wood"}, describe = "mining wood", arg = "wood"}
+        A.finished(rec, job, false, why)
+        local st = rec.auto
+        assert(st.grow_wait and st.grow_wait.wood and st.grow_wait.wood.till - game.tick == 31 * 60, "no wait for the plants: " .. serpent.line(st.grow_wait))
+        assert(not st.streak and not st.pause_until and not next(st.fails), "it counts as a failure: " .. serpent.line({st.streak, st.pause_until, st.fails}))
+        assert(st.status:find("waiting", 1, true), st.status)"#,
+    )
+    .await?;
+
+    // On the way to its corpse, enemies come into reach: it turns back and says why.
+    job(
+        server,
+        "turns_back",
+        r#"local c = put("character", 55.5, 0.5) c.insert{name = "iron-plate", count = 5} c.die()
+        local corpse = s.find_entities_filtered{type = "character-corpse", position = {55.5, 0.5}, radius = 3}[1]
+        rec.corpses = {{entity = corpse, position = {x = corpse.position.x, y = corpse.position.y}, surface = s.name, tick = game.tick, items = 0, gear = {}}}
+        e.destructible = false
+        mod('jobs').start(rec, "recover", {x = 55.5, y = 0.5})
+        s.create_entity{name = "big-worm-turret", position = {20, 16}, force = "enemy"}"#,
+        r#"assert(ended.kind == "job_failed" and tostring(ended.data.reason):find("Turned back on the way to the corpse", 1, true), serpent.line(ended))
+        for _, x in pairs(s.find_entities_filtered{force = "enemy"}) do x.destroy() end
+        rec.corpses = nil e.destructible = true"#,
+    )
+    .await?;
+
+    // A clear in which nothing falls for ten minutes ends, saying where it stood.
+    job(
+        server,
+        "clear_stalls",
+        r#"e.destructible = false
+        e.insert{name = "heavy-armor"} e.insert{name = "submachine-gun"} e.insert{name = "piercing-rounds-magazine", count = 200}
+        e.insert{name = "gun-turret", count = 20}
+        s.create_entity{name = "small-worm-turret", position = {50, 50}, force = "enemy"}
+        mod('tools').run(0, "clear", {x = 50, y = 50})
+        assert(rec.job and rec.job.kind == "clear", "no clear job: " .. tostring(rec.job and rec.job.kind))
+        rec.job.fell_at, rec.job.left_count = game.tick - 10 * 60 * 60, 1"#,
+        r#"assert(tostring(ended.data.reason or serpent.line(ended.data.result)):find("nothing has fallen in 10 minutes", 1, true), serpent.line(ended))
+        for _, x in pairs(s.find_entities_filtered{force = "enemy"}) do x.destroy() end
+        e.destructible = true"#,
+    )
+    .await?;
+
+    // A research nothing here can do by itself: the next one that can is worked on, and with none the goal is blocked with the first's reason.
+    at_once(
+        server,
+        "research_other",
+        r#"local cells, H = mod('cells'), mod('autopilot_helpers').H
+        local function goal(...)
+          local tasks = {}
+          for _, t in ipairs({...}) do f.technologies[t].researched = false tasks[#tasks + 1] = {id = "g1/" .. t, kind = "RESEARCH", target = t, status = "AVAILABLE"} end
+          local g = {id = "g1", item = "iron-gear-wheel", recipe = "iron-gear-wheel", rate = 30, surface = s.name, origin = "PLAYER", status = "ACTIVE",
+            made = 0, units = {}, samples = {}, trace = {}, tasks = tasks}
+          storage.goals = {[0] = {next = 2, list = {g}}}
+          return g
+        end
+        e.insert{name = "copper-plate", count = 50} e.insert{name = "iron-plate", count = 50}
+        local g = goal("oil-processing", "automation-science-pack") -- (crafting a lab unlocks it)
+        local action, why = cells.decide(rec, mod('autopilot_survey').survey(rec), g, H)
+        f.technologies["oil-processing"].researched, f.technologies["automation-science-pack"].researched = true, true
+        assert(g.status == "ACTIVE" and (action or why), "blocked though another can be done: " .. serpent.line({g.status, g.code, g.reason}))
+        assert(serpent.line({action, why}):find("automation-science-pack", 1, true), "not the other one: " .. serpent.line({action, why}))
+        mod('jobs').stop(rec)
+        g = goal("oil-processing", "uranium-processing")
+        action, why = cells.decide(rec, mod('autopilot_survey').survey(rec), g, H)
+        f.technologies["oil-processing"].researched, f.technologies["uranium-processing"].researched = true, true
+        assert(g.status == "BLOCKED" and tostring(g.reason):find("crude-oil", 1, true), "not blocked with the first's reason: " .. serpent.line({g.status, g.reason, why}))
+        storage.goals = {}"#,
+    )
+    .await?;
+
+    // A column of machines that burn a piped fluid, with no line of it near and no supply of its own, says so (planets/steam walks the rest).
+    at_once(
+        server,
+        "no_fluid",
+        r#"local piped, cells = mod('piped_column'), mod('cells')
+        local was = piped.fluid
+        piped.fluid = function() return "steam" end -- (the flat test map has no machine that burns one)
+        local ok, c, why, searching, code = pcall(cells.find_column, rec, {}, {"iron-gear-wheel"}, "iron-gear-wheel", {"assembling-machine-1"},
+          mod('autopilot_helpers').H, {}, {item = "iron-gear-wheel", site = {x = 0, y = 0}})
+        piped.fluid = was
+        assert(ok, tostring(c))
+        assert(not c and not searching and code == "NO_FLUID" and why == "no steam line of yours near home to join", serpent.line({c, why, searching, code}))"#,
+    )
+    .await?;
+
+    // It holds still for its own robots before going far, saying so, for so long and no longer.
+    if wanted("robots_back") {
+        let out = modl(
+            server,
+            &format!(
+                "{HEAD}{CLEAR}local armor = e.get_inventory(defines.inventory.character_armor) armor.insert{{name = 'modular-armor'}} local grid = armor[1].grid \
+                 assert(grid.put{{name = 'personal-roboport-equipment'}}) grid.put{{name = 'battery-equipment'}}.energy = 1e9 \
+                 e.insert{{name = 'construction-robot', count = 5}} e.insert{{name = 'stone-wall', count = 20}} \
+                 for i = -4, 4 do s.create_entity{{name = 'entity-ghost', inner_name = 'stone-wall', position = {{i + 0.5, 6.5}}, force = f}} end rcon.print('ok')"
+            ),
+        )
+        .await?;
+        check!("audit", out.trim() == "ok", "robots_back: {out}");
+        server
+            .until_every("robots_back", 30.0, Duration::from_millis(100), async || {
+                let out = modl(
+                    server,
+                    &format!(
+                        "{HEAD}local holder = {{describe = 'walking'}} local walking = mod('jobs_walking') \
+                         if not walking.wait_for_robots(rec, holder, {{x = 500, y = 0}}) then rcon.print('no') return end \
+                         assert(holder.describe == 'waiting for my robots to come back', holder.describe) \
+                         assert(not walking.wait_for_robots(rec, {{}}, {{x = 1, y = 0}}), 'it waits for robots going nowhere far') \
+                         holder.robots_since, holder.robots_look = game.tick - 16 * 60, 0 \
+                         assert(not walking.wait_for_robots(rec, holder, {{x = 500, y = 0}}) and holder.describe == 'walking', 'it waits for good') \
+                         e.clear_items_inside() rcon.print('ok')"
+                    ),
+                )
+                .await?;
+                check!("audit", ["no", "ok"].contains(&out.trim()), "robots_back: {out}");
+                Ok((out.trim() == "ok").then_some(()))
+            })
+            .await?;
+        println!("ok robots_back");
+    }
+
+    // A farm with plants growing and no seed to be had anywhere says so once and goes on.
+    if wanted("seeds_said") {
+        let out = modl(
+            server,
+            &format!("{HEAD}{CLEAR}if not script.active_mods['space-age'] then rcon.print('skip') return end {SEEDS} rcon.print('ok')"),
+        )
+        .await?;
+        if out.trim() == "skip" {
+            crate::case::skip("seeds_said", "needs TEST_SPACE_AGE=1");
+        } else {
+            check!("audit", out.trim() == "ok", "seeds_said: {out}");
+            println!("ok seeds_said");
+        }
+    }
+
+    // The kit fetches the raw materials it lacks from a chest of its own.
+    if wanted("kit_restock") {
+        let out = modl(
+            server,
+            &format!(
+                "{HEAD}{CLEAR}local c = put('steel-chest', 6.5, 0.5) rec.built[c.unit_number] = c storage.t_chest = c \
+                 for _, n in ipairs({{'iron-plate', 'copper-plate', 'stone', 'coal', 'wood'}}) do c.insert{{name = n, count = 100}} end \
+                 rec.defense = {{kit_on = true}} rcon.print('ok')"
+            ),
+        )
+        .await?;
+        check!("audit", out.trim() == "ok", "kit_restock: {out}");
+        server
+            .until_every("kit_restock", 60.0, Duration::from_millis(250), async || {
+                let out = modl(
+                    server,
+                    &format!("{HEAD}mod('kit_stock').tick(rec, e) rcon.print(tostring(e.get_item_count('iron-plate') > 0))"),
+                )
+                .await?;
+                Ok((out.trim() == "true").then_some(()))
+            })
+            .await?;
+        case(
+            server,
+            "kit_restock",
+            r#"local left = storage.t_chest.get_item_count("iron-plate")
+            assert(left < 100 and e.get_item_count("iron-plate") > 0, "not from the chest: " .. left)
+            storage.t_chest = nil mod('jobs').stop(rec) rec.defense = nil e.clear_items_inside()"#,
+        )
+        .await?;
+    }
+
+    // Mending with the last pack used up and none to be made: it stops, saying why, and isn't started again for half a minute.
+    if wanted("packs_out") {
+        let out = modl(
+            server,
+            &format!(
+                "{HEAD}{CLEAR}local w = put('stone-wall', 4.5, 0.5) w.health = 10 storage.t_wall = w \
+                 e.insert{{name = 'repair-pack', count = 1}} e.get_main_inventory().find_item_stack('repair-pack').durability = 0.2 \
+                 f.recipes['repair-pack'].enabled = false rec.defense = {{repairs = {{[w.unit_number] = w}}}} \
+                 mod('jobs').start(rec, 'repair', {{defense = 'repair'}}) rcon.print('ok')"
+            ),
+        )
+        .await?;
+        check!("audit", out.trim() == "ok", "packs_out: {out}");
+        server
+            .until_every("packs_out", 60.0, Duration::from_millis(250), async || {
+                let out = modl(
+                    server,
+                    "rcon.print(tostring(storage.engineers[0].defense.last_repair ~= nil))",
+                )
+                .await?;
+                Ok((out.trim() == "true").then_some(()))
+            })
+            .await?;
+        case(
+            server,
+            "packs_out",
+            r#"f.recipes["repair-pack"].enabled = true
+            local d = rec.defense
+            assert(d.last_repair.ok == false and d.last_repair.why:find("No repair pack to repair with and none can be crafted", 1, true), serpent.line(d.last_repair))
+            local wait = d.next_repair - game.tick
+            assert(wait > 1200 and wait <= 1800, "tries again in " .. wait .. " ticks")
+            storage.t_wall = nil"#,
+        )
+        .await?;
+    }
+    Ok(())
+}

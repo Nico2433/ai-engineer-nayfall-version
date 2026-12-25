@@ -139,8 +139,14 @@ local function ghost_summary(rec, found)
     if i <= 8 then out[#out + 1] = {name = k.name, count = k.count, nearest = k.nearest} end
   end
   local now, missing = 0, {}
+  local chests -- (those it may take from, as a blueprint's bill and the ghosts job count them: listed once, when something is short)
   for _, n in pairs(need) do
-    local have = e.get_item_count({name = n.item, quality = n.quality})
+    local id = {name = n.item, quality = n.quality}
+    local have = e.get_item_count(id)
+    if have < n.ghosts * n.per then
+      chests = chests or jobs.allowed_chests(rec)
+      for _, chest in ipairs(chests) do have = have + chest.get_item_count(id) end
+    end
     local can = math.min(n.ghosts, math.floor(have / n.per))
     now = now + can
     if can < n.ghosts then

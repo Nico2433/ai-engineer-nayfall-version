@@ -138,16 +138,22 @@ end
 -- where water can be pumped here.
 local function lab_note(rec)
   local e = rec.entity
-  local labs = e.surface.find_entities_filtered{type = "lab", force = e.force, position = e.position, radius = 200}
-  if #labs == 0 or util.labs_for(e.force, e.surface, e.force.current_research) == 0 then
+  local standing = {table.unpack(labs.standing(e.surface, e.force))} -- (a copy: sorted below)
+  if #standing == 0 or util.labs_for(e.force, e.surface, e.force.current_research) == 0 then
     -- (The lab the force can make that takes the current research's packs, by name.)
     local lab, why = util.lab_to_make(e.force, e.surface, e.force.current_research)
-    return (#labs == 0 and "There's no lab: research only runs in a lab (powered or fueled) with science packs in it"
+    return (#standing == 0 and "There's no lab: research only runs in a lab (powered or fueled) with science packs in it"
       or "None of your labs takes the packs this research needs") .. (lab and ("; build a " .. lab) or ("; " .. why))
   end
   local status = defines.entity_status
   local no_power, no_fuel, no_packs = nil, nil, false
-  for _, lab in ipairs(labs) do
+  -- (Nearest first: the one the advice names.)
+  table.sort(standing, function(a, b)
+    local da, db = util.distance(a.position, e.position), util.distance(b.position, e.position)
+    if da ~= db then return da < db end
+    return a.unit_number < b.unit_number
+  end)
+  for _, lab in ipairs(standing) do
     if lab.status == status.working then return nil end
     -- (A burner lab out of fuel says no_power too.)
     local burner = lab.prototype.burner_prototype ~= nil

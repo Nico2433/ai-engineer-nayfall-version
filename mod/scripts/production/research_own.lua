@@ -2,8 +2,8 @@
 -- there; taken out again when a pack has been nowhere for PATIENCE. What a player queued is never marked its own, so never
 -- moved or taken out.
 local by_type = require("scripts.core.built")
+local core_labs = require("scripts.core.labs")
 local crafts = require("scripts.job.crafts")
-local base_supply = require("scripts.production.base_supply")
 local gui = require("scripts.ui.gui")
 local sorted = require("scripts.core.sorted")
 
@@ -19,10 +19,7 @@ local function there(rec, pack)
   for _, chest in pairs(by_type.of(rec, "container")) do
     if chest.valid and chest.get_item_count(pack) > 0 then return true end
   end
-  for _, lab in ipairs(base_supply.standing(e.surface, e.force, "lab")) do
-    local inv = lab.get_inventory(defines.inventory.lab_input)
-    if inv and inv.get_item_count(pack) > 0 then return true end
-  end
+  if core_labs.holding(e.surface, e.force, pack) then return true end
   local status = defines.entity_status
   for _, m in pairs(by_type.of(rec, "assembling-machine")) do
     local recipe = m.valid and (m.status == status.working or m.status == status.full_output) and m.get_recipe()
