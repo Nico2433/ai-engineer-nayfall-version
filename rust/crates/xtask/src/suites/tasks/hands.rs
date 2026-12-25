@@ -318,6 +318,8 @@ async fn marked_with_things(server: &Server, feed: &mut Feed) -> R<()> {
         json!({"action": "clear", "x": 8, "y": 3, "radius": 8}),
     )
     .await?;
+    // (No kit craft takes the plates before they are counted.)
+    run(server, "mod('job.crafts').stop(rec) rcon.print('ok')").await?;
     let r = next(server, feed, from, "the marked things to be taken down").await?;
     let res = &r["data"]["result"];
     let held = run(
@@ -434,7 +436,7 @@ pub(super) async fn hands(server: &Server) -> R<()> {
     macro_rules! scenes {
         ($($f:ident),*) => {$(
             if let Err(why) = $f(server, &mut feed).await {
-                println!("  RED {why}");
+                println!("  RED {}: {why}", stringify!($f));
                 failed.borrow_mut().push(why);
             }
         )*};
@@ -456,7 +458,10 @@ pub(super) async fn hands(server: &Server) -> R<()> {
         killed_with_a_task_waiting,
         held_for_another_planet,
         moved_to_another_surface,
-        kit_gives_way
+        kit_gives_way,
+        taken_along,
+        killed_at_its_own_work,
+        ore_across_water
     );
     let failed = failed.into_inner();
     check!(

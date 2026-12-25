@@ -15,6 +15,7 @@ local smelts_into = jobs_find.smelts_into
 
 local P = {}
 
+local UNREACHED = 5 -- so many in a row that can't be walked to: what is left is across the same water or wall
 local MINE_STALL_TICKS = 90 -- no mining progress for this long: try another target
 
 local BITER_RADIUS = 24 -- biters this close stop a mine job
@@ -195,12 +196,17 @@ local kind_mine = {
       util.unexpected("mine: walking", there)
       job.unreached = job.unreached or {n = 0}
       job.unreached.n, job.unreached.why = job.unreached.n + 1, type(there) == "table" and there.message or tostring(there)
+      job.unreached.row = (job.unreached.row or 0) + 1
       job.skip[target.position.x .. "," .. target.position.y] = true
       job.target, job.walk, job.stalled_since = nil, nil, nil
       engineer.halt(rec)
-      return nil
+      if job.unreached.row < UNREACHED then return nil end
+      local why = UNREACHED .. " in a row can't be reached, so what is left is given up: " .. job.unreached.why
+      if progress > 0 then return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, note = why}, job) end
+      util.fail(why)
     end
     if not there then return nil end
+    if job.unreached then job.unreached.row = 0 end
     if job.released == game.tick then return nil end
     if job.item and not e.can_insert({name = job.item}) then
       engineer.halt(rec)

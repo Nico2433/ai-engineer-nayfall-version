@@ -424,3 +424,130 @@ pub(super) async fn kit_gives_way(server: &Server, feed: &mut Feed) -> R<()> {
     }
     Ok(())
 }
+
+/// A second surface with flat ground round the middle.
+const OTHER: &str = "local o = game.surfaces.other or game.create_surface('other') o.request_to_generate_chunks({0, 0}, 3) o.force_generate_chunk_requests() \
+    for _, x in pairs(o.find_entities_filtered{area = {{-40, -40}, {40, 40}}}) do if x.valid and x.type ~= 'character' then x.destroy() end end \
+    local tiles = {} for x = -40, 40 do for y = -40, 40 do tiles[#tiles + 1] = {name = 'grass-1', position = {x, y}} end end o.set_tiles(tiles) \
+    local z = storage.engineers[3].entity";
+
+pub(super) async fn taken_along(server: &Server, feed: &mut Feed) -> R<()> {
+    let at = "rcon.print((rec.job and rec.job.kind or '-') .. ' ' .. e.surface.name)";
+    let both = format!("{OTHER} e.teleport({{0, 0}}, o) z.teleport({{30, 0}}, o) rcon.print('ok')");
+    // (A third engineer: the second died in an earlier scene.)
+    feed.game
+        .test_engineer(5, 3, Some("Yan"), Some((6.0, 6.0)))
+        .await?;
+    scene(
+        server,
+        "storage.engineers[3].owner = rec.owner storage.engineers[3].entity.teleport({30, 0}, s)",
+    )
+    .await?;
+    call(feed, "follow_me", json!({"engineer": "Yan"})).await?;
+    run(server, &both).await?;
+    wait_ticks(server, 120).await?;
+    let follows = run(server, at).await?;
+    let from = mark(feed).await?;
+    run(server, "e.teleport({0, 0}, s) rcon.print('ok')").await?;
+    let r = next(
+        server,
+        feed,
+        from,
+        "the follow to end without the one it follows",
+    )
+    .await?;
+    check!(
+        "tasks/follow-along",
+        follows == "follow other"
+            && r["kind"] == "job_failed"
+            && r["data"]["reason"]
+                .as_str()
+                .unwrap_or("")
+                .contains("on nauvis"),
+        "it goes on when both are moved, and ends when only the engineer is: {follows} {r}"
+    );
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    scene(server, "storage.engineers[3].entity.teleport({30, 0}, s)").await?;
+    let from = mark(feed).await?;
+    call(feed, "come_to_me", json!({"engineer": "Yan"})).await?;
+    run(server, &both).await?;
+    let r = next(
+        server,
+        feed,
+        from,
+        "the engineer to come on the other surface",
+    )
+    .await?;
+    let there = run(server, at).await?;
+    // (Back again for the scenes after it, before anything can fail.)
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    run(
+        server,
+        "storage.engineers[3].entity.teleport({6, 6}, s) rcon.print('ok')",
+    )
+    .await?;
+    check!(
+        "tasks/come-along",
+        r["kind"] == "job_done" && there == "- other",
+        "coming to somebody taken along goes on: {there} {r}"
+    );
+    Ok(())
+}
+
+pub(super) async fn killed_at_its_own_work(server: &Server, feed: &mut Feed) -> R<()> {
+    scene(server, "").await?;
+    let from = mark(feed).await?;
+    // (In one command, so that the task is still waiting when it dies.)
+    run(
+        server,
+        "mod('job.jobs').over(rec, 'evade', {kind = 'evade', defense = 'evade', started = game.tick, last_seen = game.tick, describe = 'backing off'}) \
+         mod('tools').run(0, 'queue', {tool = 'walk_to', args = {x = 5, y = 5}, title = 'after its own work'}) game.speed = 5 e.die() rcon.print('ok')",
+    )
+    .await?;
+    respawned(feed).await?;
+    wait_ticks(server, 300).await?;
+    feed.poll().await?;
+    let q = queue(feed, json!({"action": "list"})).await?;
+    check!(
+        "tasks/own-work-death",
+        q["paused"] != json!(true)
+            && status_of(&q, "after its own work")? == json!("done")
+            && !feed.events[from..]
+                .iter()
+                .any(|e| e.to_string().contains("queue is paused")),
+        "nothing of the player's was cut: the queue goes on: {q}"
+    );
+    Ok(())
+}
+
+/// Ore behind a moat, teleporting off.
+pub(super) async fn ore_across_water(server: &Server, feed: &mut Feed) -> R<()> {
+    scene(
+        server,
+        "for _, x in pairs(s.find_entities_filtered{type = 'character'}) do if x ~= e then x.destroy() end end \
+         local tiles = {} for x = -6, 6 do for y = -6, 6 do if math.max(math.abs(x), math.abs(y)) >= 4 then \
+         tiles[#tiles + 1] = {name = 'deepwater', position = {20 + x, y}} end end end s.set_tiles(tiles) \
+         for x = 18, 22 do for y = -2, 2 do s.create_entity{name = 'iron-ore', position = {x + 0.5, y + 0.5}, amount = 500} end end \
+         settings.global['ai-engineer-teleport-when-stuck'] = {value = false} game.speed = 10",
+    )
+    .await?;
+    let from = mark(feed).await?;
+    call(feed, "mine", json!({"name": "iron-ore", "count": 10})).await?;
+    let r = next(
+        server,
+        feed,
+        from,
+        "the patch across the water to be given up",
+    )
+    .await?;
+    check!(
+        "tasks/mine-gives-up",
+        r["kind"] == "job_failed"
+            && r["data"]["reason"]
+                .as_str()
+                .unwrap_or("")
+                .contains("in a row can't be reached"),
+        "not tile after tile: {r}"
+    );
+    Ok(())
+}

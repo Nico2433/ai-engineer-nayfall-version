@@ -24,12 +24,8 @@ function M.take_corpse(rec, corpse)
     for i = 1, #from do
       local stack = from[i]
       if stack.valid_for_read and (not gear or GEAR[stack.type]) then
-        for _, into in ipairs({gear and e.get_inventory(GEAR[stack.type]) or pack, gear and pack or nil}) do
-          if stack.valid_for_read then
-            local n = into.insert(stack)
-            if n >= stack.count then stack.clear() elseif n > 0 then stack.count = stack.count - n end
-          end
-        end
+        if gear then util.move_stack(stack, e.get_inventory(GEAR[stack.type])) end
+        util.move_stack(stack, pack)
       end
     end
   end

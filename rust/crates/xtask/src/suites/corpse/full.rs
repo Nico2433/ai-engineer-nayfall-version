@@ -66,11 +66,51 @@ async fn die_and_return(server: &Server, feed: &mut Feed, give: &str, free: u32)
     Ok(())
 }
 
+/// Everything each stack carries, wherever it is on the engineer.
+const STATE: &str = "local function say(s) local d = s.name .. ' x' .. s.count .. ' h' .. string.format('%.2f', s.health) \
+    if s.type == 'ammo' then d = d .. ' ammo ' .. s.ammo end if s.type == 'repair-tool' then d = d .. ' durability ' .. s.durability end \
+    if s.prototype.get_spoil_ticks() > 0 then d = d .. ' spoil ' .. string.format('%.1f', s.spoil_percent) end \
+    if s.grid then for _, q in ipairs(s.grid.equipment) do d = d .. ' ' .. q.name .. '@' .. math.floor(q.energy) end end \
+    if s.is_blueprint_book then local inner = s.get_inventory(defines.inventory.item_main) for k = 1, #inner do if inner[k].valid_for_read then \
+    d = d .. ' [' .. tostring(inner[k].label) .. ' ' .. #(inner[k].get_blueprint_entities() or {}) .. ']' end end end return d end \
+    local out = {} for _, i in ipairs({'character_main', 'character_guns', 'character_ammo', 'character_armor'}) do local inv = e.get_inventory(defines.inventory[i]) \
+    for k = 1, #inv do if inv[k].valid_for_read then out[#out + 1] = say(inv[k]) end end end table.sort(out) rcon.print(table.concat(out, ' | '))";
+
+/// Stacks that carry something: a charged grid, a half magazine, a worn tool, a damaged part, a book, a vehicle item and what spoils.
+const CARRIED: &str = "local main = e.get_main_inventory() local function add(spec) assert(main.insert(spec) > 0, spec.name) return main.find_item_stack(spec.name) end \
+    add{name = 'modular-armor'}.grid.put{name = 'battery-equipment'}.energy = 12345 add{name = 'firearm-magazine', count = 1, ammo = 3} \
+    add{name = 'repair-pack'}.durability = 120 add{name = 'iron-gear-wheel', count = 3, health = 0.5} \
+    local book = add{name = 'blueprint-book'}.get_inventory(defines.inventory.item_main) book.insert{name = 'blueprint'} \
+    book[1].set_blueprint_entities({{entity_number = 1, name = 'iron-chest', position = {0.5, 0.5}}}) book[1].label = 'mine' \
+    local v = add{name = 'spidertron'} v.create_grid() v.grid.put{name = 'battery-equipment'}.energy = 999 \
+    if prototypes.item['nutrients'] then add{name = 'nutrients', count = 5, spoil_percent = 0.5} end";
+
+/// The same load taken by the game's own mining and by the engineer's way: nothing a stack carries is lost.
+async fn carried_along(server: &Server, feed: &mut Feed) -> R<()> {
+    let bare = "for _, i in ipairs({'character_main', 'character_guns', 'character_ammo', 'character_armor'}) do e.get_inventory(defines.inventory[i]).clear() end";
+    die_and_return(server, feed, CARRIED, 0).await?;
+    at(server, &format!("{bare} assert(e.mine_entity(s.find_entities_filtered{{type = 'character-corpse'}}[1], true)) rcon.print('ok')")).await?;
+    let game = at(server, STATE).await?;
+    die_and_return(server, feed, CARRIED, 0).await?;
+    at(server, &format!("{bare} rcon.print('ok')")).await?;
+    done(server, feed, "recover_corpse", json!({})).await?;
+    let ours = at(server, STATE).await?;
+    check!(
+        "full/carried",
+        ours == game && game.contains("durability 120") && game.contains("battery-equipment@999"),
+        "as the game's mining gives it: {game} || {ours}"
+    );
+    Ok(())
+}
+
 pub(super) async fn full_pack(server: &Server, feed: &mut Feed) -> R<()> {
     let clean = "local s=game.surfaces[1] \
         for _, u in pairs(s.find_entities_filtered{type={'unit','character-corpse','turret','unit-spawner','character','item-entity'}}) do u.destroy() end \
         local r=storage.engineers[0] r.deaths=nil r.corpse=nil r.corpses=nil r.corpse_forgotten=nil rcon.print(1)";
     feed.game.tool("stop", json!({})).await?;
+    mod_ctx(server, clean).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    carried_along(server, feed).await?;
     mod_ctx(server, clean).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     let load = "e.insert{name = 'steel-plate', count = 3000} e.insert{name = 'modular-armor'} e.insert{name = 'submachine-gun'}";

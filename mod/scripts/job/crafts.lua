@@ -169,7 +169,17 @@ local function come_back(rec)
   local y = c and c.yielded
   if not y or game.tick <= y.tick or still_wanted(rec) then return end
   c.list = c.list or {}
-  for i, o in ipairs(y.list) do table.insert(c.list, i, o) end
+  local at = 1
+  for _, o in ipairs(y.list) do
+    -- (What the player made or brought meanwhile isn't made again.)
+    local came = o.item and math.max(0, rec.entity.get_item_count(o.item) - o.had) or 0
+    if came > 0 then o.count = o.count - math.floor(came / handcraft.makes(prototypes.recipe[o.recipe], o.item)) end
+    o.item, o.had = nil, nil
+    if o.count > 0 then
+      table.insert(c.list, at, o)
+      at = at + 1
+    end
+  end
   c.yielded = nil
 end
 
@@ -320,7 +330,12 @@ function M.give_way(rec, can)
   local before = #(c.list or {})
   interrupt(rec)
   local aside = c.yielded and c.yielded.list or {}
-  for _ = 1, #c.list - before do aside[#aside + 1] = table.remove(c.list, 1) end
+  for _ = 1, #c.list - before do
+    local o = table.remove(c.list, 1)
+    local item = prototypes.recipe[o.recipe].products[1]
+    if item and item.type == "item" then o.item, o.had = item.name, e.get_item_count(item.name) end
+    aside[#aside + 1] = o
+  end
   c.yielded = {tick = game.tick, list = aside}
   sync(rec)
   return true
@@ -489,6 +504,11 @@ end
 
 -- Whether an order `by` would interrupt the craft that runs: who has such an order needn't wait for the hands to be free.
 M.preempts = preempts
+
+-- The id of the order in the game's queue, or nil.
+function M.now_id(rec)
+  return rec.crafts and rec.crafts.now and rec.crafts.now.id
+end
 
 -- Entries running and orders waiting.
 function M.size(rec)

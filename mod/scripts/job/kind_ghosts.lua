@@ -391,7 +391,9 @@ local kind_ghosts = {
     if e.get_item_count(stack) < per then
       -- (A craft of the kit or keep-busy may hold what the part is made of: asked before it is waited for, after it the materials are
       -- gone. ghost_unobtainable has that craft give way when only that makes the part possible.)
-      if g.quality == "normal" and crafts.busy(rec) then
+      local craft = crafts.now_id(rec)
+      if g.quality == "normal" and crafts.busy(rec) and (craft ~= job.way_craft or game.tick - (job.way_since or -60) >= 60) then
+        job.way_craft, job.way_since = craft, game.tick
         job.ctx = job.ctx or {}
         ghost_unobtainable(rec, g.item, per - e.get_item_count(stack), job.ctx)
       end

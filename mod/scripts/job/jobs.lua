@@ -201,11 +201,12 @@ end
 -- Its body is gone (it died, a script took it, its ship was lost): all it was at ended with it. Returns the order it was asked for, to be
 -- told; a queued task waits at the front of its queue, paused: what comes next is for whoever reads why.
 function M.lost(rec)
-  local asked, at = M.asked(rec), rec.job
+  local asked = M.asked(rec)
   local down = shut_in.lost(rec)
   end_all(rec, true)
-  -- (What comes next is for whoever reads why: a task waiting behind what it was at doesn't start by itself on the new body.)
-  local waiting = at and M.on_stopped and M.on_stopped(rec)
+  -- (What comes next is for whoever reads why: a task waiting behind a cut order doesn't start by itself on the new body. Only its own
+  -- work cut: nothing of the player's was, and the queue goes on.)
+  local waiting = asked and M.on_stopped and M.on_stopped(rec)
   if asked then asked.freed, asked.queue_paused = down, waiting and true or nil end
   return asked
 end
@@ -358,7 +359,7 @@ end
 -- meanwhile (how old a look is, since when somebody is gone). `check` asks that every tick a job keeps is named here.
 local CLOCKS = {
   since = "again", scan_from = "again", scan_since = "again", stalled_since = "again", waiting_since = "again", wait_from = "again",
-  blocked_since = "again", hatch = "again",
+  blocked_since = "again", hatch = "again", way_since = "again",
   progress_at = "now", watched_since = "now", making_since = "now", mining_since = "now", aside_since = "now", going_since = "now",
   last_shot = "now",
   started = "on", began = "on", collect_since = "on", round_at = "on",
@@ -483,9 +484,15 @@ end
 
 -- Why a job can't go on where the engineer is now, or nil. The places and entities it holds are of the surface it was started on: a
 -- death's new body, a rocket or another mod's portal may have taken the engineer off it.
-local function left_behind(job, surface)
+local function left_behind(rec, job, surface)
   job.on_surface = job.on_surface or surface.index -- (a job from an old save)
   if job.on_surface == surface.index or goes_elsewhere(job) then return nil end
+  -- (Following or coming to somebody who is where the engineer now is, a portal taken together: it goes on there.)
+  local there = kinds[job.kind].there
+  if there and there(rec, job) then
+    job.on_surface, job.walk = surface.index, nil
+    return nil
+  end
   local was = game.surfaces[job.on_surface]
   return "I was " .. job.describe .. " on " .. (was and was.name or "a surface that is gone") .. " and I'm on " .. surface.name ..
     " now: nothing of it goes on from here"
@@ -505,7 +512,7 @@ local function tick_one(rec, eid)
   end
   -- (A walk stopped halfway out of a ring still puts back what it took down.)
   if not job and rec.escape and e and e.valid then shut_in.tick(rec) end
-  local moved = job and e and e.valid and left_behind(job, e.surface)
+  local moved = job and e and e.valid and left_behind(rec, job, e.surface)
   if moved then
     job.moved = true -- (autopilot's M.finished: no failure of the build order's)
     finish(rec, job, false, moved)

@@ -50,7 +50,14 @@ local function behind(surface, name, position, from)
   return surface.find_non_colliding_position(name, spot, FOLLOW_GAP + 1, 0.5) or {x = position.x, y = position.y}
 end
 
+-- Whether whom the job is about is on the engineer's surface (`person` gives nobody on another one).
+local function there(rec, job)
+  local ok, character = pcall(person, rec, job.player)
+  return ok and character ~= nil
+end
+
 local kind_follow = {
+  there = there,
   endless = true, -- (never ends by itself: nothing may wait for it to, jobs_making's wait_for_drills)
   start = function(rec, args)
     local key = person_arg(rec, args, true)
@@ -95,6 +102,7 @@ local kind_follow = {
 
 -- Walk over to the owner (or a named player or engineer) and stop there, unlike follow, which never ends.
 local kind_come = {
+  there = there,
   start = function(rec, args)
     local key = person_arg(rec, args, true)
     local character, label, why = person(rec, key)
