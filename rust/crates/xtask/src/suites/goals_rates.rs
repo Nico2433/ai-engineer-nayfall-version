@@ -194,7 +194,7 @@ async fn body(server: &Server) -> R<()> {
         "packs on the way with lab productivity: {packs}"
     );
 
-    // A technology behind a disabled one can't be researched: the plan names none, where it named it.
+    // A technology behind a disabled one can't be researched: the plan says it isn't open yet and names none to research.
     server
         .mod_lua("game.forces.player.technologies['electronics'].enabled = false rcon.print(1)")
         .await?;
@@ -207,7 +207,7 @@ async fn body(server: &Server) -> R<()> {
     let said = format!("{} {}", locked.result, locked.error);
     check!(
         "goals-rates/tech-disabled",
-        said.contains("No technology left") && !said.contains("automation-2"),
+        said.contains("behind electronics, which isn't open yet") && !said.contains("automation-2"),
         "a plan behind a disabled technology: {said}"
     );
 

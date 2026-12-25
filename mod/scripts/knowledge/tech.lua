@@ -92,7 +92,10 @@ function M.not_open_for(force, recipes, item)
     for _, name in ipairs(core_proto.unlockers(recipe.name)) do
       local tech = force.technologies[name]
       local shut = tech and not tech.researched and not tech.prototype.hidden and M.shut(M.path(tech))
-      if shut then return "A recipe for " .. item .. " is behind " .. M.shut_text(shut) end
+      if shut then
+        return "A recipe for " .. item .. " is behind " .. shut ..
+          ", which isn't open yet: nothing can research it until the game (a mod) opens it"
+      end
     end
   end
 end

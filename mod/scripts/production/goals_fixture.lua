@@ -585,6 +585,7 @@ function P.init(M, shared)
     return {
       planet = f.planet or "this planet",
       import = import,
+      manufactured = function(item) return producers[item] ~= nil end, -- (its items have no prototypes to ask)
       native = function(item) return native[item] == true end,
       elsewhere = function(item) return elsewhere and elsewhere[item] or {} end,
       kind = function(name) return only_fluids[name] and "fluid" or "item" end,

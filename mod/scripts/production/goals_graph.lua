@@ -306,7 +306,7 @@ function P.init(M, shared)
     -- (The goal's own item, if it is another planet's ground or nature that gives it: said as find says it, not walked into
     -- recipes that end up asking for something else. One that is put together from parts asks for the parts: brought, it
     -- is built here.)
-    local away = not opts.recipe and kind == "item" and not supplied[item] and g.import and not ways.manufactured(item) and g.import(item)
+    local away = not opts.recipe and kind == "item" and not supplied[item] and g.import and not (g.manufactured or ways.manufactured)(item) and g.import(item)
     local top = away and {research = {}, size = 0, blockers = {{code = "NO_SOURCE", what = item, text = item .. " can't be made on " ..
       g.planet .. "; ask your owner to bring it (found on " .. table.concat(away, ", ") .. ")"}}} or ctx.root(ctx, item, kind)
     shared_choices.calls = ctx.calls

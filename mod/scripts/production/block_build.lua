@@ -468,14 +468,12 @@ function phases.shape(b, rec)
   b.block = search.block
   local _, takes = rates.counts(search.spec.plan, b.block.rate)
   b.product_recipe = search.spec.plan.steps[b.goal].recipe
-  b.step_recipes = {}
-  for _, step in pairs(search.spec.plan.steps) do b.step_recipes[step.recipe] = true end -- (a set: no order in it)
+  b.step_recipes = {} for _, step in pairs(search.spec.plan.steps) do b.step_recipes[step.recipe] = true end -- (a set)
   b.machines = 0
   for _, element in ipairs(b.block.entities) do
     if element.kind == "machine" then b.machines = b.machines + 1 end
   end
-  b.takes = {}
-  for _, branch in ipairs(b.block.branches) do b.takes[branch.item] = takes[branch.item] end
+  b.takes = {} for _, branch in ipairs(b.block.branches) do b.takes[branch.item] = takes[branch.item] end
   b.shape = nil
   local worst = warning(b)
   b.warning = b.tier_note and (b.tier_note .. (worst and (" " .. worst) or "")) or worst
