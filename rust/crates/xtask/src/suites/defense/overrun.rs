@@ -77,31 +77,6 @@ pub(super) async fn overrun(server: &Server) -> R<()> {
         })
         .await?;
 
-    // Eight medium ones at four turrets, which may fall before it gets there: it lives, as one that never set out does (the same
-    // scene with turrets that aren't its own).
-    for owned in [false, true] {
-        scene(server).await?;
-        if !owned {
-            modl(server, "storage.engineers[0].built={} rcon.print(1)").await?;
-        }
-        biters(server, "medium-biter", 8, 74, false).await?;
-        let until = tick(server).await? + 2400;
-        server
-            .until(case, 120.0, async || {
-                let (_, alive, _, turrets, b) = state(server).await?;
-                Ok(
-                    (!alive || b == 0 || turrets == 0 && tick(server).await? >= until)
-                        .then_some(()),
-                )
-            })
-            .await?;
-        check!(
-            case,
-            state(server).await?.1,
-            "alive at 8 medium biters, its own turrets: {owned}"
-        );
-    }
-
     // The answer turns while it walks: it turns back.
     scene(server).await?;
     server

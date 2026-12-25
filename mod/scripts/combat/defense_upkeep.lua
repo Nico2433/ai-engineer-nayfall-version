@@ -87,9 +87,11 @@ local function serve(steps, l, insert, first)
   steps[#steps + 1] = insert
 end
 -- A reload under way whose answer has turned to no (reload_safety), or whose turrets have all fallen, is given up: it gets away
--- from there, and what it had set aside goes on.
+-- from there, and what it had set aside goes on. Also a reload the escape has set aside: it leaves instead of fighting by them.
 local function turn_back(rec, e, turrets)
+  local escape = rec.job and rec.job.kind == "evade" and rec.job
   local job = rec.job
+  if escape then job = escape.aside end
   if not (job and job.reload) then return end
   local left, no = false, false
   for _, r in ipairs(job.reload) do
@@ -100,6 +102,11 @@ local function turn_back(rec, e, turrets)
     end
   end
   if left and not no then return end
+  if escape then
+    jobs.release(job)
+    escape.aside, escape.keep = job.aside_upkeep, "retreating"
+    return
+  end
   jobs.abandon(rec)
   jobs.go_on(rec, job.aside_upkeep)
   M.withdraw(rec)
@@ -128,6 +135,7 @@ local function upkeep(rec, e)
   local arty = owned(rec, ARTILLERY_TYPES)
   local d = rec.defense or {}
   rec.defense = d
+  if not e.vehicle then turn_back(rec, e, turrets) end -- (also when none is left)
   if #turrets == 0 and #arty == 0 then d.short, d.low, d.last_craft = nil, nil, nil; return end
   local low = {}
   for _, t in ipairs(turrets) do
@@ -147,7 +155,6 @@ local function upkeep(rec, e)
     if n < SHELL_LOW then low[#low + 1] = {t = t, n = n, fill = SHELL_FILL} end
   end
   d.low = #low > 0 or nil -- (engineer.care leaves the plates for magazines while this is set)
-  if not e.vehicle then turn_back(rec, e, turrets) end
   if #low == 0 then
     d.short, d.last_craft, d.reload_waits = nil, nil, nil
     if not e.vehicle then ammo_upgrade.upgrade(rec, e, turrets) end
