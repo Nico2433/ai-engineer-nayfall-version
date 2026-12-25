@@ -59,7 +59,8 @@ const TO_SITE: &str = r#"local goal = column('iron-gear-wheel', true)
 
 /// Row 4: an upgraded hand-over arm still hands over: its ingredient isn't carried by hand.
 const HANDOVER: &str = r#"local goal = column('electronic-circuit', true)
-  e.insert{name = 'copper-cable', count = 500}
+  -- (A craft's worth: with plenty of it held, a machine an arm feeds is topped up all the same.)
+  e.insert{name = 'copper-cable', count = 5}
   local arm, fed
   for _, x in ipairs(s.find_entities_filtered{type = 'inserter'}) do
     local from = s.find_entities_filtered{position = x.pickup_position, type = 'assembling-machine'}[1]
@@ -141,8 +142,9 @@ const FLUID_QUALITY: &str = r#"local told = {}
     local old = put('chemical-plant', 5.5, 5.5) rec.built[old.unit_number] = old
     local at = old.position
     local key = 'chemical-plant@' .. math.floor(at.x) .. ',' .. math.floor(at.y)
-    local goal = {id = 'g9', item = 'sulfur', status = 'ACTIVE', surface = s.name, tasks = {}, trace = {},
+    local goal = {id = 'g9', item = 'sulfur', fluid = true, status = 'ACTIVE', surface = s.name, tasks = {}, trace = {},
       block = {fluid = {machine = {entity = 'chemical-plant', position = at}, units = {[key] = old.unit_number}}}}
+    storage.goals = {[rec.id] = {next = 10, list = {goal}}}
     mod('parts').bind(rec.id, goal, old)
     mod('built').replacing(old)
     -- (The robots mine the old one first: the mined event.)
@@ -194,7 +196,11 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         case(server, name, &[RUN, HAND, &body].concat()).await?;
     }
     // (A second burner drill and pipe of the same size: the fixture mod's, loaded with Space Age.)
-    for (name, body) in [("row3_one_drill", ONE_DRILL), ("row10_joint", JOINT), ("fluid_quality", FLUID_QUALITY)] {
+    for (name, body) in [
+        ("row3_one_drill", ONE_DRILL),
+        ("row10_joint", JOINT),
+        ("fluid_quality", FLUID_QUALITY),
+    ] {
         if wanted(name) && space_age(server, name).await? {
             case(server, name, &[RUN, HAND, body].concat()).await?;
         }
