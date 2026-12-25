@@ -243,7 +243,7 @@ function M.holders(rec, item, quality, need, skip, at)
   at = at or here
   local hx, hy, ax, ay, sqrt = here.x, here.y, at.x, at.y, math.sqrt
   local held, costs, kept = {}, {}, {}
-  local rings, last = {}, 0 -- (what each ring of RING tiles brings, no place more than `need`)
+  local rings, last = {}, 0 -- (which of them each RING tiles outwards hold)
   for _, i in ipairs(view.keys and view.keys[key] or {}) do
     local entry = es[i]
     local avail = (entry.stock[key] or 0) - FL[entry.kind]
@@ -254,22 +254,18 @@ function M.holders(rec, item, quality, need, skip, at)
       held[n], kept[n] = entry, avail
       costs[n] = sqrt((x - ax) * (x - ax) + (y - ay) * (y - ay)) + (belt and choice.BELT_LAG or 0)
       local ring = math.floor(costs[n] / RING) + 1
-      rings[ring], last = (rings[ring] or 0) + math.min(avail, need), math.max(last, ring)
+      local list = rings[ring]
+      if list then list[#list + 1] = n else rings[ring], last = {n}, math.max(last, ring) end
     end
   end
-  local most, enough, sum = math.huge, MARGIN * need, 0
+  local round, left = {}, MARGIN * need -- (no place counts for more than `need`)
   for ring = 1, last do
-    sum = sum + (rings[ring] or 0)
-    if sum >= enough then
-      local near = {}
-      for i, entry in ipairs(held) do
-        if costs[i] < ring * RING then near[#near + 1] = {unit = entry.unit, x = entry.x, y = entry.y, avail = math.min(kept[i], need), lag = 0} end
-      end
-      local _, covers, cost = choice.pick(near, enough, at)
-      if covers then most = cost + choice.BELT_LAG end
-      break
+    for _, i in ipairs(rings[ring] or {}) do
+      if left > 0 then round[#round + 1], left = {unit = held[i].unit, x = held[i].x, y = held[i].y, lag = 0}, left - math.min(kept[i], need) end
     end
+    if left <= 0 or #round > choice.MOST then break end
   end
+  local most = left <= 0 and #round <= choice.MOST and choice.route(round, at) + choice.BELT_LAG or math.huge
   for i, entry in ipairs(held) do
     if costs[i] <= most then
       out[#out + 1] = {entity = entry.entity, unit = entry.unit, kind = entry.kind, avail = kept[i], x = entry.x, y = entry.y,
