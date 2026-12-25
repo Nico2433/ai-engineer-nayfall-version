@@ -16,6 +16,12 @@ function M.drill(drill, resource, item, bonus)
   return (drill.mining_speed or 0) / math.max(props.mining_time or 1, 0.001) * each
 end
 
+-- The productivity a machine prototype has by itself (the biochamber, the foundry), 0 for none.
+function M.own_productivity(machine)
+  local effect = machine and machine.effect_receiver
+  return effect and effect.base_effect and effect.base_effect.productivity or 0
+end
+
 -- The productivity a machine prototype `machine` (nil: any without one of its own) has on recipe `name` for `force` before any
 -- module or beacon, as one that is still to be built: the recipe's research and the machine's own, at most the recipe's maximum.
 -- `force`: a LuaForce, or the name a goal keeps (nil: the player force).
@@ -23,9 +29,7 @@ function M.bonus(force, name, machine)
   if force == nil or type(force) == "string" then force = force and game.forces[force] or game.forces.player end
   local recipe = force.recipes[name]
   if not recipe then return 0 end
-  local effect = machine and machine.effect_receiver
-  local own = effect and effect.base_effect and effect.base_effect.productivity or 0
-  return math.min(recipe.productivity_bonus + own, recipe.prototype.maximum_productivity)
+  return math.min(recipe.productivity_bonus + M.own_productivity(machine), recipe.prototype.maximum_productivity)
 end
 
 -- The same of a standing machine `m` making `recipe` (a LuaRecipe): its own (the machine's, modules and beacons) and the

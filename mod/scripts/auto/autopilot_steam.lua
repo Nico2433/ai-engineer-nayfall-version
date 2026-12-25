@@ -304,7 +304,7 @@ local function more_power(rec, w, load, limited)
       local network = cells.network_poles(e, part[2])
       local line, item
       if network[1] then
-        line, item = poles.way(e, poles.usable(e, rec), POLE, network[1].position, poles.wire_of(network[1].name), part[2], avoid)
+        line, item = poles.way(e, poles.usable(e, rec), POLE, network[1].position, part[2], avoid, nil, true)
       end
       for _, p in ipairs(line or {}) do places[#places + 1] = {item, {position = p}} end
       break
@@ -434,7 +434,7 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
                 -- (Off the drill's own ground and the belts it makes the line longer by.)
                 local avoid = {drill_box, room}
                 for j = 1, b.new do table.insert(avoid, 2, box_at(added[j].position, 0.5)) end
-                line, item = poles.way(e, usable, POLE, nearest.position, poles.wire_of(nearest.name), p, avoid)
+                line, item = poles.way(e, usable, POLE, nearest.position, p, avoid)
               end
               if line then return {drill = c, dir = dir, pole = p, line = line, line_item = item, belts = new_belts(b.new)} end
             end
@@ -568,7 +568,7 @@ local function coal_mine(rec, w)
           -- (The way there stays off the ground the mine's own drill and chest are about to take.)
           local n = #avoid
           avoid[n + 1], avoid[n + 2] = geometry.box_around(parts.drill, 1.5), geometry.box_around(parts.chest, 0.5)
-          parts.line, parts.line_item = poles.way(e, usable, POLE, nearest.position, poles.wire_of(nearest.name), parts.pole, avoid)
+          parts.line, parts.line_item = poles.way(e, usable, POLE, nearest.position, parts.pole, avoid)
           avoid[n + 1], avoid[n + 2] = nil, nil
         end
         if parts.line then
