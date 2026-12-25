@@ -101,6 +101,7 @@ M.KEYS = {
   ["outside.asked"] = {"production/outside", "engineer|*"},
   ["outside.handed"] = {"production/outside", "surface|force"},
   own_rev = {"production/base_supply_hand"},
+  chest_rev = {"core/standing"}, -- moves with every chest built or gone
   own_tags = {"crew/marks", "engineer"},
   pads = {"production/base_supply_pads", mods = true},
   ["pads.lists"] = {"production/base_supply_pads", "surface|force"},

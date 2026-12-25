@@ -5,8 +5,10 @@ use crate::{R, server::root};
 use std::collections::BTreeMap;
 
 const LIST: &str = "rust/crates/xtask/hands.txt";
-/// The hand, and the moves it is made of.
-const HAND: [&str; 2] = ["production/base_supply_hand", "core/inventory"];
+/// The hand, and the moves it is made of (`core/util` only passes them on).
+const HAND: [&str; 3] = ["production/base_supply_hand", "core/inventory", "core/util"];
+/// Its `.clear()` is of the panels' elements.
+const WINDOWS: &str = "ui/";
 /// The supply engine: `base_supply` and its parts, and `supply`.
 fn supply(file: &str) -> bool {
     file == "production/supply"
@@ -14,16 +16,17 @@ fn supply(file: &str) -> bool {
         || file.starts_with("production/base_supply_")
 }
 
-/// What a line does that is on the list: moves of items, things mined whole, and reads of the setting.
+/// What a line does that is on the list: moves (called, or only named: a move under another name is one too) of items, things mined whole, and reads of the setting. An
+/// inserted copy with the stack emptied after (`clear`), a piece out of a grid and what a machine hands back for another recipe are moves too.
 fn used(file: &str, line: &str) -> Vec<String> {
     let line = line.split("--").next().unwrap_or("");
     let mut out = vec![];
-    if !HAND.contains(&file) {
+    if !HAND.contains(&file) && !file.starts_with(WINDOWS) {
         let moves = crate::js_regex!(
-            r"\b(move_from|move_items|move_stack|move_off_line|transfer_stack|transfer_from_stack|swap_stack|remove_item|mine_entity)\b\s*[({]|\.(remove)\{|\b(mining_state) = \{mining = true"
+            r"\b(move_from|move_items|move_stack|move_off_line|transfer_stack|transfer_from_stack|swap_stack|remove_item|mine_entity|clear_items_inside)\b|\.(remove|mine) ?\(?\{|\b(mining_state) = \{mining = true|\.(clear)\(\)|\.(take) ?\(?\{equipment|(?:ipairs\(|return |[=,] ?)[\w.]+\.(set_recipe)\("
         );
         for c in moves.captures_iter(line) {
-            let name = c.get(1).or(c.get(2)).or(c.get(3));
+            let name = c.iter().skip(1).flatten().next();
             out.push(name.map_or("", |m| m.as_str()).to_string());
         }
     }
@@ -60,6 +63,15 @@ fn problems(files: &[(String, String)], list: &BTreeMap<(String, String), usize>
         }
     }
     let mut bad = vec![];
+    // (`withdraw` once stood on the list, "checked by its own rules", and took what `may_take` refuses.)
+    for (what, file) in list
+        .keys()
+        .filter(|(what, file)| what != "setting" && supply(file))
+    {
+        bad.push(format!(
+            "{LIST}: {what} in {file}: the supply engine takes through its own hand (base_supply_hand), it is never listed"
+        ));
+    }
     for ((what, file), lines) in &found {
         let n = lines.len();
         match list.get(&(what.clone(), file.clone())) {
@@ -122,6 +134,13 @@ mod tests {
             "e.remove_item{name = item}",
             "inv.remove{name = item}",
             "e.mine_entity(chest, true)",
+            "inv.remove({name = item})",
+            "chest.mine{inventory = main}",
+            "local move = util.move_items",
+            "if inv.insert(st) >= st.count then st.clear() end",
+            "chest.clear_items_inside()",
+            "local got = grid.take{equipment = q}",
+            "for _, left in ipairs(machine.set_recipe(want) or {}) do",
             "e.mining_state = {mining = true, position = p}",
         ] {
             assert_eq!(told("job/x", other, "").len(), 1, "{other}");
@@ -130,10 +149,19 @@ mod tests {
             "-- util.move_items(a, b)",
             "e.mining_state = {mining = false}",
             "table.remove(list, 1)",
+            "ghost.set_recipe(t.recipe)",
+            "util.take(5)",
             "base_supply.take_out(rec, m, item, 1)",
         ] {
             assert!(told("job/x", none, "").is_empty(), "{none}");
         }
+    }
+
+    #[test]
+    fn the_supply_engine_is_never_listed() {
+        let line = "util.move_items(inventory_of(entry), main, item)\n";
+        let list = "1 move_items production/base_supply # by its own rules\n";
+        assert!(told("production/base_supply", line, list)[0].contains("never listed"));
     }
 
     #[test]
