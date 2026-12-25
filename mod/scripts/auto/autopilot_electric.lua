@@ -9,6 +9,7 @@ local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local power = require("scripts.knowledge.power")
 local cells = require("scripts.production.cells")
+local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_steps = require("scripts.auto.autopilot_steps")
 local ap_layout = require("scripts.auto.autopilot_layout")
@@ -102,8 +103,10 @@ local function epair_build(rec, w, plan, label)
   places[#places + 1] = {EDRILL, {position = plan.drill, direction = SOUTH}}
   if plan.chest then places[#places + 1] = {CHEST, {position = plan.chest}}
   else places[#places + 1] = {FURNACE, {position = plan.furnace}} end
-  local action, waiting, steps = place_all(rec, w, places, plan.furnace and {{"coal", 5}} or nil, label)
-  if steps and plan.furnace then steps[#steps + 1] = {action = "insert", item = "coal", count = 5, x = plan.furnace.x, y = plan.furnace.y} end
+  local fuel = plan.furnace and goals.carried_fuel(prototypes.entity[FURNACE], rec.entity, state(rec).home, 5)
+  if plan.furnace and not fuel then return nil, label .. ": nothing that burns in a furnace can be had here" end
+  local action, waiting, steps = place_all(rec, w, places, plan.furnace and {{fuel, 5}} or nil, label)
+  if steps and plan.furnace then steps[#steps + 1] = {action = "insert", item = fuel, count = 5, x = plan.furnace.x, y = plan.furnace.y} end
   return action, waiting, steps
 end
 

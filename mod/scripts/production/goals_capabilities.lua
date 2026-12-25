@@ -5,6 +5,7 @@ local pole_facts = require("scripts.knowledge.poles")
 local sorted = require("scripts.core.sorted")
 local handcraft = require("scripts.core.handcraft")
 local proto = require("scripts.core.proto")
+local core_proto = proto -- (for where `proto` names a prototype)
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
@@ -225,7 +226,18 @@ local RECIPE_SLICE = 1400
     return out
   end
 
-  -- The fuel the engineer carries to burner machines on `surface`: coal where the map makes it, else the
+  -- Whether coal is a fuel at all in what the engineer's first machines are (a mod may take it out of them).
+  local function coal_burns()
+    if not prototypes.item.coal then return false end
+    for _, name in ipairs({"stone-furnace", "burner-mining-drill", "boiler"}) do
+      local proto = prototypes.entity[name]
+      local burner = proto and reach.burner(proto)
+      if burner and not reach.burns(burner, "coal") then return false end
+    end
+    return true
+  end
+
+  -- The fuel the engineer carries to burner machines on `surface`: coal where it burns and the map makes it, else the
   -- richest fuel found around the start (Lignumis: peat), else the best a stone furnace (or the first burner
   -- furnace by name) can get there now (Fulgora Extended: solid fuel from ruins). Worked out once per surface;
   -- while nothing is found it's "coal" and asked again next time (fuel_for keeps its answer 30 s).
@@ -240,6 +252,18 @@ local RECIPE_SLICE = 1400
     return proto and reach.fuel_for(proto, surface, force)
   end
 
+  -- The stand-in while no fuel is found: coal, or where coal is none, the first that burns in a furnace.
+  local function stand_in()
+    if coal_burns() then return "coal" end
+    local proto = prototypes.entity["stone-furnace"]
+    local burner = proto and reach.burner(proto)
+    for _, f in ipairs(reach.fuels()) do
+      if burner and reach.burns(burner, f.name) then return f.name end
+    end
+    -- (A name this game has: callers count it in inventories, which raises on an unknown one.)
+    return prototypes.item.coal and "coal" or sorted.keys(prototypes.get_item_filtered{{filter = "fuel"}})[1]
+  end
+
   -- (A fuel found is kept for good, as a string; the "coal" stand-in while none is, as {fuel, till} for
   -- FALLBACK_TICKS, so the wide searches don't run on every refuel.)
   local FALLBACK_TICKS = 1800
@@ -251,14 +275,13 @@ local RECIPE_SLICE = 1400
     if cached and game.tick < cached.till then return cached.fuel end
     local controls = surface.map_gen_settings.autoplace_controls or {}
     local fuel
-    if prototypes.item.coal and (controls.coal or surface.name == "nauvis") then
+    if coal_burns() and (controls.coal or surface.name == "nauvis") then
       fuel = "coal"
     else
       fuel = sources.start_fuel(surface, force.get_spawn_position(surface)) or furnace_fuel(surface, force)
     end
     if not fuel then
-      -- (A name this game has: callers count it in inventories, which raises on an unknown one.)
-      fuel = prototypes.item.coal and "coal" or sorted.keys(prototypes.get_item_filtered{{filter = "fuel"}})[1]
+      fuel = stand_in()
       storage.fuel_items[surface.name] = {fuel = fuel, till = game.tick + FALLBACK_TICKS}
       return fuel
     end
@@ -279,6 +302,20 @@ local RECIPE_SLICE = 1400
     local world = M.fuel_item(surface, force)
     if world ~= best and reach.burns(burner, world) and reach.makeable(reach.now(force, surface, center), world) then return world end
     return best
+  end
+
+  -- The fuel `e` is to carry `n` of to burner `proto`: one it holds that many of (M.burner_fuel's if that is one of them),
+  -- else M.burner_fuel's, else whatever it holds that burns there. nil: none.
+  function M.carried_fuel(proto, e, center, n)
+    local burner = reach.burner(proto)
+    if not (burner and burner.fuel_categories) then return nil end
+    local best = M.burner_fuel(proto, e.surface, e.force, center)
+    if best and e.get_item_count(best) >= n then return best end
+    local enough = {}
+    for _, s in ipairs(e.get_main_inventory().get_contents()) do
+      if e.get_item_count(s.name) >= n then enough[#enough + 1] = s.name end
+    end
+    return core_proto.best_fuel(enough, burner.fuel_categories) or best or (reach.held_fuel(burner, e))
   end
 
   -- For burner `proto` nothing here fuels: the fuel to ask the owner for, as goals do (NEEDS_IMPORT of a fuel:

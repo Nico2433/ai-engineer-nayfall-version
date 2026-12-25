@@ -335,7 +335,12 @@ local function acquire(rec, w, raw)
         end
       elseif not s.base_done then
         -- Still smelting: stock up meanwhile (while the base goes up; after that, wood is collected instead).
-        if prototypes.item.coal and e.get_item_count("coal") < COAL_RESERVE then return get_coal(rec, w, COAL_RESERVE) end
+        local fuel_item = goals.fuel_item(e.surface, e.force)
+        if prototypes.item[fuel_item] and e.get_item_count(fuel_item) < COAL_RESERVE then
+          if fuel_item == "coal" then return get_coal(rec, w, COAL_RESERVE) end
+          local action = M.obtain(rec, w, fuel_item, COAL_RESERVE)
+          if action then return action end
+        end
         if prototypes.item.stone and e.get_item_count("stone") < STONE_RESERVE then return mine("stone", STONE_RESERVE, "mining stone") end
       end
       return nil, "waiting for " .. (wanted - ready) .. " more " .. plate .. " to smelt"

@@ -23,6 +23,7 @@ local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
 local ledger = require("scripts.production.parts")
 local cells = require("scripts.production.cells")
+local reach = require("scripts.knowledge.reach")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_steps = require("scripts.auto.autopilot_steps")
 local ap_actions = require("scripts.auto.autopilot_actions")
@@ -139,7 +140,9 @@ local function steam(rec, w)
     s.plant = nil
     return nil, "steam power: the planned plant " .. clash .. "; planning it again", true
   end
-  local action, waiting, steps = place_all(rec, w, places, {{"coal", 20}}, STEAM.label, s.works)
+  local fuel = goals.carried_fuel(prototypes.entity["boiler"], e, s.home, 20)
+  if not fuel then return nil, "steam power: nothing that burns in a boiler can be had here" end
+  local action, waiting, steps = place_all(rec, w, places, {{fuel, 20}}, STEAM.label, s.works)
   if not steps then return action, waiting end
   if #steps == 0 and steps.out then return nil, steps.out end
   -- (What has come to stand on any part's spot since: moved if it is the engineer's to move, else the plant is planned beside it at once.)
@@ -152,9 +155,9 @@ local function steam(rec, w)
   end
   local got, got_why, busy = ap_place.gather(rec, w, steps, STEAM.label)
   if busy then return got, got_why end
-  -- (A steps job holds 20: the coal comes with the last of them.)
+  -- (A steps job holds 20: the fuel comes with the last of them.)
   all = all and #steps < 20
-  if all then steps[#steps + 1] = {action = "insert", item = "coal", count = 20, x = spot.boiler.position.x, y = spot.boiler.position.y} end
+  if all then steps[#steps + 1] = {action = "insert", item = fuel, count = 20, x = spot.boiler.position.x, y = spot.boiler.position.y} end
   return {kind = "steps", describe = "building a " .. STEAM.label, goal = STEAM, args = {steps = steps}, partial = not all}
 end
 
@@ -379,12 +382,14 @@ local function more_power(rec, w, load, limited)
     places[#places + 1] = {part[1], {position = part[2], direction = part[3]}}
     if part[1] == "boiler" then boiler = part[2] end
   end
-  local action, waiting, steps = place_all(rec, w, places, boiler and {{"coal", 20}} or nil, "more steam power", s.works)
+  local fuel = boiler and goals.carried_fuel(prototypes.entity["boiler"], e, s.home, 20)
+  if boiler and not fuel then return nil end
+  local action, waiting, steps = place_all(rec, w, places, boiler and {{fuel, 20}} or nil, "more steam power", s.works)
   if not steps then return action, waiting end
   -- (A steps job holds 20: the way to a plant sited anew may take more, the rest follows.)
   local partial = #steps > 19
   while #steps > 19 do table.remove(steps) end
-  if boiler and not partial then steps[#steps + 1] = {action = "insert", item = "coal", count = 20, x = boiler.x, y = boiler.y} end
+  if boiler and not partial then steps[#steps + 1] = {action = "insert", item = fuel, count = 20, x = boiler.x, y = boiler.y} end
   return {kind = "steps", args = {steps = steps}, describe = "adding to the power plant (power at " .. math.floor(load * 100) .. "%)",
     fix = "power", grow_power = not partial or nil, partial = partial}
 end
@@ -600,6 +605,7 @@ end
 local function coal_mine(rec, w)
   local s, e = state(rec), rec.entity
   local recipe = handcraft.enabled_for(e.force, EDRILL)
+  if not reach.burns(reach.burner(prototypes.entity["boiler"]), "coal") then return nil end
   if not (recipe and recipe.enabled) or s.skipped.coal_mine or (s.fails.coal_mine or 0) >= MAX_FAILS or not w.engine then return nil end
   local boilers = power.own_boilers(rec, s.home or e.position, 256)
   -- Boilers the belt feeds and has drills enough for.
