@@ -12,6 +12,7 @@ local goal_kinds = require("scripts.production.goal_kinds")
 local bus_read = require("scripts.production.bus_read")
 local bus_find = require("scripts.production.bus_find")
 local block_build = require("scripts.production.block_build")
+local block_parts = require("scripts.production.block_parts")
 local base_supply = require("scripts.production.base_supply")
 local milestones = require("scripts.auto.milestones")
 local ap_core = require("scripts.auto.autopilot_core")
@@ -29,6 +30,11 @@ goal_kinds.add("hung", {
     for _, box in ipairs(goal.hung.boxes or {}) do area(box, true) end
   end,
   holds = function() return true end,
+  -- (A block that waits for a part goes on when it comes: block_parts.lacking.)
+  again = function(rec, goal)
+    local b = block_build.get(goal.hung.block)
+    return b ~= nil and b.lacks ~= nil and block_parts.arrived(b, rec) and block_build.resume(goal)
+  end,
   -- (block_build.lua does its work and measures it.)
   decide = function(_, _, goal) return nil, goal.status == "ACTIVE" and goal.hung.doing or nil end,
   measure = function() end,

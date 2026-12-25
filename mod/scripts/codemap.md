@@ -223,6 +223,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/cells_plan.lua` | Finding a goal's site, a share a call: belt line, fluid line, outpost, farm (the decision, and every tick between) |
 | `production/cells_build.lua` | Building it |
 | `production/cells_feed.lua` | Feeding it by hand |
+| `production/mall_stock.lua` | How many of each building the mall keeps made: what a build asks for, and a reserve by what one costs |
 | `production/cells_labs.lua` | Labs, and science brought to them |
 | `production/cells_upkeep.lua` | The goal's next job |
 | `production/lines.lua` | Burner drills dropping straight into furnaces; how many are needed |

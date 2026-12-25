@@ -10,6 +10,7 @@ use crate::{R, check};
 use serde_json::{Value, json};
 use std::time::Duration;
 
+mod pins;
 mod two;
 mod windows;
 
@@ -113,6 +114,8 @@ async fn cases(server: &Server, clients: &mut Vec<Client>) -> R<()> {
     two::two_players(server, clients, &mut feed, id).await?;
     step(server, &clients[0], "the windows")?;
     windows::windows(server, clients, &mut feed).await?;
+    step(server, &clients[0], "pins through a trip and a death")?;
+    pins::pins(server, clients).await?;
     step(server, &clients[0], "an old window, on joining")?;
     old_window(server, clients).await?;
     for c in clients.iter() {

@@ -1,4 +1,5 @@
 -- Advice text: how to get a missing item, plant and import notes, research and lab notes, science-pack goal notes (no handlers).
+local techs = require("scripts.knowledge.tech")
 local protos = require("scripts.core.proto")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
@@ -16,17 +17,10 @@ local labs = require("scripts.core.labs")
 local M = {}
 local plant_note -- (assigned below, after unlocked_by)
 
--- The technology that unlocks `recipe` (the first by name), or nil.
+-- The technology to research for `recipe`, as text (knowledge/tech: never one that can't be), or nil.
 local function unlocked_by(force, recipe)
-  local found
-  for name, tech in pairs(force.technologies) do
-    if tech.enabled and not tech.researched and not tech.prototype.hidden and (not found or name < found) then
-      for _, effect in ipairs(tech.prototype.effects or {}) do
-        if effect.type == "unlock-recipe" and effect.recipe == recipe then found = name; break end
-      end
-    end
-  end
-  return found
+  local tech = techs.opening(force, recipe)
+  return tech and techs.text(tech)
 end
 
 -- The real path for an item that only comes from a plant here (reach.plant_hint), with the research that

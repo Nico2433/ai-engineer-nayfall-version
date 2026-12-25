@@ -62,10 +62,10 @@ function M.better_ammo(rec, ctx, than, count, held)
     if held(name) then return name end
     local recipe = handcraft.enabled_for(e.force, name)
     local times = math.ceil(count / math.max(handcraft.makes(recipe, name), 1))
-    local _, short, scanning = takes(rec, recipe, times)
+    local steps, short, scanning = takes(rec, recipe, times)
     -- (Not known yet: asked again later, rather than settling for less.)
     if scanning and next(scanning) then return nil end
-    if not short then return name, recipe, times end
+    if not short then return name, recipe, times, steps end
     short_of[name] = true
   end
 end
@@ -175,6 +175,62 @@ local function from_base(rec, ctx, than, count)
   end)
   return name and found[name], name
 end
+-- What else needs the engineer, and whether it is only its other work: keep-busy's reading of the base (rec.auto.ammo_waits).
+local function waiting(rec)
+  local auto = rec.auto
+  if auto and auto.ammo_waits then return auto.ammo_waits, false end
+  if (storage.keep_busy or {})[rec.id] and not (auto and auto.idle) then return "there is other work", true end
+end
+-- The looks after the one that chose, each a part of what is too dear for one tick: the craft is planned; then, when there is other
+-- work, the group to come is weighed against the turrets; and what was planned is set going: its plates smelting, what it takes
+-- fetched, or the craft.
+local function make(rec, e, d, choice)
+  local foe, why, only_work = choice.foe, nil, nil
+  if not foe then
+    why, only_work = waiting(rec)
+    if (why and not only_work) or defense_reaction.any_hostile(e, 45) then return end
+  end
+  local plan = choice.plan
+  if not plan then
+    local keep = shared.kit and shared.kit.targets(rec).ammo or GUN_KEEPS
+    local ctx = arms.turret_ctx(e.force, choice.turret.prototype, {enemies = threat.enemies(e.surface, e.force, e.position, threat.AT_TURRET)})
+    ctx.holder, ctx.loaded = e, choice.loaded
+    -- (A few rounds, too few to hand a turret, are not "held": more are made.)
+    local name, recipe, times, fetch = M.better_ammo(rec, ctx, choice.loaded, choice.want,
+      function(n) return spare(e, n, keep) >= defense_ammo.AMMO_LOW end)
+    if not recipe then return end
+    -- The engineer never stands at this: smelting is set going and collected on a later look, what is fetched is crafted on the next,
+    -- and the craft is one of those that keep-busy's work goes on beside.
+    plan = {name = name, recipe = recipe.name, times = times, walk = {}, smelting = 0}
+    for _, step in ipairs(fetch or {}) do
+      if step.smelted then plan.smelting = math.max(plan.smelting, step.smelted)
+      elseif not (step.action == "craft" and step.recipe == recipe.name) then plan.walk[#plan.walk + 1] = step end
+    end
+    if why and not foe then
+      choice.plan, d.choice, d.next_better = plan, choice, game.tick + SOON
+      return
+    end
+  elseif why and not foe then
+    -- (What making them takes: the smelting and the hand-crafting.)
+    local lead, needed = plan.smelting + e.force.recipes[plan.recipe].energy * plan.times * 60, false
+    for _, kind in ipairs(choice.kinds) do
+      needed = needed or (kind.loaded == choice.loaded and kind.turret.valid and outmatched_soon(rec, e, kind, lead))
+    end
+    if not needed then return end
+  end
+  d.next_better = game.tick + MADE
+  if foe and locate.owner_player(rec) then
+    gui.log(rec.id, rec.name or "Engineer", "The " .. choice.foe_in .. " in the turrets can't hurt a " .. foe .. ": " .. plan.name .. " comes first.", true)
+  end
+  if #plan.walk > 0 then
+    d.next_better = game.tick + LOOK
+    if plan.smelting > 0 then d.smelting_till = game.tick + plan.smelting end
+    jobs.start(rec, "steps", {steps = plan.walk, tolerant = true, defense = "upkeep",
+      describe = (plan.smelting > 0 and "setting the plates smelting for " or "fetching what it takes to make ") .. plan.name .. " for the turrets"})
+  else
+    defense_ammo.craft(rec, plan.recipe, plan.times, true, "autopilot")
+  end
+end
 -- Called by the turret upkeep when no turret is low: a better ammo held is put into the turrets that hold a weaker one (the old one
 -- comes back into the pack), else one is fetched and crafted for those holding the weakest (the next look puts it in). Never with
 -- enemies near the engineer or a turret it would go to.
@@ -185,6 +241,12 @@ function M.upgrade(rec, e, all)
   local fetched = rec.auto and rec.auto.fetched
   if rec.job or rec.starter or rec.held_order or game.tick < (d.next_better or 0) or crafts.busy(rec)
       or (jobs.saving_plates and jobs.saving_plates(rec)) or (fetched and game.tick < fetched.till) then return end
+  local choice = d.choice
+  d.choice = nil
+  if choice and game.tick - choice.tick < LOOK and choice.turret.valid then
+    d.next_better = game.tick + LOOK
+    return make(rec, e, d, choice)
+  end
   d.next_better = game.tick + LOOK
   local keep = shared.kit and shared.kit.targets(rec).ammo or GUN_KEEPS
   local kinds = {}
@@ -195,12 +257,7 @@ function M.upgrade(rec, e, all)
   -- (An attack the loaded rounds can't win comes first, whatever else there is to do and whoever is near.)
   local foe, at = hopeless(e, kinds)
   local why, only_work
-  -- (What else needs the engineer: keep-busy's reading of the base (rec.auto.ammo_waits), and its own other work.)
-  if not foe then
-    local auto = rec.auto
-    why, only_work = auto and auto.ammo_waits, false
-    if not why and (storage.keep_busy or {})[rec.id] and not (auto and auto.idle) then why, only_work = "there is other work", true end
-  end
+  if not foe then why, only_work = waiting(rec) end
   -- (Other work doesn't hold back taking rounds that exist, nor making them when the turrets will need them: looked at below.)
   if not foe and (defense_reaction.any_hostile(e, 45) or (why and not only_work)) then d.better_at = nil return end
   local enemies = threat.enemies(e.surface, e.force, e.position, threat.AT_TURRET)
@@ -259,37 +316,12 @@ function M.upgrade(rec, e, all)
   end
   -- (Its plates are still in the furnace: collected when they are out.)
   if game.tick < (d.smelting_till or 0) and not foe then return end
-  -- (A few rounds, too few to hand a turret, are not "held": more are made.)
-  local name, recipe, times = M.better_ammo(rec, weakest, weakest.loaded, want,
-    function(n) return spare(e, n, keep) >= defense_ammo.AMMO_LOW end)
-  if not recipe then return end
-  -- The engineer never stands at this: smelting is set going and collected on a later look, what is fetched is crafted on the next, and
-  -- the craft is one of those that keep-busy's work goes on beside.
-  local fetch, walk, smelting = takes(rec, recipe, times), {}, 0
-  for _, step in ipairs(fetch or {}) do
-    if step.smelted then smelting = math.max(smelting, step.smelted)
-    elseif not (step.action == "craft" and step.recipe == recipe.name) then walk[#walk + 1] = step end
+  local turret
+  for _, kind in ipairs(kinds) do
+    if kind.loaded == weakest.loaded then turret = turret or kind.turret end
   end
-  if why and not foe then
-    -- (What making them takes: the smelting and the hand-crafting.)
-    local lead, needed = smelting + recipe.energy * times * 60, false
-    for _, kind in ipairs(kinds) do
-      needed = needed or (kind.loaded == weakest.loaded and outmatched_soon(rec, e, kind, lead))
-    end
-    if not needed then return end
-  end
-  d.next_better = game.tick + MADE
-  if foe and locate.owner_player(rec) then
-    gui.log(rec.id, rec.name or "Engineer", "The " .. at.loaded .. " in the turrets can't hurt a " .. foe .. ": " .. name .. " comes first.", true)
-  end
-  if #walk > 0 then
-    d.next_better = game.tick + LOOK
-    if smelting > 0 then d.smelting_till = game.tick + smelting end
-    jobs.start(rec, "steps", {steps = walk, tolerant = true, defense = "upkeep",
-      describe = (smelting > 0 and "setting the plates smelting for " or "fetching what it takes to make ") .. name .. " for the turrets"})
-  else
-    defense_ammo.craft(rec, recipe.name, times, true, "autopilot")
-  end
+  d.choice = {tick = game.tick, turret = turret, loaded = weakest.loaded, want = want, kinds = kinds, foe = foe, foe_in = at and at.loaded}
+  d.next_better = game.tick + SOON
 end
 
 return M

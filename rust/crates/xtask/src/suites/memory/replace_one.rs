@@ -49,5 +49,11 @@ pub(super) async fn run(server: &Server, app: &Game) -> R<()> {
         json!(["best nil"]),
         "an old save with several: the owner's newest stays"
     );
+    check_eq!(
+        case,
+        json_of(server, "(function() local c = s.create_entity{name = 'car', position = {60, 60}, force = 'player'} local vs = rec.memory.vehicles vs[#vs + 1] = {id = 990, label = 'gone car', entity = c, entity_name = 'car', x = 60, y = 60} c.destroy() local ok, err = pcall(M.migrate) local n = 0 for _, v in ipairs(vs) do if v.id == 990 then n = n + 1 end end return {ok = ok, err = tostring(err), left = n} end)()").await?,
+        json!({"ok": true, "err": "nil", "left": 0}),
+        "a vehicle whose mod was taken out is forgotten when the save loads, it doesn't stop the load"
+    );
     Ok(())
 }

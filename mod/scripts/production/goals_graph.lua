@@ -87,11 +87,18 @@ function P.init(M, shared)
   -- What a cell is built from (besides its machine), so research for them is planned too.
 
   -- Science packs, in order: keep-busy automates the next one it doesn't make yet.
-  -- (The mall comes after green science; space science isn't made on the ground.)
-  local LADDER = {}
-  for _, pack in ipairs(labs.PACKS) do
-    if pack ~= "space-science-pack" then LADDER[#LADDER + 1] = pack end
-    if pack == "logistic-science-pack" then LADDER[#LADDER + 1] = "mall" end
+  -- (The mall comes after green science, else after the second pack; space science isn't made on the ground.)
+  local rungs
+  local function ladder()
+    if rungs then return rungs end
+    rungs = {}
+    local packs, green = labs.ladder(), false
+    for _, pack in ipairs(packs) do green = green or pack == "logistic-science-pack" end
+    for i, pack in ipairs(packs) do
+      if pack ~= "space-science-pack" then rungs[#rungs + 1] = pack end
+      if pack == "logistic-science-pack" or not green and i == 2 then rungs[#rungs + 1] = "mall" end
+    end
+    return rungs
   end
 
   -- The mall: what the engineer builds with, each made in an assembler filling a chest it takes them from
@@ -287,6 +294,7 @@ function P.init(M, shared)
         trace[#trace + 1] = fl.fluid .. ": " .. util.per_s(fl.made) .. " units/s made, " .. util.per_s(fl.used) .. " used"
       end
     end
+    if ctx.short then trace[#trace + 1] = ctx.short.text end
     for _, part in ipairs(opts.parts or {}) do
       local o = unlock_item(ctx, part)
       append_unique(research, seen, o.research)
@@ -395,7 +403,7 @@ function P.init(M, shared)
     end
     for _, b in ipairs(blockers) do trace[#trace + 1] = "blocked: " .. b.text end
     return {item = item, rate = rate, recipe = top.recipe, fuel_made = fuel_made, plant_notes = plant_notes, alternatives = top.alternatives, recipes = recipes, raw = raw,
-      research = research, blockers = blockers, trace = trace, ask_owner = ask_owner, flows = ctx.flows}
+      research = research, blockers = blockers, trace = trace, ask_owner = ask_owner, flows = ctx.flows, short = ctx.short}
   end
 
   -- Test only: `count` of the items some recipe makes on `surface` (from the `from`-th by `stride`), each planned as `add` asks for a
@@ -451,7 +459,7 @@ function P.init(M, shared)
   shared.FARM_RETRY = FARM_RETRY
   shared.FARM_RETRY_FAILED = FARM_RETRY_FAILED
   shared.IMPORT_MINUTES = IMPORT_MINUTES
-  shared.LADDER = LADDER
+  shared.ladder = ladder
   shared.MALL_RATE = MALL_RATE
   shared.VERIFY_SHARE = VERIFY_SHARE
   shared.VERIFY_TICKS = VERIFY_TICKS

@@ -11,10 +11,6 @@ local M = {}
 
 -- The default goals, in order: the next science pack the force can't make yet, then the rocket silo.
 -- (Military science is not on the road to the rocket, so it is skipped.)
-local LADDER = {}
-for _, pack in ipairs(labs.PACKS) do
-  if pack ~= "military-science-pack" then LADDER[#LADDER + 1] = pack end
-end
 local FINAL = "rocket-silo"
 local DEFAULT_RATE = 10 -- per minute, of each science pack (and the goal item)
 local RESEARCH_LIMIT = 25
@@ -638,8 +634,8 @@ end
 local function resolve(ctx, goal)
   local force = ctx.force
   if goal == nil then
-    for _, pack in ipairs(LADDER) do
-      if prototypes.item[pack] and ctx.index[pack] and not have_recipe_for(ctx, pack) then return resolve(ctx, pack) end
+    for _, pack in ipairs(labs.ladder()) do
+      if pack ~= "military-science-pack" and ctx.index[pack] and not have_recipe_for(ctx, pack) then return resolve(ctx, pack) end
     end
     local silo = force.technologies[FINAL]
     if silo and not silo.researched then return silo, nil, FINAL end

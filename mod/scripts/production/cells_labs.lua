@@ -56,12 +56,11 @@ function P.init(M, shared)
   end
 
   -- A lab to build for `tech`: the vanilla lab on steam power when its recipe is enabled and it takes the
-  -- packs (as before), else the first burner lab by name that does, whose recipe is enabled, that works here
-  -- and that something obtainable fuels (near home, no poles). Nil, why and true when there's none.
+  -- packs (as before), else the first other lab by name that does (M.pick_lab). Nil, why and true when there's none.
   -- The first lab prototype (by name, not the vanilla one) that takes `tech`'s packs, whose recipe is enabled, that works here and whose
-  -- energy the engineer can supply without poles, read from its prototype: a burner one that something obtainable fuels (near home), a heat
-  -- one (it needs a spot a heat source reaches: hand_spot looks for one), a void one (nothing). Nil and why (the list of what ruled
-  -- each out) when there's none.
+  -- energy the engineer can supply, read from its prototype: an electric one (it goes by a powered pole), a burner one that something
+  -- obtainable fuels (near home), a heat one (it needs a spot a heat source reaches: hand_spot looks for one), a void one (nothing).
+  -- Nil and why (the list of what ruled each out) when there's none.
   function M.pick_lab(rec, tech, h)
     local e = rec.entity
     local force, surface = e.force, e.surface
@@ -76,8 +75,8 @@ function P.init(M, shared)
         local kind = util.energy_kind(proto)
         if not (r ~= nil and r.enabled) then why[#why + 1] = name .. "'s recipe is locked"
         elseif not reach.surface_ok(proto, surface) then why[#why + 1] = name .. " doesn't work here"
-        elseif kind ~= "burner" and kind ~= "heat" and kind ~= "void" then
-          if name ~= "lab" then why[#why + 1] = name .. " needs " .. (kind == "electric" and "power (only the lab gets poles: place one on power yourself and the engineer fills it)" or ("a " .. tostring(kind) .. " supply")) end
+        elseif kind ~= "electric" and kind ~= "burner" and kind ~= "heat" and kind ~= "void" then
+          why[#why + 1] = name .. " needs a " .. tostring(kind) .. " supply"
         -- (Around the same center M.burner_lab asks about, so what's chosen here gets built there.)
         elseif kind == "burner" and not reach.fuel_for(proto, surface, force, h.search_center(rec)) then why[#why + 1] = name .. " has no fuel here"
         else return name end
@@ -101,6 +100,10 @@ function P.init(M, shared)
     end
     local name, why = M.pick_lab(rec, tech, h)
     if not name then return nil, why, true end
+    if util.energy_kind(prototypes.entity[name]) == "electric" then
+      if at then h.state(rec).lab_spot = {poles = pole and {pole} or {}, lab = at, name = name} end
+      return h.lab_on_power(rec, w, name)
+    end
     if at then h.state(rec).burner_lab = {x = at.x, y = at.y, name = name} end
     return h.burner_lab(rec, w, name)
   end
@@ -214,10 +217,10 @@ function P.init(M, shared)
     return lab_for(w, tech), nil
   end
 
-  -- Whether a pack reaches the lab hand_lab chose without the engineer.
-  local function by_itself(w, belted, pack)
+  -- Whether a pack reaches `lab` without the engineer: by the science belt, or from a science assembler that supplies it now.
+  local function by_itself(w, belted, pack, lab)
     if belted then return belted[pack] ~= nil end
-    return pack == "automation-science-pack" and w.count.science ~= nil
+    return pack == "automation-science-pack" and (w.red_labs or {})[lab.unit_number] == true
   end
 
   local function research(rec, w, goal, h)
@@ -612,7 +615,7 @@ function P.init(M, shared)
         local in_lab = each.get_inventory(defines.inventory.lab_input).get_item_count(i.name)
         local theirs = based and in_lab < LAB_LOW and brought(each, i.name)
         if theirs and in_lab == 0 then awaited = awaited or i.name end
-        if not by_itself(w, belted, i.name) and in_lab < LAB_LOW and not theirs then
+        if not by_itself(w, belted, i.name, each) and in_lab < LAB_LOW and not theirs then
           local n = stock(i.name)
           if n > 0 then
             local give = math.min(n, 50)
@@ -645,9 +648,15 @@ function P.init(M, shared)
   ---------------------------------------------------------------------------
   -- Keep researching: the tech tree in order, with the science the base makes by itself.
 
-  -- Science packs in tier order: research goes tier by tier, cheapest first within one.
-  local TIER = {}
-  for tier, pack in ipairs(core_labs.PACKS) do TIER[pack] = tier end
+  -- Science packs in tier order (core/labs' ladder): research goes tier by tier, cheapest first within one.
+  local tiers
+  local function tier_of(pack)
+    if not tiers then
+      tiers = {}
+      for tier, name in ipairs(core_labs.ladder()) do tiers[name] = tier end
+    end
+    return tiers[pack] or 99
+  end
 
   -- Recipes the engineer's assemblers make.
   local function made_by_machines(rec)
@@ -672,7 +681,7 @@ function P.init(M, shared)
         local tier = 0
         for _, i in ipairs(ok and tech.research_unit_ingredients or {}) do
           if not made[i.name] then ok = false; break end
-          tier = math.max(tier, TIER[i.name] or 99)
+          tier = math.max(tier, tier_of(i.name))
         end
         if ok then
           local cost = tech.research_unit_count * tech.research_unit_energy
@@ -685,6 +694,13 @@ function P.init(M, shared)
     return best
   end
 
+  -- With nothing being researched, the next technology the base's science pays for is queued. Returns it, or nil (none, or no lab).
+  function M.pick_research(rec, w, h)
+    local tech = hand_lab(rec, w, h) and next_tech(rec.entity.force, made_by_machines(rec))
+    if tech and research_own.queue(rec, tech) then h.tell(rec, "Researching " .. tech.name .. ".") end
+    return tech or nil
+  end
+
   -- Keeps the lab researching the next technology the base's science can pay for, and keeps it stocked
   -- (red science comes by inserter from the build order's science assembler, other packs from the chests
   -- the goals fill). Returns a job, or nil and what it's doing; nil, nil when there's nothing to research.
@@ -693,25 +709,32 @@ function P.init(M, shared)
     local force = e.force
     local lab, belted = hand_lab(rec, w, h, force.current_research)
     if not lab then return nil end
-    local tech = force.current_research
-    if not tech then
-      tech = next_tech(force, made_by_machines(rec))
-      if not tech then return nil end
-      if research_own.queue(rec, tech) then h.tell(rec, "Researching " .. tech.name .. ".") end
+    local tech = force.current_research or M.pick_research(rec, w, h)
+    if not tech then return nil end
+    -- (Every lab of the group, but those an inserter feeds from the next.)
+    local takes, inserts, have = {}, {}, {}
+    local labs, tails = {lab}, not belted and M.lab_chain(w, tech, lab).tails or {}
+    for _, other in ipairs(M.lab_group(w, tech)) do
+      if other ~= lab and not tails[other.unit_number] then labs[#labs + 1] = other end
     end
-    local takes, inserts = {}, {}
-    local inv = lab.get_inventory(defines.inventory.lab_input)
-    for _, i in ipairs(tech.research_unit_ingredients) do
-      if not by_itself(w, belted, i.name) and inv.get_item_count(i.name) < LAB_LOW then
-        local have = e.get_item_count(i.name)
-        if have < PACK_BATCH then
-          for _, chest in ipairs(M.holding(rec, i.name)) do
-            local n = math.min(chest.get_item_count(i.name), 50)
-            takes[#takes + 1] = h.take(chest, i.name, n)
-            have = have + n
+    for _, each in ipairs(labs) do
+      local inv = each.get_inventory(defines.inventory.lab_input)
+      for _, i in ipairs(tech.research_unit_ingredients) do
+        if not by_itself(w, belted, i.name, each) and inv.get_item_count(i.name) < LAB_LOW then
+          local n = have[i.name]
+          if not n then
+            n = e.get_item_count(i.name)
+            if n < PACK_BATCH then
+              for _, chest in ipairs(M.holding(rec, i.name)) do
+                local m = math.min(chest.get_item_count(i.name), 50)
+                takes[#takes + 1] = h.take(chest, i.name, m)
+                n = n + m
+              end
+            end
           end
+          if n > 0 then inserts[#inserts + 1] = h.insert(each, i.name, math.min(n, 50)) end
+          have[i.name] = n - math.min(n, 50)
         end
-        if have > 0 then inserts[#inserts + 1] = h.insert(lab, i.name, math.min(have, 50)) end
       end
     end
     if #inserts > 0 then

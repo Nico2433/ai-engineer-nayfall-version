@@ -185,12 +185,13 @@ pub(super) async fn combatfix(server: &Server) -> R<()> {
         swapped.starts_with("piercing-rounds-magazine"),
         "five poor rounds in the slot make way for the held better ammo: {swapped}"
     );
-    let text = modl(server, "local e=storage.engineers[0].entity e.clear_items_inside() e.teleport({20.5,38.5}) local g=e.get_inventory(defines.inventory.character_guns) g[1].set_stack{name='rocket-launcher'} e.get_main_inventory().insert{name='explosive-rocket',count=20} mod('kit').fill_guns(storage.engineers[0], e, {ammo=50}) rcon.print(table.concat(mod('defense').h.weapons_text(e),'; '))").await?;
+    let text = modl(server, "local e=storage.engineers[0].entity e.clear_items_inside() e.teleport({20.5,38.5}) local g=e.get_inventory(defines.inventory.character_guns) g[1].set_stack{name='rocket-launcher'} e.get_main_inventory().insert{name='explosive-rocket',count=20} mod('kit').fill_guns(storage.engineers[0], e, {ammo=50}) local a=e.get_inventory(defines.inventory.character_ammo) local slot='no launcher' for i=1,#g do if g[i].valid_for_read and g[i].name=='rocket-launcher' then slot=a[i].valid_for_read and a[i].name or 'empty' end end rcon.print(slot..' | '..table.concat(mod('defense').h.weapons_text(e),'; '))").await?;
     println!("combatfix unloaded area gun: {text}");
     check!(
         "defense/combatfix",
-        text.contains("explosive-rocket x20 held") || text.contains("with"),
-        "an area gun not loaded next to our chests says why: {text}"
+        text.starts_with("empty | ")
+            && text.contains("explosive-rocket x20 held, kept out because your "),
+        "an area gun isn't loaded next to our chests, and says why: {text}"
     );
     server
         .lua(&format!(
