@@ -156,7 +156,7 @@ pub fn key_place<'a>(config: &'a Config, slot: Slot, env: &Env) -> Place<'a> {
             "it was set up for {}, and the address is now {}; give one for the new address {where_}",
             redact_url(&binding.endpoint),
             redact_url(&endpoint),
-            where_ = crate::failure::Front::current().settings()
+            where_ = crate::failure::Front::current().key_settings(slot)
         ));
     }
     if binding.source == Source::Env {
@@ -185,7 +185,7 @@ pub(super) fn resolve_slot(
                 "{} is set but isn't used for {} until you confirm it {where_}.",
                 slot.env_var(),
                 redact_url(&endpoint),
-                where_ = crate::failure::Front::current().settings()
+                where_ = crate::failure::Front::current().key_settings(slot)
             ));
             return Found::default();
         }
@@ -208,7 +208,7 @@ pub(super) fn resolve_slot(
     if found.conflict {
         return missing(format!(
             "the credential store and {file} hold different ones; choose one {where_}",
-            where_ = crate::failure::Front::current().settings()
+            where_ = crate::failure::Front::current().key_settings(slot)
         ));
     }
     let Some(value) = found.value.clone() else {

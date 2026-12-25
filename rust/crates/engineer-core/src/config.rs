@@ -453,7 +453,7 @@ impl ConfigError {
                 "Couldn't get the {} ({why}). Unlock your system's keyring (credential store), set {} for this run, or enter it again {where_}.",
                 slot.label(),
                 slot.env_var(),
-                where_ = crate::failure::Front::current().settings()
+                where_ = crate::failure::Front::current().key_settings(slot)
             ),
         }
     }

@@ -684,14 +684,14 @@ pub fn listing_found(
         lines.push(format!("{label} isn't offered: {why}"));
     }
     for key in &found.keyless {
+        let (who, slot) = if key.starts_with("openai") {
+            ("An OpenAI-compatible server", Slot::Openai)
+        } else {
+            ("A local server", Slot::Local)
+        };
         lines.push(format!(
-            "{} needs its key to list its models: set its key {}.",
-            if key.starts_with("openai") {
-                "An OpenAI-compatible server"
-            } else {
-                "A local server"
-            },
-            crate::failure::Front::current().settings()
+            "{who} needs its key to list its models: set its key {}.",
+            crate::failure::Front::current().key_settings(slot)
         ));
     }
     lines
