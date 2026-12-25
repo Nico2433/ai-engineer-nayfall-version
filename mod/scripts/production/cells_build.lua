@@ -688,7 +688,7 @@ function P.init(M, shared)
       local _, old = bus.base(g)
       local room, back, need = {}, {}, {}
       for _, o in ipairs(old) do
-        local inserter, chest = util.standing(surface, e.force, INSERTER, o.inserter), util.standing(surface, e.force, CHEST, o.chest)
+        local inserter, chest = ledger.stands_at(surface, e.force, INSERTER, o.inserter), ledger.stands_at(surface, e.force, CHEST, o.chest)
         if inserter then room[#room + 1] = {action = "pick_up", x = o.inserter.x, y = o.inserter.y} end
         if chest then
           if not chest.get_inventory(defines.inventory.chest).is_empty() then room[#room + 1] = {action = "take", x = o.chest.x, y = o.chest.y} end
@@ -696,7 +696,7 @@ function P.init(M, shared)
         end
         -- (Taken away too early, and the bus's belt not there yet: put back, or no plates come out at all.
         -- The chest first: an inserter with nothing to drop into drops onto the ground.)
-        if not steps and not util.standing(surface, e.force, "transport-belt", o.inserter) then
+        if not steps and not ledger.stands_at(surface, e.force, "transport-belt", o.inserter) then
           if not chest then
             back[#back + 1] = {action = "place", item = CHEST, x = o.chest.x, y = o.chest.y, exact = true}
             need[CHEST] = (need[CHEST] or 0) + 1
