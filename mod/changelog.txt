@@ -13,11 +13,15 @@ Version: 0.2.81
     - Fix: keep-busy no longer says it is "trying again soon" to automate something whose goal you cancelled; it says it waits for you, and says "trying again" only for what it really tries again, with when.
     - Before a long walk to a chest the engineer compares it with digging what it needs near by, and does what takes less time for each item. Chests at its own outposts farther than 100 tiles count now too, by the same measure.
     - With "Take from the force's production" on, the engineer also takes coal from burner drills that feed each other, and coal or ore from the belt beside a drill while that belt is full. It leaves the drills running and half of what lies there.
+    - Fix: after a death the engineer no longer walks back for its things through a night of lightning with no rod: it goes after dawn.
     - Fix: a gun turret that biters destroy is put back also when another one still stands there, and turrets after an attack no longer wait behind the crafts for a bigger base.
+    - Fix: a spot biters hit no longer waits for its turrets while later ones are served first, nor is it forgotten when many are hit.
     - Fix: walking, the engineer goes round worms it has seen on the map instead of straight past them.
     - At a chest or machine for iron, copper, steel, coal or another raw material it needs, the engineer now takes a stack to keep on it, not just the few it was short of, so it walks back far less. It leaves at least half there, and takes only what it needs during a fight or with a nearly full pack.
     - With its pack nearly full, the engineer also stores the ores and fuels of other planets and mods, not only iron, copper, stone, wood and coal. It keeps four stacks of a mined fuel, two of what it crafts with by hand, and none of an ore only machines use.
     - Fix: when a mod puts a technology ahead of one the first base needs (Krastorio 2 before steam power), the engineer now researches it instead of waiting for good.
+    - Fix: a plan with containers that are emptied and filled again no longer runs a step, or asks you for them, less than zero times.
+    - Fix: asked for an empty container, the engineer no longer plans to empty full ones that could only be filled with it; it takes the recipe that makes one.
     - Fix: labs no longer stand without red science while chests hold it, because the first science assembler had run out.
     - Fix: the mall keeps about as many of each building as are in use, not two full stacks, and leaves the plates for science.
     - Fix: feeding the mall, the engineer makes up a full load of cable or gears before the trip instead of carrying a few at a time, and fills the other machines it passes.
@@ -84,6 +88,8 @@ Version: 0.2.81
     - Fix: when biters take its coal drills, keep-busy puts new ones up before it refuels anything. It used to burn the coal it had dug for them, again and again.
     - Engineers in keep-busy mode at one base count their first iron and copper drills together, so two of them have power and a lab sooner than one.
     - With a nest near its pollution, keep-busy stops at four iron drills for power, a lab and two loaded gun turrets, then goes on growing. Without one its first steps stay the same.
+    - Fix: with the coal belt running, a drill and furnace whose ore ran out stayed where it was and a new electric one was added each time. It is moved onto ore again.
+    - Fix: after biters destroyed the drill and furnace pairs while the ore lines were still being saved for, the engineer dug ore by hand for up to half an hour. It now puts the pairs back first.
     - Fix: keep-busy stayed with a single lab for good when its ore lines were planned early. The other labs and their red science now come first.
     - Fix: a goal's machines whose power pole was taken up for a belt were given up as having no power. They are wired to the network again.
     - Fix: labs stood for up to half an hour with science packs in them and nothing to research, while keep-busy's machines always wanted something. The next technology is now picked at once.

@@ -132,6 +132,29 @@ function P.init(M, shared)
     end
   end
 
+  -- Plan `p` of a goal for `item` counting on what other goals make, as M.share_parts gives it. `again` plans it with another set supplied.
+  function M.with_given(rec, item, p, supplied, again)
+    -- A recipe taking a fluid and items (concrete): the items another goal's output chest gives count as supplied (a proven
+    -- supply: its chest is fed by that goal's machines), so the plan has no recipe for them here. Planned again with them.
+    local wanted = {}
+    for _, entry in ipairs(p.recipes) do
+      if entry.fluid and (entry.items_in or 0) > 0 then
+        for _, it in ipairs(entry.items_list or {}) do wanted[#wanted + 1] = it.name end
+      end
+    end
+    if #wanted > 0 then
+      local by_goal = M.suppliers(rec.entity.surface.name, rec.id)
+      local more = {}
+      for k in pairs(supplied) do more[k] = true end
+      local any = false
+      for _, name in ipairs(wanted) do
+        if by_goal[name] and name ~= item then more[name], any = true, true end
+      end
+      if any then p = again(more); supplied = more end
+    end
+    return M.share_parts(rec, item, p, supplied, again)
+  end
+
   -- (`asked`: a player asked for it just now, not one of the engineer's own needs.)
   function M.add(rec, item, rate, origin, recipe, tag, asked)
     local e = rec.entity
@@ -200,7 +223,7 @@ function P.init(M, shared)
     end
     -- What the base supplies, except the goal's own item: a goal for plates (or bricks) plans them, and
     -- smelting from a mined resource becomes a line that runs by itself. Only what's makeable here.
-    local supplied = M.supplied_here(g, item)
+    local supplied = M.take_choices(rec, g, item, recipe) or M.supplied_here(g, item)
     -- The machines first, then the cells' parts to match them (burner machines get this world's burner parts).
     local farmed = M.farmed_items(rec)
     local p = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, farmed = farmed})
@@ -223,14 +246,13 @@ function P.init(M, shared)
     -- the plan again with that farm counted. Only where a tower can be used now (farm_plan); else the blocker stays.
     local made_farm, fed_by = false, {}
     -- (Wild plants are a finite stock that building and research take from too, which the rate leaves out: what they cover is
-    -- judged on the demand without productivity.)
-    local bonus, bare = g.bonus, p
-    if bonus then
+    -- judged on the demand without productivity: planned once more so, when it takes anything of them.)
+    local watch, bonus = wild_short(g, p), g.bonus
+    if bonus and watch[1] then
       g.bonus = nil
-      bare = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, farmed = farmed})
+      watch = wild_short(g, M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, farmed = farmed}))
       g.bonus = bonus
     end
-    local watch = wild_short(g, bare)
     for _, short in ipairs(watch) do
       if short.short and not farmed[short.item] then
         local fg = M.ensure_farm(rec, short.item, short.rate, origin)
@@ -254,26 +276,8 @@ function P.init(M, shared)
       end
     end
     if made_farm then p = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, farmed = farmed}) end
-    -- A recipe taking a fluid and items (concrete): the items another goal's output chest gives count as supplied (a proven
-    -- supply: its chest is fed by that goal's machines), so the plan has no recipe for them here. Planned again with them.
-    local wanted = {}
-    for _, entry in ipairs(p.recipes) do
-      if entry.fluid and (entry.items_in or 0) > 0 then
-        for _, it in ipairs(entry.items_list or {}) do wanted[#wanted + 1] = it.name end
-      end
-    end
-    if #wanted > 0 then
-      local by_goal = M.suppliers(e.surface.name, rec.id)
-      local more = {}
-      for k in pairs(supplied) do more[k] = true end
-      local any = false
-      for _, name in ipairs(wanted) do
-        if by_goal[name] and name ~= item then more[name], any = true, true end
-      end
-      if any then p = M.resolve(g, item, rate, {recipe = recipe, supplied = more, farmed = farmed}); supplied = more end
-    end
     local counts, shared_lines
-    p, supplied, counts, shared_lines = M.share_parts(rec, item, p, supplied, function(more)
+    p, supplied, counts, shared_lines = M.with_given(rec, item, p, supplied, function(more)
       return M.resolve(g, item, rate, {recipe = recipe, supplied = more, farmed = farmed})
     end)
     local electric_machines = false
@@ -336,7 +340,7 @@ function P.init(M, shared)
     end
     -- Red science where its copper plates only come out of a recycler (Fulgora): the sorting cell with an assembler making the packs.
     if not recipe and item == "automation-science-pack" then
-      local rctx = reach.context(e.force, e.surface, home, {fluids = true})
+      local rctx = g.makes
       local route = reach.recycle_for(rctx, "copper-plate") or reach.recycle_for(rctx, "copper-plate", true)
       local machine = "assembling-machine-1"
       local function on(name) return handcraft.enabled_for(e.force, name) ~= nil end
@@ -356,7 +360,7 @@ function P.init(M, shared)
     end
     -- What only a recycler gives (and one can be run here now): a recycle goal; else the plan as it is (its blocker names the step).
     if not recipe and prototypes.item[item] then
-      local route = reach.recycle_for(reach.context(e.force, e.surface, home, {fluids = true}), item)
+      local route = reach.recycle_for(g.makes, item)
       if route and route.item == item and not route.blocker then
         for _, goal in ipairs(book.list) do
           if goal.recycle and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == item then
@@ -462,7 +466,7 @@ function P.init(M, shared)
     end
     if #blockers > 0 then
       -- Said first (observe cuts a long reason): what here only a recycler gives.
-      local step = recycler_blocker(rec, p, item, home)
+      local step = recycler_blocker(rec, p, item, g.makes)
       if step then table.insert(blockers, 1, step) end
       M.blocked(goal, blockers)
       goal.trace[#goal.trace + 1] = "blocked: " .. goal.reason
@@ -473,17 +477,9 @@ function P.init(M, shared)
     return goal, false
   end
 
-  -- The mall as one goal (item "mall"): every MALL item whose recipe is unlocked, planned together in one
-  -- column (shared parts made once), each finished item filling its own chest. Done once each has been made.
-  function M.add_mall(rec, origin)
+  -- The mall's plan on graph `g`: what its items' plans take together, and the recipes of the items it can make.
+  function M.mall_plan(rec, g, supplied)
     local e = rec.entity
-    local key = "mall:" .. e.surface.name
-    local book = ledger.book(rec.id)
-    local had = standing(rec, book, key, origin, false, 0, {})
-    if had then return had, true end
-    local g = M.game_graph(e.force, e.surface, locate.home(rec))
-    if M.outside then M.outside.on_graph(rec, g) end
-    local supplied = M.supplied_here(g)
     local merged = {recipes = {}, raw = {}, research = {}, trace = {}}
     local by_recipe, research_seen, raw_at, products = {}, {}, {}, {}
     for _, item in ipairs(M.MALL) do
@@ -505,6 +501,20 @@ function P.init(M, shared)
         end
       end
     end
+    return merged, products
+  end
+
+  -- The mall as one goal (item "mall"): every MALL item whose recipe is unlocked, planned together in one
+  -- column (shared parts made once), each finished item filling its own chest. Done once each has been made.
+  function M.add_mall(rec, origin)
+    local e = rec.entity
+    local key = "mall:" .. e.surface.name
+    local book = ledger.book(rec.id)
+    local had = standing(rec, book, key, origin, false, 0, {})
+    if had then return had, true end
+    local g = M.game_graph(e.force, e.surface, locate.home(rec))
+    if M.outside then M.outside.on_graph(rec, g) end
+    local merged, products = M.mall_plan(rec, g, M.take_choices(rec, g, "mall") or M.supplied_here(g))
     if #products == 0 then util.fail("Nothing for a mall can be made yet") end
     local goal = {id = "g" .. book.next, key = key, kind = "mall", item = "mall", rate = MALL_RATE, products = products, origin = origin,
       root_origin = origin, status = "ACTIVE", created = game.tick, surface = e.surface.name, trace = merged.trace, made = 0, units = {}, samples = {}}

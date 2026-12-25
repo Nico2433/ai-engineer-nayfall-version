@@ -179,8 +179,8 @@ function P.init(M, shared)
       F.starved_since = nil
       local ifuel = ins.get_fuel_inventory()
       local no_fuel = ifuel and ifuel.is_empty() and ins.status == defines.entity_status.no_fuel
-      -- (A full output of a stage that pipes into another, with nothing of its own to explain it: something further on isn't taking.)
-      F.held_up = F.stage ~= nil and F.final ~= true and not (tank_full or chest_full or no_fuel)
+      -- (A full output with nothing of its own to explain it: something further on isn't taking.)
+      F.held_up = not (tank_full or chest_full or no_fuel)
       return "OUTPUT_FULL", "the " .. F.machine.entity .. "'s output is full" ..
         (tank_full and (": the " .. tank.name .. " at " .. at(F.outlet.position) .. " is full of " .. F.outlet.fluid .. "; nothing empties it (a tank is never flushed), so the line stops until the owner uses or removes some")
           or chest_full and (": the " .. chest.name .. " at " .. at(F.chest) .. " is full")
@@ -389,7 +389,7 @@ function P.init(M, shared)
         else
           local F = sg.block.fluid
           -- (In a chain these two follow from another machine's trouble, when there is one.)
-          local knock_on = code == "FLUID_STARVED" or (code == "OUTPUT_FULL" and F.held_up)
+          local knock_on = code == "FLUID_STARVED" or (code == "OUTPUT_FULL" and F.held_up and F.stage ~= nil and F.final ~= true)
           r = {code = code, knock_on = knock_on, why = code and ((F.net_only and ("net " .. k .. " of " .. n .. " (" .. F.fluid .. " into the ") or ("machine " .. k .. " of " .. n .. ", the ")) .. F.machine.entity .. " at " ..
             serpent.line(util.pos(F.machine.position)) .. (F.net_only and ")" or "") .. ": " .. tostring(why)) or nil, structural = st}
           if kept then kept[k] = r end

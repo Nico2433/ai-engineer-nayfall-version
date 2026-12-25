@@ -1991,6 +1991,7 @@
     "counted_chests": "function",
     "describe": "function",
     "drop_job": "function",
+    "drop_plans": "function",
     "ensure_farm": "function",
     "ensure_seed_goal": "function",
     "evaluate": "function",
@@ -2037,9 +2038,11 @@
     "list": "function",
     "loop_tower": "function",
     "machine_pos": "function",
+    "mall_plan": "function",
     "migrate": "function",
     "needs_power": "function",
     "nets_text": "function",
+    "new_job": "function",
     "new_pins": "function",
     "news": "function",
     "next_autonomous": "function",
@@ -2067,11 +2070,16 @@
     "per_second": "function",
     "pins_compare": "function",
     "place_guard": "function",
+    "plan_step": "function",
+    "plan_wanted": "function",
+    "planned": "function",
     "planned_now": "function",
     "power_sources": "function",
     "prune": "function",
+    "recycler_asks": "function",
     "refusals": "function",
     "rename_surface": "function",
+    "replan_now": "function",
     "replan_tick": "function",
     "research_changed": "function",
     "reservation": "function",
@@ -2094,12 +2102,15 @@
     "supply_chests": "function",
     "supply_short": "function",
     "take_again": "function",
+    "take_choices": "function",
     "take_out": "function",
     "take_up": "function",
     "takes_supply": "function",
     "touch": "function",
     "verified_text": "function",
-    "watch_wild": "function"
+    "watch_wild": "function",
+    "with_given": "function",
+    "work_on": "function"
   },
   "goals_balance": {
     "init": "function"
@@ -2146,6 +2157,9 @@
     "init": "function"
   },
   "goals_measure": {
+    "init": "function"
+  },
+  "goals_planning": {
     "init": "function"
   },
   "goals_rank": {
@@ -3226,7 +3240,6 @@
     "yield": "function"
   },
   "reach": {
-    "MAX_DEPTH": "number",
     "burner": "function",
     "burns": "function",
     "context": "function",
@@ -3237,6 +3250,7 @@
     "fuels": "function",
     "had_tick": "function",
     "makeable": "function",
+    "now": "function",
     "plant_hint": "function",
     "planting": "function",
     "present": "function",
@@ -3246,6 +3260,9 @@
     "spoils_into": "function",
     "surface_ok": "function",
     "warm": "function"
+  },
+  "reach_salvage": {
+    "<module>": "function"
   },
   "replace": {
     "busy": "function",

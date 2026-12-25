@@ -38,6 +38,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/status.lua` | What a machine's status means, for sums over machines (`kind`) |
 | `core/spider_aim.lua` | A spidertron's targeting while engineers switch it: the owner's setting, put back by the last holder |
 | `core/gun_proto.lua` | A prototype's attack_parameters and vehicle guns, read once per load (the game builds them anew at every read) |
+| `core/lightning.lua` | Where and when lightning strikes, the rods held, whether a long walk waits for dawn |
 | `core/smelter.lua` | Recognizes furnaces, indexes what they smelt, sets recipes for those that need one, and is the one rule for whether a furnace or recycler can be fed now (`ready`, `holding`) |
 | `core/staged.lua` | Once-per-load prototype tables built a slice a call |
 | `core/built.lua` | The engineer's own buildings (`rec.built`, every planet's) and their groups by surface and type (`rec.built_index`): the one place that writes both. Readers get those of the surface the engineer stands on; `everywhere` gives all |
@@ -164,6 +165,7 @@ To add a job kind:
 | `knowledge/tech.lua` | Which technology opens a recipe, the first to research on the way, how a trigger unlocks |
 | `knowledge/poles.lua` | Which electric pole for a use (powering machines, a long way), from prototype facts and what's at hand |
 | `knowledge/reach.lua` | What the force can really make where it stands |
+| `knowledge/reach_salvage.lua` | What only comes out of a recycler, and the step that gives it |
 | `knowledge/sources.lua` | Where items come from without a recipe: mined, planted, spoiled; what to keep first when not all fits |
 | `knowledge/imports.lua` | What a planet can never give, and who does |
 | `knowledge/power.lua` | Water, and steam power laid out beside it |
@@ -193,6 +195,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 |---|---|
 | `production/goals.lua` | Facade: goals with tasks, kept in the save, done when measured |
 | `production/goals_create.lua` | Adding a goal |
+| `production/goals_planning.lua` | A goal's plan looked for over ticks before the goal is added (`storage.goal_plans`), and the same for a block's recipes |
 | `production/goals_graph.lua` | A goal's plan over the recipe graph: recipes, research, supplies, by-products |
 | `production/goals_search.lua` | Chooses recipes and research paths, handles recipe loops |
 | `production/goals_balance.lua` | Co-products of fluid recipes: each gets a consumer and the crafts are solved to balance, or the goal is refused |

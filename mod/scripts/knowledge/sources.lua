@@ -141,7 +141,8 @@ end
 -- kept in storage (deterministic) per surface, center tile and `key` for PRESENT_TICKS: decisions made
 -- while waiting don't scan 256 tiles again every time, least of all for something that isn't there.
 -- `M.cold_budget` ({left = n}, set by a caller that answers over several calls): how many wide searches this call may still make;
--- past it a search raises M.YIELD instead (pcall it): what was found is kept, so the next call goes on from there.
+-- past it a search raises M.YIELD instead (pcall it): what was found is kept, so the next call goes on from there. `M.asks`, set the same
+-- way: how many new questions reach may still ask for a job.
 M.YIELD = {}
 -- Expired answers are dropped so the table stays small: at most once per SWEEP_EVERY ticks (the marker `.swept` sits in the table; a read
 -- checks `till` itself, so a late sweep never changes an answer).

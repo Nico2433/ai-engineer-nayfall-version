@@ -240,12 +240,11 @@ function P.init(M, shared)
 
   M.finish = finish
 
-  -- What a fluid line's diagnosis says, for a goal whose by-product has nowhere to go (`goal.held_back`): that it is this, when the machine
-  -- waits with its output full (not the chest or the tank) or for a fluid the plan makes itself.
-  function M.stopped_by(goal, code, why)
-    local full = code == "OUTPUT_FULL" and why:find("'s output is full$")
-    local starved = code == "FLUID_STARVED" and not why:find(" is short of " .. goal.fluid.fluid .. " (", 1, true)
-    return goal.held_back and (full or starved) and goal.held_back .. " (" .. why .. ")" or why
+  -- What a fluid line's diagnosis (`code`, `why`; `F`: the stage it is of) says for a goal whose by-product has nowhere to go
+  -- (`goal.held_back`): that it is this, when a machine is full with nothing of its own to explain it or waits for a fluid the line makes.
+  function M.stopped_by(goal, code, why, F)
+    if not (goal.held_back and (code == "OUTPUT_FULL" and F.held_up or code == "FLUID_STARVED" and F.feed)) then return why end
+    return goal.held_back .. " (" .. why .. ")"
   end
 
   -- How often a finished goal with nothing to do is looked at. What is built, taken out or dies clears `evaluated`
@@ -299,7 +298,7 @@ function P.init(M, shared)
           -- (Nothing before the layout is chosen: a stale "not laid out yet" must not be said once it is.)
           goal.fluid_diag = code ~= "NOT_PLACED" and {code = code, text = why, structural = structural, slot = slot, tick = game.tick} or nil
           local placed = goal.block and goal.block.placed
-          goal.fluid_problem = placed and code and (code .. ": " .. M.stopped_by(goal, code, why)) or nil
+          goal.fluid_problem = placed and code and (code .. ": " .. M.stopped_by(goal, code, why, fluid_line.slots(goal, true)[slot or 1].block.fluid)) or nil
           t.built = ok and (goal.fluid.count or 1) or 0
           t.status = ok and "COMPLETE" or (waiting and "BLOCKED" or "AVAILABLE")
           -- (A code, and what's wrong in words beside it.)

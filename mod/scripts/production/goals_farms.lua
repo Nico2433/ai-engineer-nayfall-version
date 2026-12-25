@@ -397,18 +397,20 @@ function P.init(M, shared)
   -- A new goal to automate `item` at `rate` per minute, or the same one if it's already there.
   -- origin: "PLAYER" (the owner asked) or "AUTONOMOUS" (keep-busy chose it).
   -- What a blocked plan waits for that only a recycler gives (reach.recycle_for: Fulgora's green circuits and
-  -- plates), the most downstream first: the goal's item, its recipes' products, then raws. Only said: no goal
+  -- plates), the first of M.recycler_asks, the most downstream first: the goal's item, its recipes' products, then raws. Only said: no goal
   -- runs a recycler (salvage.lua does, for keep-busy's research steps), and one is fed by hand.
-  local function recycler_blocker(rec, p, item, home)
-    local e = rec.entity
-    local rctx = reach.context(e.force, e.surface, home, {fluids = true})
+  function M.recycler_asks(p, item)
     local wanted = {item}
     for i = #p.recipes, 1, -1 do wanted[#wanted + 1] = p.recipes[i].item end
     for _, r in ipairs(p.raw) do
       if not (r.supplied or r.fluid) then wanted[#wanted + 1] = r.item end
     end
-    for _, name in ipairs(wanted) do
-      local s = prototypes.item[name] and reach.recycle_for(rctx, name)
+    return wanted
+  end
+
+  local function recycler_blocker(rec, p, item, makes)
+    for _, name in ipairs(M.recycler_asks(p, item)) do
+      local s = prototypes.item[name] and reach.recycle_for(makes, name)
       if s then
         local standing = salvage.standing(rec, s.machine)
         local todo = standing and ("recycle " .. s.from .. " for " .. s.item .. " in my " .. s.machine) or milestones.recycle_step(s)

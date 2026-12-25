@@ -6,6 +6,7 @@ local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
 local search = require("scripts.production.goals_search")
 local sorted = require("scripts.core.sorted")
+local copies = require("scripts.core.copy")
 local labs = require("scripts.core.labs")
 local plan = require("scripts.knowledge.plan")
 local sources = require("scripts.knowledge.sources")
@@ -148,27 +149,75 @@ function P.init(M, shared)
     return entry
   end
 
-  -- Adds what it takes to make `rate` per minute of `item` (`kind` "fluid" for a fluid) along the chosen
-  -- recipes: ctx.made (recipes, upstream first) and ctx.raw (supplies, keyed like choose's memo).
-  local function expand(ctx, item, rate, stack, kind)
-    local o = ctx.root(ctx, item, kind)
-    local key = kind == "fluid" and ("fluid:" .. item) or item
-    if not o.recipe or stack[key] then
-      if not ctx.raw[key] then
-        ctx.raw[key] = {item = item, rate = 0, source = o.source, supplied = o.supplied, outside = o.outside, fluid = kind == "fluid" or nil}
-        ctx.raw_order[#ctx.raw_order + 1] = key
-      end
-      ctx.raw[key].rate = ctx.raw[key].rate + rate
-      return
+  local function add_raw(ctx, key, item, kind, rate, o)
+    local raw = ctx.raw[key]
+    if not raw then
+      raw = {item = item, rate = 0, source = o.source, supplied = o.supplied, outside = o.outside, fluid = kind == "fluid" or nil}
+      ctx.raw[key] = raw
+      ctx.raw_order[#ctx.raw_order + 1] = key
     end
-    local r = ctx.g.recipe(o.recipe)
-    local crafts = rate / math.max(rates.yield(r, item, bonus_of(ctx, o.recipe)), 0.001)
-    stack[key] = true
-    for _, i in ipairs(r.ingredients) do expand(ctx, i.name, crafts * i.amount, stack, i.type) end
-    stack[key] = nil
+    raw.rate = raw.rate + rate
+  end
+
+  local function crafts_for(ctx, r, item, rate, name) return rate / math.max(rates.yield(r, item, bonus_of(ctx, name)), 0.001) end
+
+  local function add_made(ctx, o, item, kind, rate, crafts)
     local entry = made_entry(ctx, o.recipe, item, kind)
     entry.alternatives = entry.alternatives or o.alternatives
     entry.rate, entry.crafts = entry.rate + rate, entry.crafts + crafts
+  end
+
+  local function key_of(item, kind) return kind == "fluid" and ("fluid:" .. item) or item end
+
+  -- `expand` for choices that loop: along every way down, an item met below itself taken as raw there.
+  local function expand_ways(ctx, item, rate, stack, kind)
+    local o, key = ctx.root(ctx, item, kind), key_of(item, kind)
+    if not o.recipe or stack[key] then return add_raw(ctx, key, item, kind, rate, o) end
+    local r = ctx.g.recipe(o.recipe)
+    local crafts = crafts_for(ctx, r, item, rate, o.recipe)
+    stack[key] = true
+    for _, i in ipairs(r.ingredients) do expand_ways(ctx, i.name, crafts * i.amount, stack, i.type) end
+    stack[key] = nil
+    add_made(ctx, o, item, kind, rate, crafts)
+  end
+
+  -- Adds what it takes to make `rate` per minute of `item` (`kind` "fluid" for a fluid) along the chosen
+  -- recipes: ctx.made (recipes, upstream first) and ctx.raw (supplies, keyed like choose's memo). `stack`: what counts as raw.
+  -- (Each item once, then the rates from the products down: a pack's item is reached in hundreds of ways.)
+  local function expand(ctx, item, rate, stack, kind)
+    local nodes, made, raws, loops = {}, {}, {}, false
+    local function visit(name, type)
+      local key = key_of(name, type)
+      local n = nodes[key]
+      if n then
+        loops = loops or n.open
+        return
+      end
+      local o = ctx.root(ctx, name, type)
+      n = {key = key, item = name, kind = type, o = o, rate = 0}
+      nodes[key] = n
+      if not o.recipe or stack[key] then raws[#raws + 1] = n return end
+      n.r, n.open = ctx.g.recipe(o.recipe), true
+      for _, i in ipairs(n.r.ingredients) do
+        visit(i.name, i.type)
+        if loops then return end
+      end
+      n.open = false
+      made[#made + 1] = n
+    end
+    visit(item, kind)
+    if loops then return expand_ways(ctx, item, rate, stack, kind) end
+    nodes[key_of(item, kind)].rate = rate
+    for k = #made, 1, -1 do
+      local n = made[k]
+      n.crafts = crafts_for(ctx, n.r, n.item, n.rate, n.o.recipe)
+      for _, i in ipairs(n.r.ingredients) do
+        local from = nodes[key_of(i.name, i.type)]
+        from.rate = from.rate + n.crafts * i.amount
+      end
+    end
+    for _, n in ipairs(raws) do add_raw(ctx, n.key, n.item, n.kind, n.rate, n.o) end
+    for _, n in ipairs(made) do add_made(ctx, n.o, n.item, n.kind, n.rate, n.crafts) end
   end
 
   -- The goals whose output chests give an item, on `surface` (a name), of `owner` (nil: every owner's), by item: {owner, goal (id), chests = {positions}}, in
@@ -202,6 +251,32 @@ function P.init(M, shared)
     local there = g.outside and prototypes.item[item] and g.outside(item)
     if not there then return ", then ask me again" end
     return there.locked and (": " .. there.locked.text) or ", and this goes on once it's here"
+  end
+
+  -- Recipe `name` only hands `item` back: all it gives of it is ignored by productivity, the game's mark of a container or
+  -- catalyst returned.
+  local function hands_back(g, name, item)
+    for _, p in ipairs(g.recipe(name).products) do
+      if p.name == item and (p.ignored_by_productivity or 0) < core_proto.average(p) then return false end
+    end
+    return true
+  end
+
+  -- The chosen way gives none of `item`: the best of the other recipes that make it, planned as the one asked for (a forced
+  -- recipe is plain data a search carries over ticks). Not one that hands it back or needs it itself. Nil when there is none.
+  local function another_way(g, item, kind, rate, opts)
+    local best, plan_of_best
+    for _, name in ipairs(g.producers(item, kind)) do
+      if not hands_back(g, name, item) then
+        local with = copies.shallow(opts)
+        with.recipe = name
+        local p, top = M.resolve(g, item, rate, with)
+        local itself = false
+        for _, b in ipairs(top.blockers) do itself = itself or b.code == "CYCLE" and b.what == item end
+        if not itself and (not best or rank.better(top, best)) then best, plan_of_best = top, p end
+      end
+    end
+    return plan_of_best
   end
 
   -- Plans `rate` per minute of `item`: {recipes (upstream first, with machine counts), raw, research
@@ -240,6 +315,9 @@ function P.init(M, shared)
       expand(ctx, item, rate, {}, kind)
       -- (The fluids its recipes make beside it: taken, or the goal refused.)
       balance_coproducts(ctx, item, rate, research, seen, blockers)
+      -- (A ring that gives nothing doesn't win over a recipe that gives something, however much stands in that one's way.)
+      local other = ctx.none and not opts.recipe and another_way(g, item, kind, rate, opts)
+      if other then return other end
     elseif not top.blockers[1] and top.source and (top.source.kind == "gather" or top.source.kind == "chop") and g.rctx then
       -- Only by hand here (ruins, rocks, plants, trees): which, and what research by doing would automate it.
       -- (Plants are "harvested from existing", the rest "collected by hand".)
@@ -403,7 +481,7 @@ function P.init(M, shared)
     end
     for _, b in ipairs(blockers) do trace[#trace + 1] = "blocked: " .. b.text end
     return {item = item, rate = rate, recipe = top.recipe, fuel_made = fuel_made, plant_notes = plant_notes, alternatives = top.alternatives, recipes = recipes, raw = raw,
-      research = research, blockers = blockers, trace = trace, ask_owner = ask_owner, flows = ctx.flows, short = ctx.short}
+      research = research, blockers = blockers, trace = trace, ask_owner = ask_owner, flows = ctx.flows, short = ctx.short}, top
   end
 
   -- Test only: `count` of the items some recipe makes on `surface` (from the `from`-th by `stride`), each planned as `add` asks for a

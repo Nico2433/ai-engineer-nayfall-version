@@ -511,7 +511,9 @@ function M.warm(budget) return tech_static(budget and budget * 2) end
 -- facts when the last step is done, else nil.
 -- (How many wide searches a step may make cold, when `job.sliced`: the answers are kept in storage by
 -- sources.present, so a step that runs out of them is run again and finds those it asked for done.)
-local COLD_SEARCHES = 3
+-- (One a call for the technologies' tiers, step 7, when nobody waits for the job (`job.refresh`): a big pack's searches are
+-- 2-3 ms each and most of that step.)
+local COLD_SEARCHES, REFRESH_TOPS_SEARCHES = 3, 1
 function M.frontier_step(job, force, surface, center)
   if job.result then return job.result end
   center = util.pos(center)
@@ -519,7 +521,7 @@ function M.frontier_step(job, force, surface, center)
   local advance = true
   if job.sliced then
     local before = sources.cold_budget
-    sources.cold_budget = {left = COLD_SEARCHES}
+    sources.cold_budget = {left = job.refresh and job.step == 7 and REFRESH_TOPS_SEARCHES or COLD_SEARCHES}
     local ok, result = pcall(STEPS[job.step], job, force, surface, center)
     sources.cold_budget = before
     if not ok then

@@ -531,6 +531,7 @@ local function ore_lines(rec, w, limited)
     end
     s.skipped.ore_lines, s.lines_why = nil, nil
     plan.surface = e.surface.name
+    plan.pairs = {["iron-ore"] = w.count["pair:iron-ore"], ["copper-ore"] = w.count["pair:copper-ore"]}
     s.ore_plan = plan
     plan_changed(rec)
     tell(rec, "Setting up ore lines: electric drills putting iron, copper and coal on belts to a smelting area at "

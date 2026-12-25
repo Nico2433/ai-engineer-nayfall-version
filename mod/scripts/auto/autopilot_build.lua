@@ -1,5 +1,6 @@
 -- Building drills and their furnaces and chests (build) and putting back what was destroyed (repair).
 
+local danger = require("scripts.combat.danger")
 local geometry = require("scripts.core.geometry")
 local claims = require("scripts.production.claims")
 local jobs = require("scripts.job.jobs")
@@ -66,8 +67,9 @@ end
 
 local function build(rec, w, goal)
   local e = rec.entity
-  -- No more burner drills once the coal belt runs (electric drills are in by then).
-  if (goal.kind == "pair" or goal.kind == "chest") and w.count.coal_belt then return P.build_electric(rec, w, goal) end
+  -- No more burner drills once the coal belt runs (electric drills are in by then), but for one in the pack that puts a lost pair back
+  -- and a dry pair that is moved (`from`: it got an electric one beside it instead, again and again).
+  if (goal.kind == "pair" or goal.kind == "chest") and w.count.coal_belt and not goal.from and not (goal.back and e.get_item_count(DRILL) > 0) then return P.build_electric(rec, w, goal) end
   if (goal.kind == "loop" or goal.kind == "ring") and not sources.feeds_drills(goal.ore, goal.burn or goal.ore) then
     return nil, goal.ore .. " gives more than fuel, which would jam drills feeding each other", true
   end
@@ -126,6 +128,14 @@ local function build(rec, w, goal)
     steps[3] = {action = "insert", item = burn, count = fuel.drill, x = p.x, y = p.y}
   end
   return {kind = "steps", args = {steps = steps}, describe = (from and "moving a dry " or "building a ") .. goal.label, goal = goal, spot = p}
+end
+
+-- The job putting a pair back that enemies destroyed (M.pairs_back, M.pair_for), or nil: not while they are still at the spot, as what
+-- autopilot_rebuild puts back (the engineer walked into the raid that had just taken them).
+function P.put_back(rec, w, goal)
+  local e, action = rec.entity, build(rec, w, goal)
+  if action and action.spot and danger.assess(e.surface, action.spot, e.force).level == "deadly" then return nil end
+  return action
 end
 
 -- Coal drills that don't come round in a loop (a ring or loop built wrong or cut short) are picked up, so

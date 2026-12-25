@@ -146,6 +146,37 @@ local function next_goal(rec, w)
 end
 P.next_goal = next_goal -- (for test:lines-race)
 
+-- The iron or copper pair to put back while the ore lines that will replace them still wait for their plates, or nil: next_goal is done with pairs
+-- once the lines are planned, and after biters took them nothing made the plates the lines wait for. As many as stood when the lines were
+-- planned (`plan.pairs`), at least LEAST, never more than the build order's own (a dry one counts: it is moved).
+local LEAST = {["iron-ore"] = GUARD_PAIRS, ["copper-ore"] = 1}
+-- (`back`: a burner drill still in the pack does, ap_build.build.)
+local function lost_pair(goal) return {kind = goal.kind, ore = goal.ore, target = goal.target, label = goal.label, back = true} end
+function P.pairs_back(rec, w)
+  local s = state(rec)
+  local plan = s.ore_plan
+  if not (plan and s.base_done and s.route == "vanilla") or plan.done or #w.line_furnaces > 0 then return nil end
+  local best, best_r
+  for _, goal in ipairs(GROWTH) do
+    if goal.kind == "pair" and not s.skipped[id(goal)] and shared(rec, w, goal) < goal.target then
+      local want = math.min(goal.target, math.max(LEAST[goal.ore], (plan.pairs or {})[goal.ore] or 0))
+      local r = ((w.count[key(goal)] or 0) + #w.dry_pairs) / want
+      if r < 1 and (not best_r or r < best_r) then best, best_r = lost_pair(goal), r end
+    end
+  end
+  return best
+end
+
+-- The pair that makes `plate`, to put up where `bootstrap` would dig its ore by hand: the base has been up, so its drills are gone. Nil when all
+-- the build order has of them stand, or keep-busy isn't at its build order.
+function P.pair_for(rec, w, ore)
+  local s = state(rec)
+  if not (s.base_done and s.route == "vanilla" and (storage.keep_busy or {})[rec.id]) then return nil end
+  for _, goal in ipairs(GROWTH) do
+    if goal.kind == "pair" and goal.ore == ore and not s.skipped[id(goal)] and shared(rec, w, goal) + #w.dry_pairs < goal.target then return lost_pair(goal) end
+  end
+end
+
 -- The coal loop to put up before any machine is refueled, or nil: the base is up and nothing mines coal for it any more (biters took the
 -- loops). Refueling first burnt what was dug by hand for the loop, again and again, and it never went up.
 function P.coal_first(rec, w)

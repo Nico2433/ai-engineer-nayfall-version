@@ -127,10 +127,17 @@ local function autonomous(rec, w, hold)
   end
   if item then
     local ok, goal
-    if item == "mall" then ok, goal = pcall(goals.add_mall, rec, "AUTONOMOUS")
+    local function planning()
+      local action, why = goal_work(rec, w, "AUTONOMOUS", true)
+      return action, why or ("planning " .. item)
+    end
+    if item == "mall" then
+      if not goals.planned(rec, item) then return planning() end
+      ok, goal = pcall(goals.add_mall, rec, "AUTONOMOUS")
     else
       local hung = ap_core.bus_goal.auto(rec, item, AUTO_RATE, ap_core.STALL_TICKS)
       if hung == "wait" then return goal_work(rec, w, "AUTONOMOUS", true) end
+      if not hung and not goals.planned(rec, item, AUTO_RATE) then return planning() end
       ok, goal = true, hung
       if not hung then ok, goal = pcall(goals.add, rec, item, AUTO_RATE, "AUTONOMOUS") end
     end
@@ -158,6 +165,12 @@ function P.lines(rec, w, limited)
   return ore_lines(rec, w, limited)
 end
 
+-- The pairs that make the plates everything else is rebuilt with (M.pairs_back), before that.
+local function pairs_back(rec, w)
+  local goal = M.pairs_back(rec, w)
+  return goal and ap_build.put_back(rec, w, goal)
+end
+
 -- The next job, or nil and what it's waiting for. With keep-busy off it only works on the owner's goals.
 -- The next thing to do and, with none, what is waited for. `held`: upkeep just made a trip, so the goals go first.
 local function choose(rec, w, keep_busy, held)
@@ -178,7 +191,7 @@ local function choose(rec, w, keep_busy, held)
     action = open(rec, maintenance(rec, w))
     if action then action.info = action.info or {upkeep = game.tick} end
   end
-  action = action or (nauvis and (open(rec, turret_ammo(rec, w)) or open(rec, defend(rec, w)) or essential(rebuild(rec, w)) or open(rec, gun_ammo(rec, w)) or open(rec, scout(rec)) or open(rec, repair(rec, w))) or nil)
+  action = action or (nauvis and (open(rec, turret_ammo(rec, w)) or open(rec, defend(rec, w)) or essential(pairs_back(rec, w)) or essential(rebuild(rec, w)) or open(rec, gun_ammo(rec, w)) or open(rec, scout(rec)) or open(rec, repair(rec, w))) or nil)
   if action then return action end
   -- A nearly full inventory can't take what jobs pick up or craft: what isn't needed goes into storage,
   -- kept out of the room planned for other things.

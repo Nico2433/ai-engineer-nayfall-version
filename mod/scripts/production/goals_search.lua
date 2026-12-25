@@ -144,6 +144,7 @@ local function imported(ctx, item, depth, best)
     return {supplied = true, outside = there, brought = 1, research = {}, blockers = {}, size = 0, leaves = {[item] = true}, leaf_n = 1}
   end
   if planets then
+    planets = copies.shallow(planets) -- (as close's alternatives)
     return {source = {kind = "import", planets = planets, text = "brought by your owner (found on " .. table.concat(planets, ", ") .. ")"},
       research = {}, size = 0, import = planets, leaves = {[item] = true}, leaf_n = 1,
       blockers = {{code = "NEEDS_IMPORT", what = item, item = item, planets = planets, text = "needs " .. item}}}
@@ -330,7 +331,8 @@ local function close(m, f)
       or {research = {}, blockers = {{code = "NO_SOURCE", what = item, text = fluid and
       ("no recipe, resource or " .. item .. " tiles near home give " .. item) or ("no recipe or resource makes " .. item)}}, size = 0}
   end
-  best.alternatives = #f.candidates > 1 and f.candidates or nil
+  -- (A copy: the result may go into the save, the graph's own list is kept for the load.)
+  best.alternatives = #f.candidates > 1 and copies.shallow(f.candidates) or nil
   -- (Also after a cycle: whether an item is an import doesn't depend on the way it was reached. Never a fluid.)
   if not fluid then best = imported(ctx, item, f.depth, best) end
   m.stack[key] = nil
@@ -372,23 +374,16 @@ local function step(m)
   end
 end
 
--- One step of a search its caller takes over several ticks: `m` = {ctx, frames = {}, stack = {}, item, kind}, plain data but
--- for ctx.g, which the caller sets for the call. True once m.result is there. Raises sources.YIELD with `m` as it was.
-function M.advance(m)
-  if m.result then return true end
-  if not m.started then
-    m.result = enter(m, m.item, 0, m.kind)
-    m.started = true
-  else
-    step(m)
-  end
-  return m.result ~= nil
-end
+-- One step of a search its caller takes over several ticks (`m`: what `later` was given), plain data but for ctx.g, which the caller
+-- sets for the call. `m.result` is there at its end. Raises sources.YIELD with `m` as it was.
+M.advance = step
 
--- The best way to get `item`, asked with nothing above it.
+-- The best way to get `item`, asked with nothing above it. A graph searched over ticks (goals_planning) has `later`: it takes the search
+-- and raises.
 local function root(ctx, item, kind)
   local m = {ctx = ctx, frames = {}, stack = {}}
   m.result = enter(m, item, 0, kind)
+  if not m.result and ctx.g.later then ctx.g.later(m) end
   while not m.result do step(m) end
   return m.result
 end

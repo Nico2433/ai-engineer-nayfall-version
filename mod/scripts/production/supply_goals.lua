@@ -82,8 +82,10 @@ local function raise(rec, goal, short)
   if rec.no_fuel_mine then
     return head, "cannot", "no drill can keep the burners in fuel: " .. rec.no_fuel_mine
   end
+  local rate = math.ceil(short.need - short.have)
+  if not goals.planned(rec, item, rate) then return head, "building" end
   rec.supply_tried[key] = {tick = game.tick}
-  local ok, g = pcall(goals.add, rec, item, math.ceil(short.need - short.have), goal.origin, nil, "supply" .. (n + 1))
+  local ok, g = pcall(goals.add, rec, item, rate, goal.origin, nil, "supply" .. (n + 1))
   if not ok then util.unexpected("goal " .. item, g) end
   if not ok then
     local why = type(g) == "table" and g.expected and g.message

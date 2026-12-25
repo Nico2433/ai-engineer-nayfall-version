@@ -275,7 +275,7 @@ local RECIPE_SLICE = 1400
     local best = reach.fuel_for(proto, surface, force, center)
     if not best then return nil end
     local world = M.fuel_item(surface, force)
-    if world ~= best and reach.burns(burner, world) and reach.makeable(reach.context(force, surface, center), world) then return world end
+    if world ~= best and reach.burns(burner, world) and reach.makeable(reach.now(force, surface, center), world) then return world end
     return best
   end
 

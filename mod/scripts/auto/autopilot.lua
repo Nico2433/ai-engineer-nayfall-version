@@ -93,6 +93,9 @@ local progress = P_build_order.progress
 P_build_order.init(M)
 M.next_goal = P_build_order.next_goal
 M.coal_first = P_build_order.coal_first
+M.pairs_back = P_build_order.pairs_back
+M.pair_for = P_build_order.pair_for
+M.put_back = P_build.put_back
 local P_electric = require("scripts.auto.autopilot_electric")
 P_electric.init(M)
 local P_ore_lines = require("scripts.auto.autopilot_ore_lines")
@@ -480,6 +483,11 @@ function M.step_searches()
         if goal.planning and goal.status == "ACTIVE" and goal.surface == e.surface.name and (keep_busy or goal.origin ~= "AUTONOMOUS") then
           step_site(rec, goal)
         end
+      end
+      local plan = goals.plan_wanted(rec)
+      if plan and util.turn(eid .. ":plan", nil, util.budget_left() >= util.SEARCH_UNITS) then
+        util.take(util.SEARCH_UNITS)
+        goals.plan_step(rec, plan)
       end
       local s = keep_busy and rec.auto
       if s and s.route == "vanilla" then

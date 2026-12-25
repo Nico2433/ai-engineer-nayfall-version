@@ -87,7 +87,14 @@ function P.attacked(entity)
       end
       if not known then
         s.attacks[#s.attacks + 1] = {position = {x = entity.position.x, y = entity.position.y}, tick = game.tick, want = want}
-        while #s.attacks > 10 do table.remove(s.attacks, 1) end
+        -- (Full: one that has its turrets goes first, else the newest, noted again at its next bite - a spot that waits isn't forgotten.)
+        while #s.attacks > 10 do
+          local drop = #s.attacks
+          for i, a in ipairs(s.attacks) do
+            if pollution.guarded(rec, a.position, a.want) then drop = i break end
+          end
+          table.remove(s.attacks, drop)
+        end
       end
     end
   end
@@ -198,23 +205,27 @@ local function defend(rec, w)
     out[flag] = #spots
     return out
   end
-  -- Turrets where we were attacked.
-  for i = #(s.attacks or {}), 1, -1 do
+  -- Turrets where we were attacked, the spot noted first before the others (newest first, one could wait for ever).
+  local i = 1
+  while i <= #(s.attacks or {}) do
     local a = s.attacks[i]
     if pollution.guarded(rec, a.position, a.want) or game.tick - a.tick > ATTACK_MEMORY then
       table.remove(s.attacks, i)
+      i = i - 1
     elseif not ap_core.sally_holds(e.surface.index, force.index, a.position) then
       -- (Not where somebody goes to kill what bites: turrets only if it bites on after that, or nobody can.)
       local p, q = turret_spot(e, proto, a.position, M.planned_tiles(s), rec)
       if not p then
         no_room(rec, a.position)
         table.remove(s.attacks, i)
+        i = i - 1
       else
         -- (One short of what stood here, some still standing: that one.)
         if a.want and a.want > 1 and pollution.guarded(rec, a.position, a.want - 1) then q = nil end
         return turrets_at(p, q, "putting up gun turrets where biters attacked", "turrets")
       end
     end
+    i = i + 1
   end
   -- Pollution nearing a nest: turrets by our buildings on that side, before any attack.
   for _, guard in ipairs(threatened and game.tick >= (s.guard_retry or 0) and p.guards or {}) do

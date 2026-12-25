@@ -15,7 +15,6 @@ local sorted = require("scripts.core.sorted")
 local staged = require("scripts.core.staged")
 local M = {}
 
-M.MAX_DEPTH = 6 -- (of a salvage: recipes of recipes)
 local NONE = {}
 local RECYCLING = {recycling = true}
 
@@ -164,13 +163,25 @@ end
 M.surface_ok = core_proto.surface_ok -- (a recipe, or a machine, drill, pump or plant entity)
 
 -- A context for makeable questions: `center` is the search center (the engineer's home). `opts.fluids`
--- also counts fluids (tile fluid plus a pump, or recipes): profile use only, lines stay item-only. `opts.pins` and `opts.memo`: a job's
--- pins and the table its answers are kept in (its storage, so a peer that rebuilds the context has the same ones).
+-- also counts fluids (tile fluid plus a pump, or recipes): profile use only, lines stay item-only. `opts.pins`, `opts.memo` and
+-- `opts.asking`: a job's pins, the table its answers are kept in and the one a question that a tick had no room for is gone on with
+-- from (its storage, so a peer that rebuilds the context has the same ones).
 function M.context(force, surface, center, opts)
   local pc = plan.context(force)
   pc.pins = opts and opts.pins
-  return {force = force, surface = surface, center = center, plan = pc, memo = opts and opts.memo or {},
-    fluids = opts and opts.fluids or nil, works = {}, salvage = {}}
+  return {force = force, surface = surface, center = center, plan = pc, memo = opts and opts.memo or {}, asking = opts and opts.asking,
+    fluids = opts and opts.fluids or nil, works = {}, salvage = {}, no_salvage = {}}
+end
+
+-- The one context of this tick around `center`, for who asks a question or two of its own: the first of a context walks most of the
+-- force's recipes. (Of the tick alone, so no peer has another; begun again when research changes the answers.)
+local of_tick = {}
+function M.now(force, surface, center)
+  local rev = (storage.research_rev or {})[force.index] or 0
+  if of_tick.tick ~= game.tick or of_tick.rev ~= rev or of_tick.force ~= force.index then of_tick = {tick = game.tick, rev = rev, force = force.index} end
+  local key = surface.index .. "|" .. center.x .. "," .. center.y -- (no key of the save)
+  of_tick[key] = of_tick[key] or M.context(force, surface, center)
+  return of_tick[key]
 end
 
 -- Drills placed by an item that mine `category`: {item, entity, fluid_input}, by item name.
@@ -218,16 +229,26 @@ local function obtainable(ctx, item) return plan.have_recipe_for(ctx.plan, item)
 -- costs no more than the recipes it reaches.
 local makeable, fluid_makeable
 
+-- (A question left open when its tick ended, and what it was: open, or open and leaned on.)
+local LEFT = {["left"] = "open", ["left leaned"] = "leaned"}
+
 -- Asks `key` (an item, or "fluid:" .. name) through `answer(ctx, name)`.
 local function ask(ctx, key, name, answer)
   local known = ctx.memo[key]
   if known ~= nil then return known end
   local round = ctx.round
-  if round[key] then
-    if round[key] == "open" then round[key] = "leaned" end
+  local was = round[key]
+  if was and not LEFT[was] then
+    if was == "open" then round[key] = "leaned" end
     return false
   end
-  round[key] = "open"
+  -- (One taken up again costs nothing: a tick always gets past where the last one stopped.)
+  local work = ctx.asking and sources.asks
+  if work and not was then
+    if work.left <= 0 then error(sources.YIELD, 0) end
+    work.left = work.left - 1
+  end
+  round[key] = was and LEFT[was] or "open"
   if answer(ctx, name) then
     if round[key] == "leaned" then ctx.grew = true end
     ctx.memo[key] = true
@@ -241,9 +262,28 @@ end
 local function settle(ctx, key, name, answer)
   if ctx.memo[key] ~= nil then return ctx.memo[key] end
   tables()
+  local asking = ctx.asking
+  local left = asking and asking.key == key and asking.round
   repeat
-    ctx.round, ctx.grew = {}, false
-    if ask(ctx, key, name, answer) then return true end
+    ctx.round, ctx.grew = left or {}, left and asking.grew or false
+    left = nil
+    local yes
+    if asking then
+      local ok, said = pcall(ask, ctx, key, name, answer)
+      if not ok then
+        -- (The noes of the round still count when it is gone on with; what was open is asked again, and leaned on if it was.)
+        for k, state in pairs(ctx.round) do
+          if state == "open" then ctx.round[k] = "left" elseif state == "leaned" then ctx.round[k] = "left leaned" end
+        end
+        asking.key, asking.round, asking.grew = key, ctx.round, ctx.grew
+        error(said, 0)
+      end
+      asking.key, asking.round, asking.grew = nil, nil, nil
+      yes = said
+    else
+      yes = ask(ctx, key, name, answer)
+    end
+    if yes then return true end
   until not ctx.grew
   for k in pairs(ctx.round) do
     if ctx.memo[k] == nil then ctx.memo[k] = false end
@@ -413,7 +453,7 @@ local function look(q)
   end
   local before = sources.cold_budget
   sources.cold_budget = budget
-  local ok, had = pcall(function() return M.makeable(M.context(game.forces[q.force], game.surfaces[q.surface], q.at), q.item) end)
+  local ok, had = pcall(function() return M.makeable(M.now(game.forces[q.force], game.surfaces[q.surface], q.at), q.item) end)
   sources.cold_budget = before
   if not ok and had == sources.YIELD then
     storage.had_open[q.place .. "|" .. q.item] = q
@@ -458,95 +498,9 @@ function handcraft.had_here(e)
   end
 end
 
----------------------------------------------------------------------------
--- Salvage: what only comes out of a recycler's hidden recipes (Fulgora's green circuits off processing
--- units). Kept apart from M.makeable on purpose: only keep-busy's own recycle step (salvage.lua) runs a
--- recycler, so goals, orders and jobs must not count on it; the selector says it (world.frontier_facts) and a
--- blocked goal names it (goals' NEEDS_RECYCLER).
+-- (M.recycle_for: what only comes out of a recycler.)
+require("scripts.knowledge.reach_salvage")(M, {tables = tables, works = works, obtainable = obtainable})
 
--- The first of `list` ({item, entity}) makeable and working here, or nil.
-local function first_made(ctx, list, want)
-  for _, m in ipairs(list) do
-    if obtainable(ctx, m.item) and works(ctx, "e:", prototypes.entity[m.entity]) and (not want or want(m)) and M.makeable(ctx, m.item) then return m end
-  end
-end
-
--- The machine and power for a salvage recipe: {machine, cost (its recipe's ingredients), power, accumulator,
--- pole, blocker (why it can't be done here, or nil)}.
-local function salvage_setup(ctx, recipe)
-  local machines = {}
-  for _, c in ipairs(util.categories(recipe)) do
-    for _, m in ipairs(T.machines[c] or NONE) do machines[#machines + 1] = m end
-  end
-  local made = first_made(ctx, machines)
-  local m = made or machines[1]
-  if not m then return {blocker = "no machine does " .. recipe.name} end
-  local out = {machine = m.item, blocker = not made and (m.item .. " can't be made here yet") or nil}
-  local r = ctx.force.recipes[m.item]
-  local cost = {}
-  for _, i in ipairs(r and r.ingredients or NONE) do cost[#cost + 1] = i.amount .. " " .. i.name end
-  out.cost = table.concat(cost, ", ")
-  if prototypes.entity[m.entity].electric_energy_source_prototype then
-    -- (A steam or fluid generator also needs water.)
-    local power = first_made(ctx, T.power, function(p) return p.type ~= "generator" or (ctx.fluids and M.fluid_makeable(ctx, "water")) end)
-    if not power then out.blocker = out.blocker or ("no power for a " .. m.item .. " can be made here yet")
-    else
-      out.power = power.item
-      local acc = (power.type == "lightning-attractor" or power.type == "solar-panel") and first_made(ctx, T.accumulators)
-      out.accumulator = acc and acc.item or nil
-      local pole = first_made(ctx, T.poles)
-      out.pole = pole and pole.item or nil
-    end
-  end
-  return out
-end
-
-local function salvage(ctx, item, depth, seen, recycling)
-  if seen[item] or depth > M.MAX_DEPTH or M.makeable(ctx, item) then return nil end
-  seen[item] = true
-  local found
-  for _, s in ipairs(T.salvaged[item] or NONE) do
-    local r = ctx.force.recipes[s.recipe.name]
-    if r and (recycling or plan.enabled(ctx.plan, s.recipe.name)) and works(ctx, "r:", s.recipe) and (recycling and T.recycled[s.from] ~= nil or not recycling and M.makeable(ctx, s.from)) then
-      found = salvage_setup(ctx, s.recipe)
-      found.item, found.from, found.yield = item, s.from, s.yield
-      break
-    end
-  end
-  -- Else through an enabled recipe of its own whose missing ingredients all come out of salvage (a lab's).
-  for _, recipe in ipairs(not found and ctx.plan.index[item] or NONE) do
-    local r = ctx.force.recipes[recipe.name]
-    if r and plan.enabled(ctx.plan, recipe.name) and works(ctx, "r:", recipe) then
-      local first, all = nil, true
-      for _, i in ipairs(recipe.ingredients) do
-        if i.type ~= "item" then all = all and ctx.fluids and M.fluid_makeable(ctx, i.name) or false
-        elseif not M.makeable(ctx, i.name) then
-          local s = salvage(ctx, i.name, depth + 1, seen)
-          if not s then all = false else first = first or s end
-        end
-        if not all then break end
-      end
-      if all and first then found = first; break end
-    end
-  end
-  seen[item] = nil
-  return found
-end
-
--- (`plan`: as if the research unlocking the recycling recipes were done: what a goal runs prerequisites for.)
--- The first recycler step `item` waits for when M.makeable says no: {item (what comes out), from (what goes
--- in, makeable here), yield (of `item` per `from`), machine, cost, power, accumulator, pole, blocker}, or nil.
--- (Remembered in the context: every technology of a frontier asks it of the same few packs.)
-function M.recycle_for(ctx, item, plan)
-  tables()
-  local key = (plan and "plan:" or "") .. item
-  local known = ctx.salvage[key]
-  if known == nil then
-    known = salvage(ctx, item, 0, {}, plan) or false
-    ctx.salvage[key] = known
-  end
-  return known or nil
-end
 function M.fluid_makeable(ctx, fluid) return settle(ctx, "fluid:" .. fluid, fluid, answer_fluid) end
 
 -- Whether `item` comes out of a patch near home that the character also mines by hand and that drill item
@@ -633,7 +587,7 @@ function M.fuel_for(proto, surface, force, center, ctx)
     end
   end
   tables()
-  ctx = ctx or M.context(force, surface, center)
+  ctx = ctx or M.now(force, surface, center)
   local fuel = false
   for _, f in ipairs(T.fuels) do
     local fits = false
@@ -764,7 +718,7 @@ end
 plan.fuel_ok_for = function(force, surface, center, pins, memo)
   local rctx
   return function(p)
-    rctx = rctx or M.context(force, surface, center or force.get_spawn_position(surface), pins and {pins = pins, memo = pins[memo]})
+    rctx = rctx or M.context(force, surface, center or force.get_spawn_position(surface), pins and {pins = pins, memo = pins[memo], asking = pins.asking and pins.asking[memo]})
     return M.fuel_for(p, surface, force, rctx.center, rctx) ~= nil
   end
 end

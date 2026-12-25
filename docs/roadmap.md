@@ -217,7 +217,7 @@ All for the next version (owner). From the app's log, the conversation file and 
 - (open) **Belts.** Split ore and fuel onto separate belts when one lane is too slow. Let `mine_patch` feed a given machine or belt instead of a new chest.
 - (open) **Fluids.** Several pumpjacks per line, tanks, startup stock, Aquilo's brine and heated wells, Fulgora's cracking and piped steam for machines on Lignumis. On Fulgora a line stands without a lightning rod: strikes take its pipes at night and the engineer puts them back (about 20 s each time); cover the line first, as the sorting cell does.
 - (open) Use beacons in production layouts.
-- (open, found 2026-12-24) **Guard turrets sized to the raid.** Keep-busy puts one pair of turrets on each threatened side, whatever comes: one breach (28 biters against one turret, 80 against 13) was nearly all that three hours cost (88 of 91 and 95 of 106 buildings). Size each side to the raids expected there, by the pollution it makes and the nests that reach.
+- (open, found 2026-12-24) **Guard turrets sized to the raid** ([measured](plans/guard-turrets.md))**.** Keep-busy puts one pair of turrets on each threatened side, whatever comes: one breach (28 biters against one turret, 80 against 13) was nearly all that three hours cost (88 of 91 and 95 of 106 buildings). Size each side to the raids expected there, by the pollution it makes and the nests that reach.
 - (open) **Keep-busy.** Go past green science on Nauvis and the first packs elsewhere. Add planet advice for Vulcanus, Fulgora, Gleba, Aquilo and Lignumis.
 - (open, owner 2026-12-22, next version) **Farms in a line.** A farm goal makes one tower with a chest. When the rate needs more, build a line that grows by a module: a tower per reach (15 tiles), supply (seeds on one lane, fuel on the other) and harvest on separate belts, a splitter per tower.
   - Seeds go back at the tower itself, never filtered at the end of the harvest belt: in the owner's gold farm the ore backed up and 54 seeds stayed behind it while two towers had none.
@@ -242,6 +242,7 @@ All for the next version (owner). From the app's log, the conversation file and 
 
 ## Combat
 
+- (open) **Long walks through a night of lightning.** With no rod and nothing over it, three bolts in three seconds kill. The corpse trip now waits for dawn (`lightning.waits_for_dawn`); keep-busy's other trips (fetching stock, upkeep) don't: they are steps inside many job kinds, with no one place where a job's way is known before it starts. Hold those there once jobs say where they go; never the player's asks or a goal's own work.
 - (open) **Tank routes.** Tanks can come within two tiles of nests and hit friendly buildings. Plan waypoints around the group at a speed that allows the turns.
 - (tried and dropped: the tank circled out of gun range and lost) Penalize headings near nests.
 - (tried and dropped: safe, but fights took twice as long) Look a turning circle ahead in combat.

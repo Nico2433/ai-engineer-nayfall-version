@@ -329,6 +329,12 @@ function P.init(M, shared)
     for _, id in ipairs(ledger.owners()) do ledger.book(id).replan_at = 0 end
   end
 
+  -- Something a blocked goal of `rec`'s waits for is here: its goals are looked at again, with no plan made from before.
+  function M.replan_now(rec, book)
+    book.replan_at = 0
+    M.drop_plans(rec)
+  end
+
   -- What a goal names that the game no longer has (core/gone.lua), or nil.
   local function gone_in(goal)
     for _, t in ipairs(goal.tasks or {}) do
@@ -430,7 +436,7 @@ function P.init(M, shared)
     end
     if not book.replan_cursor then
       if game.tick < (book.replan_at or util.RETRY_TICKS) then return end
-      book.replan_cursor = 1
+      book.replan_cursor, book.replan_at = 1, game.tick
     end
     while book.replan_cursor <= #book.list do
       local goal = book.list[book.replan_cursor]
@@ -439,6 +445,7 @@ function P.init(M, shared)
       M.take_again(rec, goal)
       -- (Only the goals of the surface it stands on: planning again from another planet would move the goal there.)
       if replannable(rec, goal) and goal.surface == rec.entity.surface.name and (not goal.force or goal.force == team) then
+        if not M.planned(rec, goal.item, goal.rate, goal.add_recipe) then return end
         if not util.turn(rec.id .. ":replan", nil, util.budget_left() >= M.REPLAN_UNITS) then return end
         util.take(M.REPLAN_UNITS)
         book.replan_cursor = book.replan_cursor + 1
@@ -450,7 +457,8 @@ function P.init(M, shared)
     end
     if book.replan_cursor > #book.list then
       book.replan_cursor = nil
-      book.replan_at = game.tick + util.RETRY_TICKS
+      -- (Asked for again while this pass went on: what changed came too late for the goals before it.)
+      if book.replan_at ~= 0 then book.replan_at = game.tick + util.RETRY_TICKS end
     end
   end
 

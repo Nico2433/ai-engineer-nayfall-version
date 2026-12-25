@@ -327,6 +327,33 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
 
+    // With facts to choose from meanwhile, the technologies' step makes one map search a call (three were most of a slow tick in a
+    // big pack); a first job, waited for, makes three.
+    case(
+        server,
+        "tops_searches",
+        r#"local W, R, S, M = mod('world'), mod('reach'), mod('sources'), mod('milestones')
+        local function asked(cache)
+          local job = {center = e.position, sliced = true}
+          M.next(cache, "here", "1/1|", game.tick, {}, job, function() return false end)
+          assert(cache.job == job, "no job asked for")
+          job.step = 7
+          local left, was = nil, R.makeable
+          R.makeable = function() left = left or S.cold_budget.left error(S.YIELD, 0) end
+          local g = game.forces["tops-searches"] or game.create_force("tops-searches")
+          for _, n in ipairs({"electronics", "automation", "automation-science-pack"}) do g.technologies[n].researched = true end
+          job.made = {}
+          W.frontier_step(job, g, s, e.position)
+          R.makeable = was
+          return left
+        end
+        local first = asked({})
+        assert(first == 3, "a first job: " .. tostring(first))
+        local again = asked({facts = {triggers = {}, labs = {}}, facts_key = "here", facts_rev = "0"})
+        assert(again == 1, "with facts meanwhile: " .. tostring(again))"#,
+    )
+    .await?;
+
     // Twenty goals looked at in one tick, with a hundred furnaces about. (5.6 ms here with a core to itself, 6.7 beside other
     // servers; the same work done twice over reads 12.9 and fails.)
     // Planning a late pack asks of every locked recipe whether its technology can be had: counted, not timed. The tree is walked once for the
