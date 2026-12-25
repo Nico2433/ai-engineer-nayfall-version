@@ -1,7 +1,9 @@
 //! What the combat judgements must not get wrong: harm a prototype doesn't tell (stompers, demolishers), a blast asked again when it
 //! fires, friends in it, another force's turrets, what judging a route costs, and the reasons given for a refusal.
-//! `CASE=unread,holdgun,lateblast,friendly,lateflare,flownshell,fleetaside,rival,routecost,losthunt,fewrounds,farnests`.
+//! `CASE=unread,holdgun,lateblast,friendly,lateflare,flownshell,fleetaside,rival,routecost,losthunt,fewrounds,farnests,gunloop,deadgun,gungoal,gpast,gorder,gauto,gdone`.
 use super::*;
+
+mod guns;
 
 /// The flat world cleared, the engineer at 0,0 in heavy armor with `gear` ({{item, count}, ...}).
 fn stage(gear: &str) -> String {
@@ -562,6 +564,13 @@ pub(super) const NAMES: &[&str] = &[
     "losthunt",
     "fewrounds",
     "farnests",
+    "gunloop",
+    "deadgun",
+    "gungoal",
+    "gpast",
+    "gorder",
+    "gauto",
+    "gdone",
 ];
 
 pub(super) async fn mends(server: &Server) -> R<()> {
@@ -592,6 +601,13 @@ pub(super) async fn mends(server: &Server) -> R<()> {
             "routecost" => routecost(server).await,
             "losthunt" => losthunt(server, &mut feed).await,
             "fewrounds" => fewrounds(server, &mut feed).await,
+            "gunloop" => guns::gunloop(server, &mut feed).await,
+            "deadgun" => guns::deadgun(server, &mut feed).await,
+            "gungoal" => guns::gungoal(server, &mut feed).await,
+            "gpast" => guns::gpast(server, &mut feed).await,
+            "gorder" => guns::gorder(server, &mut feed).await,
+            "gauto" => guns::gauto(server, &mut feed).await,
+            "gdone" => guns::gdone(server, &mut feed).await,
             _ => farnests(server, &mut feed).await,
         };
         if let Err(e) = r {

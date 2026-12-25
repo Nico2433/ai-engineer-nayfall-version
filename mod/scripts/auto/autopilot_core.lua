@@ -1,5 +1,6 @@
 -- Shared by autopilot's parts: the build order's constants, its state record (rec.auto) and its log (note, tell).
 
+local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local where = require("scripts.core.where")
 local gui = require("scripts.ui.gui")
@@ -103,6 +104,15 @@ P.MAX_FAILS = MAX_FAILS
 local ASIDE_FOR, ASIDE_MOST, FORGET = 5 * 3600, 60 * 3600, 60 * 3600
 local function same(text) return (tostring(text):gsub("%d+", "#")) end
 function P.open(rec, action)
+  -- (A machine another force's guns keep it from is left out of a round, the others are served.)
+  if action and action.kind == "steps" and rec.guns_left and not action.args.tolerant then
+    local kept = {}
+    for _, s in ipairs(action.args.steps) do
+      if not ((s.action == "insert" or s.action == "take") and enemies.left_out(rec, s.x, s.y)) then kept[#kept + 1] = s end
+    end
+    if #kept == 0 then return nil end
+    action.args.steps = kept
+  end
   local aside = action and rec.auto and rec.auto.aside
   local entry = aside and aside[same(action.describe)]
   return (not entry or game.tick >= entry.till) and action or nil

@@ -7,6 +7,7 @@ local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
+local enemies = require("scripts.core.enemies")
 local gui = require("scripts.ui.gui")
 local catalog = require("scripts.net.catalog")
 local jobs_supply = require("scripts.job.jobs_supply")
@@ -94,6 +95,16 @@ local function pass_over(rec, job)
   M.release(job.current)
   job.current = nil
   engineer.halt(rec)
+end
+
+-- A round (a list that only feeds and empties machines) keep-busy made goes on past a machine under another force's guns:
+-- that one is left out, the others are served.
+local function left_for_guns(rec, job, result)
+  if not (rec.job and rec.job.auto and enemies.refused_by_gun(rec, result)) then return false end
+  for _, s in ipairs(job.steps) do
+    if s.action ~= "insert" and s.action ~= "take" then return false end
+  end
+  return true
 end
 
 -- A tolerant job (defense.lua: fortify, ammo upkeep) goes on past a failing step: the step is recorded in `skipped` with
@@ -232,7 +243,7 @@ local kind_steps = {
     local ok, result = pcall(kinds[job.current.kind].tick, rec, job.current)
     if not ok then util.unexpected("step " .. job.current.kind, result) end
     if not ok and type(result) == "table" and result.pending then error(result, 0) end
-    if not ok and (job.steps[job.index].optional or came_short(rec, job, result)) then
+    if not ok and (job.steps[job.index].optional or came_short(rec, job, result) or left_for_guns(rec, job, result)) then
       pass_over(rec, job)
       return nil
     end

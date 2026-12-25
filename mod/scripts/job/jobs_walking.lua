@@ -7,6 +7,7 @@ local danger = require("scripts.combat.danger")
 local deaths = require("scripts.crew.deaths")
 local enemies = require("scripts.core.enemies")
 local shut_in = require("scripts.job.shut_in")
+local gui = require("scripts.ui.gui")
 
 local P = {}
 
@@ -63,6 +64,45 @@ end
 
 ---------------------------------------------------------------------------
 -- Walking
+
+-- What is walked of `walk`'s path from `from`: up to where it comes within reach of the target, which is where it would
+-- stand (a furnace inside a gun's range may be fed from outside it). A leg round something is walked to its end.
+local function walked(from, walk)
+  local points, last, target = {from}, from, walk.target
+  for _, w in ipairs(walk.path) do
+    local p = w.position
+    if not walk.by and util.distance(p, target) <= walk.radius then
+      local d = util.distance(last, target)
+      local k = d > walk.radius and walk.radius / d or 1
+      points[#points + 1] = {x = target.x + (last.x - target.x) * k, y = target.y + (last.y - target.y) * k}
+      return points
+    end
+    points[#points + 1], last = p, p
+  end
+  return points
+end
+
+-- A way that still goes under another force's fixed gun (core/enemies.gun_over), once no way round is left, isn't walked: the
+-- job ends here, saying whose gun and where. `rec.guns_refused` keeps the gun for who asked (a goal waits for it to be gone),
+-- `rec.guns_left` the spot, which autopilot leaves out while the gun stands.
+local function refuse_guns(rec, walk)
+  local e = rec.entity
+  local gun, where = enemies.gun_over(e.surface, e.force, walked(e.position, walk))
+  if not gun then return end
+  if walk.by then where = "way" end
+  local owner = gun.force.players[1]
+  local at = util.pos(gun.position)
+  local message = (owner and (owner.name .. "'s ") or "Enemy ") .. gun.name .. " at (" .. at.x .. ", " .. at.y .. ") reaches " ..
+    (where == "place" and "that place" or "the way there")
+  rec.guns_refused = {message = message, x = gun.position.x, y = gun.position.y}
+  local key = walk.target.x .. "," .. walk.target.y
+  rec.guns_left = rec.guns_left or {}
+  if not rec.guns_left[key] and rec.job and rec.job.auto then
+    gui.note(rec.id, message .. ": I leave (" .. util.pos(walk.target).x .. ", " .. util.pos(walk.target).y .. ") out while it stands.")
+  end
+  rec.guns_left[key] = {x = gun.position.x, y = gun.position.y}
+  util.fail(message)
+end
 
 -- Where a path is asked from. (Pressed against water its box reaches over the shore, and the pathfinder answers "no path" to
 -- everything asked from there, reachable or not: then from the nearest spot beside it that is free.)
@@ -203,13 +243,15 @@ local function step_walk(rec, walk, job)
   end
   if not walk.looked then
     walk.looked = true
-    if (walk.detours or 0) < DETOURS and not (rec.job and OWN_WAY[rec.job.kind]) then
+    local own = rec.job and OWN_WAY[rec.job.kind]
+    if (walk.detours or 0) < DETOURS and not own then
       local by = danger.way_round(e.surface, e.force, walk.path, e.position, walk.by or walk.target)
       if by then
         walk.by, walk.path, walk.detours = e.surface.find_non_colliding_position("character", by, 8, 0.5) or by, nil, (walk.detours or 0) + 1
         return nil
       end
     end
+    if not own then refuse_guns(rec, walk) end
   end
   local waypoint = walk.path[walk.index]
   while waypoint and util.distance(e.position, waypoint.position) < 0.6 do
