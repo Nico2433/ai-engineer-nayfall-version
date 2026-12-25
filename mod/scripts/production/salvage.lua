@@ -11,6 +11,7 @@ local research_own = require("scripts.production.research_own")
 local labs = require("scripts.core.labs")
 local techs = require("scripts.knowledge.tech")
 local util = require("scripts.core.util")
+local ledger = require("scripts.production.parts")
 local smelter = require("scripts.core.smelter")
 local crafts = require("scripts.job.crafts")
 local handcraft = require("scripts.core.handcraft")
@@ -256,7 +257,7 @@ local function find_site(c, parts)
     return true
   end
   local old = s.salvage[e.surface.name]
-  if old and (util.standing(e.surface, e.force, parts.pole.entity, at(old, "pole"), 0.3) and unclaimed(avoid, at(old, "pole")) or fits(old)) then return old end
+  if old and (ledger.stands_at(e.surface, e.force, parts.pole.entity, at(old, "pole"), 0.3) and unclaimed(avoid, at(old, "pole")) or fits(old)) then return old end
   -- (No room found: not looked for again at once, it checks every spot near home.)
   if game.tick < (s.salvage_none or 0) then return nil end
   local W = walk_cursor(c, s, "salvage_walk")

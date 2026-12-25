@@ -226,6 +226,14 @@ function M.stands_at(surface, force, name, position, dir, radius)
   return util.standing(surface, force, name, position, radius) or M.on_spot(surface, force, name, position, dir)
 end
 
+-- Whether nothing is left to build where `name` was planned: it stands there, or a part of its kind that does no less (a player's
+-- upgrade, which a planner doesn't undo; a lower tier is still replaced).
+function M.served(surface, force, name, position, dir)
+  if util.standing(surface, force, name, position) then return true end
+  local old = M.on_spot(surface, force, name, position, dir or 0)
+  return old ~= nil and not util.lower(old, name)
+end
+
 -- The name and quality of the part `goal` has at `position` (what stands, or stood, there), or nil.
 function M.tier_at(goal, position)
   local part = goal.parts and goal.parts[tile_key(position)]

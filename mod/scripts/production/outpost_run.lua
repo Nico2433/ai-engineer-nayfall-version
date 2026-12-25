@@ -2,6 +2,7 @@
 -- Part of outpost (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local ledger = require("scripts.production.parts")
 local goals = require("scripts.production.goals")
 local goal_parts = require("scripts.production.parts")
 local mined_out = require("scripts.production.mined_out")
@@ -318,7 +319,7 @@ function P.init(M, shared)
         local missing = 0
         for _, pl in ipairs(O.places) do
           if pl[1] == kits.of(O).inserter and not goal_parts.removed_at(goal, pl[2].position)
-              and not util.standing(surface, e.force, entity_of(pl[1]), pl[2].position) then missing = missing + 1 end
+              and not ledger.stands_at(surface, e.force, entity_of(pl[1]), pl[2].position) then missing = missing + 1 end
         end
         if missing > 0 then extra = {{f, missing * util.PRIME_FUEL}} end
       end

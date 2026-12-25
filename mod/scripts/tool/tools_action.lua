@@ -275,6 +275,11 @@ tools.steps = function(rec, args)
     -- (The others that go somewhere require x and y.)
     if step.action == "walk_to" then number_arg(step, "x"); number_arg(step, "y") end
     checked[i] = external_step(rec, step, i)
+    -- (Somebody named this building for this spot: job/build_site.lua.)
+    if step.action == "place" then
+      checked[i] = copies.shallow(checked[i])
+      checked[i].asked = true
+    end
   end
   return jobs.start(rec, "steps", {steps = checked})
 end

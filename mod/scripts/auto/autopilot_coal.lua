@@ -7,6 +7,7 @@
 
 local pole_facts = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
+local ledger = require("scripts.production.parts")
 local jobs = require("scripts.job.jobs")
 local power = require("scripts.knowledge.power")
 local ap_core = require("scripts.auto.autopilot_core")
@@ -540,7 +541,7 @@ local function coal_belt(rec, w)
   end
   local plan = s.coal_line
   local first = plan and plan.drills[1]
-  if not (plan and (util.standing(e.surface, e.force, EDRILL, first.position) or can_place(e.surface, e.force, EDRILL, first.position, first.direction))) then
+  if not (plan and (ledger.stands_at(e.surface, e.force, EDRILL, first.position) or can_place(e.surface, e.force, EDRILL, first.position, first.direction))) then
     local why, pending
     s.coal_line = nil -- (its ground is free for the new plan)
     -- Without a planned room (an older save, or the plant had to go at the shore) the belt goes wherever.
