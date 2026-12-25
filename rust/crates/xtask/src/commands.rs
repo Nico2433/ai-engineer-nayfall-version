@@ -162,6 +162,13 @@ pub fn list() {
         "{:<16} the Rust app and a running local model; PLANET, SCENARIO, MINUTES, TURNS, QUIET, AIE_APP_BIN, MODEL, CONTEXT",
         "eval planets"
     );
+    println!("\nplain variables, by the file under rust/crates/xtask/src that reads them:");
+    let src = crate::server::root().join("rust/crates/xtask/src");
+    for (file, names) in crate::suites::selectors::variables(&src) {
+        for line in wrapped(&format!("{file}:"), &names) {
+            println!("  {line}");
+        }
+    }
     println!(
         "\nother: check, check-version, list, test <suite>, diag <base|lines|red|spot> <save> …, smoke-app, eval planets, mod package"
     );

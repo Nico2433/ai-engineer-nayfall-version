@@ -15,6 +15,35 @@ fn named<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     out
 }
 
+/// Every variable the harness reads by a literal name, by the file under `src` that reads it: read off the source itself, so
+/// that a new one is listed without being written here. (What is set on a command for a child isn't read, and isn't one.)
+pub fn variables(src: &std::path::Path) -> Vec<(String, Vec<String>)> {
+    let read = regex::Regex::new(
+        r#"(?:^|[^.\w])(?:selector|env_num|env_set|env_text|env|number|value|var|var_os)\(\s*"([A-Z][A-Z0-9_]{2,})""#,
+    )
+    .unwrap();
+    let mut folders = vec![src.to_path_buf()];
+    let mut out = vec![];
+    while let Some(path) = folders.pop() {
+        if path.is_dir() {
+            let entries = std::fs::read_dir(&path).into_iter().flatten();
+            folders.extend(entries.filter_map(|e| Some(e.ok()?.path())));
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let names = named(
+            read.captures_iter(&text)
+                .map(|c| c.get(1).unwrap().as_str()),
+        );
+        if !names.is_empty() {
+            let file = path.strip_prefix(src).unwrap_or(&path);
+            out.push((file.display().to_string(), names));
+        }
+    }
+    out.sort();
+    out
+}
+
 /// The selectors of `suite`: none for one that runs whole.
 pub fn selectors(suite: &str) -> Selectors {
     use super::*;
@@ -94,5 +123,23 @@ mod tests {
             }
         }
         assert!(seen > 15, "only {seen} selectors found: the pattern is off");
+    }
+
+    #[test]
+    fn plain_variables_are_read_off_the_source() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let found = super::variables(&src);
+        let of = |file: &str| found.iter().find(|f| f.0 == file).map(|f| &f.1[..]);
+        let has = |file, name: &str| of(file).is_some_and(|n| n.iter().any(|x| x == name));
+        for (file, name) in [
+            ("suites/long_run.rs", "RESPECT_POLLUTION"),
+            ("suites/long_run.rs", "RUN_OUT"),
+            ("suites/util.rs", "TEST_SPACE_AGE"),
+            ("suites/defense/artyhold.rs", "GUNS"),
+            ("suites/block_owner.rs", "OWNER_SAVE"),
+        ] {
+            assert!(has(file, name), "{file}: {name}");
+        }
+        assert!(!has("smoke.rs", "AI_ENGINEER_HOME"));
     }
 }
