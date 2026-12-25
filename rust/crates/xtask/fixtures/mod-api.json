@@ -109,6 +109,7 @@
     "belt_world": "function",
     "built": "table",
     "burner_lab": "function",
+    "burner_machines": "function",
     "can_gather": "function",
     "carry_out": "function",
     "clear_way": "function",
@@ -339,6 +340,7 @@
     "fuel_order": "function",
     "goal_work": "function",
     "init": "function",
+    "lines": "function",
     "resumed": "function"
   },
   "autopilot_defend": {
@@ -385,6 +387,7 @@
     "FUEL_RESERVE": "number",
     "FUEL_START": "number",
     "burner_lab": "function",
+    "burner_machines": "function",
     "free_for": "function",
     "fuel_sitting": "function",
     "hand_machine": "function",
@@ -955,6 +958,7 @@
     "plan_site": "function",
     "pole_line": "function",
     "proto_speed": "function",
+    "relink": "function",
     "science_rate": "function",
     "stocked": "function",
     "watch_piped": "function",
@@ -1150,6 +1154,7 @@
     "trunk_of": "function"
   },
   "copy": {
+    "deep": "function",
     "shallow": "function"
   },
   "corpse": {
@@ -1177,6 +1182,7 @@
     "moving": "function",
     "order": "function",
     "pending": "function",
+    "preempts": "function",
     "queued": "function",
     "release": "function",
     "reserve": "function",
@@ -1196,7 +1202,8 @@
     "assess": "function",
     "assess_route": "function",
     "describe": "function",
-    "record_death": "function"
+    "record_death": "function",
+    "way_round": "function"
   },
   "deaths": {
     "GEAR_BONUS": "number",
@@ -2351,6 +2358,7 @@
     "expand": "function",
     "had_here": "function",
     "look": "function",
+    "looks": "function",
     "makes": "function",
     "named": "function",
     "ore_for": "function",
@@ -3159,6 +3167,7 @@
     "stock": "function",
     "supplier": "function",
     "supplies": "function",
+    "supply_of": "function",
     "usable": "function",
     "way": "function",
     "wire": "function",
@@ -3764,13 +3773,14 @@
     "home": "function",
     "home_or_spawn": "function",
     "owner_player": "function",
-    "player_of": "function"
+    "player_of": "function",
+    "seen_ground": "function"
   },
   "working_stock": {
-    "KEEP": "table",
     "MIN_FREE": "number",
     "keep": "function",
     "load": "function",
+    "mined": "function",
     "raw": "function"
   },
   "world": {
