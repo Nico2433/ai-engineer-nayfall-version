@@ -9,6 +9,7 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: the chat notice of a research the engineer unlocked can be translated, and names what was crafted or built as the game does.
     - Fix: placing a machine with a recipe it doesn't make is refused, naming what does, instead of being reported as set.
     - Fix: a queued task that needs no work from the engineer reports what it did, and the queue says when it runs out.
     - Fix: taking down marked things by hand keeps to the name, type, trees and rocks asked for.
