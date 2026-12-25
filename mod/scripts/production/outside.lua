@@ -349,7 +349,7 @@ local function parts_of(rec, goal, p, need)
   end
   local avail = {}
   for item in pairs(need) do avail[item] = 0 end -- (held of a pile's item is counted with the pile)
-  handcraft.expand(e, list, {avail = avail, leaf = function(name, n)
+  handcraft.look(e, handcraft.expand, e, list, {avail = avail, leaf = function(name, n)
     if not need[name] then return false end
     cost[name] = (cost[name] or 0) + n
     return true
