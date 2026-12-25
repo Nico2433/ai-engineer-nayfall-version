@@ -63,7 +63,7 @@ function P.init(M, shared)
   local function seed_loop(rec, goal, tower, reused)
     local F, e = goal.farm, rec.entity
     local surface, force = e.surface, e.force
-    local recipe = force.recipes[F.seed]
+    local recipe = handcraft.enabled_for(force, F.seed)
     if F.self_seeding or not (F.fuel and recipe and recipe.enabled) then return nil end
     local ing, out = recipe.ingredients, recipe.products
     if #ing ~= 1 or ing[1].type ~= "item" or ing[1].name ~= goal.item then return nil end

@@ -355,8 +355,9 @@ local function prerequisite(c, goal, goals)
   local e = rec.entity
   local list = {}
   for _, name in ipairs({"recycler", R.sort.inserter, R.sci.recipe, R.sci.machine}) do
-    local r = e.force.recipes[name]
-    local tech = r and not r.enabled and techs.opening(e.force, name)
+    -- (The machines and the sorter are items, the science one a recipe already.)
+    local r = name == R.sci.recipe and e.force.recipes[name] or handcraft.item_recipe(e.force, name)
+    local tech = r and not r.enabled and techs.opening(e.force, r.name)
     if tech then list[#list + 1] = tech end
   end
   if #list == 0 then return false end

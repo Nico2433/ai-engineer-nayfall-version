@@ -3,6 +3,7 @@
 -- recycler, so goals, orders and jobs must not count on it; the selector says it (world.frontier_facts) and a
 -- blocked goal names it (goals' NEEDS_RECYCLER).
 -- Part of reach (installed on its facade).
+local handcraft = require("scripts.core.handcraft")
 local util = require("scripts.core.util")
 local plan = require("scripts.knowledge.plan")
 
@@ -31,7 +32,7 @@ return function(M, H)
     local m = made or machines[1]
     if not m then return {blocker = "no machine does " .. recipe.name} end
     local out = {machine = m.item, blocker = not made and (m.item .. " can't be made here yet") or nil}
-    local r = ctx.force.recipes[m.item]
+    local r = handcraft.item_recipe(ctx.force, m.item)
     local cost = {}
     for _, i in ipairs(r and r.ingredients or NONE) do cost[#cost + 1] = i.amount .. " " .. i.name end
     out.cost = table.concat(cost, ", ")

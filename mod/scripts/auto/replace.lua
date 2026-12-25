@@ -10,26 +10,30 @@ local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local memory = require("scripts.crew.memory")
 local defense = require("scripts.combat.defense")
+local to_hand = require("scripts.auto.autopilot_acquire").to_hand
 local M = {}
 
 local ENEMY_NEAR = 40
 
--- The item to build: the same vehicle's; `best`, the toughest of its kind held or craftable.
+-- The item to build: the same vehicle's; `best`, the toughest of its kind that can be had (held, in stock, or one the
+-- engineer can hand-craft), the lost one's first among equals.
 local function item_for(rec, order)
   local proto = prototypes.entity[order.pending.name]
   local items = proto and proto.items_to_place_this
   local item = items and items[1] and items[1].name
   if order.replace ~= "best" then return item end
-  local best, health = item, proto and proto.get_max_health() or 0
-  local names = sorted.keys(prototypes.item)
-  for _, name in ipairs(names) do
+  local stock = to_hand(rec)
+  local best, health = nil, 0
+  local function consider(name)
     local result = prototypes.item[name].place_result
     if result and result.type == order.pending.type and result.get_max_health() > health
-      and (rec.entity.get_item_count(name) > 0 or handcraft.enabled_for(rec.entity.force, name)) then
+      and (rec.entity.get_item_count(name) > 0 or stock(name) > 0 or handcraft.recipe_for(rec.entity, name)) then
       best, health = name, result.get_max_health()
     end
   end
-  return best
+  if item then consider(item) end
+  for _, name in ipairs(sorted.keys(prototypes.item)) do consider(name) end
+  return best or item
 end
 
 local function fill(rec, v)

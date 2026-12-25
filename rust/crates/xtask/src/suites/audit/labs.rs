@@ -39,6 +39,44 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         furnace.destroy() drill.destroy()"#,
     )
     .await?;
+    // What a drill digs is what it can mine: not an oil well beside its ore, and the ore only its quality reaches.
+    case(
+        server,
+        "drill_digs",
+        r#"for _, x in pairs(s.find_entities_filtered{area = {{-20, -20}, {20, 20}}}) do if x ~= e then x.destroy() end end
+        local drills = mod('drills')
+        s.create_entity{name = "crude-oil", position = {3.5, 3.5}, amount = 100000}
+        for x = 4, 5 do for y = 4, 5 do if x + y > 8 then s.create_entity{name = "iron-ore", position = {x + 0.5, y + 0.5}, amount = 500} end end end
+        local drill = put("burner-mining-drill", 4, 4)
+        local got = drills.ore_under(drill)
+        assert(got and got.name == "iron-ore", "beside a well: " .. tostring(got and got.name))
+        drill.destroy()
+        for _, x in pairs(s.find_entities_filtered{type = "resource", area = {{-20, -20}, {20, 20}}}) do x.destroy() end
+        if script.active_mods["quality"] then
+          local proto = prototypes.entity["electric-mining-drill"]
+          local near, far = proto.get_mining_drill_radius(), proto.get_mining_drill_radius("legendary")
+          assert(far > near, "a legendary drill reaches " .. far .. ", a normal one " .. near)
+          local d = s.create_entity{name = "electric-mining-drill", position = {10.5, 10.5}, force = f, quality = "legendary"}
+          s.create_entity{name = "iron-ore", position = {10.5 + math.floor(far), 10.5}, amount = 500}
+          local found = drills.ore_under(d)
+          assert(found and found.name == "iron-ore", "at the edge of its wider area: " .. tostring(found and found.name))
+          d.destroy()
+        end"#,
+    )
+    .await?;
+    // Whatever makes electricity is a power machine in the world's facts, as it is to the poles.
+    case(
+        server,
+        "power_kinds",
+        r#"local kind = {}
+        for _, m in ipairs(mod('world_facts').protos().machines) do kind[m.entity] = m.kind end
+        local left = {}
+        for _, n in ipairs({"solar-panel", "fusion-generator", "lightning-rod"}) do
+          if prototypes.entity[n] and kind[n] ~= "power" then left[#left + 1] = n end
+        end
+        assert(#left == 0, "not counted as power: " .. table.concat(left, ", "))"#,
+    )
+    .await?;
     // Coal drills are for the engineer's own boilers: somebody else's need none of its coal.
     case(
         server,

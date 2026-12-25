@@ -53,10 +53,15 @@ function M.fed(surface, force, position, radius)
   return out
 end
 
--- The first resource in `drill`'s mining area, or nil.
+-- The resource `drill` digs: the one it is on, else the first in its mining area (wider with its quality) that it can mine
+-- (not an oil well beside the ore). nil: none.
 function M.ore_under(drill)
-  local p, r = drill.position, drill.prototype.mining_drill_radius
-  return drill.surface.find_entities_filtered{type = "resource", area = {{p.x - r, p.y - r}, {p.x + r, p.y + r}}, limit = 1}[1]
+  if drill.mining_target then return drill.mining_target end
+  local p, r = drill.position, drill.prototype.get_mining_drill_radius(drill.quality)
+  local mines = drill.prototype.resource_categories
+  for _, found in ipairs(drill.surface.find_entities_filtered{type = "resource", area = {{p.x - r, p.y - r}, {p.x + r, p.y + r}}}) do
+    if mines[found.prototype.resource_category] then return found end
+  end
 end
 
 return M
