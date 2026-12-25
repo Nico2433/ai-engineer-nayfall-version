@@ -67,6 +67,9 @@ function M.sharers(rec)
   return out
 end
 
+-- Whether a block may tap a bus nobody pinged: it takes what the base makes.
+function M.may_tap() return M.on() end
+
 local function data()
   local d = storage.base_supply
   if not d then

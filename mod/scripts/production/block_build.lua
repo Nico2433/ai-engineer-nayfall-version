@@ -705,7 +705,7 @@ function M.tick()
     local b = all.list[id]
     if (b.phase == "done" or b.phase == "measure") and b.todo and game.tick % 60 == 0 then
       local rec, goal = storage.engineers[b.engineer], goal_of(b)
-      if goal and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and rec and rec.entity
+      if goal and goals.running(goal) and rec and rec.entity
           and rec.entity.valid and rec.entity.surface.name == goal.surface then
         local ok, err = pcall(function()
           if b.tap_parts then block_parts.taps_news(b, rec, goal) end
@@ -728,7 +728,7 @@ function M.tick()
       local rec = storage.engineers[b.engineer]
       local goal = goal_of(b)
       -- (A goal paused, stopped or gone: nothing of it moves; a cancelled one only takes its taps out.)
-      local runs = not b.goal_id or b.phase == "cancel" or (goal and (goal.status == "ACTIVE" or goal.status == "COMPLETE"))
+      local runs = not b.goal_id or b.phase == "cancel" or (goal and goals.running(goal))
       if runs and rec and rec.entity and rec.entity.valid and rec.entity.surface.name == (goal and goal.surface or rec.entity.surface.name) then
         -- (An error here would stop everybody's game: the block is blocked and the log says it.)
         local ok, err = pcall(phases[b.phase], b, rec)

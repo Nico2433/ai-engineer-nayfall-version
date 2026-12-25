@@ -68,7 +68,7 @@
 # The setting, for what is no take: words, and whether a goal may stand on the base (a bus, its labs, what lands on its pads).
 1 setting job/kind_fetch_craft
 1 setting net/bridge_chat
-5 setting production/block_goal
+1 setting production/block_goal
 2 setting production/cells_labs
 1 setting production/goals_supply
 3 setting production/outside

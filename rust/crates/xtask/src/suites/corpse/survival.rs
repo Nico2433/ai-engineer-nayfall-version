@@ -6,7 +6,7 @@ use super::*;
 pub(super) async fn survive(server: &Server, feed: &mut Feed) -> R<()> {
     let clean = "local s=game.surfaces[1] \
         for _, u in pairs(s.find_entities_filtered{type={'unit','character-corpse','turret','unit-spawner','character'}}) do u.destroy() end \
-        local r=storage.engineers[0] r.deaths=nil r.corpse=nil r.corpses=nil r.corpse_forgotten=nil \
+        local r=storage.engineers[0] r.deaths=nil r.corpse=nil r.corpses=nil r.corpse_forgotten=nil r.corpse_held=nil \
         game.forces.player.set_cease_fire('enemy', false) game.forces.enemy.set_cease_fire('player', false) storage.aggressors=nil rcon.print(1)";
     feed.game.tool("stop", json!({})).await?;
     mod_ctx(server, clean).await?;

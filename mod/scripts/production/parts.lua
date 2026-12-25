@@ -461,8 +461,6 @@ local function progress(goal)
   return goal.made or 0
 end
 
-local function running(goal) return goal.status == "ACTIVE" or goal.status == "COMPLETE" end
-
 local function pause(owner, goal, why)
   local _, by_name = M.removed(goal)
   M.goals.pause(owner, goal, "PAUSED_BY_OWNER")
@@ -505,7 +503,7 @@ local function take(ref, part, player_index)
   end
   -- (A block on the bus counts nothing as made: its own watch says when it gives too little.)
   if not (goal.works or goal.hung) then goal.parts_out = {tick = game.tick, at = progress(goal)} end
-  if running(goal) and vital(goal, part) then pause(ref.owner, goal, "the " .. part.name .. " at (" .. part.x .. "," .. part.y .. ") was taken out") end
+  if M.goals.running(goal) and vital(goal, part) then pause(ref.owner, goal, "the " .. part.name .. " at (" .. part.x .. "," .. part.y .. ") was taken out") end
 end
 
 -- A player's hand took `entity` (player_index: theirs, when known): it mined it, or robots did what it marked, or the
@@ -712,7 +710,7 @@ function M.tick()
           ". To have it back: resume goal " .. goal.id)
       end
       local out = goal.parts_out
-      local rec = out and game.tick - out.tick >= WAIT and running(goal) and storage.engineers[owner]
+      local rec = out and game.tick - out.tick >= WAIT and M.goals.running(goal) and storage.engineers[owner]
       if rec and rec.entity and rec.entity.valid then
         -- (Nothing is judged from another surface: looked at again once the engineer is there.)
         local here = rec.entity.surface.name == goal.surface
@@ -720,9 +718,9 @@ function M.tick()
           goal.evaluated = nil
           M.goals.evaluate(rec, goal)
         end
-        if not here or progress(goal) > out.at or running(goal) and not_the_part(rec, goal) then
+        if not here or progress(goal) > out.at or M.goals.running(goal) and not_the_part(rec, goal) then
           out.tick, out.at = game.tick, progress(goal)
-        elseif running(goal) then
+        elseif M.goals.running(goal) then
           goal.parts_out = nil
           local by_name = pause(owner, goal, "it has given nothing since a part was taken out")
           M.goals.news(owner, goal, "PART_REMOVED: the " .. goal.item .. " goal gives nothing without " ..

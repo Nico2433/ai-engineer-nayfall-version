@@ -24,7 +24,7 @@ local MAX_MESSAGE = 2000
 -- to the app: the poll that hands it over binds the requester (access.bind_speaker).
 local function emit_message(id, data, speaker)
   local rec = storage.engineers[id]
-  if rec then rec.keep_held = nil; crafts.resume(rec) end -- (a new request: automatic crafting stopped by `stop crafting` and standing keep-fed orders held by `stop` may go on)
+  if rec then rec.keep_held, rec.corpse_held = nil, nil; crafts.resume(rec) end -- (a new request: what `stop` and `stop crafting` held may go on)
   util.emit(id, "message", data)
   storage.events[#storage.events].speaker = speaker and speaker.index or 0
 end
@@ -294,7 +294,7 @@ local function set_busy(id, on)
   storage.keep_busy[id] = on or nil
   local rec = engineer.rec(id) -- (dead too: what a stop held is let go by switching on)
   if rec then
-    if on then rec.keep_held = nil; crafts.resume(rec) end
+    if on then rec.keep_held, rec.corpse_held = nil, nil; crafts.resume(rec) end
     autopilot.reset(rec, on)
   end
 end

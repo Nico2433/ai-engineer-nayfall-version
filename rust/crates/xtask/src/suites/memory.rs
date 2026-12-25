@@ -2,6 +2,7 @@
 //! its vehicles (`memory/vehicles.rs`), keep-fed orders (`memory/fed.rs`), the upkeep that drops or flags what's gone, and all of it through a save and a load.
 mod fed;
 mod groups;
+mod replace_held;
 mod replace_one;
 mod unbuilt;
 mod vehicles;
@@ -496,7 +497,7 @@ async fn first(server: &Server) -> R<String> {
         text.contains("replacing my car"),
         "the order stays pending: {text}"
     );
-    lua(server, "rec.entity.insert{name = 'car', count = 1} rec.entity.insert{name = 'coal', count = 40} M.replacing(rec).pending.retry = nil rcon.print('ok')").await?;
+    replace_held::run(server).await?;
     until(
         server,
         "the new car",

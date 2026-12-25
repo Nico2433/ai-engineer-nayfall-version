@@ -344,7 +344,7 @@ local function claimed(rec, goal, item)
       if g ~= goal and g.outside and g.outside.need[item] and g.surface == goal.surface and g.force == goal.force
           and not (first and helper(g)) then
         local held = holds(g, item)
-        local coming = g.outside.sustained and (g.status == "ACTIVE" or g.status == "COMPLETE") and g.outside.need[item] or 0
+        local coming = g.outside.sustained and goals.running(g) and g.outside.need[item] or 0
         pile, rate = pile + held, rate + coming
         if held > 0 or coming > 0 then who[#who + 1] = "the " .. g.item .. " goal (" .. g.id .. ")" end
       end
@@ -547,7 +547,7 @@ end
 
 local function watched(goal)
   if goal.status == "BLOCKED" then return goal.awaits ~= nil end
-  return (goal.status == "ACTIVE" or goal.status == "COMPLETE") and (goal.outside or goal.counts_on) ~= nil
+  return goals.running(goal) and (goal.outside or goal.counts_on) ~= nil
 end
 
 -- One goal of the round.

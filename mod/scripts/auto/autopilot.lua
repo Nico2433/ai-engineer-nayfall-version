@@ -223,7 +223,7 @@ local function searching(rec, why)
   end
   for _, goal in ipairs(goals.here(rec)) do
     if goal.status == "ACTIVE" and (goal.column_search or goal.fluid_search) then return true end
-    if (goal.status == "ACTIVE" or goal.status == "COMPLETE") and fluid_line.sweeping(goal.block) then return true end
+    if goals.running(goal) and fluid_line.sweeping(goal.block) then return true end
   end
   return false
 end
