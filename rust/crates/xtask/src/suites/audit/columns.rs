@@ -54,6 +54,36 @@ const KEPT: &str = r#"fresh(58) e.teleport({-40, 40}) kit() e.insert{name = 'iro
   assert(goal.block.placed and goal.block.o.x == at.x and goal.block.o.y == at.y and n == 1, goal.status .. ' ' .. tostring(goal.reason) .. ' machines ' .. n)
   fresh(58)"#;
 
+/// A column and a mall that stand and have given nothing yet lose a chest and an inserter: put back at the next decision, but for what a player
+/// took out. A finished one doesn't wait for its ten minutes' look either.
+const LOST_PARTS: &str = r#"for _, item in ipairs({'iron-gear-wheel', 'mall'}) do
+    fresh(58) e.teleport({-40, 40}) kit() e.insert{name = 'iron-plate', count = 2000}
+    put('electric-energy-interface', 0, -2) put('small-electric-pole', 0.5, 0.5)
+    local goal = item == 'mall' and G.add_mall(rec, 'PLAYER') or G.add(rec, item, 30, 'PLAYER') plan_out(rec)
+    for i = 1, 900 do decide(goal) if goal.status ~= 'ACTIVE' or goal.block and goal.block.placed then break end end
+    assert(goal.status == 'ACTIVE' and goal.block.placed and not goal.lets_on, item .. ' ' .. goal.status .. ' ' .. tostring(goal.reason))
+    -- (Its machines are measured as built; in this one tick they have no power yet.)
+    for _, t in ipairs(goal.tasks) do if t.kind == 'BUILD' then t.status, t.built = 'COMPLETE', t.count or 1 end end goal.evaluated = game.tick
+    local function lose(kind, how)
+      for _, x in ipairs(s.find_entities_filtered{type = kind, force = f, area = goal.block.area}) do
+        if rec.built[x.unit_number] then local at = {x = x.position.x, y = x.position.y}
+          if how == 'taken' then mod('parts').taken(x.unit_number) x.destroy() else x.die() end return at end
+      end
+      error('no ' .. kind .. ' of the ' .. item)
+    end
+    local function there(kind, at) return s.find_entities_filtered{type = kind, force = f, position = at}[1] ~= nil end
+    local out = item == 'mall' and lose('inserter', 'taken')
+    local chest, arm = lose('container'), lose('inserter')
+    for _ = 1, 3 do decide(goal) end
+    assert(goal.status == 'ACTIVE', item .. ' ' .. goal.status .. ' ' .. tostring(goal.reason))
+    for _, t in ipairs(goal.tasks) do assert(t.kind ~= 'BUILD' or t.status == 'COMPLETE', 'measured again: the case shows nothing') end
+    assert(there('container', chest) and there('inserter', arm), item .. ': chest ' .. tostring(there('container', chest)) .. ', inserter ' .. tostring(there('inserter', arm)))
+    assert(not out or not there('inserter', out), 'what a player took out is put back')
+    decide(goal) assert(not goal.lost, 'still said to be lost')
+    goal.status = 'COMPLETE' goal.parts_checked = game.tick chest = lose('container') for _ = 1, 3 do decide(goal) end
+    assert(there('container', chest), item .. ': a finished one waits for its next look')
+  end fresh(58)"#;
+
 /// Another force's building on a lost part's spot is no part of the goal.
 const FOREIGN: &str = r#"fresh(30)
   local m = put('assembling-machine-1', 0.5, 0.5)
@@ -259,6 +289,7 @@ async fn space_age(server: &Server, name: &str) -> R<bool> {
 pub(super) async fn cases(server: &Server) -> R<()> {
     for (name, body) in [
         ("kept_column", KEPT),
+        ("lost_parts", LOST_PARTS),
         ("foreign_part", FOREIGN),
         ("bounded_said", BOUNDED),
     ] {

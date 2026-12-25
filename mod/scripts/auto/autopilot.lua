@@ -375,7 +375,7 @@ function M.finished(rec, job, ok, result)
     s.status = job.describe .. " failed: " .. reason
     s.fails[key] = (s.fails[key] or 0) + 1
     local goal = goals.get(rec.id, info.goal_id)
-    if goal and s.fails[key] >= MAX_FAILS and goals.built_up(goal) then
+    if goal and s.fails[key] >= MAX_FAILS and goals.stood(goal) then
       -- (Filling in a finished goal's missing parts: it still works, so it isn't blocked, only left till the
       -- next check.)
       s.fails[key], goal.parts_checked = nil, game.tick

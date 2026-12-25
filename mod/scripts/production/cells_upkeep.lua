@@ -139,6 +139,9 @@ function P.init(M, shared)
     goals.evaluate(rec, goal)
     if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return nil end
     local building_why
+    -- (A part lost before the goal gave its rate is put back like a finished one's: without its chest it never would. Until all are back.)
+    if goal.lost then parts.lost(goal) end
+    local stood = goals.stood(goal)
     if goal.status == "ACTIVE" then
       for _, t in ipairs(goal.tasks) do
         -- (Only when a machine is electric: goals planned before that rule have the task anyway.)
@@ -161,8 +164,8 @@ function P.init(M, shared)
       for _, t in ipairs(goal.tasks) do
         if t.kind == "BUILD" and t.status ~= "COMPLETE" and not kept then building = true end
       end
-      -- (One that ran gets a lost part put back as a finished one does, below.)
-      if building and goals.building(goal) then
+      -- (One that stood gets a lost part put back as a finished one does, below.)
+      if building and not stood then
         local stuck, code
         action, why, stuck, code = build(rec, w, goal, h)
         if stuck then
@@ -203,8 +206,8 @@ function P.init(M, shared)
     end
     -- A finished column gets what's missing from it (a part destroyed, or one added since it was built,
     -- like the inserters between cells), but nothing is torn down if that can't be done.
-    -- Checked every 10 minutes (it looks at every part).
-    if goals.built_up(goal) and goal.block and not goal.fluid and game.tick - (goal.parts_checked or -36000) >= 36000 then
+    -- Checked every 10 minutes (it looks at every part), and at once when something was destroyed.
+    if stood and goal.block and not goal.fluid and game.tick - (goal.parts_checked or -36000) >= 36000 then
       local fill, waiting = build(rec, w, goal, h)
       if goal.status == "BLOCKED" then return nil, waiting end
       if fill then
@@ -213,7 +216,7 @@ function P.init(M, shared)
         return fill
       end
       -- Still gathering the parts: try again next time; otherwise done (or can't be done) for now.
-      if not waiting then goal.parts_checked = game.tick end
+      if not waiting then goal.parts_checked = game.tick elseif goal.lost then building_why = building_why or waiting end
     end
     local strays = stray_takes(rec, goal, h)
     if strays then

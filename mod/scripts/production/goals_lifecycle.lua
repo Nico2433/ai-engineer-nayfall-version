@@ -39,7 +39,8 @@ function P.init(M, shared)
     local kind = text:gsub("%d+", "#")
     if goal.waiting and goal.waiting.kind == kind then goal.waiting.text = text
     else goal.waiting = {text = text, kind = kind, since = game.tick} end
-    if game.tick - goal.waiting.since >= M.WAIT_BLOCK_TICKS then
+    -- (Not while a lost part of it is out: the rest stands, and blocked it would be planned again, a second set beside it.)
+    if game.tick - goal.waiting.since >= M.WAIT_BLOCK_TICKS and not goal.lost then
       for _, pattern in ipairs(PERMANENT) do
         if why:find(pattern) then
           goal.waiting = nil
@@ -147,6 +148,12 @@ function P.init(M, shared)
   end
 
   function M.building(goal) return goal.status == "ACTIVE" and not M.built_up(goal) end
+
+  -- Whether its column stood once, so that what is built of it now is put back: one that runs, or that lost a part before it was measured.
+  -- Nothing is torn down for that, and it isn't growth.
+  function M.stood(goal)
+    return M.built_up(goal) or goal.status == "ACTIVE" and goal.lost == true and goal.block ~= nil and goal.block.placed == true
+  end
 
   -- Whether it gives its rate as last measured: made here already. (Built up is no more than that: one that gives nothing or far too
   -- little is the goal to look at when somebody wants more, not one to build a second beside.)

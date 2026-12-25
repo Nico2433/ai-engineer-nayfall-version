@@ -576,7 +576,7 @@ function P.init(M, shared)
       local other = in_the_way(e, places)
       if not other then return false end
       local why = other.name .. " at " .. geometry.short_text(other.position) .. " is where the " .. goal.item .. " machines go"
-      if goals.built_up(goal) or goal.was_complete then
+      if goals.stood(goal) or goal.was_complete then
         goal.was_complete = true
         goals.block(rec, goal, "NO_PLACEMENT", why .. "; the finished machines stay: clear it, or goal resume with x, y to move them")
         return nil, why
