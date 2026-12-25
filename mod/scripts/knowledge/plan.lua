@@ -729,7 +729,6 @@ function M.run(rec, args, here)
     expand(ctx, pack, rate, 0, {})
   end
   -- A goal material gets a production line too; a goal building is just crafted when it's unlocked.
-  local proto = item and prototypes.item[item]
   -- (A building asked without a rate isn't expanded: it is made once. Nor is what no recipe makes here.)
   local once = item and not packs[item] and ways.once(e, item, args.per_second or args.per_minute, M)
   if item and not packs[item] and not once then expand(ctx, item, rate, 0, {}) end
