@@ -142,8 +142,20 @@ local function steam(rec, w)
   local action, waiting, steps = place_all(rec, w, places, {{"coal", 20}}, STEAM.label, s.works)
   if not steps then return action, waiting end
   if #steps == 0 and steps.out then return nil, steps.out end
-  steps[#steps + 1] = {action = "insert", item = "coal", count = 20, x = spot.boiler.position.x, y = spot.boiler.position.y}
-  return {kind = "steps", describe = "building a " .. STEAM.label, goal = STEAM, args = {steps = steps}}
+  -- (What has come to stand on any part's spot since: moved if it is the engineer's to move, else the plant is planned beside it at once.)
+  local all, stuck
+  steps, all, stuck = ap_footprint.cleared(rec, steps, places, STEAM.count)
+  if not steps then
+    s.plant = nil
+    goals.bump(e.surface.name)
+    return nil, "steam power: planned again (" .. all .. ")", stuck
+  end
+  local got, got_why, busy = ap_place.gather(rec, w, steps, STEAM.label)
+  if busy then return got, got_why end
+  -- (A steps job holds 20: the coal comes with the last of them.)
+  all = all and #steps < 20
+  if all then steps[#steps + 1] = {action = "insert", item = "coal", count = 20, x = spot.boiler.position.x, y = spot.boiler.position.y} end
+  return {kind = "steps", describe = "building a " .. STEAM.label, goal = STEAM, args = {steps = steps}, partial = not all}
 end
 
 -- Positions in the plant's frame: a tiles further back from the water than the first boiler, c to its
