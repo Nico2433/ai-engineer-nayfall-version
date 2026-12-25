@@ -2,6 +2,7 @@
 //! tool call is a raw Lua error, a goal counts its own machines only, a cached list drops what was destroyed, an idle engineer looks less
 //! often, one search that can't run doesn't hold the others. `ONLY=<name>,...` runs those of `CASES`.
 mod answers;
+mod columns;
 mod cost;
 mod engines;
 mod kinds;
@@ -249,6 +250,7 @@ async fn body(server: &Server) -> R<()> {
     nests::cases(server).await?;
     parts::cases(server).await?;
     cost::cases(server).await?;
+    columns::cases(server).await?;
     place::build_list(server).await?;
     place::given_up(server).await?;
     place::fails_apart(server).await?;
