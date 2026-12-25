@@ -159,18 +159,30 @@ pub(super) async fn reload(s: &Session) -> R<()> {
     std::fs::remove_file(&save).map_err(|e| format!("{}: {e}", save.display()))
 }
 
-/// Two blocks of the bus at once.
+/// Two blocks of the bus under construction at once.
 pub(super) async fn beside(server: &Server) -> R<()> {
     stage(server).await?;
     modj(server, "local e = storage.engineers[storage.who].entity for name, n in pairs({['transport-belt'] = 800, inserter = 180, ['long-handed-inserter'] = 60, ['assembling-machine-1'] = 60, ['small-electric-pole'] = 100, ['wooden-chest'] = 8, splitter = 6, ['underground-belt'] = 8}) do e.insert{name = name, count = n} end rcon.print('{}')").await?;
-    ask(server, CASES[0].goal, 0.0).await?;
+    // (Both at a low rate: the two plate lines feed them.)
+    let (x, y) = mark(&CASES[0]);
+    let slow = async |item: &str, along: f64| {
+        let added = goal(
+            server,
+            json!({"item": item, "rate": 0.5, "x": x + along, "y": y}),
+        )
+        .await?;
+        remember(server, &added["id"]).await
+    };
+    slow(CASES[0].goal, 0.0).await?;
     let first = modj(
         server,
         "rcon.print(helpers.table_to_json({block = storage.block}))",
     )
     .await?["block"]
         .clone();
-    ask(server, RED, 30.0).await?;
+    // (The second is asked for once some of the first stands: its power comes past it.)
+    half(server).await?;
+    slow(RED, 30.0).await?;
     whole(server).await?;
     complete(server).await?;
     modj(
