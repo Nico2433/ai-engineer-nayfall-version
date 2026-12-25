@@ -94,7 +94,7 @@
 1 N production/outpost_search: to route: is the resource near (knowledge/sources)
 4 G production/outpost_site: ore, obstacles and belts inside its layout
 1 G production/piped_column: its pipe or its ghost
-8 N production/salvage: to route: a furnace, a recycler (core/built); its cells
+7 N production/salvage: to route: a furnace, a recycler (core/built); its cells
 2 N production/salvage_sort: no engine: where the scrap is; ore under its cell
 1 G tool/tools_action: is the point a seed loop's part
 1 N tool/tools_common: to route: what lies ready to take (supply, jobs_chests)
