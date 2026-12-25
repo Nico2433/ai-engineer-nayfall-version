@@ -587,7 +587,7 @@ function P.init(M, shared)
         " (" .. S.tries .. " layouts tried" .. (S.cold > 0 and ("; " .. S.cold .. " freeze here") or "") ..
         (S.leaks > 0 and ("; " .. S.leaks .. " would be fed or drained by buildings beside them, e.g. " .. tostring(S.leak)) or "") .. ")"
     end
-    return no("NO_ROOM", why)
+    return no("NO_ROOM", why .. layout.bounded(CORNERS, S.size, O.resource, "mine_patch again with x, y on a free part of it"))
   end
 end
 

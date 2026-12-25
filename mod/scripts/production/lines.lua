@@ -24,6 +24,7 @@ local kits = require("scripts.production.goal_kit")
 local M = {}
 
 local SEARCH = 200 -- tiles from home searched for room on the resource
+local TILES = 600 -- of them tried as the row's corner, nearest home first
 
 local function obtainable(force, item)
   return handcraft.enabled_for(force, item) ~= nil
@@ -343,7 +344,7 @@ function M.place(rec, goal, home, avoid)
   if #tiles == 0 then return nil, "there's no " .. line.resource .. " within " .. SEARCH .. " tiles" end
   table.sort(tiles, function(a, b) return util.distance(a.position, home) < util.distance(b.position, home) end)
   local tried = {}
-  for i = 1, math.min(#tiles, 600) do
+  for i = 1, math.min(#tiles, TILES) do
     local p = tiles[i].position
     local x, y = math.floor(p.x), math.floor(p.y)
     local k = x .. "," .. y
@@ -362,7 +363,8 @@ function M.place(rec, goal, home, avoid)
       end
     end
   end
-  return nil, "there's no room for " .. line.units .. " " .. line.drill .. "s in a row on the " .. line.resource .. " near home"
+  return nil, "there's no room for " .. line.units .. " " .. line.drill .. "s in a row on the " .. line.resource .. " near home" ..
+    layout.bounded(TILES, #tiles, line.resource, "goal resume with x, y on a free part of the patch")
 end
 
 -- What the line's block is made of, in the order it goes up: drills, furnaces, then the inserters and chests.

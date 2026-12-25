@@ -316,7 +316,8 @@ local function verdict(line, S)
     return nil, "NO_WARM_SITE", "the only room for " .. row .. " on the " .. line.resource .. " near home freezes (no heat there)"
   end
   return nil, "NO_SITE", "there's no room for " .. row .. " with " .. line.furnaces .. " " .. line.furnace .. "s beside it on the " ..
-    line.resource .. " near home (" .. S.tries .. " layouts tried)"
+    line.resource .. " near home (" .. S.tries .. " layouts tried)" ..
+    layout.bounded(CORNERS, S.total or 0, line.resource, "goal resume with x, y on a free part of the patch")
 end
 
 -- One share of the search for a goal with a belt line (goal.line.mode "belt"), nearest home on its resource: the
@@ -341,7 +342,7 @@ function M.step(rec, goal, home, avoid, all)
         list[#list + 1] = {x = x, y = y, d = (x + 0.5 - home.x) ^ 2 + (y + 0.5 - home.y) ^ 2}
       end
     end
-    goal.belt_search = {list = list, ore = ore, i = 1, f = 1, tries = 0, cold = 0, feedless = 0, far = 0, rows = 0, home = {x = home.x, y = home.y}}
+    goal.belt_search = {total = #list, list = list, ore = ore, i = 1, f = 1, tries = 0, cold = 0, feedless = 0, far = 0, rows = 0, home = {x = home.x, y = home.y}}
     return nil
   end
   if not S.sorted then

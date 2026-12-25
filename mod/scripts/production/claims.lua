@@ -62,6 +62,16 @@ function M.unbuilt(s, here)
   return out
 end
 
+-- The ground of the recycler's site and the sorting cell of the engineer with state `s` on `surface` (salvage.lua,
+-- salvage_sort.lua keep it in their spot as `box`), standing or still to be placed, added to `out`.
+local function recycling(out, s, surface)
+  for _, of in ipairs({s.sort or {}, s.salvage or {}}) do
+    local spot = of[surface]
+    if spot and spot.box then out[#out + 1] = spot.box end
+  end
+  return out
+end
+
 -- What the build order with state `s` has planned but maybe not built: the science unit, the smelting area, and the main bus
 -- with its sub-factories (unless `without_bus`: they're what's built there). Also each part still to build outside the smelting
 -- area (M.unbuilt: field belts, drills, poles, the coal belt), or a goal's column can go up across a planned belt. With `surface` (a name): only the plans made on it (one without, from an older save, is on `default`).
@@ -79,6 +89,7 @@ function M.planned(s, without_bus, surface, default)
   end
   local g = not without_bus and here(s.ore_plan) and bus.geometry(s.ore_plan, true)
   if g then out[#out + 1] = bus.area(g) end
+  if surface then recycling(out, s, surface) end
   return out
 end
 
@@ -129,6 +140,7 @@ function M.keep_out(rec, opts)
   if not opts.without_plant and s.plant and s.plant.room then add({power.growth_area(s.plant)}) end
   add(near and goals.areas_near(surface.name, near) or goals.areas_on(surface.name))
   if not opts.without_plan then add(M.planned(s, opts.without_bus)) end
+  add(recycling({}, s, surface.name))
   add(M.others(rec))
   if near then
     -- (Towers round the area only: a tower's planting area reaches a few tiles past it.)

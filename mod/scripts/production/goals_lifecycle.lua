@@ -267,8 +267,15 @@ function P.init(M, shared)
 
   -- A blocked goal whose kind says it can go on as it stands (`again`: an empty farm with a seed to be had) is taken up. Whether it was.
   function M.take_again(rec, goal)
+    if goal.status ~= "BLOCKED" or goal.surface ~= rec.entity.surface.name then return false end
     local again = goal_kinds.of(goal).again
-    if not again or goal.status ~= "BLOCKED" or goal.surface ~= rec.entity.surface.name or not again(rec, goal, M) then return false end
+    -- (A column that stands and was dark: its machines are on power again.)
+    local lit = false
+    if M.blocked_by(goal, "INSUFFICIENT_POWER") then
+      local n, dark = M.column_power(rec.entity.surface, goal.block)
+      lit = n > 0 and not dark
+    end
+    if not (lit or again and again(rec, goal, M)) then return false end
     M.take_up(rec.id, goal)
     goal.awaits, goal.seen_outside = nil, nil
     goal.trace[#goal.trace + 1] = "taken up again: what it was blocked for is there"
