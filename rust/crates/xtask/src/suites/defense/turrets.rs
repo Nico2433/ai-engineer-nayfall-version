@@ -49,5 +49,21 @@ pub(super) async fn turrets(server: &Server) -> R<()> {
         "0",
         "fires under the support turret (-1: none went up)"
     );
+
+    // Turrets dropped in a retreat, the enemy's side on fire: both go up, neither in it.
+    let dropped = server
+        .mod_lua(&format!(
+            "{BARE} for _,n in ipairs({{{{'gun-turret',2}},{{'firearm-magazine',20}}}}) do e.insert{{name=n[1],count=n[2]}} end \
+             for x=1,6,0.7 do for y=-4,4,0.7 do s.create_entity{{name='fire-flame',position={{x,y}},force='enemy'}} end end \
+             local n=mod('defense').h.drop_turrets(r,{{x=10,y=0}}) local under=0 local up=s.find_entities_filtered{{type='ammo-turret',force=e.force}} \
+             for _,t in ipairs(up) do under=under+s.count_entities_filtered{{type='fire',area=t.bounding_box}} end rcon.print(n..' '..#up..' '..under)"
+        ))
+        .await?;
+    check_eq!(
+        "defense/turrets",
+        dropped.trim(),
+        "2 2 0",
+        "turrets dropped with the enemy's side on fire: placed, standing, fires under them"
+    );
     Ok(())
 }
