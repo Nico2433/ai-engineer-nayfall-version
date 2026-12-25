@@ -235,10 +235,11 @@ local function maintenance(rec, w, refuel_only)
     if #todo == 0 and not only_other then
       -- Got like any item (get_items: given chests, its own buildings, the force's production, the loops, the coal belt and
       -- the mine's chests, a line's feeder, mined last). A walk to the chests only for 10 or more; never one that needs
-      -- fuel first (nested).
+      -- fuel first (nested). Where there is none to dig, the last few are worth it too.
       local want = math.min(math.max(need, COAL_RESERVE), 50)
       local action = M.nested(rec, function()
-        return M.get_items(rec, w, {{fuel_item, e.get_item_count(fuel_item) + want}}, fuel_item .. " for fuel", {least = math.min(want, 10)})
+        return M.get_items(rec, w, {{fuel_item, e.get_item_count(fuel_item) + want}}, fuel_item .. " for fuel",
+          {least = M.minable_near(rec, fuel_item) and math.min(want, 10) or 1})
       end, "fuel:" .. fuel_item)
       if action then return action end
       local looking = state(rec).base_look_at == game.tick

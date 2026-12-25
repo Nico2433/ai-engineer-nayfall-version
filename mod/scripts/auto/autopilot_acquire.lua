@@ -11,8 +11,6 @@ local supply_given = require("scripts.production.supply_given")
 local supply = require("scripts.production.supply")
 local chest_spare = require("scripts.production.chest_spare")
 local base_supply = require("scripts.production.base_supply")
-local drills = require("scripts.core.drills")
-local containers = require("scripts.core.containers")
 local stash = require("scripts.auto.stash")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
@@ -486,9 +484,11 @@ local function get_items(rec, w, list, label, opts)
       end
     end
   end
-  -- Then what its own drills and machines made, as an order's takes ask (supply's tier 1): of its chests only a drill's (what
-  -- else is in one was put there), each keeping what it feeds, a belt or a loader too.
+  -- Then what its own buildings hold, as an order's takes ask (supply's tier 1), each keeping what it feeds, a belt or a loader
+  -- too. Not its furnaces the sweep empties (acquire, below: one way for one thing), nor what an order had it put in a chest.
   for _, chest in ipairs(sources) do withheld[chest.unit_number] = true end
+  for _, furnace in ipairs(w.furnaces) do withheld[furnace.unit_number] = true end
+  local put = rec.put_away or {}
   for _, item in ipairs(list) do
     local used = {}
     for unit in pairs(withheld) do used[unit] = true end
@@ -499,8 +499,7 @@ local function get_items(rec, w, list, label, opts)
       used[src.unit] = true
       local m = src.entity
       local have = 0
-      -- (Not its furnaces: the column's sweep (acquire, below) is how those are emptied, one way for one thing.)
-      if m.type ~= "furnace" and not base_supply.barred(rec, m) and (not containers.is_chest(m.type) or drills.feeders(m)[1]) then
+      if not base_supply.barred(rec, m) and not (put[m.unit_number] or {})[item[1]] then
         have = math.min(n, src.avail, spare(m, item[1], true) - (planned[m.unit_number .. item[1]] or 0))
       end
       -- (A craft on the spot beats a walk that brings less than it costs.)
