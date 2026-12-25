@@ -215,6 +215,9 @@ async fn one(name: &str, brief_of: &RefCell<BTreeMap<String, String>>, server: &
     if ["lignumis", "fulgora", "nauvis"].contains(&name) {
         println!("  {}", late::check_trigger_exec(name, &w).await?);
     }
+    if name == "nauvis" {
+        println!("  {}", site::check_plate_trigger(&w).await?);
+    }
     if name == "fulgora" {
         println!("  {}", late::check_delivery(&w).await?);
         println!("  {}", late::check_recycle_step(&w).await?);

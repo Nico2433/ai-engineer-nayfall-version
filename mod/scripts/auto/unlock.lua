@@ -72,14 +72,21 @@ local function craft(rec, w, tech, trigger, h)
   local recipe = item and handcraft.recipe_for(e, item)
   -- Smelted (steam power's 50 iron plates): furnaces make them, and the game counts those itself. That much more
   -- than is held is asked for until the technology is done.
-  if not recipe and item and h.smelt_recipe(rec, item, 0) then
+  local smelt = not recipe and item and h.smelt_recipe(rec, item, 0, true)
+  local short
+  if smelt then
+    -- (Enough to smelt it from for all that is still asked, or it is waited for for ever. The ingredient is asked about, not the
+    -- plates: those held count nothing toward a trigger.)
+    local ing, n = handcraft.ore_for(smelt, item, math.max(1, (trigger.count or 1) - triggers.progress(e.force, tech.name)))
+    if not goals.can_have(rec, ing, n, h.can_gather, h.search_center(rec)) then short = {item = ing, need = n, tick = game.tick} end
+  end
+  if not short and not recipe and item and h.smelt_recipe(rec, item, 0) then
     local action, why = h.get_items(rec, w, {{item, e.get_item_count(item) + (trigger.count or 1)}}, "unlocking " .. tech.name)
     return action, why
   end
   -- Smelted from a plant's product the wild plants no longer give (Obsidiax's iron-rock-trees cut out): a farm for it, waited for, not NO_RECIPE.
   if not recipe and item then
-    local r = h.smelt_recipe(rec, item, 0, true)
-    local ing = r and r.ingredients[1].name
+    local ing = smelt and smelt.ingredients[1].name
     local plant = false
     for _, src in ipairs(ing and sources.of(ing) or {}) do
       local proto = prototypes.entity[src.name]
@@ -91,6 +98,10 @@ local function craft(rec, w, tech, trigger, h)
       if fg then return nil, "the farm " .. fg.id .. " is growing " .. ing .. " for the " .. item .. " that " .. tech.name .. " asks for" end
       if why then return nil, "no recipe the engineer can hand-craft makes " .. item .. " yet (" .. tech.name .. "): " .. ing .. " has no source left and no farm can be added: " .. tostring(why):sub(1, 200), "NO_RECIPE" end
     end
+  end
+  if short then
+    rec.unlock_short = short
+    return nil, item .. " for " .. tech.name .. " is smelted from " .. short.item .. ", which can't be had here now", "NO_INGREDIENT"
   end
   if not recipe then return nil, "no recipe the engineer can hand-craft makes " .. tostring(item) .. " yet (" .. tech.name .. ")", "NO_RECIPE" end
   local queued = crafts.queued(rec, item)
