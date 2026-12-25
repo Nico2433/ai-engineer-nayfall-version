@@ -54,15 +54,6 @@ const REWORDINGS: &[(&str, &str)] = &[
         "You can't directly attack a nest; if asked, say so plainly.",
         "To clear nests call clear: it weighs the fight first and says what is missing when it would lose.",
     ),
-    // Nauvis's own note said the same, and told it to place turrets by hand (defend's tool says never to).
-    (
-        "put gun turrets with 2 magazines each between your buildings and that nest (don't wait",
-        "call defend on that side of your buildings (don't wait",
-    ),
-    (
-        "You can't attack a nest yourself; offer turrets with ammo near the base instead.",
-        "To be rid of a nest, call clear.",
-    ),
 ];
 
 /// What the engineer says itself, reworded: (what the TS app said, what is said now).
@@ -85,17 +76,32 @@ pub fn revise_said(said: &mut serde_json::Value) {
     }
 }
 
-/// Only Nauvis had the obsolete bare-take example.
+/// Nauvis's own sentences that a tool came to contradict: (what it said, what it says now).
+const NOTES: &[(&str, &str)] = &[
+    (
+        "Collect plates with take (no item = the furnace's output).",
+        "Collect plates with take by naming the plate item.",
+    ),
+    // `defend` says never to place turrets by hand, and `clear` attacks nests.
+    (
+        "put gun turrets with 2 magazines each between your buildings and that nest (don't wait",
+        "call defend on that side of your buildings (don't wait",
+    ),
+    (
+        "You can't attack a nest yourself; offer turrets with ammo near the base instead.",
+        "To be rid of a nest, call clear.",
+    ),
+];
+
+/// Only Nauvis's notes changed.
 pub fn revise_world_notes(text: &str) -> String {
+    let mut out = text.to_string();
     if text.starts_with("\n\nOn Nauvis:\n") {
-        text.replacen(
-            "Collect plates with take (no item = the furnace's output).",
-            "Collect plates with take by naming the plate item.",
-            1,
-        )
-    } else {
-        text.to_string()
+        for (old, new) in NOTES {
+            out = out.replacen(old, new, 1);
+        }
     }
+    out
 }
 
 /// Apply the listed system and world-note revisions only to prompts starting with the baseline.
