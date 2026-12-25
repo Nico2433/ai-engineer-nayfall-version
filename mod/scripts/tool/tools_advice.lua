@@ -118,14 +118,15 @@ local missing_prerequisites = protos.missing_prerequisites
 
 -- What an unknown technology name probably meant: small models asked for "red-science" and "lab" in circles.
 local function not_a_technology(force, name)
-  local recipe = force.recipes[name]
+  -- (A recipe's name, or an item made by a recipe of another name.)
+  local recipe = force.recipes[name] or (prototypes.item[name] and handcraft.item_recipe(force, name))
   if recipe and recipe.enabled then
     return name .. " isn't a technology: it's already unlocked, so craft it (or build it) instead"
   end
   if recipe then
     for tech_name, tech in pairs(force.technologies) do
       for _, effect in ipairs(tech.prototype.effects or {}) do
-        if effect.type == "unlock-recipe" and effect.recipe == name then
+        if effect.type == "unlock-recipe" and effect.recipe == recipe.name then
           return name .. " isn't a technology: research " .. tech_name .. " to unlock it"
         end
       end

@@ -78,6 +78,11 @@ pub fn revise_said(said: &mut serde_json::Value) {
 
 /// The Nauvis note's rewordings, as (what it said, what it says now).
 const NAUVIS_REWORDINGS: &[(&str, &str)] = &[
+    // Nothing below says it any more.
+    (
+        "what the first machines need (below); after that",
+        "what the first machines need; after that",
+    ),
     // No bare take.
     (
         "Collect plates with take (no item = the furnace's output).",

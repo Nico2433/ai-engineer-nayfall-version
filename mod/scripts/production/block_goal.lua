@@ -4,6 +4,7 @@
 -- shape can make, the goal is the usual column.
 -- Keep-busy hangs its own too (M.auto, M.offer; "keep-busy hangs its own goals" in the plan): it never asks, a refusal is
 -- its usual way, and what it fed by hand stops being fed once the block gives the rate.
+local handcraft = require("scripts.core.handcraft")
 local util = require("scripts.core.util")
 local where = require("scripts.core.where")
 local marks = require("scripts.crew.marks")
@@ -125,8 +126,8 @@ end
 local function auto(rec, item, rate, stall, seen)
   local e = rec.entity
   if not (prototypes.item[item] and base_supply.on()) or standing(rec, item) then return nil end
-  local recipe = e.force.recipes[item]
-  if not (recipe and recipe.enabled) then return nil end
+  local recipe = handcraft.enabled_for(e.force, item)
+  if not recipe then return nil end
   for _, i in ipairs(recipe.ingredients) do
     if i.type == "fluid" then return nil end
   end
