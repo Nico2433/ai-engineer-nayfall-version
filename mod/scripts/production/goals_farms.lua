@@ -193,7 +193,7 @@ function P.init(M, shared)
   -- force): `item` a seed it takes or a product of a plant grown from one. Its soil is checked for that seed and
   -- its fuel; farm.lua then adds the harvest inserter and chest (or uses ones already taking from it) and keeps it
   -- fuelled and seeded, as for a tower it built. Fails saying why it can't.
-  function M.add_farm_at(rec, item, at, rate, origin)
+  function M.add_farm_at(rec, item, at, rate, origin, asked)
     local e = rec.entity
     local surface = e.surface
     local tower = surface.find_entities_filtered{type = "agricultural-tower", position = at, radius = 2}[1]
@@ -260,7 +260,7 @@ function P.init(M, shared)
         if F.seed ~= seed then
           util.fail("The " .. tower.name .. " at " .. where .. " already farms " .. F.seed .. " (goal " .. goal.id .. "); cancel that goal first")
         end
-        if origin == "PLAYER" then M.asked_again(rec.id, goal) end
+        if asked then M.asked_again(rec.id, goal); M.go_on(rec, goal) end
         return goal, true
       end
     end

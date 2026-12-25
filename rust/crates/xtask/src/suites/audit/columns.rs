@@ -7,7 +7,7 @@ use crate::server::Server;
 use crate::suites::util::modl;
 
 /// A clean engineer, a kit for columns, and `apply`: a job's `place` steps put down by script (at most `rec.t_most`).
-const RUN: &str = r#"local cells, h = mod('cells'), mod('autopilot_helpers').H
+pub(super) const RUN: &str = r#"local cells, h = mod('cells'), mod('autopilot_helpers').H
   local function clean(r) for _, x in pairs(s.find_entities_filtered{area = {{-r, -r}, {r, r}}}) do if x ~= e then x.destroy() end end end
   local function fresh(r) mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()
     clean(r) rec.built, rec.auto, storage.goals, storage.parts = {}, nil, {}, nil end
@@ -200,7 +200,7 @@ const CLAIMED_SPOT: &str = r#"local geo = mod('geometry')
   assert(not wrong[1], "built on another goal's ground: " .. table.concat(wrong, '; '))"#;
 
 /// Given back, a site's ground stays so under a player's building, or another goal's, on one of its old spots.
-const STRAY: &str = r#"rec.t_most = 0 go(1)
+const STRAY: &str = r#"rec.t_most = 0 go(1) rec.t_most = nil
   local spot = h.state(rec).sort[s.name]
   G.cancel(rec.id, goal)
   local p = spot.parts[1]

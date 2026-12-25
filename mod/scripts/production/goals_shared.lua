@@ -134,9 +134,10 @@ function P.init(M)
         end
         local now
         if not maker then
-          local ok, new = pcall(M.add, rec, item, c.need, goal.origin, nil, "supply:for:" .. goal.id)
+          local ok, new, _, note = pcall(M.add, rec, item, c.need, goal.origin, nil, "supply:for:" .. goal.id)
           if not ok then util.unexpected("goal " .. item, new) end
-          if ok and new.status ~= "BLOCKED" then maker, now = new, "it makes its own now (goal " .. new.id .. ")"
+          if ok and (new.status == "ACTIVE" or new.status == "COMPLETE") then
+            maker, now = new, "it makes its own now (goal " .. new.id .. ")" .. (note and ("; " .. note) or "")
           else now = "it can't make its own (" .. tostring(ok and new.reason or (type(new) == "table" and new.message or new)) .. "), so it is made by hand" end
         end
         if maker then goal.counts_on[item] = {goal = maker.id, need = c.need} end
