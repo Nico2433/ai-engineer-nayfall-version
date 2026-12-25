@@ -127,8 +127,9 @@ async fn cases(server: &Server) -> R<()> {
     println!("turrets didn't wait behind a growth craft");
 
     // 2d. Two spots bitten and turrets for one: the one that has waited longer gets them, and a full list doesn't forget it.
+    // (Magazines for the turrets standing too: the upkeep may load those first, and there is no iron to make more from.)
     let first = modl(server, "local rec = storage.engineers[0] local e = rec.entity mod('jobs').cancel(rec) e.get_main_inventory().clear() \
-        e.insert{name = 'gun-turret', count = 2} e.insert{name = 't110-rifle-magazine', count = 40} mod('autopilot_core').state(rec).attacks = nil \
+        e.insert{name = 'gun-turret', count = 2} e.insert{name = 't110-rifle-magazine', count = 400} mod('autopilot_core').state(rec).attacks = nil \
         local function bite(x) mod('autopilot').attacked({valid = true, type = 'furnace', force = e.force, surface = e.surface, position = {x = x, y = 60}}) end \
         for i = 0, 10 do bite(-60 + 20 * i) end rcon.print(mod('autopilot_core').state(rec).attacks[1].position.x)").await?;
     check_eq!(
