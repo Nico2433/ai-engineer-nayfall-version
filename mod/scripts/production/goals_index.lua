@@ -569,6 +569,13 @@ function P.init(M)
       if goal.line then old_parts(goal) end
       if goal.fluid then old_parts(goal) end
       if goal.outpost then old_parts(goal.outpost) end
+      -- (A fluid row's further blocks have their own, and so does the block a search still under way is adding to.)
+      local S = goal.fluid_search and goal.fluid_search.row
+      for _, root in pairs({b, S and S.block}) do
+        if root.fluid then
+          for _, sb in ipairs(fluid_line.slot_blocks(root)) do sb.kit = sb.kit or goal.kit end
+        end
+      end
       for _, F in ipairs(b and b.fluid and fluid_line.fluids(b) or {}) do
         if F.outlet and type(F.outlet.last) ~= "table" then F.outlet.last, F.outlet.dirty = nil, true end
       end

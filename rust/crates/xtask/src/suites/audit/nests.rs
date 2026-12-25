@@ -23,6 +23,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         local nest = s.create_entity{name = 'biter-spawner', position = {48, 0}, force = 'enemy'}
         assert(nest, 'no spawner')
         local goal = {id = 'g90', item = 'iron-plate', status = 'ACTIVE', surface = s.name, origin = 'AUTO', trace = {}, tasks = {},
+          kit = {inserter = 'inserter', chest = 'wooden-chest'},
           line = {resource = 'iron-ore', drill = 'burner-mining-drill', furnace = 'stone-furnace', recipe = 'iron-plate', units = 2, mode = 'direct'}}
         local function place() storage.threats = nil return lines.place(rec, goal, {x = 0, y = 0}, C.keep_out(rec, {}, {})) end
         local b, why = place()
