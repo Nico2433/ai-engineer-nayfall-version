@@ -126,6 +126,22 @@ async fn cases(server: &Server) -> R<()> {
     modl(server, "local rec = storage.engineers[0] mod('jobs').cancel(rec) local e = rec.entity while e.crafting_queue_size > 0 do e.cancel_crafting{index = 1, count = 100000} end rec.crafts = nil mod('autopilot_core').state(rec).attacks = nil rcon.print(1)").await?;
     println!("turrets didn't wait behind a growth craft");
 
+    // 2d. Two spots bitten and turrets for one: the one that has waited longer gets them, and a full list doesn't forget it.
+    let first = modl(server, "local rec = storage.engineers[0] local e = rec.entity mod('jobs').cancel(rec) e.get_main_inventory().clear() \
+        e.insert{name = 'gun-turret', count = 2} e.insert{name = 't110-rifle-magazine', count = 40} mod('autopilot_core').state(rec).attacks = nil \
+        local function bite(x) mod('autopilot').attacked({valid = true, type = 'furnace', force = e.force, surface = e.surface, position = {x = x, y = 60}}) end \
+        for i = 0, 10 do bite(-60 + 20 * i) end rcon.print(mod('autopilot_core').state(rec).attacks[1].position.x)").await?;
+    check_eq!(
+        "turret-ammo",
+        first.trim(),
+        "-60",
+        "the spot that waits longest is still noted when more come than the list holds"
+    );
+    wait_for(server, "turrets at the older spot first", "local function n(x) local k = 0 for _, t in pairs(game.surfaces.nauvis.find_entities_filtered{name = 'gun-turret', position = {x, 60}, radius = 9}) do k = k + 1 end return k end \
+        local newer = 0 for i = 1, 10 do newer = newer + n(-60 + 20 * i) end if newer > 0 then error('a newer spot got turrets first') end rcon.print(tostring(n(-60) == 2))").await?;
+    println!("the spot that waited longer got its turrets first");
+    modl(server, "local rec = storage.engineers[0] mod('jobs').cancel(rec) mod('autopilot_core').state(rec).attacks = nil rcon.print(1)").await?;
+
     // 3. Any action failing the same way three times (numbers aside) isn't chosen again: each round longer, an essential one
     // never longer than 5 minutes, and forgotten once it works.
     let aside = modl(server, "local rec = storage.engineers[0] mod('bridge_chat').set_busy(0, false) local A, C = mod('autopilot'), mod('autopilot_core') \
