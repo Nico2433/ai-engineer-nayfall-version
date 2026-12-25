@@ -103,4 +103,21 @@ function M.text(tech)
   return tech.name .. (trigger and (" (" .. M.trigger_text(trigger) .. ")") or "")
 end
 
+-- One line for a research list: what it takes, and whether it can start now.
+function M.line(tech)
+  local trigger = tech.prototype.research_trigger
+  local text
+  if trigger then
+    text = tech.name .. ": unlocks when you " .. M.trigger_text(trigger)
+  else
+    local parts = {}
+    for _, i in ipairs(tech.research_unit_ingredients) do parts[#parts + 1] = i.name end
+    local minutes = tech.research_unit_count * tech.research_unit_energy / 3600
+    text = tech.name .. ": " .. (#parts > 0 and (tech.research_unit_count .. " x (" .. table.concat(parts, " + ") .. ") in labs") or
+      "in labs, no science packs") .. ", about " ..
+      math.max(1, math.ceil(minutes)) .. " lab-minutes"
+  end
+  return text .. (core_proto.prerequisites_done(tech) and " (ready now)" or "")
+end
+
 return M

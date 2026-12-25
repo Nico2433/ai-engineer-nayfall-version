@@ -661,22 +661,6 @@ local function resolve(ctx, goal)
     (#close > 0 and (" Technologies with that in the name: " .. table.concat(close, ", ") .. ".") or util.did_you_mean(goal)))
 end
 
-local function research_line(tech)
-  local trigger = tech.prototype.research_trigger
-  local text
-  if trigger then
-    text = tech.name .. ": unlocks when you " .. M.trigger_text(trigger)
-  else
-    local parts = {}
-    for _, i in ipairs(tech.research_unit_ingredients) do parts[#parts + 1] = i.name end
-    local minutes = tech.research_unit_count * tech.research_unit_energy / 3600
-    text = tech.name .. ": " .. (#parts > 0 and (tech.research_unit_count .. " x (" .. table.concat(parts, " + ") .. ") in labs") or
-      "in labs, no science packs") .. ", about " ..
-      math.max(1, math.ceil(minutes)) .. " lab-minutes"
-  end
-  return text .. (ready(tech) and " (ready now)" or "")
-end
-
 -- For goals.lua, which plans from the same recipes.
 M.recipe_for, M.usable, M.makes, M.uses, M.crafting_speed, M.resource_for = recipe_for, usable, makes, uses, crafting_speed, resource_for
 M.enabled = enabled
@@ -799,7 +783,7 @@ function M.run(rec, args, here)
       research[#research + 1] = "... and " .. (#path - RESEARCH_LIMIT) .. " more"
       break
     end
-    research[#research + 1] = research_line(t)
+    research[#research + 1] = techs.line(t)
   end
   return {goal = goal, next = next_text, research = #research > 0 and research or nil,
     science_packs = #pack_lines > 0 and pack_lines or nil, per_second = util.per_s(rate),
