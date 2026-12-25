@@ -120,14 +120,23 @@ function P.init(M, shared)
         end
       end
     end
-    -- (One that lets the others on while it is fed and measured takes turns with them: after its own trip they go first.)
-    local last = rec.goal_turn
+    -- (Those that let the others on while they are fed and measured take turns: the one whose trip is longest ago first among them, and after a
+    -- trip of any of them all the others.)
+    local slow, last = {}, false
     for i, goal in ipairs(out) do
-      if goal.id == last and goal.status == "ACTIVE" and M.built_up(goal) and goal.origin == "AUTONOMOUS" then
-        table.insert(out, table.remove(out, i))
-        break
+      if goal.status == "ACTIVE" and goal.origin == "AUTONOMOUS" and M.built_up(goal) then
+        slow[#slow + 1] = {goal = goal, i = i, at = goal.turn_at or 0}
+        last = last or goal.id == rec.goal_turn
       end
     end
+    local places = {}
+    for k, x in ipairs(slow) do places[k] = x.i end
+    if last then
+      for k = #slow, 1, -1 do table.remove(out, places[k]) end
+      for k = 1, #slow do places[k] = #out + k end
+    end
+    table.sort(slow, function(a, b) if a.at ~= b.at then return a.at < b.at end return a.i < b.i end)
+    for k, x in ipairs(slow) do out[places[k]] = x.goal end
     return out
   end
 

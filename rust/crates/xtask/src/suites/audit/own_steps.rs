@@ -295,6 +295,29 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         rec.goal_turn = "g302" assert(G.runnable(rec, true)[1] == goal) rec.goal_turn = "g301" assert(G.runnable(rec, true)[1] == other, "it is fed first every time") rec.goal_turn = nil"#,
     )
     .await?;
+    // Three slow goals and one being built: each trip of one of them is followed by the others, and all three get their turn.
+    goal(
+        "goal_round",
+        r#"goal.lets_on = true local list = storage.goals[rec.id].list
+        for i = 2, 4 do list[i] = {id = "g30" .. i, item = "pipe", status = "ACTIVE", surface = s.name, origin = "AUTONOMOUS", tasks = {}, trace = {}, lets_on = i < 4 or nil, block = {placed = true}} end
+        local went = {} for i = 1, 9 do
+          local first = G.runnable(rec, true)[1] assert(#G.runnable(rec, true) == 4) went[i] = first.id
+          rec.goal_turn, first.turn_at = first.id, game.tick - 100 + i
+        end
+        rec.goal_turn = nil went = table.concat(went, " ")
+        assert(went == "g301 g304 g302 g304 g303 g304 g301 g304 g302", went) list[4] = nil went = {}
+        for i = 1, 4 do local first = G.runnable(rec, true)[1] went[i] = first.id rec.goal_turn, first.turn_at = first.id, game.tick - 50 + i end
+        rec.goal_turn = nil went = table.concat(went, " ") assert(went == "g303 g301 g302 g303", went)"#,
+    )
+    .await?;
+    // A mall one of whose items doesn't come (what it takes isn't there): built it holds the next ones up for ten minutes, no longer.
+    goal(
+        "mall_waits",
+        r#"goal.item, goal.kind, goal.products = "mall", "mall", {"iron-gear-wheel"} local v = look()
+        assert(v.status == "VERIFYING" and G.building(goal), v.status)
+        goal.up_since = game.tick - 36000 look() assert(goal.status == "ACTIVE" and not G.building(goal), "it holds up what comes next")"#,
+    )
+    .await?;
     // Machines the engineer feeds by hand move to the bus once they only are measured, also those that never keep their rate; not while some
     // are being built, and moved they are being built again.
     goal(

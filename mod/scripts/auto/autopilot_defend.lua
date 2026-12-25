@@ -386,10 +386,8 @@ local function radar(rec, w)
   end
   local action, waiting, steps = place_all(rec, w, {{RADAR, {position = spot}}}, nil, "radar", s.works)
   if not steps then return action, waiting end
-  if #steps == 0 then
-    s.radar_spot = nil
-    return nil
-  end
+  -- (A radar stands there that isn't the engineer's, a player's better one, say: it is the base's.)
+  if #steps == 0 then return nil end
   return {kind = "steps", args = {steps = steps}, describe = "putting up a radar in the middle of the base", fix = "radar"}
 end
 
