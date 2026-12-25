@@ -508,13 +508,13 @@ async fn body(server: &Server) -> R<()> {
     check_match!(
         "autopilot/green",
         green_goal["verified"].as_str().unwrap_or(""),
-        r"^output verified: [\d.]+/s measured over a minute; target 0\.167/s",
+        r"^output verified: [\d.]+/s measured over 5 minutes; target 0\.167/s",
         "verified text in items a second"
     );
     check_match!(
         "autopilot/green",
         green_goal["reason"].as_str().unwrap_or(""),
-        r"is automated: output verified: [\d.]+/s measured over a minute; target 0\.167/s",
+        r"is automated: output verified: [\d.]+/s measured over 5 minutes; target 0\.167/s",
         "the event text says it too"
     );
     check!(

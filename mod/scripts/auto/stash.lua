@@ -7,6 +7,7 @@ local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local memory = require("scripts.crew.memory")
 local working_stock = require("scripts.job.working_stock")
+local claims = require("scripts.production.claims")
 local M = {}
 
 M.CHEST = "iron-chest"
@@ -72,6 +73,7 @@ local function spot(rec, s, h, avoid)
   local last = s.stash and s.stash[#s.stash]
   local anchor = last or s.home or e.position
   local ax, ay = math.floor(anchor.x), math.floor(anchor.y)
+  local emptied = claims.emptied(rec)
   for _, off in ipairs(h.offsets()) do
     local p = {x = ax + off[1] + 0.5, y = ay + off[2] + 0.5}
     local ok = not (last and p.x == last.x and p.y == last.y)
@@ -79,6 +81,7 @@ local function spot(rec, s, h, avoid)
     for _, a in ipairs(ok and avoid or {}) do
       if overlaps(box(p, 1.5), a) then ok = false; break end
     end
+    ok = ok and claims.free(emptied, box(p, 0.5))
     -- Only other storage chests next to it.
     if ok then
       for _, other in ipairs(surface.find_entities_filtered{area = {{p.x - 1.5, p.y - 1.5}, {p.x + 1.5, p.y + 1.5}}}) do
@@ -118,7 +121,7 @@ function M.decide(rec, w, h, avoid)
   if not at then
     at = spot(rec, s, h, avoid)
     if not at then s.stashing = nil; return nil end
-    local action, waiting, place = h.place_all(rec, w, {{M.CHEST, {position = at}}}, nil, "storage chest")
+    local action, waiting, place = h.place_all(rec, w, {{M.CHEST, {position = at}}}, nil, "storage chest", s.works)
     if not place then return action, waiting end
     for _, step in ipairs(place) do steps[#steps + 1] = step end
     s.stash = s.stash or {}

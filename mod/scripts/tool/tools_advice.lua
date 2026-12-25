@@ -199,13 +199,13 @@ local function automate_hint(tech)
 end
 
 -- The science pack to name next: the first input of the first lab type that fits the surface (vanilla's first), skipping the
--- inputs whose goal here is already COMPLETE (the owner asking for "the next pack" after the first is automated gets the
+-- inputs a goal here gives already (the owner asking for "the next pack" after the first is automated gets the
 -- second: Lignumis's steam-science-pack after wood-science-pack), or nil.
 local function first_pack(rec)
   local surface = rec.entity.surface
   local done = {}
   for _, goal in ipairs(goals.here(rec)) do
-    if goal.status == "COMPLETE" then done[goal.item] = true end
+    if goals.gives(goal) then done[goal.item] = true end
   end
   for _, name in ipairs(labs.types()) do
     local proto = prototypes.entity[name]

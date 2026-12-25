@@ -193,13 +193,13 @@ function P.init(M, shared)
     local beside = {}
     local had = standing(rec, book, key, origin, asked, rate, beside)
     if had then return had, true end
-    -- Asked for again at another rate (or naming the recipe it already uses) while it's still being worked on: that goal,
+    -- Asked for again at another rate (or naming the recipe it already uses) while it's still being worked on, or built and short of its rate: that goal,
     -- never a second one. A blocked one is planned again; keep-busy's own adds are left alone.
     -- (Naming a recipe it doesn't use changes it: planned anew, as long as none of its machines stands.)
     local replaced = {}
     for _, goal in ipairs(origin == "PLAYER" and book.list or {}) do
       if (goal.kind == "automate" or goal.kind == "recycle") and goal.item == item and goal.surface == e.surface.name
-          and goal.status ~= "CANCELLED" and goal.status ~= "COMPLETE" then
+          and goal.status ~= "CANCELLED" and not M.gives(goal) then
         if recipe and not uses(goal, recipe) then
           for _, t in ipairs(goal.tasks) do
             if t.kind == "BUILD" and ((t.built or 0) > 0 or t.status == "COMPLETE") then
