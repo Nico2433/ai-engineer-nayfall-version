@@ -56,6 +56,14 @@ function P.init(M, shared)
   -- a tank). Nil and why when the plan has more stages than that, or a stage whose lists the plan doesn't carry.
   M.MAX_STAGES = 4
 
+  -- Why a plan of the recipes `order` (their entries in `made`) can't be linked: a fluid among more stages than are. Nil: it can.
+  function M.too_many_stages(order, made)
+    if #order <= M.MAX_STAGES then return nil end
+    for _, name in ipairs(order) do
+      if made[name].fluid then return #order .. " recipe stages (at most " .. M.MAX_STAGES .. " are linked)" end
+    end
+  end
+
   function M.fluid_graph(p)
     if #p.recipes > M.MAX_STAGES then return nil, #p.recipes .. " recipe stages (at most " .. M.MAX_STAGES .. " are linked)" end
     local g = {stages = {}, edges = {}, inputs = {}, terminals = {}}
