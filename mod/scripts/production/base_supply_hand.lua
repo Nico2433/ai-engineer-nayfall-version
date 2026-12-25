@@ -9,6 +9,7 @@ local geometry = require("scripts.core.geometry")
 local memory = require("scripts.crew.memory")
 local ledger = require("scripts.production.goals_ledger")
 local shared = require("scripts.job.jobs_shared")
+local by_type = require("scripts.core.built")
 
 return function(M, H)
   -- Whether `m` is one of the engineer's own buildings.
@@ -66,6 +67,24 @@ return function(M, H)
     if M.reserved(m, M.reservations(m.surface, true)) then return nil, "a goal reserves it" end
     if not H.classify(m) then return nil, "nothing of the base's fills it, or something takes from it" end
     return true
+  end
+
+  -- Every chest of the engineer's own, however far, and every chest it was given, on its surface, that holds `item` and may be taken
+  -- from (no line's fuel chest), by unit number: what counts and carries stock lying about (research's packs, the cells').
+  function M.chests_holding(rec, item)
+    local surface, out, seen = rec.entity.surface, {}, {}
+    local function add(c)
+      if c.valid and not seen[c.unit_number] and c.surface == surface and c.get_item_count(item) > 0 then
+        seen[c.unit_number] = true
+        if not ledger.fuel_chest(c) and M.may_take(rec, c, "work") then out[#out + 1] = c end
+      end
+    end
+    for _, type in ipairs(containers.CHEST_TYPES) do
+      for _, c in pairs(by_type.of(rec, type)) do add(c) end
+    end
+    for _, c in ipairs(shared.facade.given_chests(rec)) do add(c) end
+    table.sort(out, function(a, b) return a.unit_number < b.unit_number end) -- (not pairs order: it decides what is taken first)
+    return out
   end
 
   -- What else its drills dropped in a chest of its own comes along with one of their products, whoever takes it: left behind,

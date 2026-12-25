@@ -1,6 +1,7 @@
 -- Feeding a goal's machines by hand, and what the engineer holds for them.
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local base_supply = require("scripts.production.base_supply")
 local labs = require("scripts.core.labs")
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
@@ -385,15 +386,8 @@ function P.init(M, shared)
     return job
   end
 
-  -- The engineer's chests holding `item` (science packs collect in goals' chests).
-  function M.holding(rec, item)
-    local out = {}
-    for _, entity in pairs(by_type.of(rec, "container")) do
-      if entity.valid and entity.get_item_count(item) > 0 then out[#out + 1] = entity end
-    end
-    table.sort(out, function(a, b) return (a.unit_number or 0) < (b.unit_number or 0) end) -- not pairs order: it decides what is fed first
-    return out
-  end
+  -- The engineer's own and given chests holding `item` (science packs collect in goals' chests).
+  function M.holding(rec, item) return base_supply.chests_holding(rec, item) end
 
   shared.feed = feed
   M.feed = feed -- (tests)
