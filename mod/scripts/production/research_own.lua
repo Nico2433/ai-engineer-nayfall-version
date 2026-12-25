@@ -1,6 +1,7 @@
 -- The research the engineer queues by itself, all of it through here. Only into an empty queue, and only once every pack is
 -- there; taken out again when a pack has been nowhere for PATIENCE. What a player queued is never marked its own, so never
 -- moved or taken out.
+local base_supply = require("scripts.production.base_supply")
 local by_type = require("scripts.core.built")
 local core_labs = require("scripts.core.labs")
 local crafts = require("scripts.job.crafts")
@@ -16,9 +17,7 @@ local PATIENCE = 7200 -- ticks
 local function there(rec, pack)
   local e = rec.entity
   if e.get_item_count(pack) > 0 or crafts.pending(rec, pack) then return true end
-  for _, chest in pairs(by_type.of(rec, "container")) do
-    if chest.valid and chest.get_item_count(pack) > 0 then return true end
-  end
+  if base_supply.chests_holding(rec, pack)[1] then return true end
   if core_labs.holding(e.surface, e.force, pack) then return true end
   local status = defines.entity_status
   for _, m in pairs(by_type.of(rec, "assembling-machine")) do

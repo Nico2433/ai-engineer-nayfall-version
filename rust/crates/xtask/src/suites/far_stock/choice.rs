@@ -110,6 +110,25 @@ fn scenes() -> Vec<Scene> {
             &["e.get_item_count('iron-chest')==20", "T.steps==17"],
         ),
         scene(
+            "the column, by itself: one trip",
+            false,
+            "for y=-20,18,2 do own(rec,made(12,y,'iron-gear-wheel',5)) end",
+            "local ap=mod('autopilot') local a=ap.H.get_items(rec,ap.survey(rec),{{'iron-gear-wheel',80}},'keep-busy') T.steps=a and #a.args.steps",
+            "",
+            &["T.steps==16"],
+        ),
+        scene(
+            "a gear machine that an arm empties, by itself",
+            false,
+            "own(rec,made(12,0,'iron-gear-wheel',20)) put('inserter',13.5,0.5,defines.direction.west) put('wooden-chest',14.5,0.5) own(rec,made(-12,0,'iron-gear-wheel',20))",
+            "local ap=mod('autopilot') local a=ap.H.get_items(rec,ap.survey(rec),{{'iron-gear-wheel',10}},'keep-busy') OUT=a and helpers.table_to_json(a) or 'none'",
+            "",
+            &[
+                "OUT:find('\"x\":-12',1,true)~=nil",
+                "OUT:find('\"x\":12',1,true)==nil",
+            ],
+        ),
+        scene(
             "two of its own that together have it",
             false,
             "own(rec,chest(112.5,0.5,'iron-plate',60)) own(rec,chest(114.5,0.5,'iron-plate',60))",

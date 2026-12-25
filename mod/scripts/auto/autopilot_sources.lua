@@ -5,7 +5,6 @@ local jobs = require("scripts.job.jobs")
 local handcraft = require("scripts.core.handcraft")
 local goals = require("scripts.production.goals")
 local sources = require("scripts.knowledge.sources")
-local supply = require("scripts.production.supply")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_acquire = require("scripts.auto.autopilot_acquire")
@@ -100,7 +99,7 @@ end
 
 -- A drill of its own on the world's fuel patch (Lignumis's peat), into a chest, once the engineer runs a few burner machines on it: built primed
 -- with fuel (10 of it, enough for its first run), kept running by the ordinary refueling (it is one of the burners, refueled before
--- anything is mined), and emptied by maintenance's fuel step (from_chests) before it mines fuel by hand. Only on the general route, where
+-- anything is mined), and emptied as a source of get_items' (supply's own tier) before fuel is mined by hand. Only on the general route, where
 -- there is no coal loop; one drill; retried at most every 30 s. Nil when it isn't due or can't be built.
 -- `wanted`: asked for by what burns it (a farm's seed loop, farm.lua), whatever the route and the burner count.
 P.FUEL_DRILL_BURNERS = 3
@@ -241,30 +240,6 @@ function P.recurring_outlet(rec, w, item)
     end
   end
   return nil
-end
-
--- Whether `other` comes out of the ground along with fuel `item`.
-local function byproduct(rec, item, other)
-  local res = item == goals.fuel_item(rec.entity.surface, rec.entity.force) and M.fuel_resource(item)
-  return res and sources.yield(res, other) > 0 or false
-end
-
--- What the engineer's own buildings and the chests it was given hold of `item` (a fuel drill's chest, a drill's output, a chest inside
--- a place it remembers), taken before mining it by hand: a trip for what they hold, up to `count`, the nearest first (production/supply.lua
--- tiers 1 and 2; the force's production, tier 3, is an errand, not a take). Nil when they hold none, or fewer than `least` (default 1).
-function P.from_chests(rec, w, item, count, least)
-  local todo, got = {}, 0
-  for _, src in ipairs((supply.plan(rec, item, "normal", count, {max_tier = 2}))) do
-    local n = math.min(src.avail, count - got)
-    todo[#todo + 1] = take(src.entity, item, n)
-    got = got + n
-    -- (What else a fuel drill dropped in its chest comes along, or the chest fills and the drill stops.)
-    local inv = src.entity.type == "container" and src.entity.get_inventory(defines.inventory.chest)
-    for _, other in ipairs(inv and inv.get_contents() or {}) do
-      if other.name ~= item and byproduct(rec, item, other.name) then todo[#todo + 1] = take(src.entity, other.name, other.count) end
-    end
-  end
-  if got > 0 and got >= (least or 1) then return route(rec, todo, "collecting " .. item .. " from the chests") end
 end
 
 -- A mine job for `count` of `item`, searching around the same center minable_near checked.

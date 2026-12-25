@@ -1,5 +1,6 @@
 -- Which route keep-busy takes (vanilla build order or general goals) and the general route: route, goal_making, autonomous rates, reconcile_science (goal science), carry_out, general, settle.
 
+local base_supply = require("scripts.production.base_supply")
 local util = require("scripts.core.util")
 local core_labs = require("scripts.core.labs")
 local crafts = require("scripts.job.crafts")
@@ -350,12 +351,10 @@ function P.machines_working(rec)
   return false
 end
 
--- How many of `item` the engineer has where it can take them: its inventory and its own chests.
+-- How many of `item` the engineer has where it can take them: its inventory, its own chests and those given to it.
 function P.held(rec, item)
   local n = rec.entity.get_item_count(item)
-  for _, entity in pairs(by_type.of(rec, "container")) do
-    if entity.valid then n = n + entity.get_item_count(item) end
-  end
+  for _, chest in ipairs(base_supply.chests_holding(rec, item)) do n = n + chest.get_item_count(item) end
   return n
 end
 
