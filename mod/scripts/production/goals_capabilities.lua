@@ -328,8 +328,9 @@ local RECIPE_SLICE = 1400
     local cats = sorted.keys(burner.fuel_categories)
     local fuel = g.fuel_import({name = proto.name, categories = cats, energy = proto.energy_usage or 0})
     if not fuel then return nil end
+    local hint = g.import_hint(proto.name)
     return imports.ask_text(fuel.item, g.planet or "this planet", fuel.per_machine, fuel.planets) ..
-      (fuel.hint and ("; or " .. fuel.hint) or "") ..
+      (hint and ("; or " .. hint) or "") ..
       (rec and M.outside.far_note(rec, fuel.item) or "")
   end
 

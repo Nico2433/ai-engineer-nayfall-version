@@ -22,4 +22,5 @@ pub(in crate::suites) const CASES: &[&str] = &[
     "goal_round", "mall_waits", "science_side", "plant_chest", "plant_half", "lab_theirs", "drill_tier",
     "burner_chest", "byproduct", "recipe_for", "mall_bound",
     "goal_taken_up", "science_kept", "science_turned", "tier_radar", "tier_pair",
+    "tables_ahead", "hint_once",
 ];

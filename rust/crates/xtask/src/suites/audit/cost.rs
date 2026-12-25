@@ -32,6 +32,37 @@ async fn timed(server: &Server, name: &str, limit: f64, work: f64, code: &str) -
 }
 
 pub(super) async fn cases(server: &Server) -> R<()> {
+    // The tables a plan's machine choice reads are made ahead, a slice a tick, so that no ask makes them all at once.
+    case(
+        server,
+        "tables_ahead",
+        r#"assert(mod('plan_machines').warm(1), "not made ahead")"#,
+    )
+    .await?;
+
+    // The research that would give a burner its fuel is looked for by walking every technology: a search asks it for what it
+    // shows, once a burner, not for every recipe it weighs.
+    if super::columns::space_age(server, "hint_once").await? {
+        case(
+            server,
+            "hint_once",
+            r#"local planet = game.planets.fulgora if not planet.surface then planet.create_surface() end
+            f.reset_technologies()
+            local g = G.game_graph(f, planet.surface, {x = 0, y = 0})
+            local asked, old = 0, g.doing_hint
+            g.doing_hint = function(want) asked = asked + 1 return old(want) end
+            local shown, burners = 0, {}
+            for _, item in ipairs({"accumulator", "automation-science-pack", "artillery-turret", "asteroid-collector"}) do
+              local p = G.resolve(g, item, 10, {supplied = G.supplied_here(g, item)})
+              for _, b in ipairs(p.blockers) do
+                if b.code == "NEEDS_IMPORT" and b.fuel then shown = shown + 1 burners[b.fuel] = true end
+              end
+            end
+            assert(shown > 0, "no item here needs a fuel from elsewhere")
+            assert(asked <= table_size(burners), "the hint was asked " .. asked .. " times for " .. table_size(burners) .. " burners")"#,
+        )
+        .await?;
+    }
     // A reading of one surface says nothing of the next: a ship has no pollution, the planet it lands on has.
     case(
         server,
