@@ -43,6 +43,7 @@ local sorted = require("scripts.core.sorted")
 local threat = require("scripts.combat.threat")
 local proto = require("scripts.core.proto")
 local gunproto = require("scripts.core.gun_proto")
+local enemies = require("scripts.core.enemies")
 local M = {}
 
 -- How far past a blast's edge own things must be before it is let off.
@@ -165,11 +166,15 @@ end
 ---------------------------------------------------------------------------
 -- The blast guard
 
--- The nearest thing of the force's (anything with health but the engineer and ghosts) within `radius` of `position`: it and how far.
+-- A thing as a refusal names it: whose it is, when it isn't of `e`'s own force.
+function M.named(e, ent)
+  return ent.name .. (ent.force == e.force and "" or " of force " .. ent.force.name)
+end
+-- The nearest thing of the force's, a friend's or another player's at peace (anything with health but the engineer and ghosts) within `radius` of `position`: it and how far.
 -- `ignore`: one thing left out; `but`: a type left out.
 function M.own_near(e, position, radius, ignore, but)
   local best, best_d
-  for _, ent in ipairs(e.surface.find_entities_filtered{position = position, radius = radius, force = e.force}) do
+  for _, ent in ipairs(e.surface.find_entities_filtered{position = position, radius = radius, force = enemies.spared(e.force)}) do
     -- (A spidertron's legs are entities of their own: parts of the vehicle, which counts as the one thing, never as a neighbour.)
     if ent ~= e and ent ~= ignore and ent.valid and ent.is_entity_with_health and ent.type ~= "entity-ghost" and ent.type ~= "spider-leg" and ent.type ~= but then
       local d = util.distance(position, ent.position)
@@ -192,7 +197,7 @@ function M.own_in_line(e, position, spread, strikes)
   local len = math.sqrt(ax * ax + ay * ay)
   if len < 0.5 then return false end
   local mid = {x = e.position.x + ax / 2, y = e.position.y + ay / 2}
-  for _, ent in ipairs(e.surface.find_entities_filtered{position = mid, radius = len / 2 + spread + 4, force = e.force}) do
+  for _, ent in ipairs(e.surface.find_entities_filtered{position = mid, radius = len / 2 + spread + 4, force = enemies.spared(e.force)}) do
     if ent ~= e and ent.valid and ent.is_entity_with_health and ent.type ~= "entity-ghost" then
       local bx, by = ent.position.x - e.position.x, ent.position.y - e.position.y
       local along = (bx * ax + by * ay) / len
@@ -221,7 +226,7 @@ end
 local NEIGHBOUR_TYPES = {"ammo-turret", "electric-turret", "fluid-turret", "artillery-turret", "turret", "wall", "gate"}
 function M.neighbours(surface, force, p, range, self)
   local out = {}
-  for _, ent in ipairs(surface.find_entities_filtered{position = p, radius = range, force = force, type = NEIGHBOUR_TYPES}) do
+  for _, ent in ipairs(surface.find_entities_filtered{position = p, radius = range, force = enemies.spared(force), type = NEIGHBOUR_TYPES}) do
     if ent ~= self and ent.valid then out[#out + 1] = {x = ent.position.x, y = ent.position.y, r = body_radius(ent.prototype)} end
   end
   return out

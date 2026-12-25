@@ -3,6 +3,7 @@
 -- or the engineer: a poison cloud hits what breathes, a slowdown sticker only enemies, a grenade everything), how long it lasts.
 -- A character without a player has no cursor to throw from: the game's own throw is called on the held stack (M.throw).
 local util = require("scripts.core.util")
+local enemies = require("scripts.core.enemies")
 local faster = require("scripts.combat.faster")
 local engineer = require("scripts.crew.engineer")
 local threat = require("scripts.combat.threat")
@@ -52,7 +53,7 @@ local function guard(rec, cap, point, from)
   local hits, r = reaches(cap, "buildings")
   if hits then
     local own = arms.own_near(e, point, math.max(r, widest) + arms.BLAST_MARGIN)
-    if own then return false, "it would reach my " .. own.name end
+    if own then return false, "it would reach my " .. arms.named(e, own) end
   end
   local me, mr = reaches(cap, "character")
   if me and defense.reaches_from(from or e.position, {own = math.max(mr, widest) + 1}, point) then return false, "it would reach me" end
@@ -418,7 +419,7 @@ function M.tick(rec)
   keep_out(rec)
   local units = {}
   for _, u in ipairs(defense.hostile_near(e, WATCH)) do
-    if u.type ~= "turret" and u.type ~= "unit-spawner" then units[#units + 1] = u end
+    if enemies.moves(u.type) then units[#units + 1] = u end
   end
   -- (Where each has been over the last moments: how fast and which way they run, and the engineer itself.)
   rec.history = rec.history or {}

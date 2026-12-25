@@ -78,7 +78,7 @@ local function aim_points(v, targets, n, radius)
   local r2, live, cells = radius * radius, {}, {}
   local function cell(x, y) return math.floor(x / radius) * 1048576 + math.floor(y / radius) end
   for _, t in ipairs(targets) do
-    local covered = v.unsafe and v.unsafe[t.unit] or false
+    local covered = t.far or (v.unsafe and v.unsafe[t.unit]) or (v.refusals and v.refusals[t.unit]) or false
     for _, s in ipairs(v.inflight) do
       if covered then break end
       covered = (s.x - t.x) ^ 2 + (s.y - t.y) ^ 2 <= r2
@@ -142,7 +142,7 @@ local function note_modes(v, guns)
   end
 end
 -- The flares looked at again: one a gun took is a shell in flight; one whose target is dead (or that waited too long) is taken away.
-local function follow_flares(v, targets, radius)
+local function follow_flares(e, v, targets, radius)
   local live, flying = {}, {}
   v.inflight = v.inflight or {}
   for _, f in ipairs(v.live or {}) do
@@ -154,7 +154,8 @@ local function follow_flares(v, targets, radius)
       for _, t in ipairs(targets) do
         if (t.x - f.x) ^ 2 + (t.y - f.y) ^ 2 <= (radius + 2) ^ 2 then wanted = true break end
       end
-      if wanted and game.tick - f.tick < FLARE_MAX_AGE then live[#live + 1] = f else f.entity.destroy() end
+      -- (And what has come into the blast since it was put down: taken away before a gun takes it.)
+      if wanted and game.tick - f.tick < FLARE_MAX_AGE and not M.blast_blocker(e, f, radius) then live[#live + 1] = f else f.entity.destroy() end
     end
   end
   for _, s in ipairs(v.inflight) do if s.land > game.tick then flying[#flying + 1] = s end end
@@ -164,10 +165,15 @@ local function report(rec, v, guns, targets, why)
   local shells, where = 0, nil
   for _, g in ipairs(guns) do shells = shells + ammo_count(g) end
   if targets[1] then where = {x = math.floor(targets[1].x), y = math.floor(targets[1].y)} end
-  local unsafe = 0
-  for _, t in ipairs(targets) do if v.unsafe and v.unsafe[t.unit] then unsafe = unsafe + 1 end end
+  local unsafe, far, other, why_other = 0, 0, 0, nil
+  for _, t in ipairs(targets) do
+    if v.unsafe and v.unsafe[t.unit] then unsafe = unsafe + 1
+    elseif v.refusals and v.refusals[t.unit] then other, why_other = other + 1, v.refusals[t.unit]
+    elseif t.far then far = far + 1 end
+  end
   return {guns_used = #guns, flares = v.flares, shells_fired = v.shots, group_size = v.total, targets_left = #targets, nearest_left = where,
-    too_close_to_yours = unsafe > 0 and unsafe or nil, destroyed = v.total - #targets, shells_in_the_guns = shells,
+    too_close_to_yours = unsafe > 0 and unsafe or nil, out_of_reach = far > 0 and far or nil,
+    refused = other > 0 and {count = other, why = why_other} or nil, destroyed = v.total - #targets, shells_in_the_guns = shells,
     shells_in_my_pack = v.item and rec.entity.get_item_count(v.item) or nil, ended = why,
     note = v.total == 0 and "No nest or worm stands within " .. SEED .. " tiles of that point: nothing was fired at."
       or #targets > 0 and "Some nests or worms still stand; ask again for more shells or another way." or "Everything in the group round the target is destroyed."}
@@ -238,11 +244,26 @@ function V.step(rec, v, job)
   v.group = v.group or V.group_of(e, v.target)
   v.total = v.total or #v.group
   local targets = standing(v)
-  local guns = V.guns_in_reach(e, v.target, guns_of(e, v))
+  -- (Every gun that reaches the point or one of what stands: a group is chained nest to nest, past what the aimed one's guns reach.)
+  local modifier, reach, used = e.force.artillery_range_modifier or 0, {}, {}
+  for i, g in ipairs(guns_of(e, v)) do
+    local _, manual = M.ranges(g, modifier)
+    local p = g.position
+    reach[i] = {gun = g, x = p.x, y = p.y, r2 = manual * manual}
+    used[i] = (p.x - v.target.x) ^ 2 + (p.y - v.target.y) ^ 2 <= reach[i].r2
+  end
+  for _, t in ipairs(targets) do
+    t.far = true
+    for i, a in ipairs(reach) do
+      if (t.x - a.x) ^ 2 + (t.y - a.y) ^ 2 <= a.r2 then t.far, used[i] = false, true end
+    end
+  end
+  local guns = {}
+  for i, a in ipairs(reach) do if used[i] then guns[#guns + 1] = a.gun end end
   if #guns == 0 then util.fail("The artillery that reached " .. serpent.line(util.pos(v.target)) .. " is gone") end
   note_modes(v, guns)
   local radius = blast_of(v.item, guns)
-  follow_flares(v, targets, radius)
+  follow_flares(e, v, targets, radius)
   local function done(why)
     if v.going then job.current = nil engineer.halt(rec) end
     V.release(v)
@@ -265,14 +286,26 @@ function V.step(rec, v, job)
   local nearest = math.huge
   for _, g in ipairs(guns) do nearest = math.min(nearest, util.distance(g.position, v.target)) end
   for _, pt in ipairs(points) do
-    local keep = {}
-    local ok, result = pcall(M.artillery, rec, {mode = "fire", x = pt.x, y = pt.y, keep = keep, guns = guns})
-    if not ok then util.unexpected("artillery volley", result) end
-    if not ok then
-      -- (Refused - something of ours in the blast there -: that one is left out, the others go on; every one refused is the caller's failure.)
+    local keep, there = {}, {}
+    for _, a in ipairs(reach) do
+      -- (Loaded ones: with none yet, the point waits for a shell, it isn't refused.)
+      if ammo_count(a.gun) > 0 and (pt.x - a.x) ^ 2 + (pt.y - a.y) ^ 2 <= a.r2 then there[#there + 1] = a.gun end
+    end
+    -- (Refused: that one is left out, under its own reason, the others go on; every one refused is the caller's failure.)
+    local blocked = #there > 0 and M.blast_blocker(e, pt, M.shell_blast(rec, there))
+    if #there == 0 then
+    elseif blocked then
       v.unsafe = v.unsafe or {}
       v.unsafe[pt.unit] = true
-      v.refused = type(result) == "table" and result.message or tostring(result)
+      v.refused = blocked
+    else
+      local ok, result = pcall(M.artillery, rec, {mode = "fire", x = pt.x, y = pt.y, keep = keep, guns = there})
+      if not ok then
+        util.unexpected("artillery volley", result)
+        v.refusals = v.refusals or {}
+        v.refused = type(result) == "table" and result.message or tostring(result)
+        v.refusals[pt.unit] = v.refused
+      end
     end
     for _, f in ipairs(keep) do
       v.live[#v.live + 1] = {entity = f, x = pt.x, y = pt.y, tick = game.tick, dist = nearest}

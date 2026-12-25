@@ -64,7 +64,7 @@ local function range_of(en)
 end
 -- An enemy that shoots from afar or doesn't move: keeping the distance works against it however fast it is.
 local function ranged(en)
-  if en.type == "turret" then return true end
+  if enemies.is_gun(en.type) then return true end
   local r = range_of(en)
   return r and r >= RANGED or false
 end
@@ -103,7 +103,7 @@ local function stance(rec, hostile)
   -- Out-ranged by a worm (it reaches farther than the gun), the engineer has to stand in its spit to fight: it gives up sooner.
   local hurt_at = 0.35
   for _, en in ipairs(list) do
-    if en.type == "turret" then
+    if enemies.is_gun(en.type) then
       if (range_of(en) or 0) > gun_reach(e) then hurt_at = 0.6 end
     end
   end
@@ -312,7 +312,7 @@ function M.engaged(rec, target)
   if rec.fall_back or not jobs.may_break(rec, "near") then return end
   local d = rec.defense or {}
   if game.tick < (d.calm_until or 0) then return end
-  if target.type == "turret" or target.type == "unit-spawner" then return end
+  if not enemies.moves(target.type) then return end
   local hostile = hostile_near(e, 32)
   local now = stance(rec, hostile)
   if now == "standing" then return end

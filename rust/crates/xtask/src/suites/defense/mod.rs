@@ -35,6 +35,7 @@ mod kitammo;
 mod kitchests;
 mod kitnext;
 mod layout;
+mod mends;
 mod natives;
 mod perf;
 mod powered;
@@ -71,6 +72,7 @@ use kitammo::{clear_sizing, upgrade_holds, worm_walk};
 use kitchests::*;
 use kitnext::*;
 use layout::*;
+use mends::*;
 use natives::*;
 use perf::*;
 use powered::*;
@@ -479,6 +481,11 @@ pub async fn run() -> R<()> {
             o.fixture_mods = vec![c79_fixture_mod()];
             session.server(o, c79).await?;
         }
+        if mends::NAMES.iter().any(|c| wanted(c)) {
+            let mut o = StartOptions::port(ports::DEFENSE_MENDS);
+            o.space_age = true;
+            session.server(o, mends).await?;
+        }
         if wanted("arms") {
             session
                 .server(StartOptions::port(ports::DEFENSE_SLOTS), arms)
@@ -544,7 +551,7 @@ const CASES: &[&str] = &[
     "reload", "gridkeep", "choice", "atomic", "siege", "siegeshort", "turretsized", "layers", "target", "basedrive",
     "outmatched", "research", "priority", "roamers", "byname", "combatfix", "c79", "c79-robots", "c79-blast", "c79-set",
     "c79-layout", "c79-ammo", "c79-grid", "c79-vehicle", "c79-drive", "c79-ride", "c79-hoard", "c79-hunt", "c79-taken",
-    "c79-audit", "c79-guns", "c79-pickup", "c79-tune", "c79-trunk", "c79-refusal", "c79-line", "arms", "armchests",
+    "c79-audit", "c79-guns", "c79-pickup", "c79-tune", "c79-trunk", "c79-refusal", "c79-line", "unread", "holdgun", "lateblast", "friendly", "lateflare", "rival", "routecost", "losthunt", "fewrounds", "farnests", "arms", "armchests",
     "discharge", "keepwait", "fights", "gleba", "storm", "stormwork", "lignumis",
     // (The cases of the default server's body.)
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",

@@ -13,7 +13,33 @@ M.BASE_TYPES = {"unit-spawner", "turret"}
 local ROAMING = {}
 for _, t in ipairs(M.ROAMING_TYPES) do ROAMING[t] = true end
 function M.is_roaming(entity_type) return ROAMING[entity_type] == true end
-M.HOSTILE_TYPES = {"unit", "spider-unit", "segmented-unit", "turret", "unit-spawner"}
+-- What else of a hostile force shoots: a rival player's (or a mod's) gun turrets and characters. Danger, threat and the reaction
+-- see them; `clear` never takes them (BASE_TYPES).
+local ARMED = {"ammo-turret", "electric-turret", "fluid-turret", "artillery-turret", "character"}
+M.ARMED_TYPES = ARMED
+local GUN = {turret = true}
+for _, t in ipairs(ARMED) do GUN[t] = true end
+-- A worm, or anything ARMED: it fights from a distance.
+function M.is_gun(entity_type) return GUN[entity_type] == true end
+-- A unit or a character: what walks about, shot at and thrown at as such (not a nest, a worm or a building).
+function M.moves(entity_type) return ROAMING[entity_type] == true or entity_type == "character" end
+M.HOSTILE_TYPES = {"unit", "spider-unit", "segmented-unit", "turret", "unit-spawner", table.unpack(ARMED)}
+-- What has a reach of its own to keep out of, wherever it roams: nests, worms, armed things and the big segmented units.
+M.DANGER_TYPES = {"unit-spawner", "turret", "segmented-unit", table.unpack(ARMED)}
+
+-- The forces whose things nothing of ours may blast: its own, its friends' and other players' it isn't at war with, sorted.
+-- (Neutral - rocks, wrecks - is nobody's.)
+function M.spared(ours)
+  local out = {}
+  for name, other in pairs(game.forces) do
+    if other == ours or (name ~= "neutral" and not M.hostile_force(ours, other)
+        and (ours.get_friend(other) or other.get_friend(ours) or #other.players > 0)) then
+      out[#out + 1] = name
+    end
+  end
+  table.sort(out)
+  return out
+end
 
 -- How many units a spawner keeps out at once (7 when its prototype doesn't say): what it can send at whoever attacks it.
 function M.sends(proto) return proto.max_count_of_owned_units or 7 end
@@ -181,7 +207,15 @@ end
 function M.reach(entity, margin)
   local proto = entity.prototype
   local r
-  if entity.type == "turret" then
+  if entity.type == "character" then
+    -- (It has no attack of its own: the farthest of the guns it carries.)
+    local guns = entity.get_inventory(defines.inventory.character_guns)
+    r = 0
+    for i = 1, guns and #guns or 0 do
+      local ap = guns[i].valid_for_read and gunproto.attack(guns[i].prototype)
+      if ap then r = math.max(r, ap.range or 0) end
+    end
+  elseif GUN[entity.type] then
     local ap = gunproto.attack(proto)
     r = ap and ap.range or nil
   elseif entity.type ~= "unit-spawner" then

@@ -579,12 +579,20 @@ function M.tool(rec, args)
       list = targets(e, center, 60)
     end
   end
-  if #list == 0 and remote.is_group(args) then util.fail("No enemy nests or worms there for them to take: nothing was sent") end
+  -- (Another force's turrets and characters are seen but never cleared: a refusal for want of targets says they stand there.)
+  local function armed_there()
+    local found = enemies.near(e.surface, e.force, center, math.min(radius, SCAN), enemies.ARMED_TYPES)
+    if #found == 0 then return "" end
+    table.sort(found, function(a, b) return a.unit_number < b.unit_number end)
+    return " What stands there is another force's (" .. describe_units(found) .. " of force " .. found[1].force.name ..
+      "): a player's buildings and characters are never a target of clear."
+  end
+  if #list == 0 and remote.is_group(args) then util.fail("No enemy nests or worms there for them to take: nothing was sent." .. armed_there()) end
   if #list == 0 then
     local units = args.polluted and {} or loose(e, center, math.min(radius, SCAN))
     if #units == 0 then
       if not named and not args.polluted then
-        util.fail("No enemy nests or worms on charted ground or in sight, at any distance, and no loose units near the base")
+        util.fail("No enemy nests or worms on charted ground or in sight, at any distance, and no loose units near the base." .. armed_there())
       end
       -- (Another point of this request - or of the owner's recent ones - with an enemy base near: said, with how to go there, never silently taken.)
       local other = ""
@@ -599,9 +607,13 @@ function M.tool(rec, args)
         end
       end
       util.fail("No enemy nests, worms or units " .. (args.polluted and "that your pollution reaches " or "") .. "within " .. radius .. " tiles of " ..
-        geometry.short_text(center) .. "." .. other)
+        geometry.short_text(center) .. "." .. other .. armed_there())
     end
     defense.arm_up(rec, {held_only = true, unread = true, x = center.x, y = center.y})
+    local why = outmatched(rec, units)
+    if why then
+      util.fail("Not started: " .. describe_units(units) .. " near " .. geometry.short_text(center) .. ", which I can't meet on foot (" .. why .. ")")
+    end
     local job = clear_walk.hunt_job(center, #units)
     local started = jobs.start(rec, "clear", job)
     started.units = #units

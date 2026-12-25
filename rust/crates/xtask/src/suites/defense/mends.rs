@@ -1,0 +1,486 @@
+//! What the combat judgements must not get wrong: harm a prototype doesn't tell (stompers, demolishers), a blast asked again when it
+//! fires, friends in it, another force's turrets, what judging a route costs, and the reasons given for a refusal.
+//! `CASE=unread,holdgun,lateblast,friendly,lateflare,rival,routecost,losthunt,fewrounds,farnests`.
+use super::*;
+
+/// The flat world cleared, the engineer at 0,0 in heavy armor with `gear` ({{item, count}, ...}).
+fn stage(gear: &str) -> String {
+    format!(
+        "local r=storage.engineers[0] local e=r.entity local s=e.surface mod('jobs').cancel(r) r.job=nil r.held_order=nil r.starter=nil r.memory=nil r.defense={{kit_on=false}} storage.goals={{}} storage.sally=nil storage.deaths=nil \
+         if e.vehicle then e.vehicle.set_driver(nil) end \
+         for _,x in pairs(s.find_entities_filtered{{}}) do if x.valid and (x.force.name=='enemy' or x.force.name=='friends' or x.force.name=='rival') then x.destroy() end end \
+         for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x~=e then x.destroy() end end \
+         while e.crafting_queue_size>0 do e.cancel_crafting{{index=1,count=1000}} end \
+         e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health e.character_running_speed_modifier=0 game.speed=1 game.forces.enemy.set_evolution_factor(0.3,s) \
+         e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} for _,i in ipairs({{{gear}}}) do e.insert{{name=i[1],count=i[2]}} end "
+    )
+}
+
+/// A nest 150 tiles off, and an engineer that can beat it only with the atomic rocket, with the legs for it.
+const ATOMIC: &str = "e.get_inventory(defines.inventory.character_guns)[1].set_stack{name='rocket-launcher'} e.character_running_speed_modifier=2 \
+    e.get_inventory(defines.inventory.character_armor)[1].set_stack{name='power-armor'} local g=e.get_inventory(defines.inventory.character_armor)[1].grid \
+    for i=1,4 do g.put{name='exoskeleton-equipment'} end for i=1,3 do g.put{name='battery-equipment'} end for _,q in ipairs(g.equipment) do q.energy=q.max_energy end \
+    storage.nest={} for _,n in ipairs({{'biter-spawner',150,0},{'biter-spawner',156,6},{'biter-spawner',146,-7},{'biter-spawner',158,-4},{'medium-worm-turret',152,3}}) do \
+      storage.nest[#storage.nest+1]=s.create_entity{name=n[1],position={n[2],n[3]},force='enemy'} end ";
+
+const FRIENDS: &str = "if not game.forces.friends then game.create_force('friends') end local f=game.forces.friends local p=game.forces.player f.set_friend(p,true) p.set_friend(f,true) f.set_cease_fire(p,true) p.set_cease_fire(f,true) ";
+
+fn jobs(feed: &Feed) -> usize {
+    feed.count("job_done") + feed.count("job_failed")
+}
+
+/// How the next job ended: "kind data".
+async fn ended(
+    server: &Server,
+    feed: &mut Feed,
+    what: &str,
+    before: usize,
+    secs: f64,
+) -> R<String> {
+    feed.until(server, what, secs, |f| jobs(f) > before).await?;
+    let ev = feed
+        .events
+        .iter()
+        .rev()
+        .find(|e| matches!(e["kind"].as_str(), Some("job_done" | "job_failed")))
+        .cloned()
+        .unwrap_or_default();
+    Ok(format!("{} {}", ev["kind"], ev["data"]))
+}
+
+async fn say(server: &Server, lua: &str) -> R<String> {
+    Ok(modl(server, lua).await?.trim().to_string())
+}
+
+/// Stompers and demolishers: their harm can't be read from an attack, so they aren't met on foot, and a demolisher's reach is deadly.
+async fn unread(server: &Server, feed: &mut Feed) -> R<()> {
+    let harmless = say(server, "local T=mod('threat') local out={} for _,n in ipairs({'small-biter','medium-biter','medium-strafer-pentapod','small-stomper-pentapod','big-stomper-pentapod','small-demolisher','big-demolisher'}) do out[#out+1]=n..'='..(T.bite(prototypes.entity[n]).unread and 'unread' or 'read') end rcon.print(table.concat(out,' '))").await?;
+    println!("unread: {harmless}");
+    check!(
+        "defense/unread",
+        harmless.contains("small-biter=read")
+            && harmless.contains("medium-biter=read")
+            && harmless.contains("small-stomper-pentapod=unread")
+            && harmless.contains("big-stomper-pentapod=unread")
+            && harmless.contains("small-demolisher=unread")
+            && harmless.contains("big-demolisher=unread"),
+        "biters are read, stompers and demolishers aren't: {harmless}"
+    );
+    for (name, x) in [("medium-stomper-pentapod", 70), ("small-demolisher", 80)] {
+        modl(server, &format!("{} s.create_entity{{name='{name}',position={{{x},0}},force='enemy'}}.disabled_by_script=true rcon.print(1)", stage("{'submachine-gun',1},{'uranium-rounds-magazine',400}"))).await?;
+        let r = feed
+            .game
+            .tool("clear", json!({"x": x, "y": 0, "radius": 60}))
+            .await?;
+        println!(
+            "unread: clear at {name}: ok {} {} {}",
+            r.ok, r.result["started"], r.error
+        );
+        check!(
+            "defense/unread",
+            !r.ok && r.error.contains("can't be read"),
+            "it doesn't walk out to a {name}: ok {} {}",
+            r.ok,
+            r.error
+        );
+    }
+    let near = say(server, "local e=storage.engineers[0].entity local u=e.surface.find_entities_filtered{type='segmented-unit'}[1] local D=mod('danger') rcon.print(D.assess(e.surface,{x=u.position.x-20,y=u.position.y},e.force).level..' '..D.assess_route(e.surface,{x=u.position.x-20,y=u.position.y-120},{x=u.position.x-20,y=u.position.y+120},e.force).level)").await?;
+    check_eq!(
+        "defense/unread",
+        near.as_str(),
+        "deadly deadly",
+        "20 tiles from a demolisher, and on the way past it"
+    );
+    Ok(())
+}
+
+/// The atomic rocket waiting to leave the launcher: with enemies on the engineer it defends itself.
+async fn holdgun(server: &Server, feed: &mut Feed) -> R<()> {
+    modl(server, &format!("{} e.insert{{name='atomic-bomb',count=1}} {ATOMIC} e.get_inventory(defines.inventory.character_guns)[2].set_stack{{name='submachine-gun'}} e.get_inventory(defines.inventory.character_ammo)[2].set_stack{{name='piercing-rounds-magazine',count=100}} rcon.print(1)", stage(""))).await?;
+    let r = feed.game.tool("clear", json!({"x": 152, "y": 0})).await?;
+    check!(
+        "defense/holdgun",
+        r.ok,
+        "the atomic clear starts: {}",
+        r.error
+    );
+    server
+        .until("on the way", 60.0, async || {
+            Ok((say(
+                server,
+                "rcon.print(tostring(storage.engineers[0].job.stage))",
+            )
+            .await?
+                == "atomic_go")
+                .then_some(()))
+        })
+        .await?;
+    // (Walled off on the last tiles: it stands there with the trigger held, as long as the walk on doesn't get it nearer.)
+    modl(server, "local r=storage.engineers[0] local p=r.job.plan p.range=5 local f=p.fire local i=p.impact local dx,dy=i.x-f.x,i.y-f.y local l=math.sqrt(dx*dx+dy*dy) dx,dy=dx/l,dy/l \
+        for k=-24,24 do r.entity.surface.create_entity{name='stone-wall',position={f.x+dx*4-dy*k/2,f.y+dy*4+dx*k/2},force='neutral'} end rcon.print(1)").await?;
+    server
+        .until("at the firing place", 120.0, async || {
+            Ok((say(
+                server,
+                "local j=storage.engineers[0].job rcon.print(tostring(j and j.stage))",
+            )
+            .await?
+                == "atomic_fire")
+                .then_some(()))
+        })
+        .await?;
+    modl(server, "local e=storage.engineers[0].entity storage.on={} for i=1,3 do local u=e.surface.create_entity{name='small-biter',position={e.position.x+4,e.position.y-3+i*2},force='enemy'} u.commandable.set_command{type=defines.command.attack,target=e} storage.on[i]=u end rcon.print(1)").await?;
+    wait_ticks(server, 480).await?;
+    let st = say(server, "local n=0 for _,u in ipairs(storage.on) do if u.valid then n=n+1 end end local e=storage.engineers[0].entity rcon.print(n..' '..math.floor(e.health)..' '..e.get_item_count('atomic-bomb'))").await?;
+    println!("holdgun: biters left, health, rockets: {st}");
+    check!(
+        "defense/holdgun",
+        st.starts_with("0 ") && st.ends_with(" 1"),
+        "the biters on it are shot while the rocket waits, and the rocket is kept: {st}"
+    );
+    feed.game.tool("stop", json!({})).await?;
+    feed.poll().await?;
+    Ok(())
+}
+
+/// What comes into the blast after the plan: nothing is fired, and the job says who is in the way.
+async fn lateblast(server: &Server, feed: &mut Feed) -> R<()> {
+    modl(
+        server,
+        &format!(
+            "{} e.insert{{name='atomic-bomb',count=1}} {ATOMIC} rcon.print(1)",
+            stage("")
+        ),
+    )
+    .await?;
+    let before = jobs(feed);
+    let r = feed.game.tool("clear", json!({"x": 152, "y": 0})).await?;
+    check!(
+        "defense/lateblast",
+        r.ok,
+        "the atomic clear starts: {}",
+        r.error
+    );
+    server
+        .until("on the way", 60.0, async || {
+            Ok((say(
+                server,
+                "rcon.print(tostring(storage.engineers[0].job.stage))",
+            )
+            .await?
+                == "atomic_go")
+                .then_some(()))
+        })
+        .await?;
+    // (The nest is held still: it must not be what hurts the two, the blast is.)
+    modl(server, "local s=game.surfaces[1] for _,x in pairs(s.find_entities_filtered{force='enemy'}) do if x.type=='unit' then x.destroy() else x.disabled_by_script=true end end storage.mine={s.create_entity{name='steel-chest',position={152.5,14.5},force='player'}} storage.mine[2]=s.create_entity{name='character',position={150,16},force='player'} storage.mine[2].disabled_by_script=true rcon.print(1)").await?;
+    server.lua("game.speed=3 rcon.print(1)").await?;
+    let end = ended(server, feed, "the atomic clear called off", before, 200.0).await?;
+    println!("lateblast: {end}");
+    let after = say(server, "rcon.print(tostring(storage.mine[1].valid)..' '..tostring(storage.mine[2].valid)..' '..storage.engineers[0].entity.get_item_count('atomic-bomb'))").await?;
+    check_eq!(
+        "defense/lateblast",
+        after.as_str(),
+        "true true 1",
+        "the chest and the other character stand, the rocket is kept"
+    );
+    check!(
+        "defense/lateblast",
+        end.contains("job_failed") && end.contains("inside the blast"),
+        "it says what is in the way: {end}"
+    );
+    Ok(())
+}
+
+/// A friend's things stop a blast as its own do; rocks don't.
+async fn friendly(server: &Server, feed: &mut Feed) -> R<()> {
+    modl(server, &format!("{} {FRIENDS} local g=s.create_entity{{name='artillery-turret',position={{-10,0}},force='player'}} g.insert{{name='artillery-shell',count=10}} g.artillery_auto_targeting=false \
+        s.create_entity{{name='biter-spawner',position={{200,0}},force='enemy'}} \
+        storage.mine={{s.create_entity{{name='steel-chest',position={{203.5,0.5}},force='friends'}},s.create_entity{{name='character',position={{200,3.2}},force='friends'}}}} \
+        for i=1,4 do s.create_entity{{name='gun-turret',position={{-10,-8+i*4}},force='player'}}.insert{{name='firearm-magazine',count=20}} end \
+        p.chart(s,{{{{150,-50}},{{250,50}}}}) rcon.print(1)", stage("{'submachine-gun',1},{'firearm-magazine',50}"))).await?;
+    let rock = say(server, "local e=storage.engineers[0].entity local r=e.surface.create_entity{name='big-rock',position={0,30}} local o=mod('combat.arms').own_near(e,r.position,3) r.destroy() rcon.print(tostring(o and o.name))").await?;
+    check_eq!(
+        "defense/friendly",
+        rock.as_str(),
+        "nil",
+        "a rock is nobody's"
+    );
+    let before = jobs(feed);
+    let r = feed
+        .game
+        .tool(
+            "defense",
+            json!({"action": "artillery", "mode": "fire", "x": 200, "y": 0, "force": true}),
+        )
+        .await?;
+    let end = if r.ok {
+        server.lua("game.speed=3 rcon.print(1)").await?;
+        ended(server, feed, "the volley refused", before, 90.0).await?
+    } else {
+        r.error.clone()
+    };
+    println!("friendly: artillery: {end}");
+    let after = say(server, "local a,b=storage.mine[1],storage.mine[2] rcon.print(tostring(a.valid and a.health==a.max_health)..' '..tostring(b.valid and b.health==b.max_health))").await?;
+    check_eq!(
+        "defense/friendly",
+        after.as_str(),
+        "true true",
+        "the friend's chest and character aren't shelled"
+    );
+    check!(
+        "defense/friendly",
+        end.contains("force friends"),
+        "it says whose: {end}"
+    );
+    feed.game.tool("stop", json!({})).await?;
+    modl(server, &format!("{} {FRIENDS} e.insert{{name='atomic-bomb',count=1}} {ATOMIC} s.create_entity{{name='steel-chest',position={{152.5,14.5}},force='friends'}} rcon.print(1)", stage(""))).await?;
+    let r = feed.game.tool("clear", json!({"x": 152, "y": 0})).await?;
+    check!(
+        "defense/friendly",
+        !r.ok && r.error.contains("force friends") && r.error.contains("inside the blast"),
+        "nor is it nuked: ok {} {}",
+        r.ok,
+        r.error
+    );
+    Ok(())
+}
+
+/// A chest that comes into the blast while a flare waits for its gun: the flare is taken away.
+async fn lateflare(server: &Server, feed: &mut Feed) -> R<()> {
+    modl(server, &format!("{} local g=s.create_entity{{name='artillery-turret',position={{-10,0}},force='player'}} g.insert{{name='artillery-shell',count=10}} g.artillery_auto_targeting=false \
+        s.create_entity{{name='biter-spawner',position={{200,0}},force='enemy'}} for i=1,4 do s.create_entity{{name='gun-turret',position={{-10,-8+i*4}},force='player'}}.insert{{name='firearm-magazine',count=20}} end \
+        game.forces.player.chart(s,{{{{150,-50}},{{250,50}}}}) rcon.print(1)", stage("{'submachine-gun',1},{'firearm-magazine',50}"))).await?;
+    let before = jobs(feed);
+    let r = feed
+        .game
+        .tool(
+            "defense",
+            json!({"action": "artillery", "mode": "fire", "x": 200, "y": 0, "force": true}),
+        )
+        .await?;
+    check!("defense/lateflare", r.ok, "the volley starts: {}", r.error);
+    server.until("a flare down", 30.0, async || Ok((say(server, "local s=game.surfaces[1] local f=s.find_entities_filtered{type='artillery-flare'}[1] if f then storage.mine=s.create_entity{name='steel-chest',position={f.position.x+3.5,f.position.y+0.5},force='player'} end rcon.print(tostring(f~=nil))").await? == "true").then_some(()))).await?;
+    let end = ended(server, feed, "the volley refused", before, 120.0).await?;
+    println!("lateflare: {end}");
+    let after = say(
+        server,
+        "rcon.print(tostring(storage.mine.valid and storage.mine.health==storage.mine.max_health))",
+    )
+    .await?;
+    check_eq!(
+        "defense/lateflare",
+        after.as_str(),
+        "true",
+        "the chest isn't shelled"
+    );
+    Ok(())
+}
+
+const RIVAL: &str = "if not game.forces.rival then game.create_force('rival') end for i=1,8 do local t=s.create_entity{name='gun-turret',position={60,-9+i*2},force='rival'} t.insert{name='piercing-rounds-magazine',count=50} end ";
+
+/// Another player's loaded turrets: danger and the reaction see them; `clear` never takes them and says what stands there.
+async fn rival(server: &Server, feed: &mut Feed) -> R<()> {
+    modl(
+        server,
+        &format!(
+            "{} {RIVAL} rcon.print(1)",
+            stage("{'submachine-gun',1},{'piercing-rounds-magazine',200}")
+        ),
+    )
+    .await?;
+    let seen = say(server, "local e=storage.engineers[0].entity local D,T=mod('danger'),mod('threat') local n=0 for _,x in ipairs(T.enemies(e.surface,e.force,{x=60,y=0},40)) do n=n+x.weight end rcon.print(D.assess(e.surface,{x=50,y=0},e.force).level..' '..D.assess_route(e.surface,e.position,{x=120,y=0},e.force).level..' '..n)").await?;
+    check_eq!(
+        "defense/rival",
+        seen.as_str(),
+        "deadly deadly 8",
+        "10 tiles from 8 loaded turrets, the way past them, and what threat reads there"
+    );
+    let r = feed
+        .game
+        .tool("clear", json!({"x": 60, "y": 0, "radius": 30}))
+        .await?;
+    println!("rival: clear: ok {} {}", r.ok, r.error);
+    check!(
+        "defense/rival",
+        !r.ok && r.error.contains("gun-turret") && r.error.contains("force rival"),
+        "clear takes none of them and says what stands there: ok {} {}",
+        r.ok,
+        r.error
+    );
+    // Put among them, it backs off from what shoots it.
+    modl(
+        server,
+        "local r=storage.engineers[0] r.entity.teleport({45,0}) rcon.print(1)",
+    )
+    .await?;
+    let mut reacted = false;
+    for _ in 0..40 {
+        wait_ticks(server, 15).await?;
+        let st = say(server, "local r=storage.engineers[0] local e=r.entity rcon.print(e and e.valid and (tostring(r.job and r.job.kind)..' at '..math.floor(e.position.x)..','..math.floor(e.position.y)..' health '..math.floor(e.health)) or 'dead')").await?;
+        reacted = reacted || st.starts_with("evade");
+        if st == "dead" {
+            break;
+        }
+    }
+    let alive = say(
+        server,
+        "local e=storage.engineers[0].entity rcon.print(tostring(e and e.valid))",
+    )
+    .await?;
+    check!(
+        "defense/rival",
+        reacted && alive == "true",
+        "it backs off from the turrets that shoot it and lives: reacted {reacted}, alive {alive}"
+    );
+    Ok(())
+}
+
+/// Judging a route past many quiet nests searches round none of them, and costs little.
+async fn routecost(server: &Server) -> R<()> {
+    for n in [59, 299] {
+        modl(server, &format!("{} for i=0,{n} do s.create_entity{{name='biter-spawner',position={{-300+(i%50)*12,100+math.floor(i/50)*9}},force='enemy'}} end rcon.print(1)", stage(""))).await?;
+        let cost = server
+            .mod_lua(&format!("local D=mod('danger') local e=storage.engineers[0].entity local s=e.surface local p=helpers.create_profiler() local a=D.assess_route(s,{{x=0,y=0}},{{x=300,y=0}},e.force) p.stop() \
+                rcon.print({{'','route of 300 tiles past {n}+1 nests ('..a.level..'): ',p}})"))
+            .await?;
+        println!("routecost: {cost}");
+    }
+    let searched = say(server, "local E,D=mod('enemies'),mod('danger') local e=storage.engineers[0].entity local old,n=E.any_near,0 E.any_near=function(...) n=n+1 return old(...) end local ok,a=pcall(D.assess_route,e.surface,{x=0,y=0},{x=300,y=0},e.force) E.any_near=old rcon.print(tostring(ok and a.level)..' '..n)").await?;
+    check_eq!(
+        "defense/routecost",
+        searched.as_str(),
+        "safe 0",
+        "no search round a nest whose reach the way doesn't touch"
+    );
+    Ok(())
+}
+
+/// A hunt the estimate already knows is lost isn't started.
+async fn losthunt(server: &Server, feed: &mut Feed) -> R<()> {
+    modl(server, &format!("{} for i=1,60 do s.create_entity{{name='behemoth-biter',position={{110+(i%8)*3,-10+math.floor(i/8)*3}},force='enemy'}}.disabled_by_script=true end rcon.print(1)", stage("{'submachine-gun',1},{'piercing-rounds-magazine',200}"))).await?;
+    let r = feed
+        .game
+        .tool("clear", json!({"x": 115, "y": 0, "radius": 40}))
+        .await?;
+    println!("losthunt:: ok {} {} {}", r.ok, r.result["started"], r.error);
+    check!(
+        "defense/losthunt",
+        !r.ok && r.error.contains("can't meet on foot"),
+        "no hunt it knows it can't win: ok {} {}",
+        r.ok,
+        r.error
+    );
+    Ok(())
+}
+
+/// A refusal for want of rounds says rounds.
+async fn fewrounds(server: &Server, feed: &mut Feed) -> R<()> {
+    modl(server, &format!("{} for i=1,14 do s.create_entity{{name='small-biter',position={{30+(i%4)*2,-4+math.floor(i/4)*2}},force='enemy'}}.disabled_by_script=true end rcon.print(1)", stage("{'submachine-gun',1},{'firearm-magazine',2}"))).await?;
+    let r = feed
+        .game
+        .tool("clear", json!({"x": 32, "y": 0, "radius": 30}))
+        .await?;
+    println!("fewrounds:: ok {} {}", r.ok, r.error);
+    check!(
+        "defense/fewrounds",
+        !r.ok && r.error.contains("not the rounds") && !r.error.contains("damage against"),
+        "short of rounds is said, not a damage figure: ok {} {}",
+        r.ok,
+        r.error
+    );
+    Ok(())
+}
+
+/// A group chained past the gun's reach: its far nests are out of reach, not too close to anything.
+async fn farnests(server: &Server, feed: &mut Feed) -> R<()> {
+    modl(server, &format!("{} s.request_to_generate_chunks({{600,0}},8) s.force_generate_chunk_requests() \
+        for _,x in pairs(s.find_entities_filtered{{area={{{{400,-60}},{{780,60}}}}}}) do if x.type~='character' then x.destroy() end end local t={{}} for x=400,780 do for y=-30,30 do t[#t+1]={{name='grass-1',position={{x,y}}}} end end s.set_tiles(t) \
+        local g=s.create_entity{{name='artillery-turret',position={{0,20}},force='player'}} g.insert{{name='artillery-shell',count=15}} \
+        for i=0,8 do s.create_entity{{name='biter-spawner',position={{500+i*20,0}},force='enemy'}} end game.forces.player.chart(s,{{{{450,-60}},{{750,60}}}}) e.force.artillery_range_modifier=0 rcon.print(1)", stage("{'submachine-gun',1},{'firearm-magazine',50}"))).await?;
+    let before = jobs(feed);
+    let r = feed
+        .game
+        .tool(
+            "defense",
+            json!({"action": "artillery", "mode": "fire", "x": 500, "y": 0, "force": true}),
+        )
+        .await?;
+    check!("defense/farnests", r.ok, "the volley starts: {}", r.error);
+    server.lua("game.speed=8 rcon.print(1)").await?;
+    let end = ended(server, feed, "the volley", before, 400.0).await?;
+    println!("farnests: {end}");
+    check!(
+        "defense/farnests",
+        end.contains("\"out_of_reach\"") && !end.contains("too_close_to_yours"),
+        "nests past the gun's range are out of reach, not too close: {end}"
+    );
+    Ok(())
+}
+
+pub(super) const NAMES: &[&str] = &[
+    "unread",
+    "holdgun",
+    "lateblast",
+    "friendly",
+    "lateflare",
+    "rival",
+    "routecost",
+    "losthunt",
+    "fewrounds",
+    "farnests",
+];
+
+pub(super) async fn mends(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-mends"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(350, true)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    // (Every case is run and every failure told: one red doesn't hide the next.)
+    let mut red = Vec::new();
+    for name in NAMES {
+        if !wanted(name) {
+            continue;
+        }
+        let r = match *name {
+            "unread" => unread(server, &mut feed).await,
+            "holdgun" => holdgun(server, &mut feed).await,
+            "lateblast" => lateblast(server, &mut feed).await,
+            "friendly" => friendly(server, &mut feed).await,
+            "lateflare" => lateflare(server, &mut feed).await,
+            "rival" => rival(server, &mut feed).await,
+            "routecost" => routecost(server).await,
+            "losthunt" => losthunt(server, &mut feed).await,
+            "fewrounds" => fewrounds(server, &mut feed).await,
+            _ => farnests(server, &mut feed).await,
+        };
+        if let Err(e) = r {
+            println!("defense/{name} FAILED: {e}");
+            red.push(format!("{name}: {e}"));
+        }
+        // (Nothing of this case's runs on into the next, and what it told is read now.)
+        modl(server, "game.speed=1 local r=storage.engineers[0] if r.entity and r.entity.valid then mod('jobs').cancel(r) r.job=nil end rcon.print(1)").await?;
+        wait_ticks(server, 30).await?;
+        feed.poll().await?;
+        if say(
+            server,
+            "local e=storage.engineers[0].entity rcon.print(tostring(e and e.valid))",
+        )
+        .await?
+            != "true"
+        {
+            feed.poll().await?;
+            feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+        }
+    }
+    if red.is_empty() {
+        Ok(())
+    } else {
+        Err(red.join("\n"))
+    }
+}
