@@ -128,11 +128,15 @@ local function upkeep(rec, e)
   if rec.job or rec.starter or rec.held_order then return end -- (crafting goes on while it walks: ammo goes first in the queue)
   if game.tick < (d.next_upkeep or 0) then return end
   -- In a vehicle it stays there: it loads what the seat reaches, and gets out only for a turret with nothing left (engineer.may_get_out).
+  local stays = false
   if e.vehicle then
-    if topup(e, low, true) > 0 or not engineer.may_get_out(rec) then return end
+    if topup(e, low, true) > 0 then return end
+    -- (An empty one it could hand nothing from the seat - its last rounds are its gun's - is a shortage all the same: rounds are
+    -- made or it says so, also when it may not get out.)
+    stays = not engineer.may_get_out(rec)
     local empty = {}
     for _, l in ipairs(low) do
-      if l.n == 0 and util.distance(e.position, l.t.position) > e.reach_distance then empty[#empty + 1] = l end
+      if l.n == 0 then empty[#empty + 1] = l end
     end
     if #empty == 0 then return end
     low = empty
@@ -143,6 +147,7 @@ local function upkeep(rec, e)
   for _, c in ipairs(owned(rec, {container = true})) do chests[#chests + 1] = c end
   -- (The kit chest too: ammo for the turrets is kept there.)
   for _, c in ipairs(M.kit and M.kit.kit_chests and M.kit.kit_chests(rec) or {}) do chests[#chests + 1] = c end
+  if stays then chests = {} end -- (it goes to none of them from a seat it stays in)
   local reserved = {}
   local function reserve(name, n) reserved[name] = (reserved[name] or 0) + n end
   local missing_kind, to_make
@@ -176,6 +181,7 @@ local function upkeep(rec, e)
     end
   end
   if #steps > 0 then
+    if stays then return end -- (it holds rounds for them and stays where it is)
     -- (Past 20 steps the rest waits for the next round.)
     while #steps > 20 do table.remove(steps) end
     jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "upkeep", describe = "loading ammo into " .. #low .. " turret(s)"})
