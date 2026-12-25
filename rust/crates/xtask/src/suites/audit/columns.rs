@@ -24,7 +24,7 @@ pub(super) const RUN: &str = r#"local cells, h = mod('cells'), mod('autopilot_he
         local can = s.can_place_entity{name = pn, position = {st.x, st.y}, direction = (st.direction or 0) * 4, force = f, build_check_type = defines.build_check_type.manual}
         e.teleport(was)
         local m = can and s.create_entity{name = pn, position = {st.x, st.y}, direction = (st.direction or 0) * 4, force = f, recipe = st.recipe, type = st.belt_type}
-        if m then n = n + 1 rec.built[m.unit_number] = m mod('parts').bind(rec.id, goal, m) end
+        if m then n = n + 1 rec.built[m.unit_number] = m mod('outpost').placed(rec, m) mod('parts').bind(rec.id, goal, m) end
       end
     end
     return n

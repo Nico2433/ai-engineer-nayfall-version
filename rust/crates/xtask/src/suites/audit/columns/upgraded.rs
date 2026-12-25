@@ -17,29 +17,30 @@ const UPGRADE: &str = r#"local function upgrade(name, to)
   local function things() return s.count_entities_filtered{force = f, type = {'container', 'inserter', 'furnace', 'electric-pole', 'lightning-attractor'}} end
 "#;
 
-/// A sorting cell whose chests and arms a player upgraded is still the cell: nothing is placed again, nothing blocked.
+/// A sorting cell whose chests and arms a player upgraded is still the cell: it reads its input chest and goes on.
 const CELL_UPGRADED: &str = r#"go(60)
   assert(s.count_entities_filtered{name = 'recycler'} == 2, 'the cell stands short')
   local chest = prototypes.item[goal.recycle.chest].place_result.name
   local arm = prototypes.item[goal.recycle.sort.inserter].place_result.name
   assert(upgrade(chest, 'steel-chest') > 0 and upgrade(arm, 'fast-inserter') > 0, 'nothing upgraded')
   local before = things()
-  for i = 1, 10 do
-    local a = decide(goal)
-    for _, st in ipairs(a and a.args and a.args.steps or {}) do assert(st.action ~= 'place', 'places ' .. tostring(st.item) .. ' again') end
-  end
-  assert(goal.status == 'ACTIVE' and things() == before, goal.status .. ' ' .. tostring(goal.reason) .. ' ' .. before .. ' then ' .. things())"#;
+  local o = h.state(rec).sort[s.name]
+  s.find_entities_filtered{name = 'steel-chest', position = {o.x - 0.5, o.y + 3.5}, radius = 0.3}[1].insert{name = 'scrap', count = 117}
+  local a, why
+  for i = 1, 10 do a, why = decide(goal) end
+  assert(goal.status == 'ACTIVE' and things() == before, goal.status .. ' ' .. tostring(goal.reason) .. ' ' .. before .. ' then ' .. things())
+  assert(tostring(why):find('117 scrap', 1, true), 'the cell is not read: ' .. tostring(why or a and a.describe))"#;
 
-/// The same for the hand-fed recycler's site.
+/// The same for the hand-fed recycler's site: what its recycler made goes on into the upgraded chest.
 const SITE_UPGRADED: &str = r#"goal.recycle.sort = nil
   go(60)
   assert(upgrade(prototypes.item[goal.recycle.chest].place_result.name, 'steel-chest') > 0, 'no chest upgraded')
   local before = things()
-  for i = 1, 10 do
-    local a = decide(goal)
-    for _, st in ipairs(a and a.args and a.args.steps or {}) do assert(st.action ~= 'place', 'places ' .. tostring(st.item) .. ' again') end
-  end
-  assert(goal.status == 'ACTIVE' and things() == before, goal.status .. ' ' .. tostring(goal.reason) .. ' ' .. before .. ' then ' .. things())"#;
+  local r = s.find_entities_filtered{name = 'recycler'}[1]
+  r.get_output_inventory().insert{name = 'copper-plate', count = 5}
+  local a, why = decide(goal)
+  assert(goal.status == 'ACTIVE' and things() == before, goal.status .. ' ' .. tostring(goal.reason) .. ' ' .. before .. ' then ' .. things())
+  assert(a and tostring(a.describe):find('into the goal', 1, true), 'the site is not run: ' .. tostring(a and a.describe or why))"#;
 
 /// The cell with the big poles and the lightning collector researched: what goes up fits side by side.
 const CELL_POLES: &str = r#"big.enabled, sub.enabled = true, true
@@ -53,7 +54,13 @@ const CELL_POLES: &str = r#"big.enabled, sub.enabled = true, true
 
 /// Jobs that were cut (never run to their end) use up no tries; ones that ran do, and a resume or a new goal starts over.
 const CUT_TRIES: &str = r#"rec.t_most = 0
-  local function job() local a = decide(goal) assert(a and a.tries, 'no place job: ' .. goal.status .. ' ' .. tostring(goal.reason)) return a end
+  local function job()
+    local a = decide(goal)
+    local places = false
+    for _, st in ipairs(a and a.args and a.args.steps or {}) do places = places or st.action == 'place' end
+    assert(places, 'no place job: ' .. goal.status .. ' ' .. tostring(goal.reason))
+    return a
+  end
   for i = 1, 9 do job() end
   for i = 1, 6 do local a = job() mod('autopilot').finished(rec, {auto = a.info, describe = a.describe}, true, {}) end
   decide(goal)
@@ -113,13 +120,8 @@ const OUTPOST_SHORT: &str = r#"fresh(58) e.teleport({-30, 30})
     local a, why, n = decide(goal)
     if goal.status ~= 'ACTIVE' or goal.outpost.placed then break end
   end
-  -- (Put down by script: the outpost's own record of what the engineer built is written here.)
-  for i, pl in ipairs(goal.outpost.places) do
-    local x = s.find_entities_filtered{name = prototypes.item[pl[1]].place_result.name, position = pl[2].position, radius = 0.3}[1]
-    if x then goal.outpost.units[i] = x.unit_number end
-  end
   local belt = s.find_entities_filtered{type = 'transport-belt', force = f}[1]
-  assert(belt, 'no belt: ' .. goal.status .. ' ' .. tostring(goal.reason))
+  assert(belt, 'no belt: ' .. goal.status .. ' ' .. tostring(goal.reason) .. ' placed ' .. tostring(goal.outpost.placed) .. ' places ' .. #(goal.outpost.places or {}) .. ' surface ' .. s.name .. ' notes ' .. tostring(select(2, decide(goal))))
   mod('parts').taken(belt.unit_number) belt.destroy()
   for i = 1, 2 do
     goal.evaluated, goal.samples = nil, {{tick = game.tick - 100000, delivered = goal.outpost.delivered or 0}}
