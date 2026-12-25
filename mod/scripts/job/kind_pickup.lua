@@ -108,21 +108,15 @@ local kind_pickup = {
     end
     if job.target.type == "character-corpse" then
       -- (A character's corpse is taken whole in one tick, not mined for seconds.)
-      if deaths.find(rec, job.target) then
-        local got = M.grab_corpse(rec)
-        if got then return {picked_up = job.name, recovered = got.recovered, inventory = got.inventory} end
+      local got, which
+      if deaths.find(rec, job.target) then got, which = M.grab_corpse(rec) end
+      -- (The grab takes the nearest own corpse in reach: another one first, maybe.)
+      if not (got and (not job.target.valid or which.entity == job.target)) then
+        if not approach(rec, job, job.target.position, e.reach_distance - 1) then return nil end
+        got = M.take_corpse(rec, job.target)
       end
-      if approach(rec, job, job.target.position, e.reach_distance - 1) then
-        local before = e.get_main_inventory().get_item_count()
-        if e.mine_entity(job.target, true) then
-          if M.corpse_grabbed then
-            local ok, err = pcall(M.corpse_grabbed, rec)
-            if not ok then util.unexpected("arming from the corpse", err) end
-          end
-          return {picked_up = job.name, recovered = e.get_main_inventory().get_item_count() - before}
-        end
-      end
-      return nil
+      return {picked_up = not got.needs_room and job.name or nil, recovered = got.recovered, inventory = got.inventory,
+        left_in_corpse = got.left_in_corpse, needs_room = got.needs_room}
     end
     if not approach(rec, job, job.target.position, e.reach_distance - 0.5) then return nil end
     -- (A chest or furnace mined whole brings what it holds along: by itself, only from where it may take.)

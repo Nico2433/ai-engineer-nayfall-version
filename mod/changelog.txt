@@ -9,6 +9,7 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: with a full pack, the engineer leaves what does not fit in its corpse and says so, instead of dropping it on the ground.
     - Fix: Stop pauses the task queue whenever a task waits in it, whoever's order was running.
     - Fix: an order that can't get what it has to craft first gives up and says why, instead of waiting for good.
     - Fix: inserting more than one load goes on until all of it is in, and what came from your chests is counted as such.

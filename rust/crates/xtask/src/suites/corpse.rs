@@ -8,6 +8,7 @@ use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 use std::time::Duration;
 
+mod full;
 mod losses;
 mod survival;
 use survival::survive;
@@ -292,6 +293,7 @@ async fn body(server: &Server) -> R<()> {
         walk.error
     );
     survive(server, &mut feed).await?;
+    full::full_pack(server, &mut feed).await?;
     audit(server, &mut feed).await?;
     println!("Corpse test passed.");
     Ok(())
