@@ -37,6 +37,7 @@ pub(super) async fn audit(server: &Server) -> R<()> {
     shells_keep_quality(server).await?;
     spider_aim_shared(server).await?;
     searches(server, &mut feed).await?;
+    repair_list(server).await?;
     Ok(())
 }
 
