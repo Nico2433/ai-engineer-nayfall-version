@@ -26,7 +26,7 @@ M.SLACK = 0.5
 function M.facts(proto, quality)
   local placer = proto.items_to_place_this and proto.items_to_place_this[1]
   return {name = proto.name, item = placer and placer.name, w = proto.tile_width, h = proto.tile_height,
-    supply = proto.get_supply_area_distance(quality), wire = proto.get_max_wire_distance(quality)}
+    supply = M.supply_of(proto.name, quality), wire = M.wire_of(proto.name, quality)}
 end
 
 -- Whether a pole at `at` supplying `supply` tiles each way powers what takes `box`: its square has to overlap it (touching
@@ -43,7 +43,7 @@ local function widest()
   if not WIDEST then
     WIDEST = 0
     for _, proto in pairs(prototypes.get_entity_filtered{{filter = "type", type = "electric-pole"}}) do
-      for quality in pairs(prototypes.quality) do WIDEST = math.max(WIDEST, proto.get_supply_area_distance(quality)) end
+      for quality in pairs(prototypes.quality) do WIDEST = math.max(WIDEST, M.supply_of(proto.name, quality)) end
     end
   end
   return WIDEST
@@ -54,7 +54,7 @@ function M.supplier(surface, force, box, good)
   local by = widest()
   local round = geometry.box(box.left_top.x - by, box.left_top.y - by, box.right_bottom.x + by, box.right_bottom.y + by)
   for _, pole in ipairs(surface.find_entities_filtered{type = "electric-pole", force = force, area = round}) do
-    if M.supplies(pole.position, pole.prototype.get_supply_area_distance(pole.quality), box)
+    if M.supplies(pole.position, M.supply_of(pole.name, pole.quality), box)
         and (not good or good(pole)) then return pole end
   end
 end
@@ -85,19 +85,8 @@ function M.powered(surface, force, where)
   return out
 end
 
--- How far a pole of `name` reaches by wire.
-function M.wire_of(name, quality)
-  local p = prototypes.entity[name]
-  local ok, v = pcall(function() return p.get_max_wire_distance(quality) end)
-  return (ok and v) or p.max_wire_distance or 7.5
-end
-
--- Half the side of the square it powers (0 for none).
-function M.supply_of(name, quality)
-  local p = prototypes.entity[name]
-  local ok, v = pcall(function() return p.get_supply_area_distance(quality) end)
-  return ok and v or 2.5
-end
+-- A pole's reaches by name: how far its wire goes, and half the side of the square it powers.
+M.wire_of, M.supply_of = core_proto.wire_of, core_proto.supply_of
 
 -- How far apart two poles may stand and still be wired: the shorter wire of the two.
 function M.wire(a, b) return math.min(a.wire, b.wire) end

@@ -151,17 +151,23 @@ pub(crate) async fn check_replan(w: &World<'_>) -> R<String> {
         json!("BLOCKED"),
         "blocked before obsidiax-welcome ({before})"
     );
-    // (A space route is one of the reasons beside the missing ore and coal: that one alone would be final.)
+    // (What is missing here, and no trip to space: the only plan with one makes the iron out of asteroid chunks that are made of
+    // each other, in crushers that don't run here. It gives nothing, so it isn't a way to name.)
     let reason = before["reason"].as_str().unwrap_or("");
     check!(
         case,
-        reason.contains("NEEDS_SPACE_TRAVEL") && reason.contains("NO_SOURCE"),
-        "a space route and missing ore both block it ({before})"
+        reason.contains("NEEDS_IMPORT")
+            && reason.contains("no copper-ore on obsidiax")
+            && reason.contains("no iron-ore on obsidiax")
+            && !reason.contains("NEEDS_SPACE_TRAVEL")
+            && !reason.contains("CYCLE"),
+        "the coal and both ores it lacks block it, not a ring of asteroid chunks ({before})"
     );
-    // A save from before the reasons were kept as a list: read off the words once.
+    // A save from before the reasons were kept as a list: read off the words once. (It had the trip among them, and is planned again
+    // all the same below: only a trip alone is final.)
     let migrated = w
         .lua(&format!(
-            r##"{ai}local goals = mod("goals") for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then x.blockers = nil goals.migrate("0.2.80") rcon.print((goals.blocked_by(x, "NO_SOURCE") and goals.blocked_by(x, "NEEDS_SPACE_TRAVEL")) and "both" or serpent.line(x.blockers)) end end"##
+            r##"{ai}local goals = mod("goals") for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then x.reason = x.reason .. "; NEEDS_SPACE_TRAVEL: its research path goes through space-platform" x.blockers = nil goals.migrate("0.2.80") rcon.print((goals.blocked_by(x, "NO_SOURCE") and goals.blocked_by(x, "NEEDS_SPACE_TRAVEL")) and "both" or serpent.line(x.blockers)) end end"##
         ))
         .await?;
     check_eq!(case, migrated.trim(), "both", "an old save's reasons");

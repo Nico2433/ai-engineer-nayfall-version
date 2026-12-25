@@ -144,6 +144,14 @@ local function survey(rec)
   -- The ore lines' own parts (ore_lines below): their drills, furnaces and plate chests.
   local lines = (rec.auto and rec.auto.ore_plan) or {}
   local line_at = lines.parts or {}
+  -- (And what stands of a layout being replaced, until the new one is built.)
+  local old = rec.auto and rec.auto.old_lines
+  if old then
+    local both = {}
+    for k, v in pairs(old.parts or {}) do both[k] = v end
+    for k, v in pairs(line_at) do both[k] = v end
+    line_at = both
+  end
   local entities, kinds, names = by_type.surveyed(rec)
   local cells -- (goals.cell_lookup: made when a furnace is first asked about)
   local function cell_recipe(furnace)

@@ -18,6 +18,11 @@ function P.init(M, shared)
   local VERIFY_SHARE = shared.VERIFY_SHARE
   local VERIFY_TICKS = shared.VERIFY_TICKS
   local round = shared.round
+  -- A goal is done by the rate it keeps over this long, or over CRAFTS crafts of its slowest machine when they take longer: one burst of
+  -- what was carried to it doesn't pass for one.
+  local KEEP_TICKS, CRAFTS = 5 * 3600, 4
+  -- A goal whose machines have all stood this long without giving its rate says why, and one of keep-busy's own lets the next ones start.
+  local SLOW_TICKS = 10 * 3600
 
   ---------------------------------------------------------------------------
   -- Status from the world
@@ -180,16 +185,33 @@ function P.init(M, shared)
     end
     local s = goal.samples
     s[#s + 1] = {tick = game.tick, made = goal.made}
-    while #s > 2 and s[2].tick <= game.tick - VERIFY_TICKS do table.remove(s, 1) end
+    while #s > 2 and s[2].tick <= game.tick - (goal.keeps or KEEP_TICKS) do table.remove(s, 1) end
   end
 
-  -- Per minute over the last minute (nil until there's a minute of samples).
-  local function measured(goal, per_craft)
+  -- Per minute over the last `ticks` (nil until there are samples of as long).
+  local function measured(goal, per_craft, ticks)
     local s = goal.samples
-    local first, last = s[1], s[#s]
-    if not (first and last) or last.tick - first.tick < VERIFY_TICKS - EVAL_TICKS then return nil end
+    local last, first = s[#s], nil
+    for i = #s, 1, -1 do
+      first = s[i]
+      if last.tick - first.tick >= ticks then break end
+    end
+    if not first or last.tick - first.tick < ticks - EVAL_TICKS then return nil end
     return (last.made - first.made) * per_craft * 3600 / (last.tick - first.tick)
   end
+
+  -- How long the goal's rate is measured: a few crafts of its slowest machine (`among`, `recipe_of`: as cells_of's).
+  local function keep_ticks(among, recipe_of)
+    local slowest = 0
+    for _, m in ipairs(among or {}) do
+      local r = recipe_of(m)
+      r = r and prototypes.recipe[r]
+      if r and m.crafting_speed > 0 then slowest = math.max(slowest, r.energy / m.crafting_speed * 60) end
+    end
+    return math.max(KEEP_TICKS, math.ceil(CRAFTS * slowest))
+  end
+
+  function shared.keep_minutes(goal) return round((goal.keeps or KEEP_TICKS) / 3600) end
 
   local function done(task) return task.status == "COMPLETE" end
 
@@ -198,11 +220,11 @@ function P.init(M, shared)
 
   M.per_second = per_s
 
-  -- "output verified: 0.137/s measured over a minute; target 0.167/s; fed by hand (the engineer carries the inputs)": what a
+  -- "output verified: 0.137/s measured over 5 minutes; target 0.167/s; fed by hand (the engineer carries the inputs)": what a
   -- finished goal says of its output. Pure: `fed` is M.describe's own `fed` string, computed by the caller (the formatter
   -- never calls describe, which calls it for a finished goal).
   local function verified_text(goal, measured_per_minute, fed)
-    return "output verified: " .. per_s(measured_per_minute) .. "/s measured over a minute; target " ..
+    return "output verified: " .. per_s(measured_per_minute) .. "/s measured over " .. shared.keep_minutes(goal) .. " minutes; target " ..
       (goal.asked_per_second or per_s(goal.rate)) .. "/s" .. (fed and ("; fed " .. fed) or "")
   end
 
@@ -231,7 +253,7 @@ function P.init(M, shared)
   -- list (M.blocked_by), never the words. (`bring`: what the owner could bring instead of the trip, on NEEDS_SPACE_TRAVEL.)
   function M.blocked(goal, blockers)
     local list, texts = {}, {}
-    for i, b in ipairs(blockers) do list[i], texts[i] = {code = b.code, bring = b.bring, item = b.code == "NO_INGREDIENT" and b.item or nil, bill = b.bill, nest = b.nest}, b.code .. ": " .. b.text end
+    for i, b in ipairs(blockers) do list[i], texts[i] = {code = b.code, bring = b.bring, way = b.way, item = b.code == "NO_INGREDIENT" and b.item or nil, bill = b.bill, nest = b.nest}, b.code .. ": " .. b.text end
     goal.status, goal.reason, goal.blockers = "BLOCKED", table.concat(texts, "; "), list
   end
 
@@ -344,16 +366,22 @@ function P.init(M, shared)
           t.status = not built and "BLOCKED" or (made >= #goal.products and "COMPLETE" or "VERIFYING")
         end
       elseif t.kind == "VERIFY" then
+        if t.status ~= "COMPLETE" then goal.keeps = keep_ticks(own, recipe_of) end
         sample(rec, goal, own, recipe_of)
         local r = prototypes.recipe[goal.recipe]
-        local rate = measured(goal, r and plan.makes(r, goal.item) or 1)
-        t.measured = rate and round(rate) or nil
+        local per = r and plan.makes(r, goal.item) or 1
+        -- (What it keeps, once it has run that long; until then what the last minute gave.)
+        local rate, kept = measured(goal, per, VERIFY_TICKS), measured(goal, per, goal.keeps or KEEP_TICKS)
+        t.measured = (kept or rate) and round(kept or rate) or nil
         if t.status ~= "COMPLETE" then
           local built = true
           for _, other in ipairs(goal.tasks) do if other.kind == "BUILD" and not done(other) then built = false end end
           if not built then t.status = "BLOCKED"
-          elseif rate and rate >= VERIFY_SHARE * goal.rate then t.status = "COMPLETE"
+          elseif kept and kept >= VERIFY_SHARE * goal.rate then t.status = "COMPLETE"
           else t.status = "VERIFYING" end
+          -- (The next goals start once a minute gave its rate, or once it has been slow for long.)
+          goal.up_since = built and (goal.up_since or game.tick) or nil
+          if rate and built and rate >= VERIFY_SHARE * goal.rate then goal.lets_on = true end
           -- Why it's slow: the machines are out of power or fuel.
           t.reason, t.detail = nil, nil
           if built and rate and rate < VERIFY_SHARE * goal.rate and goal.fluid_problem then
@@ -365,6 +393,9 @@ function P.init(M, shared)
               if st == defines.entity_status.low_power or st == defines.entity_status.no_power then t.reason = "INSUFFICIENT_POWER"
               elseif st == defines.entity_status.no_fuel then t.reason = "NO_FUEL" end
             end
+          end
+          if t.status == "VERIFYING" and game.tick - goal.up_since >= SLOW_TICKS and (kept or rate) and M.once(goal, "slow") then
+            goal.lets_on, goal.slow_says = true, M.slow_text(rec, goal, t) -- (keep-busy says it: autopilot_decide)
           end
         end
       end

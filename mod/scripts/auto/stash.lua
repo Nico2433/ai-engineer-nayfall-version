@@ -7,6 +7,10 @@ local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local memory = require("scripts.crew.memory")
 local working_stock = require("scripts.job.working_stock")
+local claims = require("scripts.production.claims")
+local put_away = require("scripts.core.put_away")
+local by_type = require("scripts.core.built")
+local sorted = require("scripts.core.sorted")
 local base_supply = require("scripts.production.base_supply")
 local M = {}
 
@@ -32,6 +36,29 @@ function M.chests(rec, s)
     end
   end
   return out
+end
+
+local function note_key(surface, p) return (surface or "") .. " " .. math.floor(p.x) .. " " .. math.floor(p.y) end -- (no key of the save)
+
+-- Once, at the update that began the record (core/put_away): what lies in its own chests that nothing fills, its storage, build and
+-- mall chests apart, counts as put away by order, so an older save's stored things stay.
+function M.mark_old(rec)
+  local stored = {}
+  local function note(state)
+    for _, p in ipairs(state and state.stash or {}) do stored[note_key(p.surface, p)] = true end
+  end
+  note(rec.auto)
+  for _, state in pairs(rec.auto_by_surface or {}) do note(state) end -- (into a set: the order is no decision)
+  for _, type in ipairs({"container", "logistic-container"}) do
+    local own = by_type.of(rec, type)
+    for _, unit in ipairs(sorted.keys(own)) do
+      local c = own[unit]
+      local p = c.valid and c.position
+      if p and not memory.role_of(rec, c) and not stored[note_key(c.surface.index, p)] and not stored[note_key(nil, p)] then
+        for _, held in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do put_away.mark(rec, c, held.name) end
+      end
+    end
+  end
 end
 
 local function most_first(a, b)
@@ -77,6 +104,7 @@ local function spot(rec, s, h, avoid)
   if last and last.surface and last.surface ~= surface.index then last = nil end
   local anchor = last or s.home or e.position
   local ax, ay = math.floor(anchor.x), math.floor(anchor.y)
+  local emptied = claims.emptied(rec)
   for _, off in ipairs(h.offsets()) do
     local p = {x = ax + off[1] + 0.5, y = ay + off[2] + 0.5}
     local ok = not (last and p.x == last.x and p.y == last.y)
@@ -84,6 +112,7 @@ local function spot(rec, s, h, avoid)
     for _, a in ipairs(ok and avoid or {}) do
       if overlaps(box(p, 1.5), a) then ok = false; break end
     end
+    ok = ok and claims.free(emptied, box(p, 0.5))
     -- Only other storage chests next to it.
     if ok then
       for _, other in ipairs(surface.find_entities_filtered{area = {{p.x - 1.5, p.y - 1.5}, {p.x + 1.5, p.y + 1.5}}}) do
@@ -123,7 +152,7 @@ function M.decide(rec, w, h, avoid)
   if not at then
     at = spot(rec, s, h, avoid)
     if not at then s.stashing = nil; return nil end
-    local action, waiting, place = h.place_all(rec, w, {{M.CHEST, {position = at}}}, nil, "storage chest")
+    local action, waiting, place = h.place_all(rec, w, {{M.CHEST, {position = at}}}, nil, "storage chest", s.works)
     if not place then return action, waiting end
     for _, step in ipairs(place) do steps[#steps + 1] = step end
     s.stash = s.stash or {}

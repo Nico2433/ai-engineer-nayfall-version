@@ -140,6 +140,35 @@ const GHOST_SOURCE: &str = "if not (prototypes.quality.uncommon and prototypes.q
     local m = job and job.making local t = m and m.target local said = t and (t.unit_number == c.unit_number and 'near' or t.name .. ' ' .. t.position.x) or 'none' \
     mod('jobs').cancel(rec) ";
 
+/// An order's insert into a chest its own drill fills closes nothing: what is in it is the drill's.
+const FILLED: &str = "local _, c = drill_with_chest(6, -4, {coal = 30}) e.insert{name = 'coal', count = 5} \
+    mod('tools').run(0, 'insert', {item = 'coal', count = 5, x = c.position.x, y = c.position.y}) for _ = 1, 30 do if rec.job then mod('jobs').tick() end end \
+    local said = ask('coal', 20):find('take coal at ' .. c.position.x, 1, true) and 'takes' or 'leaves' mod('jobs').cancel(rec) e.remove_item{name = 'coal', count = 100000} ";
+
+/// Chests of a save from before the record was kept: what lies where nothing fills counts as put away.
+const OLD_CHEST: &str = "e.remove_item{name = 'iron-gear-wheel', count = 100000} local c = own(s.create_entity{name = 'iron-chest', position = {6.5, 4.5}, force = f}) c.insert{name = 'iron-gear-wheel', count = 60} \
+    local _, d = drill_with_chest(10, -12, {coal = 30}) mod('stash').mark_old(rec) \
+    local said = (ask('iron-gear-wheel', 20):find('take iron-gear-wheel', 1, true) and 'takes' or 'leaves') .. ' ' .. (ask('coal', 20):find('take coal at ' .. d.position.x, 1, true) and 'takes' or 'leaves') \
+    rec.put_away = nil mod('crafts').stop(rec) mod('crafts').resume(rec) ";
+
+/// Far off too what was put away by order stays, and it says so instead of that none is left.
+const FAR_PUT: &str = "local kept = {} for _, r in ipairs(s.find_entities_filtered{name = 'coal'}) do kept[#kept + 1] = {r.position, r.amount} r.destroy() end \
+    local c = own(s.create_entity{name = 'iron-chest', position = {110.5, 0.5}, force = f}) c.insert{name = 'coal', count = 100} rec.put_away = {[c.unit_number] = {chest = c, items = {coal = true}}} \
+    own(s.create_entity{name = 'stone-furnace', position = {4, 8}, force = f}) local st = mod('autopilot').H.state(rec) local told = st.no_fuel_said st.no_fuel_said = nil st.news = nil storage.sources_seen = nil \
+    local a = mod('autopilot_upkeep').maintenance(rec, mod('autopilot_survey').survey(rec), false) storage.sources_seen = nil \
+    local said = (a and a.kind or 'nothing') .. ' ' .. ((st.news or ''):find('100 coal put in the chest', 1, true) and 'said' or tostring(st.news)) \
+    st.no_fuel_said = told rec.put_away = nil for _, k in ipairs(kept) do s.create_entity{name = 'coal', position = k[1], amount = k[2]} end ";
+
+/// A better ghost's part comes out of the chest given to build from, though an arm empties it onto a belt: it is the part itself.
+const GHOST_KIT: &str = "if not (prototypes.quality.uncommon and prototypes.quality.uncommon.valid) then rcon.print('no quality') return end \
+    local c = s.create_entity{name = 'iron-chest', position = {10.5, 0.5}, force = f} made[#made + 1] = c c.insert{name = 'inserter', count = 5, quality = 'uncommon'} mod('memory').designate(rec, c, 'build') \
+    made[#made + 1] = s.create_entity{name = 'inserter', position = {11.5, 0.5}, direction = defines.direction.west, force = f} made[#made + 1] = s.create_entity{name = 'transport-belt', position = {12.5, 0.5}, direction = defines.direction.east, force = f} \
+    made[#made + 1] = s.create_entity{name = 'entity-ghost', inner_name = 'inserter', quality = 'uncommon', position = {0.5, 4.5}, force = f} \
+    pcall(function() mod('tools').run(0, 'build_ghosts', {x = 1, y = 4, radius = 3}) end) local job = rec.job \
+    for _ = 1, 5 do if job and rec.job == job and not job.making then mod('jobs').tick() end end \
+    local m = job and job.making local said = m and m.target and m.target.unit_number == c.unit_number and 'kit' or 'none' \
+    mod('jobs').cancel(rec) ";
+
 /// What feeds a belt keeps what it feeds: a drill's chest an arm empties onto one, and a machine whose output goes onto one.
 const BELT: &str = "local function arm(x, y, dir) local a = s.create_entity{name = 'inserter', position = {x, y}, direction = dir, force = f} made[#made + 1] = a end \
     local function belt(x, y) made[#made + 1] = s.create_entity{name = 'transport-belt', position = {x, y}, direction = defines.direction.east, force = f} end \
@@ -230,6 +259,17 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             "a chest of its own near by is a source",
         ),
         (LAST_COAL, "take coal", "the last coal is taken"),
+        (FILLED, "takes", "a filled chest is never closed"),
+        (
+            FAR_PUT,
+            "nothing said",
+            "put away far off stays, and is said",
+        ),
+        (
+            OLD_CHEST,
+            "leaves takes",
+            "an old save's stored things stay",
+        ),
         (BELT, "leaves leaves", "what feeds a belt keeps it"),
         (FAR_ONE, "leaves takes", "a long walk for one piece"),
         (DEAD, "mine", "everything dead: it digs"),
@@ -266,6 +306,12 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             T,
             recycler.trim() == "40 takes",
             "its own recycler is a source: {recycler}"
+        );
+        let kit = ask(GHOST_KIT).await?;
+        check!(
+            T,
+            kit.trim() == "kit",
+            "a build chest onto a belt serves a ghost: {kit}"
         );
         let source = ask(GHOST_SOURCE).await?;
         check!(

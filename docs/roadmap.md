@@ -202,6 +202,7 @@ All for the next version (owner). From the app's log, the conversation file and 
 
 ## Production
 
+- (open) A save whose ore lines had a plan with two parts on one spot drops that plan and lays out a new one; what stood of the old lines is left standing, unused.
 - (open) **Goal cancellation on Nauvis.** The general route distinguishes explicit cancellations from replans. The vanilla science ladder still treats a cancelled pack as untried.
 - (open, owner 2026-12-23) **Crafting while it builds.** A build by hand stands while the next part is crafted. Tried (358e6c08, reverted): place
   parts in hand meanwhile and queue every kind's crafts at the start. On a copy of the owner's base, two runs each, game minutes to
@@ -239,15 +240,27 @@ All for the next version (owner). From the app's log, the conversation file and 
 - (open) Save the engineer's own lines as blueprints.
 - (open) Add a `calc` tool and a planner tab in the window.
 - (open) Build heat-pipe networks on cold planets.
+- (open, found 2026-12-25) **Fights, small leftovers.** Fuel for a vehicle is chosen by kind, not by whether it is enough (one solid fuel is fetched and 100 coal beside it left), and a dry car isn't fuelled from the chests. Better rounds are never planned while a turret is low; in a closed fort the walk for them starts and stops every nine seconds. A loose line of biters nine tiles apart is weighed as one crowd. A gun's shell from farther back than the nearest gun isn't counted once its flare is gone. While a `clear` waits, its spidertrons shoot only what is in reach. A trip near a stomper is refused with advice to `clear` it by vehicle, which is refused too.
+- (open, found 2026-12-25) **A better vehicle that can't be made.** The choice of a vehicle can wait for a tank there is nothing to make of, with a car at hand.
+- (open, found 2026-12-25) **A drill over two ores** can be remembered under the one it gives less of.
+- (open, found 2026-12-25) **A planet's conditions, two places left.** A machine fed by hand or by a drill gets its recipe set without asking whether the planet allows it (`recipe_for`; nothing of Space Age is caught by it), and a hand craft the planet forbids is refused as "missing items" instead of naming the planet.
+- (open, found 2026-12-25) **A stuck arm at a drill, boiler or lab** isn't freed, only at the machines of a goal.
 - (open, found 2026-12-25) **A goal that stops half-fed.** One with something standing that runs out of a part it can't get stays ACTIVE instead of BLOCKED; it says so in its status, but nothing wakes the owner.
 - (open, found 2026-12-25) **A blocked goal wakes late.** It looks again every five minutes at most, so it can go on that long after what it lacked is there.
 - (open, found 2026-12-25) **Leftovers of a pruned plan.** When a step that gives nothing is taken out of a plan, the research and the "blocked" reasons it brought stay in it: the search's merged result doesn't keep which step added what.
+
+- (open, kit set 2026-12-25) With no fuel to dig, it walks 95 tiles for one coal in a chest of its own (`least` is 1 there, with no limit on the way).
+- (open, kit set 2026-12-25) `maintenance` still empties a furnace whose plates go onto a belt (`collecting plates`); the sweep and `get_items` leave it.
+- (open, kit set 2026-12-25) Plates in its own plain chest aren't used for gears: it says `needs iron-ore`, or fetches one gear 90 tiles off.
+- (open, kit set 2026-12-25) With the force's production used, steel and bricks still come from the base first, with enough in its own furnace.
+- (open, measured 2026-12-25) **Refuel rounds feed one or two burners** (2.1 and 1.9 a round; one only in 42 of 75 and 68 of 113), because `maintenance` fetches coal only when it holds none. Fetching first when it holds less than the round needs: 2.6 and 2.9 a round, machine-minutes without fuel 128/137/103 to 116/94/83 on seed 1177 but 74/79/83 to 86/72/97 on 90210, and belt trips 88 to 127 there, each bringing a median of 5 coal. It also needs a belt trip to bring more than what lies in reach. Six one-hour runs from two saves, on `dc0ff037`'s base.
 
 ## Combat
 
 - (open, found 2026-12-25) **Under a cease-fire of ours it holds its ground and dies.** Its guns and turrets fire nothing at biters that still attack it (it doesn't use the game's "shoot selected"): three medium biters kill it, standing or going to turrets. It should flee or shelter; `stance` must ask whether its guns fire.
 - (open, found 2026-12-25) **`fortify` under a cease-fire of ours** places and loads turrets that won't fire, and `base_attacked` still says to call it.
 - (open, found 2026-12-25) **A cease-fire set during a clear** isn't noticed: the turrets are placed and lost.
+- (open, found 2026-12-25) **The ordinary reload walks up to an empty turret under attack** (the upkeep's low-turret path), whatever bites it. The better-ammo upgrade loads from where no enemy reaches (`far_side` in `ammo_upgrade.lua`): that is the piece to share.
 - (open, found 2026-12-25) **Another player's armed tank or spidertron isn't seen as danger** (`car`, `spider-vehicle` aren't in `enemies.ARMED_TYPES`; only one that is armed and has a driver or a remote counts): it reads safe, and a spidertron has killed the engineer there.
 - (open, found 2026-12-25) **Little coal, a near clear.** With 3 coal a clear of nests 60 tiles off is refused that was won before, and one under way turns back at the 20 s fuel reserve.
 - (open, found 2026-12-25) **A loose line of biters is one crowd.** 14 biters in a line 9 tiles apart are refused (`TOGETHER`, 10 tiles); they were won before.

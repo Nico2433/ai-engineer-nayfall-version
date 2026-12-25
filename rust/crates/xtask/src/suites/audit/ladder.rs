@@ -23,6 +23,8 @@ pub(super) fn fixture() -> (String, Vec<(String, String)>) {
                 r#"for _, p in ipairs(data.raw.recipe["scrap-recycling"].results) do
   if p.name == "low-density-structure" then p.shared_probability.max = p.shared_probability.min + 0.02 end
 end
+-- (A drill of higher quality mines a wider area, as some mods have it: audit/drill_digs.)
+data.raw["mining-drill"]["electric-mining-drill"].quality_affects_mining_radius = true
 "#
                 .into(),
             ),

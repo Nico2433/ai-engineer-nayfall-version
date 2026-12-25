@@ -1,6 +1,7 @@
 -- Keeping machines running: refuel and collect plates (maintenance), the boilers' fuel, stuck drills.
 
 local util = require("scripts.core.util")
+local put_away = require("scripts.core.put_away")
 local goals = require("scripts.production.goals")
 local sources = require("scripts.knowledge.sources")
 local ap_core = require("scripts.auto.autopilot_core")
@@ -236,6 +237,10 @@ local function maintenance(rec, w, refuel_only)
       -- Got like any item (get_items: given chests, its own buildings, the force's production, the loops, the coal belt and
       -- the mine's chests, a line's feeder, mined last). A walk to the chests only for 10 or more; never one that needs
       -- fuel first (nested). Where there is none to dig, the last few are worth it too.
+      -- (Back in reach: said again when it is gone anew. Before the returns below, which are taken while it is.)
+      local reachable = M.minable_near(rec, fuel_item) or w.count.coal_belt or #(w.mine_chests or {}) > 0 or #w.loop_drills > 0
+        or M.outlet_productive(rec, fuel_item)
+      if reachable then state(rec).no_fuel_said = nil end
       local want = math.min(math.max(need, COAL_RESERVE), 50)
       local action = M.nested(rec, function()
         return M.get_items(rec, w, {{fuel_item, e.get_item_count(fuel_item) + want}}, fuel_item .. " for fuel",
@@ -248,11 +253,12 @@ local function maintenance(rec, w, refuel_only)
         return mine(fuel_item, want, "gathering " .. fuel_item .. " for fuel")
       end
       -- (Said once, in its own words; nothing while the base is still being looked through.)
-      local reachable = M.minable_near(rec, fuel_item) or w.count.coal_belt or #(w.mine_chests or {}) > 0 or #w.loop_drills > 0
-        or M.outlet_productive(rec, fuel_item)
       if not looking and not reachable and not state(rec).no_fuel_said then
         state(rec).no_fuel_said = true
-        tell(rec, "No " .. fuel_item .. " is left within reach to refuel the burners with: they stay as they are while the goals go on.")
+        local chest, n = put_away.kept_back(rec, fuel_item)
+        tell(rec, chest and "I leave the " .. n .. " " .. fuel_item .. " put in the chest at " .. serpent.line(util.pos(chest.position)) ..
+          " by order (`get` takes it): with nothing else within reach the burners stay as they are while the goals go on."
+          or "No " .. fuel_item .. " is left within reach to refuel the burners with: they stay as they are while the goals go on.")
       end
     end
   end

@@ -4,6 +4,7 @@ local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
 local containers = require("scripts.core.containers")
+local put_away = require("scripts.core.put_away")
 local smelter = require("scripts.core.smelter")
 local core_proto = require("scripts.core.proto")
 local inventory = require("scripts.core.inventory")
@@ -124,7 +125,7 @@ local kind_insert = {
         local recipe = target.force.recipes[args.recipe]
         if not recipe then util.fail("Unknown recipe " .. tostring(args.recipe)) end
         if not recipe.enabled then util.fail(args.recipe .. " isn't researched yet") end
-        local why = core_proto.recipe_refusal(target.prototype, recipe)
+        local why = core_proto.recipe_refusal(target.prototype, recipe, target.surface)
         if why then util.fail(why) end
         if not core_proto.set_recipe(target, args.recipe) then util.fail("The " .. target.name .. " can't be set to " .. args.recipe) end
       end
@@ -305,10 +306,7 @@ function M.insert_tick(rec, job)
     if inserted > 0 and goals.farm_inserted then goals.farm_inserted(rec, job.target, job.item, inserted) end
     -- (What an order had it put into a chest is left there by its own work: get_items.)
     if inserted > 0 and not rec.job.auto and containers.is_chest(job.target.type) then
-      local unit = job.target.unit_number
-      rec.put_away = rec.put_away or {}
-      rec.put_away[unit] = rec.put_away[unit] or {chest = job.target, items = {}}
-      rec.put_away[unit].items[job.item] = true
+      put_away.mark(rec, job.target, job.item)
     end
     -- A furnace still smelting with no room left: wait for room, as a player feeding it would (a batch of
     -- ore for one furnace can arrive before the last batch is smelted).
