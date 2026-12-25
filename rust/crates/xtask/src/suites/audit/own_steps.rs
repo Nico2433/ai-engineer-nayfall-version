@@ -123,7 +123,12 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         for _ = 1, 3 do job = D.radar(rec, w) assert(not job, "put back at " .. serpent.line(job and job.args.steps)) end
         assert(#parts.lost(works) == 0)
         parts.restore(works) r = own(put("radar", at.x, at.y)) parts.bind(rec.id, works, r) parts.died(r) r.destroy()
-        assert(#parts.lost(works) == 1, "what is destroyed is put back")"#,
+        assert(#parts.lost(works) == 1, "what is destroyed is put back")
+        -- (A save from before the works were kept: the radar and the storage chest that stand become some of them.)
+        a.works, storage.parts, storage.goals = nil, nil, {} r = own(put("radar", at.x, at.y)) local c = own(put("iron-chest", -6.5, -6.5)) a.stash = {{x = -6.5, y = -6.5}}
+        mod('autopilot_rebuild').rebuild(rec, w)
+        for _, x in pairs({r, c}) do parts.taken(x.unit_number, nil) assert(parts.removed_at(a.works, x.position), x.name .. " of an older save isn't known") x.destroy() end
+        assert(not D.radar(rec, w), "an older save's radar is put back")"#,
     )
     .await?;
     // A storage chest a player mined: the next one goes somewhere else.
@@ -141,7 +146,6 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     bare(
         "upkeep_own",
         r#"for x = -30, -10 do for y = 10, 20 do s.create_entity{name = "coal", position = {x + 0.5, y + 0.5}, amount = 5000} end end
-        for x = 10, 20 do for y = 10, 20 do s.create_entity{name = x < 15 and "iron-ore" or "stone", position = {x + 0.5, y + 0.5}, amount = 5000} end end
         local J = mod('jobs') local furnace = put("stone-furnace", -14, -14) rec.job, rec.starter = nil, nil
         local function start(defense)
           rec.job, rec.starter = nil, nil
@@ -149,13 +153,16 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           if ok and rec.job and rec.job.stock then rec.job.stock = nil ok, err = pcall(J.insert_plan, rec, rec.job, rec.job.plan_args) end
           return ok, err
         end
+        -- (The flat test map's own patches aren't seen as drillable: answered here.)
+        with(mod('reach'), "drilled_here", function() return true end, function() with(J, "starter_fuel", function() return "coal" end, function()
         local ok, why = start(nil)
-        assert(rec.starter, "a player's order gets its drills, as before: " .. serpent.line({ok, why, rec.job and rec.job.describe, mod('jobs_policy').from_patch("coal", rec)}))
+        assert(rec.starter, "a player's order gets its drills, as before: " .. serpent.line({ok, why, rec.job and rec.job.describe}))
         start("upkeep") assert(not rec.starter, "its own upkeep is taken for an order: " .. serpent.line(rec.starter))
         rec.job, rec.starter = nil, nil
         pcall(J.start, rec, "steps", {steps = {{action = "insert", item = "coal", count = 12, x = -14, y = -14}}, tolerant = true, defense = "upkeep", describe = "upkeep"})
         for _ = 1, 5 do if rec.job then pcall(mod('jobs').tick, rec) end end
-        assert(not rec.starter, "a step of its own upkeep is taken for an order: " .. serpent.line(rec.starter))"#,
+        assert(not rec.starter, "a step of its own upkeep is taken for an order: " .. serpent.line(rec.starter))
+        end) end)"#,
     )
     .await?;
     // The percentage said with a technology is that technology's.
