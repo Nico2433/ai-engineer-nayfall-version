@@ -27,7 +27,6 @@ local PASSABLE = ap_layout.PASSABLE
 local can_place = ap_layout.can_place
 local owner_clear = ap_layout.owner_clear
 local unlocked = ap_place.unlocked
-local unlock_hint = ap_place.unlock_hint
 local place_all = ap_place.place_all
 local cleared = require("scripts.auto.autopilot_footprint").cleared
 local overlaps = ap_claims.overlaps
@@ -527,7 +526,7 @@ end
 local function coal_belt(rec, w)
   local s, e = state(rec), rec.entity
   local ok, missing = unlocked(e.force, {EDRILL, BELT, INSERTER, POLE})
-  if not ok then return nil, "coal belt: waiting for " .. unlock_hint(e.force, missing) end
+  if not ok then return M.unlock.waits(rec, w, "coal belt", missing, M.H) end
   if not w.engine then
     local engines = e.surface.count_entities_filtered{type = "generator", force = e.force, limit = 1}
     return nil, engines > 0 and "the coal belt feeds a power plant of mine, and I have none: the engines standing aren't mine"

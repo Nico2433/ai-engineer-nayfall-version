@@ -17,7 +17,8 @@ local DANGER = 48 -- an enemy, a nest or a worm this near: it takes what it came
 local ALARM = 1800 -- so it does this long after it was last hit (ticks)
 local SMELTING = {smelting = true}
 
--- Whether `item` is a raw material, by the prototypes: mined by hand or smelted, and used in many recipes; or mined and burnt.
+-- Whether `item` is a raw material, by the prototypes: out of an ore patch or a tree (what a ruin happens to give isn't one) or
+-- smelted, and used in many recipes; or mined and burnt.
 local raw = {}
 function M.raw(item)
   local known = raw[item]
@@ -25,7 +26,11 @@ function M.raw(item)
   local p = prototypes.item[item]
   known = false
   if p and p.stack_size > 1 and p.get_spoil_ticks("normal") == 0 then
-    local mined, smelted = #sources.hand(item) > 0, false
+    local mined, smelted = false, false
+    local rot = sources.spoils_into(item)[1] -- (a tree may give spoilage too)
+    for _, src in ipairs(sources.of(item)) do
+      mined = mined or src.resource or not rot and prototypes.entity[src.name].type == "tree"
+    end
     for _, name in ipairs(proto.recipes_making(item)) do smelted = smelted or proto.crafted_by(prototypes.recipe[name], SMELTING) end
     known = mined and p.fuel_value > 0 or (mined or smelted) and #proto.recipes_using(item) >= RECIPES
   end

@@ -81,7 +81,15 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     }
     check!(
         "far-stock/working",
-        !raw.contains(&json!("electronic-circuit")) && raw.len() < 10,
+        [
+            "electronic-circuit",
+            "iron-gear-wheel",
+            "copper-cable",
+            "spoilage"
+        ]
+        .iter()
+        .all(|i| !raw.contains(&json!(i)))
+            && raw.len() < 12,
         "few are: {raw:?}"
     );
     for (what, want) in [

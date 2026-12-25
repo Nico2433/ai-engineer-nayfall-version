@@ -89,7 +89,8 @@ function P.find(rec, item, quality, need, opts)
   if not base_supply.on() then return max >= 4 and quality == "normal" and P.own_far(rec, item, need or 1, skip) or nil end
   local passed = skipped(skip)
   apart(rec, skip)
-  local src, why = base_supply.find(rec, item, quality, need or 1, skip)
+  local src, why
+  if min <= 3 then src, why = base_supply.find(rec, item, quality, need or 1, skip) end
   if src then
     src.tier = 3
     return src

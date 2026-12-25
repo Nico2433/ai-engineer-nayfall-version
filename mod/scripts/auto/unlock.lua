@@ -18,6 +18,8 @@ local sources = require("scripts.knowledge.sources")
 local triggers = require("scripts.job.triggers")
 local jobs = require("scripts.job.jobs")
 local claims = require("scripts.production.claims")
+local techs = require("scripts.knowledge.tech")
+local research_own = require("scripts.production.research_own")
 local fluid_line = require("scripts.production.fluid_line")
 local snapped = require("scripts.job.jobs_place_spot").snapped -- (where jobs' place puts a building asked for at a point)
 local M = {}
@@ -176,6 +178,29 @@ function M.advance(rec, w, tech, h)
   if trigger.type == "craft-item" then return craft(rec, w, tech, trigger, h) end
   if trigger.type == "build-entity" then return build(rec, w, tech, trigger, h) end
   return nil, tech.name .. " unlocks when you " .. plan.trigger_text(trigger) .. ", which the engineer doesn't do by itself", "UNSUPPORTED"
+end
+
+-- Works toward `tech`, which something waits for: of what is ready on the way to it (its own prerequisites researched), a
+-- trigger technology is done by doing and one for the labs is queued. Returns the job, or nil and why it waits, naming that one.
+function M.toward(rec, w, label, tech, h)
+  local doing, lab
+  for _, t in ipairs(techs.path(tech)) do
+    local ready = true
+    for _, before in pairs(t.prerequisites) do ready = ready and before.researched end
+    if ready and t.prototype.research_trigger then doing = doing or t
+    elseif ready then lab = lab or t end
+  end
+  if lab then research_own.queue(rec, lab) end
+  if not doing then return nil, label .. ": waiting for " .. (lab or tech).name end
+  local action, why = M.advance(rec, w, doing, h)
+  return action, label .. ": waiting for " .. techs.text(doing) .. (why and ("; " .. why) or "")
+end
+
+-- The same for an item whose recipe no technology has opened yet.
+function M.waits(rec, w, label, item, h)
+  local tech = techs.opening(rec.entity.force, item)
+  if not tech then return nil, label .. ": waiting for research" end
+  return M.toward(rec, w, label, tech, h)
 end
 
 return M

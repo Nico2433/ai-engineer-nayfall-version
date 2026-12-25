@@ -80,8 +80,36 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         json!("mine"),
         "its own is left as well when digging is less ({off})"
     );
+    steel(server).await?;
     server
         .lua("__ai-engineer-nayfall__ storage.engineers[0].built={} settings.global['ai-engineer-use-force-production']={value=true} rcon.print(1)")
+        .await?;
+    Ok(())
+}
+
+/// Steel in a fed chest and nothing to make it from: what planning is told can be had (can_gather) is what the engineer goes for.
+async fn steel(server: &Server) -> R<()> {
+    for (far, want) in [(75, true), (600, false)] {
+        let field = format!(
+            "{FIELD}e.force.recipes['steel-plate'].enabled=false s.request_to_generate_chunks({{-{far},0}},2) s.force_generate_chunk_requests() "
+        );
+        let chest = format!(
+            "local t={{}} for x=-{far}-6,-{far}+6 do for y=-6,6 do t[#t+1]={{name='grass-1',position={{x,y}}}} end end s.set_tiles(t) fed(-{far}+0.5,0.5,'steel-plate',2587) mod('base_supply').ready(rec) rcon.print(1)"
+        );
+        server.lua(&format!("{field}{chest}")).await?;
+        wait_ticks(server, 300).await?;
+        let seen = server
+            .lua_json("__ai-engineer-nayfall__ local rec=storage.engineers[0] local ap=mod('autopilot') local can=ap.can_gather(rec,'steel-plate',20) local a,why=ap.H.get_items(rec,ap.survey(rec),{{'steel-plate',20}},'case') rcon.print(helpers.table_to_json({can=can,kind=a and a.kind,why=why}))")
+            .await?;
+        println!("trips, steel {far} tiles off: {seen}");
+        check!(
+            "far-stock/trips",
+            seen["can"] == json!(want) && (seen["kind"] == "supply") == want,
+            "{far} tiles: planning and fetching give one answer ({seen})"
+        );
+    }
+    server
+        .lua("game.forces.player.recipes['steel-plate'].enabled=true rcon.print(1)")
         .await?;
     Ok(())
 }
