@@ -176,10 +176,13 @@ function P.init(M, shared)
   -- Whether it was slow for long and still is: no more is coming from it. (Until then a bad minute may be a chest that fills.)
   function M.slow(goal) return goal.status == "ACTIVE" and M.built_up(goal) and (goal.told or {}).slow == true end
 
-  -- Built anew: what was measured of it says nothing any more.
+  -- Built or taken up anew: what was measured of it says nothing any more. (That it ran once still holds: its column is repaired.)
   function M.measured_anew(goal)
-    goal.samples, goal.lets_on, goal.up_since = {}, nil, nil
+    goal.samples, goal.up_since = {}, nil
     M.over(goal, "slow")
+    for _, t in ipairs(goal.tasks) do
+      if t.kind == "VERIFY" then t.status, t.measured, t.over = "BLOCKED", nil, nil end
+    end
   end
 
   -- Whether a goal still has work beyond keeping its machines fed.
@@ -203,7 +206,10 @@ function P.init(M, shared)
     local paused = goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER"
     -- (Paused over a part a player took out, and told to go on: it is wanted back.)
     if goal.status == "PAUSED_BY_OWNER" and M.parts_restore then M.parts_restore(goal) end
-    goal.status, goal.paused_from, goal.reason, goal.blockers, goal.evaluated = paused and goal.paused_from or "ACTIVE", nil, nil, nil, nil
+    goal.status, goal.paused_from, goal.reason, goal.evaluated = paused and goal.paused_from or "ACTIVE", nil, nil, nil
+    if goal.status ~= "BLOCKED" then goal.blockers = nil end
+    -- (A kind with a measure of its own, and a block on the bus, see to theirs.)
+    if goal.status == "ACTIVE" and not (goal.hung or goal_kinds.of(goal).measures_itself) then M.measured_anew(goal) end
     M.touch(goal, id)
   end
 
@@ -239,7 +245,9 @@ function P.init(M, shared)
         if not on and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
           M.pause(rec.id, goal)
         elseif on and goal.status == "PAUSED" and not goal.superseded then
-          goal.status, goal.paused_from = goal.paused_from or "ACTIVE", nil
+          local said = goal.reason
+          M.take_up(rec.id, goal)
+          goal.reason = said
         end
       end
     end
@@ -259,12 +267,12 @@ function P.init(M, shared)
   local RETRIES = 3
 
   -- Takes a goal blocked by failing jobs up again where it was, when its time has come. False when it hasn't.
-  local function revive(goal)
+  local function revive(rec, goal)
     if not (goal.status == "BLOCKED" and M.blocked_by(goal, "EXECUTOR_ERROR")
         and (goal.retries or 0) < RETRIES and game.tick - (goal.finished or 0) >= util.RETRY_TICKS) then return false end
     goal.retries = (goal.retries or 0) + 1
     goal.trace[#goal.trace + 1] = "trying again (" .. goal.retries .. " of " .. RETRIES .. ")"
-    goal.status, goal.reason, goal.blockers, goal.evaluated = "ACTIVE", nil, nil, nil
+    M.take_up(rec.id, goal)
     return true
   end
 
@@ -296,7 +304,7 @@ function P.init(M, shared)
     local here = M.here(rec)
     -- (Even while another is under way: a blocked bus goal may be what the rest wait on.)
     for _, goal in ipairs(here) do
-      if goal.origin == "AUTONOMOUS" and revive(goal) then return nil, nil, goal end
+      if goal.origin == "AUTONOMOUS" and revive(rec, goal) then return nil, nil, goal end
     end
     for _, goal in ipairs(here) do
       -- (A block on the bus being built, and what one stands in for, hold nothing else up, nor does one whose machines all stand and that is
@@ -557,7 +565,7 @@ function P.init(M, shared)
     while book.replan_cursor <= #book.list do
       local goal = book.list[book.replan_cursor]
       -- (The owner's and the model's: keep-busy's own are taken up by next_autonomous.)
-      if goal.origin ~= "AUTONOMOUS" and revive(goal) then M.touch(goal, rec.id) end
+      if goal.origin ~= "AUTONOMOUS" then revive(rec, goal) end
       M.take_again(rec, goal)
       -- (Only the goals of the surface it stands on: planning again from another planet would move the goal there.)
       if replannable(rec, goal, gathers) and goal.surface == rec.entity.surface.name and (not goal.force or goal.force == team) then

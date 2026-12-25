@@ -152,7 +152,7 @@ function M.show_tasks(player, v, readonly)
         g.fed and g.fed:find("^by hand") and {"", " · ", {"ai-engineer-gui.goal-fed-by-hand"}} or "",
         g.next and {"", " · ", {"ai-engineer-gui.goal-next", step_text(g.next)}} or "",
         g.status == "BLOCKED" and g.reason and (" · " .. g.reason) or ""}
-      local row = card(pane, item_caption(g.item), detail, g.verified or g.reason)
+      local row = card(pane, item_caption(g.item), detail, g.problem or g.verified or g.reason)
       if g.status == "PAUSED" or g.status == "PAUSED_BY_OWNER" then button(row, "utility/play", {"ai-engineer-gui.resume-goal"}, {aie_goal = g.id, act = "resume"})
       elseif g.status == "ACTIVE" or g.status == "COMPLETE" then button(row, "utility/pause", {"ai-engineer-gui.pause-goal"}, {aie_goal = g.id, act = "pause"}) end
       button(row, "utility/close", {"ai-engineer-gui.cancel-goal"}, {aie_goal = g.id, act = "cancel"})

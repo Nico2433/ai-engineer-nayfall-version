@@ -214,7 +214,7 @@ function M.released(rec, goal_id)
   local busy = (storage.keep_busy or {})[rec.id]
   for _, g in ipairs(goals.list(rec.id)) do
     if g.superseded == goal_id and g.status == "PAUSED" then
-      if busy then g.status, g.paused_from = g.paused_from or "ACTIVE", nil end
+      if busy then goals.take_up(rec.id, g) end
       g.reason, g.superseded, g.reason_before = g.reason_before, nil, nil
       goals.touch(g, rec.id)
     end

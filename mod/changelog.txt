@@ -60,6 +60,8 @@ Version: 0.2.81
     - Fix: a goal is done by the rate it keeps over five minutes, not by one good minute. When a goal of the autopilot's own stays slow, it says once what is short and goes on with the next ones.
     - Fix: machines the engineer feeds by hand move to the main bus also when they never keep their rate.
     - Fix: a chest, inserter or machine of a goal's that is destroyed is put back at once, also before the goal has given its rate or while it is blocked.
+    - Fix: a finished goal says which destroyed part it can't replace, and why.
+    - Fix: a goal that goes on after being stopped is measured again before it counts as done.
     - Fix: a radar, storage chest or lab pole of the engineer's that you mine stays out.
     - Fix: what the engineer does by itself for its turrets is no longer called your order, and no drills are built for it.
     - Fix: the percentage shown with a technology is that technology's own.

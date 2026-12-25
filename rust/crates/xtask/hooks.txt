@@ -55,6 +55,7 @@ production/goals.on_unblocked auto/autopilot
 production/goals.parts_forget events/events_wiring
 production/goals.parts_removed events/events_wiring
 production/goals.parts_restore events/events_wiring
+production/parts.adopt_works auto/autopilot_rebuild # (loading an older save binds keep-busy's works with the goals' parts; production can't require auto, which knows the plans)
 production/parts.fluid_adopt events/events_wiring
 production/parts.fluid_built events/events_wiring
 production/parts.fluid_restore events/events_wiring

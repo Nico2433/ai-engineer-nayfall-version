@@ -88,6 +88,10 @@ local function adopt(rec)
   return works
 end
 
+parts.adopt_works = function(rec)
+  if rec.auto and not rec.auto.works and rec.entity and rec.entity.valid then adopt(rec) end
+end
+
 -- The tiles of what brings the plant its coal.
 local function coal_tiles(s)
   local out = {}

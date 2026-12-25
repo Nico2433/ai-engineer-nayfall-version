@@ -124,8 +124,9 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         parts.restore(works) r = own(put("radar", at.x, at.y)) parts.bind(rec.id, works, r) parts.died(r) r.destroy()
         assert(#parts.lost(works) == 1, "what is destroyed is put back")
         -- (A save from before the works were kept: the radar and the storage chest that stand become some of them.)
+        -- (On loading, before any decision: a player's hand on them counts at once.)
         a.works, storage.parts, storage.goals = nil, nil, {} r = own(put("radar", at.x, at.y)) local c = own(put("iron-chest", -6.5, -6.5)) a.stash = {{x = -6.5, y = -6.5}}
-        mod('autopilot_rebuild').rebuild(rec, w)
+        parts.adopt_saved()
         for _, x in pairs({r, c}) do parts.taken(x.unit_number, nil) assert(parts.removed_at(a.works, x.position), x.name .. " of an older save isn't known") x.destroy() end
         assert(not D.radar(rec, w), "an older save's radar is put back")"#,
     )
@@ -283,6 +284,27 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         -- (One done in a save that measured a minute, and kept no word of it.)
         assert(G.describe(goal).verified:find("over 5 minutes", 1, true)) v.over = nil v.rate, v.target = 10, "iron-gear-wheel" goal.tasks[2].rate, goal.tasks[2].item = 10, "iron-gear-wheel" local d = G.describe(goal, true)
         assert(d.verified:find("measured over a minute;", 1, true) and d.tasks[3]:find("over a minute", 1, true), d.verified .. " " .. d.tasks[3])"#,
+    )
+    .await?;
+    // Blocked after it was done, and taken up while it gives a third of its rate: it isn't finished by the old measure.
+    goal(
+        "goal_taken_up",
+        r#"local function later() goal.finished = game.tick - mod('util').RETRY_TICKS end
+        local ways = {
+          {"by hand", function() G.take_up(rec.id, goal) end},
+          {"keep-busy's retry", function() later() local _, _, again = G.next_autonomous(rec) assert(again == goal, "not tried again") end},
+          {"the retry of the owner's", function() goal.origin = "PLAYER" later() local book = storage.goals[rec.id] book.replan_at = 0 G.replan_tick(rec) goal.origin = "AUTONOMOUS" end},
+          {"keep-busy off and on", function() goal.status = "ACTIVE" G.keep_busy_changed(rec, false) assert(goal.status == "PAUSED") G.keep_busy_changed(rec, true) end},
+        }
+        for _, way in ipairs(ways) do
+          made(18000, 0, 46) look() assert(goal.status == "COMPLETE", way[1] .. ": measured anew it is done: " .. goal.status)
+          G.block(rec, goal, "EXECUTOR_ERROR", "set by the case") made(30000, 0, 28) way[2]() local v = look()
+          assert(goal.status == "ACTIVE" and v.status == "VERIFYING" and not v.measured, way[1] .. ": " .. goal.status .. " " .. v.status .. " " .. tostring(goal.reason))
+          assert(goal.lets_on, "it ran once")
+        end
+        -- (A finished one paused with keep-busy is finished still, and says so.)
+        made(18000, 0, 46) look() local said = goal.reason G.keep_busy_changed(rec, false) G.keep_busy_changed(rec, true) look()
+        assert(goal.status == "COMPLETE" and said and goal.reason == said, goal.status .. " " .. tostring(goal.reason))"#,
     )
     .await?;
     // A third of its rate for ten minutes: said once what is short, carried by hand or not, and it holds nothing up; its turns alternate.

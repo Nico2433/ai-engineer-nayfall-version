@@ -36,7 +36,8 @@ const GOAL: &str = r#"e.teleport({-18, -18}) storage.goals = {} storage.parts = 
     goals.news = function(_, _, text) said[#said + 1] = text end
     local function take(k) parts.taken(made[k].unit_number) made[k].destroy() end
     local function quiet() goal.parts_news.tick = game.tick - 600 parts.tick() end
-    local function done() goals.news = news storage.goals = {} storage.parts = nil end
+    local works = rec.auto and rec.auto.works
+    local function done() goals.news = news storage.goals = {} storage.parts = nil if rec.auto then rec.auto.works = works end end
     "#;
 
 pub(super) async fn cases(server: &Server) -> R<()> {

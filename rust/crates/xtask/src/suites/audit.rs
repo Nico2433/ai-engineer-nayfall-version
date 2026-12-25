@@ -44,7 +44,8 @@ pub async fn run() -> R<()> {
     };
     let _ = ONLY.set(select("ONLY", CASES)?);
     with_server("audit", options, body).await?;
-    if !wanted("drill_tier") {
+    // (Every one asked, so that each counts as run.)
+    if tiers::MODDED.iter().filter(|name| wanted(name)).count() == 0 {
         return Ok(());
     }
     // A drill of the electric one's size is only there with a mod: a world of its own, so that no other case sees it.
@@ -55,7 +56,7 @@ pub async fn run() -> R<()> {
     };
     with_server("audit", options, async |server: &Server| {
         ready(server).await?;
-        tiers::drill_tier(server).await
+        tiers::modded(server).await
     })
     .await
 }

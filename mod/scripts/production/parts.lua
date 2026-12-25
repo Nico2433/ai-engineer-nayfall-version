@@ -421,8 +421,8 @@ function M.taken(unit, player_index)
   P.units[unit] = nil
 end
 
--- Binds what a save from before kept bound its own way (an outpost's units, a fluid line's, a farm's tower and chest).
--- Columns and lines are bound when their parts are next looked at.
+-- Binds what a save from before kept bound its own way (an outpost's units, a fluid line's, a farm's tower and chest), and keep-busy's
+-- own works (`M.adopt_works`: auto/autopilot_rebuild.lua, which knows the plans): a player's hand on them counts from the first tick. Columns and lines are bound when their parts are next looked at.
 function M.adopt_saved()
   for goal, owner in ledger.each() do
     -- (Everything those bound is a building of the engineer's: in its build list by unit number.)
@@ -438,6 +438,8 @@ function M.adopt_saved()
     if goal.fluid then M.fluid_adopt(owner, goal, built) end
     goal.parts_checked = nil
   end
+  -- (After the goals: the poles and pipes that are none of theirs are among the works.)
+  for _, id in ipairs(util.engineer_order()) do M.adopt_works(storage.engineers[id]) end
 end
 
 -- `entity` was destroyed: its part is lost, and built again like any other.

@@ -251,6 +251,9 @@ All for the next version (owner). From the app's log, the conversation file and 
 - (open, found 2026-12-25) **A blocked goal wakes late.** It looks again every five minutes at most, so it can go on that long after what it lacked is there.
 - (open, found 2026-12-25) **Leftovers of a pruned plan.** When a step that gives nothing is taken out of a plan, the research and the "blocked" reasons it brought stay in it: the search's merged result doesn't keep which step added what.
 - (open) **A heat exchanger where a boiler was planned.** The plan places a boiler there and the place job refuses it (another kind of thing). Counting it as served isn't enough: the steam upkeep would then feed a heat exchanger coal; it has to be read as a source of its own.
+- (open, found 2026-12-25) **A destroyed part that can't be had is planned again at every decision**, not once a minute: `mend` (`production/cells_upkeep.lua`) sets `parts_checked` only when nothing is waited for. No trips come of it, only the planning (106 times in 14 minutes).
+- (open, found 2026-12-25) **Turns among goals.** One ahead in the list that always has a job (being built, or finished) goes first every time (`goals.runnable`). Seen only by calling the list directly, not in a game.
+- (open, found 2026-12-25) **A blocked outpost, farm, fluid line or block on the bus isn't repaired while it is blocked.** Columns and the mall are (`goals.hurt`).
 
 ## Combat
 
