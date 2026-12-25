@@ -494,7 +494,8 @@ function P.init(M, shared)
     end
     -- A fuel to ask the owner for when nothing here fuels burner `nf` (g.machine's no_fuel): one it burns that
     -- can't be made here now (whatever this planet gives later: Fulgora's coal synthesis) but another planet
-    -- gives; a mined resource's first (coal), then ones that don't spoil, then by fuel value and name.
+    -- gives; a mined resource's first (coal), then ones that don't spoil, then by fuel value and name. One that is never
+    -- dug or picked up and that this planet gives itself (Obsidiax's cubes, a by-product) is researched to, not asked for.
     -- {item, planets, per_machine (IMPORT_MINUTES of one machine at full use), hint} or nil.
     g.fuel_import = function(nf)
       if not chk.elsewhere then return nil end
@@ -504,7 +505,8 @@ function P.init(M, shared)
       for _, f in ipairs(reach.fuels()) do
         local fits = false
         for _, c in ipairs(f.categories) do if cats[c] then fits = true end end
-        local planets = fits and not reach.makeable(rctx, f.name) and chk.elsewhere(f.name)
+        local planets = fits and not reach.makeable(rctx, f.name) and not (not sources.of(f.name)[1] and chk.native(f.name)) and
+          chk.elsewhere(f.name)
         if planets and #planets > 0 then
           local it = prototypes.item[f.name]
           local rank = ((imports.protos().resources[f.name] or {})[1] ~= nil and 0 or 2) + ((it.get_spoil_ticks() or 0) > 0 and 1 or 0)
