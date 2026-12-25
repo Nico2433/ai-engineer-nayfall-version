@@ -226,7 +226,7 @@ local VERIFY = 4 -- choices read live at most
 -- one past RADIUS where it is worth the walk; and true while it isn't known yet what else there is. `skip`: unit numbers left out (tried already, or an insert's own destination).
 -- `at`: where the round starts (default: where it stands). What is dearer to reach from there than a round for MARGIN times `need` is left out:
 -- it can't be in the choice, unless that much is gone from the nearer ones since the view was made.
-local MARGIN, EDGES = 3, {24, 48, 96}
+local MARGIN, RING = 3, 4
 function M.holders(rec, item, quality, need, skip, at)
   if not M.on() then return {}, false end
   local out = {}
@@ -243,6 +243,7 @@ function M.holders(rec, item, quality, need, skip, at)
   at = at or here
   local hx, hy, ax, ay, sqrt = here.x, here.y, at.x, at.y, math.sqrt
   local held, costs, kept = {}, {}, {}
+  local rings, last = {}, 0 -- (what each ring of RING tiles brings, no place more than `need`)
   for _, i in ipairs(view.keys and view.keys[key] or {}) do
     local entry = es[i]
     local avail = (entry.stock[key] or 0) - FL[entry.kind]
@@ -251,22 +252,23 @@ function M.holders(rec, item, quality, need, skip, at)
       local belt = entry.kind == "belt" or entry.kind == "line"
       local n = #held + 1
       held[n], kept[n] = entry, avail
-      costs[n] = sqrt((x - ax) * (x - ax) + (y - ay) * (y - ay)) + choice.LAG[3] + (belt and choice.BELT_LAG or 0)
+      costs[n] = sqrt((x - ax) * (x - ax) + (y - ay) * (y - ay)) + (belt and choice.BELT_LAG or 0)
+      local ring = math.floor(costs[n] / RING) + 1
+      rings[ring], last = (rings[ring] or 0) + math.min(avail, need), math.max(last, ring)
     end
   end
-  local most = math.huge
-  for _, edge in ipairs(EDGES) do
-    local near, sum = {}, 0
-    for i, entry in ipairs(held) do
-      if costs[i] <= edge then
-        local n = math.min(kept[i], need)
-        sum, near[#near + 1] = sum + n, {unit = entry.unit, x = entry.x, y = entry.y, avail = n, lag = 0}
+  local most, enough, sum = math.huge, MARGIN * need, 0
+  for ring = 1, last do
+    sum = sum + (rings[ring] or 0)
+    if sum >= enough then
+      local near = {}
+      for i, entry in ipairs(held) do
+        if costs[i] < ring * RING then near[#near + 1] = {unit = entry.unit, x = entry.x, y = entry.y, avail = math.min(kept[i], need), lag = 0} end
       end
+      local _, covers, cost = choice.pick(near, enough, at)
+      if covers then most = cost + choice.BELT_LAG end
+      break
     end
-    local _, covers, cost
-    if sum >= MARGIN * need then _, covers, cost = choice.pick(near, MARGIN * need, at) end
-    if covers then most = cost + choice.LAG[3] + choice.BELT_LAG break end
-    if #near == #held then break end
   end
   for i, entry in ipairs(held) do
     if costs[i] <= most then
