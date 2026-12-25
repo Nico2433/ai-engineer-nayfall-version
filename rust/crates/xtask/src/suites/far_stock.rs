@@ -259,6 +259,10 @@ async fn body(server: &Server) -> R<()> {
             .await?;
         let held = "rcon.print(game.surfaces[1].find_entity('steel-chest',{100.5,0.5}).get_item_count('wood'))";
         let before = server.lua(held).await?;
+        // (The view made where it stood is let go: from a few tiles off it may still answer, and this is asked before the look is done.)
+        server
+            .lua("__ai-engineer-nayfall__ storage.base_supply.views=nil rcon.print(1)")
+            .await?;
         game.tool_ok("craft", json!({"recipe":"wooden-chest","count":200}))
             .await?;
         let ended = "__ai-engineer-nayfall__ local r=storage.engineers[0] rcon.print(tostring(r.job==nil)..' '..serpent.line(storage.events))";
