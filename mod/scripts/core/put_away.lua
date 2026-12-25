@@ -35,11 +35,12 @@ function M.prune(rec)
   end
 end
 
--- The chest holding `item` that is left alone, the lowest unit number's, and how many it has; or nil.
+-- The chest on its surface holding `item` that is left alone, the lowest unit number's, and how many it has; or nil.
 function M.kept_back(rec, item)
   local best
   for unit, at in pairs(rec.put_away or {}) do -- (the lowest unit number: the order is no decision)
-    if at.chest.valid and at.chest.get_item_count(item) > 0 and M.holds(rec, at.chest, item) and (not best or unit < best) then best = unit end
+    local here = at.chest.valid and at.chest.surface == rec.entity.surface
+    if here and at.chest.get_item_count(item) > 0 and M.holds(rec, at.chest, item) and (not best or unit < best) then best = unit end
   end
   if not best then return nil end
   local chest = rec.put_away[best].chest

@@ -42,7 +42,7 @@ end
 local function note_key(surface, p) return (surface or "") .. " " .. math.floor(p.x) .. " " .. math.floor(p.y) end -- (no key of the save)
 
 -- Once, at the update that began the record (core/put_away): what lies in its own chests that nothing fills, its storage, build and
--- mall chests apart, counts as put away by order, so an older save's stored things stay.
+-- mall chests apart, counts as put away by order, so an older save's stored things stay; what burns does not.
 function M.mark_old(rec)
   local stored = {}
   local function note(state)
@@ -56,7 +56,10 @@ function M.mark_old(rec)
       local c = own[unit]
       local p = c.valid and c.position
       if p and not memory.role_of(rec, c) and not stored[note_key(c.surface.index, p)] and not stored[note_key(nil, p)] then
-        for _, held in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do put_away.mark(rec, c, held.name) end
+        for _, held in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do
+          -- (Fuel was always taken from there to refuel with: it stays a source.)
+          if prototypes.item[held.name].fuel_value == 0 then put_away.mark(rec, c, held.name) end
+        end
       end
     end
   end

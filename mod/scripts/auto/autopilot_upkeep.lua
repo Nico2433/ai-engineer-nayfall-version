@@ -258,7 +258,7 @@ local function maintenance(rec, w, refuel_only)
         state(rec).no_fuel_said = true
         local chest, n = put_away.kept_back(rec, fuel_item)
         tell(rec, chest and "I leave the " .. n .. " " .. fuel_item .. " put in the chest at " .. serpent.line(util.pos(chest.position)) ..
-          " by order (`get` takes it): with nothing else within reach the burners stay as they are while the goals go on."
+          " by order (`take` takes it): with nothing else within reach the burners stay as they are while the goals go on."
           or "No " .. fuel_item .. " is left within reach to refuel the burners with: they stay as they are while the goals go on.")
       end
     end
