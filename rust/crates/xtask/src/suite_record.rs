@@ -19,6 +19,7 @@ const SWITCHES: &[&str] = &[
     "OLD_REF",
     "RUN_RECORD",
     "MAP_SEED",
+    "RUN_HOURS",
 ];
 
 /// The runs with a switch a release asks for beside every plain one (docs/release.md, Final tests). Not `OLD_REF`'s: which
@@ -27,11 +28,13 @@ const SWITCHES: &[&str] = &[
 pub(crate) const VARIANTS: &[&str] = &[
     "autopilot USE_BASE=1",
     "game TEST_SPACE_AGE=1", "game-agent TEST_SPACE_AGE=1", "goals TEST_SPACE_AGE=1", "far-stock TEST_SPACE_AGE=1",
-    "opening TEST_SPACE_AGE=1", "join TEST_SPACE_AGE=1", "audit TEST_SPACE_AGE=1", "long-run TEST_SPACE_AGE=1",
+    "opening TEST_SPACE_AGE=1", "join TEST_SPACE_AGE=1", "audit TEST_SPACE_AGE=1",
     "keep-fed TEST_SPACE_AGE=1",
     "join JOIN_BUS=1",
     "bus-turned BUS_DIR=0", "bus-turned BUS_DIR=1", "bus-turned BUS_DIR=3", "bus-turned BUS_MIRROR=1",
-    "long-run ENGINEERS=2", "long-run RESPECT_POLLUTION=0",
+    // The long runs name what their floors are for (suites/long_run/floor.rs): a long run without one isn't the release's.
+    "long-run MAP_SEED=1177", "long-run MAP_SEED=90210", "long-run ENGINEERS=2 MAP_SEED=1177",
+    "long-run RESPECT_POLLUTION=0 MAP_SEED=1177", "long-run TEST_SPACE_AGE=1 MAP_SEED=90210 RUN_HOURS=4",
     "goals RECIPE_FURNACES=1", "lines RECIPE_FURNACES=1",
 ];
 
@@ -139,13 +142,24 @@ fn judge(text: &str, head: &str, name: &str) -> Said {
     }
 }
 
+/// What a release asks for: every suite, but the long run only as `VARIANTS` names it (a plain one has no floor), and those.
+fn asked() -> Vec<&'static str> {
+    let plain = crate::suites::NAMES.iter().copied();
+    plain
+        .filter(|n| *n != "long-run")
+        .chain(VARIANTS.iter().copied())
+        .collect()
+}
+
 /// `Err` unless every suite a release asks for passed its last full run on HEAD (or left itself out), and each one that was
 /// red there has passed `GREENS` times in a row since.
 pub fn check() -> R<()> {
     let head = git(&["rev-parse", "HEAD"])?;
     let text = std::fs::read_to_string(log()?).unwrap_or_default();
-    let names = [crate::suites::NAMES, VARIANTS].concat();
-    let said: Vec<(&str, Said)> = names.iter().map(|n| (*n, judge(&text, &head, n))).collect();
+    let said: Vec<(&str, Said)> = asked()
+        .iter()
+        .map(|n| (*n, judge(&text, &head, n)))
+        .collect();
     let of = |wanted: Said| -> Vec<&str> {
         let found = said.iter().filter(|s| s.1 == wanted);
         found.map(|s| s.0).collect()
@@ -186,10 +200,16 @@ mod tests {
         assert_eq!(named("autopilot", |_| None), "autopilot");
         assert_eq!(named("autopilot", |_| Some(String::new())), "autopilot");
         for variant in VARIANTS {
-            let (suite, switch) = variant.split_once(' ').unwrap();
-            let (key, value) = switch.split_once('=').unwrap();
+            let (suite, switches) = variant.split_once(' ').unwrap();
+            let set: Vec<(&str, &str)> = switches
+                .split(' ')
+                .map(|s| s.split_once('=').unwrap())
+                .collect();
             assert!(crate::suites::NAMES.contains(&suite), "{variant}");
-            let written = named(suite, |k| (k == key).then(|| value.to_string()));
+            let written = named(suite, |k| {
+                let found = set.iter().find(|s| s.0 == k);
+                found.map(|s| s.1.to_string())
+            });
             assert_eq!(&written, variant);
         }
     }
@@ -213,7 +233,10 @@ mod tests {
             assert!(file.exists() || file_rs.exists(), "{name}: no source found");
             if reads(&file) || reads(&file_rs) {
                 let variant = format!("{name} TEST_SPACE_AGE=1");
-                assert!(VARIANTS.contains(&variant.as_str()), "{variant}");
+                let asked = VARIANTS
+                    .iter()
+                    .any(|v| v.split(' ').take(2).eq(variant.split(' ')));
+                assert!(asked, "{variant}");
             }
         }
     }
