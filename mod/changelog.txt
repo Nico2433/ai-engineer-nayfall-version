@@ -9,6 +9,10 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Before a long walk to a chest the engineer compares it with digging what it needs near by, and does what takes less time for each item. Chests at its own outposts farther than 100 tiles count now too, by the same measure.
+    - With "Take from the force's production" on, the engineer also takes coal from burner drills that feed each other, and coal or ore from the belt beside a drill while that belt is full. It leaves the drills running and half of what lies there.
+    - At a chest or machine for iron, copper, steel, coal or another raw material it needs, the engineer now takes a stack to keep on it, not just the few it was short of, so it walks back far less. It leaves at least half there, and takes only what it needs during a fight or with a nearly full pack.
+    - Fix: when a mod puts a technology ahead of one the first base needs (Krastorio 2 before steam power), the engineer now researches it instead of waiting for good.
     - Fix: labs no longer stand without red science while chests hold it, because the first science assembler had run out.
     - Fix: the mall keeps about as many of each building as are in use, not two full stacks, and leaves the plates for science.
     - Fix: feeding the mall, the engineer makes up a full load of cable or gears before the trip instead of carrying a few at a time, and fills the other machines it passes.
@@ -36,6 +40,7 @@ Version: 0.2.81
     - Fix: a burner drill dropping onto an underground belt or a splitter is kept fuelled and left alone; it was taken for one that feeds nothing and could be picked up.
     - Outposts, belt lines, fluid lines and farms are planned far sooner: the search for a spot goes on all the time instead of a small step each time the engineer decides, also while it is busy. A small outpost that took a minute and a half to place takes a few seconds.
     - Fix: a new order about replacing your vehicle now takes the old one's place, so one destroyed car is replaced once, not twice. A guest can't change your order this way.
+    - Fix: whether something can be got is now answered the same way when it plans and when it gets it; it no longer counts on a smelt only a furnace line could do, or on a few plates being enough for many.
     - Fix: a block on the bus is planned with machines and arms that can be had, and says when that is a lesser tier. If a part runs out while it builds, it waits, names it, and goes on when it arrives.
     - Fix: the engineer queues research by itself only when its science packs are there, and takes it out again when one is gone for good, so a research it can't feed no longer stands in front of yours.
     - Fix: arming and topping up load the same amount into a gun; arming could leave a whole stack where less is meant.

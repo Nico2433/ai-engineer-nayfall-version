@@ -31,6 +31,7 @@ mod fortify;
 mod ground;
 mod hunt;
 mod kit;
+mod kitammo;
 mod kitchests;
 mod kitnext;
 mod layout;
@@ -64,6 +65,7 @@ use fortify::*;
 use ground::*;
 use hunt::hunt;
 use kit::*;
+use kitammo::{clear_sizing, upgrade_holds};
 use kitchests::*;
 use kitnext::*;
 use layout::*;
@@ -165,6 +167,17 @@ pub async fn run() -> R<()> {
             let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
             o.space_age = true;
             session.server(o, gun_part).await?;
+        }
+        for (name, ahead) in [("upgradeholds", true), ("clearsizing", false)] {
+            if wanted(name) {
+                let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+                o.space_age = true;
+                if ahead {
+                    session.server(o, upgrade_holds).await?;
+                } else {
+                    session.server(o, clear_sizing).await?;
+                }
+            }
         }
         if wanted("nopacks") {
             let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
@@ -528,7 +541,7 @@ const CASES: &[&str] = &[
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
     "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
     "acid", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
-    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "gunpart", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
+    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "gunpart", "upgradeholds", "clearsizing", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
 ];
 
 static ASKED: OnceLock<Selection> = OnceLock::new();

@@ -1,10 +1,13 @@
 //! Before the engineer digs or fells anything by hand it asks the force's stock on the whole surface: a fed chest of wood a
 //! hundred tiles off is used instead of the trees beside it, a stock at a time; with the force's production off the trees are.
+mod coal;
 mod ingredients;
 mod named;
 mod ore;
 mod quality;
+mod trips;
 mod walks;
+mod working;
 
 use crate::game::Game;
 use crate::harness::with_server;
@@ -302,7 +305,7 @@ async fn body(server: &Server) -> R<()> {
 
     // How long one look takes with thousands of chests standing: a hit and a miss.
     let ms = server
-        .lua("__ai-engineer-nayfall__ local s=game.surfaces[1] local n=0 for x=-128,127,2 do for y=20,66,2 do local c=s.create_entity{name='wooden-chest',position={x+0.5,y+0.5},force='player'} if c then n=n+1 c.insert{name='iron-plate',count=50} end end end local rec=storage.engineers[0] local B=mod('base_supply') local function none() return false end local miss=helpers.create_profiler() B.far(rec,'uranium-ore',20,none) miss.stop() local hit=helpers.create_profiler() B.far(rec,'iron-plate',20,none) hit.stop() rcon.print({'',n,' chests; nothing holds it: ',miss,'; all hold it, none fed: ',hit})")
+        .lua("__ai-engineer-nayfall__ local s=game.surfaces[1] local n=0 for x=-128,127,2 do for y=20,66,2 do local c=s.create_entity{name='wooden-chest',position={x+0.5,y+0.5},force='player'} if c then n=n+1 c.insert{name='iron-plate',count=50} end end end local rec=storage.engineers[0] storage.pads=nil local B=mod('base_supply') local function none() return false end local miss=helpers.create_profiler() B.far(rec,'uranium-ore',20,none) miss.stop() local hit=helpers.create_profiler() B.far(rec,'iron-plate',20,none) hit.stop() rcon.print({'',n,' chests; nothing holds it: ',miss,'; all hold it, none fed: ',hit})")
         .await?;
     println!("far look: {ms}");
 
@@ -326,6 +329,9 @@ async fn body(server: &Server) -> R<()> {
     ore::cases(server).await?;
     named::cases(server).await?;
     walks::cases(server).await?;
+    working::cases(server).await?;
+    coal::cases(server).await?;
+    trips::cases(server).await?;
     if space_age() {
         quality::cases(server).await?;
     } else {

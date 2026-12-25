@@ -1,6 +1,7 @@
 -- A goal's fluid-line layout: options, slot blocks, branches, graph sets and finishing a row.
 -- Part of fluid_line (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local pole_facts = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local kits = require("scripts.production.goal_kit")
@@ -66,8 +67,7 @@ function P.init(M, shared)
       inserter = entity_of(kit.inserter), chest = entity_of(kit.chest), pipe = entity_of(pipe), avoid = avoid}
     if kit.pole and prototypes.entity[F.machine].electric_energy_source_prototype then
       o.pole = entity_of(kit.pole)
-      local okp, sup = pcall(function() return prototypes.entity[o.pole].get_supply_area_distance() end)
-      o.supply = okp and sup or 2.5
+      o.supply = pole_facts.supply_of(o.pole)
     end
     o.inputs = F.items and #F.items or 0
     if F.field then
@@ -99,14 +99,14 @@ function P.init(M, shared)
   -- to each pole tile (ties by x, y), joined by cells.pole_line out of `avoid`.
   -- A line remembers the powered pole it starts from, for M.widen.
   local function power_from(rec, C, poles, S)
-    local wire = C.wire_reach()
+    local wire = C.wire_reach(S.o.pole)
     return function(p)
       local best, bd
       for _, pole in ipairs(poles) do
         local d = util.distance(pole, p)
         if not bd or d < bd or (d == bd and (pole.x < best.x or (pole.x == best.x and pole.y < best.y))) then best, bd = pole, d end
       end
-      local line = best and C.pole_line(rec.entity, best, p, wire, S.o.avoid) or nil
+      local line = best and C.pole_line(rec.entity, best, p, wire, S.o.avoid, S.o.pole) or nil
       if line then line.from = {x = best.x, y = best.y} end
       return line
     end
@@ -283,8 +283,7 @@ function P.init(M, shared)
     o.pump, o.field, o.pump_pole, o.tank, o.out_fluid, o.pole, o.supply = nil, nil, nil, nil, nil, nil, nil
     if kit.pole and prototypes.entity[st.machine].electric_energy_source_prototype then
       o.pole = entity_of(kit.pole)
-      local okp, sup = pcall(function() return prototypes.entity[o.pole].get_supply_area_distance() end)
-      o.supply = okp and sup or 2.5
+      o.supply = pole_facts.supply_of(o.pole)
     end
     o.inputs = st.items and #st.items or 0
     o.link_out = st.link_out

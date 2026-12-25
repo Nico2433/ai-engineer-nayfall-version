@@ -20,7 +20,7 @@ mod going;
 
 use super::block_build::ITEMS;
 use super::block_bus;
-use super::util::{LUA_OBJ, PRELUDE, errors_in, modj, space_age};
+use super::util::{LUA_OBJ, OWN_TABLES, PRELUDE, errors_in, modj, space_age};
 use crate::case::{Selection, select};
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions, private_dir};
@@ -67,7 +67,7 @@ const DUMP: &str = concat!(
     "local seen = {} local function walk(p, v) if type(v) ~= 'table' then emit(p, lit(v)) return end ",
     "if seen[v] then emit(p, '=the table at ' .. seen[v]) return end seen[v] = p ",
     "if getmetatable(v) then emit(p .. '.<metatable>', 'set') end ",
-    "local keys = {} for k, x in pairs(v) do keys[#keys + 1] = {t = type(k), s = type(k) == 'number' and k or lit(k), x = x} end ",
+    "local keys, n = {}, 0 for k, x in pairs(v) do n = n + 1 local s = k if type(k) == 'table' then s = '<' .. (seen[k] or 'key ' .. n) .. '>' elseif type(k) ~= 'number' then s = lit(k) end keys[#keys + 1] = {t = type(k), s = s, x = x} end ",
     "table.sort(keys, function(a, b) if a.t ~= b.t then return a.t < b.t end return a.s < b.s end) ",
     "if #keys == 0 then emit(p, '{}') end for _, e in ipairs(keys) do walk(p .. '.' .. tostring(e.s), e.x) end end ",
     "walk('storage', storage) seen = {} ",
@@ -245,6 +245,19 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
+    /// What `server` (`side` of point `name`) holds in `storage` that a joiner wouldn't (`util::OWN_TABLES`) fails the run.
+    async fn walk(&self, server: &Server, name: &str, side: &str) -> R<()> {
+        let said = server
+            .mod_lua(&format!("{PRELUDE} {OWN_TABLES} rcon.print(own_tables())"))
+            .await?;
+        println!("  {name}, {side}: own-tables {}", said.trim());
+        if said.trim() != "ok" {
+            let found = format!("{name}, {side}, own-tables: {}", said.trim());
+            self.failed.borrow_mut().push(found);
+        }
+        Ok(())
+    }
+
     /// One save point on A: waits for `when` (Lua, with the helpers), saves in the same command, runs both and compares.
     async fn point(&self, a: &Server, name: &str, when: &str) -> R<()> {
         self.sampled(a, name, when, "").await.map(|_| ())
@@ -317,6 +330,9 @@ impl Run<'_> {
                 *warm.borrow_mut() = dump(a, name).await?;
                 stands_at(b, end).await?;
                 *cold.borrow_mut() = dump(b, name).await?;
+                // (After both dumps: the walk itself fills caches.)
+                self.walk(a, name, "warm").await?;
+                self.walk(b, name, "cold").await?;
                 if !sample.is_empty() {
                     let now = b
                         .mod_lua(&format!(
@@ -419,6 +435,16 @@ const POWER: &str = concat!(
     r#"local s = game.surfaces[1] local f = game.forces.player f.technologies["fluid-handling"].researched = true f.technologies["automation-2"].researched = true "#,
     r#"local at = s.find_non_colliding_position("substation", {-12, -12}, 30, 1) s.create_entity{name = "substation", position = at, force = f} "#,
     r#"local by = s.find_non_colliding_position("electric-energy-interface", {at.x - 3, at.y}, 10, 1) s.create_entity{name = "electric-energy-interface", position = by, force = f} rcon.print("ok")"#,
+);
+
+/// The force's production on, a fed chest of plates 150 tiles off and none in anyone's pack: far sources are asked for, out of the
+/// one kept look at the force's chests and drills.
+const FAR: &str = concat!(
+    "settings.global['ai-engineer-use-force-production'] = {value = true} local s, f = game.surfaces[1], game.forces.player ",
+    "local at = s.find_non_colliding_position('rocket-silo', {150, 40}, 60, 1) local x, y = math.floor(at.x) + 0.5, math.floor(at.y) + 0.5 ",
+    "s.create_entity{name = 'transport-belt', position = {x - 2, y}, force = f} s.create_entity{name = 'burner-inserter', position = {x - 1, y}, direction = defines.direction.west, force = f} ",
+    "s.create_entity{name = 'steel-chest', position = {x, y}, force = f}.insert{name = 'iron-plate', count = 4000} ",
+    "for _, r in pairs(storage.engineers) do local n = r.entity.get_item_count('iron-plate') if n > 0 then r.entity.remove_item{name = 'iron-plate', count = n} end end rcon.print('ok')",
 );
 
 const SUPPLIES: &str = concat!(
@@ -535,6 +561,16 @@ async fn made(run: &Run<'_>, a: &Server) -> R<()> {
     .await?;
     run.point(a, "outpost-search", "searching('^search%(')")
         .await?;
+    // (Saved with the look some way into its 600 ticks: both must search again at the same tick, or at the next chest built.)
+    if run.only.picks("far-look") {
+        let set = "settings.global['ai-engineer-use-force-production'] =";
+        a.mod_lua(FAR).await?;
+        let age = "(storage.pads and storage.pads.stores and next(storage.pads.stores) and game.tick - storage.pads.stores[next(storage.pads.stores)].at or -1)";
+        run.point(a, "far-look", &format!("{age} >= 60 and {age} < 540"))
+            .await?;
+        a.mod_lua(&format!("{set} {{value = false}} for _, r in pairs(storage.engineers) do r.entity.insert{{name = 'iron-plate', count = 800}} end rcon.print(1)"))
+            .await?;
+    }
     // (Its machine is an assembling machine 2 on power.)
     a.lua(POWER).await?;
     tool(
@@ -659,8 +695,8 @@ async fn real(run: &Run<'_>, a: &Server) -> R<()> {
 
 /// Every save point's name (made world, bus, real save): what `POINTS` takes.
 #[rustfmt::skip]
-const POINTS: [&str; 21] = [
-    "after-load", "build-order", "two-owners-planning", "outpost-search", "fluid-search", "research-finished", "fight", "on-the-way",
+const POINTS: [&str; 22] = [
+    "after-load", "build-order", "two-owners-planning", "outpost-search", "far-look", "fluid-search", "research-finished", "fight", "on-the-way",
     "bus-find", "bus-sorting", "bus-reading", "bus-recipes", "bus-budget", "bus-shape", "bus-site", "bus-ghosts",
     "bus-building", "bus-taps", "bus-measure", "later", "much-later",
 ];

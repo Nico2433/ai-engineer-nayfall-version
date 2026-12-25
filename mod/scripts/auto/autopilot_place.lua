@@ -1,6 +1,5 @@
--- Placing a step's parts: what's unlocked (and the hint when it isn't), what's already there, and place_all (every missing part of one placement).
+-- Placing a step's parts: what's unlocked, what's already there, and place_all (every missing part of one placement).
 
-local techs = require("scripts.knowledge.tech")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local ap_acquire = require("scripts.auto.autopilot_acquire")
@@ -14,12 +13,6 @@ local function unlocked(force, items)
     if not (recipe and recipe.enabled) then return false, name end
   end
   return true
-end
-
--- What unlocks an item's recipe, in words, for the status.
-local function unlock_hint(force, item)
-  local tech = techs.opening(force, item)
-  return tech and techs.text(tech) or "research"
 end
 
 -- Place steps for `places` ({item, {position, direction, recipe}}), leaving out what's already there (a
@@ -66,6 +59,5 @@ function P.gather(rec, w, steps, label)
 end
 
 P.unlocked = unlocked
-P.unlock_hint = unlock_hint
 P.place_all = place_all
 return P

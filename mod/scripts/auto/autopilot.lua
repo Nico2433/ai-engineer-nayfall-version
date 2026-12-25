@@ -71,6 +71,7 @@ M.outlet_productive = P_acquire.outlet_productive
 M.outlets = P_acquire.outlets
 M.producing = P_acquire.producing
 M.to_hand = P_acquire.to_hand
+M.can_gather = P_acquire.can_gather
 local P_build = require("scripts.auto.autopilot_build")
 local build = P_build.build
 local P_steam = require("scripts.auto.autopilot_steam")

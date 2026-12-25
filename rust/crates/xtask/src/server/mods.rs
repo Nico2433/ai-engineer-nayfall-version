@@ -118,7 +118,7 @@ end
 /// `mod(n)`, the one finder of the mod's modules: the `package.loaded` key (`<mod>/scripts/<path>.lua` today; a dotted
 /// `scripts.<path>` too) whose path under `scripts` ends with `/n` (`n` may be a path suffix, `combat.defense` or
 /// `combat/defense`), exactly one, else a Lua error naming `n`. Never picks by `pairs` order.
-pub const MOD_PRELUDE: &str = "local function mod(n) n = n:gsub('%.', '/') local hit, c for k, v in pairs(package.loaded) do if type(k) == 'string' then local p = k:gsub('%.lua$', ''):gsub('%.', '/') if p:find('scripts/', 1, true) and p:sub(-#n - 1) == '/' .. n then c = (c or 0) + 1 hit = v end end end if c ~= 1 then error('mod(' .. n .. '): ' .. (c or 0) .. ' modules match') end return hit end";
+pub const MOD_PRELUDE: &str = "local function mod(n) n = n:gsub('%.', '/') local hit, c for k, v in pairs(package.loaded) do if type(k) == 'string' then local p = k:gsub('%.lua$', ''):gsub('%.', '/') if p:find('scripts/', 1, true) and p:sub(-#n - 1) == '/' .. n then c = (c or 0) + 1 hit = v end end end if c ~= 1 then error('mod(' .. n .. '): ' .. (c or 0) .. ' modules match') end return hit end local function all_modules() return package.loaded end";
 
 pub(super) const MOD_MARK: &str = "/sc __ai-engineer-nayfall__ ";
 

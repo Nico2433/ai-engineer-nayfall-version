@@ -4,7 +4,7 @@ local sorted = require("scripts.core.sorted")
 
 local ASKED_TICKS = 600 -- a scan nobody asked about for this long is dropped
 local KEEP_TICKS = 3600 -- cached cells older than this are dropped
-local SCAN_TYPES = {"furnace", "assembling-machine", "container", "transport-belt", "agricultural-tower"}
+local SCAN_TYPES = {"furnace", "assembling-machine", "container", "transport-belt", "agricultural-tower", "mining-drill"}
 
 return function(M, H)
 local key_of, cell_key, cell_of, classify = H.key_of, H.cell_key, H.cell_of, H.classify

@@ -445,6 +445,9 @@ function M.effort(entity, item, wanted, trip, name)
   return (trip / RUN + actions * seconds) / useful
 end
 
+-- The same measure for `count` that lie ready `trip` tiles away: the walk only.
+function M.fetch_effort(count, trip) return trip / RUN / count end
+
 -- The least effort any entity of `names` at least `trip` tiles away could take: a search stops widening once
 -- what it found is no worse.
 function M.effort_floor(names, item, wanted, trip)
