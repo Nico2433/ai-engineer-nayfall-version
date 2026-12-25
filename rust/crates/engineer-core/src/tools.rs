@@ -294,26 +294,13 @@ impl Catalog {
                 return Some(format!("{key} must be true or false"));
             }
             kind @ ("number" | "integer") => {
-                let Some(n) = value.as_f64().filter(|f| f.is_finite()) else {
+                if !value.as_f64().is_some_and(f64::is_finite) {
                     return Some(format!("{key} must be a number"));
-                };
+                }
                 if kind == "integer" && !wire::is_integer(value) {
                     return Some(format!("{key} must be a whole number"));
                 }
-                if field
-                    .get("minimum")
-                    .and_then(Value::as_f64)
-                    .is_some_and(|m| n < m)
-                {
-                    return Some(format!("{key} is too small"));
-                }
-                if field
-                    .get("maximum")
-                    .and_then(Value::as_f64)
-                    .is_some_and(|m| n > m)
-                {
-                    return Some(format!("{key} is too large"));
-                }
+                // (Its minimum and maximum are the mod's: it takes the nearest and says the range, or refuses with it.)
             }
             // No type, or one the app doesn't know: the mod checks it.
             _ => {}

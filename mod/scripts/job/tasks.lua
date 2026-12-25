@@ -96,6 +96,9 @@ function M.act(engineer_id, action, id)
       end
     end
   else
+    if (action == "cancel" or action == "up" or action == "down" or action == "now") and id == nil then
+      util.fail(action .. " needs id: the task's (action list shows them)")
+    end
     local t, i = find(q, tonumber(id))
     if not t then util.fail("No task " .. tostring(id)) end
     if action == "cancel" then
@@ -143,8 +146,8 @@ function M.tick()
             rec.starter.task = t.id
             util.emit(eid, "task_started", {id = t.id, title = t.title})
           elseif ok then
-            -- Finished at once (nothing to do): counts as done.
-            t.status, t.result = "done", "nothing left to do"
+            -- Answered without a job (robots build it, a corpse is forgotten): the task ends as any other does, with that answer.
+            jobs.on_task_finished(rec, {task = t.id}, true, err)
           else
             t.status, t.reason = "failed", type(err) == "table" and err.message or tostring(err)
             q.paused = true

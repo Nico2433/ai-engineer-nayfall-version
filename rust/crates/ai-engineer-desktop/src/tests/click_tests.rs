@@ -134,7 +134,7 @@ fn the_buttons_of_the_status_page_and_the_sidebar() {
     }
     let mut w = open("unpaired");
     w.click("Copy");
-    assert!(w.st.copied);
+    assert!(w.st.copied.is_some());
     let mut w = open("activity");
     assert_eq!((w.click("See all >>"), w.st.page), (vec![], Page::Logs));
     let mut w = open("running");
@@ -247,7 +247,7 @@ fn the_buttons_of_the_two_server_forms() {
     let saved = w.click("Save server");
     assert!(
         matches!(&saved[..], [Action::SaveServer(s)] if s.backend == Backend::Local && s.model == "qwen3:4b"
-            && s.context == 32768 && s.think && s.key.as_deref() == Some("typed too")),
+            && s.context == 32768 && s.think.is_none() && s.key.as_deref() == Some("typed too")),
         "{saved:?}"
     );
     let think = w.switch("Let the model think");
@@ -487,4 +487,45 @@ fn the_status_page_shows_each_engineers_state_and_model() {
             "no row {row:?} in {texts:?}"
         );
     }
+}
+
+#[test]
+fn copied_is_said_only_beside_the_code_that_was_copied() {
+    let mut w = open("unpaired");
+    w.click("Copy");
+    assert!(w.texts.iter().any(|(t, _)| t == "Copied"));
+    w.view.apply(&Event::Unpaired, "10:00");
+    w.view.apply(&Event::PairingCode("999111".into()), "10:01");
+    w.settle();
+    assert!(w.texts.iter().any(|(t, _)| t == "Copy"));
+    assert!(!w.texts.iter().any(|(t, _)| t == "Copied"));
+}
+
+#[test]
+fn a_notice_is_drawn_once_on_the_settings_page() {
+    let mut w = open("settings");
+    w.view.notice = Some(Notice {
+        ok: true,
+        text: "Humor saved.".into(),
+    });
+    w.settle();
+    let drawn = w.texts.iter().filter(|(t, _)| t == "Humor saved.").count();
+    assert_eq!(drawn, 1);
+}
+
+/// The chips the core sends (worker.rs `push_overview`), asked by kind and not by their words.
+#[test]
+fn the_wizard_says_it_found_a_local_server() {
+    let mut w = open("wizard2");
+    w.view.found = vec![Found {
+        kind: crate::wizard::BrainKind::Local,
+        label: "Local server".into(),
+        present: true,
+    }];
+    w.settle();
+    let cards: Vec<&String> = w.texts.iter().map(|(t, _)| t).collect();
+    assert!(
+        cards.iter().any(|t| t.contains("Found: Local server")),
+        "{cards:?}"
+    );
 }

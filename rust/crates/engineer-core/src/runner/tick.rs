@@ -58,10 +58,8 @@ impl Runner {
             return Ok(());
         }
         if std::mem::take(&mut self.inner.borrow_mut().crashed) {
-            self.game
-                .say(CRASHED, false)
-                .await
-                .map_err(RoundError::Own)?;
+            // (Kept, as any reply is, when the game can't take it now.)
+            self.reply(CRASHED).await;
         }
         let saved = if self.inner.borrow().started {
             None

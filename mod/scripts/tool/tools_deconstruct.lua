@@ -56,24 +56,25 @@ tools.deconstruct = function(rec, args)
   local guest = state == "guest" and who.name or nil
   local middle = geometry.short_text({x = math.floor((area[1][1] + area[2][1]) / 2), y = math.floor((area[1][2] + area[2][2]) / 2)})
   local function count(n, word) return n .. " " .. word .. (n == 1 and "" or "s") end
+  local want_name, want_type = type(args.name) == "string" and args.name or nil, type(args.type) == "string" and args.type or nil
+  -- (The engine raises on a name it has no prototype for.)
+  if want_name and not prototypes.entity[want_name] then util.fail("No entity called " .. want_name .. "." .. util.did_you_mean(want_name)) end
+  local filter = {name = want_name, type = want_type, trees = args.trees, rocks = args.rocks}
   if action == "clear" then
     if rec.starter or rec.held_order then util.fail("You're still working on an order: wait, or call stop first") end
-    local found, n = jobs.marked_in(rec, area)
-    if n == 0 then return {started = false, marked = 0, at = used, note = "Nothing is marked for deconstruction there (action mark marks things)"} end
+    local found, n = jobs.marked_in(rec, area, filter)
+    if n == 0 then return {started = false, marked = 0, at = used, note = (next(filter) and "Nothing marked for deconstruction there matches" or "Nothing is marked for deconstruction there") .. " (action mark marks things)"} end
     -- Robots first (jobs.robots_cover): all under the force's construction robots are left to them, unless by_hand.
     if not args.by_hand and jobs.robots_cover(rec, found) then
       return {started = false, marked = n, at = used,
         note = "All " .. n .. " marked things are under construction robots (the force's or the personal roboport's): they take them down, the engineer doesn't walk. by_hand true does it by hand."}
     end
-    local started = jobs.start(rec, "unmark", {area = area})
+    local started = jobs.start(rec, "unmark", {area = area, filter = filter})
     memory.told(rec, guest, "had me take down " .. count(n, "marked thing") .. " round " .. middle)
     started.at = used
     return started
   end
   local force, surface = e.force, e.surface
-  local want_name, want_type = type(args.name) == "string" and args.name or nil, type(args.type) == "string" and args.type or nil
-  -- (The engine raises on a name it has no prototype for.)
-  if want_name and not prototypes.entity[want_name] then util.fail("No entity called " .. want_name .. "." .. util.did_you_mean(want_name)) end
   local counts, total, already = {}, 0, 0
   local kept = action == "mark" and not args.force and not want_name and kept_chests(rec)
   local left, left_total = {}, 0
@@ -86,7 +87,7 @@ tools.deconstruct = function(rec, args)
     -- (Never the engineer, any character, ghosts or other forces': trees and rocks, the one neutral thing, only when asked for.)
     local ok = t ~= e and kind ~= "character" and kind ~= "entity-ghost" and kind ~= "tile-ghost" and kind ~= "resource" and kind ~= "cliff"
     if ok and nature then
-      ok = t.force.name == "neutral" and (want_name ~= nil or want_type ~= nil or (tree and args.trees == true) or (rock and args.rocks == true))
+      ok = t.force.name == "neutral" and jobs.deconstruct_wanted(filter, t)
     elseif ok then
       ok = t.force == force and t.minable and not containers.stays(t)
     end

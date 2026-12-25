@@ -31,6 +31,13 @@ local common = require("scripts.tool.tools_common")
 local tools = common.tools
 local number_arg = common.number_arg
 local waiting_output = common.waiting_output
+
+-- (nil from the look: the view is being made after a move: said, not left out as if there were none.)
+local function base_surplus(rec)
+  local surplus = base_supply.surplus(rec, 8)
+  if not surplus then return "still being looked through: ask again in a moment" end
+  return #surplus > 0 and surplus or nil
+end
 local FURTHER_RADIUS = common.FURTHER_RADIUS
 local FURTHER_TYPES = common.FURTHER_TYPES
 local off_world = common.off_world
@@ -329,16 +336,12 @@ tools.observe = function(rec, args)
   if #machines > 30 then result.more_buildings = #machines - 30 end
   local ready = {}
   -- From every machine within reach of a short walk, not just the ones in view: the AI forgets the rest.
-  for item, f in pairs(waiting_output(e, FURTHER_RADIUS)) do ready[#ready + 1] = {item = item, count = f.count, take_from = f.at} end
+  for item, f in pairs(waiting_output(rec, FURTHER_RADIUS)) do ready[#ready + 1] = {item = item, count = f.count, take_from = f.at} end
   table.sort(ready, function(a, b) return a.count > b.count end)
   result.ready_to_take = #ready > 0 and ready or nil
   -- What the force's production holds past its floors within 64 tiles, apart from what's carried (with
   -- base_supply's map setting on; left out while the base is still being looked through).
-  if base_supply.on() then
-    local surplus = base_supply.surplus(rec, 8)
-    -- (nil: the view is being made after a move: said, not left out as if there were none.)
-    result.base_surplus = surplus == nil and "still being looked through: ask again in a moment" or (#surplus > 0 and surplus or nil)
-  end
+  result.base_surplus = base_surplus(rec)
   -- Machines out of sight, so the AI remembers what's already built instead of building it again: every
   -- kind, counted, with the nearest one (a list of the nearest few left a far power plant out).
   local kinds = {}
@@ -449,12 +452,12 @@ local function how_made(rec, name)
       if not own.enabled then
         locked = true
       else
-        if handcraft.by_hand(own, e.prototype.crafting_categories) then return "craft it (craft item=" .. name .. ")" end
-        return "a machine makes it (recipes name=" .. name .. " says which)"
+        if handcraft.by_hand(own, e.prototype.crafting_categories) then return "craft it (craft recipe=" .. own.name .. ")" end
+        return "a machine makes it (recipes item=" .. name .. " says which)"
       end
     end
   end
-  return locked and ("its recipe isn't researched yet (recipes name=" .. name .. ")") or nil
+  return locked and ("its recipe isn't researched yet (recipes item=" .. name .. ")") or nil
 end
 
 tools.find = function(rec, args)
@@ -511,7 +514,7 @@ tools.memory = function(rec, args)
   end
   if action == "list" then return memory.list(rec) end
   if action == "get" then
-    if args.name == nil and args.id == nil then util.fail("get needs name (or role, or id)") end
+    if args.name == nil and args.role == nil and args.id == nil then util.fail("get needs name (or role, or id)") end
     return memory.get(rec, args.name or args.role, args.id)
   end
   local sets = action == "chest" or action == "vehicle" or action == "place" or action == "order" or action == "note" or action == "forget"
@@ -593,9 +596,7 @@ end
 tools.inventory = function(rec)
   local e = rec.entity
   local main = e.get_main_inventory()
-  local on = base_supply.on()
-  local surplus = on and base_supply.surplus(rec, 8) or nil
   return {inventory = util.contents(main), free_slots = main.count_empty_stacks(), total_slots = #main,
     weapons = defense.h.weapons_text(e), crafting_queue = crafts.size(rec),
-    base_surplus = (on and surplus == nil) and "still being looked through: ask again in a moment" or (surplus and #surplus > 0 and surplus or nil)}
+    base_surplus = base_surplus(rec)}
 end

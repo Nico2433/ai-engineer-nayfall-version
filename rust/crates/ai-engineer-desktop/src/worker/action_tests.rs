@@ -89,7 +89,7 @@ async fn a_server_is_asked_for_its_models_and_a_refresh_finds_new_ones() {
             target,
         });
         rig.told(&format!("the list for {target:?}"), |u| {
-            matches!(u, Update::Models { target: to, url, result: Ok(list) }
+            matches!(u, Update::Models { target: to, url, result: Ok(list), .. }
                 if *to == target && *url == rig.model.url && list.contains(&"fake-model".into()))
         })
         .await;

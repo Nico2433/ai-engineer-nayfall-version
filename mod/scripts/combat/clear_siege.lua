@@ -1,6 +1,7 @@
 -- Clear job stages of the siege (support turrets, target filters) and the atomic plan.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
+local base_supply = require("scripts.production.base_supply")
 local claims = require("scripts.production.claims")
 local geometry = require("scripts.core.geometry")
 local crafts = require("scripts.job.crafts")
@@ -233,7 +234,7 @@ function stages.atomic_go(rec, job)
     if not c.valid or c.get_item_count(rocket) == 0 then return finish(job, "the atomic rocket is no longer in the chest", rec) end
     local near = walk(rec, job, c.position, false, false, 3)
     if not near then return end
-    util.move_items(c.get_inventory(defines.inventory.chest), e.get_main_inventory(), plan.ammo, plan.quality, 1)
+    base_supply.take_out(rec, c, plan.ammo, 1, plan.quality, "gear")
     job.atomic_fetched = {from = util.pos(c.position), item = plan.ammo}
     job.current = nil
   end

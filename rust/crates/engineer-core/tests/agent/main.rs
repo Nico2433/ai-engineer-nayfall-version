@@ -12,6 +12,7 @@ use std::rc::Rc;
 
 mod context;
 mod guards;
+mod mends;
 mod nested;
 mod nudges;
 mod turns;

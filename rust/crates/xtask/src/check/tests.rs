@@ -172,3 +172,15 @@ fn walking_every_planets_buildings_is_built_luas() {
         "if (rec.built or {})[unit] == m then pairs(rec.built_info) end"
     ));
 }
+
+#[test]
+fn a_hint_names_arguments_its_tool_takes() {
+    let tools = super::hints::tools().unwrap();
+    let wrong = |l: &str| !super::hints::wrong(l, &tools).is_empty();
+    assert!(wrong(r#"return "craft it (craft item="..name"#));
+    assert!(wrong(r#""(recipes name=processing-unit says which)""#));
+    assert!(!wrong(
+        r#""craft recipe=x, defense arm with vehicle=<name>, remind_me(seconds=5)""#
+    ));
+    assert!(!wrong("if x==mine then at=i end"));
+}

@@ -595,7 +595,10 @@
     "fed": "function",
     "find": "function",
     "forget": "function",
+    "its_own": "function",
+    "may_take": "function",
     "on": "function",
+    "owned": "function",
     "pad_count": "function",
     "pad_find": "function",
     "pad_keep": "function",
@@ -606,14 +609,20 @@
     "reservations": "function",
     "reserved": "function",
     "set_snapshot": "function",
+    "setting_changed": "function",
+    "siblings": "function",
     "sources": "function",
     "standing": "function",
     "surplus": "function",
+    "take_out": "function",
     "tell_due": "function",
     "tick": "function",
     "touch": "function",
     "withdraw": "function",
     "worth": "function"
+  },
+  "base_supply_hand": {
+    "<module>": "function"
   },
   "base_supply_pads": {
     "<module>": "function"
@@ -2505,6 +2514,8 @@
     "give_plan": "function",
     "give_task": "function",
     "give_tick": "function",
+    "given": "function",
+    "given_chests": "function",
     "go_on": "function",
     "grab_corpse": "function",
     "group_job": "function",
@@ -2512,6 +2523,7 @@
     "hold_order": "function",
     "home_of": "function",
     "import_note": "function",
+    "in_stock": "function",
     "insert_equipment": "function",
     "insert_plan": "function",
     "insert_tick": "function",
@@ -2524,6 +2536,7 @@
     "may_break": "function",
     "named_hold": "function",
     "nearest": "function",
+    "not_taken": "function",
     "on_auto_finished": "function",
     "on_defense_finished": "function",
     "on_fall_back": "function",
@@ -2601,13 +2614,11 @@
     "making": "function",
     "output_blocked": "function",
     "short_input": "function",
-    "take_out": "function",
     "takeable": "function"
   },
   "jobs_making": {
     "BIG_DRILLS": "number",
     "BIG_ORDER": "number",
-    "chest_stock": "function",
     "drill_fed": "function",
     "furnace_steps": "function",
     "in_store": "function",
@@ -2666,11 +2677,13 @@
     "SUPPLY_RADIUS": "number",
     "SUPPLY_SCAN_TICKS": "number",
     "kind_supply": "table",
+    "may_take": "function",
     "owned": "function",
     "siblings": "function",
     "supply_done": "function",
     "supply_errand": "function",
-    "supply_report": "function"
+    "supply_report": "function",
+    "take_out": "function"
   },
   "jobs_walking": {
     "approach": "function",

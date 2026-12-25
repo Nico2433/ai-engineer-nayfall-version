@@ -14,7 +14,7 @@ local marks = require("scripts.crew.marks")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_machines = require("scripts.job.jobs_machines")
-local take_out, takeable = jobs_machines.take_out, jobs_machines.takeable
+local takeable = jobs_machines.takeable
 local function over(job, m) return math.max(0, takeable(m, job.item) - job.floor) end
 
 local P = {}
@@ -50,28 +50,30 @@ function M.line_at(rec, args)
   local shown = pinged(rec, args.x, args.y)
   local asked = args.group == true
   if not asked and not (args.external and (shown or not exact(e, args.x, args.y))) then return nil end
-  -- (A line is the base's production: taken as one with the map setting on, under base_supply's rules, or where the owner
-  -- pointed, theirs to give.)
-  if not (shown or base_supply.on()) then
-    if asked then util.fail("Taking from a whole line needs the map setting that lets me use the base's production, or a ping on it") end
-    return nil
-  end
-  local res = not shown and base_supply.reservations(e.surface)
-  -- (Never a farm goal's seed loop, nor another engineer's.)
+  -- (The machines it may take from by itself, or the line the owner pointed at, theirs to give: never a farm goal's seed loop, nor
+  -- another engineer's.)
+  local refused
   local function accept(c)
-    return not ledger.fuel_chest(c) and not jobs_supply.siblings(rec, c) and (shown or not base_supply.reserved(c, res))
+    if shown then return not ledger.fuel_chest(c) and not jobs_supply.siblings(rec, c) end
+    local ok, why = base_supply.may_take(rec, c)
+    refused = refused or why
+    return ok
   end
   local seed = group.nearest(e.surface, {x = args.x, y = args.y}, SEED_RADIUS, {force = e.force, type = group.MACHINE_TYPES},
-    function(c) return accept(c) and group.gives(c, args.item) end)
-  if not seed then return nil end
+    function(c) return group.gives(c, args.item) and accept(c) end)
+  if not seed then
+    if asked and refused then util.fail("I may not take from the line there: " .. refused .. ". Your owner can ping it, or turn that map setting on") end
+    return nil
+  end
   local list = group.machines(seed, accept)
   if #list < 2 and not asked then return nil end
-  return list, shown and 0 or base_supply.FLOOR.machine
+  return list, shown and 0 or base_supply.FLOOR.machine, shown and "asked" or nil
 end
 
 local NEAR = 48 -- tiles round the line within which a chest of the same item is worth saying
 
--- "3940 iron-plate in 3 chests, the nearest at (-3.5, 66.5), 29 tiles away: faster", when chests near the line cover
+-- "3940 iron-plate in 3 chests, the nearest at (-3.5, 66.5), 29 tiles away: faster" (with what would let it take there, when it may not
+-- by itself), when chests near the line cover
 -- the whole order and the line has not got it ready; else nil.
 local function chest_hint(rec, job)
   if not job.count then return nil end
@@ -92,13 +94,13 @@ local function chest_hint(rec, job)
   end
   if total < job.count then return nil end
   return total .. " " .. job.item .. " in " .. chests .. (chests == 1 and " chest" or " chests, the nearest") .. " at " ..
-    geometry.short_text(nearest.position) .. ", " .. math.floor(nd) .. " tiles away: faster"
+    geometry.short_text(nearest.position) .. ", " .. math.floor(nd) .. " tiles away: faster" .. (base_supply.may_take(rec, nearest) and "" or ", once your owner pings it")
 end
 
--- `floor`: what is left in each machine.
-function M.group_job(rec, args, list, floor)
+-- `floor`: what is left in each machine; `as`: base_supply.may_take's.
+function M.group_job(rec, args, list, floor, as)
   local name = list[1].name
-  local job = {group = list, floor = floor, name = name, item = args.item, count = args.count, got = 0, visited = {}, progress_at = game.tick,
+  local job = {group = list, floor = floor, as = as, name = name, item = args.item, count = args.count, got = 0, visited = {}, progress_at = game.tick,
     round_at = game.tick,
     label = #list .. " " .. name, own_limit = true, describe = "collecting " .. args.item .. " from " .. #list .. " " .. name,
     on_purpose = args.tag == nil or nil}
@@ -135,21 +137,20 @@ local function done(rec, job, why)
       (job.hint and (". " .. job.hint) or "")) or nil}
 end
 
--- Takes from every machine of the line in reach; true when the inventory took nothing of what one holds.
+-- Takes from every machine of the line in reach; why it ends there, when one gave nothing of what it holds.
 local function take_near(rec, job)
   local e = rec.entity
   for _, m in ipairs(job.group) do
     if job.count and job.got >= job.count then break end
     local ready = over(job, m)
     if ready > 0 and e.can_reach_entity(m) then
-      local n = take_out(e, m, job.item, math.min(ready, job.count and (job.count - job.got) or ready))
-      if n == 0 then return true end
+      local n, why = base_supply.take_out(rec, m, job.item, math.min(ready, job.count and (job.count - job.got) or ready), nil, job.as)
+      if n == 0 then return why or "your inventory is full" end
       job.got, job.progress_at = job.got + n, game.tick
       job.visited[m.unit_number] = true
       if job.round then job.round[m.unit_number] = true end
     end
   end
-  return false
 end
 
 -- Whether another engineer's take from a line is on its way to `m`: one walk there is enough.
@@ -174,7 +175,8 @@ function M.group_tick(rec, job)
     if not approach(rec, job, job.target.position, e.reach_distance - 0.5) then return nil end
     if job.round then job.round[job.target.unit_number] = true end
     job.target, job.walk, job.look_at = nil, nil, nil
-    if take_near(rec, job) then return done(rec, job, "your inventory is full") end
+    local ended = take_near(rec, job)
+    if ended then return done(rec, job, ended) end
   end
   if job.count and job.got >= job.count then return done(rec, job) end
   if job.look_at and game.tick < job.look_at then return nil end

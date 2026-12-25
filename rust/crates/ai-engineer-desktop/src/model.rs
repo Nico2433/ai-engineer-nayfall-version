@@ -100,6 +100,8 @@ pub struct Notice {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
+    /// Which of the wizard's cards it belongs to.
+    pub kind: crate::wizard::BrainKind,
     pub label: String,
     pub present: bool,
 }
