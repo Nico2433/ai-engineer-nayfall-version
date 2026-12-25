@@ -785,6 +785,7 @@
     "EVERY": "number",
     "GOOD": "number",
     "look": "function",
+    "start": "function",
     "watch": "function"
   },
   "blueprint_place": {
@@ -1951,6 +1952,7 @@
     "emptied": "function",
     "giving": "function",
     "on": "function",
+    "stuck": "function",
     "taking": "function",
     "tiles": "function"
   },
