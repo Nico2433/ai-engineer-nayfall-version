@@ -51,9 +51,9 @@ local function guard(rec, cap, point, from)
   for _, a in ipairs(cap.info.areas) do widest = math.max(widest, a.radius) end
   widest = math.max(widest, cap.cloud and cap.cloud.radius or 0)
   -- (Whatever can hurt anything of the shooter's side can hurt the living of it: other engineers and players, a friend's.)
-  local me, mr = reaches(cap, "character")
-  if me then
-    local own = arms.own_near(e, point, widest + arms.BLAST_MARGIN, nil, nil, not reaches(cap, "buildings"))
+  local hits, me, mr = reaches(cap, "buildings"), reaches(cap, "character")
+  if hits or me then
+    local own = arms.own_near(e, point, widest + arms.BLAST_MARGIN, nil, nil, not hits)
     if own then return false, "it would reach " .. (own.force == e.force and "my " or "") .. arms.named(e, own) end
   end
   if me and defense.reaches_from(from or e.position, {own = math.max(mr, widest) + 1}, point) then return false, "it would reach me" end
