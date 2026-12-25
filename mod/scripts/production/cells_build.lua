@@ -582,7 +582,7 @@ function P.init(M, shared)
     end
     local parts = {}
     for _, pl in ipairs(places) do
-      local part = prototypes.item[pl[1]].place_result.type ~= "electric-pole" and util.standing(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position)
+      local part = prototypes.item[pl[1]].place_result.type ~= "electric-pole" and ledger.stands_at(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position)
       if part and part.unit_number and rec.built and rec.built[part.unit_number] then parts[#parts + 1] = part end
     end
     local steps = take_down(parts)
