@@ -93,7 +93,7 @@ function M.engineer_hit(character, event)
       d.hit = {tick = game.tick, attacker = source and source.name or (event.force and event.force.name) or "something",
         position = source and util.pos(source.position) or nil}
       -- (Driving, it keeps driving: the vehicle is its way out.)
-      if rec.job and rec.job.kind == "clear" then return end
+      if rec.job and rec.job.kind == "clear" and not rec.job.fleet then return end
       local breaks_off = jobs.may_break(rec, "hit")
       -- (Several bites a tick in a swarm: it looks round only when a hit changes something - breaking off, or telling.)
       if not breaks_off and game.tick - (d.hit_told or -HIT_TOLD) < HIT_TOLD then return end
