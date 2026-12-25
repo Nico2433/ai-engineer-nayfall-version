@@ -182,7 +182,8 @@ pub(super) async fn words(server: &Server) -> R<()> {
         &format!(
             "{REC}for x = 0, 7 do for y, ore in pairs({{[62] = 'iron', [65] = 'copper'}}) do \
              local f = e.surface.create_entity{{name = 'stone-furnace', position = {{x * 3, y}}, force = e.force}} \
-             f.insert{{name = 'coal', count = 20}} f.insert{{name = ore .. '-ore', count = 50}} f.get_output_inventory().insert{{name = ore .. '-plate', count = 100}} end end rcon.print(1)"
+             f.insert{{name = 'coal', count = 20}} f.insert{{name = ore .. '-ore', count = 50}} f.get_output_inventory().insert{{name = ore .. '-plate', count = 100}} end end \
+             for _, n in ipairs({{'substation', 'electric-energy-interface'}}) do e.surface.create_entity{{name = n, position = {{n == 'substation' and -8 or -12, 56}}, force = e.force}} end rcon.print(1)"
         ),
     )
     .await?;
