@@ -771,9 +771,7 @@ function M.tick()
     local last = worker and worker.last_end
     if last and last.block == b.id and b.heard ~= last.tick then
       b.heard = last.tick
-      if last.cut then b.tries, b.tried = math.max(b.tries - 1, 0), nil
-      elseif last.churned and not over(b) then blocked(b, "LAYOUT_CONFLICT: " .. last.why)
-      else b.job_error = last.why end
+      if last.cut then b.tries, b.tried = math.max(b.tries - 1, 0), nil elseif last.churned and not over(b) then blocked(b, "LAYOUT_CONFLICT: " .. last.why) else b.job_error = last.why end
     end
     if not over(b) and b.phase ~= "cancelled" then
       local rec = storage.engineers[b.engineer]
