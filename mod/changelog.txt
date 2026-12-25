@@ -296,7 +296,7 @@ Version: 0.2.81
     - Fix: a building of the engineer's that you or your robots upgrade stays its own: an upgraded furnace is still fuelled and counted.
     - Fix: a smelting column grows also after you turned one of its upgraded arms round.
     - Fix: the coal belt is no longer given up for good when a goal takes ground while it is being planned, or when the shore leaves the power plant no room of its own.
-
+    - Fix: a block refused for want of room also says the free tiles it needs round it.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026
