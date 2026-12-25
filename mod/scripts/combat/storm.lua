@@ -4,6 +4,7 @@
 --   * hurt while it strikes - by a bolt or anything else - it sets its job aside and takes cover until healed: a rod in hand goes up,
 --     where there is ground for it, else it walks under the nearest attractor within REACH, else it stays where it is and makes a rod if it can.
 -- Coverage is the attractor's own range (prototype); which planets have lightning, and when, is copied from the data stage.
+local lightning = require("scripts.core.lightning")
 local util = require("scripts.core.util")
 local claims = require("scripts.production.claims")
 local geometry = require("scripts.core.geometry")
@@ -11,7 +12,6 @@ local build_site = require("scripts.job.build_site")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local crafts = require("scripts.job.crafts")
-local proto = require("scripts.core.proto")
 local handcraft = require("scripts.core.handcraft")
 local enemies = require("scripts.core.enemies")
 local M = {}
@@ -24,20 +24,8 @@ local NO_WAY = 1800      -- ticks before a shelter it couldn't walk to is tried 
 M.KIT_RODS = 2           -- rods the kit carries where lightning strikes
 local QUIET = 600        -- ticks without a strike before going back to work
 
-local function lightning(surface)
-  local md = prototypes.mod_data["ai-engineer-storms"]
-  local planet = surface.planet and surface.planet.name
-  return md and planet and md.data[planet] or nil
-end
-function M.stormy(surface) return lightning(surface) ~= nil end
-
--- Whether lightning strikes now: in the dark half, between dusk and dawn (daytime 0 is noon), unless its planet has it otherwise.
-function M.strikes(surface)
-  local l, t = lightning(surface), surface.daytime
-  if not l then return false end
-  if t >= surface.dusk and t <= surface.dawn then return l.night > 0 end
-  return l.day > 0
-end
+M.stormy, M.strikes, M.rod_items = lightning.stormy, lightning.strikes, lightning.rod_items
+local held_rod = lightning.held_rod
 
 local function hurt(e) return e.health < e.max_health * HURT end
 
@@ -48,23 +36,9 @@ function M.covered(surface, position)
   return false
 end
 
-local items
-function M.rod_items()
-  if not items then
-    items = proto.item_names(function(_, placed) return placed and placed.type == "lightning-attractor" end)
-  end
-  return items
-end
-
 function M.is_rod(name)
   local placed = prototypes.item[name] and prototypes.item[name].place_result
   return placed ~= nil and placed.type == "lightning-attractor"
-end
-
-local function held_rod(e)
-  for _, name in ipairs(M.rod_items()) do
-    if e.get_item_count(name) > 0 then return name end
-  end
 end
 
 -- The rod for the kit where lightning strikes: one it holds, else one it can make by hand (a collector is a machine's work), or nil.

@@ -19,6 +19,6 @@ pub(super) use machines::{
 pub(super) use milestones::{check_milestones, check_trigger_exec};
 pub(super) use sorting::{check_sorting_cell, check_sorting_fresh};
 pub(super) use start::{
-    check_brief_stable, check_compat, check_kit, check_no_second_kit, check_plant_hints,
-    check_tower_planners,
+    check_brief_stable, check_compat, check_kit, check_night_corpse, check_no_second_kit,
+    check_plant_hints, check_tower_planners,
 };

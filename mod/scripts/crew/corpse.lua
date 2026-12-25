@@ -10,9 +10,11 @@ local gui = require("scripts.ui.gui")
 local danger = require("scripts.combat.danger")
 local enemies = require("scripts.core.enemies")
 local deaths = require("scripts.crew.deaths")
+local lightning = require("scripts.core.lightning")
 local M = {}
 
 local RECHECK = 60 * 60 -- ticks between checks of a corpse found unsafe (enemies move, turrets go up)
+local DAWN_RECHECK = 10 * 60 -- ticks between looks while a trip waits for the lightning to stop
 local ENEMY_NEAR = 50   -- tiles: a hostile unit this close to the corpse or to the way there stops the trip (they chase from further than 30)
 
 local function tell(rec, text)
@@ -69,6 +71,15 @@ function M.tick()
       local list = deaths.ranked(deaths.corpses(rec), e.surface, e.position)
       for i, c in ipairs(list) do
         if game.tick >= (c.next_check or 0) then
+          -- (Not through a night of lightning with no rod: that is how it came to lie there.)
+          if lightning.waits_for_dawn(e, c.entity.position) then
+            c.next_check = game.tick + DAWN_RECHECK
+            if not c.waits then
+              c.waits = true
+              tell(rec, "My corpse at " .. geometry.short_text(c.position) .. " has my things. Lightning is striking and I have no rod: I'll go after dawn.")
+            end
+            break
+          end
           local a = M.unsafe(e, c.entity.position)
           if not a then
             local ok, err = pcall(jobs.start, rec, "recover", {quiet = true, corpse = c.entity})
