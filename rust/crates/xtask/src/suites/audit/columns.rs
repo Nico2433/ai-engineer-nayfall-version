@@ -54,6 +54,47 @@ const KEPT: &str = r#"fresh(58) e.teleport({-40, 40}) kit() e.insert{name = 'iro
   assert(goal.block.placed and goal.block.o.x == at.x and goal.block.o.y == at.y and n == 1, goal.status .. ' ' .. tostring(goal.reason) .. ' machines ' .. n)
   fresh(58)"#;
 
+/// The spot check says no where the game does for something that stays: a drill with no ore under it, a tree it would still clear.
+/// A box that isn't centred keeps its own sides, turned with the building.
+const BARE: &str = r#"fresh(30)
+  local u, geometry = mod('util'), mod('geometry')
+  assert(not u.can_build(s, f, 'electric-mining-drill', {x = 4.5, y = 4.5}, 0), 'a drill with no ore under it')
+  put('tree-01', 8.5, 8.5)
+  assert(u.can_build(s, f, 'assembling-machine-1', {x = 8.5, y = 8.5}, 0), 'a tree is cleared first')
+  local proto = prototypes.entity['offshore-pump']
+  local b = proto.collision_box
+  local l, t, r, d = b.left_top.x + 0.05, b.left_top.y + 0.05, b.right_bottom.x - 0.05, b.right_bottom.y - 0.05
+  for dir, want in pairs({[0] = {l, t, r, d}, {-d, l, -t, r}, {-r, -d, -l, -t}, {t, -r, d, -l}}) do
+    local x = geometry.footprint(proto, {x = 0, y = 0}, dir)
+    local got = {x.left_top.x, x.left_top.y, x.right_bottom.x, x.right_bottom.y}
+    for i = 1, 4 do assert(math.abs(got[i] - want[i]) < 0.001, 'box facing ' .. dir .. ': ' .. serpent.line(got) .. ' not ' .. serpent.line(want)) end
+  end
+  fresh(30)"#;
+
+/// The game refuses a machine on Aquilo's ice with nothing on it (tried on Nauvis, where no freezing hides it): a column goal
+/// beside a floor of it goes on plain ground.
+const ICE: &str = r#"fresh(58) e.teleport({-20, 20})
+  local was, t = {}, {} for x = -24, 24 do for y = -24, 24 do was[#was + 1] = {name = s.get_tile(x, y).name, position = {x, y}} t[#t + 1] = {name = x <= 6 and 'ice-rough' or s.get_tile(x, y).name, position = {x, y}} end end
+  s.set_tiles(t)
+  local ok, err = pcall(function()
+  assert(not mod('util').can_build(s, f, 'assembling-machine-1', {x = 2.5, y = 6.5}, 0), 'bare ice')
+  kit() e.insert{name = 'iron-plate', count = 2000}
+  put('electric-energy-interface', 0, -2) put('medium-electric-pole', 0.5, 0.5)
+  local goal = G.add(rec, 'iron-gear-wheel', 30, 'PLAYER')
+  local asked = 0
+  for i = 1, 900 do
+    local a = decide(goal)
+    for _, st in ipairs(a and a.args and a.args.steps or {}) do
+      if st.action == 'place' then
+        asked = asked + 1
+        assert(s.get_tile(st.x, st.y).name ~= 'ice-rough' or st.item:find('pole', 1, true), st.item .. ' planned on the ice at ' .. st.x .. ',' .. st.y)
+      end
+    end
+    if goal.status ~= 'ACTIVE' or goal.block and goal.block.placed then break end
+  end
+  assert(asked > 0, 'nothing planned: ' .. goal.status .. ' ' .. tostring(goal.reason))
+  end) fresh(58) s.set_tiles(was) assert(ok, err)"#;
+
 /// Another force's building on a lost part's spot is no part of the goal.
 const FOREIGN: &str = r#"fresh(30)
   local m = put('assembling-machine-1', 0.5, 0.5)
@@ -258,6 +299,7 @@ async fn space_age(server: &Server, name: &str) -> R<bool> {
 
 pub(super) async fn cases(server: &Server) -> R<()> {
     for (name, body) in [
+        ("bare_ground", BARE),
         ("kept_column", KEPT),
         ("foreign_part", FOREIGN),
         ("bounded_said", BOUNDED),
@@ -272,6 +314,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         ("claimed_spot", [RUN, SORT, CLAIMED_SPOT, SORT_END].concat()),
         ("stray_building", [RUN, SORT, STRAY, SORT_END].concat()),
         ("cold_column", [RUN, COLD].concat()),
+        ("bare_ice", [RUN, ICE].concat()),
     ] {
         if wanted(name) && space_age(server, name).await? {
             case(server, name, &code).await?;

@@ -170,6 +170,12 @@ function M.can_place_cold(surface, force, name, p, dir, removable, adjacent, own
   -- (The game would turn the same building standing there, a turret that swung round to shoot too: that spot is taken, unless it goes first.)
   if surface.can_place_entity{name = name, position = p, direction = M.direction_arg(dir), force = force,
     build_check_type = defines.build_check_type.manual} and not surface.find_entity(name, p) then return not group_taken(surface, name, p, dir, removable) end
+  -- Only what gets cleared may stand between the game's no and our yes. As a ghost forced down it leaves that out (trees, rocks, items,
+  -- characters) and still says no to the tiles (Aquilo's ice) and to a drill with no ore. It lets a pole stand in the sea, hence the
+  -- water below; and it says no over what goes first (`removable`), which only the rest can judge.
+  local ground = surface.can_place_entity{name = name, position = p, direction = M.direction_arg(dir), force = force,
+    build_check_type = defines.build_check_type.blueprint_ghost, forced = true}
+  if not (ground or removable) then return false end
   local foot = geometry.footprint(prototypes.entity[name], p, dir)
   local area = {{foot.left_top.x, foot.left_top.y}, {foot.right_bottom.x, foot.right_bottom.y}}
   if surface.count_tiles_filtered{area = area, collision_mask = "water_tile"} > 0 then return false end
@@ -181,8 +187,9 @@ function M.can_place_cold(surface, force, name, p, dir, removable, adjacent, own
   if not removable then return surface.count_entities_filtered{area = area, type = passable, invert = true, limit = 1} == 0 end
   for _, other in ipairs(surface.find_entities_filtered{area = area, type = passable, invert = true}) do
     if not (other.unit_number and removable[other.unit_number]) then return false end
+    ground = true
   end
-  return true
+  return ground
 end
 
 function M.can_build(surface, force, name, p, dir, removable, adjacent, own_tower)
