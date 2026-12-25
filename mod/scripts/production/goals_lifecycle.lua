@@ -260,11 +260,7 @@ function P.init(M, shared)
     ctx.world.farmed = ctx.world.farmed or M.farmed_items(rec)
     local rest = {}
     for _, item in ipairs(sorted.keys(bill)) do
-      if not reach.makeable(ctx.world, item) then
-        -- (What the engineer's machines hold or are making of it is on its way.)
-        local short = bill[item] - M.outside.in_machines(rec, item)
-        if short > 0 then rest[item] = short end
-      end
+      if not reach.makeable(ctx.world, item) then rest[item] = bill[item] end
     end
     return not next(rest) or gathers(rec, rest)
   end
