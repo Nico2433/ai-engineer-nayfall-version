@@ -122,17 +122,22 @@ pub(super) async fn cases(server: &Server) -> R<()> {
                 G.block(rec, g, 'NO_INGREDIENT', 'waits for wood')
                 storage.goals[rec.id].replan_at = 0 game.speed = 10 rcon.print(1)"#.into()).await?;
                 wait_ticks(server, 3600).await?;
+                // (In one command: the pass runs as soon as the mark is set.)
+                let forced = if waits {
+                    "local real = G.add_mall G.add_mall = function(...) G.add_mall = real local g, had = real(...) G.blocked(g, {{code = 'NEEDS_IMPORT', text = 'the case'}}) return g, had end"
+                } else {
+                    ""
+                };
                 case(
                 server,
                 "mall_oldplan",
-                r#"local g = storage.goals[rec.id].list[1]
-                assert(g.status == 'BLOCKED' and g.kit.chest == 'wooden-chest', 'not the stuck mall: ' .. g.status .. ' ' .. g.kit.chest)
-                g.old_plan = true storage.goals[rec.id].replan_at = 0"#,
+                &format!(
+                    r#"local g = storage.goals[rec.id].list[1]
+                    assert(g.status == 'BLOCKED' and g.kit.chest == 'wooden-chest', 'not the stuck mall: ' .. g.status .. ' ' .. g.kit.chest)
+                    {forced} g.old_plan = true storage.goals[rec.id].replan_at = 0"#
+                ),
             )
             .await?;
-                if waits {
-                    run("local real = G.add_mall G.add_mall = function(...) G.add_mall = real local g, had = real(...) G.blocked(g, {{code = 'NEEDS_IMPORT', text = 'the case'}}) return g, had end rcon.print(1)".into()).await?;
-                }
                 until(
                     server,
                     "mall_oldplan",
