@@ -1,0 +1,72 @@
+//! What the getting engine (`get_items`) has to know before refuelling can ask it like everybody else (docs/plans/one-owner.md). Each is
+//! asked in one tick, in keep-fed's world with the autopilot off, and nothing it says is carried out.
+use super::T;
+use crate::server::Server;
+use crate::suites::util::modl;
+use crate::{R, check};
+
+/// No coal in the pack or the given chest; a burner drill of its own on coal at (x, y) with its chest holding `items`.
+const PRELUDE: &str = "local s, rec = game.surfaces[1], storage.engineers[0] local e = rec.entity local f = e.force \
+    mod('jobs').cancel(rec) e.teleport({0, 0}) e.remove_item{name = 'coal', count = 100000} storage.stock.remove_item{name = 'coal', count = 100000} \
+    local made = {} local function own(m) mod('core.built').add(rec, m) rec.built = rec.built or {} rec.built[m.unit_number] = m made[#made + 1] = m return m end \
+    local function drill_with_chest(x, y, items) \
+      for i = -1, 0 do for j = -1, 0 do made[#made + 1] = s.create_entity{name = 'coal', position = {x + i + 0.5, y + j + 0.5}, amount = 100} end end \
+      local d = own(s.create_entity{name = 'burner-mining-drill', position = {x, y}, direction = defines.direction.south, force = f}) \
+      local c = own(s.create_entity{name = 'wooden-chest', position = d.drop_position, force = f}) \
+      for name, n in pairs(items) do c.insert{name = name, count = n} end return d, c end \
+    local function ask(item, n) rec.own_view = nil local a, why = mod('autopilot').get_items(rec, mod('autopilot_survey').survey(rec), {{item, n}}, 'case') \
+      local out = {} for _, st in ipairs(a and a.args.steps or {}) do out[#out + 1] = st.action .. ' ' .. tostring(st.item) .. ' at ' .. st.x .. ',' .. st.y end \
+      return #out > 0 and table.concat(out, '; ') or (a and (a.kind .. ' ' .. tostring(a.describe)) or tostring(why)) end ";
+
+const CLEANUP: &str = " for _, m in ipairs(made) do if m.valid then if m.unit_number and rec.built[m.unit_number] then mod('core.built').remove(rec, m.unit_number) rec.built[m.unit_number] = nil end m.destroy() end end \
+    rec.own_view = nil storage.stock.insert{name = 'coal', count = 400} rcon.print(said)";
+
+/// The engineer's own drill chest is a source.
+const OWN_CHEST: &str = "local _, c = drill_with_chest(6, -4, {coal = 30}) local said = ask('coal', 20) .. ' | chest ' .. c.position.x .. ',' .. c.position.y ";
+
+/// What else the drill dropped comes along, whoever takes: here from a given chest. (No drill of the base game drops two things:
+/// what its resource yields besides is said here.)
+const BYPRODUCT: &str = "local _, c = drill_with_chest(6, 4, {coal = 30, wood = 10}) \
+    local sources = mod('sources') local was = sources.yield \
+    sources.yield = function(name, item) if name == 'coal' and item == 'wood' then return 1, true end return was(name, item) end \
+    local memory = mod('memory') local given = memory.chests \
+    memory.chests = function(r, role) if role == 'storage' then return {c} end return given(r, role) end \
+    local said = ask('coal', 20) sources.yield, memory.chests = was, given ";
+
+/// A belt line's fuel feeder serves its fuel whatever it is, not only coal.
+const FEEDER: &str = "local d = s.create_entity{name = 'burner-mining-drill', position = {8, 10}, force = f} made[#made + 1] = d \
+    made[#made + 1] = s.create_entity{name = 'iron-ore', position = {8.5, 10.5}, amount = 100} \
+    local b = s.create_entity{name = 'transport-belt', position = {12.5, 10.5}, force = f} made[#made + 1] = b \
+    for i, p in ipairs({0.1, 0.4, 0.7}) do b.get_transport_line(1).insert_at(p, {name = 'solid-fuel', count = 1}) b.get_transport_line(2).insert_at(p, {name = 'solid-fuel', count = 1}) end \
+    local list = mod('goals').list(rec.id) local n = #list \
+    list[n + 1] = {id = 99, item = 'iron-plate', status = 'COMPLETE', origin = 'PLAYER', surface = 'nauvis', tasks = {}, trace = {}, line = {fuel = 'solid-fuel'}, \
+      block = {belt = {drills = {}, outs = {}, feeder = {drills = {{position = d.position}}, belts = {{position = b.position}}}}}} \
+    local ok, said = pcall(ask, 'solid-fuel', 4) list[n + 1] = nil said = tostring(said) ";
+
+pub(super) async fn cases(server: &Server) -> R<()> {
+    let ask = async |case: &str| modl(server, &format!("{PRELUDE}{case}{CLEANUP}")).await;
+    let own = ask(OWN_CHEST).await?;
+    let by = ask(BYPRODUCT).await?;
+    let feeder = ask(FEEDER).await?;
+    println!("  own drill chest: {own}\n  by-product: {by}\n  feeder: {feeder}");
+    let (said, chest) = own
+        .trim()
+        .split_once(" | chest ")
+        .unwrap_or((own.trim(), "?"));
+    check!(
+        T,
+        said == format!("take coal at {chest}"),
+        "the engineer's own drill chest is a source: {own}"
+    );
+    check!(
+        T,
+        by.contains("take coal at") && by.contains("take wood at"),
+        "what else the drill dropped comes along: {by}"
+    );
+    check!(
+        T,
+        feeder.contains("take solid-fuel at 12.5,10.5"),
+        "the line's feeder serves its fuel: {feeder}"
+    );
+    Ok(())
+}
