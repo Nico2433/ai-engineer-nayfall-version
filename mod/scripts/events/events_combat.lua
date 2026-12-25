@@ -20,8 +20,9 @@ local ATTACKED_TYPES = {"character", "mining-drill", "furnace", "assembling-mach
   "offshore-pump", "lab", "inserter", "container", "transport-belt", "underground-belt", "splitter",
   "pipe", "pipe-to-ground", "ammo-turret", "electric-turret", "fluid-turret", "gate",
   "radar", "roboport", "solar-panel", "accumulator"}
--- Every death but nature's and the enemy's is told: a part of anything may be of any type (parts.died). What else is done
--- for one is done for the types above, as before.
+-- A part of anything may be of any type (parts.died), so every death is told but those of the commonest of nature and the
+-- enemy, left out by type below (others of theirs, Gleba's walkers, asteroids and wild plants, are told too: one lookup
+-- each). What else is done for a death is done for the types above, as before.
 local told = {}
 for _, t in ipairs(ATTACKED_TYPES) do told[t] = true end
 for _, t in ipairs({"logistic-container", "car", "spider-vehicle", "cargo-landing-pad"}) do told[t] = true end

@@ -330,7 +330,6 @@
     "WEST": "number",
     "WOOD_RESERVE": "number",
     "bus_goal": "table",
-    "churn": "function",
     "id": "function",
     "key": "function",
     "note": "function",
@@ -454,6 +453,7 @@
     "lines_plan": "function",
     "lines_step": "function",
     "ore_lines": "function",
+    "rest": "function",
     "smelter_layout": "function",
     "smelting_sample": "function",
     "survey": "function"
@@ -962,6 +962,7 @@
     "anchors_step": "function",
     "chain_spot": "function",
     "decide": "function",
+    "doubled_plan": "function",
     "feed": "function",
     "find_column": "function",
     "fluid_claims": "function",
@@ -988,6 +989,7 @@
     "pole_line": "function",
     "proto_speed": "function",
     "relink": "function",
+    "resume_conflict": "function",
     "science_rate": "function",
     "stocked": "function",
     "watch_piped": "function",
@@ -1027,6 +1029,11 @@
   "chest_spare": {
     "counter": "function",
     "half": "function"
+  },
+  "churn": {
+    "died": "function",
+    "judge": "function",
+    "placed": "function"
   },
   "claims": {
     "claimed_in": "function",
@@ -2545,6 +2552,7 @@
     "fail_waiting": "function",
     "far_note": "function",
     "feed_spot": "function",
+    "finish": "function",
     "forget_missing": "function",
     "from_patch": "function",
     "fuel_note": "function",

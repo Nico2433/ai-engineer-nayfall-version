@@ -124,6 +124,22 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           T.run(rec.id, 'goal', {action = 'resume', id = goal.id})
           assert(goal.status == 'ACTIVE' and not goal.replanned and not goal.block and not rec.placed,
             serpent.line({goal.status, goal.replanned, goal.block ~= nil, rec.placed ~= nil}))
+          -- (Where part of a column stands, the block is kept and moved: its machines are taken up first, never a second column.)
+          local part = put('assembling-machine-1', 35.5, -25.5)
+          mod('parts').bind(rec.id, goal, part)
+          goal.block, goal.plan_doubled = {cells = {}, placed = true}, true
+          G.block(rec, goal, 'LAYOUT_CONFLICT', 'two parts on one spot')
+          T.run(rec.id, 'goal', {action = 'resume', id = goal.id})
+          assert(goal.status == 'ACTIVE' and goal.block and goal.moving and not goal.block.placed,
+            'a second column beside the first: ' .. serpent.line({goal.status, goal.block ~= nil, goal.moving}))
+          -- (A line can't be moved so: said, and left blocked.)
+          goal.block, goal.plan_doubled, goal.line, goal.moving = {cells = {}}, true, {mode = 'belt'}, nil
+          G.block(rec, goal, 'LAYOUT_CONFLICT', 'two parts on one spot')
+          local ok2, why = pcall(T.run, rec.id, 'goal', {action = 'resume', id = goal.id})
+          assert(not ok2 and tostring(type(why) == 'table' and why.message or why):find('cancel it and ask again', 1, true)
+            and goal.status == 'BLOCKED', serpent.line({ok2, why, goal.status}))
+          goal.line = nil
+          part.destroy()
         end)
         G.cancel(rec.id, goal)
         assert(ok, err)"#,
@@ -158,8 +174,12 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           local counted = false
           for _, f in ipairs(ap.survey(rec).line_furnaces) do counted = counted or f == furnace end
           assert(counted, 'its furnace is no longer the lines\'')
+          -- (All of it taken down: forgotten, and its ground free.)
+          furnace.destroy() st.lines_rest = game.tick + 100
+          lines.ore_lines(rec, ap.survey(rec))
+          assert(not st.old_lines, 'a layout nothing stands of holds its ground')
         end)
-        rec.auto = was furnace.destroy()
+        rec.auto = was if furnace.valid then furnace.destroy() end
         assert(ok, err)"#,
     )
     .await?;

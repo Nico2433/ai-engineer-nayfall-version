@@ -253,13 +253,24 @@ function P.init(M, shared)
   end
 
   -- `goal resume` of one stopped for a plan that can't stand (the count of job/churn.lua, or two parts on one spot): the
-  -- count starts over, so does the one planning anew, a doubled plan is dropped, and it goes on with what stands.
+  -- count starts over, so does the one planning anew, and it goes on with what stands. A doubled plan can't be gone on with:
+  -- dropped where nothing of it stands; a column's standing machines are taken up first (cells_build's move_site), so that
+  -- no second column goes up beside them.
   function M.resume_conflict(rec, goal)
-    rec.placed, goal.replanned = nil, nil
     if goal.plan_doubled then
-      goal.plan_doubled, goal.block = nil, nil
-      if goal.outpost then goal.outpost.places = nil end
+      local b, standing = goal.block, parts.stands(goal)
+      local column = b and not (b.bus or goal.line or goal.fluid or goal.outpost)
+      if standing and not column then
+        util.fail("Goal " .. goal.id .. "'s plan puts two parts on one spot and part of it stands: cancel it and ask again")
+      end
+      if standing then goal.moving, goal.was_complete, b.placed = true, nil, nil
+      else
+        goal.block = nil
+        if goal.outpost then goal.outpost.places = nil end
+      end
+      goal.plan_doubled, goal.column_search = nil, nil
     end
+    rec.placed, goal.replanned = nil, nil
     goals.take_up(rec.id, goal)
   end
 

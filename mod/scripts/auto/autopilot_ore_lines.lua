@@ -511,6 +511,11 @@ end
 -- then, once ore reaches their furnaces, picks up the drill/furnace pairs on iron and copper.
 local function ore_lines(rec, w, limited)
   local s, e = state(rec), rec.entity
+  -- (A replaced layout nothing stands of any more holds no ground.)
+  if s.old_lines and not any_stands(e, s.old_lines) then
+    s.old_lines = nil
+    plan_changed(rec)
+  end
   if (s.fails.ore_lines or 0) >= MAX_FAILS or game.tick < (s.lines_rest or 0) then return nil end
   -- (The trunk's branches take splitters and underground belts.)
   if not unlocked(e.force, {EDRILL, BELT, INSERTER, LONG, POLE, FURNACE, CHEST, "splitter", "underground-belt"}) then return nil end
