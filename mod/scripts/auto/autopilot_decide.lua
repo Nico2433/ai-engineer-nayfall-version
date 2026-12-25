@@ -4,6 +4,7 @@ local research_own = require("scripts.production.research_own")
 local util = require("scripts.core.util")
 local claims = require("scripts.production.claims")
 local jobs = require("scripts.job.jobs")
+local sorted = require("scripts.core.sorted")
 local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
@@ -64,6 +65,11 @@ local AUTO_RATE = 10
 -- Ticks between looks for a technology while there is none to research.
 local PICK_EVERY = 600
 
+-- Whether something of `goal`'s has been built.
+local function stands(goal)
+  return (goal.block and goal.block.placed) or (goal.farm and goal.farm.site) or (goal.outpost and (goal.outpost.drills_built or 0) > 0)
+end
+
 -- The next job for goals from `origin`, or nil and what the first of them waits for.
 local function goal_work(rec, w, origin, keep_busy)
   local why
@@ -78,12 +84,19 @@ local function goal_work(rec, w, origin, keep_busy)
         goals.block(rec, goal, "EXECUTOR_ERROR", type(action) == "table" and tostring(action.message) or tostring(action))
         action = nil
       end
-      -- (The parts of something it waits for that nothing gives, and too few in hand: blocked with that, not waited for for ever.)
+      -- (The parts of something it waits for that can't be got: blocked with that bill, not waited for for ever. Only before
+      -- anything stands: planning a built one again is another matter, its wait stays a wait.)
       local unmade = not action and rec.unmade
-      if unmade and unmade.tick == game.tick and goal.status == "ACTIVE" and type(waiting) == "string" and waiting:find(unmade.text, 1, true)
-          and not goals.can_have(rec, unmade.item, unmade.need, M.can_gather, M.search_center(rec)) then
-        rec.unlock_short = {item = unmade.item, need = unmade.need, tick = game.tick}
-        goals.block(rec, goal, "NO_INGREDIENT", waiting)
+      if unmade and unmade.tick == game.tick and unmade.bill and goal.status == "ACTIVE" and not stands(goal)
+          and type(waiting) == "string" and waiting:find(unmade.text, 1, true)
+          and not goals.can_have(rec, unmade.bill, H.gathers, M.search_center(rec)) then
+        local parts = {}
+        for _, name in ipairs(sorted.keys(unmade.bill)) do
+          local n = unmade.bill[name] - rec.entity.get_item_count(name)
+          if n > 0 then parts[#parts + 1] = n .. " " .. name end
+        end
+        rec.unlock_short = {bill = unmade.bill, tick = game.tick}
+        goals.block(rec, goal, "NO_INGREDIENT", waiting .. "; bring ore, plates, or the parts themselves (" .. table.concat(parts, ", ") .. ")")
       end
       -- (A job that keeps failing is set aside, see tally: the goals behind this one get their turn, and it says why.)
       if action and not open(rec, action) then

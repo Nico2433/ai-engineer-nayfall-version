@@ -3,6 +3,7 @@
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local crafts_queue = require("scripts.job.crafts")
+local jobs = require("scripts.job.jobs")
 local smelter = require("scripts.core.smelter")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
@@ -409,7 +410,8 @@ H.fuel_item = function(e) return goals.fuel_item(e.surface, e.force) end
 H.keep_out = function(rec) return cells.keep_out(rec, state(rec), H) end
 H.search_center = ap_sources.search_center
 H.smelt_recipe = M.smelt_recipe
-H.can_gather = ap_acquire.can_gather
+-- (goals.can_have's: whether the engineer can get all of `bill`, counting what it holds at every level.)
+H.gathers = function(rec, bill) return not jobs.bill_lacks(rec, bill) end
 H.hand_spot = M.hand_spot
 -- (A goal's prerequisite steps, salvage.lua's: the same executor keep-busy's trigger steps use.)
 H.unlock_advance = function(rec, w, tech, h) return M.unlock.advance(rec, w, tech, h) end

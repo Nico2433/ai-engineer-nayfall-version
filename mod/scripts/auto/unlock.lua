@@ -78,7 +78,7 @@ local function craft(rec, w, tech, trigger, h)
     -- (Enough to smelt it from for all that is still asked, or it is waited for for ever. The ingredient is asked about, not the
     -- plates: those held count nothing toward a trigger.)
     local ing, n = handcraft.ore_for(smelt, item, math.max(1, (trigger.count or 1) - triggers.progress(e.force, tech.name)))
-    if not goals.can_have(rec, ing, n, h.can_gather, h.search_center(rec)) then short = {item = ing, need = n, tick = game.tick} end
+    if not goals.can_have(rec, {[ing] = n}, h.gathers, h.search_center(rec)) then short = {bill = {[ing] = n}, tick = game.tick, ore = ing} end
   end
   if not short and not recipe and item and h.smelt_recipe(rec, item, 0) then
     local action, why = h.get_items(rec, w, {{item, e.get_item_count(item) + (trigger.count or 1)}}, "unlocking " .. tech.name)
@@ -101,24 +101,26 @@ local function craft(rec, w, tech, trigger, h)
   end
   if short then
     rec.unlock_short = short
-    return nil, item .. " for " .. tech.name .. " is smelted from " .. short.item .. ", which can't be had here now", "NO_INGREDIENT"
+    return nil, item .. " for " .. tech.name .. " is smelted from " .. short.ore .. ", which can't be had here now: bring " ..
+      short.bill[short.ore] .. " " .. short.ore .. " (plates don't count)", "NO_INGREDIENT"
   end
   if not recipe then return nil, "no recipe the engineer can hand-craft makes " .. tostring(item) .. " yet (" .. tech.name .. ")", "NO_RECIPE" end
   local queued = crafts.queued(rec, item)
   local remaining = (trigger.count or 1) - triggers.progress(e.force, tech.name) - queued
   if remaining <= 0 then return nil, "crafting " .. item .. " to unlock " .. tech.name end
   local times = math.ceil(remaining / math.max(makes(recipe, item), 0.001))
-  local list = {}
-  local ctx = {}
+  local list, bill, wanted = {}, {}, {}
   for _, i in ipairs(recipe.ingredients) do
     if i.type ~= "item" then return nil, recipe.name .. " needs " .. i.name .. ", which isn't hand-crafted (" .. tech.name .. ")", "NO_RECIPE" end
     list[#list + 1] = {i.name, i.amount * times}
-    -- (An ingredient this surface can't give now, and too few held: given up on, not waited for.)
-    local need = i.amount * times
-    if e.get_item_count(i.name) < need and not goals.can_have(rec, i.name, need, h.can_gather, h.search_center(rec), ctx) then
-      rec.unlock_short = {item = i.name, need = need, tick = game.tick}
-      return nil, recipe.name .. " needs " .. i.name .. ", which can't be had here now (" .. tech.name .. ")", "NO_INGREDIENT"
-    end
+    bill[i.name] = i.amount * times
+    wanted[#wanted + 1] = i.amount * times .. " " .. i.name
+  end
+  -- (What this surface can't give and too little of is held for: given up on, not waited for.)
+  if not goals.can_have(rec, bill, h.gathers, h.search_center(rec)) then
+    rec.unlock_short = {bill = bill, tick = game.tick}
+    return nil, recipe.name .. " needs " .. table.concat(wanted, ", ") .. ", which can't be had here now (" .. tech.name ..
+      "): bring them, or what they're made of", "NO_INGREDIENT"
   end
   local action, waiting, busy = h.get_items(rec, w, list, "unlocking " .. tech.name)
   if busy then return action, waiting end
