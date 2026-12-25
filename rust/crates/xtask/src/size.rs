@@ -55,6 +55,18 @@ pub(crate) fn sources(repo: &std::path::Path) -> R<Vec<String>> {
         .collect())
 }
 
+/// The mod's scripts: (name under `mod/scripts` without `.lua`, text). (A file removed and not yet staged is still listed.)
+pub(crate) fn scripts(repo: &std::path::Path) -> R<Vec<(String, String)>> {
+    Ok(sources(repo)?
+        .iter()
+        .filter_map(|path| {
+            let name = path.strip_prefix("mod/scripts/")?.strip_suffix(".lua")?;
+            let text = crate::disk::text(&repo.join(path)).ok()?;
+            Some((name.to_string(), text))
+        })
+        .collect())
+}
+
 pub fn check() -> R<()> {
     println!("==> file sizes");
     let repo = root();

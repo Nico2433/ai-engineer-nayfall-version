@@ -94,7 +94,7 @@ fn problems(files: &[(String, String)], list: &BTreeMap<(String, String), usize>
 pub fn check() -> R<()> {
     println!("==> prototype names written into the mod");
     let repo = root();
-    let files = crate::kept::scripts(&repo)?;
+    let files = crate::size::scripts(&repo)?;
     let text = crate::disk::text(&repo.join(LIST)).map_err(|e| format!("{LIST}: {e}"))?;
     let bad = problems(&files, &listed(&text)?);
     if !bad.is_empty() {

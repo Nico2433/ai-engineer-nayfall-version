@@ -10,9 +10,11 @@ use crate::{R, check};
 use serde_json::{Value, json};
 use std::sync::OnceLock;
 
+/// What `SEAT` takes.
+pub(super) const NAMES: [&str; 10] = ["1", "2", "3", "4", "4b", "4c", "4d", "5", "6", "7"];
+
 pub async fn run() -> R<()> {
-    let names = ["1", "2", "3", "4", "4b", "4c", "4d", "5", "6", "7"];
-    let _ = ASKED.set(select("SEAT", &names)?);
+    let _ = ASKED.set(select("SEAT", &NAMES)?);
     with_session("vehicle-seat", async |s| {
         let mut o = StartOptions::port(ports::TRAVEL);
         o.fixture_mods.push(autopilot_mod());

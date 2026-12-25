@@ -81,10 +81,10 @@ local function pick(s)
     if free(rec, s) then
       local own = s.user == nil or rec.owner == s.user
       if own or not (rec.job or rec.starter or rec.held_order) then
-        units = units or clear_estimate.roamers(rec.entity, s.position, RADIUS)
+        units = units or clear_estimate.fired_at(rec.entity, clear_estimate.roamers(rec.entity, s.position, RADIUS))
         if #units == 0 then return true end
         local rank = util.distance(rec.entity.position, s.position) + (own and 0 or 10000)
-        if (not best or rank < best_rank) and not clear_estimate.outmatched(rec, units) then best, best_rank = rec, rank end
+        if (not best or rank < best_rank) and not clear_estimate.outmatched_crowd(rec, units) then best, best_rank = rec, rank end
       end
     end
   end)

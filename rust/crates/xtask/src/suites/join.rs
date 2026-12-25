@@ -137,8 +137,7 @@ fn fixture() -> (String, Vec<(String, String)>) {
 }
 
 fn ticks() -> i64 {
-    std::env::var("TICKS")
-        .ok()
+    crate::case::selector("TICKS")
         .and_then(|v| v.parse().ok())
         .unwrap_or(900)
 }
@@ -640,7 +639,7 @@ async fn bus_points(run: &Run<'_>, a: &Server) -> R<()> {
     // (The first stages are a few ticks long: slow enough that each tick can be caught.)
     a.lua("game.speed = 0.1 rcon.print(1)").await?;
     // (JOIN_AUTO: asked as keep-busy asks.)
-    let call = if std::env::var_os("JOIN_AUTO").is_some() {
+    let call = if crate::case::selector("JOIN_AUTO").is_some() {
         "auto(storage.engineers[storage.who], 'automation-science-pack', 60, 18000)"
     } else {
         "try(storage.engineers[storage.who], 'automation-science-pack', nil)"
@@ -700,15 +699,15 @@ async fn real(run: &Run<'_>, a: &Server) -> R<()> {
 
 /// Every save point's name (made world, bus, real save): what `POINTS` takes.
 #[rustfmt::skip]
-const POINTS: [&str; 22] = [
+pub(super) const POINTS: [&str; 22] = [
     "after-load", "build-order", "two-owners-planning", "outpost-search", "far-look", "fluid-search", "research-finished", "fight", "on-the-way",
     "bus-find", "bus-sorting", "bus-reading", "bus-recipes", "bus-budget", "bus-shape", "bus-site", "bus-ghosts",
     "bus-building", "bus-taps", "bus-measure", "later", "much-later",
 ];
 
 pub async fn run() -> R<()> {
-    let real_save = std::env::var_os("JOIN_SAVE").map(PathBuf::from);
-    let real_mods = std::env::var_os("JOIN_MODS").map(PathBuf::from);
+    let real_save = crate::case::selector("JOIN_SAVE").map(PathBuf::from);
+    let real_mods = crate::case::selector("JOIN_MODS").map(PathBuf::from);
     check!(
         "join",
         real_save.is_some() == real_mods.is_some(),

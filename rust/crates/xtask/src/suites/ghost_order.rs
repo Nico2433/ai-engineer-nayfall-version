@@ -145,11 +145,13 @@ async fn given(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// What `GHOST_ORDER_CASE` takes a part of.
+pub(super) const NAMES: [&str; 3] = ["with robots", "plates short", "plates given"];
+
 pub async fn run() -> R<()> {
     with_session(T, async |s: &Session| {
-        let names = ["with robots", "plates short", "plates given"];
-        let only = crate::case::filter_part("GHOST_ORDER_CASE", &names)?;
-        for name in names {
+        let only = crate::case::filter_part("GHOST_ORDER_CASE", &NAMES)?;
+        for name in NAMES {
             if only.picks(name) {
                 println!("{name}");
                 s.server(

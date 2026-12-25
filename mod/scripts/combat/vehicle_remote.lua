@@ -78,7 +78,7 @@ function M.start(rec, v, target)
     local locked = remote_locked(rec.entity.force)
     if locked then util.fail("A player has the spidertron remote free once " .. locked .. " is researched; it isn't, so no remote exists to call the " .. route.name(v) .. " with") end
   end
-  local a = danger.assess_route(v.surface, v.position, target, v.force)
+  local a = danger.assess_route(v.surface, v.position, target, v.force, true)
   if a.level == "deadly" then
     util.fail("Not sending the " .. route.name(v) .. " by remote: the way to " .. serpent.line(util.pos(target)) .. " is too dangerous (" ..
       danger.describe(a) .. (a.at and (" near " .. serpent.line(a.at)) or "") .. ") and nobody is in it to fight or flee")
@@ -179,7 +179,7 @@ function M.start_group(rec, args, target)
   for _, v in ipairs(list) do
     local why = M.refusal(rec, v)
     if not why then
-      local a = danger.assess_route(v.surface, v.position, target, v.force)
+      local a = danger.assess_route(v.surface, v.position, target, v.force, true)
       if a.level == "deadly" then why = "its way there is too dangerous (" .. danger.describe(a) .. ")" end
     end
     if why then left[#left + 1] = {vehicle = v.entity_label or route.name(v), at = util.pos(v.position), why = why}
@@ -281,7 +281,7 @@ function M.tick(rec, job, v, target)
   if game.tick - job.looked >= DANGER_EVERY then
     job.looked = game.tick
     -- (Only the next AHEAD tiles: the whole way was judged at the start; what is far off is judged when it comes near.)
-    local a = danger.assess_route(v.surface, v.position, M.ahead(v.position, target), v.force)
+    local a = danger.assess_route(v.surface, v.position, M.ahead(v.position, target), v.force, true)
     if a.level == "deadly" then
       M.release(job)
       util.fail("The " .. route.name(v) .. " stopped at " .. serpent.line(util.pos(v.position)) .. ": the rest of the way is too dangerous (" .. danger.describe(a) .. ")")

@@ -413,6 +413,17 @@ function P.grow_smelting(rec, w, limited)
     while #steps > 20 do table.remove(steps) end
     return {kind = "steps", args = {steps = steps}, describe = job.describe, fix = "grow", partial = partial}
   end
+  s.growing = nil
+  -- Nothing left to place, and none of its drills or furnaces stands: taken out by hand, not built.
+  local added = 0
+  for _, pl in ipairs(job.places) do
+    if (pl[1] == EDRILL or pl[1] == FURNACE) and util.standing(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position) then added = added + 1 end
+  end
+  if added == 0 then
+    if job.kind == "column" then s.grow_blocked["column:" .. job.ore] = true else s.field_retry_at[job.ore] = game.tick + 3 * FIELD_RETRY end
+    plan_changed(rec)
+    return nil, steps.out
+  end
   -- Built: the plan knows its new parts (survey counts them as the ore lines').
   for _, pl in ipairs(job.places) do
     if pl[1] == FURNACE or pl[1] == CHEST or pl[1] == EDRILL then plan.parts[key_of(pl[2].position)] = prototypes.item[pl[1]].place_result.name end
@@ -431,17 +442,14 @@ function P.grow_smelting(rec, w, limited)
     if job.k then
       if job.k < line.kmin then line.kmin = job.k else line.kmax = job.k end
     end
-    local added = 0
-    for _, pl in ipairs(job.places) do if pl[1] == EDRILL then added = added + 1 end end
     tell(rec, (job.kind == "branch" and "Ran a side belt into the " .. job.ore .. " line, over the ore beside it: " or job.k and "Made the " .. job.ore .. " line longer: " or "Added a drill beside the " .. job.ore .. " line's belt: ")
       .. ((have[job.ore] or 0) + added) .. " drills on it now.")
   end
   -- (A longer column is looked at afresh; more drills don't change what the furnaces were doing.)
   if job.kind == "column" then s.grow_samples = nil end
-  s.growing = nil
   plan_changed(rec)
-  -- And on to what's next (a column grown wants more drills).
-  return M.grow_smelting(rec, w, limited)
+  -- (What's next, more drills for a column grown, at the next decision: no step calls itself.)
+  return nil
 end
 
 return P
