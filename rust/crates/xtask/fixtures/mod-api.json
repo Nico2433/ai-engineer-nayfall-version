@@ -329,6 +329,7 @@
     "WEST": "number",
     "WOOD_RESERVE": "number",
     "bus_goal": "table",
+    "churn": "function",
     "id": "function",
     "key": "function",
     "note": "function",
@@ -457,6 +458,7 @@
     "survey": "function"
   },
   "autopilot_place": {
+    "doubled": "function",
     "gather": "function",
     "place_all": "function",
     "unlocked": "function"
@@ -870,6 +872,8 @@
     "of": "function",
     "prune": "function",
     "remove": "function",
+    "replaced": "function",
+    "replacing": "function",
     "surveyed": "function"
   },
   "bus": {
@@ -1892,6 +1896,7 @@
     "dir": "function",
     "drop_runtime": "function",
     "find": "function",
+    "fluid_beside": "function",
     "fluids": "function",
     "foreign_connection": "function",
     "ground_reach": "function",
@@ -3170,6 +3175,7 @@
     "removed_at": "function",
     "restore": "function",
     "stands": "function",
+    "stands_at": "function",
     "taken": "function",
     "tick": "function",
     "tier_at": "function",
