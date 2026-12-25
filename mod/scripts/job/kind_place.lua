@@ -92,7 +92,7 @@ local kind_place = {
       if item.place_result.type ~= "assembling-machine" then util.fail(args.item .. " doesn't take a recipe") end
       if not recipe then util.fail("Unknown recipe " .. tostring(args.recipe)) end
       if not recipe.enabled then util.fail(args.recipe .. " isn't researched yet") end
-      local why = core_proto.recipe_refusal(item.place_result, recipe)
+      local why = core_proto.recipe_refusal(item.place_result, recipe, rec.entity.surface)
       if why then util.fail(why) end
     end
     local direction = util.direction_arg(args.direction)
@@ -165,7 +165,7 @@ local kind_place = {
     if craft_first and not to_gather then craft_one(rec, args.item) end
     -- Where the game will really put it, so stepping out of the way checks the right spot.
     return {item = args.item, entity = item.place_result.name, position = at, recipe = args.recipe, own_tower = own_tower, adjacent = adjacent, snap_drill = snap_drill and snap_drill.unit_number or nil,
-      direction = direction, belt_type = args.belt_type, note = note, to_gather = to_gather, guard = args.guard, out_chest = out_chest,
+      direction = direction, no_direction = args.direction == nil, asked = args.snap or args.asked, belt_type = args.belt_type, note = note, to_gather = to_gather, guard = args.guard, out_chest = out_chest,
       describe = ((to_gather and "getting what a " .. args.item .. " needs, then placing it") or "placing " .. args.item) ..
         (item.place_result.type == "agricultural-tower" and note and (" (" .. note .. ")") or "")}
   end,
@@ -280,22 +280,12 @@ local kind_place = {
     end
     -- (With output = "chest" the drill is staged: made without its build events, published only once its chest stands too.)
     -- (Created at the held stack's quality, by the shared build_site: a script's build, there is no character build action.)
-    local placed, quality = build_site.create(e, {name = job.entity, position = job.position, direction = job.direction,
-      force = e.force, type = job.belt_type, raise_built = not job.out_chest, create_build_effect_smoke = false}, job.item)
+    local placed, quality, why, replaced = build_site.create(e, {name = job.entity, position = job.position, direction = job.direction,
+      force = e.force, type = job.belt_type, raise_built = not job.out_chest, create_build_effect_smoke = false}, job.item,
+      {rec = rec, asked = job.asked, keep_direction = job.no_direction})
+    if why then util.fail("Not placed: " .. why) end
     if not placed then
-      -- Allowed because it replaces what's there, like a splitter put into a belt (a bus row laid through
-      -- a slot before that slot was taken): replaced the way a player would, the belt back in the inventory.
-      local group = prototypes.entity[job.entity].fast_replaceable_group
-      for _, other in ipairs(group and e.surface.find_entities_filtered{position = job.position, radius = 1, force = e.force} or {}) do
-        if other.prototype.fast_replaceable_group == group then
-          placed, quality = build_site.create(e, {name = job.entity, position = job.position, direction = job.direction,
-            force = e.force, type = job.belt_type, raise_built = true, create_build_effect_smoke = false}, job.item, {fast_replace = true})
-          break
-        end
-      end
-    end
-    if not placed then
-      -- (Allowed by the check but not created: usually something it could only fast-replace is there.)
+      -- (Allowed by the check but not created.)
       local there = {}
       for _, other in ipairs(e.surface.find_entities_filtered{position = job.position, radius = 1}) do
         if other.type ~= "resource" then there[#there + 1] = other.name .. " at " .. serpent.line(util.pos(other.position)) end
@@ -375,7 +365,12 @@ local kind_place = {
         site.heat_help(e.surface, placed.position) .. ". An ordinary furnace or boiler doesn't heat nearby buildings" ..
         (#site.heaters() == 0 and "; build a heat source such as a heating tower" or "")
     end
-    return util.by_script({placed = placed.name, position = util.pos(placed.position), recipe = recipe_set and job.recipe or nil, note = note},
+    if replaced then
+      local said = "it replaced the " .. replaced.name .. " that stood there" .. (replaced.worse and ", a better one than this" or "")
+      note = note and (note .. ". " .. said) or said
+    end
+    return util.by_script({placed = placed.name, position = util.pos(placed.position), recipe = recipe_set and job.recipe or nil,
+      replaced = replaced and replaced.name or nil, note = note},
       "built at once by script (a character has no build action: no build time)")
   end,
 }

@@ -4,6 +4,7 @@
 local mall_stock = require("scripts.production.mall_stock")
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
+local ledger = require("scripts.production.parts")
 local smelter = require("scripts.core.smelter")
 local containers = require("scripts.core.containers")
 local geometry = require("scripts.core.geometry")
@@ -520,13 +521,19 @@ function P.init(M, shared)
   -- A bus goal cancelled before anything of it stands gives back its slot and its lane to the labs.
   local function bus_release(goal, owner)
     local rec = (storage.engineers or {})[owner]
-    local b, s = goal.block, rec and rec.auto
-    if not (b and b.bus and not b.placed and s and s.bus_slots and s.bus_slots[tostring(b.bus.slot)] == goal.id) then return end
-    local e = rec.entity
-    local g = e and e.valid and e.surface.name == goal.surface and bus.geometry(s.ore_plan)
+    local b = goal.block
+    if not (rec and b and b.bus and not b.placed) then return end
+    -- (Counted on the goal's own surface, wherever its engineer is, and whether it has a body.)
+    local e = rec.entity and rec.entity.valid and rec.entity or nil
+    local here = rec.auto_at or (e and e.surface.name) or rec.died_on
+    local s = here == goal.surface and rec.auto or (rec.auto_by_surface or {})[goal.surface]
+    local surface = game.surfaces[goal.surface]
+    if not (surface and s and s.bus_slots and s.bus_slots[tostring(b.bus.slot)] == goal.id) then return end
+    local force = e and e.force or goal.force
+    local g = bus.geometry(s.ore_plan)
     if not g then return end
     local k = b.bus.slot
-    if e.surface.count_entities_filtered{area = b.area, force = e.force, limit = 1} > 0 then return end
+    if surface.count_entities_filtered{area = b.area, force = force, limit = 1} > 0 then return end
     local taken = {}
     for slot in pairs(s.bus_slots) do if tonumber(slot) ~= k then taken[tonumber(slot)] = true end end
     local places = bus.slot(g, k, taken, 10 + CELL_STEP * (#b.recipes - 1) + 1)
@@ -534,7 +541,7 @@ function P.init(M, shared)
       for _, pl in ipairs((bus.riser(g, k, b.science.lane, 10 + CELL_STEP * (b.outputs[#b.outputs].cell - 1)))) do places[#places + 1] = pl end
     end
     for _, pl in ipairs(places) do
-      if util.standing(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position) then return end
+      if ledger.stands_at(surface, force, prototypes.item[pl[1]].place_result.name, pl[2].position) then return end
     end
     s.bus_slots[tostring(k)] = nil
     if b.science and s.science_lanes then
@@ -576,7 +583,7 @@ function P.init(M, shared)
       local other = in_the_way(e, places)
       if not other then return false end
       local why = other.name .. " at " .. geometry.short_text(other.position) .. " is where the " .. goal.item .. " machines go"
-      if goal.status == "COMPLETE" or goal.was_complete then
+      if goals.built_up(goal) or goal.was_complete then
         goal.was_complete = true
         goals.block(rec, goal, "NO_PLACEMENT", why .. "; the finished machines stay: clear it, or goal resume with x, y to move them")
         return nil, why
@@ -625,7 +632,7 @@ function P.init(M, shared)
       for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
       local c, why, searching, code = find_column(rec, s, rs, product, ms, h, kits.of(goal), goal)
       if not c then
-        if not searching and why:find("there's no clear", 1, true) and shrink_column(goal) then
+        if not searching and (why:find("there's no clear", 1, true) or why:find("no way for poles", 1, true)) and shrink_column(goal) then
           goals.touch(goal, rec.id)
           return nil, "no room for all the " .. goal.item .. " machines; looking for room for fewer"
         end

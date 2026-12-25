@@ -440,6 +440,7 @@ local PLENTY = 1000
 -- Gather for and queue the crafts of `list`; returns nil, nil once it's all in the inventory. What the
 -- mall's chests (goals.add_mall) and the storage chests (stash.lua) hold is taken from there first
 -- instead of being hand-crafted or mined.
+-- `opts.keep`: what is mined or chopped for it is kept from the standing kit too, as what a trip fetches is.
 -- `opts.no_harvest`: not from farms' harvest chests (the owner's goal products; build_ghosts).
 local function get_items(rec, w, list, label, opts)
   local e = rec.entity
@@ -538,6 +539,12 @@ local function get_items(rec, w, list, label, opts)
     return nil, label .. ": " .. looking, true
   end
   if next(raw) then
+    if opts and opts.keep then
+      local kept = {}
+      for _, item in ipairs(list) do kept[item[1]] = true end
+      for name in pairs(raw) do kept[name] = true end
+      fetching(rec, kept)
+    end
     local action, why = acquire(rec, w, raw)
     if action then action.describe = label .. ": " .. action.describe end
     local unmade = rec.unmade

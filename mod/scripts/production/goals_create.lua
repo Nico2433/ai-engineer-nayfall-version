@@ -193,13 +193,13 @@ function P.init(M, shared)
     local beside = {}
     local had = standing(rec, book, key, origin, asked, rate, beside)
     if had then return had, true end
-    -- Asked for again at another rate (or naming the recipe it already uses) while it's still being worked on: that goal,
+    -- Asked for again at another rate (or naming the recipe it already uses) while it's still being worked on, or built and short of its rate: that goal,
     -- never a second one. A blocked one is planned again; keep-busy's own adds are left alone.
     -- (Naming a recipe it doesn't use changes it: planned anew, as long as none of its machines stands.)
     local replaced = {}
     for _, goal in ipairs(origin == "PLAYER" and book.list or {}) do
       if (goal.kind == "automate" or goal.kind == "recycle") and goal.item == item and goal.surface == e.surface.name
-          and goal.status ~= "CANCELLED" and goal.status ~= "COMPLETE" then
+          and goal.status ~= "CANCELLED" and not M.gives(goal) then
         if recipe and not uses(goal, recipe) then
           for _, t in ipairs(goal.tasks) do
             if t.kind == "BUILD" and ((t.built or 0) > 0 or t.status == "COMPLETE") then
@@ -341,15 +341,14 @@ function P.init(M, shared)
     -- Red science where its copper plates only come out of a recycler (Fulgora): the sorting cell with an assembler making the packs.
     if not recipe and item == "automation-science-pack" then
       local rctx = g.makes
-      local route = reach.recycle_for(rctx, "copper-plate") or reach.recycle_for(rctx, "copper-plate", true)
+      local route = salvage.sort_here(rctx, e.surface)
       local machine = "assembling-machine-1"
       local function on(name) return handcraft.enabled_for(e.force, name) ~= nil end
       -- (Not unlocked yet: the goal first runs keep-busy's recycle steps for the research that unlocks them, salvage.prerequisite.)
       local sorter = M.cell_kit(e.force, true, rctx, nil, has).sorter
       local ready = sorter and on(item) and on(machine) and on(sorter) and on("recycler")
       -- (Only where the cell can work: scrap to mine and lightning to power it.)
-      local lightning = prototypes.entity[route and route.power or "lightning-rod"]
-      if sorter and salvage.sort_route(route, true) and reach.makeable(rctx, "scrap") and lightning and reach.surface_ok(lightning, e.surface) then
+      if sorter and route then
         for _, goal in ipairs(book.list) do
           if goal.recycle and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == item then
             M.cancel(rec.id, goal)
@@ -368,7 +367,7 @@ function P.init(M, shared)
           end
         end
         local sorter = salvage.sort_route(route) and M.cell_kit(e.force, true, g.rctx, nil, has).sorter
-        local sort = sorter and e.force.recipes[sorter] and e.force.recipes[sorter].enabled
+        local sort = sorter and handcraft.enabled_for(e.force, sorter)
         if sort then return M.add_sorting(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx, nil, has, true), item) end
         return add_recycle(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx, nil, has, true))
       end
