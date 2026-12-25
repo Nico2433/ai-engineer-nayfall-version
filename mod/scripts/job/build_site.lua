@@ -8,6 +8,7 @@ local triggers = require("scripts.job.triggers")
 local compat = require("scripts.compat.loader")
 local shared = require("scripts.job.jobs_shared")
 local by_type = require("scripts.core.built")
+local geometry = require("scripts.core.geometry")
 
 local M = {}
 
@@ -24,18 +25,69 @@ function M.held_stack(e, name, quality)
   end
 end
 
+-- What of the fast-replace group of `spec`'s entity stands on the ground it would take: create_entity makes the new one on top of it
+-- (only a belt is replaced by itself). `quality`: the new one's. Returns nil (nothing there), else what it may take the place of
+-- ({name, direction, worse}), or nil and why not. It must be the force's own and stand exactly there (a splitter: over belts too).
+-- Then `opts.asked` (somebody named it for this spot) is enough, as for `mine`. A planner's own placement also needs `opts.rec`
+-- free to work what another player placed (util.may_work), and, unless the plan says it replaces (`opts.fast_replace`), the same
+-- name or a lower tier of the same type, never a better one.
+local function in_place(surface, spec, quality, opts)
+  local proto = prototypes.entity[spec.name]
+  local group = proto.fast_replaceable_group
+  if not group then return nil end
+  local at = spec.position
+  local x, y = at.x or at[1], at.y or at[2]
+  local found
+  local area = geometry.footprint(proto, {x = x, y = y}, util.direction_index(spec.direction or defines.direction.north), 0.1)
+  for _, o in ipairs(surface.find_entities_filtered{area = area}) do
+    local old = o.prototype
+    if o.type ~= "entity-ghost" and old.fast_replaceable_group == group then
+      local same = math.abs(o.position.x - x) < 0.1 and math.abs(o.position.y - y) < 0.1
+        and old.tile_width == proto.tile_width and old.tile_height == proto.tile_height
+      -- (A bus row laid through a slot before that slot was taken: the belt goes on through the splitter.)
+      local splitter_over = proto.type == "splitter" and o.type == "transport-belt"
+      local worse = o.type == proto.type and util.rank(proto, quality) < util.rank(old, o.quality.name)
+      local why = o.force ~= spec.force and "isn't ours"
+        or not (same or splitter_over) and ("is in the way of a " .. spec.name)
+      if not (why or opts.asked) then
+        local user = o.last_user
+        if user and not (opts.rec and util.may_work(opts.rec, o)) then why = "is " .. user.name .. "'s"
+        elseif not opts.fast_replace then why = util.why_kept(o, proto, quality)
+        end
+      end
+      if why then return nil, "the " .. o.name .. " at " .. geometry.short_text(o.position) .. " stands there and " .. why end
+      found = found or {name = o.name, direction = o.direction}
+      found.worse = found.worse or worse
+    end
+  end
+  return found
+end
+M.in_place = in_place
+
 -- Creates `spec` (create_entity's table, name/position/...) from the item `item` (default spec.name) the engineer holds. Returns the
--- entity and the quality used, or nil. `opts.quality`: only from a stack of that quality. `opts.fast_replace`: replaces what is there, its item to the engineer (never spilled).
+-- entity and the quality used, or nil, nil and why not. `opts.quality`: only from a stack of that quality. `opts.fast_replace`: replaces what is there, its item to the engineer (never spilled).
+-- Never two of one fast-replace group on a spot: what stands there is replaced (third result nil, fourth what it was) or the call
+-- refused (in_place, which takes `opts.asked`, `opts.rec` and `opts.fast_replace`). `opts.keep_direction`: no direction was asked, the old one's stays.
 function M.create(e, spec, item, opts)
   opts = opts or {}
   local stack = M.held_stack(e, item or spec.name, opts.quality)
   spec.force = spec.force or e.force
   if stack then spec.item, spec.quality = stack, stack.quality.name end
-  if opts.fast_replace then spec.fast_replace, spec.character, spec.spill = true, e, false end
+  local old, why = in_place(e.surface, spec, stack and stack.quality.name or "normal", opts)
+  if why then
+    spec.item = nil
+    return nil, nil, why
+  end
+  if opts.fast_replace then spec.fast_replace, spec.character, spec.spill = true, e, false
+  elseif old then
+    -- (What doesn't fit the pack lies on the ground: with spill false the game deletes it.)
+    spec.fast_replace, spec.character = true, e
+    if opts.keep_direction then spec.direction = old.direction end
+  end
   local placed = e.surface.create_entity(spec)
   -- (`item` is only a source of stored values; the entity doesn't keep the stack.)
   spec.item = nil
-  return placed, stack and stack.quality.name or "normal"
+  return placed, stack and stack.quality.name or "normal", nil, placed and old
 end
 
 -- A building of the engineer's came to exist (placed, or a ghost revived): its own build list, and every hook of a build.
@@ -65,6 +117,7 @@ function M.place(rec, spec, opts)
   -- (The caller has checked the spot the way it needs: util.can_build lets a thing the game clears or steps over count as free, which
   -- can_place_entity alone, with the character standing there, refuses; create_entity is the final word.)
   if opts.no_raise then spec.raise_built = nil else spec.raise_built = true end
+  opts.rec = rec
   local item = opts.item or spec.name
   local placed, quality = M.create(e, spec, item, opts)
   if not placed then return nil end

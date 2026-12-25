@@ -15,6 +15,7 @@
 local pole_facts = require("scripts.knowledge.poles")
 local research_own = require("scripts.production.research_own")
 local util = require("scripts.core.util")
+local ledger = require("scripts.production.parts")
 local handcraft = require("scripts.core.handcraft")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
@@ -352,7 +353,7 @@ local function radar(rec, w)
   end
   if s.radar_spot and s.works and parts.removed_at(s.works, s.radar_spot) then return nil end
   local spot = s.radar_spot
-  if not (spot and (util.standing(e.surface, e.force, RADAR, spot) or can_place(e.surface, e.force, RADAR, spot, NORTH))) then
+  if not (spot and (ledger.stands_at(e.surface, e.force, RADAR, spot) or can_place(e.surface, e.force, RADAR, spot, NORTH))) then
     spot = nil
     local sx, sy, n = 0, 0, 0
     for _, entity in pairs(by_type.here(rec)) do

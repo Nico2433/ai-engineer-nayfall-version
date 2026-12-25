@@ -9,6 +9,7 @@
 -- fewest obstacles, away from nests. Four iron drills, two copper, one coal (the stone drill is upgrade's).
 
 local util = require("scripts.core.util")
+local ledger = require("scripts.production.parts")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
 local cells = require("scripts.production.cells")
@@ -335,7 +336,9 @@ do
     -- What was built while it was planned (a step at a time) may be in the way now: then it's planned again
     -- (work.stale). The engineer's removable buildings don't count: they're moved when building (clear_way).
     for _, pl in ipairs(places) do
-      if not can_place(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position, pl[2].direction, work.removable) then
+      local name = prototypes.item[pl[1]].place_result.name
+      if not (ledger.stands_at(e.surface, e.force, name, pl[2].position, pl[2].direction)
+          or can_place(e.surface, e.force, name, pl[2].position, pl[2].direction, work.removable)) then
         work.done, work.stale = true, true
         work.why = "something got built where a " .. pl[1] .. " goes (" .. serpent.line(util.pos(pl[2].position)) .. ") while they were planned"
         return
@@ -440,7 +443,7 @@ do
       for _, a in ipairs(areas) do
         if overlaps(a, box) then why = "a goal's machines went where a " .. pl[1] .. " goes (" .. serpent.line(util.pos(p)) .. ") while they were planned"; break end
       end
-      if not why and not can_place(e.surface, e.force, name, p, pl[2].direction, work.removable) then
+      if not why and not ledger.stands_at(e.surface, e.force, name, p, pl[2].direction) and not can_place(e.surface, e.force, name, p, pl[2].direction, work.removable) then
         why = "something got built where a " .. pl[1] .. " goes (" .. serpent.line(util.pos(p)) .. ") while they were planned"
       end
       if why then break end
