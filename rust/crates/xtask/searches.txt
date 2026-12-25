@@ -74,6 +74,7 @@
 3 G production/cells_geometry: is the ground of its layout clear
 2 G production/cells_labs: its own lab and part at their spots
 1 N production/chest_spare: no engine: what an arm drops into before it has run
+1 G production/claims: whether anything of a recycling site stands at its own spots
 2 G production/farm_loop: its plants in its area
 2 G production/farm_run: its plants in its area
 3 N production/farm_site: no engine: what an arm drops into before it has run; its planting ground
