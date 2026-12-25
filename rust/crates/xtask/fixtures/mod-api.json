@@ -2166,6 +2166,7 @@
     "parts_restore": "function",
     "parts_restored": "function",
     "pass_over": "function",
+    "patch_way": "function",
     "pause": "function",
     "pause_all": "function",
     "per_second": "function",
@@ -2209,6 +2210,7 @@
     "take_out": "function",
     "take_up": "function",
     "takes_supply": "function",
+    "too_many_stages": "function",
     "touch": "function",
     "verified_text": "function",
     "watch_wild": "function",
@@ -2489,7 +2491,8 @@
     "protos": "function",
     "protos_step": "function",
     "unplaced": "function",
-    "warm": "function"
+    "warm": "function",
+    "warm_others": "function"
   },
   "index": {
     "CHUNK_UNITS": "number",
@@ -2613,6 +2616,7 @@
     "order_pickup": "function",
     "over": "function",
     "owe": "function",
+    "patches": "function",
     "path_finished": "function",
     "place_guard": "function",
     "plan_fetch": "function",
@@ -3170,7 +3174,8 @@
     "leaks": "function",
     "placed": "function",
     "resource_of": "function",
-    "step": "function"
+    "step": "function",
+    "way": "function"
   },
   "outpost_run": {
     "init": "function"
@@ -3476,6 +3481,7 @@
     "advance": "function",
     "drill_now": "function",
     "goal_step": "function",
+    "sort_here": "function",
     "sort_limit": "function",
     "sort_route": "function",
     "standing": "function"
@@ -3674,9 +3680,13 @@
     "best": "function",
     "can_open": "function",
     "first": "function",
+    "line": "function",
+    "not_open_for": "function",
     "opening": "function",
     "path": "function",
     "progress": "function",
+    "shut": "function",
+    "shut_text": "function",
     "text": "function",
     "trigger_text": "function"
   },
@@ -3943,6 +3953,13 @@
   "warm": {
     "load": "function",
     "tick": "function"
+  },
+  "ways": {
+    "manufactured": "function",
+    "once": "function",
+    "recipe": "function",
+    "recycled": "function",
+    "seeded": "function"
   },
   "where": {
     "aboard": "function",
