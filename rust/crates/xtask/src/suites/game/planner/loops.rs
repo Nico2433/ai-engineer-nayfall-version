@@ -4,7 +4,7 @@ use super::{Ctx, has_code};
 use crate::suites::util::{list, num};
 use crate::{R, check};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const C: &str = "game/planner";
 const TOL: f64 = 1e-6;
@@ -35,6 +35,25 @@ fn off(plan: &Value, goal: &str, rate: f64) -> Vec<String> {
             )
         })
         .collect();
+    // (A step and its reverse both run: what one makes only goes into the other.)
+    let sides = |r: &Value, side: &str| {
+        list(&r[side])
+            .iter()
+            .map(|x| x["name"].to_string())
+            .collect::<BTreeSet<_>>()
+    };
+    let recipes = list(&plan["recipes"]);
+    let running: Vec<&Value> = recipes.iter().filter(|r| num(&r["crafts"]) > TOL).collect();
+    for (i, a) in running.iter().enumerate() {
+        for b in &running[i + 1..] {
+            if sides(a, "ins") == sides(b, "outs") && sides(a, "outs") == sides(b, "ins") {
+                out.push(format!(
+                    "{} and {} run for nothing",
+                    a["recipe"], b["recipe"]
+                ));
+            }
+        }
+    }
     let of = |sum: &BTreeMap<String, f64>, k: &str| sum.get(k).copied().unwrap_or(0.0);
     for k in used.keys().chain(asked.keys()) {
         let (u, m, a) = (of(&used, k), of(&made, k), of(&asked, k));
@@ -82,6 +101,17 @@ pub(super) async fn loops(c: &Ctx<'_>) -> R<()> {
             plan["trace"]
         );
     }
+    // Where planning the smaller take down the recipes comes out clean, the ring is left not running: a step takes empty cans, the
+    // base is asked for them, and none is filled only to be emptied again.
+    let label = json!({"name": "label", "ingredients": [["can", 1]], "products": [["label", 1]], "enabled": true});
+    let plan = c.game.test_plan(cannery(label), "label", json!({})).await?;
+    let wrong = off(&plan, "label", 60.0);
+    check!(
+        C,
+        wrong.is_empty(),
+        "a take planned down: {wrong:?} {}",
+        plan["trace"]
+    );
     // The goal is the fluid in the can itself, and the empty can comes from emptying a can of something else.
     let two = json!({
         "recipes": [
