@@ -20,7 +20,7 @@ mod going;
 
 use super::block_build::ITEMS;
 use super::block_bus;
-use super::util::{LUA_OBJ, PRELUDE, errors_in, modj, space_age};
+use super::util::{LUA_OBJ, OWN_TABLES, PRELUDE, errors_in, modj, space_age};
 use crate::case::{Selection, select};
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions, private_dir};
@@ -245,6 +245,19 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
+    /// What `server` (`side` of point `name`) holds in `storage` that a joiner wouldn't (`util::OWN_TABLES`) fails the run.
+    async fn walk(&self, server: &Server, name: &str, side: &str) -> R<()> {
+        let said = server
+            .mod_lua(&format!("{PRELUDE} {OWN_TABLES} rcon.print(own_tables())"))
+            .await?;
+        println!("  {name}, {side}: own-tables {}", said.trim());
+        if said.trim() != "ok" {
+            let found = format!("{name}, {side}, own-tables: {}", said.trim());
+            self.failed.borrow_mut().push(found);
+        }
+        Ok(())
+    }
+
     /// One save point on A: waits for `when` (Lua, with the helpers), saves in the same command, runs both and compares.
     async fn point(&self, a: &Server, name: &str, when: &str) -> R<()> {
         self.sampled(a, name, when, "").await.map(|_| ())
@@ -317,6 +330,9 @@ impl Run<'_> {
                 *warm.borrow_mut() = dump(a, name).await?;
                 stands_at(b, end).await?;
                 *cold.borrow_mut() = dump(b, name).await?;
+                // (After both dumps: the walk itself fills caches.)
+                self.walk(a, name, "warm").await?;
+                self.walk(b, name, "cold").await?;
                 if !sample.is_empty() {
                     let now = b
                         .mod_lua(&format!(

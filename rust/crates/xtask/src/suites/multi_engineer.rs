@@ -7,7 +7,7 @@
 //!  - ids are ordered (util.engineer_order), the decision turn and the planning turn/budget rotate fairly and stay inside the tick's
 //!    budget, the state in storage;
 //!  - a save in the middle of it (a turn queue and a decision turn pending) loads to the same, and both engineers go on.
-use super::util::{PRELUDE, list, num};
+use super::util::{OWN_TABLES, PRELUDE, list, num};
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions, root};
 use crate::suites::ports;
@@ -335,34 +335,22 @@ async fn own_lists(server: &Server) -> R<()> {
     own_tables(server).await
 }
 
-/// The same for any memo that lives as long as the process: nothing in `storage` is a table one of them hands out, and the goals two
-/// engineers asked for alike hold no table in common (which catches a memo this list doesn't name).
+/// The same for any memo that lives as long as the process (`util::OWN_TABLES`), over goals two engineers ask for alike.
 async fn own_tables(server: &Server) -> R<()> {
-    let r = mj(
+    let said = ml(
         server,
-        "for _, id in ipairs({11, 12}) do for _, item in ipairs({'iron-plate', 'iron-gear-wheel', 'electronic-circuit', 'plastic-bar', \
-           'automation-science-pack', 'petroleum-gas'}) do run(id, 'goal', {item = item, per_minute = 1}) end end \
-         local memo = {} local function note(t, what) if type(t) == 'table' and not memo[t] then memo[t] = what for _, v in pairs(t) do note(v, what) end end end \
-         local P, e = mod('core.proto'), storage.engineers[11].entity local g = mod('goals').game_graph(e.force, e.surface, e.position) \
-         for name in pairs(prototypes.item) do note(P.recipes_making(name), 'recipes_making') note(P.recipes_making_raw(name), 'recipes_making_raw') \
-           note(P.recipes_using(name), 'recipes_using') note(g.producers(name, 'item'), 'the graph, producers') end \
-         for name in pairs(prototypes.fluid) do note(g.producers(name, 'fluid'), 'the graph, producers') end \
-         for name in pairs(prototypes.recipe) do note(P.unlockers(name), 'unlockers') local f = g.recipe(name) note(f.ingredients, 'the graph, recipe facts') note(f.products, 'the graph, recipe facts') end \
-         note(mod('core.labs').ladder(), 'labs.ladder') note(mod('knowledge.reach').fuels(), 'reach.fuels') \
-         local held, seen = {}, {} local function walk(t, path) if type(t) ~= 'table' or seen[t] then return end seen[t] = true \
-           if memo[t] then held[#held + 1] = path .. ' (' .. memo[t] .. ')' return end for k, v in pairs(t) do walk(v, path .. '.' .. tostring(k)) end end \
-         walk(storage, 'storage') \
-         local first, shared, done = {}, {}, {} local function mark(t) if type(t) == 'table' and not first[t] then first[t] = true for _, v in pairs(t) do mark(v) end end end \
-         local function both(t, path) if type(t) ~= 'table' or done[t] then return end done[t] = true if first[t] then shared[#shared + 1] = path return end \
-           for k, v in pairs(t) do both(v, path .. '.' .. tostring(k)) end end \
-         mark(storage.goals[11]) both(storage.goals[12], 'storage.goals.12') \
-         rcon.print(helpers.table_to_json({goals = #storage.goals[12].list, held = table.concat(held, ', ', 1, math.min(#held, 8)), shared = table.concat(shared, ', ', 1, math.min(#shared, 8))}))",
+        &format!(
+            "{OWN_TABLES} for _, id in ipairs({{11, 12}}) do for _, item in ipairs({{'iron-plate', 'iron-gear-wheel', 'electronic-circuit', 'plastic-bar', \\
+             'automation-science-pack', 'petroleum-gas'}}) do run(id, 'goal', {{item = item, per_minute = 1}}) end end \\
+             rcon.print(#storage.goals[12].list .. ' ' .. own_tables())"
+        ),
     )
     .await?;
+    let (goals, walk) = said.trim().split_once(' ').unwrap_or(("0", &said));
     check!(
         "multi/own-tables",
-        num(&r["goals"]) > 4.0 && r["held"] == "" && r["shared"] == "",
-        "storage holds a memo's table, or two engineers' goals share one: {r}"
+        goals.parse::<usize>().is_ok_and(|n| n > 4) && walk == "ok",
+        "storage holds a memo's table, or two engineers' goals share one: {said}"
     );
     Ok(())
 }
