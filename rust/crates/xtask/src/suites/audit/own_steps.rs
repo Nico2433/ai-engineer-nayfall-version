@@ -295,6 +295,32 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         rec.goal_turn = "g302" assert(G.runnable(rec, true)[1] == goal) rec.goal_turn = "g301" assert(G.runnable(rec, true)[1] == other, "it is fed first every time") rec.goal_turn = nil"#,
     )
     .await?;
+    // A supply line just built up, its rate not steady yet and its asker still short: it is what is coming, no second line beside it. Once it was
+    // slow for long, another is asked for.
+    goal(
+        "supply_measured",
+        r#"local supply, asked, was = mod('supply_goals'), 0, {G.add, G.planned, G.supply_short}
+        goal.item, goal.add_tag, goal.line, goal.lets_on = "iron-plate", "supply1", {units = 1}, true goal.tasks[2].built = 1
+        local asker = {id = "g302", item = "pipe", kind = "automate", status = "ACTIVE", surface = s.name, origin = "AUTONOMOUS", rate = 60, tasks = {}, trace = {}} table.insert(storage.goals[rec.id].list, asker)
+        G.supply_short = function() return {{item = "iron-plate", need = 60, have = 20, ore = {name = "iron-ore"}, per_item = 1}} end G.planned = function() return true end
+        G.add = function() asked = asked + 1 return {id = "g303", status = "ACTIVE", line = {}, add_tag = "supply2"} end
+        local tried = rec.supply_tried rec.supply_tried = {[s.name .. "|iron-plate"] = {tick = game.tick - 18001}}
+        local ok, err = pcall(function()
+          supply.step(rec, asker, function() end) assert(asked == 0 and asker.short:find("building g301", 1, true), asked .. " " .. tostring(asker.short))
+          goal.told, asker.supply_at = {slow = true}, nil supply.step(rec, asker, function() end) assert(asked == 1, "nothing more is asked for: " .. tostring(asker.short))
+        end) G.add, G.planned, G.supply_short = was[1], was[2], was[3] rec.supply_tried = tried assert(ok, err)"#,
+    )
+    .await?;
+    // Asked for again at another rate: one that gives its rate stays and another goes up; one that stands and gives far too little is that goal still.
+    goal(
+        "goal_again",
+        r#"goal.origin = "PLAYER" goal.up_since = game.tick - 36000 made(30000, 0, 28) look() assert(goal.lets_on)
+        local got, had = G.add(rec, "iron-gear-wheel", 20, "PLAYER", nil, nil, true) assert(got == goal and had, "a second one beside one that gives too little: " .. got.id)
+        local ok, why = pcall(G.add, rec, "iron-gear-wheel", 20, "PLAYER", "copper-cable") assert(not ok and tostring(why.message):find("cancel it", 1, true), tostring(why))
+        goal.told = nil made(3600, 60, 11) goal.tasks[3].measured = 10 got = G.add(rec, "iron-gear-wheel", 20, "PLAYER", nil, nil, true)
+        assert(got ~= goal, "more than it gives isn't planned")"#,
+    )
+    .await?;
     // Machines the engineer feeds by hand move to the bus once they only are measured, also those that never keep their rate; not while some
     // are being built, and moved they are being built again.
     goal(
