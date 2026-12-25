@@ -1,5 +1,6 @@
 -- Enemy kinds, and where the enemy's bases are (split from util.lua).
 
+local locate = require("scripts.core.where")
 local geometry = require("scripts.core.geometry")
 local gunproto = require("scripts.core.gun_proto")
 
@@ -233,6 +234,12 @@ function M.covers(gun, position)
   return (p.x - position.x) ^ 2 + (p.y - position.y) ^ 2 <= r * r
 end
 
+-- Whether a walk of `force`'s takes `gun` into account, for going round it (combat/danger.way_round) and for not walking
+-- under it (M.gun_over) alike: it can fire, and stands on ground the force has seen.
+function M.walk_counts(force, surface, gun)
+  return M.can_fire(gun) and locate.seen_ground(force, surface, gun.position.x, gun.position.y)
+end
+
 -- The first such gun, of a force that would attack `force`, over the way `points` (positions; the first is where it sets out):
 -- over its end, else over somewhere on it without being over its start already (walking out is no way in). Second: "place" or
 -- "way".
@@ -247,10 +254,12 @@ function M.gun_over(surface, force, points)
   local area = {{left - GUN_SEARCH, top - GUN_SEARCH}, {right + GUN_SEARCH, bottom + GUN_SEARCH}}
   if surface.count_entities_filtered{area = area, type = FIXED, force = hostile, limit = 1} == 0 then return nil end
   for _, gun in ipairs(surface.find_entities_filtered{area = area, type = FIXED, force = hostile}) do
-    if M.covers(gun, last) then return gun, "place" end
-    if not M.covers(gun, first) then
-      for i = 2, #points - 1 do
-        if M.covers(gun, points[i]) then return gun, "way" end
+    if M.walk_counts(force, surface, gun) then
+      if M.covers(gun, last) then return gun, "place" end
+      if not M.covers(gun, first) then
+        for i = 2, #points - 1 do
+          if M.covers(gun, points[i]) then return gun, "way" end
+        end
       end
     end
   end
@@ -273,12 +282,16 @@ function M.refused_by_gun(rec, result)
   return guns and tostring(text):find(guns.message, 1, true) and guns or nil
 end
 
+local MOVED = 8 -- tiles
 -- Whether autopilot leaves the machine at (x, y) out: a walk to it was refused for a gun that still stands.
 function M.left_out(rec, x, y)
   local key = x .. "," .. y
   local gun = rec.guns_left and rec.guns_left[key]
   if not gun then return false end
   local e = rec.entity
+  -- (Refused for the way there, not the place: that holds only where it was asked from.)
+  local from = gun.from
+  if from and (from.x - e.position.x) ^ 2 + (from.y - e.position.y) ^ 2 > MOVED * MOVED then return false end
   if M.gun_at(e.surface, e.force, gun) then return true end
   rec.guns_left[key] = nil
   return false

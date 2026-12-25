@@ -180,7 +180,16 @@ function M.way_round(surface, force, path, from, to)
   local guns = {"turret", "ammo-turret", "electric-turret", "fluid-turret"}
   for _, worm in ipairs(surface.find_entities_filtered{area = {{left - 64, top - 64}, {right + 64, bottom + 64}}, force = hostile, type = guns}) do
     local r, c = reach(worm), worm.position
-    if util.distance(from, c) > r and util.distance(to, c) > r and locate.seen_ground(force, surface, c.x, c.y) then
+    local seen
+    if worm.type == "turret" then
+      seen = util.distance(from, c) > r and util.distance(to, c) > r and locate.seen_ground(force, surface, c.x, c.y)
+    else
+      -- (A gun is gone round unless the start or the target is truly under it: enemies.covers, as the walk is refused.)
+      local under, a, b = enemies.reach(worm, 2), util.distance(from, c), util.distance(to, c)
+      seen = a > under and b > under and enemies.walk_counts(force, surface, worm)
+      r = math.max(under, math.min(r, a - 1, b - 1))
+    end
+    if seen then
       -- (Its first waypoint inside, and the closest the path comes to it.)
       local enters, near, nearest
       for _, s in ipairs(stretches) do
