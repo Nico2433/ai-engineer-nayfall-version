@@ -221,7 +221,12 @@ local function works(ctx, kind, proto)
   return ok
 end
 
-local function obtainable(ctx, item) return plan.have_recipe_for(ctx.plan, item) end
+local function obtainable(ctx, item)
+  local has = ctx.plan.has -- (the context's own, plan.lua's pick fills it too)
+  local out = has[item]
+  if out == nil then out = plan.have_recipe_for(ctx.plan, item); has[item] = out end
+  return out
+end
 
 -- Questions run into each other in circles (a pack's recipes all do, through their machines), so a no said while another
 -- question is still open may only be waiting for that one. They are asked in rounds (`M.makeable`): in a round each question is
@@ -296,26 +301,44 @@ end
 -- `want(m)` filters the list (a pump's fluid, a drill's fluid input).
 local function any_made(ctx, list, item, want)
   for _, m in ipairs(list or NONE) do
-    if m.item ~= item and (not want or want(m)) and obtainable(ctx, m.item) and works(ctx, "e:", prototypes.entity[m.entity]) and
-      makeable(ctx, m.item) then return true end
+    if m.item ~= item and (not want or want(m)) and obtainable(ctx, m.item) then
+      -- (The prototype is fetched only for an entity the context hasn't answered for.)
+      local ok = ctx.works["e:" .. m.entity]
+      if ok == nil then ok = works(ctx, "e:", prototypes.entity[m.entity]) end
+      if ok and makeable(ctx, m.item) then return true end
+    end
   end
   return false
+end
+
+-- What by_recipe reads of a recipe prototype, kept for the load: whether the character crafts it by hand, its categories and
+-- its ingredients. (The game makes new tables at every read, and every plan asks of the same thousands of recipes.)
+local read_of = {}
+local function read(recipe)
+  local name = recipe.name
+  local out = read_of[name]
+  if not out then
+    local character = prototypes.entity.character
+    out = {hand = handcraft.by_hand(recipe, character and character.crafting_categories) and true or false,
+      categories = util.categories(recipe), ingredients = recipe.ingredients}
+    read_of[name] = out
+  end
+  return out
 end
 
 -- An enabled recipe for `item` that works here, crafted by hand or in a makeable machine (any of its
 -- categories), from makeable ingredients.
 local function by_recipe(ctx, item)
-  local character = prototypes.entity.character
-  local hand = character and character.crafting_categories
   local function crafted(recipe)
-    if handcraft.by_hand(recipe, hand) then return true end
-    for _, c in ipairs(util.categories(recipe)) do
+    local r = read(recipe)
+    if r.hand then return true end
+    for _, c in ipairs(r.categories) do
       if any_made(ctx, T.machines[c], item) then return true end
     end
     return false
   end
   local function fed(recipe)
-    for _, i in ipairs(recipe.ingredients) do
+    for _, i in ipairs(read(recipe).ingredients) do
       local got = false
       if i.type == "item" then got = makeable(ctx, i.name) elseif ctx.fluids then got = fluid_makeable(ctx, i.name) end
       if not got then return false end
@@ -324,8 +347,7 @@ local function by_recipe(ctx, item)
   end
   local function try(list)
     for _, recipe in ipairs(list or NONE) do
-      local r = ctx.force.recipes[recipe.name]
-      if r and plan.enabled(ctx.plan, recipe.name) and works(ctx, "r:", recipe) and crafted(recipe) and fed(recipe) then return true end
+      if plan.enabled(ctx.plan, recipe.name) and works(ctx, "r:", recipe) and crafted(recipe) and fed(recipe) then return true end
     end
     return false
   end
