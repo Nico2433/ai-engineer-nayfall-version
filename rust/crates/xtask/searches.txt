@@ -64,17 +64,18 @@
 4 G knowledge/world_facts: which resources, fluids and kinds of tree, rock and fish are round home, for its brief
 1 G net/bridge_test_ops: test op: the entity at a spot
 6 G production/belt_line: ground of its belts and drills; its fuel chest
-2 G production/block_build: does its part stand, or a ghost of it, where it builds
-4 G production/block_parts: does its part or ghost stand here
+2 G production/block_parts: does its part or ghost stand here
 1 G production/block_site: anything solid in its box
 6 G production/block_taps: the bus belt and its parts at a tile
-3 G production/block_watch: its part at this tile
+1 G production/block_watch: its part at this tile
+1 G production/parts: the building of one kind exactly on a planned spot
 1 G production/bus_meter: the belt on its lane tile
-3 G production/cells_build: its layout's own box and machines
+2 G production/cells_build: its layout's own box and machines
 1 G production/cells_feed: its own machine at its spot
 3 G production/cells_geometry: is the ground of its layout clear
 2 G production/cells_labs: its own lab and part at their spots
 1 N production/chest_spare: no engine: what an arm drops into before it has run
+1 G production/claims: whether anything of a recycling site stands at its own spots
 2 G production/farm_loop: its plants in its area
 2 G production/farm_run: its plants in its area
 3 N production/farm_site: no engine: what an arm drops into before it has run; its planting ground
@@ -86,6 +87,7 @@
 4 G production/fluid_line_verify: fluid boxes touching its connections
 2 G production/goals_capabilities: any power source near (poles' own filter)
 2 N production/goals_farms: no engine: its towers; starter and output chests
+1 G production/goals_measure: its column's own machines at their spots
 1 G production/goals_shared: the chest at a goal's own output spot
 1 G production/group_read: the group of machines the owner pointed at
 1 G production/lines: ore under its drills
