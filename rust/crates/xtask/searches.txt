@@ -53,7 +53,7 @@
 1 N job/jobs_making: no engine: its own furnaces
 5 G job/jobs_place_spot: what to clear; what a drill at a spot would mine; drills beside a furnace or a requested chest
 1 G job/jobs_supply: the source chest already chosen
-4 G job/jobs_walking: a free spot, what covers the walk target, a free spot beside it to ask a path from
+3 G job/jobs_walking: a free spot, what covers the walk target, a free spot beside it to ask a path from
 1 G job/kind_deconstruct: what is marked in the order's area
 2 G job/kind_ghosts: the ghosts a call is about, does the planned thing stand
 1 G job/build_site: what stands on the ground the new building takes

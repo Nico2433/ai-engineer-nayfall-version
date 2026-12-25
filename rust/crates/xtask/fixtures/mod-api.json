@@ -2154,6 +2154,7 @@
     "here": "function",
     "hooked_up": "function",
     "how_to_get": "function",
+    "hurt": "function",
     "in_farm_area": "function",
     "inserter_rate": "function",
     "is_supply": "function",
@@ -2228,6 +2229,8 @@
     "slow_text": "function",
     "spoils_chain": "function",
     "starter_takes": "function",
+    "stood": "function",
+    "stood_long": "function",
     "stopped_by": "function",
     "summary": "function",
     "supplied_here": "function",
@@ -4005,7 +4008,7 @@
     "flood": "function",
     "free": "function",
     "index": "function",
-    "points": "function",
+    "spot": "function",
     "survey": "function"
   },
   "warm": {
