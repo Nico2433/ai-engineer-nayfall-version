@@ -383,10 +383,24 @@ pub(super) async fn words(server: &Server) -> R<()> {
             r.error
         );
     }
+    // What scrap gives and no ground has says so; what nothing here makes is asked for.
+    let r = game.tool("find", json!({"name": "iron-ore"})).await?;
+    check!(
+        C,
+        !r.ok
+            && r.error.contains("no iron-ore in its ground")
+            && !r.error.contains("explore further"),
+        "iron-ore on Fulgora: {} {}",
+        r.result,
+        r.error
+    );
     let r = game.tool("find", json!({"name": "coal"})).await?;
     check!(
         C,
-        !r.ok && r.error.contains("no coal in its ground") && !r.error.contains("explore further"),
+        !r.ok
+            && r.error
+                .contains("coal can't be made on fulgora; ask your owner to bring it")
+            && !r.error.contains("explore further"),
         "coal on Fulgora: {} {}",
         r.result,
         r.error
