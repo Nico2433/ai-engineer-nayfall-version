@@ -18,8 +18,8 @@ Each page starts with where the job kinds, tools and goal kinds come in. Then co
 | [`moving.md`](moving.md) | Walking, following, vehicles, finding a way and getting unstuck | walk, come, follow, drive, ride | walk_to, come_to_me, follow_me, drive | |
 | `supply.md` | Where an item comes from: the engine every order, build and goal shares | supply, collect, order_supply | | |
 | `items.md` | Handing over, filling, taking, picking up | give, insert, take, pickup | give, insert, take, pick_up | |
-| `crafting.md` | Hand crafts, fetching what they lack, smelting | craft, fetch_craft | craft | |
-| `mining.md` | Digging by hand; drills on a patch | mine | mine, mine_patch | |
+| [`crafting.md`](crafting.md) | Hand crafts, fetching what they lack, smelting | craft, fetch_craft | craft | |
+| [`mining.md`](mining.md) | Digging by hand; drills on a patch | mine | mine, mine_patch | |
 | `building.md` | Placing, ghosts, blueprints, lists of steps, taking down | place, ghosts, steps, unmark | place, build_ghosts, blueprint, deconstruct, steps | |
 | [`goals.md`](goals.md) | A goal planned, sited, built, fed, measured, blocked and tried again | | goal | plain |
 | [`goal-kinds.md`](goal-kinds.md) | What each special goal does instead | | | farm, outpost, recycle, products, line, fluid |

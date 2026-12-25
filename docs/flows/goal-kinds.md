@@ -54,7 +54,7 @@ With a seed machine the farm is complete only when a seed of its own making is b
 
 ## Outpost
 
-The tool `mine_patch` makes this goal; the [mining page](README.md) has the tool.
+The tool `mine_patch` makes this goal; the [mining page](mining.md) has the tool.
 
 ```mermaid
 flowchart TD
