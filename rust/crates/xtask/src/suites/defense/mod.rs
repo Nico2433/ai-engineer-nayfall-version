@@ -22,6 +22,7 @@ mod attacks;
 mod audit;
 mod bites;
 mod byname;
+mod bystanders;
 mod c79;
 mod capsules;
 mod clear;
@@ -35,10 +36,12 @@ mod kitammo;
 mod kitchests;
 mod kitnext;
 mod layout;
+mod mends;
 mod natives;
 mod perf;
 mod powered;
 mod reach;
+mod reading;
 mod remote;
 mod repairlist;
 mod sally;
@@ -58,6 +61,7 @@ use attacks::*;
 use audit::*;
 use bites::*;
 use byname::{byname, renamed_recipes_mod};
+use bystanders::bystanders;
 use c79::*;
 use capsules::*;
 use clear::*;
@@ -71,10 +75,12 @@ use kitammo::{clear_sizing, upgrade_holds, worm_walk};
 use kitchests::*;
 use kitnext::*;
 use layout::*;
+use mends::*;
 use natives::*;
 use perf::*;
 use powered::*;
 use reach::*;
+use reading::reading;
 use remote::*;
 use repairlist::repair_list;
 use sally::*;
@@ -172,6 +178,11 @@ pub async fn run() -> R<()> {
             let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
             o.space_age = true;
             session.server(o, upgrade_ahead).await?;
+        }
+        if wanted("reading") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, reading).await?;
         }
         if wanted("gunpart") {
             let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
@@ -485,6 +496,16 @@ pub async fn run() -> R<()> {
             o.fixture_mods = vec![c79_fixture_mod()];
             session.server(o, c79).await?;
         }
+        if mends::NAMES.iter().any(|c| wanted(c)) {
+            let mut o = StartOptions::port(ports::DEFENSE_MENDS);
+            o.space_age = true;
+            session.server(o, mends).await?;
+        }
+        if wanted("bystanders") {
+            session
+                .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), bystanders)
+                .await?;
+        }
         if wanted("arms") {
             session
                 .server(StartOptions::port(ports::DEFENSE_SLOTS), arms)
@@ -553,13 +574,14 @@ pub(super) const CASES: &[&str] = &[
     "reload", "gridkeep", "choice", "atomic", "siege", "siegeshort", "turretsized", "layers", "target", "basedrive",
     "outmatched", "research", "priority", "roamers", "byname", "combatfix", "c79", "c79-robots", "c79-blast", "c79-set",
     "c79-layout", "c79-ammo", "c79-grid", "c79-vehicle", "c79-drive", "c79-ride", "c79-hoard", "c79-hunt", "c79-taken",
-    "c79-audit", "c79-guns", "c79-pickup", "c79-tune", "c79-trunk", "c79-refusal", "c79-line", "arms", "armchests",
+    "c79-audit", "c79-guns", "c79-pickup", "c79-tune", "c79-trunk", "c79-refusal", "c79-line", "unread", "holdgun", "lateblast", "friendly", "lateflare", "flownshell", "fleetaside", "rival", "routecost", "losthunt", "fewrounds", "farnests", "arms", "armchests",
     "discharge", "keepwait", "fights", "gleba", "storm", "stormwork", "lignumis",
     // (The cases of the default server's body.)
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
     "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
     "acid", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
-    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "gunpart", "upgradeholds", "clearsizing", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
+    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "gunpart", "upgradeholds", "clearsizing", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
+    "bystanders",
 ];
 
 static ASKED: OnceLock<Selection> = OnceLock::new();
