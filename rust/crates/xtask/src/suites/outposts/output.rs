@@ -271,7 +271,7 @@ pub(super) async fn far(w: &World<'_>) -> R<String> {
             w,
             &tpl(
                 concat!(
-                    r#"local s = storage.engineers[0].entity.surface s.request_to_generate_chunks({0, @cy@}, 3) s.force_generate_chunk_requests() local n = 0 for _, r in pairs(s.find_entities_filtered{type = "resource", area = {{-60, @lo60@}, {60, @hi60@}}}) do r.destroy() end "#,
+                    r#"local s = storage.engineers[0].entity.surface s.request_to_generate_chunks({0, @cy@}, 3) s.force_generate_chunk_requests() for _, x in pairs(s.find_entities_filtered{force = "enemy", position = {0, @cy@}, radius = 500}) do x.destroy() end local n = 0 for _, r in pairs(s.find_entities_filtered{type = "resource", area = {{-60, @lo60@}, {60, @hi60@}}}) do r.destroy() end "#,
                     r#"for x = -8, 8 do for y = @lo@, @hi@ do if s.count_entities_filtered{area = {{x, y}, {x + 1, y + 1}}, type = "resource"} == 0 and s.count_tiles_filtered{area = {{x, y}, {x + 1, y + 1}}, collision_mask = "water_tile"} == 0 then "#,
                     r#"s.create_entity{name = "iron-ore", position = {x + 0.5, y + 0.5}, amount = 20000} n = n + 1 end end end rcon.print(n)"#,
                 ),

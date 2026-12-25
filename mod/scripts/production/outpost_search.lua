@@ -18,6 +18,7 @@ local plan = require("scripts.knowledge.plan")
 local fluid_line = require("scripts.production.fluid_line")
 local imports = require("scripts.knowledge.imports")
 local rings = require("scripts.core.rings")
+local sources = require("scripts.knowledge.sources")
 
 local mined_out = require("scripts.production.mined_out")
 local kits = require("scripts.production.goal_kit")
@@ -99,13 +100,13 @@ function P.init(M, shared)
   local GIVEN = 16
 
   local function any_within(surface, name, at, r)
-    return surface.count_entities_filtered{name = name, position = at, radius = r, limit = 1} > 0
+    return sources.tiles(surface, name, {position = at, radius = r, limit = 1})[1] ~= nil
   end
 
   -- One step of the seed search (rings.lua): the seed, or false while looking, or nil when there is none. With `given` only
   -- tiles within GIVEN of the spot count.
-  local function seed_step(surface, O)
-    return rings.step(surface, O.resource, O.seed_from, O.at and {GIVEN} or SEED_RADII, O)
+  local function seed_step(surface, O, nests)
+    return rings.step(surface, O.resource, O.seed_from, O.at and {GIVEN} or SEED_RADII, O, nests)
   end
 
   -- The hand-built way round a blocker, said only for a resource a drill mines without a fluid into items. It is one drill

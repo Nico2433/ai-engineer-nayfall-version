@@ -49,7 +49,7 @@
 1 G job/jobs_ghost_rules: its own question: construction networks reaching a ghost
 2 N job/jobs_group: to route: who else holds it (jobs_chests); the point pinged
 1 N job/jobs_making: no engine: its own furnaces
-6 G job/jobs_place_spot: what to clear; what a drill at a spot would mine; drills beside a furnace or a requested chest
+5 G job/jobs_place_spot: what to clear; what a drill at a spot would mine; drills beside a furnace or a requested chest
 1 G job/jobs_supply: the source chest already chosen
 3 G job/jobs_walking: a free spot, what covers the walk target
 1 G job/kind_deconstruct: what is marked in the order's area
@@ -62,7 +62,7 @@
 1 G job/travel_ride: free ground at spawn
 4 G knowledge/world_facts: which resources, fluids and kinds of tree, rock and fish are round home, for its brief
 1 G net/bridge_test_ops: test op: the entity at a spot
-8 N production/belt_line: no engine: where the ore tiles are; its own row
+6 G production/belt_line: ground of its belts and drills; its fuel chest
 2 G production/block_build: does its part stand, or a ghost of it, where it builds
 4 G production/block_parts: does its part or ghost stand here
 1 G production/block_site: anything solid in its box
@@ -81,19 +81,18 @@
 2 G production/fluid_line_place: does its line's part stand here
 2 G production/fluid_line_routes: underground pipes that would pair with its own
 1 G production/fluid_line_search: water or lava for its pump
-3 N production/fluid_line_sites: no engine: where the resource tiles are; its spots
+2 G production/fluid_line_sites: drills and the well at its spot
 4 G production/fluid_line_verify: fluid boxes touching its connections
 2 G production/goals_capabilities: any power source near (poles' own filter)
-3 N production/goals_farms: to route: a scrap patch near home (knowledge/sources); its towers
+2 N production/goals_farms: no engine: its towers; starter and output chests
 1 G production/goals_shared: the chest at a goal's own output spot
 1 G production/group_read: the group of machines the owner pointed at
-2 N production/lines: no engine: where the ore tiles are; its drills' area
+1 G production/lines: ore under its drills
 1 G production/mined_out: its drill at this spot
-1 N production/outpost_search: to route: is the resource near (knowledge/sources)
 4 G production/outpost_site: ore, obstacles and belts inside its layout
 1 G production/piped_column: its pipe or its ghost
 8 N production/salvage: to route: a furnace, a recycler (core/built); its cells
-2 N production/salvage_sort: no engine: where the scrap is; ore under its cell
+2 G production/salvage_sort: ore under its cell and drill
 1 G production/supply: its own question: what machines it may not take from hold near it, for the reply
 1 G tool/tools_action: is the point a seed loop's part
 1 N tool/tools_common: to route: what lies ready to take (supply, jobs_chests)
