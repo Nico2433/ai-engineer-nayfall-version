@@ -145,6 +145,7 @@ local function maintenance(rec, w, refuel_only)
     -- biolab: nutrients; Obsidiax's foundry: obsidian cubes), from what the engineer holds of it.
     -- (One coal stays for the loop that is to go up: P.coal_first.)
     local spare = {[fuel_item] = math.max(0, coal - (M.coal_first(rec, w) and 1 or 0))}
+    local quality = {} -- (of a fuel held only in a higher one)
     local function fuel_of(b)
       local burner = M.reach.burner(b.prototype)
       -- (Nothing here fuels it, but what has come from elsewhere does.)
@@ -155,8 +156,11 @@ local function maintenance(rec, w, refuel_only)
       end
       if not (burner and burner.fuel_categories) or M.reach.burns(burner, fuel_item) then return fuel_item end
       local f = M.reach.fuel_for(b.prototype, e.surface, e.force, M.search_center(rec))
-      if not f or e.get_item_count(f) == 0 then f = M.reach.held_fuel(burner, e) or f end
-      if f and spare[f] == nil then spare[f] = e.get_item_count(f) end
+      if not f or e.get_item_count({name = f, quality = "normal"}) == 0 then
+        local held, q = M.reach.held_fuel(burner, e)
+        if held then f, quality[held] = held, q ~= "normal" and q or nil end
+      end
+      if f and spare[f] == nil then spare[f] = e.get_item_count({name = f, quality = quality[f] or "normal"}) end
       return f
     end
     local world_dead = false
@@ -194,7 +198,7 @@ local function maintenance(rec, w, refuel_only)
       -- (A fuel slot holding another fuel can't take it: a burner inserter fuels itself from what it carries,
       -- a farm's from the fruit, and the insert failed again every minute, stopping everything else.)
       local fi = f and l.entity.get_fuel_inventory()
-      if fi and not fi.can_insert({name = f, count = 1}) then f = nil end
+      if fi and not fi.can_insert({name = f, quality = quality[f], count = 1}) then f = nil end
       -- (A fuel of another kind, Obsidiax's cubes of 50 MJ, is only topped up to a few.)
       local fill = f and f ~= fuel_item and math.min(l.fill, M.OTHER_FILL) or l.fill
       -- (A fuel only a hand machine of ours makes (Obsidiax's cubes): FUEL_RESERVE of it stays for that machine, which makes more;
@@ -204,7 +208,12 @@ local function maintenance(rec, w, refuel_only)
         available = math.max(spare[f] - M.FUEL_RESERVE, l.fuel < 1 and math.min(spare[f], 1) or 0)
       end
       local n = f and math.min(fill - l.fuel, available) or 0
-      if n > 0 then todo[#todo + 1] = insert(l.entity, f, n); spare[f] = spare[f] - n end
+      if n > 0 then
+        local visit = insert(l.entity, f, n)
+        visit.step.quality = quality[f]
+        todo[#todo + 1] = visit
+        spare[f] = spare[f] - n
+      end
       if f == fuel_item then need = need + l.fill - l.fuel end
       l.other = f and f ~= fuel_item and spare[f] <= 0 and fill - l.fuel > 0 and f or nil
     end

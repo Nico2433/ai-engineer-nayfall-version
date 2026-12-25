@@ -15,6 +15,7 @@ Version: 0.2.81
     - With "Take from the force's production" on, the engineer also takes coal from burner drills that feed each other, and coal or ore from the belt beside a drill while that belt is full. It leaves the drills running and half of what lies there.
     - Fix: a machine that burns something other than the world's fuel is refueled with what the engineer holds, also while it can't get more.
     - Fix: refuelling for a "keep fed" order, or in the middle of your order, or with no coal left to dig, takes coal from the engineer's own chests farther off instead of only digging.
+    - Fix: a machine takes fuel the engineer holds only in a higher quality, and a seed only when nothing else burns; a modded drill that doesn't burn the world's fuel no longer refuses the fuel held for it.
     - Fix: after a death the engineer no longer walks back for its things through a night of lightning with no rod: it goes after dawn.
     - Fix: a gun turret that biters destroy is put back also when another one still stands there, and turrets after an attack no longer wait behind the crafts for a bigger base.
     - Fix: a spot biters hit no longer waits for its turrets while later ones are served first, nor is it forgotten when many are hit.

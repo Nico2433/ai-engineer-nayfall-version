@@ -73,6 +73,25 @@ const FAR_NO_DIG: &str = "local s, rec = game.surfaces[1], storage.engineers[0] 
     for _, b in ipairs(storage.burners) do b.get_fuel_inventory().clear() end \
     storage.sources_seen, storage.sources_counts = nil, nil rcon.print(tostring(mod('autopilot').minable_near(rec, 'coal')))";
 
+const DRILL_TAKES: &str = "local rec = storage.engineers[0] local e = rec.entity local d = storage.burners[2] \
+    local goals, reach, jobs = mod('goals'), mod('reach'), mod('jobs') local was, could = goals.fuel_item, reach.fuel_for \
+    goals.fuel_item = function() return 'nutrients' end reach.fuel_for = function() return nil end \
+    jobs.cancel(rec) d.get_fuel_inventory().clear() e.insert{name = 'solid-fuel', count = 5} \
+    local ok, err = pcall(jobs.start, rec, 'insert', {x = d.position.x, y = d.position.y, item = 'solid-fuel', count = 1}, {}) \
+    goals.fuel_item, reach.fuel_for = was, could jobs.cancel(rec) e.remove_item{name = 'solid-fuel', count = 5} \
+    rcon.print(ok and 'taken' or serpent.line(err))";
+
+const SEEDS_LAST: &str = "local rec = storage.engineers[0] local e = rec.entity \
+    local seed, wood = e.insert{name = 'yumako-seed', count = 1}, e.insert{name = 'wood', count = 1} \
+    local burner = {fuel_categories = {chemical = true}} e.remove_item{name = 'coal', count = 100000} \
+    local name = mod('reach').held_fuel(burner, e) e.remove_item{name = 'wood', count = wood} \
+    local alone = mod('reach').held_fuel(burner, e) e.remove_item{name = 'yumako-seed', count = seed} \
+    rcon.print(tostring(name) .. ' ' .. tostring(alone))";
+
+const UNCOMMON: &str = "local e = storage.engineers[0].entity storage.bio.get_fuel_inventory().clear() \
+    e.remove_item{name = 'nutrients', count = 1000} e.insert{name = 'nutrients', count = 20, quality = 'uncommon'} \
+    rcon.print(e.get_item_count({name = 'nutrients', quality = 'normal'}))";
+
 fn fed(v: &Value) -> bool {
     let all = |k: &str, least: i64| {
         v[k].as_array().is_some_and(|a| {
@@ -222,6 +241,38 @@ async fn body(server: &Server) -> R<()> {
                 T,
                 tick(server).await? < from + WINDOW,
                 "the biochamber gets the nutrients held"
+            );
+            wait_ticks(server, 60).await?;
+        }
+        // A drill that doesn't burn the world's fuel takes what is held for it, also while no more can be got. (The world's fuel
+        // and what can be had are said here: no drill of the base game burns anything else.)
+        check_eq!(
+            T,
+            modl(server, DRILL_TAKES).await?.trim(),
+            "taken",
+            "the drill takes the held fuel"
+        );
+        // Seeds burn last, in a machine too.
+        check_eq!(
+            T,
+            modl(server, SEEDS_LAST).await?.trim(),
+            "wood yumako-seed",
+            "wood before a seed, the seed when that is all"
+        );
+        // Held only in a higher quality: it goes in.
+        check_eq!(
+            T,
+            modl(server, UNCOMMON).await?.trim(),
+            "0",
+            "only uncommon nutrients"
+        );
+        let from = tick(server).await?;
+        let fuel = "rcon.print(storage.bio.get_fuel_inventory().get_item_count({name = 'nutrients', quality = 'uncommon'}))";
+        while modl(server, fuel).await?.trim() == "0" {
+            check!(
+                T,
+                tick(server).await? < from + WINDOW,
+                "the biochamber gets the uncommon nutrients"
             );
             wait_ticks(server, 60).await?;
         }
