@@ -291,6 +291,12 @@ function P.init(M, shared)
     return DONE_TICKS
   end
 
+  -- For what measures itself its own way (the mall, an outpost): once it has stood for long the next goals don't wait for it any more.
+  function M.stood_long(goal, built)
+    goal.up_since = built and (goal.up_since or game.tick) or nil
+    if built and game.tick - goal.up_since >= SLOW_TICKS then goal.lets_on = true end
+  end
+
   -- Reads each task's status from the world.
   function M.evaluate(rec, goal)
     if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return end
@@ -364,9 +370,8 @@ function P.init(M, shared)
           local built = true
           for _, other in ipairs(goal.tasks) do if other.kind == "BUILD" and not done(other) then built = false end end
           t.status = not built and "BLOCKED" or (made >= #goal.products and "COMPLETE" or "VERIFYING")
-          -- (An item that needs what isn't there yet may take for ever: the next goals don't wait for it.)
-          goal.up_since = built and (goal.up_since or game.tick) or nil
-          if built and game.tick - goal.up_since >= SLOW_TICKS then goal.lets_on = true end
+          -- (An item that needs what isn't there yet may take for ever.)
+          M.stood_long(goal, built)
         end
       elseif t.kind == "VERIFY" then
         if t.status ~= "COMPLETE" then goal.keeps = keep_ticks(own, recipe_of) end

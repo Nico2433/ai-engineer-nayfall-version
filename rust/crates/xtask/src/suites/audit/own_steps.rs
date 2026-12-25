@@ -310,12 +310,13 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         rec.goal_turn = nil went = table.concat(went, " ") assert(went == "g303 g301 g302 g303", went)"#,
     )
     .await?;
-    // A mall one of whose items doesn't come (what it takes isn't there): built it holds the next ones up for ten minutes, no longer.
+    // A mall one of whose items doesn't come (what it takes isn't there): built it holds the next ones up for ten minutes, no longer. Nor does an outpost.
     goal(
         "mall_waits",
         r#"goal.item, goal.kind, goal.products = "mall", "mall", {"iron-gear-wheel"} local v = look()
         assert(v.status == "VERIFYING" and G.building(goal), v.status)
-        goal.up_since = game.tick - 36000 look() assert(goal.status == "ACTIVE" and not G.building(goal), "it holds up what comes next")"#,
+        goal.up_since = game.tick - 36000 look() assert(goal.status == "ACTIVE" and not G.building(goal), "it holds up what comes next")
+        goal.block, goal.outpost = nil, {placed = true} assert(not G.building(goal), "an outpost does") goal.outpost.placed = nil assert(G.building(goal))"#,
     )
     .await?;
     // A supply line just built up, its rate not steady yet and its asker still short: it is what is coming, no second line beside it. Once it was

@@ -143,7 +143,7 @@ function P.init(M, shared)
   -- Whether the goal's machines all stand and run: it is done, or only measured still (`lets_on`: a good minute, or slow for long; for good,
   -- when it never keeps its rate). An ACTIVE one that isn't is being built (M.building). Every "still to come?" and "made here already?" asks these.
   function M.built_up(goal)
-    return goal.status == "COMPLETE" or goal.status == "ACTIVE" and goal.lets_on == true and goal.block ~= nil and goal.block.placed == true
+    return goal.status == "COMPLETE" or goal.status == "ACTIVE" and goal.lets_on == true and (goal.block or goal.outpost or {}).placed == true
   end
 
   function M.building(goal) return goal.status == "ACTIVE" and not M.built_up(goal) end
