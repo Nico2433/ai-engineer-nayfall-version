@@ -138,7 +138,9 @@ function P.init(M, shared)
     local drained = O.drained and game.tick - O.drained < 2 * VERIFY_TICKS
     if drained and O.looked and drills > 0 then
       local mined = O.expect_s * working / #O.drills * math.min(game.tick - O.looked, 2 * EVAL) / 60
-      O.reach.total = before + math.max(O.reach.total - before, mined)
+      -- (Instead of the chest's rises, never the larger of the two look by look: an ore caught in the chest has been counted as it was
+      -- mined, and taking it whole again told a 0.25/s drill as 0.31.)
+      O.reach.total = before + mined
     end
     O.looked = game.tick
     O.delivered = O.reach.total
