@@ -51,6 +51,7 @@ Version: 0.2.81
     - Fix: what the engineer leaves alone is named with the true reason and what would let it take it (a ping, or the map setting only where that helps).
     - Fix: a fetch that brings too little is no longer reported as simply done: it says how much came and why.
     - Fix: the engineer no longer fetches things for a furnace or turret that never takes them.
+    - Fix: when you give another engineer the chest an engineer's own drill fills, that engineer digs what it needs instead of walking to the chest again and again.
     - Before a long walk to a chest the engineer compares it with digging what it needs near by, and does what takes less time for each item. Chests at its own outposts farther than 100 tiles count now too, by the same measure.
     - With "Take from the force's production" on, the engineer also takes coal from burner drills that feed each other, and coal or ore from the belt beside a drill while that belt is full. It leaves the drills running and half of what lies there.
     - Fix: a machine that burns something other than the world's fuel is refueled with what the engineer holds, also while it can't get more.
@@ -64,7 +65,8 @@ Version: 0.2.81
     - With its pack nearly full, the engineer also stores the ores and fuels of other planets and mods, not only iron, copper, stone, wood and coal. It keeps four stacks of a mined fuel, two of what it crafts with by hand, and none of an ore only machines use.
     - Fix: when a mod puts a technology ahead of one the first base needs (Krastorio 2 before steam power), the engineer now researches it instead of waiting for good.
     - Fix: a plan with containers that are emptied and filled again no longer runs a step, or asks you for them, less than zero times.
-    - Fix: asked for an empty container, the engineer no longer plans to empty full ones that could only be filled with it; it takes the recipe that makes one.
+    - Fix: asked for a barrel or another container, the engineer no longer plans to empty full ones that would first have to be filled; it takes the recipe that makes one.
+    - Fix: a filled barrel can be a goal; it used to say that nothing makes it.
     - Fix: a plan no longer builds machines that only fill containers to empty them again.
     - Fix: labs no longer stand without red science while chests hold it, because the first science assembler had run out.
     - Fix: the mall keeps about as many of each building as are in use, not two full stacks, and leaves the plates for science.

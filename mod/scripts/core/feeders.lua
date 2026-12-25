@@ -53,6 +53,13 @@ function M.tiles(entity)
   return math.floor(b.left_top.x), math.floor(b.left_top.y), math.ceil(b.right_bottom.x) - 1, math.ceil(b.right_bottom.y) - 1
 end
 
+-- Whether an inserter or a loader empties machine `m` (a furnace, an assembling machine): what it makes is already being delivered.
+function M.emptied(m)
+  if m.type ~= "furnace" and m.type ~= "assembling-machine" then return false end
+  local arms, loaders = M.taking(m)
+  return arms[1] ~= nil or loaders[1] ~= nil
+end
+
 -- Whether point `p` is on the tiles x0, y0 .. x1, y1.
 function M.on(p, x0, y0, x1, y1)
   local x, y = math.floor(p.x), math.floor(p.y)

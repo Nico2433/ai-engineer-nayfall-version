@@ -159,7 +159,7 @@ function P.init(M)
         if b then
           local held = 0
           for _, chest in ipairs(M.output_chests(e, g)) do
-            if not base_supply.siblings(rec, chest) then out[#out + 1] = chest; held = held + chest.get_item_count(want[1]) end
+            if not base_supply.barred(rec, chest) then out[#out + 1] = chest; held = held + chest.get_item_count(want[1]) end
           end
           -- (It runs: what it makes comes. Not built or stopped: made by hand like any other part.)
           if held == 0 and b.placed and not g.waiting then wait = wait or ("waiting for " .. want[1] .. " from goal " .. g.id) end

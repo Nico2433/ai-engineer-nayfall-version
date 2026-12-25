@@ -88,6 +88,22 @@ return function(M, H)
     return m.unit_number ~= nil and m.type ~= "cargo-landing-pad" and anothers(rec, m.unit_number, containers.is_chest(m.type))
   end
 
+  -- Whether the hand refused `rec` this building on its last trip and still would (`rec.refused`: by unit number, what it was taken for). It opens
+  -- again once the answer is another one: a mark, a goal or the setting changed.
+  function M.refused(rec, m)
+    local no = rec.refused and rec.refused[m.unit_number]
+    if not no then return false end
+    if not M.may_take(rec, m, no.as) then return true end
+    rec.refused[m.unit_number] = nil
+    return false
+  end
+
+  -- Whether `rec`'s own work leaves chest `m` out of the places it plans trips to: the hand would refuse it there (another engineer's, its own
+  -- kit chest, or refused on the last trip). What it built is still its own to look after.
+  function M.barred(rec, m)
+    return M.siblings(rec, m) or M.kit(rec, m) or M.refused(rec, m)
+  end
+
   -- Whether an entry of the scan isn't for this engineer to find, and why: another's, or its own kit chest; so is the belt tile that waits for one.
   function H.not_for(rec, entry)
     if entry.kind == "pad" then return false end
@@ -171,6 +187,11 @@ return function(M, H)
     if count <= 0 then return 0 end
     local ok, why = M.may_take(rec, m, as)
     if not ok then
+      -- (Not gone to again before that changes: M.barred. What is gone since is dropped.)
+      local kept = {}
+      for unit, no in pairs(rec.refused or {}) do if no.entity.valid then kept[unit] = no end end
+      if m.valid and m.unit_number then kept[m.unit_number] = {entity = m, as = as} end
+      rec.refused = kept
       util.unexpected("taking " .. item .. " from the " .. (m.valid and (m.name .. " at " .. geometry.short_text(m.position)) or "building"), why)
       return 0, why
     end
