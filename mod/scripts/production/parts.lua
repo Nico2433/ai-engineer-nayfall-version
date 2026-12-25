@@ -203,6 +203,14 @@ function M.removed_at(goal, position)
   return part ~= nil and part.removed == true
 end
 
+-- Whether the building `unit` is a part of a goal that is no recycling site's: a column's, a line's.
+function M.of_other_goal(unit)
+  for _, x in ipairs(live(storage.parts and storage.parts.units[unit])) do
+    if x[2].unit == unit and not x[1].goal.recycle then return true end
+  end
+  return false
+end
+
 -- Whether any of `goal`'s parts stands.
 function M.stands(goal)
   for _, part in pairs(goal.parts or {}) do

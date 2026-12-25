@@ -173,9 +173,12 @@ function P.init(M, shared)
     local rec, h = c.rec, c.h
     local e, s = rec.entity, h.state(rec)
     s.sort = s.sort or {}
-    local function standing(o, key, entity) return util.standing(e.surface, e.force, entity, cell_pos(o, key), 0.3) ~= nil end
+    local avoid
+    local function standing(o, key, entity)
+      return util.standing(e.surface, e.force, entity, cell_pos(o, key), 0.3) ~= nil and shared.unclaimed(avoid, cell_pos(o, key))
+    end
     local old = s.sort[e.surface.name]
-    local avoid = shared.others(h.keep_out(rec), old and old.box)
+    avoid = shared.others(h.keep_out(rec), old and old.box)
     local function fits(o, opts)
       if s.skip[o.x .. "," .. o.y] then return false end
       local area = {left_top = {x = o.x - 7, y = o.y - 7}, right_bottom = {x = o.x + 3, y = o.y + 5}}
