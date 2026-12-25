@@ -243,16 +243,16 @@ function M.holders(rec, item, quality, need, skip, at)
   at = at or here
   local hx, hy, ax, ay, sqrt = here.x, here.y, at.x, at.y, math.sqrt
   local held, costs, kept = {}, {}, {}
+  local LAG = {belt = choice.BELT_LAG, line = choice.BELT_LAG}
   local rings, last = {}, 0 -- (which of them each RING tiles outwards hold)
   for _, i in ipairs(view.keys and view.keys[key] or {}) do
     local entry = es[i]
     local avail = (entry.stock[key] or 0) - FL[entry.kind]
     local x, y = entry.x, entry.y
     if avail > 0 and (x - hx) * (x - hx) + (y - hy) * (y - hy) <= r2 and not (skip and skip[entry.unit]) and not H.not_for(rec, entry) then
-      local belt = entry.kind == "belt" or entry.kind == "line"
       local n = #held + 1
       held[n], kept[n] = entry, avail
-      costs[n] = sqrt((x - ax) * (x - ax) + (y - ay) * (y - ay)) + (belt and choice.BELT_LAG or 0)
+      costs[n] = sqrt((x - ax) * (x - ax) + (y - ay) * (y - ay)) + (LAG[entry.kind] or 0)
       local ring = math.floor(costs[n] / RING) + 1
       local list = rings[ring]
       if list then list[#list + 1] = n else rings[ring], last = {n}, math.max(last, ring) end
@@ -261,15 +261,18 @@ function M.holders(rec, item, quality, need, skip, at)
   local round, left = {}, MARGIN * need -- (no place counts for more than `need`)
   for ring = 1, last do
     for _, i in ipairs(rings[ring] or {}) do
-      if left > 0 then round[#round + 1], left = {unit = held[i].unit, x = held[i].x, y = held[i].y, lag = 0}, left - math.min(kept[i], need) end
+      if left > 0 then
+        local entry = held[i]
+        round[#round + 1], left = {unit = entry.unit, x = entry.x, y = entry.y, lag = LAG[entry.kind] or 0}, left - math.min(kept[i], need)
+      end
     end
     if left <= 0 or #round > choice.MOST then break end
   end
-  local most = left <= 0 and #round <= choice.MOST and choice.route(round, at) + choice.BELT_LAG or math.huge
+  local most = left <= 0 and #round <= choice.MOST and choice.route(round, at) or math.huge
   for i, entry in ipairs(held) do
     if costs[i] <= most then
       out[#out + 1] = {entity = entry.entity, unit = entry.unit, kind = entry.kind, avail = kept[i], x = entry.x, y = entry.y,
-        lag = choice.LAG[3] + ((entry.kind == "belt" or entry.kind == "line") and choice.BELT_LAG or 0), entry = entry}
+        lag = choice.LAG[3] + (LAG[entry.kind] or 0), entry = entry}
     end
   end
   return out, loose == true
