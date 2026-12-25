@@ -42,7 +42,21 @@ pub async fn run() -> R<()> {
         ..StartOptions::port(ports::AUDIT)
     };
     let _ = ONLY.set(select("ONLY", CASES)?);
-    with_server("audit", options, body).await
+    with_server("audit", options, body).await?;
+    if !wanted("drill_tier") {
+        return Ok(());
+    }
+    // A drill of the electric one's size is only there with a mod: a world of its own, so that no other case sees it.
+    let options = StartOptions {
+        space_age,
+        fixture_mods: vec![tiers::fixture()],
+        ..StartOptions::port(ports::AUDIT)
+    };
+    with_server("audit", options, async |server: &Server| {
+        ready(server).await?;
+        tiers::drill_tier(server).await
+    })
+    .await
 }
 
 static ONLY: OnceLock<Selection> = OnceLock::new();
@@ -74,15 +88,24 @@ async fn case(server: &Server, name: &str, code: &str) -> R<()> {
     Ok(())
 }
 
-async fn body(server: &Server) -> R<()> {
+/// A flat world with everything researched and one engineer in its middle.
+async fn ready(server: &Server) -> R<()> {
     server.lua("rcon.print(\"ok\")").await?;
     server.lua("rcon.print(\"ok\")").await?;
-    let game = server.game("test-app");
     server.lua(&flat(60, false)).await?;
     server
         .lua("game.surfaces[1].peaceful_mode=true game.forces.player.research_all_technologies() rcon.print(\"ok\")")
         .await?;
-    game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    server
+        .game("test-app")
+        .test_spawn(Some((0.0, 0.0)), None, None)
+        .await?;
+    Ok(())
+}
+
+async fn body(server: &Server) -> R<()> {
+    ready(server).await?;
+    let game = server.game("test-app");
 
     // No call of any tool ends in a raw Lua error: nothing given, each argument with a wrong type or alone, each action.
     case(server, "args", ARGUMENTS).await?;

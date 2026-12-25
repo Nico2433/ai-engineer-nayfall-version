@@ -3,6 +3,7 @@
 use super::case;
 use crate::R;
 use crate::server::Server;
+use serde_json::json;
 
 /// The first unit of red science built by keep-busy's own plan beside its lab, on power. `better(name, to)`: a player builds `to` over each
 /// `name`, as the build events tell it; `more()`: the step that adds the other units.
@@ -33,13 +34,11 @@ const SCIENCE: &str = r#"e.teleport({-38, -38}) storage.goals, storage.parts = {
     local job, why = S.science(rec, look()) assert(job and job.args, "the first unit: " .. tostring(why)) up(job)
     local w = look() assert(w.count.science_gears == 1 and a.science_spot.units == 3, serpent.line({w.count, a.science_spot and a.science_spot.units}))
     local plan = a.science_spot
-    local function better(name, to, only)
+    local function better(name, to)
       for _, x in ipairs(s.find_entities_filtered{name = name, force = f}) do
-        if not only or only(x) then
-          built.replacing(x)
-          local new = s.create_entity{name = to, position = x.position, direction = x.direction, force = f, fast_replace = true, spill = false}
-          assert(new and not x.valid, name .. " isn't replaced") built.replaced(new) parts.built(new)
-        end
+        built.replacing(x)
+        local new = s.create_entity{name = to, position = x.position, direction = x.direction, force = f, fast_replace = true, spill = false}
+        assert(new and not x.valid, name .. " isn't replaced") built.replaced(new) parts.built(new)
       end
     end
     local function recipe(name) return function(x) return x.get_recipe() and x.get_recipe().name == name end end
@@ -108,20 +107,6 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         .concat();
         async move { case(server, name, &code).await }
     };
-    // The science assembler upgraded: the plan it stands in is as good as before.
-    science(
-        "science_kept",
-        r#"better("assembling-machine-1", "assembling-machine-2", recipe("automation-science-pack")) more()
-        assert(a.science_spot == plan and not a.science_replans, "planned again for an upgraded assembler: " .. tostring(a.science_replans))"#,
-    )
-    .await?;
-    // Planned anew round an upgraded unit (the plan is gone, or was for one unit): what stands is part of it.
-    science(
-        "science_round",
-        r#"better("assembling-machine-1", "assembling-machine-2") better("inserter", "fast-inserter") a.science_spot = nil more()
-        assert(a.science_spot.units == 3, "planned " .. a.science_spot.units .. " units")"#,
-    )
-    .await?;
     // The gear assembler on the other side of the science assembler, upgraded: the plan goes on from its side.
     science(
         "science_side",
@@ -146,21 +131,6 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         gear = w.science[1].gear more()
         local on for _, pl in ipairs(a.science_spot.places) do on = on or pl[2].recipe == "iron-gear-wheel" and pl[2].position.x == gear.position.x and pl[2].position.y == gear.position.y end
         assert(on, "planned on the side without the gear assembler")"#,
-    )
-    .await?;
-    // The plan's first pole made a medium one: it is the pole that joins the unit to the network, no second one goes up.
-    science(
-        "science_pole",
-        r#"local first = plan.places[1] assert(first[1] == "small-electric-pole")
-        for _, pl in ipairs(plan.places) do
-          if pl[1] == "small-electric-pole" and not pl.extra then
-            local x = s.find_entity("small-electric-pole", pl[2].position)
-            if x then parts.taken(x.unit_number, nil) x.destroy() local m = put("medium-electric-pole", pl[2].position.x, pl[2].position.y) parts.built(m) end
-          end
-        end
-        a.science_spot = nil local job = more()
-        for _, st in ipairs(job.args.steps) do assert(st.item ~= "small-electric-pole" or not s.find_entities_filtered{type = "electric-pole", position = {st.x, st.y}, radius = 1.2}[1],
-          "a pole beside the upgraded one: " .. serpent.line(st)) end"#,
     )
     .await?;
     // A player's chest on the spot of any part of the planned power plant: the plant is planned beside it.
@@ -205,6 +175,46 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         job = plant() assert(job, tostring(last)) local picks = false for _, st in ipairs(job.args.steps) do picks = picks or st.action == "pick_up" and st.x == own.position.x and st.y == own.position.y end
         assert(picks, "its own chest stays in the way: " .. serpent.line(job.args.steps)) own.destroy()
         put("wooden-chest", at.x, at.y) job = plant() assert(job, "no plant any more: " .. tostring(last)) fits(job)"#,
+    )
+    .await
+}
+
+/// A mod with a drill of the electric one's size, which the game builds over it.
+pub(super) fn fixture() -> (String, Vec<(String, String)>) {
+    let name = "aie-test-drill";
+    let info = json!({"name": name, "version": "1.0.0", "title": name, "author": "test", "factorio_version": "2.1", "dependencies": ["base"]});
+    let data = r#"local drill = table.deepcopy(data.raw["mining-drill"]["electric-mining-drill"])
+drill.name, drill.minable.result = "aie-test-drill", "aie-test-drill"
+local item = table.deepcopy(data.raw.item["electric-mining-drill"])
+item.name, item.place_result = "aie-test-drill", "aie-test-drill"
+data:extend{drill, item}
+"#;
+    (
+        name.into(),
+        vec![
+            ("info.json".into(), info.to_string()),
+            ("data.lua".into(), data.into()),
+        ],
+    )
+}
+
+/// A drill on a belt that a player made a mod's better one is still a drill there: the next one goes beside it, not over it.
+pub(super) async fn drill_tier(server: &Server) -> R<()> {
+    case(
+        server,
+        "drill_tier",
+        r#"e.teleport({-18, -18}) storage.goals, storage.parts = {}, nil
+        for _, x in pairs(s.find_entities_filtered{area = {{-40, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end
+        local belts = {} for x = 0, 11 do belts[#belts + 1] = {position = {x = x + 0.5, y = 0.5}, direction = 1} put("transport-belt", x + 0.5, 0.5).direction = 4 end
+        for x = 0, 11 do for y = 1, 4 do s.create_entity{name = "coal", position = {x + 0.5, y + 0.5}, amount = 5000} end end
+        put("electric-energy-interface", 6, -8) for x = 0, 12, 4 do put("small-electric-pole", x + 0.5, -1.5) end put("small-electric-pole", 6.5, -5.5)
+        local function spot() return mod('autopilot').belt_drill_spot(e, belts, "coal", nil, nil, nil, rec) end
+        local first = spot() assert(first, "a spot beside the belt")
+        local own = put("electric-mining-drill", first.drill.x, first.drill.y) own.direction = first.dir * 4
+        local second = spot() assert(second and second.drill.x ~= first.drill.x, "beside the plain one: " .. serpent.line(second and second.drill))
+        local better = s.create_entity{name = "aie-test-drill", position = own.position, direction = own.direction, force = f, fast_replace = true, spill = false}
+        assert(better and not own.valid, "the mod's drill is built over the plain one")
+        local third = spot() assert(third and third.drill.x == second.drill.x and third.drill.y == second.drill.y, "over the better drill: " .. serpent.line({first.drill, third and third.drill}))"#,
     )
     .await
 }

@@ -15,6 +15,8 @@ Version: 0.2.81
     - Fix: what the engineer does by itself for its turrets is no longer called your order, and no drills are built for it.
     - Fix: the percentage shown with a technology is that technology's own.
     - Fix: the power plant grows around the engineer's own poles, and goes up a second time elsewhere when yours are in the way.
+    - Fix: a chest or anything else of yours on the spot of the planned power plant no longer leaves the engineer without power and lab: it plans the plant beside it.
+    - Fix: an engineer with no room for its own power plant works on the power your force has near home, or says that power is short, instead of standing still.
     - Fix: one place without room for turrets no longer keeps the engineer from guarding the others.
     - Fix: the engineer no longer packs up and rides a rocket to a ship that can't move (no thrusters, or paused): it says so first.
     - Fix: with no turret to build, the engineer names the turret research of your mods, not always the gun turret.

@@ -17,6 +17,7 @@ local ap_claims = require("scripts.auto.autopilot_claims")
 local ap_electric = require("scripts.auto.autopilot_electric")
 local pole_rules = require("scripts.knowledge.poles")
 local claims = require("scripts.production.claims")
+local parts = require("scripts.production.parts")
 local CHEST = ap_core.CHEST
 local PACK = ap_core.PACK
 local POLE = ap_core.POLE
@@ -309,7 +310,7 @@ local function science_spot(e, lab, poles, room, built, units, claims)
     local asm = at(L, v, 4)
     -- The side a gear assembler already stands on first.
     local perps = {{v[2], -v[1]}, {-v[2], v[1]}}
-    if util.standing(e.surface, e.force, ASSEMBLER, at(asm, perps[2], 4)) then perps = {perps[2], perps[1]} end
+    if parts.stands_at(e.surface, e.force, ASSEMBLER, at(asm, perps[2], 4)) then perps = {perps[2], perps[1]} end
     for _, p in ipairs(perps) do
       local places = {}
       local function put(item, where, extra) places[#places + 1] = {item, where, extra = extra or nil} end

@@ -486,7 +486,7 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
       if math.floor(c.x + vx) == math.floor(t.x) and math.floor(c.y + vy) == math.floor(t.y)
         and (counts[ore] or 0) >= MIN_COAL and table_size(counts) == 1 and not (room and overlaps(drill_box, room)) and claims.free(taken, drill_box)
         -- (can_place allows a drill where one stands: it would only be turned.)
-        and not util.standing(surface, e.force, EDRILL, c) and can_place(surface, force, EDRILL, c, dir, removable) and owner_clear(surface, force, c) then
+        and not ledger.stands_at(surface, e.force, EDRILL, c) and can_place(surface, force, EDRILL, c, dir, removable) and owner_clear(surface, force, c) then
         local body = geometry.footprint(proto, c, dir, 0)
         if poles.supplier(surface, force, body, powers) then return {drill = c, dir = dir, line = {}, belts = new_belts(b.new)} end
         for _, o in ipairs(offsets()) do
@@ -542,7 +542,7 @@ local function feed_boilers(rec, w, limited)
   for _, part in ipairs(w.mine_parts or {}) do if part.unit_number then removable[part.unit_number] = true end end
   -- A drill planned before and now built: its belts are the coal belt's start now.
   local plan = s.belt_drill
-  if plan and plan.belts and util.standing(e.surface, e.force, EDRILL, plan.drill) then
+  if plan and plan.belts and ledger.stands_at(e.surface, e.force, EDRILL, plan.drill) then
     for i = #plan.belts, 1, -1 do table.insert(s.coal_line.belts, 1, plan.belts[i]) end
     plan.belts = nil
   end
