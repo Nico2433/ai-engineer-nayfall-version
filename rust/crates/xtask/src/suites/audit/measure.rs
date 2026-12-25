@@ -250,7 +250,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     case(
         server,
         "no_well",
-        r#"local goal = G.get(rec.id, storage.measure.goal) local why = tostring(goal.reason)
+        r#"local goal = G.get(rec.id, storage.measure.goal) local why = goal.status .. ': ' .. tostring(goal.reason)
         G.cancel(rec.id, goal) storage.measure = nil
         assert(why:find('NO_WELL', 1, true) and not why:find('ask for at most', 1, true), why)"#,
     )
