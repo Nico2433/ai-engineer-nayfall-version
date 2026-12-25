@@ -238,6 +238,10 @@ async fn fluid_upkeep(world: &World<'_>) -> R<String> {
         Duration::from_millis(500),
         Duration::from_millis(1000),
     );
+    // (A goal of one a minute is measured over five: the starter chest's ten cubes may be burned by now.)
+    world
+        .lua(&on(r#"local c = s.find_entities_filtered{name = "failed-engineer"}[1] local n = 10 - c.get_item_count("obsidiax-obsidian-cube") if n > 0 then c.insert{name = "obsidiax-obsidian-cube", count = n} end rcon.print(1)"#))
+        .await?;
     let s0 = state().await?;
     // (At the suite's speed a pipe can be back between two looks: the break is watched at the game's own.)
     let gone = world
