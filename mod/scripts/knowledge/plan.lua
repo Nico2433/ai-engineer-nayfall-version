@@ -650,7 +650,9 @@ local function resolve(ctx, goal)
   if prototypes.item[goal] or prototypes.fluid[goal] then
     if have_recipe_for(ctx, goal) or not ctx.index[goal] then return nil, goal, goal end
     local unlock = unlocking_tech(ctx, goal)
-    if not unlock then util.fail("No technology left to research unlocks a recipe for " .. goal) end
+    if not unlock then
+      util.fail(techs.not_open_for(force, ctx.index[goal], goal) or "No technology left to research unlocks a recipe for " .. goal)
+    end
     return unlock, goal, goal
   end
   local close = tech_suggestions(force, goal)
@@ -750,9 +752,12 @@ function M.run(rec, args, here)
   -- The one next thing to do.
   local current = force.current_research
   local next_text
+  local shut = techs.shut(path)
   local first
   for _, t in ipairs(path) do if ready(t) then first = t; break end end
-  if not first and locked then
+  if shut then
+    next_text = techs.shut_text(shut)
+  elseif not first and locked then
     next_text = "Unlock the recipe " .. locked .. ": research " .. ctx.unlocks[locked] .. ", then " .. below
   elseif not first then
     next_text = "Nothing to research: " .. (once or "build the machines below to make " .. tostring(item or goal))

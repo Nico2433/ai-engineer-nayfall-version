@@ -73,6 +73,27 @@ function M.opening(force, recipe) return M.best(force, core_proto.unlockers(reci
 -- The first to research on the way to `tech` (`tech` itself when nothing is before it).
 function M.first(tech) return M.path(tech)[1] or tech end
 
+-- The first technology on `path` the game keeps disabled (a mod opens it later), by name; nil: all open.
+function M.shut(path)
+  for _, t in ipairs(path) do if not t.enabled then return t.name end end
+end
+
+-- What to say of one that isn't open.
+function M.shut_text(name)
+  return name .. " isn't open yet: nothing can research it until the game (a mod) opens it"
+end
+
+-- What to say when `recipes` (prototypes, of `item`) have nothing to research because it isn't open; nil: that's not why.
+function M.not_open_for(force, recipes, item)
+  for _, recipe in ipairs(recipes) do
+    for _, name in ipairs(core_proto.unlockers(recipe.name)) do
+      local tech = force.technologies[name]
+      local shut = tech and not tech.researched and not tech.prototype.hidden and M.shut(M.path(tech))
+      if shut then return "A recipe for " .. item .. " is behind " .. M.shut_text(shut) end
+    end
+  end
+end
+
 -- "automation", or "steam-power (craft 50 iron-plate)".
 function M.text(tech)
   local trigger = tech.prototype.research_trigger

@@ -204,6 +204,13 @@ function P.init(M, shared)
       end
       return out
     end
+    -- The first technology unlocking recipe `name` that is still to research but can't be (it, or one before it, is disabled).
+    g.shut = function(name)
+      for _, t in ipairs(util.unlockers(name)) do
+        local state = tech_state(t)
+        if state >= 2 and not prototypes.technology[t].hidden and not techs.can_open(t, tech_state, passable) then return t end
+      end
+    end
     -- (Kept for the graph's life: a plan asks for the same technologies for every recipe they unlock.)
     local techs = {}
     g.tech = function(name)

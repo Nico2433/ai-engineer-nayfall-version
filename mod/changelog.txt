@@ -9,6 +9,11 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: "found on" now names every planet that can make the item, not one that only happens to drop parts of it.
+    - Fix: a goal for something only another planet has asks you to bring that, not an ingredient of some other way.
+    - Fix: looking for something that is in the starter chest says so.
+    - Fix: a recipe behind research a mod hasn't opened yet says "not open yet" instead of "no research unlocks it".
+    - Fix: for something grown, the farm suggested is the one whose seed you have, and only its own route is told.
     - Fix: asked to automate an ore with a patch near home, the engineer uses mine_patch instead of saying it can't be done.
     - Fix: a goal no longer says something is only collected by hand when a recipe or scrap recycling makes it; carbon on Vulcanus is now automated.
     - Fix: a plan for a building says what it is built from instead of "build the machines below" with none listed.

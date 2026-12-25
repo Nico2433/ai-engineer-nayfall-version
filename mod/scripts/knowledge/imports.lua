@@ -276,6 +276,11 @@ function M.native(surface, found, found_fluids)
   return have
 end
 
+-- What `surface`'s map generation gives by itself: the part of M.native that needs no look around (more found
+-- near home only adds to it). A memo of M.native's (knowledge/warm.lua fills it after a load).
+local function nothing() return false end
+function M.from_map(surface) return M.native(surface, nothing) end
+
 -- A surface property of a planet prototype (its own value, else the property's default).
 local function planet_property(planet, property)
   local props = get(planet, "surface_properties")
@@ -312,9 +317,36 @@ function M.others(surface)
   return out
 end
 
--- The other planets `item` comes from: one whose map generation places something dropping it, or one
--- placing the sources of every item ingredient of a recipe for it that works there, or (for recipes with
--- surface conditions) one where the recipe works. `index` is plan.context's (item -> recipes).
+-- What planet `o` (of M.others) gives: M.from_map asked of something that answers as a surface of it would, so it is found as for
+-- the planet stood on, through every recipe that works there. Prototypes only, so it holds for the load: by planet name.
+local planet_gives = {}
+local function stand_in(o)
+  return {index = "planet:" .. o.name, name = o.name, map_gen_settings = o.mgs or {},
+    get_property = function(property) return planet_property(o.proto, property) end}
+end
+local function gives(o)
+  local known = planet_gives[o.name]
+  if known then return known end
+  known = M.from_map(stand_in(o))
+  planet_gives[o.name] = known
+  return known
+end
+
+-- The other planets' answers for `surface`'s engineers, built ahead (warm.lua): a slice of one planet's recipes, or one
+-- planet's answer, a call. Whether all are there.
+function M.warm_others(surface, budget)
+  for _, o in ipairs(M.others(surface)) do
+    if not planet_gives[o.name] then
+      local there = stand_in(o)
+      if M.warm(there, budget) then gives(o) end
+      return false
+    end
+  end
+  return true
+end
+
+-- The other planets `item` comes from: those that give it (above). With none, for recipes with surface conditions, one where
+-- such a recipe works (its parts may have to be shipped there). `index` is plan.context's (item -> recipes).
 -- Kept per list of planets and item (`others` is M.others', one table a planet: prototype data only, so the
 -- answer is the same every time; the lists are shared and only read).
 local origin_memo = setmetatable({}, {__mode = "k"})
@@ -325,29 +357,14 @@ function M.origins(item, others, index)
   if known then return known end
   local out = {}
   for _, o in ipairs(others) do
-    local from = false
-    for _, s in ipairs(sources.of(item)) do
-      if placed(o.mgs, s.name) then from = true; break end
-    end
-    if not from then
+    if gives(o)[item] then out[#out + 1] = o.name end
+  end
+  if not out[1] then
+    for _, o in ipairs(others) do
       for _, r in ipairs(index[item] or NONE) do
-        if planet_ok(r, o.proto) then
-          local all, raw = true, 0
-          for _, i in ipairs(r.ingredients) do
-            if i.type == "item" then
-              raw = raw + 1
-              local any = false
-              for _, s in ipairs(sources.of(i.name)) do
-                if placed(o.mgs, s.name) then any = true; break end
-              end
-              if not any then all = false; break end
-            end
-          end
-          if (raw > 0 and all) or (#(r.surface_conditions or NONE) > 0) then from = true; break end
-        end
+        if #(r.surface_conditions or NONE) > 0 and planet_ok(r, o.proto) then out[#out + 1] = o.name break end
       end
     end
-    if from then out[#out + 1] = o.name end
   end
   of[item] = out
   return out
@@ -397,10 +414,7 @@ function M.away_text(force, surface, center, item, chk, count)
     " (found on " .. table.concat(planets, ", ") .. ")", chk
 end
 
--- What `surface`'s map generation gives by itself: the part of M.native that needs no look around (more found
--- near home only adds to it). A memo of M.native's (knowledge/warm.lua fills it after a load).
-local function nothing() return false end
-function M.from_map(surface) return M.native(surface, nothing) end
+
 
 -- The set of fluids some tile near `center` holds, all looked for together (sources.prime), under the keys world.lua's
 -- profile asks with.

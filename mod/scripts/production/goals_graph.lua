@@ -302,7 +302,11 @@ function P.init(M, shared)
     end
     -- (A name that's only a fluid is planned as one.)
     local kind = g.kind and g.kind(item) or "item"
-    local top = ctx.root(ctx, item, kind)
+    -- (The goal's own item, if only another planet has it: said as find says it, not walked into recipes that end up asking
+    -- for something else. One that can be made here, however dearly, is `native` and planned.)
+    local away = not opts.recipe and kind == "item" and not supplied[item] and g.import and g.import(item)
+    local top = away and {research = {}, size = 0, blockers = {{code = "NO_SOURCE", what = item, text = item .. " can't be made on " ..
+      g.planet .. "; ask your owner to bring it (found on " .. table.concat(away, ", ") .. ")"}}} or ctx.root(ctx, item, kind)
     shared_choices.calls = ctx.calls
     local research, seen = {}, {}
     local blockers = {}

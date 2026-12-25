@@ -19,6 +19,12 @@ local function append_unique(list, seen, items)
   end
 end
 
+-- The blocker for what technology `tech` unlocks while the game keeps that one shut (a mod opens it later).
+local function not_open(what, tech)
+  return {code = "NOT_OPEN", what = tech, text = what .. " is unlocked by " .. tech ..
+    ", which isn't open yet: nothing can research it until the game (a mod) opens it"}
+end
+
 -- Unresearched technologies up to and including `name`, prerequisites first, and what stops them: {list, blockers}. Kept for the graph's
 -- life (`g.paths`), but not one a cycle cut short: a big mod pack's tree was walked again from the root for every recipe of a plan.
 local function tech_path(g, name, stack)
@@ -92,7 +98,13 @@ local function unlock_item(ctx, item)
       best = {research = u.research, blockers = u.blockers, size = 0}
     end
   end
-  cached = best or {research = {}, blockers = {{code = "RECIPE_LOCKED", what = item, text = "no research left unlocks " .. item}}, size = 0}
+  if not best then
+    local later
+    for _, name in ipairs(g.producers(item)) do later = later or g.shut and g.shut(name) end
+    best = {research = {}, blockers = {later and not_open(item, later) or
+      {code = "RECIPE_LOCKED", what = item, text = "no research left unlocks " .. item}}, size = 0}
+  end
+  cached = best
   g.item_unlocks[item] = cached
   return cached
 end
@@ -266,7 +278,9 @@ local function weigh(ctx, name, f)
     if unlock then
       merge(o, {research = unlock.research, blockers = unlock.blockers})
     else
-      o.blockers[#o.blockers + 1] = {code = "RECIPE_LOCKED", what = name, text = "no research left unlocks the recipe " .. name}
+      local later = g.shut and g.shut(name)
+      o.blockers[#o.blockers + 1] = later and not_open("the recipe " .. name, later) or
+        {code = "RECIPE_LOCKED", what = name, text = "no research left unlocks the recipe " .. name}
     end
   end
   local ok, why = g.surface_ok(name)

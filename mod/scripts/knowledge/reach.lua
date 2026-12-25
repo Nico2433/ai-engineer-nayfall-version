@@ -13,6 +13,7 @@ local plan = require("scripts.knowledge.plan")
 local sources = require("scripts.knowledge.sources")
 local sorted = require("scripts.core.sorted")
 local staged = require("scripts.core.staged")
+local containers = require("scripts.core.containers")
 local M = {}
 
 local NONE = {}
@@ -621,7 +622,8 @@ end
 -- qualifies when it gives the item or one it spoils into it, grows here and has a seed and a tower.
 function M.plant_hint(ctx, item)
   tables()
-  local targets, via, depth = {[item] = true}, {}, 0
+  -- targets[x]: x gives `item`, itself or by spoiling into targets[x].
+  local targets, depth = {[item] = false}, 0
   local frontier = {item}
   local resources = {}
   while #frontier > 0 and depth < 3 do
@@ -633,36 +635,50 @@ function M.plant_hint(ctx, item)
         resources[s.name] = true
       end
       for _, from in ipairs(sources.spoils_into(name)) do
-        if not targets[from] then
-          targets[from] = true
-          via[#via + 1] = from
+        if targets[from] == nil then
+          targets[from] = name
           nxt[#nxt + 1] = from
         end
       end
     end
     frontier, depth = nxt, depth + 1
   end
+  -- Of the plants that give it, the one whose seed is at hand (held, in a starter chest, off one near home), else one whose
+  -- seed can be made, else by name. Its own route alone is told: ways side by side aren't one chain.
+  local chest = containers.starter_contents(ctx.surface, ctx.center)
+  local supplies = {held = {}, chest = chest}
+  if ctx.held then for _, seeds in pairs(T.seeds) do for _, s in ipairs(seeds) do if ctx.held(s) then supplies.held[s] = true end end end end
+  local AT_HAND = {held = 4, ["starter chest"] = 3, harvested = 2, makeable = 1}
+  local best, best_plant, best_gives
   for _, plant in ipairs(sorted_keys(T.seeds)) do
     local proto = prototypes.entity[plant]
-    local gives = false
+    local gives
     for _, p in ipairs(proto and proto.mineable_properties and proto.mineable_properties.products or NONE) do
-      if p.type == "item" and targets[p.name] then gives = true end
+      if p.type == "item" and targets[p.name] ~= nil and (not gives or p.name < gives) then gives = p.name end
     end
-    local planting = gives and M.planting(ctx, plant)
+    local planting = gives and M.planting(ctx, plant, supplies)
     if planting and planting.grows and planting.tower then
-      -- Living things near home that give it by hand (what mine harvests).
-      local harvest = {}
-      for name in pairs(targets) do
-        for _, s in ipairs(sources.of(name)) do
-          local sp = prototypes.entity[s.name]
-          if s.hand and sp and (sp.type == "plant" or sp.type == "tree") and M.present(ctx, s.name) then harvest[s.name] = true end
-        end
+      if not best or (AT_HAND[planting.seed_from] or 0) > (AT_HAND[best.seed_from] or 0) then
+        best, best_plant, best_gives = planting, plant, gives
       end
-      return {harvest = sorted_keys(harvest), via = via, plant = plant, seed = planting.seed, tower = planting.tower.item,
-        tower_unlocked = planting.tower.unlocked, seed_from = planting.seed_from}
     end
   end
-  return nil
+  if not best then return nil end
+  local via, at = {}, best_gives
+  while targets[at] do
+    table.insert(via, 1, at)
+    at = targets[at]
+  end
+  -- Living things near home that give it by hand (what mine harvests).
+  local harvest = {}
+  for _, name in ipairs({item, table.unpack(via)}) do
+    for _, s in ipairs(sources.of(name)) do
+      local sp = prototypes.entity[s.name]
+      if s.hand and sp and (sp.type == "plant" or sp.type == "tree") and M.present(ctx, s.name) then harvest[s.name] = true end
+    end
+  end
+  return {harvest = sorted_keys(harvest), via = via, plant = best_plant, seed = best.seed, tower = best.tower.item,
+    tower_unlocked = best.tower.unlocked, seed_from = best.seed_from}
 end
 
 function M.planting(ctx, plant, supplies, power)

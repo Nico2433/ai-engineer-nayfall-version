@@ -482,6 +482,19 @@ local function how_made(rec, name)
   return "a machine makes it (recipes name=" .. name .. " says which)"
 end
 
+-- What a starter chest round home holds of `name`, said with where to take it from; nil: none does.
+local function in_starter(rec, name)
+  local e = rec.entity
+  if not prototypes.item[name] then return nil end
+  for _, chest in ipairs(containers.starters(e.surface, locate.home(rec))) do
+    local n = chest.get_item_count(name)
+    if n > 0 then
+      local at = util.pos(chest.position)
+      return "the starter chest at (" .. at.x .. "," .. at.y .. ") holds " .. n .. ": take item " .. name .. ", with a count and that x, y"
+    end
+  end
+end
+
 tools.find = function(rec, args)
   local e = rec.entity
   -- Water, or another fluid that some tile holds (lava): only tiles holding that fluid. Anything else
@@ -506,7 +519,8 @@ tools.find = function(rec, args)
   local ok, result = pcall(natural, rec, args)
   if not ok then
     if not (base and type(result) == "table" and result.expected) then
-      local how = not base and type(result) == "table" and result.expected and not off_world(rec, args.name) and how_made(rec, args.name)
+      local failed = not base and type(result) == "table" and result.expected
+      local how = failed and (in_starter(rec, args.name) or not off_world(rec, args.name) and how_made(rec, args.name))
       if how then util.fail("No " .. args.name .. " around, and nothing of the base's makes or stores it: " .. how) end
       error(result, 0)
     end
