@@ -738,7 +738,7 @@ function P.init(M, shared)
       if b.piped then b.piped.laid = true end
       -- The mall's chests take only what is kept (mall_stock): its machines stop there instead of using up plates.
       for _, out in ipairs(goal.products and b.outputs or {}) do
-        local chest = out.chest and util.standing(e.surface, e.force, kit(b).chest, out.chest)
+        local chest = out.chest and ledger.stands_at(e.surface, e.force, kit(b).chest, out.chest)
         local product = handcraft.product(prototypes.recipe[b.recipes[out.cell]])
         if chest and product then chest.get_inventory(defines.inventory.chest).set_bar(mall_stock.slots(product) + 1) end
       end
