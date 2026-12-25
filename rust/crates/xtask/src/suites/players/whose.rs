@@ -291,10 +291,10 @@ local plain = s.create_entity{name = 'stone-furnace', position = {40, -20}, forc
 local was = rec.built
 rec.built = {[touched.unit_number] = touched, [plain.unit_number] = plain, [owners.unit_number] = owners}
 local taken = mod('autopilot_footprint').taken
-local hit = taken(rec, {'stone-furnace', touched.position, 0})
+local hit = taken(rec, {'wooden-chest', touched.position, 0})
 out.touched = hit ~= nil and hit == touched
-out.plain = taken(rec, {'stone-furnace', plain.position, 0}) == nil
-out.owners = taken(rec, {'stone-furnace', owners.position, 0}) == owners
+out.plain = taken(rec, {'wooden-chest', plain.position, 0}) == nil
+out.owners = taken(rec, {'wooden-chest', owners.position, 0}) == owners
 -- (A save from before buildings were tracked, one engineer in it.)
 local other = storage.engineers[@theirs@]
 storage.engineers[@theirs@] = nil
