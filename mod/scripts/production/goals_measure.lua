@@ -211,6 +211,8 @@ function P.init(M, shared)
     return math.max(KEEP_TICKS, math.ceil(CRAFTS * slowest))
   end
 
+  function shared.keep_minutes(goal) return round((goal.keeps or KEEP_TICKS) / 3600) end
+
   local function done(task) return task.status == "COMPLETE" end
 
   -- A rate a minute as items a second (what the owner is shown), three significant digits: 8.2/min is 0.137/s.
@@ -222,7 +224,7 @@ function P.init(M, shared)
   -- finished goal says of its output. Pure: `fed` is M.describe's own `fed` string, computed by the caller (the formatter
   -- never calls describe, which calls it for a finished goal).
   local function verified_text(goal, measured_per_minute, fed)
-    return "output verified: " .. per_s(measured_per_minute) .. "/s measured over " .. round((goal.keeps or KEEP_TICKS) / 3600) .. " minutes; target " ..
+    return "output verified: " .. per_s(measured_per_minute) .. "/s measured over " .. shared.keep_minutes(goal) .. " minutes; target " ..
       (goal.asked_per_second or per_s(goal.rate)) .. "/s" .. (fed and ("; fed " .. fed) or "")
   end
 
