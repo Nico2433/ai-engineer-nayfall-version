@@ -1,6 +1,8 @@
 -- base_supply, the hand: whether an engineer may take from a building now (M.may_take, the one answer), and the one place where things
 -- leave a building for its pack (M.take_out), which asks it however the building was found. Installed on base_supply's table by
 -- base_supply.lua (`install(M, H)`). Another way out of a building than this hand is refused by `check` (xtask, hands.txt).
+local drills = require("scripts.core.drills")
+local sources = require("scripts.knowledge.sources")
 local util = require("scripts.core.util")
 local containers = require("scripts.core.containers")
 local geometry = require("scripts.core.geometry")
@@ -66,6 +68,28 @@ return function(M, H)
     return true
   end
 
+  -- What else its drills dropped in a chest of its own comes along with one of their products, whoever takes it: left behind,
+  -- the chest fills with it and the drill stops.
+  local function along(rec, chest, item)
+    if not (chest.valid and containers.is_chest(chest.type) and M.owned(rec, chest)) then return end
+    local ores = {}
+    for _, drill in ipairs(drills.feeders(chest)) do
+      local ore = drills.ore_under(drill)
+      if ore then ores[#ores + 1] = ore.name end
+    end
+    local function dropped(name)
+      for _, ore in ipairs(ores) do
+        if sources.yield(ore, name) > 0 then return true end
+      end
+      return false
+    end
+    if not dropped(item) then return end
+    local main = rec.entity.get_main_inventory()
+    for _, x in ipairs(chest.get_inventory(defines.inventory.chest).get_contents()) do
+      if x.name ~= item and dropped(x.name) then util.move_from(chest, main, x.name, x.quality, x.count) end
+    end
+  end
+
   -- Moves up to `count` of `item` out of building `m` into the engineer's pack, each item's state kept (a machine's output first,
   -- util.move_from); returns how many, and when it may not (M.may_take) 0 and why: whoever found the building should not have, so the
   -- game's log has it too (the tests fail on that).
@@ -77,6 +101,8 @@ return function(M, H)
       return 0, why
     end
     storage.own_rev = (storage.own_rev or 0) + 1 -- (what the own tier's kept answers say is out of date)
-    return util.move_from(m, rec.entity.get_main_inventory(), item, quality, count)
+    local moved = util.move_from(m, rec.entity.get_main_inventory(), item, quality, count)
+    if moved > 0 then along(rec, m, item) end
+    return moved
   end
 end
