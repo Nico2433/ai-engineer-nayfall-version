@@ -62,6 +62,8 @@ end
 -- One look at a done block: what it made since the last one.
 function W.watch(b, goal_of, released, measured)
   local w = b.watch
+  -- (A block with no plan of its own has nothing to judge.)
+  if not (b.block and b.todo and b.site) then b.watch = false return end
   -- (Done before every block was watched: from here, against what it was planned to give.)
   if not w then return W.start(b, b.block.rate, false) end
   w.next = game.tick + W.EVERY
@@ -86,8 +88,9 @@ function W.watch(b, goal_of, released, measured)
     local short = sorted.keys(dry)
     local why = short[1] and ("the bus no longer brings it enough " .. table.concat(short, " and ")) or "its machines stand still (power?)"
     goal.hung.short = why
-    if w.told ~= why then
-      w.told = why
+    w.told = w.told or {}
+    if not w.told[why] then
+      w.told[why] = true
       gui.note(rec.id, string.format("The %s block on the bus gives %.2f/s of %.2f/s: %s.%s",
         b.goal, per_s, w.measured, why, w.alone and "" or " I feed my own machines again."))
     end

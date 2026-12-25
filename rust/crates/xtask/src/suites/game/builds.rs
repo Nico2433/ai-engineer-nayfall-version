@@ -355,6 +355,33 @@ rcon.print(helpers.table_to_json({held = arm.held_stack.valid_for_read, ground =
     );
     run_lua(
         c,
+        r###"local x, y = storage.arm_spot.x, storage.arm_spot.y
+local P = mod("parts") local goal = {id = 999, surface = s.name, force = e.force.name, status = "COMPLETE", item = "iron-plate"}
+local f = s.create_entity{name = "stone-furnace", position = {x + 6, y + 1}, force = e.force}
+f.get_fuel_inventory().insert{name = "coal", count = 5} f.get_inventory(defines.inventory.crafter_input).insert{name = "iron-ore", count = 50}
+local function arm(at_x, held) local a = s.create_entity{name = "inserter", position = {at_x, y + 2.5}, direction = defines.direction.south, force = e.force}
+  P.bind(rec.id, goal, a) a.held_stack.set_stack{name = held, count = 1} return a end
+storage.waits, storage.never = arm(x + 5.5, "copper-ore"), arm(x + 6.5, "copper-cable") storage.furnace = f game.speed = 10"###,
+    )
+    .await?;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    run_lua(c, r#"mod("parts").bind(rec.id, {id = 999, surface = s.name, force = e.force.name, status = "COMPLETE", item = "iron-plate"}, storage.furnace)"#).await?;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let turn = lua(
+        c,
+        r###"local function held(a) return a.held_stack.valid_for_read and a.held_stack.name or "" end
+rcon.print(helpers.table_to_json({recipe = storage.furnace.get_recipe() ~= nil, waits = held(storage.waits), never = held(storage.never)}))
+storage.waits, storage.never, storage.furnace = nil, nil, nil"###,
+    )
+    .await?;
+    check_eq!(
+        "game/stuck-arm",
+        turn,
+        json!({"recipe": true, "waits": "copper-ore", "never": ""}),
+        "a working furnace's next ore waits its turn: {turn}"
+    );
+    run_lua(
+        c,
         "game.speed = 1 e.remove_item{name = 'copper-plate', count = 1} e.teleport(storage.arm_from) storage.arm_from, storage.near_arm, storage.own_arm, storage.arm_spot, storage.had = nil, nil, nil, nil, nil",
     )
     .await?;

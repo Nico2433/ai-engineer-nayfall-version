@@ -695,7 +695,7 @@ function M.tick()
         local ok, err = pcall(block_watch.watch, b, goal_of, M.released, M.measured)
         if not ok then
           b.watch = false
-          util.unexpected("watching the " .. b.goal .. " block", err)
+          util.unexpected("watching the " .. tostring(b.goal) .. " block", err)
         end
         break
       end
