@@ -1,5 +1,5 @@
 //! The documents checked against the tree (a part of `check`): every module has its row in a codemap and every row its file, and no
-//! link or `docs/….md` mentioned in a document or a comment points nowhere.
+//! link or `docs/….md` mentioned in a document or a comment points nowhere. The pages of `docs/flows/` are `flows.rs`'s.
 use crate::R;
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
@@ -119,6 +119,7 @@ pub fn problems(repo: &Path) -> R<Vec<String>> {
             }
         }
     }
+    bad.extend(crate::flows::problems(&files, read)?);
     Ok(bad)
 }
 

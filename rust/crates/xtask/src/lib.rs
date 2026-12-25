@@ -10,6 +10,7 @@ mod disk;
 pub mod docs;
 pub mod eval;
 pub mod fake;
+pub mod flows;
 pub mod game;
 pub mod harness;
 mod kept;
