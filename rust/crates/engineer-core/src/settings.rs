@@ -223,22 +223,24 @@ pub fn xdg_config_home(home: &Path, xdg: Option<&str>) -> PathBuf {
     crate::paths::xdg_home(home, xdg, ".config")
 }
 
-/// Exec quoting per the Desktop Entry spec: double quotes, with \\ \" \` \$ escaped and `%` (a field code) doubled.
+/// Exec quoting per the Desktop Entry spec: double quotes, with \\ \" \` \$ escaped. A path with `%` (a field code) has it
+/// doubled and is started through `env`: GLib and systemd look for the program by its name as written, before they undo
+/// `%%`, and would find none. Any other path is as it always was.
 pub fn exec_quote(exe: &Path) -> String {
     let inner: String = exe
         .to_string_lossy()
         .chars()
         .flat_map(|c| {
-            if matches!(c, '\\' | '"' | '`' | '$') {
-                vec!['\\', c]
-            } else if c == '%' {
-                vec![c, c]
-            } else {
-                vec![c]
-            }
+            let before = match c {
+                '\\' | '"' | '`' | '$' => Some('\\'),
+                '%' => Some('%'),
+                _ => None,
+            };
+            before.into_iter().chain([c])
         })
         .collect();
-    format!("\"{inner}\"")
+    let through = if inner.contains('%') { "env " } else { "" };
+    format!("{through}\"{inner}\"")
 }
 
 fn desktop_entry(exe: &Path) -> String {
@@ -298,7 +300,11 @@ pub fn linux_autostart_set(config_home: &Path, exe: &Path, on: bool) -> Result<A
 
 /// The program a login entry of ours starts.
 fn entry_program(entry: &str) -> Option<PathBuf> {
-    let quoted = (entry.lines()).find_map(|l| l.strip_prefix("Exec=\"")?.strip_suffix('"'))?;
+    let quoted = (entry.lines()).find_map(|l| {
+        let line = l.strip_prefix("Exec=")?;
+        let line = line.strip_prefix("env ").unwrap_or(line);
+        line.strip_prefix('"')?.strip_suffix('"')
+    })?;
     let mut chars = quoted.chars();
     let mut program = String::new();
     while let Some(c) = chars.next() {

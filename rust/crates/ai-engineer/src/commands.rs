@@ -107,20 +107,19 @@ impl Overview {
     }
 }
 
-fn key_state(config: &Config, slot: Slot, env: &Env) -> KeyState {
-    let set = env.get(slot.env_var()).is_some_and(|v| !v.is_empty());
-    // (What a start would do with the variable: a removed key stays removed, and an address nobody confirmed it for
-    // doesn't get it.)
-    let unconfirmed = || {
-        endpoint_of(config, slot)
-            .is_some_and(|e| e != engineer_core::config::default_endpoint(slot))
+/// What the window shows of a key: what a start would find, asked of the one that decides it (`resolve_credential`).
+fn key_state(config: &Config, slot: Slot, opts: &ConfigOptions) -> KeyState {
+    // (Looking changes nothing and warns of nothing.)
+    let looking = ConfigOptions {
+        read_only: true,
+        warn: Some(std::sync::Arc::new(|_| {})),
+        ..opts.clone()
     };
-    match config.credentials.as_ref().and_then(|c| c.get(&slot)) {
-        Some(b) if b.source == Source::Saved => KeyState::Saved,
-        Some(b) if b.source == Source::Env => KeyState::FromEnvironment,
-        Some(_) => KeyState::NotSet,
-        None if set && !unconfirmed() => KeyState::FromEnvironment,
+    let binding = config.credentials.as_ref().and_then(|c| c.get(&slot));
+    match resolve_credential(config, slot, &looking).value {
         None => KeyState::NotSet,
+        Some(_) if binding.is_some_and(|b| b.source == Source::Saved) => KeyState::Saved,
+        Some(_) => KeyState::FromEnvironment,
     }
 }
 
@@ -198,7 +197,7 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
     }
     let keys: Vec<(Slot, KeyState)> = [Slot::Anthropic, Slot::Openai, Slot::Local, Slot::Rcon]
         .into_iter()
-        .map(|s| (s, key_state(&config, s, &env)))
+        .map(|s| (s, key_state(&config, s, opts)))
         .collect();
     let claude_active = current.is_some_and(|c| c.provider == "claude");
     let claude_key = keys
@@ -532,7 +531,7 @@ pub fn env_key_withheld(opts: &ConfigOptions, url: &str, key: Option<&str>) -> O
     }
     env_key(opts, &url).is_err().then(|| {
         format!(
-            "{} is set but wasn't sent: it isn't the key for this address. If it should be, type the key here, or confirm it in `ai-engineer setup`.",
+            "{} is set but wasn't sent: it isn't the key for this address. If it should be, type the key here, or confirm it with `ai-engineer --setup`.",
             Slot::Openai.env_var()
         )
     })

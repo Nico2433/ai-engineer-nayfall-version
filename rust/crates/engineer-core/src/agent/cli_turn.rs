@@ -95,6 +95,7 @@ impl CliTurn<'_> {
             st.repeated.worked(name, args);
             if started {
                 st.job_started = true;
+                self.agent.st.borrow_mut().jobs.running = Some(call_key(name, args));
                 text.push_str("\n[Job started: it runs in the game and you'll be woken with job_done or job_failed. Tell your owner what you started in one short sentence and stop.]");
             }
         }
@@ -165,6 +166,10 @@ impl Agent {
             &done,
             Detail::Full,
         ));
+        // (The stop this turn's input says.)
+        if messages.get(turn_start).is_some_and(after_stop) {
+            entries.push(HandoffEntry::new(STOP_KIND, String::new()));
+        }
         let from = entries.len().saturating_sub(HANDOFF_ENTRIES);
         handoff_text(&entries[from..], HANDOFF_CHARS)
     }
@@ -185,18 +190,8 @@ impl Agent {
         self.st.borrow_mut().heard(input);
         let cheats_now = self.cheats();
         let summary = self.cli_summary(turn_start);
-        // (A CLI reads only what it is given: a stop before this turn is said with the input.)
-        let before = turn_start.checked_sub(1);
-        let stopped = before.is_some_and(|i| {
-            text_of(&self.st.borrow().messages[i]["content"][0]) == Some(STOP_NOTE)
-        });
-        let input = if stopped && !answer_only {
-            format!("{STOP_NOTE}\n\n{input}")
-        } else {
-            input.to_string()
-        };
         let with_summary = if summary.is_empty() {
-            input.clone()
+            input.to_string()
         } else {
             format!("{summary}\n\n{input}")
         };
@@ -226,7 +221,7 @@ impl Agent {
         let run = crate::cli::driver::CliRun {
             system,
             prompt: if session.is_some() {
-                input
+                input.to_string()
             } else {
                 with_summary.clone()
             },

@@ -9,10 +9,10 @@ pub use crate::compaction::{local_history, recent_turns};
 pub use crate::config::AgentConfig;
 use crate::config::*;
 use crate::failure::FailureKind;
-use crate::handoff::HANDOFF_ENTRIES;
 pub use crate::handoff::{
     Detail, HandoffEntry, Spoken, completion, handoff_entries, handoff_entries_with, handoff_text,
 };
+use crate::handoff::{HANDOFF_ENTRIES, STOP_KIND, STOP_NOTE, after_stop};
 use crate::inference::small_model;
 use crate::prompt::*;
 use crate::rewound::Rewound;
@@ -217,6 +217,8 @@ struct State {
     /// A guest's words the model has read or will read and no turn has got to its end since: whichever turn runs next may carry them
     /// out, so it has the guest's rights. Kept with the conversation; a Stop doesn't take the words out of it.
     guest_open: bool,
+    /// The owner stopped the engineer and no input has said so yet.
+    stopped: bool,
     jobs: JobMemory,
     /// Goals the model added that nothing has reported on since, by id, with when.
     fresh_goals: HashMap<String, Instant>,
@@ -396,6 +398,7 @@ impl Agent {
                 rewound: Rewound::default(),
                 asked: Asked::default(),
                 guest_open: false,
+                stopped: false,
                 jobs: JobMemory::default(),
                 fresh_goals: HashMap::new(),
                 cli_sessions: IndexMap::new(),
@@ -554,9 +557,7 @@ impl Agent {
 
     /// Whether the conversation ends with something the model hasn't answered: an input, or the results of its calls.
     pub fn unfinished(&self) -> bool {
-        let s = self.st.borrow();
-        let last = s.messages.last();
-        last.is_some_and(|m| is_user(m) && text_of(&m["content"][0]) != Some(STOP_NOTE))
+        self.st.borrow().messages.last().is_some_and(is_user)
     }
 
     /// What people said in the turn the conversation ends with: its input and what came while it ran.

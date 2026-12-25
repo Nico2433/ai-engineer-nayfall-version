@@ -17,8 +17,8 @@ pub struct MessageBuilder {
     message: Option<Value>,
     /// The partial JSON of each tool_use block being streamed, by index.
     partial: std::collections::HashMap<usize, String>,
-    /// A tool's input wasn't JSON: an error, unless the reply turns out to have run into its limit.
-    broken: bool,
+    /// The first block whose tool input wasn't JSON: an error, unless it is the last one of a reply that ran into its limit.
+    broken: Option<usize>,
     pub done: bool,
 }
 
@@ -123,7 +123,7 @@ impl MessageBuilder {
                     } else {
                         // (The stop reason comes later: `finish` asks it.)
                         wire::parse(&raw).unwrap_or_else(|_| {
-                            self.broken = true;
+                            self.broken.get_or_insert(i);
                             json!({})
                         })
                     };
@@ -170,8 +170,13 @@ impl MessageBuilder {
     /// The finished message; an error when the stream ended without one or before `message_stop` (it fails closed:
     /// a cut-off reply is never half used).
     pub fn finish(self) -> Result<Value, ApiError> {
-        let limit = self.message.as_ref().map(|m| &m["stop_reason"]);
-        if self.broken && limit.is_none_or(|r| r != "max_tokens") {
+        let cut = |i: usize| {
+            self.message.as_ref().is_some_and(|m| {
+                m["stop_reason"] == "max_tokens"
+                    && m["content"].as_array().is_some_and(|c| i + 1 == c.len())
+            })
+        };
+        if self.broken.is_some_and(|i| !cut(i)) {
             return Err(ApiError::Other(
                 "The model's tool call wasn't valid JSON".into(),
             ));

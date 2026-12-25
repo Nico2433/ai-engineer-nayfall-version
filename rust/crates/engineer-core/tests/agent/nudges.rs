@@ -699,14 +699,7 @@ async fn after_a_stop_or_a_clear_no_nudge_is_about_the_old_request() {
                 t.agent.stopped();
             }
             t.run("[Game events]\nresearch_finished: steel").await;
-            // (A stop says it was one, and nothing else of the app's follows.)
-            let mut said = t.agent.history();
-            said.retain(|m| {
-                !m["content"][0]["text"]
-                    .as_str()
-                    .is_some_and(|x| x.starts_with("[App] Your owner stopped"))
-            });
-            let now = json!(said).to_string();
+            let now = json!(t.agent.history()).to_string();
             for old in ["[App]", "Your owner asked"] {
                 assert!(!now.contains(old), "{asked} (clear: {clear}): {now}");
             }

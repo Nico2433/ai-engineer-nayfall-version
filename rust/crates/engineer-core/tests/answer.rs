@@ -347,3 +347,32 @@ async fn a_coding_cli_is_told_that_the_request_before_was_stopped() {
     })
     .await;
 }
+
+/// The same when the CLI's turn had ended with words and its job still ran.
+#[tokio::test(flavor = "current_thread")]
+async fn a_stop_after_a_clis_turn_is_said_with_the_next_prompt() {
+    local(async {
+        let cli = Rc::new(Cli {
+            answers: RefCell::new([Some("On it."), Some("Done.")].into()),
+            prompts: Default::default(),
+            refused: Default::default(),
+        });
+        let t = setup(vec![], Some(cli.clone()));
+        t.game.on_tool("observe", |_| {
+            Box::pin(async { ToolResult::Ok(json!({"started": "looking"})) })
+        });
+        t.ask().await;
+        t.game.push("stop", json!({}));
+        t.turn().await;
+        t.game.push("message", json!({"text": "how many plates?"}));
+        t.turn().await;
+        let prompts = cli.prompts.borrow();
+        let last = prompts.last().unwrap();
+        assert_eq!(
+            last.matches("[Stopped] Your owner stopped you").count(),
+            1,
+            "{last}"
+        );
+    })
+    .await;
+}

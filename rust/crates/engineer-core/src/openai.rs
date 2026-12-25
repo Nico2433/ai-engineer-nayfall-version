@@ -131,17 +131,22 @@ pub fn from_chat(reply: &Value) -> Result<Value, ApiError> {
     if let Some(c) = message["content"].as_str().filter(|c| !c.trim().is_empty()) {
         content.push(json!({"type": "text", "text": c, "citations": null}));
     }
-    for call in message["tool_calls"]
+    let calls = message["tool_calls"]
         .as_array()
         .cloned()
-        .unwrap_or_default()
-    {
+        .unwrap_or_default();
+    let count = calls.len();
+    for (n, call) in calls.into_iter().enumerate() {
+        let last = n + 1 == count;
         let args = &call["function"]["arguments"];
         let input = match args {
             Value::String(s) if s.trim().is_empty() => json!({}),
             Value::String(s) => match wire::parse(s) {
                 Ok(input) => input,
-                Err(_) if stop_reason(&choice["finish_reason"]) == "max_tokens" => json!({}),
+                // (The limit cuts only the last: an earlier broken one is refused as any.)
+                Err(_) if last && stop_reason(&choice["finish_reason"]) == "max_tokens" => {
+                    json!({})
+                }
                 Err(_) => {
                     return Err(ApiError::Other(format!(
                         "The model's {} call wasn't valid JSON",

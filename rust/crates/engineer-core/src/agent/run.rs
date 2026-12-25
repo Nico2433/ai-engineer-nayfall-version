@@ -192,7 +192,7 @@ impl Agent {
             }
             // Appended whole and never edited: thinking, compaction and fallback blocks included. A reply with nothing in
             // it isn't one.
-            if !says_nothing(&content, self.st.borrow().config.sends_thinking()) {
+            if !says_nothing(&content) {
                 self.append(json!({"role": "assistant", "content": content}))
                     .map_err(other)?;
             }

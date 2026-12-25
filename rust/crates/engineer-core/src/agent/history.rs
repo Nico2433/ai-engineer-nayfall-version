@@ -27,6 +27,7 @@ impl Agent {
         };
         if let Some(o) = object {
             s.guest_open = o.get("guestOpen") == Some(&json!(true));
+            s.stopped = o.get("stopped") == Some(&json!(true));
             if let Some(h) = o.get("handoff").and_then(Value::as_array) {
                 s.handoff = h
                     .iter()
@@ -93,11 +94,10 @@ impl Agent {
             != Some(prompt_fingerprint(config.manner.humor, &self.catalog, &s.world).as_str());
         let has = !s.messages.is_empty();
         drop(s);
-        let mended = self.mend(config.sends_thinking());
-        if stale && has {
-            self.forget_thinking();
-        }
+        let mended = self.mend();
+        // (Saved reasoning is bound to the messages before it: a mend changes those, as an update changes the prompt.)
         if mended || (stale && has) {
+            self.forget_thinking();
             self.save()?;
         }
         Ok(())
@@ -105,7 +105,7 @@ impl Agent {
 
     /// What a conversation may hold that a server refuses (earlier versions wrote it, or another model did): a reply with
     /// nothing to send goes, and whatever counts messages moves with it; a call id used twice is renamed, with its result.
-    fn mend(&self, thinks: bool) -> bool {
+    fn mend(&self) -> bool {
         let mut s = self.st.borrow_mut();
         let s = &mut *s;
         let mut mended = false;
@@ -137,7 +137,7 @@ impl Agent {
         }
         for i in (0..s.messages.len()).rev() {
             let m = &s.messages[i];
-            if m["role"] != "assistant" || !says_nothing(&blocks_of(m), thinks) {
+            if m["role"] != "assistant" || !says_nothing(&blocks_of(m)) {
                 continue;
             }
             s.messages.remove(i);
@@ -202,6 +202,7 @@ impl Agent {
             s.rewound.clear();
             s.asked = Asked::default();
             s.guest_open = false;
+            s.stopped = false;
             s.jobs = JobMemory::default();
             s.fresh_goals.clear();
             s.cli_sessions.clear();
@@ -217,14 +218,16 @@ impl Agent {
         s.jobs = JobMemory::default();
     }
 
-    /// The owner pressed stop: nothing is left open, and the conversation says so to the model (else the request above still
-    /// reads as the one to act on). A turn that is running says it at its end, after its calls' results.
+    /// The owner pressed stop: nothing is left open, and the next input says so to the model (else the request above still
+    /// reads as the one to act on). A turn that is running marks it at its end, so that its own input doesn't take it.
     pub fn stopped(&self) {
+        // (A job that still runs or an input still unanswered: with neither, and no turn, there is nothing to stop.)
+        let going = self.st.borrow().jobs.running.is_some() || self.unfinished();
         self.drop_open();
         if self.running.get() {
             self.stop_due.set(true);
-        } else if self.unfinished() {
-            let _ = self.note_stop();
+        } else if going {
+            self.mark_stopped();
         }
     }
 
@@ -236,13 +239,21 @@ impl Agent {
 
     pub(crate) fn turn_over(&self) {
         self.running.set(false);
-        if self.stop_due.take() && self.history_len() > 0 {
-            let _ = self.note_stop();
+        if self.stop_due.take() {
+            self.mark_stopped();
         }
     }
 
-    fn note_stop(&self) -> Result<(), String> {
-        self.append(json!({"role": "user", "content": [{"type": "text", "text": STOP_NOTE}]}))
+    fn mark_stopped(&self) {
+        {
+            let mut s = self.st.borrow_mut();
+            // (Nothing was ever said: nothing to stop.)
+            if s.messages.is_empty() && s.handoff.is_empty() {
+                return;
+            }
+            s.stopped = true;
+        }
+        let _ = self.save();
     }
 
     /// Continues the conversation on another backend (only between turns): the history as it is when the new backend
@@ -261,7 +272,7 @@ impl Agent {
             // Everything is prepared in memory first; the conversation is written once, at the end.
             let to = format_of(config.provider.as_deref());
             let mut outcome = SwitchOutcome::Reused;
-            self.mend(config.sends_thinking());
+            self.mend();
             let old = self.st.borrow().messages.clone();
             let format = self.st.borrow().format;
             if !old.is_empty() && !accepts(to, format, &old) {
@@ -363,6 +374,9 @@ impl Agent {
             Some(s.spoken_from),
             &done,
         ));
+        if s.stopped {
+            all.push(HandoffEntry::new(STOP_KIND, String::new()));
+        }
         s.handoff = all[all.len().saturating_sub(HANDOFF_ENTRIES)..].to_vec();
         s.messages.clear();
         s.spoken.clear();
@@ -486,6 +500,9 @@ impl Agent {
         s.rewound.save_into(&mut saved);
         if s.guest_open {
             saved.insert("guestOpen".into(), json!(true));
+        }
+        if s.stopped {
+            saved.insert("stopped".into(), json!(true));
         }
         if !s.cli_sessions.is_empty() {
             saved.insert(

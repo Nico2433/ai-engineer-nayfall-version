@@ -13,14 +13,14 @@ fn openai_config() -> AgentConfig {
     }
 }
 
-/// Whether some assistant message has nothing a server takes (`thinks`: it is sent its thinking back).
-fn has_empty_reply(messages: &[Value], thinks: bool) -> bool {
+/// Whether some assistant message has nothing a server takes.
+fn has_empty_reply(messages: &[Value]) -> bool {
     messages.iter().any(|m| {
         m["role"] == "assistant"
             && m["content"].as_array().is_some_and(|c| {
                 c.iter().all(|b| match b["type"].as_str() {
                     Some("text") => b["text"].as_str().unwrap_or("").trim().is_empty(),
-                    Some("thinking") => !thinks,
+                    Some("thinking") => true,
                     _ => false,
                 })
             })
@@ -62,10 +62,11 @@ fn edit_file(t: &T, edit: impl FnOnce(&mut Vec<Value>)) {
 #[tokio::test(flavor = "current_thread")]
 async fn an_empty_reply_never_enters_the_conversation() {
     let thought = json!({"type": "thinking", "thinking": "hm", "signature": ""});
-    for (config, empty, thinks) in [
-        (claude_config("opus"), vec![], true),
-        (claude_config("opus"), vec![text("  ")], true),
-        (openai_config(), vec![thought], false),
+    for (config, empty) in [
+        (claude_config("opus"), vec![]),
+        (claude_config("opus"), vec![text("  ")]),
+        (claude_config("opus"), vec![thought.clone()]),
+        (openai_config(), vec![thought]),
     ] {
         let t = setup(
             vec![
@@ -79,9 +80,9 @@ async fn an_empty_reply_never_enters_the_conversation() {
         t.run("and now?").await;
         for i in 0..t.api.request_count() {
             let sent = t.api.request(i)["messages"].as_array().unwrap().clone();
-            assert!(!has_empty_reply(&sent, thinks), "request {i}: {sent:?}");
+            assert!(!has_empty_reply(&sent), "request {i}: {sent:?}");
         }
-        assert!(!has_empty_reply(&t.saved(), thinks));
+        assert!(!has_empty_reply(&t.saved()));
     }
 }
 
@@ -96,7 +97,7 @@ async fn a_saved_empty_reply_is_taken_out_at_load() {
         m.insert(2, json!({"role": "user", "content": [{"type": "text", "text": "[App] You ended without answering."}]}));
     });
     let loaded = again(&t, claude_config("opus")).history();
-    assert!(!has_empty_reply(&loaded, true), "{loaded:?}");
+    assert!(!has_empty_reply(&loaded), "{loaded:?}");
     assert_eq!(loaded.len(), had.len() + 1);
     assert_eq!(loaded[0], had[0]);
     assert_eq!(loaded.last(), had.last());
@@ -260,4 +261,55 @@ async fn a_restart_in_a_world_that_hides_a_tool_keeps_the_reasoning() {
         .unwrap();
     assert!(thinks(&first));
     assert!(thinks(&agent()));
+}
+
+/// The limit cuts only the last call: a broken one before it is refused as any, and nothing of the reply runs.
+async fn broken_before_the_cut(cut: Reply, api: impl FnOnce(&str) -> Rc<dyn MessagesApi>) {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let server = serve(vec![cut]).await;
+            let api = api(&server.url);
+            let request = json!({"model": "m", "max_tokens": 1, "messages": [{"role": "user", "content": "go"}]});
+            let e = api.create(&request, &Signal::new()).await.unwrap_err();
+            assert!(e.to_string().contains("valid JSON"), "{e}");
+        })
+        .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_broken_call_before_the_cut_one_is_refused_in_chat_completions() {
+    let call = |id: &str, arguments: &str| json!({"id": id, "type": "function", "function": {"name": "mine", "arguments": arguments}});
+    let message = json!({"content": null, "tool_calls": [call("c1", "{\"x\": 12"), call("c2", "{\"name\": \"co")]});
+    let cut = Reply::json(
+        200,
+        &json!({"choices": [{"finish_reason": "length", "message": message}]}).to_string(),
+    );
+    broken_before_the_cut(cut, |url| {
+        Rc::new(OpenAiApi::new(&format!("{url}/v1"), None, None))
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_broken_call_before_the_cut_one_is_refused_on_claudes_stream() {
+    let block = |i: usize, json_text: &str| {
+        [
+            json!({"type": "content_block_start", "index": i, "content_block": {"type": "tool_use", "id": format!("t{i}"), "name": "mine", "input": {}}}),
+            json!({"type": "content_block_delta", "index": i, "delta": {"type": "input_json_delta", "partial_json": json_text}}),
+            json!({"type": "content_block_stop", "index": i}),
+        ]
+    };
+    let mut events = vec![json!({"type": "message_start", "message": {"content": []}})];
+    events.extend(block(0, "{\"x\": 12"));
+    events.extend(block(1, "{\"name\": \"co"));
+    events.push(json!({"type": "message_delta", "delta": {"stop_reason": "max_tokens"}}));
+    events.push(json!({"type": "message_stop"}));
+    let body: String = events
+        .iter()
+        .map(|e| format!("event: {}\ndata: {e}\n\n", e["type"].as_str().unwrap()))
+        .collect();
+    broken_before_the_cut(Reply::sse(vec![body.into_bytes()]), |url| {
+        Rc::new(AnthropicApi::local(url, None))
+    })
+    .await;
 }

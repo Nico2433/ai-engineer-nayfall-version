@@ -187,11 +187,12 @@ pub fn failure_guard(
 }
 
 /// Whether an assistant's content holds nothing to send: no server takes such a message, so none enters the conversation.
-/// `thinks`: the model is sent its thinking back (else thinking alone is nothing).
-pub(super) fn says_nothing(content: &[Value], thinks: bool) -> bool {
+/// Reasoning alone is nothing too. (Claude's thinking reference lists a request that ends with a thinking block as a 400:
+/// platform.claude.com/docs/en/build-with-claude/thinking/reference/blocks. A Chat Completions server is never sent it.)
+pub(super) fn says_nothing(content: &[Value]) -> bool {
     content.iter().all(|b| match b["type"].as_str() {
         Some("text") => b["text"].as_str().is_none_or(|t| t.trim().is_empty()),
-        Some("thinking" | "redacted_thinking") => !thinks,
+        Some("thinking" | "redacted_thinking") => true,
         _ => false,
     })
 }

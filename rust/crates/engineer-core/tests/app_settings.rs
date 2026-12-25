@@ -407,7 +407,18 @@ fn a_percent_sign_in_the_apps_path_stays_one() {
     let app = folder.join("app");
     std::fs::write(&app, "x").unwrap();
     let entry = engineer_core::integration::desktop_file(&app);
-    assert!(entry.contains("50%%funny My%%20Games/app\""), "{entry}");
+    let line = format!(
+        "Exec=env \"{}\"\n",
+        app.display().to_string().replace('%', "%%")
+    );
+    assert!(entry.contains(&line), "{entry}");
+    // Without one the entry is what it always was.
+    let plain = home.path().join("plain folder/app");
+    let entry = engineer_core::integration::desktop_file(&plain);
+    assert!(
+        entry.contains(&format!("Exec=\"{}\"\n", plain.display())),
+        "{entry}"
+    );
     linux_autostart_set(home.path(), &app, true).unwrap();
     // Read back as the same program, so nothing is rewritten.
     assert!(!renew_autostart(home.path(), &app));

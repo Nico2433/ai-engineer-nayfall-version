@@ -495,15 +495,36 @@ async fn a_resumed_greeting_still_starts_no_work() {
         .await;
 }
 
-/// After a stop the model reads that the request was stopped, not that it is the one to act on.
+fn openai_cfg() -> AgentConfig {
+    AgentConfig {
+        provider: Some("openai".into()),
+        ..local_cfg("gpt-x", 65536, false, false)
+    }
+}
+
+/// After a stop the model reads that the request was stopped, not that it is the one to act on: in front of the next
+/// input, whatever the model, and in no message of its own.
 #[tokio::test(flavor = "current_thread")]
 async fn a_stopped_request_reads_as_stopped() {
+    for config in [
+        claude(),
+        openai_cfg(),
+        local_cfg("qwen3:4b", 16384, false, false),
+    ] {
+        stopped_while_running(config).await;
+    }
+}
+
+async fn stopped_while_running(config: AgentConfig) {
     tokio::task::LocalSet::new()
         .run_until(async {
-            let t = setup(vec![
-                reply("tool_use", vec![call("t1", "inventory", json!({}))]),
-                end("ok"),
-            ]);
+            let t = setup_with(
+                vec![
+                    reply("tool_use", vec![call("t1", "inventory", json!({}))]),
+                    end("ok"),
+                ],
+                config,
+            );
             t.turn().await;
             let held = t.game.hold("inventory");
             t.msg("chop the whole forest");
@@ -515,10 +536,12 @@ async fn a_stopped_request_reads_as_stopped() {
             stop.await.unwrap();
             t.runner.idle().await;
             t.say("how many plates do we have?").await;
-            let sent = t.req(t.api.request_count() - 1)["messages"].to_string();
-            let note = sent.find("Your owner stopped you").expect(&sent);
-            assert!(sent.find("tool_result").unwrap() < note, "{sent}");
-            assert!(note < sent.find("how many plates").unwrap(), "{sent}");
+            let request = t.req(t.api.request_count() - 1);
+            let last = request["messages"].as_array().unwrap().last().unwrap();
+            let sent = request["messages"].to_string();
+            let asked = last.to_string();
+            let note = asked.find("Your owner stopped you").expect(&sent);
+            assert!(note < asked.find("how many plates").unwrap(), "{sent}");
             assert_eq!(sent.matches("Your owner stopped you").count(), 1, "{sent}");
         })
         .await;
@@ -564,6 +587,47 @@ async fn a_broken_turn_is_told_once_the_game_can_hear_it() {
             let said = t.game.said_texts();
             let broke = said.iter().filter(|x| x.as_str() == CRASHED).count();
             assert_eq!(broke, 1, "{said:?}");
+        })
+        .await;
+}
+
+/// The turn had ended and its job still ran; and another model, which gets a summary, is told too.
+#[tokio::test(flavor = "current_thread")]
+async fn a_stop_is_said_to_the_model_that_takes_over() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let think = json!({"type": "thinking", "thinking": "hm", "signature": "s"});
+            let mine = call("t1", "mine", json!({"name": "wood", "count": 500}));
+            let t = setup(vec![reply("tool_use", vec![think, mine]), end("On it.")]);
+            t.game.on_tool("mine", |_| {
+                Box::pin(async { ToolResult::Ok(json!({"started": "mining"})) })
+            });
+            t.turn().await;
+            t.say("chop the whole forest").await;
+            t.game.push("stop", json!({}));
+            t.turn().await;
+            let next = FakeApi::new(vec![end("ok")]);
+            let outcome = t
+                .agent
+                .switch_backend(
+                    next.clone(),
+                    local_cfg("qwen3:4b", 16384, false, false),
+                    None,
+                )
+                .unwrap();
+            assert!(matches!(outcome, SwitchOutcome::Summarized));
+            t.say("how many plates do we have?").await;
+            let sent = next.request(0)["messages"].to_string();
+            assert!(
+                sent.contains("chop the whole forest [stopped by your owner]"),
+                "{sent}"
+            );
+            assert!(!sent.contains("may still be open"), "{sent}");
+            assert_eq!(
+                sent.matches("[Stopped] Your owner stopped you").count(),
+                1,
+                "{sent}"
+            );
         })
         .await;
 }

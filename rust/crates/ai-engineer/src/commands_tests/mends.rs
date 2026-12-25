@@ -66,7 +66,7 @@ fn listing_models_keeps_the_variables_key_from_an_address_it_isnt_for() {
     assert_eq!(list_openai_models(&opts, &url, None).unwrap(), ["m"]);
     assert_eq!(*seen.lock().unwrap(), [""]);
     let said = env_key_withheld(&opts, &url, None).unwrap();
-    assert!(said.contains("AI_ENGINEER_OPENAI_API_KEY") && said.contains("ai-engineer setup"));
+    assert!(said.contains("AI_ENGINEER_OPENAI_API_KEY") && said.contains("ai-engineer --setup"));
     assert!(!said.contains(OWNERS));
     // A typed key goes as typed, and the variable's own address needs no asking.
     list_openai_models(&opts, &url, Some("test-typed")).unwrap();
@@ -144,4 +144,113 @@ fn the_console_setup_doesnt_hand_the_last_models_cheats_to_another() {
     let local = config.local.unwrap();
     assert_eq!(local.model.as_deref(), Some("llama3"));
     assert_ne!(local.cheats, Some(true));
+}
+
+/// Every binding, address and variable: the window shows a key exactly where a start would find one.
+#[test]
+fn the_window_shows_a_key_only_where_a_start_finds_one() {
+    let fx = Fx::new("key-table");
+    set_up(&fx);
+    let default = engineer_core::config::default_endpoint(Slot::Openai);
+    let old = "https://old.example.com/v1";
+    let mut cases = 0;
+    for source in ["none", "saved", "env", "unbound"] {
+        for address in [default.as_str(), URL] {
+            save_server(&fx.opts(), &hosted(address, "m", None), false).unwrap();
+            let kept = fx.disk();
+            for bound_to in [address, old] {
+                // (A binding that isn't there names no address.)
+                if source == "unbound" && bound_to != address {
+                    continue;
+                }
+                for variable in [false, true] {
+                    let mut disk = kept.clone();
+                    let bindings = disk["credentials"].as_object_mut().unwrap();
+                    if source == "unbound" {
+                        bindings.remove("openai");
+                    } else {
+                        bindings["openai"]["source"] = json!(source);
+                        bindings["openai"]["endpoint"] = json!(bound_to);
+                    }
+                    std::fs::write(fx.dir.join("config.json"), disk.to_string()).unwrap();
+                    let opts = if variable {
+                        with_variable(&fx)
+                    } else {
+                        fx.opts()
+                    };
+                    let here = bound_to == address;
+                    let want = match source {
+                        "saved" if here => KeyState::Saved,
+                        "env" if here && variable => KeyState::FromEnvironment,
+                        "unbound" if variable && address == default => KeyState::FromEnvironment,
+                        _ => KeyState::NotSet,
+                    };
+                    let o = overview(&opts, &Detection::default()).unwrap();
+                    let shown = o.keys.iter().find(|(s, _)| *s == Slot::Openai).unwrap().1;
+                    let case =
+                        format!("{source} at {address}, bound to {bound_to}, variable {variable}");
+                    assert_eq!(shown, want, "{case}");
+                    cases += 1;
+                }
+                std::fs::write(fx.dir.join("config.json"), kept.to_string()).unwrap();
+            }
+        }
+    }
+    assert_eq!(cases, 28);
+}
+
+/// Every command and flag a sentence of the apps names is one the console takes.
+#[test]
+fn what_the_apps_say_to_run_exists() {
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut files: Vec<PathBuf> = ["ai-engineer", "ai-engineer-desktop", "engineer-core"]
+        .map(|c| crates.join(c).join("src"))
+        .into();
+    let flags = std::fs::read_to_string(crates.join("ai-engineer/src/console.rs")).unwrap()
+        + &std::fs::read_to_string(crates.join("ai-engineer/src/cmd.rs")).unwrap();
+    let word = |s: &str| -> String {
+        s.chars()
+            .take_while(|c| c.is_ascii_lowercase() || *c == '-')
+            .collect()
+    };
+    let mut seen = 0;
+    while let Some(path) = files.pop() {
+        if path.is_dir() {
+            files.extend(std::fs::read_dir(path).unwrap().map(|e| e.unwrap().path()));
+            continue;
+        }
+        // (Shipping code: not the tests' own sentences.)
+        let file = path.file_name().unwrap().to_string_lossy();
+        if file.contains("test") || path.parent().unwrap().to_string_lossy().ends_with("tests") {
+            continue;
+        }
+        let source = std::fs::read_to_string(&path).unwrap();
+        for line in source.lines().filter(|l| !l.trim_start().starts_with("//")) {
+            // (Written as a command: in backticks, or a line of a usage text.)
+            let quoted = line.split("`ai-engineer ").skip(1);
+            for said in quoted.chain(line.split("  ai-engineer ").skip(1)) {
+                let name = word(said);
+                if name.is_empty() {
+                    continue;
+                }
+                let real = name == "run"
+                    || (name.starts_with("--") && flags.contains(&format!("\"{name}\"")))
+                    || crate::cmd::is_command(std::slice::from_ref(&name));
+                assert!(real, "`ai-engineer {name}` in {path:?}");
+                seen += 1;
+            }
+            // A flag on its own: "Run --setup.", "with --setup".
+            for lead in ["Run --", "run --", "with --"] {
+                for said in line.split(lead).skip(1) {
+                    // (llama.cpp's own flag, which the owner gives to it.)
+                    if word(said) == "jinja" {
+                        continue;
+                    }
+                    let flag = format!("\"--{}\"", word(said));
+                    assert!(flags.contains(&flag), "{flag} in {path:?}");
+                }
+            }
+        }
+    }
+    assert!(seen > 20, "{seen}");
 }

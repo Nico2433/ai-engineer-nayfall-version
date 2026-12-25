@@ -2,8 +2,6 @@
 use super::*;
 
 pub const NUDGE: &str = "[App] You said what you'll do but called no tool, so nothing happened in the game. Call the tool for the first step now (one job), with at most one short sentence.";
-/// What stands in the conversation where the owner stopped the engineer.
-pub(super) const STOP_NOTE: &str = "[App] Your owner stopped you here: what was asked above is over. Don't go on with it unless asked again.";
 pub const CUT_NUDGE: &str = "[App] Your reasoning ran too long and was cut off. Decide in a few sentences and call one tool now.";
 pub const GIVE_NUDGE: &str = "[App] You said you gave your owner something, but you never called give, so it's still in your inventory. Call give now, with at most one short sentence.";
 pub const REQUEST_NUDGE: &str = "[App] That was a request, but you only replied, so nothing happened in the game. Start it now: call the tool for the first step, with at most one short sentence.";
