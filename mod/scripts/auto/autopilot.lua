@@ -130,7 +130,6 @@ M.FUEL_DRILL_TRIES = P_sources.FUEL_DRILL_TRIES
 M.RECURRING = P_sources.RECURRING
 M.SEED_HOLD = P_sources.SEED_HOLD
 M.SEED_LIMIT = P_sources.SEED_LIMIT
-M.from_chests = P_sources.from_chests
 M.from_drills = P_sources.from_drills
 M.fuel_drill = P_sources.fuel_drill
 M.line_fuel_drill = P_sources.line_fuel_drill

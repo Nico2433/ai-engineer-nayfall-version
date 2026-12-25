@@ -22,9 +22,6 @@ local ore_under = ap_survey.ore_under
 local insert = ap_actions.insert
 local take = ap_actions.take
 local route = ap_actions.route
-local mine = ap_actions.mine
-local from_stock = ap_actions.from_stock
-local get_coal = ap_actions.get_coal
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
@@ -43,7 +40,7 @@ local function top_at(b) return math.floor(fill_to(b) * 3 / 4) end
 -- A job taking `fuel` off the backed-up feeder of one of the engineer's belt lines with fuel drills (belt_line.lua),
 -- off those feeder tiles alone (`belt_only`: never the line's own belt, the coal belt or anyone else's), at most
 -- `want` and what the line's own hand-fuelled burners (its ore drills, fuel drills and output inserters) lack of FILL,
--- or nil. Asked only where the fuel would otherwise be mined by hand (get_coal's last branch, maintenance's mine).
+-- or nil. Asked where the fuel would otherwise be got another way (get_coal's last branch, acquire).
 function P.feeder_fuel(rec, fuel, want)
   local e = rec.entity
   local s = e.surface
@@ -235,35 +232,18 @@ local function maintenance(rec, w, refuel_only)
     -- else, that fuel is inserted when held.)
     local only_other = #low + #dead > 0 and need == 0 and not world_dead
     if #todo == 0 and not only_other then
-      -- (Not coal: a belt line's fuel feeder before mining by hand, as get_coal's last branch does.)
-      -- Mined only where something gives it: where the last of it is gone (Obsidiax's coal comes off wood-rock-trees, which don't grow
-      -- back), the mine job failed at once, again after each pause, and the refuelling went first every time: the goals starved for good.
+      -- Got like any item (get_items: given chests, its own buildings, the force's production, the loops, the coal belt and
+      -- the mine's chests, a line's feeder, mined last). A walk to the chests only for 10 or more; never one that needs
+      -- fuel first (nested).
+      local want = math.min(math.max(need, COAL_RESERVE), 50)
+      local action = M.nested(rec, function()
+        return M.get_items(rec, w, {{fuel_item, e.get_item_count(fuel_item) + want}}, fuel_item .. " for fuel", {least = math.min(want, 10)})
+      end, "fuel:" .. fuel_item)
+      if action then return action end
+      -- (Said once, in its own words; nothing while the base is still being looked through.)
+      local looking = state(rec).base_look_at == game.tick
       local reachable = M.minable_near(rec, fuel_item) or w.count.coal_belt or #(w.mine_chests or {}) > 0 or #w.loop_drills > 0
         or M.outlet_productive(rec, fuel_item)
-      -- What the engineer's buildings and the chests it was given hold (supply tiers 1-2: a drill's chest, one inside a saved place) is taken
-      -- before anything is mined or fetched; a trip only for 10 or more (get_coal's own threshold at the mine's chests).
-      local want = math.min(math.max(need, COAL_RESERVE), 50)
-      local action = M.from_chests(rec, w, fuel_item, want, math.min(want, 10))
-      -- Then the force's production (tier 3, its map setting on), the errand get_items uses: before get_coal's and the mine's hand-mining.
-      -- While the base is still being looked through (`looking`), nothing is mined or said: it decides again once the view is made.
-      local looking
-      if not action then
-        local why
-        action, why = M.from_base(rec, {{fuel_item, e.get_item_count(fuel_item) + want}}, {})
-        looking = not action and why
-      end
-      if not action and not looking then
-        action = reachable and ((fuel_item == "coal" or rec.fuel_loops) and get_coal(rec, w, math.max(need, COAL_RESERVE), fuel_item) or nil)
-          or M.feeder_fuel(rec, fuel_item, want)
-          or (reachable and not rec.fuel_loops and mine(fuel_item, math.min(math.max(need, COAL_RESERVE), 50), "gathering " .. fuel_item .. " for fuel") or nil)
-      end
-      -- (Nothing to dig: `mine` isn't asked, and a chest farther off is still a source.)
-      if not action and not looking and not reachable then
-        local why
-        action, why = from_stock(rec, fuel_item, want)
-        looking = not action and why
-      end
-      if action then return action end
       if not looking and not reachable and not state(rec).no_fuel_said then
         state(rec).no_fuel_said = true
         tell(rec, "No " .. fuel_item .. " is left within reach to refuel the burners with: they stay as they are while the goals go on.")
