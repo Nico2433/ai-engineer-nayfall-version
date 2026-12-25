@@ -870,6 +870,7 @@
     "create": "function",
     "finish": "function",
     "held_stack": "function",
+    "in_place": "function",
     "place": "function",
     "registered": "function"
   },
@@ -3219,6 +3220,7 @@
     "removed": "function",
     "removed_at": "function",
     "restore": "function",
+    "served": "function",
     "stands": "function",
     "stands_at": "function",
     "taken": "function",
@@ -3366,9 +3368,11 @@
     "set_recipe": "function",
     "settled": "function",
     "status_name": "function",
+    "supply_of": "function",
     "surface_ok": "function",
     "unlockers": "function",
-    "warm": "function"
+    "warm": "function",
+    "wire_of": "function"
   },
   "rates": {
     "bonus": "function",
@@ -3846,6 +3850,7 @@
     "lab_takes": "function",
     "lab_to_make": "function",
     "labs_for": "function",
+    "lower": "function",
     "makeable_labs": "function",
     "may_use": "function",
     "may_work": "function",
@@ -3860,6 +3865,7 @@
     "people_text": "function",
     "per_s": "function",
     "pos": "function",
+    "rank": "function",
     "rate_text": "function",
     "rate_text_down": "function",
     "remote_driving": "function",
@@ -3877,6 +3883,7 @@
     "unexpected": "function",
     "unlockers": "function",
     "warm_ok": "function",
+    "why_kept": "function",
     "words": "function"
   },
   "vehicle": {
