@@ -1,7 +1,6 @@
 -- Feeding a goal's machines by hand, and what the engineer holds for them.
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
-local base_supply = require("scripts.production.base_supply")
 local labs = require("scripts.core.labs")
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
