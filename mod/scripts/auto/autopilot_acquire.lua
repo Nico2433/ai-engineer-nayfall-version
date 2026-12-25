@@ -107,6 +107,14 @@ local function bootstrap(rec, w, plate, wanted, recipe)
   if stored or looking then return stored, looking end
   if recipe then return M.hand_smelt(rec, w, plate, wanted, recipe) end
   local e = rec.entity
+  -- (The pair goes up again before ore is dug by hand for anything but its own parts.)
+  local back = not w.pairing and M.pair_for(rec, w, ORE_OF[plate])
+  if back then
+    w.pairing = true
+    local action = M.put_back(rec, w, back)
+    w.pairing = nil
+    if action or crafts_queue.busy(rec) then return action, "putting back the " .. back.label end
+  end
   local goal = {kind = "pair", ore = ORE_OF[plate]}
   if e.get_item_count(FURNACE) == 0 and not crafts_queue.busy(rec) then
     if e.get_item_count("stone") < 5 then return mine("stone", 10, "mining stone for a furnace") end
