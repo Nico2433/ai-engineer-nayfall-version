@@ -226,6 +226,15 @@ end
 -- of durability for every that much health (a player's own rate couldn't be measured). Packs are crafted when none is held and the recipe allows. A vehicle that someone took
 -- or that moves is left alone, and the round lasts REPAIR_LONGEST at most.
 jobs.kinds.repair = {
+  -- (Stopped by a player: these aren't taken up again until they are hit again.)
+  stopped = function(rec, job)
+    local d = rec.defense
+    if not (d and d.repairs) then return end
+    for _, ent in ipairs(job.queue) do
+      if ent.valid then d.repairs[ent.unit_number] = nil end
+    end
+    strike(d)
+  end,
   start = function(rec)
     local d = rec.defense or {}
     strike(d)
