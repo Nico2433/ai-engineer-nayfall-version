@@ -239,7 +239,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     step(
         server,
         "no_well",
-        r#"e.teleport({0, 0}) e.insert{name = 'iron-plate', count = 500} e.insert{name = 'coal', count = 50}
+        r#"for _, well in pairs(s.find_entities_filtered{name = 'crude-oil'}) do well.destroy() end -- (another case's)
+        storage.sources_seen, storage.sources_counts = nil, nil e.teleport({0, 0}) e.insert{name = 'iron-plate', count = 500} e.insert{name = 'coal', count = 50}
         put('electric-energy-interface', -10, -10).power_production = 1000000 put('substation', -6, -6)
         local w = {} for x = -55, -45 do for y = 30, 45 do w[#w + 1] = {name = 'water', position = {x, y}} end end s.set_tiles(w)
         for x = 40, 45 do for y = 30, 35 do s.create_entity{name = 'coal', position = {x + 0.5, y + 0.5}, amount = 100000} end end
@@ -250,7 +251,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     case(
         server,
         "no_well",
-        r#"local goal = G.get(rec.id, storage.measure.goal) local why = goal.status .. ': ' .. tostring(goal.reason)
+        r#"local goal = G.get(rec.id, storage.measure.goal) local why = goal.status .. ': ' .. tostring(goal.reason) .. '; ' .. table.concat(goal.trace or {}, ' / ')
         G.cancel(rec.id, goal) storage.measure = nil
         assert(why:find('NO_WELL', 1, true) and not why:find('ask for at most', 1, true), why)"#,
     )
