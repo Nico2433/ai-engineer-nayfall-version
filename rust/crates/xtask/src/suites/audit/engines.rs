@@ -194,6 +194,20 @@ async fn with_clear(server: &Server, name: &str, code: &str) -> R<()> {
     case(server, name, &format!("{CLEAR}{code}")).await
 }
 
+/// Whether the server runs Space Age; says `name` is skipped when not.
+async fn space_age(server: &Server, name: &str) -> R<bool> {
+    let out = modl(
+        server,
+        "rcon.print(tostring(script.active_mods['space-age'] ~= nil))",
+    )
+    .await?;
+    if out.trim() == "true" {
+        return Ok(true);
+    }
+    skip(name, "needs TEST_SPACE_AGE=1");
+    Ok(false)
+}
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     if wanted("arm_shapes") {
         let out = modl(server, &[HEAD, CLEAR, ARMS_SET].concat()).await?;
@@ -211,7 +225,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         check!("audit", out.trim() == "ok", "loader_drain: {out}");
         println!("ok loader_drain");
     }
-    if wanted("pad_loader") {
+    if wanted("pad_loader") && space_age(server, "pad_loader").await? {
         let out = modl(server, &[HEAD, CLEAR, PAD_SET].concat()).await?;
         check!("audit", out.trim() == "ok", "pad_loader setup: {out}");
         wait_ticks(server, 5).await?;
@@ -223,17 +237,11 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     with_clear(server, "starter_logistic", STARTER_LOGISTIC).await?;
     with_clear(server, "their_building", THEIRS).await?;
     with_clear(server, "dead_pole", DEAD_POLE).await?;
-    if wanted("tower_arm") {
-        let out = modl(
-            server,
-            "rcon.print(tostring(script.active_mods['space-age'] ~= nil))",
-        )
-        .await?;
-        if out.trim() != "true" {
-            skip("tower_arm", "needs TEST_SPACE_AGE=1");
-            return Ok(());
-        }
-        let out = modl(server, &format!("local ok, err = pcall(function() {HEAD}{CLEAR}{TOWER_ARM} end) rcon.print(ok and 'ok' or tostring(err))")).await?;
+    if wanted("tower_arm") && space_age(server, "tower_arm").await? {
+        let code = format!(
+            "local ok, err = pcall(function() {HEAD}{CLEAR}{TOWER_ARM} end) rcon.print(ok and 'ok' or tostring(err))"
+        );
+        let out = modl(server, &code).await?;
         check!("audit", out.trim() == "ok", "tower_arm: {out}");
         println!("ok tower_arm");
     }
