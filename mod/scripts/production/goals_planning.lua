@@ -126,8 +126,8 @@ function P.init(M, shared)
     return job.supplied
   end
 
-  -- What M.add asks of the graph for a new goal, once: every choice it will need, then the parts of its cells and what of it only comes
-  -- out of a recycler (`job.asks`), each in ticks of their own.
+  -- What M.add asks of the graph for a new goal, once: every choice it will need, then the parts of its cells, what of it only comes out
+  -- of a recycler and what its burners are fed (`job.asks`), each in ticks of their own.
   local function finish(rec, job, g)
     job.supplied = job.supplied or M.supplied_here(g, job.item ~= "mall" and job.item or nil)
     if job.item == "mall" then M.mall_plan(rec, g, job.supplied) return true end
@@ -140,16 +140,26 @@ function P.init(M, shared)
     elseif asks then
       while asks.items[asks.at] do
         local name = asks.items[asks.at]
-        if prototypes.item[name] and reach.recycle_for(g.makes, name) then return true end
+        if prototypes.item[name] and reach.recycle_for(g.makes, name) then break end
         asks.at = asks.at + 1
       end
+      asks.items = {} -- (one there is is the answer: the rest aren't asked)
+      -- (Around where it stands, as M.outside asks: an answer reach.fuel_for keeps a while for everybody.)
+      local e = rec.entity
+      asks.near = asks.near or {x = e.position.x, y = e.position.y}
+      local ctx = reach.context(e.force, g.rctx.surface, asks.near, {memo = asks.memo, asking = asks.asking})
+      for _, name in ipairs(asks.burners) do reach.fuel_for(prototypes.entity[name], g.rctx.surface, e.force, asks.near, ctx) end
       return true
     end
     local farmed = M.farmed_items(rec)
     local function resolve(supplied) return M.resolve(g, job.item, job.rate, {recipe = job.recipe, supplied = supplied, farmed = farmed}) end
     local p = M.with_given(rec, job.item, resolve(job.supplied), job.supplied, resolve)
-    asks = {items = p.blockers[1] and M.recycler_asks(p, job.item) or {job.item}, electric = false}
-    for _, entry in ipairs(p.recipes) do asks.electric = asks.electric or entry.machine and shared.electric(entry.machine) or false end
+    asks = {items = p.blockers[1] and M.recycler_asks(p, job.item) or {job.item}, electric = false, burners = {}, memo = {}, asking = {}}
+    for _, entry in ipairs(p.recipes) do
+      asks.electric = asks.electric or entry.machine and shared.electric(entry.machine) or false
+      local proto = entry.machine and prototypes.entity[entry.machine]
+      if proto and proto.burner_prototype then asks.burners[#asks.burners + 1] = entry.machine end
+    end
     job.asks = asks
     return nil
   end

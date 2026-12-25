@@ -246,14 +246,13 @@ function P.init(M, shared)
     -- the plan again with that farm counted. Only where a tower can be used now (farm_plan); else the blocker stays.
     local made_farm, fed_by = false, {}
     -- (Wild plants are a finite stock that building and research take from too, which the rate leaves out: what they cover is
-    -- judged on the demand without productivity.)
-    local bonus, bare = g.bonus, p
-    if bonus then
+    -- judged on the demand without productivity: planned once more so, when it takes anything of them.)
+    local watch, bonus = wild_short(g, p), g.bonus
+    if bonus and watch[1] then
       g.bonus = nil
-      bare = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, farmed = farmed})
+      watch = wild_short(g, M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, farmed = farmed}))
       g.bonus = bonus
     end
-    local watch = wild_short(g, bare)
     for _, short in ipairs(watch) do
       if short.short and not farmed[short.item] then
         local fg = M.ensure_farm(rec, short.item, short.rate, origin)

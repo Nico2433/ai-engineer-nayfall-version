@@ -1976,6 +1976,7 @@
     "counted_chests": "function",
     "describe": "function",
     "drop_job": "function",
+    "drop_plans": "function",
     "ensure_farm": "function",
     "ensure_seed_goal": "function",
     "evaluate": "function",
