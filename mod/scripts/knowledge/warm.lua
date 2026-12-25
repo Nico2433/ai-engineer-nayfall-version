@@ -44,6 +44,8 @@ end
 local WARMERS = {}
 for i, warm in ipairs(PROTOTYPES) do WARMERS[i] = function() return warm(SLICE) end end
 for _, warm in ipairs({
+  -- (Which machines stand where, first: the recipe structure reads it.)
+  function() return machines.standing(SLICE) ~= nil end,
   -- (Each engineer's surface's recipe structure; a recipe is cheaper to read than the rest, and the first choice comes
   -- about twenty ticks after a load.)
   function()

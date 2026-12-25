@@ -191,23 +191,42 @@ end
 
 -- The entities that craft each category, in the order prototypes.entity gives them (pick's ties follow it): one pass for the load,
 -- not one over every entity for each category and fluid set (a pack of 226 mods held the game for a minute that way).
+-- `by` = those of each category that can be built. `open` = the categories a hand or a machine with no surface condition
+-- has, `gated` = the machines with one, by category (imports.lua asks them which work on a surface); hidden ones count in
+-- both, since a script may have placed one.
 local build_crafters = staged.new({
   {list = function() return staged.raw_names("entity") end,
     each = function(out, name)
       local p = prototypes.entity[name]
+      local categories = p.crafting_categories
+      if not categories then return end
+      local conditions = p.type ~= "character" and p.surface_conditions
+      local gated = conditions and conditions[1] ~= nil
       -- (Not the character and nothing hidden: neither is a machine to build; both are fixed by the prototype.)
-      for c in pairs(p.crafting_categories or {}) do
-        if p.type ~= "character" and not p.hidden then
-          out[c] = out[c] or {}
-          table.insert(out[c], p)
+      local buildable = p.type ~= "character" and not p.hidden
+      for c in pairs(categories) do
+        if gated then
+          out.gated[c] = out.gated[c] or {}
+          table.insert(out.gated[c], p)
+        else
+          out.open[c] = true
+        end
+        if buildable then
+          out.by[c] = out.by[c] or {}
+          table.insert(out.by[c], p)
         end
       end
     end},
-}, function() return {} end)
+}, function() return {by = {}, open = {}, gated = {}} end)
 local crafters_of
+-- The three tables, a slice of `budget` entities a call (all when nil): nil until complete.
+local function standing(budget)
+  crafters_of = crafters_of or build_crafters(budget)
+  return crafters_of
+end
+M.standing = standing
 local function crafters(category)
-  crafters_of = crafters_of or build_crafters()
-  return crafters_of[category] or {}
+  return standing().by[category] or {}
 end
 
 -- Whether a column of a goal's can hold machine `p`: up to 3x3 (cells_geometry's cells, the bus's labs).
@@ -245,8 +264,7 @@ local build_asked = staged.new({
 -- The tables for every recipe, a slice of `budget` a call (all when nil): whether they are complete. (The crafters
 -- first: M.takers would otherwise build them whole.)
 function M.warm(budget)
-  crafters_of = crafters_of or build_crafters(budget)
-  return crafters_of ~= nil and build_asked(budget) ~= nil
+  return standing(budget) ~= nil and build_asked(budget) ~= nil
 end
 
 M.asks, M.recipe_fluids, M.takers, M.fits_column = asks, recipe_fluids, takers, fits_column
