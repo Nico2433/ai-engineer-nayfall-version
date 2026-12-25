@@ -68,8 +68,8 @@ const ROWS: &[Row] = &[
     // Power and robots.
     ("powered", r"\b(?:is_connected_to_electric_network|electric_network_id)\b", "m.is_connected_to_electric_network()", "knowledge/poles", "whether and by what it is powered: ask knowledge/poles"),
     ("robots", r"\blogistic_network\b|\bfind_(?:closest_)?logistic_network", "s.find_logistic_networks_by_construction_area(p,f)", "job/jobs_ghost_rules", "what robots do without it is job/jobs_ghost_rules'"),
-    // Recipes and fuel. (Only an item's recipe by `name`, `item`, `made` or `x.item` is seen; `x.name` is taken for a recipe's.)
-    ("item-recipe", r"force\.recipes\[(?:name|rname|item|made|[\w.]+\.item)\]", "force.recipes[item]", "core/handcraft", "an item's recipe need not bear its name: ask handcraft.item_recipe or enabled_for"),
+    // Recipes and fuel. (An item's recipe is seen only where the key says item: `name` and `x.name` are a recipe's here.)
+    ("item-recipe", r"force\.recipes\[(?:(?:\w+_)?item(?:_name)?|[\w.]+\.item)\]", "force.recipes[item]", "core/handcraft", "an item's recipe need not bear its name: ask handcraft.item_recipe or enabled_for"),
     ("first-product", r"\bproducts\[1\]|\bmain_product\b", "r.products[1]", "core/handcraft core/proto", "what a recipe makes is not its first product: ask core/handcraft"),
     ("fuel-kind", r"\bfuel_categor(?:y|ies)\b", "b.fuel_categories[c]", "core/proto knowledge/reach*", "what a burner takes: ask reach.burns or core/proto"),
     ("fuel-value", r"\bfuel_value\b", "p.fuel_value>0", "core/proto knowledge/reach* core/rates", "ask core/rates or core/proto"),
@@ -201,6 +201,7 @@ pub(super) mod tests {
             "if e.walking_state == nil then",
             "rcon.print(\"done\")",
             "core_proto.set_recipe(target, recipe)",
+            "local r = e.force.recipes[name]",
         ] {
             assert_eq!(counted("zz/x", line), Vec::<&str>::new(), "{line}");
         }
@@ -208,6 +209,10 @@ pub(super) mod tests {
             counted("zz/x", "a.walking_state = b c.walking_state = d"),
             ["walking", "walking"]
         );
+        for key in ["item", "item_name", "ore_item", "step.item"] {
+            let line = format!("force.recipes[{key}]");
+            assert_eq!(counted("zz/x", &line), ["item-recipe"], "{line}");
+        }
         assert_eq!(
             counted("zz/x", "s[\"ai-engineer-whitelist\"]"),
             ["set-access"]
