@@ -124,7 +124,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
                 wait_ticks(server, 3600).await?;
                 // (In one command: the pass runs as soon as the mark is set.)
                 let forced = if waits {
-                    "local real = G.add_mall G.add_mall = function(...) G.add_mall = real local g, had = real(...) G.blocked(g, {{code = 'NEEDS_IMPORT', text = 'the case'}}) return g, had end"
+                    "local real = G.add_mall G.add_mall = function(...) G.add_mall = real local g, had = real(...) rec.unlock_short = {{bill = {{['iron-chest'] = 99}}, tick = game.tick}} G.block(rec, g, 'NO_INGREDIENT', 'the case') return g, had end"
                 } else {
                     ""
                 };
@@ -138,14 +138,15 @@ pub(super) async fn cases(server: &Server) -> R<()> {
                 ),
             )
             .await?;
-                until(
-                    server,
-                    "mall_oldplan",
-                    "g.kit.chest == 'iron-chest' and not g.old_plan",
-                )
-                .await?;
+                // (A wait for parts that can't be had isn't planned again by itself: what it has then is what stays.)
+                let came = if waits {
+                    "g.reason and g.reason:find('the case', 1, true) ~= nil"
+                } else {
+                    "g.kit.chest == 'iron-chest' and not g.old_plan"
+                };
+                until(server, "mall_oldplan", came).await?;
                 if waits {
-                    case(server, "mall_oldplan", "local g = storage.goals[rec.id].list[1] assert(g.status == 'BLOCKED' and g.reason:find('the case', 1, true), g.status .. ' ' .. tostring(g.reason))").await?;
+                    case(server, "mall_oldplan", "local g = storage.goals[rec.id].list[1] assert(g.status == 'BLOCKED' and g.kit.chest == 'iron-chest' and not g.old_plan, 'kept the old plan: ' .. serpent.line({g.status, g.kit.chest, g.old_plan}))").await?;
                 }
                 run(format!("{CLEAR} e.teleport(storage.was_at, game.surfaces[1]) storage.was_at = nil rcon.print(1)")).await?;
             }
