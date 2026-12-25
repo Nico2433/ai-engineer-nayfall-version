@@ -94,6 +94,14 @@ fn scenes() -> Vec<Scene> {
             &[DONE, "at(12,0)<60"],
         ),
         scene(
+            "its own chest, marked for another engineer, asked for in the tick the mark is taken back",
+            false,
+            "local c=own(rec,chest(12.5,0.5,'iron-plate',60)) M.designate(storage.engineers[5],c,'build')",
+            "S.find(rec,'iron-plate','normal',8) M.forget(storage.engineers[5],nil,nil,{x=12.5,y=0.5}) tool('craft',{recipe='iron-chest',count=1})",
+            "",
+            &[DONE, "at(12.5,0.5)<60"],
+        ),
+        scene(
             "a column of its own furnaces is one place",
             false,
             "for y=-20,18,2 do own(rec,made(12,y,'iron-plate',10)) end",

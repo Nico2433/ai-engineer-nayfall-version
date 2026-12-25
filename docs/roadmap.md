@@ -280,7 +280,6 @@ All for the next version (owner). From the app's log, the conversation file and 
 - (blocked on the owner's game) Try travel with a player aboard, modded platforms and following a player onto a ship.
 - (blocked on the owner's game) Lignumis's rocket with real players: a player launching their own after the engineer has used one, and a first arrival that sets Nauvis up.
 - (blocked on the owner's game) Check the in-game engineer picker and model lists and the desktop engineer rows with real players.
-- A mark taken back and an order in the same tick: the order is refused as if the chest were still another's (its own sources are kept for 30 ticks).
 
 ## App
 
