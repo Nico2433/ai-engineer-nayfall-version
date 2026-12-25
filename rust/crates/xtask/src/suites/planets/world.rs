@@ -466,8 +466,9 @@ pub(super) async fn check_imports(name: &str, w: &World<'_>) -> R<String> {
             "ask_owner has a count and nauvis ({text})"
         );
     } else {
-        // (Where gears are only collected from ruins the goal is blocked, truthfully; elsewhere it is taken up.)
-        let as_expected = if name.starts_with("fulgora") {
+        // (Where gears are only collected from ruins the goal is blocked, truthfully; elsewhere it is taken up, as on
+        // fulgora-ext, whose base has the plates to assemble them from.)
+        let as_expected = if name == "fulgora" {
             goal["status"] == "BLOCKED"
                 && goal["reason"]
                     .as_str()

@@ -199,13 +199,13 @@ local function automate_hint(tech)
 end
 
 -- The science pack to name next: the first input of the first lab type that fits the surface (vanilla's first), skipping the
--- inputs whose goal here is already COMPLETE (the owner asking for "the next pack" after the first is automated gets the
+-- inputs a goal here gives already (the owner asking for "the next pack" after the first is automated gets the
 -- second: Lignumis's steam-science-pack after wood-science-pack), or nil.
 local function first_pack(rec)
   local surface = rec.entity.surface
   local done = {}
   for _, goal in ipairs(goals.here(rec)) do
-    if goal.status == "COMPLETE" then done[goal.item] = true end
+    if goals.gives(goal) then done[goal.item] = true end
   end
   for _, name in ipairs(labs.types()) do
     local proto = prototypes.entity[name]
@@ -227,9 +227,18 @@ local function pack_goal_note(rec, item)
     if goal.item == item and goal.status ~= "CANCELLED" then return nil end
   end
   local e = rec.entity
+  -- (Not promised where no recipe of it works: Space Age's packs each want their own planet.)
+  local why
+  for _, name in ipairs(core_proto.recipes_making(item)) do
+    local ok, not_here = reach.surface_ok(prototypes.recipe[name], e.surface)
+    if ok then why = nil break end
+    why = why or not_here
+  end
+  if why then return item .. " can't be made on " .. imports.planet_name(e.surface) .. " (" .. why .. "): no goal here makes it." end
   local text = "To automate " .. item .. ", call goal with item " .. item .. ": it researches and builds what it needs itself"
-  local rctx = reach.context(e.force, e.surface, locate.home(rec), {fluids = true})
-  if salvage.sort_route(reach.recycle_for(rctx, "copper-plate") or reach.recycle_for(rctx, "copper-plate", true), true) then
+  -- (The sorting cell and what leads to it are red science's alone, and only where scrap and lightning are: goals_create.)
+  local rctx = item == "automation-science-pack" and reach.context(e.force, e.surface, locate.home(rec), {fluids = true})
+  if rctx and salvage.sort_here(rctx, e.surface) then
     text = text .. ", the recycler prerequisites too (mining the vault, a lightning-powered recycler, electronics, the lab, automation), " ..
       "then a sorting cell and an assembler"
   end

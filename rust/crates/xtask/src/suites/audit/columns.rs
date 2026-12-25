@@ -12,7 +12,8 @@ use crate::suites::util::modl;
 pub(super) const RUN: &str = r#"local cells, h = mod('cells'), mod('autopilot_helpers').H
   rec.t_most = nil -- (kept on the record from one case to the next)
   local function clean(r) for _, x in pairs(s.find_entities_filtered{area = {{-r, -r}, {r, r}}}) do if x ~= e then x.destroy() end end end
-  local function fresh(r) mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()
+  -- (Ore put down by script tells nobody: what was read of the ground before goes.)
+  local function fresh(r) storage.sources_seen, storage.sources_counts = nil, nil mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()
     clean(r) rec.built, rec.auto, storage.goals, storage.parts = {}, nil, {}, nil end
   local function kit() for _, n in ipairs({'assembling-machine-1', 'assembling-machine-2', 'assembling-machine-3', 'inserter', 'long-handed-inserter', 'iron-chest', 'wooden-chest', 'steel-chest',
       'transport-belt', 'small-electric-pole', 'medium-electric-pole'}) do e.insert{name = n, count = 60} end end

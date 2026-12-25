@@ -15,7 +15,9 @@ local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
 local pollution = require("scripts.auto.pollution")
 local sources = require("scripts.knowledge.sources")
-local handcraft = require("scripts.core.handcraft")
+local imports = require("scripts.knowledge.imports")
+local plan = require("scripts.knowledge.plan")
+local ways = require("scripts.knowledge.ways")
 local site = require("scripts.production.site")
 local marks = require("scripts.crew.marks")
 local base_supply = require("scripts.production.base_supply")
@@ -386,6 +388,32 @@ tools.observe = function(rec, args)
 end
 
 -- What the ground gives: entities that drop `args.name`, the nearest of each kind.
+-- Why exploring won't find `name` (dropped by the entities `all`): the planet's map places none, and what brings it then. Nil
+-- when it does place some.
+local function none_here(rec, name, all)
+  local e = rec.entity
+  local mgs = e.surface.map_gen_settings
+  for _, entity in ipairs(all) do
+    if imports.placed(mgs, entity) then return nil end
+  end
+  local planet = imports.planet_name(e.surface)
+  local text = planet .. " has no " .. name .. " in its ground, so exploring won't find any"
+  local out = prototypes.item[name] and ways.recycled(e.force, e.surface, name, function(from)
+    for _, source in ipairs(sources.of(from)) do
+      if imports.placed(mgs, source.name) then return true end
+    end
+    return false
+  end)
+  if out then return text .. "; recycling " .. out.from .. " gives it (recipe " .. out.name .. ")" end
+  if prototypes.item[name] then
+    local how = ways.recipe(e, name, plan)
+    if how and not how.locked then return text .. "; the recipe " .. how.name .. " makes it here" end
+    local planets = imports.origins(name, imports.others(e.surface), plan.context(e.force).index)
+    if planets[1] then return text .. "; ask your owner to bring it (found on " .. table.concat(planets, ", ") .. ")" end
+  end
+  return text
+end
+
 local function natural(rec, args)
   local e = rec.entity
   -- Each kind of source is searched separately, so a stone patch isn't hidden behind nearer rocks.
@@ -407,6 +435,14 @@ local function natural(rec, args)
   local note = plant_note(rec, args.name)
   -- (Plants in a tower's field are its crop, never offered: the boxes jobs.nearest skips, as mine does.)
   local towers = site.tower_areas(e.surface, e.position, 512)
+  -- (An ore is listed a patch at a time: the other tiles of one aren't more places to go.)
+  for _, name in ipairs(kinds.resource or {}) do
+    for _, p in ipairs(jobs.patches(e.surface, name, e.position, args.limit or 3, 512)) do
+      found[#found + 1] = {name = name, position = util.pos(p.entity.position), distance = math.floor(p.distance),
+        threat = hostility.hostile(e.force, p.entity) and util.threat(p.distance) or nil}
+    end
+  end
+  kinds.resource = nil
   for _, names in pairs(kinds) do
     local skip = {}
     for _ = 1, args.limit or 3 do
@@ -431,6 +467,9 @@ local function natural(rec, args)
     -- An item this planet never gives (Lignumis's iron ore): who can bring it, not "none found".
     local away = off_world(rec, args.name)
     if away then util.fail(away) end
+    -- (What this planet's map never places won't be found by exploring.)
+    local never = none_here(rec, args.name, all)
+    if never then util.fail(never) end
     util.fail("No " .. args.name .. " found within 512 tiles of explored land; explore further to look again")
   end
   table.sort(found, function(a, b) return a.distance < b.distance end)
@@ -445,19 +484,24 @@ local function how_made(rec, name)
   for _, source in ipairs(sources.of(name)) do
     if not prototypes.entity[source.name].items_to_place_this then return nil end
   end
-  local e, locked = rec.entity, false
-  for _, recipe in pairs(prototypes.get_recipe_filtered{{filter = "has-product-item", elem_filters = {{filter = "name", name = name}}}}) do
-    local own = e.force.recipes[recipe.name]
-    if own and not recipe.hidden and (recipe.main_product or recipe.products[1]).name == name then
-      if not own.enabled then
-        locked = true
-      else
-        if handcraft.by_hand(own, e.prototype.crafting_categories) then return "craft it (craft recipe=" .. own.name .. ")" end
-        return "a machine makes it (recipes item=" .. name .. " says which)"
-      end
+  local how = ways.recipe(rec.entity, name, plan)
+  if not how then return nil end
+  if how.locked then return "its recipe isn't researched yet (recipes item=" .. name .. ")" end
+  if how.by_hand then return "craft it (craft recipe=" .. how.name .. ")" end
+  return "a machine makes it (recipes item=" .. name .. " says which)"
+end
+
+-- What a starter chest round home holds of `name`, said with where to take it from; nil: none does.
+local function in_starter(rec, name)
+  local e = rec.entity
+  if not prototypes.item[name] then return nil end
+  for _, chest in ipairs(containers.starters(e.surface, locate.home(rec))) do
+    local n = chest.get_item_count(name)
+    if n > 0 then
+      local at = util.pos(chest.position)
+      return "the starter chest at (" .. at.x .. "," .. at.y .. ") holds " .. n .. ": take item " .. name .. ", with a count and that x, y"
     end
   end
-  return locked and ("its recipe isn't researched yet (recipes item=" .. name .. ")") or nil
 end
 
 tools.find = function(rec, args)
@@ -484,9 +528,13 @@ tools.find = function(rec, args)
   local ok, result = pcall(natural, rec, args)
   if not ok then
     if not (base and type(result) == "table" and result.expected) then
-      local launch = not base and type(result) == "table" and result.expected and sources.launch_text(args.name)
-      if launch then util.fail(args.name .. ": " .. launch) end
-      local how = not base and type(result) == "table" and result.expected and not off_world(rec, args.name) and how_made(rec, args.name)
+      local failed = not base and type(result) == "table" and result.expected
+      local how = failed and in_starter(rec, args.name)
+      if failed and not how then
+        local launch = sources.launch_text(args.name)
+        if launch then util.fail(args.name .. ": " .. launch) end
+        how = not off_world(rec, args.name) and how_made(rec, args.name)
+      end
       if how then util.fail("No " .. args.name .. " around, and nothing of the base's makes or stores it: " .. how) end
       error(result, 0)
     end
