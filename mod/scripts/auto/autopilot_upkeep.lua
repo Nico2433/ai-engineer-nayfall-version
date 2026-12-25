@@ -240,6 +240,7 @@ local function maintenance(rec, w, refuel_only)
       -- back), the mine job failed at once, again after each pause, and the refuelling went first every time: the goals starved for good.
       local reachable = M.minable_near(rec, fuel_item) or w.count.coal_belt or #(w.mine_chests or {}) > 0 or #w.loop_drills > 0
         or M.outlet_productive(rec, fuel_item)
+      if reachable then state(rec).no_fuel_said = nil end
       -- What the engineer's buildings and the chests it was given hold (supply tiers 1-2: a drill's chest, one inside a saved place) is taken
       -- before anything is mined or fetched; a trip only for 10 or more (get_coal's own threshold at the mine's chests).
       local want = math.min(math.max(need, COAL_RESERVE), 50)
@@ -264,7 +265,6 @@ local function maintenance(rec, w, refuel_only)
         looking = not action and why
       end
       if action then return action end
-      if reachable then state(rec).no_fuel_said = nil end
       if not looking and not reachable and not state(rec).no_fuel_said then
         state(rec).no_fuel_said = true
         tell(rec, "No " .. fuel_item .. " is left within reach to refuel the burners with: they stay as they are while the goals go on.")

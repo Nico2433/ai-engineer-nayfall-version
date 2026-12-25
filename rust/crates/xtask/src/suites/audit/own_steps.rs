@@ -183,6 +183,21 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(ok, err) assert(said and said:find("researching", 1, true) and not said:find("stone", 1, true) and said:find("(0%)", 1, true), tostring(said))"#,
     )
     .await?;
+    // Fuel out of reach is said once, and again when it had been back and is gone anew.
+    bare(
+        "fuel_out",
+        r#"local A, U = mod('autopilot'), mod('autopilot_upkeep') local near, i = false, 0
+        local furnace = own(put("stone-furnace", 6, 6)) local w = {burners = {furnace}, loop_drills = {}, mine_chests = {}, furnaces = {}, plate_chests = {}, poles = {}, drills = {}, count = {}}
+        local function said() local n = 0 for _, l in ipairs(a.log or {}) do if l.text:find("is left within reach", 1, true) then n = n + 1 end end return n end
+        local function nothing() return nil end
+        with(A, "minable_near", function() return near end, function() with(A, "outlet_productive", function() return false end, function()
+        with(A, "from_chests", nothing, function() with(A, "from_base", nothing, function() with(A, "feeder_fuel", nothing, function()
+          local function look(is) near = is i = i + 1 mod('autopilot_core').tell(rec, "something else " .. i) return U.maintenance(rec, w) end
+          look(false) look(false) assert(said() == 1, "said " .. said() .. ": " .. serpent.line(a.log))
+          look(true) assert(said() == 1) look(false) look(false) assert(said() == 2, "gone anew, said " .. said() .. ": " .. serpent.line(a.log))
+        end) end) end) end) end)"#,
+    )
+    .await?;
     // No ground for turrets at one place: another guard is still a reason to guard first, and that place is one again after a while.
     bare(
         "turret_room",
@@ -240,7 +255,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     // No water for another: said once, however often it is asked.
     plant(
         "plant_stuck",
-        r#"local n = 0 for _ = 1, 5 do st.power_retry = nil grow(300) end
+        r#"local n = 0 for i = 1, 5 do st.power_retry = nil grow(300) mod('autopilot_core').tell(rec, "something else " .. i) end
         for _, l in ipairs(st.log or {}) do if l.text:find("can't grow", 1, true) then n = n + 1 end end
         assert(n == 1 and old.valid, n .. " " .. serpent.line(st.log))"#,
     )
