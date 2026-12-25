@@ -30,6 +30,7 @@ Version: 0.2.81
     - Fix: looking for something a planet's ground never has, the engineer says so and what brings it, instead of "explore further".
     - Fix: a goal with a recipe asked for at a main bus hangs from the bus, and no goal says belts can't be used.
     - Fix: a goal for pentapod eggs, or what needs them, says to bring the first egg.
+    - Fix: with big mod packs, asking for a goal freezes the game for far less long.
     - Fix: looking for ore lists each patch once, not many tiles of the nearest one.
     - Fix: asking again for a goal at another place no longer moves the one that stands.
     - Fix: the game no longer hangs after you mine a drill the engineer had added to an ore line; that spot stays empty.

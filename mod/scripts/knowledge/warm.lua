@@ -8,6 +8,7 @@ local core_proto = require("scripts.core.proto")
 local labs = require("scripts.core.labs")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
+local machines = require("scripts.knowledge.plan_machines")
 local imports = require("scripts.knowledge.imports")
 local F = require("scripts.knowledge.world_facts")
 local profile = require("scripts.knowledge.world_profile")
@@ -34,6 +35,7 @@ function M.load()
     while not warm() do end
   end
   while not labs.ladder_step() do end
+  while not machines.warm() do end
   at = #PROTOTYPES + 1
 end
 
@@ -64,6 +66,8 @@ for _, warm in ipairs({
     return not e or imports.warm_others(e.surface, SLICE)
   end,
 }) do WARMERS[#WARMERS + 1] = warm end
+-- (A new game's machine tables after those: a first choice makes what it needs of them; a goal asked for would make them all.)
+WARMERS[#WARMERS + 1] = function() return machines.warm(SLICE) end
 -- (A new game's science ladder last: keep-busy's first choices ask for the surface's memos, and for it only once research comes.)
 WARMERS[#WARMERS + 1] = function() return labs.ladder_step(SLICE) end
 

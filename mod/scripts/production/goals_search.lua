@@ -317,7 +317,7 @@ local function weigh(ctx, name, f)
     -- the item it fuels is, see imported), else it stays NO_FUEL.
     local fuel = g.fuel_import and g.fuel_import(nf)
     o.blockers[#o.blockers + 1] = fuel and {code = "NEEDS_IMPORT", what = fuel.item, item = fuel.item, planets = fuel.planets,
-      fuel = nf.name, per_machine = fuel.per_machine, why = why_fuel, hint = fuel.hint, text = "needs " .. fuel.item}
+      fuel = nf.name, per_machine = fuel.per_machine, why = why_fuel, text = "needs " .. fuel.item}
       or {code = "NO_FUEL", what = nf.name, text = why_fuel .. (g.fuel_hint and g.fuel_hint(nf) or ""),
         plan = g.fuel_plan and g.fuel_plan(nf) or nil}
   elseif not machine.unlocked and machine.item then

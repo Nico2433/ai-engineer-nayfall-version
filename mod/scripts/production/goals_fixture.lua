@@ -496,7 +496,8 @@ function P.init(M, shared)
     -- can't be made here now (whatever this planet gives later: Fulgora's coal synthesis) but another planet
     -- gives; a mined resource's first (coal), then ones that don't spoil, then by fuel value and name. One that is never
     -- dug or picked up and that this planet gives itself (Obsidiax's cubes, a by-product) is researched to, not asked for.
-    -- {item, planets, per_machine (IMPORT_MINUTES of one machine at full use), hint} or nil.
+    -- {item, planets, per_machine (IMPORT_MINUTES of one machine at full use)} or nil. (Asked for every recipe weighed: no
+    -- text is made here, see import_hint.)
     g.fuel_import = function(nf)
       if not chk.elsewhere then return nil end
       local cats = {}
@@ -517,8 +518,18 @@ function P.init(M, shared)
       end
       if not best then return nil end
       best.per_machine = math.max(1, math.ceil(nf.energy * 60 * 60 * IMPORT_MINUTES / best.value - 0.001))
-      best.hint = g.doing_hint(function(item) return reach.burns(prototypes.entity[nf.name].burner_prototype, item) end)
       return best
+    end
+    -- Research by doing that gives burner `name` a fuel, for the text that asks the owner for one, or nil. It walks every
+    -- technology: only for what is shown, and once a burner.
+    local import_hints = {}
+    g.import_hint = function(name)
+      local hint = import_hints[name]
+      if hint == nil then
+        hint = g.doing_hint(function(item) return reach.burns(prototypes.entity[name].burner_prototype, item) end) or false
+        import_hints[name] = hint
+      end
+      return hint or nil
     end
     return g
   end
