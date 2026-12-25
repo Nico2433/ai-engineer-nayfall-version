@@ -54,6 +54,9 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | The same for a fluid line's pipes (branch `next-place`) | Mining | `production/parts.lua` | `planet-goals`, `fluid-lines` removal cases | tested |
 | The same for a farm, a belt line, two players, and a fluid line's part upgraded to another tier (branch `next-place`) | Mining, upgrade | `production/parts.lua` | `planet-goals/belt-taken` (a drill: stays out, built again on resume), `planet-goals/farm-taken` (the tower: paused, goes on when put back), `players/two-part` (another player takes it: the owner's app is told by whom), `fluid-lines/upgraded` and `concrete` | tested |
 | Says a goal's ore is used up, once, and plans it anew when asked again (some drills or all, built or being verified) | `goal add`, `mine_patch` | `production/mined_out.lua` | `outposts/mined*` (electric, paused, engineer away), `lines` (keep-busy); no case with a belt line | tested |
+| Hangs a block from a main bus, taps its lines and measures it | `goal` | `production/block_build.lua` | `block-bus`, made buses only. On a copy of the owner's base (`block-owner`) it was never built to the end: with the steel kept, it wasn't reached (the run stopped in the harness before room was made) | tested on made buses; not proven on a real base |
+| Plans a block with the machines and arms it can get, and waits by name for a part that runs out | `goal` | `production/block_build.lua`, `production/block_parts.lua` | `block-bus`: `no steel`, `an unfed chest`, `a few plates`, `steel in a chest`, `steel runs out`, `the getting says`, `steel smelted by hand` | tested |
+
 
 ## Research
 

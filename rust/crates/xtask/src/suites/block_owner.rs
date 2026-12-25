@@ -128,7 +128,7 @@ const MAKE_ROOM: &str = "local frame, geometry, bus_read, B = mod('frame'), mod(
     if not best then rcon.print(helpers.table_to_json({none = true})) return end \
     local taken, moved = {}, {} local lt, rb = best.box.left_top, best.box.right_bottom \
     for _, x in ipairs(best.found) do if x.valid and (x.type == 'container' or x.type == 'logistic-container') and not x.get_inventory(defines.inventory.chest).is_empty() then \
-      local rec = storage.engineers[storage.survey] local home, to = mod('locate').home(rec), nil \
+      local rec = storage.engineers[storage.survey] local home, to = mod('where').home(rec), nil \
       for r = 2, 40 do for dx = -r, r do for dy = -r, r do if not to and math.max(math.abs(dx), math.abs(dy)) == r then local p = {x = math.floor(home.x) + dx + 0.5, y = math.floor(home.y) + dy + 0.5} \
         if (p.x < lt.x - 1 or p.x > rb.x + 1 or p.y < lt.y - 1 or p.y > rb.y + 1) and s.can_place_entity{name = 'steel-chest', position = p, force = x.force} \
             and s.count_entities_filtered{area = {{p.x - 1.4, p.y - 1.4}, {p.x + 1.4, p.y + 1.4}}, type = {'transport-belt', 'underground-belt', 'splitter', 'inserter'}} == 0 then to = p end end end end if to then break end end \
