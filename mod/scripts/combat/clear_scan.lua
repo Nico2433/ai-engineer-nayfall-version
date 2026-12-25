@@ -233,7 +233,8 @@ local function fight(list, ammo, per_second, mult, resist, moving)
   local info, seconds, incoming, blasts = threat.ammo(ammo), 0, 0, 0
   for _, f in ipairs(list) do
     local theirs = threat.resistances(f.proto)
-    local dps = threat.per_shot(info, theirs, mult) * per_second + threat.over_time(info, theirs, mult)
+    -- (What it heals back while shot at comes off.)
+    local dps = threat.per_shot(info, theirs, mult) * per_second + threat.over_time(info, theirs, mult) - (f.proto.healing_per_tick or 0) * 60
     if dps < 0.5 * per_second then return nil, f.proto.name end
     seconds = seconds + f.n * f.proto.get_max_health() / dps
     incoming = incoming + f.n * damage_per_second(f.proto, resist, moving)
