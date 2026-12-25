@@ -19,7 +19,8 @@ const MALL: &str = r#"for name, n in pairs({['iron-chest'] = 20, ['medium-electr
     "#;
 
 /// The finished parts, more of each than the mall takes.
-const BRING_PARTS: &str = "for name, n in pairs({['wooden-chest'] = 60, ['assembling-machine-1'] = 30, inserter = 60, ['long-handed-inserter'] = 20, ['small-electric-pole'] = 40, ['transport-belt'] = 100}) do rec.entity.insert{name = name, count = n} end storage.goals[rec.id].replan_at = 0";
+const BRING_PARTS: &str = "for name, n in pairs(g.blockers[1].bill) do rec.entity.insert{name = name, count = 2 * n + 5} end \
+    rec.entity.insert{name = 'wooden-chest', count = 60} storage.goals[rec.id].replan_at = 0";
 
 /// Half of each part said, and what the other half is made of.
 const BRING_HALF: &str = "for name, n in pairs(g.blockers[1].bill) do local h = math.floor(n / 2) if h > 0 then rec.entity.insert{name = name, count = h} end \
@@ -155,7 +156,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         println!("mall_midway: {brought}");
         run(format!(
             "{MALL_GROUND} for name, n in pairs({{['iron-plate'] = 800, ['copper-plate'] = 400, ['iron-gear-wheel'] = 200, ['electronic-circuit'] = 200, \
-             ['assembling-machine-1'] = 30, inserter = 60, ['long-handed-inserter'] = 20, ['wooden-chest'] = 20, ['transport-belt'] = 100, pipe = 50, \
+             ['assembling-machine-3'] = 30, inserter = 60, ['long-handed-inserter'] = 20, ['wooden-chest'] = 20, ['transport-belt'] = 100, pipe = 50, \
              ['small-electric-pole'] = 40}}) do e.insert{{name = name, count = n}} end G.add_mall(rec, 'PLAYER') rcon.print(1)"
         ))
         .await?;
