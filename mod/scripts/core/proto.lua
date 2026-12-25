@@ -40,6 +40,43 @@ function M.burns(item, categories)
   return false
 end
 
+-- A prototype's `field`, or nil where this kind has none.
+local function read(it, field)
+  local ok, v = pcall(function() return it[field] end)
+  if ok then return v end
+end
+
+-- Which of `names` (item names) to burn for `categories` (a set of fuel category names), or nil: nothing that is planted while anything
+-- else burns, then the most energy, then the name. What builds something (a wooden chest) isn't burnt. The one choice of fuel: a
+-- machine's, a grid's, a vehicle's, the kit's fetch.
+function M.best_fuel(names, categories)
+  local best, value, planted
+  for _, name in ipairs(names) do
+    local it = prototypes.item[name]
+    local power = read(it, "fuel_value") or 0
+    local seed = read(it, "plant_result") ~= nil
+    if power > 0 and (seed or not read(it, "place_result")) and M.burns(it, categories) then
+      if not best or (planted and not seed) or (planted == seed and (power > value or (power == value and name < best))) then
+        best, value, planted = name, power, seed
+      end
+    end
+  end
+  return best
+end
+
+-- The best of what `inv` holds that burns in `categories`, or nil: its name and the quality held (normal where there is that), which
+-- is what has to be asked for to move it.
+function M.held_fuel(inv, categories)
+  local names, quality = {}, {}
+  for _, s in ipairs(inv.get_contents()) do
+    names[#names + 1] = s.name
+    local q = type(s.quality) == "string" and s.quality or s.quality and s.quality.name or "normal"
+    if not quality[s.name] or q == "normal" then quality[s.name] = q end
+  end
+  local name = M.best_fuel(names, categories)
+  if name then return name, quality[name] end
+end
+
 -- The names of the items `want(prototype, what it places)` picks, hidden ones left out, sorted (from prototypes: callers keep them).
 function M.item_names(want)
   local out = {}
