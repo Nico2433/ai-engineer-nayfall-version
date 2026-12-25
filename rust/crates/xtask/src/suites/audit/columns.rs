@@ -203,7 +203,7 @@ const BOUNDED: &str = r#"fresh(58) e.teleport({-55, 55})
   local _, why = mod('lines').place(rec, goal, {x = 0, y = 0}, all)
   assert(why:find('600 iron-ore tiles nearest', 1, true) and why:find('of 2000', 1, true), 'line: ' .. why)
   local belted = G.add(rec, 'iron-plate', 150, 'PLAYER')
-  assert(belted.line and belted.line.mode == 'belt', 'not a belt line: ' .. serpent.line(belted.line))
+  assert(belted.line and belted.line.mode == 'belt', 'not a belt line: ' .. serpent.line(belted.line) .. ' ' .. belted.status .. ' ' .. tostring(belted.reason) .. ' ' .. serpent.line(belted.block and belted.block.recipes or belted.waiting))
   local code
   for i = 1, 3000 do _, code, why = mod('belt_line').step(rec, belted, {x = 0, y = 0}, all) if code then break end end
   assert(code and why:find('800 iron-ore tiles nearest', 1, true), 'belt: ' .. tostring(code) .. ' ' .. tostring(why))
