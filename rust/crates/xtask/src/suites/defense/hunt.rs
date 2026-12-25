@@ -39,10 +39,11 @@ async fn guarding(server: &Server) -> R<()> {
     Ok(())
 }
 
-/// The engineer's health and the swarm left, after `ticks`.
+/// The engineer's health, the swarm left and the farthest east it was seen, after `ticks`.
 async fn after(server: &Server, ticks: u64) -> R<(f64, f64, f64)> {
     let start = num_mod(server, "rcon.print(game.tick)").await?;
     let mut said = String::new();
+    let mut east = f64::MIN;
     server
         .until("the fight", 90.0, async || {
             said = server
@@ -51,7 +52,10 @@ async fn after(server: &Server, ticks: u64) -> R<(f64, f64, f64)> {
                           rcon.print(game.tick..' '..(alive and e.health or 0)..' '..n..' '..(alive and e.position.x or 0))")
                 .await?;
             let v: Vec<f64> = said.split_whitespace().filter_map(|x| x.parse().ok()).collect();
-            Ok((v.len() == 4 && (v[0] >= start + ticks as f64 || v[1] == 0.0)).then(|| (v[1], v[2], v[3])))
+            if v.len() == 4 {
+                east = east.max(v[3]);
+            }
+            Ok((v.len() == 4 && (v[0] >= start + ticks as f64 || v[1] == 0.0)).then(|| (v[1], v[2], east)))
         })
         .await
         .map_err(|e| format!("{e}: {said}"))
@@ -77,10 +81,14 @@ pub(super) async fn hunt(server: &Server) -> R<()> {
     )
     .await?;
     let (health, left, x) = after(server, 900).await?;
+    // (Where it ends says nothing: one that walked out is called back by the alarm once its turrets no longer cover it.)
+    let job = server
+        .mod_lua("local j=storage.engineers[0].job rcon.print(j and (j.kind..' '..tostring(j.stage)) or 'none')")
+        .await?;
     check!(
         case,
-        health > 0.0 && x < 12.0,
-        "90 small biters on the way, turrets behind: health {health}, at x {x}, {left} left"
+        health > 0.0 && x < 6.0 && job.trim() == "clear hunt",
+        "90 small biters on the way, turrets behind: it hunts on from among them, health {health}, farthest x {x}, {left} left, job {job}"
     );
     // Waiting by the guns after the shells: with a gun in hand and biters in its range, it fires too.
     guarding(server).await?;
