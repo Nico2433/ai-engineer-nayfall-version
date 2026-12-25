@@ -1,6 +1,8 @@
 -- Which inserters and loaders take from, or put into, a building, a chest or a patch of tiles: the one owner. An inserter by
 -- where it picks up and drops, against the tiles covered (`pickup_target` and `drop_target` are only set once it has run); a
 -- loader by the container it holds. How far round to look is read from the inserter prototypes.
+local core_proto = require("scripts.core.proto")
+
 local M = {}
 
 -- (An inserter a mod lets players move the ends of is looked for this far; one that throws further by itself, by its name,
@@ -81,6 +83,29 @@ function M.taking(entity, force) return ends(entity, force, "pickup_position", "
 function M.giving(entity, force)
   if entity.type == "cargo-landing-pad" then return {}, {} end
   return ends(entity, force, "drop_position", "input")
+end
+
+-- Whether crafting machine `machine` takes the item in `stack` at all: its recipe's ingredients, its fuel, a module. A furnace that
+-- has no recipe yet is asked whether it would take it.
+local function takes(machine, stack)
+  local recipe = machine.get_recipe()
+  for _, i in ipairs(recipe and recipe.ingredients or {}) do if i.name == stack.name then return true end end
+  local burner = machine.prototype.burner_prototype
+  if burner and core_proto.burns(stack.prototype, burner.fuel_categories) then return true end
+  if stack.type == "module" and machine.get_module_inventory() then return true end
+  return not recipe and machine.can_insert(stack)
+end
+
+-- The arms feeding `machine` that hold what it doesn't take: such an arm holds it for ever (it took whatever came while there was
+-- no machine to drop into). Nil while an assembling machine has no recipe to judge by.
+function M.stuck(machine)
+  if machine.type == "assembling-machine" and not machine.get_recipe() then return nil end
+  local out = {}
+  for _, arm in ipairs((M.giving(machine, machine.force))) do
+    local held = arm.type == "inserter" and arm.held_stack
+    if held and held.valid_for_read and not takes(machine, held) then out[#out + 1] = arm end
+  end
+  return out
 end
 
 return M
