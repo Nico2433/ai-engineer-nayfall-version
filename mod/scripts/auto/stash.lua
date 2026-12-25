@@ -4,7 +4,6 @@
 -- furnaces past a few once the ore lines run, and more stone, wood or coal than it needs. Building and
 -- crafting take from them first (autopilot's `get_items`), so nothing put away is lost.
 local util = require("scripts.core.util")
-local copies = require("scripts.core.copy")
 local geometry = require("scripts.core.geometry")
 local memory = require("scripts.crew.memory")
 local working_stock = require("scripts.job.working_stock")
@@ -12,7 +11,7 @@ local M = {}
 
 M.CHEST = "iron-chest"
 -- (Below how many empty slots things are put away, and how many of each stay on hand: job/working_stock.lua.)
-local MIN_FREE, KEEP = working_stock.MIN_FREE, working_stock.KEEP
+local MIN_FREE = working_stock.MIN_FREE
 local MAX_STEPS = 20
 
 local box = geometry.box_around
@@ -31,28 +30,36 @@ function M.chests(rec, s)
   return out
 end
 
--- What to put away: {item, count}, most first.
-local function surplus(rec, w, s)
-  local e = rec.entity
-  local keep = copies.shallow(KEEP)
-  if w.count.coal_belt then keep["burner-mining-drill"] = 0 end
-  if s.ore_plan and s.ore_plan.done then keep["stone-furnace"] = 10 end
-  local out = {}
-  for item, n in pairs(keep) do
-    local extra = e.get_item_count(item) - n
-    if extra > 0 then out[#out + 1] = {item, extra} end
+local function most_first(a, b)
+  if a[2] ~= b[2] then return a[2] > b[2] end
+  return a[1] < b[1]
+end
+
+-- What the engineer carries past what it keeps on hand of what's mined: {item, count}, most first. (The memory tool's hint too.)
+function M.spare(rec)
+  local e, out, seen = rec.entity, {}, {}
+  for _, held in ipairs(e.get_main_inventory().get_contents()) do
+    local item = held.name
+    if not seen[item] and working_stock.mined(item) then
+      seen[item] = true
+      local extra = e.get_item_count(item) - working_stock.keep(item)
+      if extra > 0 then out[#out + 1] = {item, extra} end
+    end
   end
-  table.sort(out, function(a, b) return a[2] > b[2] end)
+  table.sort(out, most_first)
   return out
 end
 
--- What the engineer carries past what it keeps on hand ({item, count}), for the memory tool's hint.
-function M.spare(rec)
-  local out = {}
-  for _, item in ipairs({"iron-ore", "copper-ore", "stone", "wood", "coal"}) do
-    local extra = rec.entity.get_item_count(item) - KEEP[item]
+-- What to put away: that, and the machines it has outgrown.
+local function surplus(rec, w, s)
+  local out = M.spare(rec)
+  local function past(item, keep)
+    local extra = rec.entity.get_item_count(item) - keep
     if extra > 0 then out[#out + 1] = {item, extra} end
   end
+  if w.count.coal_belt then past("burner-mining-drill", 0) end
+  if s.ore_plan and s.ore_plan.done then past("stone-furnace", 10) end
+  table.sort(out, most_first)
   return out
 end
 
