@@ -226,7 +226,7 @@ local function vital(goal, part)
     end
     return true
   end
-  local spots = M.goals.output_spots(goal)
+  local spots = goal.farm and {} or M.goals.output_spots(goal) -- (a farm's chest is a part like any other)
   local mine = false
   for _, p in ipairs(spots) do
     local other = goal.parts[tile_key({x = p.x or p[1], y = p.y or p[2]})]

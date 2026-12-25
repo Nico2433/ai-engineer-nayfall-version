@@ -501,16 +501,13 @@ local function power(b, rec)
     area.left_top = {x = math.min(area.left_top.x, p.x - POWER_FAR), y = math.min(area.left_top.y, p.y - POWER_FAR)}
     area.right_bottom = {x = math.max(area.right_bottom.x, p.x + POWER_FAR), y = math.max(area.right_bottom.y, p.y + POWER_FAR)}
   end
-  local fed = poles.fed(e.surface.find_entities_filtered{type = poles.SOURCES})
   local from, to, best
-  for _, pole in ipairs(e.surface.find_entities_filtered{type = "electric-pole", force = e.force, area = area}) do
-    if fed(pole) then
-      local wire = math.min(reach, poles.facts(pole.prototype, pole.quality).wire)
-      for _, p in ipairs(ours) do
-        local d = util.distance(pole.position, p)
-        if d <= wire then return {} end
-        if not best or d < best then from, to, best = pole.position, p, d end
-      end
+  for _, pole in ipairs(poles.powered(e.surface, e.force, {area = area})) do
+    local wire = math.min(reach, poles.facts(pole.prototype, pole.quality).wire)
+    for _, p in ipairs(ours) do
+      local d = util.distance(pole.position, p)
+      if d <= wire then return {} end
+      if not best or d < best then from, to, best = pole.position, p, d end
     end
   end
   if not from then return nil, "NO_POWER: no powered electric pole within " .. POWER_FAR .. " tiles of the block's ground" end

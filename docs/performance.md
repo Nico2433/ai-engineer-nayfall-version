@@ -41,7 +41,10 @@ Measured on a copy of a late modded world (live, over 6 ms) and a Space Age one 
 | `pollution.manage` to `enemies.near` (live) | About 8 slow ticks, worst 16. | Not looked into. |
 | `boiler_feed` to `power_sources` (SA) | 11% of the slow ticks' time, under 1 tick brought under 10 ms without it. | Not looked into. |
 | `base_supply.far` (live) | 2 ticks, worst 190. | The choice is being rewritten separately. |
-| Planning a goal late in a big pack (live) | About 11 slow ticks, worst 965, 30% of their time. | Spread over ticks separately. |
+| Adding a goal once its plan is there (live, 70 goals) | `goals.add` 18 ms in the middle, 7 of 70 over 50, worst 75-199 between runs (plans of up to 1,029 recipes). It was 203 and 696 with the whole search in it. | The goal's plan is resolved three times over there (the graph, its parts, its supply); taking the job's finished plan instead of its choices. |
+| A plan's search over ticks (live, 70 plans) | 38 of 40,884 slices over 10 ms, worst 35; not the same ones from run to run. A plan comes 710 ticks after it is asked for in the middle, 1,205 at most. | Nothing named: mostly one cold map search or the garbage collector. |
+| A plan's last slices (live) | 9 of 360 over 10 ms; worst 79-142, the first plan after a load (`wood-science-pack`), then 22. | Not looked into: the first one fills what is read once a load. |
+| A goal planned in one go: asked by a player with no main bus near, with a recipe named, or when no block makes it (`block_goal.column`) (live) | 54 of 70 over 100 ms, 159 in the middle, worst 587 (`steam-science-pack`), then 305. The ask itself, with a main bus near, only hangs the goal: 30-51 ms in the middle, worst 100-143 (seven runs). | The goal tool answering that the plan is being worked out, and the goal following some seconds later. |
 
 ## Timing checks in the harness
 

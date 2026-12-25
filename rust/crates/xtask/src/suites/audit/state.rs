@@ -184,10 +184,13 @@ async fn logged(server: &Server) -> R<()> {
         local goal = G.add(rec, "iron-gear-wheel", 30, "PLAYER")
         G.blocked(goal, {{code = "NOT_MADE", text = "a test"}})
         storage.goals[0].replan_at, storage.goals[0].replan_cursor = 0, nil
+        G.replan_tick(rec)
+        want(plan_out(rec), "no plan was looked for")
+        local reached = false
         with(util, "turn", function() return true end, function()
-          with(util, "budget_left", function() return 1000 end, function() with(G, "add", boom("a goal"), function() G.replan_tick(rec) end) end)
+          with(util, "budget_left", function() return 1000 end, function() with(G, "add", function() reached = true boom("a goal")() end, function() G.replan_tick(rec) end) end)
         end)
-        want(goal.status == "BLOCKED", "the goal: " .. goal.status)
+        want(reached and goal.status == "BLOCKED", "the goal: " .. goal.status .. ", planned again: " .. tostring(reached))
         -- What keeps the goals going.
         storage.goals = {}
         G.add(rec, "iron-gear-wheel", 30, "PLAYER")

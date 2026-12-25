@@ -50,6 +50,7 @@ M.engineer_order = event_queue.engineer_order
 M.engineer_ids = event_queue.engineer_ids
 
 M.may_use = access.may_use
+M.may_work = access.may_work
 M.default_model = access.default_model
 M.owns_app = access.owns_app
 M.owned_selected = access.owned_selected

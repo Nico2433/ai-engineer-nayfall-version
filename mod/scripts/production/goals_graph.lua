@@ -226,7 +226,7 @@ function P.init(M, shared)
     local out = {}
     for goal, o in ledger.each(surface) do
       if (owner == nil or o == owner) and goal.status ~= "BLOCKED" then
-        local chests = M.output_spots(goal)
+        local chests = goal.farm and {} or M.output_spots(goal) -- (a farm's harvest isn't supplied from its chest)
         local item = goal.outpost and goal.outpost.chest and goal.outpost.product or goal.item
         if #chests > 0 and item and goal.item ~= "mall" then
           local list = out[item] or {}

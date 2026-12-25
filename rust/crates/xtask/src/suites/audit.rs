@@ -2,6 +2,7 @@
 //! tool call is a raw Lua error, a goal counts its own machines only, a cached list drops what was destroyed, an idle engineer looks less
 //! often, one search that can't run doesn't hold the others. `ONLY=<name>,...` runs those of `CASES`.
 mod cost;
+mod engines;
 mod kinds;
 mod ladder;
 mod owners;
@@ -39,6 +40,7 @@ const CASES: &[&str] = &[
     "claimed_drill", "hung_ground", "claimed_shore", "poles", "relinked", "powered", "pair-line", "way", "build_list", "given_up", "fails_apart", "feed_eaten", "feed_lot", "lab_packs", "not_here", "held_plate", "long_wait", "not_yet", "starved_maker", "set_aside", "mine_line", "belt_line", "plant_line", "planned_spot", "farm_line", "catalyst", "module_yield", "watch_bonus", "budget_bonus", "take_bonus", "locked_hint", "ammo_hint", "chance_told", "part_taken", "part_died", "part_vital",
     "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "source_searches", "had_here", "shut_cost",
     "lab_spot_cost", "gun_slot", "kit_look", "hand_once", "goals_cost", "done_pace", "tops_once", "tops_searches", "hand_machines", "bill_once", "spare_power", "kinds", "kinds_ground", "kinds_view", "plan_walks", "ladder", "scrap_chance", "lab_poles",
+    "arm_shapes", "loader_drain", "pad_loader", "seed_cells", "starter_logistic", "their_building", "dead_pole", "tower_arm",
 ];
 
 static ONLY: OnceLock<Selection> = OnceLock::new();
@@ -49,9 +51,11 @@ fn wanted(name: &str) -> bool {
     ONLY.get().is_none_or(|o| o.take(name))
 }
 
-/// Lua run before every case: `rec`, `e`, `s`, `f`, `G` (goals) and `put`.
+/// Lua run before every case: `rec`, `e`, `s`, `f`, `G` (goals), `put` and `plan_out` (the plan an engineer's goals ask for is looked for to its
+/// end, as the ticks do; whether one was asked for).
 const HEAD: &str = "local G = mod('goals') local rec = storage.engineers[0] local e = rec.entity local s, f = e.surface, e.force \
-    local function put(n, x, y) local m = s.create_entity{name = n, position = {x, y}, force = f, raise_built = false} assert(m, n) return m end ";
+    local function put(n, x, y) local m = s.create_entity{name = n, position = {x, y}, force = f, raise_built = false} assert(m, n) return m end \
+    local function plan_out(r) local job = G.plan_wanted(r) local any = job ~= nil while job do G.plan_step(r, job) job = G.plan_wanted(r) end return any end ";
 
 const ARGUMENTS: &str = r#"local catalog, T = mod('net.catalog'), mod('tools')
     local bad, calls = {}, 0
@@ -471,6 +475,9 @@ async fn body(server: &Server) -> R<()> {
         G.add = function(...) n = n + 1 return add(...) end
         local ok, err = pcall(function()
           G.replan_tick(rec) G.replan_tick(storage.engineers[7])
+          assert(n == 0, "planned again before its plan was looked for")
+          assert(plan_out(rec) and plan_out(storage.engineers[7]), "both ask for a plan")
+          G.replan_tick(rec) G.replan_tick(storage.engineers[7])
           assert(n == 1, n .. " replans in one tick")
         end)
         G.add = add assert(ok, err)
@@ -563,6 +570,7 @@ async fn body(server: &Server) -> R<()> {
     refuel(server, &game).await?;
     ladder::ladder(server).await?;
     poles::relinked(server).await?;
+    engines::cases(server).await?;
     Ok(())
 }
 
@@ -600,7 +608,7 @@ async fn emptied(server: &Server) -> R<()> {
           local d = put('burner-mining-drill', 30, -29) d.get_fuel_inventory().insert{name = 'coal', count = 50}
           local at = {x = math.floor(d.drop_position.x) + 0.5, y = math.floor(d.drop_position.y) + 0.5} local c = put('wooden-chest', at.x, at.y)
           local i = s.create_entity{name = 'burner-inserter', position = {at.x, at.y - 1}, direction = defines.direction.south, force = f}
-          i.get_fuel_inventory().insert{name = 'coal', count = 50} put('wooden-chest', at.x, at.y - 2)
+          put('wooden-chest', at.x, at.y - 2) -- (The arm has no fuel: it stands as what takes, and the looks below empty the chest.)
           local O = {places = {{'burner-mining-drill', {position = d.position}}, {'wooden-chest', {position = c.position}}}, units = {d.unit_number, c.unit_number},
             chest_idx = 2, chest = c.position, drills = {d.position}, drill = {entity = d.name, item = d.name}, kit = {chest = 'wooden-chest', inserter = 'burner-inserter'},
             mode = 'burner', fuel = 'coal', fuel_chests = {}, product = 'iron-ore', resource = 'iron-ore', expect_s = 0.25, n = 1, placed = true, tiles_used = 4}
@@ -614,7 +622,7 @@ async fn emptied(server: &Server) -> R<()> {
         .until_every("the emptied outpost measured", 60.0, std::time::Duration::from_millis(100), async || {
             let out = modl(
                 server,
-                &format!("{HEAD}local g = storage.goals[0].list[1] mod('outpost').evaluate(rec, g) rcon.print(g.status == 'COMPLETE' and g.outpost.measured or -1)"),
+                &format!("{HEAD}local g = storage.goals[0].list[1] if game.tick - (g.evaluated or 0) >= 120 then g.looks = (g.looks or 0) + 1 local c = s.find_entity('wooden-chest', g.outpost.chest).get_inventory(defines.inventory.chest) c.clear() if g.looks % 2 == 0 then c.insert{{name = 'iron-ore'}} end end mod('outpost').evaluate(rec, g) rcon.print(g.status == 'COMPLETE' and g.outpost.measured or -1)"),
             )
             .await?;
             Ok(out.trim().parse::<f64>().ok().filter(|n| *n >= 0.0))
@@ -627,7 +635,7 @@ async fn emptied(server: &Server) -> R<()> {
     .await?;
     check!(
         "audit",
-        measured > 0.2 && measured < 0.3,
+        measured > 0.2 && measured < 0.251,
         "emptied: measured {measured} of 0.25/s"
     );
     println!("ok emptied ({measured:.3}/s)");

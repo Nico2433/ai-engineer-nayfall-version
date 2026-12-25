@@ -178,6 +178,12 @@ local function step(e, budget)
   end
 end
 
+-- What of `types` `force` has standing on `surface` now, live entities: for who can't wait for a reading (M.get), which is
+-- by product, may be minutes old and holds no inserter. The engineer's own buildings are core/built's.
+function M.every(surface, force, types)
+  return surface.find_entities_filtered{type = types, force = force}
+end
+
 -- The reading of `force`'s things on `surface`: {tick, machines = {[product] = records}, stores = {[item] = records},
 -- chests = the chests among them, ghosts = {[name] = records}}, or nil and how far the first one is: {done, total}.
 function M.get(surface, force)
