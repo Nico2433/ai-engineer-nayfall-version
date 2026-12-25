@@ -64,6 +64,19 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         end"#,
     )
     .await?;
+    // Asked to research an item: the technology of its recipe, but none for what is dug (Space Age: stone is left over by a foundry).
+    case(
+        server,
+        "ground_research",
+        r#"local why = {}
+        for _, n in ipairs({"stone", "lab"}) do
+          local ok, err = pcall(mod('tools').run, rec.id, "research", {technology = n})
+          why[n] = ok and "taken" or tostring(type(err) == "table" and err.message or err)
+        end
+        assert(why.stone:find("Unknown technology stone", 1, true), why.stone)
+        assert(why.lab:find("isn't a technology", 1, true), why.lab)"#,
+    )
+    .await?;
     // Whatever makes electricity is a power machine in the world's facts, as it is to the poles.
     case(
         server,
