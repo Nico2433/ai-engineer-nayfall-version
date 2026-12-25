@@ -302,6 +302,32 @@ pub(super) async fn words(server: &Server) -> R<()> {
         );
     }
 
+    // Eggs come only from a spawner, which stands on Nauvis: nothing made of them is made here. Coal is asked for.
+    // (The planner itself: a coal goal of Nauvis's still stands, and `goal` would answer with that.)
+    let coal = lua(
+        server,
+        &format!(
+            "{REC}local G = mod('goals') local p = G.resolve(G.game_graph(game.forces.player, e.surface, e.position), 'coal', 1, {{supplied = {{}}}}) \
+             local out = {{}} for _, b in ipairs(p.blockers) do out[#out + 1] = b.code .. ': ' .. b.text end rcon.print(table.concat(out, '; '))"
+        ),
+    )
+    .await?;
+    check!(
+        C,
+        coal.contains("coal can't be made on aquilo; ask your owner to bring it"),
+        "coal on Aquilo: {coal}"
+    );
+    let r = game.tool("find", json!({"name": "coal"})).await?;
+    check!(
+        C,
+        !r.ok
+            && r.error
+                .contains("coal can't be made on aquilo; ask your owner to bring it"),
+        "find coal on Aquilo: {} {}",
+        r.result,
+        r.error
+    );
+
     // Aquilo: steel is found where it is made, not only where ruins drop some.
     land(server, "aquilo").await?;
 

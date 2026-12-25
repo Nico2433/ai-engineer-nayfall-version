@@ -113,6 +113,30 @@ local function property_signature(surface)
   return table.concat(parts, "|")
 end
 
+-- The crafting categories nothing can work in here: some machine has them, and neither a hand nor any machine that stands on
+-- `surface` (a captive spawner needs Nauvis's pressure, and its eggs take no ingredient). One pass over the machines, once
+-- a structure; sets only, so the order of the pass doesn't show.
+local function barred(surface)
+  local open, shut = {}, {}
+  for _, m in pairs(prototypes.get_entity_filtered{{filter = "crafting-machine"}}) do
+    local into = core_proto.surface_ok(m, surface) and open or shut
+    for c in pairs(m.crafting_categories) do into[c] = true end
+  end
+  for _, p in pairs(prototypes.get_entity_filtered{{filter = "type", type = "character"}}) do
+    for c in pairs(p.crafting_categories or {}) do open[c] = true end
+  end
+  for c in pairs(open) do shut[c] = nil end
+  return shut
+end
+
+-- Whether every category of recipe `r` is in `shut` (barred).
+local function no_machine(r, shut)
+  for _, c in ipairs(core_proto.categories(r)) do
+    if not shut[c] then return false end
+  end
+  return true
+end
+
 -- Horn clauses: each recipe that works here waits for all its ingredients. Recycling recipes of one
 -- ingredient, hidden or visible (Fulgora's scrap recycling), wait for it raw: scrap mined on Fulgora
 -- recycles into concrete and so iron ore, scrap crafted from Obsidiax's scrap rock bacteria doesn't.
@@ -126,7 +150,7 @@ local function structure_step(surface, signature, budget)
   if not b then
     local names = staged.names("recipe", budget)
     if not names then return nil end
-    b = {s = {waiting = {}, uses = {}, recycle = {}, visible = {}, starts = {}}, names = names, at = 1}
+    b = {s = {waiting = {}, uses = {}, recycle = {}, visible = {}, starts = {}}, names = names, at = 1, shut = barred(surface)}
     building[signature] = b
     if budget then return nil end
   end
@@ -137,7 +161,7 @@ local function structure_step(surface, signature, budget)
     b.at = b.at + 1
     local r = prototypes.recipe[name]
     local recycling = util.crafted_by(r, RECYCLING) ~= nil
-    if (recycling or plan.usable(r)) and reach.surface_ok(r, surface) then
+    if (recycling or plan.usable(r)) and reach.surface_ok(r, surface) and not no_machine(r, b.shut) then
       if recycling and (r.hidden or #r.ingredients == 1) then
         local i = r.ingredients[1]
         if i then

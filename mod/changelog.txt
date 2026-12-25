@@ -9,6 +9,7 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: what only Nauvis's captive spawners make is no longer taken for something every planet has, so coal and what needs it are asked for where they should be.
     - Fix: "found on" now names every planet that can make the item, not one that only happens to drop parts of it.
     - Fix: a goal for something only another planet has asks you to bring that, not an ingredient of some other way.
     - Fix: looking for something that is in the starter chest says so.
