@@ -248,10 +248,10 @@ end
 -- What of `name` the sweep has ready nearer than `within`.
 local function swept_ready(rec, w, spare, name, within)
   local at, sum = rec.entity.position, 0
-  for _, chest in ipairs(w.plate_chests) do
+  for _, chest in ipairs(w.plate_chests or {}) do
     if util.distance(chest.position, at) < within then sum = sum + chest.get_item_count(name) end
   end
-  for _, furnace in ipairs(w.furnaces) do
+  for _, furnace in ipairs(w.furnaces or {}) do
     if util.distance(furnace.position, at) < within then sum = sum + sweepable(spare, furnace, name) end
   end
   return sum
@@ -519,7 +519,7 @@ local function get_items(rec, w, list, label, opts)
   -- Then what its own buildings hold, as an order's takes ask (supply's tier 1), each keeping what it feeds, a belt or a loader
   -- too. Not its furnaces the sweep empties (acquire, below: one way for one thing), nor what an order had it put in a chest.
   for _, chest in ipairs(sources) do withheld[chest.unit_number] = true end
-  for _, furnace in ipairs(w.furnaces) do withheld[furnace.unit_number] = true end
+  for _, furnace in ipairs(w.furnaces or {}) do withheld[furnace.unit_number] = true end -- (a caller's own `w` may lack the lists)
   local put = put_away(rec)
   for _, item in ipairs(list) do
     local used = {}
