@@ -1,8 +1,9 @@
 //! One function, defined once (a part of `check`). A second definition replaces the first without a word: two branches each added
 //! an `M.stands` to one file, git joined both, and column growth and the boiler feed broke (2026-12-25). Red are a table's
-//! function defined twice in a file (as is an export written twice outside any block), and a field that two files put on one
-//! shared table through `init`. What is meant to override is in `defined.txt`. Not seen: a field set through a computed key,
-//! and a table put together by another road than `init`.
+//! function defined twice in a file (as is an export or a number written twice outside any block: `M.NEAR = 8`, and `M.NEAR = 100`
+//! two hundred lines on), and a field that two files put on one shared table, through `init` or as a file that returns a
+//! `function(M, H)`. What is meant to override is in `defined.txt`. Not seen: a field set through a computed key, and a table
+//! put together by another road than those two.
 use crate::{R, server::root, text_views::lua_lines};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -34,10 +35,10 @@ fn fields(line: &str) -> Vec<(&str, &str)> {
     out
 }
 
-/// Twice in one file: functions, and exports outside any block (`M.x = P.x`, `M.x = x`, unindented) that say something else.
+/// Twice in one file: functions, and exports and numbers outside any block (`M.x = P.x`, `M.x = x`, `M.X = 8`, unindented) that say something else.
 /// (The same export written twice replaces nothing.)
 fn twice_in_a_file(file: &str, text: &str, lines: &[String], found: &mut Found) {
-    let export = crate::js_regex!(r"^(\w+\.\w+)=[A-Za-z_]\w*(?:\.\w+)?$");
+    let export = crate::js_regex!(r"^(\w+\.\w+)=(?:[A-Za-z_]\w*(?:\.\w+)?|-?[\d.]+)$");
     let mut exported = BTreeSet::new();
     for (i, (line, raw)) in lines.iter().zip(text.lines()).enumerate() {
         let mut here: Vec<String> = functions(line)
@@ -68,7 +69,8 @@ fn handed(lines: &[String]) -> Vec<(String, bool, bool)> {
         .filter_map(|l| named.captures(l))
         .filter_map(|c| Some((c.get(1)?.as_str(), c.get(2)?.as_str())))
         .collect();
-    let call = crate::js_regex!(r#"(?:require\("scripts\.([\w.]+)"\)|\b(\w+))\.init\(([^)]*)"#);
+    let call =
+        crate::js_regex!(r#"(?:require\("scripts\.([\w.]+)"\)(?:\.init)?|\b(\w+)\.init)\(([^)]*)"#);
     lines
         .iter()
         .flat_map(|l| call.captures_iter(l))
@@ -84,14 +86,15 @@ fn handed(lines: &[String]) -> Vec<(String, bool, bool)> {
         .collect()
 }
 
-/// What `module` puts on the hub's tables when its `init` is called: by the parameters and the names they are kept under, and by
+/// What `module` puts on the hub's tables when its `init`, or the function it returns, is called: by the parameters and the names they are kept under, and by
 /// copying its own table's functions across (`for k, v in pairs(P) do M[k] = v end`).
 fn put(lines: &[String], m: bool, shared: bool) -> Vec<(&'static str, String, usize)> {
-    let init = crate::js_regex!(r"^function (\w+)\.init\(([^)]*)\)");
+    let init = crate::js_regex!(r"^(?:function (\w+)\.init|return function)\(([^)]*)\)");
     let Some(head) = lines.iter().find_map(|l| init.captures(l)) else {
         return vec![];
     };
-    let (own, params) = (&head[1], head[2].split(',').collect::<Vec<_>>());
+    let own = head.get(1).map_or("", |c| c.as_str());
+    let params: Vec<&str> = head[2].split(',').collect();
     let mut tables: BTreeMap<&str, &'static str> = BTreeMap::new();
     for (i, (wanted, kind)) in [(m, "M"), (shared, "shared")].into_iter().enumerate() {
         if let Some(p) = params.get(i).filter(|_| wanted) {
@@ -263,6 +266,7 @@ mod tests {
             Vec::<String>::new()
         );
         assert_eq!(told(&[("a", "P.x = x\nP.x = y\n")], "").len(), 1);
+        assert_eq!(told(&[("a", "M.NEAR = 8\nM.NEAR = 100\n")], "").len(), 1);
         let both = "function M.f() end\nfunction M.f() end\n";
         assert_eq!(told(&[("a", both)], "a M.f"), Vec::<String>::new());
         assert_eq!(
@@ -289,6 +293,12 @@ mod tests {
             1
         );
         assert_eq!(said("function M.own() end", "").len(), 1);
+        // (A part that is one function.)
+        let hub_of = "local M, shared = {}, {}\nrequire(\"scripts.x.a\")(M, shared)\nrequire(\"scripts.x.b\")(M, shared)\n";
+        let one = |body: &str| format!("return function(M, H)\n{body}\nend\n");
+        let (a, b) = (one("M.NEAR = 8"), one("M.NEAR = 100"));
+        let near = told(&[("x/hub", hub_of), ("x/a", &a), ("x/b", &b)], "");
+        assert_eq!(near.len(), 1, "{near:?}");
         // (Under another name, and by copying the part's own functions across.)
         let kept = "local P = {}\nlocal F\nfunction P.init(facade)\n  F = facade\n  for k, v in pairs(P) do if k ~= \"init\" then F[k] = v end end\nend\nfunction P.look() end\n";
         let other = part("function M.look() end");
