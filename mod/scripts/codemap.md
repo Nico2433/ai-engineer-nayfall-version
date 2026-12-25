@@ -18,6 +18,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/rings.lua` | The nearest tile of a resource by growing radii, a slice a call (outposts, salvage) |
 | `core/enemies.lua` | Enemy kinds, where their bases are and which units a spawner sends |
 | `core/event_queue.lua` | Events for the app, and the engineers' fixed order |
+| `core/feeders.lua` | Which inserters and loaders take from, or put into, a building or a patch of tiles |
 | `core/frame.lua` | Turns and mirrors a layout, so it can face any way |
 | `core/group.lua` | Groups found by chain: a line of machines, a row of touching chests |
 | `production/index.lua` | What a force has on a surface, by product and item: the on-demand reading behind searches |

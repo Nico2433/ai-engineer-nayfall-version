@@ -4,6 +4,8 @@
 -- And the one look at every chest and drill of the force on a surface (M.standing), which whoever looks past the views' radius
 -- reads: the search costs milliseconds however little it finds, counting in what it found next to nothing.
 
+local feeders = require("scripts.core.feeders")
+
 local TYPE = "cargo-landing-pad"
 local REFRESH = 36000 -- ticks a list is kept at most (a script may build one without raising an event): the search is the
 -- whole surface's, milliseconds on a big one
@@ -73,20 +75,16 @@ return function(M, H)
     local d = data()
     local kept = d.arms[pad.unit_number]
     if not kept or game.tick - kept.at >= BUSY then
-      local box = pad.bounding_box
-      kept = {at = game.tick, all = false, items = {}}
-      for _, arm in ipairs(pad.surface.find_entities_filtered{type = "inserter", force = pad.force,
-          area = {{box.left_top.x - 3, box.left_top.y - 3}, {box.right_bottom.x + 3, box.right_bottom.y + 3}}}) do
-        local p = arm.pickup_position
-        if p.x >= box.left_top.x and p.x <= box.right_bottom.x and p.y >= box.left_top.y and p.y <= box.right_bottom.y then
-          if arm.use_filters and arm.inserter_filter_mode == "whitelist" then
-            for i = 1, arm.filter_slot_count do
-              local f = arm.get_filter(i)
-              if f then kept.items[f.name or f] = true end
-            end
-          else
-            kept.all = true
+      local arms, loaders = feeders.taking(pad, pad.force)
+      kept = {at = game.tick, all = #loaders > 0, items = {}}
+      for _, arm in ipairs(arms) do
+        if arm.use_filters and arm.inserter_filter_mode == "whitelist" then
+          for i = 1, arm.filter_slot_count do
+            local f = arm.get_filter(i)
+            if f then kept.items[f.name or f] = true end
           end
+        else
+          kept.all = true
         end
       end
       d.arms[pad.unit_number] = kept

@@ -9,6 +9,10 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: an inserter with a long hand, or a loader, that already takes from a tower, an outpost chest or a landing pad is seen as doing so.
+    - Fix: a lab without power gets its pole from the side that has a power source, not from dead poles beside another lab.
+    - Fix: seeds that a goal's own machines put in their output chest are counted and fetched, and a starter chest of the logistic kind counts like a plain one.
+    - Fix: the engineer no longer works a recycler near home that was placed by a player who can't use it.
     - Fix: trees growing in an agricultural tower's area are the tower's crop: the engineer no longer waits for them to grow or counts on mining them.
     - Fix: keep-busy no longer says it is "trying again soon" to automate something whose goal you cancelled; it says it waits for you, and says "trying again" only for what it really tries again, with when.
     - Before a long walk to a chest the engineer compares it with digging what it needs near by, and does what takes less time for each item. Chests at its own outposts farther than 100 tiles count now too, by the same measure.

@@ -17,6 +17,11 @@ local function belts(surface, force, center, limit)
   return {type = "transport-belt", force = force, position = center, radius = M.RADIUS, limit = limit}
 end
 
+-- How many belts, undergrounds and splitters `force` has within RADIUS of `center`: whether what was read there has changed.
+function M.belt_count(surface, force, center)
+  return surface.count_entities_filtered{force = force, type = {"transport-belt", "underground-belt", "splitter"}, position = center, radius = M.RADIUS}
+end
+
 -- Whether there are belts enough for a bus at all: what a request that named no place pays at once.
 function M.possible(surface, force, center)
   return surface.count_entities_filtered(belts(surface, force, center, 2 * LONG)) >= 2 * LONG

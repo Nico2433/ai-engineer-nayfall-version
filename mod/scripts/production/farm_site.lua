@@ -5,6 +5,7 @@ local electric_poles = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local containers = require("scripts.core.containers")
+local feeders = require("scripts.core.feeders")
 local goals = require("scripts.production.goals")
 local site = require("scripts.production.site")
 local compat = require("scripts.compat.loader")
@@ -213,20 +214,18 @@ function P.init(M, shared)
     local t = tower.position
     F.loop_at = game.tick + LOOP_RECHECK -- (asked here: add_loop waits)
     local n, total = site.plantable(surface, F.entity, t, {plant = F.plant, free = true})
-    local b = tower.bounding_box
-    local around = {{b.left_top.x - 1.5, b.left_top.y - 1.5}, {b.right_bottom.x + 1.5, b.right_bottom.y + 1.5}}
-    local inserters = surface.find_entities_filtered{type = "inserter", force = e.force, area = around}
+    local inserters = feeders.taking(tower, e.force)
     table.sort(inserters, function(a, c)
       if a.position.x ~= c.position.x then return a.position.x < c.position.x end
       return a.position.y < c.position.y
     end)
-    -- (By where it picks up and drops: an inserter's targets are only set once it has run.)
+    -- (By where it drops: an inserter's targets are only set once it has run.)
     for _, ins in ipairs(inserters) do
       local drop = ins.drop_target or surface.find_entities_filtered{position = ins.drop_position, force = e.force,
         type = containers.CHEST_TYPES}[1]
       local ii = ins.prototype.items_to_place_this
       local ci = drop and drop.prototype.items_to_place_this
-      if (ins.pickup_target == tower or geometry.inside(ins.pickup_position, b)) and drop and (containers.is_chest(drop.type))
+      if drop and containers.is_chest(drop.type)
           and drop.force == e.force and ii and ii[1] and ci and ci[1] then
         F.inserter, F.chest = ii[1].name, ci[1].name
         -- (Its own fuel, not the kit inserter's; and what the chest held already isn't harvest.)

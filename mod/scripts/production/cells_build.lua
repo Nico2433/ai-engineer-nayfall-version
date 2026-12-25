@@ -128,11 +128,7 @@ function P.init(M, shared)
     if held then return held, false, {} end
     local F = goal.block.fluid
     if goal.origin ~= "PLAYER" or game.tick < (F.chest_at or 0) then return nil, false, {} end
-    local chests = surface.find_entities_filtered{position = home, radius = goals.STARTER_RADIUS, type = containers.CHEST_TYPES, force = "neutral"}
-    table.sort(chests, function(a, c)
-      if a.position.x ~= c.position.x then return a.position.x < c.position.x end
-      return a.position.y < c.position.y
-    end)
+    local chests = containers.starters(surface, home)
     for _, f in ipairs(reach.fuels()) do
       if reach.burns(burner, f.name) then
         for _, c in ipairs(chests) do
@@ -235,7 +231,7 @@ function P.init(M, shared)
     local kept = F.supply[item]
     -- (A kept chest: by position, and only the one with the unit number it was chosen with.)
     local function resolve(ref)
-      local c = e.surface.find_entities_filtered{type = "container", position = ref.pos, radius = 0.6, force = e.force}[1]
+      local c = goals.chest_at(e.surface, e.force, ref.pos)
       return c and c.unit_number == ref.unit and c or nil
     end
     local function chests_of(list)
@@ -264,7 +260,7 @@ function P.init(M, shared)
       if not (sup.goal == goal.id and sup.engineer == rec.id) then
         local refs = {}
         for _, cp in ipairs(sup.chests) do
-          local c = e.surface.find_entities_filtered{type = "container", position = cp, radius = 0.6, force = e.force}[1]
+          local c = goals.chest_at(e.surface, e.force, cp)
           if c and c.unit_number then refs[#refs + 1] = {unit = c.unit_number, pos = {x = c.position.x, y = c.position.y}} end
         end
         if #refs > 0 then list[#list + 1] = {goal = sup.goal, refs = refs} end

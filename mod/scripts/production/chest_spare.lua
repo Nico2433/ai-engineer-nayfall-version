@@ -2,10 +2,9 @@
 -- engineer is on its way to take. Read from the world and the other engineers' jobs each time: nothing is kept.
 local util = require("scripts.core.util")
 local group = require("scripts.core.group")
+local feeders = require("scripts.core.feeders")
 
 local M = {}
-
-local REACH = 3 -- how far off an inserter taking from a chest may stand
 
 -- Whether `m`, fed from a chest, needs `item`; nil when that can't be told (a belt, a machine with no recipe yet, anything else).
 local function needs(m, item)
@@ -35,20 +34,12 @@ end
 
 -- What inserters and loaders take out of `chest` into: the machines (and belts) fed, `loader` set for a loader.
 local function fed_by(chest)
-  local box, out = chest.bounding_box, {}
-  local l, t, r, b = box.left_top.x, box.left_top.y, box.right_bottom.x, box.right_bottom.y
-  local around = {{l - REACH, t - REACH}, {r + REACH, b + REACH}}
-  for _, x in ipairs(chest.surface.find_entities_filtered{area = around, type = {"inserter", "loader", "loader-1x1"}}) do
-    if x.type ~= "inserter" then
-      if x.loader_type == "output" and x.loader_container == chest then out.loader = true end
-    else
-      local from = x.pickup_position
-      if from.x >= math.floor(l) and from.x <= math.ceil(r) and from.y >= math.floor(t) and from.y <= math.ceil(b) then
-        -- (By where it drops: drop_target isn't set until the inserter has run.)
-        for _, to in ipairs(x.drop_target and {x.drop_target} or x.surface.find_entities_filtered{position = x.drop_position, force = x.force}) do
-          if to ~= x and to.type ~= "character" then out[#out + 1] = to end
-        end
-      end
+  local arms, loaders = feeders.taking(chest)
+  local out = {loader = #loaders > 0}
+  for _, x in ipairs(arms) do
+    -- (By where it drops: drop_target isn't set until the inserter has run.)
+    for _, to in ipairs(x.drop_target and {x.drop_target} or x.surface.find_entities_filtered{position = x.drop_position, force = x.force}) do
+      if to ~= x and to.type ~= "character" then out[#out + 1] = to end
     end
   end
   return out
