@@ -608,7 +608,7 @@ async fn emptied(server: &Server) -> R<()> {
           local d = put('burner-mining-drill', 30, -29) d.get_fuel_inventory().insert{name = 'coal', count = 50}
           local at = {x = math.floor(d.drop_position.x) + 0.5, y = math.floor(d.drop_position.y) + 0.5} local c = put('wooden-chest', at.x, at.y)
           local i = s.create_entity{name = 'burner-inserter', position = {at.x, at.y - 1}, direction = defines.direction.south, force = f}
-          i.get_fuel_inventory().insert{name = 'coal', count = 50} put('wooden-chest', at.x, at.y - 2)
+          put('wooden-chest', at.x, at.y - 2) -- (The arm has no fuel: it stands as what takes, and the looks below empty the chest.)
           local O = {places = {{'burner-mining-drill', {position = d.position}}, {'wooden-chest', {position = c.position}}}, units = {d.unit_number, c.unit_number},
             chest_idx = 2, chest = c.position, drills = {d.position}, drill = {entity = d.name, item = d.name}, kit = {chest = 'wooden-chest', inserter = 'burner-inserter'},
             mode = 'burner', fuel = 'coal', fuel_chests = {}, product = 'iron-ore', resource = 'iron-ore', expect_s = 0.25, n = 1, placed = true, tiles_used = 4}
@@ -622,7 +622,7 @@ async fn emptied(server: &Server) -> R<()> {
         .until_every("the emptied outpost measured", 60.0, std::time::Duration::from_millis(100), async || {
             let out = modl(
                 server,
-                &format!("{HEAD}local g = storage.goals[0].list[1] mod('outpost').evaluate(rec, g) rcon.print(g.status == 'COMPLETE' and g.outpost.measured or -1)"),
+                &format!("{HEAD}local g = storage.goals[0].list[1] if game.tick - (g.evaluated or 0) >= 120 then g.looks = (g.looks or 0) + 1 local c = s.find_entity('wooden-chest', g.outpost.chest).get_inventory(defines.inventory.chest) c.clear() if g.looks % 2 == 0 then c.insert{{name = 'iron-ore'}} end end mod('outpost').evaluate(rec, g) rcon.print(g.status == 'COMPLETE' and g.outpost.measured or -1)"),
             )
             .await?;
             Ok(out.trim().parse::<f64>().ok().filter(|n| *n >= 0.0))
@@ -635,7 +635,7 @@ async fn emptied(server: &Server) -> R<()> {
     .await?;
     check!(
         "audit",
-        measured > 0.2 && measured < 0.3,
+        measured > 0.2 && measured < 0.251,
         "emptied: measured {measured} of 0.25/s"
     );
     println!("ok emptied ({measured:.3}/s)");
