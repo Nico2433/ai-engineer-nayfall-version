@@ -289,9 +289,7 @@ end
 
 -- First half of progress_tiers, over the technologies `from` to `to` of TS.names: the tier-2 ones into `top`
 -- (name -> true) and which of them are `usable`. Returns whether that was the last (the second half likewise).
-local function tiers_top(force, rctx, top, usable, from, to)
-  local memo = {}
-  local made = machines(rctx, memo)
+local function tiers_top(force, rctx, made, top, usable, from, to)
   tech_static()
   local kind_of, lab_items, pack_items = TS.kind_of, TS.lab_items, TS.pack_items
   local state = tech_state(force)
@@ -302,7 +300,7 @@ local function tiers_top(force, rctx, top, usable, from, to)
       for _, u in ipairs(st.unlocks) do
         if not top[name] then
           local k = kind_of[u.item]
-          if ((pack_items[u.item] or lab_items[u.item]) and not reach.makeable(rctx, u.item)) or (k and #made[k] == 0) then
+          if ((pack_items[u.item] or lab_items[u.item]) and not reach.makeable(rctx, u.item)) or (k and not made[k]) then
             -- (In this order: a step out of cold searches runs its slice again, which skips what is in `top`.)
             usable[name] = usable[name] or makeable_from(rctx, u.recipe) or nil
             top[name] = true
@@ -440,7 +438,15 @@ end
 local TOPS_SLICE, WALK_SLICE, RECYCLE_SLICE = 250, 60, 8
 STEPS[7] = function(job, force, surface, center)
   job.top, job.usable, job.at = job.top or {}, job.usable or {}, job.at or 1
-  local done = tiers_top(force, reach.context(force, surface, center, {fluids = true}), job.top, job.usable, job.at, job.at + TOPS_SLICE - 1)
+  local rctx = reach.context(force, surface, center, {fluids = true})
+  -- (Which kinds of machine can be had, once a job: asked by every slice, and by every try at one that ran out of cold searches, it
+  -- was most of each.)
+  if not job.made then
+    local made = {}
+    for kind, list in pairs(machines(rctx, {})) do made[kind] = #list > 0 end
+    job.made = made
+  end
+  local done = tiers_top(force, rctx, job.made, job.top, job.usable, job.at, job.at + TOPS_SLICE - 1)
   job.at = not done and job.at + TOPS_SLICE or nil
   return done
 end
@@ -495,7 +501,7 @@ STEPS[9] = function(job, force, surface, center)
     return false
   end
   job.result = {triggers = facts, labs = labs}
-  job.labs, job.facts, job.tier, job.to_goal, job.usable, job.at = nil, nil, nil, nil, nil, nil
+  job.labs, job.facts, job.tier, job.to_goal, job.usable, job.at, job.made = nil, nil, nil, nil, nil, nil, nil
 end
 
 -- The technologies' static facts, a slice a call (knowledge/warm.lua).

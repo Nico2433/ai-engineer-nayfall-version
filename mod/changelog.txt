@@ -9,6 +9,9 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: labs no longer stand without red science while chests hold it, because the first science assembler had run out.
+    - Fix: the mall keeps about as many of each building as are in use, not two full stacks, and leaves the plates for science.
+    - Fix: feeding the mall, the engineer makes up a full load of cable or gears before the trip instead of carrying a few at a time, and fills the other machines it passes.
     - Fix: resuming a goal with a part you had taken out of a finished column or belt line now rebuilds it at once, not up to ten minutes later.
     - Fix: upgrading a chest, inserter or machine of a fluid line yourself no longer stops the line as if you had taken the part away.
     - Fix: productivity from research and modules is counted when the engineer reads or watches a block of machines.
@@ -71,6 +74,11 @@ Version: 0.2.81
     - Fix: when biters take its coal drills, keep-busy puts new ones up before it refuels anything. It used to burn the coal it had dug for them, again and again.
     - Engineers in keep-busy mode at one base count their first iron and copper drills together, so two of them have power and a lab sooner than one.
     - With a nest near its pollution, keep-busy stops at four iron drills for power, a lab and two loaded gun turrets, then goes on growing. Without one its first steps stay the same.
+    - Fix: labs stood for up to half an hour with science packs in them and nothing to research, while keep-busy's machines always wanted something. The next technology is now picked at once.
+    - Fix: with pollution near a nest, keep-busy stood smelting steel for better rounds for its own gun before everything else. It now gathers what the attack to come takes, after turrets and repairs, and never waits at the furnace.
+    - Fix: keep-busy stood with an empty gun and hundreds of plates that were set aside for a build, or while things were being put back. The rounds the next attack takes are now made on the way.
+    - Fix: a machine that makes inserters for science stood waiting for gears, three to a trip, because the gear machine holds no more. What it stands waiting for is now made from the plates carried.
+    - While the ore lines are being saved for, a drill and furnace pair whose ore ran out is moved onto ore.
     - Fix: keep-busy's ore lines dwindled to a drill or two when the ore under them ran out, with most of the field left beside them. A side belt with drills now runs into the line, over the ore beside it.
     - Fix: an order that waited for a coal drill and chest put up drill after drill until there was no room left.
     - Keep-busy looks for a shore for the power plant while it builds the first drills, so power comes minutes sooner.

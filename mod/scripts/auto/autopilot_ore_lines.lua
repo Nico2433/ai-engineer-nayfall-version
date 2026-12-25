@@ -20,6 +20,9 @@ local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
 local ap_place = require("scripts.auto.autopilot_place")
+local ap_acquire = require("scripts.auto.autopilot_acquire")
+local ap_build = require("scripts.auto.autopilot_build")
+local rates = require("scripts.core.rates")
 local ap_claims = require("scripts.auto.autopilot_claims")
 local ap_electric = require("scripts.auto.autopilot_electric")
 local growth = require("scripts.auto.autopilot_ore_growth")
@@ -455,6 +458,30 @@ P.survey = survey
 P.smelting_sample, P.grow_smelting = growth.smelting_sample, growth.grow_smelting
 
 
+-- While the lines wait for plates: a burner pair whose ore ran out goes onto the ore of the plate that takes longest, when that is still
+-- some way off. (No pairs are added for the lines, they come out with them; but with half of them dry an engineer saved for an hour.)
+local MOVE_PAYS = 4 * 60 -- seconds of smelting still to come: the trip and the walk to fuel it are soon made up for
+local function move_pair(rec, w, list)
+  local pair = w.dry_pairs[1]
+  local s = state(rec)
+  -- (Not while the base is still being looked through for them: over in moments.)
+  if not pair or (s.fails.move_pair or 0) >= MAX_FAILS or s.base_look_at == game.tick then return nil end
+  local force = rec.entity.force
+  local raw = ap_acquire.plan_crafts(rec.entity, list)
+  local worst, ore
+  for _, x in ipairs({"iron-ore", "copper-ore"}) do
+    local short = raw[x == "iron-ore" and "iron-plate" or "copper-plate"] or 0
+    local rate = rates.drill(prototypes.entity[ap_core.DRILL], prototypes.entity[x], x, force.mining_drill_productivity_bonus)
+    local seconds = short > 0 and short / (rate * math.max(w.count["pair:" .. x] or 0, 0.1)) or 0
+    if seconds >= MOVE_PAYS and seconds > (worst or 0) then worst, ore = seconds, x end
+  end
+  if not ore then return nil end
+  local action = ap_build.build(rec, w, {kind = "pair", ore = ore, from = pair, label = (ore == "iron-ore" and "iron" or "copper") .. " drill and furnace"})
+  -- (Its own to fail: the opening's pairs aren't given up for it.)
+  if action and action.goal then action.goal, action.fix = nil, "move_pair" end
+  return action
+end
+
 -- Builds the ore lines (stockpiling everything they need first, while the burner pairs keep making plates),
 -- then, once ore reaches their furnaces, picks up the drill/furnace pairs on iron and copper.
 local function ore_lines(rec, w, limited)
@@ -511,8 +538,8 @@ local function ore_lines(rec, w, limited)
   end
   if not plan.done then
     if limited then return nil, "ore lines wait: " .. limited end
-    local action, waiting, steps = place_all(rec, w, plan.places, nil, "ore lines", s.works)
-    if not steps then return action, waiting end
+    local action, waiting, steps, list = place_all(rec, w, plan.places, nil, "ore lines", s.works)
+    if not steps then return action or move_pair(rec, w, list), waiting end
     -- What of the engineer's is in a part's way is moved right before that part goes in (M.clear_way).
     steps = M.clear_way(rec, steps, plan.places)
     local got, got_why, busy = ap_place.gather(rec, w, steps, "ore lines")

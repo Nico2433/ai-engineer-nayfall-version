@@ -92,13 +92,16 @@ local function build(rec, w, goal)
   local burn = goal.burn or ((goal.kind == "pair" or goal.kind == "chest") and goals.fuel_item(e.surface, e.force)) or "coal"
   local chest = goal.kind == "chest" and chest_for(e) or nil
   local list
-  if goal.kind == "pair" then list = {{DRILL, 1}, {FURNACE, reuse and 0 or 1}, {burn, fuel.drill + fuel.furnace}}
+  -- (goal.from: a pair whose ore ran out, picked up and put here.)
+  local from = goal.from
+  if goal.kind == "pair" then list = {{DRILL, from and 0 or 1}, {FURNACE, (from or reuse) and 0 or 1}, {burn, fuel.drill + fuel.furnace}}
   elseif goal.kind == "loop" then list = {{DRILL, 2}, {burn, 1}}
   elseif goal.kind == "ring" then list = {{DRILL, 4}, {burn, 1}}
   else list = {{DRILL, 1}, {chest, 1}, {burn, fuel.drill}} end
   local action, waiting, busy = get_items(rec, w, list, goal.label)
   if busy then return action, waiting end
   local steps = {}
+  for _, x in ipairs(from and {from.drill, from.furnace} or {}) do steps[#steps + 1] = {action = "pick_up", x = x.position.x, y = x.position.y} end
   if goal.kind == "pair" then
     steps[#steps + 1] = {action = "place", item = DRILL, x = p.x, y = p.y, direction = SOUTH}
     if not reuse then steps[#steps + 1] = {action = "place", item = FURNACE, x = p.x, y = p.y + 2} end
@@ -119,7 +122,7 @@ local function build(rec, w, goal)
     steps[2] = {action = "place", item = chest, x = c.x, y = c.y, exact = true}
     steps[3] = {action = "insert", item = burn, count = fuel.drill, x = p.x, y = p.y}
   end
-  return {kind = "steps", args = {steps = steps}, describe = "building a " .. goal.label, goal = goal, spot = p}
+  return {kind = "steps", args = {steps = steps}, describe = (from and "moving a dry " or "building a ") .. goal.label, goal = goal, spot = p}
 end
 
 -- Coal drills that don't come round in a loop (a ring or loop built wrong or cut short) are picked up, so
