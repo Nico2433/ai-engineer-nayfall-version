@@ -85,6 +85,36 @@ function M.remove(rec, unit)
   index.n = index.n - 1
 end
 
+local function spot(entity) return entity.surface_index .. "|" .. entity.position.x .. "," .. entity.position.y end
+
+-- A player or their robots are about to put another building where `old`, one of an engineer's, stands (an upgrade): noted, so that
+-- `replaced` passes it on. `target`: the name it is to become; nil: by hand, so only this tick's building counts.
+function M.replacing(old, target)
+  if not (old and old.valid and old.unit_number) then return end
+  for id, rec in pairs(storage.engineers) do
+    if (rec.built or {})[old.unit_number] == old then
+      storage.replacing = storage.replacing or {}
+      storage.replacing[spot(old)] = {old = old, unit = old.unit_number, owner = id, type = old.type, target = target,
+        tick = not target and game.tick or nil}
+    end
+  end
+end
+
+-- `new` was built by a player or a robot: where it took the place of an engineer's building, it is the engineer's now.
+function M.replaced(new)
+  if not (storage.replacing and new and new.valid and new.unit_number) then return end
+  local key = spot(new)
+  local note = storage.replacing[key]
+  if not note or note.old.valid then return end
+  storage.replacing[key] = nil
+  local rec = storage.engineers[note.owner]
+  if rec and (rec.built or {})[note.unit] and new.type == note.type
+      and (note.target == new.name or note.tick == game.tick) then
+    M.remove(rec, note.unit)
+    M.add(rec, new)
+  end
+end
+
 -- The engineer's buildings of type `t` here, by unit number (also ones no longer valid: check).
 function M.of(rec, t)
   return here(rec).types[t] or NONE

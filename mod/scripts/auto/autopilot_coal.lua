@@ -521,6 +521,15 @@ function P.coal_places(plan)
   return places
 end
 
+-- Whether `claimed` holds ground that the search begun with `seen` didn't have.
+local function box_key(b) return b.left_top.x .. "," .. b.left_top.y .. "," .. b.right_bottom.x .. "," .. b.right_bottom.y end
+local function taken_since(claimed, seen)
+  for _, box in ipairs(claimed) do
+    if not seen[box_key(box)] then return true end
+  end
+  return false
+end
+
 local function coal_belt(rec, w)
   local s, e = state(rec), rec.entity
   local ok, missing = unlocked(e.force, {EDRILL, BELT, INSERTER, POLE})
@@ -536,7 +545,9 @@ local function coal_belt(rec, w)
     s.coal_line = nil -- (its ground is free for the new plan)
     -- Without a planned room (an older save, or the plant had to go at the shore) the belt goes wherever.
     -- The plant's room and the strip it grows into, with the fuel lane running on through that strip.
+    -- (No planned room, no room at all: the stand-in round the engine covers the arm's spot beside the boiler.)
     local room = plant_room(s, w.engine)
+    if not (s.plant and s.plant.room == room) then room = nil end
     local lane = s.plant and s.plant.room == room and s.plant.fuel_lane or nil
     -- The search goes on a slice a decision (s.coal_work), along the growth strip first, then in the room alone.
     local work = s.coal_work
@@ -547,6 +558,10 @@ local function coal_belt(rec, w)
     work.tick = game.tick
     -- (Water or ore in that strip: just the room.)
     local avoid = not work.S.stage and claims.keep_out(rec, {without_plant = true}) or nil
+    if avoid then
+      work.seen = {}
+      for _, box in ipairs(avoid) do work.seen[box_key(box)] = true end
+    end
     plan, why, pending = coal_line_plan(e, w, work.S, work.along and power.grown(s.plant, room) or room,
       work.along and power.grown(s.plant, lane) or lane, avoid)
     if pending then return nil, "planning the coal belt" end
@@ -556,12 +571,21 @@ local function coal_belt(rec, w)
       return nil, "planning the coal belt"
     end
     s.coal_work = nil
-    if not plan then return nil, why, true end
     -- (The search read the claims when it began, decisions ago: the poles keep off what is claimed now, and the whole belt
-    -- is looked at once more before it is published; something taken since means it is planned again.)
+    -- is looked at once more. Ground taken since means it is planned again, also where that leaves no way: it is given up
+    -- only by a search that began with all of it. Every such round takes a claim the one before didn't have, so it ends
+    -- with the first search no new ground is taken during.)
     local claimed = claims.keep_out(rec, {without_plant = true})
+    local again = taken_since(claimed, work.seen or {})
+    if not plan then
+      if again then return nil, "planning the coal belt" end
+      return nil, why, true
+    end
     plan.poles = coal_line_poles(e, w, plan, claimed)
-    if not plan.poles then return nil, "there's no way to run poles along the coal belt", true end
+    if not plan.poles then
+      if again then return nil, "planning the coal belt" end
+      return nil, "there's no way to run poles along the coal belt", true
+    end
     for _, pl in ipairs(P.coal_places(plan)) do
       if not claims.free(claimed, claims.place_box(pl)) then return nil, "planning the coal belt" end
     end

@@ -45,6 +45,7 @@
 1 G crew/memory_vehicles: the vehicle at a saved spot
 1 G crew/roster: a free spot for a rescue chest
 7 G crew/ship: its own questions: silos on a surface, thrusters, landing spots
+1 G events/events_build: what a player's build is about to replace at the cursor
 8 G job/blueprint_place: what stands where the paste goes
 1 G job/jobs_ghost_rules: its own question: construction networks reaching a ghost
 2 N job/jobs_group: to route: who else holds it (jobs_chests); the point pinged

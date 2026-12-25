@@ -228,7 +228,7 @@ local function field_branch(rec, plan, ore, at)
           end
           local way, item
           if nearest and claims.free(taken, row) and claims.free(taken, field) then
-            way, item = poles.way(e, poles.usable(e, rec), POLE, nearest.position, pole, {row, field})
+            way, item = poles.way(e, poles.usable(e, rec), POLE, nearest.position, pole, {row, field, table.unpack(kept)})
           end
           if way then
             for n, q in ipairs(way) do table.insert(places, n, {item or POLE, {position = q}}) end
@@ -272,14 +272,21 @@ function P.smelting_sample(rec)
   local g = s.grow_samples or {samples = 0}
   s.grow_samples = g
   for _, ore in ipairs(ORES) do g[ore] = g[ore] or {n = 0, working = 0, starved = 0, full = 0} end
-  for _, f in pairs((by_type.surveyed(rec))) do
-    -- (A player's upgrade leaves it the area's furnace.)
-    if f.valid and smelter.is(f) and plan.parts[key_of(f.position)] then
-      local c, st = g[column_of(plan, f.position)], f.status
-      c.n = c.n + 1
-      if st == S.working then c.working = c.working + 1
-      elseif st == S.no_ingredients or st == S.item_ingredient_shortage then c.starved = c.starved + 1
-      elseif st == S.full_output then c.full = c.full + 1 end
+  -- (What stands on the plan's spots, in whatever tier a player has made it and whoever's it counts as since.)
+  local surface, force = rec.entity.surface, rec.entity.force
+  for key, name in pairs(plan.parts) do
+    local p = prototypes.entity[name]
+    if p and smelter.is(p) then
+      local x, y = key:match("^(.-),(.*)$")
+      local at = {x = tonumber(x) + (p.tile_width % 2) * 0.5, y = tonumber(y) + (p.tile_height % 2) * 0.5}
+      local f = parts.on_spot(surface, force, name, at, 0)
+      if f then
+        local c, st = g[column_of(plan, f.position)], f.status
+        c.n = c.n + 1
+        if st == S.working then c.working = c.working + 1
+        elseif st == S.no_ingredients or st == S.item_ingredient_shortage then c.starved = c.starved + 1
+        elseif st == S.full_output then c.full = c.full + 1 end
+      end
     end
   end
   g.samples = g.samples + 1
