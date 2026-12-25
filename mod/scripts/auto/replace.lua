@@ -67,7 +67,7 @@ M.busy = busy -- (the standing keep-fed order starts only when it's free too: au
 
 local function step(rec)
   local order = memory.replacing(rec)
-  if not order then return end
+  if not order or rec.keep_held then return end -- (held by `stop` like a keep-fed order; the order stays)
   local e = rec.entity
   if order.pending.surface and order.pending.surface ~= e.surface.name then return end -- (made where it was lost)
   -- (Tried again a minute after a failure.)
