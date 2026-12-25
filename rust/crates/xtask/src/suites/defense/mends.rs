@@ -416,30 +416,39 @@ async fn rival(server: &Server, feed: &mut Feed) -> R<()> {
         r.ok,
         r.error
     );
-    // Put among them, it backs off from what shoots it.
+    // Put among them, it walks straight out of their range from the first hit, not once it is nearly dead. (In heavy armor it
+    // lives from every tick this can start at, so nothing here hangs on luck.)
     modl(
         server,
         "local r=storage.engineers[0] r.entity.teleport({45,0}) rcon.print(1)",
     )
     .await?;
-    let mut reacted = false;
-    for _ in 0..40 {
-        wait_ticks(server, 15).await?;
-        let st = say(server, "local r=storage.engineers[0] local e=r.entity rcon.print(e and e.valid and (tostring(r.job and r.job.kind)..' at '..math.floor(e.position.x)..','..math.floor(e.position.y)..' health '..math.floor(e.health)) or 'dead')").await?;
-        reacted = reacted || st.starts_with("evade");
-        if st == "dead" {
-            break;
-        }
-    }
-    let alive = say(
+    let look = "local r=storage.engineers[0] local e=r.entity local near=999 for _,t in pairs(e.surface.find_entities_filtered{force='rival',type='ammo-turret'}) do near=math.min(near,((t.position.x-e.position.x)^2+(t.position.y-e.position.y)^2)^0.5) end ";
+    wait_ticks(server, 60).await?;
+    let going = say(
         server,
-        "local e=storage.engineers[0].entity rcon.print(tostring(e and e.valid))",
+        &format!(
+            "{look} rcon.print(tostring(r.job and r.job.kind)..' '..tostring(e.position.x<44))"
+        ),
     )
     .await?;
-    check!(
+    check_eq!(
         "defense/rival",
-        reacted && alive == "true",
-        "it backs off from the turrets that shoot it and lives: reacted {reacted}, alive {alive}"
+        going.as_str(),
+        "evade true",
+        "going, and away from them"
+    );
+    wait_ticks(server, 80).await?;
+    let out = say(
+        server,
+        &format!("{look} rcon.print(tostring(near>18)..' '..tostring(e.health>150))"),
+    )
+    .await?;
+    check_eq!(
+        "defense/rival",
+        out.as_str(),
+        "true true",
+        "out of their range and little hurt"
     );
     Ok(())
 }

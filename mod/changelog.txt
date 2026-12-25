@@ -296,6 +296,7 @@ Version: 0.2.81
     - Fix: an artillery shell already flying is counted as fired, and said when something of yours came into its blast.
     - Fix: a stomper nearby is called deadly, so the engineer doesn't walk past one to fetch its corpse.
     - Fix: another player's turrets are seen as danger on a peaceful map too.
+    - Fix: under another player's turrets the engineer walks out of their range at once instead of circling in it.
     - Fix: while the engineer gets away from a bite, its spidertrons go on fighting at the nests instead of standing there without shooting.
     - Fix: a pole line from a shorter-reaching pole of yours no longer starts too far away from it to connect.
     - Fix: a pole line gets past water, cliffs and buildings it has to go round; when it can't, a block on the bus says what is in the way.

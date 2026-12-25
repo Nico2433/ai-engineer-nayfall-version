@@ -98,7 +98,7 @@ function M.engineer_hit(character, event)
       -- (Several bites a tick in a swarm: it looks round only when a hit changes something - breaking off, or telling.)
       if not breaks_off and game.tick - (d.hit_told or -HIT_TOLD) < HIT_TOLD then return end
       local hostile = hostile_near(e, 32)
-      local now = stance(rec, hostile)
+      local now, guns = stance(rec, hostile)
       if breaks_off then
         jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = now,
           describe = "under attack by " .. d.hit.attacker .. ": " .. now})
@@ -107,7 +107,7 @@ function M.engineer_hit(character, event)
         d.hit_told = game.tick
         -- Outmatched and falling back: what would make the base hold (the owner or the AI can act on it).
         local needs
-        if now == "retreating" then
+        if now == "retreating" and not guns then
           local want = {}
           if not armed(e) then want[#want + 1] = "arm (defense arm: a gun with ammo and armor)" end
           if not loaded_turret(rec, 60) then
@@ -116,11 +116,12 @@ function M.engineer_hit(character, event)
           needs = #want > 0 and ("To hold here I need: " .. table.concat(want, "; ")) or "Turrets are loaded nearby: it is more than they and I hold; more turrets or better ammo."
         end
         -- (In a fight that keeps killing it, the one report of deaths.tick says it all: no wake per hit.)
+        local under = guns and "Another player's turrets have me in range: getting out of it."
         if not deaths.folding(rec) then util.emit(rec.id, "engineer_attacked", {attacker = d.hit.attacker, position = util.pos(e.position), health = math.floor(e.health),
           max_health = math.floor(e.max_health), attackers = #hostile, reaction = now, armed = armed(e), needs = needs,
-          note = ({fighting = "Fighting back on the move.", standing = "They are faster than me and I have no turret: fighting where I stand.",
+          note = (under or ({fighting = "Fighting back on the move.", standing = "They are faster than me and I have no turret: fighting where I stand.",
             ["to turrets"] = "They are faster than me: going to my turrets (or putting down the ones I carry) and fighting there.",
-            retreating = "Too weak or outnumbered: falling back."})[now] .. " The current job waits and goes on afterwards. Call defense arm if unarmed."}) end
+            retreating = "Too weak or outnumbered: falling back."})[now]) .. " The current job waits and goes on afterwards. Call defense arm if unarmed."}) end
       end
     end
   end
