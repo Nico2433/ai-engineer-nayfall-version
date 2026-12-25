@@ -3,12 +3,13 @@
 //! `parts.stands_at` and `parts.served` are the question. Counted outside `core/util` and `production/parts` against
 //! `standing.txt` (counted.rs). Not seen: `core.util` under another name than `util`, and a search of one's own by the
 //! planned name (searches.txt has those).
-use crate::counted::Rule;
+use crate::counted::{Of, Rule};
 
 pub const RULE: Rule = Rule {
     name: "what stands on a planned spot",
     command: "standing",
     list: "rust/crates/xtask/standing.txt",
+    of: Of::Mod,
     hits,
     ask: |_| "util.standing doesn't see a part upgraded since it was planned: ask parts.stands_at or parts.served; where only the planned name will do, say why",
 };

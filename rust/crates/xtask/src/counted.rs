@@ -1,9 +1,63 @@
 //! What the rules that count "asked outside its engine" share (a part of `check`): each has a list, a line a file,
-//! `<times> [<what>] <file under mod/scripts>: <why>`, which may only shrink. A new file or a higher number is a line written
+//! `<times> [<what>] <file>: <why>` (the file as `Of` names it), which may only shrink. A new file or a higher number is a line written
 //! by hand. `cargo xtask <rule> --write` lowers the numbers to what is there and takes out the lines left with none; a list
 //! with no lines yet it fills with every one there is, `?` for the why, and `check` refuses a `?`.
 use crate::{R, server::root};
 use std::collections::BTreeMap;
+use std::path::Path;
+
+/// The crates of the app (xtask isn't released).
+const CRATES: [&str; 3] = ["engineer-core", "ai-engineer", "ai-engineer-desktop"];
+
+/// What a rule reads, and so how its files are named and their lines read.
+#[derive(Clone, Copy)]
+pub enum Of {
+    /// `mod/scripts`: `<file>` without `.lua`, the lines as `lua_lines` writes them.
+    Mod,
+    /// The app's crates: `<crate>/<file under src>` without `.rs`, no comments and no test code.
+    App,
+}
+
+impl Of {
+    /// (name, text) of every file.
+    pub fn files(self, repo: &Path) -> R<Vec<(String, String)>> {
+        if let Of::Mod = self {
+            return crate::size::scripts(repo);
+        }
+        let mut out = vec![];
+        for krate in CRATES {
+            let src = repo.join("rust/crates").join(krate).join("src");
+            let mut found = vec![];
+            crate::check::files_under(&src, "rs", &mut found);
+            for path in found {
+                let inside = path.strip_prefix(&src).unwrap_or(&path).with_extension("");
+                let name = format!("{krate}/{}", inside.to_string_lossy().replace('\\', "/"));
+                let text = crate::disk::text(&path).map_err(|e| format!("{name}: {e}"))?;
+                out.push((name, text));
+            }
+        }
+        out.sort();
+        Ok(out)
+    }
+
+    /// The lines that count, with their numbers.
+    fn lines(self, file: &str, text: &str) -> Vec<(usize, String)> {
+        match self {
+            Of::Mod => (1..).zip(crate::text_views::lua_lines(text)).collect(),
+            Of::App => crate::text_views::shipped_lines(&format!("{file}.rs"), text)
+                .into_iter()
+                .map(|(n, l)| (n, crate::text_views::rust_code(l).to_string()))
+                .collect(),
+        }
+    }
+
+    fn path(self, file: &str) -> String {
+        match (self, file.split_once('/')) {
+            (Of::App, Some((krate, inside))) => format!("rust/crates/{krate}/src/{inside}.rs"),
+            _ => format!("mod/scripts/{file}.lua"),
+        }
+    }
+}
 
 pub struct Rule {
     /// What it is, as `check` heads it.
@@ -11,8 +65,9 @@ pub struct Rule {
     /// `cargo xtask <command> --write`.
     pub command: &'static str,
     pub list: &'static str,
-    /// What one line of a file (under mod/scripts, without `.lua`, as `lua_lines` writes it) adds to the count: the `what`
-    /// of each, `""` for a rule that counts one thing.
+    pub of: Of,
+    /// What one line of a file (named and read as `of` says) adds to the count: the `what` of each, `""` for a rule that
+    /// counts one thing.
     pub hits: fn(&str, &str) -> Vec<&'static str>,
     /// What is said of a file with more than its list has, by the `what` it has more of.
     pub ask: fn(&str) -> &'static str,
@@ -33,7 +88,7 @@ fn comment(line: &str) -> bool {
 }
 
 fn entry(line: &str) -> Option<Entry<'_>> {
-    let c = crate::js_regex!(r"^(\d+) (?:([a-z][a-z-]*) )?([\w/]+): (\S.*)$").captures(line)?;
+    let c = crate::js_regex!(r"^(\d+) (?:([a-z][a-z-]*) )?([\w/-]+): (\S.*)$").captures(line)?;
     let what = c.get(2).map_or("", |m| m.as_str());
     Some(Entry {
         times: c.get(1)?.as_str().parse().ok()?,
@@ -56,10 +111,10 @@ impl Rule {
     fn found(&self, files: &[(String, String)]) -> BTreeMap<Key, Vec<usize>> {
         let mut out: BTreeMap<Key, Vec<usize>> = BTreeMap::new();
         for (file, text) in files {
-            for (i, line) in crate::text_views::lua_lines(text).iter().enumerate() {
-                for what in (self.hits)(file, line) {
+            for (n, line) in self.of.lines(file, text) {
+                for what in (self.hits)(file, &line) {
                     let key = (what.to_string(), file.clone());
-                    out.entry(key).or_default().push(i + 1);
+                    out.entry(key).or_default().push(n);
                 }
             }
         }
@@ -93,8 +148,8 @@ impl Rule {
             let (n, was) = (lines.len(), listed.get(key).copied());
             if n > was.unwrap_or(0) {
                 bad.push(format!(
-                    "mod/scripts/{}.lua, lines {lines:?}: {n}{}{}, {} listed in {}: {}",
-                    key.1,
+                    "{}, lines {lines:?}: {n}{}{}, {} listed in {}: {}",
+                    self.of.path(&key.1),
                     if key.0.is_empty() { "" } else { " " },
                     key.0,
                     was.map_or("none".to_string(), |w| w.to_string()),
@@ -146,7 +201,7 @@ impl Rule {
         let repo = root();
         let list =
             crate::disk::text(&repo.join(self.list)).map_err(|e| format!("{}: {e}", self.list))?;
-        Ok((crate::size::scripts(&repo)?, list))
+        Ok((self.of.files(&repo)?, list))
     }
 
     fn told(&self, bad: Vec<String>) -> R<()> {
@@ -192,6 +247,7 @@ mod tests {
         name: "x",
         command: "x",
         list: "x.txt",
+        of: Of::Mod,
         hits: |_, line| (0..line.matches("ask(").count()).map(|_| "read").collect(),
         ask: |_| "ask the engine",
     };

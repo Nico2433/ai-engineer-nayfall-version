@@ -84,7 +84,7 @@ pub fn shipped_lines<'a>(file: &str, text: &'a str) -> Vec<(usize, &'a str)> {
     let mut out = vec![];
     let mut lines = text.lines().enumerate().peekable();
     while let Some((n, raw)) = lines.next() {
-        if raw.trim() == "#[cfg(test)]"
+        if (raw.trim() == "#[cfg(test)]" || raw.trim().starts_with("#[cfg(all(test,"))
             && lines
                 .peek()
                 .is_some_and(|(_, l)| l.contains("mod ") && l.ends_with('{'))

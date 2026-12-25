@@ -10,12 +10,13 @@
 //!
 //! Not seen: a goal held in a variable named like a step (or the other way round, which is counted), a status read into a
 //! local of another name first, a set keyed by status (`LOOKED[goal.status]`), `paused_from`, and the other words.
-use crate::counted::Rule;
+use crate::counted::{Of, Rule};
 
 pub const RULE: Rule = Rule {
     name: "a goal's status is the goals' engine's",
     command: "goal-status",
     list: "rust/crates/xtask/goal_status.txt",
+    of: Of::Mod,
     hits,
     ask: |_| "for \"is it being built\" ask goals.building, for \"do its machines run\" goals.built_up, and set it through the engine; to say it, or for the exact state, say why",
 };

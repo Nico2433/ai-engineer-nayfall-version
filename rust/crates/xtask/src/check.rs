@@ -713,6 +713,7 @@ pub fn all() -> R<()> {
     crate::standing::RULE.check()?;
     crate::goal_status::RULE.check()?;
     engines::check()?;
+    app_engines::check()?;
     crate::defined::check()?;
     crate::copies::check()?;
     crate::twice::check()?;
@@ -759,6 +760,7 @@ pub fn all() -> R<()> {
 
 use poles::{pole_reach_outside_owner, sources_outside_owner, supply_names, supply_outside_owner};
 
+pub mod app_engines;
 mod breaks;
 pub mod engines;
 mod hints;

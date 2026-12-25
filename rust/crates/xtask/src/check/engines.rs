@@ -10,11 +10,12 @@
 //! status. Left out as mostly noise: reads of `rec.job`, of a technology's `researched`, of a machine's fuel slot
 //! (`get_fuel_inventory`), of the walking and shooting states, `insert`, `set_filter`/`set_bar`, `game.players` (who is
 //! there, not who may).
-use crate::{R, counted::Rule, server::root};
+use crate::counted::{Of, Rule};
+use crate::{R, server::root};
 use std::sync::LazyLock;
 
 /// (what, pattern, a line it catches, the owners under mod/scripts (`*`: a prefix), what is said of another file)
-type Row = (
+pub(super) type Row = (
     &'static str,
     &'static str,
     &'static str,
@@ -96,61 +97,79 @@ fn owns(owners: &str, file: &str) -> bool {
         })
 }
 
-fn hits(file: &str, line: &str) -> Vec<&'static str> {
-    static PATTERNS: LazyLock<Vec<regex::Regex>> = LazyLock::new(|| {
-        ROWS.iter()
-            .map(|r| regex::Regex::new(r.1).expect("a valid pattern"))
-            .collect()
-    });
-    let line = crate::js_regex!(NOT_ASKED).replace_all(line, "");
-    let code = crate::js_regex!(r#""(?:\\.|[^"\\])*""#).replace_all(&line, "\"\"");
+pub(super) fn compiled(rows: &[Row]) -> Vec<regex::Regex> {
+    rows.iter()
+        .map(|r| regex::Regex::new(r.1).expect("a valid pattern"))
+        .collect()
+}
+
+/// The `what` of every hit of a row on `line`, a line of a file the row's owners don't include.
+pub(super) fn seen(
+    rows: &[Row],
+    patterns: &[regex::Regex],
+    file: &str,
+    line: &str,
+) -> Vec<&'static str> {
+    let code = crate::js_regex!(r#""(?:\\.|[^"\\])*""#).replace_all(line, "\"\"");
     let mut out = vec![];
-    for (&(what, pattern, _, owners, _), found) in ROWS.iter().zip(PATTERNS.iter()) {
+    for (&(what, pattern, _, owners, _), found) in rows.iter().zip(patterns) {
         if !owns(owners, file) {
-            let text = if pattern.contains('"') { &line } else { &code };
+            let text = if pattern.contains('"') { line } else { &code };
             out.extend(found.find_iter(text).map(|_| what));
         }
     }
     out
 }
 
-pub const RULE: Rule = Rule {
-    name: "what has an engine is asked of it",
-    command: "engines",
-    list: "rust/crates/xtask/engines.txt",
-    hits,
-    ask: |what| ROWS.iter().find(|r| r.0 == what).map_or("", |r| r.4),
-};
+pub(super) fn ask(rows: &[Row], what: &str) -> &'static str {
+    rows.iter().find(|r| r.0 == what).map_or("", |r| r.4)
+}
 
-/// An owner that no file of the mod answers to (renamed or gone): its row would count the new one.
-fn gone(files: &[(String, String)]) -> Vec<String> {
-    ROWS.iter()
+/// An owner that no file answers to (renamed or gone): its row would count the new one.
+fn gone(rows: &[Row], files: &[(String, String)]) -> Vec<String> {
+    rows.iter()
         .flat_map(|r| r.3.split_whitespace().map(move |o| (r.0, o)))
         .filter(|(_, o)| !files.iter().any(|(f, _)| owns(o, f)))
         .map(|(what, o)| format!("row {what}: no file answers to its owner {o}"))
         .collect()
 }
 
-pub fn check() -> R<()> {
-    let gone = gone(&crate::size::scripts(&root())?);
+/// A table's `check`: its owners are all there, then its count.
+pub(super) fn check_table(rule: &Rule, rows: &[Row]) -> R<()> {
+    let gone = gone(rows, &rule.of.files(&root())?);
     if !gone.is_empty() {
-        return Err(format!("{}:\n  {}", RULE.name, gone.join("\n  ")));
+        return Err(format!("{}:\n  {}", rule.name, gone.join("\n  ")));
     }
-    RULE.check()
+    rule.check()
+}
+
+fn hits(file: &str, line: &str) -> Vec<&'static str> {
+    static PATTERNS: LazyLock<Vec<regex::Regex>> = LazyLock::new(|| compiled(ROWS));
+    let line = crate::js_regex!(NOT_ASKED).replace_all(line, "");
+    seen(ROWS, &PATTERNS, file, &line)
+}
+
+pub const RULE: Rule = Rule {
+    name: "what has an engine is asked of it",
+    command: "engines",
+    list: "rust/crates/xtask/engines.txt",
+    of: Of::Mod,
+    hits,
+    ask: |what| ask(ROWS, what),
+};
+
+pub fn check() -> R<()> {
+    check_table(&RULE, ROWS)
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    fn counted(file: &str, line: &str) -> Vec<&'static str> {
-        hits(file, &crate::text_views::lua_lines(line)[0])
-    }
-
-    #[test]
-    fn every_row_sees_its_sample_outside_its_owners_and_not_inside() {
+    /// Each row has its own name, sees its sample in a file of nobody's and not in an owner's.
+    pub fn every_row_sees_its_sample(rows: &[Row], counted: fn(&str, &str) -> Vec<&'static str>) {
         let mut names = std::collections::BTreeSet::new();
-        for &(what, _, sample, owners, ask) in ROWS {
+        for &(what, _, sample, owners, ask) in rows {
             assert!(names.insert(what), "{what}: two rows");
             assert!(
                 what.chars().all(|c| c.is_ascii_lowercase() || c == '-'),
@@ -163,6 +182,15 @@ mod tests {
                 assert!(!counted(&file, sample).contains(&what), "{what}: {file}");
             }
         }
+    }
+
+    fn counted(file: &str, line: &str) -> Vec<&'static str> {
+        hits(file, &crate::text_views::lua_lines(line)[0])
+    }
+
+    #[test]
+    fn every_row_sees_its_sample_outside_its_owners_and_not_inside() {
+        every_row_sees_its_sample(ROWS, counted);
     }
 
     #[test]
@@ -189,12 +217,12 @@ mod tests {
     #[test]
     fn an_owner_that_is_gone_is_told() {
         let files = |f: &str| vec![(f.to_string(), String::new())];
-        assert!(!gone(&files("job/jobs_walking")).is_empty());
+        assert!(!gone(ROWS, &files("job/jobs_walking")).is_empty());
         let all: Vec<_> = ROWS
             .iter()
             .flat_map(|r| r.3.split_whitespace())
             .map(|o| (o.replace('*', ""), String::new()))
             .collect();
-        assert_eq!(gone(&all), Vec::<String>::new());
+        assert_eq!(gone(ROWS, &all), Vec::<String>::new());
     }
 }
