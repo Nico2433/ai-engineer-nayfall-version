@@ -169,6 +169,50 @@ const GIVEN_BACK: &str = r#"local kind_now
     goal = G.add(rec, 'copper-plate', 1, 'PLAYER')
   end"#;
 
+/// A pole or recycler standing on a site's own spot stands for the site only off other goals' ground.
+const CLAIMED_SPOT: &str = r#"local geo = mod('geometry')
+  local wrong = {}
+  -- (The medium pole only: the one the site is planned with.)
+  e.remove_item{name = 'small-electric-pole', count = 1000}
+  for _, kind in ipairs({'sort', 'salvage'}) do
+    for _, what in ipairs({'medium-electric-pole', 'recycler'}) do
+      storage.goals, storage.parts = {}, nil h.state(rec).sort, h.state(rec).salvage = nil, nil
+      for _, x in pairs(s.find_entities_filtered{area = {{-60, -60}, {60, 60}}}) do if x ~= e and x.force == f then x.destroy() end end
+      goal = G.add(rec, 'copper-plate', 1, 'PLAYER') if kind == 'salvage' then goal.recycle.sort = nil end
+      rec.t_most = 0 go(1) rec.t_most = nil
+      local o = h.state(rec)[kind][s.name]
+      local q = {x = o.x + (kind == 'sort' and 0 or 2), y = o.y}
+      if what ~= 'recycler' then for _, p in ipairs(o.parts) do if p.type == 'electric-pole' then q = p break end end end
+      local area = geo.box(o.box.left_top.x - 1, o.box.left_top.y - 1, o.box.right_bottom.x + 1, o.box.right_bottom.y + 1)
+      local other = {id = 'g1', item = 'pipe', origin = 'PLAYER', status = 'ACTIVE', surface = s.name, tasks = {}, trace = {}, made = 0,
+        block = {area = area, outputs = {}, cells = {}, inputs = {}}}
+      storage.goals[7] = {next = 2, list = {other}} G.touch(other)
+      local theirs = put(what, q.x, q.y)
+      go(60)
+      local on = 0
+      for _, x in ipairs(s.find_entities_filtered{force = f, area = {{area.left_top.x, area.left_top.y}, {area.right_bottom.x, area.right_bottom.y}}}) do
+        if x ~= theirs and x ~= e then on = on + 1 end
+      end
+      if on > 0 then wrong[#wrong + 1] = kind .. ' with a ' .. what .. ': ' .. on .. ' parts' end
+      G.cancel(rec.id, goal)
+    end
+  end
+  assert(not wrong[1], "built on another goal's ground: " .. table.concat(wrong, '; '))"#;
+
+/// Given back, a site's ground stays so under a player's building, or another goal's, on one of its old spots.
+const STRAY: &str = r#"rec.t_most = 0 go(1)
+  local spot = h.state(rec).sort[s.name]
+  G.cancel(rec.id, goal)
+  local p = spot.parts[1]
+  local function held() return claimed(spot.x - 3, spot.y - 1) end
+  assert(not held(), 'held after a cancel with nothing placed')
+  local x = put('small-electric-pole', p.x, p.y)
+  assert(not held(), "held for a player's building")
+  rec.built[x.unit_number] = x
+  local column = {id = 'g5', item = 'iron-gear-wheel', status = 'COMPLETE', surface = s.name, tasks = {}, trace = {}, made = 0, block = {outputs = {}}}
+  mod('parts').bind(rec.id, column, x)
+  assert(not held(), "held for another goal's part")"#;
+
 /// A recycler the player places by hand inside the recycler's site, beside its spot: the site is found again round it.
 const BY_HAND: &str = r#"goal.recycle.sort = nil rec.t_most = 0 go(1) rec.t_most = nil
   local tile = h.state(rec).salvage[s.name]
@@ -225,6 +269,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         ("site_taken", [RUN, SORT, SITE_TAKEN, SORT_END].concat()),
         ("ground_back", [RUN, SORT, GIVEN_BACK, SORT_END].concat()),
         ("by_hand", [RUN, SORT, BY_HAND, SORT_END].concat()),
+        ("claimed_spot", [RUN, SORT, CLAIMED_SPOT, SORT_END].concat()),
+        ("stray_building", [RUN, SORT, STRAY, SORT_END].concat()),
         ("cold_column", [RUN, COLD].concat()),
     ] {
         if wanted(name) && space_age(server, name).await? {

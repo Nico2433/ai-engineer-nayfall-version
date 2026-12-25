@@ -196,6 +196,15 @@ local function clash(parts, at)
   end
 end
 
+-- Whether the tile at `p` is on none of `avoid`: only then does something standing there stand for a site of one's own.
+local function unclaimed(avoid, p)
+  local tile = geometry.box(p.x - 0.4, p.y - 0.4, p.x + 0.4, p.y + 0.4)
+  for _, a in ipairs(avoid) do
+    if geometry.overlaps(a, tile) then return false end
+  end
+  return true
+end
+
 -- What one turn of a site search spends: a spot asked about 1, one tried (its parts' room) 8.
 local WALK = 160
 
@@ -223,13 +232,13 @@ local function find_site(c, parts)
   local e, s = rec.entity, h.state(rec)
   s.salvage = s.salvage or {}
   local before = s.salvage[e.surface.name]
+  local avoid = others(h.keep_out(rec), before and before.box)
   local standing = own(rec, parts.machine.entity)
-  if standing then
+  if standing and unclaimed(avoid, standing.position) then
     local t = {x = standing.position.x - AT.machine[1], y = standing.position.y - AT.machine[2]}
     s.salvage[e.surface.name] = t
     return t
   end
-  local avoid = others(h.keep_out(rec), before and before.box)
   local function fits(t)
     if s.skip[t.x .. "," .. t.y] then return false end
     local area = {left_top = {x = t.x - 2, y = t.y - 4}, right_bottom = {x = t.x + 3, y = t.y + 4}}
@@ -247,7 +256,7 @@ local function find_site(c, parts)
     return true
   end
   local old = s.salvage[e.surface.name]
-  if old and (util.standing(e.surface, e.force, parts.pole.entity, at(old, "pole"), 0.3) or fits(old)) then return old end
+  if old and (util.standing(e.surface, e.force, parts.pole.entity, at(old, "pole"), 0.3) and unclaimed(avoid, at(old, "pole")) or fits(old)) then return old end
   -- (No room found: not looked for again at once, it checks every spot near home.)
   if game.tick < (s.salvage_none or 0) then return nil end
   local W = walk_cursor(c, s, "salvage_walk")
@@ -404,7 +413,7 @@ local function hold(c, list)
 end
 
 local shared = {walk = walk, scrap_recipe = scrap_recipe, scrap = function() return SCRAP end, new_todo = new_todo, get = get, WALK = WALK,
-  walk_cursor = walk_cursor, recycle = recycle, others = others, holder = holder, with_pole = with_pole, clash = clash}
+  walk_cursor = walk_cursor, recycle = recycle, others = others, unclaimed = unclaimed, holder = holder, with_pole = with_pole, clash = clash}
 -- The sorting cell (salvage_sort.lua), handed what it shares with the single recycler.
 require("scripts.production.salvage_sort").init(M, shared)
 local sort_step = shared.sort_step
