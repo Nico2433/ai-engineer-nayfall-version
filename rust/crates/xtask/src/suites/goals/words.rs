@@ -306,7 +306,7 @@ pub(super) async fn words(server: &Server) -> R<()> {
     land(server, "aquilo").await?;
 
     // What is put together asks for its parts, though ruins of another planet drop it: brought, those get it built here.
-    for item in ["iron-gear-wheel", "arithmetic-combinator"] {
+    for item in ["iron-gear-wheel", "arithmetic-combinator", "jelly"] {
         let why = lua(
             server,
             &format!(

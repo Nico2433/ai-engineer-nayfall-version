@@ -37,8 +37,9 @@ function M.recipe(e, item, planner)
   return locked
 end
 
--- Whether `item` is a thing that is put together: not dug as a resource, and some recipe has it as its own product.
--- (What ruins or rocks drop beside that doesn't make it the ground's; a crusher's mix has no product of its own.)
+-- Whether `item` is a thing that is put together: not dug as a resource, and some recipe has it as its own product, or
+-- gives it beside another from solids that can be brought (jelly from jellynuts; no asteroid chunks).
+-- (What ruins or rocks drop beside that doesn't make it the ground's.)
 function M.manufactured(item)
   if not prototypes.item[item] then return false end
   for _, source in ipairs(sources.of(item)) do
@@ -46,11 +47,14 @@ function M.manufactured(item)
   end
   for _, name in ipairs(core_proto.recipes_making(item)) do
     local proto = prototypes.recipe[name]
-    local main = not proto.hidden and not util.crafted_by(proto, RECYCLING) and proto.main_product
-    if main and main.name == item then
-      local own = false
-      for _, i in ipairs(proto.ingredients) do own = own or i.name == item end
-      if not own then return true end
+    if not proto.hidden and not util.crafted_by(proto, RECYCLING) then
+      local used, brought = false, true
+      for _, i in ipairs(proto.ingredients) do
+        used = used or i.name == item
+        brought = brought and i.type == "item" and not prototypes.asteroid_chunk[i.name]
+      end
+      local main = proto.main_product
+      if not used and (brought or main and main.name == item) then return true end
     end
   end
   return false
