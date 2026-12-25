@@ -1,7 +1,7 @@
 //! The audit's cases of what a player changes under a goal (an upgraded part, a part taken out), of the pole and the
 //! tries of the recycler's plans, and of a bus slot given back from away.
-use super::columns::{RUN, SORT, SORT_END, space_age};
-use super::{case, wanted};
+use super::super::{case, wanted};
+use super::{RUN, SORT, SORT_END, space_age};
 use crate::R;
 use crate::server::Server;
 
