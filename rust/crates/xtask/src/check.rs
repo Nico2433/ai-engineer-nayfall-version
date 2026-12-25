@@ -338,12 +338,17 @@ fn shore_outside_owner(shown: &str, line: &str) -> bool {
 fn buildings_outside_owner(shown: &str, line: &str) -> bool {
     shown != "mod/scripts/core/built.lua"
         && !line.trim_start().starts_with("--")
-        && crate::js_regex!(r"\b(pairs|next)\(\(?(rec|other)\.built\b").is_match(line)
+        && crate::js_regex!(
+            r"\b(pairs|next)\(\(?((rec|other|r|record|worker|engineer)|storage\.engineers\[[^\]]*\])\.built\b"
+        )
+        .is_match(line)
 }
 
-/// Whether a Lua line pauses a goal over a part a player took out by itself (parts.lua decides that).
+/// Whether a Lua line pauses a goal over a part a player took out by itself (parts.lua decides that): hands the status on or
+/// gives it. What stays open: the status kept in a variable or a table first.
 fn parts_outside_owner(shown: &str, line: &str) -> bool {
-    shown != "mod/scripts/production/parts.lua" && line.contains(",\"PAUSED_BY_OWNER\"")
+    shown != "mod/scripts/production/parts.lua"
+        && (line.contains(",\"PAUSED_BY_OWNER\"") || line.contains("status=\"PAUSED_BY_OWNER\""))
 }
 
 /// The `local function`s whose name stands nowhere else in the file: (line, name). A mention in a comment or a string counts
@@ -520,7 +525,8 @@ pub fn mod_rules() -> R<()> {
     for f in mod_lua {
         let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
         let text = crate::disk::text(&f).map_err(|e| format!("{shown}: {e}"))?;
-        let lines = crate::text_views::lua_lines(&text);
+        // (A name for the thing written out, so that the owner rules below aren't passed by naming it first: alias.rs.)
+        let lines = crate::text_views::lua_lines(&crate::alias::expand(&text));
         let radii = supply_names(&lines);
         for (i, line) in lines.iter().enumerate() {
             for why in hints::wrong(line, &tools) {

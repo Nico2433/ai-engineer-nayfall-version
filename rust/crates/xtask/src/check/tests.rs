@@ -204,3 +204,33 @@ fn a_hint_names_arguments_its_tool_takes() {
     ));
     assert!(!wrong("if x==mine then at=i end"));
 }
+
+#[test]
+fn a_part_taken_out_and_the_power_sources_are_seen_in_their_other_forms() {
+    assert!(parts_outside_owner(
+        "mod/scripts/x.lua",
+        &read("g.status = \"PAUSED_BY_OWNER\"")
+    ));
+    assert!(!parts_outside_owner(
+        "mod/scripts/x.lua",
+        &read("if g.status == \"PAUSED_BY_OWNER\" or g.status ~= \"PAUSED_BY_OWNER\" then")
+    ));
+    assert!(sources_outside_owner(
+        "mod/scripts/x.lua",
+        &read("local from = {generator = true, [\"solar-panel\"] = true}")
+    ));
+    assert!(!sources_outside_owner(
+        "mod/scripts/x.lua",
+        &read("local by = {[\"solar-panel\"] = solar, other = true}")
+    ));
+    for code in ["pairs(r.built)", "next(storage.engineers[id].built)"] {
+        assert!(
+            buildings_outside_owner("mod/scripts/x.lua", &read(code)),
+            "{code}"
+        );
+    }
+    assert!(!buildings_outside_owner(
+        "mod/scripts/x.lua",
+        &read("pairs(job.built)")
+    ));
+}
