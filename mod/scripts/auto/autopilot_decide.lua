@@ -87,15 +87,17 @@ local function goal_work(rec, w, origin, keep_busy)
       -- (The parts of something it waits for that can't be got: blocked with that bill, not waited for for ever. Only before
       -- anything stands: planning a built one again is another matter, its wait stays a wait.)
       local unmade = not action and rec.unmade
-      if unmade and unmade.tick == game.tick and unmade.bill and goal.status == "ACTIVE" and not stands(goal)
+      -- (With a plan, what is asked is what still has to go up of it, as when it is taken up again: goals.take_again.)
+      local bill = unmade and unmade.tick == game.tick and unmade.bill and (goals.parts_left(rec, goal) or unmade.bill)
+      if bill and goal.status == "ACTIVE" and not stands(goal)
           and type(waiting) == "string" and waiting:find(unmade.text, 1, true)
-          and not goals.can_have(rec, unmade.bill, H.gathers, M.search_center(rec)) then
+          and not goals.can_have(rec, bill, H.gathers, M.search_center(rec)) then
         local parts = {}
-        for _, name in ipairs(sorted.keys(unmade.bill)) do
-          local n = unmade.bill[name] - rec.entity.get_item_count(name)
+        for _, name in ipairs(sorted.keys(bill)) do
+          local n = bill[name] - rec.entity.get_item_count(name)
           if n > 0 then parts[#parts + 1] = n .. " " .. name end
         end
-        rec.unlock_short = {bill = unmade.bill, tick = game.tick}
+        rec.unlock_short = {bill = bill, tick = game.tick}
         goals.block(rec, goal, "NO_INGREDIENT", waiting .. "; bring ore, plates, or the parts themselves (" .. table.concat(parts, ", ") .. ")")
       end
       -- (A job that keeps failing is set aside, see tally: the goals behind this one get their turn, and it says why.)

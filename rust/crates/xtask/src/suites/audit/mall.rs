@@ -5,28 +5,61 @@ use crate::case::skip;
 use crate::server::Server;
 use crate::suites::util::{modl, wait_ticks};
 
-/// No wood anywhere, iron chests and medium poles in the pack, power about, and a mall asked for.
-const MALL: &str = r#"storage.goals, storage.sources_seen, rec.job = {}, nil, nil
+/// No wood anywhere, an empty pack and power about.
+const MALL_GROUND: &str = r#"storage.goals, storage.sources_seen, rec.job = {}, nil, nil
     for _, o in ipairs(s.find_entities_filtered{type = {'resource', 'tree'}}) do o.destroy() end
     e.clear_items_inside() e.teleport({0, 0})
-    for name, n in pairs({['iron-chest'] = 20, ['medium-electric-pole'] = 20, ['iron-plate'] = 400, ['copper-plate'] = 200}) do e.insert{name = name, count = n} end
     local eei = put('electric-energy-interface', 8, 8) eei.power_production, eei.electric_buffer_size = 1000000, 100000000
     for x = -16, 16, 6 do for y = -16, 16, 6 do if not (x == 8 and y == 8) then put('medium-electric-pole', x + 0.5, y + 0.5) end end end
+    "#;
+
+/// The same with iron chests and medium poles in the pack, and a mall asked for.
+const MALL: &str = r#"for name, n in pairs({['iron-chest'] = 20, ['medium-electric-pole'] = 20, ['iron-plate'] = 400, ['copper-plate'] = 200}) do e.insert{name = name, count = n} end
     G.add_mall(rec, 'PLAYER') local g = storage.goals[rec.id].list[1]
     "#;
 
+/// The finished parts, more of each than the mall takes.
+const BRING_PARTS: &str = "for name, n in pairs({['wooden-chest'] = 60, ['assembling-machine-1'] = 30, inserter = 60, ['long-handed-inserter'] = 20, ['small-electric-pole'] = 40, ['transport-belt'] = 100}) do rec.entity.insert{name = name, count = n} end storage.goals[rec.id].replan_at = 0";
+
+/// Half of each part said, and what the other half is made of.
+const BRING_HALF: &str = "for name, n in pairs(g.blockers[1].bill) do local h = math.floor(n / 2) if h > 0 then rec.entity.insert{name = name, count = h} end \
+    local r = f.recipes[name] for _, i in ipairs(r.ingredients) do rec.entity.insert{name = i.name, count = i.amount * math.ceil((n - h) / r.products[1].amount)} end end \
+    storage.goals[rec.id].replan_at = 0";
+
+/// Parts nothing here gives.
+const VANILLA_PARTS: &str = "g.kit = {chest = 'wooden-chest', inserter = 'inserter', long = 'long-handed-inserter', pole = 'small-electric-pole'}";
+
+/// What the goal `g` says to bring is brought, and it is looked at at once.
+const BRING: &str = "for name, n in pairs(g.blockers[1].bill) do rec.entity.insert{name = name, count = n} end storage.goals[rec.id].replan_at = 0";
+
 /// What a mall case leaves behind, taken away.
-const CLEAR: &str = r#"local T = mod('tools')
+const CLEAR: &str = r#"game.speed = 1 local T = mod('tools')
     pcall(T.run, 0, 'stop', {crafting = true}) pcall(T.run, 0, 'queue', {action = 'clear'})
     for _, o in ipairs(s.find_entities_filtered{force = f, area = {{-64, -64}, {64, 64}}}) do if o ~= e then o.destroy() end end
     e.clear_items_inside() rec.crafts, rec.unmade = nil, nil storage.goals, storage.sources_seen = {}, nil "#;
+
+/// Waits until `cond` holds of the first goal `g`, however long the ticks take.
+async fn until(server: &Server, name: &str, cond: &str) -> R<()> {
+    let mut last = String::new();
+    let waited = server
+        .until(name, 600.0, async || {
+            last = modl(
+                server,
+                &format!("{HEAD} local g = storage.goals[rec.id].list[1] rcon.print(({cond}) and 'yes' or serpent.line({{g.status, g.reason, g.waiting}}))"),
+            )
+            .await?;
+            Ok((last.trim() == "yes").then_some(()))
+        })
+        .await;
+    waited.map_err(|why| format!("[audit] {name}: {why}: not {cond}: {last}"))
+}
 
 pub(super) async fn cases(server: &Server) -> R<()> {
     let run = async |lua: String| modl(server, &format!("{HEAD}{lua}")).await;
 
     // The mall chooses its parts as every goal does, and no module's own table goes into the save.
     if wanted("mall_kit") {
-        run(format!("{MALL} rcon.print(1)")).await?;
+        run(format!("{MALL_GROUND} {MALL} rcon.print(1)")).await?;
         wait_ticks(server, 5400).await?;
         case(
             server,
@@ -66,29 +99,108 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         }
     }
 
-    // A part nothing here gives is a wait that is said, the goal blocked on it; with the part to be had, it goes on by itself.
+    // A part nothing here gives is a wait that is said, the goal blocked on it; with what it was told to bring, the plan it was
+    // billed by goes on (a new one could take one pole more).
     if wanted("mall_wait") {
         run(format!(
-            "{MALL} g.kit = {{chest = 'wooden-chest', inserter = 'inserter', long = 'long-handed-inserter', pole = 'small-electric-pole'}} rcon.print(1)"
+            "{MALL_GROUND} {MALL} {VANILLA_PARTS} game.speed = 10 rcon.print(1)"
         ))
         .await?;
-        wait_ticks(server, 3600).await?;
+        until(server, "mall_wait", "g.status == 'BLOCKED'").await?;
         case(
             server,
             "mall_wait",
-            r#"local g = storage.goals[rec.id].list[1]
-            assert(g.status == 'BLOCKED', g.status .. ' ' .. serpent.line({g.reason, g.waiting, rec.auto and rec.auto.status}))
-            assert(g.reason:find('wood', 1, true), g.reason)
-            for name, n in pairs(g.blockers[1].bill) do e.insert{name = name, count = n} end
-            storage.goals[rec.id].replan_at = 0"#,
+            &format!("local g = storage.goals[rec.id].list[1] assert(g.reason:find('wood', 1, true), g.reason) g.block.marked = true {BRING}"),
         )
         .await?;
-        wait_ticks(server, 900).await?;
+        until(server, "mall_wait", "g.status ~= 'BLOCKED'").await?;
         case(
             server,
             "mall_wait",
             r#"local g = storage.goals[rec.id].list[1]
-            assert(g.status == 'ACTIVE' or g.status == 'COMPLETE', 'not taken up again: ' .. g.status .. ' ' .. tostring(g.reason))"#,
+            assert(g.block and g.block.marked, 'planned anew, not the plan it was billed by')"#,
+        )
+        .await?;
+        run(format!("{CLEAR} rcon.print(1)")).await?;
+    }
+
+    // The ground of the billed plan taken meanwhile: it is planned anew.
+    if wanted("mall_ground") {
+        run(format!(
+            "{MALL_GROUND} {MALL} {VANILLA_PARTS} game.speed = 10 rcon.print(1)"
+        ))
+        .await?;
+        until(server, "mall_ground", "g.status == 'BLOCKED'").await?;
+        case(
+            server,
+            "mall_ground",
+            &format!("local g = storage.goals[rec.id].list[1] g.block.marked = true local p = G.machine_pos(g.block, 1) put('stone-furnace', p.x, p.y) {BRING}"),
+        )
+        .await?;
+        until(server, "mall_ground", "not (g.block and g.block.marked)").await?;
+        run(format!("{CLEAR} rcon.print(1)")).await?;
+    }
+
+    // It dies with machines of the mall standing and its things are lost: brought the parts, it finishes that mall where it
+    // stands (it built a whole second one beside it).
+    // Brought exactly what it says, the finished parts and more (not the list's: any of them), or half of them and the makings of the rest.
+    for (brought, bring) in [
+        ("bill", BRING),
+        ("parts", BRING_PARTS),
+        ("half", BRING_HALF),
+    ] {
+        if !wanted("mall_midway") {
+            break;
+        }
+        println!("mall_midway: {brought}");
+        run(format!(
+            "{MALL_GROUND} for name, n in pairs({{['iron-plate'] = 800, ['copper-plate'] = 400, ['iron-gear-wheel'] = 200, ['electronic-circuit'] = 200, \
+             ['assembling-machine-1'] = 30, inserter = 60, ['long-handed-inserter'] = 20, ['wooden-chest'] = 20, ['transport-belt'] = 100, pipe = 50, \
+             ['small-electric-pole'] = 40}}) do e.insert{{name = name, count = n}} end G.add_mall(rec, 'PLAYER') rcon.print(1)"
+        ))
+        .await?;
+        until(
+            server,
+            "mall_midway",
+            "g.block and not g.block.placed and mod('parts').stands(g)",
+        )
+        .await?;
+        case(
+            server,
+            "mall_midway",
+            r#"local g = storage.goals[rec.id].list[1]
+            g.block.marked = true
+            e.die()
+            for _, x in pairs(s.find_entities_filtered{type = 'character-corpse'}) do x.destroy() end
+            mod('engineer_body').respawn({index = 1, name = 'P', connected = true, valid = true, surface = s, force = f, color = {1, 1, 1}}, rec)
+            rec.entity.clear_items_inside() rec.entity.insert{name = 'iron-plate', count = 400} rec.entity.insert{name = 'copper-plate', count = 200}
+            game.speed = 10"#,
+        )
+        .await?;
+        until(server, "mall_midway", "g.status == 'BLOCKED'").await?;
+        case(
+            server,
+            "mall_midway",
+            &format!("local g = storage.goals[rec.id].list[1] {bring}"),
+        )
+        .await?;
+        until(
+            server,
+            "mall_midway",
+            "g.status ~= 'BLOCKED' and g.block and g.block.placed",
+        )
+        .await?;
+        case(
+            server,
+            "mall_midway",
+            r#"local g = storage.goals[rec.id].list[1]
+            assert(g.block.marked, 'another mall was planned')
+            local a, out = g.block.area, 0
+            for _, m in pairs(s.find_entities_filtered{type = 'assembling-machine', force = f}) do
+              local p = m.position
+              if p.x < a.left_top.x or p.x > a.right_bottom.x or p.y < a.left_top.y or p.y > a.right_bottom.y then out = out + 1 end
+            end
+            assert(out == 0, out .. ' machines left outside the mall')"#,
         )
         .await?;
         run(format!("{CLEAR} rcon.print(1)")).await?;

@@ -13,6 +13,7 @@ local enemies = require("scripts.core.enemies")
 local sources = require("scripts.knowledge.sources")
 local geometry = require("scripts.core.geometry")
 local sorted = require("scripts.core.sorted")
+local parts = require("scripts.production.parts")
 
 local P = {}
 
@@ -299,7 +300,7 @@ function P.init(M, shared)
   end
 
   -- A blocked goal whose kind says it can go on as it stands (`again`: an empty farm with a seed to be had) is taken up. Whether it was.
-  function M.take_again(rec, goal)
+  function M.take_again(rec, goal, gathers)
     if goal.status ~= "BLOCKED" or goal.surface ~= rec.entity.surface.name then return false end
     local again = goal_kinds.of(goal).again
     -- (A column that stands and was dark: its machines are on power again.)
@@ -308,7 +309,14 @@ function P.init(M, shared)
       local n, dark = M.column_power(rec.entity.surface, goal.block)
       lit = n > 0 and not dark
     end
-    if not (lit or again and again(rec, goal, M)) then return false end
+    -- (Blocked for parts that can be had now: the plan they were billed by goes on, so what was asked for is enough; a new one could
+    -- take one more. With part of it standing, always; with nothing standing, while its ground is free.)
+    -- (What is still missing for what still has to go up, asked anew: the parts themselves, what they're made of, or some of each.)
+    local billed = false
+    for _, b in ipairs(gathers and goal.blockers or {}) do
+      billed = billed or b.code == "NO_INGREDIENT" and b.bill ~= nil and M.can_have(rec, M.parts_left(rec, goal) or b.bill, gathers)
+    end
+    if not (lit or billed and (parts.stands(goal) or M.plan_fits(rec, goal)) or again and again(rec, goal, M)) then return false end
     M.take_up(rec.id, goal)
     goal.awaits, goal.seen_outside = nil, nil
     goal.trace[#goal.trace + 1] = "taken up again: what it was blocked for is there"
@@ -331,12 +339,14 @@ function P.init(M, shared)
 
   local function replannable(rec, goal, gathers)
     if goal.status ~= "BLOCKED" or goal_kinds.of(goal).not_again or goal.lost_outside then return false end
+    -- (A mall with machines standing is never planned from nothing: that built a second one beside it.)
+    if goal.kind == "mall" and parts.stands(goal) then return false end
     -- One of those in the way, or a trip the owner could spare it by bringing something: only space travel alone is final.
     for _, b in ipairs(goal.blockers or {}) do
       if b.nest then return not nest_holds(rec, goal, b.nest) end
       -- (Blocked for want of what still can't be had, `b.bill`: planned again it would only be refused again. A block saved
       -- before the bill was kept names one item, `b.item`.)
-      local bill = b.bill or b.item and {[b.item] = 1}
+      local bill = b.bill and M.parts_left(rec, goal) or b.bill or b.item and {[b.item] = 1}
       if bill and not M.can_have(rec, bill, gathers) then return false end
       if REPLAN_CODES[b.code] or b.bring then return true end
     end
@@ -500,7 +510,7 @@ function P.init(M, shared)
       local goal = book.list[book.replan_cursor]
       -- (The owner's and the model's: keep-busy's own are taken up by next_autonomous.)
       if goal.origin ~= "AUTONOMOUS" and revive(goal) then M.touch(goal, rec.id) end
-      M.take_again(rec, goal)
+      M.take_again(rec, goal, gathers)
       -- (Only the goals of the surface it stands on: planning again from another planet would move the goal there.)
       if replannable(rec, goal, gathers) and goal.surface == rec.entity.surface.name and (not goal.force or goal.force == team) then
         if not M.planned(rec, goal.item, goal.rate, goal.add_recipe) then return end
