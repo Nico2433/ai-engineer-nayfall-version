@@ -33,6 +33,7 @@ local ap_claims = require("scripts.auto.autopilot_claims")
 local ap_footprint = require("scripts.auto.autopilot_footprint")
 local by_type = require("scripts.core.built")
 local claims = require("scripts.production.claims")
+local parts = require("scripts.production.parts")
 local geometry = require("scripts.core.geometry")
 local pole_rules = require("scripts.knowledge.poles")
 local footprint = ap_footprint.footprint
@@ -125,13 +126,17 @@ local function turret_spot(e, proto, near, planned, rec)
   end
 end
 
--- Said once: a place that wants turrets has no ground for them.
+-- A place that wants turrets has no ground for them: said once a place, which is left GUARD_RETRY before it is looked at again.
+local function place_key(at) return math.floor(at.x) .. "," .. math.floor(at.y) end
 local function no_room(rec, at)
   local s = state(rec)
-  if s.turret_room_told then return end
-  s.turret_room_told = true
-  tell(rec, "There's no room for gun turrets near " .. serpent.line(util.pos(at)) .. ": the ground there is taken or built on.")
+  s.no_turret_room = s.no_turret_room or {}
+  for k, till in pairs(s.no_turret_room) do if game.tick >= till then s.no_turret_room[k] = nil end end
+  s.no_turret_room[place_key(at)] = game.tick + GUARD_RETRY
+  ap_core.tell_once(rec, "turret_room:" .. place_key(at),
+    "There's no room for gun turrets near " .. serpent.line(util.pos(at)) .. ": the ground there is taken or built on.")
 end
+local function no_room_at(s, at) return at ~= nil and game.tick < ((s.no_turret_room or {})[place_key(at)] or 0) end
 
 -- The tiles of the planned parts still to be built (claims.unbuilt) ("x,y"). (On M: this file is at Lua's
 -- limit of local names.)
@@ -167,12 +172,12 @@ end
 
 -- Whether guarding comes before more drills in the opening (build_order's next_goal): the cloud comes near a nest (pollution.threatened: it
 -- is within what it covers while power, a lab and the packs are got) and no turret stands yet. Not where turrets can't come of it: no
--- such research, power or the lab given up on, no room for them or their spots left alone a while.
+-- such research, power or the lab given up on, no room there or their spots left alone a while.
 function P.guard_first(rec, w)
   local s, tech = state(rec), rec.entity.force.technologies[TURRET_TECH]
-  if not tech or #w.turrets > 0 or s.skipped.steam or s.skipped.lab or s.turret_room_told or game.tick < (s.guard_retry or 0) then return false end
+  if not tech or #w.turrets > 0 or s.skipped.steam or s.skipped.lab or game.tick < (s.guard_retry or 0) then return false end
   local threatened, p = pollution.threatened(rec, s.home or rec.entity.position)
-  if not threatened then return false end
+  if not threatened or no_room_at(s, p.guards[1]) then return false end
   return not tech.researched or (p.guards[1] ~= nil and not pollution.guarded(rec, p.guards[1]))
 end
 
@@ -230,7 +235,7 @@ local function defend(rec, w)
   -- Pollution nearing a nest: turrets by our buildings on that side, before any attack.
   for _, guard in ipairs(threatened and game.tick >= (s.guard_retry or 0) and p.guards or {}) do
     local a, b
-    if not pollution.guarded(rec, guard) then
+    if not pollution.guarded(rec, guard) and not no_room_at(s, guard) then
       a, b = turret_spot(e, proto, guard, M.planned_tiles(s), rec)
       if not a then no_room(rec, guard) end
     end
@@ -329,9 +334,15 @@ local function radar(rec, w)
   local recipe = handcraft.enabled_for(e.force, RADAR)
   if not (recipe and recipe.enabled) or s.skipped.radar or (s.fails.radar or 0) >= MAX_FAILS then return nil end
   for _, entity in pairs(by_type.of(rec, "radar")) do
-    if entity.valid then return nil end
+    if entity.valid then
+      -- (One of the works like the rest, one from before it was too: a player's hand on it is known.)
+      if s.works and not parts.bound(entity.unit_number) then parts.bind(rec.id, s.works, entity) end
+      s.radar_spot = s.radar_spot or util.pos(entity.position)
+      return nil
+    end
   end
   local spot = s.radar_spot
+  if spot and s.works and parts.removed_at(s.works, spot) then return nil end
   if not (spot and (util.standing(e.surface, e.force, RADAR, spot) or can_place(e.surface, e.force, RADAR, spot, NORTH))) then
     spot = nil
     local sx, sy, n = 0, 0, 0
@@ -364,7 +375,7 @@ local function radar(rec, w)
     end
     s.radar_spot = spot
   end
-  local action, waiting, steps = place_all(rec, w, {{RADAR, {position = spot}}}, nil, "radar")
+  local action, waiting, steps = place_all(rec, w, {{RADAR, {position = spot}}}, nil, "radar", s.works)
   if not steps then return action, waiting end
   if #steps == 0 then
     s.radar_spot = nil

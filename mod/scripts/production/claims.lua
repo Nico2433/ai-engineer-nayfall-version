@@ -64,13 +64,14 @@ function M.unbuilt(s, here)
   return out
 end
 
--- The ground of what players took out of the build order's works on `rec`'s surface: nothing more of them is planned there
--- (docs/decisions.md: what a player takes out by hand stays out).
+-- The ground of what players took out of the build order's works, and of the goal being decided, on `rec`'s surface: nothing more of
+-- them is planned there (docs/decisions.md: what a player takes out by hand stays out).
 function M.emptied(rec)
-  local works, out = (rec.auto or {}).works, {}
-  if not works or works.surface ~= rec.entity.surface.name then return out end
-  for _, part in pairs(works.parts) do
-    if part.removed then out[#out + 1] = M.place_box(part_place(part)) end
+  local out = {}
+  for _, holder in pairs({works = (rec.auto or {}).works, goal = rec.deciding_goal}) do
+    for _, part in pairs(holder.surface == rec.entity.surface.name and holder.parts or {}) do
+      if part.removed then out[#out + 1] = M.place_box(part_place(part)) end
+    end
   end
   return out
 end

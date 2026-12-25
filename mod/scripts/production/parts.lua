@@ -30,7 +30,7 @@ local CHECK = 36000 -- ticks between two looks for works that went without an ev
 -- What of the build order's own steps are works: by the step (autopilot_steps' `count`) or the `fix` of the job. (Not its burner
 -- drills and furnaces, which are counted and built again one by one.)
 local WORKS = {steam = true, lab = true, science = true, science_gears = true, coal_belt = true, power = true, feed_boilers = true,
-  coal_mine = true, ore_lines = true, grow = true, more_science = true}
+  coal_mine = true, ore_lines = true, grow = true, more_science = true, radar = true, stash = true}
 
 local function tile_key(p) return math.floor(p.x) .. "," .. math.floor(p.y) end
 M.tile_key = tile_key
@@ -213,6 +213,9 @@ function M.tier_at(goal, position)
   if part then return part.name, part.quality end
 end
 
+-- Whether the building `unit` is a part of anything.
+function M.bound(unit) return #live(storage.parts and storage.parts.units[unit]) > 0 end
+
 -- Whether a player took out what `goal` has at `position`.
 function M.removed_at(goal, position)
   local part = goal.parts and goal.parts[tile_key(position)]
@@ -223,6 +226,14 @@ end
 function M.of_other_goal(unit)
   for _, x in ipairs(live(storage.parts and storage.parts.units[unit])) do
     if x[2].unit == unit and not x[1].goal.recycle then return true end
+  end
+  return false
+end
+
+-- Whether the building `unit` is a part of a goal, not of keep-busy's own works.
+function M.of_goal(unit)
+  for _, x in ipairs(live(storage.parts and storage.parts.units[unit])) do
+    if x[2].unit == unit and not x[1].goal.works then return true end
   end
   return false
 end

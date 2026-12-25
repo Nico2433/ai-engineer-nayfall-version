@@ -264,6 +264,7 @@ local function maintenance(rec, w, refuel_only)
         looking = not action and why
       end
       if action then return action end
+      if reachable then state(rec).no_fuel_said = nil end
       if not looking and not reachable and not state(rec).no_fuel_said then
         state(rec).no_fuel_said = true
         tell(rec, "No " .. fuel_item .. " is left within reach to refuel the burners with: they stay as they are while the goals go on.")

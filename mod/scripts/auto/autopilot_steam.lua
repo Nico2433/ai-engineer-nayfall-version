@@ -66,7 +66,7 @@ local GROW_LOAD = ap_electric.GROW_LOAD
 local UNIT = ap_footprint.UNIT
 local snap = ap_footprint.snap
 local part_fits = ap_footprint.part_fits
-local pole_swap = ap_footprint.pole_swap
+local pole_bypass = ap_footprint.pole_bypass
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
@@ -189,6 +189,14 @@ local function boiler_feed(e, at, a, built)
   return parts
 end
 
+-- Whether an engineer put `entity` up (any of them: what one planned is in the other's way too).
+local function engineers_own(entity)
+  for _, id in ipairs(util.engineer_order()) do
+    if (storage.engineers[id].built or {})[entity.unit_number] == entity then return true end
+  end
+  return false
+end
+
 -- The parts still to build for the next growth step, or nil and why there's none. First a second engine on
 -- the first boiler, then rows, each a few tiles further back where it fits (a belt or pole of the coal
 -- line may be in the first spot).
@@ -219,17 +227,26 @@ local function power_parts(rec, s)
       if not ok then
         if not blockers or #blockers == 0 then return false, why end
         for _, b in ipairs(blockers) do
-          -- Only our own poles (the owner's are left alone).
-          local ours = b.type == "electric-pole" and b.name == POLE and b.unit_number and (rec.built or {})[b.unit_number]
-          local to = ours and pole_swap(e, b, avoid)
+          -- Only the engineers' own poles (a player's are left alone, and a goal's, which it would put back there).
+          local to = b.type == "electric-pole" and b.name == POLE and engineers_own(b) and not ledger.of_goal(b.unit_number) and pole_bypass(e, b, avoid)
           if not to then return false, why end
           moves[#moves + 1] = {from = b.position, to = to}
-          avoid[#avoid + 1] = {{to.x - 0.5, to.y - 0.5}, {to.x + 0.5, to.y + 0.5}}
+          for _, p in ipairs(to) do avoid[#avoid + 1] = {{p.x - 0.5, p.y - 0.5}, {p.x + 0.5, p.y + 0.5}} end
         end
       end
     end
     s.pole_moves = #moves > 0 and moves or nil
     return true
+  end
+  -- (A plant sited anew, for want of room at the one before: it comes first.)
+  local base = {}
+  for _, pl in ipairs(s.plants and P.first_places(s.plant) or {}) do base[#base + 1] = {pl[1], pl[2].position, pl[2].direction} end
+  if base[1] then base[#base + 1] = {POLE, snap(at(2, 3.5))} end
+  base = missing(base)
+  if #base > 0 then
+    local ok, why = check(base)
+    if ok then return base end
+    return nil, why
   end
   local first = missing({{"steam-engine", at(0, 8.5), turned}, {POLE, snap(at(2, 3.5))}, {POLE, snap(at(2, 8.5))}})
   if #first > 0 then
@@ -261,6 +278,38 @@ local function power_parts(rec, s)
   return nil, why
 end
 
+-- The plant can't grow where it is (its room is full, or what stands in it isn't the engineers' to move), which nothing changes by itself:
+-- another one by the water, with room to grow, on the same network (power_parts builds it). Said once. Nil, and why it waits.
+local ANEW_RETRY, APART = 30 * 3600, 20
+function P.plant_anew(rec, why)
+  local s, e = state(rec), rec.entity
+  local pumps = P.shore(rec)
+  if not pumps then return nil, "more steam power: looking for a shore for the offshore pump" end
+  s.pump_spots = nil
+  s.plants = s.plants or {}
+  local avoid, open = fluid_claims(rec), {}
+  local old = {s.plant, table.unpack(s.plants)}
+  for _, plant in ipairs(old) do avoid[#avoid + 1] = power.growth_area(plant) end
+  for _, p in ipairs(pumps) do
+    local clear = true
+    for _, plant in ipairs(old) do clear = clear and util.distance(p.position, plant.offshore_pump.position) > APART end
+    if clear then open[#open + 1] = p end
+  end
+  local spot = power.plant(e.surface, e.force, open, s.home or e.position, (unlocked(e.force, {"pipe"})), avoid)
+  if not (spot and spot.room) or M.footprint_clash(rec, P.first_places(spot)) then
+    if #s.plants == 0 then s.plants = nil end
+    s.power_retry = game.tick + ANEW_RETRY
+    ap_core.tell_once(rec, "plant_room", "The power plant can't grow: " .. why .. ". There's no room by the water near home for another one either.")
+    return nil
+  end
+  spot.surface = e.surface.name
+  table.insert(s.plants, 1, s.plant)
+  s.plant = spot
+  goals.bump(e.surface.name)
+  ap_core.tell_once(rec, "plant_anew:" .. #s.plants, "The power plant can't grow: " .. why .. ". I build another one at " .. serpent.line(util.pos(spot.boiler.position)) .. ".")
+  return nil
+end
+
 -- `limited`: what pollutes is held back (pollution.hold), so only steam engines are added (a boiler's second engine), no
 -- boilers, which burn coal and pollute.
 local function more_power(rec, w, load, limited)
@@ -279,15 +328,17 @@ local function more_power(rec, w, load, limited)
     end
   end
   if not parts or #parts == 0 then
-    -- Tried again later: a belt or pole may move.
-    tell(rec, "The power plant can't grow yet: " .. tostring(why) .. ".")
+    -- (Another plant is boilers too: not while they are held back.)
+    if not limited then return P.plant_anew(rec, tostring(why)) end
     s.power_retry = game.tick + util.RETRY_TICKS
     return nil
   end
   -- Our poles in the way move first: the new one goes up before the old one comes down, so nothing loses power.
   if s.pole_moves then
     local places = {}
-    for _, m in ipairs(s.pole_moves) do places[#places + 1] = {POLE, {position = m.to}} end
+    for _, m in ipairs(s.pole_moves) do
+      for _, p in ipairs(m.to) do places[#places + 1] = {POLE, {position = p}} end
+    end
     local action, waiting, steps = place_all(rec, w, places, nil, "moving a pole for the power plant", s.works)
     if not steps then return action, waiting end
     for _, m in ipairs(s.pole_moves) do steps[#steps + 1] = {action = "pick_up", x = m.from.x, y = m.from.y} end
@@ -317,9 +368,12 @@ local function more_power(rec, w, load, limited)
   end
   local action, waiting, steps = place_all(rec, w, places, boiler and {{"coal", 20}} or nil, "more steam power", s.works)
   if not steps then return action, waiting end
-  if boiler then steps[#steps + 1] = {action = "insert", item = "coal", count = 20, x = boiler.x, y = boiler.y} end
+  -- (A steps job holds 20: the way to a plant sited anew may take more, the rest follows.)
+  local partial = #steps > 19
+  while #steps > 19 do table.remove(steps) end
+  if boiler and not partial then steps[#steps + 1] = {action = "insert", item = "coal", count = 20, x = boiler.x, y = boiler.y} end
   return {kind = "steps", args = {steps = steps}, describe = "adding to the power plant (power at " .. math.floor(load * 100) .. "%)",
-    fix = "power", grow_power = true}
+    fix = "power", grow_power = not partial or nil, partial = partial}
 end
 
 local function upgrade(rec, w)

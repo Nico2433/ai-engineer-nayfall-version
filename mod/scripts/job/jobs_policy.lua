@@ -27,6 +27,14 @@ local function by_build_order(rec)
   return rec.job ~= nil and rec.job.auto ~= nil
 end
 
+-- The engineer does this by itself, no player ordered it: keep-busy's jobs, a block's, and combat's own (`defense`: the turrets' upkeep, its
+-- kit). Never "your order", never drills for it (M.wait_for_drills), and exempt from the rule above.
+local function by_itself(rec)
+  if state.starting_itself ~= nil then return state.starting_itself end
+  local job = rec.job
+  return job ~= nil and (job.auto ~= nil or job.block ~= nil or job.defense ~= nil)
+end
+
 -- Where the engineer's things go (home), else where it stands: what's "near home" for sources.
 local home_of = locate.home
 M.home_of = home_of
@@ -74,7 +82,7 @@ M.from_patch = from_patch
 
 -- Whether hand-mining `count` of `item` breaks the owner's rule above.
 local function too_much_by_hand(rec, item, count)
-  return count > HAND_MAX and not by_build_order(rec) and from_patch(item, rec)
+  return count > HAND_MAX and not by_itself(rec) and from_patch(item, rec)
 end
 
 -- Big inserts ("fill the chest with wood") mine and deliver in batches, so they're one job.
@@ -189,6 +197,7 @@ end
 P.HAND_MAX = HAND_MAX
 P.INSERT_BATCH = INSERT_BATCH
 P.by_build_order = by_build_order
+P.by_itself = by_itself
 P.craft_one = craft_one
 P.from_patch = from_patch
 P.home_of = home_of

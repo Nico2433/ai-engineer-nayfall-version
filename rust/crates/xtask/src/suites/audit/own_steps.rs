@@ -15,7 +15,7 @@ const LINE: &str = r#"e.teleport({-18, -18}) storage.goals, storage.parts = {}, 
     local was = rec.auto
     local works = {works = true, owner = rec.id, id = "works", surface = s.name, status = "ACTIVE", parts = {}, check_at = game.tick + 1e6}
     rec.auto = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, works = works,
-      ore_plan = {done = true, parts = {}, places = {}, surface = s.name, layout = {n_iron = 2, n_copper = 0}, frame = {},
+      ore_plan = {done = true, parts = {}, places = {}, surface = s.name, layout = {n_iron = 2, n_copper = 0},
         fields = {["iron-ore"] = {bx = 0, by = 0, fwd = 1, kmin = 0, kmax = 0, along = {1, 0}, across = {0, 1}}}}}
     local a = rec.auto
     e.clear_items_inside() e.insert{name = "electric-mining-drill", count = 9} e.insert{name = "small-electric-pole", count = 20}
@@ -34,7 +34,246 @@ const LINE: &str = r#"e.teleport({-18, -18}) storage.goals, storage.parts = {}, 
     local function done() ap.grow_smelting, power.load, rec.auto = own, load, was e.clear_items_inside() storage.goals, storage.parts = {}, nil end
     "#;
 
+/// Keep-busy's goal of 10 gears a minute with its one machine standing for `up` ticks; `made(from, to, n)`: n gears came out evenly between
+/// those ticks ago; `look()` evaluates it; `said`: what its owner was told.
+const GOAL: &str = r#"e.teleport({-18, -18}) storage.goals, storage.parts, storage.hands_off = {}, nil, nil
+    for _, x in pairs(s.find_entities_filtered{area = {{-24, -24}, {24, 24}}}) do if x ~= e then x.destroy() end end
+    local m = put("assembling-machine-1", 0.5, 0.5) m.set_recipe("iron-gear-wheel") rec.built = rec.built or {} rec.built[m.unit_number] = m mod('core.built').add(rec, m)
+    put("small-electric-pole", 2.5, 0.5) put("electric-energy-interface", 5, 0)
+    local goal = {id = "g301", item = "iron-gear-wheel", recipe = "iron-gear-wheel", status = "ACTIVE", surface = s.name, origin = "AUTONOMOUS", trace = {}, made = 0,
+      kind = "automate", rate = 10, samples = {}, units = {}, created = game.tick - 60000,
+      block = {placed = true, cells = {{x = 0.5, y = 0.5}}, machines = {"assembling-machine-1"}, recipes = {"iron-gear-wheel"}, outputs = {}},
+      tasks = {{id = "s", kind = "SUPPLY", target = "stone", rate = 30, status = "AVAILABLE", depends = {}},
+        {id = "b", kind = "BUILD", target = "iron-gear-wheel", count = 1, status = "AVAILABLE", depends = {}}, {id = "v", kind = "VERIFY", status = "VERIFYING", depends = {"b"}}}}
+    storage.goals[rec.id] = {next = 302, list = {goal}}
+    local function made(from, to, n)
+      goal.samples, goal.made, goal.units, goal.evaluated = {}, n, {}, nil
+      for ago = 30000, 60, -120 do goal.samples[#goal.samples + 1] = {tick = game.tick - ago, made = ago >= from and 0 or ago <= to and n or math.floor(n * (from - ago) / (from - to))} end
+    end
+    local said, change, slow = {}, G.on_change, G.on_slow
+    G.on_change = function(_, _, text) said[#said + 1] = text end
+    G.on_slow = function(_, _, text) said[#said + 1] = text end
+    local function look() goal.evaluated = nil G.evaluate(rec, goal) return goal.tasks[3] end
+    local function done() G.on_change, G.on_slow = change, slow storage.goals, storage.hands_off = {}, nil end
+    "#;
+
+/// The engineer's plant at (0.5, 0), back to the east, its second engine to go at (0.5, 8.5), where the pole `old` stands that joins `a` to `b`.
+/// `grow(n)`: keep-busy's step at a high load, asked up to n times for a job; `up(job)` carries it out.
+const PLANT: &str = r#"e.teleport({-18, -18}) storage.goals, storage.parts = {}, nil
+    for _, x in pairs(s.find_entities_filtered{area = {{-60, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end
+    rec.built = rec.built or {}
+    local was = rec.auto
+    local plant = {surface = s.name, offshore_pump = {position = {x = -3.5, y = 0.5}, direction = 3}, boiler = {position = {x = 0.5, y = 0}, direction = 2},
+      steam_engine = {position = {x = 0.5, y = 3.5}, direction = 2}, pipes = {}, room = {left_top = {x = -1, y = -4}, right_bottom = {x = 14, y = 13}}}
+    rec.auto = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, plant = plant}
+    local st = rec.auto
+    put("steam-engine", 0.5, 3.5) put("small-electric-pole", 2.5, 3.5)
+    local a, b, old = put("small-electric-pole", -6.5, 7.5), put("small-electric-pole", 7.5, 7.5), put("small-electric-pole", 0.5, 7.5) put("electric-energy-interface", 9, 10)
+    for i, n in pairs({["small-electric-pole"] = 40, ["steam-engine"] = 4, boiler = 2, pipe = 30, ["offshore-pump"] = 1, coal = 50}) do e.insert{name = i, count = n} end
+    local function grow(n)
+      for _ = 1, n or 1 do
+        local job, why = mod('autopilot_steam').more_power(rec, {engine = {status = defines.entity_status.working}, count = {}}, 0.9, false)
+        if job then return job, why end
+      end
+    end
+    local function up(job)
+      for _, x in ipairs(job.args.steps) do
+        if x.action == "place" then assert(s.create_entity{name = x.item, position = {x.x, x.y}, direction = (x.direction or 0) * 4, force = f}, serpent.line(x))
+        elseif x.action == "pick_up" then s.find_entities_filtered{position = {x.x, x.y}, radius = 0.3, force = f}[1].destroy() end
+      end
+    end
+    local water = {}
+    local function lake() for x = -34, -30 do for y = -6, 6 do water[#water + 1] = {name = "water", position = {x, y}} end end s.set_tiles(water) end
+    local function done() for _, t in pairs(water) do t.name = "grass-1" end s.set_tiles(water) rec.auto = was e.clear_items_inside()
+      for _, x in pairs(s.find_entities_filtered{area = {{-60, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end end
+    "#;
+
+/// An empty patch with a powered pole, the engineer's state new and its works' holder empty; `with(t, key, value, fn)` replaces a field for a call.
+const BARE: &str = r#"e.teleport({-18, -18}) storage.goals, storage.parts = {}, nil
+    for _, x in pairs(s.find_entities_filtered{area = {{-40, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end
+    rec.built = rec.built or {}
+    local was, parts, core = rec.auto, mod('parts'), mod('core.built')
+    local works = {works = true, owner = rec.id, id = "works", surface = s.name, status = "ACTIVE", parts = {}, check_at = game.tick + 1e6}
+    rec.auto = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, works = works}
+    local a = rec.auto e.clear_items_inside()
+    local function own(x) rec.built[x.unit_number] = x core.add(rec, x) return x end
+    local pole = own(put("small-electric-pole", 0.5, 0.5)) put("electric-energy-interface", 3, 0)
+    local function with(t, key, value, fn) local old = rawget(t, key) t[key] = value local ok, err = pcall(fn) t[key] = old if not ok then error(err, 0) end end
+    local function done() rec.auto, rec.job, rec.starter = was, nil, nil e.clear_items_inside() storage.goals, storage.parts = {}, nil end
+    "#;
+
 pub(super) async fn cases(server: &Server) -> R<()> {
+    let bare = |name: &'static str, body: &'static str| {
+        let code = [
+            BARE,
+            "local ok, err = pcall(function()\n",
+            body,
+            "\nend) done() assert(ok, err)",
+        ]
+        .concat();
+        async move { case(server, name, &code).await }
+    };
+    // The radar is one of the works: mined by a player it stays out, there and elsewhere; destroyed it is put back.
+    bare(
+        "radar_taken",
+        r#"e.insert{name = "radar", count = 3} local D = mod('autopilot_defend') local w = {count = {}}
+        local job = D.radar(rec, w) assert(job, "a radar goes up") local at = job.args.steps[1]
+        local r = own(put("radar", at.x, at.y)) assert(not D.radar(rec, w))
+        parts.taken(r.unit_number, nil) r.destroy()
+        for _ = 1, 3 do job = D.radar(rec, w) assert(not job, "put back at " .. serpent.line(job and job.args.steps)) end
+        assert(#parts.lost(works) == 0)
+        parts.restore(works) r = own(put("radar", at.x, at.y)) parts.bind(rec.id, works, r) parts.died(r) r.destroy()
+        assert(#parts.lost(works) == 1, "what is destroyed is put back")"#,
+    )
+    .await?;
+    // A storage chest a player mined: the next one goes somewhere else.
+    bare(
+        "stash_taken",
+        r#"local S, H = mod('stash'), mod('autopilot').H e.insert{name = "iron-chest", count = 3} e.insert{name = "stone", count = 3000}
+        while e.get_main_inventory().count_empty_stacks() > 0 do e.get_main_inventory().find_empty_stack().set_stack{name = "wooden-chest", count = 1} end
+        local job = S.decide(rec, {count = {}}, H, {}) assert(job, "a chest") local at = job.args.steps[1] assert(at.item == "iron-chest", serpent.line(at))
+        local c = own(put("iron-chest", at.x, at.y)) parts.bind(rec.id, works, c) parts.taken(c.unit_number, nil) c.destroy() a.stash = nil
+        job = S.decide(rec, {count = {}}, H, {}) assert(job, "another chest") local to = job.args.steps[1]
+        assert(to.item == "iron-chest" and not (to.x == at.x and to.y == at.y), "on the emptied spot: " .. serpent.line(to))"#,
+    )
+    .await?;
+    // The upkeep's own step puts coal it hasn't got into a furnace: it digs it, and nothing of that becomes a player's order with drills.
+    bare(
+        "upkeep_own",
+        r#"for x = -30, -10 do for y = 10, 20 do s.create_entity{name = "coal", position = {x + 0.5, y + 0.5}, amount = 5000} end end
+        for x = 10, 20 do for y = 10, 20 do s.create_entity{name = x < 15 and "iron-ore" or "stone", position = {x + 0.5, y + 0.5}, amount = 5000} end end
+        local J = mod('jobs') local furnace = put("stone-furnace", -14, -14) rec.job, rec.starter = nil, nil
+        local function start(defense)
+          rec.job, rec.starter = nil, nil
+          local ok, err = pcall(J.start, rec, "insert", {item = "coal", count = 12, x = -14, y = -14, defense = defense})
+          if ok and rec.job and rec.job.stock then rec.job.stock = nil ok, err = pcall(J.insert_plan, rec, rec.job, rec.job.plan_args) end
+          return ok, err
+        end
+        local ok, why = start(nil)
+        assert(rec.starter, "a player's order gets its drills, as before: " .. serpent.line({ok, why, rec.job and rec.job.describe, mod('jobs_policy').from_patch("coal", rec)}))
+        start("upkeep") assert(not rec.starter, "its own upkeep is taken for an order: " .. serpent.line(rec.starter))
+        rec.job, rec.starter = nil, nil
+        pcall(J.start, rec, "steps", {steps = {{action = "insert", item = "coal", count = 12, x = -14, y = -14}}, tolerant = true, defense = "upkeep", describe = "upkeep"})
+        for _ = 1, 5 do if rec.job then pcall(mod('jobs').tick, rec) end end
+        assert(not rec.starter, "a step of its own upkeep is taken for an order: " .. serpent.line(rec.starter))"#,
+    )
+    .await?;
+    // The percentage said with a technology is that technology's.
+    bare(
+        "own_progress",
+        r#"local T, O = f.technologies, mod('autopilot_build_order') local function off(n) T[n].researched = false end
+        local kept = {} for n, t in pairs(T) do kept[n] = t.researched end
+        for _, n in ipairs({"automation", "logistics", "stone-wall", "electric-mining-drill"}) do off(n) end
+        local lab = put("lab", 6.5, 6.5) local said
+        local ok, err = pcall(function()
+          f.cancel_current_research() f.research_queue = {"stone-wall"} f.research_progress = 0.9
+          local current = f.current_research assert(current and current.name == "stone-wall", tostring(current and current.name))
+          e.insert{name = "automation-science-pack", count = 200}
+          lab.insert{name = "automation-science-pack", count = 50}
+          local _, why = O.research(rec, {labs = {lab}, count = {}}) said = why
+        end)
+        f.cancel_current_research() for n, r in pairs(kept) do T[n].researched = r end
+        assert(ok, err) assert(said and said:find("researching", 1, true) and not said:find("stone", 1, true) and said:find("(0%)", 1, true), tostring(said))"#,
+    )
+    .await?;
+    // No ground for turrets at one place: another guard is still a reason to guard first, and that place is one again after a while.
+    bare(
+        "turret_room",
+        r#"local D, pol = mod('autopilot_defend'), mod('pollution') local guards = {{x = 0, y = 0}}
+        local tech = f.technologies["gun-turret"] local had = tech.researched tech.researched = true
+        local w = {turrets = {}, count = {}} e.insert{name = "gun-turret", count = 4} e.insert{name = "firearm-magazine", count = 60}
+        for x = -14, 14 do for y = -14, 14 do if s.can_place_entity{name = "stone-wall", position = {x + 0.5, y + 0.5}, force = f} then put("stone-wall", x + 0.5, y + 0.5) end end end
+        local ok, err = pcall(function()
+          with(pol, "threatened", function() return true, {guards = guards} end, function() with(pol, "guarded", function() return false end, function()
+            assert(D.guard_first(rec, w), "it guards first")
+            assert(not D.defend(rec, w) and a.news:find("no room", 1, true), tostring(a.news))
+            assert(not D.guard_first(rec, w), "there is no room for them")
+            guards[1] = {x = 200, y = 0} assert(D.guard_first(rec, w), "one place without room ended guarding first for good")
+            guards[1] = {x = 0, y = 0} for k in pairs(a.no_turret_room or {}) do a.no_turret_room[k] = game.tick end
+            assert(D.guard_first(rec, w), "it isn't looked at again")
+          end) end)
+        end)
+        tech.researched = had assert(ok, err)"#,
+    )
+    .await?;
+    let plant = |name: &'static str, body: &'static str| {
+        let code = [
+            PLANT,
+            "local ok, err = pcall(function()\n",
+            body,
+            "\nend) done() assert(ok, err)",
+        ]
+        .concat();
+        async move { case(server, name, &code).await }
+    };
+    // An engineer's own pole where the engine goes, no single spot near it holding both its neighbours: a way round, and the engine goes up.
+    plant(
+        "pole_round",
+        r#"rec.built[old.unit_number] = old
+        local job = grow() assert(job, "it can't grow: " .. tostring(st.news)) up(job)
+        assert(not old.valid, "the pole still stands: " .. serpent.line(job.args.steps))
+        assert(a.electric_network_id == b.electric_network_id, "the way round doesn't join what the pole did")
+        job = grow() local on for _, x in ipairs(job and job.args.steps or {}) do if x.item == "steam-engine" and x.x == 0.5 and x.y == 8.5 then on = true end end
+        assert(on, "no second engine: " .. serpent.line(job) .. " " .. tostring(st.news))"#,
+    )
+    .await?;
+    // A player's pole there: it stays, another plant is sited by the water, said once.
+    plant(
+        "plant_anew",
+        r#"lake() local n = 0
+        local job = grow(400) assert(job, "no other plant: " .. tostring(st.news))
+        local items = {} for _, x in ipairs(job.args.steps) do if x.action == "place" then items[x.item] = x end end
+        assert(items["offshore-pump"] and items["offshore-pump"].x < -20 and old.valid, serpent.line(items))
+        for _, l in ipairs(st.log) do if l.text:find("can't grow", 1, true) then n = n + 1 end end assert(n == 1, serpent.line(st.log))
+        for _ = 1, 6 do up(job) job = grow() if not job then break end if (job.args.steps[1] or {}).item == "steam-engine" then break end end
+        local g = s.find_entities_filtered{name = "steam-engine", area = {{-34, -20}, {-5, 20}}}[1] assert(g, "the new plant's engine") assert(old.valid)
+        local on = mod('poles').supplier(s, f, g.bounding_box) assert(on and on.electric_network_id == a.electric_network_id, "on the same network")"#,
+    )
+    .await?;
+    // No water for another: said once, however often it is asked.
+    plant(
+        "plant_stuck",
+        r#"local n = 0 for _ = 1, 5 do st.power_retry = nil grow(300) end
+        for _, l in ipairs(st.log or {}) do if l.text:find("can't grow", 1, true) then n = n + 1 end end
+        assert(n == 1 and old.valid, n .. " " .. serpent.line(st.log))"#,
+    )
+    .await?;
+    let goal = |name: &'static str, body: &'static str| {
+        let code = [
+            GOAL,
+            "local ok, err = pcall(function()\n",
+            body,
+            "\nend) done() assert(ok, err)",
+        ]
+        .concat();
+        async move { case(server, name, &code).await }
+    };
+    // One good minute is not a rate it keeps: still measured, but the next goals may start; five such minutes are, and it says that rate.
+    goal(
+        "goal_kept",
+        r#"assert(G.next_autonomous(rec) == nil, "the next one waits for its machines")
+        made(3600, 60, 11) local v = look()
+        assert(goal.status == "ACTIVE" and v.status == "VERIFYING", "done after one minute: " .. tostring(goal.reason))
+        assert(v.measured < 4, "it says what it keeps, not its best minute: " .. tostring(v.measured))
+        assert(G.next_autonomous(rec), "the next one may start")
+        made(18000, 0, 46) v = look()
+        assert(goal.status == "COMPLETE", v.status .. " " .. tostring(v.measured))
+        assert(math.abs(v.measured - 9.2) < 0.4 and said[1]:find("0.15", 1, true) and said[1]:find("over 5 minutes", 1, true), said[1])"#,
+    )
+    .await?;
+    // A third of its rate for ten minutes: said once what is short, carried by hand or not, and it holds nothing up; its turns alternate.
+    goal(
+        "goal_slow",
+        r#"made(30000, 0, 28) look()
+        assert(#said == 0 and G.next_autonomous(rec) == nil, "it has just been built")
+        goal.up_since = game.tick - 36000 made(30000, 0, 28) look() look()
+        assert(goal.status == "ACTIVE" and #said == 1, #said .. " " .. tostring(said[1]))
+        assert(said[1]:find("0.05", 1, true) and said[1]:find("too little stone (0 of 30 a minute", 1, true), said[1])
+        assert(G.next_autonomous(rec), "it holds the next one up")
+        local other = {id = "g302", item = "pipe", status = "ACTIVE", surface = s.name, origin = "AUTONOMOUS", tasks = {}, trace = {}} table.insert(storage.goals[rec.id].list, other)
+        rec.goal_turn = "g302" assert(G.runnable(rec, true)[1] == goal) rec.goal_turn = "g301" assert(G.runnable(rec, true)[1] == other, "it is fed first every time") rec.goal_turn = nil"#,
+    )
+    .await?;
     let run = |name: &'static str, body: &'static str| {
         let code = [
             LINE,
@@ -72,13 +311,14 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
     // Whatever step comes round without end in one tick: stopped, left a while, and the others go on.
+    server.expect_fault("it came round more than");
     run(
         "round_stopped",
         r#"local place, n, why, _ = mod('autopilot_place').place_all, 0, nil, nil
         local function round(label) for i = 1, 500 do local _, said, steps = place(rec, {}, {}, nil, label) if not steps then return i, said end end end
         n, why = round("circle") assert(n and n > 24 and n < 100, "went on: " .. tostring(n)) assert(why:find("circle", 1, true), tostring(why))
         assert(round("circle") == 1, "rests") assert(select(3, place(rec, {}, {}, nil, "another")), "the others go on")
-        a.resting.circle = game.tick assert(select(3, place(rec, {}, {}, nil, "circle")), "asked again after the rest")"#,
+        a.resting.circle, a.rounds = game.tick, nil assert(select(3, place(rec, {}, {}, nil, "circle")), "asked again after the rest")"#,
     )
     .await?;
     Ok(())

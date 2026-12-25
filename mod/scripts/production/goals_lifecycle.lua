@@ -120,6 +120,14 @@ function P.init(M, shared)
         end
       end
     end
+    -- (One that lets the others on while it is fed and measured takes turns with them: after its own trip they go first.)
+    local last = rec.goal_turn
+    for i, goal in ipairs(out) do
+      if goal.id == last and goal.lets_on and goal.status == "ACTIVE" and goal.origin == "AUTONOMOUS" then
+        table.insert(out, table.remove(out, i))
+        break
+      end
+    end
     return out
   end
 
@@ -240,8 +248,9 @@ function P.init(M, shared)
       if goal.origin == "AUTONOMOUS" and revive(goal) then return nil, nil, goal end
     end
     for _, goal in ipairs(here) do
-      -- (A block on the bus being built, and what one stands in for, hold nothing else up.)
-      if goal.origin == "AUTONOMOUS" and (goal.status == "ACTIVE" or goal.status == "PAUSED") and not (goal.hung or goal.superseded) then
+      -- (A block on the bus being built, and what one stands in for, hold nothing else up, nor does one whose machines all stand and that is
+      -- only measured, or has been slow for long: goals_measure.)
+      if goal.origin == "AUTONOMOUS" and (goal.status == "ACTIVE" and not goal.lets_on or goal.status == "PAUSED") and not (goal.hung or goal.superseded) then
         return nil
       end
     end
