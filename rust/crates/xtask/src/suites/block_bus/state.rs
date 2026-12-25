@@ -11,12 +11,13 @@ use crate::suites::ports;
 use crate::{R, check};
 use serde_json::{Value, json};
 
-pub(super) const NAMES: [&str; 34] = [
+pub(super) const NAMES: [&str; 35] = [
     "power over water",
     "power over too much water",
     "a rare machine lost",
     "cancelled while building, engineer away",
     "cancelled while mending, engineer away",
+    "cancelled while mending, a player's ghost there",
     "losses while it goes up",
     "an order midway",
     "a save half-way",
@@ -85,6 +86,9 @@ pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
                     }
                     "cancelled while mending, engineer away" => {
                         super::going_up::cancel_mending(server).await
+                    }
+                    "cancelled while mending, a player's ghost there" => {
+                        super::going_up::cancel_theirs(server).await
                     }
                     "losses while it goes up" => super::going_up::losses(server).await,
                     "an order midway" => super::going_up::ordered(server).await,

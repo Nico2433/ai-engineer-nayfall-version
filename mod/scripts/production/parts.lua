@@ -197,14 +197,19 @@ function M.filter(rec, goal, places)
   return out
 end
 
--- What stands where `name` was planned: {name, position, direction 0-3 (inserters)}, the building of that kind exactly there,
+-- What stands where `name` was planned: {name, position, direction 0-3 (inserters; nil: turned any way)}, the building of that kind exactly there,
 -- whatever its tier or quality (a player's upgrade leaves it what it was).
 function M.on_spot(surface, force, name, position, dir)
   local kind = prototypes.entity[name].type
   for _, entity in ipairs(surface.find_entities_filtered{type = kind, force = force, position = position}) do
     if entity.position.x == position.x and entity.position.y == position.y
-        and (kind ~= "inserter" or entity.direction == dir * 4) then return entity end
+        and (kind ~= "inserter" or not dir or entity.direction == dir * 4) then return entity end
   end
+end
+
+-- Whether the building planned as `name` stands at `position`: by name, or in whatever tier a player has made it since.
+function M.stands_at(surface, force, name, position, dir)
+  return util.standing(surface, force, name, position) or M.on_spot(surface, force, name, position, dir or 0)
 end
 
 -- The name and quality of the part `goal` has at `position` (what stands, or stood, there), or nil.
@@ -353,9 +358,22 @@ function M.died(entity)
       x[2].unit = nil
       if x[1].goal.works then note(x[2], entity) end
       x[1].goal.lost = true
+      if x[1].goal.hung then
+        storage.parts.fell = storage.parts.fell or {}
+        storage.parts.fell[entity.unit_number] = x[1].goal.hung.block
+      end
     end
   end
   storage.parts.units[entity.unit_number] = nil
+end
+
+-- The ghost the game left where a block's part died is the block's own (block_parts.ours).
+function M.post_died(event)
+  local fell = storage.parts and storage.parts.fell
+  local block = fell and event.unit_number and fell[event.unit_number]
+  if not block then return end
+  fell[event.unit_number] = nil
+  if event.ghost and event.ghost.valid then event.ghost.tags = {aie_block = block} end
 end
 
 -- The kind's own plan takes on what now stands at a part's spot.

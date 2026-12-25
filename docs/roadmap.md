@@ -245,6 +245,14 @@ All for the next version (owner). From the app's log, the conversation file and 
 
 ## Combat
 
+- (open, found 2026-12-25) **Under a cease-fire of ours it holds its ground and dies.** Its guns and turrets fire nothing at biters that still attack it (it doesn't use the game's "shoot selected"): three medium biters kill it, standing or going to turrets. It should flee or shelter; `stance` must ask whether its guns fire.
+- (open, found 2026-12-25) **`fortify` under a cease-fire of ours** places and loads turrets that won't fire, and `base_attacked` still says to call it.
+- (open, found 2026-12-25) **A cease-fire set during a clear** isn't noticed: the turrets are placed and lost.
+- (open, found 2026-12-25) **Another player's armed tank or spidertron isn't seen as danger** (`car`, `spider-vehicle` aren't in `enemies.ARMED_TYPES`; only one that is armed and has a driver or a remote counts): it reads safe, and a spidertron has killed the engineer there.
+- (open, found 2026-12-25) **Little coal, a near clear.** With 3 coal a clear of nests 60 tiles off is refused that was won before, and one under way turns back at the 20 s fuel reserve.
+- (open, found 2026-12-25) **A loose line of biters is one crowd.** 14 biters in a line 9 tiles apart are refused (`TOGETHER`, 10 tiles); they were won before.
+- (open, found 2026-12-25) **A second gun's shell isn't counted** once its flare is taken away: `fired_on` looks only as far as the nearest gun's distance to the flare.
+- (open, found 2026-12-25) **A passenger with no driver** isn't seen as somebody in a vehicle, so a remote moves it with them in it.
 - (open) **Long walks through a night of lightning.** With no rod and nothing over it, three bolts in three seconds kill. The corpse trip now waits for dawn (`lightning.waits_for_dawn`); keep-busy's other trips (fetching stock, upkeep) don't: they are steps inside many job kinds, with no one place where a job's way is known before it starts. Hold those there once jobs say where they go; never the player's asks or a goal's own work.
 - (open) **Tank routes.** Tanks can come within two tiles of nests and hit friendly buildings. Plan waypoints around the group at a speed that allows the turns.
 - (tried and dropped: the tank circled out of gun range and lost) Penalize headings near nests.
@@ -274,6 +282,7 @@ All for the next version (owner). From the app's log, the conversation file and 
 - (planned) **Whose request is this.** The asker travels with each request, job, task and goal instead of being worked out on both sides; it closes the lines around this one for every right, not only cheats (held by the app since 0.2.81). [Plan](plans/whose-request.md).
 - (open) **Older save, waiting guest.** A save loaded while the app still holds a guest's message may not have that guest bound, so the turn can run with the owner's rights (`runner/tick.rs` `guest_waits`, `core/access.lua` `bind_speaker`).
 - (open) **Silent coding CLI turn.** One that starts a job without a word leaves its input last in the conversation: a guest's counts as unanswered, and the owner's next turn has the guest's rights once (`agent.rs` `guest_unanswered`, `agent/cli_turn.rs`).
+- (open, owner 2026-12-25, after 0.3.0) **The engineer reorders its own queue.** The chat window can move a task (`tasks.act`: `up`, `down`, `now`), the engineer's `queue` tool can't: asked "do that first" it has to cancel and add again. Give the tool the same actions, with the player who asked checked as for cancel.
 - (open) Offer standing orders to replace destroyed chests, as for vehicles.
 - (open, found 2026-12-25) **Its own chest beside its gear.** A chest an engineer built itself in the row of its kit chest stays open to the other engineers: closing it would also close its mall's and storage chests that touch the row.
 - (blocked on the owner's game) Try travel with a player aboard, modded platforms and following a player onto a ship.

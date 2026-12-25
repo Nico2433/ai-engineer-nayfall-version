@@ -140,22 +140,46 @@ local function quality_for(rec, name, wanted)
   return "normal"
 end
 
+-- A ghost carries the block that made it (the game's own, left where a part of it died, too). One found without it is a
+-- player's: used, never taken away.
+function P.ours(b, ghost) return (ghost.tags or {}).aie_block == b.id end
+
+-- The ghosts of `b` still unbuilt taken away: those in `list` but a player's found on a part's spot, and any of its own on
+-- a spot of the block (a part that died since the last look).
+function P.scrap(b, list)
+  for _, g in ipairs(list or {}) do
+    if g.valid and not (b.theirs and b.theirs[g.unit_number]) then g.destroy{raise_destroy = true} end
+  end
+  local surface = b.bus and game.surfaces[b.bus.surface]
+  if not surface then return end
+  for _, parts_of in ipairs({b.todo or {}, b.tap_parts or {}}) do
+    for _, t in ipairs(parts_of) do
+      for _, g in ipairs(surface.find_entities_filtered{type = "entity-ghost", position = t.position}) do
+        if P.ours(b, g) then g.destroy{raise_destroy = true} end
+      end
+    end
+  end
+end
+
 -- A ghost to put `t` (of b.todo or b.tap_parts) back with, the one there or a new one: what stood there, a player's upgrade
 -- of it too. Nil: it can't stand there now.
-local function ghost_of(rec, goal, t)
+local function ghost_of(b, rec, goal, t)
   local e = rec.entity
   local surface = e.surface
   local name, quality = parts.tier_at(goal, t.position)
   name = name or t.name
   quality = quality_for(rec, name, quality)
   local ghost = surface.find_entities_filtered{ghost_name = name, position = t.position, force = e.force}[1]
-  if ghost and ghost.quality.name ~= quality then
+  if ghost and not P.ours(b, ghost) then
+    b.theirs = b.theirs or {}
+    b.theirs[ghost.unit_number] = true
+  elseif ghost and ghost.quality.name ~= quality then
     ghost.destroy{raise_destroy = true}
     ghost = nil
   end
   if not ghost and util.can_build(surface, e.force, name, t.position, t.dir) then
     ghost = surface.create_entity{name = "entity-ghost", inner_name = name, quality = quality, force = e.force,
-      position = t.position, direction = t.dir * 4, type = t.type, raise_built = true}
+      position = t.position, direction = t.dir * 4, type = t.type, tags = {aie_block = b.id}, raise_built = true}
   end
   if ghost and t.recipe then ghost.set_recipe(t.recipe) end
   return ghost
@@ -254,7 +278,7 @@ function P.build(b, rec)
       if goal then parts.bind(b.engineer, goal, built) end
     elseif not (goal and parts.removed_at(goal, t.position)) then -- (a player's taking stays)
       -- (Destroyed: put back and built like the rest.)
-      local ghost = goal and parts.tier_at(goal, t.position) and ghost_of(rec, goal, t)
+      local ghost = goal and parts.tier_at(goal, t.position) and ghost_of(b, rec, goal, t)
       if not ghost then return blocked(b, "the " .. t.name .. " at " .. geometry.short_text(t.position) .. " isn't there: its ghost was taken away") end
       b.ghosts[#b.ghosts + 1] = ghost
       b.ghost_t[#b.ghosts] = i
@@ -322,7 +346,7 @@ function P.mend(b, rec, goal)
   m.tries, m.left = m.tries + 1, #lost
   local ghosts = {}
   for _, t in ipairs(lost) do
-    ghosts[#ghosts + 1] = ghost_of(rec, goal, t)
+    ghosts[#ghosts + 1] = ghost_of(b, rec, goal, t)
   end
   m.ghosts = ghosts
   if ghosts[1] then

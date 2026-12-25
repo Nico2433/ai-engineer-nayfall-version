@@ -104,6 +104,28 @@ pub(super) async fn cancel_mending(server: &Server) -> R<()> {
     cancelled_away(server, &id).await
 }
 
+/// Cancelled during a mend: the block's own ghosts go, the ghost a player laid on a lost part's spot stays.
+pub(super) async fn cancel_theirs(server: &Server) -> R<()> {
+    stage(server).await?;
+    let id = ask(server, CASES[0].goal, 0.0).await?;
+    wait(server, "done", |s| s["phase"] == json!("done")).await?;
+    modj(server, "local b = mod('block_build').get(storage.block) local s = game.surfaces[1] \
+        storage.engineers[storage.who].entity.get_main_inventory().remove{name = 'assembling-machine-1', count = 1000} \
+        local n = 0 for _, t in ipairs(b.todo) do if t.recipe and n < 3 then n = n + 1 local m = s.find_entity(t.name, t.position) local name, at, dir, force = m.name, m.position, m.direction, m.force m.die() \
+        if n == 1 then for _, g in pairs(s.find_entities_filtered{type = 'entity-ghost', position = at}) do g.destroy() end \
+        storage.mine = s.create_entity{name = 'entity-ghost', inner_name = name, position = at, direction = dir, force = force} end end end rcon.print('{}')").await?;
+    // (Past the mend's look, which finds the player's ghost on one of the spots.)
+    later(server, 1500).await?;
+    goal(server, json!({"action": "cancel", "id": id})).await?;
+    let got = modj(server, "rcon.print(helpers.table_to_json({mine = storage.mine.valid, ghosts = #game.surfaces[1].find_entities_filtered{type = 'entity-ghost'}}))").await?;
+    check!(
+        T,
+        got == json!({"mine": true, "ghosts": 1}),
+        "after the cancel: {got}"
+    );
+    Ok(())
+}
+
 /// A machine destroyed while the block goes up is built again; an arm a player takes out stays out.
 pub(super) async fn losses(server: &Server) -> R<()> {
     stage(server).await?;

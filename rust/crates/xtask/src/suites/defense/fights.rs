@@ -175,7 +175,7 @@ pub(super) async fn kiting(server: &Server) -> R<()> {
 /// Prints a row per 10 ticks (tick, nearest enemy, walking, health, job) with `TRACE=1`.
 pub(super) async fn kite_trace(server: &Server) -> R<()> {
     // (Melee biters outrun the engineer, which then doesn't kite them: the gun's slow-down on the walk counts, so with the force's walking bonus at +600% it is the faster one.)
-    if let Ok(enemy) = std::env::var("ENEMY") {
+    if let Some(enemy) = crate::case::selector("ENEMY") {
         let count = crate::suites::util::env_num("COUNT", 4.0) as i32;
         let bonus = crate::suites::util::env_num("BONUS", 0.0);
         return kite_trace_run(server, &enemy, count, bonus).await;
@@ -263,7 +263,7 @@ async fn kite_trace_run(server: &Server, enemy: &str, count: i32, bonus: f64) ->
         )
         .await?;
     let f = |key: &str| k[key].as_f64().unwrap_or(0.0);
-    if std::env::var("TRACE").is_ok() {
+    if crate::case::selector("TRACE").is_some() {
         for row in k["rows"].as_array().into_iter().flatten() {
             println!("trace {}", row.as_str().unwrap_or(""));
         }
@@ -281,7 +281,7 @@ async fn kite_trace_run(server: &Server, enemy: &str, count: i32, bonus: f64) ->
         f("min"),
         f("health")
     );
-    if std::env::var("KITE_REF").is_err() {
+    if crate::case::selector("KITE_REF").is_none() {
         check!(
             "defense/kitetrace",
             f("move") >= 0.0 && (f("hit") < 0.0 || f("move") < f("hit")),

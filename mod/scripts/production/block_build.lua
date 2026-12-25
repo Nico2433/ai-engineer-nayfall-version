@@ -102,15 +102,12 @@ end
 
 function M.get(id) return store().list[id] end
 
--- The ghosts of `b` still unbuilt, the ones put back for destroyed parts too: gone at once, which needs no engineer (robots
+-- The block's ghosts still unbuilt, the ones put back for destroyed parts too: gone at once, which needs no engineer (robots
 -- would build them).
 local function drop_ghosts(b)
-  for _, list in ipairs({b.ghosts or {}, b.mend and b.mend.ghosts or {}}) do
-    for _, g in ipairs(list) do
-      if g.valid then g.destroy{raise_destroy = true} end
-    end
-  end
-  b.ghosts, b.mend = nil, nil
+  block_parts.scrap(b, b.ghosts)
+  block_parts.scrap(b, b.mend and b.mend.ghosts)
+  b.ghosts, b.mend, b.theirs = nil, nil, nil
 end
 
 -- A cancelled goal's block: its ghosts go, and its engineer takes its taps out, the lines whole again. What stands, stays.
@@ -581,7 +578,7 @@ function phases.ghosts(b, rec)
       return
     end
     local ghost = not there and e.surface.create_entity{name = "entity-ghost", inner_name = t.name, force = e.force, position = t.position,
-      direction = t.dir * 4, raise_built = true}
+      direction = t.dir * 4, tags = {aie_block = b.id}, raise_built = true}
     if ghost == nil then
       for _, g in ipairs(b.ghosts) do
         if g.valid then g.destroy{raise_destroy = true} end

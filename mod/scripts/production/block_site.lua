@@ -163,7 +163,7 @@ end
 local function side_text(search, n) return bus_read.side_name(search.bus, search.sides[n]) .. " of the bus" end
 
 local function no_room(search)
-  return "NO_ROOM: the block needs " .. search.block.w .. " by " .. search.block.h .. " tiles beside the bus and its taps on the lines. "
+  return "NO_ROOM: the block needs " .. search.block.w .. " by " .. search.block.h .. " tiles beside the bus, with a free tile on both sides and past its end, and its taps on the lines. "
 end
 
 local function next_place(search, why)
