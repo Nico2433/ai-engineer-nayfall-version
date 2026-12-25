@@ -49,14 +49,31 @@ function M.keeps_off(entity)
   return math.max(M.NEST_CLEARANCE, M.reach(entity, 8))
 end
 
--- Positions of enemy nests and worms within `radius` of `position`: those of the forces hostile to `force` (nil: the vanilla enemy).
-function M.enemy_bases(surface, position, radius, force)
+-- A spawner with loaded turrets of ours by it holds ground only out to the nearest of them: beyond the turret is ours. Not a worm:
+-- it shoots over them.
+local TURRETS = {"ammo-turret", "electric-turret", "fluid-turret"}
+local HELD_LEAST = 12
+local function held_to(spawner, reach, force)
+  local at = spawner.position
+  for _, t in ipairs(spawner.surface.find_entities_filtered{position = at, radius = reach, force = force, type = TURRETS}) do
+    if t.type ~= "ammo-turret" or not t.get_inventory(defines.inventory.turret_ammo).is_empty() then
+      reach = math.min(reach, math.max(HELD_LEAST, geometry.distance(t.position, at)))
+    end
+  end
+  return reach
+end
+
+-- Positions of enemy nests and worms within `radius` of `position`, with the `reach` each holds against `force` (nil: the vanilla
+-- enemy): those that would attack it unprovoked (M.attackers). `all`: every hostile one, for who goes to destroy them.
+function M.enemy_bases(surface, position, radius, force, all)
   local bases = {}
-  local hostile = M.forces(force)
+  local hostile = all and M.forces(force) or M.attackers(surface, force)
   if #hostile == 0 then return bases end
   for _, entity in ipairs(surface.find_entities_filtered{position = position, radius = radius, force = hostile,
     type = M.BASE_TYPES}) do
-    bases[#bases + 1] = {name = entity.name, position = entity.position, reach = M.keeps_off(entity)}
+    local reach = M.keeps_off(entity)
+    if force and not all and entity.type == "unit-spawner" then reach = held_to(entity, reach, force) end
+    bases[#bases + 1] = {name = entity.name, position = entity.position, reach = reach}
   end
   return bases
 end
@@ -90,6 +107,9 @@ function M.ground(surface, force, center, radius)
   storage.threats[key] = {till = game.tick + THREAT_TICKS, boxes = boxes}
   return boxes
 end
+
+-- The kept boxes are dropped: something seen to be gone must be gone for the next search too.
+function M.forget_ground() storage.threats = nil end
 
 -- Of `tiles` (positions), those not on a nest's ground (the `enemy` boxes among `avoid`): for a search that looks at only so many
 -- of the nearest, which a nest beside the nearest patch must not use up.
@@ -143,6 +163,17 @@ function M.forces(force)
     if M.hostile_force(force, other) then out[#out + 1] = name end
   end
   table.sort(out)
+  return out
+end
+
+-- Of the forces hostile to `force`, those that would attack it on `surface` unprovoked: none on a peaceful map, and not one that
+-- holds its own fire (cease-fire on its side) unless it has attacked. THE rule for where the engineer may go and build.
+function M.attackers(surface, force)
+  if surface.peaceful_mode then return {} end
+  local out, struck = {}, force and (storage.aggressors or {})[force.name] or {}
+  for _, name in ipairs(M.forces(force)) do
+    if not force or game.forces[name].is_enemy(force) or struck[name] then out[#out + 1] = name end
+  end
   return out
 end
 

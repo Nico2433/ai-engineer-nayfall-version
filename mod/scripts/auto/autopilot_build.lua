@@ -3,7 +3,6 @@
 local danger = require("scripts.combat.danger")
 local geometry = require("scripts.core.geometry")
 local claims = require("scripts.production.claims")
-local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local crafts = require("scripts.job.crafts")
 local handcraft = require("scripts.core.handcraft")
@@ -135,8 +134,7 @@ end
 -- autopilot_rebuild puts back (the engineer walked into the raid that had just taken them).
 function P.put_back(rec, w, goal)
   local e, action = rec.entity, build(rec, w, goal)
-  if action and action.spot and (danger.assess(e.surface, action.spot, e.force).level == "deadly"
-      or enemies.base_near(enemies.enemy_bases(e.surface, action.spot, 64, e.force), action.spot)) then
+  if action and action.spot and danger.assess(e.surface, action.spot, e.force).level == "deadly" then
     return nil
   end
   return action
