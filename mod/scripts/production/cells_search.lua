@@ -394,6 +394,20 @@ function P.init(M, shared)
     -- First right by a pole (any of the anchors), then up to 40 tiles from five of them,
     -- every third tile (each try searches an area, so this is kept to about a thousand).
     local reaches = {wire, 40}
+    -- The column at `o` with its pole line from `anchor`, or nil where none gets there (`round`: poles.way's).
+    local function at_spot(o, anchor, round)
+      local c = column(o, recipes, product, machines)
+      settle(c, false, long, belt_ok, belt_ok)
+      work = work - 50
+      local line, item = poles.way(e, usable, default, anchor, c.poles[1], {c.area, table.unpack(avoid)}, nil, round)
+      if not line then return nil end
+      -- (A spot of the line says what stands there when that isn't the kit's own pole.)
+      if item ~= default then for _, at in ipairs(line) do at.item = item end end
+      if S.virtual then table.insert(line, 1, anchor) end
+      c.line = line
+      goal.column_search = nil
+      return c
+    end
     local belt_ok = belt_makeable(e.force, e.surface, home, cells_kit and not cells_kit.pole)
     local long = can_long_kit(e.force, cells_kit)
     local area_at = areas(recipes, product, machines, long, belt_ok)
@@ -415,18 +429,9 @@ function P.init(M, shared)
             work = work - 10
           end
           if try and clear(e, area_at(o), avoid) then
-            local c = column(o, recipes, product, machines)
-            settle(c, false, long, belt_ok, belt_ok)
-            work = work - 50
-            local line, item = poles.way(e, usable, default, anchor, c.poles[1], {c.area, table.unpack(avoid)})
-            if line then
-              -- (A spot of the line says what stands there when that isn't the kit's own pole.)
-              if item ~= default then for _, at in ipairs(line) do at.item = item end end
-              if S.virtual then table.insert(line, 1, anchor) end
-              c.line = line
-              goal.column_search = nil
-              return c
-            end
+            local c = at_spot(o, anchor)
+            if c then return c end
+            S.refused = S.refused or {o = o, anchor = anchor} -- (the first is the best: spots are tried nearest first)
           end
         end
         S.d = 1
@@ -434,8 +439,18 @@ function P.init(M, shared)
       S.a = 1
     end
     goal.column_search = nil
-    return nil, "there's no clear 7x" .. (CELL_STEP * (n + GROWTH_CELLS)) .. " area near the power network" ..
-      (goal.site and "" or "; name an open spot: goal resume with x, y")
+    -- (Room there was, only no straight pole run to it: round what is in the way, once, to the best of those spots.)
+    local r = S.refused
+    if r and clear(e, area_at(r.o), avoid) then
+      local c = at_spot(r.o, r.anchor, true)
+      if c then return c end
+    end
+    local size = "7x" .. (CELL_STEP * (n + GROWTH_CELLS))
+    local resume = goal.site and "" or "; name an open spot: goal resume with x, y"
+    if r then
+      return nil, "no way for poles to a clear " .. size .. " area near the power network (water, cliffs, buildings or ground others hold)" .. resume
+    end
+    return nil, "there's no clear " .. size .. " area near the power network" .. resume
   end
 
   -- The goal's cells, upstream first, from its BUILD tasks.

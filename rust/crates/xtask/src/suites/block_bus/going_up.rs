@@ -168,7 +168,7 @@ pub(super) async fn beside(server: &Server) -> R<()> {
     let slow = async |item: &str, along: f64| {
         let added = goal(
             server,
-            json!({"item": item, "rate": 0.5, "x": x + along, "y": y}),
+            json!({"item": item, "per_minute": 24, "x": x + along, "y": y}),
         )
         .await?;
         remember(server, &added["id"]).await
