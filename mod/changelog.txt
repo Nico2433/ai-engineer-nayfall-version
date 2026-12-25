@@ -22,6 +22,13 @@ Version: 0.2.81
     - Fix: building a blueprint by hand does so also where construction robots cover it.
     - Fix: what the engineer says to do next names the right arguments, and its refusals about players, queued tasks and remembered chests say what is wrong.
     - Fix: a number out of range in the AI's call is taken as the nearest allowed instead of failing without saying the limit.
+    - Fix: machines a goal built are kept when the power goes, and the goal goes on with them once it's back, instead of building a second set.
+    - Fix: no machines are built where they would freeze on a powered network; the goal says the ground freezes.
+    - Fix: a chest or part you take out of the sorting cell or the recycler's site stays out, and the goal goes on.
+    - Fix: other goals no longer plan over the sorting cell or the recycler's site while they are in use.
+    - Fix: the recycler and sorting cell are no longer built over another goal's ground.
+    - Fix: "no room on the ore" now says how much of a big patch was tried, and how to have the rest looked at.
+    - Fix: another force's building on a lost part's spot is no longer taken for yours.
     - Fix: an outpost whose chest is emptied as it fills no longer reports more ore a second than its drills mine.
     - Fix: an inserter with a long hand, or a loader, that already takes from a tower, an outpost chest or a landing pad is seen as doing so.
     - Fix: a lab without power gets its pole from the side that has a power source, not from dead poles beside another lab.
@@ -52,7 +59,8 @@ Version: 0.2.81
     - With its pack nearly full, the engineer also stores the ores and fuels of other planets and mods, not only iron, copper, stone, wood and coal. It keeps four stacks of a mined fuel, two of what it crafts with by hand, and none of an ore only machines use.
     - Fix: when a mod puts a technology ahead of one the first base needs (Krastorio 2 before steam power), the engineer now researches it instead of waiting for good.
     - Fix: a plan with containers that are emptied and filled again no longer runs a step, or asks you for them, less than zero times.
-    - Fix: asked for an empty container, the engineer no longer plans to empty full ones that could only be filled with it; it takes the recipe that makes one.
+    - Fix: asked for a barrel or another container, the engineer no longer plans to empty full ones that would first have to be filled; it takes the recipe that makes one.
+    - Fix: a filled barrel can be a goal; it used to say that nothing makes it.
     - Fix: a plan no longer builds machines that only fill containers to empty them again.
     - Fix: labs no longer stand without red science while chests hold it, because the first science assembler had run out.
     - Fix: the mall keeps about as many of each building as are in use, not two full stacks, and leaves the plates for science.
@@ -269,6 +277,13 @@ Version: 0.2.81
     - Fix: a small local model's saved reasoning is no longer dropped at every start.
     - Fix: a command cut off while it was being sent to the game no longer garbles the next one.
     - Fix: the message that something broke in the app is no longer lost while the game can't take it.
+    - Fix: a pole line from a shorter-reaching pole of yours no longer starts too far away from it to connect.
+    - Fix: a pole line gets past water, cliffs and buildings it has to go round; when it can't, a block on the bus says what is in the way.
+    - Fix: a destroyed part of a better quality than can be had is built again at one that can, and doesn't hold up what is destroyed after it.
+    - Fix: the poles to a block on the main bus keep off ground other goals hold; when there is no way round, it says so.
+    - Fix: upgrading a block's machines no longer makes the engineer think the block stopped, and a destroyed one is built again as you upgraded it.
+    - Fix: "what limits this?" counts your modules, and the faster machine's own productivity, when it weighs one.
+    - Fix: "what limits this?" sees machines fed by loaders, instead of saying they are fed by hand.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

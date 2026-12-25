@@ -163,7 +163,8 @@ function P.init(M, shared)
         local stuck, code
         action, why, stuck, code = build(rec, w, goal, h)
         if stuck then
-          goal.block = nil goals.touch(goal, rec.id)
+          -- (A block of which something stands is never forgotten: the goal goes on with the same one.)
+          if not parts.stands(goal) then goal.block = nil goals.touch(goal, rec.id) end
           goals.block(rec, goal, code or "NO_PLACEMENT", why)
           return nil, why
         end

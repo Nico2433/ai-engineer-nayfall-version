@@ -488,7 +488,7 @@ function P.init(M, shared)
         if (not best_d or d < best_d) and poles_rules.supplies(p, supply, box)
             and util.can_build(e.surface, e.force, name, p, defines.direction.north) then
           for _, pole in ipairs(poles) do
-            if geometry.distance(pole.position, p) <= wire then best, best_d = p, d break end
+            if geometry.distance(pole.position, p) <= math.min(wire, pole_facts.wire_of(pole.name, pole.quality)) then best, best_d = p, d break end
           end
         end
       end
@@ -640,13 +640,13 @@ function P.init(M, shared)
     return tiers[pack] or 99
   end
 
-  -- Recipes the engineer's assemblers make.
+  -- Items the engineer's assemblers make (a pack's recipe need not carry its name).
   local function made_by_machines(rec)
     local out = {}
     for _, entity in pairs(by_type.of(rec, "assembling-machine")) do
       if entity.valid and not smelter.is(entity) then
         local r = entity.get_recipe()
-        if r then out[r.name] = true end
+        for _, p in ipairs(r and r.products or {}) do out[p.name] = true end
       end
     end
     return out

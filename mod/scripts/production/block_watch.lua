@@ -2,6 +2,7 @@
 -- hand-fed machines.
 local rates = require("scripts.core.rates")
 local sorted = require("scripts.core.sorted")
+local parts = require("scripts.production.parts")
 local gui = require("scripts.ui.gui")
 
 local W = {}
@@ -20,7 +21,7 @@ function W.look(b, rec)
   local made, used, dry, full = 0, {}, {}, {}
   for _, t in ipairs(b.todo) do
     local r = t.recipe and prototypes.recipe[t.recipe]
-    local m = r and rec.entity.surface.find_entity(t.name, t.position)
+    local m = r and parts.on_spot(rec.entity.surface, rec.entity.force, t.name, t.position, t.dir)
     if m then
       if t.recipe == b.product_recipe then
         made = made + m.products_finished * rates.yield(r, b.goal)
@@ -44,9 +45,9 @@ function W.look(b, rec)
 end
 
 -- Whether the block's product has nowhere to go.
-local function chest_full(b, surface)
+local function chest_full(b, e)
   for _, t in ipairs(b.todo) do
-    local chest = t.name == b.names.chest and surface.find_entity(t.name, t.position)
+    local chest = t.name == b.names.chest and parts.on_spot(e.surface, e.force, t.name, t.position, t.dir)
     if chest then return not chest.get_inventory(defines.inventory.chest).can_insert{name = b.goal, count = 1} end
   end
   return false
@@ -67,7 +68,7 @@ function W.watch(b, goal_of, released, measured)
   w.tick, w.made = game.tick, made
   if not last then return end
   local per_s = (made - before) * 60 / (game.tick - last)
-  local full = chest_full(b, rec.entity.surface)
+  local full = chest_full(b, rec.entity)
   -- (Between the two thresholds neither clock runs.)
   w.low = not full and per_s < DRY * w.measured and (w.low or last) or nil
   w.ok = (full or per_s >= W.GOOD * w.measured) and (w.ok or last) or nil

@@ -6,12 +6,14 @@
 --   {kind = "machine", x, y, w, h, step (block_facts.step), item}    {kind = "inserter", x, y, dir, fact (block_facts.inserter)}
 --   {kind = "belt", x, y, dir, lane (items/s), type = "input"|"output" (underground), reach}
 --   {kind = "splitter", x, y, dir}                                  {kind = "chest", x, y}
+--   {kind = "loader", x, y, w, h, dir (the way its items go), input (belt into a building), fact = {rate (a lane), stack}}
 --   {kind = "pole", x, y, w, h, supply, wire}
 -- M.check(block) -> {rate (items/s of the goal), limit = {what, x, y, capacity}}, or {errors = {...}} when it can't work.
 -- The same in pieces, for a running game: state = M.start(block), then M.step(state) until true; state.result. The state is
 -- plain data, so it can wait in the save.
 local sorted = require("scripts.core.sorted")
 local rates = require("scripts.production.block_rates")
+local pole_rules = require("scripts.knowledge.poles")
 
 local M = {}
 
@@ -117,7 +119,17 @@ end
 local function ends(block, grid, errors)
   local out = {}
   for _, e in ipairs(block.entities) do
-    if e.kind == "inserter" then
+    if e.kind == "loader" then
+      -- (Two arms, one a lane, from the tile behind it to the tile ahead.)
+      local w, h = e.w - 1, e.h - 1
+      local px = e.x + (DX[e.dir] > 0 and 0 or DX[e.dir] < 0 and w or 0) - DX[e.dir]
+      local py = e.y + (DY[e.dir] > 0 and 0 or DY[e.dir] < 0 and h or 0) - DY[e.dir]
+      local qx, qy = px + DX[e.dir] * (math.max(w, h) + 2), py + DY[e.dir] * (math.max(w, h) + 2)
+      for lane = 1, 2 do
+        local from, to = grid[key(px, py)], grid[key(qx, qy)]
+        if from and to then out[#out + 1] = {e = e, from = from, to = to, pick = {px, py}, drop = {qx, qy}, lane = lane} end
+      end
+    elseif e.kind == "inserter" then
       -- (An inserter faces what it takes from and drops behind itself.)
       local r = e.fact.reach
       local px, py = e.x + DX[e.dir] * r, e.y + DY[e.dir] * r
@@ -149,7 +161,8 @@ local function power(block, errors)
       local covered = false
       for _, p in ipairs(poles) do
         local x, y = middle(p)
-        if e.x < x + p.supply and e.x + (e.w or 1) > x - p.supply and e.y < y + p.supply and e.y + (e.h or 1) > y - p.supply then
+        local box = {left_top = {x = e.x, y = e.y}, right_bottom = {x = e.x + (e.w or 1), y = e.y + (e.h or 1)}}
+        if pole_rules.supplies({x = x, y = y}, p.supply, box) then
           covered = true
           break
         end
@@ -287,8 +300,11 @@ local function loads(c, errors)
     local f, lane = i.e.fact, i.to.lane or math.huge
     local other = put_load[n] or 0
     -- (Two limits: the arm, which is slower onto a lane in use, and the room the others leave on the lane.)
-    limit("the inserter", i.e, rates.put(f, lane, other > 0 and 1e-9 or 0), share)
-    if other > 0 then limit("the inserter", i.e, lane * f.stack, share + other) end
+    if i.e.kind == "loader" then limit("the loader", i.e, f.rate, share)
+    else
+      limit("the inserter", i.e, rates.put(f, lane, other > 0 and 1e-9 or 0), share)
+      if other > 0 then limit("the inserter", i.e, lane * f.stack, share + other) end
+    end
     for _, m in ipairs(downstream(c, n)) do
       put_load[m] = (put_load[m] or 0) + share
       lane_load[m] = math.max(lane_load[m] or 0, put_load[m])
@@ -297,7 +313,8 @@ local function loads(c, errors)
   for _, i in ipairs(c.ends) do
     if not (is_belt(i.to)) then
       local f = i.e.fact
-      limit("the inserter", i.e, is_belt(i.from) and rates.take(f, math.huge) or f.rate, taken[i] or 0)
+      if i.e.kind == "loader" then limit("the loader", i.e, f.rate, taken[i] or 0)
+      else limit("the inserter", i.e, is_belt(i.from) and rates.take(f, math.huge) or f.rate, taken[i] or 0) end
     end
   end
   -- What empties the product's belt into chests, together: each takes what the ones before it left.
