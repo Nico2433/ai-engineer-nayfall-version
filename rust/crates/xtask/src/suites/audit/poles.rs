@@ -121,3 +121,53 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     .await?;
     Ok(())
 }
+
+/// A column hangs from a pole that is taken up before its machines stand (the ore lines' belts go where it stood): it is wired to
+/// the network again, where the goal was blocked for good with its machines off the power.
+pub(super) async fn relinked(server: &Server) -> R<()> {
+    case(
+        server,
+        "relinked",
+        r#"local cells, h = mod('cells'), mod('autopilot_helpers').H
+        for _, n in ipairs({"medium-electric-pole", "big-electric-pole", "substation"}) do f.recipes[n].enabled = false end
+        for _, x in pairs(s.find_entities_filtered{area = {{-60, -60}, {60, 60}}}) do if x ~= e then x.destroy() end end
+        put("electric-energy-interface", 5, -12) local source = put("small-electric-pole", 7.5, -10.5)
+        put("small-electric-pole", 7.5, -4.5) put("small-electric-pole", 7.5, 1.5)
+        for _, n in ipairs({"assembling-machine-1", "assembling-machine-2", "assembling-machine-3", "inserter", "long-handed-inserter",
+            "small-electric-pole", "wooden-chest", "iron-chest", "steel-chest", "transport-belt"}) do e.insert{name = n, count = 60} end
+        storage.goals = {}
+        local goal = G.add(rec, "iron-gear-wheel", 30, "PLAYER")
+        goal.site = {x = 10, y = 9}
+        local function on()
+          for i in ipairs(goal.block.cells) do
+            local m = s.find_entities_filtered{type = "assembling-machine", position = G.machine_pos(goal.block, i), radius = 0.6}[1]
+            if not (m and m.is_connected_to_electric_network()) then return false end
+          end
+          return true
+        end
+        local cut, said
+        for _ = 1, 400 do
+          local a, why = cells.decide(rec, mod('autopilot').survey(rec), goal, h)
+          assert(goal.status == "ACTIVE", goal.status .. " " .. tostring(goal.reason or why))
+          said = {a and a.describe, why, goal.block and goal.block.line}
+          for _, st in ipairs(a and a.kind == "steps" and a.args.steps or {}) do
+            if st.action == "place" then
+              s.create_entity{name = prototypes.item[st.item].place_result.name, position = {st.x, st.y}, direction = st.direction, force = f, recipe = st.recipe}
+            end
+          end
+          if goal.block and not cut then
+            cut = {[source.unit_number] = true}
+            for _, list in ipairs({goal.block.line or {}, goal.block.poles}) do for _, at in ipairs(list) do
+              for _, x in pairs(s.find_entities_filtered{type = "electric-pole", position = at, radius = 0.4}) do cut[x.unit_number] = true end
+            end end
+            for _, x in pairs(s.find_entities_filtered{type = "electric-pole", force = f}) do if not cut[x.unit_number] then x.destroy() end end
+            assert(not on(), "the scene: the column hangs from the pole taken up")
+          elseif cut and on() then break end
+        end
+        local wired = cut and on()
+        storage.goals = {}
+        for _, n in ipairs({"medium-electric-pole", "big-electric-pole", "substation"}) do f.recipes[n].enabled = true end
+        assert(wired, "the machines are never wired to the network again: " .. serpent.line(said))"#,
+    )
+    .await
+}

@@ -17,6 +17,7 @@ const SWITCHES: &[&str] = &[
     "RESPECT_POLLUTION",
     "RECIPE_FURNACES",
     "OLD_REF",
+    "RUN_RECORD",
 ];
 
 /// The runs with a switch a release asks for beside every plain one (docs/release.md, Final tests). Not `OLD_REF`'s: which

@@ -80,6 +80,8 @@ Version: 0.2.81
     - Fix: when biters take its coal drills, keep-busy puts new ones up before it refuels anything. It used to burn the coal it had dug for them, again and again.
     - Engineers in keep-busy mode at one base count their first iron and copper drills together, so two of them have power and a lab sooner than one.
     - With a nest near its pollution, keep-busy stops at four iron drills for power, a lab and two loaded gun turrets, then goes on growing. Without one its first steps stay the same.
+    - Fix: keep-busy stayed with a single lab for good when its ore lines were planned early. The other labs and their red science now come first.
+    - Fix: a goal's machines whose power pole was taken up for a belt were given up as having no power. They are wired to the network again.
     - Fix: labs stood for up to half an hour with science packs in them and nothing to research, while keep-busy's machines always wanted something. The next technology is now picked at once.
     - Fix: with pollution near a nest, keep-busy stood smelting steel for better rounds for its own gun before everything else. It now gathers what the attack to come takes, after turrets and repairs, and never waits at the furnace.
     - Fix: keep-busy stood with an empty gun and hundreds of plates that were set aside for a build, or while things were being put back. The rounds the next attack takes are now made on the way.
