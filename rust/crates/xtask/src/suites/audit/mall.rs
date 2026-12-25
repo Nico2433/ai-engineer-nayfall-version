@@ -103,6 +103,41 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         }
     }
 
+    // An old version's mall, stuck for wood where none grows (`old_plan`, marked at migration): it chooses its parts anew.
+    if wanted("mall_oldplan") {
+        if !std::env::var("TEST_SPACE_AGE").is_ok_and(|v| v == "1") {
+            skip("mall_oldplan", "needs TEST_SPACE_AGE=1");
+        } else {
+            run(r#"local fulgora = game.planets.fulgora.create_surface()
+                fulgora.request_to_generate_chunks({0, 0}, 4) fulgora.force_generate_chunk_requests()
+                storage.goals, storage.sources_seen, rec.job = {}, nil, nil e.clear_items_inside()
+                storage.was_at = {e.position.x, e.position.y}
+                assert(e.teleport({0, 0}, fulgora), 'not there')
+                for name, n in pairs({['iron-chest'] = 20, ['medium-electric-pole'] = 20}) do e.insert{name = name, count = n} end
+                local g = G.add_mall(rec, 'PLAYER')
+                g.kit = {chest = 'wooden-chest', inserter = 'inserter', long = 'long-handed-inserter', pole = 'small-electric-pole'}
+                rec.unlock_short = {bill = {['wooden-chest'] = 9}, tick = game.tick}
+                G.block(rec, g, 'NO_INGREDIENT', 'waits for wood')
+                storage.goals[rec.id].replan_at = 0 game.speed = 10 rcon.print(1)"#.into()).await?;
+            wait_ticks(server, 3600).await?;
+            case(
+                server,
+                "mall_oldplan",
+                r#"local g = storage.goals[rec.id].list[1]
+                assert(g.status == 'BLOCKED' and g.kit.chest == 'wooden-chest', 'not the stuck mall: ' .. g.status .. ' ' .. g.kit.chest)
+                g.old_plan = true storage.goals[rec.id].replan_at = 0"#,
+            )
+            .await?;
+            until(
+                server,
+                "mall_oldplan",
+                "g.kit.chest == 'iron-chest' and not g.old_plan",
+            )
+            .await?;
+            run(format!("{CLEAR} e.teleport(storage.was_at, game.surfaces[1]) storage.was_at = nil rcon.print(1)")).await?;
+        }
+    }
+
     // A part nothing here gives is a wait that is said, the goal blocked on it; with what it was told to bring, the plan it was
     // billed by goes on (a new one could take one pole more).
     if wanted("mall_wait") {
