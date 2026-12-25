@@ -20,6 +20,7 @@
 2 N auto/pollution: to route: are there nests (core/enemies); how wooded it is round home
 1 N auto/replace: to route: room for a replacement vehicle (production/claims)
 2 G auto/stash: its storage chests, room for one more
+1 G combat/arm_better: its own question: the gear in any chest or machine now (production/index reads up to 10 s behind)
 1 G combat/capsule: its own question: combat robots already out
 1 G combat/clear_estimate: a free spot to run to from a blast
 1 G combat/clear_siege: room at the fall-back spot
