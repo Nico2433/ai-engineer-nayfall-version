@@ -299,6 +299,32 @@ end
 
 M.under_attack = under_attack
 
+-- Whether the base or the engineer has construction robots at all here: asked before any part is, so that a world without them pays
+-- nothing for the look.
+local function any_robots(rec, surface)
+  local e = rec.entity
+  local mine = e.type == "character" and e.surface == surface and e.logistic_network
+  if mine and mine.all_construction_robots > 0 then return true end
+  for _, net in ipairs(e.force.logistic_networks[surface.name] or {}) do
+    if net.all_construction_robots > 0 then return true end
+  end
+  return false
+end
+
+-- Whether a network with construction robots reaches `position`: asked before anything else of a lost part.
+local function in_range(rec, surface, position)
+  for _, net in ipairs(surface.find_logistic_networks_by_construction_area(position, rec.entity.force)) do
+    if net.all_construction_robots > 0 then return true end
+  end
+  local mine = rec.entity.type == "character" and rec.entity.logistic_network
+  if mine and mine.all_construction_robots > 0 then
+    for _, cell in ipairs(mine.cells) do
+      if cell.is_in_construction_range(position) then return true end
+    end
+  end
+  return false
+end
+
 -- A robot of `net` built something: its network is at work (events_build).
 function M.network_worked(net)
   if not net then return end
@@ -336,31 +362,29 @@ function M.robots_rebuild(rec, holder, lost)
   if #lost == 0 then holder.robots = nil return {} end
   local old = holder.robots
   if old and game.tick < old.at + KEPT and old.n == #lost then return old.left end
-  local state = {at = game.tick, n = #lost, left = {}, since = {}, gave_up = {}}
   local surface, force = game.surfaces[holder.surface], rec.entity.force
+  if not (surface and surface == rec.entity.surface and any_robots(rec, surface)) then holder.robots = nil return {} end
+  local state = {at = game.tick, n = #lost, left = {}, since = {}, gave_up = {}}
   local things, asked, seen = {}, {}, {}
   for _, x in ipairs(lost) do
     local key, part = x[1], x[2]
     if old then state.since[key], state.gave_up[key] = old.since[key], old.gave_up[key] end
     local position = {x = part.x, y = part.y}
     local items = prototypes.entity[part.name].items_to_place_this
-    if items and not state.gave_up[key] and surface and surface == rec.entity.surface
+    if items and not state.gave_up[key] and in_range(rec, surface, position)
         and not under_attack(rec, part.type, surface, position, seen) then
-      local quality = part.quality or "normal"
       local ghost = surface.find_entities_filtered{ghost_name = part.name, position = position, force = force}[1]
-      if not ghost and util.can_build(surface, force, part.name, position, (part.dir or 0) / 4) then
-        ghost = {type = "spot", valid = true, position = position, item = items[1].name, per = items[1].count or 1, quality = quality}
-      end
-      if ghost then
-        things[#things + 1], asked[#asked + 1] = ghost, {key, part}
-      end
+        or {type = "spot", valid = true, position = position, item = items[1].name, per = items[1].count or 1,
+          quality = part.quality or "normal"}
+      things[#things + 1], asked[#asked + 1] = ghost, {key, part}
     end
   end
   local share = M.robots_share(rec, things)
   for i, x in ipairs(asked) do
     local key, part, g = x[1], x[2], things[i]
     local spot = g.type == "spot"
-    if share[i] and patient(state, key, share[i], not spot and not g.is_registered_for_construction()) then
+    -- (Whether it can be built there is asked last, of those a network would take.)
+    if share[i] and (not spot or util.can_build(surface, force, part.name, g.position, (part.dir or 0) / 4)) and patient(state, key, share[i], not spot and not g.is_registered_for_construction()) then
       if spot then
         local ghost = surface.create_entity{name = "entity-ghost", inner_name = part.name, quality = g.quality, force = force,
           position = g.position, direction = part.dir or 0, type = part.belt_type, raise_built = true}
@@ -388,6 +412,7 @@ end
 -- Of the damaged buildings `entities`, those the robots mend: {[unit_number] = true}.
 function M.robots_mend(rec, entities)
   local d = rec.defense
+  if not any_robots(rec, rec.entity.surface) then d.robots = nil return {} end
   local old = d.robots
   local state = {left = {}, since = {}, gave_up = {}, health = {}}
   local things, seen = {}, {}
