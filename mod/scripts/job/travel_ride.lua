@@ -6,6 +6,7 @@
 -- Everything that can refuse is asked before the launch; from there the flight is `rec.ride`, run by `sweep` whatever becomes of the job,
 -- with `rec.travel` as in any pod (crew/ship.lua). The pack never leaves the character.
 local util = require("scripts.core.util")
+local walkable = require("scripts.core.walkable")
 local memory = require("scripts.crew.memory")
 local ship = require("scripts.crew.ship")
 local engineer = require("scripts.crew.engineer")
@@ -131,9 +132,11 @@ local function pick(rec, ride, force_it)
   return nil, "no rocket of yours here is ready (each of us needs their own)"
 end
 
--- Where it will stand on `surface`: free ground near the spawn, else nil.
+-- Where it will stand on `surface`: ground near the spawn it can walk from, else nil.
 local function landing(rec, surface)
-  return surface.find_non_colliding_position("character", rec.entity.force.get_spawn_position(surface), 64, 0.5)
+  local force = rec.entity.force
+  local spawn = force.get_spawn_position(surface)
+  return walkable.spot(surface, force, spawn, spawn, 64)
 end
 
 -- The job, or a failure with why not. `args.force`: go though it leaves the others without a rocket, or it looks risky there.

@@ -2,6 +2,7 @@
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
+local walkable = require("scripts.core.walkable")
 local danger = require("scripts.combat.danger")
 local deaths = require("scripts.crew.deaths")
 local enemies = require("scripts.core.enemies")
@@ -128,7 +129,7 @@ end
 local function unstick(rec, walk)
   local e = rec.entity
   if settings.global["ai-engineer-teleport-when-stuck"].value then
-    local spot = e.surface.find_non_colliding_position("character", walk.target, walk.radius + 4, 0.5)
+    local spot = walkable.spot(e.surface, e.force, walk.target, walk.target, walk.radius + 4)
     if spot then
       -- (The job that asked for the walk says so in its result, whatever it was for: jobs.lua `finish`.)
       rec.job.teleported = (rec.job.teleported or 0) + math.floor(util.distance(e.position, spot))

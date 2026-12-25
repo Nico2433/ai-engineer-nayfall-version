@@ -147,12 +147,18 @@ function M.pair(player, code)
   storage.pairing[taken] = nil
   -- One app per owner: drop any older pairing for this player (and stale model data).
   bind(pending.app, player.index)
-  engineer.spawn(player) -- (the first one, the app's: a new body only when it has none)
+  local made, why = pcall(engineer.spawn, player) -- (the first one, the app's: a new body only when it has none)
+  if not made then
+    if not (type(why) == "table" and why.expected) then error(why, 0) end
+    player.print(why.message) -- (no ground for it here; the app stays paired)
+  end
   local id = util.first_engineer(player.index)
   gui.open(player)
-  gui.log(id, "AI Engineer", {"ai-engineer-chat.paired"})
   player.print({"ai-engineer-chat.paired-uses-app"})
-  util.emit(id, "paired", {})
+  if id then
+    gui.log(id, "AI Engineer", {"ai-engineer-chat.paired"})
+    util.emit(id, "paired", {})
+  end
   return nil
 end
 

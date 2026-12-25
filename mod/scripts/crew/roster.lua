@@ -111,7 +111,11 @@ function M.create(player, name)
   surface = surface or game.surfaces[1]
   local force = player.force or game.forces.player
   near = near or force.get_spawn_position(surface)
-  local rec = engineer.create(player.index, surface, force, near, player.color or {1, 1, 1}, name)
+  local made, rec = pcall(engineer.create, player.index, surface, force, near, player.color or {1, 1, 1}, name)
+  if not made then
+    if not (type(rec) == "table" and rec.expected) then error(rec, 0) end
+    return false, rec.message -- (no ground for it here)
+  end
   -- (It starts with the model its owner's app has as the default: its own from now on, whatever the default becomes.)
   local default = util.default_model(player.index)
   if default then rec.model = {active = default} end

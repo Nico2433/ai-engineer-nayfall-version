@@ -1,5 +1,5 @@
--- The ground one can walk on round a spot: the collision of what is there, read as points a quarter tile apart and flooded from
--- the middle. job/shut_in.lua asks whether a way leads out, crew/engineer_body.lua where a new body may stand.
+-- The ground one can walk on round a spot. job/shut_in.lua asks whether a way leads out (the collision of what is there, read as
+-- points a quarter tile apart and flooded from the middle); whoever puts a body somewhere asks `spot` where it may stand.
 local geometry = require("scripts.core.geometry")
 
 local M = {}
@@ -92,16 +92,126 @@ local function flood(grid, gone, goal)
   return out
 end
 
--- The points one can walk to from `from`, 8 tiles each way, and stand on but for the characters there.
-function M.points(surface, force, from)
-  local grid = survey({surface = surface, force = force, position = from})
-  local seen, out = flood(grid, nil, function() return false end).seen, {}
-  for k = 1, SIDE * SIDE do
-    if seen[k] and free(grid, k) then
-      out[#out + 1] = {x = grid.origin.x + ((k - 1) % SIDE - N) * STEP, y = grid.origin.y + (math.floor((k - 1) / SIDE) - N) * STEP}
+-- Where a body may stand. The game's own search is tried first, but it takes a corner tile of water for free ground, and it
+-- steps over a wall or a shore: where one of those, or a cliff, is within REACH of the spot asked for, the ground is flooded
+-- tile by tile from there and only what that gets to will do. One flood for a tick and a place, however many bodies ask.
+local REACH = 16
+local ACROSS = 2 * REACH + 1
+local AROUND = {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}
+-- (What walks or drives off by itself closes nothing in.)
+local MOVES = {character = true, unit = true, car = true, ["spider-vehicle"] = true, ["spider-leg"] = true, locomotive = true,
+  ["cargo-wagon"] = true, ["fluid-wagon"] = true, ["artillery-wagon"] = true}
+
+-- {tiles, has(position)}: the ground one can walk to from `near`; nil when nothing here closes any in, or `near` is in the middle
+-- of what does (no ground to walk from).
+local function flooded(surface, force, near)
+  local cx, cy = math.floor(near.x), math.floor(near.y)
+  local left, top = cx - REACH, cy - REACH
+  local area = {{left, top}, {left + ACROSS, top + ACROSS}}
+  if surface.count_entities_filtered{area = area, type = {"wall", "gate", "cliff"}, limit = 1} == 0
+      and surface.count_tiles_filtered{area = area, collision_mask = "player", limit = 1} == 0 then return nil end
+  local function key(x, y)
+    if x >= left and x < left + ACROSS and y >= top and y < top + ACROSS then return (y - top) * ACROSS + x - left end
+  end
+  local blocked = {}
+  for _, tile in ipairs(surface.find_tiles_filtered{area = area, collision_mask = "player"}) do
+    local k = key(tile.position.x, tile.position.y)
+    if k then blocked[k] = true end
+  end
+  for _, c in ipairs(surface.find_entities_filtered{area = area, collision_mask = "player"}) do
+    if not MOVES[c.type] and not (c.type == "gate" and c.force == force) then
+      -- (A tile is closed when a character standing at its middle would be in the box.)
+      local box = c.bounding_box
+      for y = math.ceil(box.left_top.y - HALF - 0.5), math.floor(box.right_bottom.y + HALF - 0.5) do
+        for x = math.ceil(box.left_top.x - HALF - 0.5), math.floor(box.right_bottom.x + HALF - 0.5) do
+          local k = key(x, y)
+          if k then blocked[k] = true end
+        end
+      end
     end
   end
-  return out
+  local start, best
+  for _, d in ipairs(AROUND) do
+    local k = key(cx + d[1], cy + d[2])
+    local dx, dy = cx + d[1] + 0.5 - near.x, cy + d[2] + 0.5 - near.y
+    if not blocked[k] and (not best or dx * dx + dy * dy < best) then start, best = k, dx * dx + dy * dy end
+  end
+  if not start then return nil end
+  local reached, seen, head = {start}, {[start] = true}, 1
+  local function step(k)
+    if k >= 0 and k < ACROSS * ACROSS and not blocked[k] and not seen[k] then seen[k], reached[#reached + 1] = true, k end
+  end
+  while reached[head] do
+    local k = reached[head]
+    head = head + 1
+    if k % ACROSS > 0 then step(k - 1) end
+    if k % ACROSS < ACROSS - 1 then step(k + 1) end
+    step(k - ACROSS)
+    step(k + ACROSS)
+  end
+  local tiles = {}
+  for i, k in ipairs(reached) do tiles[i] = {x = left + k % ACROSS, y = top + math.floor(k / ACROSS)} end
+  return {tiles = tiles, has = function(p)
+    local k = key(math.floor(p.x), math.floor(p.y))
+    return k ~= nil and seen[k] == true
+  end}
+end
+
+-- (This tick's last flood. Not saved: every peer makes the same one in the same tick.)
+local last = {}
+local function ground(surface, force, near)
+  local key = surface.index .. " " .. force.index .. " " .. math.floor(near.x) .. " " .. math.floor(near.y) -- (no key of the save)
+  if last.tick ~= game.tick or last.key ~= key then last.tick, last.key, last.ground = game.tick, key, flooded(surface, force, near) end
+  return last.ground
+end
+
+local SUB = {{0.5, 0.5}, {0.25, 0.25}, {0.75, 0.25}, {0.25, 0.75}, {0.75, 0.75}}
+-- The point of `tiles` nearest `wished` that `fits`, or nil.
+local function nearest(tiles, wished, fits)
+  local by = {}
+  for i, t in ipairs(tiles) do
+    local dx, dy = t.x + 0.5 - wished.x, t.y + 0.5 - wished.y
+    by[i] = {d = dx * dx + dy * dy, i = i, t = t}
+  end
+  table.sort(by, function(a, b) if a.d ~= b.d then return a.d < b.d end return a.i < b.i end)
+  for _, x in ipairs(by) do
+    for _, o in ipairs(SUB) do
+      local p = {x = x.t.x + o[1], y = x.t.y + o[2]}
+      if fits(p) then return p end
+    end
+  end
+end
+
+local RINGS = 6
+--- Where a body may stand near `near`, as close to `wished` as can be: on ground one can walk to from `near` (a `near` in water:
+--- the dry ground nearest it), and with `apart`, with no character within that many tiles if there is room. Nil: none within
+--- `reach`.
+function M.spot(surface, force, near, wished, reach, apart)
+  local function dry(p) return not surface.get_tile(p).collides_with("player") end
+  local function fits(p) return dry(p) and surface.can_place_entity{name = "character", position = p} end
+  local on = ground(surface, force, near)
+  if not dry(near) then wished = near end
+  local p = surface.find_non_colliding_position("character", wished, reach, 0.5)
+  if on then
+    if not (p and dry(p) and on.has(p)) then p = nearest(on.tiles, wished, fits) end
+  elseif p and not dry(p) then
+    local tiles = {}
+    for i, t in ipairs(surface.find_tiles_filtered{position = wished, radius = reach, collision_mask = "player", invert = true}) do
+      tiles[i] = t.position
+    end
+    p = nearest(tiles, wished, fits)
+  end
+  if not (p and apart) then return p end
+  local function alone(q) return surface.count_entities_filtered{type = "character", position = q, radius = apart, limit = 1} == 0 end
+  if alone(p) then return p end
+  for ring = 1, RINGS do
+    for k = 0, ring * 8 - 1 do
+      local a = k * math.pi / (4 * ring)
+      local q = {x = p.x + ring * (apart + 0.5) * math.cos(a), y = p.y + ring * (apart + 0.5) * math.sin(a)}
+      if alone(q) and fits(q) and (not on or on.has(q)) then return q end
+    end
+  end
+  return p
 end
 
 M.STEP, M.N, M.SIDE, M.DIRS = STEP, N, SIDE, DIRS

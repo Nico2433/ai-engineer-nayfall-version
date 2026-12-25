@@ -148,31 +148,15 @@ function M.allocate(want)
   return id
 end
 
--- A spot for a new body near `near`, on ground one can walk to from there (core/walkable.lua: never the other side of a
--- wall or of water), or nil. With no character within APART tiles if there is one, else just not inside another: engineers
--- that came back together half a tile apart stand round each other, and the ones in the middle can't walk away.
-local APART, BESIDE = 2, 0.6
-local function roomy(surface, force, near)
-  local ground = walkable.points(surface, force, near)
-  if not ground[1] then -- (`near` is under a vehicle or a building: from the nearest spot beside it)
-    ground = walkable.points(surface, force, surface.find_non_colliding_position("character", near, 6, 0.25) or near)
-  end
-  local others = surface.find_entities_filtered{type = "character", position = near, radius = 16}
-  local wished, apart, any, da, dn = {x = near.x + 2, y = near.y}, nil, nil, math.huge, math.huge
-  for _, p in ipairs(ground) do
-    local d, clear = util.distance(p, wished), math.huge
-    for _, c in ipairs(others) do clear = math.min(clear, util.distance(p, c.position)) end
-    if clear >= APART - 0.5 and d < da then apart, da = p, d end
-    if clear >= BESIDE and d < dn then any, dn = p, d end
-  end
-  return apart or any
-end
-
--- A new character near `near`, by script: the game makes one only for a player (fails when it can't be made: nothing else has changed then).
+-- A new character near `near`, by script (the game makes one only for a player): on ground it can walk from (core/walkable.lua),
+-- and clear of the others if there is room (engineers that came back together half a tile apart stand round each other, and the
+-- ones in the middle can't walk away). Nil and why when there is no ground for one: nothing has changed then.
+local APART, SEARCH = 1.5, 16
 local function new_body(surface, force, near, color)
-  local position = roomy(surface, force, near) or surface.find_non_colliding_position("character", {x = near.x + 2, y = near.y}, 16, 0.5) or near
+  local position = walkable.spot(surface, force, near, {x = near.x + 2, y = near.y}, SEARCH, APART)
+  if not position then return nil, "There is no ground to stand on within " .. SEARCH .. " tiles of " .. geometry.short_text(near) end
   local entity = surface.create_entity{name = "character", position = position, force = force}
-  if not entity then util.fail("Could not create the engineer near " .. geometry.short_text(near)) end
+  if not entity then return nil, "Could not create the engineer near " .. geometry.short_text(near) end
   entity.color = color
   return entity
 end
@@ -205,7 +189,11 @@ end
 function M.spawn_at(owner, surface, force, near, color, name, want_id)
   local rec = M.first_of(owner)
   if rec and M.get(rec.id) then return rec end
-  if rec then return embody(rec, new_body(surface, force, near, rec.color or color)) end
+  if rec then
+    local entity, why = new_body(surface, force, near, rec.color or color)
+    if not entity then util.fail(why) end
+    return embody(rec, entity)
+  end
   return M.create(owner, surface, force, near, color, name, want_id)
 end
 
@@ -213,7 +201,8 @@ end
 -- body can't be made or `want_id` (tests) is taken.
 function M.create(owner, surface, force, near, color, name, want_id)
   if want_id and storage.engineers[want_id] then util.fail("Engineer id " .. want_id .. " is taken") end
-  local entity = new_body(surface, force, near, color)
+  local entity, why = new_body(surface, force, near, color)
+  if not entity then util.fail(why) end
   local used = {}
   for _, other in ipairs(util.engineer_ids(owner)) do used[storage.engineers[other].number or 0] = true end
   local number = 1
@@ -290,7 +279,9 @@ function M.respawn(player, rec)
   end
   local spawn = player.force.get_spawn_position(surface)
   local at, why = M.safe_respawn_spot(surface, player.force, spawn)
-  local out = embody(rec, new_body(surface, player.force, at, rec.color or player.color))
+  local entity, none = new_body(surface, player.force, at, rec.color or player.color)
+  if not entity then return nil, none end
+  local out = embody(rec, entity)
   rec.died_on = nil -- (used: the next loss says its own place)
   rec.respawn_note = why and ("Came back " .. why .. " at " .. geometry.short_text(rec.entity.position) ..
     ", not at the starting area: enemies are near it.") or nil
@@ -306,7 +297,12 @@ function M.respawn_dead(lookup)
     if not (rec.entity and rec.entity.valid) then
       local player = rec.owner > 0 and lookup(rec.owner) or nil
       if player and player.connected then
-        M.respawn(player, rec)
+        local back, none = M.respawn(player, rec)
+        if not back then
+          -- (Tried again at the next pass; said once.)
+          if rec.respawn_note ~= none then rec.respawn_note = none gui.note(rec.id, none) end
+          return
+        end
         if not deaths.folding(rec) then
           util.emit(rec.id, "engineer_respawned", {position = util.pos(rec.entity.position), note = rec.respawn_note})
           if rec.respawn_note then gui.note(rec.id, rec.respawn_note) end

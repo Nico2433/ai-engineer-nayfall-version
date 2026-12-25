@@ -37,8 +37,7 @@
 4 G combat/vehicle_route: what its vehicle would scrape; the list of the force's vehicles
 3 G compat/lignumis: that mod's own rockets
 2 G compat/obsidiax: that mod's lava and heaters
-2 G core/walkable: what stands in the way of walking there
-3 G crew/engineer_body: a free spot for a new body, with no character near it
+9 G core/walkable: what stands in the way of walking there, and where a body may stand
 1 G crew/engineer_care: its own question: a fish within reach
 1 G crew/left_pack: the chest that replaced mine at this spot
 2 G crew/marks: what stands at a pinged point
@@ -54,14 +53,13 @@
 1 N job/jobs_making: no engine: its own furnaces
 5 G job/jobs_place_spot: what to clear; what a drill at a spot would mine; drills beside a furnace or a requested chest
 1 G job/jobs_supply: the source chest already chosen
-3 G job/jobs_walking: a free spot, what covers the walk target
+2 G job/jobs_walking: a free spot, what covers the walk target
 1 G job/kind_deconstruct: what is marked in the order's area
 2 G job/kind_ghosts: the ghosts a call is about, does the planned thing stand
 4 G job/kind_place: what stands where it places, and the inserter in the gap
 1 N job/kind_take: to route: which belt items it may take; the belt at the point
 2 G job/kind_travel: a landing pad, a free spot
 1 G job/kind_walk: a free spot beside who it follows
-1 G job/travel_ride: free ground at spawn
 4 G knowledge/world_facts: which resources, fluids and kinds of tree, rock and fish are round home, for its brief
 1 G net/bridge_test_ops: test op: the entity at a spot
 6 G production/belt_line: ground of its belts and drills; its fuel chest

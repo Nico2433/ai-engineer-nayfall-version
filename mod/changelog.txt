@@ -276,6 +276,7 @@ Version: 0.2.81
     - Fix: a machine of a goal that another mod upgrades is still that goal's, instead of being counted as destroyed.
     - Fix: after the update, an engineer comes back where it was rather than where an older death was, and places on deleted surfaces are forgotten.
     - Fix: an engineer spawned or brought back never appears outside the walls, or across water, from where it was asked for.
+    - Fix: an engineer asked for over water no longer appears in it, and finding room for a new body no longer stalls the game.
     - Fix: what is said to be got back from a corpse is what the engineer really gained, out of another engineer's corpse too.
     - Fix: an empty reply from the model no longer leaves the conversation refused by the server from then on.
     - Fix: a tool call cut off by the reply limit is now said to the model, instead of the same request being paid for again.

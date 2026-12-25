@@ -211,6 +211,62 @@ async fn rooms(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// Asked for over water (a player in a spidertron over a lake), a new body stands on dry ground and walks from there; where
+/// none is in reach there is no body, and that is said.
+async fn lake(server: &Server) -> R<()> {
+    let got = modj(server, "local s, t = game.surfaces[1], {} for x = -84, -66 do for y = 1, 19 do t[#t + 1] = {name = 'deepwater', position = {x, y}} end end s.set_tiles(t) \
+        local r = mod('engineer_body').create(63, s, game.forces.player, {x = -74.5, y = 10.5}, {1, 1, 1}, 'Wet', 763) local p = r.entity.position \
+        mod('tools').run(763, 'walk_to', {x = -55, y = 10}) \
+        rcon.print(helpers.table_to_json({dry = not s.get_tile(p).collides_with('player'), x = p.x, y = p.y}))").await?;
+    check!(
+        "losses/lake",
+        got["dry"] == json!(true),
+        "asked for over a lake, it stands on dry ground: {got}"
+    );
+    let ended = server
+        .until("the walk away from the lake to end", 120.0, async || {
+            let v = modj(server, "local how, why for _, ev in ipairs(storage.events) do if ev.engineer == 763 and (ev.kind == 'job_done' or ev.kind == 'job_failed') then how, why = ev.kind, ev.data.reason end end rcon.print(helpers.table_to_json({how = how, why = why}))").await?;
+            Ok(v["how"].is_string().then_some(v))
+        })
+        .await?;
+    check!(
+        "losses/lake-walk",
+        ended["how"] == json!("job_done"),
+        "and walks from there: {ended}"
+    );
+    let got = modj(server, "local s, t = game.surfaces[1], {} for x = -99, -51 do for y = -14, 34 do t[#t + 1] = {name = 'water', position = {x, y}} end end s.set_tiles(t) \
+        local ok, why = pcall(mod('engineer_body').create, 64, s, game.forces.player, {x = -74.5, y = 10.5}, {1, 1, 1}, 'Far', 764) \
+        rcon.print(helpers.table_to_json({made = ok, record = storage.engineers[764] ~= nil, why = not ok and mod('util').words(why) or nil}))").await?;
+    check!(
+        "losses/no-ground",
+        got["made"] == json!(false)
+            && got["record"] == json!(false)
+            && got["why"].as_str().is_some_and(|w| w.contains("ground")),
+        "no ground in reach: no body, and it says why: {got}"
+    );
+    Ok(())
+}
+
+/// Finding the spot is cheap: twenty bodies asked for in one place take no time anybody notices.
+async fn cost(server: &Server) -> R<()> {
+    let took = modl(server, "local B, s = mod('engineer_body'), game.surfaces[1] local p = helpers.create_profiler() \
+        for id = 771, 790 do B.create(id - 700, s, game.forces.player, {x = 20.5, y = -30.5}, {1, 1, 1}, 'Q' .. id, id) end p.stop() \
+        for id = 771, 790 do storage.engineers[id].entity.destroy() storage.engineers[id] = nil end storage.engineer_order = nil \
+        rcon.print({'', p})").await?;
+    let ms: f64 = took
+        .rsplit(' ')
+        .next()
+        .and_then(|w| w.trim().strip_suffix("ms"))
+        .and_then(|w| w.parse().ok())
+        .ok_or_else(|| format!("no time in {took:?}"))?;
+    check!(
+        "losses/cost",
+        ms < 150.0,
+        "twenty bodies cost {ms} ms to place (a flood for each took over 300)"
+    );
+    Ok(())
+}
+
 /// What the pack really gained is what is said to be got back: not what fell to the ground from a full one, and armour that
 /// went straight on counts, out of another engineer's corpse too.
 async fn gains(server: &Server) -> R<()> {
@@ -324,6 +380,8 @@ pub(super) async fn losses(server: &Server) -> R<()> {
     ending(server).await?;
     comeback(server).await?;
     rooms(server).await?;
+    lake(server).await?;
+    cost(server).await?;
     gains(server).await?;
     things(server).await?;
     fault(server).await
