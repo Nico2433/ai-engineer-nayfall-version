@@ -315,8 +315,8 @@ local function repairs(rec)
   if d.low or game.tick < (d.next_repair or 0) then return end
   strike(d)
   if not d.repairs then return end
-  -- (Nothing to repair with and none to be had: the buildings stay on the list, and it is asked again in half a minute, without a word.)
-  if not packs_to_be_had(rec) then d.next_repair = game.tick + 1800 return end
+  -- (Nothing to repair with and none to be had: the buildings stay on the list and no job starts, without a word.)
+  if not packs_to_be_had(rec) then return end
   local ok, err = pcall(jobs.start, rec, "repair", {defense = "repair"})
   if not ok then util.unexpected("job repair", err) end
   if not ok then d.next_repair = game.tick + 1800 end
