@@ -332,6 +332,14 @@ function M.engaged(rec, target)
     describe = target.name .. " in reach: keeping the distance (" .. now .. ")"})
 end
 engineer.engaged = M.engaged
+-- A walk into them is given up (reload_safety): the escape takes it from there, to a loaded turret or home, whichever is away
+-- from them, and what was being done goes on after. Halting would leave it standing where it turned.
+function M.withdraw(rec)
+  local e = rec.entity
+  if not (jobs.may_break(rec, "near") and any_hostile(e, 60)) then return end
+  jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, keep = "retreating", early = true,
+    describe = "they are too much at those turrets: getting away"})
+end
 jobs.kinds.evade = {
   start = function(_, args) return args end,
   tick = function(rec, job)
