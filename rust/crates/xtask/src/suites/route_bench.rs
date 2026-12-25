@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 pub async fn run() -> R<()> {
     with_session("route-bench", async |s| {
         let mut o = StartOptions::port(ports::TRAVEL);
-        if std::env::var("ROUTE_WHO").is_ok() {
+        if crate::case::selector("ROUTE_WHO").is_some() {
             o.mods = vec![
                 "aai-programmable-vehicles".into(),
                 "aai-signals".into(),
@@ -56,7 +56,7 @@ async fn trips(server: &Server) -> R<()> {
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
     let variants = "now";
-    let aai = std::env::var("ROUTE_WHO").is_ok();
+    let aai = crate::case::selector("ROUTE_WHO").is_some();
     let kinds: &[&str] = if aai {
         &["aai", "ours"]
     } else {

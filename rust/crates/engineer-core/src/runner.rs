@@ -132,6 +132,7 @@ impl Drop for TurnGuard {
                 i.crashed = true;
             }
         }
+        self.runner.agent.turn_over();
         self.latch.finish();
     }
 }
@@ -503,7 +504,7 @@ impl Runner {
         if let Some(a) = abort {
             a.abort();
             self.inner.borrow_mut().cli_stale = true;
-            self.agent.stopped();
+            self.agent.drop_open();
         }
     }
 

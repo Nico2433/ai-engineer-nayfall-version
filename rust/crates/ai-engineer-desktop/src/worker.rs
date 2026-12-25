@@ -57,6 +57,8 @@ pub enum Update {
         target: ModelsTarget,
         url: String,
         result: Result<Vec<String>, String>,
+        /// What the asking held back, to be said beside the list.
+        note: Option<String>,
     },
     WizardError(String),
 }
@@ -328,11 +330,13 @@ impl Worker {
             Err(e) => self.send(Update::Error(format!("The settings couldn't be read: {e}"))),
         }
         let mut chips = vec![crate::model::Found {
+            kind: crate::wizard::BrainKind::Local,
             label: "Local server".into(),
             present: found.endpoints.keys().any(|k| k.starts_with("local ")),
         }];
         for kind in CLI_KINDS {
             chips.push(crate::model::Found {
+                kind: crate::wizard::BrainKind::Cli,
                 label: kind.label().into(),
                 present: found.cli.contains_key(kind.as_str()),
             });

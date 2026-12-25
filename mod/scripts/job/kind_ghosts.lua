@@ -6,7 +6,6 @@ local kinds = shared.kinds
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local engineer = require("scripts.crew.engineer")
-local memory = require("scripts.crew.memory")
 local base_supply = require("scripts.production.base_supply")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
@@ -375,7 +374,7 @@ local kind_ghosts = {
         for _, list in ipairs({M.allowed_chests(rec), jobs_own_stock.own_sources(rec)}) do
           for _, c in ipairs(list) do
             local inv = c.valid and (c.get_output_inventory() or c.get_inventory(defines.inventory.chest))
-            if inv and inv.get_item_count(id) > 0 and not base_supply.siblings(rec, c) and memory.role_of(rec, c) ~= "kit" then
+            if inv and inv.get_item_count(id) > 0 and not base_supply.barred(rec, c) and base_supply.may_take(rec, c) then
               return go("take", {x = c.position.x, y = c.position.y, item = g.item, quality = g.quality, optional = true,
                 count = short(), tag = "ghosts", expect_unit = c.unit_number})
             end

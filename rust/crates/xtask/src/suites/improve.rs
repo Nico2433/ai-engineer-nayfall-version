@@ -149,7 +149,7 @@ async fn body(server: &Server, text: &str) -> R<()> {
     let red = reading(server, &feed, cx, cy).await?;
     println!("ANSWER red:\n  {red}");
     measure_cost(server, "red", cx, cy).await?;
-    if std::env::var_os("DBG").is_some() {
+    if crate::case::selector("DBG").is_some() {
         for window in [1800, 3600, 7200] {
             modl(
                 server,

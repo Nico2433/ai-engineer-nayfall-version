@@ -213,7 +213,7 @@ end
 function M.say(rec, text, other)
   for _, p in pairs(game.connected_players) do
     if M.may_use(rec, p) then
-      p.print({"", "[color=" .. (M.chat_color(rec, other) or "1,1,1") .. "]" .. (rec.name or "Engineer") .. ":[/color] ", text})
+      p.print({"", "[color=" .. (M.chat_color(rec, other) or "1,1,1") .. "]", rec.name or {"ai-engineer.engineer"}, ":[/color] ", text})
     end
   end
 end

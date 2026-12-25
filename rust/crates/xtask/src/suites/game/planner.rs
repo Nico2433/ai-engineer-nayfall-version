@@ -460,10 +460,15 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     let took = started.elapsed().as_secs_f64();
     check!(
         "game/planner",
-        took < 5.0 && codes(&looped).is_empty(),
-        "every item made from every other is planned at once: {took:.1} s, {}",
+        codes(&looped).is_empty(),
+        "every item made from every other is planned: {}",
         looped["blockers"]
     );
+    crate::timing::limit(
+        "game/planner",
+        took < 5.0,
+        format!("every item made from every other is planned at once: {took:.1} s"),
+    )?;
     check!(
         "game/planner",
         ["z-smelt-0", "z-smelt-1"]

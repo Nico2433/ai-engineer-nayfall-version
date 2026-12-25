@@ -239,6 +239,9 @@ All for the next version (owner). From the app's log, the conversation file and 
 - (open) Save the engineer's own lines as blueprints.
 - (open) Add a `calc` tool and a planner tab in the window.
 - (open) Build heat-pipe networks on cold planets.
+- (open, found 2026-12-25) **A goal that stops half-fed.** One with something standing that runs out of a part it can't get stays ACTIVE instead of BLOCKED; it says so in its status, but nothing wakes the owner.
+- (open, found 2026-12-25) **A blocked goal wakes late.** It looks again every five minutes at most, so it can go on that long after what it lacked is there.
+- (open, found 2026-12-25) **Leftovers of a pruned plan.** When a step that gives nothing is taken out of a plan, the research and the "blocked" reasons it brought stay in it: the search's merged result doesn't keep which step added what.
 
 ## Combat
 
@@ -271,7 +274,9 @@ All for the next version (owner). From the app's log, the conversation file and 
 - (planned) **Whose request is this.** The asker travels with each request, job, task and goal instead of being worked out on both sides; it closes the lines around this one for every right, not only cheats (held by the app since 0.2.81). [Plan](plans/whose-request.md).
 - (open) **Older save, waiting guest.** A save loaded while the app still holds a guest's message may not have that guest bound, so the turn can run with the owner's rights (`runner/tick.rs` `guest_waits`, `core/access.lua` `bind_speaker`).
 - (open) **Silent coding CLI turn.** One that starts a job without a word leaves its input last in the conversation: a guest's counts as unanswered, and the owner's next turn has the guest's rights once (`agent.rs` `guest_unanswered`, `agent/cli_turn.rs`).
+- (open, owner 2026-12-25, after 0.3.0) **The engineer reorders its own queue.** The chat window can move a task (`tasks.act`: `up`, `down`, `now`), the engineer's `queue` tool can't: asked "do that first" it has to cancel and add again. Give the tool the same actions, with the player who asked checked as for cancel.
 - (open) Offer standing orders to replace destroyed chests, as for vehicles.
+- (open, found 2026-12-25) **Its own chest beside its gear.** A chest an engineer built itself in the row of its kit chest stays open to the other engineers: closing it would also close its mall's and storage chests that touch the row.
 - (blocked on the owner's game) Try travel with a player aboard, modded platforms and following a player onto a ship.
 - (blocked on the owner's game) Lignumis's rocket with real players: a player launching their own after the engineer has used one, and a first arrival that sets Nauvis up.
 - (blocked on the owner's game) Check the in-game engineer picker and model lists and the desktop engineer rows with real players.

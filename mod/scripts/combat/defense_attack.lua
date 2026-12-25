@@ -27,7 +27,7 @@ function M.attack_refusal(rec, args, tool)
   elseif tool == "clear" then
     -- (No point named: the nearest nest or worm within the radius.)
     local best
-    for _, b in ipairs(enemies.enemy_bases(e.surface, e.position, math.min(args.radius or 200, 500), e.force)) do
+    for _, b in ipairs(enemies.enemy_bases(e.surface, e.position, math.min(args.radius or 200, 500), e.force, true)) do
       local d = util.distance(e.position, b.position)
       if not best or d < best then best, dest = d, b.position end
     end

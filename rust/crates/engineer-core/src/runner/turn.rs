@@ -408,6 +408,7 @@ impl Runner {
             i.abort = Some(abort.clone());
             i.turn = Some(latch.clone());
         }
+        self.agent.turn_begins();
         let me = self.clone();
         tokio::task::spawn_local(async move {
             let mut guard = TurnGuard {
@@ -574,20 +575,21 @@ impl Runner {
             }
         }
         let turn_started = std::time::Instant::now();
+        // What people said this turn: a resumed one goes on with what was said when it began and while it ran.
+        let mut said = messages.clone();
+        if resume {
+            said.extend(self.agent.turn_words());
+        }
         let state = Rc::new(TurnState {
-            owner_spoke: Cell::new(!messages.is_empty()),
-            // (A resumed turn's words are in the input it goes on with.)
-            owner_wrote: Cell::new(
-                messages.iter().any(|m| owners_words(m))
-                    || (resume && self.agent.unanswered().is_some_and(|i| owners_words(&i))),
-            ),
+            owner_spoke: Cell::new(!said.is_empty()),
+            owner_wrote: Cell::new(said.iter().any(|m| owners_words(m))),
             // A local model told only "hello" with keep-busy off isn't allowed to start work (it tends to).
             greeted_only: Cell::new(
                 self.agent.small_model()
                     && !keep_busy
                     && busy_notice.is_none()
-                    && !messages.is_empty()
-                    && messages.iter().all(|m| is_greeting(m)),
+                    && !said.is_empty()
+                    && said.iter().all(|m| is_greeting(m)),
             ),
             continuing: Cell::new(false),
             turn_cost: Cell::new(0.0),

@@ -9,6 +9,8 @@ local site = require("scripts.production.site")
 local parts = require("scripts.production.parts")
 local ledger = require("scripts.production.goals_ledger")
 local copies = require("scripts.core.copy")
+local enemies = require("scripts.core.enemies")
+local goal_kinds = require("scripts.production.goal_kinds")
 
 local M = {}
 local overlaps = geometry.overlaps
@@ -47,17 +49,55 @@ local function part_place(part)
 end
 
 -- The parts the build order with state `s` has planned one by one and not built yet, {item, {position, direction}}: the ore lines', the
--- coal belt's (its `places`, until it runs or is given up), and what was destroyed of its works and is to be put back.
+-- coal belt's (its `places`, until it runs or is given up), what the smelting area is being grown by, and what was destroyed of its works and is to be put back.
 function M.unbuilt(s, here)
   here = here or function() return true end
   local out = {}
-  local plan, coal, works = s.ore_plan, s.coal_line, s.works
+  local plan, coal, works, growing = s.ore_plan, s.coal_line, s.works, s.growing
   for _, list in ipairs({plan and not plan.done and here(plan) and plan.places or {},
-    coal and not coal.done and not (s.skipped or {}).coal_belt and here(coal) and coal.places or {}}) do
+    coal and not coal.done and not (s.skipped or {}).coal_belt and here(coal) and coal.places or {},
+    growing and plan and here(plan) and growing.places or {}}) do
     for _, pl in ipairs(list) do out[#out + 1] = pl end
   end
   for _, x in ipairs(works and works.lost and here(works) and parts.lost(works) or {}) do
     out[#out + 1] = part_place(x[2])
+  end
+  return out
+end
+
+-- How long an unlock step of keep-busy's, which has no goal, holds its site after it last looked at it.
+local HOLD = 36000
+
+-- Whether engineer `owner`'s recycling site `spot` (`kind`: "sort" the sorting cell, "salvage" the hand-fed recycler) on
+-- `surface` is in use: a goal under way builds or runs there, an unlock step did lately, or something of it stands (of any
+-- tier: the engineer's own building of that kind at one of its spots, and no other goal's).
+local function in_use(owner, kind, spot, surface)
+  for _, goal in ipairs(goals.list(owner.id)) do
+    local R = goal.recycle
+    if R and goal.status == "ACTIVE" and goal.surface == surface.name then
+      -- (A red science goal's cell is unlocked at the hand-fed site.)
+      if kind == "sort" and R.sort or kind == "salvage" and (not R.sort or R.sci) then return true end
+    end
+  end
+  if spot.used and game.tick - spot.used < HOLD then return true end
+  local body = owner.entity
+  local force = body and body.valid and body.force or nil
+  for _, p in ipairs(spot.parts or {}) do
+    for _, x in ipairs(surface.find_entities_filtered{position = p, radius = 0.3, type = p.type, force = force}) do
+      local unit = x.unit_number
+      if unit and (owner.built or {})[unit] == x and not parts.of_other_goal(unit) then return true end
+    end
+  end
+  return false
+end
+
+-- The ground of `owner`'s sorting cell and hand-fed recycler on `surface` while each is in use (salvage_sort.lua and
+-- salvage.lua keep `box`, `parts` and `used` in the spot), added to `out`.
+local function recycling(out, owner, surface)
+  local s = owner.auto or {}
+  for _, kind in ipairs({"sort", "salvage"}) do
+    local spot = (s[kind] or {})[surface.name]
+    if spot and spot.box and in_use(owner, kind, spot, surface) then out[#out + 1] = spot.box end
   end
   return out
 end
@@ -98,6 +138,7 @@ function M.others(rec)
       local plant = os.plant
       if plant and plant.room and (plant.surface or where) == name then out[#out + 1] = power.growth_area(plant) end
       for _, box in ipairs(M.planned(os, false, name, where)) do out[#out + 1] = box end
+      recycling(out, other, rec.entity.surface)
     end
     -- (Also of a job set aside for a fight: it goes on afterwards.)
     local job = other ~= rec and other.entity and other.entity.valid and where == name and other.job or nil
@@ -129,6 +170,7 @@ function M.keep_out(rec, opts)
   if not opts.without_plant and s.plant and s.plant.room then add({power.growth_area(s.plant)}) end
   add(near and goals.areas_near(surface.name, near) or goals.areas_on(surface.name))
   if not opts.without_plan then add(M.planned(s, opts.without_bus)) end
+  add(recycling({}, rec, surface))
   add(M.others(rec))
   if near then
     -- (Towers round the area only: a tower's planting area reaches a few tiles past it.)
@@ -138,6 +180,25 @@ function M.keep_out(rec, opts)
   else
     add(site.tower_areas(surface, s.home or e.position, TOWER_REACH))
   end
+  return out
+end
+
+-- What a goal's site search keeps out of: every claim (M.keep_out) and the nests' ground (core/enemies.ground), round the site the
+-- owner named, else home. Not for what defence puts down, which goes where the enemy is.
+local THREAT_RADIUS = 320 -- (the widest site search, and a nest's reach past it)
+function M.site_keep_out(rec, opts)
+  local out = M.keep_out(rec, opts)
+  local e, near = rec.entity, opts and opts.near
+  local goal = rec.deciding_goal
+  local of = goal and goal_kinds.of(goal).resource
+  local from = of and select(2, of(goal))
+  local center = from or goal and goal.site or rec.auto and rec.auto.home or e.position
+  local radius = THREAT_RADIUS
+  if near then
+    center = {x = (near.left_top.x + near.right_bottom.x) / 2, y = (near.left_top.y + near.right_bottom.y) / 2}
+    radius = math.ceil(math.max(near.right_bottom.x - near.left_top.x, near.right_bottom.y - near.left_top.y) * 0.75) + 64
+  end
+  for _, box in ipairs(enemies.ground(e.surface, e.force, center, radius)) do out[#out + 1] = copies.deep(box) end
   return out
 end
 

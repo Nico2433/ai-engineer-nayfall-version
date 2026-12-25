@@ -169,7 +169,7 @@ impl Wizard {
                 url: self.url.trim().trim_end_matches('/').into(),
                 model: self.model.trim().into(),
                 context: self.context.trim().parse().unwrap_or(0),
-                think: self.think,
+                think: Some(self.think),
                 key: Some(self.local_key.trim().to_string()).filter(|k| !k.is_empty()),
                 effort: None,
             }),
@@ -405,11 +405,11 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState, actions: &mut
         "You can change this any time. Pick what's on your computer, or use a key.",
     ));
     let o = &view.overview;
-    let found = |ids: &[&str]| {
+    let found = |kind: BrainKind| {
         let names: Vec<String> = view
             .found
             .iter()
-            .filter(|f| f.present && ids.iter().any(|i| f.label.to_lowercase().contains(i)))
+            .filter(|f| f.present && f.kind == kind)
             .map(|f| f.label.clone())
             .collect();
         if names.is_empty() {
@@ -422,7 +422,7 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState, actions: &mut
         (
             BrainKind::Local,
             "Local model",
-            format!("Free, runs on your PC.{}", found(&["ollama", "llama"])),
+            format!("Free, runs on your PC.{}", found(BrainKind::Local)),
         ),
         (
             BrainKind::Claude,
@@ -439,7 +439,7 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState, actions: &mut
             "Claude Code / Codex / OpenCode",
             format!(
                 "Use the subscription you already have.{}",
-                found(&["claude code", "codex", "opencode"])
+                found(BrainKind::Cli)
             ),
         ),
     ];

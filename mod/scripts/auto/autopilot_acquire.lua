@@ -176,7 +176,7 @@ function P.outlets(rec, ore)
     if entity.valid then
       local target = util.drill_target(entity)
       if target and target.valid and target.type == "container" and target.unit_number and built[target.unit_number] == target
-          and ore_under(entity) == ore then
+          and ore_under(entity) == ore and not M.base.barred(rec, target) then
         out[#out + 1] = {drill = entity, chest = target}
       end
     end
@@ -380,22 +380,23 @@ local function item_sources(rec, opts, wanted)
   local sources = {}
   -- (A farm's harvest chest that isn't for this: not as one of its own buildings either.)
   local withheld = {}
-  for _, list in ipairs({M.memory.chests(rec, "build"), M.memory.chests(rec, "storage"), stash.chests(rec, state(rec)), supply_given.list(rec)}) do
+  local stored = stash.chests(rec, state(rec))
+  for _, list in ipairs({M.memory.chests(rec, "build"), M.memory.chests(rec, "storage"), stored, supply_given.list(rec)}) do
     for _, c in ipairs(list) do
-      if not listed[c.unit_number] then listed[c.unit_number] = true; given[c.unit_number] = true; sources[#sources + 1] = c end
+      if not (list == stored and M.base.barred(rec, c)) and not listed[c.unit_number] then listed[c.unit_number] = true; given[c.unit_number] = true; sources[#sources + 1] = c end
     end
   end
   for _, goal in ipairs(goals.here(rec)) do
     for _, out in ipairs(goal.products and goal.block and goal.block.outputs or {}) do
       local chest = out.chest and e.surface.find_entities_filtered{type = "container", force = e.force, position = out.chest, radius = 0.5}[1]
-      if chest then sources[#sources + 1] = chest end
+      if chest and not M.base.barred(rec, chest) then sources[#sources + 1] = chest end
     end
     -- (A farm's harvest chest, farm.lua: a source, or withheld where this isn't for it, then not as an own building either.)
     local farm = goal.farm and goal.farm.site
     local chest = farm and e.surface.find_entities_filtered{type = "container", force = e.force, position = farm.chest, radius = 0.5}[1]
     if chest and ((opts and opts.no_harvest) or M.seed_pending(rec)) then
       withheld[chest.unit_number] = true
-    elseif chest then
+    elseif chest and not M.base.barred(rec, chest) then
       sources[#sources + 1] = chest; farm_of[chest.unit_number] = goal
     end
   end
@@ -498,7 +499,7 @@ local function get_items(rec, w, list, label, opts)
       used[src.unit] = true
       local m = src.entity
       local have = 0
-      if not containers.is_chest(m.type) or drills.feeders(m)[1] then
+      if not base_supply.barred(rec, m) and (not containers.is_chest(m.type) or drills.feeders(m)[1]) then
         have = math.min(n, src.avail, spare(m, item[1], true) - (planned[m.unit_number .. item[1]] or 0))
       end
       -- (A craft on the spot beats a walk that brings less than it costs.)

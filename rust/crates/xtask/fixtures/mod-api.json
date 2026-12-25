@@ -63,6 +63,7 @@
     "too_wide": "function",
     "turret_categories": "function",
     "turret_ctx": "function",
+    "turret_research": "function",
     "turret_room": "function",
     "turret_set": "function",
     "turret_unsafe_ammo": "function",
@@ -327,6 +328,7 @@
     "WEST": "number",
     "WOOD_RESERVE": "number",
     "bus_goal": "table",
+    "churn": "function",
     "id": "function",
     "key": "function",
     "note": "function",
@@ -455,6 +457,7 @@
     "survey": "function"
   },
   "autopilot_place": {
+    "doubled": "function",
     "gather": "function",
     "place_all": "function",
     "unlocked": "function"
@@ -585,6 +588,7 @@
     "VIEW_TTL": "number",
     "around": "function",
     "available": "function",
+    "barred": "function",
     "build_views": "function",
     "chests_holding": "function",
     "classify": "function",
@@ -596,6 +600,7 @@
     "find": "function",
     "forget": "function",
     "its_own": "function",
+    "kit": "function",
     "may_take": "function",
     "on": "function",
     "owned": "function",
@@ -606,6 +611,7 @@
     "pads_changed": "function",
     "prune": "function",
     "ready": "function",
+    "refused": "function",
     "reservations": "function",
     "reserved": "function",
     "set_snapshot": "function",
@@ -614,6 +620,7 @@
     "sources": "function",
     "standing": "function",
     "surplus": "function",
+    "take_off": "function",
     "take_out": "function",
     "tell_due": "function",
     "tick": "function",
@@ -685,7 +692,8 @@
     "price": "function",
     "recipe": "function",
     "standing_step": "function",
-    "step": "function"
+    "step": "function",
+    "step_as": "function"
   },
   "block_goal": {
     "accepted": "function",
@@ -742,6 +750,7 @@
   },
   "block_site": {
     "entity_name": "function",
+    "kept": "function",
     "place_of": "function",
     "start": "function",
     "step": "function",
@@ -866,6 +875,8 @@
     "of": "function",
     "prune": "function",
     "remove": "function",
+    "replaced": "function",
+    "replacing": "function",
     "surveyed": "function"
   },
   "bus": {
@@ -1024,6 +1035,7 @@
     "planned": "function",
     "round": "function",
     "say_taken": "function",
+    "site_keep_out": "function",
     "unbuilt": "function",
     "waiting": "function"
   },
@@ -1681,6 +1693,7 @@
   "drills": {
     "fed": "function",
     "feeders": "function",
+    "mining_area": "function",
     "ore_under": "function",
     "reach": "function",
     "target": "function"
@@ -1691,17 +1704,22 @@
     "NEST_CLEARANCE": "number",
     "ROAMING_TYPES": "table",
     "any_near": "function",
+    "attackers": "function",
     "base_near": "function",
     "clear_priorities": "function",
     "enemy_bases": "function",
     "forces": "function",
+    "forget_ground": "function",
+    "ground": "function",
     "hostile": "function",
     "hostile_force": "function",
     "is_roaming": "function",
+    "keeps_off": "function",
     "near": "function",
     "near_route": "function",
     "nearest": "function",
     "note_aggressor": "function",
+    "off_nests": "function",
     "reach": "function",
     "sends": "function",
     "spawned": "function"
@@ -1881,6 +1899,7 @@
     "dir": "function",
     "drop_runtime": "function",
     "find": "function",
+    "fluid_beside": "function",
     "fluids": "function",
     "foreign_connection": "function",
     "ground_reach": "function",
@@ -2027,6 +2046,7 @@
     "chest_at": "function",
     "chosen_recipes": "function",
     "claims_near": "function",
+    "column_power": "function",
     "counted_chests": "function",
     "describe": "function",
     "drop_job": "function",
@@ -2677,18 +2697,22 @@
   "jobs_supply": {
     "SUPPLY_RADIUS": "number",
     "SUPPLY_SCAN_TICKS": "number",
+    "barred": "function",
     "kind_supply": "table",
+    "kit": "function",
     "may_take": "function",
     "owned": "function",
     "siblings": "function",
     "supply_done": "function",
     "supply_errand": "function",
     "supply_report": "function",
+    "take_off": "function",
     "take_out": "function"
   },
   "jobs_walking": {
     "approach": "function",
     "check_safe": "function",
+    "nest_on": "function",
     "wait_for_robots": "function",
     "walk_radius": "function"
   },
@@ -2900,6 +2924,7 @@
     "types": "function"
   },
   "layout": {
+    "bounded": "function",
     "entity_of": "function",
     "inserter_toward": "function",
     "item_for": "function",
@@ -3148,13 +3173,18 @@
     "lost": "function",
     "marked": "function",
     "moved": "function",
+    "of_other_goal": "function",
+    "on_spot": "function",
     "placed": "function",
     "plan": "function",
     "removed": "function",
     "removed_at": "function",
     "restore": "function",
+    "stands": "function",
+    "stands_at": "function",
     "taken": "function",
     "tick": "function",
+    "tier_at": "function",
     "tile_key": "function",
     "works_news": "function"
   },
@@ -3232,6 +3262,7 @@
     "usable": "function",
     "way": "function",
     "wire": "function",
+    "wire_at": "function",
     "wire_of": "function"
   },
   "pollution": {
@@ -3305,6 +3336,7 @@
     "burner_watts": "function",
     "count": "function",
     "drill": "function",
+    "own_productivity": "function",
     "standing_bonus": "function",
     "yield": "function"
   },
@@ -3404,6 +3436,7 @@
     "entry": "function",
     "find": "function",
     "forget_surface": "function",
+    "heads_for": "function",
     "landing_blocked": "function",
     "leave_hub": "function",
     "list": "function",
@@ -3418,6 +3451,7 @@
     "restore": "function",
     "send": "function",
     "silo": "function",
+    "stuck": "function",
     "sweep": "function",
     "switch_surface": "function",
     "traveling": "function",
@@ -3501,6 +3535,7 @@
     "hand": "function",
     "hand_near": "function",
     "keep_order": "function",
+    "launch_text": "function",
     "of": "function",
     "plant_text": "function",
     "present": "function",
@@ -3508,6 +3543,7 @@
     "smelted_by": "function",
     "spoils_into": "function",
     "start_fuel": "function",
+    "tiles": "function",
     "tiles_present": "function",
     "tower_areas": "function",
     "tower_box": "function",
@@ -3525,6 +3561,7 @@
   },
   "standing": {
     "changed": "function",
+    "chest_rev": "function",
     "of": "function"
   },
   "stash": {

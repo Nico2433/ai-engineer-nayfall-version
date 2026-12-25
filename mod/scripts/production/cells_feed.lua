@@ -10,6 +10,7 @@ local crafts_queue = require("scripts.job.crafts")
 local bus = require("scripts.production.bus")
 local by_type = require("scripts.core.built")
 local mall_stock = require("scripts.production.mall_stock")
+local base_supply = require("scripts.production.base_supply")
 
 local P = {}
 

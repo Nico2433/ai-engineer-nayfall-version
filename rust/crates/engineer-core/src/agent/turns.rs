@@ -31,10 +31,15 @@ impl Agent {
         let first = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(1, |d| d.as_secs() as i64);
-        let shown = match self.st.borrow_mut().rewound.begin(turn_start, first) {
+        let mut shown = match self.st.borrow_mut().rewound.begin(turn_start, first) {
             Some(paragraph) => format!("{paragraph}\n\n{input}"),
             None => input.to_string(),
         };
+        // (The first input after a stop says it, whoever the model is.)
+        let stopped = std::mem::take(&mut self.st.borrow_mut().stopped);
+        if stopped {
+            shown = format!("{STOP_NOTE}\n\n{shown}");
+        }
         {
             let mut s = self.st.borrow_mut();
             // (Saved with the input: an app that stops now still knows it.)
@@ -56,6 +61,7 @@ impl Agent {
             .inspect_err(|_| {
                 let mut s = self.st.borrow_mut();
                 s.rewound = before.0;
+                s.stopped = stopped;
                 s.spoken.truncate(before.1);
                 s.done.truncate(before.2);
             })?;

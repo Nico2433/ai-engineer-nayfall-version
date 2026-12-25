@@ -203,7 +203,7 @@ local function power_parts(rec, s)
   local function missing(parts)
     local out = {}
     for _, part in ipairs(parts) do
-      if not util.standing(surface, e.force, prototypes.item[part[1]].place_result.name, part[2]) and not (s.works and ledger.removed_at(s.works, part[2])) then out[#out + 1] = part end
+      if not ledger.stands_at(surface, e.force, prototypes.item[part[1]].place_result.name, part[2], part[3]) and not (s.works and ledger.removed_at(s.works, part[2])) then out[#out + 1] = part end
     end
     return out
   end
@@ -298,13 +298,14 @@ local function more_power(rec, w, load, limited)
     local b = footprint(prototypes.item[part[1]].place_result.name, part[2], part[3] or NORTH)
     avoid[#avoid + 1] = geometry.box(b[1][1], b[1][2], b[2][1], b[2][2])
   end
+  for _, k in ipairs(claims.keep_out(rec, {without_plant = true})) do avoid[#avoid + 1] = k end
   -- The step's first pole joins the network (the plant's own poles, or the line to the lab).
   for _, part in ipairs(parts) do
     if part[1] == POLE then
       local network = cells.network_poles(e, part[2])
       local line, item
       if network[1] then
-        line, item = poles.way(e, poles.usable(e, rec), POLE, network[1].position, poles.wire_of(network[1].name), part[2], avoid)
+        line, item = poles.way(e, poles.usable(e, rec), POLE, network[1].position, part[2], avoid, nil, true)
       end
       for _, p in ipairs(line or {}) do places[#places + 1] = {item, {position = p}} end
       break
@@ -404,6 +405,8 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
   -- (A pole that's moved out of the way powers nothing.)
   local function powers(pole) return fed(pole) and not (removable and removable[pole.unit_number]) end
   local usable = poles.usable(e, rec)
+  -- (The pole line keeps off what others hold; the plant's own strip it may cross.)
+  local claimed = rec and claims.keep_out(rec, {without_plant = true}) or {}
   for _, b in ipairs(tiles) do
     local t = b.position
     for _, turn in ipairs({1, 3}) do
@@ -434,7 +437,8 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
                 -- (Off the drill's own ground and the belts it makes the line longer by.)
                 local avoid = {drill_box, room}
                 for j = 1, b.new do table.insert(avoid, 2, box_at(added[j].position, 0.5)) end
-                line, item = poles.way(e, usable, POLE, nearest.position, poles.wire_of(nearest.name), p, avoid)
+                for _, k in ipairs(claimed) do avoid[#avoid + 1] = k end
+                line, item = poles.way(e, usable, POLE, nearest.position, p, avoid)
               end
               if line then return {drill = c, dir = dir, pole = p, line = line, line_item = item, belts = new_belts(b.new)} end
             end
@@ -454,7 +458,7 @@ local function feed_boilers(rec, w, limited)
   local at = plant_frame(s.plant)
   for _, a in ipairs(s.plant.rows or {}) do
     for _, part in ipairs(boiler_feed(e, at, a, true)) do
-      if not util.standing(e.surface, e.force, part[1], part[2]) then places[#places + 1] = {part[1], {position = part[2], direction = part[3]}} end
+      if not ledger.stands_at(e.surface, e.force, prototypes.item[part[1]].place_result.name, part[2], part[3]) then places[#places + 1] = {part[1], {position = part[2], direction = part[3]}} end
     end
   end
   local describe = "putting the boilers on the coal belt"
@@ -568,7 +572,7 @@ local function coal_mine(rec, w)
           -- (The way there stays off the ground the mine's own drill and chest are about to take.)
           local n = #avoid
           avoid[n + 1], avoid[n + 2] = geometry.box_around(parts.drill, 1.5), geometry.box_around(parts.chest, 0.5)
-          parts.line, parts.line_item = poles.way(e, usable, POLE, nearest.position, poles.wire_of(nearest.name), parts.pole, avoid)
+          parts.line, parts.line_item = poles.way(e, usable, POLE, nearest.position, parts.pole, avoid)
           avoid[n + 1], avoid[n + 2] = nil, nil
         end
         if parts.line then

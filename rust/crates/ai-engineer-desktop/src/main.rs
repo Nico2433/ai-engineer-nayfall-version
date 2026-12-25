@@ -117,13 +117,18 @@ impl Persist {
                 target,
                 url,
                 result,
+                note,
             } => match target {
                 ModelsTarget::Wizard => {
                     if let Some(w) = &mut self.ui.wizard {
                         w.got_models(result);
+                        w.openai.note = note;
                     }
                 }
-                ModelsTarget::Page => self.ui.openai.got_models(result),
+                ModelsTarget::Page => {
+                    self.ui.openai.got_models(result);
+                    self.ui.openai.note = note;
+                }
                 ModelsTarget::LocalPage(api) => self.ui.server.models.got(api, url, result),
                 ModelsTarget::LocalWizard(api) => {
                     if let Some(w) = &mut self.ui.wizard {

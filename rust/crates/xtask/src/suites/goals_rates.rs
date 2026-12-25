@@ -1,6 +1,5 @@
-//! What a craft, a machine and a drill give, asked where the player sees it (`ONLY=goals-rates`), on a flat world of powered
+//! What a craft, a machine and a drill give, asked where the player sees it (`ONLY=goals-rates`), on the natural map with powered
 //! machines: chance products, productivity, and what `products_finished` counts.
-use super::util::flat;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
@@ -35,7 +34,6 @@ const MACHINES: &str = "local _, rec = next(storage.engineers) local e = rec.ent
 
 async fn body(server: &Server) -> R<()> {
     let game = server.game("rates-test");
-    server.lua(&flat(64, true)).await?;
     server.lua("rcon.print('ok')").await?;
     game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     server.mod_lua(MACHINES).await?;

@@ -100,7 +100,7 @@ end
 
 -- Whether no nest can ever be here: the surface's map generation places no spawner (enemy bases off, or none belongs to this planet)
 -- and none stands.
-local function nestless(surface)
+local function nestless(surface, force)
   local gen = surface.map_gen_settings
   for _, proto in pairs(prototypes.get_entity_filtered{{filter = "type", type = "unit-spawner"}}) do
     local auto = proto.autoplace_specification
@@ -110,7 +110,8 @@ local function nestless(surface)
       if not auto.control or (control and control.size > 0) or (not control and gen.default_enable_all_autoplace_controls) then return false end
     end
   end
-  return surface.count_entities_filtered{type = "unit-spawner", limit = 1} == 0
+  local hostile = enemies.forces(force)
+  return #hostile == 0 or surface.count_entities_filtered{type = "unit-spawner", force = hostile, limit = 1} == 0
 end
 
 -- Measure: per chunk of nests, how many chunk steps away the nearest polluted chunk is.
@@ -145,7 +146,7 @@ local function measure(rec, home, last)
   local ordered = {}
   for _, nest in pairs(nests) do ordered[#ordered + 1] = nest end
   table.sort(ordered, function(a, b) if a.cx ~= b.cx then return a.cx < b.cx end return a.cy < b.cy end)
-  if #ordered == 0 and nestless(surface) then
+  if #ordered == 0 and nestless(surface, e.force) then
     p.off = true
     return p
   end
@@ -435,11 +436,14 @@ function M.summary(rec, home)
       or "no nest known: scouting the edge of the revealed map the cloud is spreading toward", chunks_from_edge = p.edge_gap}
   end
   -- Before turrets are researched there's nothing to build yet: small models chased research in circles.
-  local recipe = rec.entity.force.recipes["gun-turret"]
+  local force = rec.entity.force
+  local turret = arms.available(force, "ammo-turret", function() return 0 end)
+  local tech = not turret and arms.turret_research(force)
   local words = {
     clear = "clear: the cloud is more than " .. p.prepare_at .. " chunks from every nest",
-    prepare = (recipe and recipe.enabled) and "spreading toward a nest: get gun turrets and ammo ready on that side"
-      or "spreading toward a nest, but not close yet: nothing to do about it now (gun turrets come with the gun-turret research, once labs run)",
+    prepare = turret and "spreading toward a nest: get turrets and ammo ready on that side"
+      or "spreading toward a nest, but not close yet: nothing to do about it now" ..
+        (tech and " (turrets come with the " .. tech .. " research, once labs run)" or ""),
     reduce = "at a nest: attacks may come",
     reached = "reached a nest: attacks are coming",
   }
