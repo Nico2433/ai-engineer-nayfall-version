@@ -46,11 +46,11 @@ pub(crate) async fn check_soak(w: &World<'_>) -> R<String> {
         .to_string();
     println!("  TASKS {full}");
     // (A search that ran all in one tick held the game for minutes: the call above timed out, or took this long.)
-    check!(
+    crate::timing::limit(
         case,
         slowest < 5000,
-        "no call was held up by a tick ({slowest} ms)"
-    );
+        format!("no call was held up by a tick ({slowest} ms)"),
+    )?;
     check!(
         case,
         num(&now["made"]) >= 1.0,

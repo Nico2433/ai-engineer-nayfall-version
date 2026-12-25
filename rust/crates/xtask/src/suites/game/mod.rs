@@ -112,7 +112,7 @@ impl Ctx<'_> {
 /// Whether another Factorio process runs on this host (so a 95th percentile can't be held to its limit): `PERF_REPORT_ONLY=1` says
 /// so for a host where the base tests' 95th percentiles sit just over their limits alone.
 pub fn other_factorio_running() -> bool {
-    if std::env::var("PERF_REPORT_ONLY").is_ok_and(|v| v == "1") {
+    if crate::case::selector("PERF_REPORT_ONLY").is_some_and(|v| v == "1") {
         return true;
     }
     let mut n = 0;

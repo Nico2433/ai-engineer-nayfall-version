@@ -144,9 +144,7 @@ pub async fn run() -> R<()> {
         wall: env_num("WALL", 900.0),
         idle: env_num("IDLE", 3.0),
     };
-    let names: Vec<String> = std::env::var("PLANET")
-        .ok()
-        .filter(|v| !v.is_empty())
+    let names: Vec<String> = crate::case::selector("PLANET")
         .unwrap_or_else(|| planets::NAMES.join(","))
         .split(',')
         .map(|n| n.trim().to_string())
@@ -181,6 +179,7 @@ pub async fn run() -> R<()> {
 async fn all(session: &Session, runs: &[Run], limits: &Limits) -> R<()> {
     let mut rows: Vec<Row> = vec![];
     let mut broken = 0;
+    let mut errors: Vec<String> = vec![];
     let mut state = State {
         wood_peat: 0.0,
         wood_last_peat: -1.0,
@@ -208,6 +207,7 @@ async fn all(session: &Session, runs: &[Run], limits: &Limits) -> R<()> {
             Err(e) => Err(e),
         };
         if let Err(error) = result {
+            errors.push(error.clone());
             if rows.len() == before {
                 broken += 1;
                 eprintln!("{}: harness broke: {error}", run.planet);
@@ -251,7 +251,7 @@ async fn all(session: &Session, runs: &[Run], limits: &Limits) -> R<()> {
     };
     println!("{summary}");
     if failed > 0 || broken > 0 {
-        return Err(summary);
+        return Err(summary + crate::timing::all_limits(&errors));
     }
     Ok(())
 }

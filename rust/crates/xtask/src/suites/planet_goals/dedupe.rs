@@ -96,11 +96,11 @@ pub(super) async fn idle_decision(world: &World<'_>, log: &[String]) -> R<String
         .first()
         .copied()
         .unwrap_or(f64::NAN);
-    check!(
+    crate::timing::limit(
         "planet-goals/idle-decision",
         ms < 1.0,
-        "an unchanged idle decision reuses the cached choice, cheaply ({prof})"
-    );
+        format!("an unchanged idle decision reuses the cached choice, cheaply ({prof})"),
+    )?;
     Ok(format!(
         "idle decision: cached, {ms:.3} ms; {}",
         blocked_dedupe(world, log).await?

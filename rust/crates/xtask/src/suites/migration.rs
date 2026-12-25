@@ -74,7 +74,7 @@ pub async fn run() -> R<()> {
         .ok()
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| "a05b0b3".into()); // the commit whose mod/ is 0.2.40
-    let load_old = std::env::var("MOD").is_ok_and(|v| v == "old");
+    let load_old = crate::case::selector("MOD").is_some_and(|v| v == "old");
     let built = std::cell::RefCell::new(None);
     let checked = std::cell::RefCell::new(None);
     with_session("migration", async |s: &Session| {
@@ -95,7 +95,7 @@ pub async fn run() -> R<()> {
             local.join("migration-save-1.zip"),
             local.join("migration-save-2.zip"),
         );
-        let keep = std::env::var_os("KEEP_SAVES").is_some();
+        let keep = crate::case::selector("KEEP_SAVES").is_some();
         let _remove = RemoveOnDrop(if keep {
             vec![]
         } else {

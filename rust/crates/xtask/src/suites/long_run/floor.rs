@@ -103,7 +103,7 @@ pub(super) fn judge(folder: &Path) -> R<()> {
         "at the end: {} green packs used, {} labs, {} technologies",
         got.green, got.labs, got.techs
     );
-    let Some(floor) = floor_of(|key| std::env::var(key).ok().filter(|v| !v.is_empty())) else {
+    let Some(floor) = floor_of(crate::case::selector) else {
         println!("(no floor for this seed, length and way of playing: nothing asked)");
         return Ok(());
     };

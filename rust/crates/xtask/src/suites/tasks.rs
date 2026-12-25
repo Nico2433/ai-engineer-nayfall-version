@@ -27,7 +27,7 @@ pub(super) const ONLY: [&str; 5] = ["chain", "cuts", "inside", "made", "short"];
 
 pub async fn run() -> R<()> {
     with_server("tasks", StartOptions::port(ports::TASKS), body).await?;
-    if std::env::var_os("CASE").is_some() {
+    if crate::case::selector("CASE").is_some() {
         return Ok(());
     }
     // (An agricultural tower is Space Age's.)

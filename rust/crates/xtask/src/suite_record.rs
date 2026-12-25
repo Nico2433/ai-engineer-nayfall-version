@@ -18,12 +18,13 @@ const SWITCHES: &[&str] = &[
     "RECIPE_FURNACES",
     "OLD_REF",
     "RUN_RECORD",
+    "MAP_SEED",
 ];
 
 /// The runs with a switch a release asks for beside every plain one (docs/release.md, Final tests). Not `OLD_REF`'s: which
 /// releases' saves those are changes with each release.
 #[rustfmt::skip]
-const VARIANTS: &[&str] = &[
+pub(crate) const VARIANTS: &[&str] = &[
     "autopilot USE_BASE=1",
     "game TEST_SPACE_AGE=1", "game-agent TEST_SPACE_AGE=1", "goals TEST_SPACE_AGE=1", "far-stock TEST_SPACE_AGE=1",
     "opening TEST_SPACE_AGE=1", "join TEST_SPACE_AGE=1", "audit TEST_SPACE_AGE=1", "long-run TEST_SPACE_AGE=1",
@@ -33,6 +34,11 @@ const VARIANTS: &[&str] = &[
     "long-run ENGINEERS=2", "long-run RESPECT_POLLUTION=0",
     "goals RECIPE_FURNACES=1", "lines RECIPE_FURNACES=1",
 ];
+
+/// Whether a run is named after `name`, so that it never counts as the plain one.
+pub fn is_switch(name: &str) -> bool {
+    SWITCHES.contains(&name)
+}
 
 /// `suite` with the switches `value` has set, in `SWITCHES`' order.
 fn named(suite: &str, value: impl Fn(&str) -> Option<String>) -> String {
@@ -76,7 +82,7 @@ pub fn commit() -> String {
 }
 
 /// Writes down that `suite` ended with `code` on `commit`; `part`: selectors left some of it unasked.
-pub fn add(suite: &str, commit: &str, code: i32, part: bool) {
+pub fn add(suite: &str, commit: &str, code: &str, part: bool) {
     let suite = named(suite, |key| std::env::var(key).ok());
     let line = format!(
         "{suite}\t{commit}\t{code}\t{}\n",
@@ -95,57 +101,85 @@ pub fn add(suite: &str, commit: &str, code: i32, part: bool) {
     }
 }
 
-/// What the record says of `head`, by the last full run of each of `names` there: (failed, left out, not run).
-fn judge<'a>(text: &str, head: &str, names: &[&'a str]) -> [Vec<&'a str>; 3] {
-    let mut out: [Vec<&str>; 3] = Default::default();
-    for name in names {
-        let last = text.lines().rev().find_map(|l| {
-            let f: Vec<&str> = l.split('\t').collect();
-            (f.len() == 4 && f[0] == *name && f[1] == head && f[3] == "full").then(|| f[2])
-        });
-        match last {
-            Some("0") => {}
-            Some("3") => out[1].push(name),
-            Some(_) => out[0].push(name),
-            None => out[2].push(name),
-        }
-    }
-    out
+/// The greens in a row, on the commit, a suite that was red there needs before it passes.
+const GREENS: usize = 3;
+
+/// What the record says of one of the names asked for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Said {
+    Passed,
+    /// Passed, though red before on this commit.
+    Again,
+    Failed,
+    /// Red on this commit, then green, but not `GREENS` times in a row since.
+    Unproven,
+    LeftOut,
+    NotRun,
 }
 
-/// `Err` unless the last full run on HEAD of every suite, and of each of `VARIANTS`, passed or left itself out.
+/// The full runs of `name` on `head`, oldest first, by the exit code written: `1` red, `3` left itself out, `slow` red by
+/// time limits alone on a loaded machine (not a red to make up for, and not a pass).
+fn judge(text: &str, head: &str, name: &str) -> Said {
+    let runs: Vec<&str> = text
+        .lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split('\t').collect();
+            (f.len() == 4 && f[0] == name && f[1] == head && f[3] == "full").then(|| f[2])
+        })
+        .collect();
+    let greens = runs.iter().rev().take_while(|c| **c == "0").count();
+    let red = runs.iter().any(|c| !matches!(*c, "0" | "3" | "slow"));
+    match runs.last() {
+        None => Said::NotRun,
+        Some(&"3") => Said::LeftOut,
+        Some(&"0") if !red => Said::Passed,
+        Some(&"0") if greens >= GREENS => Said::Again,
+        Some(&"0") => Said::Unproven,
+        Some(_) => Said::Failed,
+    }
+}
+
+/// `Err` unless every suite a release asks for passed its last full run on HEAD (or left itself out), and each one that was
+/// red there has passed `GREENS` times in a row since.
 pub fn check() -> R<()> {
     let head = git(&["rev-parse", "HEAD"])?;
     let text = std::fs::read_to_string(log()?).unwrap_or_default();
     let names = [crate::suites::NAMES, VARIANTS].concat();
-    let [failed, left_out, missing] = judge(&text, &head, &names);
-    println!(
-        "suites on {head}: {} passed",
-        names.len() - failed.len() - left_out.len() - missing.len()
-    );
+    let said: Vec<(&str, Said)> = names.iter().map(|n| (*n, judge(&text, &head, n))).collect();
+    let of = |wanted: Said| -> Vec<&str> {
+        let found = said.iter().filter(|s| s.1 == wanted);
+        found.map(|s| s.0).collect()
+    };
+    let passed = of(Said::Passed).len() + of(Said::Again).len();
+    println!("suites on {head}: {passed} passed");
     for (what, list) in [
-        ("failed", &failed),
-        ("left out", &left_out),
-        ("not run", &missing),
+        ("failed", of(Said::Failed)),
+        (
+            "red, then green fewer than 3 times in a row",
+            of(Said::Unproven),
+        ),
+        ("red before, 3 greens in a row since", of(Said::Again)),
+        ("left out", of(Said::LeftOut)),
+        ("not run", of(Said::NotRun)),
     ] {
         if !list.is_empty() {
-            println!("  {what} ({}): {}", list.len(), list.join(" "));
+            println!("  {what} ({}): {}", list.len(), list.join(", "));
         }
     }
-    if failed.is_empty() && missing.is_empty() {
+    let [failed, unproven, missing] =
+        [Said::Failed, Said::Unproven, Said::NotRun].map(|s| of(s).len());
+    if failed + unproven + missing == 0 {
         Ok(())
     } else {
         Err(format!(
-            "{} suite(s) failed and {} weren't run on this commit (cargo xtask test <suite>, with the switches its name has)",
-            failed.len(),
-            missing.len()
+            "{failed} suite(s) failed, {unproven} were red and not yet green {GREENS} times in a row, {missing} weren't run on this commit (cargo xtask test <suite>, with the switches its name has)"
         ))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{VARIANTS, judge, named};
+    use super::{Said, VARIANTS, is_switch, judge, named};
 
     #[test]
     fn a_run_with_a_switch_is_not_the_plain_one_and_each_variant_asked_for_can_be_written_down() {
@@ -184,12 +218,56 @@ mod tests {
         }
     }
 
+    /// Every selector marks a run `part`: a suite reads a variable through `case::selector` (or what calls it), which does.
+    /// Only where the game, its mods and saves are found, and the switches a run is named after, are read directly.
+    #[test]
+    fn a_suite_reads_its_selectors_through_one_function() {
+        const INPUTS: &[&str] = &["FACTORIO_MODS", "OWNER_SAVE", "OWNER_MODS", "RUN_OUT"];
+        let read = regex::Regex::new(r"env::var(?:_os)?\(\s*([^)]*?)\s*\)").unwrap();
+        let mut folders = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/suites")];
+        let mut bad = vec![];
+        while let Some(path) = folders.pop() {
+            if path.is_dir() {
+                let entries = std::fs::read_dir(&path).unwrap();
+                folders.extend(entries.map(|e| e.unwrap().path()));
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            for found in read.captures_iter(&text) {
+                let name = found[1].trim_matches('"');
+                if !is_switch(name) && !INPUTS.contains(&name) {
+                    bad.push(format!("{}: {name}", path.display()));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "read with case::selector: {bad:?}");
+    }
+
     #[test]
     fn the_last_full_run_on_the_commit_counts() {
-        let text = "a\th\t1\tfull\na\th\t0\tfull\nb\th\t0\tfull\nb\th\t1\tfull\nc\th\t3\tfull\nd\th\t0\tpart\ne\th+changes\t0\tfull\nf\told\t0\tfull\n";
-        let [failed, left_out, missing] = judge(text, "h", &["a", "b", "c", "d", "e", "f"]);
-        assert_eq!(failed, ["b"]);
-        assert_eq!(left_out, ["c"]);
-        assert_eq!(missing, ["d", "e", "f"]);
+        let text = "b\th\t0\tfull\nb\th\t1\tfull\nc\th\t3\tfull\nd\th\t0\tpart\ne\th+changes\t0\tfull\nf\told\t0\tfull\n";
+        let said = |name| judge(text, "h", name);
+        assert_eq!(said("b"), Said::Failed);
+        assert_eq!(said("c"), Said::LeftOut);
+        for name in ["d", "e", "f"] {
+            assert_eq!(said(name), Said::NotRun, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_red_run_again_is_not_green_until_it_passed_three_times_in_a_row() {
+        let after = |codes: &[&str]| {
+            let line = |c: &&str| format!("a\th\t{c}\tfull\n");
+            judge(&codes.iter().map(line).collect::<String>(), "h", "a")
+        };
+        assert_eq!(after(&["0"]), Said::Passed);
+        assert_eq!(after(&["1", "0"]), Said::Unproven);
+        assert_eq!(after(&["1", "0", "0"]), Said::Unproven);
+        assert_eq!(after(&["1", "0", "0", "0"]), Said::Again);
+        assert_eq!(after(&["0", "0", "1", "0", "0"]), Said::Unproven);
+        assert_eq!(after(&["1", "0", "0", "1"]), Said::Failed);
+        // (A time limit under load is asked again, not made up for; alone it is no pass.)
+        assert_eq!(after(&["slow", "0"]), Said::Passed);
+        assert_eq!(after(&["0", "slow"]), Said::Failed);
     }
 }

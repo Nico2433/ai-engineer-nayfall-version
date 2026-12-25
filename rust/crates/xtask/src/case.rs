@@ -124,6 +124,23 @@ pub fn server_started() {
     tally().servers += 1;
 }
 
+/// This run asks less than the suite does (a selector, a part left without what it needs): it is recorded `part`, which
+/// the release doesn't count (suite_record.rs).
+pub fn narrow() {
+    tally().narrowed = true;
+}
+
+/// The variable `name` that narrows or changes what a suite runs, when it is set: the run is then `part` of the suite. Every
+/// suite reads its selectors through this (a test in suite_record.rs keeps it so); a switch that is written into the run's
+/// name (suite_record.rs) is read the same and marks nothing.
+pub fn selector(name: &str) -> Option<String> {
+    let value = std::env::var(name).ok().filter(|v| !v.is_empty())?;
+    if !crate::suite_record::is_switch(name) {
+        narrow();
+    }
+    Some(value)
+}
+
 /// The case `name` runs.
 pub fn ran(name: &str) {
     let mut t = tally();
@@ -272,29 +289,39 @@ fn verdict(suite: &str, t: &Tally) -> Verdict {
 pub fn conclude(suite: &str, at: &str, result: R<()>) -> R<()> {
     let found = verdict(suite, &tally());
     let narrowed = tally().narrowed;
-    let record = |code| crate::suite_record::add(suite, at, code, narrowed);
+    let record = |code: &str| crate::suite_record::add(suite, at, code, narrowed);
     match (result, found) {
         (Ok(()), Verdict::Passed(line)) => {
             if let Some(line) = line {
                 println!("{line}");
             }
-            record(0);
+            record("0");
             Ok(())
         }
         (Ok(()), Verdict::Skipped(line)) => {
             println!("{line}");
-            record(SKIPPED);
+            record("3");
             std::process::exit(SKIPPED)
         }
         (Ok(()), Verdict::Nothing(e)) => {
-            record(1);
+            record("1");
             Err(e)
         }
         (Err(e), _) => {
             for (what, why) in &tally().skipped {
                 println!("skipped: {what} ({why})");
             }
-            record(1);
+            // (`quiet.sh` sets QUIET: there a time limit is a red like any other.)
+            let quiet = std::env::var_os("QUIET").is_some_and(|v| !v.is_empty());
+            if e.contains(crate::timing::LIMIT) && !quiet {
+                println!(
+                    "{} TEST FAILED ON TIME LIMITS ONLY: ask it again on a quiet core",
+                    suite.to_uppercase()
+                );
+                record("slow");
+            } else {
+                record("1");
+            }
             Err(e)
         }
     }

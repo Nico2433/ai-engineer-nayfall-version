@@ -85,13 +85,19 @@ use turrets::*;
 use vehammo::*;
 use vehicle::*;
 
+/// A case that needs the owner's mods, left out without them: the run is then only `part` of the suite.
+fn no_mods(case: &str) {
+    crate::case::narrow();
+    skip(case, "set FACTORIO_MODS");
+}
+
 pub async fn run() -> R<()> {
     let _ = ASKED.set(select("CASE", CASES)?);
     with_session("defense", async |session: &Session| {
-        if std::env::var("CASE").map_or(true, |v| !matches!(v.trim(), "perf" | "perfchart")) {
+        if crate::case::selector("CASE").is_none_or(|v| !matches!(v.trim(), "perf" | "perfchart")) {
             let mut o = StartOptions::port(ports::DEFENSE_BODY);
             // (A measurement against another release of the mod: `KITE_REF=v0.2.76 CASE=kitetrace`.)
-            if let Ok(reference) = std::env::var("KITE_REF") {
+            if let Some(reference) = crate::case::selector("KITE_REF") {
                 let cache = crate::server::private_dir(&[".local", "old-mod"])?;
                 o.mod_dir = Some(crate::suites::migration::old_mod_dir(
                     &crate::server::root(),
@@ -117,7 +123,7 @@ pub async fn run() -> R<()> {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_REMOTE + 4)?;
                 session.server(o, remote_mods).await?;
             } else {
-                skip("remote-mods", "set FACTORIO_MODS");
+                no_mods("remote-mods");
             }
         }
         // (Grid, vehicle, memory, roster and travel fixes; with qualities.)
@@ -239,7 +245,7 @@ pub async fn run() -> R<()> {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_COMBAT)?;
                 session.server(o, families).await?;
             } else {
-                skip("combat", "set FACTORIO_MODS");
+                no_mods("combat");
             }
         }
         if wanted("capsules") {
@@ -251,7 +257,7 @@ pub async fn run() -> R<()> {
         if wanted("artyhold") {
             let mut o = StartOptions::port(ports::DEFENSE_CLEAR);
             // (`KITE_REF=<commit>` runs the scene against another commit's mod, for the before-and-after table.)
-            if let Ok(reference) = std::env::var("KITE_REF") {
+            if let Some(reference) = crate::case::selector("KITE_REF") {
                 let cache = crate::server::private_dir(&[".local", "old-mod"])?;
                 o.mod_dir = Some(crate::suites::migration::old_mod_dir(
                     &crate::server::root(),
@@ -263,12 +269,12 @@ pub async fn run() -> R<()> {
             if !ASKED.get().is_some_and(|a| a.names("vehammo")) {
                 filter("VA", &VA)?;
             }
-            match std::env::var("VA").as_deref() {
-                Ok("scene") => session.server(o, scene).await?,
-                Ok("volley") => session.server(o, volley).await?,
-                Ok("gun") => session.server(o, guns).await?,
-                Ok("cost") => session.server(o, cost).await?,
-                Ok("probe") => session.server(o, probe).await?,
+            match crate::case::selector("VA").as_deref() {
+                Some("scene") => session.server(o, scene).await?,
+                Some("volley") => session.server(o, volley).await?,
+                Some("gun") => session.server(o, guns).await?,
+                Some("cost") => session.server(o, cost).await?,
+                Some("probe") => session.server(o, probe).await?,
                 _ => {
                     session.server(o, artyhold).await?;
                     let o = StartOptions::port(ports::DEFENSE_CLEAR);
@@ -282,7 +288,7 @@ pub async fn run() -> R<()> {
         if opt_in("vehammo") {
             let mut o = StartOptions::port(ports::DEFENSE_CLEAR);
             // (`KITE_REF=<commit>` runs the same case against the mod of another commit, for before-and-after numbers.)
-            if let Ok(reference) = std::env::var("KITE_REF") {
+            if let Some(reference) = crate::case::selector("KITE_REF") {
                 let cache = crate::server::private_dir(&[".local", "old-mod"])?;
                 o.mod_dir = Some(crate::suites::migration::old_mod_dir(
                     &crate::server::root(),
@@ -331,7 +337,7 @@ pub async fn run() -> R<()> {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_MIXED)?;
                 session.server(o, mixed).await?;
             } else {
-                skip("mixed", "set FACTORIO_MODS");
+                no_mods("mixed");
             }
         }
         if wanted("aim") {
@@ -370,7 +376,7 @@ pub async fn run() -> R<()> {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_CHOICE)?;
                 session.server(o, choice).await?;
             } else {
-                skip("choice", "set FACTORIO_MODS");
+                no_mods("choice");
             }
         }
         if wanted("atomic") {
@@ -383,7 +389,7 @@ pub async fn run() -> R<()> {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_SIEGE)?;
                 session.server(o, siege).await?;
             } else {
-                skip("siege", "set FACTORIO_MODS");
+                no_mods("siege");
             }
         }
         if wanted("siegeshort") {
@@ -391,7 +397,7 @@ pub async fn run() -> R<()> {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_SIEGE)?;
                 session.server(o, siege_short).await?;
             } else {
-                skip("siegeshort", "set FACTORIO_MODS");
+                no_mods("siegeshort");
             }
         }
         if wanted("turretsized") {
@@ -399,7 +405,7 @@ pub async fn run() -> R<()> {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_SIEGE)?;
                 session.server(o, turrets_sized).await?;
             } else {
-                skip("turretsized", "set FACTORIO_MODS");
+                no_mods("turretsized");
             }
         }
         if opt_in("layers") {
@@ -407,7 +413,7 @@ pub async fn run() -> R<()> {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_LAYERS)?;
                 session.server(o, layers).await?;
             } else {
-                skip("layers", "set FACTORIO_MODS");
+                no_mods("layers");
             }
         }
         if wanted("target") {

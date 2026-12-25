@@ -57,10 +57,7 @@ fn things(planet: &str) -> (String, String, String) {
 }
 
 pub async fn run() -> R<()> {
-    let wanted = std::env::var("PLANET")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| ALL.join(","));
+    let wanted = crate::case::selector("PLANET").unwrap_or_else(|| ALL.join(","));
     let seconds = env_num("SECONDS", 14.0);
     with_session("cold", async |session| {
         let mut failed = 0;
@@ -163,7 +160,7 @@ async fn one(name: &str, server: &Server, seconds: f64) -> R<()> {
         .mod_lua(&tpl(GROUND, &[("SURFACE", &surface)]))
         .await?;
     println!("  ground: {}", ground.trim());
-    if std::env::var_os("COST").is_some() {
+    if crate::case::selector("COST").is_some() {
         println!("  cost of 20000 spot checks (least of 5 wall times, ms; each variant alone):");
         for thing in ["assembling-machine-2", "transport-belt", "wooden-chest"] {
             let mut row = vec![];
