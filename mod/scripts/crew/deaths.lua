@@ -141,8 +141,8 @@ end
 -- A fight that keeps killing it. The first death of a fight is told as always; the deaths after it fold into `rec.deaths.fold` and
 -- are told by `tick` in ONE event with a count, when the fight has been quiet for a while (or long, every few minutes).
 
--- Records a death. Returns true when it joins a fight already told (its events are held back: job_failed, engineer_died, respawned,
--- engineer_attacked, corpse_unsafe).
+-- Records a death. Returns true when it joins a fight already told (its events are held back: engineer_died, respawned, engineer_attacked,
+-- corpse_unsafe; not job_failed: a job that ended with it is always said).
 function M.record(rec, position, cause)
   local d = rec.deaths or {}
   rec.deaths = d

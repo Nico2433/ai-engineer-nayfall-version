@@ -51,7 +51,8 @@ function P.plan(rec, recipe, count, hold, ordered)
     end
     if left > 0 then
       short[item] = left
-      said[#said + 1] = why
+      -- (Why the nearest chest holding it was refused, else what stands about of it.)
+      said[#said + 1] = why or (jobs.far_note and jobs.far_note(rec, item, true))
     end
   end
   local told = #said > 0 and table.concat(said, " ") or nil

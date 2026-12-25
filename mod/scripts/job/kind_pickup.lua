@@ -12,6 +12,8 @@ local compat = require("scripts.compat.loader")
 local parts = require("scripts.production.parts")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
+local jobs_supply = require("scripts.job.jobs_supply")
+local smelter = require("scripts.core.smelter")
 local jobs_find = require("scripts.job.jobs_find")
 local entity_at = jobs_find.entity_at
 
@@ -89,6 +91,11 @@ local kind_pickup = {
       return nil
     end
     if not approach(rec, job, job.target.position, e.reach_distance - 0.5) then return nil end
+    -- (A chest or furnace mined whole brings what it holds along: by itself, only from where it may take.)
+    if not job.ordered and (containers.is_chest(job.target.type) or smelter.is(job.target)) and job.target.get_item_count() > 0 then
+      local ok, reason = jobs_supply.may_take(rec, job.target, "work")
+      if not ok then util.fail("The " .. job.name .. " at " .. geometry.short_text(job.target.position) .. " isn't picked up with what it holds: " .. reason) end
+    end
     -- Picking up takes a second or two; one that never finishes would hold up everything else.
     job.since = job.since or game.tick
     if game.tick - job.since > PICKUP_TICKS then

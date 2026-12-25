@@ -50,6 +50,12 @@ local function free_spot(rec, job)
   end
 end
 
+-- What the engineer may not take or is too far off, for a refusal.
+local function left_there(rec, item)
+  local left = M.not_taken(rec, item)
+  return left and (". Not taken: " .. left) or ""
+end
+
 local kind_place = {
   start = function(rec, args)
     local item = prototypes.item[args.item]
@@ -72,12 +78,12 @@ local kind_place = {
       if not handcraft.can(e, recipe) then
         local labs = item.place_result.type == "lab" and util.makeable_labs(e.force, e.surface) or {}
         util.fail("No " .. args.item .. " in inventory" .. (recipe and not recipe.enabled and ", and it isn't researched yet" or "") ..
-          (#labs > 0 and ("; the lab this planet can make is " .. table.concat(labs, ", ")) or ""))
+          (#labs > 0 and ("; the lab this planet can make is " .. table.concat(labs, ", ")) or "") .. left_there(rec, args.item))
       end
       craft_first = true
       local ok, rest = jobs_find.can_have(e, recipe)
       if not ok then
-        util.fail("No " .. args.item .. " in inventory, and crafting one needs " .. table.concat(rest, ", ") .. " (see recipes)")
+        util.fail("No " .. args.item .. " in inventory, and crafting one needs " .. table.concat(rest, ", ") .. " (see recipes)" .. left_there(rec, args.item))
       end
       to_gather = rest
     end
