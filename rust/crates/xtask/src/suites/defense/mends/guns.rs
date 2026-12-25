@@ -298,6 +298,7 @@ pub(super) async fn gdone(server: &Server, feed: &mut Feed) -> R<()> {
 
 /// The guns come while it is on its way: it gets away, and the job it set aside ends with whose gun and where instead of
 /// walking back; the same order again is refused in the same words; told of the attack once.
+// (The guns come past its second look at the way, about 24 tiles out, so that it meets them by being hit.)
 pub(super) async fn gunloop(server: &Server, feed: &mut Feed) -> R<()> {
     modl(server, &format!("{} local c=s.create_entity{{name='wooden-chest',position={{56,0}},force='player'}} c.insert{{name='iron-ore',count=50}} rcon.print(1)", stage("{'submachine-gun',1},{'piercing-rounds-magazine',200}"))).await?;
     feed.poll().await?;
@@ -310,7 +311,7 @@ pub(super) async fn gunloop(server: &Server, feed: &mut Feed) -> R<()> {
         .until("on its way", 30.0, async || {
             Ok((say(
                 server,
-                "rcon.print(tostring(storage.engineers[0].entity.position.x>15))",
+                "rcon.print(tostring(storage.engineers[0].entity.position.x>28))",
             )
             .await?
                 == "true")
