@@ -5,6 +5,7 @@ local kinds = shared.kinds
 local util = require("scripts.core.util")
 local containers = require("scripts.core.containers")
 local smelter = require("scripts.core.smelter")
+local core_proto = require("scripts.core.proto")
 local inventory = require("scripts.core.inventory")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
@@ -119,8 +120,12 @@ local kind_insert = {
       local current = target.get_recipe()
       if (not current or current.name ~= args.recipe) and smelter.may_set(rec, target) and target.get_output_inventory().is_empty()
           and target.get_inventory(defines.inventory.crafter_input).is_empty() and not target.is_crafting() then
-        local ok, err = pcall(target.set_recipe, args.recipe)
-        if not ok then util.fail("The " .. target.name .. " can't be set to " .. tostring(args.recipe) .. ": " .. util.words(err)) end
+        local recipe = target.force.recipes[args.recipe]
+        if not recipe then util.fail("Unknown recipe " .. tostring(args.recipe)) end
+        if not recipe.enabled then util.fail(args.recipe .. " isn't researched yet") end
+        local why = core_proto.recipe_refusal(target.prototype, recipe)
+        if why then util.fail(why) end
+        if not core_proto.set_recipe(target, args.recipe) then util.fail("The " .. target.name .. " can't be set to " .. args.recipe) end
       end
     end
     -- (`gun_part`, a turret's load by the engineer's own doing (tag "ammo"): its own gun keeps its magazines.)
