@@ -368,7 +368,7 @@ function P.init(M, shared)
           end
         end
         local sorter = salvage.sort_route(route) and M.cell_kit(e.force, true, g.rctx, nil, has).sorter
-        local sort = sorter and e.force.recipes[sorter] and e.force.recipes[sorter].enabled
+        local sort = sorter and handcraft.enabled_for(e.force, sorter)
         if sort then return M.add_sorting(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx, nil, has, true), item) end
         return add_recycle(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx, nil, has, true))
       end

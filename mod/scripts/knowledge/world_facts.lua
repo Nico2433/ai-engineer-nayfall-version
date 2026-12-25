@@ -8,6 +8,7 @@ local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
 local imports = require("scripts.knowledge.imports")
+local poles = require("scripts.knowledge.poles")
 local site = require("scripts.production.site")
 local staged = require("scripts.core.staged")
 local F = {}
@@ -20,7 +21,9 @@ local NONE = {}
 local NATURE_TYPES = {"tree", "simple-entity", "plant", "fish"}
 local KINDS = {"drills", "furnaces", "assemblers", "labs", "pumps", "power"}
 local KIND_OF = {["mining-drill"] = "drills", furnace = "furnaces", ["assembling-machine"] = "assemblers", lab = "labs",
-  ["offshore-pump"] = "pumps", boiler = "power", generator = "power", ["burner-generator"] = "power", ["solar-panel"] = "power"}
+  ["offshore-pump"] = "pumps", boiler = "power"}
+-- (And whatever makes electricity: poles' list, lightning rods and fusion generators too.)
+for _, kind in ipairs(poles.SOURCES) do KIND_OF[kind] = "power" end
 local RECYCLING = {recycling = true}
 
 local sorted_keys = sorted.keys

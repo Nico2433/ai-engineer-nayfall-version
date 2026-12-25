@@ -51,7 +51,6 @@ local box_at = ap_claims.box_at
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
-local TURRET_TECH = "gun-turret"
 local TURRET_COVER, ATTACK_MEMORY = pollution.COVER, 60 * 60 * 60
 -- New turrets go up as soon as they can, with this many magazines each; the upkeep fills them up afterwards.
 local AMMO_START, AMMO_BATCH = 2, 10
@@ -134,7 +133,7 @@ local function no_room(rec, at)
   for k, till in pairs(s.no_turret_room) do if game.tick >= till then s.no_turret_room[k] = nil end end
   s.no_turret_room[place_key(at)] = game.tick + GUARD_RETRY
   ap_core.tell_once(rec, "turret_room:" .. place_key(at),
-    "There's no room for gun turrets near " .. serpent.line(util.pos(at)) .. ": the ground there is taken or built on.")
+    "There's no room for turrets near " .. serpent.line(util.pos(at)) .. ": the ground there is taken or built on.")
 end
 local function no_room_at(s, at) return at ~= nil and game.tick < ((s.no_turret_room or {})[place_key(at)] or 0) end
 
@@ -151,14 +150,22 @@ function P.planned_tiles(s)
   return out
 end
 
+-- Whether no ammo turret can be made yet, and the technology to research for one (arms' question, whatever the mods call it;
+-- nil: none leads to one).
+local function no_turret(force)
+  if arms.available(force, "ammo-turret", function() return 0 end) then return false end
+  local name = arms.turret_research(force)
+  return true, name and force.technologies[name]
+end
+
 -- Under attack, or pollution nearing a nest, without turrets: research them first (in labs; the build
 -- order's lab may not be up yet). A switch, not a job, so it's done while the engineer is busy too. 2.0
 -- keeps the progress of what was being researched.
 local function turrets_first(rec)
   local s, e = state(rec), rec.entity
   local force = e.force
-  local tech = force.technologies[TURRET_TECH]
-  if not tech or tech.researched or (force.current_research and force.current_research.name == TURRET_TECH) then return end
+  local _, tech = no_turret(force)
+  if not tech or (force.current_research and force.current_research.name == tech.name) then return end
   local threatened = pollution.threatened(rec, s.home or e.position)
   if not (threatened or (s.attacks and #s.attacks > 0)) then return end
   for _, pre in pairs(tech.prerequisites) do
@@ -166,7 +173,7 @@ local function turrets_first(rec)
   end
   -- (The queue drops what can't be researched, so this is said once.)
   if research_own.turrets_first(rec, tech) then
-    tell(rec, "Researching gun turrets first: " .. (threatened and "pollution is nearing an enemy nest." or "biters attacked."))
+    tell(rec, "Researching turrets first (" .. tech.name .. "): " .. (threatened and "pollution is nearing an enemy nest." or "biters attacked."))
   end
 end
 
@@ -174,11 +181,13 @@ end
 -- is within what it covers while power, a lab and the packs are got) and no turret stands yet. Not where turrets can't come of it: no
 -- such research, power or the lab given up on, no room there or their spots left alone a while.
 function P.guard_first(rec, w)
-  local s, tech = state(rec), rec.entity.force.technologies[TURRET_TECH]
-  if not tech or #w.turrets > 0 or s.skipped.steam or s.skipped.lab or game.tick < (s.guard_retry or 0) then return false end
+  local s = state(rec)
+  if #w.turrets > 0 or s.skipped.steam or s.skipped.lab or game.tick < (s.guard_retry or 0) then return false end
   local threatened, p = pollution.threatened(rec, s.home or rec.entity.position)
   if not threatened or no_room_at(s, p.guards[1]) then return false end
-  return not tech.researched or (p.guards[1] ~= nil and not pollution.guarded(rec, p.guards[1]))
+  local none, tech = no_turret(rec.entity.force)
+  if none then return tech ~= nil end
+  return p.guards[1] ~= nil and not pollution.guarded(rec, p.guards[1])
 end
 
 local function defend(rec, w)
@@ -227,7 +236,7 @@ local function defend(rec, w)
       else
         -- (One short of what stood here, some still standing: that one.)
         if a.want and a.want > 1 and pollution.guarded(rec, a.position, a.want - 1) then q = nil end
-        return turrets_at(p, q, "putting up gun turrets where biters attacked", "turrets")
+        return turrets_at(p, q, "putting up turrets where biters attacked", "turrets")
       end
     end
     i = i + 1
@@ -239,7 +248,7 @@ local function defend(rec, w)
       a, b = turret_spot(e, proto, guard, M.planned_tiles(s), rec)
       if not a then no_room(rec, guard) end
     end
-    if a then return turrets_at(a, b, "putting up gun turrets toward the nest pollution is spreading to", "guard_turrets") end
+    if a then return turrets_at(a, b, "putting up turrets toward the nest pollution is spreading to", "guard_turrets") end
   end
 end
 
