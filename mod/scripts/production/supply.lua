@@ -23,6 +23,7 @@ local may_name = require("scripts.job.jobs_chests").may_name
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
 
 local P = {}
+local LOOKS = 24
 
 -- (What `m` holds of the item, and the inventory it comes out of: a machine's output, a chest's contents.)
 local function holding(m, id)
@@ -72,8 +73,8 @@ function P.plan(rec, item, quality, need, opts)
       lag = choice.LAG[far and 1 or tier]}
   end
   -- (Its own machine that an arm empties is delivering what it makes: held back unless nothing else brings `need`, or a point of the request is on
-  -- it. Asked only of those it would go to. Who asks for its own tiers alone, `max_tier` 1 or 2, doesn't get it at all.)
-  local delivering, asked = {}, {}
+  -- it. Asked only of those it would go to, LOOKS at most: with all of so many emptied by arms, so is the rest of the works. Who asks for its own tiers alone, `max_tier` 1 or 2, doesn't get it at all.)
+  local delivering, asked, armed = {}, {}, 0
   local function choose()
     while true do
       local stops, covers, cost = base_supply.choose(list, need, at, item, quality)
@@ -81,7 +82,12 @@ function P.plan(rec, item, quality, need, opts)
       for _, c in ipairs(stops) do
         if c.tier == 1 and not c.own and not asked[c.unit] then
           asked[c.unit] = true
-          if feeders.emptied(c.entity) and not marks.names(rec, c.entity) then held, delivering[c.unit] = true, c end
+          if feeders.emptied(c.entity) and not marks.names(rec, c.entity) then held, armed, delivering[c.unit] = true, armed + 1, c end
+        end
+      end
+      if held and armed >= LOOKS then
+        for _, c in ipairs(list) do
+          if c.tier == 1 and not asked[c.unit] and not containers.is_chest(c.entity.type) then asked[c.unit], delivering[c.unit] = true, c end
         end
       end
       if not held then return stops, covers, cost end

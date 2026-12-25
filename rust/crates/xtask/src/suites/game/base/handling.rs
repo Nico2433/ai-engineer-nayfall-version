@@ -155,7 +155,7 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
         "{}",
         format!("own and shared counted once ({})", once.to_string())
     );
-    let copies = parse(&cmd(r###"rec.own_view = nil local a, b, c = {}, {}, {} J.stock_stage(rec, a, "iron-gear-wheel", e.get_item_count("iron-gear-wheel") + 5) local n1 = a.collect and #a.collect or 0 if a.collect then while #a.collect > 0 do table.remove(a.collect) end end J.stock_stage(rec, b, "iron-gear-wheel", e.get_item_count("iron-gear-wheel") + 5) rcon.print(helpers.table_to_json({first = n1, second = b.collect and #b.collect or 0}))"###).await?)?;
+    let copies = parse(&cmd(r###"rec.own_view = nil local W = mod("jobs_own_stock").machines_with local a = W(rec, "iron-gear-wheel") local n1 = #a while #a > 0 do table.remove(a) end rcon.print(helpers.table_to_json({first = n1, second = #W(rec, "iron-gear-wheel")}))"###).await?)?;
     check!(
         "game/base",
         (num(&copies["first"]) > 0.) && (copies["second"] == copies["first"]),
