@@ -148,6 +148,12 @@ const SHORT: &str = "local b = mod('block_build').get(storage.block) local rec =
         out[name] = {left = left, takes = takes, ok = ok, action = ok and action and (action.kind .. ' ' .. tostring(action.describe or serpent.line(action.args))) or tostring(action), waiting = tostring(waiting)} end end \
     rcon.print(helpers.table_to_json(out))";
 
+/// OWNER_DRY: every Lua piece of this suite asked once in a few minutes, to find the harness's own slips before a real run: the
+/// windows are seconds long, the block's ghosts are raised by script with its bill in the pack, and nothing is judged.
+fn dry() -> bool {
+    std::env::var_os("OWNER_DRY").is_some()
+}
+
 async fn hang(server: &Server, goal: &str) -> R<()> {
     println!("\n== {goal}");
     let from = server.script_output("ticks.txt").lines().count();
@@ -168,6 +174,7 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
     let mut last = String::new();
     let mut made_room = false;
     let mut said = 0.0;
+    let mut raised = false;
     let end = server
         .until_every("the taps", 1500.0, Duration::from_secs(1), async || {
             let s = modj(server, "local b = mod('block_build').get(storage.block) local left = 0 for _, g in ipairs(b.ghosts or {}) do if g.valid then left = left + 1 end end \
@@ -196,6 +203,12 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
                 println!("  {minutes:.1} min, at {}: {line}", s["where"]);
                 last = line;
             }
+            if dry() && !raised && s["phase"] == serde_json::json!("build") {
+                raised = true;
+                modj(server, "local b = mod('block_build').get(storage.block) local e = storage.engineers[b.engineer].entity for name, n in pairs(b.bill) do e.insert{name = name, count = n} end \
+                    for _, g in ipairs(b.ghosts or {}) do if g.valid then g.revive{raise_revive = true} end end rcon.print('{}')").await?;
+                println!("dry run: ghosts raised by script");
+            }
             if !made_room && s["phase"] == serde_json::json!("blocked") && s["why"].as_str().is_some_and(|w| w.starts_with("NO_ROOM")) {
                 made_room = true;
                 println!("room made on this copy: {}", modj(server, MAKE_ROOM).await?);
@@ -204,13 +217,15 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
             Ok(["measure", "done", "blocked", "cancelled"].iter().any(|p| s["phase"] == serde_json::json!(p)).then_some(s))
         })
         .await?;
-    if end["phase"] == serde_json::json!("blocked") {
+    if dry() || end["phase"] == serde_json::json!("blocked") {
         println!("short of: {}", modj(server, SHORT).await?);
     }
     println!("told the player:\n{}", server.script_output("notes.txt"));
     check!(
         T,
-        end["phase"] == serde_json::json!("measure") || end["phase"] == serde_json::json!("done"),
+        dry()
+            || end["phase"] == serde_json::json!("measure")
+            || end["phase"] == serde_json::json!("done"),
         "the block ends blocked or cancelled: {end}"
     );
     println!(
@@ -230,9 +245,10 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
         ticks(server, from);
         return complete(server).await;
     }
-    takers(server, 10800).await?;
+    let (settle, window) = if dry() { (60, 600) } else { (10800, 14400) };
+    takers(server, settle).await?;
     let a = modj(server, chest).await?;
-    let during = takers(server, 14400).await?;
+    let during = takers(server, window).await?;
     let b = modj(server, chest).await?;
     let rate = (b["n"].as_f64().unwrap_or(0.0) - a["n"].as_f64().unwrap_or(0.0)) * 60.0
         / (b["tick"].as_f64().unwrap_or(0.0) - a["tick"].as_f64().unwrap_or(0.0));
@@ -250,7 +266,7 @@ async fn complete(server: &Server) -> R<()> {
     println!("goal: {got}");
     check!(
         T,
-        got["status"] == serde_json::json!("COMPLETE"),
+        dry() || got["status"] == serde_json::json!("COMPLETE"),
         "the goal isn't complete: {got}"
     );
     Ok(())
@@ -287,7 +303,7 @@ pub async fn run() -> R<()> {
             modj(server, "local B = mod('block_build') local run = B.tick B.tick = function() local b = storage.block and B.get(storage.block) local phase = b and b.phase \
                 local prof = helpers.create_profiler() run() prof.stop() if phase and phase ~= 'done' then helpers.write_file('ticks.txt', {'', phase, ' ', prof, '\\n'}, true) end end rcon.print('{}')").await?;
             modj(server, "local gui = mod('gui') local note = gui.note gui.note = function(id, text, ...) helpers.write_file('notes.txt', game.tick .. ' ' .. text .. '\\n', true) return note(id, text, ...) end rcon.print('{}')").await?;
-            let befores: &[i32] = if std::env::var_os("OWNER_QUICK").is_some() { &[] } else { &[1, 2] };
+            let befores: &[i32] = if dry() || std::env::var_os("OWNER_QUICK").is_some() { &[] } else { &[1, 2] };
             for again in befores {
                 println!("\nthe machines that stand, crafts a minute, before ({again}): {}", takers(server, 14400).await?);
             }
@@ -301,6 +317,9 @@ pub async fn run() -> R<()> {
             }
             for goal in ["automation-science-pack", "logistic-science-pack"] {
                 hang(server, goal).await?;
+                if dry() {
+                    break;
+                }
             }
             println!("Block owner survey done.");
             Ok(())
