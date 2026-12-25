@@ -85,7 +85,7 @@ async fn keep_busy_off_nauvis_needing_the_owner_wakes_the_ai_once_by_its_event_n
         assert_eq!(at(10).await, 1);
         let said: String = t.req(0)["messages"].as_array().unwrap().last().unwrap()["content"].as_array().unwrap().iter().map(|c| c["text"].as_str().unwrap_or("")).collect::<Vec<_>>().join(" ");
         assert!(said.contains("bring 14 coal"));
-        assert!(said.contains("already asked your owner")); // the mod told them in the chat window: not said twice
+        assert!(said.contains("already told your owner")); // the mod told them in the chat window: not said twice
         for tick in [10 + IDLE_NUDGE_TICKS, 10 + IDLE_NUDGE_MAX_TICKS * 3] {
             assert_eq!(at(tick).await, 1);
         }
