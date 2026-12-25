@@ -444,9 +444,9 @@ local function remove_ownerless(id)
 end
 
 function M.sweep()
-  for _, id in ipairs(util.engineer_order()) do
-    if storage.engineers[id].left_behind then remove_ownerless(id) return end
-  end
+  util.each_engineer("the removal", function(rec, id)
+    if rec.left_behind then remove_ownerless(id) return true end
+  end)
 end
 
 -- A removed player: their engineers go, by the same cleanup as a removal and in id order (what they carried is put down where it

@@ -123,7 +123,7 @@ end
 -- Every 30 ticks, after the corpse and before keep-busy's build order: start the next task when the engineer
 -- is free (or only doing build-order work, which a task replaces like any request of the owner's).
 function M.tick()
-  for _, eid in ipairs(util.engineer_order()) do
+  util.each_engineer("the task queue", function(_, eid)
     local q = (storage.tasks or {})[eid]
     local rec = q and storage.engineers[eid]
     local e = rec and rec.entity
@@ -159,7 +159,7 @@ function M.tick()
         end
       end
     end
-  end
+  end)
 end
 
 -- Puts task `t` (number `i`) back at the front of the queue, to be started again.
@@ -238,19 +238,26 @@ jobs.on_task_finished = function(rec, job, ok, result)
   local q = queue_of(rec.id)
   local t = find(q, job.task)
   if not (t and open(t)) then return end
+  -- (Marked only once it is told: a fault before that leaves it "running", and on_task_lost says it failed.)
   if ok then
-    t.status, t.result = "done", result
     util.emit(rec.id, "task_done", {id = t.id, title = t.title, result = result})
+    t.status, t.result = "done", result
     local left = false
     for _, other in ipairs(q.list) do if other.status == "queued" then left = true; break end end
     if not left then util.emit(rec.id, "queue_done", {last = t.title}) end
   else
-    t.status, t.reason = "failed", result
     q.paused = true
     util.emit(rec.id, "task_failed", {id = t.id, title = t.title, reason = result, note = "The queue is paused."})
+    t.status, t.reason = "failed", result
   end
   trim(q)
   M.changed(rec.id)
+end
+
+-- The ending of task `id`'s job raised: if nobody was told how it ended, it failed.
+jobs.on_task_lost = function(rec, id, why)
+  local t = find(queue_of(rec.id), id)
+  if t and t.status == "running" then jobs.on_task_finished(rec, {task = id}, false, "its ending went wrong: " .. why) end
 end
 
 -- Whether the task is still running (jobs.task_running, for an order restarted after its drills).

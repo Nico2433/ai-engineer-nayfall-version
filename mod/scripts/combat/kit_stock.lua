@@ -475,10 +475,9 @@ function M.fetch_left(rec)
 end
 -- Back where it left its pack: that first, before keep-busy decides anything.
 function M.back()
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
+  util.each_engineer("the kit's pack fetch", function(rec)
     if rec.pack_left and rec.pack_left.fresh then M.fetch_left(rec) end
-  end
+  end)
 end
 -- Whether enemies are on the engineer (roaming units within CHASE_RADIUS; a quiet nest or worm doesn't count): a fetch or a restock toward the
 -- chests then leads them to the chests, so none starts. The one test the arm/kit fetch and the vehicle lane's top-ups share.
@@ -711,13 +710,13 @@ local function step(rec)
 end
 -- Every tick: one part of one engineer's pass, when one is under way.
 function M.step_all()
-  for _, id in ipairs(util.engineer_order()) do
-    local d = storage.engineers[id].defense
+  util.each_engineer("the kit pass", function(rec)
+    local d = rec.defense
     if d and d.kit_run and d.kit_run.tick < game.tick then
-      step(storage.engineers[id])
-      return
+      step(rec)
+      return true
     end
-  end
+  end)
 end
 -- After a change of mods: the pass under way and what the last one lacked are made again, and what was taken or put away of things that
 -- are gone is forgotten.

@@ -79,14 +79,8 @@ local kind_pickup = {
         if got then return {picked_up = job.name, recovered = got.recovered, inventory = got.inventory} end
       end
       if approach(rec, job, job.target.position, e.reach_distance - 1) then
-        local before = e.get_main_inventory().get_item_count()
-        if e.mine_entity(job.target, true) then
-          if M.corpse_grabbed then
-            local ok, err = pcall(M.corpse_grabbed, rec)
-            if not ok then util.unexpected("arming from the corpse", err) end
-          end
-          return {picked_up = job.name, recovered = e.get_main_inventory().get_item_count() - before}
-        end
+        local gained = M.take_corpse(rec, job.target)
+        if gained then return {picked_up = job.name, recovered = gained} end
       end
       return nil
     end

@@ -474,8 +474,7 @@ end
 -- Every tick but the decision's own: the searches under way get their shares of the tick's budget (util.turn: one a
 -- tick), whether the engineer is busy or not. A dead one's wait until it's back: they need where it stands.
 function M.step_searches()
-  for _, eid in ipairs(util.decision_order()) do
-    local rec = storage.engineers[eid]
+  util.each_engineer("the searches", function(rec, eid)
     local e = rec.entity
     if e and e.valid and not where.aboard(rec) then
       local keep_busy = (storage.keep_busy or {})[eid] == true
@@ -504,13 +503,12 @@ function M.step_searches()
         end
       end
     end
-  end
+  end, util.decision_order())
 end
 
 function M.tick()
   -- (In the order of the decision turns, so the engineer served last is looked at last: util.decision_turn.)
-  for _, eid in ipairs(util.decision_order()) do
-    local rec = storage.engineers[eid]
+  util.each_engineer("the build order", function(rec, eid)
     local keep_busy = (storage.keep_busy or {})[eid] == true
     -- (A coal belt's search left behind: autopilot_coal.)
     local work = rec.auto and rec.auto.coal_work
@@ -532,7 +530,7 @@ function M.tick()
         util.unexpected("the build order", err)
       end
     end
-  end
+  end, util.decision_order())
 end
 
 -- Keep-busy turned on or off: start over on skipped goals, and stop a build order job when it's off (but

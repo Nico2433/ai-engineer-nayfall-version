@@ -127,6 +127,14 @@ pub(super) async fn graves(server: &Server) -> R<()> {
             && !note.contains("corpses it left"),
         "the second death of a fight, aboard, is told as such: {note}"
     );
+    let told = events(server, "engineer_died").await?;
+    let last = told.iter().rfind(|e| e["count"].is_number());
+    check!(
+        T,
+        last.and_then(|e| e["surface"].as_str())
+            .is_some_and(|s| s.starts_with("platform")),
+        "and the summary says on which surface it was: {last:?}"
+    );
     fresh(server).await?;
     die_on_foot(server).await?;
     die_on_foot(server).await?;

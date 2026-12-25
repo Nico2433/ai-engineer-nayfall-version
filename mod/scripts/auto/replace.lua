@@ -113,10 +113,9 @@ local function step(rec)
 end
 
 function M.tick()
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
+  util.each_engineer("the vehicle replacement", function(rec)
     if rec.entity and rec.entity.valid and rec.memory then step(rec) end
-  end
+  end)
 end
 
 return M

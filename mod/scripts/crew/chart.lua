@@ -47,10 +47,9 @@ end
 
 function M.tick()
   if not M.on() then return end
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
+  util.each_engineer("the charting", function(rec)
     if not locate.aboard(rec) then step(rec) end
-  end
+  end)
 end
 
 return M

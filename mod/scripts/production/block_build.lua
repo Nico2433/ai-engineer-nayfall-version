@@ -27,7 +27,6 @@ local gui = require("scripts.ui.gui")
 local rates = require("scripts.production.block_rates")
 local block_parts = require("scripts.production.block_parts")
 local block_taps = require("scripts.production.block_taps")
-local goal_parts = require("scripts.production.parts")
 local jobs = require("scripts.job.jobs")
 
 local M = {}
@@ -759,7 +758,7 @@ function M.tick()
           and rec.entity.valid and rec.entity.surface.name == goal.surface then
         local ok, err = pcall(function()
           if b.tap_parts then block_parts.taps_news(b, rec, goal) end
-          if goal.lost or goal_parts.due(goal) then block_parts.mend(b, rec, goal) end
+          if goal.lost or block_parts.due(goal) then block_parts.mend(b, rec, goal) end
         end)
         if not ok then
           goal.lost = nil
