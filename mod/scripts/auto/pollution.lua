@@ -435,11 +435,14 @@ function M.summary(rec, home)
       or "no nest known: scouting the edge of the revealed map the cloud is spreading toward", chunks_from_edge = p.edge_gap}
   end
   -- Before turrets are researched there's nothing to build yet: small models chased research in circles.
-  local recipe = rec.entity.force.recipes["gun-turret"]
+  local force = rec.entity.force
+  local turret = arms.available(force, "ammo-turret", function() return 0 end)
+  local tech = not turret and arms.turret_research(force)
   local words = {
     clear = "clear: the cloud is more than " .. p.prepare_at .. " chunks from every nest",
-    prepare = (recipe and recipe.enabled) and "spreading toward a nest: get gun turrets and ammo ready on that side"
-      or "spreading toward a nest, but not close yet: nothing to do about it now (gun turrets come with the gun-turret research, once labs run)",
+    prepare = turret and "spreading toward a nest: get turrets and ammo ready on that side"
+      or "spreading toward a nest, but not close yet: nothing to do about it now" ..
+        (tech and " (turrets come with the " .. tech .. " research, once labs run)" or ""),
     reduce = "at a nest: attacks may come",
     reached = "reached a nest: attacks are coming",
   }

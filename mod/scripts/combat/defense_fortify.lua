@@ -352,8 +352,9 @@ function M.fortify(rec, args)
   local expect = {enemies = enemies, bearing = theta}
   local turret, turret_why = item_for(e.force, "ammo-turret", held, e, center, expect)
   if not turret then
+    local tech = arms.turret_research(e.force)
     util.fail("There is no turret I can build here (none held and no turret recipe is researched" ..
-      (e.force.recipes["gun-turret"] and ": research gun-turret" or "") .. ")")
+      (tech and ": research " .. tech or "") .. ")")
   end
   -- The turrets that cover [0, the longest reach] without a dead zone: the best one, one with no minimum range for the inner band when
   -- it has one, a longer one behind (arms.turret_set). The artillery's real reach (automatic, with its minimum range) over the band the

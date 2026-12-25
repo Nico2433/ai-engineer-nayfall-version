@@ -481,6 +481,8 @@ tools.find = function(rec, args)
   local ok, result = pcall(natural, rec, args)
   if not ok then
     if not (base and type(result) == "table" and result.expected) then
+      local launch = not base and type(result) == "table" and result.expected and sources.launch_text(args.name)
+      if launch then util.fail(args.name .. ": " .. launch) end
       local how = not base and type(result) == "table" and result.expected and not off_world(rec, args.name) and how_made(rec, args.name)
       if how then util.fail("No " .. args.name .. " around, and nothing of the base's makes or stores it: " .. how) end
       error(result, 0)

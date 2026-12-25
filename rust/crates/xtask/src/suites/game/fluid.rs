@@ -510,5 +510,34 @@ pub async fn fluid_lines_and_goals(c: &Ctx<'_>) -> R<()> {
         !fuzzy.ok && re("oil-processing")?.is_match(&fuzzy.error),
         "an unknown goal lists technologies with that in the name"
     );
+    // A trigger with no thing of its own still says what to do.
+    let said = c
+        .modlua("local t = mod('tech').trigger_text rcon.print(t({type = 'capture-spawner'}) .. '|' .. t({type = 'create-space-platform'}))")
+        .await?;
+    check_eq!(
+        plan,
+        said.trim(),
+        "capture an enemy nest|create a space platform",
+        "the two triggers that name nothing"
+    );
+    // What only a rocket launch gives (the base game's space science) is said by every tool that is asked for it.
+    if !crate::suites::util::space_age() {
+        let pack = "space-science-pack";
+        let said = [
+            json!(c.tool("plan", json!({"goal": pack})).await?.to_string()),
+            c.tool("recipes", json!({"item": pack})).await?["note"].clone(),
+            json!(c.game.tool("find", json!({"name": pack})).await?.error),
+        ];
+        let goal = c.tool("goal", json!({"item": pack})).await?;
+        c.tool("goal", json!({"action": "cancel", "id": goal["id"]}))
+            .await?;
+        for text in said.iter().chain([&goal["reason"]]) {
+            check!(
+                plan,
+                str_of(text).contains("launching satellite in a rocket (1000 a launch"),
+                "it comes from a launch: {said:?} {goal}"
+            );
+        }
+    }
     Ok(())
 }
