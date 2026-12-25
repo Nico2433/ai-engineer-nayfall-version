@@ -7,6 +7,7 @@ local handcraft = require("scripts.core.handcraft")
 local copies = require("scripts.core.copy")
 local sorted = require("scripts.core.sorted")
 local jobs = require("scripts.job.jobs")
+local supply_given = require("scripts.production.supply_given")
 local jobs_chests = require("scripts.job.jobs_chests")
 local threat = require("scripts.combat.threat")
 local M = require("scripts.combat.defense_shared")
@@ -57,11 +58,8 @@ end
 -- What the guns can be given and what is on hand. The pack and the chests the owner gave count (jobs.allowed_chests).
 local function holdings(rec)
   local e, chests = rec.entity, jobs.allowed_chests(rec, nil, nil, true)
-  return chests, function(name)
-    local n = e.get_item_count(name)
-    for _, c in ipairs(chests) do n = n + c.get_item_count(name) end
-    return n
-  end
+  local _, held = supply_given.holdings(chests)
+  return chests, function(name) return e.get_item_count(name) + held(name) end
 end
 -- Steps that take `need` of `item` into the pack: what the pack lacks, from the chests in turn.
 local function take_steps(chests, item, have, need, steps)
@@ -449,7 +447,7 @@ jobs.kinds.volley = {
     -- (Looked at once a second.)
     if game.tick % 60 ~= 0 then return nil end
     local e = rec.entity
-    if #e.surface.find_enemy_units(job.at, 60, e.force) > 0 then h.quiet_from, h.seen = game.tick, (h.seen or 0) + 1 end
+    if enemies_of.any_near(e.surface, e.force, job.at, 60, enemies_of.ROAMING_TYPES) then h.quiet_from, h.seen = game.tick, (h.seen or 0) + 1 end
     local quiet = game.tick >= h.quiet_from + QUIET_TICKS
     if not (quiet or game.tick - h.from >= HOLD_TICKS) then return nil end
     h.report.hold = {held_for_seconds = math.floor((game.tick - h.from) / 60), counterattack = (h.seen or 0) > 0 and "it came and was met" or "none came",
@@ -594,7 +592,7 @@ function M.artillery(rec, args)
     if args.from_tool and not args.force then
       if util.distance(e.position, target) <= ENGINEER_SIGHT or e.force.is_chunk_charted(e.surface, {math.floor(x / 32), math.floor(y / 32)}) then
         if #enemies_of.near(e.surface, e.force, target, widest + BLAST_MARGIN + volley.BLAST_MIN, enemies_of.BASE_TYPES) == 0 then
-          local near, nd = enemies_of.enemy_bases(e.surface, target, 600, e.force), nil
+          local near, nd = enemies_of.enemy_bases(e.surface, target, 600, e.force, true), nil
           for _, b in ipairs(near) do local d = util.distance(b.position, target); if not nd or d < nd then nd, out.nearest_base = d, util.pos(b.position) end end
           util.fail("Not fired: no nest or worm stands within the blast of " .. serpent.line(util.pos(target)) .. (nd and (", the nearest one is at " ..
             serpent.line(out.nearest_base) .. ", " .. math.floor(nd) .. " tiles away") or " or within 600 tiles of it") .. ". Pass force true to fire anyway")

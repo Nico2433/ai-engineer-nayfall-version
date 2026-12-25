@@ -18,7 +18,7 @@ local jobs_own_stock = require("scripts.job.jobs_own_stock")
 local base_ready, stocked = jobs_own_stock.base_ready, jobs_own_stock.stocked
 local jobs_making = require("scripts.job.jobs_making")
 local drill_fed, raw_for, raw_source, supplied, wait_for_drills = jobs_making.drill_fed, jobs_making.raw_for, jobs_making.raw_source, jobs_making.supplied, jobs_making.wait_for_drills
-local chest_stock, in_store = jobs_making.chest_stock, jobs_making.in_store
+local in_store = jobs_making.in_store
 local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
 local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHOST_TRIES, GHOST_TYPES, GHOST_WAIT, ghost_refusal, ghost_unobtainable = jobs_ghost_rules.GHOST_CHECKS, jobs_ghost_rules.GHOST_JOB_TICKS, jobs_ghost_rules.GHOST_MAKING, jobs_ghost_rules.GHOST_RETRY, jobs_ghost_rules.GHOST_TICKS, jobs_ghost_rules.GHOST_TRIES, jobs_ghost_rules.GHOST_TYPES, jobs_ghost_rules.GHOST_WAIT, jobs_ghost_rules.ghost_refusal, jobs_ghost_rules.ghost_unobtainable
 local SOURCES = 6 -- sources one errand for a part goes round
@@ -30,25 +30,23 @@ local P = {}
 
 -- The raw materials `need` ({item = count}) takes from ore patches the starter's drills could mine
 -- (jobs.from_patch), as ore: {ore = {count, plate = the item smelted from it or nil}}.
--- `stock`: jobs' `stocked` (base_supply on): what's stocked of the items and their intermediates is used
--- first, else what the chests it may take from hold; the ore in those (and in the pack) isn't counted as to be mined.
+-- `stock`: jobs' `stocked`: what's stocked of the items and their intermediates is used first; the ore in it (and in the
+-- pack) isn't counted as to be mined.
 local function patch_raw(rec, need, stock)
   local e = rec.entity
   local out = {}
   local left = {} -- what of each ore is in store and no item has used yet
-  local chests = chest_stock(rec)
-  local have = stock or chests
   for _, item in ipairs(sorted.keys(need)) do
-    local raw, _, used = raw_for(e, item, need[item], have)
-    for name, n in pairs(used) do have(name, n) end
+    local raw, _, used = raw_for(e, item, need[item], stock)
+    for name, n in pairs(used) do stock(name, n) end
     for _, name in ipairs(sorted.keys(raw)) do
-      local from = raw_source(rec, name, raw[name], stock, chests)
+      local from = raw_source(rec, name, raw[name], stock)
       local ore = from.ore
       if from_patch(ore, rec) then
         local o = out[ore] or {count = 0, plate = from.recipe and name or nil}
         local dig = from.ore_n
         if from.recipe then
-          left[ore] = left[ore] or in_store(rec, ore, stock, chests)
+          left[ore] = left[ore] or in_store(rec, ore, stock)
           dig = math.max(from.ore_n - left[ore], 0)
           left[ore] = math.max(left[ore] - from.ore_n, 0)
         end
@@ -132,11 +130,11 @@ function M.ghost_preflight(rec, list, center, radius, name, keep)
     if need[item] <= 0 then need[item] = nil end
   end
   local starter = {}
-  -- (With base_supply on, what the engineer's own buildings and the force's production hold of the ghosts'
+  -- (What the engineer's own buildings, the chests given to it and the force's production hold of the ghosts'
   -- items and their intermediates is counted first: no drills for what's stocked.)
   for ore, o in pairs(patch_raw(rec, need, stocked(rec))) do
     local made = o.plate or ore
-    if too_much_by_hand(rec, ore, o.count) and not supplied(rec, made, o.count) and drill_fed(e, made, true) == 0 then
+    if too_much_by_hand(rec, ore, o.count) and not supplied(rec, made) and drill_fed(rec, made, true) == 0 then
       starter[#starter + 1] = {ore = ore, kind = o.plate and "pair" or "chest", target = 1, count = o.count}
     end
   end
@@ -238,7 +236,7 @@ local kind_ghosts = {
       local keep = args.only and {only = args.only, blueprint = args.blueprint, goal = args.goal} or nil
       -- (With base_supply's setting on, the force's production is looked through before drills are
       -- ordered: while that's still being scanned, the check waits for it in the job's first ticks.)
-      if base_supply.on() and not base_supply.ready(rec) then
+      if not base_supply.ready(rec) then
         job.preflight = {x = center.x, y = center.y, radius = radius, name = args.name, keep = keep}
       else
         M.ghost_preflight(rec, list, center, radius, args.name, keep)
@@ -379,7 +377,7 @@ local kind_ghosts = {
           end
         end
         local src, status
-        if base_supply.on() and (job.tries[key] or 0) < GHOST_TRIES then src, status = base_supply.find(rec, g.item, g.quality, per) end
+        if (job.tries[key] or 0) < GHOST_TRIES then src, status = base_supply.find(rec, g.item, g.quality, per) end
         if status == "scanning" then
           engineer.halt(rec)
           return nil
@@ -416,7 +414,7 @@ local kind_ghosts = {
       local want = math.max(per, math.min(scan.want, stack_size))
       local have = e.get_item_count(stack)
       job.ctx = job.ctx or {}
-      -- (With base_supply on, a building stocked in the engineer's own buildings or the force's production
+      -- (A building stocked in the engineer's own buildings, a chest given to it or the force's production
       -- is taken from there even when it can't be made here: an imported one in an output chest.)
       -- (The engineer moved since the job began: the view of the force's production is made again, and until it's done "none
       -- in the base" would be a guess, said to the model as "can't be made". The tick waits for it, as the preflight does.)
@@ -426,7 +424,7 @@ local kind_ghosts = {
       local refusal = ghost_refusal(rec, job, ghost)
       if refusal then return skip(g, refusal) end
       local stock = stocked(rec)
-      local why = not (stock and stock(g.item) >= per - have) and ghost_unobtainable(rec, g.item, want - have, job.ctx) or nil
+      local why = stock(g.item) < per - have and ghost_unobtainable(rec, g.item, want - have, job.ctx) or nil
       if why then
         -- (Not all of them: as many as what there is makes, then the rest is told by what is short.)
         local low, high = 0, want - have - 1
@@ -437,16 +435,16 @@ local kind_ghosts = {
         if low >= per - have then want, why = have + low, nil end
       end
       if why then
-        job.cant[key] = why
+        job.cant[key] = why .. (M.far_note and M.far_note(rec, g.item) or "")
         return nil
       end
       -- Plates aren't fetched while a goal saves them up to build with (cells' saving_plates), unless what's
       -- stocked covers it.
-      local patch = patch_raw(rec, {[g.item] = want - have})
+      local patch = patch_raw(rec, {[g.item] = want - have}, stocked(rec, nil, true))
       local plates = {}
       for _, o in pairs(patch) do if o.plate then plates[o.plate] = true end end
       if M.saving_plates and M.saving_plates(rec) then
-        for _, o in pairs(stock and patch_raw(rec, {[g.item] = want - have}, stock) or patch) do
+        for _, o in pairs(patch_raw(rec, {[g.item] = want - have}, stock)) do
           if o.plate then
             job.retry_at = game.tick + GHOST_RETRY
             job.waiting_since = job.waiting_since or game.tick

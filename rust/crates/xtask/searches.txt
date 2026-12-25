@@ -19,73 +19,62 @@
 2 N auto/pollution: to route: are there nests (core/enemies); how wooded it is round home
 1 N auto/replace: to route: room for a replacement vehicle (production/claims)
 2 G auto/stash: its storage chests, room for one more
-1 N combat/ammo_upgrade: to route: enemy kinds near the targets (core/enemies)
-1 N combat/arm_better: to route: better gear in any chest (production/index)
 1 G combat/capsule: its own question: combat robots already out
-5 N combat/clear_estimate: to route: enemies, artillery, the blast (core/enemies, combat/arms)
-1 N combat/clear_fleet: to route: worms on the way (core/enemies)
-1 N combat/clear_job: to route: does the named vehicle exist (combat/vehicle)
-1 N combat/clear_scan: to route: nests and worms (core/enemies)
+1 G combat/clear_estimate: a free spot to run to from a blast
 1 G combat/clear_siege: room at the fall-back spot
-1 N combat/clear_vehicle: to route: which vehicle takes the group (combat/vehicle)
-3 N combat/clear_walk: to route: loose enemies near the site; free spots to stand
-6 N combat/defense_artillery: to route: enemy near the gun (core/enemies); spots for the gun
-2 N combat/defense_attack: to route: attackers at a place (core/enemies)
-1 N combat/defense_equipment: to route: vehicles within reach (combat/vehicle)
-1 N combat/defense_expect: to route: enemy kinds here (core/enemies)
-1 N combat/defense_fire_guard: no engine: would my shot hit something of ours
+2 G combat/clear_walk: free spots to stand and to put a turret
+5 G combat/defense_artillery: which guns the force has here, free spots for them
 3 G combat/defense_fortify: what its ring holds: walls, turrets
 3 G combat/defense_layout: water and cliffs under its layout, the base's reach
 3 G combat/defense_reaction: fire and clouds, where it can step
 1 G combat/defense_result: the turrets just placed
 5 G combat/defense_walls: what stands where its wall goes
-2 N combat/kit_stock: to route: which chest takes spare gear; the chest it came from
+2 G combat/kit_stock: the chest the gear came from; the chests at hand when none is named (may_name says which)
 1 G combat/sally: what of ours is at stake at this bite
 4 G combat/storm: lightning cover, spots for its rods
 1 G combat/vehicle_remote: its own question: spidertrons sent together
-3 G combat/vehicle_route: what its vehicle would scrape
+4 G combat/vehicle_route: what its vehicle would scrape; the list of the force's vehicles
 3 G compat/lignumis: that mod's own rockets
 2 G compat/obsidiax: that mod's lava and heaters
 1 G crew/engineer_body: a free spot for a new body
 1 G crew/engineer_care: its own question: a fish within reach
-1 N crew/engineer_reflex: to route: nearest enemy in gun range (core/enemies)
 1 G crew/left_pack: the chest that replaced mine at this spot
 2 G crew/marks: what stands at a pinged point
 4 G crew/memory: whether what was at a saved place still is
 1 G crew/memory_chests: the chests in a saved place
 1 G crew/memory_vehicles: the vehicle at a saved spot
 1 G crew/roster: a free spot for a rescue chest
-8 N crew/ship: to route: a silo to come back from (ship.silo); thrusters, landing spots
+6 G crew/ship: its own questions: silos on a surface, thrusters, landing spots
 8 G job/blueprint_place: what stands where the paste goes
 1 G job/jobs_ghost_rules: its own question: construction networks reaching a ghost
 2 N job/jobs_group: to route: who else holds it (jobs_chests); the point pinged
-2 N job/jobs_making: no engine: how many are drill-fed; its own furnaces
-6 G job/jobs_place_spot: what to clear; what a drill at a spot would mine; drills beside a furnace or a requested chest
+1 N job/jobs_making: no engine: its own furnaces
+5 G job/jobs_place_spot: what to clear; what a drill at a spot would mine; drills beside a furnace or a requested chest
 1 G job/jobs_supply: the source chest already chosen
 3 G job/jobs_walking: a free spot, what covers the walk target
 1 G job/kind_deconstruct: what is marked in the order's area
 2 G job/kind_ghosts: the ghosts a call is about, does the planned thing stand
 4 G job/kind_place: what stands where it places, and the inserter in the gap
-2 N job/kind_take: to route: which belt items it may take; the belt at the point
+1 N job/kind_take: to route: which belt items it may take; the belt at the point
 2 G job/kind_travel: a landing pad, a free spot
 1 G job/kind_walk: a free spot beside who it follows
 2 G job/shut_in: what closes it in
 1 G job/travel_ride: free ground at spawn
-4 N knowledge/world_facts: to route: trees, rocks, fish round home (knowledge/sources); its brief
-1 N knowledge/world_profile: to route: a grown plant near home (knowledge/sources)
+4 G knowledge/world_facts: which resources, fluids and kinds of tree, rock and fish are round home, for its brief
 1 G net/bridge_test_ops: test op: the entity at a spot
-8 N production/belt_line: no engine: where the ore tiles are; its own row
+6 G production/belt_line: ground of its belts and drills; its fuel chest
 2 G production/block_parts: does its part or ghost stand here
 1 G production/block_site: anything solid in its box
 6 G production/block_taps: the bus belt and its parts at a tile
 1 G production/block_watch: its part at this tile
 1 G production/parts: the building of one kind exactly on a planned spot
 1 G production/bus_meter: the belt on its lane tile
-3 G production/cells_build: its layout's own box and machines
+2 G production/cells_build: its layout's own box and machines
 1 G production/cells_feed: its own machine at its spot
 3 G production/cells_geometry: is the ground of its layout clear
 2 G production/cells_labs: its own lab and part at their spots
 1 N production/chest_spare: no engine: what an arm drops into before it has run
+1 G production/claims: whether anything of a recycling site stands at its own spots
 2 G production/farm_loop: its plants in its area
 2 G production/farm_run: its plants in its area
 3 N production/farm_site: no engine: what an arm drops into before it has run; its planting ground
@@ -93,19 +82,20 @@
 2 G production/fluid_line_place: does its line's part stand here
 2 G production/fluid_line_routes: underground pipes that would pair with its own
 1 G production/fluid_line_search: water or lava for its pump
-3 N production/fluid_line_sites: no engine: where the resource tiles are; its spots
+2 G production/fluid_line_sites: drills and the well at its spot
 4 G production/fluid_line_verify: fluid boxes touching its connections
 2 G production/goals_capabilities: any power source near (poles' own filter)
-3 N production/goals_farms: to route: a scrap patch near home (knowledge/sources); its towers
+2 N production/goals_farms: no engine: its towers; starter and output chests
+1 G production/goals_measure: its column's own machines at their spots
 1 G production/goals_shared: the chest at a goal's own output spot
 1 G production/group_read: the group of machines the owner pointed at
-2 N production/lines: no engine: where the ore tiles are; its drills' area
+1 G production/lines: ore under its drills
 1 G production/mined_out: its drill at this spot
-1 N production/outpost_search: to route: is the resource near (knowledge/sources)
 4 G production/outpost_site: ore, obstacles and belts inside its layout
 1 G production/piped_column: its pipe or its ghost
 8 N production/salvage: to route: a furnace, a recycler (core/built); its cells
-2 N production/salvage_sort: no engine: where the scrap is; ore under its cell
+2 G production/salvage_sort: ore under its cell and drill
+1 G production/supply: its own question: what machines it may not take from hold near it, for the reply
 1 G tool/tools_action: is the point a seed loop's part
 1 N tool/tools_common: to route: what lies ready to take (supply, jobs_chests)
 1 G tool/tools_deconstruct: what the order's area holds

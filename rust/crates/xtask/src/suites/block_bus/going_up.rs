@@ -61,15 +61,22 @@ async fn complete(server: &Server) -> R<()> {
 const AWAY: &str = "local a = game.surfaces.away or game.create_surface('away') a.request_to_generate_chunks({0, 0}, 1) a.force_generate_chunk_requests() \
     storage.engineers[storage.who].entity.teleport({0, 0}, a) rcon.print('{}')";
 
+/// Cancelled with the engineer on another surface: the ghosts go at once, and nothing more of the block goes up.
 async fn cancelled_away(server: &Server, id: &Value) -> R<()> {
     modj(server, AWAY).await?;
     goal(server, json!({"action": "cancel", "id": id})).await?;
+    let at = modj(server, UP).await?;
+    check!(
+        T,
+        at["ghosts"] == json!(0),
+        "ghosts left at the cancel: {at}"
+    );
     later(server, 600).await?;
     let left = modj(server, UP).await?;
     check!(
         T,
-        left["ghosts"] == json!(0),
-        "ghosts left for robots: {left}"
+        left["ghosts"] == json!(0) && left["machines"] == at["machines"],
+        "built after the cancel: {at} then {left}"
     );
     Ok(())
 }

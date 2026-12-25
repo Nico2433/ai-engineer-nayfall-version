@@ -198,12 +198,14 @@ impl Rcon {
         self.next_id += 1;
         let packet = encode(id, kind, body);
         let result = tokio::time::timeout(timeout, async {
-            self.stream
-                .as_mut()
-                .unwrap()
+            // Held here while it's written: given up on midway (no answer in time, the call dropped), half a packet is on
+            // the line and no other may follow it, so the connection goes with it.
+            let mut stream = self.stream.take().unwrap();
+            stream
                 .write_all(&packet)
                 .await
                 .map_err(|e| RconError::Other(e.to_string()))?;
+            self.stream = Some(stream);
             self.wait_for(id).await
         })
         .await;

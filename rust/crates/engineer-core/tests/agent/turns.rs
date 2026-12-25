@@ -362,7 +362,8 @@ async fn thinking_saved_under_an_older_system_prompt_is_removed_once_the_convers
     )
     .unwrap();
     assert_eq!(agent.history()[1]["content"], json!([text("Hello!")]));
-    assert_eq!(agent.history()[3]["content"], json!([thinking])); // never left empty
+    // (A reply of thinking alone is nothing to send: it goes.)
+    assert_eq!(agent.history().len(), 3);
     let file: Value =
         serde_json::from_str(&std::fs::read_to_string(t.dir.join("save-1.json")).unwrap()).unwrap();
     assert!(file["fingerprint"].is_string());

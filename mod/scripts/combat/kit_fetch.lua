@@ -4,6 +4,7 @@ local route = require("scripts.combat.vehicle_route")
 local enemies = require("scripts.core.enemies")
 local sorted = require("scripts.core.sorted")
 local jobs = require("scripts.job.jobs")
+local supply_given = require("scripts.production.supply_given")
 local threat = require("scripts.combat.threat")
 local defense = require("scripts.combat.defense")
 local arms = require("scripts.combat.arms")
@@ -48,10 +49,8 @@ function M.fetch_plan(rec, more, named, from)
   local main = e.get_main_inventory()
   local chests = from or chests_near(rec)
   local total = {}
-  for _, c in ipairs(chests) do
-    for _, s in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do
-      if H.quality_name(s.quality) == "normal" then total[s.name] = (total[s.name] or 0) + s.count end
-    end
+  for _, s in ipairs((supply_given.holdings(chests))) do
+    if s.quality == "normal" then total[s.name] = (total[s.name] or 0) + s.count end
   end
   if not next(total) then return {} end
   local function stock(name) return total[name] or 0 end

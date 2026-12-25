@@ -27,6 +27,7 @@ const VARIANTS: &[&str] = &[
     "autopilot USE_BASE=1",
     "game TEST_SPACE_AGE=1", "game-agent TEST_SPACE_AGE=1", "goals TEST_SPACE_AGE=1", "far-stock TEST_SPACE_AGE=1",
     "opening TEST_SPACE_AGE=1", "join TEST_SPACE_AGE=1", "audit TEST_SPACE_AGE=1", "long-run TEST_SPACE_AGE=1",
+    "keep-fed TEST_SPACE_AGE=1",
     "join JOIN_BUS=1",
     "bus-turned BUS_DIR=0", "bus-turned BUS_DIR=1", "bus-turned BUS_DIR=3", "bus-turned BUS_MIRROR=1",
     "long-run ENGINEERS=2", "long-run RESPECT_POLLUTION=0",
@@ -156,6 +157,30 @@ mod tests {
             assert!(crate::suites::NAMES.contains(&suite), "{variant}");
             let written = named(suite, |k| (k == key).then(|| value.to_string()));
             assert_eq!(&written, variant);
+        }
+    }
+
+    /// A suite that asks whether Space Age is wanted has its run with it among those a release asks for.
+    #[test]
+    fn every_suite_that_reads_space_age_has_its_variant() {
+        fn reads(path: &std::path::Path) -> bool {
+            if path.is_dir() {
+                return std::fs::read_dir(path)
+                    .unwrap()
+                    .any(|e| reads(&e.unwrap().path()));
+            }
+            let text = std::fs::read_to_string(path).unwrap_or_default();
+            text.contains("space_age()") || text.contains("\"TEST_SPACE_AGE\"")
+        }
+        let suites = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/suites");
+        for name in crate::suites::NAMES {
+            let file = suites.join(name.replace('-', "_"));
+            let file_rs = file.with_extension("rs");
+            assert!(file.exists() || file_rs.exists(), "{name}: no source found");
+            if reads(&file) || reads(&file_rs) {
+                let variant = format!("{name} TEST_SPACE_AGE=1");
+                assert!(VARIANTS.contains(&variant.as_str()), "{variant}");
+            }
         }
     }
 

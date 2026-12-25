@@ -3,6 +3,7 @@
 -- the game itself rather than a hand-written plan.
 local techs = require("scripts.knowledge.tech")
 local rates = require("scripts.core.rates")
+local sources = require("scripts.knowledge.sources")
 local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
 local sorted = require("scripts.core.sorted")
@@ -19,8 +20,8 @@ local MAX_DEPTH = 15
 M.trigger_text = techs.trigger_text -- (for the modules that only have plan)
 
 -- Recipes that are real ways to make things: not hidden, not recycling, not blueprint parameters,
--- and not filling or emptying barrels (water and crude oil come from pumps).
-local NOT_MAKING = {["fill-barrel"] = true, ["empty-barrel"] = true}
+-- and not emptying barrels, which only gives back what filling put in (water and crude oil come from pumps).
+local NOT_MAKING = {["empty-barrel"] = true}
 local RECYCLING = {recycling = true}
 local function usable(recipe)
   return not recipe.hidden and not util.crafted_by(recipe, RECYCLING) and not recipe.name:find("parameter", 1, true) and
@@ -577,7 +578,7 @@ local function build_lines(ctx)
     -- (The resource this planet really has near home first: not the first one by name, which may be on another planet.)
     local resource = resource_for(item, ctx.here and ctx.here.present)
     -- (`ctx.here.raw`: what this surface says instead: an import, rock plants, nothing near home.)
-    local here = ctx.here and ctx.here.raw(item)
+    local here = not sources.launch_text(item) and ctx.here and ctx.here.raw(item)
     if here then
       text = text .. here
     elseif item == "water" then
@@ -597,7 +598,7 @@ local function build_lines(ctx)
         text = text .. count .. " " .. miner.name .. (built and "" or " (not unlocked yet)") .. " on " .. resource.name
       end
     else
-      text = text .. "no recipe or ore makes it"
+      text = text .. (sources.launch_text(item) or "no recipe or ore makes it")
     end
     lines[#lines + 1] = text
   end
@@ -643,7 +644,7 @@ local function resolve(ctx, goal)
   end
   -- Some names are both a technology and an item (automation-science-pack, rocket-silo): plan both.
   local tech = force.technologies[goal]
-  local is_item = (prototypes.item[goal] or prototypes.fluid[goal]) and ctx.index[goal] and true
+  local is_item = (prototypes.item[goal] or prototypes.fluid[goal]) and (ctx.index[goal] or sources.launch_text(goal)) and true
   if tech and not tech.researched then return tech, is_item and goal or nil, goal end
   if tech and not is_item then util.fail(goal .. " is already researched") end
   if prototypes.item[goal] or prototypes.fluid[goal] then
@@ -666,7 +667,8 @@ local function research_line(tech)
     local parts = {}
     for _, i in ipairs(tech.research_unit_ingredients) do parts[#parts + 1] = i.name end
     local minutes = tech.research_unit_count * tech.research_unit_energy / 3600
-    text = tech.name .. ": " .. tech.research_unit_count .. " x (" .. table.concat(parts, " + ") .. ") in labs, about " ..
+    text = tech.name .. ": " .. (#parts > 0 and (tech.research_unit_count .. " x (" .. table.concat(parts, " + ") .. ") in labs") or
+      "in labs, no science packs") .. ", about " ..
       math.max(1, math.ceil(minutes)) .. " lab-minutes"
   end
   return text .. (ready(tech) and " (ready now)" or "")
@@ -720,8 +722,9 @@ function M.run(rec, args, here)
   for _, pack in ipairs(pack_order) do
     local can = have_recipe_for(ctx, pack)
     local unlock = not can and unlocking_tech(ctx, pack)
+    local launch = not can and not ctx.index[pack] and sources.launch_text(pack)
     pack_lines[#pack_lines + 1] = pack .. ": " .. packs[pack] .. " needed" ..
-      (can and "" or (", recipe unlocked by " .. (unlock and unlock.name or "nothing left to research"))) ..
+      (can and "" or (", " .. (launch or "recipe unlocked by " .. (unlock and unlock.name or "nothing left to research")))) ..
       ", have " .. e.get_item_count(pack)
     expand(ctx, pack, rate, 0, {})
   end
@@ -748,6 +751,8 @@ function M.run(rec, args, here)
   for _, t in ipairs(path) do if ready(t) then first = t; break end end
   if not first and locked then
     next_text = "Unlock the recipe " .. locked .. ": research " .. ctx.unlocks[locked] .. ", then build the machines below"
+  elseif not first and item and not ctx.index[item] and sources.launch_text(item) then
+    next_text = item .. ": " .. sources.launch_text(item)
   elseif not first then
     next_text = "Nothing to research: build the machines below to make " .. tostring(item or goal)
   elseif first.prototype.research_trigger then
@@ -756,11 +761,16 @@ function M.run(rec, args, here)
     next_text = "The labs are researching " .. first.name .. " (" .. math.floor(force.research_progress * 100) ..
       "%): keep them stocked with science packs, and build the machines below meanwhile"
   else
-    local missing = {}
+    local missing, launch = {}, nil
     for _, i in ipairs(first.research_unit_ingredients) do
-      if not have_recipe_for(ctx, i.name) then missing[#missing + 1] = i.name end
+      if not have_recipe_for(ctx, i.name) then
+        local text = not ctx.index[i.name] and sources.launch_text(i.name)
+        if text then launch = launch or (i.name .. ": " .. text) else missing[#missing + 1] = i.name end
+      end
     end
-    if #missing > 0 then
+    if launch and #missing == 0 then
+      next_text = launch
+    elseif #missing > 0 then
       next_text = "Unlock the recipe for " .. table.concat(missing, ", ") .. " first"
     elseif util.labs_for(force, e.surface, first) == 0 then
       -- (No lab at all, or none that takes this research's packs: the one the force can make that does is named.)

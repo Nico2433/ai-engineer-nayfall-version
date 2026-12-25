@@ -214,13 +214,12 @@ end
 local function vehicle_plan(rec, group, only)
   local e = rec.entity
   -- (A vehicle the owner named is found wherever it stands on the surface; else the ones within 80 tiles.)
-  local list = e.surface.find_entities_filtered{position = (not only) and e.position or nil, radius = (not only) and 80 or nil, force = e.force, type = {"car", "spider-vehicle"}}
+  local list = route.vehicles(e, (not only) and 80 or nil)
   if only then
     local keep = {}
     for _, v in ipairs(list) do if vehicle.is_named(rec, v, only) then keep[#keep + 1] = v end end
     list = keep
   end
-  table.sort(list, function(a, b) return a.unit_number < b.unit_number end)
   local free, busy = {}, {}
   for _, v in ipairs(list) do
     local taken = route.taken(rec, v)

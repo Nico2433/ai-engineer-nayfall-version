@@ -640,13 +640,13 @@ function P.init(M, shared)
     return tiers[pack] or 99
   end
 
-  -- Recipes the engineer's assemblers make.
+  -- Items the engineer's assemblers make (a pack's recipe need not carry its name).
   local function made_by_machines(rec)
     local out = {}
     for _, entity in pairs(by_type.of(rec, "assembling-machine")) do
       if entity.valid and not smelter.is(entity) then
         local r = entity.get_recipe()
-        if r then out[r.name] = true end
+        for _, p in ipairs(r and r.products or {}) do out[p.name] = true end
       end
     end
     return out

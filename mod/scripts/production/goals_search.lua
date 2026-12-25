@@ -309,6 +309,8 @@ end
 -- An ingredient's result merged into the frame's candidate, which is dropped once it can't beat the best.
 local function take(f, result)
   merge(f.o, result)
+  -- (It needs something already being made further up, or what can only be had so: it goes round. See goals_rank.)
+  if result.round or (f.o.cycle and next(f.o.cycle)) then f.o.round = true end
   if not wins(f, f.o) then
     f.o, f.ci = nil, f.ci + 1
   else
@@ -329,7 +331,7 @@ local function close(m, f)
     best = wells and {research = {}, blockers = {{code = "NO_WELL", what = item, text = "no " .. wells .. " well within reach of home gives " .. item ..
         " (no recipe or " .. item .. " tiles do either)"}}, size = 0}
       or {research = {}, blockers = {{code = "NO_SOURCE", what = item, text = fluid and
-      ("no recipe, resource or " .. item .. " tiles near home give " .. item) or ("no recipe or resource makes " .. item)}}, size = 0}
+      ("no recipe, resource or " .. item .. " tiles near home give " .. item) or (sources.launch_text(item) and (item .. ": " .. sources.launch_text(item)) or "no recipe or resource makes " .. item)}}, size = 0}
   end
   -- (A copy: the result may go into the save, the graph's own list is kept for the load.)
   best.alternatives = #f.candidates > 1 and copies.shallow(f.candidates) or nil

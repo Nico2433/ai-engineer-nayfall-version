@@ -43,6 +43,7 @@ local sorted = require("scripts.core.sorted")
 local threat = require("scripts.combat.threat")
 local proto = require("scripts.core.proto")
 local gunproto = require("scripts.core.gun_proto")
+local techs = require("scripts.knowledge.tech")
 local M = {}
 
 -- How far past a blast's edge own things must be before it is let off.
@@ -166,11 +167,12 @@ end
 -- The blast guard
 
 -- The nearest thing of the force's (anything with health but the engineer and ghosts) within `radius` of `position`: it and how far.
-function M.own_near(e, position, radius, ignore)
+-- `ignore`: one thing left out; `but`: a type left out.
+function M.own_near(e, position, radius, ignore, but)
   local best, best_d
   for _, ent in ipairs(e.surface.find_entities_filtered{position = position, radius = radius, force = e.force}) do
     -- (A spidertron's legs are entities of their own: parts of the vehicle, which counts as the one thing, never as a neighbour.)
-    if ent ~= e and ent ~= ignore and ent.valid and ent.is_entity_with_health and ent.type ~= "entity-ghost" and ent.type ~= "spider-leg" then
+    if ent ~= e and ent ~= ignore and ent.valid and ent.is_entity_with_health and ent.type ~= "entity-ghost" and ent.type ~= "spider-leg" and ent.type ~= but then
       local d = util.distance(position, ent.position)
       if not best_d or d < best_d or (d == best_d and ent.unit_number and best.unit_number and ent.unit_number < best.unit_number) then best, best_d = ent, d end
     end
@@ -178,6 +180,33 @@ function M.own_near(e, position, radius, ignore)
   return best, best_d
 end
 
+-- Whether something of ours stands in the way of pellets fired from the engineer at `position` (`spread`: how wide they scatter
+-- there): within a cone from half a tile wide at the muzzle. Only what they collide with (`strikes`, threat.ammo): robots fly over it.
+local function struck(ent, strikes)
+  local layers = ent.prototype.collision_mask.layers
+  if not strikes then return next(layers) ~= nil end
+  for layer in pairs(layers) do if strikes[layer] then return true end end
+  return false
+end
+function M.own_in_line(e, position, spread, strikes)
+  local ax, ay = position.x - e.position.x, position.y - e.position.y
+  local len = math.sqrt(ax * ax + ay * ay)
+  if len < 0.5 then return false end
+  local mid = {x = e.position.x + ax / 2, y = e.position.y + ay / 2}
+  for _, ent in ipairs(e.surface.find_entities_filtered{position = mid, radius = len / 2 + spread + 4, force = e.force}) do
+    if ent ~= e and ent.valid and ent.is_entity_with_health and ent.type ~= "entity-ghost" then
+      local bx, by = ent.position.x - e.position.x, ent.position.y - e.position.y
+      local along = (bx * ax + by * ay) / len
+      -- (Past the target too: pellets fly on.)
+      if along > 0.5 and along < len + 4 then
+        local off = math.abs(bx * ay - by * ax) / len
+        local half = math.max((ent.tile_width or 1), (ent.tile_height or 1)) / 2
+        if off < half + 0.2 + spread * math.min(along / len, 1) * 0.5 and struck(ent, strikes) then return true end
+      end
+    end
+  end
+  return false
+end
 local body_radius = util.body_radius
 local function attack_of(proto)
   local ok, ap = pcall(function() return gunproto.attack(proto) end)
@@ -549,6 +578,20 @@ function M.fortify_turret(item)
   local ip = prototypes.item[item]
   local placed = ip and ip.place_result
   if placed and (placed.type == "ammo-turret" or placed.type == "electric-turret") then return placed end
+end
+-- The technology to research for an ammo turret, whatever the mods call it: of those unlocking a recipe for one, the
+-- fewest to research on the way; nil when none can be.
+function M.turret_research(force)
+  local names = {}
+  for _, it in ipairs(placing_items("ammo-turret")) do
+    if it.proto.type == "ammo-turret" then
+      for _, recipe in ipairs(proto.recipes_making(it.name)) do
+        for _, tech in ipairs(proto.unlockers(recipe)) do names[#names + 1] = tech end
+      end
+    end
+  end
+  local tech = techs.best(force, names)
+  return tech and tech.name
 end
 -- The electric turret items (lasers, tesla), sorted.
 function M.electric_turret_items()

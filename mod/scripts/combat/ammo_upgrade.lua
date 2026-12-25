@@ -118,9 +118,11 @@ local function hopeless(e, kinds)
       left, top, right, bottom = math.min(left, p.x), math.min(top, p.y), math.max(right, p.x), math.max(bottom, p.y)
     end
     local judged = {}
-    for _, foe in ipairs(e.surface.find_entities_filtered{area = {{left - 35, top - 35}, {right + 35, bottom + 35}}, type = enemies_near.ROAMING_TYPES}) do
+    local middle = {x = (left + right) / 2, y = (top + bottom) / 2}
+    local round = math.sqrt((right - left) ^ 2 + (bottom - top) ^ 2) / 2 + 35
+    for _, foe in ipairs(enemies_near.near(e.surface, e.force, middle, round, enemies_near.ROAMING_TYPES)) do
       local name = foe.name
-      if not judged[name] and enemies_near.hostile(e.force, foe) then
+      if not judged[name] then
         judged[name] = true
         local resist = threat.resistances(foe.prototype)
         if threat.per_shot(info, resist, stats.mult) + threat.over_time(info, resist, stats.mult) / math.max(stats.rate, 1) < 0.5 then
@@ -181,6 +183,22 @@ local function waiting(rec)
   if auto and auto.ammo_waits then return auto.ammo_waits, false end
   if (storage.keep_busy or {})[rec.id] and not (auto and auto.idle) then return "there is other work", true end
 end
+-- The kinds a choice kept since an earlier look still has: a turret destroyed or mined since is none of them, and a kind with none
+-- left is dropped. (Reading a gone entity stops the game.)
+local function still_standing(kinds)
+  local out = {}
+  for _, kind in ipairs(kinds) do
+    local list = {}
+    for _, t in ipairs(kind.list) do
+      if t.valid then list[#list + 1] = t end
+    end
+    if list[1] then
+      kind.turret, kind.list = list[1], list
+      out[#out + 1] = kind
+    end
+  end
+  return out
+end
 -- The looks after the one that chose, each a part of what is too dear for one tick: the craft is planned; then, when there is other
 -- work, the group to come is weighed against the turrets; and what was planned is set going: its plates smelting, what it takes
 -- fetched, or the craft.
@@ -214,7 +232,7 @@ local function make(rec, e, d, choice)
     -- (What making them takes: the smelting and the hand-crafting.)
     local lead, needed = plan.smelting + e.force.recipes[plan.recipe].energy * plan.times * 60, false
     for _, kind in ipairs(choice.kinds) do
-      needed = needed or (kind.loaded == choice.loaded and kind.turret.valid and outmatched_soon(rec, e, kind, lead))
+      needed = needed or (kind.loaded == choice.loaded and outmatched_soon(rec, e, kind, lead))
     end
     if not needed then return end
   end
@@ -245,6 +263,7 @@ function M.upgrade(rec, e, all)
   d.choice = nil
   if choice and game.tick - choice.tick < LOOK and choice.turret.valid then
     d.next_better = game.tick + LOOK
+    choice.kinds = still_standing(choice.kinds)
     return make(rec, e, d, choice)
   end
   d.next_better = game.tick + LOOK

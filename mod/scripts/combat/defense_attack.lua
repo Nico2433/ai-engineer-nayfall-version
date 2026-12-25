@@ -27,14 +27,14 @@ function M.attack_refusal(rec, args, tool)
   elseif tool == "clear" then
     -- (No point named: the nearest nest or worm within the radius.)
     local best
-    for _, b in ipairs(enemies.enemy_bases(e.surface, e.position, math.min(args.radius or 200, 500), e.force)) do
+    for _, b in ipairs(enemies.enemy_bases(e.surface, e.position, math.min(args.radius or 200, 500), e.force, true)) do
       local d = util.distance(e.position, b.position)
       if not best or d < best then best, dest = d, b.position end
     end
   end
   if not dest then return nil end
   if util.distance(dest, last.position) <= TRIP_NEAR then return nil end
-  for _, u in ipairs(e.surface.find_enemy_units(last.position, 60, e.force)) do
+  for _, u in ipairs(enemies.near(e.surface, e.force, last.position, 60, enemies.ROAMING_TYPES)) do
     if util.distance(dest, u.position) <= TRIP_NEAR then return nil end
   end
   return string.format("your base is under attack: %d enemies hit a %s at %s %d s ago, and %s leads %d tiles away from it", last.attackers, tostring(last.what),
@@ -86,7 +86,7 @@ local function attackers_at(entity)
     if seen.n >= COUNT_KEPT then seen.n, seen.at = 0, {} end
     seen.n = seen.n + 1
   end
-  c = {tick = game.tick, count = #entity.surface.find_enemy_units(p, 40, entity.force)}
+  c = {tick = game.tick, count = #enemies.near(entity.surface, entity.force, p, 40, enemies.ROAMING_TYPES)}
   seen.at[key] = c
   return c.count
 end

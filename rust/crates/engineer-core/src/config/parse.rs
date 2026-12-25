@@ -119,56 +119,85 @@ pub struct Found {
     pub missing: Option<String>,
 }
 
+/// Where a start looks for a slot's key: settled by the settings, the address and the variable alone.
+pub enum Place<'a> {
+    /// Nowhere: there is no address for it, none is wanted, or it was removed.
+    Nowhere,
+    /// The variable is set, and nobody confirmed it for this address.
+    Unconfirmed(String),
+    /// The settings expect one that isn't there: why.
+    Missing(String),
+    /// The variable's value.
+    Variable(Secret),
+    /// The credential store (or its fallback file), for this address.
+    Store(&'a Binding, String),
+}
+
+/// The half of `resolve_credential` that reads no store: a window can ask it as often as it draws, and an OS keyring that is
+/// locked or doesn't answer is never asked.
+pub fn key_place<'a>(config: &'a Config, slot: Slot, env: &Env) -> Place<'a> {
+    let Some(endpoint) = endpoint_of(config, slot) else {
+        return Place::Nowhere;
+    };
+    let variable = env.get(slot.env_var()).filter(|v| !v.is_empty());
+    let variable = variable.map(Secret::from);
+    let Some(binding) = config.credentials.as_ref().and_then(|c| c.get(&slot)) else {
+        return match variable {
+            None => Place::Nowhere,
+            Some(v) if endpoint == default_endpoint(slot) => Place::Variable(v),
+            Some(_) => Place::Unconfirmed(endpoint),
+        };
+    };
+    if binding.source == Source::None {
+        return Place::Nowhere;
+    }
+    if binding.endpoint != endpoint {
+        return Place::Missing(format!(
+            "it was set up for {}, and the address is now {}; give one for the new address {where_}",
+            redact_url(&binding.endpoint),
+            redact_url(&endpoint),
+            where_ = crate::failure::Front::current().key_settings(slot)
+        ));
+    }
+    if binding.source == Source::Env {
+        return match variable {
+            Some(v) => Place::Variable(v),
+            None => Place::Missing(format!("{} isn't set", slot.env_var())),
+        };
+    }
+    Place::Store(binding, endpoint)
+}
+
 pub(super) fn resolve_slot(
     creds: &Credentials,
     config: &Config,
     slot: Slot,
     options: &ConfigOptions,
 ) -> Found {
-    let Some(endpoint) = endpoint_of(config, slot) else {
-        return Found::default();
-    };
-    let binding = config.credentials.as_ref().and_then(|c| c.get(&slot));
-    let Some(binding) = binding else {
-        let env = creds.from_env(slot);
-        if env.is_none() || endpoint == default_endpoint(slot) {
-            return Found {
-                value: env,
-                missing: None,
-            };
-        }
-        options.warn(&format!(
-            "{} is set but isn't used for {} until you confirm it {where_}.",
-            slot.env_var(),
-            redact_url(&endpoint),
-            where_ = crate::failure::Front::current().settings()
-        ));
-        return Found::default();
-    };
     let missing = |m: String| Found {
         value: None,
         missing: Some(m),
     };
-    if binding.source == Source::None {
-        return Found::default();
-    }
-    if binding.endpoint != endpoint {
-        return missing(format!(
-            "it was set up for {}, and the address is now {}; give one for the new address {where_}",
-            redact_url(&binding.endpoint),
-            redact_url(&endpoint),
-            where_ = crate::failure::Front::current().settings()
-        ));
-    }
-    if binding.source == Source::Env {
-        return match creds.from_env(slot) {
-            Some(v) => Found {
-                value: Some(v),
+    let (binding, endpoint) = match key_place(config, slot, &options.env()) {
+        Place::Nowhere => return Found::default(),
+        Place::Unconfirmed(endpoint) => {
+            options.warn(&format!(
+                "{} is set but isn't used for {} until you confirm it {where_}.",
+                slot.env_var(),
+                redact_url(&endpoint),
+                where_ = crate::failure::Front::current().key_settings(slot)
+            ));
+            return Found::default();
+        }
+        Place::Missing(why) => return missing(why),
+        Place::Variable(value) => {
+            return Found {
+                value: Some(value),
                 missing: None,
-            },
-            None => missing(format!("{} isn't set", slot.env_var())),
-        };
-    }
+            };
+        }
+        Place::Store(binding, endpoint) => (binding, endpoint),
+    };
     let name = credential_name(&config.app_id, slot, &endpoint, binding.id.as_deref());
     let found = creds.resolve(
         &name,
@@ -179,7 +208,7 @@ pub(super) fn resolve_slot(
     if found.conflict {
         return missing(format!(
             "the credential store and {file} hold different ones; choose one {where_}",
-            where_ = crate::failure::Front::current().settings()
+            where_ = crate::failure::Front::current().key_settings(slot)
         ));
     }
     let Some(value) = found.value.clone() else {

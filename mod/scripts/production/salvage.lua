@@ -22,6 +22,7 @@ local locate = require("scripts.core.where")
 local reach = require("scripts.knowledge.reach")
 local by_type = require("scripts.core.built")
 local goal_kinds = require("scripts.production.goal_kinds")
+local goal_parts = require("scripts.production.parts")
 local M = {}
 
 M.BATCH = 50      -- hand-recycled at a time
@@ -119,6 +120,19 @@ end
 
 local function at(tile, key) return {x = tile.x + AT[key][1], y = tile.y + AT[key][2]} end
 
+-- `avoid` (claims) without the box of the site that is being looked at again: its own ground is no one else's.
+local function others(avoid, own_box)
+  if not own_box then return avoid end
+  local out = {}
+  for _, a in ipairs(avoid) do
+    if not (a.left_top.x == own_box.left_top.x and a.left_top.y == own_box.left_top.y
+        and a.right_bottom.x == own_box.right_bottom.x and a.right_bottom.y == own_box.right_bottom.y) then
+      out[#out + 1] = a
+    end
+  end
+  return out
+end
+
 -- The engineer's own building of `name` on this surface (the lowest unit number: the same on every peer).
 local function own(rec, name)
   local best, id
@@ -151,6 +165,15 @@ local function own(rec, name)
   return best
 end
 
+-- Whether the tile at `p` is on none of `avoid`: only then does something standing there stand for a site of one's own.
+local function unclaimed(avoid, p)
+  local tile = geometry.box(p.x - 0.4, p.y - 0.4, p.x + 0.4, p.y + 0.4)
+  for _, a in ipairs(avoid) do
+    if geometry.overlaps(a, tile) then return false end
+  end
+  return true
+end
+
 -- What one turn of a site search spends: a spot asked about 1, one tried (its parts' room) 8.
 local WALK = 160
 
@@ -177,13 +200,14 @@ local function find_site(c, parts)
   local rec, h = c.rec, c.h
   local e, s = rec.entity, h.state(rec)
   s.salvage = s.salvage or {}
+  local before = s.salvage[e.surface.name]
+  local avoid = others(h.keep_out(rec), before and before.box)
   local standing = own(rec, parts.machine.entity)
-  if standing then
+  if standing and unclaimed(avoid, standing.position) then
     local t = {x = standing.position.x - AT.machine[1], y = standing.position.y - AT.machine[2]}
     s.salvage[e.surface.name] = t
     return t
   end
-  local avoid = h.keep_out(rec)
   local function fits(t)
     if s.skip[t.x .. "," .. t.y] then return false end
     local area = {left_top = {x = t.x - 2, y = t.y - 4}, right_bottom = {x = t.x + 3, y = t.y + 4}}
@@ -201,7 +225,7 @@ local function find_site(c, parts)
     return true
   end
   local old = s.salvage[e.surface.name]
-  if old and (util.standing(e.surface, e.force, parts.pole.entity, at(old, "pole"), 0.3) or fits(old)) then return old end
+  if old and (util.standing(e.surface, e.force, parts.pole.entity, at(old, "pole"), 0.3) and unclaimed(avoid, at(old, "pole")) or fits(old)) then return old end
   -- (No room found: not looked for again at once, it checks every spot near home.)
   if game.tick < (s.salvage_none or 0) then return nil end
   local W = walk_cursor(c, s, "salvage_walk")
@@ -241,6 +265,18 @@ local function build(c, step, lab)
   local tile, looking = find_site(c, parts)
   if looking then return nil, nil, "planning the recycler's site" end
   if not tile then return nil, nil, "no room near home for the recycler, its pole and its power", "NO_PLACEMENT" end
+  -- (The site's ground, held from here on for every other search: production/claims.lua.)
+  tile.box, tile.parts = geometry.box(tile.x - 2, tile.y - 4, tile.x + 3, tile.y + 4), {}
+  for _, key in ipairs({"pole", "power", "machine", "chest", "accumulator", "lab"}) do
+    local p = parts[key]
+    if p then
+      local q = at(tile, key)
+      tile.parts[#tile.parts + 1] = {x = q.x, y = q.y, type = prototypes.entity[p.entity].type}
+    end
+  end
+  -- (An unlock step of keep-busy's has no goal to say the site is in use: claims.lua asks how lately it looked.)
+  if not rec.deciding_goal then tile.used = game.tick end
+  local function gone(key) return rec.deciding_goal ~= nil and goal_parts.removed_at(rec.deciding_goal, at(tile, key)) end
   -- (Pole, power source and accumulator: any near the recycler stands for them, a hand-placed one is used, not built over.)
   local near = {power = false, accumulator = "accumulator"}
   local function standing(key)
@@ -259,14 +295,14 @@ local function build(c, step, lab)
   end
   local places, todo = {}, new_todo(c)
   for _, key in ipairs({"pole", "power", "machine", "chest", "lab"}) do
-    if parts[key] and (key ~= "lab" or lab) and not standing(key) then
+    if parts[key] and (key ~= "lab" or lab) and not gone(key) and not standing(key) then
       walk(c, parts[key].item, 1, 0)
       places[#places + 1] = {parts[key].item, {position = at(tile, key)}}
     end
   end
   -- (An accumulator only once it takes nothing more to get: three times the running time.)
   local acc = parts.accumulator
-  if acc and #places == 0 and not standing("accumulator") and (e.get_item_count(acc.item) > 0 or handcraft.count(e, acc.item) > 0) then
+  if acc and #places == 0 and not gone("accumulator") and not standing("accumulator") and (e.get_item_count(acc.item) > 0 or handcraft.count(e, acc.item) > 0) then
     walk(c, acc.item, 1, 0)
     places[#places + 1] = {acc.item, {position = at(tile, "accumulator")}}
   end
@@ -278,6 +314,7 @@ local function build(c, step, lab)
   if action ~= false then return nil, action, why end
   local a, waiting, steps = h.place_all(rec, c.w, places, {}, "recycler")
   if not steps then return nil, a, waiting end
+  if #steps == 0 then return tile end
   s.salvage_tries = (s.salvage_tries or 0) + 1
   return nil, {kind = "steps", describe = "setting up the recycler near home", args = {steps = steps}, spot = tile}
 end
@@ -339,7 +376,7 @@ local function hold(c, list)
 end
 
 local shared = {walk = walk, scrap_recipe = scrap_recipe, scrap = function() return SCRAP end, new_todo = new_todo, get = get, WALK = WALK,
-  walk_cursor = walk_cursor, recycle = recycle}
+  walk_cursor = walk_cursor, recycle = recycle, others = others, unclaimed = unclaimed}
 -- The sorting cell (salvage_sort.lua), handed what it shares with the single recycler.
 require("scripts.production.salvage_sort").init(M, shared)
 local sort_step = shared.sort_step
