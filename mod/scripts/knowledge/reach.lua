@@ -170,7 +170,7 @@ function M.context(force, surface, center, opts)
   local pc = plan.context(force)
   pc.pins = opts and opts.pins
   return {force = force, surface = surface, center = center, plan = pc, memo = opts and opts.memo or {},
-    fluids = opts and opts.fluids or nil, works = {}, salvage = {}}
+    fluids = opts and opts.fluids or nil, works = {}, salvage = {}, no_salvage = {}}
 end
 
 -- Drills placed by an item that mine `category`: {item, entity, fluid_input}, by item name.
@@ -533,6 +533,30 @@ local function salvage(ctx, item, depth, seen, recycling)
   return found
 end
 
+-- Whether an open recycling recipe gives `item`, or something its open recipes take, however deep: without one salvage has nothing to
+-- find, and it asks of hundreds of items whether they can be made here. What it saw on the way to a no is a no too (ctx.no_salvage).
+local function may_salvage(ctx, item)
+  local seen, open = {}, {item}
+  while open[1] do
+    local at = table.remove(open)
+    if not seen[at] and not ctx.no_salvage[at] then
+      seen[at] = true
+      for _, s in ipairs(T.salvaged[at] or NONE) do
+        if plan.enabled(ctx.plan, s.recipe.name) and works(ctx, "r:", s.recipe) then return true end
+      end
+      for _, recipe in ipairs(ctx.plan.index[at] or NONE) do
+        if plan.enabled(ctx.plan, recipe.name) and works(ctx, "r:", recipe) then
+          for _, i in ipairs(recipe.ingredients) do
+            if i.type == "item" then open[#open + 1] = i.name end
+          end
+        end
+      end
+    end
+  end
+  for name in pairs(seen) do ctx.no_salvage[name] = true end -- (a set: no order in it)
+  return false
+end
+
 -- (`plan`: as if the research unlocking the recycling recipes were done: what a goal runs prerequisites for.)
 -- The first recycler step `item` waits for when M.makeable says no: {item (what comes out), from (what goes
 -- in, makeable here), yield (of `item` per `from`), machine, cost, power, accumulator, pole, blocker}, or nil.
@@ -542,7 +566,7 @@ function M.recycle_for(ctx, item, plan)
   local key = (plan and "plan:" or "") .. item
   local known = ctx.salvage[key]
   if known == nil then
-    known = salvage(ctx, item, 0, {}, plan) or false
+    known = (plan or may_salvage(ctx, item)) and salvage(ctx, item, 0, {}, plan) or false
     ctx.salvage[key] = known
   end
   return known or nil
