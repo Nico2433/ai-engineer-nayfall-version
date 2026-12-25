@@ -91,12 +91,15 @@ pub fn commit() -> String {
     }
 }
 
-/// Writes down that `suite` ended with `code` on `commit`; `part`: selectors left some of it unasked.
-pub fn add(suite: &str, commit: &str, code: &str, part: bool) {
+/// Writes down that `suite` ended with `code` on `commit`; `part`: selectors left some of it unasked; `why`: a red's error.
+pub fn add(suite: &str, commit: &str, code: &str, part: bool, why: &str) {
     let suite = named(suite, |key| std::env::var(key).ok());
+    let mut why: String = why.split_whitespace().collect::<Vec<_>>().join(" ");
+    why = why.chars().take(200).collect();
     let line = format!(
-        "{suite}\t{commit}\t{code}\t{}\n",
-        if part { "part" } else { "full" }
+        "{suite}\t{commit}\t{code}\t{}{}{why}\n",
+        if part { "part" } else { "full" },
+        if why.is_empty() { "" } else { "\t" }
     );
     let written = log().and_then(|path| {
         std::fs::OpenOptions::new()
@@ -127,16 +130,24 @@ enum Said {
     NotRun,
 }
 
-/// The full runs of `name` on `head`, oldest first, by the exit code written: `1` red, `3` left itself out, `slow` red by
-/// time limits alone on a loaded machine (not a red to make up for, and not a pass).
-fn judge(text: &str, head: &str, name: &str) -> Said {
-    let runs: Vec<&str> = text
-        .lines()
+/// The full runs of `name` on `head`, oldest first: each one's code as written and, for a red, its error. `1` red, `3` left
+/// itself out, `slow` red by time limits alone on a loaded machine (not a red to make up for, and not a pass).
+fn runs<'a>(text: &'a str, head: &str, name: &str) -> Vec<(&'a str, Option<&'a str>)> {
+    text.lines()
         .filter_map(|l| {
             let f: Vec<&str> = l.split('\t').collect();
-            (f.len() == 4 && f[0] == name && f[1] == head && f[3] == "full").then(|| f[2])
+            (f.len() >= 4 && f[0] == name && f[1] == head && f[3] == "full")
+                .then(|| (f[2], f.get(4).copied()))
         })
-        .collect();
+        .collect()
+}
+
+fn judge(text: &str, head: &str, name: &str) -> Said {
+    let mut runs: Vec<&str> = runs(text, head, name).iter().map(|r| r.0).collect();
+    // (A skip clears no red.)
+    if runs.iter().any(|c| !matches!(*c, "0" | "3")) {
+        runs.retain(|c| *c != "3");
+    }
     let greens = runs.iter().rev().take_while(|c| **c == "0").count();
     let red = runs.iter().any(|c| !matches!(*c, "0" | "3" | "slow"));
     match runs.last() {
@@ -147,6 +158,15 @@ fn judge(text: &str, head: &str, name: &str) -> Said {
         Some(&"0") => Said::Unproven,
         Some(_) => Said::Failed,
     }
+}
+
+/// The error of the last red of `name` on `head`, when one was written.
+fn cause<'a>(text: &'a str, head: &str, name: &str) -> Option<&'a str> {
+    let all = runs(text, head, name);
+    all.iter()
+        .rev()
+        .find(|r| !matches!(r.0, "0" | "3"))
+        .and_then(|r| r.1)
 }
 
 /// What a release asks for: every suite, but the long run only as `VARIANTS` names it (a plain one has no floor), and those.
@@ -183,8 +203,17 @@ pub fn check() -> R<()> {
         ("left out", of(Said::LeftOut)),
         ("not run", of(Said::NotRun)),
     ] {
-        if !list.is_empty() {
+        if list.is_empty() {
+            continue;
+        }
+        if list.iter().all(|n| cause(&text, &head, n).is_none()) {
             println!("  {what} ({}): {}", list.len(), list.join(", "));
+            continue;
+        }
+        println!("  {what} ({}):", list.len());
+        for name in list {
+            let why = cause(&text, &head, name).unwrap_or("no error written");
+            println!("    {name}: {why}");
         }
     }
     let [failed, unproven, missing] =
@@ -200,7 +229,7 @@ pub fn check() -> R<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Said, VARIANTS, is_switch, judge, named};
+    use super::{Said, VARIANTS, cause, is_switch, judge, named};
 
     #[test]
     fn a_run_with_a_switch_is_not_the_plain_one_and_each_variant_asked_for_can_be_written_down() {
@@ -297,6 +326,14 @@ mod tests {
         assert_eq!(after(&["1", "0"]), Said::Unproven);
         assert_eq!(after(&["1", "0", "0"]), Said::Unproven);
         assert_eq!(after(&["1", "0", "0", "0"]), Said::Again);
+        // (A skip clears no red, and doesn't break the greens that do.)
+        assert_eq!(after(&["1", "3"]), Said::Failed);
+        assert_eq!(after(&["slow", "3"]), Said::Failed);
+        assert_eq!(after(&["1", "0", "3"]), Said::Unproven);
+        assert_eq!(after(&["1", "0", "0", "0", "3"]), Said::Again);
+        let written = "a\th\t1\tfull\tboom\na\th\t0\tfull\n";
+        assert_eq!(cause(written, "h", "a"), Some("boom"));
+        assert_eq!(judge(written, "h", "a"), Said::Unproven);
         assert_eq!(after(&["0", "0", "1", "0", "0"]), Said::Unproven);
         assert_eq!(after(&["1", "0", "0", "1"]), Said::Failed);
         // (A time limit under load is asked again, not made up for; alone it is no pass.)

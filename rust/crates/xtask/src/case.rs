@@ -289,22 +289,22 @@ fn verdict(suite: &str, t: &Tally) -> Verdict {
 pub fn conclude(suite: &str, at: &str, result: R<()>) -> R<()> {
     let found = verdict(suite, &tally());
     let narrowed = tally().narrowed;
-    let record = |code: &str| crate::suite_record::add(suite, at, code, narrowed);
+    let record = |code: &str, why: &str| crate::suite_record::add(suite, at, code, narrowed, why);
     match (result, found) {
         (Ok(()), Verdict::Passed(line)) => {
             if let Some(line) = line {
                 println!("{line}");
             }
-            record("0");
+            record("0", "");
             Ok(())
         }
         (Ok(()), Verdict::Skipped(line)) => {
             println!("{line}");
-            record("3");
+            record("3", "");
             std::process::exit(SKIPPED)
         }
         (Ok(()), Verdict::Nothing(e)) => {
-            record("1");
+            record("1", &e);
             Err(e)
         }
         (Err(e), _) => {
@@ -318,9 +318,9 @@ pub fn conclude(suite: &str, at: &str, result: R<()>) -> R<()> {
                     "{} TEST FAILED ON TIME LIMITS ONLY: ask it again on a quiet core",
                     suite.to_uppercase()
                 );
-                record("slow");
+                record("slow", &e);
             } else {
-                record("1");
+                record("1", &e);
             }
             Err(e)
         }
