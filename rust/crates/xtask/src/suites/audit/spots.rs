@@ -100,7 +100,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         local S, read = mod('sources'), 0 local tiles = S.tiles
         S.tiles = function(...) local out = tiles(...) read = read + #out return out end
         local b, why
-        local line = {line = {units = 4, drill = "burner-mining-drill", furnace = "stone-furnace",
+        local line = {kit = mod('goal_kit').VANILLA, line = {units = 4, drill = "burner-mining-drill", furnace = "stone-furnace",
           resource = "iron-ore", recipe = "iron-plate"}}
         ok, err = pcall(asks, U, "can_build", 400, function() b, why = mod('lines').place(rec, line, {x = 0, y = 0}, {}) return b, not (b or why) end)
         S.tiles = tiles

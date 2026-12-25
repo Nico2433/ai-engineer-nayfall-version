@@ -143,7 +143,8 @@ const FLUID_QUALITY: &str = r#"local told = {}
     local at = old.position
     local key = 'chemical-plant@' .. math.floor(at.x) .. ',' .. math.floor(at.y)
     local goal = {id = 'g9', item = 'sulfur', fluid = true, status = 'ACTIVE', surface = s.name, tasks = {}, trace = {},
-      block = {fluid = {machine = {entity = 'chemical-plant', position = at}, units = {[key] = old.unit_number}}}}
+      -- (With the pipes and the facing other goals' layouts read of it, should one look.)
+      block = {fluid = {pipes = {}, machine = {entity = 'chemical-plant', position = at, direction = 0}, units = {[key] = old.unit_number}}}}
     storage.goals = {[rec.id] = {next = 10, list = {goal}}}
     mod('parts').bind(rec.id, goal, old)
     mod('built').replacing(old)
