@@ -1,6 +1,6 @@
 # Improving what stands: design
 
-For after the first blocks of [bus-blocks.md](bus-blocks.md), asked by the owner on 2026-12-23: improve red or green packs, or an iron mine, without tearing them down (quality, a higher tier, machines with productivity or of another size, modules), or make them use less power. Nothing here has run yet; module and machine numbers are vanilla ones from memory and are read from the prototypes when built.
+In 0.3.0, `goal status` with a point and no goal id diagnoses a standing group without changing it (`production/group_judge.lua`, suite `improve`). The rest is a design: improve red or green packs, or an iron mine, without tearing them down, or make them use less power (owner, 2026-12-23). It follows [blocks on a bus](bus-blocks.md). The module and machine numbers below are examples from memory, not measurements.
 
 It leans on three parts of the same version: the chain search, the owner of poles and the owner of inserter rates. Section 6 lists what each must give.
 
@@ -152,14 +152,17 @@ If the measured gain is under half the planned gain, the event is `goal_blocked`
 
 ## 6. Files, passes and cases
 
-| File | Owns | Lines |
+Only the reader and diagnosis are in place. The names and sizes for later passes are proposals.
+
+| Module | Responsibility | Estimated lines |
 |---|---|---|
 | `production/group_read.lua` | A standing group as the check's plan table; the status sample | 350 |
-| `production/improve_options.lua` (pure) | The fixes for a limit; module and box rules | 400 |
-| `production/improve_plan.lua` (pure) | The loop, scoring by aim, cost, the steps | 300 |
-| `production/improve_run.lua` | Steps one at a time, verify, undo, robots, measuring | 350 |
-| `production/improve_retile.lua` (pure, later) | A run re-tiled with another size | 250 |
-| `job/build_site.lua` | `replace`, shared with `shut_in` | +80 |
+| `production/group_judge.lua` | What holds the group back | — |
+| Proposed `improve_options` | The fixes for a limit; module and box rules | 400 |
+| Proposed `improve_plan` | The loop, scoring by aim, cost, the steps | 300 |
+| Proposed `improve_run` | Steps one at a time, verify, undo, robots, measuring | 350 |
+| Proposed `improve_retile` | A run re-tiled with another size | 250 |
+| `job/build_site.lua` | Proposed `replace`, shared with `shut_in` | +80 |
 | `block_facts.lua`, `block_check.lua`, `tools_goal.lua`, catalog | Effects, slots, energy, emissions, upgrade groups; power and pollution in the check's result; the action | additions |
 
 **Needed from the work in flight:**
@@ -175,11 +178,9 @@ If the measured gain is under half the planned gain, the event is `goal_blocked`
 | 4 | Cell records in new plans, re-tile, new block beside | Circuits from four 3x3 machines re-tiled to three 4x4. A 5x5 machine with another recipe: answers with a new block, and the old one stands until the new one is measured. |
 | 5 | Robots, bigger drills, fluid lines, labs, blueprint export | A covered block upgraded by `order_upgrade` with nothing built by hand. |
 
-**Smallest first release worth it:** passes 1 to 3. I agree with your guess and would add the energy aim, since it costs only a scoring line once modules exist. Pass 1 alone is already useful to the owner: it would have named the inserter.
-
 ## Not verified
 
-- **Script fast replace:** whether `create_entity` with `fast_replace` and a character keeps recipe, modules, contents and progress as a player's does. `build_site.replace` is written to not depend on it, but the cost of each swap does.
+- **Script fast replace:** whether `create_entity` with `fast_replace` and a character keeps recipe, modules, contents and progress as a player's does. Check this before estimating the cost of each swap.
 - **Quality swaps:** that fast replace and `order_upgrade` accept the same name at another quality, and `order_upgrade`'s exact arguments.
 - **Quality and power:** that a better-quality machine draws no more.
 - **Module numbers** (the 20% consumption floor; the kilowatts and percentages in the examples) and the 4x4 plant's speed and productivity.

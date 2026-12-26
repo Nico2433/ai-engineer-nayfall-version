@@ -10,15 +10,26 @@ This file holds only what you must know before changing something. What each mod
 
 - **The game's own API first.** Before writing a search, count, transfer, connectivity check or cache by hand, look for the runtime API that does it (`doc-html/runtime-api.json` of the installed game, its 2.1 changelog) and use it. A workaround needs a reason in a comment.
 - **The engineer does what a player's character does**, through the same actions: walking state and pathfinder, mining state, `begin_crafting`, build checks, shooting state, stack transfers. Explain any scripted exception and report it (`util.by_script`); see [decisions](docs/decisions.md#what-the-engineer-is).
-- **Nothing is built twice.** One owner per rule and per helper: look in `core/` and the codemaps first and extend the owner. Ammo, gun and turret choices belong to `knowledge/arms.lua`; damage and blast to `knowledge/threat.lua`; what it may take from chests to `jobs.allowed_chests`; placing to `job/build_site.lua`; who may do what to `core/access.lua`.
+- **Nothing is built twice.** Look up the question in the [mod map](mod/scripts/codemap.md) and extend its owner. Who may ask belongs to `core/access.lua`; ammo, guns and turrets to `knowledge/arms.lua`; damage and blast to `knowledge/threat.lua`; placing to `job/build_site.lua`.
 - **No lists of item, planet or mod names.** Everything comes from the loaded prototypes and the map, so it works in any mod pack. What can't be derived goes into an optional pack in `compat/`.
 - **Files stay around 800 lines at most.** A bigger one gets a part `<name>_<part>.lua` beside it. New files get their row in the codemap in the same commit (`check` refuses a missing one). `check` also refuses a Lua or Rust file over 800 lines; the few still over are listed with their size in `rust/crates/xtask/file_sizes.txt`, where they may only shrink. It refuses a block written twice too (six lines of Lua or eight of Rust in a row, `twice.rs`): give it one owner; the ones that stand are in `rust/crates/xtask/twice.txt`, which may only shrink.
 - **How a module is split:** a facade (`goals.lua`) and parts beside it (`goals_graph.lua`) that fill in the same table. Parts never require their facade; hooks written from outside are read through it when called. The folders are layers: a file requires its own folder and those before it in `rust/crates/xtask/layers.txt`; a field set on another folder's module has one setter, in `hooks.txt`; what stands against that is listed there and only shrinks (`check`). File names are unique, and `require("scripts.<dir>.<name>")` is the only form (`check` refuses the rest).
 - **Cost per tick counts.** No scan per tick, bounded work per call, long searches split over ticks with the shared budget (`core/budget.lua`). Rules in [docs/performance.md](docs/performance.md).
 - **Before the final tests of every release:** clean up and split what changed, have it audited, check that every document says what the mod does today, and bring the roadmap up to date (what is done, the state of each open item); the documents and the roadmap are the `documenter` agent's job, used for nothing else. Steps in docs/release.md.
-- **Branches (from the release after 0.2.80):** `main` holds what is published. Finished and tested work for the next version goes to `development`; what is being tried out, or may be dropped, to `experimental` (or a branch of its own from there). Something moves from `experimental` to `development` once it is tested and cleaned up, and from `development` to `main` for a release.
+- **Branches:** `main` holds what is published. Finished and tested work for the next version goes to `development`; what is being tried out, or may be dropped, to `experimental` (or a branch of its own from there). Something moves from `experimental` to `development` once it is tested and cleaned up, and from `development` to `main` for a release.
 - **Nothing is published without the owner's OK**, and never touch their saves, mods folder, running game, config or keys. Reading logs and conversations is fine.
 - **Reply to the owner in Spanish.** Code, prompts, documents and commits are in English. Changelog lines are short and for players.
+
+## What `check` refuses outside the owner
+
+These four lists in [rust/crates/xtask](rust/crates/xtask/) count exceptions by file and question. Each line needs a reason (`<count> [<question>] <file>: <why>`, not `?`). The lists only shrink: `check` refuses an unlisted use, a higher count or a stale entry. Lower the count or remove the line when you move the work home.
+
+| List | What to ask instead |
+|---|---|
+| `standing.txt` | No new `util.standing` outside `core/util.lua` and `knowledge/parts.lua`. A name alone misses upgrades. Ask `parts.stands_at` for the building, `parts.served` for whether it still needs building. |
+| `goal_status.txt` | Outside `production/goals*`, don't set a goal's status or compare it with `ACTIVE` or `COMPLETE`. Ask `goals.building` or `goals.built_up`: an active goal may be under measurement already. |
+| `engines.txt` | No new direct mod calls or reads outside the owners in [engines.rs](rust/crates/xtask/src/check/engines.rs). For example, `crew/crafts.lua` owns the hand queue, `production/research_own.lua` the automatic research queue, `job/jobs_ghost_rules.lua` the robots' share. |
+| `app_engines.txt` | The same for shipped Rust, not tests: [app_engines.rs](rust/crates/xtask/src/check/app_engines.rs) names the owners, including `fsx.rs` for file writes, `http.rs` for clients, `game.rs` for game commands and `cli/proc.rs` for child processes. |
 
 ## Mod
 
@@ -35,11 +46,16 @@ Engineers, players and apps
 - Texts players see are locale keys; texts for the model and the app are plain strings.
 
 Items, building and production
+- For chests and machines on a surface ask `core/standing.lua` (chests, drills and labs); for what makes or holds an item ask `production/index.lua`. `job/jobs_chests.lua` knows the chests given to the engineer. `production/supply.lua` finds sources, `knowledge/supply_choice.lua` compares trips, `job/base_supply_hand.lua` checks permission and takes the items. `core/put_away.lua` tracks ordered deposits and `crew/crafts_spoken.lua` what a trip has set aside.
+- `knowledge/goals_ledger.lua` owns the list of goals (`here` for this surface); `knowledge/goal_kinds.lua` dispatches each kind's answers. Walk suspended jobs through `core/job_chain.lua`, not just `rec.job`.
+- Ask `knowledge/plan_machines.lua` which machines can run a recipe, `knowledge/poles.lua` what a pole supplies and `production/claims.lua` whose ground a plan would take. `knowledge/parts.lua` tracks what still stands, what was lost and what a player removed.
+- In `production/goals_capabilities.lua`, `goals.fuel_item(surface, force)` is the map's fuel choice, not an inventory check. Use `goals.work_fuel(e, n)` for what the engineer burns: if short of that fuel it can use `n` burnable coal it already carries. For a particular burner's fuel categories ask `goals.burner_fuel` or `goals.carried_fuel`.
+- Keep poles out of the whole `bus.corridor(g)` (`production/bus.lua`), even before building the bus: belts, taps, branches, every slot's machines, labs and science belt. Route wires across the gaps.
 - Move stacks, never `remove_item` plus `insert`: that loses quality, spoilage, ammo left and tags (`util.move_stack`, `move_items`, `move_from`).
 - A recipe has several `categories` in 2.1 (`util.categories`, `util.crafted_by`). Tool directions are 0-3, the game's are 0-15.
 - Use `core/smelter.lua` to recognize furnaces and set recipes, and `util.energy_kind` to check how a machine runs.
-- For player orders, hand-mine at most `HAND_MAX` from an ore patch. The build order is exempt (`job/jobs_policy.lua`). Ask the owner for what a planet lacks; never count it as a supply.
-- A goal is done when its output was measured, not when it was built. Goals reserve their ground; check the reservation again right before building, others plan at the same time.
+- For player orders, hand-mine at most `HAND_MAX` from an ore patch. The build order is exempt (`job/jobs_policy.lua`). Ask the owner for what a planet lacks. `production/outside.lua` counts available stock and actual deliveries, not promises.
+- Check a goal's output, not just what stands. `production/goals_measure.lua` checks a column's sustained rate, but a mall must make each product. Goals reserve their ground; check the reservation again right before building, others plan at the same time.
 - Place only where `util.can_build` allows: it also looks at farms' planting areas and at warmth on freezing planets.
 
 Combat

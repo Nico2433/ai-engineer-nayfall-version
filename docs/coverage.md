@@ -1,10 +1,10 @@
-# What the engineer can do in 0.2.80
+# What the engineer can do in 0.3.0
 
 When a capability changes, update its row with the file and the case that checks the result; one not merged yet names its branch.
 
 **Tested** means the named case asserts the result, not that it passed on this build or that a model will choose the right call. **Seen in game only** means confirmed on the owner's game without a matching case. **Not proven** means no assertion or play result verified here. **Partial** says where it stops; **not there** means the action isn't available.
 
-Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `src` in the [app map](../rust/codemap.md). Look up `suite/case` in [the game suites](../rust/crates/xtask/src/suites/). Rust tests use the [test file](../rust/crates/engineer-core/tests/) or unit module and a searchable name prefix. Some cases need mods or an explicit selection. [Release tests](release.md) are separate from `check`.
+Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `src` in the [app map](../rust/codemap.md). Look up `suite/case` in the [game suites](../rust/crates/xtask/src/suites/): the part after `/` is an assertion label or function, not necessarily a selector. See the [audit names](../rust/crates/xtask/src/suites/audit/names.rs) for `ONLY`. Rust tests use the [test file](../rust/crates/engineer-core/tests/) or unit module and a searchable name prefix. Some cases need mods or an explicit selection. [Release tests](release.md) are separate from `check`.
 
 ## Opening and build order
 
@@ -15,7 +15,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Reveals the map along its route unless switched off | Chart the map around engineers | `crew/chart.lua` | `game/chart` | tested |
 | Puts a tag on the map and removes its own tags, not a player's | `marks` | `crew/marks.lua` | `game/marks-put` | tested |
 | Reports getting stuck across water, or teleports and says so | Teleport when stuck | `job/jobs_walking.lua` | `game/stuck`, both settings | tested |
-| Gets out when buildings close it in | Walking | `job/jobs_walking.lua` | `tasks/shut-out`, `shut-whole` (put back whole), `shut-walls-named` | tested |
+| Gets out when buildings close it in | Walking | `job/shut_in.lua` | `tasks/shut-out`, `tasks/shut-whole` (put back whole), `tasks/shut-walls-named` | tested |
 | Names the obstacle and suggests a free spot | `place` | `job/kind_place.lua` | `tasks/big-blocker`, `tasks/areas`, `tasks/tower-spot` | tested |
 | Starts Nauvis with drill/furnace pairs and a four-drill coal ring | Build order | `auto/autopilot_build.lua` | `autopilot/base`, `autopilot/coal-loop` | tested |
 | Replaces the pairs with electric drills and belted smelting rows | Ore lines | `auto/autopilot_ore_lines.lua` | `autopilot/ore-lines`: plates reach chests | tested |
@@ -42,18 +42,21 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Pipes sulfuric acid into a tank and measures it there | Fluid goal | `production/fluid_line_outlets.lua` | `fluid-lines/acid` | tested |
 | Makes belts, underground belts, inserters and assemblers | `goal` for `mall` | `production/bus.lua` | `bus/mall`: products made, not stock levels | tested |
 | Feeds red and green packs to labs on separate lanes of its bus | Science belt | `production/bus.lua` | `bus/science` | tested |
-| Taps an arbitrary belt you point at | `goal` | `production/cells_feed.lua` | [Roadmap](roadmap.md): inputs still carried by hand | not there |
+| Reserves the bus's lab sites and science belt before routing poles | Site planning | `production/bus.lua`, `production/cells_sites.lua` | `audit/bus_poles`: corridor coverage, not recovery of an old layout | tested |
+| Finds groups making or storing an item and ghosts on this surface. A new goal can mention existing production | `find`, `goal` | `production/index_view.lua`, `tool/tools_goal.lua` | `search/made`, `search/stored`, `search/ghosts`, `search/goal-notice` | tested |
+| Identifies a shortage on a standing line without changing the machines | `goal status` at a point, no id | `production/group_judge.lua` | `improve`: the iron supply is cut and the answer names the input | tested |
+| Taps an arbitrary belt you point at | `goal` | `production/block_goal.lua` | [Roadmap](roadmap.md#production): a recognized bus can feed a block; an arbitrary belt is not a bus | not there |
 | Starts the site search at a point you give, including on retry | `goal add`, `resume` with `x,y` | `tool/tools_goal.lua` | `goals/site` (`goals-site`): built at the point, not by home; after `NO_PLACEMENT` what stands moves to the new one | tested |
-| Prefers a simpler local recipe but keeps the item's own if imports are needed | Recipe choice | `production/goals_graph.lua` | `game/planner`: circuits with and without ore | tested |
+| Prefers a simpler local recipe but keeps the item's own if imports are needed | Recipe choice | `production/goals_rank.lua` | `game/planner`: circuits with and without ore | tested |
 | Lets you choose a component recipe before the machines stand | `goal add` | `tool/tools_goal.lua` | `audit/part`: also on a running goal | tested |
 | Lists usable alternative recipes and says when the line needs hand feeding | Goal report | `production/goals_view.lua` | `game/planner`; `audit/fed` | tested |
 | Moves a half-built column if its site is taken | Column placement | `production/cells_build.lua` | `audit/half`, `audit/moved`; buses, drill and fluid lines don't move | tested |
 | Looks for room beside poles across the network | Site search | `production/cells_search.lua` | `audit/edge`: the inner poles crowded | tested |
-| Keeps a machine column's part out once a person takes it (branch `next-place`): said once, paused if nothing more comes, back on by hand, kept across a load | Mining, deconstruction, `pick_up` | `knowledge/parts.lua` | `parts-column`; `audit/part_*` | tested |
-| The same for an outpost's drills (branch `next-place`) | Mining | `knowledge/parts.lua` | `outposts/owner` | tested |
-| The same for a fluid line's pipes (branch `next-place`) | Mining | `knowledge/parts.lua` | `planet-goals`, `fluid-lines` removal cases | tested |
-| The same for a farm, a belt line, two players, and a fluid line's part upgraded to another tier (branch `next-place`) | Mining, upgrade | `knowledge/parts.lua` | `planet-goals/belt-taken` (a drill: stays out, built again on resume), `planet-goals/farm-taken` (the tower: paused, goes on when put back), `players/two-part` (another player takes it: the owner's app is told by whom), `fluid-lines/upgraded` and `concrete` | tested |
-| Says a goal's ore is used up, once, and plans it anew when asked again (some drills or all, built or being verified) | `goal add`, `mine_patch` | `production/mined_out.lua` | `outposts/mined*` (electric, paused, engineer away), `lines` (keep-busy); no case with a belt line | tested |
+| Leaves a column's part out when a player removes it; distinguishes an upgrade from a loss | Mining, deconstruction, `pick_up` | `knowledge/parts.lua` | `parts-column`; `audit/part_taken`, `audit/part_vital`, `audit/part_upgraded` | tested |
+| Leaves a removed outpost drill out | Mining | `knowledge/parts.lua` | `outposts/owner` | tested |
+| Replaces a destroyed pipe but leaves one the owner removed out | Fluid upkeep | `production/fluid_line_verify.lua` | `planet-goals/fluid-upkeep` | tested |
+| Recognizes removals and upgrades on farms, belt lines and fluid lines | Mining, upgrade | `knowledge/parts.lua` | `planet-goals/belt-taken` (a drill: rebuilt on resume), `planet-goals/farm-taken` (the tower: goes on when put back), `players/two-part` (who took it), `fluid-lines/upgraded`, `fluid-lines/concrete` | tested |
+| Reports exhausted ore. Asked again, replaces a dry line or keeps the working drills and plans more if they fall short | `goal add`, `mine_patch` | `production/mined_out.lua` | `outposts/mined`, `outposts/mined-again`, `outposts/mined-verifying`, `lines/mined` | tested |
 | Hangs a block from a main bus, taps its lines and measures it | `goal` | `production/block_build.lua` | `block-bus` on made buses. `block-owner`, on a copy of the owner's base, red science: 15 assembling-machine-2 built and tapped 14 game minutes after the request, 1.85/s over four game minutes of 1.88/s planned, goal complete. On that copy the suite first cleared ground (17 belts, a pole, an inserter) and put the base's 2587 steel in a chest given to the engineer. Green science there: not built. The mod refuses it for want of room (14 by 24 on the base as red left it, 14 by 42 after the suite's one clearing), and the suite's own look finds no free ground of that size beside the bus within the mod's reach either (`block_owner/room.rs`) | tested on made buses; red science measured on a copy of a real base |
 | Plans a block with the machines and arms it can get, and waits by name for a part that runs out | `goal` | `production/block_build.lua`, `production/block_parts.lua` | `block-bus`: `no steel`, `an unfed chest`, `a few plates`, `steel in a chest`, `steel runs out`, `the getting says`, `steel smelted by hand` | tested |
 
@@ -68,6 +71,9 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Keeps researching after green science | Keep-busy | `auto/autopilot_build_order.lua` | `autopilot/research`: more than four lab technologies | tested |
 | Asks once for an import and moves on when work becomes possible | Milestones | `auto/autopilot_routes.lua` | `planets/delivery`, simulated blocker | tested |
 | Recognizes missing imports and goes on by itself once they arrive | Player goals | `production/outside.lua` | `imports/pile`, `imports/more`, `imports/again`: a pile, more of it, and a line's supply coming back, with the timed re-plan put off | tested |
+| With force production off, asks each owner about a landing pad. Asking on one planet doesn't silence the question on another | Pad access | `production/outside.lua`, `crew/news.lua` | `imports/off`, `imports/asked` (two engineers); `two-planets/said` (same item after landing) | tested |
+| Leaves the pad's requested stock for an inserter unloading that item | Pad supply | `job/base_supply_pads.lua` | `imports/busy`: of 100 with 70 requested, 30 available with the inserter, 100 without | tested |
+| Counts another goal's spare circuits before planning its own | Shared production | `production/goals_shared.lua` | `imports/shared`, `imports/spare`, `imports/feed`, `imports/wait` | tested |
 | Uses the base's existing labs for a goal | Research for goals | `production/cells_labs.lua` | `base-labs/goal`, `base-labs/off` | tested |
 
 ## Supply and storage
@@ -82,10 +88,14 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Finishes a long fetch-and-craft order | `craft` | `job/kind_steps.lua` | `tasks/long-craft-made`: all 30 made | tested |
 | Reports what a later step is waiting for while crafting advances | `steps` | `job/kind_steps.lua` | `tasks/wait-said`, `tasks/wait-placed` | tested |
 | Fuels a furnace and waits for a counted batch of plates | `insert`, `take` | `job/kind_insert.lua`, `job/kind_take.lua` | `game/insert`, `game/take`: eight plates | tested |
+| Collects a total across a line without emptying nearby unrelated machines | `take` | `job/jobs_group.lua` | `tasks/line-count`, `tasks/line-visited`, `tasks/line-others`: 200 bricks from 20 furnaces | tested |
 | Skips an empty furnace and collects from the next one in a list | `steps` | `job/kind_steps.lua` | `tasks/empty-take-rest` | tested |
 | Delivers a large order even when drills have to come first | `insert` | `job/jobs_making.lua` | `order/waits-for-drills`, `order/long-order`: 100 magazines | tested |
 | Stores what it carries, names leftovers and leaves the base chest alone | `insert all` | `job/kind_insert.lua` | `tasks/store-left`, `tasks/store-only-carried` | tested |
-| Plans storage in chests with matching stock first, then splits the rest where it fits | Storage roles | `crew/memory.lua` | `memory/several`: destinations and leftovers | tested |
+| Plans storage in chests with matching stock first, then splits the rest where it fits | Storage roles | `crew/memory_stores.lua` | `memory/several`: destinations and leftovers | tested |
+| Leaves an ordered deposit alone until the chest has none of that item. This protection doesn't apply when a drill, inserter or loader fills the chest | Automatic supply | `core/put_away.lua` | `keep-fed` → [engine.rs](../rust/crates/xtask/src/suites/keep_fed/engine.rs) `PUT`, `FILLED`, `FAR_PUT`, `AWAY_PUT`, `OLD_CHEST` | tested for ordinary and drill-fed chests |
+| Uses room in an existing stack; chooses another spot if a player removes the storage chest | Automatic storage | `production/stash.lua` | `audit/stash_room`, `audit/stash_taken` | tested |
+| Sets aside what an order took or a build went for, so routine kit and armor crafts don't spend it | Craft reservations | `crew/crafts_spoken.lua` | `audit/sent_for`: 45 plates stay plates; separate counts for orders and builds | tested |
 | Avoids interrupting a storage trip to fetch fuel | Refuelling | `auto/autopilot_upkeep.lua` | `audit/refuel` | tested |
 | Requires confirmation to mine someone else's ordinary chest | `pick_up` with `force` | `job/kind_pickup.lua` | `defense/c79-pickup`: refused with take and `force: true` as the ways out, the chest left standing; mined with `force: true` | tested |
 | Returns input from its stalled recycler; reports a dry furnace | Machine feeding | `core/smelter.lua` | `planets/busy-machines`: aged wait, gears returned | tested |
@@ -98,8 +108,9 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Belts coal to boilers instead of carrying it | Boiler feed | `auto/autopilot_coal.lua` | `autopilot/coal-belt`, `autopilot/boilers` | tested |
 | Expands to at least four connected engines with steam | Power growth | `auto/autopilot_steam.lua` | `autopilot/power-growth` | tested |
 | Uses the base's grid for goal research | Lab placement | `production/cells_labs.lua` | `base-labs/own`: its own lab on the base's power | tested |
-| Runs crafting machines powered by piped steam, on a line of the owner's or its own furnace's | Machine choice | `production/piped_column.lua` | `planets` (Lignumis); boiler and upkeep: [plan](plans/steam-science.md) | tested |
-| Checks for warmth before placing a machine on Aquilo | `place` | `knowledge/site.lua` | `cold/aquilo`, `cold/aquilo/place` | tested |
+| Runs crafting machines powered by piped steam, on a line of the owner's or its own furnace's | Machine choice | `production/piped_column.lua` | `planets/steam-join`, `planets/steam-supply` (Lignumis); boiler and upkeep: [plan](plans/steam-science.md) | tested |
+| Powers a lab on Nauvis with trees but no coal patches or coal-bearing rocks | Keep-busy | `production/goals_capabilities.lua`, `auto/autopilot_steam.lua` | `planets/no-coal-ore`: the lab is connected and has energy | tested |
+| Warns when a machine placed on Aquilo is out of reach of heat | `place` | `knowledge/site.lua`, `job/kind_place.lua` | `cold/aquilo`, `cold/aquilo/place` | tested |
 | Lays a heat network to reach cold sites | Site planning | `knowledge/site.lua` | [Roadmap](roadmap.md#production): needs existing heat | not there |
 
 ## Farms
@@ -124,7 +135,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Keeps worn gear even without spare fuel or a remote | Standing kit | `combat/defense_equipment.lua` | `defense/c79-grid` | tested |
 | Keeps spare grid parts that fit and reports a missing generator | `defense arm` | `combat/defense_equipment.lua` | `defense/c79-grid` | tested |
 | Compares guns in every slot | `defense arm` | `combat/defense_arm.lua` | `defense/c79-guns`: the better gun in slot 2 | tested |
-| Names better gear and where to find or make it | `defense arm` | `combat/defense_arm.lua` | `defense/c79-guns`: also none when nothing beats it | tested |
+| Names better gear and where to find or make it | `defense arm` | `combat/arm_better.lua` | `defense/c79-guns`: also none when nothing beats it | tested |
 | Builds a ring of loaded turrets with walls outside | `fortify` | `combat/defense_fortify.lua` | `defense/ring`: four loaded turrets | tested |
 | Reloads by hand and reports a shortage | Turret upkeep | `combat/defense_upkeep.lua` | `defense/upkeep`, `defense/short` | tested |
 | Fights back and finishes the interrupted walk | Attack response | `combat/defense_reaction.lua` | `defense/attacked`: biters gone, destination reached | tested |
@@ -133,6 +144,8 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Sets loaded guards around an artillery gun | `defense artillery` | `combat/defense_artillery.lua` | `defense/artyhold`: at least three nearby | tested |
 | Shells a group and restores the guns' modes | `defense artillery`, `clear` | `combat/defense_volley.lua` | `defense/volley` within `artyhold` | tested |
 | Recovers its belongings after a safe death | Corpse recovery | `crew/corpse.lua` | `corpse/safe`: bricks back in inventory | tested |
+| The player's Stop holds automatic corpse recovery. The model's `stop` does so only with autopilot off | Stop | `job/jobs.lua`, `crew/corpse.lua`, `tool/tools_action.lua` | `corpse/stopped`: before and during the walk, while dead, after a new message, autopilot or `recover_corpse` | tested |
+| Walks around a short row of another force's guns and refuses a pickup under fire | Walking | `job/jobs_walking.lua`, `core/enemies.lua` | `defense/gpast`, `defense/gring`: six guns, returns unhurt | tested |
 | Keeps the pins players put on it through a trip and a death | Pins | `crew/pins.lua` | `players/pins`: two real players, a trip to another surface and a death (pins added by script: in the game only a click does) | tested |
 
 ## Vehicles
@@ -147,8 +160,10 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Fires rockets from a spidertron's trunk during a clear | `clear` | `combat/defense_vehicle.lua` | `defense/vehammo`, opt-in `spider-trunk` | tested |
 | Uses repair packs after hitting friendly walls | Collision repairs | `combat/defense_vehicle.lua` | `defense/hit` | tested |
 | Equips one vehicle and remembers which one across a supply trip | `defense arm` | `combat/defense_arm.lua` | `defense/c79-vehicle`, `defense/armchests` | tested |
-| Restores a hidden driver after using the seat | `drive` | `combat/vehicle.lua` | `vehicle-seat`: the pilot drives it again | tested |
-| Tracks a named vehicle through an AAI swap | `memory vehicle` | `crew/memory.lua` | `vehicle-seat`: still remembered, driven by its name | tested |
+| Restores a hidden driver after using the seat | `drive` | `crew/vehicle_route.lua` | `vehicle-seat`: the pilot drives it again | tested |
+| Tracks a named vehicle through an AAI swap | `memory vehicle` | `crew/memory_vehicles.lua` | `vehicle-seat`: still remembered, driven by its name | tested |
+| Sends several spidertrons by name or as a group and lists those left out | `drive` | `combat/vehicle_remote.lua` | `spider-group`: two named, five given | tested |
+| Clears nests with several spidertrons without boarding or sending ammo remotely | `clear` | `combat/clear_fleet.lua` | `spider-clear`: two nests, one worm, targeting restored | tested |
 
 ## Travel, platforms and rockets
 
@@ -158,10 +173,10 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Looks around from the hub but can't walk or follow there | `observe`, `walk_to`, `follow_me` | `tool/tools.lua` | `travel/part_one`: platform reported, ground jobs refused | tested |
 | Rides the ship's schedule and lands at the pad or spawn | `travel` | `job/kind_travel.lua` | `travel/part_two` pad, `travel-flight/body` Vulcanus spawn | tested |
 | Adds a temporary destination for its ship and undoes it on Stop | `travel` with `fly` | `job/kind_travel.lua` | `travel-flight/body`: original schedule restored | tested |
-| Restores home when it returns to a planet | `travel` | `crew/ship.lua` | `travel/part_one`, `travel/part_two`: Nauvis | tested |
+| Restores home when it returns to a planet | `travel` | `crew/by_planet.lua`, `crew/ship.lua` | `travel/part_one`, `travel/part_two`: Nauvis | tested |
 | Loads or empties a wooden rocket's hold when pointed at it | `insert`, `take` | `job/jobs_chests.lua` | `travel/lignumis`: unnamed refused, named accepted | tested |
 | Rides a one-way wooden rocket to Nauvis with what fits; needs storage for overflow | `travel` | `job/travel_ride.lua` | `travel/lignumis`: refusal, reload, scripted arrival | tested |
-| Builds and readies a rocket when none is available | `travel` | `job/kind_travel.lua` | [Roadmap](roadmap.md#next-after-0280): needs a ready silo | not there |
+| Builds and readies a rocket when none is available | `travel` | `job/kind_travel.lua` | [Roadmap](roadmap.md#next): needs a ready silo | not there |
 | Travels alongside a human passenger | `travel` | `crew/ship.lua` | [Roadmap](roadmap.md#players-and-memory): engineers aboard only; no case with a real player has run (it needs a `players` client, and that suite starts without Space Age) | not proven |
 
 ## Planets and mod packs
@@ -173,7 +188,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Recovers circuits by hand-fed recycling, not a continuous line | Fulgora goal | `production/salvage.lua` | `planets/recycler-build`: circuits in chest, no rate claim | tested |
 | Shelters beside a lightning rod on Fulgora | Storm response | `combat/storm.lua` | `defense/storm`: nearby strikes, none on engineer | tested |
 | Makes packs in warm ice foundries with materials provided | Obsidiax goal | `compat/obsidiax.lua` | `planets/burner-science`: packs made, none frozen | tested |
-| Continues to steam and a lab after the missing gear prerequisite is met in Krastorio 2 | Nauvis opening | `auto/autopilot_steam.lua` | [Roadmap](roadmap.md): ten gears on a save copy; prerequisite needed help | seen in game only |
+| Continues to steam and a lab after the missing gear prerequisite is met in Krastorio 2 | Nauvis opening | `auto/autopilot_steam.lua` | Ten gears on a copy of the owner's save; prerequisite needed help | seen in game only |
 | Chooses a modded lens turret on power and rules it out off-grid | `fortify` | `knowledge/arms.lua` | `defense/combat` with mods: choice, not a live fight | tested |
 
 ## Multiplayer and access
@@ -183,7 +198,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Pairs without a code only for a lone admin and one waiting app | `/ai-pair` | `net/bridge_app.lua` | `roster` → `pairing/no-code` | tested |
 | Pairs with the code its app shows: an engineer beside the player, their window, the app told; a second player gets their own | `/ai-pair` | `net/bridge_app.lua` | `players`: pairing and two owners, real clients | tested |
 | Takes what a player types: in the window, after `/ai`, and a map ping pasted in chat | Window, `/ai`, chat | `events/events_gui.lua`, `net/bridge_chat.lua` | `players`: message box, `/ai` words, ping | tested |
-| Opens and closes its window with the shortcut button or Ctrl+Shift+E, which opens nothing else | Shortcut, hotkey | `ui/gui.lua`, `data.lua` | `players`: hotkey | tested |
+| Opens and closes its window with the shortcut button or Ctrl+Shift+E, which opens nothing else | Shortcut, hotkey | `ui/gui.lua`, [mod/data.lua](../mod/data.lua) | `players`: hotkey | tested |
 | Talks to nobody but its owner until the settings let them: whitelist, blacklist | Access settings | `core/access.lua` | `players`: access, a real guest | tested |
 | Puts what it gives into the player's own inventory, the owner's or a guest's | `give` | `job/kind_give.lua` | `players`: give | tested |
 | Ends a follow when the owner says "stop following me" or "stay here" | Chat | `net/bridge_chat.lua` | `players`: follow | tested |
@@ -196,7 +211,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Refuses cheats while a guest's standing order or note counts | Allow cheats | `tool/tools_cheat.lua` | `travel/part_two` (order), `game/notes` (note): `cheat_items` refused | tested |
 | Follows a moving engineer and keeps a gap | `follow_me` | `job/kind_walk.lua` | `roster/follow` | tested |
 | Keeps a delivery addressed to the guest who asked | `give` | `job/kind_give.lua` | `roster/follow`: recipient retained, not delivery completion | tested |
-| Keeps different speakers' messages and permissions together | Shared chat | `net/bridge_ops.lua` | [Roadmap](roadmap.md#players-and-memory): overlapping turns can mix them | partial |
+| Keeps different speakers' messages and permissions together | Shared chat | `core/access.lua`, `net/bridge_ops.lua` | [Roadmap](roadmap.md#players-and-memory): overlapping turns can mix them | partial |
 
 ## Memory and orders
 
@@ -214,6 +229,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Keeps, repeats or drops the job it is at when something else needs it, and goes on where it was | none (automatic) | `job/jobs_break.lua` | `tasks/cuts`: every kind of job against each reason | tested |
 | Reports which step failed and how far it got | `steps` | `job/kind_steps.lua` | `game/steps`: second placement fails | tested |
 | Pauses queued work and holds automatic crafts while dead | `/ai stop` | `net/bridge_chat.lua` | `game/stop-dead`, chat and tool | tested |
+| Reports what Stop holds in both views | `observe`, `memory list` | `tool/tools_observe.lua` | `audit/stop_held` checks standing orders, not the corpse wording | partial |
 | Sends the app a note after a delay | `remind_me` | `tool/tools_action.lua` | `game/reminder`: note arrives | tested |
 
 ## Blueprints and ghosts
@@ -229,6 +245,8 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Leaves the whole plan or one building as ghosts | `blueprint` with `ghosts` or action `ghost` | `tool/tools_blueprint.lua` | `game/blueprint-ghosts`: ghosts present, no job | tested |
 | Builds existing ghosts with their recipes, belt directions and floor tiles | `build_ghosts` | `job/kind_ghosts.lua` | `game/ghosts`: assembler, six belts and three tiles | tested |
 | Builds what the robots lack and leaves them their share | `build_ghosts` | `job/jobs_ghost_rules.lua` | `game/robots-lack`: three chests standing | tested |
+| Leaves lost parts and repairs to the base's robots when supplied, and takes over stalled rebuilding | Rebuilding and repair | `job/jobs_ghost_rules.lua` | `audit/robots_rebuild`, `audit/robots_enemy`, `audit/robots_goal`, `audit/robots_repair` | tested |
+| Counts what the robots rebuilt as its own and respects a player removing the ghost | Rebuilding | `knowledge/parts.lua`, `auto/autopilot_defend.lua` | `audit/robots_built`, `audit/robots_turret`, `audit/robots_ghost_removed`, `audit/robots_overtaken` | tested |
 | Waits for personal robots before a long walk, not a short one | `walk_to` | `job/jobs_walking.lua` | `game/robots`: wait observed, not exact timeout | tested |
 | Marks and cancels deconstruction; includes trees and rocks when asked | `deconstruct` | `tool/tools_deconstruct.lua` | `game/deconstruct`: marks checked on the map | tested |
 | Leaves standing, and lists, the chests `pick_up` would refuse unless named or `force`; tells the owner what a guest had marked | `deconstruct` | `job/kind_pickup.lua`, `tool/tools_deconstruct.lua` | `game/deconstruct`: whose chests | tested |
@@ -240,7 +258,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | What the player gets | Control | File | Evidence | Status |
 |---|---|---|---|---|
 | Enables the bundled mod and disables the original without deleting it | Settings → Factorio mod | `modinstall.rs` | Unit case `the_original_mod_is_disabled` | tested |
-| Waits for Factorio to close, backs up its configuration and enables local RCON | Setup | `setup.rs` | `setup` → `turning_on_rcon_waits` | tested |
+| Waits for Factorio to close, backs up its configuration and enables local RCON | Setup | `setup/rcon.rs` | `setup` → `turning_on_rcon_waits` | tested |
 | Requests a different model for each engineer | `/ai model` | `net/bridge_models.lua` | `models/own`: separate requests, default unchanged | tested |
 | Streams replies through the Messages API used for Claude and local servers | Model profile | `anthropic.rs` | `anthropic` → `a_request_streams` with a local server | tested |
 | Calls game tools through an OpenAI-compatible API or local gateway | Chat Completions | `openai.rs` | `openai` → `an_agent_on_an_openai`, `a_local_chat_completions` | tested |
@@ -252,7 +270,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Configures OpenCode to deny tools by default and allow the game's | OpenCode | `cli/backends.rs` | `cli` → `opencode_gets_a_static_config` | tested |
 | Installs a signed download beside the old app | Update | `updater_appimage.rs` | Unit cases `a_signed_appimage_is_saved`, `a_signed_windows_exe_is_saved`, simulated downloads | tested |
 | Tells a copy run from a folder to download the single file | Settings; `update` | `updating.rs` | Unit cases `a_folder_install_is_offered_no_button_only_why`, `a_folder_install_is_told_to_download_the_single_file_by_every_update_command` | tested |
-| Updates from the published 0.2.79 app to 0.2.80 | Update and restart | `updater_appimage.rs` | [Roadmap](roadmap.md#app): needs the published release | not proven |
+| Updates from the published 0.2.79 app to 0.3.0 | Update and restart | `updater_appimage.rs` | [Roadmap](roadmap.md#app): needs the published release | not proven |
 | Leaves the in-game chat window closed when given a message | `/ai` | `net/bridge_chat.lua` | `game/ai-command`: simulated player, not a reply test | tested |
 | Colors the engineer's body, labels and chat | `/ai color` | `crew/roster.lua` | `roster/color`, `roster/chat-color` | tested |
 | Selects an engineer and model in the game window | Chat window | `ui/gui_window.lua`, `ui/gui_models.lua` | `players/window`: the provider, model and engineer lists pressed with the mouse in a real client | tested |
@@ -269,12 +287,12 @@ The three coding CLI cases check launch arguments or configuration, not a live s
 | Skips another idle gear check until stock changes | Standing kit | `combat/kit_stock.lua` | `defense/kit-idle`: one added plate restarts it | tested |
 | Can load mid-search without changing the resulting world in the test scenes | Joining a game | `core/budget.lua` | `join` → `outpost-search`, `fluid-search`: two servers, no GUI | tested |
 | Low idle cost on one large modded save | Idle work | `knowledge/warm.lua`, `combat/kit_stock.lua` | [Roadmap](roadmap.md#production): 0.07 ms/tick idle, peak 5 ms in a game minute | seen in game only |
-| Spreads some searches over ticks, but planning can still pause play | `plan`, `goal`, research completion | `production/goals_graph.lua` | [Roadmap](roadmap.md#production): up to 2 s on that save | partial |
+| Spreads recipe searches over ticks for keep-busy, replanning and bus blocks | Goal planning | `production/goals_planning.lua` | [Measurements](performance.md): a player's goal can still be planned in one call | partial |
 
 ## Gaps
 
-1. **Keep a factory running.** Prove that standing orders actually refill labs and burners, stop on revocation and resume correctly. A successful one-off insert doesn't show that.
-2. **Finish an opening without help.** Follow modded prerequisites, power steam-fed machines and retry player goals after a delivery. Reaching the first pack isn't a complete planet start.
-3. **Use what is already built.** Find a whole production group, collect to a total, tap the player's bus and expand existing lines instead of duplicating them. Check rates with the quality actually available.
-4. **Share safely.** Try simultaneous speakers, personal blueprint shelves, the two windows and a trip with a real passenger. The headless join comparison can't exercise those interactions.
+1. **Keep a factory running.** Check long-term upkeep with real players revoking and restoring access.
+2. **Finish an opening without help.** Follow modded prerequisites through to a ready rocket. Reaching the first pack isn't a complete planet start.
+3. **Use what is already built.** Expand existing lines in place and check rates with the quality actually available.
+4. **Share safely.** Try simultaneous speakers, personal blueprint shelves, the desktop window and a trip with a real passenger. The headless join comparison can't exercise those interactions.
 5. **Check the large save under load.** Measure active keep-busy, research changes and site searches separately from idle time. See [performance](performance.md) and the [roadmap](roadmap.md) for the remaining work.

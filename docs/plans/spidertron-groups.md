@@ -1,8 +1,7 @@
-# Several spidertrons at once (built on `vehicles-next`, not released)
+# Several spidertrons at once
 
-A player selects several spidertrons with the remote and sends them together. The engineer handles one. This is how it would
-handle several, as a player does. By entity type `spider-vehicle`, never by name, so modded ones count. No cars (a player can't
-command several without a mod) and no other mod's fleet interface.
+In 0.3.0 the engineer can send several spidertrons together with `drive` or `clear`. It looks for the entity type
+`spider-vehicle`, not a particular name. This doesn't cover cars or another mod's fleet interface.
 
 ## What the game gives a script
 

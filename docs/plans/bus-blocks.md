@@ -1,18 +1,18 @@
 # Blocks on a bus: design
 
-For the version after 0.2.80, asked by the owner on 2026-12-22: "automate green science from this main bus [mark]". Worked out from the repo's formulas and vanilla prototypes; nothing here has run yet. What the bus itself looks like, and the owner's measured red science block, are in [main-bus.md](../main-bus.md).
+The owner's request (2026-12-22): "automate green science from this main bus [mark]". In 0.3.0 a player can request a block on a standing bus. Keep-busy choosing such blocks by itself is switched off. See [coverage](../coverage.md#goals-and-production) for the cases and [main-bus.md](../main-bus.md) for the owner's bus and measured red science block. The design below also covers work not yet built.
 
 Two things are judged when their pass is done: the default rate (fill the bottleneck, at most 24 machines) builds far more than today's 0.25 a second, and the arrangement search of section 3 was only found by hand for two recipes.
 
 ## The decision
 
-One layout for every goal: a **block** is a spine of one or two belts running away from the bus, a column of machines on each side, and the product on outer belts. The owner's science rows are this with one belt.
+The proposed layout for every goal is a **block**: a spine of one or two belts running away from the bus, a column of machines on each side, and the product on outer belts. The owner's science rows are this with one belt.
 
-- **Reused:** `goals_graph`/`goals_rank` (recipes and steps), `core/frame.lua` (eight facings), `job/build_site.lua` through `h.place_all`, `goals_measure`, `cells_sites.keep_out`, `goals.reservation`.
+- **Shared rules:** `goals_graph`/`goals_rank` (recipes and steps), `core/frame.lua` (facings), `job/build_site.lua` (building), `claims.keep_out` and `goals.reservation` (ground).
 - **Replaced, in passes:** `bus.lua` slots and risers, `cells_sites.on_bus`/`science_lane`, `cells_upkeep.move_to_bus`, then `cells_geometry.column/arrange/settle`.
 - **Left alone:** `fluid_line_*`, `farm_*`, `outpost_*`, `belt_line`/`lines`, `cells_labs`, `cells_feed` (it skips blocks fed by belt).
 
-No second planner survives. A goal with no bus becomes the same block with a feed chest and inserter at the spine's head instead of taps (pass 6). A bus built later replaces the chest with taps and nothing moves, which retires `move_to_bus`'s pick-up-and-rebuild. The engineer's own bus is read by the same reader as the owner's.
+The aim is to retire the second planner. With no bus, a feed chest and inserter would replace the taps at the spine's head. A later bus could then replace the chest with taps instead of moving the machines. For now `cells_upkeep.move_to_bus` still picks up and rebuilds machines.
 
 ## The owner's block, judged
 
@@ -262,18 +262,17 @@ World checks (`can_build`, keep-out) come after, in the site module. Measuring i
 
 ## 8. The request
 
-- **Call:** `goal add` with item, the rate if the owner named one, and x, y. No new tool or argument. No recipe, mall or farm request is hung.
-- **Which bus:** x, y (else the asker's ping of the last five game minutes) within 8 tiles of a standing bus hangs the goal from it. No bus there, or a goal no block's shape can make (today: a final ingredient straight from the bus, so vanilla red), gives the usual column, and the answer or a chat line says why. **A bus somebody pointed at is not traded for hand-feeding:** when all that is wrong is that no line carries an item, the goal is blocked (`NOT_ON_BUS`) and nothing is built. The answer names the items nearest the block's own recipes (copper plates, not copper ore) and each line that stands empty; resume, or asking again, reads the bus again. Not done: naming an empty line by who feeds it, which needs the belts traced upstream.
+- **Call:** `goal add` with an item and optionally a rate, recipe and x, y. A mall or a farm at a named tower goes straight to its own planner (`tool/tools_goal.lua`).
+- **Which bus:** x, y or the asker's recent ping within 8 tiles of a standing bus. For a new request with neither, the engineer can look near home: it uses a single bus and asks which if there are several. With no bus there, or no suitable block shape, it tries the usual plan. If a bus the player pointed at lacks an ingredient, the goal is blocked (`NOT_ON_BUS`) and nothing is built. Resume or ask again to read the bus again.
 - **Force production off:** tapping takes the base's production, so it is refused saying so, unless the asker pinged that bus.
-- **The goal:** `block_goal` makes it, `block_build` drives it. The ground and the taps' tiles are the goal's areas from the moment the site is chosen. Pause and stop hold it; cancel takes the ghosts and the taps out (what stands, stays); resume goes on from where it stopped.
+- **The goal:** `block_goal` makes it, `block_build` drives it. The ground and the taps' tiles are the goal's areas from the moment the site is chosen. Pause and Stop hold it. Cancel removes the ghosts and leaves the machines standing. `block_taps.cancel` tries to remove the engineer's own connections; it can fail if it can't reach them.
 - **Built by hand** (the job `ghosts`), giving way to the owner's orders and queued tasks; taps last, in one tick.
-- **Not built yet:** "the only bus near home" when no place is named; a "taps go in now" line.
 
 ## 9. Files and passes
 
 Pure modules take plain tables of facts. The repo has no Lua runner outside the game, so they are tested in a suite with fixture tables, as `fixture_graph` is.
 
-| File (`production/`) | Owns | Lines |
+| File (`production/`) | Owns | Original estimate (lines) |
 |---|---|---|
 | `block_facts.lua` | Prototype facts as tables: sizes, speeds, effects, inserter vectors and rates, belt speed and reach, pole areas | 250 |
 | `block_rates.lua` (pure) | Counts per step, the default rate, inserter choice per edge, lane capacity | 300 |
@@ -283,7 +282,8 @@ Pure modules take plain tables of facts. The repo has no Lua runner outside the 
 | `bus_read.lua` | The reader | fixer's |
 | `bus_budget.lua` | Section 6 | 200 |
 | `block_site.lua` | Position, side, clear, refusal texts | 300 |
-| `block_build.lua` | Order of placing, the atomic tap step, restore | 350 |
+| `block_build.lua` | Order of placing and measurement | 350 |
+| `block_taps.lua` | Connecting the lines and undoing the connections | — |
 
 | Pass | Builds | Case that proves it |
 |---|---|---|
