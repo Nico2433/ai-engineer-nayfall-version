@@ -220,6 +220,14 @@ local function people_near(rec, radius)
   return #out > 0 and out or nil
 end
 
+-- What a Stop still holds back, in words, or nil: the standing orders, and the walk back to a corpse.
+local function stop_holds(rec)
+  local held = {}
+  if rec.keep_held and (memory.keeping(rec)[1] or memory.replacing(rec)) then held[#held + 1] = "standing orders" end
+  if rec.corpse_held and deaths.any(rec) then held[#held + 1] = "the walk back to your corpse" end
+  if held[1] then return table.concat(held, " and ") .. ": held since Stop, until a new message or Autopilot turned on" end
+end
+
 tools.observe = function(rec, args)
   local e = rec.entity
   local radius = args.radius or 24
@@ -229,7 +237,7 @@ tools.observe = function(rec, args)
       driving = e.vehicle and e.vehicle.valid and route.name(e.vehicle) or nil,
       start_kit = start_kit_note(rec),
       inventory = util.contents(e.get_main_inventory()), free_slots = e.get_main_inventory().count_empty_stacks(),
-      job = jobs.describe(rec),
+      job = jobs.describe(rec), held = stop_holds(rec),
       crafting_queue = crafts.busy(rec) and crafts.size(rec) or nil,
       automatic_crafting = crafts.held(rec) and "stopped (a new request or the autopilot turned on resumes it)" or nil,
       build_order = autopilot.describe(rec.id, rec), goals = goals.summary(rec.id)},
@@ -560,7 +568,11 @@ tools.memory = function(rec, args)
     if args.x == nil and args.y == nil then return nil end
     return {x = number_arg(args, "x"), y = number_arg(args, "y")}
   end
-  if action == "list" then return memory.list(rec) end
+  if action == "list" then
+    local out = memory.list(rec)
+    out.held = stop_holds(rec)
+    return out
+  end
   if action == "get" then
     if args.name == nil and args.role == nil and args.id == nil then util.fail("get needs name (or role, or id)") end
     return memory.get(rec, args.name or args.role, args.id)

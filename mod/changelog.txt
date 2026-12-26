@@ -9,6 +9,7 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: after Stop, the engineer can say that standing orders or the walk to its corpse are on hold.
     - Fix: a block's belt that was turned is said to be turned.
     - Fix: a finished outpost says how many drills stand, and a blocked goal that loses a part says what is still blocking it.
     - Fix: looking at ground the game hasn't made yet no longer raises an error.
