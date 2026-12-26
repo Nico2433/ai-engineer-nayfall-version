@@ -152,7 +152,7 @@ function P.robots_turrets(rec, a)
   if not surface then return 0 end
   local lost, n, seen = {}, 0, {}
   for key, part in pairs(down.parts) do
-    local turret = util.standing(surface, rec.entity.force, part.name, part)
+    local turret = ledger.stands_at(surface, rec.entity.force, part.name, part) -- (or what a player or the robots made of it)
     if not turret then
       lost[#lost + 1] = {key, part}
     elseif part.mine and part.unit == turret.unit_number and not arms.can_fire(turret)
