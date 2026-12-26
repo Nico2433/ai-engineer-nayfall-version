@@ -74,7 +74,7 @@ ops.poll = function(req)
   local id, owner = scoped(req)
   if not owner then return {paired = false} end
   -- (The app's cheats setting is that of this engineer's model: a sibling's poll says nothing of it.)
-  if id and storage.engineers[id] then storage.engineers[id].app_cheats = req.cheats == true or nil end
+  if id then engineer.offers_cheats(id, req.cheats == true) end
   local after = tonumber(req.after) or 0
   local items, taken = {}, {}
   for _, ev in ipairs(storage.events) do

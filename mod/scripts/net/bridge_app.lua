@@ -70,7 +70,7 @@ local function unbind(app)
   -- confirmed, an engineer's own model, stays. The cheats setting its polls sent goes too.)
   local owner = storage.apps[app]
   for _, id in ipairs(owner and util.engineer_ids(owner) or {}) do
-    storage.engineers[id].app_cheats = nil
+    engineer.offers_cheats(id, false)
     local own = storage.engineers[id].model
     if own then own.request, own.pending = nil, nil end
   end
