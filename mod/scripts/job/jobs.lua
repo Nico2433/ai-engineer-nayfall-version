@@ -97,6 +97,12 @@ function M.over(rec, tag, job, place)
   return job
 end
 
+-- `job`, made but not started, waits behind `first` and goes on when that ends (core/job_chain.lua).
+function M.wait_behind(first, job)
+  job.waits_from = game.tick
+  first.then_job = job
+end
+
 -- What waited for a job that ended goes on, its queued task with it.
 function M.go_on(rec, job)
   if job and rec.job == nil then M.resume(rec, job) end

@@ -692,7 +692,7 @@ function M.tool(rec, args)
     -- old one (an evade, a follow): only an arm job waits for this one.)
     if rec.job and rec.job.defense == "arm" then
       job.kind = "clear"
-      rec.job.then_job = job
+      jobs.wait_behind(rec.job, job)
       return {started = job.describe .. " (arming from my chests first)", spawners = spawners, worms = worms, groups = #found,
         fetching = arming.fetching, from_chests = arming.from_chests, fetched_for_the_job = arming.fetched_for_the_job, nearest_nest_tiles = far,
         ride = arming.ride, note = "I fetch the gear first and only then judge the fight; job_done says what was cleared, job_failed what is missing."}
