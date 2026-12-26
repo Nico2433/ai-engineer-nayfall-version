@@ -6,7 +6,6 @@ local handcraft = require("scripts.core.handcraft")
 local gunproto = require("scripts.core.gun_proto")
 local threat = require("scripts.knowledge.threat")
 local arms = require("scripts.knowledge.arms")
-local jobs = require("scripts.job.jobs")
 local jobs_chests = require("scripts.job.jobs_chests")
 local base_supply = require("scripts.job.base_supply")
 local index = require("scripts.production.index")
@@ -55,36 +54,26 @@ function M.better(rec, args)
   local guns = e.get_inventory(defines.inventory.character_guns)
   local worn = e.get_inventory(defines.inventory.character_armor)[1]
   local base = stored(rec, e)
-  local open
-  -- Whether only the owner's word opens `x`: a chest that is neither a role or pinged chest nor fed by the base's production.
-  local function by_hand(x)
-    if not containers.is_chest(x.type) then return false end
-    if not open then
-      open = {}
-      for _, c in ipairs(jobs.allowed_chests(rec, nil, nil, true)) do open[c.unit_number] = true end
-    end
-    return not (open[x.unit_number] or base_supply.fed(x))
-  end
+  local look = {}
+  -- What to do for what stands in `x`: take it, or why that isn't its to do and the cure (base_supply.left_alone).
+  local function get(x) return base_supply.left_alone(rec, x, look) or "take it from there" end
   -- How to get `name`: from where it stands, else crafted; nil when neither.
   local function how(name)
     local t = base[name]
     if t then
-      return name .. " x" .. t.n .. " in the " .. place(t.entity) .. ": take it from there, then defense arm" ..
-        (by_hand(t.entity) and " (filled by hand: take it if your owner asked for the best you have, else ask)" or "")
+      return name .. " x" .. t.n .. " in the " .. place(t.entity) .. ": " .. get(t.entity) .. ", then defense arm"
     end
     local plan = handcraft.expand(e, {{name, 1}}, {stock = function(item) return base[item] and base[item].total or 0 end})
     if next(plan.raw) or #plan.crafts == 0 then return nil end
-    local takes, hand = {}, false
+    local takes = {}
     for item, n in pairs(plan.used) do
       local from = base[item]
-      takes[#takes + 1] = n .. " " .. item .. " (" .. from.total .. " there, " .. place(from.entity) .. ")"
-      hand = hand or by_hand(from.entity)
+      takes[#takes + 1] = n .. " " .. item .. " (" .. from.total .. " there, " .. place(from.entity) .. ": " .. get(from.entity) .. ")"
     end
     table.sort(takes)
     local craft = "craft recipe=" .. plan.crafts[#plan.crafts][1]
     if #takes == 0 then return name .. ": craft it (" .. craft .. "), you have what it takes" end
-    return name .. ": take " .. table.concat(takes, ", ") .. ", then " .. craft ..
-      (hand and " (filled by hand: take it if your owner asked for the best you have, else ask)" or "")
+    return name .. ": it takes " .. table.concat(takes, ", ") .. ", then " .. craft
   end
   local out = {}
   -- The best of `names` above `than` by `score` that stands somewhere, else the best that can be crafted.

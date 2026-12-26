@@ -52,7 +52,7 @@ end
 
 -- What the engineer may not take or is too far off, for a refusal.
 local function left_there(rec, item)
-  local left = M.not_taken(rec, item)
+  local left = M.not_taken(rec, item, 1)
   return left and (". Not taken: " .. left) or ""
 end
 
@@ -75,6 +75,25 @@ local function to_make(rec, name)
 end
 
 local function placing(item) return "placing " .. item end
+
+-- The chest that goes in with a drill (`output = "chest"`): one held, else one fetched as the piece itself is (`fetch`), else a wooden one
+-- crafted. Returns its item and, when it is fetched, a fetch of its own (M.stock_stage's; `fetched`: that is over).
+local function drill_chest(rec, fetched)
+  local e = rec.entity
+  local held = chest_item(function(name) return e.get_item_count(name) > 0 end)
+  if held then return held end
+  local stored = not fetched and chest_item(function(name) return M.in_stock(rec, name, 1, nil, nil, true) end)
+  if stored then
+    local fetch = {item = stored, describe = "taking a " .. stored .. " for the drill's output"}
+    M.stock_stage(rec, fetch, stored, 1)
+    return stored, fetch
+  end
+  if handcraft.count(e, "wooden-chest") == 0 then
+    util.fail("A chest goes with the drill, and none is held or makeable: craft or get one first" .. left_there(rec, "wooden-chest"))
+  end
+  craft_one(rec, "wooden-chest")
+  return "wooden-chest"
+end
 
 local kind_place = {
   start = function(rec, args)
@@ -142,14 +161,12 @@ local kind_place = {
       problem, note = check_drill_spot(rec.entity, item.place_result, snapped(item.place_result, args, direction), direction)
       if problem then util.fail(problem) end
     end
-    -- A drill with `output = "chest"`: the chest goes in with it, at its drop position (chosen once it stands). One held or makeable now.
-    local out_chest
+    -- A drill with `output = "chest"`: the chest goes in with it, at its drop position (chosen once it stands).
+    local out_chest, chest_fetch
     if args.output ~= nil then
       if args.output ~= "chest" then util.fail("output can only be \"chest\" (a chest placed with the drill, at its output)") end
       if item.place_result.type ~= "mining-drill" then util.fail("output = \"chest\" is for placing a mining drill") end
-      out_chest = chest_item(e)
-      if not out_chest then util.fail("A chest goes with the drill, and none is held or makeable: craft or get one first") end
-      if e.get_item_count(out_chest) == 0 then craft_one(rec, out_chest) end
+      out_chest, chest_fetch = drill_chest(rec)
     end
     if snap_note then note = (note and (note .. ". ") or "") .. snap_note end
     -- A lab one gap (a tile) from a lab of this force, in a row or a column: packs pass from one to the next by an inserter in the gap, so only
@@ -174,7 +191,7 @@ local kind_place = {
     if craft_first and not to_gather then craft_one(rec, args.item) end
     -- Where the game will really put it, so stepping out of the way checks the right spot.
     local job = {item = args.item, entity = item.place_result.name, position = at, recipe = args.recipe, own_tower = own_tower, adjacent = adjacent, snap_drill = snap_drill and snap_drill.unit_number or nil,
-      direction = direction, no_direction = args.direction == nil, asked = args.snap or args.asked, belt_type = args.belt_type, note = note, to_gather = to_gather, guard = args.guard, out_chest = out_chest,
+      direction = direction, no_direction = args.direction == nil, asked = args.snap or args.asked, belt_type = args.belt_type, note = note, to_gather = to_gather, guard = args.guard, out_chest = out_chest, chest_fetch = chest_fetch,
       describe = ((to_gather and "getting what a " .. args.item .. " needs, then placing it") or placing(args.item)) ..
         (item.place_result.type == "agricultural-tower" and note and (" (" .. note .. ")") or "")}
     if fetch then
@@ -203,6 +220,10 @@ local kind_place = {
       job.to_gather = nil
       if handcraft.count(e, job.item) == 0 then util.fail("Gathered the ingredients but still can't craft " .. job.item) end
       craft_one(rec, job.item)
+    end
+    if job.chest_fetch then
+      if not M.stock_done(rec, job.chest_fetch) then return nil end
+      job.chest_fetch, job.out_chest = nil, (drill_chest(rec, true))
     end
     if job.step_aside then
       if not approach(rec, job, job.step_aside, 0.5) then return nil end

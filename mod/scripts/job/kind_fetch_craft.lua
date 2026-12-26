@@ -1,13 +1,15 @@
 -- Job kind fetch_craft: a `craft` request short of materials while the base round the engineer isn't looked through yet
--- (a view is for the spot it stands on, so the first ask after moving finds it so). It stands until the view is there,
--- then goes on as a steps job: the takes and the craft, or what it can craft, saying what no source has.
--- `jobs.plan_fetch` (craft_gather.plan) is set by tools_recipes.lua, which starts this job: craft_gather requires jobs back.
+-- (a view is for the spot it stands on, so the first ask after moving finds it so), or while it is crafting by hand something the craft
+-- lacks. It stands until the view is there and that has come, then goes on as a steps job: the takes and the craft, or what it can craft,
+-- saying what no source has. `jobs.plan_fetch` and `jobs.craft_coming` (craft_gather's) are set by tools_recipes.lua, which starts this
+-- job: craft_gather requires jobs back.
 local shared = require("scripts.job.jobs_shared")
 local kinds = shared.kinds
 local sorted = require("scripts.core.sorted")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local engineer = require("scripts.crew.engineer")
+local crafts = require("scripts.crew.crafts")
 local base_supply = require("scripts.job.base_supply")
 local base_ready = require("scripts.job.jobs_own_stock").base_ready
 
@@ -20,8 +22,14 @@ local kind_fetch_craft = {
   end,
   tick = function(rec, job)
     engineer.halt(rec)
-    if not base_ready(rec, job.started) then return nil end
     local recipe = rec.entity.force.recipes[job.recipe]
+    if game.tick % 10 ~= 0 then return nil end -- (what is coming is a walk down the recipes)
+    local coming = shared.facade.craft_coming(rec, recipe, job.wanted)
+    if coming and crafts.awaits(rec, job, coming) then
+      job.started, job.describe = game.tick, crafts.wait_text(rec, coming)
+      return nil
+    end
+    if not base_ready(rec, job.started) then return nil end
     local steps, short, scanning, told = shared.facade.plan_fetch(rec, recipe, job.wanted, nil, job.ordered, true)
     local count, note = job.wanted, told
     if short then

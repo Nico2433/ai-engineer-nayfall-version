@@ -98,8 +98,12 @@ Date: 26. 12. 2026
     - Drills autopilot paused for pollution start again if the engineer leaves the planet. Those you asked for are never paused.
     - Asked for ore beside a drill that feeds a furnace, it no longer waits half an hour there for ore a furnace never gives.
     - Asked to place something it doesn't hold, it fetches it from the chests and machines it may use before it crafts one.
-    - Asked to insert, give or place what it is crafting itself, it waits for it and says so, instead of saying it has none.
+    - Asked to craft something, it takes the parts that stand ready in chests and machines instead of making each from raw plates.
+    - Arming, restocking and loading turrets also use ammo and gear in its own and given chests, not only the gear chests.
+    - Gear it takes and doesn't use still goes to the gear chests, and it leaves the ammo an inserter feeds a turret from.
+    - Asked to insert, give, place or craft with what it is crafting itself, it waits for it and says so, instead of saying it has none.
     - What it won't take is named with the reason: also landing pads, wagons, another engineer's chests and other qualities.
+    - Of the places it won't take from, it names the nearest with enough, not the fullest one far away.
     - find tells first what it holds and is crafting, and of each chest and machine whether it may take from it.
     - A save loads and goes on after a mod is removed whose items, vehicles, chests or planet the engineer used.
     - Mod packs that remove base game items, such as raw fish or the steel chest, no longer stop the game.

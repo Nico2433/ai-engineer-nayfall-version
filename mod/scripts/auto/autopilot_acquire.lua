@@ -502,14 +502,15 @@ end
 -- LEFT_TICKS, for the first of them.
 local LEFT_TICKS = 600
 local function left_there(rec, list)
-  local s, item = state(rec), nil
+  local s, item, need = state(rec), nil, nil
   for _, want in ipairs(list) do
-    if not item and rec.entity.get_item_count(want[1]) < want[2] then item = want[1] end
+    local lacks = want[2] - rec.entity.get_item_count(want[1])
+    if not item and lacks > 0 then item, need = want[1], lacks end
   end
   if not item then return "" end
   local kept = s.left_there
   if not (kept and kept.item == item and game.tick - kept.tick < LEFT_TICKS) then
-    kept = {item = item, tick = game.tick, text = facade.not_taken(rec, item)}
+    kept = {item = item, tick = game.tick, text = facade.not_taken(rec, item, need)}
     s.left_there = kept
   end
   return kept.text and (". Not taken: " .. kept.text) or ""
