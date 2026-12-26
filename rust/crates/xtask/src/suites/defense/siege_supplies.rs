@@ -330,3 +330,69 @@ pub(super) async fn siege_trees(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// A mod that takes away turrets built within 29 tiles of an enemy base, by the name and setting of the one that does.
+pub(super) fn creep_fixture() -> (String, Vec<(String, String)>) {
+    let info = r#"{"name":"aai-programmable-vehicles","version":"9.9.9","title":"turret creep guard fixture","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
+    let settings = r#"data:extend{{type = "int-setting", name = "deadzone-construction-denial-range", setting_type = "runtime-global", default_value = 29}}"#;
+    let control = r#"script.on_event(defines.events.script_raised_built, function(event)
+  local t = event.entity
+  if t and t.valid and t.type == "ammo-turret" then for _, w in pairs(t.surface.find_entities_filtered{force = "enemy", type = {"unit-spawner", "turret"}}) do log("SGC " .. w.name .. " " .. math.sqrt((w.position.x - t.position.x) ^ 2 + (w.position.y - t.position.y) ^ 2)) end end
+  if t and t.valid and t.type == "ammo-turret" and t.surface.count_entities_filtered{position = t.position, force = "enemy", type = {"unit-spawner", "turret"},
+    radius = settings.global["deadzone-construction-denial-range"].value} > 0 then
+    t.surface.create_entity{name = "item-on-ground", position = t.position, stack = {name = t.name, count = 1}}
+    t.destroy()
+    storage.taken = (storage.taken or 0) + 1
+  end
+end)
+remote.add_interface("aie-creep", {taken = function() return storage.taken or 0 end})"#;
+    (
+        "aai-programmable-vehicles".into(),
+        vec![
+            ("info.json".into(), info.into()),
+            ("settings.lua".into(), settings.into()),
+            ("control.lua".into(), control.into()),
+        ],
+    )
+}
+
+pub(super) async fn siege_creep(server: &Server) -> R<()> {
+    let case = "defense/guncreep";
+    let mut feed = kitnext::world(server).await?;
+    // Turrets 29 tiles from the worm would be taken away: the siege stands farther off and is laid.
+    siege_guns::gear(server, 60, 100).await?;
+    modl(server, &format!(
+        "local e={E} local s=e.surface e.get_inventory(defines.inventory.character_armor).clear() e.insert{{name='gun-turret',count=6}} e.insert{{name='piercing-rounds-magazine',count=100}} \
+         for _,n in ipairs({{{{'small-worm-turret',80,0}},{{'biter-spawner',84,6}},{{'biter-spawner',84,-6}}}}) do s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end rcon.print(1)"
+    ))
+    .await?;
+    feed.poll().await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let started = tool(&feed, "clear", json!({"x": 80, "y": 0})).await?;
+    check_eq!(
+        case,
+        started["first"]["method"],
+        json!("siege"),
+        "a siege: {started}"
+    );
+    server.lua("game.speed=10 rcon.print(1)").await?;
+    feed.until(server, "the clear job", 600.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    let taken = num(server, "rcon.print(remote.call('aie-creep','taken'))").await?;
+    check!(
+        case,
+        taken == 0.0,
+        "no turret put down inside the guard: {taken}"
+    );
+    check!(
+        case,
+        feed.count("job_failed") == failed,
+        "cleared from past the guard: {}",
+        feed.of("job_failed")
+            .last()
+            .map_or(String::new(), |e| e["data"].to_string())
+    );
+    Ok(())
+}

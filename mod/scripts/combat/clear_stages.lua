@@ -212,7 +212,7 @@ function stages.approach(rec, job)
   local there, why = walk(rec, job, job.stand, true, true)
   if why then return finish(job, why) end
   if not there then return end
-  if place(rec, job, job.plan) == 0 then return finish(job, "no turret could be placed near the nests") end
+  if place(rec, job, job.plan) == 0 then return finish(job, job.taken and clear_walk.TAKEN or "no turret could be placed near the nests") end
   job.progress, job.health = game.tick, nil
   next_stage(job, "wait")
 end

@@ -121,6 +121,7 @@ function stages.siege_approach(rec, job)
   if why then return finish(job, why, rec) end
   if not there then return end
   if not fortify_siege(rec, job) then
+    if job.taken then return finish(job, clear_walk.TAKEN, rec) end
     -- (The next spot round the nest; siege_prepare gives up when none is left.)
     job.siege.bad = job.siege.bad or {}
     job.siege.bad[#job.siege.bad + 1] = job.at

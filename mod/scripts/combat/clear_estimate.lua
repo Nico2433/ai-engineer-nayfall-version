@@ -9,6 +9,7 @@ local jobs = require("scripts.job.jobs")
 local supply_given = require("scripts.production.supply_given")
 local supply = require("scripts.production.supply")
 local threat = require("scripts.knowledge.threat")
+local compat = require("scripts.compat.loader")
 local defense = require("scripts.combat.defense")
 local arms = require("scripts.knowledge.arms")
 require("scripts.combat.vehicle")
@@ -106,6 +107,10 @@ local function turret_plan(rec, group)
     end
   end
   ap = setmetatable({range = range_of(ammo)}, {__index = ap})
+  if compat.keep_out() >= ap.range then
+    return nil, "this map's mods don't let me build within " .. compat.keep_out() .. " tiles of a nest, and " .. turret ..
+      " reaches " .. math.floor(ap.range) .. ": no assault with turrets"
+  end
   if (ap.min_range or 0) > ap.range - 8 then
     return nil, turret .. " can't hit closer than " .. math.floor(ap.min_range) .. " tiles: no good against a nest it has to creep up on"
   end
@@ -521,7 +526,8 @@ local function siege_plan(rec, group)
   for _, t in ipairs(group) do worst = math.max(worst, reach_of(t)) end
   if gun.range < pos.depth + 1 then
     return nil, "siege: " .. gun.name .. " reaches " .. math.floor(gun.range) .. " tiles, the position out of every reach is " .. math.floor(pos.depth) ..
-      " from the nest (the longest reach there is " .. math.floor(worst) .. ")"
+      " from the nest (the longest reach there is " .. math.floor(worst) .. ")" ..
+      (compat.keep_out() > 0 and "; this map's mods don't let me build within " .. compat.keep_out() .. " tiles of a nest" or "")
   end
   local list = foes(e, group)
   local mine = structures(list)

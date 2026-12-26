@@ -6,6 +6,7 @@ local gunproto = require("scripts.core.gun_proto")
 local threat = require("scripts.knowledge.threat")
 local util = require("scripts.core.util")
 local arms_line = require("scripts.knowledge.arms_line")
+local compat = require("scripts.compat.loader")
 local clear_scan = require("scripts.combat.clear_scan")
 local turret_spot = require("scripts.combat.clear_walk").turret_spot
 local reach_of = clear_scan.reach_of
@@ -13,6 +14,7 @@ local reach_of = clear_scan.reach_of
 local SIEGE_MARGIN = 5       -- tiles outside the farthest reach, for the engineer
 local SIEGE_FRONT = 2        -- the turrets stand this much nearer the nest than the engineer (still outside every reach)
 local TURNS = {0, 45, -45, 90, -90, 135, -135, 180}
+local CLEAR_OF_KEEP = 4
 local BAD_NEAR = 8 -- tiles from a spot no turret went down at: the same spot
 
 -- Whether a turret of `proto` goes down about `at`, as placing it will ask. Ground not there yet counts: asked again once it is.
@@ -32,6 +34,9 @@ function M.positions(e, group, opts)
   local dist = 0
   for _, t in ipairs(group) do dist = math.max(dist, reach_of(t) + util.distance(t.position, first.position)) end
   dist = dist + SIEGE_MARGIN
+  -- (Far enough that the turrets, a little ahead of the stand and about their spot, aren't taken away.)
+  local keep = compat.keep_out()
+  if keep > 0 then dist = math.max(dist, keep + SIEGE_FRONT + CLEAR_OF_KEEP) end
   local f = first.position
   local ux, uy = e.position.x - f.x, e.position.y - f.y
   local info = opts.ammo and threat.ammo(opts.ammo)
