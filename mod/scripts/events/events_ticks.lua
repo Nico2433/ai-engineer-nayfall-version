@@ -1,4 +1,5 @@
 -- Tick handlers: on_tick and the nth-tick jobs (split out of control.lua; one registration per event, in one file only: a later one replaces the earlier).
+local guard = require("scripts.core.guard")
 local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
@@ -34,19 +35,22 @@ local mined_out = require("scripts.production.mined_out")
 
 local M = {}
 
+-- (Each call of a tick is guarded by itself: one that breaks takes none of those after it.)
+local run = guard.call
+
 -- The periodic jobs, each run by on_tick when (tick + offset) % period == 0. `script.on_nth_tick` fires every job at tick % period == 0,
 -- so the 30, 90, 120 and 150 jobs all landed on one tick every 1800 ticks; the offsets put them on different residues mod 30
 -- (0, 20, 10, 15, 5, 25), so no two ever share a tick. Each keeps its own period. Slots depend on the tick only (the same on every peer, after a load).
 local function keep_busy() -- (in the order jobs_break gives them the engineer: it says it)
-  chart.tick()
-  corpse.tick()
-  tasks.tick()
-  defense.kit.back()
-  autopilot.tick()
-  defense.sally.tick()
+  run("on_tick chart", chart.tick)
+  run("on_tick corpse", corpse.tick)
+  run("on_tick tasks", tasks.tick)
+  run("on_tick kit.back", defense.kit.back)
+  run("on_tick autopilot", autopilot.tick)
+  run("on_tick sally", defense.sally.tick)
 end
 local function upkeep()
-  defense.tick()
+  run("on_tick defense", defense.tick)
   util.each_engineer("the lightning look", function(rec)
     if rec.entity and rec.entity.valid then storm.tick(rec, rec.entity) end
   end)
@@ -55,40 +59,44 @@ end
 -- goals change without the queue changing), each engineer's, for its owner and its guests, even with the owner offline.
 local function respawn()
   util.each_engineer("the tasks view", function(_, id) bridge.refresh_tasks(id) end)
-  ship.sweep() -- (a trip with nobody running it; a platform deleted with the engineer aboard, before it respawns)
-  pins.sweep() -- (players' pins on an engineer, after a trip or a death)
-  engineer.respawn_dead(game.get_player)
-  roster.sweep()
-  deaths.tick()
+  run("on_tick ship", ship.sweep) -- (a trip with nobody running it; a platform deleted with the engineer aboard, before it respawns)
+  run("on_tick pins", pins.sweep) -- (players' pins on an engineer, after a trip or a death)
+  run("on_tick respawn", engineer.respawn_dead, game.get_player)
+  run("on_tick roster", roster.sweep)
+  run("on_tick deaths", deaths.tick)
 end
 M.SLOTS = {
   {period = 30, offset = 0, run = keep_busy},
-  {period = 90, offset = 10, run = function() memory.tick() replace.tick() keep_fed.tick(replace.unsafe) end},
+  {period = 90, offset = 10, run = function()
+    run("on_tick memory", memory.tick)
+    run("on_tick replace", replace.tick)
+    run("on_tick keep_fed", keep_fed.tick, replace.unsafe)
+  end},
   {period = 120, offset = 20, run = respawn},
-  {period = 60, offset = 15, run = parts.tick},
-  {period = 600, offset = 25, run = function() mined_out.tick(goals) end},
+  {period = 60, offset = 15, run = function() run("on_tick parts", parts.tick) end},
+  {period = 600, offset = 25, run = function() run("on_tick mined_out", mined_out.tick, goals) end},
   {period = defense.UPKEEP_TICKS, offset = 5, run = upkeep},
 }
 
 function M.due(tick, slot) return (tick + slot.offset) % slot.period == 0 end
 
-script.on_event(defines.events.on_tick, function(event)
-  warm.tick()
-  autopilot.milestones.tick()
-  reach.had_tick()
-  jobs.tick(event)
-  gui.tick()
-  director.tick(event)
-  compat.tick()
-  route.restore()
-  travel_ride.sweep()
-  base_supply.tick()
-  block_build.tick()
+guard.on(defines.events.on_tick, function(event)
+  guard.call_local("on_tick warm", warm.tick)
+  run("on_tick milestones", autopilot.milestones.tick)
+  run("on_tick reach", reach.had_tick)
+  run("on_tick jobs", jobs.tick, event)
+  run("on_tick gui", gui.tick)
+  run("on_tick director", director.tick, event)
+  run("on_tick compat", compat.tick)
+  run("on_tick vehicle_route", route.restore)
+  run("on_tick travel_ride", travel_ride.sweep)
+  run("on_tick base_supply", base_supply.tick)
+  run("on_tick block_build", block_build.tick)
   -- (Not on the decision's tick: it takes its own share, and two never fall with the survey's cost.)
-  if not M.due(event.tick, M.SLOTS[1]) then autopilot.step_searches() end
-  index.tick()
-  group_judge.tick()
-  defense.kit.step_all()
+  if not M.due(event.tick, M.SLOTS[1]) then run("on_tick searches", autopilot.step_searches) end
+  run("on_tick index", index.tick)
+  run("on_tick group_judge", group_judge.tick)
+  run("on_tick kit.step_all", defense.kit.step_all)
   for _, slot in ipairs(M.SLOTS) do
     if M.due(event.tick, slot) then slot.run() end
   end

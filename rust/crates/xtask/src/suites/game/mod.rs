@@ -20,6 +20,7 @@ mod builds;
 mod crafting;
 mod deconstruct;
 mod fluid;
+mod guard;
 mod planner;
 mod robots;
 mod tools;
@@ -159,7 +160,7 @@ pub fn timed(what: &str, p95: f64, median: f64, limit: f64, longest: Option<(f64
 #[rustfmt::skip]
 pub(super) const CASES: &[&str] = &[
     "planner", "tools", "blueprints", "deconstruct", "robots", "builds", "base", "nested-walk", "respawn", "stop-dead", "presence",
-    "corpse-grab", "chart", "ai-command", "stop-said", "hit-vehicle", "args", "older-ping", "position", "accents", "started", "crafting",
+    "corpse-grab", "chart", "ai-command", "stop-said", "hit-vehicle", "args", "older-ping", "position", "accents", "started", "crafting", "guard",
 ];
 
 async fn body(server: &Server, asked: &Selection) -> R<()> {
@@ -201,6 +202,7 @@ async fn body(server: &Server, asked: &Selection) -> R<()> {
     case!("accents", accents_stay_whole(&ctx));
     case!("started", tools::started_is_said(&ctx));
     case!("crafting", crafting::run(&ctx));
+    case!("guard", guard::a_broken_handler_goes_on(&ctx));
     if asked.all() {
         println!("ALL GAME TESTS PASSED");
     }
