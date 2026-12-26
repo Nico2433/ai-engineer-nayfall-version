@@ -7,6 +7,7 @@
 -- (base_supply.worth). No storage of its own: tier 1 and 3 keep theirs (rec.own_view, base_supply's views), tier 2 rec.given_view.
 -- Who owns what: tier 1's own_ok and tier 2's jobs_chests.allowed_chests decide what may be taken; tier 3's rules are base_supply's.
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local put_away = require("scripts.core.put_away")
 local shared = require("scripts.job.jobs_shared")
 local containers = require("scripts.core.containers")
@@ -18,7 +19,6 @@ local jobs_supply = require("scripts.job.jobs_supply")
 local working_stock = require("scripts.job.working_stock")
 local choice = require("scripts.knowledge.supply_choice")
 local chest_spare = require("scripts.production.chest_spare")
-local may_name = require("scripts.job.jobs_chests").may_name
 local jobs = require("scripts.job.jobs_shared").facade
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
 
@@ -27,7 +27,7 @@ local LOOKS = 24 -- its own machines asked for their arms, in one look
 
 -- (What `m` holds of the item, and the inventory it comes out of: a machine's output, a chest's contents.)
 local function holding(m, id)
-  local inv = m.get_output_inventory() or m.get_inventory(defines.inventory.chest)
+  local inv = containers.is_vehicle(m.type) and containers.trunk_of(m) or m.get_output_inventory() or m.get_inventory(defines.inventory.chest)
   return inv and inv.get_item_count(id) or 0, inv
 end
 
@@ -173,42 +173,58 @@ function base_supply.source_near(rec, item, quality, need)
   end
 end
 
--- The force's chest on the surface holding the most of `item` out of what planning counts (not own or given, nor, with the force's
--- production on, one within its radius that it may take from; a kit chest and what may not be named left out): {n, x, y, more, entity}, or
--- nil. And, with the production off, what machines within SUPPLY_RADIUS that are not its own hold ready: {n, name, x, y, entity} of the fullest, or nil.
-function P.stocked(rec, item)
-  local e, counted = rec.entity, {}
-  local look = {}
+-- How many of `item` `m` holds in some quality but normal, and which.
+local function other_quality(m, item)
+  for _, q in ipairs(sorted.keys(prototypes.quality)) do
+    local n = q ~= "normal" and q ~= "quality-unknown" and holding(m, {name = item, quality = q}) or 0
+    if n > 0 then return n, q end
+  end
+  return 0
+end
+
+-- What the choice above leaves alone of `item`, and why, for the words of who asked in vain: the fullest place of the force's that it wouldn't go
+-- to by itself (own and given ones near, and with the force's production on what it may take within its radius, are the choice's; a kit chest,
+-- a line's fuel, a rocket's hold and what a goal reserves are never named), {n, x, y, entity, name, quality (when not normal), more (there are
+-- others), why (base_supply.left_alone: it may not take there), off (it may, but it is this many tiles off, past where it looks for one order)}, or nil.
+-- `order`: something is to be fetched now: landing pads and vehicles count too (planning asks for a pad by itself, outside.have).
+local PLACES, VEHICLES = {"furnace", "assembling-machine"}, {["cargo-wagon"] = true, car = true, ["spider-vehicle"] = true}
+local WITH_VEHICLES = {"furnace", "assembling-machine", "cargo-wagon", "car", "spider-vehicle"}
+function P.left(rec, item, order)
+  local e, counted, look = rec.entity, {}, {}
   for _, list in ipairs({jobs_own_stock.own_sources(rec), given_places(rec)}) do
     for _, c in ipairs(list) do
       if c.valid then counted[c.unit_number] = true end
     end
   end
-  local radius = base_supply.on() and base_supply.RADIUS
-  local best, holders = nil, 0
-  local res = base_supply.reservations(e.surface)
-  for _, type in ipairs(containers.CHEST_TYPES) do
-    for _, c in ipairs(base_supply.standing(e.surface, e.force, type)) do
-      local n = c.get_item_count(item)
-      if n > 0 and not counted[c.unit_number] and not base_supply.kit(rec, c) and may_name(rec, c, res) and
-          not (radius and util.distance(c.position, e.position) <= radius and base_supply.may_take(rec, c, nil, look)) then
-        holders = holders + 1
-        if not best or n > best.n then best = {n = n, x = c.position.x, y = c.position.y, entity = c} end
+  local lists, res, radius = {}, base_supply.reservations(e.surface), base_supply.on() and base_supply.RADIUS
+  for _, type in ipairs(containers.CHEST_TYPES) do lists[#lists + 1] = base_supply.standing(e.surface, e.force, type) end
+  lists[#lists + 1] = order and base_supply.pads(e.surface, e.force) or nil
+  lists[#lists + 1] = e.surface.find_entities_filtered{type = order and WITH_VEHICLES or PLACES, force = e.force, position = e.position,
+    radius = jobs_supply.SUPPLY_RADIUS}
+  local best, holders, normal = nil, 0, {name = item, quality = "normal"}
+  local function fullest(count)
+    for _, list in ipairs(lists) do
+      for _, m in ipairs(list) do
+        local n, quality = count(m)
+        if n > 0 and (quality or not counted[m.unit_number]) and not base_supply.kit(rec, m) and not containers.hands_off(m)
+            and not goals.fuel_chest(m) and not base_supply.reserved(m, res) and (quality or VEHICLES[m.type]
+              or not (radius and util.distance(m.position, e.position) <= radius and base_supply.may_take(rec, m, nil, look))) then
+          holders = holders + 1
+          if not best or n > best.n then best = {n = n, quality = quality, entity = m} end
+        end
       end
     end
   end
-  if best then best.more = holders > 1 end
-  if radius then return best end
-  local fullest, most, total = nil, 0, 0
-  for _, m in ipairs(e.surface.find_entities_filtered{type = {"furnace", "assembling-machine"}, force = e.force, position = e.position,
-      radius = jobs_supply.SUPPLY_RADIUS}) do
-    local n = holding(m, {name = item, quality = "normal"})
-    if n > 0 and not counted[m.unit_number] and not base_supply.owned(rec, m) and may_name(rec, m, res) then
-      total = total + n
-      if n > most then fullest, most = m, n end
-    end
-  end
-  return best, fullest and {n = total, name = fullest.name, x = fullest.position.x, y = fullest.position.y, entity = fullest}
+  fullest(function(m) return (holding(m, normal)) end)
+  if not best then fullest(function(m) return other_quality(m, item) end) end
+  if not best then return nil end
+  local m = best.entity
+  local p, d = m.position, util.distance(m.position, e.position)
+  best.x, best.y, best.more = p.x, p.y, holders > 1
+  best.name = containers.is_chest(m.type) and "chest" or m.type == "cargo-landing-pad" and "landing pad" or m.name
+  best.why = base_supply.left_alone(rec, m, look)
+  best.off = not best.why and d > (base_supply.its_own(rec, m) and base_supply.WALK or base_supply.RADIUS) and math.floor(d) or nil
+  return best
 end
 
 -- How many a take of `item` from `m` may bring once it is there, its working stock included (kind_take), or nil: half of what a

@@ -229,6 +229,13 @@ local kind_steps = {
       job.waiting = nil
       job.index = job.index + 1
       job.had = step.more and e.get_item_count(step.item) or nil
+      -- (What the list has still to place of it is fetched in one trip.)
+      if kind == "place" then
+        step.ahead = 0
+        for i = job.index, #job.steps do
+          if job.steps[i].action == "place" and job.steps[i].item == step.item then step.ahead = step.ahead + 1 end
+        end
+      end
       local ok, sub = pcall(kinds[kind].start, rec, step)
       if not ok then util.unexpected("step " .. kind, sub) end
       if not ok and type(sub) == "table" and sub.pending then error(sub, 0) end

@@ -85,6 +85,10 @@ Date: 26. 12. 2026
     - If only one of two furnaces has an inserter, it can carry the other furnace's output by hand.
     - Drills autopilot paused for pollution start again if the engineer leaves the planet. Those you asked for are never paused.
     - Asked for ore beside a drill that feeds a furnace, it no longer waits half an hour there for ore a furnace never gives.
+    - Asked to place something it doesn't hold, it fetches it from the chests and machines it may use before it crafts one.
+    - Asked to insert, give or place what it is crafting itself, it waits for it and says so, instead of saying it has none.
+    - What it won't take is named with the reason: also landing pads, wagons, another engineer's chests and other qualities.
+    - find tells first what it holds and is crafting, and of each chest and machine whether it may take from it.
     - A save loads and goes on after a mod is removed whose items, vehicles, chests or planet the engineer used.
     - Mod packs that remove base game items, such as raw fish or the steel chest, no longer stop the game.
     - A fault inside the mod in one engineer's turn, or in one goal, no longer stops the game or the rest.

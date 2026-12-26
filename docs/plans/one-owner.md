@@ -104,7 +104,7 @@ Its rules were compared one by one with the general ones (planning report). With
 
 ## Looked alike and stay apart
 
-- Stock here: planning (`outside.have`) leaves far chests out on purpose, a finite stock isn't a source (owner). The ask names what one holds (`supply.stocked` finds it, `outside.far_note` words it).
+- Stock here: planning (`outside.have`) leaves far chests out on purpose, a finite stock isn't a source (owner). The ask names what one holds (`supply.left` finds it, `outside.far_note` words it).
 - `storage.outside` isn't dropped when mods change: it is what pods really brought (a measured rate needs two deliveries in 30 minutes), asked for only by the names of items that exist. `storage.readings` is dropped (not proven by a case: it takes a mod change).
 - Walking and driving routes; the reach of an enemy, a safe distance and a danger radius.
 - Free ground to stand on and to build on (`find_non_colliding_position`).

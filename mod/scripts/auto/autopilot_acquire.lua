@@ -1,6 +1,7 @@
 -- Getting what a step needs: craft, queue the crafting, and get_items (held, made by hand, mined, taken from chests).
 
 local util = require("scripts.core.util")
+local facade = require("scripts.job.jobs_shared").facade
 local smelter = require("scripts.core.smelter")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
@@ -497,6 +498,23 @@ function P.looking(rec)
   return not base_ready(rec, rec.base_look)
 end
 
+-- What stands about of what `list` is short of that it may not take, said with why it can't be had (jobs' not_taken); looked for once in
+-- LEFT_TICKS, for the first of them.
+local LEFT_TICKS = 600
+local function left_there(rec, list)
+  local s, item = state(rec), nil
+  for _, want in ipairs(list) do
+    if not item and rec.entity.get_item_count(want[1]) < want[2] then item = want[1] end
+  end
+  if not item then return "" end
+  local kept = s.left_there
+  if not (kept and kept.item == item and game.tick - kept.tick < LEFT_TICKS) then
+    kept = {item = item, tick = game.tick, text = facade.not_taken(rec, item)}
+    s.left_there = kept
+  end
+  return kept.text and (". Not taken: " .. kept.text) or ""
+end
+
 -- Past this many of one ingredient, more chests aren't counted: each one looked at is checked for what it feeds.
 local PLENTY = 1000
 local OWN_LOOKS = 4 -- times its own buildings are asked for one item in one decision (supply_choice.lua says which)
@@ -671,6 +689,9 @@ local function get_items(rec, w, list, label, opts)
       unmade.bill = {}
       for _, item in ipairs(list) do unmade.bill[item[1]] = (unmade.bill[item[1]] or 0) + item[2] end
     end
+    -- (No way to it, not a wait.)
+    local starved = rec.starved
+    if why and (unmade and unmade.tick == game.tick or starved and starved.tick == game.tick) then why = why .. left_there(rec, list) end
     return action, why and (label .. ": " .. why) or nil, true
   end
   if #crafts > 0 then
