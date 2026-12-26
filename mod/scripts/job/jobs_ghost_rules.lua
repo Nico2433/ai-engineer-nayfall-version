@@ -1,6 +1,7 @@
 -- Job part, ghost rules: which ghosts the build job may take, their items, footprint, refusals.
 local base_ready = require("scripts.job.jobs_own_stock").base_ready
 local handcraft = require("scripts.core.handcraft")
+local core_proto = require("scripts.core.proto")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
@@ -388,7 +389,7 @@ function M.robots_rebuild(rec, holder, lost)
       if spot then
         local ghost = surface.create_entity{name = "entity-ghost", inner_name = part.name, quality = g.quality, force = force,
           position = g.position, direction = part.dir or 0, type = part.belt_type, raise_built = true}
-        if ghost and part.recipe then ghost.set_recipe(part.recipe) end
+        if ghost and part.recipe then core_proto.set_recipe(ghost, part.recipe) end
         state.left[key] = ghost and true or nil
       else
         state.left[key] = true
