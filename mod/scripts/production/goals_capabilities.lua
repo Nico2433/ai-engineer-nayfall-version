@@ -245,7 +245,7 @@ local RECIPE_SLICE = 1400
     return true
   end
 
-  -- The fuel the engineer carries to burner machines on `surface`: coal where it burns and the map makes it, else the
+  -- The fuel the engineer carries to burner machines on `surface`: coal where it burns and is there, else the
   -- richest fuel found around the start (Lignumis: peat), else the best a stone furnace (or the first burner
   -- furnace by name) can get there now (Fulgora Extended: solid fuel from ruins). Worked out once per surface;
   -- while nothing is found it's "coal" and asked again next time (fuel_for keeps its answer 30 s).
@@ -281,19 +281,21 @@ local RECIPE_SLICE = 1400
     local cached = storage.fuel_items[surface.name]
     if type(cached) == "string" then return cached end
     if cached and game.tick < cached.till then return cached.fuel end
-    local controls = surface.map_gen_settings.autoplace_controls or {}
+    local home = force.get_spawn_position(surface)
     local fuel
-    if coal_burns() and (controls.coal or surface.name == "nauvis") then
+    if coal_burns() and sources.there(surface, "coal", home) then
       fuel = "coal"
     else
-      fuel = sources.start_fuel(surface, force.get_spawn_position(surface)) or furnace_fuel(surface, force)
+      fuel = sources.start_fuel(surface, home) or furnace_fuel(surface, force)
     end
     if not fuel then
       fuel = stand_in()
       storage.fuel_items[surface.name] = {fuel = fuel, till = game.tick + FALLBACK_TICKS}
       return fuel
     end
-    storage.fuel_items[surface.name] = fuel
+    -- (A map that makes coal may show a patch of it later: asked again, like the stand-in.)
+    local controls = surface.map_gen_settings.autoplace_controls or {}
+    storage.fuel_items[surface.name] = fuel ~= "coal" and controls.coal and {fuel = fuel, till = game.tick + FALLBACK_TICKS} or fuel
     return fuel
   end
 

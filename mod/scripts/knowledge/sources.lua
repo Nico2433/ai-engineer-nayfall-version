@@ -498,6 +498,16 @@ function M.hand_near(surface, item, center)
   return M.present(surface, "hand:" .. item, M.hand(item), center)
 end
 
+-- Whether `item` is on `surface`: a patch that gives it anywhere, or something near `center` a hand gets it from.
+function M.there(surface, item, center)
+  local patches = {}
+  for _, s in ipairs(M.of(item)) do
+    if s.resource then patches[#patches + 1] = s.name end
+  end
+  if #patches > 0 and surface.count_entities_filtered{name = patches, limit = 1} > 0 then return true end
+  return M.hand_near(surface, item, center)
+end
+
 -- The fuel found around the start (goals.fuel_item, until fuel_for): the best by fuel value, then name, of
 -- what the resource patches within 192 tiles (a square) of `center` give, and wood when there are trees
 -- there. Lignumis: peat. Nil when nothing there burns.

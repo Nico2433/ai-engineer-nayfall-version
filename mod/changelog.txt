@@ -16,6 +16,7 @@ Version: 0.2.81
     - Fix: a finished outpost says how many drills stand, and a blocked goal that loses a part says what is still blocking it.
     - Fix: looking at ground the game hasn't made yet no longer raises an error.
     - Fix: where there is no coal, or coal is no fuel (Gleba, some mods), the steam plant and the furnaces get what is held or can be had, such as wood.
+    - Fix: on a map without coal (no patch and no rock near home that gives it), or where coal is no fuel (some mods), the steam plant and the furnaces get what can be had there, such as wood.
     - Fix: a research that asks for many crafts is started with what is held instead of after everything has been gathered.
     - Fix: the mall picks its chests and poles from what this planet has, like other goals, instead of waiting for wood where none grows, and when it can't get a part it says so.
     - Fix: a goal that waits for parts goes on once they are brought, and a half-built mall keeps them for building. Stop now holds blocked goals too, and "goal resume" takes any blocked goal up again.

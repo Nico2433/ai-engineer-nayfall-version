@@ -81,6 +81,42 @@ pub(super) async fn check_coal_no_fuel(w: &World<'_>) -> R<String> {
     Ok(format!("coal no fuel: {got}"))
 }
 
+/// Nauvis with no coal anywhere (no ore, no rock that gives it), the trees standing: keep-busy still gets a steam plant up
+/// and a lab on it.
+pub(super) async fn check_no_coal_ore(w: &World<'_>) -> R<String> {
+    let case = "planets/no-coal-ore";
+    w.lua(&format!(
+        r#"{PRE}s.request_to_generate_chunks({{0, 0}}, 20) s.force_generate_chunk_requests() for _, x in pairs(s.find_entities_filtered{{name = "coal"}}) do x.destroy() end for _, x in pairs(s.find_entities_filtered{{type = "simple-entity"}}) do for _, p in pairs(x.prototype.mineable_properties.products or {{}}) do if p.name == "coal" then x.destroy() break end end end
+        storage.fuel_items, storage.sources_seen, storage.fuel_for, storage.had_here = nil, nil, nil, {{}} -- (no event says what a script took away)
+        s.peaceful_mode = true for _, x in pairs(s.find_entities_filtered{{force = "enemy"}}) do x.destroy() end mod('net.bridge_chat').set_busy(0, true) game.speed = 60 rcon.print(1)"#
+    ))
+    .await?;
+    let look = format!(
+        r#"{PRE}local lab = s.find_entities_filtered{{name = "lab", force = f}}[1] local on = lab and lab.is_connected_to_electric_network() and lab.energy > 0
+        rcon.print((on and "up " or "no ") .. string.format("%.0f min, boilers %d, labs %d: %s", game.tick / 3600, s.count_entities_filtered{{name = "boiler", force = f}}, s.count_entities_filtered{{name = "lab", force = f}}, tostring(rec.auto.status)))"#
+    );
+    let mut said = String::new();
+    for _ in 0..600 {
+        said = w.lua(&look).await?;
+        let minutes: u32 = said
+            .split(' ')
+            .nth(1)
+            .and_then(|m| m.parse().ok())
+            .unwrap_or(0);
+        if said.starts_with("up") || minutes >= 40 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    w.lua("game.speed = 1 rcon.print(1)").await?;
+    check!(
+        case,
+        said.starts_with("up"),
+        "a powered lab with no coal on the map: {said}"
+    );
+    Ok(format!("no coal ore: {said}"))
+}
+
 /// The pack: coal without a fuel value.
 pub(super) fn coal_no_fuel(o: &mut StartOptions) {
     let name = "aie-test-coal-no-fuel";
