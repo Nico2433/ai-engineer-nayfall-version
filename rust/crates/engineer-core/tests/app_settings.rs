@@ -399,6 +399,8 @@ fn the_login_entry_is_renewed_when_it_names_an_older_release_or_a_file_that_is_g
 }
 
 /// `%` begins a field code in a desktop entry's Exec: a path's own is doubled, and read back as one.
+/// (A Linux entry: a Windows path is written with its backslashes escaped, and nothing there reads one.)
+#[cfg(unix)]
 #[test]
 fn a_percent_sign_in_the_apps_path_stays_one() {
     let home = TempDir::new("percent");
@@ -458,6 +460,8 @@ fn another_programs_appimage_is_not_put_in_the_launcher_or_the_login_start() {
     assert!(!entry.contains("Other-Editor"), "{entry}");
 }
 
+// (`/tmp/...` is no full path to Windows, which has no AppImage.)
+#[cfg(unix)]
 #[test]
 fn an_appimage_is_ours_only_when_we_run_from_inside_it() {
     use engineer_core::updater_appimage::own_appimage;

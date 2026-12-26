@@ -294,6 +294,9 @@ async fn connecting_to_an_address_that_never_answers_is_given_up_in_time() {
 
 /// A write given up on midway (a game that reads nothing, a stop) leaves half a packet on the line: the next packet
 /// would be read as its rest, so the connection goes.
+/// (Unix: Windows takes such writes whole though nobody reads, two of 32 MB in the release's run, so none is left half
+/// sent there.)
+#[cfg(unix)]
 #[tokio::test]
 async fn a_half_sent_packet_closes_the_connection() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
