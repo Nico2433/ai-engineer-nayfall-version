@@ -1,6 +1,7 @@
 -- Kit roles: prototype scans for guns, capsules and robots, the three weapon roles, select, engage and the guns' ammo fill.
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
 local util = require("scripts.core.util")
+local job_chain = require("scripts.core.job_chain")
 local crafts = require("scripts.crew.crafts")
 local handcraft = require("scripts.core.handcraft")
 local enemies = require("scripts.core.enemies")
@@ -546,6 +547,26 @@ function M.engage(rec)
   rec.engage.seen = game.tick
   return rec.engage
 end
+-- What a running fight holds until it ends, one gun slot and its ammo, said on its job (one set aside under an evade still holds it).
+local function held_ammo(rec, i)
+  local j = job_chain.find(rec, function(job) return job.holds and job.holds.slot == i end)
+  return j and j.holds
+end
+-- A slot brought to hold `name` (what else is in it back to the pack), up to `count` rounds of it.
+local function load(e, i, name, count, quality)
+  local main, slot = e.get_main_inventory(), e.get_inventory(defines.inventory.character_ammo)[i]
+  if slot.valid_for_read and slot.name ~= name then util.move_stack(slot, main) end
+  if slot.valid_for_read and (slot.name ~= name or slot.count >= count) then return end
+  local stack = main.find_item_stack(quality and {name = name, quality = quality} or name)
+  if stack then slot.transfer_stack(stack, math.min(stack.count, count - (slot.valid_for_read and slot.count or 0))) end
+end
+-- A fight's word for its gun: `ammo` in slot `i` until `job` ends. Loads it (the one way a fight loads a gun) and says whether it is in.
+function M.hold(rec, job, i, ammo, count, quality)
+  job.holds = {slot = i, ammo = ammo, quality = quality}
+  load(rec.entity, i, ammo, count or 20, quality)
+  local slot = rec.entity.get_inventory(defines.inventory.character_ammo)[i]
+  return slot.valid_for_read and slot.name == ammo
+end
 -- Ammo into every gun slot from the pack, the best by what it does to the enemies of the place armed for (arms.pick, the very choice arm
 -- makes, so the two never trade a gun's ammo back and forth; the enemies are read only when two ammos are weighed), up to `t.ammo` a slot
 -- and never past what is held. Area ammo comes out with something of ours in its blast. Nothing is crafted or swapped: this is what a
@@ -557,22 +578,19 @@ local function fill_ammo(rec, e, t)
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   for i = 1, #guns do
     if guns[i].valid_for_read then
-      local cats = arms.categories(gunproto.attack(guns[i].prototype))
-      local slot = ammo[i]
-      -- (Area ammo comes out with something of ours in its blast.)
-      arms.unload_unsafe(e, slot, main, e.position)
-      local name = arms.pick{holder = main, cats = cats, e = e, at = e.position, loaded = slot.valid_for_read and slot.name or nil,
-        enemies = function()
-          seen = seen or threat.enemies(e.surface, e.force, defense.arm_target(rec), threat.ARMING)
-          return seen
-        end}
-      if name and slot.valid_for_read and slot.name ~= name then util.move_stack(slot, main) end
-      if name and not slot.valid_for_read then
-        local stack = main.find_item_stack(name)
-        if stack then slot.transfer_stack(stack, math.min(stack.count, t.ammo)) end
-      elseif name and slot.valid_for_read and slot.name == name and slot.count < t.ammo then
-        local stack = main.find_item_stack(name)
-        if stack then slot.transfer_stack(stack, math.min(stack.count, t.ammo - slot.count)) end
+      local held = held_ammo(rec, i)
+      if held then load(e, i, held.ammo, t.ammo, held.quality)
+      else
+        local cats = arms.categories(gunproto.attack(guns[i].prototype))
+        local slot = ammo[i]
+        -- (Area ammo comes out with something of ours in its blast. A fight's own stays: its blast guard holds the fire.)
+        arms.unload_unsafe(e, slot, main, e.position)
+        local name = arms.pick{holder = main, cats = cats, e = e, at = e.position, loaded = slot.valid_for_read and slot.name or nil,
+          enemies = function()
+            seen = seen or threat.enemies(e.surface, e.force, defense.arm_target(rec), threat.ARMING)
+            return seen
+          end}
+        if name then load(e, i, name, t.ammo) end
       end
     end
   end

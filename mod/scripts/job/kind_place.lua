@@ -81,6 +81,8 @@ local kind_place = {
     local item = prototypes.item[args.item]
     if not item then util.fail("No item called " .. tostring(args.item) .. "." .. util.did_you_mean(args.item)) end
     if not item.place_result then util.fail("'" .. tostring(args.item) .. "' can't be placed") end
+    local kept = util.kept_out(rec.entity.surface, rec.entity.force, item.place_result.name, {x = args.x, y = args.y})
+    if kept then util.fail("Not placed: " .. kept) end
     -- The same building already there: say so first (before walking all the way), so it's used, not rebuilt.
     -- (At the tile the item snaps to: with whole-number coordinates the neighbouring tile's building is not "there".)
     local existing = util.standing(rec.entity.surface, nil, item.place_result.name, snapped(item.place_result, {x = args.x, y = args.y}, util.direction_arg(args.direction)), 0.5)
@@ -308,7 +310,7 @@ local kind_place = {
       -- (Allowed by the check but not created.)
       local there = {}
       for _, other in ipairs(e.surface.find_entities_filtered{position = job.position, radius = 1}) do
-        if other.type ~= "resource" then there[#there + 1] = other.name .. " at " .. serpent.line(util.pos(other.position)) end
+        if other.type ~= "resource" and other.type ~= "item-entity" then there[#there + 1] = other.name .. " at " .. serpent.line(util.pos(other.position)) end
       end
       util.fail("Placing " .. job.item .. " at " .. serpent.line(util.pos(job.position)) .. " failed"
         .. (#there > 0 and (": " .. table.concat(there, ", ", 1, math.min(#there, 5)) .. " there") or ""))

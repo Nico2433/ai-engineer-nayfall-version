@@ -66,6 +66,8 @@ local function find_spot(e, name, ideal, dev, planned, slack, claimed)
   local proto = prototypes.entity[name]
   for _, o in ipairs(OFFSETS) do
     local p = snap(proto, {x = ideal.x + o[1], y = ideal.y + o[2]})
+    -- (Why a spot of this plan was refused by a mod's guard: said if nothing is left to build.)
+    planned.kept = planned.kept or util.kept_out(e.surface, e.force, name, p)
     if dev(p) <= slack and not overlaps(p, proto, planned) and not (claimed and claimed(proto, p))
       and util.can_build(e.surface, e.force, name, p, 0) and (not arms.needs_power(proto) or arms.powered(e, p, proto))
       and burning(hazards_at(e.surface, p, 6), p, 2) == 0 then
@@ -235,6 +237,8 @@ local function wall_steps(c, size)
           if p.layer == 1 then open[#open + 1] = {x = p.x, y = p.y, why = "no wall left to put there (" .. why_not(e, wall_item) .. ")"} end
         elseif overlaps(p, wall_proto, planned) then
           if p.layer == 1 then open[#open + 1] = {x = p.x, y = p.y, why = "a turret of this plan stands there"} end
+        elseif util.kept_out(e.surface, e.force, wall_entity, p) then
+          if p.layer == 1 then open[#open + 1] = {x = p.x, y = p.y, why = util.kept_out(e.surface, e.force, wall_entity, p)} end
         else
           steps[#steps + 1] = {action = "place", item = wall_item, x = p.x, y = p.y, tag = "wall", bundle = #steps + 1}
           wall_count = wall_count + 1
@@ -661,7 +665,7 @@ function M.fortify(rec, args)
     util.fail("Nothing to build at " .. serpent.line(util.pos(center)) .. ": " ..
       (#existing >= want and (#existing .. " turret(s) are already within " .. radius .. " tiles and loaded") or
         (#skipped_plan > 0 and ("no free spot on the " .. shape_name .. (unpowered and " where a pole with power reaches (" .. turret .. " needs power)" or "")) or "no turret can be afforded")) ..
-      (#notes > 0 and ("; " .. table.concat(notes, "; ")) or ""))
+      (planned.kept and ("; " .. planned.kept) or "") .. (#notes > 0 and ("; " .. table.concat(notes, "; ")) or ""))
   end
   local describe = "fortifying " .. serpent.line(util.pos(center)) .. " (" .. shape_name .. ") size " .. radius .. ": " .. #spots .. " " .. turret ..
     (wall_count > 0 and (", " .. wall_count .. " " .. wall_item) or "")

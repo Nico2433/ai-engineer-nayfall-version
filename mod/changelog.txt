@@ -85,6 +85,11 @@ Date: 26. 12. 2026
     - Its long, heavy gun is no longer spent on small enemies the other gun kills; it waits for them to come into reach.
     - A siege whose turrets won't fit (water, cliffs) is set up from another side of the nest.
     - With AAI Programmable Vehicles' turret-creep protection, a siege stands past its range instead of losing turrets.
+    - With that protection it no longer builds anything where it would be removed, and says why when asked to.
+    - Items lying where it builds go into its inventory.
+    - In a fight its gun keeps the ammo it planned with, even with stronger rounds in its pack.
+    - It no longer overfills a fight's turrets from the rounds it needs for its own gun.
+    - After stepping out of its own poison cloud it stops instead of walking on.
     - It no longer spends long-gun rounds on trees and rocks in the way when another side or gun has a clear shot.
     - Pole lines laid before the main bus no longer take its labs' place, which left science without its belt.
     - If only one of two furnaces has an inserter, it can carry the other furnace's output by hand.

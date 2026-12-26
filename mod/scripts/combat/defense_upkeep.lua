@@ -2,6 +2,7 @@
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
+local job_chain = require("scripts.core.job_chain")
 local crafts = require("scripts.crew.crafts")
 local ammo_upgrade = require("scripts.combat.ammo_upgrade")
 local reload_safety = require("scripts.combat.reload_safety")
@@ -54,6 +55,21 @@ local function holds_other(t, name)
   local inv = arms.ammo_inventory(t)
   return inv and inv[1] and inv[1].valid_for_read and inv[1].name ~= name or false
 end
+-- The turrets a running fight told of (M.load_turret): the kind and number it planned for this one, or nil.
+local function claimed(rec, t)
+  local j = job_chain.find(rec, function(job) return job.loads and job.loads[t.unit_number] end)
+  return j and j.loads[t.unit_number]
+end
+-- The one way a fight puts rounds in a turret: `ammo` until it holds `count`. With `job`, that is what the turret is to hold until
+-- the job ends, and the upkeep keeps it so. Returns how many went in.
+function M.load_turret(rec, job, t, ammo, count)
+  if job then
+    job.loads = job.loads or {}
+    job.loads[t.unit_number] = {ammo = ammo, each = count}
+  end
+  local inv = t.get_inventory(defines.inventory.turret_ammo)
+  return util.feed_turret(rec.entity, inv, ammo, count - inv.get_item_count())
+end
 -- In a fight the turrets round the engineer are loaded by none of its jobs (evade and clear load their own): the ones within reach that are
 -- low get what they need from the pack at once, no walking - at most three a pass, the emptiest first. Returns how many were loaded.
 -- (`calm`: the same from a vehicle's seat, whoever is about.)
@@ -65,7 +81,9 @@ local function topup(e, low, calm)
   for _, l in ipairs(emptiest) do
     if given >= 3 then break end
     if util.distance(e.position, l.t.position) <= e.reach_distance and (calm or any_hostile(l.t, 35)) then
-      local name, have = reload_ammo(util.for_turrets(e), l.t, 1, l.fill)
+      local name, have
+      if l.ammo_told then name, have = l.ammo_told, util.for_turrets(e).get_item_count(l.ammo_told)
+      else name, have = reload_ammo(util.for_turrets(e), l.t, 1, l.fill) end
       if name and have and have > 0 then
         local swap = holds_other(l.t, name)
         if swap then util.move_stack(arms.ammo_inventory(l.t)[1], e.get_main_inventory()) end
@@ -146,8 +164,9 @@ local function upkeep(rec, e)
       local stack = inv[unsafe.slot]
       if stack.valid_for_read then util.move_stack(stack, e.get_main_inventory()) end
     end
-    local n = ammo_count(t)
-    if n < AMMO_LOW then low[#low + 1] = {t = t, n = n, fill = AMMO_FILL} end
+    local n, told = ammo_count(t), claimed(rec, t)
+    local fill = told and told.each or AMMO_FILL
+    if n < math.min(AMMO_LOW, fill) then low[#low + 1] = {t = t, n = n, fill = fill, ammo_told = told and told.ammo} end
   end
   for _, t in ipairs(arty) do
     local n = ammo_count(t)
