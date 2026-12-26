@@ -12,6 +12,10 @@ local MAX_DEPTH = 12
 -- How many items one plan may weigh at most. A pack of mods that recycle and crush everything into everything has cycles under nearly every item;
 -- past this the plan stops with TOO_COMPLEX rather than hold the game (one plan once froze it for good).
 local CHOOSE_MAX = 20000
+-- A result blocked after the depth limit was met below it is weighed again when asked nearer the goal, this many steps at
+-- most, and M.AGAIN times a plan: without both, a big pack's search was many times as long. Past them the first answer stands.
+local NEAR_GOAL = 3
+M.AGAIN = 32
 
 local function append_unique(list, seen, items)
   for _, x in ipairs(items) do
@@ -195,7 +199,8 @@ end
 -- The best way to get `item` (`kind` "fluid" for a fluid, else an item) is {recipe or source, research, blockers, size}, memoized by kind
 -- and name. One a cycle shaped (`cycle`: the items further up the stack it met again) is kept apart and used again only while all of those
 -- are on the stack again: reached another way the same item can be fine. Without that the search was exponential in a pack where nearly
--- every item is in a cycle. A fluid is never supplied, acquired as an item or imported: a fluid resource (crude oil) is mined, a tile of
+-- every item is in a cycle. A blocked one that met the depth limit anywhere below, in a way taken or passed over (`cut`: how deep it
+-- was asked), is weighed again nearer the goal (again), where there is more room. A fluid is never supplied, acquired as an item or imported: a fluid resource (crude oil) is mined, a tile of
 -- it pumped, else it's made by a recipe.
 --
 -- The search is a machine (`m`: a frame a node being weighed, and the stack of their keys) that stops after any step. A step raises before
@@ -203,17 +208,30 @@ end
 
 local function key_of(item, kind) return kind == "fluid" and ("fluid:" .. item) or item end
 
+-- Whether kept result `had`, asked for at `depth`, is to be weighed again; yes takes one of the plan's M.AGAIN.
+local function again(ctx, had, depth)
+  if not (had.cut and depth < had.cut and depth <= NEAR_GOAL and (ctx.calls or 0) < CHOOSE_MAX) then return false end
+  local plan = ctx.allowance or ctx
+  if (plan.again or 0) >= M.AGAIN then return false end
+  plan.again = (plan.again or 0) + 1
+  return true
+end
+
 -- Asks for a node: its result when it needs no weighing, else nil with a frame pushed for it.
 local function enter(m, item, depth, kind)
   local ctx, g = m.ctx, m.ctx.g
   local fluid = kind == "fluid"
   local key = key_of(item, kind)
-  if ctx.memo[key] then return ctx.memo[key] end
+  local had = ctx.memo[key]
+  if had then
+    if not again(ctx, had, depth) then return had end
+    ctx.memo[key] = nil -- (so that meeting it below is a cycle, as the first time)
+  end
   local held = ctx.cyclic[key]
   if held and not m.stack[key] then
     local all = true
     for k in pairs(held.cycle) do if not m.stack[k] then all = false; break end end
-    if all then return held end
+    if all and not again(ctx, held, depth) then return held end
   end
   if not fluid and ctx.supplied[item] then return rank.leaf({supplied = true, research = {}, blockers = {}, size = 0}, item) end
   local source = g.source(item, kind)
@@ -241,7 +259,7 @@ local function enter(m, item, depth, kind)
     return {research = {}, blockers = {{code = "CYCLE", what = item, text = item .. " is needed to make itself"}}, size = 0, cycle = {[key] = true}}
   end
   if depth > MAX_DEPTH then
-    return {research = {}, blockers = {{code = "TOO_DEEP", what = item, text = item .. " is too many steps away"}}, size = 0}
+    return {research = {}, blockers = {{code = "TOO_DEEP", what = item, text = item .. " is too many steps away"}}, size = 0, cut = depth}
   end
   local candidates = ctx.only and ctx.only[item] and {ctx.only[item]} or hand and made_by or g.producers(item, kind)
   ctx.calls = (ctx.calls or 0) + 1
@@ -332,6 +350,7 @@ end
 
 -- An ingredient's result merged into the frame's candidate, which is dropped once it can't beat the best.
 local function take(f, result)
+  f.cut = f.cut or result.cut and true
   merge(f.o, result)
   -- (It needs something already being made further up, or what can only be had so: it goes round. See goals_rank.)
   if result.round or (f.o.cycle and next(f.o.cycle)) then f.o.round = true end
@@ -386,12 +405,9 @@ local function close(m, f)
     best.cycle = copies.shallow(best.cycle)
     best.cycle[key] = nil
   end
-  if not (best.cycle and next(best.cycle)) then
-    best.cycle = nil
-    ctx.memo[key] = best
-  else
-    ctx.cyclic[key] = best
-  end
+  if not (best.cycle and next(best.cycle)) then best.cycle = nil end
+  best.cut = f.cut and best.blockers[1] and f.depth or nil
+  ctx[best.cycle and "cyclic" or "memo"][key] = best
   m.frames[#m.frames] = nil
   return best
 end

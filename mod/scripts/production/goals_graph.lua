@@ -312,7 +312,8 @@ function P.init(M, shared)
     local shared_choices = g.choices[sig]
     if not shared_choices then shared_choices = {memo = {}, cyclic = {}}; g.choices[sig] = shared_choices end
     local ctx = {g = g, memo = shared_choices.memo, cyclic = shared_choices.cyclic, made = {}, made_order = {}, raw = {}, raw_order = {},
-      supplied = supplied, root = search.root}
+      supplied = supplied, root = search.root,
+      allowance = shared_choices}
     local forced = opts.recipe and g.recipe(opts.recipe)
     if forced then
       ctx.only = {}

@@ -40,7 +40,7 @@ function P.init(M, shared)
     -- (A search M.resolve lacks: kept in the job and gone on with, instead of run to its end.)
     g.later = function(m)
       local c = m.ctx
-      m.ctx = {memo = c.memo, cyclic = c.cyclic, supplied = c.supplied, only = c.only}
+      m.ctx = {memo = c.memo, cyclic = c.cyclic, supplied = c.supplied, only = c.only, allowance = c.allowance}
       job.machine = m
       error(sources.YIELD, 0)
     end
