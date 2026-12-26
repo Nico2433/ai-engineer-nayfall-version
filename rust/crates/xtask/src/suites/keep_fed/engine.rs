@@ -16,7 +16,13 @@ const PRELUDE: &str = "local s, rec = game.surfaces[1], storage.engineers[0] loc
       for name, n in pairs(items) do c.insert{name = name, count = n} end return d, c end \
     local function ask(item, n) rec.own_view = nil local a, why = mod('autopilot').get_items(rec, mod('autopilot_survey').survey(rec), {{item, n}}, 'case') \
       local out = {} for _, st in ipairs(a and a.args.steps or {}) do out[#out + 1] = st.action .. ' ' .. tostring(st.item) .. ' at ' .. st.x .. ',' .. st.y end \
-      return #out > 0 and table.concat(out, '; ') or (a and (a.kind .. ' ' .. tostring(a.describe)) or tostring(why)) end ";
+      return #out > 0 and table.concat(out, '; ') or (a and (a.kind .. ' ' .. tostring(a.describe)) or tostring(why)) end \
+    local function forget() storage.fuel_items, storage.sources_seen, storage.fuel_for, storage.had_here = nil, nil, nil, {} end \
+    local function bare() local kept = {} for _, r in ipairs(s.find_entities_filtered{type = {'resource', 'tree', 'simple-entity'}}) do \
+        local burns = r.type == 'tree' for _, p in ipairs(r.prototype.mineable_properties.products or {}) do local item = p.type == 'item' and prototypes.item[p.name] burns = burns or (item and item.fuel_value > 0) end \
+        if burns then kept[#kept + 1] = {r.name, r.position, r.type == 'resource' and r.amount or nil} r.destroy() end end \
+      for _, x in pairs(e.get_main_inventory().get_contents()) do if prototypes.item[x.name].fuel_value > 0 then e.remove_item{name = x.name, quality = x.quality, count = x.count} end end \
+      forget() return function() for _, k in ipairs(kept) do s.create_entity{name = k[1], position = k[2], amount = k[3]} end forget() end end ";
 
 const CLEANUP: &str = " for _, m in ipairs(made) do if m.valid then if m.unit_number and rec.built[m.unit_number] then mod('core.built').remove(rec, m.unit_number) rec.built[m.unit_number] = nil end m.destroy() end end \
     rec.own_view = nil storage.stock.insert{name = 'coal', count = 400} rcon.print(said)";
@@ -94,13 +100,14 @@ const PUT: &str = "e.remove_item{name = 'iron-gear-wheel', count = 100000} e.ins
 const NEAR_CHEST: &str = "local c = own(s.create_entity{name = 'iron-chest', position = {12.5, 0.5}, force = f}) c.insert{name = 'coal', count = 200} \
     local said = ask('coal', 20) == 'take coal at 12.5,0.5' and 'takes' or ask('coal', 20) ";
 
-/// The last few coal in a chest of its own are taken where there is none to dig.
-const LAST_COAL: &str = "local kept = {} for _, r in ipairs(s.find_entities_filtered{name = 'coal'}) do kept[#kept + 1] = {r.position, r.amount} r.destroy() end \
+/// The last few coal in a chest of its own are taken where there is none to dig. (Here and below, "none" is nothing that burns or
+/// grows: with trees standing the fuel is asked again and answers wood.)
+const LAST_COAL: &str = "local back = bare() \
     own(s.create_entity{name = 'iron-chest', position = {12.5, 0.5}, force = f}).insert{name = 'coal', count = 5} \
     own(s.create_entity{name = 'stone-furnace', position = {4, 8}, force = f}) storage.sources_seen = nil \
     local a = mod('autopilot_upkeep').maintenance(rec, mod('autopilot_survey').survey(rec), false) storage.sources_seen = nil \
     local st = a and a.args.steps and a.args.steps[1] local said = st and (st.action .. ' ' .. st.item) or (a and a.kind or 'nothing') \
-    for _, k in ipairs(kept) do s.create_entity{name = 'coal', position = k[1], amount = k[2]} end ";
+    back() ";
 
 /// Iron ore under the engineer's reach (plates are swept out of its furnaces where ore is), and a furnace of its own with `n` plates.
 const FURNACE: &str = "for i = -4, 4 do for j = -4, 4 do made[#made + 1] = s.create_entity{name = 'iron-ore', position = {-20 + i + 0.5, -20 + j + 0.5}, amount = 1000} end end storage.sources_seen = nil \
@@ -152,20 +159,20 @@ const OLD_CHEST: &str = "e.remove_item{name = 'iron-gear-wheel', count = 100000}
     rec.put_away = nil mod('crafts').stop(rec) mod('crafts').resume(rec) ";
 
 /// Far off too what was put away by order stays, and it says so instead of that none is left.
-const FAR_PUT: &str = "local kept = {} for _, r in ipairs(s.find_entities_filtered{name = 'coal'}) do kept[#kept + 1] = {r.position, r.amount} r.destroy() end \
+const FAR_PUT: &str = "local back = bare() \
     local c = own(s.create_entity{name = 'iron-chest', position = {110.5, 0.5}, force = f}) c.insert{name = 'coal', count = 100} rec.put_away = {[c.unit_number] = {chest = c, items = {coal = true}}} \
     own(s.create_entity{name = 'stone-furnace', position = {4, 8}, force = f}) local st = mod('autopilot').H.state(rec) local told = st.no_fuel_said st.no_fuel_said = nil st.news = nil storage.sources_seen = nil \
     local a = mod('autopilot_upkeep').maintenance(rec, mod('autopilot_survey').survey(rec), false) storage.sources_seen = nil \
     local said = (a and a.kind or 'nothing') .. ' ' .. ((st.news or ''):find('100 coal put in the chest', 1, true) and (st.news or ''):find('`take` takes it', 1, true) and 'said' or tostring(st.news)) \
-    st.no_fuel_said = told rec.put_away = nil for _, k in ipairs(kept) do s.create_entity{name = 'coal', position = k[1], amount = k[2]} end ";
+    st.no_fuel_said = told rec.put_away = nil back() ";
 
 /// What was put away on another surface isn't named: there is none left here.
-const AWAY_PUT: &str = "local kept = {} for _, r in ipairs(s.find_entities_filtered{name = 'coal'}) do kept[#kept + 1] = {r.position, r.amount} r.destroy() end \
+const AWAY_PUT: &str = "local back = bare() \
     local o = game.create_surface('kit_case') local c = o.create_entity{name = 'iron-chest', position = {0.5, 0.5}, force = f} c.insert{name = 'coal', count = 100} rec.put_away = {[c.unit_number] = {chest = c, items = {coal = true}}} \
     own(s.create_entity{name = 'stone-furnace', position = {4, 8}, force = f}) local st = mod('autopilot').H.state(rec) local told = st.no_fuel_said st.no_fuel_said = nil st.news = nil storage.sources_seen = nil \
     mod('autopilot_upkeep').maintenance(rec, mod('autopilot_survey').survey(rec), false) storage.sources_seen = nil \
     local said = (st.news or ''):find('No coal is left', 1, true) and 'none here' or tostring(st.news) \
-    st.no_fuel_said = told rec.put_away = nil game.delete_surface(o) for _, k in ipairs(kept) do s.create_entity{name = 'coal', position = k[1], amount = k[2]} end ";
+    st.no_fuel_said = told rec.put_away = nil game.delete_surface(o) back() ";
 
 /// A better ghost's part comes out of the chest given to build from, though an arm empties it onto a belt: it is the part itself.
 const GHOST_KIT: &str = "if not (prototypes.quality.uncommon and prototypes.quality.uncommon.valid) then rcon.print('no quality') return end \
@@ -201,11 +208,11 @@ const DEAD: &str = "local function ore(name, x, y) for i = -4, 4 do for j = -4, 
     storage.sources_seen = nil local a = mod('autopilot_upkeep').maintenance(rec, mod('autopilot_survey').survey(rec), false) st.base_done = was local said = a and a.kind or 'nothing' ";
 
 /// Where no coal is left at all, it says so, once.
-const NONE_LEFT: &str = "local kept = {} for _, r in ipairs(s.find_entities_filtered{name = 'coal'}) do kept[#kept + 1] = {r.position, r.amount} r.destroy() end \
+const NONE_LEFT: &str = "local back = bare() \
     storage.stock.remove_item{name = 'coal', count = 100000} own(s.create_entity{name = 'stone-furnace', position = {-12, -12}, force = f}) \
     local ap = mod('autopilot') local st = ap.H.state(rec) local told = st.no_fuel_said st.no_fuel_said = nil \
     storage.sources_seen = nil local n = 0 for _ = 1, 2 do st.news = nil mod('autopilot_upkeep').maintenance(rec, mod('autopilot_survey').survey(rec), false) if st.news and st.news:find('No coal is left', 1, true) then n = n + 1 end end \
-    storage.sources_seen = nil st.no_fuel_said = told for _, k in ipairs(kept) do s.create_entity{name = 'coal', position = k[1], amount = k[2]} end local said = tostring(n) ";
+    storage.sources_seen = nil st.no_fuel_said = told back() local said = tostring(n) ";
 
 /// Plates in several furnaces of its own are swept in one trip, however few are wanted: the one way of emptying furnaces.
 const SWEEP: &str = "e.remove_item{name = 'iron-plate', count = 100000} storage.stock.remove_item{name = 'iron-plate', count = 100000} \
