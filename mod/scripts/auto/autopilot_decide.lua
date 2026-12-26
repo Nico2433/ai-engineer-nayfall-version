@@ -54,6 +54,7 @@ local gun_ammo = ap_defend.gun_ammo
 local radar = ap_defend.radar
 local scout = ap_defend.scout
 local rebuild = require("scripts.auto.autopilot_rebuild").rebuild
+local block_goal = require("scripts.production.block_goal")
 local H = ap_helpers.H
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
@@ -157,7 +158,7 @@ local function autonomous(rec, w, hold)
       if not goals.planned(rec, item) then return planning() end
       ok, goal = pcall(goals.add_mall, rec, "AUTONOMOUS")
     else
-      local hung = ap_core.bus_goal.auto(rec, item, AUTO_RATE, ap_core.STALL_TICKS)
+      local hung = block_goal.by_itself.auto(rec, item, AUTO_RATE, ap_core.STALL_TICKS)
       if hung == "wait" then return goal_work(rec, w, "AUTONOMOUS", true) end
       if not hung and not goals.planned(rec, item, AUTO_RATE) then return planning() end
       ok, goal = true, hung
@@ -200,7 +201,7 @@ local function choose(rec, w, keep_busy, held)
   -- (Defense, scouting, the build order's repairs and storage chests are Nauvis's, on either route; maintenance
   -- runs everywhere.)
   local nauvis = keep_busy and ap_core.on_nauvis(rec)
-  if keep_busy then ap_core.bus_goal.offer(rec, ap_core.STALL_TICKS) end
+  if keep_busy then block_goal.by_itself.offer(rec, ap_core.STALL_TICKS) end
   if nauvis then gun_ammo(rec, w, true) end
   local function essential(a)
     if a then a.essential = true end

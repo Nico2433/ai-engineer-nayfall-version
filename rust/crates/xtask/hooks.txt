@@ -1,9 +1,6 @@
 # Fields of a module's table set by a file of another folder (layers.rs): <table's file>.<field> <the one file that sets it>.
 # It may only shrink; only a new job kind in a file of its own is added (job/jobs.kinds.<kind>). More than one file on a line: arguments
 # passed through the table for the length of a call, from before the rule.
-auto/autopilot.upkeep_turn combat/defense_upkeep
-auto/autopilot_core.bus_goal production/block_goal
-auto/autopilot_core.sally_holds combat/sally
 core/handcraft.had_here knowledge/reach
 core/util.tower_ok knowledge/site
 core/util.warm_ok knowledge/site

@@ -10,7 +10,6 @@ local locate = require("scripts.core.where")
 local ship = require("scripts.crew.ship")
 local jobs = require("scripts.job.jobs")
 local engineer = require("scripts.crew.engineer")
-local autopilot = require("scripts.auto.autopilot")
 local M = require("scripts.combat.defense_shared")
 local arms = require("scripts.knowledge.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
@@ -300,7 +299,7 @@ function M.slots_to_fill(rec, e)
 end
 -- Keep-busy's jobs and the upkeep's take turns (autopilot asks before it decides): the upkeep goes first when it has
 -- something to do, then keep-busy has one, so neither starves the other.
-autopilot.upkeep_turn = function(rec)
+function M.upkeep_turn(rec)
   local d = rec.defense or {}
   rec.defense = d
   if d.had_turn then

@@ -15,6 +15,7 @@ local ap_decide = require("scripts.auto.autopilot_decide")
 local by_type = require("scripts.core.built")
 local reach = require("scripts.knowledge.reach")
 local ap_steps = require("scripts.auto.autopilot_steps")
+local block_goal = require("scripts.production.block_goal")
 local state = ap_core.state
 local tell = ap_core.tell
 local H = ap_helpers.H
@@ -263,7 +264,7 @@ function P.carry_out(rec, w, intent)
       local hold = pollution.hold(rec, M.search_center(rec))
       if hold then return nil, pollution.HOLDING .. hold end
       local rate = M.autonomous_rate(rec, w, tech, intent.pack)
-      local hung = ap_core.bus_goal.auto(rec, intent.pack, rate, M.STALL_TICKS)
+      local hung = block_goal.by_itself.auto(rec, intent.pack, rate, M.STALL_TICKS)
       if not hung and not goals.planned(rec, intent.pack, rate) then return nil, "planning " .. intent.pack end
       s.replanned[intent.pack] = rev
       if hung == "wait" then return nil, "waiting to hang " .. intent.pack .. " from the bus, after the block being built" end

@@ -74,14 +74,13 @@ local pole_bypass = ap_footprint.pole_bypass
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
-P.PLANT = {"offshore-pump", "boiler", "steam-engine"}
 
 -- The plant's start: pump, pipes, boiler and engine as planned.
 function P.first_places(spot)
-  local places = {{P.PLANT[1], spot.offshore_pump}}
+  local places = {{power.PLANT[1], spot.offshore_pump}}
   for _, p in ipairs(spot.pipes) do places[#places + 1] = {"pipe", {position = p}} end
-  places[#places + 1] = {P.PLANT[2], spot.boiler}
-  places[#places + 1] = {P.PLANT[3], spot.steam_engine}
+  places[#places + 1] = {power.PLANT[2], spot.boiler}
+  places[#places + 1] = {power.PLANT[3], spot.steam_engine}
   return places
 end
 
@@ -114,7 +113,7 @@ end
 
 local function steam(rec, w)
   local s, e = state(rec), rec.entity
-  local items = P.PLANT
+  local items = power.PLANT
   local ok, missing = unlocked(e.force, items)
   if not ok then
     local action, why = M.unlock.waits(rec, w, "steam power", missing, M.H)

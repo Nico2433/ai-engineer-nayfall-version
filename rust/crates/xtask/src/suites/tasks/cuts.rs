@@ -107,20 +107,20 @@ row("struck by lightning in a fight, it fights on", function(rec, e)
   return rec.job.kind == "clear"
 end)
 row("a turret is reloaded over a walk", function(rec, e)
-  walk(rec) low_turret(rec, e) A.upkeep_turn(rec)
+  walk(rec) low_turret(rec, e) mod("combat.defense").upkeep_turn(rec)
   return rec.job.defense == "upkeep" and rec.job.aside_upkeep ~= nil
 end)
 row("a turret isn't reloaded out of a vehicle's seat", function(rec, e)
   low_turret(rec, e)
   local tank = put(nil, "tank", 2, 6) tank.set_driver(e)
   rec.job = {kind = "drive", vehicle = tank, describe = "driving"}
-  A.upkeep_turn(rec)
+  mod("combat.defense").upkeep_turn(rec)
   return rec.job.kind == "drive"
 end)
 row("a turret isn't reloaded out of the shelter", function(rec, e)
   low_turret(rec, e)
   rec.job = {kind = "shelter", defense = "evade", started = game.tick, describe = "sheltering"}
-  A.upkeep_turn(rec)
+  mod("combat.defense").upkeep_turn(rec)
   return rec.job.kind == "shelter"
 end)
 for _, tag in ipairs({"none", "arty", "fortify", "refuel", "drills"}) do
@@ -288,7 +288,7 @@ end
 for _, how in ipairs({"alone", "told to stay", "with somebody", "moving"}) do
   row("an empty turret out of reach, in a vehicle " .. how, function(rec, e)
     seat(rec, e, how) idle_turret(rec, 40, 0)
-    A.upkeep_turn(rec)
+    mod("combat.defense").upkeep_turn(rec)
     return (e.vehicle == nil) == (how == "alone") and (rec.job ~= nil) == (how == "alone")
   end)
 end
@@ -299,13 +299,13 @@ row("out of a spidertron that stands still", function(rec, e)
 end)
 row("a low turret out of reach, in a vehicle", function(rec, e)
   seat(rec, e, "alone") idle_turret(rec, 40, 2)
-  A.upkeep_turn(rec)
+  mod("combat.defense").upkeep_turn(rec)
   return e.vehicle ~= nil and rec.job == nil
 end)
 row("a turret in reach is loaded from the seat", function(rec, e)
   seat(rec, e, "alone")
   local t = idle_turret(rec, 10, 0)
-  A.upkeep_turn(rec)
+  mod("combat.defense").upkeep_turn(rec)
   local n = t.get_inventory(defines.inventory.turret_ammo).get_item_count()
   return e.vehicle ~= nil and rec.job == nil and n > 0, n .. " rounds, " .. at(rec)
 end)
@@ -315,7 +315,7 @@ for _, how in ipairs({"alone", "told to stay"}) do
     local t = put(rec, "gun-turret", 10, 6)
     e.get_main_inventory().insert{name = "firearm-magazine", count = 3}
     rec.defense = {kit_on = false}
-    A.upkeep_turn(rec)
+    mod("combat.defense").upkeep_turn(rec)
     local n = t.get_inventory(defines.inventory.turret_ammo).get_item_count()
     local short = rec.defense.short
     return n == 0 and rec.job == nil and e.vehicle ~= nil and short ~= nil, n .. " rounds, " .. at(rec) .. ", short " .. serpent.line(short)
@@ -324,7 +324,7 @@ end
 row("better ammo waits till it is out of the vehicle", function(rec, e)
   seat(rec, e, "alone") idle_turret(rec, 40, 10)
   e.get_main_inventory().insert{name = "piercing-rounds-magazine", count = 100}
-  A.upkeep_turn(rec)
+  mod("combat.defense").upkeep_turn(rec)
   return e.vehicle ~= nil and rec.job == nil
 end)
 for _, how in ipairs({"on foot", "in a vehicle"}) do

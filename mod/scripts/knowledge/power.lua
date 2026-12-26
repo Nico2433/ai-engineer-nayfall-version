@@ -5,6 +5,9 @@ local poles = require("scripts.knowledge.poles")
 local built = require("scripts.core.built")
 local M = {}
 
+-- What a steam plant is made of: the pump, the boiler and the engine.
+M.PLANT = {"offshore-pump", "boiler", "steam-engine"}
+
 -- Also the one owner of which power plant stands and its coal.
 
 -- The engineer's own boilers that burn fuel, within `radius` of `position` on the surface it stands on: the ones it has to keep in

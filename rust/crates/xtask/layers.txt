@@ -1,8 +1,6 @@
 # Who may require whom (layers.rs): a file requires its own folder and those before it in this order.
 order core compat ui knowledge crew job production combat auto tool net events
 # The requires that go the other way: <file> <file it requires>. It may only shrink.
-combat/defense_upkeep auto/autopilot
-combat/sally auto/autopilot_core
 crew/corpse job/jobs
 crew/roster job/jobs
 job/craft_gather auto/autopilot_acquire
@@ -14,7 +12,4 @@ job/kind_insert production/goals
 job/kind_place production/goals
 job/shut_in production/goals
 knowledge/warm combat/kit
-production/block_goal auto/autopilot_core
-production/outside auto/autopilot_core
-production/outside auto/autopilot_steam
 ui/director crew/engineer

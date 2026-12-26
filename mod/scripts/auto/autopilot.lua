@@ -76,6 +76,7 @@ M.can_gather = P_acquire.can_gather
 local P_build = require("scripts.auto.autopilot_build")
 local build = P_build.build
 local P_steam = require("scripts.auto.autopilot_steam")
+local defense = require("scripts.combat.defense")
 P_steam.init(M)
 M.belt_drill_spot = P_steam.belt_drill_spot
 M.shore = P_steam.shore
@@ -294,7 +295,7 @@ local function run(eid, rec, keep_busy)
   s.route = M.route(rec)
   vanilla = s.route == "vanilla"
   -- (The turrets' upkeep takes turns with keep-busy's own jobs: defense_upkeep.)
-  if keep_busy and M.upkeep_turn and M.upkeep_turn(rec) then return end
+  if keep_busy and defense.upkeep_turn(rec) then return end
   local w = survey(rec)
   s.stands = {surface = rec.entity.surface.name, force = rec.entity.force.name, count = w.count} -- (for the other engineers: build_order's shared)
   s.progress = vanilla and progress(rec, w) or nil

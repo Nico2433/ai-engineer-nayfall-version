@@ -38,6 +38,7 @@ local claims = require("scripts.production.claims")
 local parts = require("scripts.knowledge.parts")
 local geometry = require("scripts.core.geometry")
 local pole_rules = require("scripts.knowledge.poles")
+local sally = require("scripts.combat.sally")
 local footprint = ap_footprint.footprint
 local POLE = ap_core.POLE
 local NORTH = ap_core.NORTH
@@ -294,7 +295,7 @@ local function defend(rec, w)
       table.remove(s.attacks, i)
       i = i - 1
     elseif theirs > 0 and (want <= 0 or pollution.guarded(rec, a.position, want)) then -- (Waits for them.)
-    elseif not ap_core.sally_holds(e.surface.index, force.index, a.position) then
+    elseif not sally.holds(e.surface.index, force.index, a.position) then
       -- (Not where somebody goes to kill what bites: turrets only if it bites on after that, or nobody can.)
       local p, q = turret_spot(e, proto, a.position, M.planned_tiles(s), rec)
       if not p then

@@ -77,6 +77,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `crew/by_planet.lua` | What of an engineer's record stays with the planet it leaves and what goes along: every field of `rec` and `rec.defense` is on one of its lists |
 | `crew/ship.lua` | Space travel: platforms, silo, a change of surface, a ship lost with it aboard |
 | `crew/vehicle_route.lua` | Steering a car or tank along a path; who sits in a vehicle, a mod's hidden driver put aside and back, entity swaps |
+| `crew/news.lua` | What keep-busy keeps of an engineer (`rec.auto`) and says: its log, and a line in the owner's chat |
 | `crew/crafts.lua` | The one hand-crafting queue: priorities, interruption, an automatic craft giving way to an order short of what it holds, `crafting_done` |
 | `crew/crafts_spoken.lua` | What is spoken for, so no automatic craft takes it: a request's reservations, a build's hold, what an order's job has on the way, what an order took or a step gathers (`trip`: kept, by count, from the kit and self-care's armor) |
 | `crew/triggers.lua` | Counts its crafting for research triggers, which the game does only for players |
@@ -308,7 +309,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | File | What it does |
 |---|---|
 | `auto/autopilot.lua` | Facade: the build order on Nauvis |
-| `auto/autopilot_core.lua` | Its constants, state and log |
+| `auto/autopilot_core.lua` | Its constants, and what failed too often set aside |
 | `auto/autopilot_again.lua` | What it gave up on, tried again after a growing wait, one thing at a time |
 | `auto/autopilot_helpers.lua` | Its helpers, lent to cells, stash and salvage |
 | `auto/autopilot_steps.lua` | The build order as tables |

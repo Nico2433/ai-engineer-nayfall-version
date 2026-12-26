@@ -216,7 +216,6 @@
     "to_hand": "function",
     "to_pursue": "function",
     "unlock": "table",
-    "upkeep_turn": "function",
     "vanilla_here": "function"
   },
   "autopilot_acquire": {
@@ -331,13 +330,11 @@
     "STONE_RESERVE": "number",
     "WEST": "number",
     "WOOD_RESERVE": "number",
-    "bus_goal": "table",
     "id": "function",
     "key": "function",
     "note": "function",
     "on_nauvis": "function",
     "open": "function",
-    "sally_holds": "function",
     "state": "function",
     "tally": "function",
     "tell": "function",
@@ -537,7 +534,6 @@
     "vanilla_here": "function"
   },
   "autopilot_steam": {
-    "PLANT": "table",
     "belt_drill_spot": "function",
     "coal_mine": "function",
     "feed_boilers": "function",
@@ -721,6 +717,7 @@
     "accepted": "function",
     "auto": "function",
     "bus_near": "function",
+    "by_itself": "table",
     "column": "function",
     "measured": "function",
     "offer": "function",
@@ -1403,6 +1400,7 @@
     "tune_vehicle_ammo": "function",
     "turret_ctx": "function",
     "turrets_to_hold": "function",
+    "upkeep_turn": "function",
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
@@ -1566,6 +1564,7 @@
     "tune_vehicle_ammo": "function",
     "turret_ctx": "function",
     "turrets_to_hold": "function",
+    "upkeep_turn": "function",
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
@@ -1670,6 +1669,7 @@
     "tune_vehicle_ammo": "function",
     "turret_ctx": "function",
     "turrets_to_hold": "function",
+    "upkeep_turn": "function",
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
@@ -1745,6 +1745,7 @@
     "tune_vehicle_ammo": "function",
     "turret_ctx": "function",
     "turrets_to_hold": "function",
+    "upkeep_turn": "function",
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
@@ -3294,6 +3295,12 @@
     "rate_text_down": "function",
     "suggest": "function"
   },
+  "news": {
+    "note": "function",
+    "state": "function",
+    "tell": "function",
+    "tell_once": "function"
+  },
   "outpost": {
     "add": "function",
     "decide": "function",
@@ -3486,6 +3493,7 @@
     "threatened": "function"
   },
   "power": {
+    "PLANT": "table",
     "boiler_by": "function",
     "coal_on_belts": "function",
     "engines_standing": "function",
