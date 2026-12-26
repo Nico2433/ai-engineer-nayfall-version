@@ -103,6 +103,21 @@ function M.player_removed(index)
   roster.player_removed(index)
 end
 
+-- The code `app` waits with, one an app, and whether it was taken now; nil for a paired app that asks to keep one.
+-- `keep` (0.3.0's app and terminal): the code that stands, by the game's clock, is the answer, and `code` is taken only when
+-- none does. Without it (0.2.79's app) `code` replaces the one waiting.
+function M.offer_code(app, code, keep)
+  if keep and storage.apps[app] then return nil end
+  for waiting, pending in pairs(storage.pairing) do
+    if pending.app == app then
+      if keep and game.tick - pending.tick <= PAIRING_TICKS then return waiting, false end
+      storage.pairing[waiting] = nil
+    end
+  end
+  storage.pairing[code] = {app = app, tick = game.tick}
+  return code, true
+end
+
 -- The only app waiting to pair (its code), and how many wait: nil when none or several are.
 local function only_waiting()
   local found, count = nil, 0

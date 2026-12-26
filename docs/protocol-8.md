@@ -14,6 +14,7 @@ under another protocol gets `Protocol mismatch: ...`). Protocol 8 differs from 7
 | Engineer | `poll`, `tool`, `world`, `tips`, `say`, `status`, `log`, `model` | the same and `engineer`: an id of the app's owner (`Not your engineer: <id>` otherwise, before the op does anything) |
 
 - `unpair`: releases only the requesting app's pairing (and its waiting codes); the owner's engineers stay in the world. The app's next `roster`/`poll` finds it unpaired (`Not paired` / `paired = false`) and asks for a new code by itself. Not a bump: an app without it and a mod without it work as before; the app turns the old mod's answer into a clear message.
+- `pair`: `code` (six digits); one waiting code an app. With `keep` the mod has the last word: a code that stands (10 minutes of game ticks) is answered in `code` and the offered one is dropped, so the app and `ai-engineer pair` show the same one, and a paired app gets `{paired = true}`. Without `keep` the offered code replaces it. Not a bump: a mod of 0.2.79 ignores `keep` and answers no `code` (the app then shows its own and renews it every 9 minutes), and its app sends none.
 - `hello`: `protocol`, `mod_version`, `session`, `tick`, `paired`, `owner`, `owner_online`, `owner_index`, `pairing`, `cheats_allowed`.
 - `roster`: `pairing`, `owner_index`, `engineers` (`id`, `number` (#1 is the owner's
   first), `name`), `session`, `tick` (an app seeing it go back, or the session change, starts every cursor again), `models_known`,

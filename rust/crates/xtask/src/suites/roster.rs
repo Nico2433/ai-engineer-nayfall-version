@@ -24,7 +24,7 @@ use pairing::pairing_rules;
 const APP: &str = "ro-app";
 
 /// The scenes `CASE` runs alone.
-pub(super) const SCENES: [&str; 2] = ["gone", "cheats"];
+pub(super) const SCENES: [&str; 3] = ["gone", "cheats", "pairing"];
 
 pub async fn run() -> R<()> {
     with_session("roster", async |s: &Session| {
@@ -166,6 +166,9 @@ async fn body(server: &Server) -> R<()> {
         if asked.names("cheats") {
             cheats::per_engineer(server).await?;
         }
+        if asked.names("pairing") {
+            pairing::standing_code(server).await?;
+        }
         if asked.names("gone") {
             gone::gone(server).await?;
         }
@@ -198,6 +201,7 @@ async fn body(server: &Server) -> R<()> {
     ownership::ownership(server, one, two, three).await?;
     window::window(server, two).await?;
     cheats::per_engineer(server).await?;
+    pairing::standing_code(server).await?;
     gone::gone(server).await
 }
 

@@ -41,6 +41,9 @@ pub struct State {
     models_known: bool,
     /// Every pairing code asked for.
     pub codes: Vec<String>,
+    /// A mod that keeps the code that stands: an app asking to `keep` it is answered with it.
+    pub keeps_code: bool,
+    pub standing: Option<String>,
     /// Every request, in order.
     pub requests: Vec<Value>,
     /// How many times a password was right.
@@ -73,8 +76,18 @@ impl State {
                 "paired": self.paired, "owner": self.paired.then_some("Tester"),
                 "pairing": self.paired.then_some(self.pairing)}),
             "pair" => {
-                self.codes.push(request["code"].as_str().unwrap().into());
-                json!({"waiting": true})
+                let code: String = request["code"].as_str().unwrap().into();
+                if self.keeps_code && request["keep"] == true {
+                    let codes = &mut self.codes;
+                    let standing = self.standing.get_or_insert_with(|| {
+                        codes.push(code.clone());
+                        code
+                    });
+                    json!({"waiting": true, "code": standing})
+                } else {
+                    self.codes.push(code);
+                    json!({"waiting": true})
+                }
             }
             "unpair" => {
                 self.paired = false;
@@ -138,6 +151,8 @@ impl FakeGame {
             seq: 0,
             models_known: false,
             codes: vec![],
+            keeps_code: false,
+            standing: None,
             requests: vec![],
             logins: 0,
             open: vec![],

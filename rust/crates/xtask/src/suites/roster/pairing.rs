@@ -238,3 +238,61 @@ pub(super) async fn pairing_rules(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// The code that stands is the mod's to say: an app that asks to keep it gets that one, until the mod's own clock ends it. An
+/// app of 0.2.79 doesn't ask, and its new code replaces the older one as before.
+pub(super) async fn standing_code(server: &Server) -> R<()> {
+    const CASE: &str = "pairing/standing";
+    raw_ok(server, "test_player", json!({"index": 27, "name": "Lea"})).await?;
+    let app = server.game("pc-app");
+    let ask = async |code: &str| app.call("pair", json!({"code": code, "keep": true})).await;
+    check_eq!(
+        CASE,
+        ask("111111").await?["code"].clone(),
+        json!("111111"),
+        "none stood: the one offered"
+    );
+    check_eq!(
+        CASE,
+        ask("222222").await?["code"].clone(),
+        json!("111111"),
+        "one stands: that one"
+    );
+    check_match!(
+        CASE,
+        error_of(&pair_code(server, 27, false, 1, Some("222222")).await?),
+        "pair-invalid",
+        "the second code was never taken"
+    );
+    // (Ten minutes of game ticks: the mod's clock, not the app's.)
+    server
+        .mod_lua("storage.pairing['111111'].tick = game.tick - 60 * 60 * 10 - 1 rcon.print(1)")
+        .await?;
+    check_eq!(
+        CASE,
+        ask("333333").await?["code"].clone(),
+        json!("333333"),
+        "it had ended: a new one"
+    );
+    app.call("pair", json!({"code": "444444"})).await?;
+    let codes = "local o = {} for code, p in pairs(storage.pairing) do if p.app == 'pc-app' then o[#o + 1] = code end end rcon.print(table.concat(o, ' '))";
+    check_eq!(
+        CASE,
+        server.mod_lua(codes).await?.trim(),
+        "444444",
+        "an app of 0.2.79 replaces it, one code an app"
+    );
+    server
+        .raw("pc-app", "test_pair", json!({"owner": 32}))
+        .await?;
+    let paired = ask("555555").await?;
+    check_eq!(CASE, paired["paired"].clone(), json!(true), "{paired}");
+    check_eq!(
+        CASE,
+        server.mod_lua(codes).await?.trim(),
+        "",
+        "a paired app is given no code"
+    );
+    app.call("unpair", json!({})).await?;
+    Ok(())
+}
