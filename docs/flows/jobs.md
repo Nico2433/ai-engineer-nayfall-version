@@ -1,6 +1,6 @@
 # Jobs, what cuts them, and the queue
 
-An engineer is at one job at a time (`rec.job`). What waits hangs from it: `aside` (set aside, goes on after), `then_job` (goes on once this one is done), `held_order` (an order held while its machines are refuelled) and `starter` (an order waiting for its drills). `core/job_chain.lua` walks them all.
+An engineer is at one job at a time (`rec.job`). What waits hangs from it: `aside` (set aside, goes on after; `aside_upkeep` under the reload of a turret), `then_job` (goes on once this one is done), `held_order` (an order held while its machines are refuelled) and `starter` (an order waiting for its drills). `core/job_chain.lua` walks them all.
 
 | Starts here | Box |
 |---|---|
@@ -49,7 +49,7 @@ flowchart TD
 | `task` | `job/tasks.lua` `on_task_finished` | `tasks/done` |
 | `event` | `core/event_queue.lua` `emit` | `game-agent/wake` |
 
-An error nobody expected ends the job as failed with its text, and the game's log keeps the trace. After a change of mods, a job about something that is gone ends with that reason (`forget_missing`, `migration/gone`).
+An error nobody expected ends the job as failed with its text, and the game's log keeps the trace. A job also fails when the engineer is no longer on the planet it began on, except a trip, fetching the corpse and vehicles sent by remote; following and coming wait instead (`left_behind`). A build of its own that put the same part down five times in ten minutes fails too (`knowledge/churn.lua`, `audit/churn`). An order that needs drills ends a follow, which would never end by itself (`tasks/drills-say-follow-ends`). After a change of mods, a job about something that is gone ends with that reason (`forget_missing`, `migration/gone`).
 
 ## Setting a job aside
 
@@ -97,7 +97,9 @@ What doesn't cut what (`SPARED` in `job/jobs_break.lua`); everything not listed 
 | arming | a dry turret, bites on the base |
 | reloading a turret | a dry turret |
 
-An order held for refuelling goes another way: `hold_order` puts it aside, the trip runs as autopilot's own job, and `take_back` returns it (`order/refuels`). Pending: refuelling is being changed; [upkeep](README.md) will have it.
+Spidertrons sent to fight aren't the engineer's own fight: hit where it stayed, it gets away and the clear goes on after.
+
+An order held for refuelling goes another way: `hold_order` puts it aside, the trip runs as autopilot's own job, and `take_back` returns it (`order/refuels`). Refuelling itself is on the [upkeep page](upkeep.md).
 
 ## Stop
 
@@ -106,13 +108,13 @@ flowchart TD
   stop([The stop tool, the word or the button]):::start --> all[The job and everything that hangs from it ends; what it left on the world goes back]:::act
   all --> st{An order waiting for its drills?}:::ask
   st -->|yes| drop[It is dropped too]:::act
-  st -->|no| task{Was a queued task running?}:::ask
+  st -->|no| task{A queued task running or waiting?}:::ask
   drop --> task
-  task -->|yes| pause[It goes back to the front, and the queue pauses]:::act
+  task -->|yes| pause[The running one goes back to the front, and the queue pauses]:::act
   task -->|no| how{Who said it?}:::ask
   pause --> how
   how -->|the AI's tool| told([The AI is told what stopped; crafts too, if it asked for that]):::good
-  how -->|"a player's word or button"| more([Queue, goals, crafts and autopilot stop as well; the running turn ends]):::good
+  how -->|"a player's word or button"| more([Goals, crafts, autopilot and the trip to its corpse stop as well; the running turn ends]):::good
   classDef start fill:#cfe2ff,stroke:#2f6fd0,color:#111
   classDef ask fill:#fff3c4,stroke:#c79a00,color:#111
   classDef act fill:#eeeeee,stroke:#777777,color:#111
@@ -126,7 +128,7 @@ flowchart TD
 | `all` | `job/jobs.lua` `stop`, `cancel`, `end_all`, `release` | `game/stop`, `tasks/chain` |
 | `st`, `drop` | `job/jobs.lua` `drop_starter` | `game/stop-dead` |
 | `task`, `pause` | `job/tasks.lua` `on_task_interrupted`, `stopped_while_dead` | `tasks/stop-pauses`, `game/stop-dead` |
-| `how`, `more` | `net/bridge_chat.lua` `stop_all`; `production/goals_lifecycle.lua` `pause_all`; `job/crafts.lua` `stop` | `game/stop-said`, `roster/guest` |
+| `how`, `more` | `net/bridge_chat.lua` `stop_all`; `production/goals_lifecycle.lua` `pause_all`; `crew/crafts.lua` `stop` | `game/stop-said`, `roster/guest`, `corpse/stopped` |
 
 ## The queue
 
@@ -140,7 +142,7 @@ flowchart TD
   turn -->|yes| run[The tool runs as it was queued, with the rights of who asked]:::act
   run --> got{What came of it?}:::ask
   got -->|a job, or drills first| running[The task runs with that job]:::act
-  got -->|nothing left to do| done
+  got -->|an answer without a job| done
   got -->|refused| failed([The task failed, the queue pauses, the AI is told]):::bad
   running -->|done| done([The task is done; after the last one the AI is told the queue is done]):::good
   running -->|failed| failed
@@ -160,4 +162,4 @@ flowchart TD
 | `done` | `job/tasks.lua` `on_task_finished` | `tasks/done`, `ids/ledgers` |
 | `failed` | `job/tasks.lua` `on_task_finished`, `tick` | `tasks/failure-pauses` |
 
-Moving, cancelling and clearing tasks is `act` in `job/tasks.lua` (`tasks/order-before-moving`, `tasks/cancelled`, `tasks/clear-cancels`). Cancelling the running task ends its job and nothing else; an evasion over it goes on. A task whose planet is deleted fails with that reason (`forget_surface`).
+Moving, cancelling and clearing tasks is `act` in `job/tasks.lua` (`tasks/order-before-moving`, `tasks/cancelled`, `tasks/clear-cancels`). Cancelling the running task ends its job and nothing else; an evasion over it goes on. A task whose planet is deleted fails with that reason (`forget_surface`). When all that is left was asked for on another planet, the AI is told once that it waits.

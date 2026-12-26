@@ -35,9 +35,9 @@ flowchart TD
 | `tool`, `can`, `no`, `tell` | `tool/tools_research.lua` `tools.research` | `game/research` |
 | `doing` | `tool/tools_research.lua` `tools.research`; `knowledge/tech.lua` `trigger_text` | `game/research` |
 | `queue` | `production/research_own.lua` `theirs` | `game/research` |
-| `goal`, `first`, `kind` | `production/cells_labs.lua` `next_research`, `research`; `auto/unlock.lua` `toward` | `base-labs/goal`, `goals/built` |
+| `goal`, `first`, `kind` | `production/cells_labs.lua` `next_research`, `research`; `production/unlock.lua` `toward` | `base-labs/goal`, `goals/built` |
 | `auto`, `cheap` | `production/cells_labs.lua` `pick_research`, `next_tech` | `autopilot/research` |
-| `trigger` | `auto/unlock.lua` `advance` | `planets/trigger-exec` |
+| `trigger` | `production/unlock.lua` `advance` | `planets/trigger-exec` |
 | `packs`, `own`, `wait` | `production/research_own.lua` `queue`, `missing` | `autopilot/research`, `block-bus` |
 
 ## Unlocking by doing
@@ -67,15 +67,13 @@ flowchart TD
 
 | Box | Code | Case |
 |---|---|---|
-| `start1`, `what` | `auto/unlock.lua` `advance` | `planets/trigger-exec` |
-| `mine`, `dig`, `grow` | `auto/unlock.lua` `mine`, `hand_minable` | `planets/trigger-exec` |
-| `craft`, `make` | `auto/unlock.lua` `craft` | `planets/trigger-exec`, `game/research` |
-| `build`, `put` | `auto/unlock.lua` `build`, `build_site` | `planets/trigger-exec` |
-| `other`, `blocked` | `production/cells_labs.lua` `research` | no case |
+| `start1`, `what` | `production/unlock.lua` `advance` | `planets/trigger-exec` |
+| `mine`, `dig`, `grow` | `production/unlock.lua` `mine`, `hand_minable` | `planets/trigger-exec` |
+| `craft`, `make` | `production/unlock.lua` `craft` | `planets/trigger-exec`, `game/research` |
+| `build`, `put` | `production/unlock.lua` `build`, `build_site` | `planets/trigger-exec` |
+| `other`, `blocked` | `production/cells_labs.lua` `research` | `audit/research_other` |
 
-No case: `other`, `blocked`.
-
-The game counts what a character mines. Crafts and script-placed buildings are counted by `job/triggers.lua`.
+When the parts of the craft can't be had, the goal is blocked naming all of them, and goes on by itself once they can (`goals_lifecycle.lua`, `block_bill`). The game counts what a character mines. Crafts and script-placed buildings are counted by `crew/triggers.lua`.
 
 ## Filling labs
 
@@ -110,7 +108,7 @@ flowchart TD
 | `short`, `fill` | `production/cells_labs.lua` `in_lab`, `brought`; `production/cells_feed.lua` `holding` | `base-labs/on`, `audit/lab_packs` |
 | `get`, `run` | `production/cells_labs.lua` `in_lab` | `base-labs/goal` |
 
-With another technology under way, the labs are filled for that one first. Pending: how packs are got is being changed with the supply engine.
+With another technology under way, the labs are filled for that one first.
 
 ## Its own research taken back
 

@@ -65,7 +65,7 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `hub`, `there`, `fly` | `crew/ship.lua` `update`, `send` | `travel-flight` |
-| `danger`, `no` | `combat/danger.lua` `assess` | `travel` |
+| `danger`, `no` | `knowledge/danger.lua` `assess` | `travel` |
 | `clear`, `wait` | `crew/ship.lua` `landing_blocked`, `leave_hub` | `travel`, `travel-flight` |
 | `pod`, `aside`, `done` | `crew/ship.lua` `leave_hub`, `switch_surface`; `crew/left_pack.lua` `where` | `travel` |
 
@@ -78,7 +78,7 @@ flowchart TD
   trip([On a trip]):::start --> what{What happens?}:::ask
   what -->|it dies| died([The added stop goes; it comes back on the planet below the ship]):::bad
   what -->|the ship is destroyed with it aboard| lost([Everything it wore is lost; it comes back where it left]):::bad
-  what -->|it is told to stop| stop([Stays aboard until it is told where to go]):::good
+  what -->|it is told to stop| stop([The added stop goes; it stays aboard until told where to go]):::good
   ride([A mod's rocket, with no ship needed]):::start --> free{"A ready rocket, empty or named by the player?"}:::ask
   free -->|no| ask([Asks which to take]):::bad
   free -->|yes| pack[Leaves in chests what wouldn't fit in the hold]:::act

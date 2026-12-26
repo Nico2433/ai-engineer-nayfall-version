@@ -1,6 +1,6 @@
 # How the engineer works
 
-What the AI engineer does with a request, and how it decides what to do next. Every arrow was read in the mod's code. The same paths with files and functions, for developers, will be in [flows/](flows/README.md).
+What the AI engineer does with a request, and how it decides what to do next. Every arrow was read in the mod's code. The same paths for developers, with files and functions, are in [flows/](flows/README.md).
 
 How to read the diagrams:
 
@@ -32,7 +32,7 @@ flowchart LR
 ```mermaid
 flowchart TD
   say([You write to the engineer]):::start --> stop{"Is it #quot;stop#quot;?"}:::ask
-  stop -->|yes| halt([Job, queue, goals and autopilot stop at once]):::good
+  stop -->|yes| halt([Job, queue, goals, crafts and autopilot stop at once]):::good
   stop -->|no| app[The app picks it up, about twice a second]:::act
   app --> model[The AI reads it with what the game says right now]:::act
   model --> use{Does it use a tool?}:::ask
@@ -54,7 +54,7 @@ flowchart TD
 
 The AI only chooses. The game checks each step and does the work, so a job goes on while the AI is quiet. What you write while the AI is answering joins that answer at its next step.
 
-With a model you pay for, or a coding CLI, the AI answers at most 12 events in a row by itself. Then it says it paused and waits for a message from you. Autopilot lifts that limit.
+With a model you pay for, or a coding tool such as Claude Code, the AI answers at most 12 events in a row by itself. Then it says it paused and waits for a message from you. Autopilot lifts that limit.
 
 ## 2. Getting you an item
 
@@ -85,7 +85,7 @@ Its own machines and the chests you gave it are always allowed. Other people's a
 
 Something only a plant, a farm, a recycler or another planet gives can come from a chest or machine that has it. If none does, the order ends at "says what is missing", and for another planet's item it asks you to bring it. Ask for a goal instead (diagram 4): farms and recyclers are built that way.
 
-"Craft" is stricter: it never digs, and it names what is missing. Crafting and building may also walk to chests farther off when that is worth the trip.
+"Craft" is stricter: it fetches and smelts what the base has, but it never digs. It makes what it can and names what was short. Crafting and building may also walk to chests farther off when that is worth the trip.
 
 ## 3. What autopilot does next
 
@@ -112,7 +112,7 @@ flowchart TD
 
 It goes down the list, does the first thing that needs doing, and then starts again at the top. Dashed boxes need autopilot on. The others also run with autopilot off, for your goals and orders. After a refuelling trip, the rest of the list gets a turn before the next one.
 
-This is the list for a base begun on Nauvis. On a base already past its start, or on another planet, it chooses its next steps from what can be made there; other planets also have no turret and storage steps. Once there is a main bus, machines it fed by hand move onto it just before your goals. A step that fails three times is set aside, and it tells you.
+This is the list for a base begun on Nauvis. On a base already past its start, or on another planet, it chooses its next steps from what can be made there. Away from Nauvis it skips the two boxes after fuel, but it still loads its own turrets there: on every planet it does that between jobs, with autopilot on or off. Once there is a main bus, machines it fed by hand move onto it just before your goals. A step that fails three times is set aside, and it tells you.
 
 ## 4. A goal, from asked to measured
 
@@ -126,10 +126,10 @@ flowchart TD
   site -->|no| block
   site -->|yes| build[Gathers the parts and places the machines]:::act
   build --> feed[Feeds them, unless drills, belts or pipes do]:::act
-  feed --> rate{Did they make 80% of the rate for a minute?}:::ask
+  feed --> rate{Did they make 80% of the rate over five minutes?}:::ask
   rate -->|"not yet"| feed
   rate -->|yes| done([Done: it tells you the rate and keeps them running]):::good
-  block -->|"research done, or 5 minutes on: if the reason may have changed"| plan
+  block -->|"later, by itself, once the reason may be gone"| plan
   classDef start fill:#cfe2ff,stroke:#2f6fd0,color:#111
   classDef ask fill:#fff3c4,stroke:#c79a00,color:#111
   classDef act fill:#eeeeee,stroke:#777777,color:#111
@@ -139,7 +139,7 @@ flowchart TD
 
 A goal is only done when its output has been measured. It is worked on between jobs, with autopilot on or off, and yours come before autopilot's own.
 
-A blocked goal is planned again when a missing item, fuel or recipe may have turned up. No room is different: ask it to resume, with a place if you like. A goal whose job failed three times is picked up again after five minutes, up to three times.
+A blocked goal is looked at again every few minutes and after research, and goes on once what it lacked can be had. One without room looks again when something changes there; you can also name a place yourself. A goal whose job failed three times is picked up again after five minutes, up to three times. Only two reasons wait for you to say resume: an item that takes a trip to space, and a part that keeps disappearing.
 
 ## 5. Machines on your main bus
 
@@ -224,7 +224,7 @@ flowchart TD
 
 It shoots back with any loaded gun it has. It stops defending itself after three seconds with no enemy near, or after a minute at most.
 
-It only leaves its job for the base within 100 tiles, with at least half its health and no nest at the spot. After you say stop, it stays put until you ask for something again.
+It only leaves its job for the base within 100 tiles, with at least half its health and no nest at the spot. After you say stop, it doesn't go out to fight for the base until you ask for something again.
 
 ## 8. Death and coming back
 
@@ -250,7 +250,7 @@ flowchart TD
 
 A job in progress is lost, and you are told it isn't done. A queued task goes back to the front of the queue, which pauses. An order that was still waiting for its drills is not lost: it builds them after it comes back, and then the order starts.
 
-It never walks into danger for its things by itself. Tell it to if you want it to try; it still refuses a deadly way. Where lightning strikes and it has no rod, it waits for dawn.
+After you say stop, it leaves its things where they are until you ask for something again. It never walks into danger for them by itself. Tell it to if you want it to try; it still refuses a deadly way. Where lightning strikes and it has no rod, it waits for dawn.
 
 ## 9. Travel to another planet
 
@@ -274,7 +274,7 @@ flowchart TD
   classDef bad fill:#f8cfcf,stroke:#c03a3a,color:#111
 ```
 
-It doesn't fly a ship by itself. It rides along, or, if you ask, sends the one ship you named as its own, which can also come to fetch it. It never unpauses a ship.
+It doesn't fly a ship by itself. It rides along, or, if you ask, sends the one ship you named as its own, which can also come to fetch it. It never unpauses a ship. On Lignumis no ship is needed: it can ride the mod's own one-way rocket.
 
 The goals of the planet it left wait for its return. Back there, it first fetches the gear it left in the chests.
 

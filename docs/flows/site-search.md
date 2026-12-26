@@ -60,9 +60,9 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `spot`, `game` | `core/util.lua` `can_build` | `cold` |
-| `cold` | `production/site.lua` `needs_heat`, `warm`, `stays_warm` | `cold`, `planets/lava-heat` |
-| `tower` | `knowledge/sources.lua` `tower_areas`; `production/site.lua` `blocking` | `planets/farm-supply` |
-| `goals` | `production/goals_ledger.lua` `areas_on`; `production/goals_index.lua` `areas_near` | `multi/areas`, `audit/hung_ground` |
+| `cold` | `knowledge/site.lua` `needs_heat`, `warm`, `stays_warm` | `cold`, `planets/lava-heat` |
+| `tower` | `knowledge/sources.lua` `tower_areas`; `knowledge/site.lua` `blocking` | `planets/farm-supply` |
+| `goals` | `knowledge/goals_ledger.lua` `areas_on`; `production/goals_index.lua` `areas_near` | `multi/areas`, `audit/hung_ground` |
 | `plans` | `production/claims.lua` `planned`, `others` | `multi/plan-surface`, `multi/dead-plan`, `audit/planned_spot` |
 | `no`, `yes` | `production/claims.lua` `keep_out`, `free` | `multi/claims` |
 
@@ -97,10 +97,9 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `column`, `burner` | `production/cells_search.lua` `find_column` | `goals/built`, `parts-column` |
-| `fluid`, `pipe`, `beside`, `nofluid` | `production/cells_search.lua` `find_piped`, `find_supplied` | no case |
-| `home` | `production/cells_search.lua` `find_column`; `production/site.lua` `nearest_heat` | `planet-goals/peat-and-science` |
+| `fluid`, `pipe`, `beside` | `production/cells_search.lua` `find_piped`, `find_supplied` | `planets/steam-join`, `planets/steam-supply` |
+| `nofluid` | `production/cells_search.lua` `find_piped` | `audit/no_fluid` |
+| `home` | `production/cells_search.lua` `find_column`; `knowledge/site.lua` `nearest_heat` | `planet-goals/peat-and-science` |
 | `bus`, `slot` | `production/cells_sites.lua` `on_bus` | `bus/built` |
 | `poles`, `clear`, `there` | `production/cells_search.lua` `spread`, `find_column` | `goals/site`, `goals/built` |
 | `fewer`, `noroom` | `production/cells_build.lua` `shrink_column`, `build` | `audit/half` |
-
-No case: `fluid`, `pipe`, `beside`, `nofluid`.

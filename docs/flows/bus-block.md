@@ -72,11 +72,11 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `draw`, `enough`, `rate` | `production/block_shape.lua` `start`, `step`; `production/block_build.lua` `phases.shape` | `block-build`, `block-green` |
-| `site`, `room` | `production/block_site.lua` `start`, `step`; `production/block_build.lua` `phases.site`, `power` | `block-bus` |
+| `site`, `room` | `production/block_site.lua` `start`, `step`; `production/block_power.lua`; `production/block_build.lua` `phases.site` | `block-bus` |
 | `build` | `production/block_build.lua` `phases.ghosts`; `production/block_parts.lua` `build`, `ordered` | `block-build`, `block-bus` |
 | `parts`, `wait` | `production/block_parts.lua` `lacking`, `arrived` | `block-bus` |
 | `taps` | `production/block_taps.lua` `taps`, `approach`; `production/block_parts.lua` `taps_parts` | `block-bus` |
 | `tap`, `undo` | `production/block_taps.lua` `tap`, `take_back`; `production/bus_taps.lua` `plan` | `bus-tap`, `block-bus` |
 | `measure`, `done` | `production/block_build.lua` `phases.measure` | `block-build`, `block-bus` |
 
-A branch the player has already joined to the bus is left as it is (`fed` in `production/block_taps.lua`). A splitter of the block's gives the line priority, so what is further down keeps what it had. Cancelling takes the ghosts and the taps out; the machines stay (`cancel`). A tap that a player takes out is said once and stays out (`taps_news`).
+A branch the player has already joined to the bus is left as it is (`fed` in `production/block_taps.lua`). A splitter of the block's gives the line priority, so what is further down keeps what it had. Cancelling takes the ghosts and the taps out; the machines stay (`cancel`). A tap or a part that a player takes out is said once and stays out (`taps_news`); one that was only turned blocks the goal until it is turned back.

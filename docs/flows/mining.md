@@ -31,10 +31,8 @@ flowchart TD
 | `mine` | `tool/tools_action.lua` `tools.mine` | `game/mine` |
 | `many`, `no` | `tool/tools_action.lua` `hand_mining_check`; `job/jobs_policy.lua` `from_patch` | `game/orders`, `planets/advice` |
 | `same`, `going` | `tool/tools_action.lua` `tools.mine`; `core/job_chain.lua` `find` | `game/started` |
-| `gives`, `not` | `job/jobs_find.lua` `resolve` | no case |
+| `gives`, `not` | `job/jobs_find.lua` `resolve` | `audit/mine_nothing` |
 | `starts` | `job/jobs.lua` `start`; `tool/tools_action.lua` `plates_waiting` | `game/mine` |
-
-No case: `gives`, `not`.
 
 "Trees" means wood and "rocks" means stone. The name of a thing, such as `big-rock`, also counts what it drops: 5 of it is 5 stone.
 
@@ -52,8 +50,9 @@ flowchart TD
   back --> got{Did it get any?}:::ask
   biters -->|no| next{A source left that is safe and nobody's crop?}:::ask
   next -->|no| got
-  next -->|yes| walk[Walks to the one that costs the least time]:::act
-  walk --> full{Room in the pack?}:::ask
+  next -->|yes| walk{"Walks to the one that costs the least time: does it get there?"}:::ask
+  walk -->|no: passes over that spot| next
+  walk -->|yes| full{Room in the pack?}:::ask
   full -->|no| fail([Fails, saying why]):::bad
   full -->|yes| dig[Digs]:::act
   dig --> stuck{No progress for 1.5 seconds?}:::ask
@@ -76,14 +75,12 @@ flowchart TD
 | `biters`, `back` | `job/kind_mine.lua` `tick`; `core/enemies.lua` `near` | `game/enemies` |
 | `next` | `job/kind_mine.lua` `tick`, `scan`; `knowledge/sources.lua` `tower_areas` | `game/mine-avoid` |
 | `walk` | `job/jobs_find.lua` `nearest`; `knowledge/sources.lua` `effort` | `planets/stone-effort` |
-| `full` | `job/kind_mine.lua` `tick` | no case |
+| `full` | `job/kind_mine.lua` `tick` | `audit/mine_full` |
 | `dig` | `job/kind_mine.lua` `tick` | `game/mine` |
-| `stuck` | `job/kind_mine.lua` `tick` | no case |
+| `stuck` | `job/kind_mine.lua` `tick` | `audit/mine_stuck` |
 | `got`, `part`, `fail` | `job/kind_mine.lua` `tick`, `mined_result` | `game/enemies` |
 
-No case: `full`, `stuck`.
-
-Sources near an enemy nest are left alone. When only plants still growing are left, it says in how many seconds they are ready.
+Five spots in a row that it can't walk to end the job, with what it has so far. Sources near an enemy nest are left alone. When only plants still growing are left, it says in how many seconds they are ready.
 
 ## Drills on a patch
 
@@ -93,8 +90,9 @@ flowchart TD
   asked -->|no| no([Refused, saying what to give]):::bad
   asked -->|"yes; no size means 1 a second"| before{Was the same field asked for before?}:::ask
   before -->|"yes, and it still gives enough"| old([Answers with that one]):::good
+  before -->|"yes, blocked with something already standing"| goes([That goal goes on]):::good
   before -->|"yes, with too few drills left"| beside[A second one, beside the first]:::act
-  before -->|"no, or it was blocked or is used up"| patch{"A patch there that gives one item and needs no fluid?"}:::ask
+  before -->|"no, or nothing of it stands, or its ore is used up"| patch{"A patch there that gives one item and needs no fluid?"}:::ask
   beside --> patch
   patch -->|no| blocked([Blocked, saying which]):::bad
   patch -->|yes| goal([A goal: planned, built between jobs and measured]):::good
@@ -108,11 +106,12 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `field` | `tool/tools_goal.lua` `tools.mine_patch` | `outposts/electric` |
-| `asked`, `no` | `tool/tools_goal.lua` `tools.mine_patch`; `production/outpost_search.lua` `resource_of` | no case |
+| `asked`, `no` | `tool/tools_goal.lua` `tools.mine_patch`; `production/outpost_search.lua` `resource_of` | `audit/patch_args` |
 | `before`, `old`, `beside` | `production/outpost_search.lua` `add`; `production/mined_out.lua` `again` | `outposts/mined-again` |
+| `goes` | `production/goals_lifecycle.lua` `go_on` | no case |
 | `patch`, `blocked` | `production/outpost_search.lua` `add`, `product_blocker` | `outposts/blockers`, `outposts/scrap` |
 | `goal` | `production/goals_index.lua` `add_custom` | `outposts/electric` |
 
-No case: `asked`, `no`.
+No case: `goes`.
 
 What the goal then does is under Outpost on the [goal kinds page](goal-kinds.md).

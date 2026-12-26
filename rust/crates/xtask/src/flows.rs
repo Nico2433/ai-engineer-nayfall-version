@@ -103,12 +103,12 @@ impl Tree {
         let text = |f: &str| files.get(&format!("{LUA}{f}")).map_or("", String::as_str);
         let tool = crate::js_regex!(r#"(?m)^(?:    |  \{)name = "(\w+)""#);
         let tools = tool
-            .captures_iter(text("net/catalog.lua"))
+            .captures_iter(text("core/catalog.lua"))
             .map(|c| c[1].to_string())
             .collect();
         let order = crate::js_regex!(r"(?m)^local ORDER = \{(.*)\}$");
         let mut goals: Names = order
-            .captures(text("production/goal_kinds.lua"))
+            .captures(text("knowledge/goal_kinds.lua"))
             .map(|c| {
                 c[1].split(',')
                     .map(|g| g.trim().trim_matches('"').into())

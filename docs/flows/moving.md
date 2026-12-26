@@ -17,18 +17,19 @@ flowchart TD
   near -->|yes| there([Arrived]):::good
   near -->|no| robots[Far off with its own robots out: waits for them, 15 s at most]:::act
   robots --> path{Does the game find a path?}:::ask
-  path -->|yes| worms[Goes round worms and nests near the path]:::act
-  worms --> step[Walks from point to point]:::act
+  path -->|yes| worms[Goes round worms and other forces' turrets it knows of]:::act
+  worms --> guns{Does the way still go under another force's turret?}:::ask
+  guns -->|yes| fail
+  guns -->|no| step[Walks from point to point]:::act
   step --> stuck{No progress for 2 seconds?}:::ask
   stuck -->|no| near
   stuck -->|"yes: a new path, twice"| robots
   stuck -->|"yes, again"| shut{Closed in by buildings?}:::ask
   path -->|"no, for walk_to"| shut
-  path -->|"no, for a job: straight at it"| step
+  path -->|"no, for a job: straight at it"| worms
   shut -->|"yes, and it can get out"| dig[Takes one or two of its own down, walks out, puts them back]:::act
   dig --> robots
-  shut -->|no| tele{Setting on: teleport when stuck, and there was a path?}:::ask
-  shut -->|"yes, with no way out"| fail
+  shut -->|"no, or with no way out"| tele{"Teleport when stuck is on, and it isn't walk_to with no path?"}:::ask
   tele -->|yes| jump([Teleported, and the result says so]):::good
   tele -->|no| fail([Fails, saying what is in the way]):::bad
   classDef start fill:#cfe2ff,stroke:#2f6fd0,color:#111
@@ -41,17 +42,18 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `to` | `tool/tools_action.lua` `tools.walk_to`; `job/kind_walk.lua` `kind_walk.start` | `game/walk` |
-| `safe`, `no` | `job/jobs_walking.lua` `check_safe`; `combat/danger.lua` `assess` | `corpse/walk-hint` |
+| `safe`, `no` | `job/jobs_walking.lua` `check_safe`; `knowledge/danger.lua` `assess` | `corpse/walk-hint` |
 | `near`, `there` | `job/jobs_walking.lua` `step_walk`, `walk_radius` | `game/walk` |
 | `robots` | `job/jobs_walking.lua` `wait_for_robots`, `request_path` | `game/robots` |
 | `path` | `job/jobs_walking.lua` `path_finished` | `game/walk`, `game/nested-walk` |
-| `worms` | `combat/danger.lua` `way_round` | `defense/wormwalk` |
+| `worms` | `knowledge/danger.lua` `way_round` | `defense/wormwalk`, `defense/gring` |
+| `guns` | `job/jobs_walking.lua` `refuse_guns`; `core/enemies.lua` `gun_over` | `defense/gunloop`, `defense/deadgun` |
 | `step`, `stuck` | `job/jobs_walking.lua` `step_walk` | `game/stuck` |
 | `shut` | `job/shut_in.lua` `start` | `tasks/shut-walls-named`, `tasks/shut-water`, `tasks/shore` |
 | `dig` | `job/shut_in.lua` `tick`, `finish` | `tasks/shut-out`, `tasks/shut-whole` |
 | `tele`, `jump`, `fail` | `job/jobs_walking.lua` `unstick` | `game/stuck` |
 
-A walk stopped halfway out still puts back what it took down (`tick` in `job/jobs.lua`). Clearing, fetching a corpse, driving and evading weigh enemies by their own rules and get no way round. Armor that flies plans over water and cliffs while it has charge.
+A walk stopped halfway out still puts back what it took down (`tick` in `job/jobs.lua`). Clearing, fetching a corpse, driving and evading weigh enemies by their own rules: no way round is looked for, and no turret refuses the walk. The way is looked at again every 24 tiles, and gets four legs round something at most. A place refused for a turret is left out by autopilot while that turret stands. Armor that flies plans over water and cliffs while it has charge.
 
 ## Coming to somebody, and following
 
@@ -72,10 +74,11 @@ flowchart TD
   wait --> which
   which -->|come| come[Walks to them, again when they move off]:::act
   come -->|beside them| came([Done]):::good
-  come -->|they left| gone([Fails, saying so]):::bad
+  come -->|dead or offline| gone([Fails, saying so]):::bad
+  come -->|on another planet| stand[Waits where it is; says so after 10 s]:::act
   which -->|follow| follow[Stays a few tiles behind them, until something else is asked]:::act
-  follow -->|"dead, offline or on another planet"| stand[Waits where it is; says so after 10 s]:::act
-  stand -->|they are back| follow
+  follow -->|"dead, offline or on another planet"| stand
+  stand -->|they are back| which
   stand -->|10 minutes| gone
   classDef start fill:#cfe2ff,stroke:#2f6fd0,color:#111
   classDef ask fill:#fff3c4,stroke:#c79a00,color:#111
@@ -90,9 +93,9 @@ flowchart TD
 | `who`, `no` | `job/jobs_policy.lua` `person`, `person_arg` | `roster/follow` |
 | `arm`, `wait` | `job/jobs.lua` `start_after` | `tasks/cuts` |
 | `which`, `come`, `came` | `job/kind_walk.lua` `kind_come.start`, `kind_come.tick` | `roster/follow` |
-| `follow`, `stand`, `gone` | `job/kind_walk.lua` `kind_follow.start`, `kind_follow.tick`, `loops` | `roster/follow` |
+| `follow`, `stand`, `gone` | `job/kind_walk.lua` `kind_follow.start`, `kind_follow.tick`, `await`, `loops` | `roster/follow` |
 
-Two engineers never follow each other, in a ring of any length: refused at the start, or ended when it comes to be.
+A newer order to come, follow or clear takes the place of the one that waits for the arming; the arming goes on (`tasks/follow-along`). Two engineers never follow each other, in a ring of any length: refused at the start, or ended when it comes to be.
 
 ## Vehicles
 
@@ -132,11 +135,11 @@ flowchart TD
 |---|---|---|
 | `ask`, `out`, `left` | `tool/tools_combat.lua` `tools.drive`; `combat/vehicle.lua` `drive`, `leave_now` | `defense/car`, `memory/drive` |
 | `danger` | `combat/vehicle.lua` `refuse_danger` | `defense/basedrive` |
-| `which`, `no` | `combat/vehicle.lua` `find_vehicle`, `meant`; `combat/vehicle_route.lua` `taken` | `defense/c79-drive` |
+| `which`, `no` | `combat/vehicle.lua` `find_vehicle`, `meant`; `crew/vehicle_route.lua` `taken` | `defense/c79-drive` |
 | `remote`, `send` | `combat/vehicle.lua` `by_remote`; `combat/vehicle_remote.lua` `refusal`, `start`, `tick` | `defense/remote`, `memory/drive` |
 | `fuel`, `fetch` | `combat/vehicle.lua` `wanted_from_chests`, `carried_fuel` | `memory/drive-fuel` |
-| `board` | `combat/vehicle.lua` `supply`; `combat/vehicle_route.lua` `seat` | `defense/car`, `defense/c79-ride` |
-| `drive` | `combat/vehicle_route.lua` `follow`, `steer`, `request_path` | `defense/car`, `defense/passable`, `defense/basedrive` |
+| `board` | `combat/vehicle.lua` `supply`; `crew/vehicle_route.lua` `seat` | `defense/car`, `defense/c79-ride` |
+| `drive` | `crew/vehicle_route.lua` `follow`, `steer`, `request_path` | `defense/car`, `defense/passable`, `defense/basedrive` |
 | `end1`, `done`, `fail` | `combat/vehicle.lua` `leave`; `combat/vehicle_remote.lua` `release` | `defense/car`, `defense/remote`, `defense/c79-drive` |
 
 `ride` is the same drive as one step of arming: to far chests and out again (`ride_vehicle` in `combat/vehicle.lua`). Several spidertrons at once go by remote, each to a spot of its own, and the job says which arrived (`start_group`, `tick_group` in `combat/vehicle_remote.lua`; suite `spider-group`).

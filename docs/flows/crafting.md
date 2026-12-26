@@ -1,6 +1,6 @@
 # Crafting: by hand, and in a furnace
 
-What is crafted by hand goes through one queue per engineer, `job/crafts.lua`. Nothing else touches the game's own crafting queue.
+What is crafted by hand goes through one queue per engineer, `crew/crafts.lua`. Nothing else touches the game's own crafting queue.
 
 | Starts here | Box |
 |---|---|
@@ -39,14 +39,14 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `craft`, `can`, `no` | `tool/tools_recipes.lua` `craft` | `game/craft` |
-| `have`, `queue` | `tool/tools_recipes.lua` `craft`; `core/handcraft.lua` `count` | `game/craft`, `far-stock/craft` |
+| `have`, `queue` | `tool/tools_recipes.lua` `craft`; `core/handcraft.lua` `count`; `crew/crafts.lua` `give_way_for` | `game/craft`, `far-stock/craft` |
 | `find` | `job/craft_gather.lua` `plan`, `from_gear_chests` | `defense/craftsources`, `far-stock/ore` |
 | `busy`, `later` | `tool/tools_recipes.lua` `craft` | `far-stock/craft` |
 | `view`, `look`, `rest` | `job/kind_fetch_craft.lua` `tick` | `far-stock/craft` |
 | `fetch`, `made` | `job/craft_gather.lua` `plan`; `job/kind_steps.lua` `tick` | `game/craft-gathers`, `far-stock/ore` |
 | `some`, `part`, `miss` | `tool/tools_recipes.lua` `craft`; `job/kind_fetch_craft.lua` `tick` | `far-stock/craft`, `game/craft` |
 
-`craft` never digs. What it fetches is set aside for it, so no automatic craft spends it first. The kit chest is used only when the owner asked for the craft. Ammo that is weaker than what can be had is made, and the answer says so (`defense/turretammo`).
+`craft` never digs. What it fetches, or what any order took from a chest, is set aside for that order, so no armor or kit is made of it (`audit/sent_for`). The kit chest is used only when the owner asked for the craft. Ammo that is weaker than what can be had is made, and the answer says so (`defense/turretammo`).
 
 ## The queue
 
@@ -76,17 +76,17 @@ flowchart TD
 
 | Box | Code | Case |
 |---|---|---|
-| `order` | `job/crafts.lua` `order`; `job/kind_craft.lua` `start` | `game/crafting-priority` |
-| `held`, `refused` | `job/crafts.lua` `refused`, `spoken_for` | `game/crafting-set-aside`, `game/crafting-priority` |
-| `runs`, `make` | `job/crafts.lua` `advance`, `start` | `game/crafting-priority` |
-| `urgent` | `job/crafts.lua` `preempts`, `room`, `owed` | `game/crafting-urgent`, `game/crafting-no-room` |
-| `aside` | `job/crafts.lua` `interrupt` | `game/crafting-urgent`, `game/crafting-care` |
-| `wait` | `job/crafts.lua` `advance`, `waiting` | `game/crafting-priority` |
-| `parts`, `short` | `job/crafts.lua` `advance`, `fell_short` | `tasks/short-told`, `tasks/short-job` |
-| `loud`, `told` | `job/crafts.lua` `tick`, `told_short` | `game/crafting-told`, `tasks/short-told` |
-| `quiet` | `job/kind_craft.lua` `tick`; `job/crafts.lua` `shortfall` | `game/crafting-told`, `tasks/short-job` |
+| `order` | `crew/crafts.lua` `order`; `job/kind_craft.lua` `start` | `game/crafting-priority` |
+| `held`, `refused` | `crew/crafts.lua` `refused`; `crew/crafts_spoken.lua` `spoken_for` | `game/crafting-set-aside`, `game/crafting-priority` |
+| `runs`, `make` | `crew/crafts.lua` `advance`, `start` | `game/crafting-priority` |
+| `urgent` | `crew/crafts.lua` `preempts`, `room`, `owed` | `game/crafting-urgent`, `game/crafting-no-room` |
+| `aside` | `crew/crafts.lua` `interrupt` | `game/crafting-urgent`, `game/crafting-care` |
+| `wait` | `crew/crafts.lua` `advance`, `waiting` | `game/crafting-priority` |
+| `parts`, `short` | `crew/crafts.lua` `advance`, `fell_short` | `tasks/short-told`, `tasks/short-job` |
+| `loud`, `told` | `crew/crafts.lua` `tick`, `told_short` | `game/crafting-told`, `tasks/short-told` |
+| `quiet` | `job/kind_craft.lua` `tick`; `crew/crafts.lua` `shortfall` | `game/crafting-told`, `tasks/short-job` |
 
-Turns go by who asks: armor and lightning rods, turret ammo, an order, autopilot, the kit; then the oldest first. Turret ammo may use parts that are set aside.
+Turns go by who asks: armor and lightning rods, turret ammo, an order, autopilot, the kit; then the oldest first. Turret ammo may use parts that are set aside. When an order lacks just what a craft of autopilot's or of the kit holds, that craft gives the parts back and waits until the order's own is made (`give_way`).
 
 `stop` with `crafting` empties the queue and stops automatic crafts. An order still works. The owner's next message, or switching autopilot on, allows them again. A queue from an older save counts as an order (`game/crafting-old-save`).
 
@@ -120,12 +120,12 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `want` | `job/kind_give.lua` `start`; `job/kind_insert.lua` `start` | `game/orders` |
-| `stock` | `job/jobs_making.lua` `make_steps`, `raw_for` | `game/orders`, `game/base` |
+| `stock` | `job/jobs_making.lua` `plan_steps`, `raw_for` | `game/orders`, `game/base` |
 | `has`, `collect` | `job/jobs_making.lua` `supplied`, `drill_fed` | `game/base` |
 | `can` | `job/jobs_making.lua` `raw_source`, `smelted_from` | `far-stock/ore` |
-| `fail` | `job/jobs_making.lua` `make_steps` | `game/base` |
+| `fail` | `job/jobs_making.lua` `plan_steps`, `make_steps` | `game/base` |
 | `much`, `drills` | `job/jobs_policy.lua` `too_much_by_hand`; `job/jobs_making.lua` `wait_for_drills` | `game/orders` |
-| `how`, `dig` | `job/jobs_making.lua` `make_steps` | `planets/advice` |
+| `how`, `dig` | `job/jobs_making.lua` `plan_steps` | `planets/advice` |
 | `smelt` | `job/jobs_making.lua` `furnace_steps` | `game/orders` |
 | `last` | `job/kind_steps.lua` `tick`; `job/kind_give.lua` `tick` | `game/orders` |
 
@@ -157,13 +157,11 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `plates`, `place` | `job/jobs_making.lua` `furnace_steps` | `game/orders`, `far-stock/ore` |
-| `free` | `job/jobs_making.lua` `furnace_steps`; `production/base_supply.lua` `reserved` | no case |
+| `free` | `job/jobs_making.lua` `furnace_steps`; `job/base_supply.lua` `reserved` | `audit/furnace_free` |
 | `own` | `job/jobs_making.lua` `new_furnace` | `stripped/no-furnace` |
 | `fail` | `job/jobs_making.lua` `furnace_steps` | `stripped/no-furnace`, `planets/advice` |
 | `room` | `core/util.lua` `can_build` | `game/orders` |
 | `burns` | `production/goals_capabilities.lua` `burner_fuel` | `planets/advice` |
 | `fuel`, `ore`, `take` | `job/jobs_making.lua` `furnace_steps`; `job/kind_steps.lua` `tick` | `game/orders` |
-
-No case: `free`.
 
 Over 50 to smelt, it uses two furnaces if it can. A furnace that belongs to a goal is never used. New ones stay standing.

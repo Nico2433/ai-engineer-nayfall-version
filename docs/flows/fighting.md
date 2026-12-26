@@ -16,7 +16,7 @@ flowchart TD
   may -->|yes| evade[The job is set aside]:::act
   evade --> how{Can it win on the move?}:::ask
   how -->|yes| kite[Keeps its distance and shoots]:::act
-  how -->|"no: unarmed, badly hurt, or a crowd"| back[Falls back to a loaded turret, or home]:::act
+  how -->|"no: unarmed, badly hurt, a crowd, or a gun that reaches it"| back[Falls back to a loaded turret, or home]:::act
   how -->|they are faster| turret{A loaded turret near, or one in the pack?}:::ask
   turret -->|yes| use[Goes to it, or puts its own down]:::act
   turret -->|no| stand[Fights where it stands]:::act
@@ -36,7 +36,7 @@ flowchart TD
 | `hit` | `combat/defense_vehicle.lua` `engineer_hit`, `real_attack`; `combat/defense_reaction.lua` `engaged` | `defense/attacked`, `defense/kitetrace` |
 | `may`, `on` | `job/jobs_break.lua` `may_break`; `crew/engineer_reflex.lua` `defend` | `tasks/cuts` |
 | `evade`, `calm` | `job/jobs.lua` `over`; `combat/defense_fortify.lua` `on_defense_finished` | `defense/attacked` |
-| `how` | `combat/defense_reaction.lua` `stance` | `defense/comes-through`, `defense/outmatched` |
+| `how` | `combat/defense_reaction.lua` `stance`, `under_guns` | `defense/comes-through`, `defense/outmatched` |
 | `kite` | `combat/defense_reaction.lua` `kite_vector`, `kite` | `defense/kiting`, `defense/acid` |
 | `back` | `combat/defense_reaction.lua` `refuge`, `loaded_turret` | `defense/outmatched` |
 | `turret`, `use` | `combat/defense_reaction.lua` `loaded_turret`, `drop_turrets` | `defense/chased`, `defense/fights` |
@@ -100,7 +100,7 @@ flowchart TD
 |---|---|---|
 | `bite`, `told` | `combat/defense_attack.lua` `note_attack`; `combat/sally.lua` `on_bite` | `defense/sally`, `defense/attack-note` |
 | `turrets`, `wait` | `combat/sally.lua` `covered`, `wanted` | `defense/sally` |
-| `who` | `combat/sally.lua` `pick`, `free`; `combat/clear_estimate.lua` `outmatched` | `defense/sally-two` |
+| `who` | `combat/sally.lua` `pick`, `free`; `combat/clear_estimate.lua` `outmatched_crowd` | `defense/sally-two` |
 | `stay` | `combat/sally.lua` `holds`; `auto/autopilot_defend.lua` `defend` | `defense/sally-two` |
 | `go` | `combat/sally.lua` `go`; `combat/clear_job.lua` `sally_arm`, `sally_fill` | `defense/sally` |
 | `hunt`, `done` | `combat/clear_job.lua` `sally_go`, `hunt` | `defense/sally`, `defense/hunt` |
@@ -142,7 +142,7 @@ flowchart TD
 
 ## Clear: how a group is taken
 
-The first way its estimate says can win is used. A vehicle named in the order, or "on foot", is the only way tried.
+The first way its estimate says can win is used. A vehicle named in the order, or "on foot", is the only way tried. Enemies whose harm can't be read from the game are never taken on (`defense/unread`), and those its guns won't fire at are left out.
 
 ```mermaid
 flowchart TD
@@ -177,6 +177,8 @@ flowchart TD
 | `foot`, `walk` | `combat/clear_estimate.lua` `foot_plan`; `combat/clear_stages.lua` `advance`, `fight` | `defense/clear` |
 | `rocket`, `boom` | `combat/clear_estimate.lua` `atomic_plan`; `combat/clear_siege.lua` `atomic_go`, `atomic_fire`, `atomic_flee` | `defense/atomic` |
 
+A vehicle needs fuel for the way and the fight. It is filled from the pack, and left when it runs low (`defense/reading-fuel`, `defense/reading-refuel`). The atomic rocket waits while something of its own is in the blast, and then isn't fired at all (`defense/lateblast`).
+
 ## Clear: until it is over
 
 ```mermaid
@@ -204,8 +206,6 @@ flowchart TD
 | `fight`, `more` | `combat/clear_stages.lua` `pick`; `combat/clear_walk.lua` `next_stage` | `defense/clear` |
 | `bad`, `flee` | `combat/clear_stages.lua` `hurt`, `flee` | `defense/c79-hunt` |
 | `fall` | `combat/clear_job.lua` `roamer_alarm`; `combat/defense_vehicle.lua` `on_fall_back` | `defense/roamers` |
-| `stop` | `combat/clear_job.lua` `stalled` | no case |
+| `stop` | `combat/clear_job.lua` `stalled` | `audit/clear_stalls` |
 | `hunt`, `done` | `combat/clear_job.lua` `hunt`; `combat/clear_walk.lua` `report`, `finish` | `defense/hunt`, `defense/clear` |
 | `ran`, `tell` | `combat/clear_job.lua` `hunt` | `defense/clear` |
-
-No case: `stop`.

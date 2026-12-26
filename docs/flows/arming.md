@@ -46,7 +46,7 @@ flowchart TD
 | `back` | `combat/kit_stock.lua` `surplus`, `give_back` | `defense/c79-grid` |
 | `done`, `goes` | `combat/defense_fortify.lua` `on_defense_finished` | `tasks/chain` |
 
-Gun and ammo are chosen by what they do to the enemies near, read from the game's own numbers, so a mod's weapons count too (`combat/threat.lua`, `combat/arms.lua`).
+Gun and ammo are chosen by what they do to the enemies near, read from the game's own numbers, so a mod's weapons count too (`knowledge/threat.lua`, `knowledge/arms.lua`).
 
 ## The kit, by itself
 
@@ -75,11 +75,9 @@ flowchart TD
 | `over`, `chest` | `combat/kit_stock.lua` `give_back_idle`, `hoard`, `stow` | `defense/c79-hoard` |
 | `left`, `fetch` | `combat/kit_stock.lua` `fetch_left`; `crew/left_pack.lua` `here` | `travel-flight` |
 | `wear` | `combat/defense_arm.lua` `arm`; `combat/kit_roles.lua` `fill_guns` | `defense/kit` |
-| `raw`, `restock` | `combat/kit_stock.lua` `restock_from_chests` | no case |
+| `raw`, `restock` | `combat/kit_stock.lua` `restock_from_chests` | `audit/kit_restock` |
 | `make`, `craft` | `combat/kit_stock.lua` `deficits` | `defense/crafted`, `defense/kit-surplus` |
 | `rest` | `combat/kit_stock.lua` `signature`, `in_own_chests` | `defense/kit-idle` |
-
-No case: `raw`, `restock`.
 
 One part of one engineer's kit is looked at each tick. Any job stops it.
 
@@ -110,14 +108,12 @@ flowchart TD
 | `fortify` | `combat/defense_status.lua` `fortify_tool`; `combat/defense_fortify.lua` `fortify` | `defense/fortify`, `defense/ring` |
 | `gun`, `place1` | `combat/defense_artillery.lua` `fortified_gun` | `defense/guns` |
 | `size` | `combat/defense_expect.lua` `wave`; `combat/defense_layout.lua` `choose`; `combat/defense_fortify.lua` `size_shape` | `defense/c79-layout`, `defense/choice`, `defense/layers` |
-| `turret`, `no` | `combat/defense_fortify.lua` `fortify` | no case |
+| `turret`, `no` | `combat/defense_fortify.lua` `fortify` | `audit/fortify_bare` |
 | `spot`, `planned` | `combat/defense_fortify.lua` `find_spot`; `production/claims.lua` `claimed_in`, `say_taken` | `defense/ground` |
 | `build` | `combat/defense_fortify.lua` `wall_steps`; `combat/defense_walls.lua` `plan` | `defense/fortify`, `defense/c79-wall` |
 | `done` | `combat/defense_result.lua` `defense_result` | `defense/fortify` |
 
-No case: `turret`, `no`.
-
-With `urgent` it arms first and keeps the ring small, without walls. The steps run as any [list of steps](README.md).
+With `urgent` it arms first and keeps the ring small, without walls. Turrets whose ammo can only be made later go up empty, and the answer says so. The steps run as any [list of steps](building.md).
 
 ## Artillery
 
@@ -155,18 +151,22 @@ flowchart TD
 | `volley` | `combat/defense_volley.lua` `aim_points`, `follow_flares` | `defense/volley` |
 | `wait`, `done` | `combat/defense_volley.lua` `report`; `combat/defense_artillery.lua` `start_volley` | `defense/guns` |
 
-With `auto` or `manual` and no target it only sets how the guns choose their targets.
+A shot is called off when something of its own comes into the blast after the order was given (`defense/lateflare`). With `auto` or `manual` and no target it only sets how the guns choose their targets.
 
 ## Repairs
 
 ```mermaid
 flowchart TD
   hurt([Something of the base is damaged by an attack, or by its own vehicle]):::start --> note[Remembered by the engineer whose home is nearest, or who drove]:::act
-  note --> idle{"Idle, turrets loaded, and a repair pack held or craftable?"}:::ask
+  note --> idle{Idle, and the turrets loaded?}:::ask
   idle -->|no| wait([Stays remembered]):::good
-  idle -->|yes| mend[Goes to each one and mends it]:::act
+  idle -->|yes| robots{Can robots mend it?}:::ask
+  robots -->|yes| theirs([Left to them]):::good
+  robots -->|no| held{A repair pack held, or to be made?}:::ask
+  held -->|no| said([Says so once; stays remembered]):::bad
+  held -->|yes| mend[Goes to each one and mends it]:::act
   mend --> pack{Pack used up, and none can be made?}:::ask
-  pack -->|yes| stop([Stops, and tries again in half a minute]):::bad
+  pack -->|yes| stop([Stops, saying why; tries again in half a minute]):::bad
   pack -->|no| done([All mended]):::good
   classDef start fill:#cfe2ff,stroke:#2f6fd0,color:#111
   classDef ask fill:#fff3c4,stroke:#c79a00,color:#111
@@ -178,10 +178,10 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `hurt`, `note` | `combat/defense_attack.lua` `mark_damaged`; `combat/defense_vehicle.lua` `vehicle_hit` | `defense/hit`, `defense/damagescope` |
-| `idle`, `wait` | `combat/defense_vehicle.lua` `repairs` | `defense/hit`, `defense/nopacks` |
+| `idle`, `wait` | `combat/defense_vehicle.lua` `repairs` | `defense/hit` |
+| `robots`, `theirs` | `combat/defense_vehicle.lua` `by_hand`; `job/jobs_ghost_rules.lua` `robots_mend` | `audit/robots_repair` |
+| `held`, `said` | `combat/defense_vehicle.lua` `packs_to_be_had`, `repairs` | `defense/nopacks`, `defense/repair-list` |
 | `mend`, `done` | `combat/defense_vehicle.lua` `repair_pack` | `defense/hit` |
-| `pack`, `stop` | `combat/defense_vehicle.lua` `repair_pack`; `combat/defense_fortify.lua` `on_defense_finished` | no case |
-
-No case: `pack`, `stop`.
+| `pack`, `stop` | `combat/defense_vehicle.lua` `repair_pack`; `combat/defense_fortify.lua` `on_defense_finished` | `audit/packs_out`, `defense/repair-list` |
 
 Only what an attack or its own vehicle damaged is remembered. Health is given by script at the repair pack's own speed, since the game does nothing for a character without a player.

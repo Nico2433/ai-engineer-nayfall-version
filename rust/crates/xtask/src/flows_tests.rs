@@ -15,11 +15,11 @@ fn tree(page: &str, plan_kinds: &str) -> Tree {
             "local kind_walk = {\n  start = function(rec, args)\n",
         ),
         (
-            "mod/scripts/net/catalog.lua",
+            "mod/scripts/core/catalog.lua",
             "  {\n    name = \"stop\",\n    properties = {name = \"no\"}\n  {name = \"queue\", reads = true}\n",
         ),
         (
-            "mod/scripts/production/goal_kinds.lua",
+            "mod/scripts/knowledge/goal_kinds.lua",
             "local ORDER = {\"farm\"}\n",
         ),
         (

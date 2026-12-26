@@ -1,6 +1,6 @@
 # Goal kinds: what the special goals do instead
 
-These goals are asked for, blocked and tried again like the [plain ones](goals.md). What differs is the site, the building and what counts as done. A kind is a row in `production/goal_kinds.lua` with its own `decide` and `measure`.
+These goals are asked for, blocked and tried again like the [plain ones](goals.md). What differs is the site, the building and what counts as done. A kind is a row in `knowledge/goal_kinds.lua` with its own `decide` and `measure`.
 
 | Starts here | Box |
 |---|---|
@@ -43,12 +43,10 @@ flowchart TD
 | `site`, `room` | `production/farm_site.lua` `find_site`; `production/farm_run.lua` `site_step` | `planets/farm-supply` |
 | `keep` | `production/farm_run.lua` `supply` | `planets/seed-loop` |
 | `seeds`, `dead` | `production/farm_run.lua` `farm_dead`, `no_seed` | `planet-goals/empty-farm` |
-| `said` | `production/farm_run.lua` `out_of_seeds` | no case |
+| `said` | `production/farm_run.lua` `out_of_seeds` | `audit/seeds_said` |
 | `parts` | `production/farm_run.lua` `decide`, `places` | `planets/seed-loop`, `planet-goals/farm-taken` |
 | `loop` | `production/farm_loop.lua` `seed_loop`, `add_loop`; `production/farm_run.lua` `keep_loop` | `planets/seed-loop`, `planets/seed-loop-late` |
 | `done` | `production/farm_run.lua` `evaluate`, `tower_mined` | `planets/seed-loop` |
-
-No case: `said`.
 
 With a seed machine the farm is complete only when a seed of its own making is back in the tower. The harvest stays in the chest: a farm never feeds furnaces by itself.
 
@@ -75,6 +73,7 @@ flowchart TD
   leak -->|no| rate{Does the asked rate reach the chest for a minute?}:::ask
   rate -->|"not yet: fuel chests are filled"| rate
   rate -->|yes| done([Complete; lost parts are put back, a full chest or dry ore is said once]):::good
+  rate -->|"no, for want of what a player took out"| gave([Given up, saying what arrives without it]):::bad
   classDef start fill:#cfe2ff,stroke:#2f6fd0,color:#111
   classDef ask fill:#fff3c4,stroke:#c79a00,color:#111
   classDef act fill:#eeeeee,stroke:#777777,color:#111
@@ -91,7 +90,10 @@ flowchart TD
 | `room` | `production/outpost_site.lua` `step`, `stage_rank`, `check` | `outposts/half`, `outposts/diagonal`, `outposts/claims` |
 | `build` | `production/outpost_run.lua` `decide` | `outposts/electric` |
 | `leak` | `production/outpost_site.lua` `leaks` | `outposts/leak`, `outposts/conflict` |
+| `gave` | `production/outpost_run.lua` `evaluate`; `knowledge/parts.lua` `give_up` | no case |
 | `rate`, `done` | `production/outpost_run.lua` `evaluate`, `keep_fuel` | `outposts/output`, `outposts/mined`, `outposts/foreignchest` |
+
+No case: `gave`.
 
 ## Smelting lines, and the mall
 
@@ -125,7 +127,7 @@ flowchart TD
 | `mall`, `column` | `production/goals_create.lua` `add_mall`, `mall_plan` | `bus/mall` |
 | `rate`, `each` | `production/goals_measure.lua` `evaluate`, `finish` | `lines/goal`, `bus/mall` |
 
-Pending: how the furnaces and drills are refuelled is being changed.
+The mall is planned from parts that can be had here, its own included; else it is blocked and says which (`audit/mall_kit`, `audit/mall_fulgora`). Who brings fuel is on the [upkeep page](upkeep.md).
 
 ## Fluid lines
 

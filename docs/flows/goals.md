@@ -1,6 +1,6 @@
 # Goals: from asked to measured
 
-A goal is a plan kept in its engineer's ledger (`production/goals_ledger.lua`) that is worked on between jobs. This page is the plain one: machines in a column beside a chest. What farms, outposts, lines and the others do instead is in [goal kinds](goal-kinds.md), and a block on a bus in [bus block](bus-block.md).
+A goal is a plan kept in its engineer's ledger (`knowledge/goals_ledger.lua`) that is worked on between jobs. This page is the plain one: machines in a column beside a chest. What farms, outposts, lines and the others do instead is in [goal kinds](goal-kinds.md), and a block on a bus in [bus block](bus-block.md).
 
 | Starts here | Box |
 |---|---|
@@ -84,23 +84,27 @@ flowchart TD
 | `feed`, `carry` | `production/cells_feed.lua` `feed` | `goals/military`, `goals/stone` |
 | `wait` | `production/goals_lifecycle.lua` `note_waiting` | `audit/long_wait` |
 
-When there is no room for all the machines it looks again for fewer, and the goal says it was made smaller (`shrink_column`). Pending: where the parts and inputs come from is being changed with the supply engine.
+When there is no room for all the machines it looks again for fewer, and the goal says it was made smaller (`shrink_column`). A blocked goal whose column stood gets its lost parts back all the same (`hurt`; `audit/lost_parts`). Where parts and inputs come from is on the [supply page](supply.md).
 
 ## Measured, blocked, and tried again
 
 ```mermaid
 flowchart TD
-  stands([Every machine stands]):::start --> rate{80% of the rate over a game minute?}:::ask
+  stands([Every machine stands]):::start --> rate{80% of the rate over five game minutes?}:::ask
   rate -->|"not yet: it keeps feeding"| rate
   rate -->|yes| done([Complete: the AI is told the measured rate; it stays fed]):::good
-  done -->|"every 10 minutes: a part is missing"| fill[It is put back, unless a player took it]:::act
+  done -->|"a part is missing"| fill[It is put back, unless a player took it]:::act
   fill --> done
   fail([Something stops it]):::start --> code{What?}:::ask
-  code -->|its jobs failed three times| later[Taken up as it stands after 5 minutes, three times]:::act
-  code -->|"no fuel, source, material or import"| again[Looked at every 5 minutes and after research, and planned anew if it can be had now]:::act
-  code -->|"no room, or a space trip"| owner([Waits for the owner: resume it, with a place if wanted]):::bad
+  code -->|its jobs failed three times| later[Taken up after 5 minutes, three times]:::act
+  code -->|"parts, power, or another force's turret"| there[Taken up once that is had, or gone]:::act
+  code -->|"fuel, a source, an import, a nest"| again[Looked at every 5 minutes and after research; planned anew once it can be]:::act
+  code -->|no room| room[Looked for again after a change there, less often each time]:::act
+  code -->|"only a space trip, or a part that never stays"| owner([Waits for the owner to resume it]):::bad
   later --> stands
+  there --> stands
   again --> stands
+  room --> stands
   waits([Active, waiting ten minutes for what nothing here gives]):::start --> fail
   classDef start fill:#cfe2ff,stroke:#2f6fd0,color:#111
   classDef ask fill:#fff3c4,stroke:#c79a00,color:#111
@@ -113,11 +117,15 @@ flowchart TD
 |---|---|---|
 | `stands`, `rate` | `production/goals_measure.lua` `evaluate`, `sample`, `measured` | `goals/circuits`, `g1/verify` |
 | `done` | `production/goals_measure.lua` `finish`, `news` | `goals/circuits`, `goals/pause` |
-| `fill` | `production/cells_upkeep.lua` `decide_goal`; `production/parts.lua` `filter`, `taken` | `audit/part`, `parts-column` |
+| `fill` | `production/cells_upkeep.lua` `decide_goal`; `knowledge/parts.lua` `lost`, `taken` | `audit/part_died`, `audit/part_taken`, `parts-column` |
 | `fail`, `code` | `production/goals_lifecycle.lua` `block`; `auto/autopilot.lua` `finished` | `goals/stop`, `imports/blocked` |
 | `later` | `production/goals_lifecycle.lua` `revive` | `audit/replan` |
-| `again` | `production/goals_lifecycle.lua` `replan_tick`, `replannable`, `replan`, `research_changed` | `audit/replan`, `imports/again` |
-| `owner` | `tool/tools_goal.lua` `tools.goal`; `production/goals_lifecycle.lua` `take_up` | `goals/site` |
+| `there` | `production/goals_lifecycle.lua` `take_again`, `can_have` | `defense/gungoal` |
+| `room` | `production/goals_lifecycle.lua` `site_due`, `ground_stamp` | `audit/site_wakes` |
+| `again` | `production/goals_lifecycle.lua` `replan_tick`, `replannable`, `replan`, `research_changed` | `audit/replan`, `imports/again`, `audit/nest_back` |
+| `owner` | `tool/tools_goal.lua` `tools.goal`; `production/goals_lifecycle.lua` `resume_blocked`, `take_up`; `production/cells_upkeep.lua` `resume_conflict` | `audit/churn`, `audit/conflict_resume` |
 | `waits` | `production/goals_lifecycle.lua` `note_waiting` | `audit/long_wait` |
+
+Machines that need longer for four crafts are measured that long. The goals behind it start sooner: after one good minute, or after ten slow ones, and then it says once what is short (`audit/goal_slow`). A lost part is put back at once, and every ten minutes everything is looked over. Resuming a blocked goal looks at it now; `stop` pauses it, so that it doesn't go on by itself.
 
 Pausing, blocking and cancelling also end the job the engineer is at for that goal, wherever it waits (`end_work`; `goals/stop`). What was built stays. Autopilot never adds an item again whose goal the owner cancelled.

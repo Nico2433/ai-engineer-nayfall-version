@@ -10,7 +10,7 @@
 ```mermaid
 flowchart TD
   dead([The engineer dies]):::start --> job{Was it at a job?}:::ask
-  job -->|yes| lost[The job ends as failed; a queued task goes back to the front and the queue is paused]:::act
+  job -->|yes| lost[The job ends as failed; if a player or the AI had asked for it, the queue is paused]:::act
   job -->|no| body
   lost --> body{Anything worth having in the body?}:::ask
   body -->|yes| list[The body goes on its list]:::act
@@ -23,7 +23,7 @@ flowchart TD
   online -->|no| wait([Waits for the owner]):::good
   online -->|yes| safe{Enemies near the starting area?}:::ask
   safe -->|no| start1([Comes back there]):::good
-  safe -->|yes| other([Comes back by a turret or out of their reach, and says so]):::good
+  safe -->|yes| other([Comes back by a loaded turret or out of their reach, and says so]):::good
   classDef start fill:#cfe2ff,stroke:#2f6fd0,color:#111
   classDef ask fill:#fff3c4,stroke:#c79a00,color:#111
   classDef act fill:#eeeeee,stroke:#777777,color:#111
@@ -39,13 +39,15 @@ flowchart TD
 | `online`, `wait` | `crew/engineer_body.lua` `respawn_dead` | `game/respawn` |
 | `safe`, `start1`, `other` | `crew/engineer_body.lua` `safe_respawn_spot`, `respawn` | `survive/spot`, `game/respawn-spot` |
 
-It keeps its name, goals, queue and memory, and starts with a pistol and a small kit. After dying on a ship it comes back on the planet the ship was over.
+It keeps its name, goals, queue and memory, and starts with a pistol and a small kit. After dying on a ship it comes back on the planet the ship was over. With no dry ground to stand on it says so once and tries again (`losses/no-ground`, `losses/lake`).
 
 ## Getting its things back
 
 ```mermaid
 flowchart TD
-  idle([Back, idle, with a body on its list]):::start --> night{Lightning, and no rod?}:::ask
+  idle([Back, idle, with a body on its list]):::start --> held{Told to stop since?}:::ask
+  held -->|yes| stays([Stays until a message, autopilot or recover_corpse]):::good
+  held -->|no| night{Lightning, and no rod?}:::ask
   night -->|yes| dawn([Waits for dawn, said once]):::good
   night -->|no| near{Enemies near the body or the way?}:::ask
   near -->|yes| later([Left for a minute; the owner and the AI are told once]):::good
@@ -55,8 +57,8 @@ flowchart TD
   deadly -->|no, or forced| go
   go --> meet{Enemies on the way?}:::ask
   meet -->|yes| back([Turns back and says why]):::bad
-  meet -->|no| grab[Within reach: takes everything, puts on armor and guns]:::act
-  grab --> done([Says how much; an order goes on to the next body]):::good
+  meet -->|no| grab[Within reach: armor and guns first, put on; then the rest, as far as it fits]:::act
+  grab --> done([Says how much, and what stays in the body for want of room; an order goes on to the next]):::good
   classDef start fill:#cfe2ff,stroke:#2f6fd0,color:#111
   classDef ask fill:#fff3c4,stroke:#c79a00,color:#111
   classDef act fill:#eeeeee,stroke:#777777,color:#111
@@ -67,13 +69,14 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `idle` | `crew/corpse.lua` `tick`, `due`; `crew/deaths.lua` `ranked` | `corpse/safe` |
+| `held`, `stays` | `job/jobs.lua` `stop`; `crew/corpse.lua` `tick` | `corpse/stopped` |
 | `night`, `dawn` | `core/lightning.lua` `waits_for_dawn` | `planets/night-corpse` |
 | `near`, `later` | `crew/corpse.lua` `unsafe` | `survive/near`, `corpse/unsafe` |
 | `order`, `deadly`, `no` | `tool/tools_combat.lua` `recover_corpse`; `job/kind_recover.lua` `next_corpse` | `corpse/tool`, `survive/list` |
 | `go` | `job/kind_recover.lua` `next_corpse` | `corpse/safe` |
-| `meet`, `back` | `job/kind_recover.lua`; `combat/danger.lua` `assess` | no case |
-| `grab`, `done` | `job/kind_recover.lua` `grab_corpse` | `corpse/safe`, `survive/list` |
+| `meet`, `back` | `job/kind_recover.lua` `tick`; `knowledge/danger.lua` `assess` | no case |
+| `grab`, `done` | `job/kind_recover.lua` `grab_corpse`, `take_corpse` | `corpse/safe`, `full/recover`, `full/gear-first` |
 
 No case: `meet`, `back`.
 
-An order minds only what is deadly on its way, and with force nothing. A trip of its own also turns back for any enemy that comes near. A body within reach is taken whatever it is doing, before it flees from a hit. With `forget`, it stops going by itself until it dies again.
+An order minds only what is deadly on its way, and with force nothing. A trip of its own also turns back for any enemy that comes near. A body within reach is taken before it flees from a hit. One it had to leave things in waits until the pack has a free slot (`full/waits`). With `forget`, it stops going by itself until it dies again.
