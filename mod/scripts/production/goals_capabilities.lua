@@ -303,7 +303,7 @@ local RECIPE_SLICE = 1400
   -- coal (a map may have none and somebody have brought it): wood was chopped with two hundred of it in the pack.
   function M.work_fuel(e, n)
     local fuel = M.fuel_item(e.surface, e.force)
-    if fuel ~= "coal" and e.get_item_count(fuel) < n and coal_burns() and e.get_item_count("coal") >= n then return "coal" end
+    if fuel ~= "coal" and e.get_item_count(fuel) < n and coal_burns() and util.held(e, "coal") >= n then return "coal" end
     return fuel
   end
 
