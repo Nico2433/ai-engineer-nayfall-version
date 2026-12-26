@@ -79,6 +79,7 @@ pub mod turret_ammo;
 pub mod two_planets;
 pub mod util;
 pub mod vehicle_seat;
+pub mod where_is_it;
 
 pub type SuiteFn = fn() -> Pin<Box<dyn Future<Output = R<()>>>>;
 
@@ -142,6 +143,7 @@ registry! {
     "autopilot" => autopilot,
     "base-labs" => base_labs,
     "far-stock" => far_stock,
+    "where-is-it" => where_is_it,
     "imports" => imports,
     "migration" => migration,
     "models" => models,
