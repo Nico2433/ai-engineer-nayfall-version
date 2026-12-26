@@ -95,8 +95,8 @@ pub struct Worker {
     oc_poll: RefCell<Option<tokio::task::JoinHandle<()>>>,
 }
 
-/// How long Stop waits for the engineers' turns to end (longer than a call to the game may take).
-const STOP_WAIT: Duration = Duration::from_secs(6);
+/// How long Stop waits for the engineers' turns to end (longer than a call to the game may take). Quit waits as long.
+pub(crate) const STOP_WAIT: Duration = Duration::from_secs(6);
 
 /// What is said when the app itself failed (a bug: the details are in the log).
 const INTERNAL: &str = "the app had an internal error; the log has the details";
