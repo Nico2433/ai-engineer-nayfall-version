@@ -172,7 +172,6 @@ function stages.siege_fire(rec, job)
     return
   end
   if #standing(job) == 0 then siege_end(rec, job) return finish(job, "the waves took every turret of the siege", rec) end
-  if not e.get_inventory(defines.inventory.character_ammo)[plan.gun].valid_for_read then job.siege.reloads = (job.siege.reloads or 0) + 1 end
   if not defense.kit.hold(rec, job, plan.gun, plan.ammo) then siege_end(rec, job) return finish(job, "I ran out of " .. plan.ammo, rec) end
   local target = siege_target(rec, job, plan)
   if not target then
