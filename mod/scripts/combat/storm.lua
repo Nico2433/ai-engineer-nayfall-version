@@ -202,14 +202,15 @@ end
 
 -- Hurt, it takes cover; healthy and working in the open while lightning strikes, it puts up a rod beside itself and goes on.
 function M.tick(rec, e)
-  if e.vehicle or not M.strikes(e.surface) then return end
-  if rec.job and (rec.job.kind == "shelter" or rec.job.kind == "evade") then return end
+  if not M.strikes(e.surface) then return end
   if hurt(e) and game.tick >= (rec.storm and rec.storm.no_way or 0) and not enemies.any_near(e.surface, e.force, e.position, 40, enemies.ROAMING_TYPES) then
     shelter(rec)
     return
   end
-  if e.walking_state.walking or M.covered(e.surface, e.position) then return end
-  if not M.put_rod(rec) and not rec.job then start_crafting_rod(rec) end
+  if e.walking_state.walking then return end
+  local may = jobs.may_break(rec, "rod")
+  if not may or M.covered(e.surface, e.position) then return end
+  if not M.put_rod(rec) and may == "free" then start_crafting_rod(rec) end
 end
 
 return M

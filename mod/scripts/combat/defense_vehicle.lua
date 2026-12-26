@@ -94,8 +94,8 @@ function M.engineer_hit(character, event)
       d.hit = {tick = game.tick, attacker = source and source.name or (event.force and event.force.name) or "something",
         position = source and util.pos(source.position) or nil}
       -- (Driving, it keeps driving: the vehicle is its way out.)
-      if rec.job and rec.job.kind == "clear" and not rec.job.fleet then return end
-      local breaks_off = jobs.may_break(rec, "hit")
+      local breaks_off, why_not_off = jobs.may_break(rec, "hit")
+      if why_not_off == "fighting" then return end
       -- (Several bites a tick in a swarm: it looks round only when a hit changes something - breaking off, or telling.)
       if not breaks_off and game.tick - (d.hit_told or -HIT_TOLD) < HIT_TOLD then return end
       local hostile = hostile_near(e, 32)
@@ -166,7 +166,7 @@ end
 jobs.on_fall_back = function(rec)
   local why = rec.fall_back and rec.fall_back.why
   rec.fall_back = nil
-  if rec.job or rec.entity.vehicle then return end
+  if not jobs.may_break(rec, "fall_back") then return end
   rec.defense = rec.defense or {}
   jobs.over(rec, "fall-back", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = "retreating", keep = "retreating",
     describe = "falling back: " .. tostring(why)})
@@ -343,7 +343,7 @@ jobs.kinds.repair = {
 local function repairs(rec)
   local d = rec.defense
   if not (d and d.repairs and next(d.repairs)) then return end
-  if not crafts.free_hands(rec) then return end
+  if not jobs.may_break(rec, "repairs") then return end
   if d.low or game.tick < (d.next_repair or 0) then return end
   strike(d)
   if not d.repairs or not by_hand(rec)[1] then return end

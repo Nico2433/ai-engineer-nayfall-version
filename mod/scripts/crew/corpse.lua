@@ -62,11 +62,17 @@ function M.unsafe(e, position)
   if a.level ~= "safe" then return a end
 end
 
--- Whether one of the corpses is due a check (no inventory is read to know).
-local function due(rec)
+-- Whether a corpse is due a trip's look (one it had to leave things in waits until the pack has room again). jobs_break asks too: what
+-- comes after the corpse in its order waits for that look, which takes the engineer or puts the corpse off.
+function jobs.corpse_due(rec)
   if rec.corpse then return true end -- (an older save's single record: `deaths.corpses` takes it in)
+  local no_room
   for _, c in ipairs(rec.corpses or {}) do
-    if c.entity and c.entity.valid and game.tick >= (c.next_check or 0) then return true end
+    if c.entity and c.entity.valid and game.tick >= (c.next_check or 0) then
+      if not c.full then return true end
+      if no_room == nil then no_room = rec.entity.get_main_inventory().count_empty_stacks() == 0 end
+      if not no_room then return true end
+    end
   end
   return false
 end
@@ -76,7 +82,7 @@ end
 function M.tick()
   util.each_engineer("the corpse look", function(rec)
     local e = rec.entity
-    if e and e.valid and not rec.job and not e.vehicle and not rec.corpse_forgotten and not rec.corpse_held and not locate.aboard(rec) and due(rec) then
+    if e and e.valid and jobs.may_break(rec, "corpse") and jobs.corpse_due(rec) then
       local list = deaths.ranked(deaths.corpses(rec), e.surface, e.position)
       local no_room = e.get_main_inventory().count_empty_stacks() == 0
       for i, c in ipairs(list) do

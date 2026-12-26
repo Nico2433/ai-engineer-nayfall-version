@@ -17,7 +17,6 @@ local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
 local where = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
-local engineer = require("scripts.crew.engineer")
 require("scripts.crew.triggers")
 require("scripts.ui.gui")
 local power = require("scripts.knowledge.power")
@@ -46,7 +45,7 @@ local MAX_FAILS = P_core.MAX_FAILS
 local note = P_core.note
 local state = P_core.state
 local tell = P_core.tell
-M.AI_QUIET_TICKS = P_core.AI_QUIET_TICKS
+M.AI_QUIET_TICKS = jobs.AI_QUIET_TICKS
 M.MAX_FAILS = P_core.MAX_FAILS
 M.OTHER_FILL = P_core.OTHER_FILL
 M.UPKEEP_HOLD = 18000 -- ticks: the most the goals are given before upkeep again
@@ -264,8 +263,7 @@ local function run(eid, rec, keep_busy)
   if rec.job or rec.crafting or (ai and game.tick - ai < M.AI_QUIET_TICKS) then s.idle = nil end
   if rec.job and not rec.job.auto then return M.fuel_order(rec, s) end
   if rec.job and rec.job.kind == "mine" then return M.cut_for_fuel(rec, s) end
-  if rec.job or rec.crafting or game.tick < (s.pause_until or 0) then return end
-  if ai and game.tick - ai < M.AI_QUIET_TICKS then return end
+  if game.tick < (s.pause_until or 0) or not jobs.may_break(rec, "keep_busy") then return end
   local idle = s.idle
   if idle and not rec.starter and waits(rec, idle) then return end
   -- One engineer decides a tick (survey, planning, searches): the others ask again 30 ticks on, in turn.
@@ -308,7 +306,7 @@ local function run(eid, rec, keep_busy)
     return
   end
   -- (An order that waits for its drills is a player's words: that gets it out.)
-  if not rec.starter and not engineer.may_get_out(rec) then
+  if not jobs.may_break(rec, "leave_seat") then
     s.status = "staying in the vehicle I sit in; to do once I'm out: " .. action.describe
     M.back_off(rec, s.status)
     return

@@ -1,14 +1,32 @@
--- Job part: who may cut the job the engineer is at. Whatever wants it now asks here and nowhere else (docs/decisions.md has the table):
+-- Job part: who has the engineer. Whatever wants it asks here by its name, does what it is told and adds no test of its own about who else
+-- has it (docs/decisions.md has the table). What only the asker knows (health, a distance, enemies on its way, whether it has anything to do)
+-- is whether it wants the engineer: it doesn't ask when it doesn't. A player's words for a job never ask: they cut (jobs.start).
+--
+-- What cuts the job it is at (or takes it free):
 --   hit, near      something hit its body; an enemy in reach before the first hit
 --   vehicle_hit    the vehicle it sits in was hit
 --   storm          lightning, while it is hurt
 --   reload         a turret under attack is nearly dry
 --   sally          something of ours is bitten and it can win there
---   queue, block   the next queued step; the job of a block hung from a bus
--- A player's words never ask: they cut (jobs.start). What only the asker knows (health, distances, a calm just begun) it looks at itself.
+-- What takes it when it is free, in this order whichever clock looks first: nothing takes it while one above could.
+--   1 corpse       its things, before anything else: the way is judged once, and it waits for nothing it could be sent on meanwhile
+--   2 queue        what a player said last comes before what the mod does by itself; block, a player's too, waits for the queue itself
+--   3 replace      a player's standing orders: a lost vehicle first (made once), then
+--     keep_fed     the machines kept fed (due again every five seconds: after the one-off errand)
+--   4 its own      keep_busy (the goals and an order's drills too; it asks the keep-fed order's action itself), pack, refill (turrets low),
+--                  better_ammo, repairs, kit and kit_pass. Among these no order but the clocks: keep-busy and the turrets' upkeep take
+--                  turns (defense.upkeep_turn), upkeep, repairs and kit share a clock and go in that order (events_ticks, defense.tick)
+-- Without walk or job, so in no order: rod (a lightning rod beside it), armour, leave_seat (its own work may get it out of a vehicle).
+-- fall_back: getting away from what it can't meet, at once.
+local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
 local job_chain = require("scripts.core.job_chain")
+local engineer = require("scripts.crew.engineer")
+local crafts = require("scripts.crew.crafts")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
+
+M.AI_QUIET_TICKS = 3 * 60 -- after the model's own call its turn may still be running: no errand of the mod's starts in it
 
 -- What a job is, by its kind, else by its `defense` tag. One that is in neither may be cut by all of them.
 local KINDS = {clear = "fight", evade = "fight", shelter = "shelter", drive = "drive", travel = "trip", volley = "gun"}
@@ -23,21 +41,89 @@ local SPARED = {
   arming = {reload = true, sally = true},
   reload = {reload = true},
 }
--- These take the engineer's next free moment: only keep-busy's and the goals' own jobs give way, and those are decided again; a queued step
--- is a player's words, so a block's job, which the block starts again, gives way to it too.
-local NEXT = {queue = true, block = true}
+
+-- Nothing under way: no job, no order held for a refuelling trip, none waiting for its drills.
+local function idle(rec) return not (rec.job or rec.starter or rec.held_order) end
+-- And free to walk off and work: on foot, nothing being crafted.
+local function hands(rec) return idle(rec) and not rec.entity.vehicle and not crafts.busy(rec) end
+local function talking(rec)
+  local at = (storage.ai_turn or {})[rec.id]
+  return at ~= nil and game.tick - at < M.AI_QUIET_TICKS
+end
+local function kit_off(rec) return rec.defense ~= nil and rec.defense.kit_on == false end
+-- The job that takes a free moment: only what the mod does for keep-busy and the goals gives way, and is decided again; to a queued
+-- step a hung block's job does too (the block starts it again).
+local function next_step(rec, blocks_too)
+  local job = rec.job
+  if not job then return "free" end
+  return (job.auto or (blocks_too and job.block)) and "drop" or nil
+end
+
+-- Whether each could have the engineer now, the order aside: the setting, the Stop, the paused queue and the rest are read here.
+local TAKES = {
+  corpse = function(rec)
+    return not (rec.job or rec.entity.vehicle or rec.corpse_forgotten or rec.corpse_held or locate.aboard(rec)) and "free" or nil
+  end,
+  queue = function(rec)
+    if rec.starter or rec.held_order or locate.aboard(rec) or M.queue_paused(rec) then return nil end
+    return next_step(rec, true)
+  end,
+  block = function(rec)
+    if rec.starter or rec.held_order or M.queued(rec, true) then return nil end
+    if rec.entity.vehicle and not engineer.may_get_out(rec) then return nil end
+    return next_step(rec)
+  end,
+  replace = function(rec) return hands(rec) and not (rec.keep_held or talking(rec)) and "free" or nil end,
+  keep_fed = function(rec) return hands(rec) and not (rec.keep_held or locate.aboard(rec) or talking(rec)) and "free" or nil end,
+  -- (An order waiting for its drills is keep-busy's to serve: no `idle` here.)
+  keep_busy = function(rec) return not (rec.job or rec.crafting or talking(rec)) and "free" or nil end,
+  pack = function(rec) return hands(rec) and not (kit_off(rec) or crafts.held(rec) or locate.aboard(rec)) and "free" or nil end,
+  -- (In a seat too: it loads what the seat reaches. Its crafting goes on while it walks: ammo goes first in the craft queue.)
+  refill = function(rec) return idle(rec) and "free" or nil end,
+  better_ammo = function(rec) return idle(rec) and not crafts.busy(rec) and "free" or nil end,
+  repairs = function(rec) return hands(rec) and "free" or nil end,
+  kit = function(rec) return hands(rec) and not (kit_off(rec) or locate.aboard(rec)) and "free" or nil end,
+  -- (A pass under way, or gear to put back: it may be crafting for it.)
+  kit_pass = function(rec) return idle(rec) and not (rec.entity.vehicle or kit_off(rec) or locate.aboard(rec)) and "free" or nil end,
+}
+-- The order, and whether each of those that hold others back has something to do now (its own part says).
+local ORDER = {
+  {"corpse", function(rec) return M.corpse_due(rec) end},
+  {"queue", function(rec) return M.queued(rec) end},
+  {"replace", function(rec) return M.replace_due(rec) end},
+  {"keep_fed", function(rec) return M.keep_fed_due(rec) end},
+}
+-- How many of ORDER go before each.
+local BEHIND = {corpse = 0, queue = 1, block = 1, replace = 2, keep_fed = 3, keep_busy = 3,
+  pack = 4, refill = 4, better_ammo = 4, repairs = 4, kit = 4, kit_pass = 4}
 
 -- Whether `why` may have the engineer now, and what becomes of the job it is at: "free" (it is at nothing), "keep" (the job is set aside and
--- goes on after), "drop" (it is decided again); nil: it may not.
-function M.may_break(rec, why)
-  local job = rec.job
-  if NEXT[why] then
-    if rec.starter or rec.held_order then return nil end
-    if not job then return "free" end
-    return (job.auto or (why == "queue" and job.block)) and "drop" or nil
+-- goes on after), "drop" (it is decided again); nil: it may not. `other` (sally): the thing bitten is another player's, so only when idle.
+-- A second answer with some nils: "waits" (one above could take it now), "fighting" (a hit in its own fight: nothing to tell of).
+function M.may_break(rec, why, other)
+  local behind = BEHIND[why]
+  if behind then
+    local how = TAKES[why](rec)
+    for i = 1, how and behind or 0 do
+      local above = ORDER[i]
+      if TAKES[above[1]](rec) and above[2](rec) then return nil, "waits" end
+    end
+    return how
   end
+  local job = rec.job
+  local vehicle = rec.entity.vehicle
+  if why == "rod" then
+    -- (Not while it flees or shelters; beside any other job it puts one up and goes on.)
+    if vehicle or (job and (job.kind == "evade" or job.kind == "shelter")) then return nil end
+    return job and "keep" or "free"
+  end
+  if why == "armour" then return not job and "free" or nil end
+  if why == "fall_back" then return not (job or vehicle) and "free" or nil end
+  if why == "leave_seat" then return (not vehicle or rec.starter or engineer.may_get_out(rec)) and "free" or nil end
+  if why == "hit" and job and job.kind == "clear" and not job.fleet then return nil, "fighting" end
+  if why == "sally" and (locate.aboard(rec) or kit_off(rec) or crafts.held(rec) or (other and not idle(rec))) then return nil end
   -- (In a vehicle's seat nothing is done on foot: only a hit on the vehicle itself has it drive off.)
-  if rec.entity.vehicle and why ~= "vehicle_hit" then return nil end
+  if vehicle and why ~= "vehicle_hit" then return nil end
   if not job then return "free" end
   -- (Spidertrons sent to fight are not its own fight: bitten where it stayed, it gets away, and the clear goes on after.)
   if job.fleet and (why == "hit" or why == "near") then return "keep" end
@@ -50,5 +136,7 @@ end
 function M.at_fight(rec)
   return job_chain.find(rec, function(job) return KINDS[job.kind] == "fight" end) ~= nil
 end
+
+engineer.may_break = M.may_break -- (its care asks too, and loads before the jobs do)
 
 return {}

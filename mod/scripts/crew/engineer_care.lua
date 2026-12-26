@@ -37,7 +37,7 @@ local ARMOR_AGAIN = 300
 function M.care(rec)
   kit.give_kit(rec) -- (only while it's still waiting for its land to be generated)
   local e = rec.entity
-  if F.wear_best and not rec.job then F.wear_best(rec) end -- (defense.lua: better armor handed over)
+  if F.wear_best and F.may_break(rec, "armour") then F.wear_best(rec) end -- (defense.lua: better armor handed over)
   local armor = e.get_inventory(defines.inventory.character_armor)
   if armor and armor.is_empty() then
     -- The best armor held or hand-craftable now, by the combat code's own value (no enemies at hand: resistances and grid).
@@ -66,7 +66,7 @@ function M.care(rec)
         local player = locate.owner_player(rec)
         if player and player.connected then gui.note(rec.id, "Put on " .. pick .. ".") end
       end
-    elseif pick and not rec.job and not crafts.pending(rec, pick) and not (rec.defense and rec.defense.low) then
+    elseif pick and F.may_break(rec, "armour") and not crafts.pending(rec, pick) and not (rec.defense and rec.defense.low) then
       -- (Not while its turrets are short of ammo: defense.lua's upkeep needs the same plates for magazines, ammo first.)
       -- Queued quietly: its end doesn't wake the AI.
       crafts.order(rec, {recipe = pick, count = 1, by = "care", quiet = true}) -- (survival: allowed while automatic crafting is stopped)

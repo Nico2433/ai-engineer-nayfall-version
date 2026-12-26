@@ -55,7 +55,7 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 - **`defense`, `fortify` and `drive` are separate tools** (2026-12-11). Status is immediate; fetching gear, firing a volley, fortifying and driving can start jobs. A fortification reports gaps rather than failing the whole job.
 - **Guard the gun before shelling a group** (owner, 2026-12-19). `defense` sizes the guard for the counterattack unless `hold` is false. `force` can override a refusal. `clear` shares the volley logic, not the guard setup. Volleys target standing nests and worms and account for shells in flight.
 - **A vehicle the owner named is never swapped for another unasked** (owner, 2026-12-19).
-- **Who may cut the job the engineer is at** (2026-12-24): `jobs.may_break` in `job/jobs_break.lua` answers, nobody else. "Kept" is set aside and goes on after; a player's own words always cut, and what they cut is dropped and named.
+- **Who may cut the job the engineer is at** (2026-12-24): `jobs.may_break` in `job/jobs_break.lua` answers, nobody else. A claimant asks by its name and adds no test of its own about who else has it. "Kept" is set aside and goes on after; a player's own words always cut, and what they cut is dropped and named.
 
 | What wants the engineer | It leaves alone | The cut job |
 |---|---|---|
@@ -68,6 +68,18 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 | A hung block's job | the same, another block's job, a queued step | a goal's job, decided again |
 | Keep-busy, the goals, upkeep, the kit | everything | nothing |
 
+- **Who gets the engineer when it is free** (2026-12-26): the same engine, in one order, whichever clock looks first. Nothing takes it while one above could, so before this a queued order sometimes waited behind a turret round that started a few ticks earlier.
+
+| Order | Who | Why there |
+|---|---|---|
+| 1 | Its corpse | Its things before anything else. A way that isn't safe puts the corpse off, and the rest goes on |
+| 2 | The next queued step; a hung block's job waits for any queued step | What a player said comes before what the mod does by itself. A paused queue, or a step kept for another planet, holds nothing back |
+| 3 | A lost vehicle's replacement, then the machines kept fed | A player's standing orders. The vehicle is made once; keeping fed comes due every five seconds |
+| 4 | Keep-busy (with the goals and an order's drills), a left pack, turret reloads, better ammo, repairs, the kit | Its own. Among these the clocks decide: keep-busy and the turrets' upkeep take turns |
+
+  - Keep-busy doesn't wait for the keep-fed order: it asks for that order's action itself before deciding.
+  - A standing order with enemies about, or one that can't be done now, holds nothing back until its next look.
+  - A lightning rod and armour take no walk, so they stand in no order: a rod goes up beside any job but a flight or the shelter, armour is put on when it is at nothing.
 - **A cut isn't a try** (2026-12-24): one rule, `jobs.resume`. A wait starts again, a limit doesn't count the time away, and what a job of its own had to do is still to be done, except after "stop".
 - **Its own work leaves it in a vehicle** (2026-12-24): only keep-busy's and the goals' jobs, or a turret with nothing left that the seat can't reach, take it out, and not while somebody rides with it, the vehicle moves or it was told to get in or stay. What a player asks for does.
 

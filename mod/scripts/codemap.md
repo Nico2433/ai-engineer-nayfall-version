@@ -93,7 +93,7 @@ To add a job kind:
 3. Something set on the world (a filter, a schedule stop) goes back in `jobs.release`, or in the owner's own sweep.
 4. A queued task's id is on the order itself (`job.task`), never on the arming or the evade before it. `jobs.give_task` puts it there. Every end takes care of it: done or failed (`finish`), replaced, cancelled, stopped (`jobs.stop`), the task alone cancelled (`jobs.drop_task`), the body gone (`jobs.lost`). The `tasks` suite's `chain` case tries every end on every place; add yours there when it can wait in a new way.
 5. Names of items, entities or recipes it keeps go under the usual field names (`item`, `entity`, `recipe`: `core/gone.lua`), so that a job about something gone ends when its mod is removed.
-6. A kind that may not be cut like any order (a fight, a trip, something at a gun) has a place in `job/jobs_break.lua`, `KINDS` (or `TAGS`, by its `defense` tag), and a row in the `tasks` suite's `cuts` case. What wants the engineer asks `jobs.may_break(rec, why)`. (`check`, forgotten: "asks a job whether it is ...".)
+6. A kind that may not be cut like any order (a fight, a trip, something at a gun) has a place in `job/jobs_break.lua`, `KINDS` (or `TAGS`, by its `defense` tag), and a row in the `tasks` suite's `cuts` case. What wants the engineer, to cut its job or to take it when it is free, asks `jobs.may_break(rec, why)` by its own name and tests nothing about who else has it; a new one gets a rule there and a place in the order at its head (`check`, row "free"). (`check`, forgotten: "asks a job whether it is ...".)
 7. A field that holds a tick has a word in `jobs.lua`'s `CLOCKS`: what a cut does to it. (`check`, forgotten: "holds a tick and jobs.lua's CLOCKS doesn't say".) What the job took off a list in `rec.defense` when it began is in `job.owed`, so that a cut gives it back.
 
 | File | What it does |
@@ -104,7 +104,7 @@ To add a job kind:
 | `job/jobs_walking.lua` | Paths, getting stuck, approaching, unsafe targets |
 | `job/shut_in.lua` | The engineer closed in by buildings: takes one or two down, walks out, puts them back |
 | `job/jobs_chests.lua` | Which chests are given to it (`allowed_chests`, `given_chests`, `given`), chest groups, `/ai supply` |
-| `job/jobs_break.lua` | Who may cut the job it is at (`may_break`): danger, a reload, a sally, a queued step, a block; what the job then becomes |
+| `job/jobs_break.lua` | Who has the engineer (`may_break`): what may cut its job (danger, a reload, a sally) and what takes it when free, in one order (corpse, queue and blocks, standing orders, its own rounds); each part says when it is due (`corpse_due`, `queued`, `replace_due`, `keep_fed_due`) |
 | `job/jobs_group.lua` | `take` round a line of machines until it has the count |
 | `job/jobs_find.lua` | Finding what to mine, the nearest source, the entity at a spot |
 | `job/jobs_gather.lua` | Mining what is missing before another job |
@@ -455,4 +455,4 @@ A production goal can have `RESEARCH`, `POWER`, `SUPPLY`, `BUILD` and `VERIFY` t
 - **A new thing to automate:** knowing the recipe (`goals_graph`) and being able to build it (`goals_capabilities`, then cells, lines or fluid lines) are two different steps.
 - **A layout:** keep frames, reserved ground and the layouts of old saves.
 - **New state:** old saves don't have it; read it with a default. A new field of `rec` or `rec.defense` goes on a list in `crew/by_planet.lua`: does it stay with the planet the engineer leaves (a place, a reading, a thing tried there), or go along? `check` refuses one that is on neither. `rec.auto` stays as a whole.
-- **Crafting:** order through `crafts.order` and ask `busy`, `pending`, `waiting`, `queued` or `free_hands`; never read the game's queue elsewhere. `crew/crafts.lua` credits research triggers around every change of it, so cancelled crafts earn nothing.
+- **Crafting:** order through `crafts.order` and ask `busy`, `pending`, `waiting` or `queued`; never read the game's queue elsewhere. `crew/crafts.lua` credits research triggers around every change of it, so cancelled crafts earn nothing.
