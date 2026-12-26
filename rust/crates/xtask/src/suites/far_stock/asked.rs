@@ -1,0 +1,203 @@
+//! Before drills are built for an order: what the base has or makes is fetched, waited for or asked about (`base_supply.before_drills`), for
+//! ghosts as for an insert; a yes and a no of the owner's last; what the robots' network makes is left to it. With nothing standing: the drills.
+use super::scenes::{Scene, run};
+use crate::R;
+use crate::server::Server;
+
+// (Three steam engines take 93 plates; ore and coal for the starter's drills by the spawn.)
+macro_rules! ghosts {
+    ($more:literal) => {
+        concat!(
+            "for dx=0,7 do for dy=0,7 do s.create_entity{name='iron-ore',position={-20.5+dx,-20.5+dy},amount=5000} s.create_entity{name='coal',position={-40.5+dx,-20.5+dy},amount=5000} end end ",
+            "for i=0,2 do s.create_entity{name='entity-ghost',inner_name='steam-engine',position={6*i+0.5,-40.5},force=f} end ",
+            "T.say=function(x) return (T.first or SAID):find(x,1,true)~=nil end ",
+            $more
+        )
+    };
+}
+// (Furnaces of a player's at work, forty ore in each.)
+macro_rules! works {
+    () => {
+        ghosts!("own(rec,chest(4.5,4.5,nil,nil,'iron-chest')) for i=0,7 do local m=put('stone-furnace',12+3*i,12) m.insert{name='coal',count=5} m.insert{name='iron-ore',count=40} end")
+    };
+}
+macro_rules! order {
+    () => {
+        "tool('build_ghosts',{x=6,y=-40,radius=20}) T.first,T.drills=SAID,rec.starter~=nil "
+    };
+}
+macro_rules! put {
+    ($n:literal) => {
+        concat!(
+            "tool('insert',{item='iron-plate',count=",
+            $n,
+            ",x=4.5,y=4.5}) T.first,T.drills=SAID,rec.starter~=nil"
+        )
+    };
+}
+
+const ENGINES: &str = "s.count_entities_filtered{name='steam-engine'}==3";
+
+fn scenes() -> Vec<Scene> {
+    let scene = |name, on, setup, act, meanwhile, want| Scene {
+        name,
+        on,
+        setup,
+        act,
+        meanwhile,
+        want,
+    };
+    vec![
+        scene(
+            "ghosts, and a player's chest has the plates: asked, no drills",
+            false,
+            ghosts!("chest(97.5,40.5,'iron-plate',2000) chest(99.5,40.5,'iron-plate',2000)"),
+            order!(),
+            "",
+            &[
+                "T.drills==false",
+                "T.say('3 steam-engine')",
+                "T.say('93 more iron-plate')",
+                "T.say('4000 iron-plate')",
+                "T.say('(97.5,40.5)') or T.say('(99.5,40.5)')",
+                "T.say('action place')",
+                "T.say('take false')",
+                "at(97.5,40.5)==2000",
+            ],
+        ),
+        scene(
+            "the bare start: nobody has any, the drills",
+            false,
+            ghosts!(""),
+            concat!(order!(), "J.stop(rec)"),
+            "",
+            &[
+                "T.drills==true",
+                "T.say('Not started yet: the ghosts take more iron-ore')",
+            ],
+        ),
+        scene(
+            "a handful in a player's chest is no reason to ask",
+            false,
+            ghosts!("chest(97.5,40.5,'iron-plate',20)"),
+            concat!(order!(), "J.stop(rec)"),
+            "",
+            &["T.drills==true"],
+        ),
+        scene(
+            "yes: the place is given for good, and no ping",
+            false,
+            ghosts!("chest(97.5,40.5,'iron-plate',2000)"),
+            concat!(
+                "local ok,r=pcall(mod('tools').run,0,'memory',{action='place',name='B chests',x=97.5,y=40.5}) T.given=ok and helpers.table_to_json(r) or '' ",
+                order!()
+            ),
+            "",
+            &[
+                "T.drills==false",
+                "T.first==''",
+                "T.given:find('without asking',1,true)~=nil",
+                ENGINES,
+                "at(97.5,40.5)<=1907",
+            ],
+        ),
+        scene(
+            "no: not asked again, not taken, the drills",
+            false,
+            ghosts!("chest(97.5,40.5,'iron-plate',2000)"),
+            concat!(
+                "tool('memory',{action='place',name='B chests',x=97.5,y=40.5,take=false}) ",
+                order!(),
+                "J.stop(rec)"
+            ),
+            "",
+            &["T.drills==true", "not T.say('97.5')", "at(97.5,40.5)==2000"],
+        ),
+        scene(
+            "no, then yes",
+            false,
+            ghosts!("chest(97.5,40.5,'iron-plate',2000)"),
+            concat!(
+                "tool('memory',{action='place',name='B chests',x=97.5,y=40.5,take=false}) tool('memory',{action='place',name='B chests',x=97.5,y=40.5}) ",
+                order!()
+            ),
+            "",
+            &["T.drills==false", ENGINES],
+        ),
+        scene(
+            "an insert asks the same",
+            false,
+            ghosts!(
+                "own(rec,chest(4.5,4.5,nil,nil,'iron-chest')) chest(97.5,40.5,'iron-plate',2000)"
+            ),
+            put!("60"),
+            "",
+            &[
+                "T.drills==false",
+                "T.say('2000 iron-plate')",
+                "T.say('action place')",
+            ],
+        ),
+        scene(
+            "a production chest farther off than an order goes, before drills",
+            true,
+            ghosts!("own(rec,chest(4.5,4.5,nil,nil,'iron-chest')) fed(110.5,0.5,'iron-plate',800)"),
+            put!("60"),
+            "",
+            &["T.drills==false", "at(4.5,4.5)==60"],
+        ),
+        scene(
+            "the base's furnaces make it in time: waited for, no three drills",
+            true,
+            works!(),
+            put!("100"),
+            "",
+            &["T.drills==false", "at(4.5,4.5)==100"],
+        ),
+        scene(
+            "the same with production off: asked",
+            false,
+            works!(),
+            put!("100"),
+            "",
+            &[
+                "T.drills==false",
+                "T.say('a minute')",
+                "T.say('map setting')",
+            ],
+        ),
+        scene(
+            "no room for the drills: said with what is missing and where there is some",
+            false,
+            ghosts!(
+                "for _,o in ipairs(s.find_entities_filtered{name='iron-ore'}) do if (math.floor(o.position.x)+math.floor(o.position.y))%2==0 then o.destroy() end end chest(97.5,40.5,'iron-plate',20) e.insert{name='burner-mining-drill',count=2} e.insert{name='stone-furnace',count=2} e.insert{name='coal',count=30} e.insert{name='wooden-chest',count=2}"
+            ),
+            order!(),
+            "",
+            &[
+                "T.drills==true",
+                "said:find('no free spot',1,true)~=nil",
+                "said:find('93 iron-plate',1,true)~=nil",
+                "said:find('20 iron-plate in the chest at (97.5,40.5)',1,true)~=nil",
+            ],
+        ),
+        scene(
+            "what the robots' network makes is theirs",
+            false,
+            ghosts!(
+                "put('electric-energy-interface',24,-30) put('substation',20,-34) put('roboport',12,-32).insert{name='construction-robot',count=5} local m=put('assembling-machine-1',2.5,-31.5) m.set_recipe('steam-engine') put('inserter',4.5,-31.5,defines.direction.west) put('passive-provider-chest',5.5,-31.5)"
+            ),
+            order!(),
+            "",
+            &[
+                "T.drills==false",
+                "T.first==''",
+                "said:find('\"left_to_robots\":3',1,true)~=nil",
+            ],
+        ),
+    ]
+}
+
+pub(super) async fn cases(server: &Server) -> R<()> {
+    run(server, "far-stock/asked", &scenes()).await
+}

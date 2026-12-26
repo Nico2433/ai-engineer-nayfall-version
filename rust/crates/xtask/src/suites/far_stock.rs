@@ -1,5 +1,6 @@
 //! Before the engineer digs or fells anything by hand it asks the force's stock on the whole surface: a fed chest of wood a
 //! hundred tiles off is used instead of the trees beside it, a stock at a time; with the force's production off the trees are.
+mod asked;
 mod choice;
 mod coal;
 mod gate;
@@ -342,6 +343,7 @@ async fn body(server: &Server) -> R<()> {
     choice::cases(server).await?;
     said::cases(server).await?;
     walks::cases(server).await?;
+    asked::cases(server).await?;
     working::cases(server).await?;
     coal::cases(server).await?;
     trips::cases(server).await?;
