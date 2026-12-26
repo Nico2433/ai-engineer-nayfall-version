@@ -3,6 +3,7 @@
 
 local pole_facts = require("scripts.knowledge.poles")
 local sorted = require("scripts.core.sorted")
+local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local proto = require("scripts.core.proto")
 local core_proto = proto -- (for where `proto` names a prototype)
