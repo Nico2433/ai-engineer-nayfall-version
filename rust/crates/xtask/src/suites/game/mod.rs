@@ -241,6 +241,25 @@ async fn nested_walk_gets_its_path(c: &Ctx<'_>) -> R<()> {
     )
     .await?;
     check_eq!("game/late-path", late["ok"], json!(true), "{late}");
+    // A waiting order's `item` is read as a prototype's name at every change of mods: a ghost order's own words for what it builds
+    // aren't one, and the order stays.
+    let kept = modj(
+        c.server,
+        concat!(
+            "local rec, out = storage.engineers[0], {} ",
+            "for _, item in ipairs({'ghost buildings', 'no-such-item'}) do ",
+            "rec.starter = {ores = {}, order = {kind = 'ghosts', args = {item = item, count = 3}}, since = game.tick} ",
+            "mod('jobs').forget_missing() out[#out + 1] = rec.starter ~= nil end ",
+            "rec.starter = nil rcon.print(helpers.table_to_json(out))"
+        ),
+    )
+    .await?;
+    check_eq!(
+        "game/ghost-order-kept",
+        kept,
+        json!([true, false]),
+        "{kept}"
+    );
     Ok(())
 }
 

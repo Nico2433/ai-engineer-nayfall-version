@@ -40,10 +40,11 @@ end
 local traceback = debug.traceback
 
 -- `fn(...)`, its fault said as `what`'s; nothing is returned. (No closure is made: this runs many times a tick.)
-function M.call(what, fn, ...)
+local function call(what, fn, ...)
   local ok, err = xpcall(fn, traceback, ...)
   if not ok then broke(what, err) end
 end
+M.call = call
 
 -- The same for work one machine does and another doesn't (warming after a load): said in the log only, since a write to `storage`
 -- there would be a desync.
@@ -52,7 +53,8 @@ function M.call_local(what, fn, ...)
   if not ok then said(what, err) end
 end
 
-local function wrap(what, fn) return function(event) return M.call(what, fn, event) end end
+-- (The local, not `M.call`: what wraps the modules' functions to time them would put itself over every handler.)
+local function wrap(what, fn) return function(event) return call(what, fn, event) end end
 
 local NAMES = {}
 for name, id in pairs(defines.events) do NAMES[id] = name end

@@ -20,7 +20,11 @@ for k in ("item entity recipe machine machine_item fluid out_fluid resource ore 
   .. "pipe pump pump_item pump_entity tank_item add_recipe tower seed plant"):gmatch("%S+") do FIELDS[k] = true end
 for k in ("machines recipes alternatives kit kit_b awaits lacking harvests"):gmatch("%S+") do LISTS[k] = true end
 
--- The first gone name in the saved table `t`, at any depth, or nil. `mall` is keep-busy's own word for a goal's item.
+-- What the mod itself writes in such a field that is no prototype's name: keep-busy's word for a goal's item, and what a ghost order
+-- waiting for its drills says it builds.
+local OWN_WORDS = {mall = true, ["ghost buildings"] = true}
+
+-- The first gone name in the saved table `t`, at any depth, or nil.
 function M.named(t)
   local seen = {}
   local function walk(v, list)
@@ -29,7 +33,7 @@ function M.named(t)
     for k, x in pairs(v) do
       local found
       if type(x) == "table" then found = walk(x, LISTS[k])
-      elseif type(x) == "string" and (list or FIELDS[k]) and x ~= "mall" and M.is(x) then found = x end
+      elseif type(x) == "string" and (list or FIELDS[k]) and not OWN_WORDS[x] and M.is(x) then found = x end
       if found then return found end
     end
   end
