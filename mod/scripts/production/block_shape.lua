@@ -426,23 +426,18 @@ function M.start(spec)
     return search
   end
   search.asked = math.ceil(rate / per_final(spec) - 0.001)
-  -- (On two belts an item has one lane, or both where it is alone on its belt: more machines than that brings for can't
-  -- be fed.)
+  -- (On two belts each item is counted one lane, as block_check counts it, alone on its belt too: more machines than
+  -- that brings for can't be fed.)
   local belts = two_belts(spec)
   if belts then
     local top, most, thin = spec.plan.steps[spec.goal], nil, nil
-    local lanes = {}
-    for _, list in ipairs(belts) do
-      for _, item in ipairs(list) do lanes[item] = #list == 1 and 2 or 1 end
-    end
     for _, i in ipairs(top.ins) do
-      local n = math.floor(lanes[i.name] * spec.lane / (top.per_s * i.amount) + 0.001)
+      local n = math.floor(spec.lane / (top.per_s * i.amount) + 0.001)
       if not most or n < most then most, thin = n, i.name end
     end
     if spec.rate and search.asked > most then
       search.done, search.short = true, {limit = thin, most = most * per_final(spec)}
-      search.why = string.format("%s of %s brings %.2f/s: the block gives %.2f/s at most",
-        lanes[thin] == 1 and "one lane" or "a belt", thin, lanes[thin] * spec.lane, search.short.most)
+      search.why = string.format("one lane of %s brings %.2f/s: the block gives %.2f/s at most", thin, spec.lane, search.short.most)
       return search
     end
     search.asked = math.min(search.asked, math.max(1, most))

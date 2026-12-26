@@ -159,9 +159,9 @@ async fn many(server: &Server) -> R<()> {
     ];
     for (goal, bus, rate) in [
         ("engine-unit", &three[..], 0.2),
-        ("chemical-plant", &four[..], 0.4),
+        ("pumpjack", &four[..], 0.4),
         ("engine-unit", &beside[..], 0.2),
-        ("chemical-plant", &beside_four[..], 0.4),
+        ("pumpjack", &beside_four[..], 0.2),
     ] {
         let (planned, measured, block) = shaped_at(server, goal, bus, FAST, Some(rate)).await?;
         let branches = block["branches"].as_array().map_or(0, Vec::len);
@@ -172,12 +172,12 @@ async fn many(server: &Server) -> R<()> {
             "{goal}: built {measured:.3}/s of {planned:.3} planned"
         );
     }
-    // (A lane is 7.5 a second and a plant takes half an item a second of each: fifteen plants.)
+    // (A lane is 7.5 a second and a pumpjack's maker takes one gear a second: seven machines.)
     let thin = modj(
         server,
         &format!(
             "{} {}local block, why = Sh.plan(spec) rcon.print(helpers.table_to_json({{why = why or unfit}}))",
-            spec_lua("chemical-plant", &four, FAST),
+            spec_lua("pumpjack", &four, FAST),
             asked(Some(2.0))
         ),
     )
@@ -186,7 +186,7 @@ async fn many(server: &Server) -> R<()> {
     let why = thin["why"].as_str().unwrap_or("");
     check!(
         T,
-        why.starts_with("one lane of ") && why.ends_with("1.50/s at most"),
+        why.starts_with("one lane of ") && why.ends_with("0.70/s at most"),
         "the rate it could give: {thin}"
     );
     Ok(())
