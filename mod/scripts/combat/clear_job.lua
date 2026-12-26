@@ -698,20 +698,26 @@ function M.tool(rec, args)
   end
   local plan, why, lacks = choose(rec, job, found[1])
   if not plan then
-    local making, no = clear_stages.gather(rec, job, lacks)
+    local making, no, looking = clear_stages.gather(rec, job, lacks)
     if making then
       return {started = job.describe .. " (making " .. making .. " first)", spawners = spawners, worms = worms, groups = #found,
         note = "I fetch and craft what the fight lacks, then judge it again; job_done says what was cleared, job_failed what is missing."}
     end
-    if no then why = why .. " - " .. no end
-    rec.defense = rec.defense or {}
-    rec.defense.clear_refused = {key = gear_key(rec, may_fetch and defense.kit.fetch_plan(rec, arm_args.more, arm_args.vehicle) or {}), tick = game.tick, x = found[1][1].position.x, y = found[1][1].position.y}
-    if same_refusal then why = why .. ". The same gear is on me and in your chests as at the last refusal of this fight: it needs other gear, not another trip" end
-    util.fail("Not started, the nearest group (at " .. serpent.line(util.pos(found[1][1].position)) .. ", " .. #found[1] ..
-      " nests and worms) can't be beaten with what I have: " .. why)
+    if not looking then
+      if no then why = why .. " - " .. no end
+      rec.defense = rec.defense or {}
+      rec.defense.clear_refused = {key = gear_key(rec, may_fetch and defense.kit.fetch_plan(rec, arm_args.more, arm_args.vehicle) or {}), tick = game.tick, x = found[1][1].position.x, y = found[1][1].position.y}
+      if same_refusal then why = why .. ". The same gear is on me and in your chests as at the last refusal of this fight: it needs other gear, not another trip" end
+      util.fail("Not started, the nearest group (at " .. serpent.line(util.pos(found[1][1].position)) .. ", " .. #found[1] ..
+        " nests and worms) can't be beaten with what I have: " .. why)
+    end
   end
   local started = jobs.start(rec, "clear", job)
   started.spawners, started.worms, started.groups = spawners, worms, #found
+  if not plan then
+    started.note = "I'm looking through the base for what the fight lacks, then judge it again; job_done says what was cleared, job_failed what is missing."
+    return started
+  end
   if far then started.nearest_nest_tiles = far end
   -- (Everything the group has to be beaten with one loadout: a nest of one family and a nest of another side by side are both named.)
   local against = {}

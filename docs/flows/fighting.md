@@ -138,7 +138,7 @@ flowchart TD
 | `hunt` | `combat/clear_walk.lua` `hunt_job` | `defense/hunt` |
 | `fleet` | `combat/clear_fleet.lua` `start`, `fleet_plan` | `spider-clear` |
 | `holds`, `pick` | `combat/clear_estimate.lua` `choose` | `defense/clear` |
-| `fetch` | `combat/kit_fetch.lua` `fetch_plan`; `combat/defense_status.lua` `arm_up`; `combat/clear_stages.lua` `gather` | `defense/clear-makes` |
+| `fetch` | `combat/kit_fetch.lua` `fetch_plan`; `combat/defense_status.lua` `arm_up`; `combat/clear_stages.lua` `gather`; `job/craft_gather.lua` `plan_list` | `defense/clear-makes`, `defense/gunsupplies` |
 | `again`, `no3` | `combat/clear_job.lua` `tool`, `gear_key` | `defense/c79-refusal` |
 
 ## Clear: how a group is taken

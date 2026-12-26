@@ -128,7 +128,8 @@ local function turret_plan(rec, group)
   if turrets < n or rounds < magazines then
     local short = {}
     local why = lacking(e, short, turret, n, turrets) .. lacking(e, short, ammo, magazines, rounds, true)
-    return nil, "short " .. why:sub(3), short
+    short.way, short.said = turret .. " turrets", "short " .. why:sub(3)
+    return nil, short.said, short
   end
   return {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range, why = reach_note,
     seconds = seconds, cost = cost, depth = depth, choice = turret_why, gap = M.gap_for(expect), splash = threat.splash(expect.enemies)}
@@ -551,7 +552,10 @@ local function siege_plan(rec, group)
     end
   end
   if not front then return nil, "siege: no turret to hold the waves can be made yet" end
-  if own ~= "" then return nil, "siege with " .. gun.name .. ": short " .. own:sub(3), short end
+  if own ~= "" then
+    short.way, short.said = "the " .. gun.name .. " in a siege", "short " .. own:sub(3)
+    return nil, "siege with " .. gun.name .. ": " .. short.said, short
+  end
   local support = support_plan(e, gun.range, front.turret)
   return {gun = gun.gun, ammo = gun.ammo, range = gun.range, gun_name = gun.name, turret = front.turret, proto = front.proto, tammo = front.ammo,
     n = front.n, each = front.each, mags = mags, support = support, choice = front.choice, gap = front.gap, seconds = seconds, rounds = rounds, reach = worst, depth = pos.depth}
@@ -710,7 +714,7 @@ local function choose(rec, job, group)
   if siege_lacks and (not nearest or siege_lacks.missing < nearest.missing) then nearest, said = siege_lacks, siege_no end
   if nearest then
     for i = #why, 1, -1 do if why[i] == said then table.remove(why, i) end end
-    table.insert(why, 1, said)
+    table.insert(why, 1, "with " .. nearest.way .. " I can, " .. nearest.said)
   end
   return nil, table.concat(why, "; "), nearest
 end

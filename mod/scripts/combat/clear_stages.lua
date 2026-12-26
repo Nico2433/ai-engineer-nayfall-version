@@ -41,6 +41,8 @@ local walk = clear_walk.walk
 -- What the nearest plan lacks (`lacks`: clear_estimate's) is fetched and made first, the way `craft` does it, and the fight judged
 -- again after; MAKES times a job at most, so it ends, and never with enemies on it (as `arm`: no trip with them behind). Returns what is being made; or nil, and why it can't be where that was tried.
 local MAKES = 3
+-- (While the base is still being looked through for it, the job waits and asks again, this long at most. Third result: it waits.)
+local LOOK_TICKS, LOOK_EVERY = 60 * 60, 30
 local function gather(rec, job, lacks)
   -- (The MAKES, and the sweeps, are of those that brought nothing: a nest or worm down since the last make, and they count anew.)
   local standing_now = #alive(job.all or {})
@@ -49,11 +51,19 @@ local function gather(rec, job, lacks)
     or defense.kit.chased(rec) then return nil end
   local steps, raw, scanning = jobs.plan_gather(rec, lacks)
   if not steps then
-    if scanning then return nil, "I'm still looking through the base for what it takes: call clear again in a few seconds" end
+    if scanning then
+      job.looking = job.looking or game.tick
+      if game.tick - job.looking < LOOK_TICKS then
+        job.look_at = game.tick + LOOK_EVERY
+        return nil, nil, true
+      end
+      return nil, "I couldn't look through the base for what it takes"
+    end
     local none = {}
     for _, item in ipairs(sorted.keys(raw)) do none[#none + 1] = raw[item] .. " " .. item end
     return nil, "I can't make it either: no source I may use has " .. table.concat(none, ", ")
   end
+  job.looking = nil
   local wanted = {}
   for _, w in ipairs(lacks) do wanted[#wanted + 1] = (w[2] - rec.entity.get_item_count(w[1])) .. " " .. w[1] end
   local making = table.concat(wanted, ", ")
@@ -63,6 +73,7 @@ local function gather(rec, job, lacks)
 end
 
 function stages.pick(rec, job)
+  if job.look_at and game.tick < job.look_at then return end
   settle(rec, job)
   local group
   for _, g in ipairs(job.groups) do
@@ -77,8 +88,8 @@ function stages.pick(rec, job)
   local plan, why, lacks = choose(rec, job, group)
   if not plan then
     -- (Between two rounds too: a fight is not given up for a few magazines the plates are there for.)
-    local making, no = gather(rec, job, lacks)
-    if making then return end
+    local making, no, looking = gather(rec, job, lacks)
+    if making or looking then return end
     -- (What keeps it from going for them is often what is left of the round just fought: shot first, then judged again.)
     if lacks and not no and (job.swept or 0) < MAKES and defense.kit.chased(rec) then
       job.swept = (job.swept or 0) + 1
