@@ -173,7 +173,7 @@ flowchart TD
 | `pick`, `none` | `combat/clear_stages.lua` `pick`; `combat/clear_estimate.lua` `choose` | `defense/clear`, `defense/c79-refusal` |
 | `guns`, `shells` | `combat/clear_estimate.lua` `loaded_artillery`; `combat/clear_stages.lua` `artillery`, `guard` | `defense/clear` |
 | `turrets`, `creep` | `combat/clear_estimate.lua` `turret_plan`; `combat/clear_stages.lua` `prepare`, `approach`, `wait`, `reload`, `recover` | `defense/clear`, `defense/clear-spent` |
-| `siege`, `snipe` | `combat/clear_estimate.lua` `siege_plan`; `combat/clear_siege.lua` `siege_prepare`, `siege_fire` | `defense/siege`, `defense/siege-short`, `defense/gunground`, `defense/gundry`, `defense/guntrees`, `defense/guncreep` |
+| `siege`, `snipe` | `combat/clear_estimate.lua` `siege_plan`; `combat/clear_siege.lua` `siege_prepare`, `siege_fire` | `defense/siege`, `defense/siege-short`, `defense/gunground`, `defense/gundry`, `defense/guntrees`, `defense/guncreep`, `defense/gunfollow` |
 | `ride`, `drive` | `combat/clear_vehicle.lua` `vehicle_plan`; `combat/clear_job.lua` `drive`, `combat`, `leave` | `defense/clear`, `defense/spider-left` |
 | `foot`, `walk` | `combat/clear_estimate.lua` `foot_plan`; `combat/clear_stages.lua` `advance`, `fight` | `defense/clear` |
 | `rocket`, `boom` | `combat/clear_estimate.lua` `atomic_plan`; `combat/clear_siege.lua` `atomic_go`, `atomic_fire`, `atomic_flee` | `defense/atomic` |
