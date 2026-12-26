@@ -14,6 +14,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("holdturret") {
         session.server(options(), turret).await?;
     }
+    if wanted("holdcloud") {
+        session.server(options(), cloud).await?;
+    }
     Ok(())
 }
 
@@ -99,6 +102,27 @@ async fn turret(server: &Server) -> R<()> {
         case,
         planned < 25 && count > 2 && count <= planned,
         "filled to the siege's {planned} rounds, not past: {got}"
+    );
+    Ok(())
+}
+
+/// Stepping out of its own cloud with nothing else to do: it stops once it is out.
+async fn cloud(server: &Server) -> R<()> {
+    let case = "defense/holdcloud";
+    let _feed = kitnext::world(server).await?;
+    field(server, "{'piercing-rounds-magazine',10}").await?;
+    modl(server, "local r=storage.engineers[0] r.entity.teleport({1,0}) r.capsule_clouds={{x=0,y=0,r=4,untill=game.tick+1200}} rcon.print(1)").await?;
+    wait_ticks(server, 600).await?;
+    let at = modl(server, "local e=storage.engineers[0].entity rcon.print(string.format('%.0f %s', math.sqrt(e.position.x^2+e.position.y^2), tostring(e.walking_state.walking)))").await?;
+    let far: f64 = at
+        .split_whitespace()
+        .next()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(999.0);
+    check!(
+        case,
+        (4.0..12.0).contains(&far) && at.trim().ends_with("false"),
+        "out of the cloud and standing: {at}"
     );
     Ok(())
 }
