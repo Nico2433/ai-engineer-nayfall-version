@@ -8,8 +8,45 @@ const UNMADE_TILE: &str = r#"local far = {x = 100000.5, y = 100000.5}
     assert(not s.get_tile(far.x, far.y).valid, 'the ground is made')
     mod('power').shore_next_to(s, far, e.position)"#;
 
+/// The end of an outpost says the drills that stand, not the ones once planned.
+const OUTPOST_COUNT: &str = r#"local G, O = mod('goals'), mod('outpost')
+    for _, x in pairs(s.find_entities_filtered{area = {{-8, -8}, {24, 8}}}) do if x ~= e then x.destroy() end end
+    local places = {}
+    for i = 0, 4 do s.create_entity{name = 'burner-mining-drill', position = {i * 3, 0}, force = f} end
+    local drills = {} for i = 0, 5 do drills[#drills + 1] = {x = i * 3, y = 0} end
+    local goal = {id = 'g1', kind = 'outpost', item = 'iron-ore', rate = 60, surface = s.name, origin = 'PLAYER', status = 'ACTIVE', made = 0,
+      units = {}, samples = {{tick = game.tick - 3660, delivered = 0}, {tick = game.tick - 60, delivered = 3600}}, trace = {},
+      tasks = {{kind = 'BUILD', status = 'COMPLETE', target = 'iron-ore'}, {kind = 'VERIFY', status = 'VERIFYING', target = 'iron-ore'}},
+      outpost = {resource = 'iron-ore', product = 'iron-ore', places = places, units = {}, drills = drills, n = 6, expect_s = 0.5, rows = 1,
+        drill = {entity = 'burner-mining-drill', item = 'burner-mining-drill'}, mode = 'burner', fuel = 'coal', fuel_chests = {},
+        chest = {x = 20, y = 0}, reach = {total = 3600}, placed = {}, tiles_used = 0, field_poles = 0, line_poles = 0, kit = {chest = 'wooden-chest'}}}
+    local was, said, P = G.finish, nil, mod('parts')
+    local removed = P.removed_at
+    G.finish = function(_, _, _, text) said = text end
+    P.removed_at = function(_, at) return at.x == 15 end
+    local ok, err = pcall(O.evaluate, rec, goal)
+    G.finish, P.removed_at = was, removed
+    assert(ok, err)
+    assert(said and said:find('running: 5 burner%-mining%-drills'), tostring(said))"#;
+
+/// A blocked goal that loses a part isn't told that resuming mends it.
+const BLOCKED_TAKEN: &str = r#"local G, P = mod('goals'), mod('parts')
+    local goal = {id = 'g1', item = 'iron-ore', status = 'BLOCKED', reason = 'NO_SITE: no room', surface = s.name,
+      parts_news = {tick = -100000, counts = {['transport-belt'] = 1}}}
+    local was, kept, said = G.news, storage.parts, nil
+    G.news = function(_, _, text) said = text end
+    storage.parts = {watch = {{owner = 0, goal = goal}}}
+    local ok, err = pcall(P.tick)
+    G.news, storage.parts = was, kept
+    assert(ok, err)
+    assert(said and said:find("resuming doesn't mend", 1, true) and not said:find('the rest goes on', 1, true), tostring(said))"#;
+
 pub(super) async fn cases(server: &Server) -> R<()> {
-    for (name, code) in [("unmade_tile", UNMADE_TILE)] {
+    for (name, code) in [
+        ("unmade_tile", UNMADE_TILE),
+        ("outpost_count", OUTPOST_COUNT),
+        ("blocked_taken", BLOCKED_TAKEN),
+    ] {
         if wanted(name) {
             case(server, name, code).await?;
         }
