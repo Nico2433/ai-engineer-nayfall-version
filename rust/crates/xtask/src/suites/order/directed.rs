@@ -31,7 +31,9 @@ async fn said(server: &Server, who: i64, then: &str) -> R<Value> {
     .await
 }
 
-const PLATES: &str = "rcon.print(helpers.table_to_json({to = storage.to.get_item_count('iron-plate'), far = storage.far.get_item_count('iron-plate'), near = storage.near.get_item_count('iron-plate')}))";
+const PLATES: &str = "rcon.print(helpers.table_to_json({to = storage.to.get_item_count('iron-plate'), far = storage.far.get_item_count('iron-plate'), near = storage.near.get_item_count('iron-plate'), pack = storage.engineers[0].entity.get_item_count('iron-plate')}))";
+/// What the pack holds goes back to the near chest: the next order starts with none.
+const PUT_BACK: &str = "local e = storage.engineers[0].entity local n = e.remove_item{name = 'iron-plate', count = 1000} if n > 0 then storage.near.insert{name = 'iron-plate', count = n} end rcon.print(n)";
 
 async fn delivered(server: &Server, n: i64) -> R<Value> {
     let mut v = modj(server, PLATES).await?;
@@ -75,13 +77,16 @@ pub(super) async fn directed(server: &Server) -> R<()> {
         v.to_string().contains("stale-window"),
         "a stranger directs nothing: {v}"
     );
+    // (The order's 20 are all put in. The five more are the engineer's own raw stock, in its pack: at a chest it was given to store in
+    // it fills up, out of half of what lies there. A chest only pointed at, below, gives what the order needs and no more.)
     let v = delivered(server, 20).await?;
     check_eq!(
         CASE,
         v,
-        json!({"to": 20, "far": 50, "near": 30}),
+        json!({"to": 20, "far": 50, "near": 25, "pack": 5}),
         "undirected: {v}"
     );
+    check_eq!(CASE, modl(server, PUT_BACK).await?.trim(), "5", "put back");
     for (who, to, far) in [(GUEST, 40, 30), (OWNER, 60, 10)] {
         let v = said(server, who, "").await?;
         check!(
@@ -93,7 +98,7 @@ pub(super) async fn directed(server: &Server) -> R<()> {
         check_eq!(
             CASE,
             v,
-            json!({"to": to, "far": far, "near": 30}),
+            json!({"to": to, "far": far, "near": 30, "pack": 0}),
             "{who}'s: {v}"
         );
     }
@@ -108,7 +113,7 @@ pub(super) async fn directed(server: &Server) -> R<()> {
     check_eq!(
         CASE,
         v,
-        json!({"to": 80, "far": 10, "near": 10}),
+        json!({"to": 80, "far": 10, "near": 10, "pack": 0}),
         "revoked guest's: {v}"
     );
     Ok(())
