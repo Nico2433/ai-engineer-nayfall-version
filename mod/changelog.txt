@@ -128,7 +128,7 @@ Date: 26. 12. 2026
     - It looks for a way around enemy turrets and avoids walking back into their range.
     - Its artillery, grenades, poison capsules and atomic rocket spare friends and peaceful players.
     - It weighs spitter acid, shields, laser and flame turrets, stompers and demolishers when judging a fight.
-    - It checks whether its gun can fire at the target before setting out.
+    - It no longer sets out against enemies it can't beat or its gun can't fire at, and says why.
     - It no longer swaps turret ammo back and forth, crafts ammo nothing uses or empties its own gun.
     - Before walking to reload turrets under attack it weighs whether it would get there alive, and says so if not.
     - While it clears a nest elsewhere, an attack on the base is still told.
@@ -146,6 +146,7 @@ Date: 26. 12. 2026
     - A car you mine isn't rebuilt, a lost one isn't replaced twice, and vehicles that mods swap aren't forgotten.
     - Before driving a dry car or tank, it can fetch fuel from a chest. Vehicle guns fire at full range.
     - Grid equipment is no longer duplicated or taken off, and repair packs are used up at their real rate.
+    - A guest's unfinished request can no longer run with your rights.
     - It ignores the text of map tags from players who can't talk to it.
     - Chest permissions also apply when playing through Claude Code, Codex or OpenCode.
     - Ctrl+Shift+E no longer opens the game's prototype explorer too.
