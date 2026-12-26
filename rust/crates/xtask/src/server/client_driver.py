@@ -23,16 +23,25 @@ def relay():
     out = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
     out.bind(HERE + "/relay/c")
     peer = []
+    # (The first datagrams each way, for a client that gave up connecting: server/client.rs prints this file.)
+    record, began, seen = open(HERE + "/relay-box.log", "w", buffering=1), time.monotonic(), {"up": 0, "down": 0}
+
+    def note(way, data):
+        seen[way] += 1
+        if seen[way] <= 12:
+            record.write("%.3f %s %d\n" % (time.monotonic() - began, way, len(data)))
 
     def up():
         while True:
             data, addr = udp.recvfrom(65536)
             peer[:] = [addr]
+            note("up", data)
             out.sendto(data, HERE + "/relay/s")
 
     def down():
         while True:
             data = out.recv(65536)
+            note("down", data)
             if peer:
                 udp.sendto(data, peer[0])
 
