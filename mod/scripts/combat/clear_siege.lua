@@ -107,7 +107,7 @@ local function fortify_siege(rec, job)
           job.placed = job.placed + 1
           job.turrets[#job.turrets + 1] = t
           job.siege.support[#job.siege.support + 1] = t
-          util.feed_turret(e, t.get_inventory(defines.inventory.turret_ammo), sup.ammo, sup.each)
+          defense.load_turret(rec, job, t, sup.ammo, sup.each)
         end
       end
     end

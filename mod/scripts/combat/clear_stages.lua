@@ -296,8 +296,7 @@ function stages.reload(rec, job)
     return
   end
   if not there then return end
-  local inv = target.get_inventory(defines.inventory.turret_ammo)
-  local put = util.feed_turret(e, inv, plan.ammo, plan.each - inv.get_item_count())
+  local put = defense.load_turret(rec, job, target, plan.ammo, plan.each)
   job.reloaded = (job.reloaded or 0) + put
 end
 function stages.recover(rec, job)

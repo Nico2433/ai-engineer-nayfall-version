@@ -11,6 +11,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("holdammo") {
         session.server(options(), ammo).await?;
     }
+    if wanted("holdturret") {
+        session.server(options(), turret).await?;
+    }
     Ok(())
 }
 
@@ -53,6 +56,49 @@ async fn ammo(server: &Server) -> R<()> {
         case,
         before.trim() == "piercing-rounds-magazine clear" && after == before,
         "the planned rounds stay in the gun: {before} then {after}"
+    );
+    Ok(())
+}
+
+/// The upkeep's pass beside a siege's turret that ran low: filled to the number the siege planned, not to its own.
+async fn turret(server: &Server) -> R<()> {
+    let case = "defense/holdturret";
+    let feed = kitnext::world(server).await?;
+    siege_guns::gear(server, 60, 100).await?;
+    modl(server, &format!(
+        "local e={E} local s=e.surface e.destructible=false e.insert{{name='gun-turret',count=6}} e.insert{{name='piercing-rounds-magazine',count=200}} \
+         for _,n in ipairs({{{{'small-worm-turret',80,0}},{{'biter-spawner',84,6}},{{'biter-spawner',84,-6}}}}) do local x=s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} x.destructible=false end rcon.print(1)"
+    ))
+    .await?;
+    let started = feed.game.tool("clear", json!({"x": 80, "y": 0})).await?;
+    check!(case, started.ok, "clear: {}", started.error);
+    for _ in 0..200 {
+        if modl(
+            server,
+            "local j=storage.engineers[0].job rcon.print(j and j.stage or '')",
+        )
+        .await?
+        .trim()
+            == "siege_fire"
+        {
+            break;
+        }
+        wait_ticks(server, 30).await?;
+    }
+    let planned = modl(server, "local j=storage.engineers[0].job local t=j.turrets[1] local i=t.get_inventory(defines.inventory.turret_ammo) i.clear() i.insert{name=j.plan.ammo and j.plan.tammo,count=2} rcon.print(j.plan.each)").await?;
+    wait_ticks(server, 320).await?;
+    let got = modl(server, "local j=storage.engineers[0].job local t=j.turrets[1] rcon.print(t.get_inventory(defines.inventory.turret_ammo).get_item_count()..' '..tostring(j.stage))").await?;
+    let (planned, count): (u32, u32) = (
+        planned.trim().parse().unwrap_or(0),
+        got.split_whitespace()
+            .next()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0),
+    );
+    check!(
+        case,
+        planned < 25 && count > 2 && count <= planned,
+        "filled to the siege's {planned} rounds, not past: {got}"
     );
     Ok(())
 }

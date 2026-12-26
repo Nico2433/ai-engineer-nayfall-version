@@ -298,9 +298,8 @@ local function drop_turrets(rec, toward, taken_back)
       direction = toward and util.facing(proto, toward.x - spot.x, toward.y - spot.y) or nil}, {item = item})
     if not turret then break end
     if on_claims then claims.say_taken(rec, proto.name, spot) end
-    local inv = ammo_inventory(turret)
     -- (From the pack first, else out of its own gun's slot, where a character keeps inserted magazines: less the gun's part.)
-    if inv and ammo then util.feed_turret(e, inv, ammo, (ammo_for(e, ammo, turret.name, e.position, 2))) end
+    if ammo_inventory(turret) and ammo then M.load_turret(rec, nil, turret, ammo, (ammo_for(e, ammo, turret.name, e.position, 2))) end
     placed = placed + 1
   end
   return placed
