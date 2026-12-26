@@ -1,6 +1,7 @@
 -- The tool catalog the AI sees: names, descriptions and JSON schemas, returned to the relay by the `tools`
 -- op. tools.lua holds the handlers; it refuses to load if the two lists differ. Keep every string stable:
 -- the relay caches the catalog in the model's prompt, and any change costs one uncached request per player.
+local steps_job = require("scripts.core.steps")
 -- (One description per tool for every model: shorter ones for small models were tried and cost them successes.) `job`: starts a job in the game (only one per response). `job_actions`: the `action`s of a tool that start a job while its others don't. `cheat`: offered only when the owner allows cheats. `reads`: changes nothing, so a failed job fails the same way after it. `latest`: a newer call's answer replaces an older one.
 local M = {}
 
@@ -195,7 +196,7 @@ M.list = {
     name = "steps",
     description = "Do several jobs in a row as one job. Chain jobs, e.g. take then give. Each step has an action (walk_to, mine, place, pick_up, insert, take, give) plus exactly that tool's arguments (e.g. mine takes only name and count, no x/y). You're woken once: job_done when all steps are done (with each step's result), or job_failed at the first step that fails (earlier steps stay done). A place or insert step waits for hand-crafting if its item is still being crafted, so you can craft and then build in one go. Prefer this over single jobs whenever you know the next few actions.",
     input_schema = object({
-      steps = {type = "array", minItems = 1, maxItems = 20}, -- (items: below, from the step actions' own schemas)
+      steps = {type = "array", minItems = 1, maxItems = steps_job.MAX}, -- (items: below, from the step actions' own schemas)
     }, {"steps"}),
   },
   job {

@@ -25,7 +25,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/index_view.lua` | What `find` says of the base: makers, stores and ghosts by group |
 | `production/group_read.lua` | A standing group (by inserters and belts) as the block check reads one |
 | `production/group_judge.lua` | What limits a standing group and what would lift it: check, watch, say |
-| `core/geometry.lua` | Positions, directions, boxes, and whether something can be built there |
+| `core/geometry.lua` | Positions, directions, boxes, tiles and chunks; the nearest of a list, sorting by distance, the middle; whether something can be built there |
 | `core/inventory.lua` | Inventory contents; moves that keep each item's state |
 | `core/labs.lua` | The one owner of labs: the types the force can make, which stand and whose, powered or fuelled, what is in them, which take a technology's packs |
 | `core/standing.lua` | The one kept look at every chest, drill and lab of a force on a surface (600 ticks, told of builds and losses) |
@@ -38,6 +38,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/gone.lua` | Whether a saved name is still in the game, and where a saved table holds one that isn't |
 | `core/kept.lua` | Every key of `storage`: who writes it and what it is kept by; empties it when an engineer, a player, a surface or a team goes, and moves it when a surface is renamed |
 | `core/job_chain.lua` | The job an engineer does and the ones waiting on it, in one walk |
+| `core/steps.lua` | How many steps one `steps` job takes, and cutting a longer list |
 | `core/rates.lua` | How fast things work, with the productivity that applies: what a drill or a well gives, what a craft gives with productivity, burner fuel, rounding machines up |
 | `core/status.lua` | What a machine's status means, for sums over machines (`kind`) |
 | `core/spider_aim.lua` | A spidertron's targeting while engineers switch it: the owner's setting, put back by the last holder |

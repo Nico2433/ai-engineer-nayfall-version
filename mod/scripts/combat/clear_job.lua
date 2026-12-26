@@ -39,7 +39,6 @@ local CHEST_ROUNDS = clear_scan.CHEST_ROUNDS
 local GROUP_TICKS = clear_scan.GROUP_TICKS
 local POINT_RADIUS = clear_scan.POINT_RADIUS
 local SCAN = clear_scan.SCAN
-local SIGHT = clear_scan.SIGHT
 local TURRET_CAP = clear_scan.TURRET_CAP
 local alive = clear_scan.alive
 local counts = clear_scan.counts
@@ -47,7 +46,6 @@ local fight = clear_scan.fight
 local foes = clear_scan.foes
 local groups = clear_scan.groups
 local home = clear_scan.home
-local hostile = clear_scan.hostile
 local targets = clear_scan.targets
 local worm_range = clear_scan.worm_range
 local aim = clear_stages.aim
@@ -595,13 +593,9 @@ function M.tool(rec, args)
   -- distance (it was 451 tiles away and clear said there was nothing).
   local far, spared
   if #list == 0 and not named and not args.polluted then
-    local best, best_d
     local anywhere
     anywhere, spared = fired_at(e, targets(e, nil, nil, true))
-    for _, t in ipairs(anywhere) do
-      local d = util.distance(t.position, e.position)
-      if not best_d or d < best_d then best, best_d = t, d end
-    end
+    local best, best_d = geometry.nearest(anywhere, e.position)
     if best then
       center, far = best.position, math.floor(best_d)
       list = targets(e, center, 60)

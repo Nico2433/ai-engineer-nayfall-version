@@ -418,12 +418,12 @@ local function item_sources(rec, opts, wanted)
   end
   for _, goal in ipairs(goals.here(rec)) do
     for _, out in ipairs(goal.products and goal.block and goal.block.outputs or {}) do
-      local chest = out.chest and e.surface.find_entities_filtered{type = containers.CHEST_TYPES, force = e.force, position = out.chest, radius = 0.5}[1]
+      local chest = out.chest and util.standing_type(e.surface, e.force, containers.CHEST_TYPES, out.chest, 0.5)
       if chest and not M.base.barred(rec, chest) then sources[#sources + 1] = chest end
     end
     -- (A farm's harvest chest, farm.lua: a source, or withheld where this isn't for it, then not as an own building either.)
     local farm = goal.farm and goal.farm.site
-    local chest = farm and e.surface.find_entities_filtered{type = containers.CHEST_TYPES, force = e.force, position = farm.chest, radius = 0.5}[1]
+    local chest = farm and util.standing_type(e.surface, e.force, containers.CHEST_TYPES, farm.chest, 0.5)
     if chest and ((opts and opts.no_harvest) or M.seed_pending(rec)) then
       withheld[chest.unit_number] = true
     elseif chest and not M.base.barred(rec, chest) then

@@ -1,6 +1,7 @@
 -- The one place the rest of the mod reaches the shared helpers. The parts in core/ hold the code; this facade
 -- re-exports each by assignment (same keys, same values) and keeps what is written from outside (`tower_ok`, set by
 -- production/site.lua; `can_build` reads it through this table at call time).
+local containers = require("scripts.core.containers")
 local geometry = require("scripts.core.geometry")
 local proto = require("scripts.core.proto")
 local inventory = require("scripts.core.inventory")
@@ -81,6 +82,10 @@ M.decision_turn = budget.decision_turn
 function M.standing(surface, force, name, p, radius)
   return surface.find_entities_filtered{name = name, force = force, position = p, radius = radius or 0.6, limit = 1}[1]
 end
+-- The same by type (one, or a list).
+function M.standing_type(surface, force, type, p, radius)
+  return surface.find_entities_filtered{type = type, force = force, position = p, radius = radius or 0.6, limit = 1}[1]
+end
 
 -- Something changed that an engineer with nothing to do should look at again (autopilot's idle wait): research, a job or goal; with
 -- `entity`, that building put up or gone, which only its own force's engineers on its surface look at (M.built_rev), a bit later.
@@ -137,7 +142,7 @@ function M.rank(p, quality)
   if t == "transport-belt" or t == "underground-belt" or t == "splitter" then return p.belt_speed end
   if t == "inserter" then return p.get_inserter_rotation_speed(quality) end
   if t == "assembling-machine" or t == "furnace" then return p.get_crafting_speed(quality) end
-  if t == "container" or t == "logistic-container" then return p.get_inventory_size(defines.inventory.chest, quality) end
+  if containers.is_chest(t) then return p.get_inventory_size(defines.inventory.chest, quality) end
   if t == "electric-pole" then return proto.wire_of(p.name, quality) / 1000 + proto.supply_of(p.name, quality) end
   if t == "mining-drill" then return p.mining_speed end
   return 0

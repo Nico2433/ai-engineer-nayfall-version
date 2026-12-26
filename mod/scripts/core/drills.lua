@@ -1,5 +1,6 @@
 -- The one owner of "which drill feeds what": where a drill drops, which drills feed a machine or chest, which furnaces and
 -- chests drills feed round a spot, and the ore under a drill.
+local geometry = require("scripts.core.geometry")
 local proto = require("scripts.core.proto")
 
 local M = {}
@@ -26,7 +27,7 @@ function M.feeders(machine)
   local box, r = machine.bounding_box, M.reach()
   local out = {}
   for _, drill in ipairs(machine.surface.find_entities_filtered{type = "mining-drill", force = machine.force,
-      area = {{box.left_top.x - r, box.left_top.y - r}, {box.right_bottom.x + r, box.right_bottom.y + r}}}) do
+      area = geometry.grow(box, r)}) do
     if M.target(drill) == machine then out[#out + 1] = drill end
   end
   return out

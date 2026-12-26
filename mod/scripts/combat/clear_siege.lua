@@ -282,11 +282,7 @@ function stages.atomic_fire(rec, job)
     job.hold_gun = nil
     -- (Said as it stood, not "wasn't fired": where, how far from the impact, the gun in hand and what is nearest.)
     local gun = e.get_inventory(defines.inventory.character_guns)[plan.gun]
-    local nearest
-    for _, u in ipairs(defense.hostile_near(e, plan.range + 5)) do
-      local d = util.distance(e.position, u.position)
-      if not nearest or d < nearest then nearest = d end
-    end
+    local _, nearest = geometry.nearest(defense.hostile_near(e, plan.range + 5), e.position)
     local why = string.format("the atomic rocket wasn't fired: %.0f tiles from the impact (the launcher's reach %.0f), gun %s in hand (slot %s, wanted %s), %s in its slot, nearest hostile %s",
       util.distance(e.position, plan.impact), plan.range, gun.valid_for_read and gun.name or "none", tostring(e.selected_gun_index), tostring(plan.gun),
       slot.valid_for_read and (slot.name .. " x" .. slot.count) or "nothing", nearest and string.format("%.0f tiles", nearest) or "none")

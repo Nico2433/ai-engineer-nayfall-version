@@ -1,5 +1,6 @@
 -- Job part, job kind `unmark` (the `deconstruct` tool's action clear): takes down by hand what is marked for deconstruction in an area,
 -- nearest first, one after the other. Each is mined like a pickup (kind_pickup's tick: walk up, mine); the items go to the inventory.
+local geometry = require("scripts.core.geometry")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
@@ -45,11 +46,7 @@ function M.marked_in(rec, area, filter)
       list[#list + 1] = {entity = t, d = util.distance(from, p), x = p.x, y = p.y, key = key(t.name, p)}
     end
   end
-  table.sort(list, function(a, b)
-    if a.d ~= b.d then return a.d < b.d end
-    if a.x ~= b.x then return a.x < b.x end
-    return a.y < b.y
-  end)
+  table.sort(list, geometry.by_d)
   local out, places = {}, {}
   for i = 1, math.min(#list, MAX_TARGETS) do
     local t = list[i]

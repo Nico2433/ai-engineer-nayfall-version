@@ -1,6 +1,7 @@
 -- How a car or tank is taken along a path: the request for one made for its own collision box, the steering from `riding_state`,
 -- the stuck checks (back up and ask again). One code for the engineer in the seat and for the vehicle sent by remote with nobody in it
 -- (the engine moves an empty car by `riding_state` as well: tested, `CASE=remote-engine`). A part of vehicle.lua.
+local geometry = require("scripts.core.geometry")
 local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
 local threat = require("scripts.combat.threat")
@@ -225,7 +226,7 @@ local function request_path(rec, job, v, target)
     end
     if near >= 3 then m = MARGIN * 3; walk.wide = true end
   end
-  local padded = {left_top = {x = box.left_top.x - m, y = box.left_top.y - m}, right_bottom = {x = box.right_bottom.x + m, y = box.right_bottom.y + m}}
+  local padded = geometry.grow(box, m)
   walk.request = rec.entity.surface.request_path{bounding_box = padded, collision_mask = proto.collision_mask,
     start = v.position, goal = target, force = rec.entity.force, radius = M.ARRIVE - 0.5, entity_to_ignore = v,
     can_open_gates = true, pathfind_flags = {cache = false}}

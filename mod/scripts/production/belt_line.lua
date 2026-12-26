@@ -193,7 +193,7 @@ local function feeder(surface, force, line, kit, L, fuel_ore, avoid, all, cur)
     if ok or all then
       tries, work = tries + 1, work + FEED_FULL
       for _, d in ipairs(drills) do
-        local area = {{d.position.x - 1, d.position.y - 1}, {d.position.x + 1, d.position.y + 1}}
+        local area = geometry.box_around(d.position, 1)
         if surface.count_entities_filtered{area = area, type = "resource"} ~= surface.count_entities_filtered{area = area, name = line.fuel_resource}
             or not util.can_place_cold(surface, force, drill, d.position, d.dir) or not fluid_line.warm(surface, drill, d.position, d.dir) then
           ok = false
@@ -242,7 +242,7 @@ end
 local function fits(surface, force, line, kit, L, all)
   local ok = true
   for _, d in ipairs(L.drills) do
-    local area = {{d.x - 1, d.y - 1}, {d.x + 1, d.y + 1}}
+    local area = geometry.box_around(d, 1)
     if surface.count_entities_filtered{area = area, type = "resource"} ~= surface.count_entities_filtered{area = area, name = line.resource} then
       ok = false
       if not all then return false end
@@ -350,11 +350,7 @@ function M.step(rec, goal, home, avoid, all)
   if not S.sorted then
     -- (Sorted nearest home in a call of its own, then cut to CORNERS.)
     local list = S.list
-    table.sort(list, function(a, b)
-      if a.d ~= b.d then return a.d < b.d end
-      if a.x ~= b.x then return a.x < b.x end
-      return a.y < b.y
-    end)
+    table.sort(list, geometry.by_d)
     list = enemies.off_nests(list, avoid)
     S.list = list
     for i = CORNERS + 1, #list do list[i] = nil end
@@ -473,8 +469,9 @@ function M.step(rec, goal, home, avoid, all)
       local blocked = {}
       for _, x in ipairs(x0 and surface.find_entities_filtered{area = {{x0 - r, y0 - r}, {x1 + r + 1, y1 + r + 1}}, type = util.PASSABLE, invert = true} or {}) do
         local bb = x.bounding_box
-        for tx = math.floor(bb.left_top.x + 0.01), math.ceil(bb.right_bottom.x - 0.01) - 1 do
-          for ty = math.floor(bb.left_top.y + 0.01), math.ceil(bb.right_bottom.y - 0.01) - 1 do blocked[key(tx, ty)] = true end
+        local l, t, r, b = geometry.tiles(bb)
+        for tx = l, r do
+          for ty = t, b do blocked[key(tx, ty)] = true end
         end
       end
       local res = prototypes.entity[line.resource]
@@ -565,7 +562,7 @@ function M.fuel_chest(rec, goal)
   local L = goal.block and goal.block.belt
   if not (L and L.fuel_chest) then return nil end
   local e = rec.entity
-  return e.surface.find_entities_filtered{name = entity_of(kits.of(goal.block).chest), position = L.fuel_chest, radius = 0.5, force = e.force}[1]
+  return util.standing(e.surface, e.force, entity_of(kits.of(goal.block).chest), L.fuel_chest, 0.5)
 end
 
 return M

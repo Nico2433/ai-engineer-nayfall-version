@@ -55,7 +55,7 @@ function P.feeder_fuel(rec, fuel, want)
     if F then
       local short = 0
       local function lack(p, type)
-        local x = s.find_entities_filtered{type = type, position = p, radius = 0.5, force = e.force}[1]
+        local x = util.standing_type(s, e.force, type, p, 0.5)
         local fi = x and x.get_fuel_inventory()
         if fi then short = short + math.max(0, FILL - fi.get_item_count(fuel)) end
       end
@@ -66,7 +66,7 @@ function P.feeder_fuel(rec, fuel, want)
       -- (Backed up: a tile with 3 or more on it, its lane all but full.)
       local tiles = {}
       for _, b in ipairs(cap > 0 and F.belts or {}) do
-        local belt = s.find_entities_filtered{type = "transport-belt", position = b.position, radius = 0.3, force = e.force}[1]
+        local belt = util.standing_type(s, e.force, "transport-belt", b.position, 0.3)
         local n = belt and (belt.get_transport_line(1).get_item_count(fuel) + belt.get_transport_line(2).get_item_count(fuel)) or 0
         if n >= 3 then tiles[#tiles + 1] = {belt = belt, n = n} end
       end

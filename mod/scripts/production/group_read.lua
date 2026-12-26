@@ -3,6 +3,7 @@
 -- to and gets them from), no further than GAP belt tiles past the last of them, never through a splitter. What crosses
 -- that edge is the group's inputs ("sources"). Drills are a group of their own: to machines they are outside.
 -- `start` then `step` once a tick until true; the state is plain data and entities, so it can wait in the save.
+local containers = require("scripts.core.containers")
 local sorted = require("scripts.core.sorted")
 local group = require("scripts.core.group")
 local feeders = require("scripts.core.feeders")
@@ -263,7 +264,7 @@ function stages.lay(s)
     for _, link in ipairs(links) do
       put(link.e)
       for _, e in ipairs({link.from, link.to}) do
-        if e and e.valid and (e.type == "container" or e.type == "logistic-container") then put(e) end
+        if e and e.valid and containers.is_chest(e.type) then put(e) end
         if e and e.valid and BELT[e.type] then s.belts[e.unit_number] = e end
       end
     end

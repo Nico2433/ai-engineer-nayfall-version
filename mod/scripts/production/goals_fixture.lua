@@ -517,7 +517,7 @@ function P.init(M, shared)
         end
       end
       if not best then return nil end
-      best.per_machine = math.max(1, math.ceil(nf.energy * 60 * 60 * IMPORT_MINUTES / best.value - 0.001))
+      best.per_machine = rates.count(nf.energy * 60 * 60 * IMPORT_MINUTES / best.value)
       return best
     end
     -- Research by doing that gives burner `name` a fuel, for the text that asks the owner for one, or nil. It walks every

@@ -30,7 +30,7 @@ function M.look(surface, goal)
   local all = spots(goal)
   local dry, first = 0, nil
   for _, s in ipairs(all) do
-    local d = surface.find_entities_filtered{type = "mining-drill", position = s.at, radius = 0.5, limit = 1}[1]
+    local d = util.standing_type(surface, nil, "mining-drill", s.at, 0.5)
     if d and status.kind(d.status) == "mined_out" then
       dry, first = dry + 1, first or s
     end

@@ -113,11 +113,7 @@ local function machines_with(rec, item, exclude, need)
         found[#found + 1] = m
       end
     end
-    table.sort(found, function(a, b)
-      local da, db = util.distance(a.position, pos), util.distance(b.position, pos)
-      if da ~= db then return da < db end
-      return a.unit_number < b.unit_number
-    end)
+    table.sort(found, geometry.nearer(pos))
     -- (One an arm empties is already delivering, unless pinged: after the others. Asked of the nearest LOOKS.)
     local first, last = {}, {}
     for i = 1, math.min(#found, LOOKS) do

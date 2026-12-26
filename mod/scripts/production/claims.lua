@@ -1,5 +1,6 @@
 -- Whose ground is this: what is planned or reserved on a surface, built or not yet. The one list every search that looks for
 -- room keeps out of. `util.can_build` knows none of it.
+local locate = require("scripts.core.where")
 local geometry = require("scripts.core.geometry")
 local job_chain = require("scripts.core.job_chain")
 local power = require("scripts.knowledge.power")
@@ -126,7 +127,7 @@ function M.planned(s, without_bus, surface, default)
   local sb = here(s.ore_plan) and s.ore_plan and s.ore_plan.box
   for _, pl in ipairs(M.unbuilt(s, here)) do
     local p = pl[2].position
-    if not (sb and p.x > sb.left_top.x and p.x < sb.right_bottom.x and p.y > sb.left_top.y and p.y < sb.right_bottom.y) then
+    if not (sb and geometry.within(p, sb)) then
       out[#out + 1] = M.place_box(pl)
     end
   end
@@ -190,7 +191,7 @@ function M.keep_out(rec, opts)
     local reach = math.max(near.right_bottom.x - near.left_top.x, near.right_bottom.y - near.left_top.y) / 2 * 1.5 + 24
     add(site.tower_areas(surface, {x = cx, y = cy}, reach))
   else
-    add(site.tower_areas(surface, s.home or e.position, TOWER_REACH))
+    add(site.tower_areas(surface, locate.home(rec), TOWER_REACH))
   end
   return out
 end

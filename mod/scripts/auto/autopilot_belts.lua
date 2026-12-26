@@ -1,5 +1,6 @@
 -- Belt routing for the ore lines: the belt world (what is in the way, what may be removed), a priority heap and belt_route (a belt between two points, undergrounds allowed).
 
+local geometry = require("scripts.core.geometry")
 local ap_layout = require("scripts.auto.autopilot_layout")
 local ap_claims = require("scripts.auto.autopilot_claims")
 local ap_coal = require("scripts.auto.autopilot_coal")
@@ -62,9 +63,9 @@ function P.belt_world(surface, area, removable)
   for _, t in ipairs(surface.find_tiles_filtered{area = area, collision_mask = "water_tile"}) do solid[t.position.x * 100000 + t.position.y] = true end
   for _, thing in ipairs(surface.find_entities_filtered{area = area, type = PASSABLE, invert = true}) do
     local set = removable and thing.unit_number and removable[thing.unit_number] and clear or solid
-    local lt, rb = thing.bounding_box.left_top, thing.bounding_box.right_bottom
-    for x = math.floor(lt.x + 0.01), math.ceil(rb.x - 0.01) - 1 do
-      for y = math.floor(lt.y + 0.01), math.ceil(rb.y - 0.01) - 1 do set[x * 100000 + y] = true end
+    local l, t, r, b = geometry.tiles(thing.bounding_box)
+    for x = l, r do
+      for y = t, b do set[x * 100000 + y] = true end
     end
   end
   for _, u in ipairs(surface.find_entities_filtered{area = area, type = "underground-belt"}) do
@@ -104,14 +105,15 @@ local function belt_route(e, from, from_dir, to, to_dir, keep_out, reserved, ug,
       if world.clear[k] then clear[idx(x, y)] = true end
     end
   end
-  local function block(lt, rb)
-    for x = math.floor(lt.x + 0.01), math.ceil(rb.x - 0.01) - 1 do
-      for y = math.floor(lt.y + 0.01), math.ceil(rb.y - 0.01) - 1 do
+  local function block(box)
+    local l, t, r, b = geometry.tiles(box)
+    for x = l, r do
+      for y = t, b do
         if inside(x, y) then blocked[idx(x, y)] = true end
       end
     end
   end
-  for _, box in ipairs(keep_out) do block(box.left_top, box.right_bottom) end
+  for _, box in ipairs(keep_out) do block(box) end
   -- (Reserved tiles go into the grid once: a string per tile looked at is most of the search's time.)
   for k in pairs(reserved) do
     local x, y = k:match("^(-?%d+),(-?%d+)$")

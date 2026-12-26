@@ -1,5 +1,6 @@
 -- Kit stock: targets that grow with research, the kit chests, stowing and swapping, the fetch plan, summary and the tick.
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
+local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
 local crafts = require("scripts.job.crafts")
@@ -195,7 +196,7 @@ local function put_away(rec, items, tiers, tag)
   local placed, left = memory.store_plan(rec, tiers, items)
   local steps = {}
   for _, p in ipairs(placed) do
-    if #steps < 20 then
+    if #steps < steps_job.MAX then
       steps[#steps + 1] = {action = "insert", item = p.item, count = p.count, x = p.chest.position.x, y = p.chest.position.y, tag = tag, bundle = #steps + 1}
     end
   end

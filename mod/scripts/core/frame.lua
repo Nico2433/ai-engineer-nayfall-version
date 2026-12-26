@@ -1,6 +1,7 @@
 -- A layout's frame, so a layout can face any way: positions and directions are worked out in the layout's
 -- own terms (x along it, y across it, as if it ran east with its side to the south) and turned or mirrored
 -- onto the map by a matrix m = {a, b, c, d}: world offset = (a*x + b*y, c*x + d*y). Nil or IDENTITY is
+local geometry = require("scripts.core.geometry")
 -- "as written" (x east, y south). Directions are 0-3 from north, as in tool arguments.
 local M = {}
 
@@ -55,8 +56,7 @@ end
 -- The box with corners (x0, y0) and (x1, y1) in the frame's terms, on the map.
 function M.box(m, o, x0, y0, x1, y1)
   local a, b = M.at(m, o, x0, y0), M.at(m, o, x1, y1)
-  return {left_top = {x = math.min(a.x, b.x), y = math.min(a.y, b.y)},
-    right_bottom = {x = math.max(a.x, b.x), y = math.max(a.y, b.y)}}
+  return geometry.box(math.min(a.x, b.x), math.min(a.y, b.y), math.max(a.x, b.x), math.max(a.y, b.y))
 end
 
 return M

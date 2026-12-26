@@ -10,6 +10,7 @@
 -- spec = {goal, plan (block_rates), left = {item = items/s}, rate (asked, or nil), inserters (block_facts.inserters), lane
 -- (items/s of the block's belts' lane), machines = {name = {w, h}}, pole = {name, w, h, supply, wire}}.
 -- The block: {goal, rate, limit, entities, sources, branches = {{item, x}}, w, h, instead_of}.
+local core_rates = require("scripts.core.rates")
 local sorted = require("scripts.core.sorted")
 local rates = require("scripts.production.block_rates")
 local check = require("scripts.production.block_check")
@@ -63,7 +64,7 @@ local function link(block, spec, x, y, w, dir, need)
   local best, most
   for _, f in ipairs(spec.inserters) do
     if f.reach == 1 then
-      local n = math.min(w, math.max(1, math.ceil(need * 1.1 / f.rate - 1e-9)))
+      local n = math.min(w, math.max(1, core_rates.whole(need * 1.1 / f.rate)))
       local got = {inserter = f, count = n, cost = (f.price or 0) * n}
       if n * f.rate >= need * 1.1 - 1e-9 then
         if rates.cheaper(got, best) then best = got end
@@ -187,7 +188,7 @@ local function body(block, spec, final, count, top, w, h, inner, c_from)
   local out
   for _, f in ipairs(spec.inserters) do
     if f.reach == 1 then
-      local n = math.max(1, math.ceil(per * count * 1.1 / take(f) - 1e-9))
+      local n = math.max(1, core_rates.whole(per * count * 1.1 / take(f)))
       local got = {inserter = f, count = n, cost = (f.price or 0) * n}
       if rates.cheaper(got, out) then out = got end
     end

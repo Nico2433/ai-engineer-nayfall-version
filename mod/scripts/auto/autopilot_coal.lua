@@ -5,6 +5,7 @@
 -- (belt, inserter, boiler in a line), and in the fuel lane it runs straight along the line more boilers go
 -- in, so each later boiler gets an inserter off it.
 
+local geometry = require("scripts.core.geometry")
 local pole_facts = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local ledger = require("scripts.production.parts")
@@ -142,8 +143,9 @@ local function coal_grid(e, w, S, room, lane, avoid)
   local idx, inside, open, in_room = grid_of(S)
   local blocked = S.blocked
   local function block(box)
-    for x = math.floor(box.left_top.x + 0.01), math.ceil(box.right_bottom.x - 0.01) - 1 do
-      for y = math.floor(box.left_top.y + 0.01), math.ceil(box.right_bottom.y - 0.01) - 1 do
+    local l, t, r, b = geometry.tiles(box)
+    for x = l, r do
+      for y = t, b do
         if inside(x, y) then blocked[idx(x, y)] = true end
       end
     end
@@ -427,7 +429,7 @@ local function coal_line_poles(e, w, plan, claimed)
   local a = plan.area
   local H = a.y1 - a.y0 + 1
   local taken = plan.taken
-  taken[math.floor(plan.inserter.x) .. "," .. math.floor(plan.inserter.y)] = true
+  taken[geometry.tile_key(plan.inserter)] = true
   local function free(p)
     local x, y = math.floor(p.x), math.floor(p.y)
     if taken[x .. "," .. y] or not claims.free(claimed, box_at(p, 0.5)) then return false end
@@ -447,7 +449,7 @@ local function coal_line_poles(e, w, plan, claimed)
   local poles = {}
   local function add(p)
     poles[#poles + 1] = p
-    taken[math.floor(p.x) .. "," .. math.floor(p.y)] = true
+    taken[geometry.tile_key(p)] = true
   end
   local function covers(p, box) return pole_rules.supplies(p, reach, box) end
   -- To the inserter.
@@ -481,7 +483,7 @@ local function coal_line_poles(e, w, plan, claimed)
   -- Along the belt, back to the drills.
   local order = {}
   local n = #plan.belts
-  for k, b in ipairs(plan.belts) do order[math.floor(b.position.x) .. "," .. math.floor(b.position.y)] = n - k + 1 end
+  for k, b in ipairs(plan.belts) do order[geometry.tile_key(b.position)] = n - k + 1 end
   local function progress(p)
     local best = 0
     for dx = -1, 1 do

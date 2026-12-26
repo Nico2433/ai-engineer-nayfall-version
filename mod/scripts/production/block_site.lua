@@ -119,8 +119,7 @@ local function rectangle(search, rec, at)
   local e = rec.entity
   -- (One free tile on each long side and past the tail.)
   local box = frame.box(at.m, at.o, -1, 1, block.w + 1, block.h + 2)
-  local inner = {left_top = {x = box.left_top.x + 0.1, y = box.left_top.y + 0.1},
-    right_bottom = {x = box.right_bottom.x - 0.1, y = box.right_bottom.y - 0.1}}
+  local inner = geometry.grow(box, -0.1)
   local found = e.surface.find_entities_filtered{area = inner, type = geometry.PASSABLE, invert = true, limit = 1}[1]
   if found then return found.name .. " at " .. geometry.short_text(found.position) end
   -- (Two free tiles to a neighbour: a walking player and a pole line.)

@@ -123,7 +123,7 @@ function P.init(M, shared)
       if reused then
         harvest = {inserter = reused.inserter, chest = reused.chest}
         for _, p in ipairs({reused.inserter, reused.chest}) do
-          boxes[#boxes + 1] = {left_top = {x = p.x - 0.5, y = p.y - 0.5}, right_bottom = {x = p.x + 0.5, y = p.y + 0.5}}
+          boxes[#boxes + 1] = geometry.box_around(p, 0.5)
         end
       else
         harvest = {inserter = at(-2, 0), chest = at(-3, 0)}
@@ -164,8 +164,7 @@ function P.init(M, shared)
       if ok then
         local cells = 0
         for _, c in ipairs(centers) do
-          local cell = {left_top = {x = c.x - g / 2 + 0.01, y = c.y - g / 2 + 0.01},
-            right_bottom = {x = c.x + g / 2 - 0.01, y = c.y + g / 2 - 0.01}}
+          local cell = geometry.box(c.x - g / 2 + 0.01, c.y - g / 2 + 0.01, c.x + g / 2 - 0.01, c.y + g / 2 - 0.01)
           if not overlaps_any(cell, boxes) then cells = cells + 1 end
         end
         if cells > 0 then

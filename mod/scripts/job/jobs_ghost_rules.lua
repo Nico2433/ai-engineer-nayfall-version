@@ -1,4 +1,5 @@
 -- Job part, ghost rules: which ghosts the build job may take, their items, footprint, refusals.
+local geometry = require("scripts.core.geometry")
 local base_ready = require("scripts.job.jobs_own_stock").base_ready
 local handcraft = require("scripts.core.handcraft")
 local core_proto = require("scripts.core.proto")
@@ -66,7 +67,7 @@ local function ghost_foot(ghost)
   if ghost.type == "entity-ghost" then
     return site.footprint(ghost.ghost_prototype, p, util.direction_index(ghost.direction) or 0)
   end
-  return {left_top = {x = p.x - 0.45, y = p.y - 0.45}, right_bottom = {x = p.x + 0.45, y = p.y + 0.45}}
+  return geometry.box_around(p, 0.45)
 end
 
 -- The goal reservation the ghost is in (goals.reservation), read live, or nil.
@@ -89,7 +90,7 @@ local function ghost_refusal(rec, job, ghost)
       return "it would freeze there: no heat source reaches it"
     end
   end
-  local chunk = math.floor(p.x / 32) .. "," .. math.floor(p.y / 32)
+  local chunk = geometry.chunk_key(p)
   if job.safe[chunk] == nil then
     local ok, err = pcall(check_safe, rec, {x = math.floor(p.x / 32) * 32 + 16, y = math.floor(p.y / 32) * 32 + 16})
     if not ok then util.unexpected("whether a ghost's place is safe", err) end

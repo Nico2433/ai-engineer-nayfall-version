@@ -252,7 +252,7 @@ local function run(eid, rec, keep_busy)
   -- only: it runs with keep-busy alone, never for the owner's goals.)
   if keep_busy then
     if P_core.on_nauvis(rec) then
-      pollution.manage(rec, s.home or rec.entity.position, function(text) tell(rec, text) end)
+      pollution.manage(rec, where.home(rec), function(text) tell(rec, text) end)
       turrets_first(rec)
       M.rebuild.news(rec)
     end

@@ -44,7 +44,7 @@ local function survey(e, extra, crowd)
   local body = geometry.box_around(o, HALF)
   for _, tile in ipairs(surface.find_tiles_filtered{area = area, collision_mask = "player"}) do
     local p = tile.position
-    local box = {left_top = {x = p.x, y = p.y}, right_bottom = {x = p.x + 1, y = p.y + 1}}
+    local box = geometry.box(p.x, p.y, p.x + 1, p.y + 1)
     -- (At a shore the game lets a character stand inside a water tile's box: what it already stands in doesn't close it in.)
     if not geometry.overlaps(box, body) then add(box) end
   end

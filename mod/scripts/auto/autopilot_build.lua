@@ -197,7 +197,7 @@ local function repair(rec, w)
       if u.ore == "stone" then
         item = chest_for(rec)
         local p = drill.drop_position
-        spot = {x = math.floor(p.x) + 0.5, y = math.floor(p.y) + 0.5}
+        spot = geometry.tile_center(p.x, p.y)
       else
         item, spot = FURNACE, jobs.feed_spot(drill, prototypes.entity[FURNACE])
       end

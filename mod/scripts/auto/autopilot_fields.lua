@@ -1,5 +1,6 @@
 -- Ore line fields and the smelting area: where an electric drill fits, the drill field plan, area_clear and smelter_layout (the rotatable furnace rows and their belts).
 
+local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
 local smelter = require("scripts.core.smelter")
 local bus = require("scripts.production.bus")
@@ -71,7 +72,7 @@ local function field_plan(e, ore, n, anchor, toward, part, parts, removable, kee
   -- (Only belt lines starting on the ore are tried.)
   local on_ore = {}
   for _, r in ipairs(e.surface.find_entities_filtered{area = {{ax - 16, ay - 16}, {ax + 17, ay + 17}}, type = "resource", name = ore}) do
-    on_ore[math.floor(r.position.x) .. "," .. math.floor(r.position.y)] = true
+    on_ore[geometry.tile_key(r.position)] = true
   end
   local alongs, dx_lo, dx_hi = {{1, 0}, {0, 1}}, -16, 16
   if part then

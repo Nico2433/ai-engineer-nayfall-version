@@ -66,7 +66,7 @@ function M.put_rod(rec)
   local spots = {}
   for _, r in ipairs({2, 3, 4, 5}) do
     for _, o in ipairs({{1, 0}, {0, 1}, {-1, 0}, {0, -1}, {1, 1}, {-1, 1}, {-1, -1}, {1, -1}}) do
-      spots[#spots + 1] = {x = math.floor(e.position.x + o[1] * r) + 0.5, y = math.floor(e.position.y + o[2] * r) + 0.5}
+      spots[#spots + 1] = geometry.tile_center(e.position.x + o[1] * r, e.position.y + o[2] * r)
     end
   end
   -- (Among ruins, or by the oil: the nearest free place it can build at.)

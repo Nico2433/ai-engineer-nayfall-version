@@ -129,7 +129,7 @@ function P.plan(rec, item, quality, need, opts)
   local near, seen, why = #list, {}, nil
   for _, c in ipairs(list) do seen[c.unit] = true end
   local res = base_supply.reservations(rec.entity.surface)
-  for _, type in ipairs({"container", "logistic-container"}) do
+  for _, type in ipairs(containers.CHEST_TYPES) do
     for unit, c in pairs(by_type.of(rec, type)) do -- (the choice breaks ties by unit number: the order is no decision)
       if c.valid and not far_skip[unit] and c.get_item_count(id) > 0 and jobs_own_stock.own_ok(rec, c, res) and not base_supply.kit(rec, c) then
         add(4, c, true)
@@ -189,7 +189,7 @@ function P.stocked(rec, item)
   local radius = base_supply.on() and base_supply.RADIUS
   local best, holders = nil, 0
   local res = base_supply.reservations(e.surface)
-  for _, type in ipairs({"container", "logistic-container"}) do
+  for _, type in ipairs(containers.CHEST_TYPES) do
     for _, c in ipairs(base_supply.standing(e.surface, e.force, type)) do
       local n = c.get_item_count(item)
       if n > 0 and not counted[c.unit_number] and not base_supply.kit(rec, c) and may_name(rec, c, res) and

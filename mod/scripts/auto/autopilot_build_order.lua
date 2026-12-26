@@ -1,5 +1,6 @@
 -- The build order's next step: research (what the lab researches next), next_goal, later_steps, progress (the one number the log shows) and the gear crafting between steps.
 
+local locate = require("scripts.core.where")
 local util = require("scripts.core.util")
 local research_own = require("scripts.production.research_own")
 local techs = require("scripts.knowledge.tech")
@@ -195,7 +196,7 @@ local function later_steps(rec, w)
   local s, e = state(rec), rec.entity
   local automation = e.force.technologies[RESEARCH[1]]
   -- (No plant of its own to be had, but the force has power near home: the lab goes on that network, and the rest follows.)
-  local theirs = s.skipped.steam and (w.count.steam or 0) == 0 and power.load(e.surface, e.force, s.home or e.position) ~= nil
+  local theirs = s.skipped.steam and (w.count.steam or 0) == 0 and power.load(e.surface, e.force, locate.home(rec)) ~= nil
   local steps = {{STEAM, steam}, {POWERED_LAB, powered_lab}}
   if automation and automation.researched then
     steps[3] = {SCIENCE, science}

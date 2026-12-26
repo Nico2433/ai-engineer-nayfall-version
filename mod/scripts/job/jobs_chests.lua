@@ -1,4 +1,5 @@
 -- Job part, chests: direct supply from a chest, chest groups, allowed chests, stock stages, the order_supply job kind.
+local geometry = require("scripts.core.geometry")
 local shared = require("scripts.job.jobs_shared")
 local crafts = require("scripts.job.crafts")
 local M = shared.facade
@@ -221,11 +222,7 @@ end
 -- point named in a message 6 tiles from some chest of the base's production doesn't make that chest the owner's to give).
 local function chests_at(surface, force, pos)
   local near = surface.find_entities_filtered{position = pos, radius = PING_CHEST_RADIUS, force = force, type = CONTAINER_TYPES}
-  table.sort(near, function(a, b)
-    local da, db = util.distance(pos, a.position), util.distance(pos, b.position)
-    if da ~= db then return da < db end
-    return (a.unit_number or 0) < (b.unit_number or 0)
-  end)
+  table.sort(near, geometry.nearer(pos))
   -- (Chests touching each other each bring the whole group: every chest once.)
   local out, seen = {}, {}
   for _, c in ipairs(near) do
@@ -239,7 +236,7 @@ end
 -- The chests a spot at `pos` is on, with their groups (unit numbers as keys).
 local function chests_under(surface, force, pos)
   local out = {}
-  for _, c in ipairs(surface.find_entities_filtered{area = {{pos.x - 0.15, pos.y - 0.15}, {pos.x + 0.15, pos.y + 0.15}}, force = force, type = CONTAINER_TYPES}) do
+  for _, c in ipairs(surface.find_entities_filtered{area = geometry.box_around(pos, 0.15), force = force, type = CONTAINER_TYPES}) do
     for _, g in ipairs(M.chest_group(c)) do out[g.unit_number] = true end
   end
   return out
@@ -292,11 +289,7 @@ function M.allowed_chests(rec, item, exclude, recall)
       end
     end
   end
-  table.sort(out, function(a, b)
-    local da, db = util.distance(e.position, a.position), util.distance(e.position, b.position)
-    if da ~= db then return da < db end
-    return a.unit_number < b.unit_number
-  end)
+  table.sort(out, geometry.nearer(e.position))
   return out
 end
 

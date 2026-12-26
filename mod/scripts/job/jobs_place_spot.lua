@@ -1,4 +1,5 @@
 -- Job part, place spots: clearing nature, drill spot checks, drill outlet and furnace notes, drill reach, container at drill.
+local geometry = require("scripts.core.geometry")
 local shared = require("scripts.job.jobs_shared")
 local handcraft = require("scripts.core.handcraft")
 local M = shared.facade
@@ -97,8 +98,7 @@ end
 local function snapped(proto, p, direction)
   local w, h = proto.tile_width, proto.tile_height
   if direction == defines.direction.east or direction == defines.direction.west then w, h = h, w end
-  local function snap(v, size) return size % 2 == 0 and math.floor(v + 0.5) or math.floor(v) + 0.5 end
-  return {x = snap(p.x, w), y = snap(p.y, h)}
+  return {x = geometry.snap(p.x, w), y = geometry.snap(p.y, h)}
 end
 
 -- Resource tiles a drill at `center` would mine, by name.
@@ -106,7 +106,7 @@ local function drill_resources(surface, proto, center)
   local r = proto.mining_drill_radius
   local counts = {}
   for _, ore in ipairs(surface.find_entities_filtered{type = "resource",
-    area = {{center.x - r, center.y - r}, {center.x + r, center.y + r}}}) do
+    area = geometry.box_around(center, r)}) do
     counts[ore.name] = (counts[ore.name] or 0) + 1
   end
   return counts
@@ -214,7 +214,7 @@ local function smeltable(drill)
   return false
 end
 
-local function tile_of(p) return {x = math.floor(p.x) + 0.5, y = math.floor(p.y) + 0.5} end
+local function tile_of(p) return geometry.tile_center(p.x, p.y) end
 
 -- What a drill's output is doing now, given util.drill_target's answer: having an outlet isn't receiving.
 function M.drill_outlet_state(drill, target)

@@ -239,11 +239,7 @@ local function entity_at(surface, position, filter)
   end
   local near = surface.find_entities_filtered{position = position, radius = 1.2}
   for _, hidden in ipairs({false, true}) do
-    local best, best_d
-    for _, entity in ipairs(near) do
-      local d = util.distance(position, entity.position)
-      if ok(entity, hidden) and (not best_d or d < best_d) then best, best_d = entity, d end
-    end
+    local best = geometry.nearest(near, position, function(entity) return ok(entity, hidden) end)
     if best then return best end
   end
 end

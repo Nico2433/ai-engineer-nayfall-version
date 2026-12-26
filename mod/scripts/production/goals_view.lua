@@ -3,7 +3,6 @@
 
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
-local plan = require("scripts.knowledge.plan")
 local rank = require("scripts.production.goals_rank")
 local ledger = require("scripts.production.goals_ledger")
 local goal_kinds = require("scripts.production.goal_kinds")

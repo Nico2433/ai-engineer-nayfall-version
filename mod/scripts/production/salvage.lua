@@ -241,7 +241,7 @@ local function find_site(c, parts)
   end
   local function fits(t)
     if s.skip[t.x .. "," .. t.y] then return false end
-    local area = {left_top = {x = t.x - 2, y = t.y - 4}, right_bottom = {x = t.x + 3, y = t.y + 4}}
+    local area = geometry.box(t.x - 2, t.y - 4, t.x + 3, t.y + 4)
     for _, a in ipairs(avoid) do
       if geometry.overlaps(a, area) then return false end
     end
@@ -557,7 +557,7 @@ function M.advance(rec, w, intent, h, unlock)
     if code then return nil, nil, why, code end
     if not tile then return answer(action, why) end
   end
-  local lab = e.surface.find_entities_filtered{type = "lab", position = at(tile, "lab"), radius = 0.3}[1]
+  local lab = util.standing_type(e.surface, nil, "lab", at(tile, "lab"), 0.3)
   if not lab or (rec.built or {})[lab.unit_number] ~= lab then return nil end
   research_own.queue(rec, e.force.technologies[tech.name])
   if e.force.current_research and e.force.current_research.name ~= tech.name then return nil, "waiting: " .. e.force.current_research.name .. " is being researched" end

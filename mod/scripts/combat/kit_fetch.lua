@@ -12,7 +12,6 @@ local memory = require("scripts.crew.memory")
 local H = defense.h
 local M = require("scripts.combat.kit_shared")
 local kit_roles = require("scripts.combat.kit_roles")
-local proto = require("scripts.core.proto")
 local gunproto = require("scripts.core.gun_proto")
 local storm = require("scripts.combat.storm")
 local defense_equipment = require("scripts.combat.defense_equipment")

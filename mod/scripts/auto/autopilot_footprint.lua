@@ -1,5 +1,6 @@
 -- What a placement occupies and what in the way can be cleared: footprint, part_fits, pole_swap and clear_way (the planned parts' own entities are swapped or removed, the owner's never).
 
+local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
 local ledger = require("scripts.production.parts")
 local geometry = require("scripts.core.geometry")
@@ -24,7 +25,7 @@ local P = {}
 
 local UNIT = {[0] = {0, -1}, {1, 0}, {0, 1}, {-1, 0}}
 
-local function snap(p) return {x = math.floor(p.x) + 0.5, y = math.floor(p.y) + 0.5} end
+local function snap(p) return geometry.tile_center(p.x, p.y) end
 
 -- The area an entity takes at p facing dir (0-3); collision boxes are given facing north.
 local function footprint(name, p, dir)
@@ -55,7 +56,7 @@ end
 -- What of the force takes power from the pole `old`'s own area (`reach`), whatever else powers it.
 local function powered_round(surface, force, old, reach)
   local o, out = old.position, {}
-  for _, x in ipairs(surface.find_entities_filtered{area = {{o.x - reach, o.y - reach}, {o.x + reach, o.y + reach}}, force = force}) do
+  for _, x in ipairs(surface.find_entities_filtered{area = geometry.box_around(o, reach), force = force}) do
     if x ~= old and x.prototype.electric_energy_source_prototype and x.type ~= "electric-pole" then out[#out + 1] = x end
   end
   return out
@@ -160,9 +161,9 @@ end
 -- REPLANS times in a row for nothing: given up for now.
 local REPLANS = 3
 function P.cleared(rec, steps, places, key)
-  local n, s = #steps, ap_core.state(rec)
+  local s = ap_core.state(rec)
   s.replans = s.replans or {}
-  for i = n, 21, -1 do steps[i] = nil end
+  local rest = steps_job.cap(steps)
   for _, step in ipairs(steps) do
     local other = step.action == "place" and P.taken(rec, {step.item, {x = step.x, y = step.y}, step.direction})
     if other then
@@ -173,9 +174,8 @@ function P.cleared(rec, steps, places, key)
   end
   s.replans[key] = nil
   steps = P.clear_way(rec, steps, places)
-  local all = n <= 20 and #steps <= 20
-  for i = #steps, 21, -1 do steps[i] = nil end
-  return steps, all
+  rest = steps_job.cap(steps) or rest
+  return steps, not rest
 end
 
 -- Place steps with what of the engineer's is in each part's way moved first, right before that part (so

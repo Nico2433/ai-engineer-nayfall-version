@@ -1,6 +1,7 @@
 -- A goal's fluid-line layout: options, slot blocks, branches, graph sets and finishing a row.
 -- Part of fluid_line (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local geometry = require("scripts.core.geometry")
 local pole_facts = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
@@ -229,18 +230,13 @@ function P.init(M, shared)
     local function add(list)
       for _, p in ipairs(list) do
         local k = key(p.x, p.y)
-        if not seen[k] then seen[k] = true; tiles[#tiles + 1] = {x = math.floor(p.x) + 0.5, y = math.floor(p.y) + 0.5} end
+        if not seen[k] then seen[k] = true; tiles[#tiles + 1] = geometry.tile_center(p.x, p.y) end
       end
     end
     add(F1.pipes)
     for _, rb in ipairs(block.row or {}) do add(rb.fluid.pipes) end
     local port = F1.port
-    table.sort(tiles, function(a, c)
-      local da, dc = (a.x - port.x) ^ 2 + (a.y - port.y) ^ 2, (c.x - port.x) ^ 2 + (c.y - port.y) ^ 2
-      if da ~= dc then return da < dc end
-      if a.x ~= c.x then return a.x < c.x end
-      return a.y < c.y
-    end)
+    table.sort(tiles, geometry.nearer_spot(port))
     local starts = {}
     for i = 1, math.min(BRANCH_STARTS, #tiles) do starts[i] = tiles[i] end
     local header = {}
@@ -308,7 +304,7 @@ function P.init(M, shared)
           join[i] = true
           for _, p in ipairs(F.pipes) do
             local pk = key(p.x, p.y)
-            if not header[pk] then header[pk] = true; tiles[#tiles + 1] = {x = math.floor(p.x) + 0.5, y = math.floor(p.y) + 0.5} end
+            if not header[pk] then header[pk] = true; tiles[#tiles + 1] = geometry.tile_center(p.x, p.y) end
           end
           if F.feed then ex[key(F.feed.x, F.feed.y)] = true end
           if F.port then ex[key(F.port.x, F.port.y)] = true end
@@ -443,11 +439,7 @@ function P.init(M, shared)
             end
           end
         else
-          table.sort(J.cand, function(a, b)
-            if a.d ~= b.d then return a.d < b.d end
-            if a.x ~= b.x then return a.x < b.x end
-            return a.y < b.y
-          end)
+          table.sort(J.cand, geometry.by_d)
           o.join_cand, o.jc = J.cand, nil
           return true
         end

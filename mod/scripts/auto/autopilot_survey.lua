@@ -201,7 +201,7 @@ local function survey(rec)
         w.mine_parts = w.mine_parts or {}
         w.mine_parts[#w.mine_parts + 1] = entity
         w.mine_parts[#w.mine_parts + 1] = target
-        local pole = entity.surface.find_entities_filtered{type = "electric-pole", position = {entity.position.x + 2, entity.position.y}, radius = 0.3}[1]
+        local pole = util.standing_type(entity.surface, nil, "electric-pole", {entity.position.x + 2, entity.position.y}, 0.3)
         if pole then w.mine_parts[#w.mine_parts + 1] = pole end
       elseif target and containers.is_chest(target.type) and not barred(rec, target) then
         -- The stone drill's electric replacement.

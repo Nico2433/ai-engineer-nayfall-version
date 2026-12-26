@@ -1,5 +1,6 @@
 -- The jobs keep-busy starts: insert/take items, walk (route), mine and fetch coal; each says what it is for.
 
+local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
 local power = require("scripts.knowledge.power")
 local ap_core = require("scripts.auto.autopilot_core")
@@ -27,10 +28,10 @@ local function take(entity, item, count)
   return {pos = entity.position, step = {action = "take", item = item, count = count, x = x, y = y}}
 end
 
--- Visits in nearest-first order from the engineer, as one steps job (at most 20).
+-- Visits in nearest-first order from the engineer, as one steps job.
 local function route(rec, todo, describe)
   local out, here = {}, rec.entity.position
-  while #todo > 0 and #out < 20 do
+  while #todo > 0 and #out < steps_job.MAX do
     local best, best_d
     for i, visit in ipairs(todo) do
       local d = util.distance(here, visit.pos)

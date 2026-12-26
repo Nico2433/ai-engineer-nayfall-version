@@ -1,6 +1,7 @@
 -- Rate measurement and evaluation of a goal's machines.
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
 local plan = require("scripts.knowledge.plan")
@@ -84,7 +85,7 @@ function P.init(M, shared)
       end
     end
     return function(p)
-      for _, c in ipairs(at[math.floor(p.x) .. "," .. math.floor(p.y)] or {}) do
+      for _, c in ipairs(at[geometry.tile_key(p)] or {}) do
         if math.abs(c.x - p.x) < 0.1 and math.abs(c.y - p.y) < 0.1 then return c.recipe end
       end
     end
@@ -99,7 +100,7 @@ function P.init(M, shared)
   function M.column_power(surface, b)
     local n, dark = 0, false
     for i in ipairs(b and b.cells or {}) do
-      local m = surface.find_entities_filtered{type = {"assembling-machine", "furnace"}, position = M.machine_pos(b, i), radius = 0.6}[1]
+      local m = util.standing_type(surface, nil, {"assembling-machine", "furnace"}, M.machine_pos(b, i))
       if m then n, dark = n + 1, dark or not M.hooked_up(m) end
     end
     return n, dark

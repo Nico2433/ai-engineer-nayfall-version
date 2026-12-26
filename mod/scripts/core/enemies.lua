@@ -150,7 +150,7 @@ function M.off_nests(tiles, avoid)
   for _, p in ipairs(tiles) do
     local on = false
     for _, a in ipairs(nests) do
-      if p.x >= a.left_top.x and p.x <= a.right_bottom.x and p.y >= a.left_top.y and p.y <= a.right_bottom.y then on = true break end
+      if geometry.inside(p, a) then on = true break end
     end
     if not on then out[#out + 1] = p end
   end

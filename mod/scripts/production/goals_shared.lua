@@ -90,7 +90,7 @@ function P.init(M)
 
   -- The chest of `force` at an output spot, or nil.
   function M.chest_at(surface, force, at)
-    return surface.find_entities_filtered{type = containers.CHEST_TYPES, force = force, position = at, radius = 0.6, limit = 1}[1]
+    return util.standing_type(surface, force, containers.CHEST_TYPES, at)
   end
 
   -- The output chests of `g` that stand, of `e`'s force and surface, in M.output_spots' order.

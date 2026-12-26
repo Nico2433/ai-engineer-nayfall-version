@@ -1,4 +1,5 @@
 -- Prototype and entity reads: recipe categories, entity status names, drill targets (split from util.lua).
+local geometry = require("scripts.core.geometry")
 local sorted = require("scripts.core.sorted")
 local staged = require("scripts.core.staged")
 
@@ -188,7 +189,7 @@ function M.drill_target(drill)
   local target = drill.drop_target
   if target and target.valid then return target end
   local p = drill.drop_position
-  for _, entity in ipairs(drill.surface.find_entities_filtered{area = {{p.x - 0.01, p.y - 0.01}, {p.x + 0.01, p.y + 0.01}},
+  for _, entity in ipairs(drill.surface.find_entities_filtered{area = geometry.box_around(p, 0.01),
     force = drill.force}) do
     if entity ~= drill and entity.type ~= "character" and (entity.get_fuel_inventory() or entity.get_output_inventory()
       or entity.type == "container") then
@@ -202,7 +203,7 @@ end
 function M.drop_belt(drill)
   local p = drill.drop_position
   -- (By what covers the spot: a splitter's centre is between its two tiles.)
-  return drill.surface.find_entities_filtered{area = {{p.x - 0.01, p.y - 0.01}, {p.x + 0.01, p.y + 0.01}},
+  return drill.surface.find_entities_filtered{area = geometry.box_around(p, 0.01),
     type = {"transport-belt", "underground-belt", "splitter"}, limit = 1}[1]
 end
 

@@ -3,6 +3,7 @@
 -- Poles, the plant and what brings it coal go first, a trip at a time. A part whose spot something else of the engineer's has taken
 -- meanwhile isn't tried over and over: a pole goes up beside it, anything else is left out and said. Failures count for each part by itself.
 
+local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
@@ -17,7 +18,7 @@ local ap_coal = require("scripts.auto.autopilot_coal")
 local ap_science = require("scripts.auto.autopilot_science")
 local P = {}
 
-local TRIP = 20 -- parts a trip (a steps job's most)
+local TRIP = steps_job.MAX -- parts a trip (a steps job's most)
 local FAILS = "part:" -- (with the part's tile: its count in the state's `fails`)
 -- What everything else runs on. (A belt that carried fuel goes with them, `part.fuel`, and the coal belt as planned.)
 local POWER = {["electric-pole"] = true, ["offshore-pump"] = true, pipe = true, ["pipe-to-ground"] = true, boiler = true, generator = true}
@@ -63,7 +64,7 @@ local function adopt(rec)
       if plan and places == plan.places and proto.type == "mining-drill" and last ~= proto.type then settle() end
       last = proto.type
       -- (Of its kind, not its name: a player may have put a better one there.)
-      local ent = e.surface.find_entities_filtered{type = proto.type, force = e.force, position = p, radius = 0.6, limit = 1}[1]
+      local ent = util.standing_type(e.surface, e.force, proto.type, p)
       if ent then
         up = up + 1
         if (rec.built or {})[ent.unit_number] then parts.bind(rec.id, works, ent) end
@@ -121,7 +122,7 @@ local function trip(rec, w, places)
   local action, waiting, steps = ap_place.place_all(rec, w, places, nil, "rebuilding")
   if not steps then return action, waiting end
   steps = ap_footprint.clear_way(rec, steps, places)
-  for i = #steps, TRIP + 1, -1 do steps[i] = nil end
+  steps_job.cap(steps)
   local gather, why, busy = ap_place.gather(rec, w, steps, "rebuilding")
   if busy then return gather, why end
   return {kind = "steps", args = {steps = steps}, describe = "putting back what was destroyed", info = {works = true}}
@@ -143,7 +144,7 @@ function P.rebuild(rec, w)
     local p, item = {x = part.x, y = part.y}, prototypes.entity[part.name].items_to_place_this[1].name
     local standing = util.standing(surface, force, part.name, p)
     local dir = (part.dir or 0) / 4
-    local chunk = math.floor(p.x / 32) .. "," .. math.floor(p.y / 32)
+    local chunk = geometry.chunk_key(p)
     if near[chunk] == nil then near[chunk] = danger.assess(surface, p, force).level == "deadly" end
     if standing then
       parts.bind(rec.id, works, standing)

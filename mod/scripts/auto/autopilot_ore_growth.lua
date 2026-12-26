@@ -6,6 +6,9 @@
 -- coal enough for every furnace), its line made longer upstream two drills at a time (a pole each and
 -- four more belts), or a side belt with drills run into it where the ore goes on beside it; drills on ore that ran out come out. Plans from before don't grow (no `layout`).
 -- Part of autopilot_ore_lines (which puts smelting_sample and grow_smelting on its own table).
+local locate = require("scripts.core.where")
+local steps_job = require("scripts.core.steps")
+local geometry = require("scripts.core.geometry")
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
@@ -113,11 +116,10 @@ end
 local function line_belts(rec, plan, ore)
   local line = plan.fields and plan.fields[ore]
   local t = line and (line.fwd > 0 and 4 * line.kmin - 1 or 4 * line.kmax + 1)
-  local b = line and rec.entity.surface.find_entities_filtered{type = "transport-belt", force = rec.entity.force, radius = 0.3,
-    position = {line.bx + t * line.along[1] + 0.5, line.by + t * line.along[2] + 0.5}}[1]
+  local b = line and util.standing_type(rec.entity.surface, rec.entity.force, "transport-belt", {line.bx + t * line.along[1] + 0.5, line.by + t * line.along[2] + 0.5}, 0.3)
   for _, d in pairs(b and {} or by_type.of(rec, "mining-drill")) do
     if d.valid and d.name == EDRILL and plan.parts[key_of(d.position)] == EDRILL and ore_under(d) == ore then
-      b = d.surface.find_entities_filtered{position = d.drop_position, radius = 0.3, type = "transport-belt"}[1]
+      b = util.standing_type(d.surface, nil, "transport-belt", d.drop_position, 0.3)
       if b then break end
     end
   end
@@ -190,7 +192,7 @@ local function field_branch(rec, plan, ore, at)
     local x1, x2 = p.x + out[1] * a, p.x + out[1] * b
     local y1, y2 = p.y + out[2] * a, p.y + out[2] * b
     local hx, hy = out[1] == 0 and half or 0.5, out[2] == 0 and half or 0.5
-    return {left_top = {x = math.min(x1, x2) - hx, y = math.min(y1, y2) - hy}, right_bottom = {x = math.max(x1, x2) + hx, y = math.max(y1, y2) + hy}}
+    return geometry.box(math.min(x1, x2) - hx, math.min(y1, y2) - hy, math.max(x1, x2) + hx, math.max(y1, y2) + hy)
   end
   local rows = {}
   for _, b in ipairs(line_belts(rec, plan, ore)) do
@@ -403,13 +405,12 @@ function P.grow_smelting(rec, w, limited)
   end
   local job = s.growing
   if not job then return nil end
-  local load = power_load(e, s.home or e.position)
+  local load = power_load(e, locate.home(rec))
   if not load or load > MAX_LOAD then return nil, "growing the smelting area: waiting for spare power" end
   local action, waiting, steps = place_all(rec, w, job.places, nil, "smelting area", s.works)
   if not steps then return action, waiting end
   if #steps > 0 then
-    local partial = #steps > 20
-    while #steps > 20 do table.remove(steps) end
+    local partial = steps_job.cap(steps)
     return {kind = "steps", args = {steps = steps}, describe = job.describe, fix = "grow", partial = partial}
   end
   s.growing = nil

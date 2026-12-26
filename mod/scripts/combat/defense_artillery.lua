@@ -1,5 +1,6 @@
 -- Defense artillery: reach, shells, flares and manual fire.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
+local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local claims = require("scripts.production.claims")
 local inventory = require("scripts.core.inventory")
@@ -203,7 +204,7 @@ local function enemy_side(rec, target, proto, base, reach)
       for _, turn in ipairs({0, 0.3, -0.3, 0.6, -0.6}) do
         local c, sn = math.cos(turn), math.sin(turn)
         local p = {x = base.x + (ux * c - uy * sn) * s, y = base.y + (ux * sn + uy * c) * s}
-        if e.surface.is_chunk_generated({x = math.floor(p.x / 32), y = math.floor(p.y / 32)}) then
+        if e.surface.is_chunk_generated(geometry.chunk(p)) then
           local at = e.surface.find_non_colliding_position(proto.name, p, 6, 2)
           if at and util.distance(at, target) <= reach and not own_near(e, at, CLUTTER) and danger.assess(e.surface, at, e.force).level == "safe" then return at end
         end
@@ -243,7 +244,7 @@ local function emplacement(rec, target, proto, units)
       -- (0, +20, -20, +40, ... degrees off the way to the base.)
       local turn = ((k % 2 == 1) and 1 or -1) * math.ceil(k / 2) * ANGLE_STEP * math.pi / 180
       local at = {x = target.x + d * math.cos(toward + turn), y = target.y + d * math.sin(toward + turn)}
-      if e.surface.is_chunk_generated({x = math.floor(at.x / 32), y = math.floor(at.y / 32)})
+      if e.surface.is_chunk_generated(geometry.chunk(at))
         and assessed < ASSESS_MAX and util.can_build(e.surface, e.force, proto.name, at, 0) then
         assessed = assessed + 1
         if danger.assess(e.surface, at, e.force).level == "safe" then return at, auto, manual, d end
@@ -361,11 +362,7 @@ function M.fortified_gun(rec, args)
   local round = copies.shallow(args)
   round.artillery, round.x, round.y = nil, at.x, at.y
   -- (Sized by what the nearest base in its range can send: the gun fires at that one by itself.)
-  local nearest
-  for _, t in ipairs(targets) do
-    local d = util.distance(t, at)
-    if not nearest or d < nearest.d then nearest = {x = t.x, y = t.y, d = d} end
-  end
+  local nearest = geometry.nearest(targets, at)
   if nearest then round.sendable, round.sendable_unit = units_sendable(volley.group_of(e, nearest)) end
   if #steps == 0 then return M.fortify_tool(rec, round) end
   jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arty", describe = "setting up a fortified artillery at " .. serpent.line(util.pos(at))})
@@ -399,7 +396,7 @@ local function plan_emplacement(rec, target, args)
     util.fail("No artillery reaches " .. serpent.line(util.pos(target)) .. ", and no free, safe spot lies within the manual range (" .. math.floor(manual) ..
       " tiles, automatic " .. math.floor(auto) .. ") of it, outside the reach of the worms and nests there. Clear them another way or aim elsewhere")
   end
-  at = {x = math.floor(at.x) + 0.5, y = math.floor(at.y) + 0.5}
+  at = geometry.tile_center(at.x, at.y)
   -- (Nothing known to stand at the spot - uncharted, or `force`: the shells asked for fall there, no group to finish.)
   local blind = spot and #spot == 0
   local fire = blind and {x = target.x, y = target.y, count = args.count or 1} or fire_order(rec, target, args, targets, at, shell, total)

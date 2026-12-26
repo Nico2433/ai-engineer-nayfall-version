@@ -434,7 +434,7 @@ end
 
 -- goals.add: the plan `p` of `goal` takes these from elsewhere. A blocker when what's here is all spoken for.
 function M.planned(rec, goal, p)
-  local e, need = rec.entity, {}
+  local need = {}
   for _, r in ipairs(p.raw) do
     if r.outside then need[r.item] = r.rate end
   end

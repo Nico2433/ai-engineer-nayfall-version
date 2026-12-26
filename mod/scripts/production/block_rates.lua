@@ -1,6 +1,7 @@
 -- Ratios of a block (docs/plans/bus-blocks.md, sections 1 and 2), pure: facts come in as plain tables (block_facts.lua).
 -- A plan is {product, steps = {[item] = {yield (items a craft, productivity in), per_s (crafts a second a machine),
 -- ins = {{name, amount}}}}}: an item with a step is made in the block, any other is taken.
+local rates = require("scripts.core.rates")
 local sorted = require("scripts.core.sorted")
 
 local M = {}
@@ -66,7 +67,7 @@ function M.counts(plan, rate)
   local total = 0
   for item, m in pairs(made) do
     local s = plan.steps[item]
-    m.machines = math.max(1, math.ceil(m.rate / (s.yield * s.per_s) - 0.001))
+    m.machines = rates.count(m.rate / (s.yield * s.per_s))
     total = total + m.machines
   end
   return made, takes, total

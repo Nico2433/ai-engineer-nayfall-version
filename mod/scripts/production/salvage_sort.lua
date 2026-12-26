@@ -191,7 +191,7 @@ function P.init(M, shared)
     avoid = shared.others(h.keep_out(rec), old and old.box)
     local function fits(o, opts)
       if s.skip[o.x .. "," .. o.y] then return false end
-      local area = {left_top = {x = o.x - 7, y = o.y - 7}, right_bottom = {x = o.x + 3, y = o.y + 5}}
+      local area = geometry.box(o.x - 7, o.y - 7, o.x + 3, o.y + 5)
       for _, a in ipairs(avoid) do
         if geometry.overlaps(a, area) then return false end
       end

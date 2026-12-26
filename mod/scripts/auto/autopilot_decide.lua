@@ -1,10 +1,10 @@
 -- What keep-busy does with a free engineer: goal_work and autonomous (goals' next job, science kept going), decide (the order of everything), and the held order's refuelling trip (cut_for_fuel, fuel_order).
 
+local locate = require("scripts.core.where")
 local research_own = require("scripts.production.research_own")
 local util = require("scripts.core.util")
 local claims = require("scripts.production.claims")
 local jobs = require("scripts.job.jobs")
-local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
 local pollution = require("scripts.auto.pollution")
@@ -256,7 +256,7 @@ local function choose(rec, w, keep_busy, held)
   -- Off Nauvis, keep-busy's general route: never the vanilla steps below.
   if not vanilla then return M.general(rec, w) end
   -- While what pollutes is held back: no new drills, boilers or machines (the owner's goals still run).
-  local limited = pollution.hold(rec, s.home or e.position)
+  local limited = pollution.hold(rec, locate.home(rec))
   local why, stuck, done
   if goal then
     action, why, stuck = build(rec, w, goal)
@@ -285,7 +285,7 @@ local function choose(rec, w, keep_busy, held)
       if open(rec, feed_action) then return feed_action end
       local mine_action = not limited and not feed_why and coal_mine(rec, w)
       if open(rec, mine_action) then return mine_action end
-      local load = power_load(e, s.home or e.position)
+      local load = power_load(e, locate.home(rec))
       local power_action = load and more_power(rec, w, load, limited)
       if open(rec, power_action) then return power_action end
       -- Burner drills out of the ore fields early: ore lines for iron and copper, electric ones pollute less

@@ -640,8 +640,8 @@ function P.init(M, shared)
     M.touch(old, rec.id)
   end
 
-  -- control.lua's on_research_finished: every blocked goal of this force is looked at again, a few a call (M.replan_tick).
-  function M.research_changed(force)
+  -- control.lua's on_research_finished: every blocked goal is looked at again, a few a call (M.replan_tick).
+  function M.research_changed()
     for _, id in ipairs(ledger.owners()) do ledger.book(id).replan_at = 0 end
   end
 

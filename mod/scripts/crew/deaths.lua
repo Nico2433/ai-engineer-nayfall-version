@@ -131,7 +131,8 @@ function M.summary(rec, surface, from)
   for _, c in ipairs(M.ranked(list, surface, from)) do
     if #out >= 5 then break end
     local ok, ttl = pcall(function() return c.entity.time_to_live end)
-    out[#out + 1] = {x = math.floor(c.position.x * 10 + 0.5) / 10, y = math.floor(c.position.y * 10 + 0.5) / 10, items = c.items,
+    local at = util.pos(c.position)
+    out[#out + 1] = {x = at.x, y = at.y, items = c.items,
       gear = #c.gear > 0 and table.concat(c.gear, ", ") or nil, seconds_left = ok and ttl and math.floor(ttl / 60) or nil}
   end
   return out

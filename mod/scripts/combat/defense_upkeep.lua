@@ -1,5 +1,6 @@
 -- Defense ammo upkeep: owned turrets and artillery kept loaded while the engineer is idle.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
+local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
 local crafts = require("scripts.job.crafts")
 local ammo_upgrade = require("scripts.combat.ammo_upgrade")
@@ -246,7 +247,7 @@ local function upkeep(rec, e)
   if #steps > 0 then
     if stays then return end -- (it holds rounds for them and stays where it is)
     -- (Past 20 steps the rest waits for the next round.)
-    while #steps > 20 do table.remove(steps) end
+    steps_job.cap(steps)
     jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "upkeep", describe = "loading ammo into " .. #low .. " turret(s)"})
     local reload = {}
     for _, l in ipairs(low) do reload[#reload + 1] = {t = l.t, ammo = l.ammo} end

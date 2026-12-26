@@ -201,7 +201,7 @@ end
 -- Whether an offshore pump at `p` stands only by water (never lava): every water-like tile around it holds water.
 local function pumps_water(surface, p)
   local label = liquids().label
-  for _, tile in ipairs(surface.find_tiles_filtered{area = {{p.x - 1.5, p.y - 1.5}, {p.x + 1.5, p.y + 1.5}}, collision_mask = "water_tile"}) do
+  for _, tile in ipairs(surface.find_tiles_filtered{area = geometry.box_around(p, 1.5), collision_mask = "water_tile"}) do
     if label[tile.name] ~= "water" then return false end
   end
   return true
@@ -286,7 +286,7 @@ local function bounds(corners)
   for _, c in ipairs(corners) do
     x1, y1, x2, y2 = math.min(x1, c.x), math.min(y1, c.y), math.max(x2, c.x), math.max(y2, c.y)
   end
-  return {left_top = {x = x1, y = y1}, right_bottom = {x = x2, y = y2}}
+  return geometry.box(x1, y1, x2, y2)
 end
 
 -- Clear for building and growing: no water, cliffs, ore or buildings (trees and rocks can be cleared).

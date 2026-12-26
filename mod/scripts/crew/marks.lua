@@ -208,7 +208,7 @@ function M.list(rec)
     end
   end
   local tags = {}
-  local area = {{here.x - TAG_RADIUS, here.y - TAG_RADIUS}, {here.x + TAG_RADIUS, here.y + TAG_RADIUS}}
+  local area = geometry.box_around(here, TAG_RADIUS)
   local mine = {}
   for _, t in ipairs(own_tags(rec)) do mine[t.tag_number] = true end
   for _, t in ipairs(e.force.find_chart_tags(e.surface, area)) do
@@ -317,8 +317,7 @@ function M.names(rec, thing, points)
   if not points[1] then return false end
   local box = thing.selection_box
   for _, p in ipairs(points) do
-    if p.surface == thing.surface.name and p.x >= box.left_top.x and p.x <= box.right_bottom.x
-      and p.y >= box.left_top.y and p.y <= box.right_bottom.y then
+    if p.surface == thing.surface.name and geometry.inside(p, box) then
       return true
     end
   end

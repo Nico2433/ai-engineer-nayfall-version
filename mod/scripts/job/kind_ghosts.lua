@@ -66,7 +66,7 @@ local function stands(e, g)
     local tile = util.tile(e.surface, g.pos.x, g.pos.y)
     return tile ~= nil and tile.name == g.name
   end
-  return e.surface.find_entities_filtered{name = g.name, position = g.pos, radius = 0.5, force = e.force, limit = 1}[1] ~= nil
+  return util.standing(e.surface, e.force, g.name, g.pos, 0.5) ~= nil
 end
 
 local function spot(name, p) return name .. "@" .. math.floor(p.x) .. "," .. math.floor(p.y) end

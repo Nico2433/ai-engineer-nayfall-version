@@ -61,4 +61,7 @@ end
 -- Machines (or drills) for `n` of them worked out in floats: a thousandth over isn't another one; at least one.
 function M.count(n) return math.max(1, math.ceil(n - 0.001)) end
 
+-- Whole things (packs, inserters, seeds) for `n` of them: only what floats add is forgiven, a thousandth short is short.
+function M.whole(n) return math.ceil(n - 1e-9) end
+
 return M

@@ -1,6 +1,7 @@
 -- Which chest for an item: the one place this is decided (arm, stow, the swap of building items, the returns
 -- after arming). Part of memory (facade): this file's functions are installed on the facade table by init(M).
 
+local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 
 local P = {}
@@ -30,11 +31,7 @@ function P.init(M)
     for t, chests in ipairs(tiers) do
       local list = {}
       for _, c in ipairs(chests) do if c and c.valid and c.unit_number then list[#list + 1] = c end end
-      table.sort(list, function(a, b)
-        local da, db = util.distance(a.position, from), util.distance(b.position, from)
-        if da ~= db then return da < db end
-        return a.unit_number < b.unit_number
-      end)
+      table.sort(list, geometry.nearer(from))
       sorted[t] = list
     end
     local taken, placed, left = {}, {}, {}
