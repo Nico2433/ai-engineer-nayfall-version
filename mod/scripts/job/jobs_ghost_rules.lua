@@ -294,7 +294,8 @@ function M.network_makes(net, item)
       looked = looked + 1
       if looked > MOST then return false end
       for _, arm in ipairs(chest.unit_number and (feeders.giving(chest, chest.force)) or {}) do
-        local from = arm.pickup_target
+        local from, held = arm.pickup_target, arm.held_stack
+        if held.valid_for_read and held.name == item then return true end
         if from and (making(from, item) or not containers.is_chest(from.type) and takeable(from, item) > 0) then return true end
       end
     end
