@@ -30,6 +30,7 @@ mod combatfix;
 mod fights;
 mod fortify;
 mod ground;
+mod holds;
 mod hunt;
 mod keepout;
 mod kit;
@@ -552,6 +553,7 @@ pub async fn run() -> R<()> {
             session.server(o, siege_supplies::siege_follow).await?;
         }
         keepout::cases(session).await?;
+        holds::cases(session).await?;
         if wanted("bystanders") {
             session
                 .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), bystanders)
@@ -631,7 +633,7 @@ pub(super) const CASES: &[&str] = &[
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
     "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
     "acid", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
-    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "gunsupplies", "gunground", "gundry", "guntrees", "guncreep", "gunfollow", "keepout", "keepcopy", "keepitem", "upgradeholds", "clearsizing", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
+    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "gunsupplies", "gunground", "gundry", "guntrees", "guncreep", "gunfollow", "keepout", "keepcopy", "keepitem", "holdammo", "upgradeholds", "clearsizing", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
     "bystanders",
 ];
 

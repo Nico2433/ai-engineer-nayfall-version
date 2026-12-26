@@ -172,12 +172,8 @@ function stages.siege_fire(rec, job)
     return
   end
   if #standing(job) == 0 then siege_end(rec, job) return finish(job, "the waves took every turret of the siege", rec) end
-  local ammo_slot = e.get_inventory(defines.inventory.character_ammo)[plan.gun]
-  if not ammo_slot.valid_for_read then
-    util.move_items(e.get_main_inventory(), e.get_inventory(defines.inventory.character_ammo), plan.ammo, nil, 20)
-    job.siege.reloads = (job.siege.reloads or 0) + 1
-    if not ammo_slot.valid_for_read then siege_end(rec, job) return finish(job, "I ran out of " .. plan.ammo, rec) end
-  end
+  if not e.get_inventory(defines.inventory.character_ammo)[plan.gun].valid_for_read then job.siege.reloads = (job.siege.reloads or 0) + 1 end
+  if not defense.kit.hold(rec, job, plan.gun, plan.ammo) then siege_end(rec, job) return finish(job, "I ran out of " .. plan.ammo, rec) end
   local target = siege_target(rec, job, plan)
   if not target then
     -- (The stand as reached can be short of the gun's reach - moved off an obstacle, the walk stops short: the last tiles first.)
@@ -237,12 +233,8 @@ function stages.siege_over(rec, job) return finish(job, job.siege.why, rec) end
 
 ---------------------------------------------------------------------------
 -- The rocket put in the plan's gun slot, whatever else was there back in the pack; the slot.
-local function load_rocket(e, plan)
-  local slots = e.get_inventory(defines.inventory.character_ammo)
-  local slot = slots[plan.gun]
-  if slot.valid_for_read and slot.name ~= plan.ammo then util.move_stack(slot, e.get_main_inventory()) end
-  if not slot.valid_for_read then util.move_items(e.get_main_inventory(), slots, plan.ammo, plan.quality, 1) end
-  return slot
+local function load_rocket(rec, job, plan)
+  return defense.kit.hold(rec, job, plan.gun, plan.ammo, 1, plan.quality)
 end
 -- The atomic rocket: to the firing place, load it, fire, run, wait for it to land.
 function stages.atomic_go(rec, job)
@@ -262,8 +254,7 @@ function stages.atomic_go(rec, job)
   local there, why = walk(rec, job, ground(e, plan.fire), true)
   if why then return finish(job, why, rec) end
   if not there then return end
-  local slot = load_rocket(e, plan)
-  if not (slot.valid_for_read and slot.name == plan.ammo) then return finish(job, "the atomic rocket couldn't be loaded", rec) end
+  if not load_rocket(rec, job, plan) then return finish(job, "the atomic rocket couldn't be loaded", rec) end
   job.atomic_held, job.since, job.armed_tick = e.get_item_count({name = plan.ammo, quality = plan.quality}), game.tick, game.tick
   engineer.lock(job) -- (until the rocket is away)
   next_stage(job, "atomic_fire")
@@ -343,7 +334,7 @@ function stages.atomic_fire(rec, job)
       and stand_by(rec, job, plan) then
     return
   end
-  load_rocket(e, plan)
+  load_rocket(rec, job, plan)
   engineer.lock(job)
   engineer.aim(rec, {slot = plan.gun})
   -- Within the launcher's reach of the impact (a shot aimed past it isn't fired at all: the walk can stop a tile or two short of the

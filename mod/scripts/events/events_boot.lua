@@ -28,7 +28,7 @@ local KEEP_NAMES = {
   memory,
   require("scripts.crew.left_pack"),
   milestones,
-  require("scripts.combat.kit_stock"),
+  require("scripts.combat.kit"),
   require("scripts.auto.autopilot"),
 }
 

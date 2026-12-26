@@ -431,11 +431,7 @@ function stages.fight(rec, job)
     end
   end
   engineer.aim(rec, {slot = gun})
-  local ammo = e.get_inventory(defines.inventory.character_ammo)[plan.gun]
-  if not ammo.valid_for_read then
-    util.move_items(e.get_main_inventory(), e.get_inventory(defines.inventory.character_ammo), plan.ammo, nil, 20)
-    if not ammo.valid_for_read then cease(rec) return finish(job, "I ran out of " .. plan.ammo, rec) end
-  end
+  if not defense.kit.hold(rec, job, plan.gun, plan.ammo) then cease(rec) return finish(job, "I ran out of " .. plan.ammo, rec) end
   if game.tick % 5 == 0 then
     local near = {}
     for _, u in ipairs(defense.hostile_near(e, 14)) do if u.type ~= "unit-spawner" then near[#near + 1] = u end end
