@@ -110,7 +110,7 @@ flowchart TD
 | `short`, `fill` | `production/cells_labs.lua` `in_lab`, `brought`; `production/cells_feed.lua` `holding` | `base-labs/on`, `audit/lab_packs` |
 | `get`, `run` | `production/cells_labs.lua` `in_lab` | `base-labs/goal` |
 
-With another technology under way, the labs are filled for that one first. A lab at the science belt is left to the belt, unless it stands dry with none of that pack on the belt: then the packs the engineer holds go in by hand.
+With another technology under way, the labs are filled for that one first. A lab at the science belt is left to the belt, unless it stands dry with none of that pack on the belt: then the packs the engineer holds go in by hand. Packs of a goal that lie on the other pack's lane of that belt are taken off and put into a lab (`off_lane` in `production/cells_upkeep.lua`, `audit/pack_lanes`).
 
 ## Its own research taken back
 

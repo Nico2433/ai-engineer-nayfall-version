@@ -35,11 +35,13 @@ flowchart TD
 |---|---|---|
 | `dead`, `job`, `lost` | `job/jobs.lua` `lost`; `job/tasks.lua` `put_back` | `defense/outmatched`, `corpse/died-twice` |
 | `body`, `list` | `crew/corpse.lua` `post_died`; `crew/deaths.lua` `add_corpse`, `worth` | `survive/keep` |
-| `told`, `say`, `fold` | `crew/deaths.lua` `record`, `folding`, `tick` | `survive/fold` |
+| `told`, `say`, `fold` | `crew/deaths.lua` `record`, `note`, `folding`, `tick` | `survive/fold`, `corpse/stopped-told` |
 | `online`, `wait` | `crew/engineer_body.lua` `respawn_dead` | `game/respawn` |
 | `safe`, `start1`, `other` | `crew/engineer_body.lua` `safe_respawn_spot`, `respawn` | `survive/spot`, `game/respawn-spot` |
 
 It keeps its name, goals, queue and memory, and starts with a pistol and a small kit. After dying on a ship it comes back on the planet the ship was over. With no dry ground to stand on it says so once and tries again (`losses/no-ground`, `losses/lake`).
+
+When it dies on a planet after a stop, the AI is told that its things stay in the body, and what sends it for them: a message, autopilot or `recover_corpse`. The owner is told too, in the chat, at the first death of a fight (`corpse/stopped-told`).
 
 ## Getting its things back
 

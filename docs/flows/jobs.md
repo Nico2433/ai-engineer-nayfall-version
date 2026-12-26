@@ -130,7 +130,7 @@ flowchart TD
 | `task`, `pause` | `job/tasks.lua` `on_task_interrupted`, `stopped_while_dead` | `tasks/stop-pauses`, `game/stop-dead` |
 | `how`, `more` | `net/bridge_chat.lua` `stop_all`; `production/goals_lifecycle.lua` `pause_all`; `crew/crafts.lua` `stop` | `game/stop-said`, `roster/guest`, `corpse/stopped` |
 
-The AI's `stop` with autopilot off counts as the player's word for the body too: the engineer goes back for no corpse by itself until a message, autopilot or `recover_corpse`.
+The AI's `stop` with autopilot off counts as the player's word for the body too: the engineer goes back for no corpse by itself until a message, autopilot or `recover_corpse`. If it dies while stopped, the AI and the owner are told that ([death](death.md)).
 
 ## The queue
 

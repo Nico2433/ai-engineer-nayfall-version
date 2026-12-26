@@ -114,7 +114,7 @@ flowchart TD
 
 It goes down the list, does the first thing that needs doing, and then starts again at the top. Dashed boxes need autopilot on. The others also run with autopilot off, for your goals and orders. After a refuelling trip, the rest of the list gets a turn before the next one.
 
-This is the list for a base begun on Nauvis. On a base already past its start, or on another planet, it chooses its next steps from what can be made there. Away from Nauvis it skips the two boxes after fuel, but it still loads its own turrets there: on every planet it does that between jobs, with autopilot on or off. Once there is a main bus, machines it fed by hand move onto it just before your goals. A step that fails three times is set aside, and it tells you.
+This is the list for a base begun on Nauvis. On a base already past its start, or on another planet, it chooses its next steps from what can be made there. Away from Nauvis it skips the two boxes after fuel, but it still loads its own turrets there: on every planet it does that between jobs, with autopilot on or off. Once there is a main bus, machines it fed by hand move onto it just before your goals. A step that fails three times is set aside, and it tells you. When a raid leaves its furnaces without coal, it first puts up a few drills that feed furnaces directly, to make the plates it rebuilds with.
 
 ## 4. A goal, from asked to measured
 
@@ -254,7 +254,7 @@ flowchart TD
 
 A job in progress is lost, and you are told it isn't done. A queued task goes back to the front of the queue, which pauses. An order that was still waiting for its drills is not lost: it builds them after it comes back, and then the order starts.
 
-After you say stop, it leaves its things where they are until you ask for something again or switch autopilot on. It never walks into danger for them by itself. Tell it to if you want it to try; it still refuses a deadly way. Where lightning strikes and it has no rod, it waits for dawn.
+After you say stop, it leaves its things where they are until you ask for something again or switch autopilot on. If it dies while stopped, it tells you that its things stay there and what sends it for them. It never walks into danger for them by itself. Tell it to if you want it to try; it still refuses a deadly way. Where lightning strikes and it has no rod, it waits for dawn.
 
 ## 9. Travel to another planet
 

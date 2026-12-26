@@ -29,7 +29,7 @@ flowchart TD
 |---|---|---|
 | `look`, `low` | `auto/autopilot_upkeep.lua` `maintenance`; `auto/autopilot_survey.lua` `fuel`, `hand_fed` | `order/refuels` |
 | `plates` | `auto/autopilot_upkeep.lua` `maintenance` | no case |
-| `held`, `round` | `auto/autopilot_upkeep.lua` `maintenance`; `knowledge/reach.lua` `fuel_for`, `held_fuel` | `order/refuels` |
+| `held`, `round` | `auto/autopilot_upkeep.lua` `maintenance`; `knowledge/reach.lua` `fuel_for`, `held_fuel` | `order/refuels`, `planets/wood-base` |
 | `done` | `auto/autopilot.lua` `finished` | no case |
 | `other`, `make` | `auto/autopilot_upkeep.lua` `maintenance`; `auto/autopilot_acquire.lua` `get_items` | `planets/cube-fuel` |
 | `store`, `fetch` | `auto/autopilot_acquire.lua` `get_items`; `auto/autopilot_upkeep.lua` `feeder_fuel` | `far-stock/coal` |
@@ -38,7 +38,7 @@ flowchart TD
 
 No case: `plates`, `done`, `dig`, `mine`.
 
-A machine that a belt or an arm feeds is left to it. Two burner drills that feed each other count as low when both are empty, and one piece of fuel starts the pair again. Where the base burns something else, such as wood, coal in the pack is used before more of that is gathered; a machine that still holds the other fuel burns it out first. An order that waits on machines is set aside for such a trip and taken up again (`fuel_order` in `auto/autopilot_decide.lua`, `order/refuels`). A trip to dig fuel is cut short when a machine is nearly out and it holds enough by then (`cut_for_fuel`). Fuel that an order had it put into a chest is left there, and that is said. A step of upkeep that lacks coal digs it and never becomes an order with drills (`audit/upkeep_own`).
+A machine that a belt or an arm feeds is left to it. Two burner drills that feed each other count as low when both are empty, and one piece of fuel starts the pair again. With none of the planet's fuel left in the pack, what else it carries that a hand gets from the ground, such as coal or wood, is burnt before a trip for more. What is set aside isn't, nor a made fuel: rocket, solid or nuclear. A drill takes only coal or the planet's own fuel. A machine that still holds another fuel burns that out first. Coal is the planet's fuel only while a patch of it is on the map within 256 tiles of the start; that is looked at again (`planets/wood-base`). An order that waits on machines is set aside for such a trip and taken up again (`fuel_order` in `auto/autopilot_decide.lua`, `order/refuels`). A trip to dig fuel is cut short when a machine is nearly out and it holds enough by then (`cut_for_fuel`). Fuel that an order had it put into a chest is left there, and that is said. A step of upkeep that lacks coal digs it and never becomes an order with drills (`audit/upkeep_own`).
 
 ## Turrets
 
@@ -111,6 +111,8 @@ flowchart TD
 | `ok`, `leave` | `auto/autopilot_rebuild.lua` `finished` | no case |
 
 No case: `spot`, `drop`, `later`, `ok`, `leave`.
+
+While this waits for plates that the ore lines no longer make, drill and furnace pairs go up to make them, and stay until the lines do again (`put_back` in `auto/autopilot_decide.lua`, `lines-race/coal-cut`). A line's furnace with ore but no fuel makes none. Plates go to those pairs first, then to what was destroyed, then to other builds.
 
 With enemies near, robots aren't waited for (`audit/robots_enemy`). When another building has the spot, that is said. This is autopilot's own base on Nauvis. The parts of a goal go the same way inside that goal, robots first too (`audit/robots_goal`, [goals](goals.md)). What a player takes out stays out and is said once (`audit/part_taken`).
 
