@@ -24,13 +24,13 @@ function M.rec(id)
   return id ~= nil and storage.engineers[id] or nil
 end
 
--- The record of engineer `id` while it is in the world.
 -- Whether the app offers engineer `id` cheats: the setting of the model it runs.
 function M.offers_cheats(id, on)
   local rec = storage.engineers[id]
   if rec then rec.app_cheats = on or nil end
 end
 
+-- The record of engineer `id` while it is in the world.
 function M.get(id)
   local rec = M.rec(id)
   if rec and rec.entity and rec.entity.valid then return rec end
