@@ -36,6 +36,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/handcraft.lua` | The pure rules of hand-crafting: can it, how many now, what a craft makes, which recipe, what a recipe tree takes, the ore for what is smelted |
 | `core/proto.lua` | Recipe categories, machine status names, drill targets, fuel categories, item lists by prototype, which recipes make or take an item, which technologies unlock a recipe |
 | `core/gone.lua` | Whether a saved name is still in the game, and where a saved table holds one that isn't |
+| `core/guard.lua` | Where every event, command and remote function is registered: an error in one is said in the log and, once, to the owners in the chat, and the game goes on |
 | `core/kept.lua` | Every key of `storage`: who writes it and what it is kept by; empties it when an engineer, a player, a surface or a team goes, and moves it when a surface is renamed |
 | `core/job_chain.lua` | The job an engineer does and the ones waiting on it, in one walk |
 | `core/steps.lua` | How many steps one `steps` job takes, and cutting a longer list |
@@ -48,7 +49,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/staged.lua` | Once-per-load prototype tables built a slice a call |
 | `core/built.lua` | The engineer's own buildings (`rec.built`, every planet's) and their groups by surface and type (`rec.built_index`): the one place that writes both. Readers get those of the surface the engineer stands on; `everywhere` gives all |
 | `core/sorted.lua` | Tables in a fixed order |
-| `core/where.lua` | Where an engineer is based, and who owns it |
+| `core/where.lua` | Where an engineer works from (`home`), where the base is as whoever asks means it (`base`, read off the force's buildings and kept in `storage.bases`), and who owns it |
 | `core/walkable.lua` | The ground one can walk on round a spot, flooded from its middle: whether a way leads out, where a new body may stand |
 | `core/catalog.lua` | Every tool's name, description and schema |
 

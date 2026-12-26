@@ -64,14 +64,21 @@ local function in_place(surface, spec, quality, opts)
 end
 M.in_place = in_place
 
+-- The items on the ground in `where` (find_entities_filtered's position and radius, or area).
+local function lying(surface, where)
+  where.type = "item-entity"
+  return surface.find_entities_filtered(where)
+end
 -- Creates `spec` (create_entity's table, name/position/...) from the item `item` (default spec.name) the engineer holds. Returns the
 -- entity and the quality used, or nil, nil and why not. `opts.quality`: only from a stack of that quality. `opts.fast_replace`: replaces what is there, its item to the engineer (never spilled).
 -- Never two of one fast-replace group on a spot: what stands there is replaced (third result nil, fourth what it was) or the call
 -- refused (in_place, which takes `opts.asked`, `opts.rec` and `opts.fast_replace`). `opts.keep_direction`: no direction was asked, the old one's stays.
 function M.create(e, spec, item, opts)
   opts = opts or {}
-  local stack = M.held_stack(e, item or spec.name, opts.quality)
   spec.force = spec.force or e.force
+  local kept = util.kept_out(e.surface, spec.force, spec.name, spec.position)
+  if kept then return nil, nil, kept end
+  local stack = M.held_stack(e, item or spec.name, opts.quality)
   if stack then spec.item, spec.quality = stack, stack.quality.name end
   local old, why = in_place(e.surface, spec, stack and stack.quality.name or "normal", opts)
   if why then
@@ -84,9 +91,21 @@ function M.create(e, spec, item, opts)
     spec.fast_replace, spec.character = true, e
     if opts.keep_direction then spec.direction = old.direction end
   end
+  local lay = {}
+  for _, o in ipairs(lying(e.surface, {position = spec.position, radius = 3})) do lay[o] = true end
   local placed = e.surface.create_entity(spec)
   -- (`item` is only a source of stored values; the entity doesn't keep the stack.)
   spec.item = nil
+  if not (placed and placed.valid) then
+    -- (Taken by a mod as it was built: its copy on the ground goes, the pack still holds ours - `finish` never ran.)
+    local taken
+    for _, o in ipairs(lying(e.surface, {position = spec.position, radius = 3})) do
+      if not lay[o] and o.stack.name == (item or spec.name) then taken = o.destroy() end
+    end
+    return nil, nil, taken and "a mod on this map took it away as soon as I built it" or nil
+  end
+  -- (What lay under it goes to the pack, as under a player's build; a full pack leaves it.)
+  for _, o in ipairs(lying(e.surface, {area = placed.bounding_box})) do e.mine_entity(o, false) end
   return placed, stack and stack.quality.name or "normal", nil, placed and old
 end
 

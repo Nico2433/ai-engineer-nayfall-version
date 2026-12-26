@@ -31,6 +31,7 @@ Date: 26. 12. 2026
     - It costs the game less in fights, in big bases, while feeding machines and when idle.
     - Outposts and lines are planned far sooner: a small outpost takes a few seconds instead of a minute and a half.
   Changes:
+    - A bug in the mod no longer stops the game: the chat and the log say what broke, and play goes on.
     - Asked about turrets, it says which guard your base and which were left out after a fight, and says so when taking one leaves a place with none.
     - After a raid takes the power, it collects the plates left in its ore lines' furnaces and rebuilds much sooner.
     - Goals: short of plates, it first builds drills and furnaces with their own coal drills, and says so.
@@ -82,17 +83,28 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - Back to Claude Code, Codex or OpenCode after another model played, it now knows what happened and was said meanwhile.
+    - "Come to base" and "go to spawn" work with no saved place, and it knows how far your base is when it's away.
     - Its long, heavy gun is no longer spent on small enemies the other gun kills; it waits for them to come into reach.
     - A siege whose turrets won't fit (water, cliffs) is set up from another side of the nest.
     - With AAI Programmable Vehicles' turret-creep protection, a siege stands past its range instead of losing turrets.
+    - With that protection it no longer builds anything where it would be removed, and says why when asked to.
+    - Items lying where it builds go into its inventory.
+    - In a fight its gun keeps the ammo it planned with, even with stronger rounds in its pack.
+    - It no longer overfills a fight's turrets from the rounds it needs for its own gun.
+    - After stepping out of its own poison cloud it stops instead of walking on.
     - It no longer spends long-gun rounds on trees and rocks in the way when another side or gun has a clear shot.
     - Pole lines laid before the main bus no longer take its labs' place, which left science without its belt.
     - If only one of two furnaces has an inserter, it can carry the other furnace's output by hand.
     - Drills autopilot paused for pollution start again if the engineer leaves the planet. Those you asked for are never paused.
     - Asked for ore beside a drill that feeds a furnace, it no longer waits half an hour there for ore a furnace never gives.
     - Asked to place something it doesn't hold, it fetches it from the chests and machines it may use before it crafts one.
-    - Asked to insert, give or place what it is crafting itself, it waits for it and says so, instead of saying it has none.
+    - Asked to craft something, it takes the parts that stand ready in chests and machines instead of making each from raw plates.
+    - Arming, restocking and loading turrets also use ammo and gear in its own and given chests, not only the gear chests.
+    - Gear it takes and doesn't use still goes to the gear chests, and it leaves the ammo an inserter feeds a turret from.
+    - Asked to insert, give, place or craft with what it is crafting itself, it waits for it and says so, instead of saying it has none.
     - What it won't take is named with the reason: also landing pads, wagons, another engineer's chests and other qualities.
+    - Of the places it won't take from, it names the nearest with enough, not the fullest one far away.
     - find tells first what it holds and is crafting, and of each chest and machine whether it may take from it.
     - A save loads and goes on after a mod is removed whose items, vehicles, chests or planet the engineer used.
     - Mod packs that remove base game items, such as raw fish or the steel chest, no longer stop the game.
@@ -164,6 +176,7 @@ Date: 26. 12. 2026
     - Chest permissions also apply when playing through Claude Code, Codex or OpenCode.
     - Ctrl+Shift+E no longer opens the game's prototype explorer too.
     - The app's window works on another player's engineer, and with a provider that has a single model.
+    - On Windows, installing the mod with Factorio open no longer leaves a file that stops the game from starting.
     - With several engineers, one whose model has cheats off no longer turns them off for the others.
     - The app's pairing code is no longer refused after running ai-engineer pair or with the game sped up.
     - The app's Stop button ends the turn in progress, so the engineer stops building and spending.

@@ -16,6 +16,7 @@ local storm = require("scripts.combat.storm")
 local memory = require("scripts.crew.memory")
 local jobs_chests = require("scripts.job.jobs_chests")
 local base_supply = require("scripts.job.base_supply")
+local supply = require("scripts.production.supply")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local marks = require("scripts.crew.marks")
 local left_pack = require("scripts.crew.left_pack")
@@ -64,11 +65,14 @@ function M.targets(rec)
 end
 -- A chest the owner pinged and arm took its gear from, when no kit chest is remembered: it becomes the kit chest (the gear is kept there),
 -- so after a respawn, with no ping this request, arm still finds it. Returns a sentence for the owner, or nil. A chest they gave a role
--- keeps it. (arm takes only from pinged chests and chests with a role - jobs.allowed_chests - so one without a role was pinged.)
+-- keeps it. (Its gear chests are the pinged ones and those with a role - jobs.allowed_chests -, so one without a role was pinged; what supply
+-- brought from elsewhere, `step`, makes no kit chest.)
 function M.remember_kit_chest(rec, wants)
   if memory.chest(rec, "kit") then return nil end
   local by, at, best, best_n = {}, {}, nil, 0
-  for _, w in ipairs(wants) do by[w.unit] = (by[w.unit] or 0) + 1; at[w.unit] = {x = w.x, y = w.y} end
+  for _, w in ipairs(wants) do
+    if not w.step then by[w.unit] = (by[w.unit] or 0) + 1; at[w.unit] = {x = w.x, y = w.y} end
+  end
   -- Most wants, then the lowest unit number (pairs order must not decide it).
   for unit, n in pairs(by) do if n > best_n or (n == best_n and best and unit < best) then best, best_n = unit, n end end
   local chest
@@ -424,21 +428,22 @@ function M.summary(rec)
     healing = rec.healed and {item = rec.healed.item, restored = rec.healed.amount, seconds_ago = math.floor((game.tick - rec.healed.tick) / 60)} or nil,
     by = "carried and crafted by hand from spare materials; nothing here is automatic production"}
 end
--- Takes a missing raw material from the engineer's own chests (steps: take), quietly.
-local function restock_from_chests(rec, e, k)
+-- Takes what the stock lacks, and the raw materials it is made of, from where supply finds them, quietly. (Not out of the gear chests: what
+-- lies there is for arming.)
+local RESTOCKED = {rods = true, packs = true, turret = true, heals = true, capsules = true, turret_ammo = true} -- (robots go with a roboport, fitted by arm)
+local function restock(rec, k)
   local steps = {}
-  local chests = H.owned(rec, {container = true})
-  for _, l in ipairs(k.leaves) do
-    if l.want - l.have > 0 then
-      for _, st in ipairs(jobs_chests.take_from(chests, l.item, l.want - l.have, "kit")) do
-        st.bundle = #steps + 1
-        steps[#steps + 1] = st
-      end
-    end
+  local function add(x)
+    if x.have >= x.want then return end
+    local n = #steps
+    supply.take_steps(rec, x.item, x.want - x.have, steps, {spare = true, own_work = true})
+    for i = n + 1, #steps do steps[i].tag, steps[i].bundle = "kit", i end
   end
+  for _, x in ipairs(deficits(k)) do if RESTOCKED[x.key] then add(x) end end
+  for _, l in ipairs(k.leaves) do add(l) end
   if #steps == 0 then return false end
   while #steps > 6 do table.remove(steps) end
-  jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "kit", describe = "restocking my kit from my chests"})
+  jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "kit", describe = "restocking my kit"})
   return true
 end
 local LEFT_AGAIN = 3600 -- ticks before a pack whose chests couldn't be gone to is looked at again
@@ -638,7 +643,7 @@ local function signature(rec, e, d)
   end
   return table.concat(parts, "|")
 end
--- How many of the raw materials the last pass lacked the engineer's own chests hold now (what restock_from_chests would take).
+-- How many of what the last pass lacked the engineer's own chests hold now: more of it is worth another pass (`restock`).
 local function in_own_chests(rec, lacking)
   local n = 0
   if lacking[1] then
@@ -669,7 +674,7 @@ local STAGES = {
   end,
   function(rec, e, d, run)
     local k = inventory(rec, e)
-    if restock_from_chests(rec, e, k) then return true end
+    if restock(rec, k) then return true end
     for _, def in ipairs(deficits(k)) do
       local name = def.item
       local recipe = handcraft.enabled_for(e.force, name)
@@ -684,6 +689,7 @@ local STAGES = {
     end
     if not rec.job and not crafts.busy(rec) and signature(rec, e, d) == run.sig then
       local lacking = {}
+      for _, x in ipairs(deficits(k)) do if RESTOCKED[x.key] then lacking[#lacking + 1] = x.item end end
       for _, l in ipairs(k.leaves) do if l.have < l.want then lacking[#lacking + 1] = l.item end end
       -- (The give-back looked at these same things and left them: only when its clocks or the enemies kept it from looking is it due again.)
       local due = d.hoard_looked == run.hoard and math.max(give_back_due(d), game.tick + 1800) or nil

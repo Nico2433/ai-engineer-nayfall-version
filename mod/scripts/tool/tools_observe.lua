@@ -231,6 +231,18 @@ local function stop_holds(rec)
   if held[1] then return table.concat(held, " and ") .. ": " .. deaths.HELD end
 end
 
+-- Where the base is and how far, while the engineer is away from it (no ground, no base: a ship's hub).
+local AWAY = 50
+local function base_far(rec)
+  local e = rec.entity
+  if e.surface.platform then return nil end
+  local base = locate.base(rec, (util.asking(rec)), locate.KEPT)
+  if not base then return nil end
+  local p = e.position
+  if p.x > base.left - AWAY and p.x < base.right + AWAY and p.y > base.top - AWAY and p.y < base.bottom + AWAY then return nil end
+  return {at = geometry.pos(base), distance = math.floor(geometry.distance(p, base))}
+end
+
 tools.observe = function(rec, args)
   local e = rec.entity
   local radius = args.radius or 24
@@ -395,6 +407,7 @@ tools.observe = function(rec, args)
   result.fluids = fluids
   -- How close the pollution cloud is to enemy nests (nests that soak it up send attacks).
   result.pollution = pollution.summary(rec, locate.home(rec))
+  result.base = base_far(rec)
   return result
 end
 
@@ -650,7 +663,7 @@ tools.memory = function(rec, args)
     -- (`keep`: a standing order to keep the labs and/or burners round x, y (home by default) fed: auto/autopilot_keep.lua.)
     local keep, text = nil, args.text
     if action == "order" and args.keep then
-      local at = spot() or locate.home_or_spawn(rec)
+      local at = spot() or locate.base(rec, (util.asking(rec))) or locate.home_or_spawn(rec)
       keep = {what = args.keep, x = at.x, y = at.y, r = math.max(args.radius or 60, 5)}
       text = text or ("keep the " .. (args.keep == "both" and "labs and burners" or args.keep) .. " fed within " .. keep.r .. " tiles of " .. geometry.short_text(at))
     end

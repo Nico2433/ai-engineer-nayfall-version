@@ -517,10 +517,13 @@ pub fn mod_cmd(rest: &[&str], hooks: &Hooks<'_>) -> Out {
     };
     match rest {
         [] | ["status"] => ok(m::status_text(&m::status(&dir))),
-        ["install"] => match m::install(&dir) {
-            Ok(i) => ok(m::install_text(&i)),
-            Err(e) => fail(e),
-        },
+        ["install"] => {
+            let mut details = String::new();
+            match m::install_logged(&dir, &mut |raw| details = format!("\nDetails: {raw}")) {
+                Ok(i) => ok(m::install_text(&i)),
+                Err(e) => fail(format!("{e}{details}")),
+            }
+        }
         ["zip", path] => match m::write_zip(std::path::Path::new(path)) {
             Ok(p) => ok(format!(
                 "Wrote {}. Send this zip to anyone joining your game.",

@@ -16,6 +16,10 @@ pub(super) struct CliTurnState {
     pub(super) repeated: Repeats,
     pub(super) job_started: bool,
     pub(super) after_job: usize,
+    /// Something came from the model: the session has heard what it was sent.
+    pub(super) answered: bool,
+    /// Messages that arrived while it ran.
+    pub(super) news: Vec<String>,
 }
 
 /// What a CLI's turn sees of the game: the offered tools, each call checked like a model's (cheats, one job, valid input,
@@ -27,12 +31,21 @@ pub(super) struct CliTurn<'a> {
     pub(super) cheats_now: bool,
     /// The turn is only being asked for its answer: the tools stay offered (the CLI's session is the same) and are refused.
     pub(super) answer_only: bool,
+    /// The turn's input: what arrives while it runs, and what it is refused, is recorded there.
+    pub(super) turn_start: usize,
     pub(super) tools: Vec<Value>,
     pub(super) state: RefCell<CliTurnState>,
     pub(super) queue: tokio::sync::Mutex<()>,
 }
 
 impl CliTurn<'_> {
+    /// What a call did, kept with the turn: a CLI's calls aren't in the conversation.
+    fn record(&self, records: impl IntoIterator<Item = String>) {
+        let at = self.turn_start;
+        let records = records.into_iter().map(|text| Spoken { at, text });
+        self.agent.st.borrow_mut().done.extend(records);
+    }
+
     pub(super) async fn checked(
         &self,
         name: &str,
@@ -78,6 +91,11 @@ impl CliTurn<'_> {
         let mut text = match self.hooks.tool(name, args).await {
             Ok(ToolResult::Ok(result)) => {
                 started = started_job(&result);
+                self.record(
+                    calls_made(name, args, &self.agent.catalog.reads)
+                        .into_iter()
+                        .map(|c| format!("{TOOL_DID}{c}")),
+                );
                 let text = wire::stringify(&if result.is_null() { json!({}) } else { result });
                 if name == "goal" {
                     self.agent.note_goal(args, &text);
@@ -85,6 +103,7 @@ impl CliTurn<'_> {
                 text
             }
             Ok(ToolResult::Err(e)) => {
+                self.record([format!("{TOOL_FAILED}{name}: {e}")]);
                 let mut st = self.state.borrow_mut();
                 let more = st.repeated.failed(name, args, &e).unwrap_or_default();
                 return error(format!("{e}{more}"));
@@ -107,15 +126,15 @@ impl CliTurn<'_> {
         let news = self.hooks.take_messages();
         {
             let mut s = self.agent.st.borrow_mut();
-            let at = s.messages.len();
             for said in &news {
                 s.heard(said);
                 s.spoken.push(Spoken {
-                    at,
+                    at: self.turn_start,
                     text: said.clone(),
                 });
             }
         }
+        self.state.borrow_mut().news.extend(news.iter().cloned());
         let ordered = by_priority(&news);
         for (i, said) in ordered.iter().enumerate() {
             let label = if i == ordered.len() - 1 {
@@ -147,6 +166,7 @@ impl crate::cli::driver::CliGame for CliTurn<'_> {
         self.hooks.say(text, progress).await;
     }
     fn started(&self, seconds: f64) {
+        self.state.borrow_mut().answered = true;
         self.hooks.timing(seconds, 0);
     }
     fn waited(&self, seconds: f64) {
@@ -158,24 +178,66 @@ impl crate::cli::driver::CliGame for CliTurn<'_> {
 }
 
 impl Agent {
-    /// The summary of the conversation before this turn, for a CLI session that starts fresh.
-    pub(super) fn cli_summary(&self, turn_start: usize) -> String {
+    /// What a CLI session that has heard `heard` messages hasn't, before the turn whose input is message `turn_start`, as the
+    /// text its turn begins with ("" when nothing). 0: a session that starts fresh, or one with no mark: everything, the
+    /// summary a model switch handed over included. Past the input: what the turn did before it was cut off.
+    pub(super) fn unheard(&self, heard: usize, turn_start: usize, why: Why) -> String {
         let (messages, spoken, done) = self.seen();
         let s = self.st.borrow();
-        let mut entries = s.handoff.clone();
-        entries.extend(handoff_entries_with(
-            &messages[..turn_start.min(messages.len())],
-            Some(&spoken),
-            Some(s.spoken_from),
-            &done,
-            Detail::Full,
-        ));
+        let between = |from: usize, to: usize| {
+            let (from, to) = (from.min(messages.len()), to.min(messages.len()));
+            if from >= to {
+                return vec![];
+            }
+            let shift = |all: &[Spoken]| -> Vec<Spoken> {
+                let inside = all.iter().filter(|x| x.at >= from && x.at < to);
+                inside
+                    .map(|x| Spoken {
+                        at: x.at - from,
+                        text: x.text.clone(),
+                    })
+                    .collect()
+            };
+            handoff_entries_with(
+                &messages[from..to],
+                Some(&shift(&spoken)),
+                Some(s.spoken_from.saturating_sub(from)),
+                &shift(&done),
+                Detail::CatchUp(&self.catalog.reads),
+            )
+        };
+        let mut entries = if heard == 0 {
+            s.handoff.clone()
+        } else {
+            vec![]
+        };
+        entries.extend(between(heard, turn_start));
         // (The stop this turn's input says.)
-        if messages.get(turn_start).is_some_and(after_stop) {
+        if !entries.is_empty() && messages.get(turn_start).is_some_and(after_stop) {
             entries.push(HandoffEntry::new(STOP_KIND, String::new()));
         }
-        let from = entries.len().saturating_sub(HANDOFF_ENTRIES);
-        handoff_text(&entries[from..], HANDOFF_CHARS)
+        // (A turn asked again: what a CLI's calls did in it is recorded at its input, which is in neither part.)
+        if heard <= turn_start {
+            let calls = done.iter().filter(|d| {
+                d.at == turn_start
+                    && (d.text.starts_with(TOOL_DID) || d.text.starts_with(TOOL_FAILED))
+            });
+            let detail = Detail::CatchUp(&self.catalog.reads);
+            entries.extend(calls.filter_map(|d| record_entry(&d.text, detail)));
+        }
+        entries.extend(between(heard.max(turn_start + 1), messages.len()));
+        summary_text(&entries, HANDOFF_CHARS, why)
+    }
+
+    /// The input of a turn asked again after it was cut off part way: its first message, for a model that wasn't in it.
+    fn cut_off_input(&self, turn_start: usize) -> String {
+        let messages = self.seen().0;
+        let first = messages.get(turn_start).map(blocks_of).unwrap_or_default();
+        let text: Vec<&str> = first.iter().filter_map(text_of).collect();
+        format!(
+            "[App] Your turn was cut off part way. Carry on with what it was asked:\n{}",
+            text.join("\n")
+        )
     }
 
     /// One turn through a coding CLI (cli/driver.rs): the CLI has its own session (kept per CLI and conversation, so its
@@ -191,16 +253,28 @@ impl Agent {
         hooks: &dyn Hooks,
         signal: &Signal,
     ) -> Result<(), AgentError> {
+        // (A turn asked again past its first reply has no input of its own: `begin_resume`.)
+        let cut_off;
+        let input = if input.is_empty() {
+            cut_off = self.cut_off_input(turn_start);
+            &cut_off
+        } else {
+            input
+        };
         self.st.borrow_mut().heard(input);
         let cheats_now = self.cheats();
-        let summary = self.cli_summary(turn_start);
-        let with_summary = if summary.is_empty() {
-            input.to_string()
-        } else {
-            format!("{summary}\n\n{input}")
+        let after = |summary: String| match summary.is_empty() {
+            true => input.to_string(),
+            false => format!("{summary}\n\n{input}"),
         };
         let kind = cli.kind().to_string();
-        let session = self.cli_session(&kind);
+        let known = self.st.borrow().cli_sessions.get(&kind).cloned();
+        let fresh = after(self.unheard(0, turn_start, Why::Switched));
+        let prompt = match &known {
+            Some(c) => after(self.unheard(c.heard, turn_start, Why::Missed)),
+            None => fresh.clone(),
+        };
+        let spoken_before = self.st.borrow().spoken.len();
         let mut tools = self.offered().tools.clone();
         if cheats_now {
             tools.extend(self.catalog.cheats.iter().cloned());
@@ -218,20 +292,17 @@ impl Agent {
             signal,
             cheats_now,
             answer_only,
+            turn_start,
             tools,
             state: RefCell::new(CliTurnState::default()),
             queue: tokio::sync::Mutex::new(()),
         };
         let run = crate::cli::driver::CliRun {
             system,
-            prompt: if session.is_some() {
-                input.to_string()
-            } else {
-                with_summary.clone()
-            },
-            fresh_prompt: Some(with_summary),
+            prompt,
+            fresh_prompt: Some(fresh),
             conversation: self.key.clone(),
-            session,
+            session: known.as_ref().map(|c| c.id.clone()),
             // (For a profile without an effort of its own. OpenCode's is a variant only some models have: its profile's only.)
             effort: (kind != CliKind::OpenCode.as_str())
                 .then(|| self.st.borrow().config.manner.effort.clone()),
@@ -240,10 +311,22 @@ impl Agent {
         };
         match cli.run(run).await {
             Ok(outcome) => {
+                let silent = outcome.texts.iter().all(|t| t.trim().is_empty());
                 if let Some(id) = &outcome.session {
-                    self.st.borrow_mut().cli_sessions.insert(kind, id.clone());
+                    // (Stopped before anything came, it may not have read what it was sent.)
+                    let heard = if game.state.borrow().answered {
+                        self.history_len() + usize::from(!silent)
+                    } else {
+                        let same = known.as_ref().filter(|c| c.id == *id);
+                        same.map_or(0, |c| c.heard)
+                    };
+                    let session = CliSession {
+                        id: id.clone(),
+                        heard,
+                    };
+                    self.st.borrow_mut().cli_sessions.insert(kind, session);
                 }
-                if outcome.texts.iter().all(|t| t.trim().is_empty()) {
+                if silent {
                     self.save().map_err(AgentError::Other)
                 } else {
                     self.append(json!({"role": "assistant", "content": [{"type": "text", "text": outcome.texts.join("\n\n")}]}))
@@ -251,10 +334,21 @@ impl Agent {
                 }
             }
             Err(error) => {
-                // The session it started before failing is still the conversation's.
-                if let Some(lost) = &error.session {
-                    self.st.borrow_mut().cli_sessions.insert(kind, lost.clone());
+                // The session it started before failing is still the conversation's, and has heard this turn.
+                if let Some(id) = &error.session {
+                    let session = CliSession {
+                        id: id.clone(),
+                        heard: self.history_len(),
+                    };
+                    self.st.borrow_mut().cli_sessions.insert(kind, session);
                     let _ = self.save();
+                }
+                // What arrived while it ran is in no message another model is sent: asked again as new.
+                let news = std::mem::take(&mut game.state.borrow_mut().news);
+                if !signal.aborted() && !news.is_empty() {
+                    self.st.borrow_mut().spoken.truncate(spoken_before);
+                    let _ = self.save();
+                    hooks.give_back(news);
                 }
                 Err(AgentError::Cli(error))
             }

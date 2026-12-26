@@ -13,6 +13,7 @@ local labs = require("scripts.core.labs")
 local enemies = require("scripts.core.enemies")
 
 local M = {}
+function M.owners_hear() end -- (core/guard.lua's to set)
 
 M.distance = geometry.distance
 M.pos = geometry.pos
@@ -209,12 +210,45 @@ local function group_taken(surface, force, name, p, dir, removable)
   end
   return false
 end
+-- Why nothing of ours stands at `p`, or nil: a mod takes away what is built within a distance of hostile things (M.keep_out,
+-- set by compat/loader: that distance, 0 where no pack asks it, and the types). One search a 32-tile square a tick, however many
+-- tiles of it are asked; vehicles are let be.
+local CELL = 32
+local guarded = {}
+function M.kept_out(surface, force, name, p)
+  local range, types = 0, nil
+  if M.keep_out then range, types = M.keep_out() end
+  if range <= 0 then return nil end
+  local kind = prototypes.entity[name].type
+  if kind == "car" or kind == "spider-vehicle" then return nil end
+  if type(force) ~= "userdata" then force = game.forces[force] end
+  local x, y = p.x or p[1], p.y or p[2]
+  local cx, cy = math.floor(x / CELL), math.floor(y / CELL)
+  if guarded.tick ~= game.tick then guarded = {tick = game.tick} end
+  local key = surface.index .. " " .. force.index .. " " .. cx .. " " .. cy -- (no key of the save)
+  local found = guarded[key]
+  if not found then
+    found = {}
+    -- (The square's half diagonal and a tile more.)
+    local mid = {x = (cx + 0.5) * CELL, y = (cy + 0.5) * CELL}
+    for _, o in ipairs(enemies.near(surface, force, mid, range + CELL * 0.75, types)) do
+      found[#found + 1] = {position = o.position, reach = range + 1 + M.body_radius(o.prototype)}
+    end
+    guarded[key] = found
+  end
+  for _, o in ipairs(found) do
+    local dx, dy = o.position.x - x, o.position.y - y
+    if dx * dx + dy * dy <= o.reach * o.reach then
+      return "this map's mods remove what I build within " .. range .. " tiles of a nest"
+    end
+  end
+end
 -- `own_tower` (a unit number): a part of that tower's seed loop: its area allows it, and plants there are chopped too.
 -- `can_place_cold` is the spot check without warmth: a planner that tells "it freezes here" apart from "no room" (belt lines' NO_WARM_SITE,
 -- outposts, fluid lines, farms, the hand machines' fallback spot) asks it and checks warmth itself; `can_build` is it plus warmth, asked
 -- only once the spot is placeable (nearly nothing on a planet where nothing freezes).
 function M.can_place_cold(surface, force, name, p, dir, removable, adjacent, own_tower)
-  if not M.tower_ok(surface, name, p, dir, adjacent, own_tower) then return false end
+  if M.kept_out(surface, force, name, p) or not M.tower_ok(surface, name, p, dir, adjacent, own_tower) then return false end
   -- (The game would turn the same building standing there, a turret that swung round to shoot too: that spot is taken, unless it goes first.)
   if surface.can_place_entity{name = name, position = p, direction = M.direction_arg(dir), force = force,
     build_check_type = defines.build_check_type.manual} and surface.count_entities_filtered{position = p, name = name, limit = 1} == 0 then return not group_taken(surface, force, name, p, dir, removable) end
@@ -274,21 +308,31 @@ function M.words(x)
 end
 
 -- A caught error that isn't one of ours (util.fail's are expected ends, `pending` an order handing over) is a bug: whoever catches
--- it and goes on says so here, into the game's log, each one once. Only the log is written: no game state.
+-- it and goes on says so here. Into the game's log, each one once (only the log is written: no game state), and to the owners in the
+-- chat (`owners_hear`, set by core/guard.lua). `log_fault` is the first alone, and whether it was a fault: for what runs on one
+-- machine and not another.
 local logged = {}
-function M.unexpected(what, err)
-  if type(err) == "table" and (err.expected or err.pending) then return end
-  local text = what .. " raised an unexpected error: " .. (type(err) == "table" and serpent.line(err) or tostring(err))
-  if logged[text] then return end
-  logged[text] = true
-  log("[ai-engineer] " .. text)
+function M.log_fault(said, err)
+  if type(err) == "table" and (err.expected or err.pending) then return false end
+  local text = said .. " raised an unexpected error: " .. (type(err) == "table" and serpent.line(err) or tostring(err))
+  if not logged[text] then
+    logged[text] = true
+    log("[ai-engineer] " .. text)
+  end
+  return true
+end
+
+-- `id`: the engineer whose turn or call it was; `what`: what the chat names (`said`, when nil).
+function M.unexpected(said, err, id, what)
+  -- (Not behind `logged`: that is this machine's memory, and what the chat has told is in `storage`.)
+  if M.log_fault(said, err) then M.owners_hear(what or said, id, err) end
 end
 
 -- One engineer's turn of a pass over them: a fault of ours there costs that engineer this look and a line in the log, not the
 -- player's game. (Whatever reaches this far is said, an error of util.fail's too.) False after a fault, else true and fn's first answer.
 function M.guarded(what, id, fn, ...)
   local ok, out = pcall(fn, ...)
-  if not ok then M.unexpected(what .. " of engineer #" .. id, M.words(out)) return false end
+  if not ok then M.unexpected(what .. " of engineer #" .. id, M.words(out), id, what) return false end
   return true, out
 end
 

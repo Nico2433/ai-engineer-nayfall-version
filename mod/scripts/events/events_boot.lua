@@ -1,4 +1,5 @@
 -- Storage set-up, on_init and on_configuration_changed (split out of control.lua; each event is registered once, in one file: a later registration replaces the earlier).
+local guard = require("scripts.core.guard")
 local stash = require("scripts.production.stash")
 local kept = require("scripts.core.kept")
 local parts = require("scripts.knowledge.parts")
@@ -28,7 +29,7 @@ local KEEP_NAMES = {
   memory,
   require("scripts.crew.left_pack"),
   milestones,
-  require("scripts.combat.kit_stock"),
+  require("scripts.combat.kit"),
   require("scripts.auto.autopilot"),
 }
 
@@ -57,16 +58,16 @@ local function init_storage()
 end
 
 -- The prototype memos are made while the save loads (knowledge/warm.lua): nothing in `storage` or the game.
-script.on_load(warm.load)
+guard.on_load(warm.load)
 
-script.on_init(function()
+guard.on_init(function()
   init_storage()
   storage.jobs_from = game.tick + milestones.WARM_TICKS
   storage.schema = engineer.SCHEMA -- (a new game needs no migration)
   storage.put_away_marked = true
   index.list_ground()
 end)
-script.on_configuration_changed(function(data)
+guard.on_configuration_changed(function(data)
   local own = data.mod_changes[script.mod_name]
   kept.changed("mods")
   init_storage()

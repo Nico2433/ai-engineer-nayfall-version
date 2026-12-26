@@ -3,9 +3,6 @@
 
 # Inside the engineer's own pack, guns, armor and grid, or its pack into a building or a player.
 1 move_stack knowledge/arms # area ammo out of its own gun, or of the vehicle it is loading
-2 move_items combat/clear_siege
-1 move_stack combat/clear_siege
-1 move_items combat/clear_stages
 3 move_stack combat/defense_arm
 5 swap_stack combat/defense_arm
 4 transfer_stack combat/defense_arm
@@ -16,11 +13,12 @@
 1 take combat/defense_equipment
 3 move_stack combat/kit_roles
 1 swap_stack combat/kit_roles
-3 transfer_stack combat/kit_roles
+2 transfer_stack combat/kit_roles
 1 transfer_stack crew/engineer_care
 2 transfer_stack crew/roster
 1 clear crew/roster # of its own pack, what was just spilled
 1 remove_item job/build_site
+1 mine_entity job/build_site # an item lying on the ground under what was just built: into the pack, out of no building
 1 move_items crew/crafts
 1 remove_item job/kind_ghosts
 1 move_from job/kind_give

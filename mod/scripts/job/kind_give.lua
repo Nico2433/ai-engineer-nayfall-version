@@ -67,7 +67,7 @@ function M.give_plan(rec, job, args)
   do
     local short = args.count and have < args.count
     -- (Said in the result: what it left alone although it had to dig or make.)
-    job.not_taken = short and M.not_taken(rec, args.item) or nil
+    job.not_taken = short and M.not_taken(rec, args.item, args.count - have) or nil
     local to, _, why = person(rec, player, true)
     if not to then util.fail((label or "Your owner") .. " " .. (why or "isn't here") .. ", so can't take it") end
     if start_gathering(rec, job, args.item, args.count or (have > 0 and have or 10), to.position) then

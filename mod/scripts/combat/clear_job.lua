@@ -1,6 +1,7 @@
 -- Clear job: the last stages (drive, combat, leave, hunt), the `clear` job kind, the sizer and the tool.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
 local arms = require("scripts.knowledge.arms")
 local geometry = require("scripts.core.geometry")
 local marks = require("scripts.crew.marks")
@@ -587,7 +588,8 @@ function M.tool(rec, args)
   end
   local named = args.x ~= nil or args.y ~= nil
   if named and (type(args.x) ~= "number" or type(args.y) ~= "number") then util.fail("x and y must both be numbers") end
-  local center = named and {x = args.x, y = args.y} or home(rec)
+  -- (With no point it is "near the base".)
+  local center = named and {x = args.x, y = args.y} or locate.base(rec, (util.asking(rec))) or home(rec)
   local radius = args.radius or (args.polluted and SCAN) or (named and POINT_RADIUS) or BASE_RADIUS
   -- No point: the nearest group to the engineer, wherever it is (a radius alone doesn't centre the search on the base).
   local list = (named or args.polluted) and targets(e, center, math.min(radius, SCAN), not named, args.polluted) or {}

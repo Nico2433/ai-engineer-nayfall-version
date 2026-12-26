@@ -83,7 +83,7 @@ function M.handle(req)
   end)
   if not ok then
     -- (The app gets the message either way; a bug must also reach the game's log, or nothing says it was one.)
-    util.unexpected("request " .. tostring(req.op) .. (req.name and " " .. tostring(req.name) or ""), result)
+    util.unexpected("request " .. tostring(req.op) .. (type(req.name) == "string" and " " .. req.name or ""), result, req._engineer)
     local message = type(result) == "table" and result.message or tostring(result)
     return {ok = false, error = message}
   end

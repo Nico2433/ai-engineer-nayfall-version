@@ -144,13 +144,14 @@ local function request_path(rec, walk)
 end
 
 -- The walk of `job` waiting for path `id`, at whatever depth: the walking job may be a steps job's current step, what a
--- give or insert makes first (`making`), what it mines (`gather`), or a job driving inside another (clear). A missed one
+-- give or insert makes first (`making`), what it mines (`gather`), a drill's chest that is fetched (`chest_fetch`), or a job driving inside another (clear). A missed one
 -- is never asked again: the engineer stood still for good.
 local function walk_waiting(job, id)
   if type(job) ~= "table" then return nil end
   if job.walk and job.walk.request == id then return job.walk end
   return walk_waiting(job.current, id) or walk_waiting(job.making, id) or walk_waiting(job.gather, id)
-    or walk_waiting(job.stock and job.stock.fetch, id)
+    or walk_waiting(type(job.stock) == "table" and job.stock.fetch, id) -- (a number: a clear's rounds, in a save of a version before)
+    or walk_waiting(job.chest_fetch, id)
 end
 
 function M.path_finished(event)

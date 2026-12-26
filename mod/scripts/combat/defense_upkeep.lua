@@ -2,10 +2,12 @@
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
+local job_chain = require("scripts.core.job_chain")
 local crafts = require("scripts.crew.crafts")
 local ammo_upgrade = require("scripts.combat.ammo_upgrade")
 local reload_safety = require("scripts.combat.reload_safety")
 local sorted = require("scripts.core.sorted")
+local copies = require("scripts.core.copy")
 local locate = require("scripts.core.where")
 local ship = require("scripts.crew.ship")
 local jobs = require("scripts.job.jobs")
@@ -54,6 +56,21 @@ local function holds_other(t, name)
   local inv = arms.ammo_inventory(t)
   return inv and inv[1] and inv[1].valid_for_read and inv[1].name ~= name or false
 end
+-- The turrets a running fight told of (M.load_turret): the kind and number it planned for this one, or nil.
+local function claimed(rec, t)
+  local j = job_chain.find(rec, function(job) return job.loads and job.loads[t.unit_number] end)
+  return j and j.loads[t.unit_number]
+end
+-- The one way a fight puts rounds in a turret: `ammo` until it holds `count`. With `job`, that is what the turret is to hold until
+-- the job ends, and the upkeep keeps it so. Returns how many went in.
+function M.load_turret(rec, job, t, ammo, count)
+  if job then
+    job.loads = job.loads or {}
+    job.loads[t.unit_number] = {ammo = ammo, each = count}
+  end
+  local inv = t.get_inventory(defines.inventory.turret_ammo)
+  return util.feed_turret(rec.entity, inv, ammo, count - inv.get_item_count())
+end
 -- In a fight the turrets round the engineer are loaded by none of its jobs (evade and clear load their own): the ones within reach that are
 -- low get what they need from the pack at once, no walking - at most three a pass, the emptiest first. Returns how many were loaded.
 -- (`calm`: the same from a vehicle's seat, whoever is about.)
@@ -65,7 +82,9 @@ local function topup(e, low, calm)
   for _, l in ipairs(emptiest) do
     if given >= 3 then break end
     if util.distance(e.position, l.t.position) <= e.reach_distance and (calm or any_hostile(l.t, 35)) then
-      local name, have = reload_ammo(util.for_turrets(e), l.t, 1, l.fill)
+      local name, have
+      if l.ammo_told then name, have = l.ammo_told, util.for_turrets(e).get_item_count(l.ammo_told)
+      else name, have = reload_ammo(util.for_turrets(e), l.t, 1, l.fill) end
       if name and have and have > 0 then
         local swap = holds_other(l.t, name)
         if swap then util.move_stack(arms.ammo_inventory(l.t)[1], e.get_main_inventory()) end
@@ -146,8 +165,9 @@ local function upkeep(rec, e)
       local stack = inv[unsafe.slot]
       if stack.valid_for_read then util.move_stack(stack, e.get_main_inventory()) end
     end
-    local n = ammo_count(t)
-    if n < AMMO_LOW then low[#low + 1] = {t = t, n = n, fill = AMMO_FILL} end
+    local n, told = ammo_count(t), claimed(rec, t)
+    local fill = told and told.each or AMMO_FILL
+    if n < math.min(AMMO_LOW, fill) then low[#low + 1] = {t = t, n = n, fill = fill, ammo_told = told and told.ammo} end
   end
   for _, t in ipairs(arty) do
     local n = ammo_count(t)
@@ -203,13 +223,9 @@ local function upkeep(rec, e)
     if #empty == 0 then return end
     low = empty
   end
-  -- Held ammo, then ammo in the engineer's own chests, then crafting.
+  -- Held ammo, then ammo out of the gear chests and wherever supply finds it (kit.at_hand), then crafting.
   local steps, need_craft = {}, {}
-  local chests = {}
-  for _, c in ipairs(owned(rec, {container = true})) do chests[#chests + 1] = c end
-  -- (The kit chest too: ammo for the turrets is kept there.)
-  for _, c in ipairs(M.kit and M.kit.kit_chests and M.kit.kit_chests(rec) or {}) do chests[#chests + 1] = c end
-  if stays then chests = {} end -- (it goes to none of them from a seat it stays in)
+  local hand, bring, fed = nil, {}, {} -- (`hand`: looked at once, for the first turret the pack has nothing for)
   local reserved = {}
   local function reserve(name, n) reserved[name] = (reserved[name] or 0) + n end
   local missing_kind, to_make, lacking, lacks
@@ -224,13 +240,20 @@ local function upkeep(rec, e)
       reserve(name, give)
       serve(steps, l, {action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, swap = swap or nil, tag = "ammo"})
     else
-      -- A chest of ours with some (the same choice: by what it does against the enemies near the turret, what is loaded kept).
-      local found, chest, n = arms.in_chests(chests, ctx)
+      -- Fetched (the same choice: by what it does against the enemies near the turret, what is loaded kept): one trip for all the turrets. (To
+      -- none from a seat it stays in.)
+      hand = hand or not stays and M.kit.at_hand(rec) or nil
+      local found, n
+      if hand then
+        local from = copies.shallow(ctx)
+        from.holder, from.count = false, function(item) return hand.count(item) - (bring[item] or 0) end
+        found, _, n = arms.pick(from)
+      end
       if found then
         local other = holds_other(l.t, found)
         local take = math.min(l.fill - (other and 0 or l.n), n)
-        steps[#steps + 1] = {action = "take", item = found, count = take, x = chest.position.x, y = chest.position.y, tag = "ammo", bundle = #steps + 1}
-        serve(steps, l, {action = "insert", item = found, count = take, x = l.t.position.x, y = l.t.position.y, swap = other or nil, tag = "ammo"}, #steps)
+        bring[found] = (bring[found] or 0) + take
+        fed[#fed + 1] = {l = l, insert = {action = "insert", item = found, count = take, x = l.t.position.x, y = l.t.position.y, swap = other or nil, tag = "ammo"}}
       else
         local make = arms.craftable(e, ctx, function(n) return crafts.available(rec, n, "upkeep") end)
         if make then need_craft[make] = (need_craft[make] or 0) + (l.fill - l.n)
@@ -243,6 +266,8 @@ local function upkeep(rec, e)
       end
     end
   end
+  for _, item in ipairs(sorted.keys(bring)) do M.kit.take(rec, hand, item, bring[item], steps, "ammo") end
+  for _, f in ipairs(fed) do serve(steps, f.l, f.insert) end
   if #steps > 0 then
     if stays then return end -- (it holds rounds for them and stays where it is)
     -- (Past 20 steps the rest waits for the next round.)
