@@ -12,7 +12,10 @@ use crate::failure::FailureKind;
 pub use crate::handoff::{
     Detail, HandoffEntry, Spoken, completion, handoff_entries, handoff_entries_with, handoff_text,
 };
-use crate::handoff::{HANDOFF_ENTRIES, STOP_KIND, STOP_NOTE, after_stop};
+use crate::handoff::{
+    HANDOFF_ENTRIES, STOP_KIND, STOP_NOTE, TOOL_DID, TOOL_FAILED, Why, after_stop, calls_made,
+    record_entry, summary_text,
+};
 use crate::inference::small_model;
 use crate::prompt::*;
 use crate::rewound::Rewound;
@@ -181,13 +184,21 @@ const HANDOFF_CHARS: i64 = 6000;
 const LOCAL_HANDOFF_CHARS: i64 = 4500;
 const MIN_HANDOFF_CHARS: i64 = 600;
 
+/// A coding CLI's session for this conversation, and how many of the messages it has heard. What it hasn't is said at the
+/// start of its next turn (`Agent::unheard`).
+#[derive(Clone)]
+struct CliSession {
+    id: String,
+    heard: usize,
+}
+
 /// What `Agent::snapshot` keeps.
 #[derive(Clone)]
 pub struct AgentSnapshot {
     api: Rc<dyn MessagesApi>,
     config: AgentConfig,
     cli: Option<Rc<dyn CliHandle>>,
-    cli_sessions: IndexMap<String, String>,
+    cli_sessions: IndexMap<String, CliSession>,
     format: Option<Format>,
     world: String,
     handoff: Vec<HandoffEntry>,
@@ -222,7 +233,7 @@ struct State {
     jobs: JobMemory,
     /// Goals the model added that nothing has reported on since, by id, with when.
     fresh_goals: HashMap<String, Instant>,
-    cli_sessions: IndexMap<String, String>,
+    cli_sessions: IndexMap<String, CliSession>,
     world: String,
     facts: Option<WorldFacts>,
     /// The poll's tools with nothing to do now, applied between turns (runner).
@@ -316,6 +327,8 @@ pub struct Agent {
     pub interrupted: bool,
     /// Whether the engineer had a job running at the last poll (set by the runner).
     pub job_running: Cell<bool>,
+    /// Whether the mod had anything under way for it at the last whole round, its own build order included (set by the runner).
+    pub working: Cell<bool>,
     /// Set for the one request sent after a local model's reasoning was cut off twice on an open owner request: thinking off.
     no_think: Cell<bool>,
     map_cheats: Cell<bool>,
@@ -412,6 +425,7 @@ impl Agent {
             lost: None,
             interrupted: false,
             job_running: Cell::new(false),
+            working: Cell::new(false),
             no_think: Cell::new(false),
             map_cheats: Cell::new(false),
             shortened: RefCell::new(None),
@@ -667,7 +681,8 @@ impl Agent {
 
     /// Each coding CLI's session for this conversation (kept so its context carries from turn to turn).
     pub fn cli_session(&self, kind: &str) -> Option<String> {
-        self.st.borrow().cli_sessions.get(kind).cloned()
+        let s = self.st.borrow();
+        s.cli_sessions.get(kind).map(|c| c.id.clone())
     }
 
     fn offered_for(&self, s: &State) -> Catalog {

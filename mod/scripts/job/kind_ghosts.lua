@@ -486,7 +486,7 @@ local kind_ghosts = {
         if low >= per - have then want, why = have + low, nil end
       end
       if why then
-        job.cant[key] = why .. (M.far_note and M.far_note(rec, g.item) or "")
+        job.cant[key] = why .. (M.far_note and M.far_note(rec, g.item, want - have) or "")
         return nil
       end
       -- Plates aren't fetched while a goal saves them up to build with (cells' saving_plates), unless what's

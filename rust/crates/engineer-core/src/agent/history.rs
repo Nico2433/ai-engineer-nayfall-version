@@ -40,12 +40,18 @@ impl Agent {
                     .collect();
             }
             if let Some(c) = o.get("cliSessions").and_then(Value::as_object) {
+                // (No mark, as in a file of 0.2.79, or one that doesn't fit: it has heard nothing.)
+                let heard = |kind: &str| {
+                    let n = o.get("cliHeard").and_then(|h| h[kind].as_u64());
+                    n.map_or(0, |n| n as usize)
+                };
+                let len = s.messages.len();
                 s.cli_sessions = c
                     .iter()
                     .filter_map(|(k, v)| {
-                        v.as_str()
-                            .filter(|v| !v.is_empty())
-                            .map(|v| (k.clone(), v.to_string()))
+                        let id = v.as_str().filter(|v| !v.is_empty())?.to_string();
+                        let heard = Some(heard(k)).filter(|n| *n <= len).unwrap_or(0);
+                        Some((k.clone(), CliSession { id, heard }))
                     })
                     .collect();
             }
@@ -148,6 +154,7 @@ impl Agent {
             back(&mut s.spoken_from);
             back(&mut s.compaction.cut);
             back(&mut s.compaction.slim);
+            s.cli_sessions.values_mut().for_each(|c| back(&mut c.heard));
             s.rewound.removed(i);
         }
         mended
@@ -237,12 +244,13 @@ impl Agent {
     /// The owner pressed stop: nothing is left open, and the next input says so to the model (else the request above still
     /// reads as the one to act on). A turn that is running marks it at its end, so that its own input doesn't take it.
     pub fn stopped(&self) {
-        // (A job that still runs, a goal the model added that nothing has reported on, or an input still unanswered: with
-        // none of them and no turn, there is nothing to stop.)
+        // (A job that still runs, a goal the model added that nothing has reported on, work the mod does by itself, or an
+        // input still unanswered: with none of them and no turn, there is nothing to stop.)
         let going = {
             let s = self.st.borrow();
             s.jobs.running.is_some() || !s.fresh_goals.is_empty()
-        } || self.unfinished();
+        } || self.working.get()
+            || self.unfinished();
         self.drop_open();
         // (The mod's Stop pauses the goals.)
         self.st.borrow_mut().fresh_goals.clear();
@@ -406,6 +414,8 @@ impl Agent {
         s.spoken_from = 0;
         s.compaction = Compaction::default();
         s.rewound.clear();
+        // (Its marks counted the messages that are gone: the next turn of each is told the summary and what follows it.)
+        s.cli_sessions.values_mut().for_each(|c| c.heard = 0);
         s.format = Some(to);
     }
 
@@ -527,15 +537,12 @@ impl Agent {
             saved.insert("stopped".into(), json!(true));
         }
         if !s.cli_sessions.is_empty() {
-            saved.insert(
-                "cliSessions".into(),
-                Value::Object(
-                    s.cli_sessions
-                        .iter()
-                        .map(|(k, v)| (k.clone(), json!(v)))
-                        .collect(),
-                ),
-            );
+            let each = |of: fn(&CliSession) -> Value| {
+                let all = s.cli_sessions.iter().map(|(k, v)| (k.clone(), of(v)));
+                Value::Object(all.collect())
+            };
+            saved.insert("cliSessions".into(), each(|c| json!(c.id)));
+            saved.insert("cliHeard".into(), each(|c| json!(c.heard)));
         }
         let text = wire::stringify(&Value::Object(saved));
         drop(s);

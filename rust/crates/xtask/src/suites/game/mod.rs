@@ -15,11 +15,13 @@ use std::cell::Cell;
 use std::time::Duration;
 
 mod base;
+mod base_place;
 mod blueprints;
 mod builds;
 mod crafting;
 mod deconstruct;
 mod fluid;
+mod guard;
 mod planner;
 mod robots;
 mod tools;
@@ -159,7 +161,7 @@ pub fn timed(what: &str, p95: f64, median: f64, limit: f64, longest: Option<(f64
 #[rustfmt::skip]
 pub(super) const CASES: &[&str] = &[
     "planner", "tools", "blueprints", "deconstruct", "robots", "builds", "base", "nested-walk", "respawn", "stop-dead", "presence",
-    "corpse-grab", "chart", "ai-command", "stop-said", "hit-vehicle", "args", "older-ping", "position", "accents", "started", "crafting",
+    "corpse-grab", "chart", "ai-command", "stop-said", "hit-vehicle", "args", "older-ping", "position", "accents", "started", "crafting", "base-place", "guard",
 ];
 
 async fn body(server: &Server, asked: &Selection) -> R<()> {
@@ -201,6 +203,8 @@ async fn body(server: &Server, asked: &Selection) -> R<()> {
     case!("accents", accents_stay_whole(&ctx));
     case!("started", tools::started_is_said(&ctx));
     case!("crafting", crafting::run(&ctx));
+    case!("base-place", base_place::the_base_is_found(&ctx));
+    case!("guard", guard::a_broken_handler_goes_on(&ctx));
     if asked.all() {
         println!("ALL GAME TESTS PASSED");
     }
@@ -225,6 +229,38 @@ async fn nested_walk_gets_its_path(c: &Ctx<'_>) -> R<()> {
         got,
         json!({"path": true, "asked": false}),
         "{got}"
+    );
+    // The answer to a walk that was given up meanwhile finds none, whatever else the job keeps: a clear on foot that counted its rounds
+    // in `stock`, where an order keeps what it fetches, stopped the owner's game.
+    let late = modj(
+        c.server,
+        concat!(
+            "local rec = {job = {kind = 'clear', stock = 40, walk = {request = 991003}, current = {walk = {}}}} ",
+            "storage.path_requests[991002] = rec ",
+            "local ok, err = pcall(mod('jobs').path_finished, {id = 991002, path = {{position = {x = 1, y = 1}}}}) ",
+            "rcon.print(helpers.table_to_json({ok = ok, err = tostring(err), waits = rec.job.walk.request}))"
+        ),
+    )
+    .await?;
+    check_eq!("game/late-path", late["ok"], json!(true), "{late}");
+    // A waiting order's `item` is read as a prototype's name at every change of mods: a ghost order's own words for what it builds
+    // aren't one, and the order stays.
+    let kept = modj(
+        c.server,
+        concat!(
+            "local rec, out = storage.engineers[0], {} ",
+            "for _, item in ipairs({'ghost buildings', 'no-such-item'}) do ",
+            "rec.starter = {ores = {}, order = {kind = 'ghosts', args = {item = item, count = 3}}, since = game.tick} ",
+            "mod('jobs').forget_missing() out[#out + 1] = rec.starter ~= nil end ",
+            "rec.starter = nil rcon.print(helpers.table_to_json(out))"
+        ),
+    )
+    .await?;
+    check_eq!(
+        "game/ghost-order-kept",
+        kept,
+        json!([true, false]),
+        "{kept}"
     );
     Ok(())
 }

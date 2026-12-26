@@ -4,6 +4,11 @@
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
+mod aside;
+mod status;
+use aside::{ASIDE, new_holder, replaceable, sweep};
+pub use status::{Status, install_text, installed_words, status, status_text};
+
 /// The mod's name (Factorio's, in info.json): this fork's, so it never clashes with the original AI Engineer on the mod portal or in a mods
 /// folder. The app's own binary and config folder keep the name `ai-engineer`.
 pub const MOD_NAME: &str = "ai-engineer-nayfall";
@@ -69,70 +74,6 @@ fn ours(dir: &Path) -> Result<Vec<(String, PathBuf)>, String> {
     Ok(found)
 }
 
-fn version_key(v: &str) -> Vec<u64> {
-    v.split('.').map(|p| p.parse().unwrap_or(0)).collect()
-}
-
-/// What the mods folder holds of this mod.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Status {
-    pub dir: PathBuf,
-    pub dir_exists: bool,
-    /// Versions found (folder or zip), newest first.
-    pub installed: Vec<String>,
-    /// mod-list.json says the mod is enabled (None: no entry or no list).
-    pub enabled: Option<bool>,
-    /// The version the app ships.
-    pub app: String,
-}
-
-impl Status {
-    /// The newest installed version.
-    pub fn installed_version(&self) -> Option<&str> {
-        self.installed.first().map(String::as_str)
-    }
-    /// An installed copy is not this app's version (a protocol mismatch is likely).
-    pub fn mismatch(&self) -> bool {
-        self.installed_version().is_some_and(|v| v != self.app) || self.installed.len() > 1
-    }
-}
-
-pub fn status(dir: &Path) -> Status {
-    let mut installed = Vec::new();
-    for (name, path) in ours(dir).unwrap_or_default() {
-        if name == MOD_NAME {
-            let info = std::fs::read_to_string(path.join("info.json"))
-                .ok()
-                .and_then(|t| serde_json::from_str::<Value>(&t).ok());
-            installed.push(
-                info.and_then(|i| i["version"].as_str().map(String::from))
-                    .unwrap_or_else(|| "unknown".into()),
-            );
-        } else {
-            let rest = name.strip_prefix(&format!("{MOD_NAME}_")).unwrap_or(&name);
-            installed.push(rest.strip_suffix(".zip").unwrap_or(rest).to_string());
-        }
-    }
-    installed.sort_by_key(|v| std::cmp::Reverse(version_key(v)));
-    let enabled = std::fs::read_to_string(dir.join("mod-list.json"))
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|l| {
-            l["mods"]
-                .as_array()?
-                .iter()
-                .find(|m| m["name"] == MOD_NAME)
-                .map(|m| m["enabled"].as_bool().unwrap_or(false))
-        });
-    Status {
-        dir: dir.to_path_buf(),
-        dir_exists: dir.is_dir(),
-        installed,
-        enabled,
-        app: crate::VERSION.to_string(),
-    }
-}
-
 /// What an installation did.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Installed {
@@ -140,6 +81,87 @@ pub struct Installed {
     pub removed: Vec<PathBuf>,
     /// The original AI Engineer was enabled in mod-list.json and has been disabled (it can't run with this fork); its files are untouched.
     pub disabled_original: bool,
+    /// Everything was already as it should be: nothing was written.
+    pub already: bool,
+}
+
+/// Why an installation failed: `text` as the system says it, and the file Windows or the file system wouldn't let us change.
+#[derive(Debug)]
+struct Fail {
+    text: String,
+    refused: Option<PathBuf>,
+    /// What couldn't be put back, when something couldn't.
+    stuck: String,
+}
+
+impl Fail {
+    fn io(path: &Path, e: std::io::Error) -> Fail {
+        // (32 and 33: Windows' sharing and lock violations.)
+        let refused = e.kind() == std::io::ErrorKind::PermissionDenied
+            || cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33));
+        Fail {
+            text: format!("{}: {e}", path.display()),
+            refused: refused.then(|| path.to_path_buf()),
+            stuck: String::new(),
+        }
+    }
+
+    /// The words for the person, and the system's own for the log when the words aren't those.
+    fn say(self, running: bool, windows: bool) -> (String, Option<String>) {
+        let Some(path) = self.refused else {
+            return (format!("{}{}", self.text, self.stuck), None);
+        };
+        let why = match (windows, running) {
+            (true, true) => "Factorio is open and is using the mod, so it couldn't be replaced. Close Factorio, then install again.".into(),
+            (true, false) => format!(
+                "Windows didn't let the app change {}. Another program may be using it (an antivirus, or Factorio still closing) or the file is read-only: close it or clear that, then install again (restarting the computer also frees it).",
+                path.display()
+            ),
+            (false, _) => format!(
+                "The app isn't allowed to change {}. Check that you can write to the mods folder, then install again.",
+                path.display()
+            ),
+        };
+        let rest = if self.stuck.is_empty() {
+            " Nothing was changed.".into()
+        } else {
+            self.stuck
+        };
+        (format!("{why}{rest}"), Some(self.text))
+    }
+}
+
+impl From<String> for Fail {
+    fn from(text: String) -> Fail {
+        Fail {
+            text,
+            refused: None,
+            stuck: String::new(),
+        }
+    }
+}
+
+impl From<&str> for Fail {
+    fn from(text: &str) -> Fail {
+        text.to_string().into()
+    }
+}
+
+/// Clears the read-only mark of a plain file of ours (Windows won't replace or delete a marked one). True if it had it.
+fn unmark_read_only(path: &Path) -> bool {
+    if !cfg!(windows) {
+        return false;
+    }
+    let Some(meta) = path.symlink_metadata().ok().filter(|m| m.is_file()) else {
+        return false;
+    };
+    let mut p = meta.permissions();
+    if !p.readonly() {
+        return false;
+    }
+    #[allow(clippy::permissions_set_readonly_false)] // (Windows only: there it is one attribute.)
+    p.set_readonly(false);
+    std::fs::set_permissions(path, p).is_ok()
 }
 
 /// A file made exclusively (never an existing file or a link) under a random name in the folder it will live in; removed
@@ -164,8 +186,8 @@ impl Temp {
     }
 
     /// Renames it over `dest` (atomic; the old file, if any, is replaced).
-    fn persist(mut self, dest: &Path) -> Result<(), String> {
-        std::fs::rename(&self.path, dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+    fn persist(mut self, dest: &Path) -> Result<(), Fail> {
+        std::fs::rename(&self.path, dest).map_err(|e| Fail::io(dest, e))?;
         self.kept = true;
         crate::fsx::sync_dir(dest.parent().unwrap_or(dest));
         Ok(())
@@ -314,6 +336,7 @@ fn remove_entry(path: &Path) -> std::io::Result<()> {
     } else if kind.is_dir() {
         std::fs::remove_dir_all(path)
     } else {
+        unmark_read_only(path);
         std::fs::remove_file(path)
     }
 }
@@ -321,28 +344,41 @@ fn remove_entry(path: &Path) -> std::io::Result<()> {
 /// The steps of an installation a test can make fail.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Stage {
+    Probe,
     PublishZip,
     PublishList,
 }
 
-/// Installs this version's zip into `dir`, which must exist. The new zip and the new mod-list.json are staged first (a
+/// Installs this version's zip into `dir`, which must exist. A zip a game holds is found out first. Then the new zip and the new mod-list.json are staged first (a
 /// damaged list or an unwritable folder fails before anything changes), the zip is published, older `ai-engineer-nayfall` folders and
 /// `ai-engineer-nayfall_x.y.z(.zip)` entries are retired by renaming them aside (multiplayer needs identical contents), and the list
 /// is published. Any failure puts everything back; the retired copies are deleted only after all of it worked.
 pub fn install(dir: &Path) -> Result<Installed, String> {
-    install_with(dir, MOD_ZIP, &mut |_| Ok(()))
+    install_logged(dir, &mut |_| {})
+}
+
+/// `install`, telling `log` what the system said when the error returned says it in other words.
+pub fn install_logged(dir: &Path, log: &mut dyn FnMut(&str)) -> Result<Installed, String> {
+    install_with(dir, MOD_ZIP, &mut |_| Ok(())).map_err(|fail| {
+        let running = fail.refused.is_some() && factorio_running();
+        let (words, raw) = fail.say(running, cfg!(windows));
+        if let Some(raw) = raw {
+            log(&format!("Installing the mod failed: {raw}"));
+        }
+        words
+    })
 }
 
 fn install_with(
     dir: &Path,
     zip: &[u8],
-    hook: &mut dyn FnMut(Stage) -> Result<(), String>,
-) -> Result<Installed, String> {
+    hook: &mut dyn FnMut(Stage) -> Result<(), Fail>,
+) -> Result<Installed, Fail> {
     if !dir.is_dir() {
-        return Err(format!(
+        return Err(Fail::from(format!(
             "No Factorio mods folder at {} (set FACTORIO_MODS)",
             dir.display()
-        ));
+        )));
     }
     let _lock = Lock::take(dir)?;
     let list_path = dir.join("mod-list.json");
@@ -359,8 +395,10 @@ fn install_with(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             json!({"mods": [{"name": "base", "enabled": true}]})
         }
-        Err(e) => return Err(format!("{}: {e}", list_path.display())),
+        Err(e) => return Err(Fail::io(&list_path, e)),
     };
+    let list_before = list.clone();
+    let list_new = !list_path.exists();
     let mods = list["mods"].as_array_mut().expect("checked above");
     match mods.iter_mut().find(|m| m["name"] == MOD_NAME) {
         Some(m) => m["enabled"] = json!(true),
@@ -384,91 +422,112 @@ fn install_with(
     {
         let name = e.file_name().to_string_lossy().into_owned();
         if name.eq_ignore_ascii_case(&zip_name()) && !old.iter().any(|(n, _)| *n == name) {
-            return Err(format!(
+            return Err(Fail::from(format!(
                 "{} already exists and isn't a copy of this mod this app can replace (it would be overwritten); move or remove it first",
                 e.path().display()
-            ));
+            )));
         }
     }
+    let list_changed = list_new || list != list_before;
+    let is_file = target.symlink_metadata().is_ok_and(|m| m.is_file());
+    // A plain file that already holds these bytes isn't written again (and a game holding it open is no bother).
+    let same = is_file && std::fs::read(&target).is_ok_and(|b| b == zip);
+    let others = old.iter().any(|(_, p)| *p != target);
+    let done = |removed: Vec<PathBuf>, already| Installed {
+        target: target.clone(),
+        removed,
+        disabled_original,
+        already,
+    };
+    if same && !others && !list_changed {
+        sweep(dir);
+        return Ok(done(Vec::new(), true));
+    }
+    // Whether what has to be replaced or moved can be: asked before anything is made, so a refusal leaves the folder as it was.
+    for (_, path) in old.iter().filter(|(_, p)| !(same && *p == target)) {
+        replaceable(path).map_err(|e| Fail::io(path, e))?;
+    }
+    hook(Stage::Probe)?;
     let zip_tmp = Temp::create(dir, zip)?;
     let list_tmp = Temp::create(dir, list_text.as_bytes())?;
+    let holder = new_holder(dir);
+    let hold = |name: &str| {
+        std::fs::create_dir_all(&holder).map_err(|e| Fail::io(&holder, e))?;
+        Ok::<PathBuf, Fail>(holder.join(format!("{name}{ASIDE}")))
+    };
     // (original path, where it was put aside), in the order retired.
     let mut aside: Vec<(PathBuf, PathBuf)> = Vec::new();
     let retire = |path: &PathBuf, name: &str, aside: &mut Vec<(PathBuf, PathBuf)>| {
-        let to = dir.join(format!(".aie-old-{}-{name}", uuid::Uuid::new_v4().simple()));
-        std::fs::rename(path, &to).map_err(|e| format!("{}: {e}", path.display()))?;
+        let to = hold(name)?;
+        std::fs::rename(path, &to).map_err(|e| Fail::io(path, e))?;
         aside.push((path.clone(), to));
-        Ok::<(), String>(())
+        Ok::<(), Fail>(())
     };
     let mut published = false;
     // The current zip of this very version stays visible until the new one replaces it in one rename: a plain file gets a
-    // hard-linked (else copied) backup instead of being moved away.
-    let keep_target = old
-        .iter()
-        .any(|(_, p)| *p == target && target.symlink_metadata().is_ok_and(|m| m.is_file()));
+    // backup copy instead of being moved away. (A copy, not a hard link: a link to a file a game holds can't be deleted.)
+    let keep_target = !same && is_file && old.iter().any(|(_, p)| *p == target);
+    let was_read_only = keep_target && unmark_read_only(&target);
     let result = (|| {
         if keep_target {
-            let to = dir.join(format!(
-                ".aie-old-{}-{}",
-                uuid::Uuid::new_v4().simple(),
-                zip_name()
-            ));
-            std::fs::hard_link(&target, &to)
-                .or_else(|_| std::fs::copy(&target, &to).map(|_| ()))
-                .map_err(|e| format!("{}: {e}", target.display()))?;
-            aside.push((target.clone(), to));
-        } else {
+            let to = hold(&zip_name())?;
+            aside.push((target.clone(), to.clone()));
+            std::fs::copy(&target, &to).map_err(|e| Fail::io(&target, e))?;
+        } else if !same {
             // A folder or link under the new zip's name can't be renamed over: put it aside first.
             for (name, path) in old.iter().filter(|(_, p)| *p == target) {
                 retire(path, name, &mut aside)?;
             }
         }
-        hook(Stage::PublishZip)?;
-        zip_tmp.persist(&target)?;
-        published = true;
+        if !same {
+            hook(Stage::PublishZip)?;
+            zip_tmp.persist(&target)?;
+            published = true;
+        }
         for (name, path) in old.iter().filter(|(_, p)| *p != target) {
             retire(path, name, &mut aside)?;
         }
         hook(Stage::PublishList)?;
-        list_tmp.persist(&list_path)
+        if list_changed {
+            list_tmp.persist(&list_path)?;
+        }
+        Ok::<(), Fail>(())
     })();
-    if let Err(e) = result {
+    if let Err(mut fail) = result {
         if published && !keep_target {
             let _ = remove_entry(&target);
         }
         let mut stuck = Vec::new();
         for (orig, to) in aside.iter().rev() {
-            match std::fs::rename(to, orig) {
-                // (Renaming one hard link of a file onto another does nothing: when the backup of an unreplaced zip is
-                // still there, it is only a spare name to drop.)
-                Ok(()) => {
-                    if to.symlink_metadata().is_ok() {
-                        let _ = remove_entry(to);
-                    }
-                }
-                Err(err) => stuck.push(format!(
+            // (The zip was never replaced: its copy is only a spare to drop.)
+            if keep_target && !published && *orig == target {
+                let _ = remove_entry(to);
+            } else if let Err(err) = std::fs::rename(to, orig) {
+                stuck.push(format!(
                     "{} (kept at {}: {err})",
                     orig.display(),
                     to.display()
-                )),
+                ));
             }
         }
-        return Err(if stuck.is_empty() {
-            e
-        } else {
-            format!("{e}; couldn't put back: {}", stuck.join(", "))
-        });
+        if was_read_only && let Ok(meta) = std::fs::metadata(&target) {
+            let mut p = meta.permissions();
+            p.set_readonly(true);
+            let _ = std::fs::set_permissions(&target, p);
+        }
+        let _ = std::fs::remove_dir(&holder);
+        if !stuck.is_empty() {
+            fail.stuck = format!("; couldn't put back: {}", stuck.join(", "));
+        }
+        return Err(fail);
     }
     let mut removed: Vec<PathBuf> = aside.iter().map(|(orig, _)| orig.clone()).collect();
     removed.sort();
     for (_, to) in &aside {
         let _ = remove_entry(to);
     }
-    Ok(Installed {
-        target,
-        removed,
-        disabled_original,
-    })
+    sweep(dir);
+    Ok(done(removed, false))
 }
 
 /// Writes the zip to `path`. A file path is replaced atomically. A folder gets `ai-engineer-nayfall_<version>.zip`: left alone when a
@@ -484,6 +543,13 @@ pub fn write_zip(path: &Path) -> Result<PathBuf, String> {
         let name = if n == 1 {
             zip_name()
         } else {
+            // (A second copy's name would keep a game from starting.)
+            if path.join("mod-list.json").exists() {
+                return Err(format!(
+                    "{} is a Factorio mods folder: use `mod install` there, or save the zip somewhere else.",
+                    path.display()
+                ));
+            }
             format!("{MOD_NAME}_{} ({n}).zip", crate::VERSION)
         };
         let candidate = path.join(name);
@@ -534,14 +600,32 @@ pub fn factorio_running() -> bool {
     }
     #[cfg(windows)]
     {
-        crate::cli::proc::background("tasklist")
-            .args(["/FI", "IMAGENAME eq factorio.exe", "/NH"])
-            .output()
-            .is_ok_and(|o| {
-                String::from_utf8_lossy(&o.stdout)
-                    .to_lowercase()
-                    .contains("factorio.exe")
-            })
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+            TH32CS_SNAPPROCESS,
+        };
+        // SAFETY: the snapshot handle is checked and closed; the entry is a plain struct whose size is set.
+        unsafe {
+            let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+                return false;
+            };
+            let mut e = PROCESSENTRY32W {
+                dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+                ..Default::default()
+            };
+            let mut found = false;
+            let mut more = Process32FirstW(snap, &mut e).is_ok();
+            while more && !found {
+                let name = String::from_utf16_lossy(&e.szExeFile);
+                found = name
+                    .trim_end_matches('\0')
+                    .eq_ignore_ascii_case("factorio.exe");
+                more = Process32NextW(snap, &mut e).is_ok();
+            }
+            let _ = CloseHandle(snap);
+            found
+        }
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
@@ -550,53 +634,6 @@ pub fn factorio_running() -> bool {
             .output()
             .is_ok_and(|o| o.status.success())
     }
-}
-
-/// The console's `mod status` text.
-pub fn status_text(s: &Status) -> String {
-    let installed = if s.installed.is_empty() {
-        "not installed".to_string()
-    } else {
-        s.installed.join(", ")
-    };
-    let mut text = format!(
-        "Mods folder: {}{}\nInstalled mod: {installed}\nThis app ships: {}",
-        s.dir.display(),
-        if s.dir_exists { "" } else { " (missing)" },
-        s.app
-    );
-    if s.mismatch() {
-        text.push_str(
-            "\nWarning: the installed mod differs from this app's (protocol mismatch likely). Run `ai-engineer mod install`.",
-        );
-    }
-    text
-}
-
-/// The console's `mod install` text.
-pub fn install_text(i: &Installed) -> String {
-    let mut lines: Vec<String> = i
-        .removed
-        .iter()
-        .map(|p| format!("Removed {}", p.display()))
-        .collect();
-    if factorio_running() {
-        lines.push(
-            "Warning: Factorio is running; it keeps the old mod until it is restarted.".into(),
-        );
-    }
-    if i.disabled_original {
-        lines.push(
-            "The original AI Engineer was disabled: the two can't run together. Its files were left alone.".into(),
-        );
-    }
-    lines.push(format!(
-        "Installed {}. Restart Factorio to load it.",
-        i.target.display()
-    ));
-    lines.push(format!("Zip: {}", i.target.display()));
-    lines.push("Send this same zip to anyone joining your game.".into());
-    lines.join("\n")
 }
 
 #[cfg(test)]

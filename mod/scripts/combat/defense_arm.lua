@@ -13,6 +13,7 @@ local M = require("scripts.combat.defense_shared")
 local arms = require("scripts.knowledge.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local crafts = require("scripts.crew.crafts")
+local jobs = require("scripts.job.jobs")
 local defense_expect = require("scripts.combat.defense_expect")
 local route = require("scripts.crew.vehicle_route")
 local defense_equipment = require("scripts.combat.defense_equipment")
@@ -352,7 +353,16 @@ function M.arm(rec, args)
         if main.get_item_count(make) < 20 and make_ammo(make, 10) > 0 then crafting[#crafting + 1] = make .. " x10" end
       elseif read and have == 0 then
         local named = arms.makeable(e.force, {cats = cats, enemies = enemies})
-        missing[#missing + 1] = "ammo: " .. (named and why_not(e, named) or "nothing this gun fires can be made")
+        if named and crafts.pending(rec, named) then
+          missing[#missing + 1] = "ammo: " .. math.ceil(crafts.queued(rec, named)) .. " " .. named .. " being crafted, loaded once they are done"
+        else
+          -- (And what stands about of it that isn't its to take, or that lies too far off.)
+          local left
+          for _, a in ipairs(arms.ammo_list()) do
+            if cats[a.category] then left = left or jobs.far_note(rec, a.name, 20, true) end
+          end
+          missing[#missing + 1] = "ammo: " .. (named and why_not(e, named) or "nothing this gun fires can be made") .. (left and (". " .. left) or "")
+        end
       end
     end
     if kept_off and not name then missing[#missing + 1] = "ammo: only " .. kept_off.ammo .. " held, and its blast would hit your " .. kept_off.hits end

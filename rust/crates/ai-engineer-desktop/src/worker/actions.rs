@@ -138,17 +138,9 @@ impl Worker {
             Action::InstallMod => {
                 let r = self
                     .off_thread(|_| {
-                        let i = modinstall::install(&modinstall::mods_dir()?)?;
-                        let warn = if modinstall::factorio_running() {
-                            " Factorio is running: it keeps the old mod until restarted."
-                        } else {
-                            ""
-                        };
-                        Ok(format!(
-                            "Mod {} installed ({}). Restart Factorio to load it.{warn}",
-                            engineer_core::VERSION,
-                            i.target.display()
-                        ))
+                        let dir = modinstall::mods_dir()?;
+                        let i = modinstall::install_logged(&dir, &mut |raw| events::log(raw))?;
+                        Ok(modinstall::installed_words(&i, modinstall::factorio_running()))
                     })
                     .await;
                 self.notice(r);

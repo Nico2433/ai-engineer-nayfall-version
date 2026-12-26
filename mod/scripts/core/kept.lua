@@ -26,6 +26,7 @@ M.KEYS = {
   attack_counts = {"combat/defense_attack"},
   ["attack_counts.at"] = {"combat/defense_attack", "surface:force:*"},
   base_supply = {"job/base_supply", mods = true},
+  bases = {"core/where", "surface|force", mods = true},
   ["base_supply.cells"] = {"job/base_supply_view", "surface|force"},
   ["base_supply.far_look"] = {"job/base_supply_view", "engineer", "surface|*"},
   ["base_supply.far_told"] = {"job/base_supply_view", "engineer"},
@@ -145,6 +146,7 @@ M.KEYS = {
   test_players = {"net/bridge_test_ops"},
   test_world = {"net/bridge_test_ops"},
   tick_budget = {"core/budget"},
+  told_broke = {"core/guard", "player", mods = true}, -- what broke that a player has been told of (a new version tells again)
   timelapses = {"ui/director", "player", always = true}, -- {folder, interval, ...} while /ai-timelapse runs
   trigger_progress = {"crew/triggers", "force_name/*"},
   world_dynamic = {"knowledge/world_cache", "force", "surface", "*|engineer", always = true},

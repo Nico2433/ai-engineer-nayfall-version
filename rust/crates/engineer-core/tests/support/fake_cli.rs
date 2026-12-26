@@ -297,6 +297,13 @@ fn main() {
     }
     let last = prompt.split('\n').next_back().unwrap_or("");
     let short: String = last.chars().take(40).collect();
+    if mode == "gives-up" {
+        // The provider stops it after its calls.
+        out(
+            json!({"type": "result", "subtype": "success", "is_error": true, "result": "API Error: 429 rate limit reached", "session_id": session}),
+        );
+        std::process::exit(1);
+    }
     out(
         json!({"type": "assistant", "message": {"content": [{"type": "text", "text": format!("Done: {short}")}]}}),
     );

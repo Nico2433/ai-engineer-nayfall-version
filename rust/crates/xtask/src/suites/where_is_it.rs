@@ -315,6 +315,18 @@ const ASKERS: &[(&str, &str, &str, &str, &str, &str)] = &[
 /// The cells that are right by more than the rule, and why.
 const ALSO_RIGHT: &[(&str, &str, &str, &str)] = &[
     (
+        "craft",
+        "own machine, stopped with 2",
+        "told",
+        "two belts don't make one underground belt: it says where they are and takes none",
+    ),
+    (
+        "kit",
+        "pack, and own chest near",
+        "took",
+        "arming carries two stacks of ammo, and the pack has twenty rounds",
+    ),
+    (
         "craft raw",
         "own chest 300 off",
         "told",

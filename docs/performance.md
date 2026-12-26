@@ -6,6 +6,7 @@ The mod's Lua runs inside the game tick, on every machine of a multiplayer game.
 
 - **Budget work per tick.** Spread long work over ticks with a queue in `storage` and a fixed amount per call. Site searches share turns and planning units across engineers (`util.turn`, `util.take` in `core/budget.lua`); there is [no single budget for all work](decisions.md#project).
 - **No wide scans on hot paths.** `surface.find_entities_filtered` over a large area belongs in a one-off job step, not in a per-tick handler. Cache results in `storage` and update them from build/mine/death events.
+- **Guard what the game calls.** Register through `core/guard.lua`, and give `guard.call` a function and its arguments, never a closure made for the call. Measured over 1,000,000 calls of an empty function (2026-12-26): 18 ns direct, 43 ns under `pcall`, 76 ns guarded (`xpcall` with the traceback), so some 2 µs a tick for the calls of `on_tick`.
 - **Filter events.** Pass event filters to `script.on_event` (as `on_entity_died` already does) instead of filtering in Lua.
 - **Cheap polls.** `poll` runs every 500 ms of wall time over RCON. It must read prepared data, not compute it. Format event text when the event is emitted, not when it is polled.
 - **Stable strings for the model.** `tools` returns the catalog built at mod load. The app builds the prompt from fixed text and world facts. Keep both stable so the provider can reuse its prompt cache.
