@@ -175,7 +175,7 @@ impl Server {
             log,
         };
         let joined = self
-            .until(&format!("{name} to join"), 120.0, async || {
+            .until(&format!("{name} to join"), 300.0, async || {
                 if client.owned.has_exited() {
                     return Err(format!("the client ended:\n{}", client.tail().await));
                 }

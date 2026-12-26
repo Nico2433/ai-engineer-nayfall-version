@@ -3750,6 +3750,7 @@
     "smelted_by": "function",
     "spoils_into": "function",
     "start_fuel": "function",
+    "there": "function",
     "tiles": "function",
     "tiles_present": "function",
     "tower_areas": "function",

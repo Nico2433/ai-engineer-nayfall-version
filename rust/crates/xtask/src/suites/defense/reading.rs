@@ -350,7 +350,8 @@ async fn fuelled_home(server: &Server, feed: &mut Feed) -> R<()> {
     let case = "defense/reading-home";
     in_the_tank(server, feed, case, ",{'coal',100}").await?;
     modl(server, "local j=storage.engineers[0].job local v=storage.tank j.stage,j.since,j.group,j.groups,j.home='leave',game.tick-3600,{},{},{x=0,y=0} v.get_fuel_inventory().clear() v.burner.currently_burning=nil rcon.print(1)").await?;
-    wait_ticks(server, 30).await?;
+    // (Its fuel is looked at once a second.)
+    wait_ticks(server, 70).await?;
     let out = modl(server, "local r=storage.engineers[0] local j=r.job rcon.print(tostring(j and j.stage)..' '..tostring(j and j.abandoned)..' '..tostring(not storage.tank.get_fuel_inventory().is_empty())) mod('jobs').cancel(r)").await?;
     check_eq!(case, out.trim(), "leave nil true", "still on its way");
     Ok(())
