@@ -357,6 +357,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/arm_better.lua` | What beats what is worn or held, told by `arm` |
 | `combat/defense_equipment.lua` | Armor and vehicle grids, by power |
 | `combat/defense_ammo.lua` | Ammo numbers and timings |
+| `combat/reload_safety.lua` | Whether a walk to load a turret is one it comes back from, and the side a turret under attack is loaded from |
 | `combat/defense_upkeep.lua` | Keeping turrets loaded without repeatedly crafting ammo they don't take |
 | `combat/defense_layout.lua` | The shape of a fortification |
 | `combat/defense_expect.lua` | The attack to expect, and how many turrets and wall layers hold it |

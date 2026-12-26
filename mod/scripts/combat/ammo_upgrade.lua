@@ -15,7 +15,7 @@ local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_reaction = require("scripts.combat.defense_reaction")
 local defense_expect = require("scripts.combat.defense_expect")
 local supply = require("scripts.production.supply")
-local danger = require("scripts.combat.danger")
+local reload_safety = require("scripts.combat.reload_safety")
 local shared = require("scripts.combat.defense_shared")
 local M = {}
 
@@ -26,13 +26,11 @@ local GUN_KEEPS = 40 -- rounds left in the engineer's own slot when the kit says
 local TRIPS = 20 -- turrets one job puts ammo into
 -- Turrets weighed one by one in a pass (an ammo with a blast: the room round each decides), and the ticks to the next.
 local SLICE, SOON = 2, 10
-local CLEAR = 8 -- tiles beyond an enemy's own range, for a spot a turret under attack is loaded from
-local FARTHEST = 60 -- tiles: no enemy's range and CLEAR reach farther
 
 -- Whether `name` is worth having in place of `than` in `ctx`: more damage on its own (a one-way order, so two kinds never trade places
 -- back and forth) and arms.KEEP (15%) more against the enemies there.
 local function beats(ctx, name, than)
-  return arms.rank(name) > arms.rank(than) and arms.value(name, ctx) > arms.value(than, ctx) * arms.KEEP
+  return not than or arms.rank(name) > arms.rank(than) and arms.value(name, ctx) > arms.value(than, ctx) * arms.KEEP
 end
 -- arms.pick among what `have(name)` counts that beats `than`: name and how many (the blast rules are pick's own).
 local function best(ctx, than, have)
@@ -51,7 +49,7 @@ end
 -- The best ammo of `ctx.cats` that beats `than` and can be had: held (`held(name)`: enough of it for what it is wanted for; any at all
 -- by default), or `count` of it crafted by hand from the pack and what may be
 -- fetched for it. Returns its name, and for one to craft the recipe and how many crafts.
-function M.better_ammo(rec, ctx, than, count, held)
+function M.better_ammo(rec, ctx, than, count, held, now)
   local e, short_of = rec.entity, {}
   held = held or function(n) return e.get_item_count(n) > 0 end
   while true do
@@ -68,31 +66,11 @@ function M.better_ammo(rec, ctx, than, count, held)
     local steps, short, scanning = takes(rec, recipe, times)
     -- (Not known yet: asked again later, rather than settling for less.)
     if scanning and next(scanning) then return nil end
+    -- (`now`: only what needs no smelting first.)
+    for _, step in ipairs(now and steps or {}) do short = short or step.smelted end
     if not short then return name, recipe, times, steps end
     short_of[name] = true
   end
-end
--- Whether nothing hostile hits the straight way from `from` to `to`, its end included, from where it stands now.
-local function open_way(e, from, to)
-  local steps = math.max(1, math.ceil(util.distance(from, to) / 4))
-  for i = 0, steps do
-    local at = {x = from.x + (to.x - from.x) * i / steps, y = from.y + (to.y - from.y) * i / steps}
-    for _, foe in ipairs(enemies_near.near(e.surface, e.force, at, FARTHEST)) do
-      local ok, ap = pcall(gunproto.attack, foe.prototype)
-      if ok and ap and util.distance(foe.position, at) <= (ap.range or 0) + CLEAR then return false end
-    end
-  end
-  return true
-end
--- Where a turret under attack is loaded from: within the hand's reach on its far side from the nearest enemy, out of every enemy's
--- own reach and not a spot the danger engine calls deadly; nil: there is none now.
-local function far_side(e, t)
-  local foe = enemies_near.nearest(e.surface, e.force, t.position, FARTHEST)
-  if not foe then return nil end
-  local dx, dy = t.position.x - foe.position.x, t.position.y - foe.position.y
-  local d, back = math.max(math.sqrt(dx * dx + dy * dy), 0.1), e.reach_distance - 2 -- (a floor: one standing on its centre)
-  local at = {x = t.position.x + dx / d * back, y = t.position.y + dy / d * back}
-  if danger.assess(e.surface, at, e.force).level ~= "deadly" and open_way(e, e.position, at) then return at end
 end
 -- What can be given to a turret: what is held, less what the engineer's own gun keeps in its slot.
 local function spare(e, name, keep)
@@ -190,6 +168,19 @@ local function outmatched_soon(rec, e, kind, lead)
   end
   local dps = threat.value_vs(e.force, ap, kind.loaded, wave.entries, turret.name)
   return defense_expect.kill_time(wave, dps, side) > defense_expect.wall_life(turret.prototype, wave), wave
+end
+-- For a turret low on rounds with nothing held to make them from: the steps that fetch what its rounds take (finished plates
+-- out of a furnace too) and craft them, `count` or else a few, or nil. Nothing is smelted for it: the turret would stand waiting.
+function M.fetch_rounds(rec, t, count)
+  local e = rec.entity
+  local ctx = arms.turret_ctx(e.force, t.prototype, {surface = t.surface, at = t.position, self = t,
+    enemies = threat.enemies(e.surface, e.force, e.position, threat.AT_TURRET)})
+  if not ctx then return nil end
+  ctx.holder = e
+  for _, n in ipairs({count, defense_ammo.AMMO_LOW}) do
+    local name, _, _, steps = M.better_ammo(rec, ctx, nil, n, function() return false end, true)
+    if name then return steps, name end
+  end
 end
 -- Finished rounds better than `ctx`'s that the base already has: the takes for `count` of them, or nil. Taking them is never held back.
 local function from_base(rec, ctx, than, count)
@@ -334,7 +325,7 @@ function M.upgrade(rec, e, all)
     -- (Enemies at a turret keep it away; one whose rounds can't hurt them is loaded from where they don't reach, else the next is.)
     local from
     if defense_reaction.any_hostile(t, 35) then
-      from = foe and far_side(e, t)
+      from = foe and reload_safety.far_side(e, t)
       if not from then return true end
       steps[#steps + 1] = {action = "walk_to", x = from.x, y = from.y, bundle = #steps + 1}
     end
