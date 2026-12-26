@@ -94,7 +94,7 @@ end
 
 -- What the place steps of `steps` take, gathered: the action or why it waits and true while it isn't all held, else nil. Asked again after
 -- clear_way, whose bypass poles and moved turrets would else be crafted on the spot, or fail for want of plates.
-function P.gather(rec, w, steps, label)
+function P.gather(rec, w, steps, label, opts)
   local counts, list = {}, {}
   for _, step in ipairs(steps) do
     if step.action == "place" then
@@ -105,7 +105,7 @@ function P.gather(rec, w, steps, label)
       counts[step.item][2] = counts[step.item][2] + 1
     end
   end
-  return get_items(rec, w, list, label)
+  return get_items(rec, w, list, label, opts)
 end
 
 P.unlocked = unlocked

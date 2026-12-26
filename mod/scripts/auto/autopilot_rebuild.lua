@@ -18,6 +18,7 @@ local ap_coal = require("scripts.auto.autopilot_coal")
 local ap_science = require("scripts.auto.autopilot_science")
 local P = {}
 
+local FIRST = {first = 1} -- (its parts go before what another build has set plates aside for)
 local TRIP = steps_job.MAX -- parts a trip (a steps job's most)
 local FAILS = "part:" -- (with the part's tile: its count in the state's `fails`)
 -- What everything else runs on. (A belt that carried fuel goes with them, `part.fuel`, and the coal belt as planned.)
@@ -119,11 +120,11 @@ local function trip(rec, w, places)
     return a.key < b.key
   end)
   for i = #places, TRIP + 1, -1 do places[i] = nil end
-  local action, waiting, steps = ap_place.place_all(rec, w, places, nil, "rebuilding")
+  local action, waiting, steps = ap_place.place_all(rec, w, places, nil, "rebuilding", nil, FIRST)
   if not steps then return action, waiting end
   steps = ap_footprint.clear_way(rec, steps, places)
   steps_job.cap(steps)
-  local gather, why, busy = ap_place.gather(rec, w, steps, "rebuilding")
+  local gather, why, busy = ap_place.gather(rec, w, steps, "rebuilding", FIRST)
   if busy then return gather, why end
   return {kind = "steps", args = {steps = steps}, describe = "putting back what was destroyed", info = {works = true}}
 end

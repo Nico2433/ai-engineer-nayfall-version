@@ -151,16 +151,18 @@ P.next_goal = next_goal -- (for test:lines-race)
 -- The iron or copper pair to put back while the ore lines that will replace them still wait for their plates, or nil: next_goal is done with pairs
 -- once the lines are planned, and after biters took them nothing made the plates the lines wait for. As many as stood when the lines were
 -- planned (`plan.pairs`), at least LEAST, never more than the build order's own (a dry one counts: it is moved).
+-- `down`: the same for lines that were done and make none of a plate, what was destroyed of them waiting for plates (autopilot_decide).
+local PLATE_OF = {["iron-ore"] = "iron-plate", ["copper-ore"] = "copper-plate"}
 local LEAST = {["iron-ore"] = GUARD_PAIRS, ["copper-ore"] = 1}
 -- (`back`: a burner drill still in the pack does, ap_build.build.)
 local function lost_pair(goal) return {kind = goal.kind, ore = goal.ore, target = goal.target, label = goal.label, back = true} end
-function P.pairs_back(rec, w)
+function P.pairs_back(rec, w, down)
   local s = state(rec)
   local plan = s.ore_plan
-  if not (plan and s.base_done and s.route == "vanilla") or plan.done or #w.line_furnaces > 0 then return nil end
+  if not (plan and s.base_done and s.route == "vanilla") or (down and not plan.done) or not down and (plan.done or #w.line_furnaces > 0) then return nil end
   local best, best_r
   for _, goal in ipairs(GROWTH) do
-    if goal.kind == "pair" and not s.skipped[id(goal)] and shared(rec, w, goal) < goal.target then
+    if goal.kind == "pair" and not (down and M.lines_make(w, PLATE_OF[goal.ore])) and not s.skipped[id(goal)] and shared(rec, w, goal) < goal.target then
       local want = math.min(goal.target, math.max(LEAST[goal.ore], (plan.pairs or {})[goal.ore] or 0))
       local r = ((w.count[key(goal)] or 0) + #w.dry_pairs) / want
       if r < 1 and (not best_r or r < best_r) then best, best_r = lost_pair(goal), r end

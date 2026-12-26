@@ -93,8 +93,13 @@ local function making(furnaces, plate)
 end
 
 -- Whether an ore line furnace is making these plates: a line furnace of the other ore, or one ore never reached,
--- doesn't count.
-function P.lines_make(w, plate) return making(w.line_furnaces, plate) > 0 end
+-- doesn't count, nor one with ore but no fuel (a raid cut the coal: the pairs that made the plates to mend it were taken up).
+function P.lines_make(w, plate)
+  for _, furnace in ipairs(w.line_furnaces) do
+    if makes(furnace, plate) and not smelter.stalled(furnace) then return true end
+  end
+  return false
+end
 
 -- Whether anything is making these plates.
 local function producing(w, plate)
