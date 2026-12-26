@@ -245,16 +245,6 @@ local RECIPE_SLICE = 1400
     return true
   end
 
-  -- Whether coal is on `surface`: a patch of it anywhere, or something near `center` that gives it to a hand.
-  local function coal_there(surface, center)
-    local patches = {}
-    for _, s in ipairs(sources.of("coal")) do
-      if s.resource then patches[#patches + 1] = s.name end
-    end
-    if #patches > 0 and surface.count_entities_filtered{name = patches, limit = 1} > 0 then return true end
-    return sources.hand_near(surface, "coal", center)
-  end
-
   -- The fuel the engineer carries to burner machines on `surface`: coal where it burns and is there, else the
   -- richest fuel found around the start (Lignumis: peat), else the best a stone furnace (or the first burner
   -- furnace by name) can get there now (Fulgora Extended: solid fuel from ruins). Worked out once per surface;
@@ -293,7 +283,7 @@ local RECIPE_SLICE = 1400
     if cached and game.tick < cached.till then return cached.fuel end
     local home = force.get_spawn_position(surface)
     local fuel
-    if coal_burns() and coal_there(surface, home) then
+    if coal_burns() and sources.there(surface, "coal", home) then
       fuel = "coal"
     else
       fuel = sources.start_fuel(surface, home) or furnace_fuel(surface, force)
