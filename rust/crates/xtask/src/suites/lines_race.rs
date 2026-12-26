@@ -248,14 +248,14 @@ async fn body(server: &Server) -> R<()> {
     );
     m(server, "storage.engineers[5]=nil rcon.print('ok')").await?;
 
-    // Copper: the plan published, an iron line furnace holding iron ore only.
+    // Copper: the plan published, an iron line furnace holding iron ore only, and coal.
     let copper = mj(
         server,
         concat!(
             "local s=rec.auto local plan=rec.auto.lines_work.plan s.lines_work=nil s.ore_plan=plan rec.built=rec.built or {} local f ",
             "for _,pl in ipairs(plan.places) do if pl[1]==\"stone-furnace\" and not f then ",
             "f=rec.entity.surface.create_entity{name=\"stone-furnace\",position=pl[2].position,force=rec.entity.force} end end ",
-            "rec.built[f.unit_number]=f f.insert{name=\"iron-ore\",count=10} ",
+            "rec.built[f.unit_number]=f f.insert{name=\"iron-ore\",count=10} f.insert{name=\"coal\",count=5} ",
             "local w=ap.survey(rec) local out={line_furnaces=#w.line_furnaces, iron=ap.producing(w,\"iron-plate\"), copper=ap.producing(w,\"copper-plate\")} ",
             // The pairs: iron's and the coal loop set aside, so the next base goal is the copper pair or what follows it.
             "s.skipped[\"pair:iron-ore\"]=true s.skipped[\"loop:coal\"]=true ",
@@ -382,6 +382,63 @@ async fn body(server: &Server) -> R<()> {
         json!([back["iron"], back["copper"]]),
         json!([4, 1]),
         "the pairs stand again, and no more of them"
+    );
+
+    // The lines were done; biters cut their coal and took a part of the works. The iron column's furnace stands with ore in it and no fuel, the few
+    // plates left are set aside for turrets, and one furnace fed by hand is all that makes any: a pair goes up with those, and stays until the
+    // column's furnace burns again.
+    m(
+        server,
+        concat!(
+            "local s, e=rec.auto, rec.entity local sf=e.surface s.ore_plan.done=true s.fails, s.skipped={}, {} ",
+            "for _, x in pairs(sf.find_entities_filtered{type={'furnace','mining-drill'}}) do x.destroy() end rec.crafts=nil ",
+            "e.clear_items_inside() e.insert{name='iron-plate', count=30} e.insert{name='copper-plate', count=200} e.insert{name='stone', count=50} e.insert{name='coal', count=50} ",
+            "for _, pl in ipairs(s.ore_plan.places) do if pl[1]=='stone-furnace' then ",
+            "local x=sf.create_entity{name='stone-furnace', position=pl[2].position, force=e.force} rec.built[x.unit_number]=x x.insert{name='iron-ore', count=10} storage.t_furnace=x break end end ",
+            "local x=sf.create_entity{name='stone-furnace', position={e.position.x+4, e.position.y+4}, force=e.force} rec.built[x.unit_number]=x x.insert{name='iron-ore', count=10} x.insert{name='coal', count=5} ",
+            "mod('autopilot_acquire').get_items(rec, ap.survey(rec), {{'gun-turret', 2}}, 'turrets') rcon.print('ok')",
+        ),
+    )
+    .await?;
+    let cut = mj(
+        server,
+        concat!(
+            "local e, D, out=rec.entity, mod('autopilot_decide'), {asked={}} local sf, build=e.surface, rec.crafts and rec.crafts.build ",
+            "out.held=build and build.label out.makes=ap.lines_make(ap.survey(rec), 'iron-plate') ",
+            "for i=1, 3 do local a, why=D.decide(rec, ap.survey(rec), true) out.asked[i]=tostring(a and a.describe or why) end ",
+            "build=rec.crafts and rec.crafts.build out.pair=build and build.label ",
+            "storage.t_furnace.insert{name='coal', count=5} rcon.print(helpers.table_to_json(out))",
+        ),
+    )
+    .await?;
+    let burns = m(
+        server,
+        "rcon.print(tostring(ap.lines_make(ap.survey(rec), 'iron-plate')))",
+    )
+    .await?;
+    println!("after the coal was cut: {cut}, with coal {burns}");
+    check_eq!(
+        "lines-race/coal-cut",
+        cut["held"],
+        json!("turrets"),
+        "the plates are set aside for something else: {cut}"
+    );
+    check_eq!(
+        "lines-race/coal-cut",
+        cut["makes"],
+        json!(false),
+        "a furnace with ore and no fuel makes no plates"
+    );
+    check!(
+        "lines-race/coal-cut",
+        cut["pair"] == "iron drill and furnace",
+        "the plates go to a pair first, which makes those the rebuild waits for: {cut}"
+    );
+    check_eq!(
+        "lines-race/coal-cut",
+        burns.trim(),
+        "true",
+        "with coal again it does"
     );
     println!("LINES RACE TEST PASSED");
     Ok(())

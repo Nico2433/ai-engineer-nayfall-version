@@ -127,8 +127,9 @@ local function drop_own(rec, key)
 end
 
 -- Sets aside what `need` is, under `key`. False when it holds nothing: nothing to craft, another build's turn, or given up lately.
--- One build holds at a time. One given up leaves a minute for anyone's feeding, then another may hold; itself only after HOLD.
-local function hold(rec, key, need, list)
+-- One build holds at a time; one of a higher `first` (what gives the plates back after a raid) takes it over. One given up leaves a
+-- minute for anyone's feeding, then another may hold; itself only after HOLD.
+local function hold(rec, key, need, list, first)
   local c = rec.crafts
   local h = c and c.build
   if h and game.tick >= h.till then
@@ -136,7 +137,10 @@ local function hold(rec, key, need, list)
     c.barred = h.key ~= key and {key = h.key, till = h.till + HOLD} or nil
     c.build, h = nil, nil
   end
-  if h and h.key ~= key then return false end
+  if h and h.key ~= key then
+    if (first or 0) <= (h.first or 0) or not next(need) then return false end
+    h = nil
+  end
   if c and c.barred and c.barred.key == key and game.tick < c.barred.till then return false end
   if not next(need) then -- (nothing left to craft)
     if h then
@@ -145,7 +149,7 @@ local function hold(rec, key, need, list)
     end
     return false
   end
-  h = h or {key = key, till = game.tick + HOLD}
+  h = h or {key = key, till = game.tick + HOLD, first = first}
   local have = 0
   for item, n in pairs(need) do have = have + math.min(n, rec.entity.get_item_count(item)) end
   if have > (h.best or have) then h.till = game.tick + HOLD end
@@ -253,7 +257,7 @@ function M.for_builds(gather)
     -- kept it waiting for plates that nobody else was after.)
     if label == "ghosts" and key ~= "" then drop_own(rec, key) end
     local need = takes(rec.entity, list)
-    if key == "" or not hold(rec, key, need, list) then
+    if key == "" or not hold(rec, key, need, list, opts and opts.first) then
       local h = set_aside(rec)
       for item, n in pairs(h and need or {}) do
         -- (Only what is carried but spoken for: what isn't carried at all it may gather.)

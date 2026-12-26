@@ -108,7 +108,7 @@ local function build(rec, w, goal)
   elseif goal.kind == "loop" then list = {{DRILL, 2}, {burn, 1}}
   elseif goal.kind == "ring" then list = {{DRILL, 4}, {burn, 1}}
   else list = {{DRILL, 1}, {chest, 1}, {burn, fuel.drill}} end
-  local action, waiting, busy = get_items(rec, w, list, goal.label)
+  local action, waiting, busy = get_items(rec, w, list, goal.label, goal.back and {first = 2} or nil)
   if busy then return action, waiting end
   local steps = {}
   for _, x in ipairs(from and {from.drill, from.furnace} or {}) do steps[#steps + 1] = {action = "pick_up", x = x.position.x, y = x.position.y} end
