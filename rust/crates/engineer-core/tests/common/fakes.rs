@@ -92,6 +92,8 @@ pub struct TestHooks {
     pub said: RefCell<Vec<(String, bool)>>,
     pub tools: RefCell<Vec<(String, Value)>>,
     pub inbox: RefCell<Vec<String>>,
+    /// Messages a turn took and handed back.
+    pub given_back: RefCell<Vec<String>>,
     pub handler: RefCell<ToolFn>,
     pub spent: Cell<f64>,
     /// The lines the agent wrote to the app's log.
@@ -106,6 +108,7 @@ impl TestHooks {
             said: RefCell::new(vec![]),
             tools: RefCell::new(vec![]),
             inbox: RefCell::new(vec![]),
+            given_back: RefCell::new(vec![]),
             // (As the mod: a job it starts is said with `started`.)
             handler: RefCell::new(Box::new(|name, input| {
                 Ok(ToolResult::Ok(if catalog().is_job(name, input) {
@@ -134,6 +137,9 @@ impl TestHooks {
 
 #[async_trait(?Send)]
 impl Hooks for TestHooks {
+    fn give_back(&self, messages: Vec<String>) {
+        self.given_back.borrow_mut().extend(messages);
+    }
     async fn say(&self, text: &str, progress: bool) {
         self.said.borrow_mut().push((text.to_string(), progress));
     }

@@ -49,7 +49,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/staged.lua` | Once-per-load prototype tables built a slice a call |
 | `core/built.lua` | The engineer's own buildings (`rec.built`, every planet's) and their groups by surface and type (`rec.built_index`): the one place that writes both. Readers get those of the surface the engineer stands on; `everywhere` gives all |
 | `core/sorted.lua` | Tables in a fixed order |
-| `core/where.lua` | Where an engineer is based, and who owns it |
+| `core/where.lua` | Where an engineer works from (`home`), where the base is as whoever asks means it (`base`, read off the force's buildings and kept in `storage.bases`), and who owns it |
 | `core/walkable.lua` | The ground one can walk on round a spot, flooded from its middle: whether a way leads out, where a new body may stand |
 | `core/catalog.lua` | Every tool's name, description and schema |
 

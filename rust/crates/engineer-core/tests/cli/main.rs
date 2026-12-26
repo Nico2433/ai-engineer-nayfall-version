@@ -26,6 +26,7 @@ use std::time::Duration;
 
 mod agent;
 mod driver;
+mod heard;
 mod launch;
 mod mcp;
 mod parse;

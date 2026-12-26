@@ -82,6 +82,8 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - Back to Claude Code, Codex or OpenCode after another model played, it now knows what happened and was said meanwhile.
+    - "Come to base" works with no saved place: it finds your base, and knows how far it is when it's away.
     - Its long, heavy gun is no longer spent on small enemies the other gun kills; it waits for them to come into reach.
     - A siege whose turrets won't fit (water, cliffs) is set up from another side of the nest.
     - With AAI Programmable Vehicles' turret-creep protection, a siege stands past its range instead of losing turrets.

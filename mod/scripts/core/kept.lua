@@ -26,6 +26,7 @@ M.KEYS = {
   attack_counts = {"combat/defense_attack"},
   ["attack_counts.at"] = {"combat/defense_attack", "surface:force:*"},
   base_supply = {"job/base_supply", mods = true},
+  bases = {"core/where", "surface|force", mods = true},
   ["base_supply.cells"] = {"job/base_supply_view", "surface|force"},
   ["base_supply.far_look"] = {"job/base_supply_view", "engineer", "surface|*"},
   ["base_supply.far_told"] = {"job/base_supply_view", "engineer"},

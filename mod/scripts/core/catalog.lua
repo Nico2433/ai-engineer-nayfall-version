@@ -130,7 +130,7 @@ M.list = {
   },
   job {
     name = "walk_to",
-    description = "Walk to a position (pathfinding around obstacles): x, y, or place, the name of a place in your memory.",
+    description = "Walk to a position (pathfinding around obstacles): x, y, or place: the name of a place in your memory, or \"base\" (the base of whoever asks, wherever it is).",
     input_schema = object({x = coordinate(), y = coordinate(), place = item_name()}),
   },
   job {

@@ -15,6 +15,7 @@ use std::cell::Cell;
 use std::time::Duration;
 
 mod base;
+mod base_place;
 mod blueprints;
 mod builds;
 mod crafting;
@@ -160,7 +161,7 @@ pub fn timed(what: &str, p95: f64, median: f64, limit: f64, longest: Option<(f64
 #[rustfmt::skip]
 pub(super) const CASES: &[&str] = &[
     "planner", "tools", "blueprints", "deconstruct", "robots", "builds", "base", "nested-walk", "respawn", "stop-dead", "presence",
-    "corpse-grab", "chart", "ai-command", "stop-said", "hit-vehicle", "args", "older-ping", "position", "accents", "started", "crafting", "guard",
+    "corpse-grab", "chart", "ai-command", "stop-said", "hit-vehicle", "args", "older-ping", "position", "accents", "started", "crafting", "base-place", "guard",
 ];
 
 async fn body(server: &Server, asked: &Selection) -> R<()> {
@@ -202,6 +203,7 @@ async fn body(server: &Server, asked: &Selection) -> R<()> {
     case!("accents", accents_stay_whole(&ctx));
     case!("started", tools::started_is_said(&ctx));
     case!("crafting", crafting::run(&ctx));
+    case!("base-place", base_place::the_base_is_found(&ctx));
     case!("guard", guard::a_broken_handler_goes_on(&ctx));
     if asked.all() {
         println!("ALL GAME TESTS PASSED");

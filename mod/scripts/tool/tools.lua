@@ -126,7 +126,11 @@ local function dispatch(id, name, args)
     return copy or t
   end
   args = natural(args, name)
-  if trait(name).placed then args = common.at_place(rec, args) end
+  if trait(name).placed then
+    local said
+    args, said = common.at_place(rec, args)
+    read[#read + 1] = said
+  end
   if trait(name).attack and args.force ~= true and not (name == "drive" and vehicle.goes_alone(rec, args)) then
     local why = defense.attack_refusal(rec, args, name)
     if why then util.fail("Not started: " .. why .. ". Fortify or fight first; pass force true only if you must go anyway.") end
@@ -135,6 +139,12 @@ local function dispatch(id, name, args)
     local steps
     for i, step in ipairs(args.steps) do
       local read_step = type(step) == "table" and natural(step, step.action) or step
+      -- (A walk of the list takes a place's name as `walk_to` itself does, and is told of the same way.)
+      if type(read_step) == "table" and read_step.action == "walk_to" then
+        local said
+        read_step, said = common.at_place(rec, read_step)
+        read[#read + 1] = said
+      end
       if read_step ~= step then
         steps = steps or {table.unpack(args.steps)}
         steps[i] = read_step

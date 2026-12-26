@@ -35,6 +35,7 @@
 2 G compat/lignumis: that mod's own rockets
 2 G compat/obsidiax: that mod's lava and heaters
 9 G core/walkable: what stands in the way of walking there, and where a body may stand
+1 G core/where: its own question: what stands that makes a base
 1 G crew/engineer_care: its own question: a fish within reach
 2 G crew/marks: what stands at a pinged point
 4 G crew/memory: whether what was at a saved place still is

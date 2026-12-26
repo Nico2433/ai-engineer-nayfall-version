@@ -528,10 +528,15 @@ function M.resolve_place(rec, name)
     local n = key_of(p.name)
     if n == key then found = p end
   end
-  -- The engineer's home is a place without being remembered: "home", "base" and the owner's language for them.
+  -- The base is a place without being remembered: "home", "base" and the owner's language for them. Also returns which it took.
   if not found and HOME_NAMES[key] then
-    local home = locate.home_or_spawn(rec)
-    return {x = home.x, y = home.y}
+    local e = rec.entity
+    local base = locate.base(rec, (util.asking(rec)))
+    if not base then
+      util.fail("There is no base on " .. e.surface.name .. " yet: nothing of your force's is built here. The start is at " ..
+        geometry.short_text(e.force.get_spawn_position(e.surface)))
+    end
+    return {x = base.x, y = base.y}, "\"" .. tostring(name) .. "\" is " .. base.which .. ", at " .. geometry.short_text(base)
   end
   if not found then
     local names = {}
