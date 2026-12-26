@@ -1,6 +1,7 @@
 -- Whose ground is this: what is planned or reserved on a surface, built or not yet. The one list every search that looks for
 -- room keeps out of. `util.can_build` knows none of it.
 local geometry = require("scripts.core.geometry")
+local job_chain = require("scripts.core.job_chain")
 local power = require("scripts.knowledge.power")
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
@@ -152,14 +153,13 @@ function M.others(rec)
       for _, box in ipairs(M.planned(os, false, name, where)) do out[#out + 1] = box end
       recycling(out, other, rec.entity.surface)
     end
-    -- (Also of a job set aside for a fight: it goes on afterwards.)
-    local job = other ~= rec and other.entity and other.entity.valid and where == name and other.job or nil
-    while job do
+    -- (Also of a job that waits under another, for a fight, a reload or its arming, and of an order held back: it goes on afterwards.)
+    local theirs = other ~= rec and other.entity and other.entity.valid and where == name
+    for _, job in ipairs(theirs and job_chain.jobs(other) or {}) do
       for i = math.max(job.index or 1, 1), #(job.steps or {}) do
         local step = job.steps[i]
         if step.action == "place" then out[#out + 1] = M.place_box({step.item, {position = step, direction = step.direction}}) end
       end
-      job = job.aside
     end
   end
   return out
