@@ -265,6 +265,7 @@ async fn body(server: &Server) -> R<()> {
     owners::research_first(server).await?;
     owners::chance_told(server).await?;
     waits::starved_maker(server).await?;
+    waits::spare_maker(server).await?;
     waits::set_aside(server).await?;
     waits::sent_for(server).await?;
     // A dense base: the nearest poles all stand in one built-up block, and the open ground is beside the outer ones. The
