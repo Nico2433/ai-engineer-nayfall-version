@@ -652,7 +652,7 @@ async fn body(server: &Server) -> R<()> {
     server
         .lua(concat!(
             "local s=game.surfaces[1] local c=s.find_entities_filtered{type=\"character\"}[1] ",
-            "c.remove_item{name=\"stone\",count=100000} c.insert{name=\"stone-brick\",count=2000} c.insert{name=\"iron-plate\",count=200} c.insert{name=\"copper-plate\",count=100} rcon.print(\"bricks\")",
+            "c.remove_item{name=\"stone\",count=100000} c.insert{name=\"stone-brick\",count=2000} c.insert{name=\"stone-furnace\",count=5} c.insert{name=\"iron-plate\",count=200} c.insert{name=\"copper-plate\",count=100} rcon.print(\"bricks\")",
         ))
         .await?;
     let wall_goal = tool(
@@ -726,8 +726,8 @@ async fn body(server: &Server) -> R<()> {
         bricks_after < 2000.0,
         "the walls were made from the bricks carried ({bricks_after} of 2000 left)"
     );
-    // (A few stone are mined to craft the goal's own furnaces, 5 each: what the rule stops is stone for refilling the furnace's input,
-    // which was 32 and 50 at a time.)
+    // (The goal's furnaces are in the pack, so no stone is mined for them: a rock gives 20 to 50 at once, and what was left of it
+    // read as stone for refilling the furnace's input, which the rule stops.)
     check!(
         "goals/stone",
         stone_after - stone_before <= 10.0 && furnace_stone_after <= furnace_stone_before,
