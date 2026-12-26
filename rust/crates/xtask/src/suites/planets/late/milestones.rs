@@ -353,7 +353,15 @@ async fn kept_from_kit(w: &World<'_>, case: &str, pre: &str) -> R<String> {
                 Ok((number(&n) > 5.0).then_some(()))
             })
             .await;
-        w.lua("if storage.kept_worm and storage.kept_worm.valid then storage.kept_worm.destroy() end storage.kept_worm = nil game.speed = 1").await?;
+        // (In the mod's storage, where it is kept. Left standing by the lumber's round it was near the lab's trees, or not, as they
+        // fell: the kit then rightly made all of the wood into magazines.)
+        let near = w.lua(&format!(r##"{pre}if storage.kept_worm and storage.kept_worm.valid then storage.kept_worm.destroy() end storage.kept_worm = nil game.speed = 1 rcon.print(e.surface.count_entities_filtered{{position = e.position, radius = 45, force = "enemy"}})"##)).await?;
+        check_eq!(
+            case,
+            near.trim(),
+            "0",
+            "the worm is gone before the next round"
+        );
         more?;
         seen.push(format!("{need} wood for the {what}"));
     }
