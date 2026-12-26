@@ -2,6 +2,7 @@
 //! in a `bwrap` box with a private X server (`client_driver.py`): no /home, /run or /tmp of this PC, no network but loopback (the only
 //! way out is a UDP relay to the test server), software rendering, sound off, its own config and write-data, and a `steam_appid.txt` in
 //! its own folder so the Steam build doesn't restart through Steam. The box ends with xtask, however xtask ends.
+use super::atlas::Atlas;
 use super::*;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{ChildStdin, ChildStdout};
@@ -12,6 +13,9 @@ const INSIDE_PORT: u16 = 34197;
 /// The two ends' records of the relay, in the client's folder (`client_driver.py` writes the second).
 const HARNESS_RELAY: &str = "relay-harness.log";
 const BOX_RELAY: &str = "relay-box.log";
+/// The threads each client draws with (software GL takes one a core otherwise): the client already in the game draws without end,
+/// and in the one box of a run it left a joining one too little to answer the server in time.
+const DRAW_THREADS: &str = "2";
 
 /// Why this PC can't run a game client: not Linux, a tool missing, or a headless Factorio.
 pub fn client_missing() -> Option<String> {
@@ -113,7 +117,9 @@ impl Server {
             (
                 "config.ini",
                 format!(
-                    "[path]\nread-data={}\nwrite-data=/tmp/client/write\n[other]\ncheck-updates=false\n[graphics]\nfull-screen=false\n",
+                    // (The main menu's simulations: a joining client passes through it, and drawing one held its main loop for seconds.)
+                    "[path]\nread-data={}\nwrite-data=/tmp/client/write\n[other]\ncheck-updates=false\n[graphics]\nfull-screen=false\n\
+                     show-game-simulations-in-background=false\ncache-sprite-atlas=true\n",
                     game.join("data").display()
                 ),
             ),
@@ -127,6 +133,7 @@ impl Server {
         for (file, text) in files {
             std::fs::write(dir.join(file), text).map_err(|e| io(&dir.join(file), e))?;
         }
+        let atlas = Atlas::put(&binary, &dir.join("write"))?;
         self.relay(&dir)?;
         let (game_dir, client_dir) = (
             game.to_string_lossy().into_owned(),
@@ -167,6 +174,7 @@ impl Server {
             ("LANG", "C.UTF-8"),
             ("SteamAppId", "427520"),
             ("LIBGL_ALWAYS_SOFTWARE", "1"),
+            ("LP_NUM_THREADS", DRAW_THREADS),
             ("__GLX_VENDOR_LIBRARY_NAME", "mesa"),
         ] {
             args.extend(["--setenv", k, v]);
@@ -228,6 +236,7 @@ impl Server {
             .await;
         match joined {
             Ok(Ok(index)) => {
+                atlas.keep(&client.dir.join("write"));
                 client.index = index;
                 Ok(Ok(client))
             }

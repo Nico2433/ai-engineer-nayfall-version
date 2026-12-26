@@ -19,6 +19,7 @@ use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 use tokio::sync::Mutex;
 
+mod atlas;
 mod client;
 mod launch;
 mod mods;
