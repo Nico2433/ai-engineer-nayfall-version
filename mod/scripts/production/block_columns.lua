@@ -55,6 +55,12 @@ local function stack(root)
   return out
 end
 
+-- "a", "a or b", "a, b or c": the parts any one of which, brought by the bus, lets a block be hung.
+function M.one_of(items)
+  if #items < 2 then return items[1] end
+  return table.concat(items, ", ", 1, #items - 1) .. " or " .. items[#items]
+end
+
 -- The parts of `count` final machines: {{item, rate, stacks = {column of one maker}}} and what they take off the bus:
 -- {{item, rate}}; or nil and why. `extra`: makers a part has beyond the least, when one maker's inserters can't keep up.
 function M.parts(plan, count, extra)
@@ -79,7 +85,7 @@ function M.parts(plan, count, extra)
       if part then break end
     end
     if not part then
-      return nil, "the makers for " .. need.name .. " don't stand in one column: a machine would need three neighbours"
+      return nil, need.name .. " needs more machines feeding it than fit beside it: with " .. need.name .. " on the bus it can be hung"
     end
     out[#out + 1] = part
     ::continue::
@@ -87,12 +93,13 @@ function M.parts(plan, count, extra)
   if #bus + #out > ITEMS then
     return nil, "it takes " .. (#bus + #out) .. " items and a block carries " .. ITEMS
   end
-  if bus[1] and #out > 2 then
-    return nil, "it takes " .. #out .. " parts made here and " .. #bus ..
-      " from the bus, which a block can't lay yet: with one of the parts on the bus it can"
+  if #out > 3 or (bus[1] and #out > 2) then
+    local made = {}
+    for _, part in ipairs(out) do made[#made + 1] = part.item end
+    return nil, "it takes " .. #out .. " parts made here" .. (bus[1] and " beside " .. #bus .. " from the bus" or "") ..
+      ", more than a block lays: put " .. M.one_of(made) .. " on the bus"
   end
-  if not (out[1] or bus[1]) then return nil, "nothing of " .. plan.product .. " is made here: not a shape of this version" end
-  if #out > 3 then return nil, plan.product .. " takes " .. #out .. " made parts: more than two parts belts carry" end
+  if not (out[1] or bus[1]) then return nil, plan.product .. " takes nothing a belt brings" end
   return out, bus
 end
 

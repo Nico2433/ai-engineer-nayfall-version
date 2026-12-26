@@ -310,7 +310,7 @@ local function apart_of(parts, bus)
 end
 
 -- One arrangement drawn: the corridor, the head, the join, the body, poles.
-local function draw(spec, arrangement, final, count, apart)
+local function draw(spec, arrangement, final, count, parts, apart)
   local w, h = 0, 0
   for _, s in pairs(spec.machines) do w, h = math.max(w, s.w), math.max(h, s.h) end
   local belts = two_belts(spec)
@@ -369,10 +369,12 @@ local function draw(spec, arrangement, final, count, apart)
     end
   end
   local items = sorted.keys(wanted)
-  if #items > 2 then return nil, #items .. " items from the bus don't fit one belt: two input belts aren't built yet" end
-  if off_bus[1] and #items + #off_bus > 2 then
-    return nil, "the makers take " .. table.concat(items, " and ") .. " from the bus and the final machines " ..
-      table.concat(off_bus, " and ") .. ": two belts can't both be fed past each other yet"
+  -- (The head's one belt from the bus has two lanes, and no branch of belt c's can cross it.)
+  if #items > 2 or (off_bus[1] and #items + #off_bus > 2) then
+    local made = {}
+    for _, part in ipairs(parts) do made[#made + 1] = part.item end
+    return nil, "making its parts takes " .. table.concat(items, " and ") .. " from the bus, more than a block brings them: put " ..
+      columns.one_of(made) .. " on the bus"
   end
   local function branch(item, x, into, row)
     for y = 1, row - 1 do belt(block, spec, x, y, S) end
@@ -559,7 +561,7 @@ function M.step(search)
   for _, col in ipairs(arrangement.cols) do machines = machines + #col end
   if machines > rates.MAX_MACHINES then return next_one(search, machines .. " machines are more than a block takes", #all, shared) end
   local final = {item = spec.goal, step = spec.plan.steps[spec.goal], rate = per_final(spec)}
-  local block, height = draw(search.dear and unpriced(spec) or spec, arrangement, final, count, apart)
+  local block, height = draw(search.dear and unpriced(spec) or spec, arrangement, final, count, parts, apart)
   if not block then return next_one(search, height, #all, shared) end
   search.work = {block = block, all = #all, shared = shared}
   if spec.pole then search.work.poles = poles.start(block, spec.pole, block.w, height)
