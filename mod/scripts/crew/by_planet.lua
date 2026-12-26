@@ -11,7 +11,7 @@ local REC_STAYS = [[base_look bus_offered farm_tried farm_why fuel_cycle fuel_lo
 local DEFENSE_STAYS = [[better_at choice clear_refused evo_mark clear_target fortify guns_told hoard_looked hoard_next hoard_told kit_foes kit_idle last last_craft last_repair low
   next_better next_repair reload_waits no_packs_told no_packs_till next_upkeep on_planned refuge repairs repairs_n robots shelled short short_told skips slot_probe smelting_till swapped told worst]]
 -- The engineer's own (or with its surface written in it, and looked at before use).
-local REC_ALONG = [[adopted aim aimed ammo_swap armor_again asked ate_at blueprint_view built built_index built_info capsule_clouds close_by
+local REC_ALONG = [[adopted aim aimed ammo_swap app_cheats armor_again asked ate_at blueprint_view built built_index built_info capsule_clouds close_by
   capsule_last capsule_next capsule_sent capsule_thrown chart chat_gen color corpse corpse_forgotten corpse_held corpses craft_mark crafting crafting_quiet
   crafts deaths deciding_goal died_on discharge_next discharged dying dying_told engage entity escape fall_back given_view healed held_order held_stock history id
   job keep_at keep_held kit_given kit_told label last_end left_behind legacy machine_waits marker marker_name memory model name number outside_chests marked own_research shown

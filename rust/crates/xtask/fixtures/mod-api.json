@@ -301,7 +301,6 @@
     "init": "function"
   },
   "autopilot_core": {
-    "AI_QUIET_TICKS": "number",
     "ASSEMBLER_FILL": "number",
     "ASSEMBLER_LOW": "number",
     "CARRY_MAX": "number",
@@ -427,6 +426,7 @@
   },
   "autopilot_keep": {
     "CHECK_TICKS": "number",
+    "LOOK": "number",
     "action": "function",
     "tick": "function"
   },
@@ -841,6 +841,7 @@
     "engineer_of": "function",
     "named_surface": "function",
     "new_pairing": "function",
+    "offer_code": "function",
     "ops": "table",
     "owner_of": "function",
     "owns_app": "function",
@@ -926,6 +927,9 @@
     "labs": "function",
     "power": "function",
     "riser": "function",
+    "science_belts": "function",
+    "science_line": "function",
+    "science_row": "function",
     "slot": "function",
     "tile": "function",
     "toward": "function",
@@ -1255,7 +1259,6 @@
     "for_builds": "function",
     "forget_missing": "function",
     "free": "function",
-    "free_hands": "function",
     "give_way": "function",
     "give_way_for": "function",
     "gun_short": "function",
@@ -1313,6 +1316,7 @@
   },
   "deaths": {
     "GEAR_BONUS": "number",
+    "HELD": "string",
     "MAX_CORPSES": "number",
     "QUIET": "number",
     "TELL_EVERY": "number",
@@ -1322,6 +1326,7 @@
     "any": "function",
     "at": "function",
     "corpses": "function",
+    "due": "function",
     "fate": "function",
     "find": "function",
     "fold_fate": "function",
@@ -1849,6 +1854,7 @@
     "leave_vehicle": "function",
     "may_get_out": "function",
     "migrate": "function",
+    "offers_cheats": "function",
     "owned": "function",
     "owner_of": "function",
     "rec": "function",
@@ -1881,6 +1887,7 @@
     "lost_job": "function",
     "may_get_out": "function",
     "may_use": "function",
+    "offers_cheats": "function",
     "owned": "function",
     "owner_of": "function",
     "rec": "function",
@@ -2648,6 +2655,7 @@
     "jobs": "function"
   },
   "jobs": {
+    "AI_QUIET_TICKS": "number",
     "GROUP_MAX": "number",
     "GROUP_REACH": "number",
     "HAND_MAX": "number",
@@ -2741,6 +2749,8 @@
     "plan_fetch": "function",
     "plan_gather": "function",
     "present": "function",
+    "queue_paused": "function",
+    "queued": "function",
     "range_note": "function",
     "refusal_why": "function",
     "release": "function",
@@ -3150,6 +3160,17 @@
     "tick": "function",
     "tips": "function"
   },
+  "machine_off": {
+    "NO_BODY_FOR": "number",
+    "forget_engineer": "function",
+    "free": "function",
+    "free_all": "function",
+    "held": "function",
+    "hold": "function",
+    "paused": "function",
+    "placed": "function",
+    "review": "function"
+  },
   "mall_stock": {
     "keep": "function",
     "reserve": "function",
@@ -3187,6 +3208,7 @@
     "designate_at": "function",
     "destroyed": "function",
     "drove": "function",
+    "first": "function",
     "followed": "function",
     "forget": "function",
     "forget_missing": "function",
@@ -3196,6 +3218,7 @@
     "get": "function",
     "given": "function",
     "guest_orders": "function",
+    "keep_due": "function",
     "keep_note": "function",
     "keeping": "function",
     "list": "function",
@@ -3204,6 +3227,7 @@
     "place_chests": "function",
     "prune": "function",
     "refresh_all": "function",
+    "replace_due": "function",
     "replaced": "function",
     "replacing": "function",
     "resolve_place": "function",
@@ -3364,6 +3388,7 @@
     "ghost_taken": "function",
     "give_up": "function",
     "goals": "table",
+    "goals_of": "function",
     "key": "function",
     "lost": "function",
     "marked": "function",
@@ -3484,12 +3509,10 @@
     "COVER": "number",
     "HOLDING": "string",
     "MAX_WALK": "number",
-    "forget_engineer": "function",
     "guarded": "function",
     "held": "function",
     "hold": "function",
     "manage": "function",
-    "release": "function",
     "scout": "function",
     "status": "function",
     "summary": "function",
@@ -3597,9 +3620,9 @@
     "far_side": "function"
   },
   "replace": {
-    "busy": "function",
     "placed": "function",
-    "tick": "function"
+    "tick": "function",
+    "unsafe": "function"
   },
   "research_own": {
     "queue": "function",

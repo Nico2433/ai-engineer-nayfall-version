@@ -30,14 +30,14 @@ end
 
 -- Looking after itself like a player early on, keep-busy on or off (jobs.tick calls this every 15 ticks):
 -- light armor crafted as soon as it has the plates while idle, and worn; a couple of fish caught whenever
--- it passes within reach of them; and a fish eaten when its health is low.
+-- it passes within reach of them; and a fish eaten when its health is low. `engaged`: jobs_break gives armour no turn now.
 local FISH_KEEP = 2
 local FISH_COOLDOWN = 30 -- ticks between fish, as for a player
 local ARMOR_AGAIN = 300
-function M.care(rec)
+function M.care(rec, engaged)
   kit.give_kit(rec) -- (only while it's still waiting for its land to be generated)
   local e = rec.entity
-  if F.wear_best and not rec.job then F.wear_best(rec) end -- (defense.lua: better armor handed over)
+  if F.wear_best and not engaged then F.wear_best(rec) end -- (defense.lua: better armor handed over)
   local armor = e.get_inventory(defines.inventory.character_armor)
   if armor and armor.is_empty() then
     -- The best armor held or hand-craftable now, by the combat code's own value (no enemies at hand: resistances and grid).
@@ -66,7 +66,7 @@ function M.care(rec)
         local player = locate.owner_player(rec)
         if player and player.connected then gui.note(rec.id, "Put on " .. pick .. ".") end
       end
-    elseif pick and not rec.job and not crafts.pending(rec, pick) and not (rec.defense and rec.defense.low) then
+    elseif pick and not engaged and not crafts.pending(rec, pick) and not (rec.defense and rec.defense.low) then
       -- (Not while its turrets are short of ammo: defense.lua's upkeep needs the same plates for magazines, ammo first.)
       -- Queued quietly: its end doesn't wake the AI.
       crafts.order(rec, {recipe = pick, count = 1, by = "care", quiet = true}) -- (survival: allowed while automatic crafting is stopped)

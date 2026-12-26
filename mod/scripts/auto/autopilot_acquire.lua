@@ -18,6 +18,7 @@ local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
 local by_type = require("scripts.core.built")
+local feeders = require("scripts.core.feeders")
 local containers = require("scripts.core.containers")
 local poles = require("scripts.knowledge.poles")
 local base_ready = require("scripts.job.jobs_own_stock").base_ready
@@ -254,6 +255,21 @@ local function sweepable(spare, furnace, plate)
   return n > 0 and spare(furnace, plate, true) > 0 and n or 0
 end
 
+-- Fewer left in a line furnace aren't worth the walk: it would go round a line for a plate or two at each.
+local LEFT_WORTH = 5
+
+-- Whether nothing takes a line furnace's plates any more: no loader, and no arm with the power to (a raid took the plant or the
+-- arm). They lie there as stock, however many the arm would keep while it ran.
+local function left_in(furnace)
+  local arms, loaders = feeders.taking(furnace)
+  if loaders[1] then return false end
+  for _, arm in ipairs(arms) do
+    local status = arm.status
+    if status ~= defines.entity_status.no_power and status ~= defines.entity_status.no_fuel then return false end
+  end
+  return true
+end
+
 -- What of `name` the sweep has ready nearer than `within`.
 local function swept_ready(rec, w, spare, name, within)
   local at, sum = rec.entity.position, 0
@@ -346,6 +362,11 @@ local function acquire(rec, w, raw)
       for _, furnace in ipairs(w.furnaces) do
         local n = sweepable(spare, furnace, plate)
         if n > 0 then todo[#todo + 1] = take(furnace); ready = ready + n end
+      end
+      -- (Only as many as make up what's short: a line has a score of them, far apart.)
+      for _, furnace in ipairs(w.line_furnaces) do
+        local n = ready < wanted and furnace.get_output_inventory().get_item_count(plate) or 0
+        if n >= LEFT_WORTH and left_in(furnace) then todo[#todo + 1] = take(furnace); ready = ready + n end
       end
       -- (Fed by hand: whatever is done is taken at once, since maintenance only collects 40 at a time. So is
       -- what is left once nothing makes these plates any more.)

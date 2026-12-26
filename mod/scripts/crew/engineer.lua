@@ -16,6 +16,7 @@ local M = {}
 
 M.rec = body.rec
 M.get = body.get
+M.offers_cheats = body.offers_cheats
 M.owned = body.owned
 M.id_of = body.id_of
 M.first_of = body.first_of

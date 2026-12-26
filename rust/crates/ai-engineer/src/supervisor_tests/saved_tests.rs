@@ -1,4 +1,5 @@
 //! Settings saved while the app runs.
+use super::per_engineer_tests::model_key;
 use super::*;
 
 // --- settings saved while the app runs ------------------------------------------------------------------------------
@@ -101,5 +102,34 @@ fn a_default_moved_to_another_model_in_model_and_keys_is_followed_and_the_follow
                 .iter()
                 .any(|l| l.contains("settings applied"))
         );
+    });
+}
+
+#[test]
+fn saving_what_a_waiting_engineers_model_lacked_wakes_it() {
+    run(async {
+        let r = rig("saved-missing", &TWO);
+        r.profiles.hide.borrow_mut().push("big".into());
+        std::fs::write(r.dir.join(format!("{}.model", model_key(12))), "big").unwrap();
+        r.start().await;
+        assert!(r.sup.rows()[1].model_label.contains("not available"));
+        r.say(12, "b");
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert!(r.big.order.borrow().is_empty(), "on hold");
+        // Its key is saved in Model & keys: the model can be made now.
+        r.profiles.hide.borrow_mut().clear();
+        *r.profiles.saved.borrow_mut() = Some(saved("small", &["big"]));
+        r.sup.tick().await.unwrap();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let row = r.sup.rows()[1].clone();
+        assert_eq!(
+            (row.model.as_str(), row.own_model, row.model_label.as_str()),
+            ("big", true, "big"),
+            "{:?}",
+            r.log.borrow()
+        );
+        assert_eq!(*r.big.order.borrow(), vec!["b"], "what waited is answered");
     });
 }

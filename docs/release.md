@@ -17,7 +17,7 @@ The owner's rules (2026-12-19, the roadmap on 2026-12-20). In this order; the fi
 5. **Final tests:** every game suite (`xtask list` shows them; the newer ones, `grow`, `layout-dir`, `lines-race`, `far-stock`, `autopilot` and `block-bus`, too), with and without the owner's mods and Space Age, keep-busy, goals and lines with furnaces whose recipe must be set (`RECIPE_FURNACES=1`), saves of the last two versions (`OLD_REF=v0.2.79 test migration`, and the one before it), the opt-in vehicle-ammo cases (`CASE=vehammo test defense`), the app smoke (also with `SMOKE_FAKE_MODEL=1`, else two of its checks are skipped; it exits 3, not a pass, when it skipped because an app is open: build the app, then `bwrap --dev-bind / / --unshare-net env XTASK_NO_LIMITS=1 SMOKE_FAKE_MODEL=1 rust/tools/xtask.sh smoke-app` gives it a network of its own), the Qwen eval, `check`, the CI build. What fails is explained with evidence, never called flaky without comparing with the last release under the same load.
    A plain run doesn't cover these ways of playing, so run them too (`suite-record` asks for each, by name):
    - `USE_BASE=1 test autopilot`: engineers taking from the force's production (the setting is off by default);
-   - `TEST_SPACE_AGE=1` on `game`, `game-agent`, `goals`, `far-stock`, `opening`, `join`, `audit` and `keep-fed`;
+   - `TEST_SPACE_AGE=1` on `game`, `game-agent`, `goals`, `far-stock`, `opening`, `join`, `audit`, `keep-fed` and `where-is-it`;
    - `JOIN_BUS=1 test join`: someone joins while a bus is being built;
    - `BUS_DIR=0`, `1` and `3`, and `BUS_MIRROR=1`, on `bus-turned` (a plain run is one way round);
    - `long-run` (which needs `RUN_OUT=<folder>`) only with the seed, length and way of playing a floor is for (`suites/long_run/floor.rs`), and fails when too little science was done at the end: `MAP_SEED=1177`, `MAP_SEED=90210`, `ENGINEERS=2 MAP_SEED=1177`, `RESPECT_POLLUTION=0 MAP_SEED=1177` and `TEST_SPACE_AGE=1 MAP_SEED=90210 RUN_HOURS=4`. Any other long run doesn't count. Every long run, with a floor or without, fails when it built more than 10 times on one spot, held one aim for more than 10 minutes with nothing new built or researched, went 10 minutes with no new aim or 30 with nothing new built, researched or made, or made nothing for a half hour of what it made before; `opening`, `autopilot`, `goals` and `planet-goals` are asked the first of these at their end.
@@ -31,7 +31,13 @@ The owner's rules (2026-12-19, the roadmap on 2026-12-20). In this order; the fi
 
 The owner's rule (2026-12-23): every engine (search, planning, routes, combat, building, crafting, transfers, production layouts, and the services under them: caches and budgets, claims, messages, permissions) has one owner, so that a change or an optimization is made in one place. Once a test build is handed over, before new features go on:
 
-1. Read-only audits of the code of that build, one per area, each naming the owner of every rule, where it is written again, and the real case in which the two answers differ. The list of areas is the one above; what an audit couldn't check is said.
+1. Read-only audits of the code of that build, one per area, each naming the owner of every rule, where it is written again, and the real case in which the two answers differ. The list of areas is the one above; what an audit couldn't check is said. `check` refuses what it can see (a game write with no engine, a row with several, an input read beside its engine, a copy or a sum written twice); the audit reads for what it can't:
+   - Do two engines, each going through its own row, contradict each other (upkeep filling a gun slot the kit empties)?
+   - Is something right today only because one writes last, or because a caller has an exception of its own?
+   - Who asks an engine and then adds a condition, a fallback or a number of its own?
+   - Who switches a thing off, and who puts it back, when the engineer leaves, dies or the goal is stopped?
+   - What do two engineers, or two owners, do on the same thing?
+   - Which lines of `check`'s lists could now be asked of their engine instead?
 2. Each finding checked in the code, then merged into its owner, a failing case first where a player could notice. What is a different question stays, with the reason.
 3. What is left goes to the roadmap, with file and line.
 

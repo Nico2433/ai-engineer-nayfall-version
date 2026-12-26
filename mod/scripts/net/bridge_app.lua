@@ -67,9 +67,10 @@ end
 -- Drops an app's pairing and everything kept for it: its owner, generation and models (with any request).
 local function unbind(app)
   -- (What the app was asked and hadn't finished: each engineer's request and switch in progress go with the pairing; what it
-  -- confirmed, an engineer's own model, stays.)
+  -- confirmed, an engineer's own model, stays. The cheats setting its polls sent goes too.)
   local owner = storage.apps[app]
   for _, id in ipairs(owner and util.engineer_ids(owner) or {}) do
+    engineer.offers_cheats(id, false)
     local own = storage.engineers[id].model
     if own then own.request, own.pending = nil, nil end
   end
@@ -100,6 +101,21 @@ function M.player_removed(index)
   end
   -- Their engineers go by the removal's own cleanup, their grants are taken back, the windows are drawn again.
   roster.player_removed(index)
+end
+
+-- The code `app` waits with, one an app, and whether it was taken now; nil for a paired app that asks to keep one.
+-- `keep` (0.3.0's app and terminal): the code that stands, by the game's clock, is the answer, and `code` is taken only when
+-- none does. Without it (0.2.79's app) `code` replaces the one waiting.
+function M.offer_code(app, code, keep)
+  if keep and storage.apps[app] then return nil end
+  for waiting, pending in pairs(storage.pairing) do
+    if pending.app == app then
+      if keep and game.tick - pending.tick <= PAIRING_TICKS then return waiting, false end
+      storage.pairing[waiting] = nil
+    end
+  end
+  storage.pairing[code] = {app = app, tick = game.tick}
+  return code, true
 end
 
 -- The only app waiting to pair (its code), and how many wait: nil when none or several are.

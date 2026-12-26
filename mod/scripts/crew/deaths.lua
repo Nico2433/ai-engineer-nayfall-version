@@ -78,6 +78,22 @@ function M.corpses(rec)
   return out
 end
 
+-- Whether a corpse on this surface is due a trip's look (one it had to leave things in waits until the pack has room again).
+-- job/jobs_break asks too: what comes after the corpse in its order waits for that look, which takes the engineer or puts the corpse off,
+-- so nothing the look passes over may count here.
+function M.due(rec)
+  if rec.corpse then return true end -- (an older save's single record: `deaths.corpses` takes it in)
+  local no_room
+  for _, c in ipairs(rec.corpses or {}) do
+    if c.entity and c.entity.valid and game.tick >= (c.next_check or 0) and c.entity.surface == rec.entity.surface then
+      if not c.full then return true end
+      if no_room == nil then no_room = rec.entity.get_main_inventory().count_empty_stacks() == 0 end
+      if not no_room then return true end
+    end
+  end
+  return false
+end
+
 -- Whether any corpse of its own may still stand (cheap: no inventory reads; the list read by `corpses` is what is exact).
 function M.any(rec)
   if rec.corpse then return true end

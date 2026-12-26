@@ -25,6 +25,7 @@ local M = shared.facade
 local kinds = shared.kinds
 local state = shared.state
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local gone = require("scripts.core.gone")
 local chain = require("scripts.core.job_chain")
 local deaths = require("scripts.crew.deaths")
@@ -374,7 +375,7 @@ end
 local CLOCKS = {
   since = "again", scan_from = "again", scan_since = "again", stalled_since = "again", waiting_since = "again", wait_from = "again",
   blocked_since = "again", hatch = "again", way_since = "again",
-  progress_at = "now", watched_since = "now", making_since = "now", mining_since = "now", aside_since = "now", going_since = "now",
+  progress_at = "now", gave_at = "now", watched_since = "now", making_since = "now", mining_since = "now", aside_since = "now", going_since = "now",
   last_shot = "now",
   started = "on", began = "on", collect_since = "on", round_at = "on",
   tick = "left", checked = "left", best_tick = "left", released = "left", away = "left", robots_since = "left", created = "left",
@@ -420,6 +421,11 @@ function M.describe(rec)
       (job.current and (": " .. job.current.describe) or job.waiting and (": " .. job.waiting) or "")
     job = job.current or {}
   end
+  -- (What it stands waiting for, however deep in it.)
+  local at = job
+  while at.making or at.current do at = at.making or at.current end
+  local m = at.wait_from and at.item and (at.collect and at.collect[1] or at.target)
+  if m and m.valid then d.doing = d.doing .. ", waiting for " .. at.item .. " at the " .. m.name .. " at " .. geometry.short_text(m.position) end
   if job.kind == "mine" then
     d.wanted = job.wanted
     d.done = job.item and (rec.entity.get_item_count(job.item) - job.start_count) or job.mined
@@ -519,7 +525,7 @@ local function tick_one(rec, eid)
   local job, e = rec.job, rec.entity
   if e and e.valid and (game.tick + eid) % 15 == 0 then -- (by id: each engineer's searches on a tick of its own)
     engineer.defend(rec)
-    engineer.care(rec)
+    engineer.care(rec, not M.may_break(rec, "armour")) -- (after `defend`, which may have taken it)
   end
   if rec.fall_back and not rec.job and e and e.valid and M.on_fall_back then M.on_fall_back(rec) end
   -- (What an escape took down stays behind with the surface it was on: shut_in.lost leaves a ghost there.)

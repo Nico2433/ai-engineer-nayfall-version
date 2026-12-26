@@ -6,12 +6,14 @@ Open work after 0.3.0. Items are open unless marked otherwise. Reports from earl
 
 ## Next
 
+0. **One engine for "where is it to be had"** (owner, 2026-12-26), before the rest: the first to move to the [architecture](architecture.md#moving-to-it), and the pattern for those after it (walking and driving, then the building of machines). `production/supply.lua` gets the last word on where, how much, and whether to wait at a machine, make it or go; permission (`base_supply.may_take`) and the facts (`production/index`) are its parts. An order's own round (`job/jobs_own_stock.lua`), the ghosts' direct search and the separate sums of stock ask it. The pack first, then near, then the whole surface.
 1. **Retire Nauvis's fixed opening** (owner, 2026-12-22). Compare both routes from nothing on the same seeds: time to the first lab, red and green science, time by hand and idle, deaths with enemies on, worst tick. The general route reached 26 technologies against 30 at minute 204 in the original comparison. Trace minutes 145–215 (two technologies), including how long one build holds materials from the rest. Keep the opening until the general route does at least as well. Move what helps as general rules, not another list of steps.
 2. **Its own rocket, from nothing.** Plan the silo, power or fuel, fluid inputs, parts and loading from the prototypes, including Igrys and Lignumis. With no rocket ready, `travel` should say what one costs, not start building without being asked.
 3. **Modular designs that scale.** Study the owner's layouts, compare rates and reuse shapes by inputs, outputs and machines per module, not by item name. Include a branch fed from a chest where no bus stands.
 4. **Outposts over a whole field.** Lay out several drill rows on merged belts or pumpjacks on a shared pipe network, as ghosts or by hand. Let `mine_patch` feed a named machine or belt.
 5. **Quality in the plans.** Let a goal specify quality. Plan rates, pole reach and placement with what is available. Trace the owner's placement report and check an uncommon building through taking, placing, storing and taking back, including steps, ghosts, kit and fuel.
 6. **Improve what stands.** Go from diagnosing a bottleneck to fixing it in place: change tier, quality, modules or machine size without tearing down the line. See [the design](plans/improve.md).
+7. **Clear the nests the pollution reaches** (owner, 2026-12-26), with a map setting. On autopilot, go and destroy the nest whose biters come to the base instead of only guarding. The engine that sees to attacks decides (guard, hunt, clear the source, or wait and why); `clear` fights and estimates. Settle: the setting's values and default (off, ask the owner, by itself); how far; what it may spend without stopping the build; that destroying nests raises evolution by the map's own factor; nests coming back by expansion (a turret post, artillery); several engineers; and that a player's own word or a no-fighting order always counts.
 
 ## Release follow-up
 
@@ -103,6 +105,17 @@ Open work after 0.3.0. Items are open unless marked otherwise. Reports from earl
 - Compare the planner's product index with recipe filters on a large pack. Review the remaining [one-owner audit](plans/one-owner.md), including recipe ranking, prototype names, repeated helpers and tests.
 - Stage the autopilot survey only if real bases need it. A 3,969-building pass fell from 24.2 to 1.9 ms on a realistic mix but from 55.7 to 20 ms with mostly drills and machines. Try 100 buildings a tick, inserters first, keeping the cursor in the save and rechecking live entities.
 - Offload expensive searches to the app only as a last resort, with a comparison first. Preserve the mod-only fallback, reject stale results and settle which app answers in multiplayer.
+
+## One decider in the app
+
+Places where the app and another part decide the same thing ([the rule](decisions.md)); read in the code, none reproduced.
+
+- **Default model.** The settings file can name a model the app couldn't prepare: window and game show it while engineers run another. The supervisor should be the only one to commit it, and show what runs.
+- **Settings file.** The window, the session and the terminal write `config.json` with no lock, so a choice or setting can go back by itself. `config/save` should lock it and apply a change to what is on disk.
+- **Local server queue.** OpenCode pointed at the local server skips its queue and counts as a capable model (`inference.rs`, `endpoint_of`).
+- **Retries.** Each engineer waits alone after a rate limit or a server that is down (`runner/pause.rs`). The queue of that endpoint or key should decide.
+- **Permission.** The runner refuses tools on its own, on top of the mod's gate (`runner/turn.rs`). Tell the mod what only the app knows and let it decide.
+- **Copied settings.** Two computers with one `config.json` both answer: the mod pairs by app id alone.
 
 ## Tests
 

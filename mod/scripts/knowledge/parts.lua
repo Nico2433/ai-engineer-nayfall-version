@@ -363,11 +363,15 @@ function M.of_other_goal(unit)
 end
 
 -- Whether the building `unit` is a part of a goal, not of keep-busy's own works.
-function M.of_goal(unit)
+function M.of_goal(unit) return #M.goals_of(unit) > 0 end
+
+-- The goals the building `unit` is a part of (not keep-busy's own works).
+function M.goals_of(unit)
+  local out = {}
   for _, x in ipairs(live(storage.parts and storage.parts.units[unit])) do
-    if x[2].unit == unit and not x[1].goal.works then return true end
+    if x[2].unit == unit and not x[1].goal.works then out[#out + 1] = x[1].goal end
   end
-  return false
+  return out
 end
 
 -- Whether any of `goal`'s parts stands.

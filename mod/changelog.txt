@@ -31,6 +31,7 @@ Date: 26. 12. 2026
     - It costs the game less in fights, in big bases, while feeding machines and when idle.
     - Outposts and lines are planned far sooner: a small outpost takes a few seconds instead of a minute and a half.
   Changes:
+    - After a raid takes the power, it collects the plates left in its ore lines' furnaces and rebuilds much sooner.
     - Goals: short of plates, it first builds drills and furnaces with their own coal drills, and says so.
     - With "Take from the force's production" on, goals use the base's labs and power, without their own steam engine.
     - With that setting on, it takes from the base's chests, farm harvests and belts before chopping or digging by hand.
@@ -88,6 +89,8 @@ Date: 26. 12. 2026
     - Fix: it no longer spends long-gun rounds on trees and rocks in the way when another side or gun has a clear shot.
     - Pole lines laid before the main bus no longer take its labs' place, which left science without its belt.
     - If only one of two furnaces has an inserter, it can carry the other furnace's output by hand.
+    - Drills autopilot paused for pollution start again if the engineer leaves the planet. Those you asked for are never paused.
+    - Asked for ore beside a drill that feeds a furnace, it no longer waits half an hour there for ore a furnace never gives.
     - A save loads and goes on after a mod is removed whose items, vehicles, chests or planet the engineer used.
     - Mod packs that remove base game items, such as raw fish or the steel chest, no longer stop the game.
     - A fault inside the mod in one engineer's turn, or in one goal, no longer stops the game or the rest.
@@ -143,6 +146,7 @@ Date: 26. 12. 2026
     - Struck by lightning mid-fight it fights on, and it no longer leaves shelter hurt to reload a turret.
     - Pressing Stop also pauses queued tasks, blocked goals, vehicle replacement and trips back to its corpse.
     - Orders given while it is arming or restocking are no longer dropped or left waiting for good.
+    - A queued order no longer waits behind a kit restock or a turret reload that started just before it.
     - It asks before emptying a chest during or just after gearing up, even in a list of steps or a queue.
     - With teleporting off, it tries other trees when one is out of reach. Mining can last longer than three minutes.
     - A walk that ends at water no longer makes it say that other places can't be reached.
@@ -157,6 +161,8 @@ Date: 26. 12. 2026
     - Chest permissions also apply when playing through Claude Code, Codex or OpenCode.
     - Ctrl+Shift+E no longer opens the game's prototype explorer too.
     - The app's window works on another player's engineer, and with a provider that has a single model.
+    - With several engineers, one whose model has cheats off no longer turns them off for the others.
+    - The app's pairing code is no longer refused after running ai-engineer pair or with the game sped up.
     - The app's Stop button ends the turn in progress, so the engineer stops building and spending.
     - ai-engineer stop closes the window, and a slow check or password store no longer stalls Stop, Quit or Save.
     - A coding tool no longer keeps running and spending after the app is killed, and an app that fails inside says so.

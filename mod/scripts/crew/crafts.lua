@@ -560,11 +560,6 @@ function M.pending(rec, item)
   return M.queued(rec, item) > 0
 end
 
--- The one "the engineer is idle" test: no job, order in hand, vehicle or crafting.
-function M.free_hands(rec)
-  return not (rec.job or rec.starter or rec.held_order or rec.entity.vehicle or M.busy(rec))
-end
-
 -- Cancels queue entry `index` of the game's queue, or everything for "all", the waiting orders too. Returns how many entries
 -- and orders were cancelled. With no room the ingredients spill on the ground.
 function M.cancel(rec, index)

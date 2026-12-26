@@ -69,6 +69,26 @@ function M.followed(rec, e)
   return p ~= nil and util.may_use(rec, p)
 end
 
+-- The first order that counts now with `field` ("pending": a vehicle owed; "keep": machines kept fed). Allocates nothing.
+function M.first(rec, field)
+  for _, e in ipairs(peek(rec) and rec.memory.entries or {}) do
+    if e[field] and M.followed(rec, e) then return e end
+  end
+end
+
+-- Whether a vehicle is owed here and to be seen to now; whether a keep-fed order's look is due. job/jobs_break holds back what comes
+-- after each in its order.
+function M.replace_due(rec)
+  local order = M.first(rec, "pending")
+  if not order or game.tick < (order.pending.retry or 0) then return false end
+  return not order.pending.surface or order.pending.surface == rec.entity.surface.name
+end
+function M.keep_due(rec)
+  if game.tick < (rec.keep_at or 0) then return false end
+  local order = M.first(rec, "keep")
+  return order ~= nil and game.tick >= (order.keep.wait or 0)
+end
+
 -- A removed player's orders stay hidden: whoever gets their index next hasn't given them.
 function M.forget_player(index)
   for _, rec in pairs(storage.engineers) do
@@ -574,9 +594,7 @@ end
 -- The order waiting for a new vehicle, or nil (a guest's only while they may still talk to the engineer: M.followed).
 function M.replacing(rec)
   M.prune(rec)
-  for _, e in ipairs(peek(rec) and rec.memory.entries or {}) do
-    if e.pending and M.followed(rec, e) then return e end
-  end
+  return M.first(rec, "pending")
 end
 
 -- What a replacement waits for, told to the owner when it changes.

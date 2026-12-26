@@ -1,0 +1,21 @@
+# Copies under other names and sums written twice that stand (check/alike.rs): <times> block <hash> <file> <file>: <why>,
+# or <times> formula <hash>: <why>. It may only shrink, and is written by hand.
+1 block 056e33aca3f19731 ui/gui_window ui/gui_window: the window is rebuilt the same way in two places
+1 block 2412fe9900b75981 tool/tool_args tool/tools: the same copy-the-steps-on-first-change
+1 block 2eda58b06de0fe8f job/working_stock production/goals_farms: two memo tables of different questions: not one rule
+1 block 457fbeb2fc6f771f job/kind_deconstruct job/kind_deconstruct: giving up on a target, written for both ways it fails
+1 block 795efbac1317a635 auto/autopilot_belts auto/autopilot_coal: marking the tiles a box covers
+1 block b270e04c1f13c93c production/fluid_line_verify production/fluid_line_verify: the same look at a box's connections for a shared fluid
+1 block c2896d65bc596ebe combat/capsule knowledge/threat: ticks a shot flies a distance, with another limit
+2 block d95b46b50025ccae production/fluid_line_verify production/fluid_line_verify: the same look at a box's connections for a shared fluid
+1 block ffbe58e56f1d47d9 production/fluid_line_verify production/fluid_line_verify: the same look at a box's connections for a shared fluid
+3 formula 312c0c584424597a: a squared distance from a tile's middle
+12 formula 3b74d994249e30fd: a point part way between two
+4 formula 52c54c1d813535ca: a squared distance to a point
+19 formula 760bfdbb8b5866be: a squared distance beside core/geometry
+3 formula 93bcdfacade26808: where an outpost's second row lies
+2 formula 993ff24d503e52e6: a squared distance of bare numbers
+4 formula 9fc522585e8b46dc: the corner of a footprint
+2 formula b38151d5570477df: rounding to one decimal
+6 formula ca90855e24e48562: a point part way between two
+4 formula e3d5f7afe2fa3383: the middle of a chunk

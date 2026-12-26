@@ -7,10 +7,10 @@
 //!
 //! Covered elsewhere, so no row: searches of the world (searches.txt), what takes items or mines, "Take from the force's
 //! production" and a hand set mining (hands.txt), writes of `storage` and of a job (writers.txt), `util.standing`, a goal's
-//! status. Left out as mostly noise: reads of `rec.job`, of a technology's `researched`, of a machine's fuel slot
+//! status. Left out as mostly noise: reads of `rec.job` that don't gate (the row "free" counts the ones that do), of a technology's `researched`, of a machine's fuel slot
 //! (`get_fuel_inventory`), of the walking and shooting states, `insert`, `set_filter`/`set_bar`, `game.players` (who is
-//! there, not who may). Judged and left out, their lines all right for one reason: reads of `held_order` and `keep_busy`
-//! (their writes are kept.rs's), of `rec.owner` (only the owner may, asked of the record), of a fuel's value.
+//! there, not who may). Judged and left out, their lines all right for one reason: single reads of `held_order`, and of
+//! `keep_busy` (their writes are kept.rs's), of `rec.owner` (only the owner may, asked of the record), of a fuel's value.
 use crate::counted::{Of, Rule};
 use crate::{R, server::root};
 use std::sync::LazyLock;
@@ -25,7 +25,7 @@ pub(super) type Row = (
 );
 
 #[rustfmt::skip]
-const ROWS: &[Row] = &[
+pub(super) const ROWS: &[Row] = &[
     // What the players and the map set.
     ("setting", r"\bsettings\.(?:global|startup|player|player_default)\b|\bget_player_settings\b", "local s=settings.global", "compat/* core/access auto/pollution crew/chart crew/roster job/jobs_walking job/base_supply net/bridge_ops tool/tools_cheat", "a map setting is read by the one file it is about: ask that"),
     ("set-access", r#"\["ai-engineer-(?:access|whitelist|blacklist)"\]"#, r#"s["ai-engineer-access"]"#, "core/access", "ask access.may_talk or access.may_use"),
@@ -42,21 +42,23 @@ const ROWS: &[Row] = &[
     // The queue: what it is at and what waits.
     ("job-chain", r"\bjob=job\.(?:aside|aside_upkeep|then_job)\b|\brec\.job\.(?:aside|aside_upkeep|then_job)\b", "job=job.aside", "job/jobs* core/job_chain", "what waits under an engineer's job is walked by core/job_chain and written by job/jobs"),
     ("tasks", r"\bstorage\.tasks\b", "for _,q in pairs(storage.tasks)do", "job/tasks", "the task list is job/tasks'"),
+    ("free", r"\b(?:starter|held_order) or (?:not )?rec\.(?:starter|held_order)\b|\brec\.job or rec\.(?:starter|held_order)\b|\bnot rec\.job(?:[^\w.]|$)|\bif rec\.job then return\b|\bfree_hands\b", "if rec.job or rec.starter then return end", "job/jobs* crew/crafts", "who gets a free engineer is jobs.may_break's to say (job/jobs_break.lua): ask it by name"),
     // The body.
     ("walking", r"\.walking_state=[^=]*walking=true", "e.walking_state={walking=true}", "job/jobs_walking job/shut_in combat/clear_* combat/defense_reaction combat/capsule", "walking is job/jobs_walking's; only a fight or a box it can't path out of steps by itself"),
-    ("shooting", r"\.shooting_state=[^=]", "e.shooting_state={state=s}", "crew/engineer_reflex", "the trigger has one writer: ask engineer.fire, hold_fire or shot"),
-    ("gun-in-hand", r"\.selected_gun_index=[^=]", "e.selected_gun_index=i", "crew/engineer_reflex", "the gun in hand has one writer: ask engineer.take or shot"),
+    ("shooting", r"\.shooting_state=[^=]", "e.shooting_state={state=s}", "crew/engineer_reflex", "the trigger has one writer: ask engineer.aim"),
+    ("gun-in-hand", r"\.selected_gun_index=[^=]", "e.selected_gun_index=i", "crew/engineer_reflex", "the gun in hand has one writer: ask engineer.aim"),
     ("teleport", r"[.:]teleport\(", "e.teleport(spot)", "job/jobs_walking", "moving without walking is job/jobs_walking's"),
     ("driving", r"\.(?:riding_state|autopilot_destination)=[^=]|[.:](?:set_driver|set_passenger|add_autopilot_destination)\b", "v.set_driver(nil)", "combat/vehicle* crew/vehicle_route", "driving and boarding are the vehicle engine's (combat/vehicle*, crew/vehicle_route)"),
     ("path", r"\brequest_path\b", "s.request_path{}", "job/jobs_walking crew/vehicle_route", "a path is asked by the two that move: job/jobs_walking, crew/vehicle_route"),
     // Building and taking down.
     ("create", r"\bcreate_entity\b", "s.create_entity{}", "job/build_site", "a building is put down by job/build_site, with every hook a player's build has"),
-    ("can-place", r"\bcan_place_entity\b", "s.can_place_entity{}", "core/util", "ask util.can_place"),
+    ("can-place", r"\bcan_place_entity\b", "s.can_place_entity{}", "core/util", "ask util.can_build"),
     ("set-recipe", r"[.:]set_recipe\b", "m.set_recipe(r)", "core/proto core/smelter", "set a recipe through core/proto's set_recipe"),
     ("revive", r"[.:]revive\b", "g.revive{}", "job/kind_ghosts", "ghosts are built by job/kind_ghosts"),
     ("destroy", r"[.:]destroy\b", "e.destroy()", "ui/*", "destroying takes from the world what nobody gets back: say what it is"),
     ("orders", r"\b(?:order_deconstruction|order_upgrade|cancel_deconstruction|cancel_upgrade|deconstruct_area|upgrade_area|cancel_deconstruct_area)\b", "t.order_deconstruction(f)", "tool/tools_deconstruct", "marking for the robots is tool/tools_deconstruct's"),
-    ("flags", r"\.(?:minable|operable|destructible|rotatable|disabled_by_script|custom_status)=[^=]", "e.disabled_by_script=true", "auto/pollution", "switching an entity off or locking it: say who switches it back"),
+    ("machine-off", r"\.(?:disabled_by_script|custom_status)=[^=]", "e.disabled_by_script=true", "production/machine_off", "whether a machine is off is production/machine_off's to decide: ask its hold, and free when your reason is over"),
+    ("flags", r"\.(?:minable|operable|destructible|rotatable)=[^=]", "e.minable=false", "", "locking an entity: say who unlocks it"),
     ("damage", r"[.:](?:damage|die)\(", "e.die()", "", "nothing harms an entity by script"),
     ("fluid", r"\b(?:insert_fluid|remove_fluid|clear_fluid_inside|set_fluid)\b", "e.insert_fluid(f)", "", "nothing makes or voids fluid by script"),
     ("platform", r"\b(?:launch_rocket|create_space_platform|create_cargo_pod|apply_starter_pack)\b|\.cargo_pod_destination=[^=]", "silo.launch_rocket()", "job/kind_travel crew/ship", "space travel is job/kind_travel's and crew/ship's"),
@@ -86,7 +88,7 @@ const ROWS: &[Row] = &[
 /// Cut before a line is read: a command's answer to the console, and the engine's own name for a recipe's setting.
 const NOT_ASKED: &str = r"\brcon\.print\(|\b(?:core_proto|proto)\.set_recipe\b";
 
-fn owns(owners: &str, file: &str) -> bool {
+pub(super) fn owns(owners: &str, file: &str) -> bool {
     owners
         .split_whitespace()
         .any(|o| match o.strip_suffix('*') {

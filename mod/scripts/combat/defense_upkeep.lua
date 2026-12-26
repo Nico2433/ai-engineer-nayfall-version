@@ -187,7 +187,7 @@ local function upkeep(rec, e)
     end
     return
   end
-  if rec.job or rec.starter or rec.held_order then return end -- (crafting goes on while it walks: ammo goes first in the queue)
+  if not jobs.may_break(rec, "refill") then return end -- (crafting goes on while it walks: ammo goes first in the queue)
   if game.tick < (d.next_upkeep or 0) then return end
   -- In a vehicle it stays there: it loads what the seat reaches, and gets out only for a turret with nothing left (engineer.may_get_out).
   local stays = false

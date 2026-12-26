@@ -9,7 +9,7 @@ local M = {}
 -- Whether the map setting allows cheats at all (asked by the guard below, and told to the app).
 function M.allowed() return settings.global["ai-engineer-allow-cheats"].value == true end
 
--- Cheats: only when the map setting allows them and the app offers them (its setup, sent with every poll).
+-- Cheats: only when the map setting allows them and the app offers them to this engineer (its model's setting, sent with every poll).
 local memory = require("scripts.crew.memory")
 local function require_cheats(rec)
   -- A guest's standing order or note reaches the model in every later turn: while one stands the cheats stay shut (in code, not by the
@@ -20,7 +20,7 @@ local function require_cheats(rec)
     util.fail("Cheats are shut while a guest's " .. (o.kind == "order" and "standing order" or "note") .. " stands (#" .. o.id .. " by " .. o.by .. "): your owner can have it forgotten (memory forget id " .. o.id .. ")")
   end
   if not M.allowed() then util.fail("Cheats are off in this map's settings") end
-  if not ((storage.options or {})[rec.owner] or {}).cheats then util.fail("Cheats are off") end
+  if not rec.app_cheats then util.fail("Cheats are off") end
   -- (Whoever is asking now: a guest's turn stays theirs even once the owner has written meanwhile. A turn nobody asked for is the owner's.)
   local _, state = util.asking(rec)
   if state ~= "owner" then util.fail("Cheats only work on your owner's requests, and this one isn't theirs") end

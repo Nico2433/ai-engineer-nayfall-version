@@ -29,7 +29,7 @@ Settled in Doing:
 - From an item down to its ore, stock counted (pn P14-15): the sum is `handcraft.ore_for`; what is in store and what has to be mined is `jobs_making.raw_source` (`give`, ghosts and, with `furnace_steps`, `craft`). The build order keeps its own pick of smelting recipe (hand-fed machines), with the same sum.
 - A machine that stopped (pn clocks a-c): `core/smelter` - `patience` (two crafts, at least 30 s), `LIMIT` (5 min, only where ore is taken back out and for a whole line), `cause`. `util.DIG_TICKS` and `util.RETRY_TICKS` are the one number each; `autopilot_steam` still writes its own five minutes (its lane's).
 - Waiting for the look at the base (pn P21): `jobs_own_stock.base_ready(rec, since)`. A cleanup: the sites differed by a tick.
-- Free for work (pn P20): two questions, kept apart. `crafts.free_hands` is "idle" (keep-busy, a replacement order); `tasks.tick` asks whether the owner's order may start, and the build order's job gives way to it, on purpose (case `tasks/over-own`).
+- Free for work (pn P20): one engine since 0.3.0, `jobs.may_break` (`job/jobs_break.lua`), asked by the claimant's name; `check` refuses a test of its own (row `free`).
 - Which chests may be named (st A4, A7, A9): `jobs_chests.may_name` for a search that only names one (`supply.stocked`, the line's chest hint); `allowed_chests` without an item when the quality matters; takes in order are `containers.take_from`. `combat/arm_better.stored` still has its own filter (combat lane); `from_drills`, `get_coal` and the autopilot's fetch differ on purpose.
 - A goal's output chests (pl A17, pn P11): `goals.output_spots`; `supply_for` and the gathering filter their own way (`item_sources` takes only product and harvest chests, on purpose).
 - Pausing and asking again (pn P9-10): `goals.pause`, `take_up`, `cancel`. The places that reuse, take up or plan anew a goal asked again differ on purpose; an owner-paused outpost waits for a resume.
@@ -81,7 +81,7 @@ Its rules were compared one by one with the general ones (planning report). With
 - One place answers, `jobs.may_break` (`job/jobs_break.lua`), for a hit, lightning, a reload, a sally, a queued step and a block; the table is in [decisions](../decisions.md#combat). Eight places asked by themselves and gave twelve different answers; `test tasks` CASE=cuts tries every kind of job against each of them and holds the twelve.
 - Ending a job: `jobs.drop_where` finds it wherever it waits; `drop_task` and `drop_goal` are that. `goals_lifecycle` ends a stopped goal's step through it.
 - `check` (`check/breaks.rs`) refuses a job asked for its kind or tag by name anywhere else (what stood is in `breaks.txt`, which only shrinks) and a tick kept by a job that `jobs.resume` doesn't know.
-- Stay apart: whether an order is worth a refuelling trip (`autopilot_decide`: what it waits on, how much fuel is left), and `crafts.free_hands`, whether it is idle.
+- Stay apart: whether an order is worth a refuelling trip (`autopilot_decide`: what it waits on, how much fuel is left).
 
 ## B. Blocks on the bus
 

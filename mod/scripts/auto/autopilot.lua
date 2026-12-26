@@ -17,7 +17,6 @@ local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
 local where = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
-local engineer = require("scripts.crew.engineer")
 require("scripts.crew.triggers")
 require("scripts.ui.gui")
 local power = require("scripts.knowledge.power")
@@ -25,6 +24,7 @@ local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
 local fluid_line = require("scripts.production.fluid_line")
 local pollution = require("scripts.auto.pollution")
+local machine_off = require("scripts.production.machine_off")
 require("scripts.production.bus")
 local M = {}
 M.sources = require("scripts.knowledge.sources") -- (on M: this file is at Lua's limit of 200 locals)
@@ -46,7 +46,7 @@ local MAX_FAILS = P_core.MAX_FAILS
 local note = P_core.note
 local state = P_core.state
 local tell = P_core.tell
-M.AI_QUIET_TICKS = P_core.AI_QUIET_TICKS
+M.AI_QUIET_TICKS = jobs.AI_QUIET_TICKS
 M.MAX_FAILS = P_core.MAX_FAILS
 M.OTHER_FILL = P_core.OTHER_FILL
 M.UPKEEP_HOLD = 18000 -- ticks: the most the goals are given before upkeep again
@@ -264,8 +264,7 @@ local function run(eid, rec, keep_busy)
   if rec.job or rec.crafting or (ai and game.tick - ai < M.AI_QUIET_TICKS) then s.idle = nil end
   if rec.job and not rec.job.auto then return M.fuel_order(rec, s) end
   if rec.job and rec.job.kind == "mine" then return M.cut_for_fuel(rec, s) end
-  if rec.job or rec.crafting or game.tick < (s.pause_until or 0) then return end
-  if ai and game.tick - ai < M.AI_QUIET_TICKS then return end
+  if game.tick < (s.pause_until or 0) or not jobs.may_break(rec, "keep_busy") then return end
   local idle = s.idle
   if idle and not rec.starter and waits(rec, idle) then return end
   -- One engineer decides a tick (survey, planning, searches): the others ask again 30 ticks on, in turn.
@@ -308,7 +307,7 @@ local function run(eid, rec, keep_busy)
     return
   end
   -- (An order that waits for its drills is a player's words: that gets it out.)
-  if not rec.starter and not engineer.may_get_out(rec) then
+  if not jobs.may_break(rec, "leave_seat") then
     s.status = "staying in the vehicle I sit in; to do once I'm out: " .. action.describe
     M.back_off(rec, s.status)
     return
@@ -545,7 +544,15 @@ function M.step_searches()
   end, util.decision_order())
 end
 
+-- The machines whose hold is over start again (production/machine_off.lua decides which), and their player hears of it.
+local function machines_on()
+  machine_off.review(function(rec, n, because)
+    tell(rec, "Restarted " .. n .. " drill" .. (n == 1 and "" or "s") .. " paused for pollution: " .. because .. ".")
+  end)
+end
+
 function M.tick()
+  machines_on()
   -- (In the order of the decision turns, so the engineer served last is looked at last: util.decision_turn.)
   util.each_engineer("the build order", function(rec, eid)
     local keep_busy = (storage.keep_busy or {})[eid] == true
@@ -584,8 +591,7 @@ function M.reset(rec, on)
   if on then goals.retry_blocked(rec) end
   if on and s.works then M.parts.restore(s.works) end
   if not on then jobs.drop_where(rec, function(job) return job.auto ~= nil and job.auto.origin ~= "PLAYER" end) end
-  -- Nothing restarts drills paused for pollution while it's off.
-  if not on then pollution.release(rec, function(text) tell(rec, text) end) end
+  if not on then machines_on() end -- (at once, not at the next pass)
   -- (Off Nauvis the next milestone is chosen afresh, what was given up on and asked for tried again: an
   -- explicit retry.)
   M.milestones.forget(rec.id, true)

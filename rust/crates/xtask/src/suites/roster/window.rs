@@ -55,7 +55,7 @@ pub(super) async fn window(server: &Server, two: i64) -> R<()> {
             concat!(
                 "local G = mod('goals') storage.layout_index = {nauvis = {stale = true}} storage.rev_before = G.layout_rev('nauvis') ",
                 "local d = game.surfaces[1].create_entity{name = 'burner-mining-drill', position = {40, 40}, force = 'player'} d.disabled_by_script = true ",
-                "storage.engineers[@zed@].pollution_control = {paused = {[1] = d}} storage.engineers[@zed@].entity.die() rcon.print('ok')",
+                "storage.machines = nil storage.engineers[@zed@].pollution_control = {paused = {[1] = d}} storage.engineers[@zed@].entity.die() rcon.print('ok')",
             ),
             &[("zed", &zed)],
         ),

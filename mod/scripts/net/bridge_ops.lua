@@ -33,15 +33,12 @@ end
 
 ops.pair = function(req)
   if type(req.code) ~= "string" or not req.code:match("^%d%d%d%d%d%d$") then util.fail("Bad pairing code") end
-  -- (One code per app: a new one replaces the one not taken yet.)
-  for code, pending in pairs(storage.pairing) do
-    if pending.app == req.app then storage.pairing[code] = nil end
-  end
-  storage.pairing[req.code] = {app = req.app, tick = game.tick}
+  local code, taken = link.offer_code(req.app, req.code, req.keep == true)
+  if not code then return {paired = true} end
   -- The host alone in the game may take the app without typing its code (link.pair_code says when).
   local present = game.connected_players
-  if #present == 1 and present[1].admin then present[1].print({"ai-engineer-chat.pair-waiting"}) end
-  return {waiting = true}
+  if taken and #present == 1 and present[1].admin then present[1].print({"ai-engineer-chat.pair-waiting"}) end
+  return {waiting = true, code = code}
 end
 
 -- The app lets go of its own pairing (the person at its PC needn't be a game admin): only this app is released, its
@@ -76,8 +73,8 @@ end
 ops.poll = function(req)
   local id, owner = scoped(req)
   if not owner then return {paired = false} end
-  storage.options = storage.options or {}
-  storage.options[owner] = {cheats = req.cheats == true or nil}
+  -- (The app's cheats setting is that of this engineer's model: a sibling's poll says nothing of it.)
+  if id then engineer.offers_cheats(id, req.cheats == true) end
   local after = tonumber(req.after) or 0
   local items, taken = {}, {}
   for _, ev in ipairs(storage.events) do

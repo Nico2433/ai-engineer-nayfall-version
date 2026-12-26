@@ -70,7 +70,7 @@ flowchart TD
 
 | Box | Code | Case |
 |---|---|---|
-| `idle` | `crew/corpse.lua` `tick`, `due`; `crew/deaths.lua` `ranked` | `corpse/safe` |
+| `idle` | `crew/corpse.lua` `tick`; `crew/deaths.lua` `due`, `ranked` | `corpse/safe` |
 | `held`, `stays` | `job/jobs.lua` `stop`; `crew/corpse.lua` `tick` | `corpse/stopped` |
 | `night`, `dawn` | `core/lightning.lua` `waits_for_dawn` | `planets/night-corpse` |
 | `near`, `later` | `crew/corpse.lua` `unsafe` | `survive/near`, `corpse/unsafe` |

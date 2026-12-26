@@ -53,7 +53,7 @@ An error nobody expected ends the job as failed with its text, and the game's lo
 
 ## Setting a job aside
 
-A player's order never asks: it replaces the job, as above. Everything else asks `may_break`.
+A player's order never asks: it replaces the job, as above. Everything else asks `may_break`, and so does whatever wants a free engineer: by its own name, in [one order](../decisions.md#combat) whichever clock looks first.
 
 ```mermaid
 flowchart TD
@@ -139,7 +139,7 @@ flowchart TD
   add([A job tool is queued by the AI]):::start --> ok{"A tool that ends, and room? (30 tasks)"}:::ask
   ok -->|no| no([Refused with the reason]):::bad
   ok -->|yes| list[It joins the list, with its planet and who asked]:::act
-  list --> turn{"Every half second: not paused, not aboard a ship, on that planet, and may_break says yes?"}:::ask
+  list --> turn{"Every half second: a task for that planet, and may_break says yes? (not paused, not aboard, no corpse due)"}:::ask
   turn -->|no| turn
   turn -->|yes| run[The tool runs as it was queued, with the rights of who asked]:::act
   run --> got{What came of it?}:::ask
