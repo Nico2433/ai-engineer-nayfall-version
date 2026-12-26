@@ -19,7 +19,8 @@ local jobs_supply = require("scripts.job.jobs_supply")
 local siblings, supply_done, supply_errand, supply_report = jobs_supply.siblings, jobs_supply.supply_done, jobs_supply.supply_errand, jobs_supply.supply_report
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
 local base_ready, collected, machines_with, stocked = jobs_own_stock.base_ready, jobs_own_stock.collected, jobs_own_stock.machines_with, jobs_own_stock.stocked
-local by_build_order = require("scripts.job.jobs_policy").by_build_order
+local jobs_policy = require("scripts.job.jobs_policy")
+local by_build_order, by_itself = jobs_policy.by_build_order, jobs_policy.by_itself
 local takeable = require("scripts.job.jobs_machines").takeable
 
 local P = {}
@@ -352,9 +353,12 @@ function M.given(rec, m, look)
   return false
 end
 
--- Whether there is anywhere to look for `short` more of `item` before it is made or mined, or that isn't known yet. (A big order too few
--- drills make is told so at once, not after a trip for the little its own drills have ready.)
-function M.in_stock(rec, item, short, drills_ready, exclude)
+-- Whether there is anywhere to look for `short` more of `item` before it is made or mined, or that isn't known yet: what it is crafting is on
+-- its way. (A big order too few drills make is told so at once, not after a trip for the little its own drills have ready.) `piece`: it is one
+-- piece to place: what the engineer builds by itself was gathered beforehand in one trip (get_items), so it goes for no piece of it.
+function M.in_stock(rec, item, short, drills_ready, exclude, piece)
+  if crafts.pending(rec, item) then return true end
+  if piece and by_itself(rec) then return false end
   if not base_supply.ready(rec) then return true end
   if M.big_order(rec, item, short, drills_ready) then
     return stocked(rec, exclude, true)(item) > 0 or base_supply.available(rec, item, "normal") > 0
@@ -362,7 +366,7 @@ function M.in_stock(rec, item, short, drills_ready, exclude)
   return stocked(rec, exclude)(item) > 0 or #machines_with(rec, item, exclude) > 0
 end
 
--- An order's stock stage: what's short of `target` held is collected from the engineer's own buildings and the chests given to it (only
+-- An order's stock stage: what it is crafting of the item is waited for, then what's short of `target` held is collected from the engineer's own buildings and the chests given to it (only
 -- what's ready for a big order that drills should make), then an errand to the force's production; `exclude` (a unit number) is never
 -- taken from. Then, once the base has been looked through, the order plans only what's still short.
 -- What is ready somewhere near or given and brings all of it is fetched as supply.lua chooses (`fetch`); else the order goes round its own
@@ -401,6 +405,12 @@ end
 function M.stock_done(rec, job)
   local st = job.stock
   local short = st.target - rec.entity.get_item_count(st.item)
+  if short > 0 and st.new and not st.fetch and crafts.awaits(rec, job, st.item) then
+    st.words = st.words or job.describe
+    if st.words == job.describe or game.tick % 60 == 0 then job.describe = crafts.wait_text(rec, st.item) end
+    return false
+  end
+  if st.words then job.describe, st.words, st.since = st.words, nil, game.tick end
   if st.new and not st.fetch then
     local all = not st.base and fetch_all(rec, st, short)
     if all == nil then return false end

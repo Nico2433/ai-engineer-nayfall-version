@@ -3,6 +3,7 @@ local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
+local crafts = require("scripts.crew.crafts")
 local handcraft = require("scripts.core.handcraft")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
@@ -32,9 +33,10 @@ local kind_give = {
     job.made, job.drills_ready = args.made, args.drills_ready
     -- The engineer's own buildings and the chests given to it, then the force's production (never waiting at
     -- its machines), then the rest is planned (M.stock_stage).
-    if args.count and have < args.count and not args.made
-        and M.in_stock(rec, args.item, args.count - have, args.drills_ready) then
-      M.stock_stage(rec, job, args.item, args.count, args.drills_ready)
+    -- (Without a count, what it is crafting of it.)
+    local want = args.count or have == 0 and math.ceil(crafts.queued(rec, args.item)) or 0
+    if have < want and not args.made and M.in_stock(rec, args.item, want - have, args.drills_ready) then
+      M.stock_stage(rec, job, args.item, want, args.drills_ready)
       job.plan_args = {item = args.item, count = args.count, drills_ready = args.drills_ready}
       job.describe = "taking " .. args.item .. " from the base for " .. (label or "you")
       return job
@@ -47,7 +49,7 @@ local kind_give = {
     if job.stock then
       if not M.stock_done(rec, job) then return nil end
       job.describe = "giving " .. job.item .. " to " .. (job.label or "you")
-      if rec.entity.get_item_count(job.item) < job.count then
+      if rec.entity.get_item_count(job.item) < (job.count or 1) then
         M.give_plan(rec, job, job.plan_args)
         return nil
       end
