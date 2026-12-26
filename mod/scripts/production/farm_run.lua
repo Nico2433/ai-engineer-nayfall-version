@@ -336,7 +336,9 @@ function P.init(M, shared)
       end
     end
     if not to then
-      to = stash.spot(rec, s, h, C.keep_out(rec, s, h))
+      local looking
+      to, looking = stash.spot(rec, s, h, C.keep_out(rec, s, h))
+      if looking then return nil, "looking for a clear spot for a storage chest" end
       if not to then return nil, "the " .. goal.item .. " farm's chest is filling with " .. name .. ": no storage chest has room and there's no spot for another" end
       local action, waiting, place = h.place_all(rec, w, {{stash.CHEST, {position = to}}}, nil, "storage chest")
       if not place then return action, waiting end

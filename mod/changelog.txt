@@ -1,585 +1,177 @@
 ---------------------------------------------------------------------------------------------------
-Version: 0.2.81
+Version: 0.3.0
+Date: 26. 12. 2026
   Features:
-    - Automate an item from your main bus: ping the bus, or just ask when there is only one near home. The engineer builds a block of machines beside it, on whichever side has room, and connects it to the lines at the end. It takes only what the lines have to spare and says what to add when a line has too little. Cancelling takes the connections out.
-    - Those blocks mix inserter tiers: the cheapest one that keeps up with each machine.
-    - "Where is this made?" now answers with the machines and chests of the whole base, and a goal for something you already make says who makes it.
+    - Ask it to automate an item from your main bus (ping it, or have one near home): it builds a block of machines and connects it.
+    - A bus block takes only what the lines can spare, says what is short, and cancelling it takes its connections out.
+    - On other planets and with mod packs it follows their own science, labs, power, fuels and recipes.
+    - Far fewer freezes and stutters in big mod packs and late games.
+    - Multiplayer: guests can stop it, send it on trips, change its memory (you are told) and use /ai supply.
+    - It goes and kills biters that are biting your things when it can win, then returns to what it was doing.
+    - With autopilot on, belts, drills, poles and power machines that biters destroy are put back, power and fuel first.
     - Ask what limits a line (red science, a mine, a row of furnaces) and what would lift it.
-    - Drive or fight with several spidertrons at once.
-    - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
-    - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
-  Changes:
-    - Fix: a pole line laid before the main bus no longer takes the labs' place, which left the science packs without their belt to the labs.
-    - Fix: asked how something is made, the engineer names the everyday recipe before emptying barrels, recycling or enrichment.
-    - Fix: resuming a blocked goal no longer delays its next own try.
-    - Fix: after Stop, the engineer can say that standing orders or the walk to its corpse are on hold.
-    - Fix: a block's belt that was turned is said to be turned.
-    - Fix: a finished outpost says how many drills stand, and a blocked goal that loses a part says what is still blocking it.
-    - Fix: looking at ground the game hasn't made yet no longer raises an error.
-    - Fix: where there is no coal, or coal is no fuel (Gleba, some mods), the steam plant and the furnaces get what is held or can be had, such as wood.
-    - Fix: on a map without coal (no patch and no rock near home that gives it), or where coal is no fuel (some mods), the steam plant and the furnaces get what can be had there, such as wood.
-    - Fix: on another planet the engineer asks again whether it may take what is in the landing pad there, and the app's log goes on after a trip instead of leaving out the first lines.
-    - Fix: a research that asks for many crafts is started with what is held instead of after everything has been gathered.
-    - Fix: the mall picks its chests and poles from what this planet has, like other goals, instead of waiting for wood where none grows, and when it can't get a part it says so.
-    - Fix: a goal that waits for parts goes on once they are brought, and a half-built mall keeps them for building. Stop now holds blocked goals too, and "goal resume" takes any blocked goal up again.
-    - Fix: a goal you took a machine out of is no longer paused for the time it stood blocked or was still being built.
-    - Fix: the folders that hold a coding CLI's login are closed to other users of the computer, and a link put in their place is refused.
-    - Fix: a chest that feeds a burner machine keeps the machine's fuel for it.
-    - Fix: what a recipe of several products makes is found under each of them, uranium-238 too.
-    - Fix: on a disk that keeps no file permissions (exFAT, some network shares), Claude Code and Codex don't start; the app's log says how to keep its data on another disk.
-    - Fix: after Stop, a standing order to replace a destroyed vehicle waits, like the keep-fed orders, instead of setting out for a new one.
-    - Fix: after Stop the engineer does not go back to its corpse by itself, also when it was dead, had not set out yet or dies later; a new message, Autopilot or asking sends it.
-    - Fix: a part of what the engineer built stays its own after you or robots upgrade it, a chest made a logistic one too: it is still moved, fed, emptied and not asked for again.
-    - Fix: the engineer no longer picks ground the game refuses to build on, like bare ice on Aquilo or a drill's spot with no ore.
-    - Fix: placing a building where another tier of it stands replaces it, keeping its recipe, contents and direction, instead of building inside it; a worse one goes in only when you ask for it.
-    - Fix: "replace it with the best" takes the best vehicle that can be had, such as one in the pack, instead of waiting for one that can't be made.
-    - Fix: a lab (or other building) whose recipe has another name, as in some mods, is no longer called locked.
-    - Fix: a drill beside an oil well is no longer counted as an oil drill.
-    - Fix: a ship that goes to a planet by a schedule interrupt is no longer said to have no stop there.
-    - Fix: Autopilot researches your mods' turret when attacked, not only the gun turret.
-    - Fix: lightning rods and fusion generators count as power the engineer can make.
-    - Fix: what only Nauvis's captive spawners make is no longer taken for something every planet has, so coal and what needs it are asked for where they should be.
-    - Fix: "found on" now names every planet that can make the item, not one that only happens to drop parts of it.
-    - Fix: a goal for something only another planet has asks you to bring that, not an ingredient of some other way.
-    - Fix: looking for something that is in the starter chest says so.
-    - Fix: a recipe behind research a mod hasn't opened yet says "not open yet" instead of "no research unlocks it".
-    - Fix: for something grown, the farm suggested is the one whose seed you have, and only its own route is told.
-    - Fix: asked to automate an ore with a patch near home, the engineer uses mine_patch instead of saying it can't be done.
-    - Fix: a goal no longer says something is only collected by hand when a recipe or scrap recycling makes it; carbon on Vulcanus is now automated.
-    - Fix: a plan for a building says what it is built from instead of "build the machines below" with none listed.
-    - Fix: a science pack of another planet is no longer promised as a goal.
-    - Fix: with big mod packs, fewer goals are refused as too many steps away, or for a strange reason, because something was first met deep inside another recipe.
-    - Fix: something not found on ground the game hasn't generated yet, such as trees on a planet just reached, is looked for again within seconds, not a minute later.
-    - Fix: looking for something a planet's ground never has, the engineer says so and what brings it, instead of "explore further".
-    - Fix: a goal with a recipe asked for at a main bus hangs from the bus, and no goal says belts can't be used.
-    - Fix: a goal for pentapod eggs, or what needs them, says to bring the first egg.
-    - Fix: with big mod packs, asking for a goal freezes the game for far less long.
-    - Fix: looking for ore lists each patch once, not many tiles of the nearest one.
-    - Fix: asking again for a goal at another place no longer moves the one that stands.
-    - Fix: an order is no longer refused for plates the engineer's own craft is holding; that craft waits and goes on afterwards.
-    - Fix: with a full pack, the engineer leaves what does not fit in its corpse and says so, instead of dropping it on the ground.
-    - Fix: Stop pauses the task queue whenever a task waits in it, whoever's order was running.
-    - Fix: an order that can't get what it has to craft first gives up and says why, instead of waiting for good.
-    - Fix: inserting more than one load goes on until all of it is in, and what came from your chests is counted as such.
-    - Fix: an order given while the engineer is arming takes the place of the one already waiting.
-    - Fix: what somebody else took is no longer reported as picked up by the engineer.
-    - Fix: clearing marked chests and machines takes them with what is in them.
-    - Fix: a ghost somebody else built or took away is no longer put down to construction robots.
-    - Fix: giving items to an engineer that died says they died.
-    - Fix: an order that needs drills built first now stops a follow and builds them, instead of leaving everything waiting.
-    - Fix: after a walk that ended against water, the engineer no longer says there is no way to places it can walk to.
-    - Coming to you, the engineer now waits, as when following, if one of you goes to another planet first.
-    - Fix: with teleport off, one tree or rock out of reach no longer ends the whole mining or clearing; mining goes on with what it can walk to, and says why when nothing is.
-    - Fix: a long mining step that is going well is no longer stopped after three minutes.
-    - Fix: walls taken down to get out are not lost when the engineer dies.
-    - Fix: a queued task kept for another planet says so.
-    - Fix: a job no longer goes on from another planet after the engineer is moved there; it ends and says why.
-    - What was destroyed or damaged is left to your base's construction robots where they can do it (the item or repair packs in their network); the engineer says so once, and does it by hand if they don't.
-    - Fix: the game no longer hangs after you mine a drill the engineer had added to an ore line; that spot stays empty.
-    - Fix: a goal is done by the rate it keeps over five minutes, not by one good minute. When a goal of the autopilot's own stays slow, it says once what is short and goes on with the next ones.
-    - Fix: machines the engineer feeds by hand move to the main bus also when they never keep their rate.
-    - Fix: a chest, inserter or machine of a goal's that is destroyed is put back at once, also before the goal has given its rate or while it is blocked.
-    - Fix: a finished goal says which destroyed part it can't replace, and why.
-    - Fix: a goal that goes on after being stopped is measured again before it counts as done.
-    - Fix: a radar, storage chest or lab pole of the engineer's that you mine stays out.
-    - Fix: what the engineer does by itself for its turrets is no longer called your order, and no drills are built for it.
-    - Fix: the percentage shown with a technology is that technology's own.
-    - Fix: the power plant grows around the engineer's own poles, and goes up a second time elsewhere when yours are in the way.
-    - Fix: a chest or anything else of yours on the spot of the planned power plant no longer leaves the engineer without power and lab: it plans the plant beside it.
-    - Fix: an engineer with no room for its own power plant works on the power your force has near home, or says that power is short, instead of standing still.
-    - Fix: one place without room for turrets no longer keeps the engineer from guarding the others.
-    - Fix: the engineer no longer packs up and rides a rocket to a ship that can't move (no thrusters, or paused): it says so first.
-    - Fix: with no turret to build, the engineer names the turret research of your mods, not always the gun turret.
-    - Fix: what only a rocket launch gives (space science without Space Age) is said to come from a launch.
-    - Fix: the advice on Nauvis no longer quotes the base game's prices and triggers, which mods change.
-    - Fix: research that says what to do by itself (capture a nest, create a space platform) is told in full.
-    - Fix: the engineer looks for wood in trees rather than in peat, `drive all` says why none can be sent, and the Autopilot texts say what it builds now.
-    - Fix: a goal's line, outpost or block is no longer built within reach of an enemy nest or worm: it takes a site farther off, or says which nest is in the way. The engineer doesn't walk up to a nest to finish one either.
-    - Fix: the chat notice of a research the engineer unlocked can be translated, and names what was crafted or built as the game does.
-    - Fix: placing a machine with a recipe it doesn't make is refused, naming what does, instead of being reported as set.
-    - Fix: a queued task that needs no work from the engineer reports what it did, and the queue says when it runs out.
-    - Fix: taking down marked things by hand keeps to the name, type, trees and rocks asked for.
-    - Fix: building a blueprint by hand does so also where construction robots cover it.
-    - Fix: what the engineer says to do next names the right arguments, and its refusals about players, queued tasks and remembered chests say what is wrong.
-    - Fix: a number out of range in the AI's call is taken as the nearest allowed instead of failing without saying the limit.
-    - Fix: machines a goal built are kept when the power goes, and the goal goes on with them once it's back, instead of building a second set.
-    - Fix: a blocked goal that is planned again, or asked for again, goes on with what it has built instead of building a second set beside it.
-    - Fix: another goal running short no longer resumes a goal you paused, puts back what you took out or replaces a blocked goal of yours: it makes its own, and says so.
-    - Fix: a goal blocked for want of a well or of room is searched for again by itself once something has changed.
-    - Fix: an autopilot goal you pause stays paused when autopilot is switched off and on, and no longer holds up the next one.
-    - Fix: no machines are built where they would freeze on a powered network; the goal says the ground freezes.
-    - Fix: a chest or part you take out of the sorting cell or the recycler's site stays out, and the goal goes on.
-    - Fix: other goals no longer plan over the sorting cell or the recycler's site while they are in use.
-    - Fix: the recycler and sorting cell are no longer built over another goal's ground.
-    - Fix: a sorting cell, recycler or farm you upgrade, or a chest you make a logistic one, is still the goal's.
-    - Fix: the sorting cell is built with big electric poles researched.
-    - Fix: orders that cut the recycler's jobs no longer block its goal.
-    - Fix: cancelling a bus goal from another planet gives its slot back.
-    - Fix: a mining outpost short of a part you took carries on or says so.
-    - Fix: "no room on the ore" now says how much of a big patch was tried, and how to have the rest looked at.
-    - Fix: another force's building on a lost part's spot is no longer taken for yours.
-    - Fix: an outpost whose chest is emptied as it fills no longer reports more ore a second than its drills mine.
-    - Fix: an inserter with a long hand, or a loader, that already takes from a tower, an outpost chest or a landing pad is seen as doing so.
-    - Fix: a lab without power gets its pole from the side that has a power source, not from dead poles beside another lab.
-    - Fix: seeds that a goal's own machines put in their output chest are counted and fetched, and a starter chest of the logistic kind counts like a plain one.
-    - Fix: the engineer no longer works a recycler near home that was placed by a player who can't use it.
-    - Fix: research no longer says there is no lab when the labs are more than 200 tiles from the engineer.
-    - Fix: the engineer builds coal drills only for its own boilers, not for yours.
-    - Fix: what the engineer puts away goes into a storage chest that has room for it in a part stack, instead of a new chest.
-    - Fix: looking around, parts in a chest you gave the engineer no longer count as missing for your ghosts.
-    - Fix: with "Take from the force's production" on, ghosts of a higher quality are built with what the base has of it.
-    - Fix: trees growing in an agricultural tower's area are the tower's crop: the engineer no longer waits for them to grow or counts on mining them.
-    - Fix: a goal no longer waits for ever when the few items left in the pack aren't enough for the next research step; it says it's blocked.
-    - Fix: a goal whose build parts or research can't be had any more says it's blocked instead of waiting for ever, and goes on by itself once ore, plates or the parts are there.
-    - Fix: keep-busy no longer says it is "trying again soon" to automate something whose goal you cancelled; it says it waits for you, and says "trying again" only for what it really tries again, with when.
-    - Fix: with "Take from the force's production" off (as it is by default), orders still took from chests and furnaces that players had built. Now the engineer takes only from its own, from what you gave it (a ping or a remembered chest) and from where you tell it to; when it makes or refuses something your base holds, it says where that is and how to let it take it.
-    - Fix: with "Take from the force's production" on, the engineer no longer takes from another engineer's machines and chests, those you gave that one included, nor by itself from its own kit chests.
-    - Fix: a chest you mark for one engineer is that one's, also when another engineer built it.
-    - Fix: when several places hold what it needs, the engineer goes where all of it comes for the shortest walk, no longer across the map for the one plate in a chest you gave it. Several far chests of its own count together, and a chest that is gone, emptied or upgraded on its way makes it look again instead of ending the order.
-    - Ping a furnace or another machine and the engineer takes what it has made for that order, as it does from a chest you ping.
-    - Fix: what the engineer leaves alone is named with the true reason and what would let it take it (a ping, or the map setting only where that helps).
-    - Fix: a fetch that brings too little is no longer reported as simply done: it says how much came and why.
-    - Fix: the engineer no longer fetches things for a furnace or turret that never takes them.
-    - Fix: when you give another engineer the chest an engineer's own drill fills, that engineer digs what it needs instead of walking to the chest again and again.
-    - Before a long walk to a chest the engineer compares it with digging what it needs near by, and does what takes less time for each item. Chests at its own outposts farther than 100 tiles count now too, by the same measure.
-    - With "Take from the force's production" on, the engineer also takes coal from burner drills that feed each other, and coal or ore from the belt beside a drill while that belt is full. It leaves the drills running and half of what lies there.
-    - Fix: a machine that burns something other than the world's fuel is refueled with what the engineer holds, also while it can't get more.
-    - Fix: refuelling for a "keep fed" order, or in the middle of your order, or with no coal left to dig, takes coal from the engineer's own chests farther off instead of only digging.
-    - Fix: a machine takes fuel the engineer holds only in a higher quality, and a seed only when nothing else burns; a modded drill that doesn't burn the world's fuel no longer refuses the fuel held for it.
-    - What the engineer's own drills left in their chests is used by everything that needs it, and a fuel waiting on a line's feeder is taken before any is dug.
-    - Fix: science packs and other stock in chests you gave the engineer, or in its own logistic chests, count for research and for feeding the labs.
-    - Fix: keep-busy no longer puts things into a player's chest that stands where its storage chest was, or at the same spot on another planet.
-    - Fix: ghosts of better quality get their part from the engineer's own chests and machines too.
-    - Fix: after a death the engineer no longer walks back for its things through a night of lightning with no rod: it goes after dawn.
-    - Fix: a gun turret that biters destroy is put back also when another one still stands there, and turrets after an attack no longer wait behind the crafts for a bigger base.
-    - Fix: a spot biters hit no longer waits for its turrets while later ones are served first, nor is it forgotten when many are hit.
-    - Fix: walking, the engineer goes round worms it has seen on the map instead of straight past them.
-    - Fix: the game no longer stops for one to three seconds while keep-busy looks for a place for an electric drill beside ore that power can't reach, or for a radar in a base with no room.
-    - Fix: the coal drills for the boilers keep away from enemy nests, as the other drills do.
-    - At a chest or machine for iron, copper, steel, coal or another raw material it needs, the engineer now takes a stack to keep on it, not just the few it was short of, so it walks back far less. It leaves at least half there, and takes only what it needs during a fight or with a nearly full pack.
-    - With its pack nearly full, the engineer also stores the ores and fuels of other planets and mods, not only iron, copper, stone, wood and coal. It keeps four stacks of a mined fuel, two of what it crafts with by hand, and none of an ore only machines use.
-    - Fix: when a mod puts a technology ahead of one the first base needs (Krastorio 2 before steam power), the engineer now researches it instead of waiting for good.
-    - Fix: the wood, ore or plates the engineer gathers for what it is building or unlocking, or that you just had it take, no longer go into its own magazines, gear and armor first. Only the five magazines its gun keeps come before, and with enemies near it makes what it can.
-    - Fix: a plan with containers that are emptied and filled again no longer runs a step, or asks you for them, less than zero times.
-    - Fix: asked for a barrel or another container, the engineer no longer plans to empty full ones that would first have to be filled; it takes the recipe that makes one.
-    - Fix: a filled barrel can be a goal; it used to say that nothing makes it.
-    - Fix: a plan no longer builds machines that only fill containers to empty them again.
-    - Fix: labs no longer stand without red science while chests hold it, because the first science assembler had run out.
-    - Fix: the mall keeps about as many of each building as are in use, not two full stacks, and leaves the plates for science.
-    - Fix: feeding the mall, the engineer makes up a full load of cable or gears before the trip instead of carrying a few at a time, and fills the other machines it passes.
-    - Fix: resuming a goal with a part you had taken out of a finished column or belt line now rebuilds it at once, not up to ten minutes later.
-    - Fix: upgrading a chest, inserter or machine of a fluid line yourself no longer stops the line as if you had taken the part away.
-    - Fix: productivity from research and modules is counted when the engineer reads or watches a block of machines.
-    - Fix: taking from a furnace with productivity no longer leaves the extra plates behind.
-    - Fix: the engineer no longer says to research a technology that can't be researched.
-    - Fix: a recipe with a chance product says how much it gives on average, not one.
-    - Fix: a craft that couldn't start when its turn came was reported as crafted; the job now says what it is short of, and you are told.
-    - Fix: items the engineer was making or carrying for a machine or for you could be used up by an automatic craft before they got there.
-    - A copy of the app that runs from a folder no longer updates itself: download the single file (AppImage or .exe) from the releases page. The AppImage and the Windows file update as before.
-    - Fix: on planets without wood, or with mods that take the wooden chest or small pole away, goals pick an inserter, chest and pole that can be had there, and say which part to bring when none can.
-    - Fix: the engineer no longer waits for good for plates to smelt when nothing is making them any more.
-    - Fix: a save loads again after a mod is taken out whose vehicle or chest the engineer remembered.
-    - Fix: a machine that waits for parts from one that has stopped making them gets them from the engineer after a few minutes.
-    - Fix: a stone drill that couldn't be planned yet is planned later, not given up.
-    - Fix: the engineer no longer lays a power pole where the drill, chest, belt or engine it is about to build goes.
-    - Fix: a burner furnace moved out for the ore lines is no longer put back where their power pole goes.
-    - Fix: the engineer no longer goes out to fetch what only another planet's ruins give, such as copper cable; it makes it.
-    - Fix: feeding machines no longer plans to put in parts that the crafting for another machine has just used up.
-    - Fix: in keep-busy mode, a goal's job that keeps failing is left for a while, also when the goal's other jobs go through.
-    - Fix: chased, it runs to a loaded turret of yours near by even when the biters are close to it, instead of away from it.
-    - Fix: reading a group of machines now counts what side-loads into the exit of an underground belt; those machines were left out.
-    - Fix: a burner drill dropping onto an underground belt or a splitter is kept fuelled and left alone; it was taken for one that feeds nothing and could be picked up.
-    - Outposts, belt lines, fluid lines and farms are planned far sooner: the search for a spot goes on all the time instead of a small step each time the engineer decides, also while it is busy. A small outpost that took a minute and a half to place takes a few seconds.
-    - Fix: a new order about replacing your vehicle now takes the old one's place, so one destroyed car is replaced once, not twice. A guest can't change your order this way.
-    - Fix: whether something can be got is now answered the same way when it plans and when it gets it; it no longer counts on a smelt only a furnace line could do, or on a few plates being enough for many.
-    - Fix: a block on the bus is planned with machines and arms that can be had, and says when that is a lesser tier. If a part runs out while it builds, it waits, names it, and goes on when it arrives.
-    - Fix: the engineer queues research by itself only when its science packs are there, and takes it out again when one is gone for good, so a research it can't feed no longer stands in front of yours.
-    - Fix: arming and topping up load the same amount into a gun; arming could leave a whole stack where less is meant.
-    - Fix: fuel of a higher quality in its pack now goes into an empty vehicle or a burner in its armor; it was chosen and then not loaded.
-    - A gun with nothing in it: what it sees and a hunt it has to give up now both say which gun and why.
-    - In keep-busy mode, what the engineer gave up on is tried again after half an hour (later each time, up to two hours), one thing at a time, without telling you the same failure again.
-    - Fix: crafting for a build no longer uses up a part it still has to place (a pipe taken by the steam engine made after it).
-    - Fix: in keep-busy mode, a power pole on the way to a new electric drill is no longer put where the drill goes.
-    - Fix: when you repeat a guest's standing order, it becomes yours and stays when the guest loses access.
-    - Fix: when a surface is deleted or cleared, the goals and queued tasks there end with the reason and you are told once; when one is renamed, its goals, home and plans follow. When teams are merged or you change yours, the engineer's goals go with it.
-    - Fix: right after arming it no longer empties a chest of gear it has no use for when that is one step of a list or a queued task. Tell it you want everything and it takes it.
-    - Fix: when one goal runs into an error, that goal is blocked with the reason and the engineer goes on with the others, instead of standing still for good.
-    - Fix: science goals you cancelled in 0.2.79 or before stay cancelled after the update.
-    - Fix: a queued task you stop, cancel or replace while the engineer is fighting, fetching its gear or refuelling really stops, and nothing stays marked as running. If the engineer dies, its task waits at the front of the paused queue and you are told what was left undone.
-    - Fix: a save no longer stops with an error when a mod was removed whose items, ores or planet the engineer had to do with. It says what it can't do any more and goes on with the rest.
-    - Fix: a goal blocked by several things, one of them a trip to another planet, is planned again when the others are put right. It stayed blocked for good, even with everything brought or replanted.
-    - Fix: a farm with all its plants gone and no seed to be had now says it is empty and what would start it again, and goes on once there is a seed (it stayed as it was, saying nothing).
-    - Fix: a goal no longer puts a machine bigger than 3x3 (electromagnetic plant and such) into its column, where the parts around it couldn't be built. It takes the next machine that fits, or says which machine to place by hand. Big labs one tile apart now pass packs on.
-    - Fix: planet and mod science packs are on the research ladder: the plan tool, keep-busy and the research it queues go by the order the tech tree first asks for them, not by seven base-game names.
-    - Fix: when research needs a pack the plain lab doesn't take, an electric lab that does (a mod's) is now built beside a powered pole. Only burner, heat and void labs were.
-    - Fix: the sorting cell's rate is worked out from the scrap recipe's own chance, so a mod that changes it is followed.
-    - Fix: a goal whose research needs a material that can't be had here now is reported blocked once, not unblocked and blocked again at every new try.
-    - Fix: a science pack a mod adds for the lab now goes to the labs on the bus's science belt, as red does (it piled up in a chest).
-    - Fix: when the ore under its drills runs out it says so once, shows no old rate, and asked for again it looks for another patch.
-    - Fix: it also says so while the goal is paused or the engineer is away, and keep-busy plans its own line again once all its drills are dry.
-    - Fix: asked to take things down, it leaves standing and names the chests it wouldn't pick up (yours, full ones, ones with a job) unless you name them or insist. You hear what a guest had marked.
-    - Taking down many things, or marking a wide area over ore, no longer stutters the game.
-    - Fix: power from a generator built as an electric energy interface (some mods') no longer reads as all in use, which stopped it adding electric drills and furnaces.
-    - Fix: a solar base no longer reads as all in use while its accumulators charge.
-    - What you take out of its work yourself now stays out: it says once what is gone and goes on with the rest, and pauses the goal only when nothing comes of it. Ask for it again or resume the goal to have it back. What enemies destroy is still rebuilt.
-    - Fix: on autopilot, belts, drills, poles and power machines that biters destroy are now put back, power and fuel first. The ore lines, the coal belt and the power plant stayed broken for good. What you take out of them yourself stays out, and it says so once.
-    - In a save from before, what was already missing of them comes back only where its remains or its ghost still lie. The rest counts as taken out by you: it tells you once, and turning autopilot off and on brings it back. A line, power plant or lab with less than half left isn't rebuilt.
-    - Fix: one part it can't put back no longer stops the repair of the others, and a turret of its own standing in the way is moved with a spare one made first.
-    - Fix: it no longer picks a spot where the same building already stands facing another way, such as a gun turret that has turned to shoot.
-    - Fix: two engineers in keep-busy mode no longer set out to build on the same spot: each keeps off what the other is on its way to put up.
-    - Fix: when biters take its coal drills, keep-busy puts new ones up before it refuels anything. It used to burn the coal it had dug for them, again and again.
-    - Engineers in keep-busy mode at one base count their first iron and copper drills together, so two of them have power and a lab sooner than one.
-    - With a nest near its pollution, keep-busy stops at four iron drills for power, a lab and two loaded gun turrets, then goes on growing. Without one its first steps stay the same.
-    - Fix: with the coal belt running, a drill and furnace whose ore ran out stayed where it was and a new electric one was added each time. It is moved onto ore again.
-    - Fix: after biters destroyed the drill and furnace pairs while the ore lines were still being saved for, the engineer dug ore by hand for up to half an hour. It now puts the pairs back first.
-    - Fix: keep-busy stayed with a single lab for good when its ore lines were planned early. The other labs and their red science now come first.
-    - Fix: a goal's machines whose power pole was taken up for a belt were given up as having no power. They are wired to the network again.
-    - Fix: labs stood for up to half an hour with science packs in them and nothing to research, while keep-busy's machines always wanted something. The next technology is now picked at once.
-    - Fix: with pollution near a nest, keep-busy stood smelting steel for better rounds for its own gun before everything else. It now gathers what the attack to come takes, after turrets and repairs, and never waits at the furnace.
-    - Fix: keep-busy stood with an empty gun and hundreds of plates that were set aside for a build, or while things were being put back. The rounds the next attack takes are now made on the way.
-    - Fix: a machine that makes inserters for science stood waiting for gears, three to a trip, because the gear machine holds no more. What it stands waiting for is now made from the plates carried.
-    - While the ore lines are being saved for, a drill and furnace pair whose ore ran out is moved onto ore.
-    - Fix: keep-busy's ore lines dwindled to a drill or two when the ore under them ran out, with most of the field left beside them. A side belt with drills now runs into the line, over the ore beside it.
-    - Fix: an order that waited for a coal drill and chest put up drill after drill until there was no room left.
-    - Keep-busy looks for a shore for the power plant while it builds the first drills, so power comes minutes sooner.
-    - Fix: turrets no longer go up on the ground planned for the coal belt, which then was given up.
-    - Fix: a lab, science or coal belt plan whose spot was taken meanwhile is planned again instead of tried three times and skipped.
-    - Autopilot no longer stands still because pollution is near an enemy nest. Gun turrets go up on that side first, and while they stand loaded and nothing is being lost it builds on. New drills and machines wait only while that side has no loaded turret, or for five minutes after buildings were lost. The start of the base is never held back. (Setting "Keep pollution away from nests"; off, nothing changes.)
-    - Fix: in the window, a provider with a single model couldn't be chosen.
-    - Fix: help and world showed nothing in a window on another player's engineer when you had one of your own.
-    - Fix: hurt while lightning strikes, the engineer goes under cover and stays there until it is healed, instead of walking back out into the storm. Where lightning strikes it carries a rod or two as soon as it can make them.
-    - Fix: keep-busy says that nothing is left to do once, and again only when the reason changes or you turn it on anew.
-    - Fix: a place you named is no longer shown as gone because a goal near it was cancelled, as long as something of yours stands there.
-    - Fix: feeding a goal's machines by hand, the engineer brings what they need in a trip or two when it lies ready in the base, instead of walking for three plates at a time. The first products come sooner.
-    - Fix: Ctrl+Shift+E opens or closes the window only; it no longer opens the game's prototype explorer too.
-    - Fix: a note it takes on a guest's request is marked as theirs, keeps the cheats shut like their standing order, and is set aside when they may no longer talk to it.
-    - Fix: it reads the words of a map tag only from itself and from players who may talk to it. Others' tags are just an icon and a place to it.
-    - Fix: a guest's request still waiting for its answer (while the model was switching or not answering) could run with your rights once you wrote too. It now keeps the guest's.
-    - Once another player has written to it, cheats work only when your own message asks for them, not after a job or on autopilot. A new chat lifts this.
-    - Fix: iron plates you sent it to take were spent on light armor of its own before you could use them.
-    - Fix: find gave a far too high rate for a machine whose product comes by chance (uranium 235).
-    - Fix: with mining productivity researched it plans and builds only as many drills as needed, and no longer calls a good well too low.
-    - Fix: it counts productivity (research, modules, built-in) when it plans machines and inputs, and in what it says they make. Goals already set keep their machines.
-    - Fix: it no longer tells you to research a disabled or hidden technology, or one behind a disabled one, and the status, the plan and goals name the same one.
-    - Fix: science pack counts include lab productivity, biolabs' slower pack use and lab speed research.
-    - Fix: it counts what it holds (pack, chests, machines) when it judges whether something can still be had, instead of giving up with the raw in hand.
-    - Fix: on foot it counts shields properly, so it no longer backs away from groups it can get through.
-    - Fix: it brings enough turrets and magazines for a siege's front line.
-    - Fix: after a clear, a spidertron it left no longer keeps walking with nobody in it.
-    - Fix: an order with a number out of range or an unexpected extra is now held to what the tool takes, and the AI is told what was changed.
-    - "Deconstruct there" with no new ping no longer clears around the engineer: it says where your earlier ping was. A blueprint goes to your earlier ping.
-    - Fix: positions the engineer tells you are the real ones, written one way.
-    - Fix: long reminders and task titles with accents or emoji aren't cut in the middle of a letter.
-    - Fix: hit in a vehicle or struck by lightning, the engineer no longer believes it is at an unknown place and unarmed, and it hears why it respawned away from the start.
-    - It picks the pole that suits each job, and bigger ones for far outposts, wells and long lines.
-    - Goals waiting on something from another planet go on when it arrives, and landing pads keep what they ask for.
-    - It fights the biggest threat first instead of the nearest enemy.
-    - Vehicles sent to a blocked spot go to the nearest free one, and keep firing with whatever ammo is left.
-    - Builds also take parts from chests in remembered places and from chests you ping.
-    - Fix: when building, it no longer gives up on machines whose parts your base hands out a few at a time.
-    - Fix: a finished block that lacks splitters or underground belts for the bus goes and gets them, and says so (it stood there unconnected, without a word).
-    - Fix: with mods that give an item several recipes, it crafts the parts one by one when the game can't chain them (it stood still with everything in hand).
-    - Fix: with some mods' ammo it stood beside a biter without firing whenever a belt, an inserter or a robot of yours was near the line of fire.
-    - Fix: planning a goal froze the game for seconds with big mod packs, up to 16 for a late science pack; it is now under one.
-    - Fix: looking for a place for a lab by the power poles of a packed base could freeze the game for seconds.
-    - Fix: choosing the gun to hold made the game stutter several times a second when the engineer carried a lot.
-    - Fix: outposts count what a bulk inserter really moves, and a full-size outpost takes no more drills than its belt carries.
-    - Fix: goals now see the plates a drill-and-furnace goal keeps in its chests, instead of building more furnaces for them.
-    - Fix: a blueprint needing items of a higher quality that sit in a chest you gave it now counts them and builds with them.
-    - Fix: it no longer points you to a farm's fuel chest or a goal's own chest as holding what it needs.
-    - Waiting at a machine now ends the same way everywhere (30 s with nothing finished), and it says why the machine stopped: no fuel, no power, full output.
-    - Fix: with only ore in a chest it may use, asking it to craft something that needs plates now smelts them; giving and ghost building count that ore too, instead of mining more or building drills.
-    - Fix: smelting a few plates by hand takes just the ore for them.
-    - Fix: it now counts the full damage of spitters and worms, the acid they leave included, when picking targets and armor.
-    - Fix: from a vehicle it fires as far as its shells carry.
-    - Fix: told to take a car or tank you gave it that has no fuel, it now brings the fuel from your chests first instead of getting stuck.
-    - Fix: turrets fortified after the biters have left get enough ammo for the wave.
-    - Fix: laser and flame turrets now count as cover; an empty turret no longer does.
-    - Fix: fortify still faces the side of an attack up to half an hour old.
-    - Fix: an offshore pump it builds to unlock a technology keeps off a shore another plan has reserved.
-    - Fix: it no longer puts drills, turrets or other parts on ground another goal or plan has reserved.
-    - Fix: on solar power it no longer waits for ever for spare power before building electric drills and ore lines.
-    - Fix: fusion and lightning power count as power for everything it builds, not only blocks.
-    - Fix: an electric drill or inserter it adds by a power pole gets its own pole when the standing one doesn't really reach it.
-    - Claude Sonnet and Opus are now 5.6, at the same prices. Opus 5.6 needs 30-day data retention on your Anthropic account, unless it is cleared for zero data retention.
-    - Fix: Sonnet's cached reads were counted at twice their price, so a spend limit stopped the engineer too early.
-    - Fix: an engineer played by Claude Code, Codex or OpenCode could take everything from a chest without being asked.
-    - Fix: one model server written two ways (localhost, 127.0.0.1, /v1) is listed once, asked with the key you saved for it, and engineers take turns at it.
-    - Fix: after a long talk was summed up, the app's own refusals were remembered as things the game refused.
-    - Setup says when the context length typed is too small, instead of quietly keeping the default.
-    - Setup only offers programs a run will accept, and opencode status lists only providers you are signed in to.
-    - Fix: the app's Stop button ends the turn an engineer is in. It used to go on building and spending, and Start then set a second one to the same conversation.
-    - Fix: in the app's window, Stop, Quit and Save no longer wait for a slow check that is under way.
-    - Fix: `ai-engineer stop` closes the window too.
-    - Fix: when the app fails inside, its window says so instead of going on showing "Running".
-    - Fix: humor, effort and the game's address saved in the app reach the running engineers: humor and effort from their next turn, the address by connecting there. They needed Stop and Start before.
-    - Fix: the Effort setting also applies to Claude Code and Codex. OpenCode keeps the one of its own profile.
-    - Fix: a server or key saved while the app runs adds its models to the game's list at once.
-    - Fix: finding Claude Code, Codex or OpenCode, or a slow keyring, no longer stops everything else the app does.
-    - Fix: a mistake in config.json is shown with its file and line; it no longer looks like a first start.
-    - Fix: a conversation or settings file that can't be read is kept under another name and you are told; it was replaced without a word.
-    - Fix: what a newer version of the app saved stays when an older one saves.
-    - Fix: moving a switch in the app no longer empties what you were typing in another form.
-    - Fix: after Stop, Status no longer shows engineers at work.
-    - Fix: with several engineers, one whose files can't be written no longer disconnects the others from the game.
-    - Fix: a message that couldn't be saved is no longer asked twice, and a cleared chat stays cleared after a restart.
-    - Fix: if the app breaks in the middle of a turn, the engineer says so and answers the next message, instead of staying "Thinking..." for ever.
-    - When its model can't answer (a used-up plan or credit, a wrong key, a server that is down, a talk that got too long), the engineer says what is wrong and what you can do, once, and goes on by itself when it can. A message from you makes it try at once.
-    - Fix: a short failure of the model's service is tried again a few times before anything is said, whichever provider it is.
-    - Fix: the window no longer tells you to restart with --setup: it names its own Model & keys.
-    - Fix: after the model declined one message, it no longer declines everything you write after it.
-    - Fix: some OpenAI-compatible servers made the engineer mix up the results of its own actions in a long conversation.
-    - Fix: after Stop or a cleared chat the engineer is no longer held to what was asked before.
-    - A hosted model behind an OpenAI-compatible address (OpenRouter and the like) is no longer treated as a small local one: it isn't held back by rules made for those, and in keep-busy mode it finds itself something to do again when the build order is done.
-    - Fix: a guest's request cut off halfway (the model failed after its first step) could be finished with the owner's rights when the owner wrote next. It keeps the guest's.
-    - Fix: what the engineer is refused (emptying a chest nobody asked for, working on a mere "hello", placing turrets by hand when asked to defend) is refused inside a chain of steps and in its queue too.
-    - Fix: a reply given while the game was out of reach for a moment (a save, a reconnect) is said when it's back, instead of being lost.
-    - Fix: when so much happened that the game dropped events, what you had written is still answered.
-    - Fix: with some OpenAI-compatible servers, two actions asked for at once were mixed into one that failed.
-    - Fix: with a mod that removes the steel chest, removing a player could stop the game with an error.
-    - Fix: with a mod that removes the stone furnace, smelting by hand stopped with an error; it now builds the fuel-burning furnace there is, or says it can't get one.
-    - Fix: a big smelt with a single steel furnace in its pockets failed for want of a second one.
-    - Fix: in keep-busy mode, when more labs turn up before its science line is built, it plans one line of the right size instead of adding a small second one.
-    - Fix: a goal whose last wild plants are cut adds the farm instead of blocking for the missing ingredient.
-    - Fix: a refresh of the model list pressed while the app was still looking for models could show nothing new.
-    - Fix: when a goal is cancelled, paused, blocked or taken over by a block on the bus, the engineer now also stops what it was doing for it.
-    - Fix: "stop following me", a cancelled goal and keep-busy switched off now also hold when the engineer is fighting or sheltering at that moment; it used to go back to the old job afterwards.
-    - Fix: struck by lightning in the middle of a fight, the engineer fights on instead of running for cover.
-    - Fix: it no longer leaves its lightning shelter hurt, or a vehicle it is driving, to reload a turret, nor the turrets it is putting up round an artillery gun to hunt biters.
-    - Biters at your buildings: it now also goes when your order is waiting for machines or fuel, and returns to the order.
-    - Fix: an attack in the middle of a job no longer counts against the job's time, so a chest, tree or ore isn't given up on because biters came by.
-    - Fix: when you interrupt it, it still fetches later what it had put into a chest for a fight, and still repairs what was damaged.
-    - Fix: asked to craft while it restocks its kit or builds a block, it told you to wait for something that never came.
-    - Fix: told to follow or come while it was arming and got attacked, it dropped the arming; asked again for the same mining, it started over.
-    - Fix: told to take everything from a chest while it is still arming, it asks first, as it does right after arming.
-    - A queued step now goes before the engineer's own work on a block at the bus.
-    - Sitting in a vehicle, it stays there when you told it to get in, while you ride along and while the vehicle moves. It loads the turrets it can reach from the seat.
-    - The model list is there sooner, most of all on Windows: the servers are asked at the same time, not one after the other.
-    - Fix: with big mod packs, asking for some items (rocket fuel, light or heavy oil, tungsten plates and others) failed with an error instead of a plan.
-    - Fix: plans with oil and its by-products could ask for more crude oil or water than they use, and for the wrong amount of what else those recipes take.
-    - A goal whose by-product has nowhere to go (lithium's chlorine in Krastorio) says before anything is built how little it gives and when it stops, and names that as the reason once it does.
-    - Fix: a fluid line that takes items (coal for plastic) takes them from your chest of them; it could miss the chest and mine by hand while the machine waited.
-    - Fix: a chain of fluid machines that backs up now names what holds it back, such as a full chest at the last machine, not just that the refinery's output is full.
-    - Fix: in a mod pack without raw fish (or another item of the base game) the game no longer stops; where a pack lacks a part of the usual starting base, the engineer works from what the base can make.
-    - Fix: science goals you cancelled in an early 0.2.80 build stay cancelled after the update.
-    - Fix: pairing while your selected engineer is dead no longer gives your first one a second body.
-    - Fix: a machine of yours that another mod takes away is built again, and a storage tank, pump or agricultural tower of a goal that biters destroy too.
-    - Fix: a new chat, switching autopilot on and renaming work while the engineer is dead.
-    - Fix: a place named on a surface that is deleted is forgotten.
-    - Fix: an engineer whose body a script removes comes back on the planet it was on.
-    - Fix: an engineer that dies aboard a ship says where its things are, or that they are lost, instead of saying it will fetch them.
-    - Fix: engineers that appear together have room to walk, and one shut in by others says so instead of blaming water or cliffs.
-    - Fix: getting back armor alone no longer reports 0 items.
-    - Fix: after several deaths in one fight, the summary says when things are aboard a ship or lost with it.
-    - Fix: a fault of the mod's own in one engineer's turn no longer stops the game, and a queued task whose ending goes wrong is told as failed.
-    - Fix: a machine of a goal that another mod upgrades is still that goal's, instead of being counted as destroyed.
-    - Fix: after the update, an engineer comes back where it was rather than where an older death was, and places on deleted surfaces are forgotten.
-    - Fix: an engineer spawned or brought back never appears outside the walls, or across water, from where it was asked for.
-    - Fix: an engineer asked for over water no longer appears in it, and finding room for a new body no longer stalls the game.
-    - Fix: what is said to be got back from a corpse is what the engineer really gained, out of another engineer's corpse too.
-    - Fix: an empty reply from the model no longer leaves the conversation refused by the server from then on.
-    - Fix: a tool call cut off by the reply limit is now said to the model, instead of the same request being paid for again.
-    - Fix: with a server that reuses its call numbers, the conversation is no longer lost at the next start.
-    - Fix: after Stop, the model now knows that the request was stopped.
-    - Fix: an order you gave is no longer refused when the turn had to go on after the provider's trouble.
-    - Fix: the window's "Load models" no longer sends an environment variable's key to an address it isn't for.
-    - Fix: another model on the same server no longer takes over the last one's cheats switch.
-    - Fix: saving a server in the window no longer turns the model's thinking off.
-    - Fix: the window no longer shows a key that the next start would not find, such as a removed one.
-    - Fix: a missing RCON password is asked for under Game connection, where its field is.
-    - Fix: started from another program's AppImage, the app no longer puts that program in the launcher and the start with your computer.
-    - Fix: the launcher and the start with your computer work when the app's folder has a % in its name.
-    - Fix: the setup wizard says when it found a local server.
-    - Fix: "Copied" is no longer shown beside a pairing code you haven't copied.
-    - Fix: for an engineer that doesn't exist, the app now names the command that lists them.
-    - Fix: the Settings page no longer shows a notice twice.
-    - Fix: a small local model's saved reasoning is no longer dropped at every start.
-    - Fix: a command cut off while it was being sent to the game no longer garbles the next one.
-    - Fix: the message that something broke in the app is no longer lost while the game can't take it.
-    - Fix: a turret destroyed or mined while better ammo was being made for it no longer stops the game.
-    - Fix: stopping a repair stops it: those buildings aren't taken up again until they are hit again.
-    - Fix: getting into one of the engineer's spidertrons during a group clear gives it to you at once, with your targeting settings back.
-    - Fix: a tank or car low on fuel is fuelled from the pack and goes on; a tank's fuel is fetched from your chests first; with too little for a clear it says so before setting out.
-    - Fix: better turret ammo is made a turret's share or two at a time, also when there aren't materials for all of them.
-    - Fix: a turret under attack whose rounds do nothing gets better ones, loaded from where the enemy doesn't reach.
-    - Fix: it no longer walks to reload turrets being overrun by more than it and they come through; they wait, and it says so.
-    - Fix: turrets low on rounds are served from the plates in your chests and furnaces when the pack has none.
-    - Fix: bitten at home while its spidertrons clear elsewhere, the engineer gets away instead of standing there.
-    - Fix: while the engineer clears a nest elsewhere, an attack on the base is told and remembered.
-    - Fix: under a cease-fire of your side it no longer plans or starts a hunt its gun won't fire at, and says why.
-    - Fix: choosing a vehicle's rockets, spider-legged enemies count like any other.
-    - Fix: a hunt cut short says how many died, not how many went out of sight.
-    - Fix: fortify no longer names ammo nobody has, and a failed artillery loading says why.
-    - Fix: the engineer no longer walks out to stompers or demolishers on foot as if they were harmless, and counts a demolisher's reach as deadly.
-    - Fix: the atomic rocket isn't fired if something of yours has come into the blast since it set out, and it defends itself while the rocket waits.
-    - Fix: the engineer no longer throws a poison capsule onto other players or engineers standing near the enemy.
-    - Fix: a friend's or a peaceful player's buildings and characters stop artillery, grenades and the atomic rocket as your own do.
-    - Fix: another player's turrets and characters at war with you are seen as danger. Clearing still never targets them.
-    - Fix: judging a route past many enemy nests no longer stalls the game.
-    - Fix: asked to clear loose enemies it can't beat, it says so, and whether it is short of health or of ammunition, instead of setting out.
-    - Fix: artillery fired at a group says which nests are out of range instead of calling them too close to your buildings.
-    - Fix: enemies in separate small groups are hunted again; only a single group too big to meet on foot is refused.
-    - Fix: an artillery shell already flying is counted as fired, and said when something of yours came into its blast.
-    - Fix: a stomper nearby is called deadly, so the engineer doesn't walk past one to fetch its corpse.
-    - Fix: another player's turrets are seen as danger on a peaceful map too.
-    - Fix: under another player's turrets the engineer walks out of their range at once instead of circling in it.
-    - Fix: after getting away from enemy gun turrets it no longer walks back in; the job or goal says whose guns are in the way, and a goal goes on once they are gone.
-    - Fix: a walk goes round another force's guns before giving up, a machine is fed from outside their range when it can be, and one under them is left out without stopping the others.
-    - Fix: a turret with no ammunition or power is no longer treated as a danger.
-    - Fix: while the engineer gets away from a bite, its spidertrons go on fighting at the nests instead of standing there without shooting.
-    - Fix: a pole line from a shorter-reaching pole of yours no longer starts too far away from it to connect.
-    - Fix: a pole line gets past water, cliffs and buildings it has to go round; when it can't, a block on the bus says what is in the way.
-    - Fix: a destroyed part of a better quality than can be had is built again at one that can, and doesn't hold up what is destroyed after it.
-    - Fix: a block cancelled while the engineer is away is no longer built all the same: its own ghosts go at once, yours stay.
-    - Fix: what is destroyed while a block is still going up is built again.
-    - Fix: machines with no pole line to any clear spot say so, not that there's no clear area, and one run round water is tried.
-    - Fix: the poles to a block on the main bus keep off ground other goals hold; when there is no way round, it says so.
-    - Fix: upgrading a block's machines no longer makes the engineer think the block stopped, and a destroyed one is built again as you upgraded it.
-    - Fix: "what limits this?" counts your modules, and the faster machine's own productivity, when it weighs one.
-    - Fix: "what limits this?" sees machines fed by loaders, instead of saying they are fed by hand.
-    - Fix: building the ore lines could go on for ever, swapping a belt and an underground belt on one tile: a belt route no longer crosses itself, and a plan with two parts on one spot is planned again.
-    - Fix: when a building job keeps putting the same part down and it never stays, the engineer stops that build and says so.
-    - Fix: a pipe of yours at a corner of a fluid line's route no longer leaves the line a pipe short for good.
-    - Fix: a smelting column whose furnaces, arms or belts you upgraded grows without putting the old ones back, and still grows when all its furnaces are upgraded.
-    - Fix: growing the ore fields and smelting columns, and laying the coal belt, keep off ground another goal has taken, also one taken while they were being planned.
-    - Fix: a building of the engineer's that you or your robots upgrade stays its own: an upgraded furnace is still fuelled and counted.
-    - Fix: a smelting column grows also after you turned one of its upgraded arms round.
-    - Fix: the coal belt is no longer given up for good when a goal takes ground while it is being planned, or when the shore leaves the power plant no room of its own.
-    - Fix: a block refused for want of room also says the free tiles it needs round it.
-    - Fix: a goal is no longer paused for a part you took out when something else is why nothing comes out: full chests, you on another planet, other machines at work.
-    - Fix: a finished goal that gives nothing says what it lacks.
-    - Fix: with Space Age, a goal counting on a gear goal no longer says it is short of gears.
-    - Fix: you are asked to bring something only when that is all that is in the way, and then for all of it at once.
-    - Fix: a fluid line with no well or shore no longer suggests asking for less.
-    - Fix: with "use force production" on, two engineers no longer count the same plates for their goals.
-    - Fix: a bus block asked for again in the same words is no longer let go.
-    - Fix: after updating, goals the autopilot switch had paused carry on when you switch it on again.
-    - Fix: the autopilot no longer builds a second set beside its own half-built one.
-    - Fix: a goal whose build keeps putting the same part down, or whose plan has two parts on one spot, is blocked and says why instead of going on for ever.
-    - Fix: ore lines stopped that way rest half an hour and then go on from what stands; with nothing standing they are laid out anew.
-    - Fix: "goal resume" takes a goal stopped that way up again.
-    - Fix: a farm tower, tank or wall destroyed by enemies again and again no longer counts as a build that doesn't stay.
-
----------------------------------------------------------------------------------------------------
-Version: 0.2.80
-Date: 19. 12. 2026
-  Changes:
-    - Its little factory for belts, inserters and the like no longer stalls when it runs short of a few parts.
-    - It no longer stands still for minutes while making something from plates or ore.
-    - Goals: short of iron or copper plates, it first builds drills and furnaces for them (it says so in chat) instead of smelting by hand.
-    - Coal for those furnaces comes from a ring of four drills that keeps itself going, so refueling no longer takes all its time.
-    - Blueprints and ghosts: your construction robots (or its own) build what they can reach and have the items for; it builds the rest by hand. ghosts: true leaves everything to them, by_hand: true nothing.
-    - It can place a single building as a ghost for robots to build.
-    - Vehicles and gear: stopping halts a spidertron, a car you mine isn't rebuilt, grid equipment of mixed quality isn't duplicated, and repair packs are used at their real rate.
-    - Fix: with many mods, the game dropped to about 45 UPS after a while and stayed there.
-    - Fights and big bases cost less game time.
-    - Finding things (the nearest coal, or an ore that isn't there) no longer makes the game stutter.
-    - Planning ore lines, machine columns and belt lines no longer makes the game stutter.
-    - Placing furnaces and labs on frozen planets no longer freezes the game, and looking for a spot for a row of machines is smoother.
-    - The first keep-busy choice after loading a save no longer freezes the game; loading takes about a second longer with many mods instead.
-    - Fix: stop now also works while the engineer waits to respawn, so it does not carry on with that work afterwards.
-    - Fix: a long stutter while artillery picked and fired at targets.
-    - Travel: the engineer rides a rocket up and lands by pod. Only worn armor and unloaded guns go with it.
-    - Its personal construction robots: before a long walk, a ride or a rocket trip it waits (up to 15 seconds) for them to come back, instead of leaving them behind.
-    - It can send its own ship to another planet and put the schedule back.
-    - It keeps a separate home and building plans on each planet.
-    - /ai color red or /ai color 0 128 255 changes your engineer's color, in the world, on the map and in the chat. It keeps it after respawning.
-    - It can mark buildings, trees or rocks for deconstruction (or cancel the marks) for your construction robots, and take down by hand what is marked when no robots can.
-    - Blueprints: builds from its pack, chests, the shared library or the asker's library, including books.
-    - Guests can stop it, send it on trips and change its memory. The owner is told.
-    - Guests can also direct a pickup with /ai supply.
-    - Revoking access puts that guest's standing orders on hold, including vehicle replacement.
-    - Multiplayer: when a guest speaks, the turn runs with the guest's rights. The owner's come back from the next turn.
-    - You can name several chests for each role: gear, ammo, building or storage.
-    - One ping can give it a whole group of chests. You can also say how far a saved place extends.
-    - It warns you when a chest is lost and leaves your chests in place when fetching items.
-    - It uses the asker's pings and checks what's there to tell the gear from the target.
-    - Ask it to craft something and it can fetch missing materials and set them aside for the job.
-    - A craft you ask for goes before autopilot's own work, and it says what was short and how many it made.
-    - Stop pauses automatic crafts for gear, turrets and autopilot. A new message or turning autopilot on resumes them.
-    - Turret ammo, lightning rods and armor no longer wait behind a long hand-craft: they go first, then it carries on.
-    - A recycler or furnace still busy with something else (or waiting for power) no longer blocks a goal; stuck ore or plates in the engineer's own furnace are taken back first.
-    - A goal of yours stopped by repeated failures is tried again after a few minutes.
-    - It no longer launches a rocket that doesn't fly to ships (Lignumis's wooden rocket) as if it did, and leaves chests that automation may not touch alone (that rocket's hold).
-    - It can use a car that AAI Programmable Vehicles' AI drives, and says who is sitting in a vehicle it can't take.
-    - It no longer forgets your vehicle when a mod swaps it (as when you get in).
-    - Goals use the base's labs and power: it no longer needs a steam engine of its own to research (with the production setting on).
-    - It takes what it needs from the base's chests anywhere on the planet before chopping or digging it by hand (with the production setting on).
-    - Goals pick the recipe that takes less when all of it is at hand (green circuits from iron on Nauvis, from gold and basic boards on Lignumis). You can also name the recipe of any part.
-    - If something takes a goal's ground before it is finished, its machines move elsewhere. A finished line waits for you to name a spot.
-    - Fix: in a crowded base a goal said there was no room though there was open ground at the edge.
-    - A goal says when it will have to feed its machines by hand.
-    - Lignumis: ask it to travel to Nauvis and it rides a wooden rocket of its own, one way: it gets in, takes off and the silo burns behind it. It brings what it carries (what doesn't fit the hold stays in your chests).
-    - Lignumis: ping a wooden rocket and it loads it or rides it, with whatever is already inside. Gear and ammo go in before ore and coal, and it says what stays behind.
-    - Long hand-crafts are no longer stopped after 3 minutes, and it says how many are done and about how long is left.
-    - Collecting from several furnaces: it no longer waits for good at one that an inserter keeps fed, and it skips the empty ones.
-    - "Store all your things" puts everything it carries into the chest, vehicle or rocket you point at, without fetching more. Raw materials go in last.
-    - Mining reports everything gained, including by-products, and leaves crops in tower fields alone.
-    - When unarmored it now considers armor from mods, not just light armor.
-    - Arming: fills spare slots with other guns it can use and explains its choices.
-    - Arming says what would be better than what it wears, where it is or how to craft it. From chests you filled by hand it asks first.
-    - Arming compares the guns in every slot and gives the ammo to the best one.
-    - Arming sees to one vehicle (the one it drives, or you name or ping), not every one parked nearby.
-    - What its armor carries no longer comes off because its fuel or remote isn't in the pack, and it says when a generator is missing.
-    - Clear: fights on foot when the odds are good. If it refuses a fight, it tells you why.
-    - Artillery: guns in range shell whole groups together, even on Clear, then return to their old modes.
-    - When asked to shell nests, it first defends the gun against the biters they can send.
-    - It tries again if it can't reach an empty gun to reload it.
-    - Fortify: you can ask for a loaded artillery turret with walls and turrets around it.
-    - It sizes defenses for the expected attack, builds around obstacles and reports gaps in the walls.
-    - It repairs damage near home and avoids driving or clearing nests far away during an attack.
-    - It can call any empty vehicle that supports remote driving, not just spidertrons.
-    - Fix: it called spidertrons by remote before the spidertron was researched. Now it needs the research, as you do.
-    - Vehicles switch between plain and explosive ammo. Spidertrons get their targeting settings back.
-    - On cold planets it checks what would freeze and where heat reaches.
-    - You can suggest a site for a production line or retry a goal that ran out of room.
-    - At an existing farm it chooses a seed that can grow around the tower.
+    - "Where is this made?" answers for the whole base, and a goal for something you already make says who makes it.
+    - It can travel by rocket and landing pod. Only worn armor and unloaded guns go with it.
+    - It can send its own ship to another planet, and keeps a separate home and building plans on each planet.
+    - Lignumis: it can ride a one-way wooden rocket, to Nauvis or one you ping, and says what stays behind.
+    - Blueprints: it builds them from its pack, chests, the shared library or the asker's library, including books.
+    - Construction robots build blueprints and ghosts where they can, it does the rest by hand, and it can place single ghosts.
+    - It can have things taken down, by robots or by hand, and leaves your chests and full ones unless you insist.
+    - Asked to clear a nest, it fetches and crafts the turrets and magazines it lacks, or says exactly what is short.
+    - Drive or fight with several spidertrons at once, and call any empty vehicle that supports remote driving.
+    - "Store all your things" puts everything it carries into the chest, vehicle or rocket you point at.
+    - You can name several chests for gear, ammo, building or storage, or give it a whole group with one ping.
     - Ask it to keep labs supplied or machines fueled around home or a ping, even with autopilot off.
-    - Before mining fuel it checks its own stock, your supply chests and, if allowed, the base's production.
-    - The base's production now includes drill-fed chests and agricultural tower harvests.
-    - Keep-busy starts with a science pack it can make when several are available.
-    - Keep-busy retries temporary setbacks and looks for other work while waiting for imports.
-    - Off Nauvis, keep-busy tells a cancelled science goal from one it needs to replan.
-    - Long chats with local and OpenAI-compatible models now get a summary of older messages.
-    - The app warns about short context. For local models use at least 32K, preferably 48K or more.
-    - OpenCode can use the context limit you set for the same local model and server.
-    - Saved model settings and replacement API keys take effect on the next turn, without a restart.
+    - When nearby nests call for better turret ammo, it makes it in time, once power, fuel and repairs are seen to.
+    - /ai color red or /ai color 0 128 255 changes your engineer's color in the world, on the map and in chat.
+  Optimizations:
+    - Planning a goal with a big mod pack froze the game for up to 16 seconds; it now takes under one.
+    - Autopilot no longer freezes the game in late games, at its first choice after a load, or on recipe loops.
+    - Looking for room, planning lines and routes, finding resources, choosing a gun and aiming artillery no longer stall.
+    - With many mods the game no longer drops to about 45 UPS after a while.
+    - It costs the game less in fights, in big bases, while feeding machines and when idle.
+    - Outposts and lines are planned far sooner: a small outpost takes a few seconds instead of a minute and a half.
+  Changes:
+    - Goals: short of plates, it first builds drills and furnaces with their own coal drills, and says so.
+    - With "Take from the force's production" on, goals use the base's labs and power, without their own steam engine.
+    - With that setting on, it takes from the base's chests, farm harvests and belts before chopping or digging by hand.
+    - With that setting off, it takes only its own stock, what you gave or pinged and from where you send it, and says so.
+    - What you had it put into a chest stays there until you ask for it.
+    - Before mining or a long walk it checks what is stored and goes for the quicker way.
+    - At a chest or machine with a raw material it needs, it takes a stack along, so it walks back far less.
+    - Goals pick the recipe that takes less of what is at hand. You can also name the recipe of any part.
+    - A goal counts as done by the rate it holds over five minutes, not by one good minute.
+    - You can suggest a site or retry a goal that ran out of room; if something takes a goal's ground, its machines move.
+    - Asking again for a goal that already delivers builds another beside it, with its own machines.
+    - A goal says when it will have to hand-feed its machines, and when a by-product will slow or stop it.
+    - A goal whose drills run out of ore says so, and autopilot plans a new line once all its drills are dry.
+    - Goals waiting on another planet go on when it arrives, landing pads keep what they ask for, and it asks only once.
+    - What you take out of its work stays out: it says so once and goes on. Resume the goal to have it back.
+    - A goal stopped by repeated failures is tried again, and a busy or unpowered furnace no longer blocks one.
+    - Ping a chest or furnace and it takes from it; builds also use the chests of places it remembers.
+    - Ask it to craft something and it fetches what is missing; your craft goes before autopilot's, and it says what was short.
+    - Long hand-crafts are no longer cut after 3 minutes, and it says how far along it is.
+    - Turret ammo, lightning rods and armor no longer wait behind a long hand-craft.
+    - What it gathers for a build is kept for it: feeding machines and its own crafts take only what is spare.
+    - When a machine stops or something can't be placed, it says why and what is in the way.
+    - Closed in by buildings, it takes one of its own down, walks out and puts it back.
+    - Autopilot goes on with other work while one task waits, and tries what it gave up on again later.
+    - Autopilot joining an advanced base works from what the base can make, and gives labs their science packs first.
+    - "Keep pollution away from nests": autopilot now guards that side with turrets and goes on building.
+    - Under that setting, growth waits only while the threatened side has no loaded turret, or just after losses.
+    - It keeps turrets loaded on every planet, from plates if need be, and fights the biggest threat first.
+    - It repairs damage near home, and doesn't drive off to clear far nests during an attack.
+    - What is destroyed or damaged is left to your construction robots where they can do it, else it does it by hand.
+    - Fortify sizes defenses for the expected attack and reports gaps; you can ask it for a walled artillery turret too.
+    - Clear fights on foot when the odds are good, and says why when it refuses a fight.
+    - Artillery in range shells whole groups together, after defending the gun against the biters that will answer.
+    - Arming compares guns, fills spare slots, considers armor from mods and explains its choices.
+    - Arming says what would be better and how to get it, and asks before taking from chests you filled by hand.
+    - Vehicles switch between plain and explosive ammo, and arming sees to the one you drive or ping.
+    - Vehicles go to the nearest free spot when theirs is blocked, and a gun running low fires what it has left.
+    - Told to get in a vehicle, it stays there while you ride along, and loads the turrets it can reach.
+    - On each planet it asks you afresh before using the landing pad there.
+    - It can use a car that AAI Programmable Vehicles' AI drives, and says who is in a vehicle it can't take.
+    - Hand-crafts and farm seeds suit the planet, and on cold planets it checks what would freeze.
     - Load an older save and the AI leaves out later turns. Load the newer save and they're back.
-    - Claude Code, Codex and OpenCode: silence logged after 1 minute, stopped after 4 (6 on a local server).
-    - Fixed: keep-busy could freeze the game when recipes looped in large mod packs.
-    - Fixed: it sets furnace recipes to match the input in mods like Krastorio 2.
-    - Fixed: filling a rocket silo with more than its slots hold put the rest in the silo's trash; now it keeps it.
-    - Fixed: it no longer asks for electricity for labs that run on heat or fuel.
-    - Fixed: it could keep crafting ammo that its turrets weren't using.
-    - Fixed: Codex gets the game's tools directly instead of its own JavaScript tool.
-    - Fixed: the app tells you once if the mod isn't loaded, whatever language Factorio uses.
-    - Fixed: it no longer waits for ever when a command had nothing to start (arm with the gear on it, artillery mode, leaving a vehicle).
-    - Fixed: a long autosave or a slow model's long answer no longer cuts its turn, and a silent model server no longer hangs it.
-    - Fixed: cheats work only while the request being answered is the owner's.
-    - Goals: a second goal for the same thing builds its own machines instead of counting the first one's.
-    - No more holding back for pollution on maps with enemy bases off.
-    - It costs the game less: with nothing to do it looks less often, and long searches are split over ticks.
-    - An order is no longer put off again and again by refueling.
-    - Closed in by buildings, it takes one of its own down, walks out and puts it back as it was. It no longer closes itself in while building.
-    - When something can't be placed it says what is in the way, which tiles are taken and a free spot it can really use.
-    - Waiting for its hand-crafting no longer cuts a build after 3 minutes, and it says what it is waiting for.
-    - What it gathered to build something is kept for it: feeding machines and its own small crafts take only what is spare.
-    - Keep-busy no longer hand-feeds its own science machines once enough packs are in stock.
-    - It asks you only once for something from another planet.
-    - Fulgora: it no longer stands waiting for you over a large research while there are small ones it can feed by hand.
-    - Fix: with mods that let you adjust inserters (like Smart Inserters), it ignored every chest of the base and dug ore by hand.
-    - A pin you put on the engineer (Alt + right click) stays after it travels to another planet or dies.
-    - Keep-busy no longer stands still while one task waits: it carries on with the next ones, and sets aside for a while what gets nowhere.
-    - Keep-busy: joining a base past red and green science, on Nauvis too, it works from what the base can make instead of a fixed list of steps.
-    - Labs get the science packs there are before anything else.
-    - It keeps its turrets loaded on every planet.
-    - Fix: with a few rounds of two kinds of ammo it could walk back and forth swapping them in the same turret.
-    - It no longer looks through the whole base again at every stop while feeding machines.
-    - Hand-crafts use the recipe that suits the planet and what is at hand.
-    - It no longer sets out for coal when there is none left nearby.
-    - Fix: in a late game with many mods, keep-busy froze the game for seconds at a time.
-    - It no longer stands and waits for enemies that leave a poison cloud when they die.
-    - A vehicle whose gun runs low in a fight fires what it has left instead of giving up.
+    - A guest who speaks gets only guest rights for that turn, and losing access puts their standing orders on hold.
+    - Once another player has written to it, cheats work only when your own message asks. A new chat lifts this.
+    - When its model can't answer (no credit, wrong key, server down), it says what to do and goes on when it can.
+    - Long chats with local and OpenAI-compatible models now get a summary of older messages.
+    - Local models need at least 32K of context, better 48K; the app warns, and OpenCode can use the limit you set.
+    - Hosted models behind an OpenAI-compatible address (OpenRouter and the like) are no longer treated as small local ones.
+    - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
+    - Claude Sonnet and Opus are now 5.6, at the same prices.
+  Bugfixes:
+    - Pole lines laid before the main bus no longer take its labs' place, which left science without its belt.
+    - A save loads and goes on after a mod is removed whose items, vehicles, chests or planet the engineer used.
+    - Mod packs that remove base game items, such as raw fish or the steel chest, no longer stop the game.
+    - A fault inside the mod in one engineer's turn, or in one goal, no longer stops the game or the rest.
+    - When a surface is deleted or renamed, or teams change, its goals follow or end with the reason.
+    - With mods that adjust inserters (like Smart Inserters), it no longer ignores the base's chests and digs ore by hand.
+    - With mod packs it researches what a mod puts first, and sets furnace recipes right (Krastorio 2).
+    - With big mod packs, fewer goals are refused as too many steps away or fail on recipes it can't chain.
+    - Where there is no coal, or coal is no fuel (Gleba, some mods), it burns what can be had there, such as wood.
+    - Modded labs, science packs and turrets are now used, and heat labs no longer ask for electricity.
+    - Solar, fusion and lightning power now count, so it no longer waits for ever for spare power.
+    - It no longer says to research what can't be researched, and only queues research it has science packs for.
+    - What it says about recipes, planets and research is truer, such as the everyday recipe before emptying barrels.
+    - Automating an ore with a patch near home, or carbon on Vulcanus, is no longer refused.
+    - Productivity and chance products are counted, so plans and rates are right and no extra plates are left behind.
+    - Goals pick parts that can be had on this planet or mod set, even without wood, wooden chests or small poles.
+    - It no longer counts on things it has no way to get, such as another planet's ruins or an agricultural tower's trees.
+    - Oil and fluid lines ask for the right amounts, take items from your chest and name what backs them up.
+    - A goal no longer plans a machine bigger than 3x3 where its parts can't be built.
+    - A goal that can't go on says what it lacks today instead of waiting for ever, and goes on by itself once it can.
+    - A building job that would go on for ever, putting the same part down again, now stops and says why.
+    - A goal you paused is no longer resumed or replaced because another goal runs short.
+    - Asking again for an unfinished or blocked goal, or a power cut, no longer builds a second set of machines.
+    - What you or your robots upgrade stays the engineer's: it is still fed, counted and not built again.
+    - Placing a building where another tier of it stands replaces it and keeps what is in it.
+    - It no longer picks ground the game refuses, such as bare ice on Aquilo, or where machines would freeze.
+    - It no longer lays poles, furnaces, drills or turrets on ground planned for something else.
+    - A pole line goes round water, cliffs and buildings instead of giving up.
+    - Goals and outposts keep out of reach of enemy nests and worms.
+    - A power plant blocked by your things is planned beside them, or it uses your power and says when that is short.
+    - It refuels from what it holds or has in its chests before digging, whatever the fuel or its quality.
+    - It feeds machines in full loads and no longer stands for minutes over a few missing parts or plates.
+    - It goes where all it needs comes with the shortest walk, not across the map for one plate.
+    - It counts what it holds and the ore in chests it may use, instead of giving up or mining more.
+    - What is gathered or brought for a job is no longer spent on its own ammo, gear or armor first.
+    - An order that can't get what it needs says why, instead of waiting for good or reporting it done.
+    - With "Take from the force's production" on, it leaves other engineers' chests and machines alone.
+    - A chest you mark for one engineer is that one's, whoever built it.
+    - Autopilot's ore lines no longer dwindle as ore runs out: dry drills move onto ore and side belts take in the rest.
+    - Autopilot no longer builds drill after drill, or puts two engineers' builds on one spot.
+    - Autopilot no longer stays with a single lab, adds a second small science line or skips a plan whose spot was taken.
+    - Autopilot no longer repeats that nothing is left to do, or mixes up the science goals you cancelled off Nauvis.
+    - Autopilot no longer puts things into a chest of yours that stands where its storage chest was.
+    - On Fulgora autopilot no longer waits for you over a large research while it can feed small ones by hand.
+    - Destroyed turrets and goal machines are put back, and every spot biters hit gets its turrets.
+    - It walks round worms, and chased, runs to a loaded turret even with biters close to it.
+    - It goes round other forces' guns, and no longer walks back under turrets it got away from.
+    - Its artillery, grenades, poison capsules and atomic rocket spare friends and peaceful players.
+    - It judges danger right: spitter acid, its shields, laser and flame turrets, stompers and demolishers.
+    - It no longer sets out against enemies it can't beat or its gun won't fire at, and says why.
+    - It no longer swaps turret ammo back and forth, crafts ammo nothing uses or empties its own gun.
+    - It no longer walks to reload turrets that are being overrun; they wait, and it says so.
+    - While it clears a nest elsewhere, an attack on the base is still told.
+    - After a fight or a hit it goes back to its job, instead of giving it up or losing track of where it is.
+    - Lightning: it shelters until healed, and after dying on Fulgora without a rod it waits for dawn to fetch its things.
+    - Struck by lightning mid-fight it fights on, and it no longer leaves shelter hurt to reload a turret.
+    - Stop leaves everything stopped: queued tasks, blocked goals, a new vehicle and the trip to its corpse.
+    - Orders given while it is arming or restocking are no longer dropped or left waiting for good.
+    - Right after or during arming, it asks before emptying a chest, also as a step of a list or queue.
+    - With teleporting off, a tree out of reach no longer ends mining, and long mining isn't cut after three minutes.
+    - A walk that ends at water no longer makes it say that other places can't be reached.
+    - With a full pack, what doesn't fit stays in its corpse instead of dropping on the ground.
+    - A new or returned engineer appears on dry ground, not outside your walls.
+    - Stop halts a spidertron, remotes need the research, and no empty spidertron walks on after a clear.
+    - A car you mine isn't rebuilt, a lost one isn't replaced twice, and vehicles that mods swap aren't forgotten.
+    - A car or tank low on fuel is filled from the pack or your chests, and vehicle guns fire at full range.
+    - Grid equipment is no longer duplicated or taken off, and repair packs are used up at their real rate.
+    - A guest's unfinished request can no longer run with your rights, and others' map tags are not read.
+    - It can no longer empty a chest nobody asked it to, with Claude Code, Codex, OpenCode or chained steps.
+    - Ctrl+Shift+E no longer opens the game's prototype explorer too.
+    - The app's window works on another player's engineer, and with a provider that has a single model.
+    - The app's Stop button ends the turn in progress, so the engineer stops building and spending.
+    - ai-engineer stop closes the window, and a slow check or keyring no longer stalls Stop, Quit or Save.
+    - A coding tool no longer keeps running and spending after the app is killed, and an app that fails inside says so.
+    - Coding tools' login folders are closed to other users of the computer.
+    - The window no longer sends an environment variable's key to an address it isn't for.
+    - Saved settings take effect without a restart, and saving a server no longer turns the model's thinking off.
+    - A broken config or chat file is reported and kept, instead of being silently replaced.
+    - A failing or silent model, a long autosave or a lost game connection no longer cuts, hangs or loses a reply.
+    - A declined message, an empty or cut-off reply or a Stop no longer spoils the rest of the conversation.
+    - The model list appears sooner, most of all on Windows.
+    - A spend limit no longer stops too early: Sonnet's cached reads were counted at twice their price.
+    - Many smaller fixes in goals, autopilot, combat, vehicles and the app.
+  Compatibility:
+    - Goals you already have keep their machines; productivity is counted when new ones are planned.
+    - A copy of the app run from a folder no longer updates itself: download the AppImage or .exe from the releases page.
+    - On an older save, lost autopilot parts come back only where remains or ghosts lie. Turn autopilot off and on for the rest.
+    - Opus 5.6 needs 30-day data retention on your Anthropic account, unless it is cleared for zero data retention.
+    - Claude Code and Codex don't start on a disk without file permissions (exFAT, some shares); the app's log says how.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.79
 Date: 19. 12. 2026
