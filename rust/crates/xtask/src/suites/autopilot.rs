@@ -1,7 +1,7 @@
 //! Keep-busy's build order: on a normal generated map, the engineer works through the starting base by
 //! itself (no AI): the burner base, its growth, steam power, a lab and red science research, then ore lines, the bus and green
 //! science. Runs the game sped up: `SPEED` (30), `MAX_MINUTES` (150), `USE_BASE=1` (with ai-engineer-use-force-production on).
-use super::util::{env_num, num};
+use super::util::{env_num, failures_since, num, text, watch_failures};
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::{R, check, check_eq, check_match};
@@ -138,6 +138,7 @@ async fn body(server: &Server) -> R<()> {
     }
     let mut after = game.poll(0).await?["seq"].as_i64().unwrap_or(0);
     server.lua(&format!("game.speed={speed}")).await?;
+    watch_failures(server).await?;
     game.test_keep_busy(true).await?;
 
     let mut last = String::new();
@@ -209,12 +210,16 @@ async fn body(server: &Server) -> R<()> {
             Value::Null
         };
         let order = engineer["build_order"].clone();
-        if let Some(said) = order["doing"]
-            .as_str()
-            .filter(|d| d.contains("steps failed: "))
-            && !failed.iter().any(|x| x == said)
-        {
-            failed.push(said.to_string());
+        for f in failures_since(server).await? {
+            let line = format!(
+                "[{:.1} min] {}",
+                num(&f["minute"]) - started,
+                text(&f["text"])
+            );
+            println!("a job failed ({}): {line}", text(&f["kind"]));
+            if f["kind"] == "steps" {
+                failed.push(line);
+            }
         }
         if let Some(r) = order["keep_clear"]
             .get("power_plant_room")

@@ -14,7 +14,7 @@ use crate::harness::{Session, with_session};
 use crate::planets::{self, World};
 use crate::server::Server;
 use crate::suites::ports;
-use crate::suites::util::{cut, env_num};
+use crate::suites::util::{cut, env_num, failures_since, watch_failures};
 use crate::{R, planets::start_planet};
 use cases::{Got, Run};
 use engineer_core::wire;
@@ -315,6 +315,7 @@ async fn run_case(
     let world = start_planet(server, run.planet, None).await?;
     let game = &world.game;
     let surface = json!(world.surface).to_string();
+    watch_failures(server).await?;
 
     // The profile first: what the world op says is here and makeable.
     let prof = game.world(json!({})).await?;
@@ -447,7 +448,7 @@ async fn run_case(
     let (mut after_id, mut build_after) = (0i64, 0i64);
     let (mut last_new, mut tick);
     last_new = tick0;
-    let (mut last, mut last_fail) = (String::new(), "-".to_string());
+    let (mut last, mut last_auto) = (String::new(), "-".to_string());
     // The build log, with and without the game minute.
     let (mut log, mut texts): (Vec<String>, Vec<String>) = (vec![], vec![]);
     let (mut jobs, mut fails, mut statuses, mut events) = (
@@ -526,14 +527,13 @@ async fn run_case(
         let sm = lua_json(&world, &sample).await?;
         let (job, auto) = (s(&sm["job"]), s(&sm["status"]));
         jobs.bump(job.clone());
-        // (rec.auto.status is the last failed auto job: counted each time it changes.)
-        if auto.contains("failed") && auto != last_fail {
-            fails.bump(cut(&auto, 200));
+        for f in failures_since(server).await? {
+            fails.bump(cut(&s(&f["text"]), 200));
         }
-        if auto != "-" && auto != last_fail {
+        if auto != "-" && auto != last_auto {
             statuses.bump(cut(&auto, 160));
         }
-        last_fail = auto;
+        last_auto = auto;
         if has_id {
             let mut st = game
                 .tool("goal", json!({"action": "status", "id": id}))
