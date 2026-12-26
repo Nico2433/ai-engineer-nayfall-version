@@ -686,7 +686,8 @@ function M.starter(rec, w)
         local how, ask = M.base.before_drills(rec, o.item, o.need)
         other = other and (how == "fetch" or how == "wait")
         local there = how ~= "ask" and jobs.not_taken(rec, o.item, o.need)
-        lacks[#lacks + 1] = "missing " .. o.need .. " " .. o.item .. (ask and how == "ask" and (": " .. ask) or there and (" (" .. there .. ")") or "")
+        lacks[#lacks + 1] = "it is missing " .. o.need .. " more " .. o.item .. (ask and how == "ask" and (": " .. ask) or there and (" (" .. there .. ")") or "")
+        why = why:gsub("fully on " .. o.ore:gsub("%p", "%%%0"), "for a drill")
       else
         other = false
       end
@@ -696,9 +697,9 @@ function M.starter(rec, w)
       M.start_order(rec, st)
       return nil, "started the " .. st.order.kind .. " with what the base has"
     end
-    if #lacks > 0 then why = why .. "; " .. table.concat(lacks, "; ") .. ". Say what is missing and ask your owner where to take it from" end
+    if #lacks > 0 then why = table.concat(lacks, "; ") .. ". Say what is missing and ask your owner where to take it from (no drills for it: " .. why .. ")" end
     tell(rec, "Couldn't build the drills for your " .. st.order.kind .. ": " .. why .. ".")
-    M.order_failed(rec, st, "couldn't build the drills it needs first: " .. why)
+    M.order_failed(rec, st, #lacks > 0 and why or "couldn't build the drills it needs first: " .. why)
     return nil, why
   end
   for _, goal in ipairs(wanted) do

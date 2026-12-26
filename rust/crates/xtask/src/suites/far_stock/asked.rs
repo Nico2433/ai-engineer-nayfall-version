@@ -60,8 +60,8 @@ fn scenes() -> Vec<Scene> {
                 "T.say('93 more iron-plate')",
                 "T.say('4000 iron-plate')",
                 "T.say('(97.5,40.5)') or T.say('(99.5,40.5)')",
-                "T.say('action place')",
-                "T.say('take false')",
+                "T.say('memory {')",
+                "T.say('false}')",
                 "at(97.5,40.5)==2000",
             ],
         ),
@@ -73,7 +73,8 @@ fn scenes() -> Vec<Scene> {
             "",
             &[
                 "T.drills==true",
-                "T.say('Not started yet: the ghosts take more iron-ore')",
+                "T.say('Not started yet: for 3 steam-engine you lack 93 more iron-plate (you hold 0)')",
+                "not T.say('iron-ore')",
             ],
         ),
         scene(
@@ -135,7 +136,7 @@ fn scenes() -> Vec<Scene> {
             &[
                 "T.drills==false",
                 "T.say('2000 iron-plate')",
-                "T.say('action place')",
+                "T.say('memory {')",
             ],
         ),
         scene(
@@ -177,9 +178,50 @@ fn scenes() -> Vec<Scene> {
             &[
                 "T.drills==true",
                 "said:find('no free spot',1,true)~=nil",
-                "said:find('93 iron-plate',1,true)~=nil",
+                "said:find('93 more iron-plate',1,true)~=nil",
                 "said:find('20 iron-plate in the chest at (97.5,40.5)',1,true)~=nil",
             ],
+        ),
+        scene(
+            "told no drills: they are dropped, it says what is missing, and they aren't proposed again",
+            false,
+            ghosts!("chest(97.5,40.5,'iron-plate',20)"),
+            concat!(
+                order!(),
+                "tool('build_ghosts',{x=6,y=-40,radius=20,no_drills=true}) T.told,T.word=SAID,rec.starter==nil J.stop(rec) ",
+                "tool('build_ghosts',{x=8,y=-38,radius=25}) T.again=rec.starter==nil"
+            ),
+            "",
+            &[
+                "T.drills==true",
+                "T.say('\"no_drills\":true')",
+                "T.told==''",
+                "T.word and T.again",
+                "s.count_entities_filtered{name='burner-mining-drill'}==0",
+                "said:find('93 more iron-plate (you hold 0)',1,true)~=nil",
+                "said:find('ask where to take it from',1,true)~=nil",
+            ],
+        ),
+        scene(
+            "an insert told no drills says what is missing; the word taken back, the drills",
+            false,
+            ghosts!("own(rec,chest(4.5,4.5,nil,nil,'iron-chest'))"),
+            "tool('insert',{item='iron-plate',count=60,x=4.5,y=4.5,no_drills=true}) T.first,T.drills=SAID,rec.starter~=nil tool('insert',{item='iron-plate',count=60,x=4.5,y=4.5}) T.again=rec.starter==nil tool('insert',{item='iron-plate',count=60,x=4.5,y=4.5,no_drills=false}) T.back=rec.starter~=nil J.stop(rec)",
+            "",
+            &[
+                "T.drills==false",
+                "T.say('it lacks 60 more iron-plate (you hold 0)')",
+                "not T.say('iron-ore')",
+                "T.again and T.back",
+            ],
+        ),
+        scene(
+            "far from the base, whose furnaces make it: asked, no drills",
+            true,
+            works!(),
+            "e.teleport({110,40}) tool('build_ghosts',{x=6,y=-40,radius=20}) T.first,T.drills=SAID,rec.starter~=nil",
+            "",
+            &["T.drills==false", "T.say('a minute')", "T.say('farther')"],
         ),
         scene(
             "what the robots' network makes is theirs",

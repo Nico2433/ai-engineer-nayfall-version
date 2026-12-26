@@ -40,6 +40,8 @@ Date: 26. 12. 2026
     - It leaves what you asked it to store in a chest alone unless a drill, inserter or loader fills that chest.
     - Before mining or a long walk it checks what is stored and goes for the quicker way.
     - Before building drills for an order it uses what the base has or makes. If that isn't its to take, it asks you.
+    - Tell it "no drills, take it from the base" and it keeps to that for the order, saying what is missing and where.
+    - When something is missing it names the item, how many and who has it, not the ore.
     - Your yes or no about a chest is kept in its memory, so it doesn't ask again.
     - It leaves ghosts to construction robots when a mall makes the item for them.
     - It can pick up extra raw materials to save a trip. If only your ping gave it access, it takes just what you asked for.

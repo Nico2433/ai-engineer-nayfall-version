@@ -282,6 +282,35 @@ local function furnace_steps(rec, smelts, steps, exclude)
   return true
 end
 
+-- A player's word against drills for an order (`no_drills` true; false takes it back): kept for who said it and for that order, however it is given
+-- again: the item for give and insert, the ghosts round there. The last WORDS of them. Returns whether it holds for this one.
+local WORDS = 12
+local function no_drills(rec, args)
+  local e, player = rec.entity, util.asking(rec)
+  local who, x, y, r = player and player.index or 0, args.x or e.position.x, args.y or e.position.y, args.radius or 32
+  local said = rec.no_drills or {}
+  local at
+  for i, w in ipairs(said) do
+    if w.who == who and (args.item and w.item == args.item or not args.item and not w.item and util.distance(w, {x = x, y = y}) <= w.r + r) then at = i end
+  end
+  if args.no_drills == nil then return at ~= nil end
+  if at then table.remove(said, at) end
+  if args.no_drills then
+    said[#said + 1] = {who = who, item = args.item, x = x, y = y, r = r}
+    if #said > WORDS then table.remove(said, 1) end
+  end
+  rec.no_drills = said
+  return args.no_drills
+end
+
+-- What an order lacks, as the thing it takes (never the ore that would be smelted for it), of the drills it would need ({item, need}).
+local function lacking(rec, ores)
+  local parts = {}
+  for _, s in ipairs(ores) do parts[#parts + 1] = s.need .. " more " .. s.item .. " (you hold " .. rec.entity.get_item_count(s.item) .. ")" end
+  return table.concat(parts, " and ")
+end
+local BY_HAND = ". There is no chest or machine of the base with that many for you, and it is more than is mined by hand (over " .. HAND_MAX .. ")"
+
 -- Returns the steps, or nil, why and (when the base needs drills for it first) the ores to build them for; fourth, true when `why` is what to ask
 -- its owner first (base_supply.before_drills).
 -- `drills_ready`: the order's drills were just built for it (autopilot's M.starter), so it never asks for
@@ -332,14 +361,10 @@ local function plan_steps(rec, item, count, player, drills_ready, exclude, back)
   end
   if #asks > 0 then return nil, table.concat(asks, ". "), nil, true end
   if #starter > 0 then
-    local names = {}
-    for _, s in ipairs(starter) do names[#names + 1] = s.ore end
-    -- (The drills were built for this order already: never the same drills again.)
-    if drills_ready then
-      return nil, "the drills built for it don't give enough " .. table.concat(names, " and ") .. " (over " .. HAND_MAX .. " would be mined by hand)"
-    end
-    return nil, "it takes more " .. table.concat(names, " and ") .. " than is mined by hand (over " .. HAND_MAX ..
-      "), and not enough drills make it yet (a big order gets at least " .. BIG_DRILLS .. ")", starter
+    local why = "it lacks " .. lacking(rec, starter) .. BY_HAND
+    -- (The drills were built for this order already, or a player wants none: never again.)
+    if drills_ready then return nil, why .. "; no more drills are built for it" end
+    return nil, why .. "; a big order gets at least " .. BIG_DRILLS .. " drills", starter
   end
   if #smelts > 0 then
     local ok, why = furnace_steps(rec, smelts, steps, exclude)
@@ -374,11 +399,16 @@ local function wait_for_drills(rec, why, ores, order)
   for _, s in ipairs(ores) do
     local n = s.target or 1
     big = big or n > 1
-    parts[#parts + 1] = (n > 1 and (n .. " drills, each with a ") or "a drill and ") .. (s.kind == "pair" and "furnace" or "chest") .. ", for " .. s.ore
+    parts[#parts + 1] = (n > 1 and (n .. " drills, each with a ") or "a drill and ") .. (s.kind == "pair" and "furnace" or "chest") .. ", for " .. s.item
   end
   -- (A coal loop only where the drills burn coal: autopilot's M.starter builds one only then.)
   local loop = big and M.starter_fuel(rec) == "coal"
   local left = not_taken(rec, order.args.item, order.args.count or 1)
+  for _, s in ipairs(left and {} or ores) do left = left or not_taken(rec, s.item, s.need) end
+  local a = order.args
+  local again = (order.kind == "ghosts" and "build_ghosts" or order.kind) .. " " ..
+    helpers.table_to_json({x = a.x, y = a.y, radius = a.radius, name = a.name, item = order.kind ~= "ghosts" and a.item or nil,
+      count = order.kind ~= "ghosts" and a.count or nil, no_drills = true})
   -- (The drills are begun when the engineer is free: a job that never ends by itself goes, as it would for the order itself. Else the
   -- drills would be promised with nobody to build them, and every other order refused.)
   local ended = M.drop_where(rec, function(job) return kinds[job.kind].endless end)
@@ -387,7 +417,8 @@ local function wait_for_drills(rec, why, ores, order)
     table.concat(parts, ", ") .. (loop and ", and a coal loop to fuel them" or "") .. ") with no more tool calls, then you do this " ..
     order.kind .. "; you'll get its job_done. " .. (ended and ("For it you stop " .. ended.describe .. ": say so, and it can be asked again afterwards. ") or "") ..
     "Tell your owner in a sentence what you're building (\"I'm building a drill...\", " ..
-    "never that the game or anyone else builds it) and start nothing else meanwhile" .. (left and (". Not taken: " .. left) or "")}, 0)
+    "never that the game or anyone else builds it) and start nothing else meanwhile. If they want no drills, or say to take it from the base, call " ..
+    again .. (left and (". Not taken: " .. left) or "")}, 0)
 end
 M.wait_for_drills = wait_for_drills
 
@@ -404,6 +435,9 @@ local function start_making(rec, job)
   return true
 end
 
+P.no_drills = no_drills
+P.lacking = lacking
+P.BY_HAND = BY_HAND
 P.BIG_DRILLS = BIG_DRILLS
 P.BIG_ORDER = BIG_ORDER
 P.drill_fed = drill_fed

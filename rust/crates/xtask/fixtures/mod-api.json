@@ -2868,9 +2868,12 @@
   "jobs_making": {
     "BIG_DRILLS": "number",
     "BIG_ORDER": "number",
+    "BY_HAND": "string",
     "drill_fed": "function",
     "furnace_steps": "function",
     "in_store": "function",
+    "lacking": "function",
+    "no_drills": "function",
     "raw_for": "function",
     "raw_source": "function",
     "smelted_from": "function",

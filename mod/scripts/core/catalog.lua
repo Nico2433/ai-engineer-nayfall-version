@@ -14,6 +14,7 @@ local function coordinate() return {type = "number", minimum = -1000000, maximum
 local function item_name() return {type = "string", minLength = 1, maxLength = 100} end
 local function int(min, max, description) return {type = "integer", minimum = min, maximum = max, description = description} end
 local JOB = " Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one."
+local NO_DRILLS = " no_drills: true when they want no drills or furnaces built for it, or say to take it from the base; it holds for this order from then on, and the reply says what is missing and where it is."
 local function job(def) def.description = def.description .. JOB; def.job = true; return def end
 
 -- Jobs a `steps` job can chain (follow_me never finishes, so it can't be a step).
@@ -163,8 +164,8 @@ M.list = {
   },
   job {
     name = "insert",
-    description = "Deliver the requested item to the building at a position (fuel, inputs, chest), walking there first and obtaining missing items where supported: one insert fulfils \"put 20 X in the chest\" even with none on hand, so don't mine or craft first. With a big count it keeps getting and inserting in batches until done, full, or nothing's left nearby. item without count: all you hold of it. count: that many, getting what is missing. all:true, without item or count: everything you carry, into a chest or trunk (\"store your things\"), getting nothing.",
-    input_schema = object({x = coordinate(), y = coordinate(), item = item_name(), count = int(1, 10000), all = {type = "boolean"}}, {"x", "y"}),
+    description = "Deliver the requested item to the building at a position (fuel, inputs, chest), walking there first and obtaining missing items where supported: one insert fulfils \"put 20 X in the chest\" even with none on hand, so don't mine or craft first. With a big count it keeps getting and inserting in batches until done, full, or nothing's left nearby. item without count: all you hold of it. count: that many, getting what is missing. all:true, without item or count: everything you carry, into a chest or trunk (\"store your things\"), getting nothing." .. NO_DRILLS,
+    input_schema = object({x = coordinate(), y = coordinate(), item = item_name(), count = int(1, 10000), all = {type = "boolean"}, no_drills = {type = "boolean"}}, {"x", "y"}),
   },
   job {
     name = "take",
@@ -173,8 +174,8 @@ M.list = {
   },
   job {
     name = "give",
-    description = "Deliver to whoever asked you (the player whose message you are answering, else your owner), or to `player`; report the actual count. One give fulfils \"give me 20 X\" even with none on hand: don't mine or craft first. Walks up to them (following if they move) and puts the items in their inventory; all of that item if count is omitted. Short of it, it takes from nearby chests and machines first, then uses supported ways of getting the rest; if it has to build something first the call returns \"Not started yet\": just tell your owner what you're building. player: give to another player by name instead (only players allowed to talk to you). engineer: give to another engineer of your force by id or name instead (only one of your owner's or of a player allowed to talk to you).",
-    input_schema = object({item = item_name(), count = int(1, 10000), player = item_name(), engineer = item_name()}, {"item"}),
+    description = "Deliver to whoever asked you (the player whose message you are answering, else your owner), or to `player`; report the actual count. One give fulfils \"give me 20 X\" even with none on hand: don't mine or craft first. Walks up to them (following if they move) and puts the items in their inventory; all of that item if count is omitted. Short of it, it takes from nearby chests and machines first, then uses supported ways of getting the rest; if it has to build something first the call returns \"Not started yet\": just tell your owner what you're building. player: give to another player by name instead (only players allowed to talk to you). engineer: give to another engineer of your force by id or name instead (only one of your owner's or of a player allowed to talk to you)." .. NO_DRILLS,
+    input_schema = object({item = item_name(), count = int(1, 10000), player = item_name(), engineer = item_name(), no_drills = {type = "boolean"}}, {"item"}),
   },
   {
     name = "queue",
@@ -201,8 +202,8 @@ M.list = {
   },
   job {
     name = "build_ghosts",
-    description = "Build ghosts that are already placed (a pasted blueprint, a planner mod, blueprint action ghost) in the area given, nearest first; it never plans new setups. When construction robots cover them all and hold their items (your personal roboport: your pack) it leaves them to the robots (no job) unless by_hand is true; what the robots lack you build and the rest stays theirs (your personal roboport counts only while it holds at least half its energy; working by hand it hands the rest over once robots can). Otherwise it gets the item that places each one (held, crafted, from your own chests, or gathered), walks there and builds it with the ghost's direction and settings (recipe). x, y: the center (default: where the engineer stands). radius: default 32. name: only ghosts of that entity, tile or item. by_hand: true builds them yourself even under robots. Ghosts it can't build (no item to be had here, a reserved area, freezing with no heat, placed by a player who can't use you) are skipped; job_done lists what was built and what was skipped and why.",
-    input_schema = object({x = coordinate(), y = coordinate(), radius = int(1, 64, "Default 32"), name = item_name(), by_hand = {type = "boolean"}}),
+    description = "Build ghosts that are already placed (a pasted blueprint, a planner mod, blueprint action ghost) in the area given, nearest first; it never plans new setups. When construction robots cover them all and hold their items (your personal roboport: your pack) it leaves them to the robots (no job) unless by_hand is true; what the robots lack you build and the rest stays theirs (your personal roboport counts only while it holds at least half its energy; working by hand it hands the rest over once robots can). Otherwise it gets the item that places each one (held, crafted, from your own chests, or gathered), walks there and builds it with the ghost's direction and settings (recipe). x, y: the center (default: where the engineer stands). radius: default 32. name: only ghosts of that entity, tile or item. by_hand: true builds them yourself even under robots. Ghosts it can't build (no item to be had here, a reserved area, freezing with no heat, placed by a player who can't use you) are skipped; job_done lists what was built and what was skipped and why." .. NO_DRILLS,
+    input_schema = object({x = coordinate(), y = coordinate(), radius = int(1, 64, "Default 32"), name = item_name(), by_hand = {type = "boolean"}, no_drills = {type = "boolean"}}),
   },
   {
     name = "defense",

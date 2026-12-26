@@ -114,6 +114,7 @@ local function ghost_result(job, left)
       (job.robots_make and ": the base makes what those take into their network." or " now that they cover them (in range, powered and stocked with what they take).")
   end
   if #robots > 0 then said[#said + 1] = "Construction robots built the ones under built_by_robots before the engineer got there." end
+  if job.lacks and #job.skipped > 0 then said[#said + 1] = "No drills were built for it: " .. job.lacks .. ". Tell your owner what is missing and ask where to take it from." end
   if #others > 0 then said[#said + 1] = "Somebody else built the ones under built_by_others before the engineer got there." end
   if #removed > 0 then said[#said + 1] = "The ghosts of those under removed_before were taken away before the engineer got there: they aren't built." end
   local by = {}
@@ -148,12 +149,18 @@ local function ghost_result(job, left)
     by_script = #built > 0 and "built at once by script (revive: no build time)" or nil}
 end
 
+-- What it lacks with no drills built for it, said as it starts and in its result.
+local function lack_words(job, why)
+  if why then job.lacks, job.describe = why, job.describe .. " with what there is, no drills: " .. why end
+end
+
 -- The owner's HAND_MAX rule for a ghost job: more than that of ore, coal or stone isn't hand-mined. When the
 -- items missing for all these ghosts take more and nothing in the base makes it, the drills for it come first
 -- (wait_for_drills, as give and insert do), then the job starts again by itself.
 -- `keep` (a blueprint's job): {only = its ghosts, blueprint = its record, goal = the goal it builds for} copied into the order
 -- that starts again after the drills.
-function M.ghost_preflight(rec, list, center, radius, name, keep)
+-- `none`: a player wants no drills for it (jobs_making.no_drills): what it lacks is returned in words, and it builds what it can.
+function M.ghost_preflight(rec, list, center, radius, name, keep, none)
   local e = rec.entity
   local need, by_player = {}, {}
   local buildable = 0
@@ -194,10 +201,9 @@ function M.ghost_preflight(rec, list, center, radius, name, keep)
   if #starter > 0 then
     local order = {x = center.x, y = center.y, radius = radius, name = name, item = "ghost buildings", count = buildable}
     if keep then order.only, order.blueprint, order.goal = keep.only, keep.blueprint, keep.goal end
-    local names = {}
-    for _, s in ipairs(starter) do names[#names + 1] = s.ore end
-    wait_for_drills(rec, "the ghosts take more " .. table.concat(names, " and ") .. " than is mined by hand (over " ..
-      HAND_MAX .. ")", starter, {kind = "ghosts", args = order})
+    local why = "for " .. what .. " you lack " .. jobs_making.lacking(rec, starter) .. jobs_making.BY_HAND
+    if none then return why end
+    wait_for_drills(rec, why, starter, {kind = "ghosts", args = order})
   end
 end
 
@@ -291,14 +297,15 @@ local kind_ghosts = {
       describe = (args.blueprint and ("building blueprint '" .. args.blueprint.name .. "' (" .. #list .. " ghosts)")
         or ("building " .. #list .. " ghost" .. (#list == 1 and "" or "s"))) ..
         (lacking and ("; the construction robots lack " .. table.concat(lacking, ", ")) or "")}
-    if not args.drills_ready then
+    local none = jobs_making.no_drills(rec, {x = center.x, y = center.y, radius = radius, no_drills = args.no_drills})
+    if none or not args.drills_ready then
       local keep = args.only and {only = args.only, blueprint = args.blueprint, goal = args.goal} or nil
       -- (With base_supply's setting on, the force's production is looked through before drills are
       -- ordered: while that's still being scanned, the check waits for it in the job's first ticks.)
       if not base_supply.ready(rec) then
-        job.preflight = {x = center.x, y = center.y, radius = radius, name = args.name, keep = keep}
+        job.preflight = {x = center.x, y = center.y, radius = radius, name = args.name, keep = keep, none = none}
       else
-        M.ghost_preflight(rec, list, center, radius, args.name, keep)
+        lack_words(job, M.ghost_preflight(rec, list, center, radius, args.name, keep, none))
       end
     end
     return job
@@ -309,7 +316,7 @@ local kind_ghosts = {
       local p = job.preflight
       if not base_ready(rec, job.started) then return nil end
       job.preflight = nil
-      M.ghost_preflight(rec, job.todo, {x = p.x, y = p.y}, p.radius, p.name, p.keep)
+      lack_words(job, M.ghost_preflight(rec, job.todo, {x = p.x, y = p.y}, p.radius, p.name, p.keep, p.none))
     end
     if game.tick - job.started > GHOST_JOB_TICKS then
       job.making = nil

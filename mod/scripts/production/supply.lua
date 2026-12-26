@@ -26,6 +26,7 @@ local memory = require("scripts.crew.memory")
 local feeders = require("scripts.core.feeders")
 local geometry = require("scripts.core.geometry")
 local rates = require("scripts.core.rates")
+local where = require("scripts.core.where")
 
 local P = {}
 local LOOKS = 24 -- its own machines asked for their arms, in one look
@@ -239,8 +240,8 @@ end
 -- (What the force has round the engineer.)
 local PLACES, VEHICLES = {"furnace", "assembling-machine"}, {["cargo-wagon"] = true, car = true, ["spider-vehicle"] = true}
 local WITH_VEHICLES = {"furnace", "assembling-machine", "cargo-wagon", "car", "spider-vehicle"}
-local function round_here(e, types)
-  return e.surface.find_entities_filtered{type = types, force = e.force, position = e.position, radius = jobs_supply.SUPPLY_RADIUS}
+local function round_here(e, types, at)
+  return e.surface.find_entities_filtered{type = types, force = e.force, position = at or e.position, radius = jobs_supply.SUPPLY_RADIUS}
 end
 
 -- What the choice above leaves alone of `item`, and why, for the words of who asked in vain: the nearest place of the force's with `need` of it
@@ -336,7 +337,7 @@ function P.take_steps(rec, item, left, steps, opts)
   return left, fetched, false, why, far > 1 and far or nil
 end
 
--- What the force's machines round here that aren't the engineer's own are making of `item`, a second: what it can have as it comes (it may take
+-- What the force's machines round here, or round its home where the drills would go up, that aren't the engineer's own are making of `item`, a second: what it can have as it comes (it may take
 -- there, and only an arm into a chest it may take from empties it; no more is counted once that is `enough`), what it can't (it goes off on
 -- a belt, or isn't its to take), and the nearest of those.
 local function made_here(rec, item, enough, exclude)
@@ -351,11 +352,17 @@ local function made_here(rec, item, enough, exclude)
     end
     return true
   end
-  for _, m in ipairs(round_here(e, PLACES)) do
-    local recipe = m.unit_number ~= exclude and making(m, item)
+  local home, all = where.home_or_spawn(rec), round_here(e, PLACES)
+  if util.distance(home, e.position) > jobs_supply.SUPPLY_RADIUS then
+    for _, m in ipairs(round_here(e, PLACES, home)) do all[#all + 1] = m end
+  end
+  local seen = {}
+  for _, m in ipairs(all) do
+    local recipe = m.unit_number ~= exclude and not seen[m.unit_number] and making(m, item)
+    seen[m.unit_number] = true
     if recipe and not base_supply.its_own(rec, m) and not memory.told_no(rec, m) then
       local rate = m.crafting_speed / recipe.energy * rates.yield(recipe, item, rates.standing_bonus(m, recipe))
-      if may(m) and stays(m) then
+      if util.distance(m.position, e.position) <= jobs_supply.SUPPLY_RADIUS and may(m) and stays(m) then
         had = had + rate
         if had >= enough then break end
       else
@@ -386,22 +393,27 @@ function base_supply.before_drills(rec, item, n, steps, exclude, what)
   local left = P.left(rec, item, n, exclude)
   local stands = left and not left.quality and left.all >= n
   if not stands and had + other < enough then return nil end
-  local text = (what or "the order") .. " takes " .. n .. " more " .. item .. ", and "
+  local text = "for " .. (what or "the order") .. " you lack " .. n .. " more " .. item .. " (you hold " .. rec.entity.get_item_count(item) .. "), and "
   local yes, at
+  local function place(p, more)
+    return "memory {\"action\":\"place\",\"name\":\"" .. item .. "\",\"x\":" .. p.x .. ",\"y\":" .. p.y .. more .. "}"
+  end
   if stands then
     at = left
     text = text .. left.all .. " " .. item .. " stand in " .. (left.who and (left.who .. "'s ") or "the ") .. left.name .. " at " .. geometry.short_text(left) ..
       (left.more and " and others" or "") .. ": " .. (left.why or (left.off .. " tiles off, farther than I go by myself for this"))
-    yes = containers.is_chest(left.entity.type) and "memory action place with a name, x " .. left.x .. ", y " .. left.y .. " (radius for more chests round it): what stands there is mine to take for good"
-      or "take it at x " .. left.x .. ", y " .. left.y .. " first"
+    yes = containers.is_chest(left.entity.type) and place(left, "") .. " (a radius for more chests round it), and what stands there is yours to take for good"
+      or "take {\"x\":" .. left.x .. ",\"y\":" .. left.y .. ",\"item\":\"" .. item .. "\",\"count\":" .. n .. "}"
   else
     at = near and near.position or rec.entity.position
     text = text .. "the base makes about " .. math.floor((had + other) * 60) .. " a minute of it (" .. (near and (near.name .. " at " .. geometry.short_text(at)) or "round here") ..
-      "), but " .. (near and base_supply.left_alone(rec, near) or "it goes off on belts, and I take none from those")
-    yes = "memory action place at a chest that gets it, or the map setting"
+      "), but " .. (near and (base_supply.left_alone(rec, near) or util.distance(near.position, rec.entity.position) > jobs_supply.SUPPLY_RADIUS and
+        "that is farther than I go by myself for this") or "it goes off on belts, and I take none from those")
+    yes = "the same memory call at a chest that gets it, or the map setting"
   end
-  return "ask", text .. ". No drills are built for it: ask in this same reply whether you may take it, saying who has it, how much and what for. Yes: " .. yes ..
-    ". No: memory action place at x " .. at.x .. ", y " .. at.y .. " with take false, and it isn't asked again. Then the same order again"
+  return "ask", text .. ". No drills are built for it. If they already told you to take it from the base, that is the yes. Else ask in this same reply whether " ..
+    "you may take it, saying who has it, how much and what for. Yes: call " .. yes .. ". No: call " .. place(at, ",\"take\":false") ..
+    ", and it isn't asked again. Then the same order again"
 end
 
 return P

@@ -2,6 +2,7 @@
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local kinds = shared.kinds
+local jobs_making = require("scripts.job.jobs_making")
 local util = require("scripts.core.util")
 local crafts = require("scripts.crew.crafts")
 local containers = require("scripts.core.containers")
@@ -176,6 +177,7 @@ local kind_insert = {
       job.quality = args.quality
       return job
     end
+    if jobs_making.no_drills(rec, {item = args.item, no_drills = args.no_drills}) then args.drills_ready = true end
     -- (What it never takes isn't fetched first.)
     local never = rec.entity.get_item_count(args.item) < (args.count or 1) and M.never_takes(target, args.item)
     if never then util.fail(target.name .. " won't accept " .. args.item .. never) end
@@ -267,7 +269,9 @@ function M.insert_plan(rec, job, args)
         job.describe = "making " .. args.item .. " for the " .. target.name
       elseif ores then
         M.wait_for_drills(rec, why, ores, {kind = "insert", args = {x = args.x, y = args.y, item = args.item, count = args.count}})
-      elseif have == 0 then
+      elseif have > 0 then
+        job.ran_out = why
+      else
         util.fail("No " .. args.item .. " in inventory, and you can't make it here: " .. why .. (job.not_taken and (". Not taken: " .. job.not_taken) or ""))
       end
     elseif have == 0 then
