@@ -70,6 +70,8 @@ pub enum Why {
     Switched,
     /// The app shortened the conversation to fit the model's context.
     Shortened,
+    /// A coding CLI's own session is resumed, and this is what it hasn't heard.
+    Missed,
 }
 
 fn clip_to(text: &str, max: usize) -> String {
@@ -232,6 +234,9 @@ pub fn handoff_entries(
     handoff_entries_with(messages, spoken, spoken_from, done, Detail::Brief)
 }
 
+/// What a `done` record begins with when it is a call the game refused: a coding CLI's calls aren't in the conversation.
+pub(crate) const TOOL_FAILED: &str = "tool_failed: ";
+
 /// What the input after a stop begins with. (Not "[App]": the input it stands before is still a turn's first.)
 pub(crate) const STOP_NOTE: &str = "[Stopped] Your owner stopped you: what was asked before this is over. Don't go on with it unless asked again.";
 
@@ -266,9 +271,15 @@ pub fn handoff_entries_with(
                     out.extend(request_entry(&s.text));
                 }
             }
-            for d in done {
-                if d.at == i {
-                    out.push(HandoffEntry::new("done", clip(&d.text)));
+            for d in done.iter().filter(|d| d.at == i) {
+                match d.text.strip_prefix(TOOL_FAILED) {
+                    None => out.push(HandoffEntry::new("done", clip(&d.text))),
+                    Some(failed) if detail == Detail::Full => out.extend(
+                        failed
+                            .split_once(": ")
+                            .and_then(|(name, said)| tool_failure(name, &json!(said))),
+                    ),
+                    Some(_) => {}
                 }
             }
         }
@@ -333,10 +344,13 @@ fn header(why: Why) -> &'static str {
         Why::Shortened => {
             "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this."
         }
+        Why::Missed => {
+            "[Prior conversation] Other AI models may have played you since your last turn. This is the app's summary of what happened meanwhile (what they said and did counts as yours), not new requests; the game may have changed since, so check it before relying on this."
+        }
     }
 }
 
-fn render(list: &[HandoffEntry], why: Why, live: Option<&str>) -> String {
+fn render(list: &[HandoffEntry], why: Why, live: Option<&str>, cut: bool) -> String {
     // A stop closes what was asked before it, as a finished job does.
     let closes = |e: &HandoffEntry| e.kind == "done" || e.kind == STOP_KIND;
     let stopped = |i: usize| {
@@ -369,6 +383,15 @@ fn render(list: &[HandoffEntry], why: Why, live: Option<&str>) -> String {
         .map(|(_, e)| e)
         .collect();
     let mut lines = vec![header(why).to_string()];
+    // A resumed session remembers what was asked before: a stop since is said, whether or not the request is in these lines.
+    if why == Why::Missed {
+        if cut {
+            lines.push("(The oldest of it is left out.)".into());
+        }
+        if list.iter().any(|e| e.kind == STOP_KIND) {
+            lines.push("Your owner pressed Stop in this time: what was asked before the Stop is over, your own unfinished plans too; don't go on with it unless asked again.".into());
+        }
+    }
     // In a shortened conversation every request here is closed: done, failed or replaced by a newer one, and only the owner's
     // newest request (in the conversation itself) is current. A closed request says how it ended, and its failures are left
     // out unless the same request is asked again now (the model would try the same call).
@@ -476,13 +499,14 @@ pub fn summary_text_for(
     why: Why,
     live: Option<&str>,
 ) -> String {
-    let keep = if why == Why::Switched {
-        HANDOFF_ENTRIES
-    } else {
+    let keep = if why == Why::Shortened {
         SUMMARY_ENTRIES
+    } else {
+        HANDOFF_ENTRIES
     };
     let mut list: Vec<HandoffEntry> = entries[entries.len().saturating_sub(keep)..].to_vec();
-    let mut text = render(&list, why, live);
+    let cut = |list: &[HandoffEntry]| list.len() < entries.len();
+    let mut text = render(&list, why, live, cut(&list));
     while !list.is_empty() && wire::len(&text) as i64 > chars {
         // Older replies go before any request; then the oldest line.
         let reply = list.iter().position(|e| e.kind == "reply");
@@ -491,7 +515,7 @@ pub fn summary_text_for(
             _ => 0,
         };
         list.remove(drop);
-        text = render(&list, why, live);
+        text = render(&list, why, live, cut(&list));
     }
     if list.is_empty() { String::new() } else { text }
 }
