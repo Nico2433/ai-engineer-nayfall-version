@@ -1,6 +1,6 @@
 # Goal kinds: what the special goals do instead
 
-These goals are asked for, blocked and tried again like the [plain ones](goals.md). What differs is the site, the building and what counts as done. A kind is a row in `knowledge/goal_kinds.lua` with its own `decide` and `measure`.
+These goals are asked for and blocked like the [plain ones](goals.md). What differs is the site, the building and what counts as done. Each kind has a place in `knowledge/goal_kinds.lua`, where its engine says what it answers for itself. A farm, an outpost, a recycler and a [bus block](bus-block.md) have a `decide` and a `measure` of their own; a line, a fluid line and the mall are worked on and measured by the plain goal's code. A blocked farm, outpost or bus block is never planned anew by itself (`not_again`); a farm goes on as it stands once it can be seeded, a bus block once its missing part comes (`again`).
 
 | Starts here | Box |
 |---|---|

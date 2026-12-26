@@ -52,9 +52,11 @@ flowchart TD
   classDef bad fill:#f8cfcf,stroke:#c03a3a,color:#111
 ```
 
-The AI only chooses. The game checks each step and does the work, so a job goes on while the AI is quiet. What you write while the AI is answering joins that answer at its next step.
+A job is one piece of work, such as a trip or a build. A goal is an item it should keep producing (diagram 4). Autopilot is the engineer working on the base by itself (diagram 3).
 
-With a model you pay for, or a coding tool such as Claude Code, the AI answers at most 12 events in a row by itself. Then it says it paused and waits for a message from you. Autopilot lifts that limit.
+The AI only chooses. The game checks each step and does the work, so a job goes on while the AI is quiet. What you write while the AI is answering joins that answer at its next step. What happens in the game meanwhile, such as a job that ends, waits until the answer is over.
+
+With a model you pay for, or a coding tool such as Claude Code, the AI reacts by itself to at most 12 such things in a row. Then it says it paused and waits for a message from you. Autopilot lifts that limit.
 
 ## 2. Getting you an item
 
@@ -63,7 +65,7 @@ flowchart TD
   ask([You ask for an item]):::start --> pack{Enough in its pack?}:::ask
   pack -->|yes| give([It walks to you and hands it over]):::good
   pack -->|no| own[Takes from chests you gave it and from what it built nearby]:::act
-  own --> set{Setting on: take from the force's production?}:::ask
+  own --> set{Setting on: take from your team's production?}:::ask
   set -->|yes| base[Takes from other machines and chests, leaving a few behind]:::act
   set -->|no| rest{Still short? Can it make the rest?}:::ask
   base --> rest
@@ -81,7 +83,7 @@ flowchart TD
   classDef bad fill:#f8cfcf,stroke:#c03a3a,color:#111
 ```
 
-Its own machines and the chests you gave it are always allowed. Other people's are not, unless that map setting is on. "Too much" is more than 10 of an ore that a drill could dig, or an order over 50 with fewer than three drills on it.
+Its own machines and the chests you gave it are always allowed. What your team built is not, unless the map setting "Take from the force's production" is on. "Too much" is more than 10 of an ore that a drill could dig, or an order over 50 with fewer than three drills on it.
 
 Something only a plant, a farm, a recycler or another planet gives can come from a chest or machine that has it. If none does, the order ends at "says what is missing", and for another planet's item it asks you to bring it. Ask for a goal instead (diagram 4): farms and recyclers are built that way.
 
@@ -139,7 +141,9 @@ flowchart TD
 
 A goal is only done when its output has been measured. It is worked on between jobs, with autopilot on or off, and yours come before autopilot's own.
 
-A blocked goal is looked at again every few minutes and after research, and goes on once what it lacked can be had. One without room looks again when something changes there; you can also name a place yourself. A goal whose job failed three times is picked up again after five minutes, up to three times. Only two reasons wait for you to say resume: an item that takes a trip to space, and a part that keeps disappearing.
+A blocked goal is looked at again every few minutes and after research, and goes on once what it lacked can be had. One without room looks again when something changes there; you can also name a place yourself. A goal whose job failed three times is picked up again after five minutes, up to three times. Two reasons always wait for you to say resume: an item that takes a trip to space, and a part that keeps disappearing.
+
+Farms, drills on a patch and machines on your main bus are more careful: when blocked, they don't look for another place or plan by themselves. They go on when a missing part, or a farm's seed, can be had. Otherwise fix what they named and say resume.
 
 ## 5. Machines on your main bus
 
@@ -170,7 +174,7 @@ flowchart TD
 
 Your lines stay whole until the block stands, because the taps go in last and together. The block is sized to what the lines had to spare. If a part is missing, it first builds everything it can without it.
 
-With several buses it asks which one. Without a ping it only looks for a bus when it may take from the force's production; your ping is permission for that bus. Items a block can't make, such as those that need a fluid, are built the usual way.
+With several buses it asks which one. Without a ping it only looks for a bus when it may take from your team's production; your ping is permission for that bus. Items a block can't make, such as those that need a fluid, are built the usual way.
 
 ## 6. What interrupts what
 
@@ -196,7 +200,7 @@ flowchart TD
 
 A job set aside goes on from where it was, and the time away doesn't count against it. A fight it is already in is not cut by a hit, a dry turret or bites elsewhere, and a trip to another planet is not cut by bites on the base.
 
-If a new order replaces a queued task, that task goes back to the front of the queue. Autopilot's own jobs are not resumed: it decides again. An order still waiting for its drills has to be stopped before another can start.
+If a new order replaces a queued task, that task goes back to the front of the queue. Autopilot's own jobs are not resumed: it decides again. While it sits in a vehicle, only a hit on that vehicle can make it set the job aside. An order still waiting for its drills has to be stopped before another can start.
 
 ## 7. Under attack
 
@@ -250,7 +254,7 @@ flowchart TD
 
 A job in progress is lost, and you are told it isn't done. A queued task goes back to the front of the queue, which pauses. An order that was still waiting for its drills is not lost: it builds them after it comes back, and then the order starts.
 
-After you say stop, it leaves its things where they are until you ask for something again. It never walks into danger for them by itself. Tell it to if you want it to try; it still refuses a deadly way. Where lightning strikes and it has no rod, it waits for dawn.
+After you say stop, it leaves its things where they are until you ask for something again or switch autopilot on. It never walks into danger for them by itself. Tell it to if you want it to try; it still refuses a deadly way. Where lightning strikes and it has no rod, it waits for dawn.
 
 ## 9. Travel to another planet
 

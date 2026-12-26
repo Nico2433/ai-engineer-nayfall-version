@@ -81,7 +81,7 @@ flowchart TD
 | `much`, `drills` | `job/kind_ghosts.lua` `ghost_preflight` | `game/ghosts` |
 | `hand` | `job/kind_ghosts.lua` `start`, `tick` | `game/ghosts` |
 
-What the robots lack is named, so somebody can bring it (`game/robots-lack`).
+What the robots lack is named, so somebody can bring it (`game/robots-lack`). Told to set the ghosts only, it sets them and stops, robots or not. Asked to build ghosts where none of its force stand, it refuses, saying how far it looked.
 
 ## Ghosts by hand
 
@@ -130,8 +130,8 @@ flowchart TD
   run --> ok{Did it work?}:::ask
   ok -->|yes| next
   ok -->|"a fetch came short"| again[Looks for the rest elsewhere]:::act
-  again -->|found| next
-  again -->|not found| fail
+  again -->|"found, or the fetch hadn't failed"| next
+  again -->|"not found, and the fetch had failed"| fail
   ok -->|"no, but it may be left out"| skip[Goes past it and notes it]:::act
   skip --> next
   ok -->|"no, or 3 minutes without getting anywhere"| fail([Ends: which step, why, and what is done]):::bad
@@ -152,6 +152,8 @@ flowchart TD
 | `fail` | `job/kind_steps.lua` `step_failure`, `fail_empty` | `game/steps`, `tasks/empty-all` |
 
 Left out are: a take that found the machine empty, a machine that another force's guns cover, and the turrets of a ring.
+
+A list looks again eight times at most, and waits up to ten seconds while the base is still being looked through. When a fetch only brought less and nothing more is found, the list goes on, and the step that then lacks the item says how much came.
 
 ## Taking down
 

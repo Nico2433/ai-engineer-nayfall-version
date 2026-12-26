@@ -19,7 +19,7 @@ flowchart TD
   how -->|"no: unarmed, badly hurt, a crowd, or a gun that reaches it"| back[Falls back to a loaded turret, or home]:::act
   how -->|they are faster| turret{A loaded turret near, or one in the pack?}:::ask
   turret -->|yes| use[Goes to it, or puts its own down]:::act
-  turret -->|no| stand[Fights where it stands]:::act
+  turret -->|no| stand["Fights where it stands; from ones that leave a cloud when they die it keeps its distance"]:::act
   kite --> calm
   back --> calm
   use --> calm
@@ -51,8 +51,8 @@ flowchart TD
   storm([Lightning strikes on this planet]):::start --> hurt{Is it hurt?}:::ask
   hurt -->|no| rod{In the open, standing, with a rod?}:::ask
   rod -->|yes| put([Puts the rod up beside it and goes on]):::good
-  rod -->|no| on([Goes on]):::good
-  hurt -->|yes| enemies{Fleeing or fighting?}:::ask
+  rod -->|no| on(["Goes on; with nothing to do and no rod, it makes one if it can"]):::good
+  hurt -->|yes| enemies{"Fleeing or fighting, or, between strikes, enemies within 40 tiles?"}:::ask
   enemies -->|yes| first([That comes first]):::good
   enemies -->|no| shelter[The job is set aside]:::act
   shelter --> cover{A rod in the pack, or cover near?}:::ask
@@ -83,7 +83,7 @@ flowchart TD
   bite --> turrets{Do loaded turrets reach the place?}:::ask
   turrets -->|yes| wait[They get a while to deal with it]:::act
   turrets -->|no| who
-  wait -->|the bites go on| who{"Is an engineer near, healthy, free to leave its job, and sure to win?"}:::ask
+  wait -->|the bites go on| who{"No nest there, and an engineer within 100 tiles, at half its health or more, free to leave its job, and sure to win?"}:::ask
   who -->|no| stay([Nobody goes; autopilot may put turrets there]):::bad
   who -->|yes| go[Its job is set aside; it takes gun, ammo and armor from its pack]:::act
   go --> hunt[Walks there and hunts them]:::act
@@ -114,6 +114,7 @@ flowchart TD
   refuse -->|yes| no1([Refused with the reason]):::bad
   refuse -->|no| what{What is there?}:::ask
   what -->|nothing| no2([Says so]):::bad
+  what -->|"loose enemies, more than it can meet on foot"| no1
   what -->|only loose enemies| hunt[Hunts them with its own gun]:::act
   what -->|"nests, several spidertrons named"| fleet[Sends them; the engineer stays]:::act
   what -->|nests| holds{Would what it holds win?}:::ask
@@ -152,8 +153,8 @@ flowchart TD
   turrets -->|"yes, few, and out of every reach"| creep[Puts turrets at their edge, waits, picks them up]:::act
   turrets -->|"no, or a long gun is safer"| siege{A gun that outranges them?}:::ask
   siege -->|yes| snipe[Snipes from behind turrets]:::act
-  siege -->|"no: turrets if they can"| creep
-  siege -->|no| ride{A vehicle that can?}:::ask
+  siege -->|"no, but turrets can"| creep
+  siege -->|"no, and turrets can't"| ride{A vehicle that can?}:::ask
   ride -->|yes| drive[Circles them, always moving, and fires]:::act
   ride -->|no| foot{Its own gun?}:::ask
   foot -->|yes| walk[Shoots and keeps its distance]:::act

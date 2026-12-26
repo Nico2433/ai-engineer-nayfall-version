@@ -49,15 +49,17 @@ flowchart TD
 | `none` | `job/kind_give.lua` `give_plan`; `job/jobs_making.lua` `not_taken` | `far-stock/said`, `far-stock/theirs` |
 | `walk`, `room`, `done` | `job/kind_give.lua` `give_tick` | `players/give` |
 
+The person is looked for all the way: if they leave or die meanwhile, it fails saying nothing was handed over.
+
 ## Insert
 
 ```mermaid
 flowchart TD
   insert([Put an item into a building]):::start --> all{Everything it carries?}:::ask
   all -->|yes| store([Puts its pack into the chest or trunk; armor, guns and ammo stay on]):::good
-  all -->|no| takes{Would the building ever take it?}:::ask
-  takes -->|no| no([Refused, saying what it takes]):::bad
-  takes -->|yes| fetch["Gets what is missing: the base, digging, making"]:::act
+  all -->|no| takes{"A furnace, a turret or a drill that never takes it?"}:::ask
+  takes -->|yes| no([Refused, saying why]):::bad
+  takes -->|no| fetch["Gets what is missing: the base, digging, making"]:::act
   fetch --> walk[Walks there]:::act
   walk --> busy{A furnace busy with something else?}:::ask
   busy -->|"yes, for too long"| later([Ends: try again later]):::good
@@ -78,7 +80,7 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `insert`, `all`, `store` | `job/kind_insert.lua` `start`, `tick`, `store_tick` | `tasks/store-in`, `tasks/store-left` |
-| `takes`, `no` | `job/kind_insert.lua` `never_takes`, `refusal_why` | `game/insert`, `tasks/insert-says-why` |
+| `takes`, `no` | `job/kind_insert.lua` `start`, `never_takes`, `refusal_why` | `game/insert`, `tasks/insert-says-why` |
 | `fetch` | `job/kind_insert.lua` `fetch`, `insert_plan` | `game/insert`, `far-stock/orders` |
 | `walk`, `put`, `went`, `full` | `job/kind_insert.lua` `insert_tick` | `game/insert` |
 | `busy`, `later` | `core/smelter.lua` `ready`, `patience`; `job/kind_insert.lua` `insert_tick` | no case |
@@ -87,6 +89,8 @@ flowchart TD
 No case: `busy`, `later`.
 
 A drill is only given coal, or the fuel this planet has: anything else would jam it. Equipment for something with a grid goes into the grid. What an order puts into a chest is left there by its own work.
+
+A furnace or a turret is asked before the trip only when the pack holds too few. Any other building that won't take the item is found out there: the engineer fetches first, then fails saying why.
 
 ## Take
 
@@ -161,3 +165,5 @@ flowchart TD
 No case: `stuck`.
 
 A part of a goal that a player tells it to pick up counts as taken out by that player: the goal doesn't put it back.
+
+A chest the game lets no automation take from, and a silo under one, is never mined. As a step of its own work it doesn't pick up a chest or a furnace that holds things it may not take; an order does.

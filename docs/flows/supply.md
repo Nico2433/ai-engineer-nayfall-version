@@ -42,9 +42,9 @@ flowchart TD
 | `far`, `again` | `production/supply.lua` `plan`; `job/base_supply_view.lua` `far` | `far-stock/trips`, `far-stock/chest` |
 | `part` | `production/supply.lua` `take_steps` | `far-stock/choice` |
 
-How far each place is decides, not whose it is; whose it is only decides between about equal ones. Its own machines that an arm empties come last among its own, since something else lives on them. More than 100 tiles off, a place counts only when what it gives is worth the walk (`far-stock/trips`).
+How far each place is decides, not whose it is; whose it is only decides between about equal ones. One of its own machines that an arm empties counts as 30 tiles farther off, unless a player pinged it: something else lives on what it makes (`far-stock/choice`). More than 100 tiles off, a place counts only when what it gives is worth the walk (`far-stock/trips`).
 
-A chest is "given" when a player pinged it or gave it a place in the engineer's memory. The base's production is a chest, a machine's output, a backed-up belt or a landing pad, never a chest somebody filled by hand.
+A chest is "given" when a player pinged it or gave it a place in the engineer's memory. A machine a player pinged is given too, for that order, with what it has made. The base's production is a chest, a machine's output, a backed-up belt or a landing pad, never a chest somebody filled by hand.
 
 ## May it take there?
 
@@ -84,6 +84,8 @@ flowchart TD
 
 A planned step may use its own goal's machines; anything else leaves them. What an order had it put into a chest stays there: its own work never takes it out again (`core/put_away.lua`). At a chest of a raw material it fills up while it is there, so it isn't back a minute later, but it leaves half of what lies there (`job/working_stock.lua`, `far-stock/working`).
 
+Two answers come before the rest. A wreck's chest, which belongs to no force, is taken from when asked or as a planned step. A chest the game lets no automation take from, like a hold loaded for a rocket, is left alone unless somebody asked for that one or it has a place in the engineer's memory.
+
 ## The trips
 
 ```mermaid
@@ -119,9 +121,11 @@ flowchart TD
 
 No case: `still`.
 
+A trip also ends when the walk fails (as failed, if it has taken nothing yet), or when the base is still being looked through after ten seconds. A marked chest can be refused to the player, with the reason (`direct_supply`).
+
 ## What a goal or autopilot lacks
 
-The parts of a build are looked for in this order. Each step is one trip; then it decides again.
+The parts of a build are looked for in this order. Each step is one trip; then it decides again. Twice it waits instead of going on: while a running goal is still to make a part this one counts on, and while the base is still being looked through.
 
 ```mermaid
 flowchart TD
@@ -129,7 +133,7 @@ flowchart TD
   held -->|yes| ok([Builds]):::good
   held -->|no| chests{"In chests it was given, the mall, storage or its own buildings?"}:::ask
   chests -->|yes| fetch([Fetches them]):::good
-  chests -->|no| made{Do those chests hold what they are made of?}:::ask
+  chests -->|no| made{Do the chests it was given hold what they are made of?}:::ask
   made -->|yes| fetch
   made -->|no| base{Does the base's production have them, or what they are made of?}:::ask
   base -->|yes| trip([A supply trip]):::good

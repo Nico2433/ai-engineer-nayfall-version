@@ -45,6 +45,8 @@ flowchart TD
 
 Autopilot doesn't hang blocks by itself: that is switched off in the code (`BY_ITSELF` in `production/block_goal.lua`).
 
+Asked for again, the block that is there answers, whatever place is named, and a paused one goes on; another recipe than it uses is refused. A blocked one goes on when something of it stands and no other place or recipe is named; else it is cancelled and a new one read (`try` in `production/block_goal.lua`, `audit/same_place`). With no place named or pinged and a usual goal for the item there already, nothing is hung.
+
 ## Drawn, built and measured
 
 ```mermaid
