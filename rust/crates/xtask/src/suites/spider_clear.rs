@@ -7,6 +7,7 @@ use crate::case::{Selection, select};
 use crate::harness::with_session;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
+use crate::suites::util::OwnSave;
 use crate::{R, check};
 use serde_json::{Value, json};
 use std::sync::OnceLock;
@@ -24,15 +25,15 @@ pub(super) const SCENES: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9
 pub async fn run() -> R<()> {
     let _ = ASKED.set(select("CASE", &SCENES)?);
     with_session("spider-clear", async |s| {
-        let dir = crate::server::private_dir(&[".local", "spider-clear"])?;
-        let save = dir.join("mid.zip");
+        let save = OwnSave::new("spider-clear-mid")?;
         s.server(options(None), async |server: &Server| {
             cases(server, &save).await
         })
         .await?;
-        s.server(options(Some(save.clone())), async |server: &Server| {
-            loaded(server).await
-        })
+        s.server(
+            options(Some(save.to_path_buf())),
+            async |server: &Server| loaded(server).await,
+        )
         .await
     })
     .await

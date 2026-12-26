@@ -5,8 +5,9 @@
 use super::util::{Feed, modj, modl, num, und, undefined};
 use crate::game::Game;
 use crate::harness::{Session, with_session};
-use crate::server::{Server, StartOptions, root};
+use crate::server::{Server, StartOptions};
 use crate::suites::ports;
+use crate::suites::util::OwnSave;
 use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 
@@ -15,9 +16,7 @@ use two_owners::first;
 
 pub async fn run() -> R<()> {
     with_session("engineer-ids", async |s: &Session| {
-        let save = root().join(".local").join("ids-save.zip");
-        std::fs::create_dir_all(save.parent().expect("a parent")).map_err(|e| e.to_string())?;
-        let _remove = RemoveOnDrop(save.clone());
+        let save = OwnSave::new("ids-save")?;
         let shape = std::cell::RefCell::new(Value::Null);
         s.server(
             StartOptions::port(ports::ENGINEER_IDS),
@@ -30,7 +29,7 @@ pub async fn run() -> R<()> {
         .await?;
         // A configuration change on this save: the same records, keys, ledgers and queues.
         let mut again = StartOptions::port(ports::ENGINEER_IDS_2);
-        again.save = Some(save.clone());
+        again.save = Some(save.to_path_buf());
         again.mod_version = Some("0.2.43".into());
         let before = shape.borrow().clone();
         s.server(again, async |server: &Server| {
@@ -48,13 +47,6 @@ pub async fn run() -> R<()> {
         Ok(())
     })
     .await
-}
-
-struct RemoveOnDrop(std::path::PathBuf);
-impl Drop for RemoveOnDrop {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
 }
 
 async fn shape_of(server: &Server) -> R<Value> {

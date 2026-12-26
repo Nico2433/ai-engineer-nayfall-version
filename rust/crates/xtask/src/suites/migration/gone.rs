@@ -8,8 +8,9 @@
 use super::super::util::{errors_in, list};
 use super::modl;
 use crate::harness::Session;
-use crate::server::{Server, StartOptions, private_dir};
+use crate::server::{Server, StartOptions};
 use crate::suites::ports;
+use crate::suites::util::OwnSave;
 use crate::{R, check, check_eq};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -267,25 +268,18 @@ async fn check_loaded(server: &Server) -> R<()> {
 }
 
 pub async fn run(session: &Session) -> R<()> {
-    let save = private_dir(&[".local"])?.join(format!(
-        "migration-gone{}.zip",
-        crate::case::selector("GONE")
-            .unwrap_or_default()
-            .replace(',', "-")
-    ));
+    let keep = crate::case::selector("KEEP_SAVES").is_some();
+    let save = OwnSave::new("migration-gone")?.keep(keep);
     let mut o = StartOptions::port(ports::MIGRATION);
     o.fixture_mods = vec![fixture()];
     session
         .server(o, async |server: &Server| build(server, &save).await)
         .await?;
     let mut o = StartOptions::port(ports::MIGRATION_2);
-    o.save = Some(save.clone());
+    o.save = Some(save.to_path_buf());
     let result = session
         .server(o, async |server: &Server| check_loaded(server).await)
         .await;
-    if crate::case::selector("KEEP_SAVES").is_none() {
-        let _ = std::fs::remove_file(&save);
-    }
     result?;
     println!("  a save whose mod was removed loads and goes on");
     Ok(())

@@ -180,11 +180,12 @@ async fn keep_failed_world(suite: &str, server: &Server, dir: Option<&std::path:
         .map(std::path::Path::to_path_buf)
         .unwrap_or_else(|| root().join(".local").join("failed-saves"));
     let to = dir.join(format!(
-        "{suite}-{}.zip",
+        "{suite}-{}-{}.zip",
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
-            .unwrap_or(0)
+            .unwrap_or(0),
+        std::process::id()
     ));
     match tokio::time::timeout(Duration::from_secs(90), server.keep_save(&to)).await {
         Ok(Ok(())) => eprintln!("[{suite}] the world was kept at {}", to.display()),

@@ -38,7 +38,8 @@ pub fn old_mod_dir(top: &Path, cache: &Path, reference: &str) -> R<PathBuf> {
     let temp = exclusive_dir(cache, ".extracting")?;
     let extracted = extract_mod(top, &id, &temp).and_then(|_| {
         if temp.join("mod").join("info.json").exists() {
-            Ok(())
+            // (Renamed here, not after publishing: another run of this tree may be copying the published mod.)
+            adopt_current_name(&temp.join("mod"))
         } else {
             Err(format!("{id} has no mod/info.json"))
         }

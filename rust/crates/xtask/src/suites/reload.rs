@@ -16,6 +16,7 @@ use super::util::{FLAT, LUA_OBJ, LUA_OWN_GOALS, PRELUDE, errors_in};
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions, private_dir, root};
 use crate::suites::ports;
+use crate::suites::util::OwnSave;
 use crate::{R, check};
 use serde_json::json;
 use std::cell::RefCell;
@@ -247,7 +248,7 @@ pub async fn run() -> R<()> {
         let top = root();
         let old_mod =
             super::migration::old_mod_dir(&top, &private_dir(&[".local", "old-mod"])?, &reference)?;
-        let save = private_dir(&[".local"])?.join("reload-save.zip");
+        let save = OwnSave::new("reload-save")?;
         let mut o = StartOptions::port(ports::RELOAD);
         o.mod_dir = Some(old_mod);
         s.server(o, async |server: &Server| {
@@ -257,13 +258,12 @@ pub async fn run() -> R<()> {
         .await?;
         let saved = built.borrow().clone().expect("built");
         let mut o = StartOptions::port(ports::RELOAD_2);
-        o.save = Some(save.clone());
+        o.save = Some(save.to_path_buf());
         let result = s
             .server(o, async |server: &Server| {
                 check_load(server, &reference, &saved).await
             })
             .await;
-        let _ = std::fs::remove_file(&save);
         result?;
         println!(
             "RELOAD TEST PASSED (save by {reference}, loaded by the working tree, {TICKS} ticks)"

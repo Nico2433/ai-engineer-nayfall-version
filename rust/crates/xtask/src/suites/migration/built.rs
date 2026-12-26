@@ -185,12 +185,13 @@ pub(super) async fn build(server: &Server, ctx: &Ctx) -> R<Built> {
         before["chat"],
         before["status"]
     );
-    let artifact = root().join(".local").join("migration-before.json");
-    std::fs::write(
-        &artifact,
-        serde_json::to_string_pretty(&before).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
+    if crate::case::selector("KEEP_SAVES").is_some() {
+        std::fs::write(
+            ctx.save1.with_extension("json"),
+            serde_json::to_string_pretty(&before).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
     server.keep_save(&ctx.save1).await?;
     Ok(Built {
         before,

@@ -4,8 +4,9 @@
 //! the world saved and loaded again half way, the taps put in, the other takers never starved and the rate measured.
 use super::util::modj;
 use crate::harness::{Session, with_session};
-use crate::server::{Server, StartOptions, private_dir};
+use crate::server::{Server, StartOptions};
 use crate::suites::ports;
+use crate::suites::util::OwnSave;
 use crate::{R, check, check_eq};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -121,7 +122,7 @@ async fn others(server: &Server, ticks: i64) -> R<Value> {
 
 pub async fn run() -> R<()> {
     with_session(T, async |s: &Session| {
-        let save = private_dir(&[".local"])?.join("block-build-half.zip");
+        let save = OwnSave::new("block-build-half")?;
         let mut o = StartOptions::port(ports::BLOCK_BUILD);
         let before = std::cell::RefCell::new(Value::Null);
         s.server(o.clone(), async |server: &Server| {
@@ -209,7 +210,7 @@ pub async fn run() -> R<()> {
         })
         .await?;
 
-        o.save = Some(save.clone());
+        o.save = Some(save.to_path_buf());
         s.server(o, async |server: &Server| {
             server.lua("rcon.print(1)").await?;
             modj(server, "game.speed = 10 rcon.print('{}')").await?;

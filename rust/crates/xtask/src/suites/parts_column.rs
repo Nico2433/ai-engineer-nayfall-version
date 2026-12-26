@@ -5,8 +5,9 @@
 use super::util::{PRELUDE, tool};
 use crate::game::Game;
 use crate::harness::{Session, with_session};
-use crate::server::{Server, StartOptions, private_dir};
+use crate::server::{Server, StartOptions};
 use crate::suites::ports;
+use crate::suites::util::OwnSave;
 use crate::{R, check};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -159,19 +160,18 @@ async fn loaded(server: &Server) -> R<()> {
 
 pub async fn run() -> R<()> {
     with_session(C, async |s: &Session| {
-        let save = private_dir(&[".local"])?.join("parts-save.zip");
+        let save = OwnSave::new("parts-save")?;
         s.server(StartOptions::port(ports::PARTS), async |server: &Server| {
             build(server, &save).await
         })
         .await?;
         let mut o = StartOptions::port(ports::PARTS_2);
-        o.save = Some(save.clone());
+        o.save = Some(save.to_path_buf());
         // (Another version, so loading runs on_configuration_changed, as an update of the mod does.)
         o.mod_version = Some("99.0.0".into());
         let result = s
             .server(o, async |server: &Server| loaded(server).await)
             .await;
-        let _ = std::fs::remove_file(&save);
         result?;
         println!("PARTS COLUMN TEST PASSED");
         Ok(())

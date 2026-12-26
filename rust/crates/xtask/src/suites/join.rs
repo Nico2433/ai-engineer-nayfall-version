@@ -23,7 +23,7 @@ use super::block_bus;
 use super::util::{LUA_OBJ, OWN_TABLES, PRELUDE, errors_in, modj, space_age};
 use crate::case::{Selection, select};
 use crate::harness::{Session, with_session};
-use crate::server::{Server, StartOptions, private_dir};
+use crate::server::{Server, StartOptions, exclusive_dir, private_dir};
 use crate::suites::ports;
 use crate::{R, check};
 use serde_json::{Value, json};
@@ -234,6 +234,21 @@ pub(super) fn differences(a: &str, b: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// This run's folder under `.local/join` (another variant may be running from the same tree). Its saves go when it ends, also after a
+/// failure; the folder stays only for the dumps of a difference.
+struct RunDir(PathBuf);
+
+impl Drop for RunDir {
+    fn drop(&mut self) {
+        for entry in std::fs::read_dir(&self.0).into_iter().flatten().flatten() {
+            if entry.path().extension().is_some_and(|x| x == "zip") {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+        let _ = std::fs::remove_dir(&self.0);
+    }
 }
 
 struct Run<'a> {
@@ -715,7 +730,8 @@ pub async fn run() -> R<()> {
     );
     let bus = std::env::var_os("JOIN_BUS").is_some();
     with_session("join", async |s: &Session| {
-        let dir = private_dir(&[".local", "join"])?;
+        let own = RunDir(exclusive_dir(&private_dir(&[".local", "join"])?, "run")?);
+        let dir = own.0.clone();
         let mut options = StartOptions::port(ports::JOIN);
         options.unwatched = true;
         options.ready_timeout = Some(Duration::from_secs(600));
