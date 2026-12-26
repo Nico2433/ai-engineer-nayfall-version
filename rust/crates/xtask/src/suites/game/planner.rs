@@ -477,6 +477,37 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         "the direct recipes are chosen ({})",
         looped["recipes"]
     );
+    // A way cut for being too many steps away says nothing about the same item nearer the goal: the long way round to `part`
+    // meets `engine` 11 steps down, where the rods of its recipe are too far. One step down they are two ordinary steps.
+    let step = |name: &str, takes: &str, gives: &str| json!({"name": name, "ingredients": [[takes, 1]], "products": [[gives, 1]], "enabled": true});
+    let mut far = vec![
+        json!({"name": "top", "ingredients": [["part", 1], ["engine", 1]], "products": [["top", 1]], "enabled": true}),
+        step("a-around", "c1", "part"),
+        step("b-direct", "ore", "part"),
+        step("engine", "void", "engine"),
+        step("engine-of-rods", "rod", "engine"),
+        step("rod", "ingot", "rod"),
+        step("ingot", "ore", "ingot"),
+        step("c9", "engine", "c9"),
+    ];
+    far.extend((1..9).map(|k| step(&format!("c{k}"), &format!("c{}", k + 1), &format!("c{k}"))));
+    let near = game
+        .test_plan(
+            json!({"recipes": far, "sources": ["ore"]}),
+            "top",
+            json!({}),
+        )
+        .await?;
+    check!(
+        "game/planner",
+        codes(&near).is_empty()
+            && list(&near["recipes"])
+                .iter()
+                .any(|r| r["recipe"] == "engine-of-rods"),
+        "an item met too far down is weighed again nearer the goal: {:?} in {}",
+        near["blockers"],
+        near["trace"]
+    );
     loops::loops(c).await?;
     lines::lines(c).await?;
     beside::beside(c).await?;
