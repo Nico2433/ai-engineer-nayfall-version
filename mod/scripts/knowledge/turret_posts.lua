@@ -3,14 +3,19 @@
 -- (defense status, find, pick_up, deconstruct), so it doesn't pack the base's guards as a fight's leftovers.
 local util = require("scripts.core.util")
 local arms = require("scripts.knowledge.arms")
+local poles = require("scripts.knowledge.poles")
+local copies = require("scripts.core.copy")
 
 local M = {}
 
 local COVER = 15 -- tiles: a turret this near a thing of ours stands by it
 local PLACE = 32 -- what is this near a place already named is part of it
 -- (Not poles, belts, pipes or walls: those run out to where nothing is.)
-local WORKS = {"mining-drill", "furnace", "assembling-machine", "lab", "boiler", "generator", "solar-panel", "accumulator",
-  "offshore-pump", "rocket-silo", "roboport", "radar", "container", "logistic-container"}
+local WORKS = copies.shallow(poles.SOURCES)
+for _, t in ipairs({"mining-drill", "furnace", "assembling-machine", "lab", "boiler", "accumulator", "offshore-pump",
+    "rocket-silo", "roboport", "radar", "container", "logistic-container"}) do
+  WORKS[#WORKS + 1] = t
+end
 
 -- The nearest thing of ours that `turret` stands by; nil out in the open.
 local function beside(turret)
@@ -73,8 +78,7 @@ function M.left_bare(going)
     local thing = arms.DEFENDER_SET[t.type] and beside(t)
     if thing then
       local covered = false
-      for _, other in ipairs(thing.surface.find_entities_filtered{force = t.force, position = thing.position, radius = COVER,
-          type = arms.DEFENDER_TYPES}) do
+      for _, other in ipairs(arms.defenders(thing.surface, t.force, thing.position, COVER)) do
         covered = covered or not (gone[other.unit_number] or other.to_be_deconstructed())
       end
       if not covered then add(bare, t, thing.position, name_of(thing)) end

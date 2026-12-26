@@ -494,7 +494,7 @@ pub(super) async fn posts(server: &Server) -> R<()> {
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     set_kit(server, false).await?;
     let out = modl(server, &format!("{} local TL=mod('tools') local by=mod('built') \
-        local function put(n,x,y) local t=s.create_entity{{name=n,position={{x,y}},force=e.force}} by.add(r,t) return t end \
+        local function put(n,x,y) local t=s.create_entity{{name=n,position={{x,y}},force=e.force}} by.add(r,t) if t.type=='ammo-turret' then t.insert{{name='firearm-magazine',count=10}} end return t end \
         put('assembling-machine-1',40.5,0.5) local a,b=put('gun-turret',45,0),put('gun-turret',36,0) put('gun-turret',120,0) put('gun-turret',123,0) \
         local function tool(n,args) local ok,x=pcall(TL.run,0,n,args) assert(ok,serpent.line(x)) return x end \
         local st=tool('defense',{{}}).turrets local found=tool('find',{{name='gun-turret'}}).turrets \
