@@ -236,6 +236,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/goals_index.lua` | The ground goals have reserved, by chunk: boxes, fluid claims, pairs' lanes, outlets |
 | `production/claims.lua` | Whose ground is this: every plan on a surface, for every search that looks for room |
 | `production/mined_out.lua` | A goal's drills with no ore left: one rule, told once |
+| `production/machine_off.lua` | Whether a machine of ours is switched off: who may hold it off, for what, and what ends it (pollution's drills, a farm loop's arms) |
 | `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again, cancelled, paused: blocking, cancelling and pausing end the engineer's step for the goal |
 | `production/goals_measure.lua` | Measuring sustained output for a rate goal and checking that a mall made each product |
 | `production/goals_supply.lua` | What the base makes without the engineer's hands, shared between goals; what a goal is short of |
@@ -428,7 +429,8 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `engineers[id].auto_by_surface`, `defense_by_surface`, `left_by_surface` | By surface name, for the planets it left: its build order, what it remembers of fights there, and the rest of what `crew/by_planet.lua` lists as staying |
 | `ship_claims` | Who has a temporary stop on each ship |
 | `goals`, `tasks`, `chat_log`, `status`, `keep_busy`, `ai_turn` | By engineer id |
-| `apps`, `pairing`, `app_pairing`, `models`, `options` | App owners, waiting codes, pairing generations, models and owner options |
+| `apps`, `pairing`, `app_pairing`, `models` | App owners, waiting codes, pairing generations and models |
+| `engineers[id].app_cheats` | Whether the app offers this engineer cheats (its model's setting, from its last poll) |
 | `events`, `seq`, `event_lost` | Recent events (at most 100 per engineer), sequence and overflow tracking |
 | `cams`, `timelapses`, `session` | Filming; the game's identity for the app |
 | `schema` | The layout's version (2) |

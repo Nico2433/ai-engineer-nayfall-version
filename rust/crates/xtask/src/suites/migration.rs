@@ -44,7 +44,7 @@ pub use old_mod::old_mod_dir;
 
 const SNAP: &str = concat!(
     "local function snap() ",
-    "local out = {engineers = {}, goals = {}, tasks = {}, chat = {}, status = {}, pings = {}, keep_busy = {}, options = storage.options, ",
+    "local out = {engineers = {}, goals = {}, tasks = {}, chat = {}, status = {}, pings = {}, keep_busy = {}, options = {}, ",
     "apps = storage.apps, app_pairing = storage.app_pairing, pairing = {}, models = {}, session = storage.session, pairing_seq = storage.pairing_seq} ",
     "for k, rec in pairs(storage.engineers) do ",
     "local key = rec.id or k local o = tostring(rec.owner) local e = rec.entity local kit = {} ",
@@ -57,6 +57,8 @@ const SNAP: &str = concat!(
     "out.status[o] = (storage.status or {})[key] ",
     "local pl = {} for _, p in ipairs((storage.pings or {})[key] or {}) do pl[#pl + 1] = {by = p.by, x = p.x, y = p.y} end out.pings[o] = pl ",
     "out.keep_busy[o] = ((storage.keep_busy or {})[key] == true) ",
+    // (By owner until 0.2.79, on the engineer since.)
+    "out.options[o] = rec.app_cheats == true or ((storage.options or {})[rec.owner] or {}).cheats == true ",
     "end ",
     "for code, p in pairs(storage.pairing) do out.pairing[code] = p.app end ",
     "out.paths = {} for req, r in pairs(storage.path_requests) do out.paths[tostring(req)] = tostring(r.owner) end ",

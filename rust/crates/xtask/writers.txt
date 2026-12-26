@@ -16,7 +16,6 @@
 1 models net/bridge_app
 1 models net/bridge_test_ops
 1 next_engineer crew/engineer_migrate
-2 pairing net/bridge_ops
 1 pairing net/bridge_test_ops
 1 path_requests crew/vehicle_route
 1 schema events/events_boot

@@ -387,6 +387,8 @@ async fn connect(r: &RconSettings, quiet: bool) -> Result<Rcon, Ended> {
 /// Pairs with the game. Err(Fatal): a mod of another protocol (it won't fix itself by trying again).
 async fn pair(game: &RconGame) -> Result<Value, Ended> {
     let mut issued: Option<tokio::time::Instant> = None;
+    // The code the mod says stands (none: a mod of 0.2.79, which says nothing of it).
+    let mut standing: Option<String> = None;
     loop {
         let hello = game.hello().await.map_err(Ended::Lost)?;
         // A mismatch won't fix itself by reconnecting: stop instead of retrying.
@@ -396,11 +398,23 @@ async fn pair(game: &RconGame) -> Result<Value, Ended> {
         if hello["paired"] == true {
             return Ok(hello);
         }
-        if issued.is_none_or(|t| t.elapsed() > Duration::from_secs(9 * 60)) {
+        // A mod that keeps the code is asked every time which one stands. An older one takes each code offered, so it is
+        // offered a new one only before it forgets the last.
+        if standing.is_some() || issued.is_none_or(|t| t.elapsed() > Duration::from_secs(9 * 60)) {
             let code = new_pairing_code();
-            game.pair(&code).await.map_err(Ended::Lost)?;
-            issued = Some(tokio::time::Instant::now());
-            emit(Event::PairingCode(code));
+            let answer = game.pair(&code).await.map_err(Ended::Lost)?;
+            // (Paired meanwhile: the next hello says so.)
+            if answer["paired"] != true {
+                issued = Some(tokio::time::Instant::now());
+                match answer["code"].as_str() {
+                    Some(kept) if standing.as_deref() == Some(kept) => {}
+                    Some(kept) => {
+                        standing = Some(kept.into());
+                        emit(Event::PairingCode(kept.into()));
+                    }
+                    None => emit(Event::PairingCode(code)),
+                }
+            }
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }

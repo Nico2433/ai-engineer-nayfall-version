@@ -12,6 +12,7 @@ use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 
 mod access;
+mod cheats;
 mod gone;
 mod ownership;
 mod window;
@@ -21,6 +22,9 @@ mod stripped;
 use pairing::pairing_rules;
 
 const APP: &str = "ro-app";
+
+/// The scenes `CASE` runs alone.
+pub(super) const SCENES: [&str; 3] = ["gone", "cheats", "pairing"];
 
 pub async fn run() -> R<()> {
     with_session("roster", async |s: &Session| {
@@ -157,8 +161,18 @@ async fn body(server: &Server) -> R<()> {
             "local t={} for x=-60,59 do for y=-60,59 do t[#t+1]={name='grass-1',position={x,y}} end end s.set_tiles(t) rcon.print('ok')",
         ))
         .await?;
-    if filter("CASE", &["gone"])?.names("gone") {
-        return gone::gone(server).await;
+    let asked = filter("CASE", &SCENES)?;
+    if SCENES.iter().any(|s| asked.names(s)) {
+        if asked.names("cheats") {
+            cheats::per_engineer(server).await?;
+        }
+        if asked.names("pairing") {
+            pairing::standing_code(server).await?;
+        }
+        if asked.names("gone") {
+            gone::gone(server).await?;
+        }
+        return Ok(());
     }
     // Anna (3) and Bob (7) own an app and an engineer each; Cy (9) and Dee (11) have no app.
     server.raw(APP, "test_pair", json!({"owner": 3})).await?;
@@ -186,6 +200,8 @@ async fn body(server: &Server) -> R<()> {
     let (one, two, three) = access::access(server).await?;
     ownership::ownership(server, one, two, three).await?;
     window::window(server, two).await?;
+    cheats::per_engineer(server).await?;
+    pairing::standing_code(server).await?;
     gone::gone(server).await
 }
 

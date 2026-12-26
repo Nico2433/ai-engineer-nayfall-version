@@ -377,17 +377,23 @@ pub async fn pair_flow(
     if hello["paired"] == true {
         return ok(paired(&hello));
     }
-    let code = next_code();
-    if let Err(e) = game.pair(&code).await {
-        return fail(format!("The game didn't take the pairing code: {e}"));
-    }
-    let say = format!(
-        "Not paired yet. In Factorio, type:   /ai-pair {code}   (the host can type just /ai-pair while alone in the game)"
-    );
+    let offered = next_code();
+    let answer = match game.pair(&offered).await {
+        Ok(a) => a,
+        Err(e) => return fail(format!("The game didn't take the pairing code: {e}")),
+    };
+    // (The running app's code, when one stands: the mod says it. A mod of 0.2.79 takes the one offered.)
+    let keeps = answer["code"].is_string();
+    let mut code = answer["code"].as_str().map_or(offered, String::from);
+    let say = |code: &str| {
+        format!(
+            "Not paired yet. In Factorio, type:   /ai-pair {code}   (the host can type just /ai-pair while alone in the game)"
+        )
+    };
     if wait.is_zero() {
-        return ok(say);
+        return ok(say(&code));
     }
-    println!("{say}");
+    println!("{}", say(&code));
     let end = std::time::Instant::now() + wait;
     while std::time::Instant::now() < end {
         tokio::time::sleep(poll).await;
@@ -395,6 +401,15 @@ pub async fn pair_flow(
             && h["paired"] == true
         {
             return ok(paired(&h));
+        }
+        // (It may end while this waits: the one that stands then.)
+        if keeps
+            && let Ok(a) = game.pair(&next_code()).await
+            && let Some(now) = a["code"].as_str()
+            && now != code
+        {
+            code = now.into();
+            println!("{}", say(&code));
         }
     }
     fail(format!(

@@ -62,7 +62,6 @@
 1 first-product tool/tools_action: a hint about plates waiting in furnaces; none without a main product
 1 first-product tool/tools_recipes: a hint about imports after a failed craft; none without a main product
 1 flags compat/lignumis: the copy silo is not the player's to open
-4 flags production/farm_loop: its own loop's inserters held by stock, switched back on when the goal lets go
 2 flags ui/director: the watched body kept safe, restored after
 1 item-recipe tool/tools_recipes: the last fallback, for a recipe's own name typed as an item
 2 job-chain combat/defense_upkeep: the escape alone cuts a reload: that one slot is read

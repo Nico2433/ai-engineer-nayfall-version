@@ -6,6 +6,7 @@ local util = require("scripts.core.util")
 local rank = require("scripts.production.goals_rank")
 local ledger = require("scripts.knowledge.goals_ledger")
 local goal_kinds = require("scripts.knowledge.goal_kinds")
+local machine_off = require("scripts.production.machine_off")
 
 local P = {}
 
@@ -71,6 +72,8 @@ function P.init(M, shared)
     end
     -- (A fluid line's diagnosis: a part missing, disconnected, starved, out of fuel, frozen, output full.)
     d.problem = goal.fluid and goal.fluid_problem or goal.belt_problem or (goal.status == "ACTIVE" and goal.short) or d.problem
+    local held = machine_off.held(goal)
+    if held then d.problem = held .. (d.problem and ("; " .. d.problem) or "") end
     -- A fluid line: the fluid's rate in units a second, as the goal asks for it and as its machine at full speed could
     -- take it (what the line could carry is the pump's; the measured output stays in the VERIFY task, items a minute).
     if goal.fluid then

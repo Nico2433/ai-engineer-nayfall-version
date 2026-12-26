@@ -438,7 +438,9 @@ impl RconGame {
     }
 
     pub async fn pair(&self, code: &str) -> Result<Value, String> {
-        self.call("pair", &[("code", json!(code))]).await
+        // (`keep`: a code that stands is answered in `code` instead of being replaced; a mod of 0.2.79 ignores it.)
+        self.call("pair", &[("code", json!(code)), ("keep", json!(true))])
+            .await
     }
 
     /// Lets go of this app's pairing (only this app; its owner's engineers stay in the world). A mod older than 0.2.79 has no

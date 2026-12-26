@@ -21,7 +21,7 @@ const HEAD: &str = r#"local G, A, S, B = mod('goals'), mod('autopilot'), mod('sh
     local function put(s, n, x, y, more) local m = there(s, n, x, y, more) B.add(rec, m) return m end
     local function clear() for _, s in ipairs({nauvis, old}) do for _, x in pairs(s.find_entities_filtered{}) do if x.type ~= "character" then x.destroy() end end s.clear_pollution() end end
     local function forget() rec.job, rec.starter, rec.held_order, rec.built, rec.built_index, rec.pollution, rec.pollution_control = nil, nil, nil, {}, nil, nil, nil
-      storage.goals, storage.keep_busy = {}, {} rec.auto, rec.auto_by_surface, rec.left_by_surface, rec.defense, rec.defense_by_surface = nil, nil, nil, nil, nil
+      storage.goals, storage.keep_busy, storage.machines = {}, {}, nil rec.auto, rec.auto_by_surface, rec.left_by_surface, rec.defense, rec.defense_by_surface = nil, nil, nil, nil, nil
       e.clear_items_inside() clear() go(old) rec.auto = nil end
     local function goal(id, s, more) local g = {id = id, kind = "automate", item = "iron-gear-wheel", recipe = "iron-gear-wheel", rate = 30, surface = s.name, force = f.name,
         origin = "PLAYER", status = "ACTIVE", created = game.tick, trace = {}, made = 0, units = {}, samples = {},
@@ -29,10 +29,22 @@ const HEAD: &str = r#"local G, A, S, B = mod('goals'), mod('autopilot'), mod('sh
       for k, v in pairs(more or {}) do g[k] = v end
       storage.goals[0] = storage.goals[0] or {next = 9, list = {}} table.insert(storage.goals[0].list, g) return g end "#;
 
+/// After `HEAD`, on Nauvis: the cloud at a nest with no turret on that side, `mine` a drill of the engineer's on its ore, `hold` the watch as
+/// after a long wait (`again` with the ground read anew), `said` what it told.
+const WATCH: &str = r#"forget() go(nauvis) local P, parts, words = mod('pollution'), mod('knowledge.parts'), {} local known, M = pcall(mod, "machine_off") if not known then M = {} end
+        nauvis.peaceful_mode = false local nest = nauvis.create_entity{name = "biter-spawner", position = {112, 16}, force = "enemy"} nest.disabled_by_script = true
+        storage.keep_busy = {[0] = true} rec.auto = {fails = {}, skip = {}, skipped = {}, opened = true, pause_until = game.tick + 1e6}
+        local function mine(ore, x) for dx = -1, 0 do for dy = -1, 0 do nauvis.create_entity{name = ore, position = {x + dx + 0.5, 16 + dy + 0.5}, amount = 5000} end end return put(nauvis, "burner-mining-drill", x, 16) end
+        local function hold() for x = 0, 2 do nauvis.set_pollution({16 + 32 * x, 16}, 60) end
+          local c = rec.pollution_control or {paused = {}} c.changed, c.since = -100000, -100000 rec.pollution_control = c P.manage(rec, {x = 0, y = 0}, function(t) words[#words + 1] = t end) end
+        local function again() rec.pollution = nil hold() end
+        local function said() return table.concat(words, " | ") end "#;
+
 /// Every case's name: what `ONLY` takes.
 #[rustfmt::skip]
-pub(super) const CASES: [&str; 20] = [
+pub(super) const CASES: [&str; 24] = [
     "home", "goal_left_behind", "goal_told", "task_told", "pack_left", "nothing_left", "pollution", "full_chest", "next_pack", "radar", "same_place", "remembered", "drills_restarted",
+    "drills_left", "drills_asked", "drills_kept_on", "drills_saved",
     "back", "older_index", "home_mended", "said", "lists", "surface_gone", "cost",
 ];
 
@@ -330,6 +342,60 @@ async fn landed(c: &Cases<'_>) -> R<()> {
         r#"forget() local d = put(old, "burner-mining-drill", 11, 11) d.disabled_by_script = true rec.pollution_control = {paused = {[d.unit_number] = d}, changed = 0}
         go(nauvis) rec.auto = {fails = {}, skip = {}, skipped = {}, opened = true} assert(not mod('pollution').hold(rec, {x = 0, y = 0}), "a drill stopped there holds back nothing here")
         A.reset(rec, false) assert(not d.disabled_by_script, "still off, and nothing would start it again")"#,
+    )
+    .await?;
+
+    // The pollution holds drills off, and the reason ends some other way than by the nest going: the engineer leaves the planet.
+    c.run(
+        "drills_left",
+        &format!(
+            r#"{WATCH} local a, b = mine("stone", 11), mine("stone", 14) hold()
+        assert(a.disabled_by_script and b.disabled_by_script, "the stone drills nobody asked for are held off")
+        go(old) A.tick() assert(not a.disabled_by_script and not b.disabled_by_script, "the engineer is on another planet and its drills are still off") nest.destroy()"#
+        ),
+    )
+    .await?;
+
+    // What a player asked for is never switched off for it, and they are told once. Keep-busy's own is, and its goal says so, until a
+    // player takes the goal up or it is cancelled.
+    c.run(
+        "drills_asked",
+        &format!(
+            r#"{WATCH} local theirs, own = goal("g1", nauvis, {{item = "iron-ore"}}), goal("g2", nauvis, {{origin = "AUTONOMOUS"}})
+        local t, o = {{}}, {{}} for i = 5, 8 do t[#t + 1] = mine("iron-ore", 11 + 3 * i) parts.bind(0, theirs, t[#t]) end -- (nearest the nest)
+        for i = 0, 4 do o[#o + 1] = mine("iron-ore", 11 + 3 * i) parts.bind(0, own, o[#o]) end
+        local function off(l) local n = 0 for _, d in ipairs(l) do if d.disabled_by_script then n = n + 1 end end return n end
+        hold() assert(off(t) == 0, off(t) .. " drills of a player's goal were switched off") assert(off(o) == 3, "keep-busy's own are: " .. off(o))
+        assert(said():find("g1", 1, true), "the player isn't told of theirs: " .. said())
+        local d = G.describe(own, nil, rec) assert(d.problem and d.problem:find("3 of its drills", 1, true), "the goal doesn't say it: " .. tostring(d.problem))
+        assert(not G.describe(theirs, nil, rec).problem, "nor has the other anything to say")
+        own.origin = "PLAYER" A.tick() assert(off(o) == 0, "taken up by a player, and still off") own.origin = "AUTONOMOUS"
+        again() assert(off(o) == 3, "held again") own.status = "CANCELLED" A.tick() assert(off(o) == 0, "cancelled, and still off") nest.destroy()"#
+        ),
+    )
+    .await?;
+
+    // The other ends: keep-busy off with nobody told, the engineer without a body for long, the nest gone.
+    c.run(
+        "drills_kept_on",
+        &format!(
+            r#"{WATCH} local a = mine("stone", 11) hold() assert(a.disabled_by_script, "held off")
+        A.tick() assert(a.disabled_by_script, "nothing changed, and it was let go")
+        storage.keep_busy = {{}} A.tick() assert(not a.disabled_by_script, "keep-busy is off and the drill still is")
+        storage.keep_busy = {{[0] = true}} again() assert(a.disabled_by_script, "held again")
+        rec.entity = nil local ok, why = pcall(function() A.tick() assert(a.disabled_by_script, "let go as it died") M.NO_BODY_FOR = -1 A.tick()
+          assert(not a.disabled_by_script, "no engineer for long, and still off") end) rec.entity = e M.NO_BODY_FOR = 7200 assert(ok, why)
+        again() assert(a.disabled_by_script, "held again") nest.destroy() again() assert(not a.disabled_by_script, "the nest is gone and the drill still off")"#
+        ),
+    )
+    .await?;
+
+    // A save from before: drills off, put away with the planet the engineer left.
+    c.run(
+        "drills_saved",
+        r#"forget() go(nauvis) local d = put(nauvis, "burner-mining-drill", 11, 11) d.disabled_by_script = true d.custom_status = {diode = defines.entity_status_diode.yellow, label = "Paused by the AI engineer: pollution"}
+        rec.pollution_control = {paused = {[d.unit_number] = d}, changed = 0} go(old) assert(rec.left_by_surface.nauvis.pollution_control, "as such a save has it")
+        storage.machines = nil storage.keep_busy = {[0] = true} A.tick() assert(not d.disabled_by_script and not d.custom_status, "off since before, and nothing starts it again")"#,
     )
     .await?;
 

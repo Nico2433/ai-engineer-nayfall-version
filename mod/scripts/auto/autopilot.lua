@@ -25,6 +25,7 @@ local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
 local fluid_line = require("scripts.production.fluid_line")
 local pollution = require("scripts.auto.pollution")
+local machine_off = require("scripts.production.machine_off")
 require("scripts.production.bus")
 local M = {}
 M.sources = require("scripts.knowledge.sources") -- (on M: this file is at Lua's limit of 200 locals)
@@ -545,7 +546,15 @@ function M.step_searches()
   end, util.decision_order())
 end
 
+-- The machines whose hold is over start again (production/machine_off.lua decides which), and their player hears of it.
+local function machines_on()
+  machine_off.review(function(rec, n, because)
+    tell(rec, "Restarted " .. n .. " drill" .. (n == 1 and "" or "s") .. " paused for pollution: " .. because .. ".")
+  end)
+end
+
 function M.tick()
+  machines_on()
   -- (In the order of the decision turns, so the engineer served last is looked at last: util.decision_turn.)
   util.each_engineer("the build order", function(rec, eid)
     local keep_busy = (storage.keep_busy or {})[eid] == true
@@ -584,8 +593,7 @@ function M.reset(rec, on)
   if on then goals.retry_blocked(rec) end
   if on and s.works then M.parts.restore(s.works) end
   if not on then jobs.drop_where(rec, function(job) return job.auto ~= nil and job.auto.origin ~= "PLAYER" end) end
-  -- Nothing restarts drills paused for pollution while it's off.
-  if not on then pollution.release(rec, function(text) tell(rec, text) end) end
+  if not on then machines_on() end -- (at once, not at the next pass)
   -- (Off Nauvis the next milestone is chosen afresh, what was given up on and asked for tried again: an
   -- explicit retry.)
   M.milestones.forget(rec.id, true)
