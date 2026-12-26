@@ -12,6 +12,7 @@ local goals = require("scripts.production.goals")
 local imports = require("scripts.knowledge.imports")
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
+local ways = require("scripts.knowledge.ways")
 local salvage = require("scripts.production.salvage")
 local labs = require("scripts.core.labs")
 local M = {}
@@ -66,7 +67,10 @@ local function how_to_get(rec, item, ctx)
   end
   local categories = e.prototype.crafting_categories or {}
   local machine, short, locked, locked_rank
-  for _, rname in ipairs(core_proto.recipes_making(item)) do
+  local names, everyday = ways.making(item)
+  for n, rname in ipairs(names) do
+    -- (An odd way is said only where no everyday one has anything to say.)
+    if n > everyday and (machine or locked or short) then break end
     local recipe = e.force.recipes[rname]
     if handcraft.gives(recipe.prototype, item) and reach.surface_ok(recipe.prototype, e.surface) then
       local parts, lacking = {}, nil

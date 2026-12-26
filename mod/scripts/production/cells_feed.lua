@@ -179,7 +179,6 @@ function P.init(M, shared)
         -- On the bus, plates come to assemblers by belt.
         local by_belt = (b.bus and not smelter.is(m) and bus.PLATES[i.name]) or linked[c.cell .. ":" .. i.name]
           or (saving and bus.PLATES[i.name])
-        if not by_belt then crafts_queue.feeds(rec, goal.item .. " machines", i.name) end
         local have = input_count(m, i.name)
         local full = math.min(i.amount * crafts,
           prototypes.item[i.name].stack_size * (m.type == "furnace" and #input_inventory(m) or 1))

@@ -346,8 +346,14 @@ pub(super) async fn sent_for(server: &Server) -> R<()> {
         rec.crafts = nil gather("gear machines", 40, {}) gather("inserter", 3, {}) gather("inserter", 3) kept(40, "the larger")
         C.feeds(rec, "gear machines", "iron-plate", 35) kept(5, "what is not in the machines yet")
         C.took(rec, {["iron-plate"] = 20}) kept(25, "the order's beside it")
-        local till = C.trip(rec).order["iron-plate"].till C.feeds(rec, "gear machines", "iron-plate") C.feeds(rec, "gear machines", "iron-plate", 5)
-        kept(23, "the goal's is in the machines, the order's and the inserter's are left") assert(C.trip(rec).order["iron-plate"].till == till, "renewed by a goal")"#,
+        local till = C.trip(rec).order["iron-plate"].till C.feeds(rec, "gear machines", "iron-plate", 5)
+        kept(23, "the goal's is in the machines, the order's and the inserter's are left") assert(C.trip(rec).order["iron-plate"].till == till, "renewed by a goal")
+        -- (The gun's five are of whatever it fires: two of a kind that can't be made here don't hide that three are missing.)
+        C.took(rec, {["iron-plate"] = 45}) local guns, slot = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)[1]
+        guns.clear() slot.clear() guns[1].set_stack{name = "pistol"} slot.set_stack{name = "piercing-rounds-magazine", count = 2}
+        assert(C.gun_short(rec, "firearm-magazine") == 3 and C.spare(rec, "firearm-magazine", 3) == 3, "short of " .. C.gun_short(rec, "firearm-magazine"))
+        slot.set_stack{name = "piercing-rounds-magazine", count = 5} assert(C.gun_short(rec, "firearm-magazine") == 0 and C.spare(rec, "firearm-magazine", 3) == 0, "it has its five")
+        slot.clear() guns.clear() rec.crafts = nil"#,
     )
     .await?;
     modl(

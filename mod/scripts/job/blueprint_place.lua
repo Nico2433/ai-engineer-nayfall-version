@@ -73,7 +73,8 @@ local function in_the_way(surface, name, position, dir)
     if #list > 0 then return geometry.areas(list) end
     if surface.count_tiles_filtered{area = area, collision_mask = "water_tile"} > 0 then return "water" end
   end
-  return "ground it can't stand on (" .. surface.get_tile(position.x, position.y).name .. ")"
+  local tile = util.tile(surface, position.x, position.y)
+  return tile and ("ground it can't stand on (" .. tile.name .. ")") or "ground the game hasn't made yet"
 end
 
 -- Where a paste at `position` can land its entities: a box round the blueprint, wider by the grid when it snaps absolutely (it then lands on

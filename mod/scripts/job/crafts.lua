@@ -609,7 +609,7 @@ function M.forget_missing()
         if gone.is(item) then c.build = nil break end
       end
       for _, r in pairs(c.reserved or {}) do gone.drop_keys(r.items) end
-      for _, items in pairs(c.trip or {}) do gone.drop_keys(items) end
+      for _, items in pairs(M.trip(rec) or {}) do gone.drop_keys(items) end -- (which drops the shape an older one had)
       sync(rec)
       tidy(rec)
     end

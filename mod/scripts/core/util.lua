@@ -43,7 +43,7 @@ M.move_off_line = inventory.move_off_line
 M.inventories = inventory.inventories
 M.move_from = inventory.move_from
 M.feed_turret = inventory.feed_turret
-M.turret_spare, M.for_turrets, M.turret_total = inventory.turret_spare, inventory.for_turrets, inventory.turret_total
+M.turret_spare, M.for_turrets, M.turret_total, M.gun_short = inventory.turret_spare, inventory.for_turrets, inventory.turret_total, inventory.gun_short
 
 M.emit = event_queue.emit
 M.first_engineer = event_queue.first_engineer
@@ -317,6 +317,12 @@ function M.say(rec, text, other)
       p.print({"", "[color=" .. (M.chat_color(rec, other) or "1,1,1") .. "]", rec.name or {"ai-engineer.engineer"}, ":[/color] ", text})
     end
   end
+end
+
+-- The tile at (x, y), or nil where the game hasn't made the ground yet (any read of such a tile raises).
+function M.tile(surface, x, y)
+  local tile = surface.get_tile(x, y)
+  if tile.valid then return tile end
 end
 
 return M

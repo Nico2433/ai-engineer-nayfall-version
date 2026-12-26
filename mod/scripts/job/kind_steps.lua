@@ -120,7 +120,7 @@ local function skip_step(job, step, result)
 end
 
 -- A fetch planned by supply.lua (`more`) that failed, or brought less than it was for (its chest gone, emptied, upgraded or no longer allowed by
--- the time it got there): `job.again` {item, short, since, why (a failure's), describe}.
+-- the time it got there): `job.again` {item, short, max_tier (its plan's), since, why (a failure's), describe}.
 local ASKS = 8 -- times one list looks again
 local function came_short(rec, job, why)
   local step = job.steps[job.index]
@@ -128,8 +128,10 @@ local function came_short(rec, job, why)
   local short = step.count - (rec.entity.get_item_count(step.item) - (job.had or 0))
   if short <= 0 or not why and rec.entity.get_main_inventory().get_insertable_count(step.item) == 0 then return false end
   job.tried = job.tried or {}
+  for unit in pairs(step.more.exclude) do job.tried[unit] = true end -- (into a set: the order is no decision)
   job.tried[step.expect_unit or step.from.unit] = true
-  job.again = {item = step.item, short = short, since = game.tick, why = why and text_of(why), describe = job.current and job.current.describe}
+  job.again = {item = step.item, short = short, max_tier = step.more.max_tier, since = game.tick, why = why and text_of(why),
+    describe = job.current and job.current.describe}
   return true
 end
 
@@ -141,7 +143,9 @@ local function ask_again(rec, job)
   while later() do n, last = n + later().count, last + 1 end
   local fresh, left, looking, _ = {}, n, nil, nil
   local long = game.tick - again.since > jobs_supply.SUPPLY_SCAN_TICKS
-  if (job.asks or 0) < ASKS then left, _, looking = M.fetch_steps(rec, again.item, n, fresh, {exclude = job.tried, anyway = long}) end
+  if (job.asks or 0) < ASKS then
+    left, _, looking = M.fetch_steps(rec, again.item, n, fresh, {exclude = job.tried, max_tier = again.max_tier, anyway = long})
+  end
   if looking and not long then return "wait" end
   job.again = nil
   if left > 0 then return false end

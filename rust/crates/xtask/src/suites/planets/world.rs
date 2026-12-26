@@ -443,28 +443,40 @@ pub(super) async fn check_imports(name: &str, w: &World<'_>) -> R<String> {
     let goal = goal_of(&r);
     let text = goal.to_string();
     if name == "lignumis" {
+        // Both reasons, and no asking: the plates alone wouldn't get it going, for a machine that makes gears is behind a trip to Nauvis.
+        let reason = goal["reason"].as_str().unwrap_or("");
         check!(
             case,
             goal["status"] == "BLOCKED"
-                && re(r"NEEDS_IMPORT: needs iron-plate, which can't be made on lignumis: ask your owner to bring \d+ \(found on [^)]*nauvis[^)]*\), and this goes on once it\'s here")?.is_match(goal["reason"].as_str().unwrap_or("")),
-            "a gear goal on Lignumis asks for iron plates ({text})"
-        );
-        check_eq!(
-            case,
-            goal["ask_owner"]["item"],
-            json!("iron-plate"),
-            "ask_owner names the plates ({text})"
+                && re(r"NEEDS_IMPORT: needs iron-plate, which can't be made on lignumis \(found on [^)]*nauvis[^)]*\)")?.is_match(reason)
+                && reason.contains("NEEDS_SPACE_TRAVEL: its research path"),
+            "a gear goal on Lignumis says the plates and the trip it needs ({text})"
         );
         check!(
             case,
-            goal["ask_owner"]["count"]
-                .as_f64()
-                .is_some_and(|n| n >= 1.0)
-                && strs(&goal["ask_owner"]["planets"])
-                    .iter()
-                    .any(|p| p == "nauvis"),
-            "ask_owner has a count and nauvis ({text})"
+            falsy(&goal["ask_owner"])
+                && !reason.contains("ask your owner")
+                && !reason.contains("goes on once"),
+            "it asks for nothing and promises nothing while the trip is in the way ({text})"
         );
+        let after = w
+            .lua(
+                "__ai-engineer-nayfall__ local rec = storage.engineers[0] rec.entity.insert{name = 'iron-plate', count = 200} rcon.print(1)",
+            )
+            .await?;
+        check_eq!(case, after.trim(), "1", "the plates are handed over");
+        tool(w, "goal", json!({"action": "cancel", "id": goal["id"]})).await?;
+        let again = goal_of(&tool(w, "goal", json!({"item": item, "per_minute": 10})).await?);
+        let id = again["id"].clone();
+        let again = again.to_string();
+        check!(
+            case,
+            again.contains("NEEDS_SPACE_TRAVEL") && !again.contains("NEEDS_IMPORT"),
+            "with the plates in hand only the trip is left ({again})"
+        );
+        tool(w, "goal", json!({"action": "cancel", "id": id})).await?;
+        w.lua("__ai-engineer-nayfall__ storage.engineers[0].entity.remove_item{name = 'iron-plate', count = 200} rcon.print(1)")
+            .await?;
     } else {
         // (Where gears are only collected from ruins the goal is blocked, truthfully; elsewhere it is taken up, as on
         // fulgora-ext, whose base has the plates to assemble them from.)

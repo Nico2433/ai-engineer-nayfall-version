@@ -206,14 +206,14 @@ function M.took(rec, items)
   for item, n in pairs(items) do mine[item] = {n = n + (mine[item] and mine[item].n or 0), till = game.tick + TOOK} end
 end
 
--- The machines `who` brought `item` for are still fed with it, `n` of it now: the rest stays theirs, however slowly they use it.
--- (A goal brings all it needs in one trip: three minutes on, self-care made armor of the forty plates its machine hadn't got to.)
+-- The machines `who` brought `item` for are fed `n` of it now: the rest stays theirs, so long as they go on taking it. (A goal brings
+-- all it needs in one trip, and its machine takes it bit by bit. Asked for only beside another part, forty wood lay unused for minutes.)
 function M.feeds(rec, who, item, n)
   local t = trip(rec)
   local mine = t and t[who]
   local x = mine and mine[item]
   if not x then return end
-  x.n = x.n - (n or 0)
+  x.n = x.n - n
   if x.n > 0 then x.till = math.max(x.till, game.tick + HOLD) else mine[item] = nil end
 end
 
@@ -311,8 +311,7 @@ function M.gun_short(rec, name)
   local recipe = handcraft.named(rec.entity, name)
   for _, p in ipairs(recipe and recipe.products or {}) do
     if p.type == "item" and prototypes.item[p.name].type == "ammo" then
-      local short = util.turret_total(rec.entity, p.name, 0) - rec.entity.get_item_count(p.name)
-      return math.max(0, math.ceil(short / handcraft.makes(recipe, p.name)))
+      return math.ceil(util.gun_short(rec.entity, p.name) / handcraft.makes(recipe, p.name))
     end
   end
   return 0

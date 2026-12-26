@@ -72,6 +72,7 @@ end
 -- Farm sites (farm.lua): our builds by lava are heated (below), and a tower's harvest on frozen ground also
 -- gives ice (Obsidiax's on_tower_mined_plant), so cells on frozen tiles count double.
 
+local util = require("scripts.core.util")
 local FROZEN = {["frozen-obsidiax-tile"] = true, ["frozen-obsidiax-foundation"] = true}
 
 function M.heats_on(surface) return heating and is_obsidiax(surface) end
@@ -84,7 +85,8 @@ function M.site_bonus(surface, tower, cells)
   if not is_obsidiax(surface) then return 0 end
   local n = 0
   for _, c in ipairs(cells) do
-    if FROZEN[surface.get_tile(c.x, c.y).name] then n = n + 1 end
+    local tile = util.tile(surface, c.x, c.y)
+    if tile and FROZEN[tile.name] then n = n + 1 end
   end
   return n
 end

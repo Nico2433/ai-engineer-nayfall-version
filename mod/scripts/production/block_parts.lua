@@ -284,7 +284,11 @@ function P.build(b, rec)
     elseif not (goal and parts.removed_at(goal, t.position)) then -- (a player's taking stays)
       -- (Destroyed: put back and built like the rest.)
       local ghost = goal and parts.tier_at(goal, t.position) and ghost_of(b, rec, goal, t)
-      if not ghost then return blocked(b, "the " .. t.name .. " at " .. geometry.short_text(t.position) .. " isn't there: its ghost was taken away") end
+      if not ghost then
+        local turned = util.standing(e.surface, e.force, t.name, t.position)
+        return blocked(b, "the " .. t.name .. " at " .. geometry.short_text(t.position) ..
+          (turned and " was turned: turn it back, or remove it, then resume this goal" or " isn't there: its ghost was taken away"))
+      end
       b.ghosts[#b.ghosts + 1] = ghost
       b.ghost_t[#b.ghosts] = i
     end

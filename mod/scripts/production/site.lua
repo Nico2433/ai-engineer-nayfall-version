@@ -242,7 +242,8 @@ function M.plantable(surface, name, p, opts)
         local c = {x = p.x + i * g, y = p.y + j * g}
         local h = g / 2 - 0.05
         local area = {{c.x - h, c.y - h}, {c.x + h, c.y + h}}
-        local ok = not allowed or allowed[surface.get_tile(c.x, c.y).name]
+        local tile = util.tile(surface, c.x, c.y)
+        local ok = tile ~= nil and (not allowed or allowed[tile.name])
         if ok and surface.count_tiles_filtered{area = area, collision_mask = "water_tile"} > 0 then ok = false end
         if ok then
           for _, other in ipairs(surface.find_entities_filtered{area = area}) do

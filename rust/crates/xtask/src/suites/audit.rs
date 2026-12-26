@@ -11,6 +11,7 @@ mod ground;
 mod kinds;
 mod labs;
 mod ladder;
+mod leftovers;
 mod lines;
 mod loops;
 mod mall;
@@ -568,6 +569,7 @@ async fn body(server: &Server) -> R<()> {
     poles::relinked(server).await?;
     answers::cases(server).await?;
     engines::cases(server).await?;
+    leftovers::cases(server).await?;
     mall::cases(server).await?;
     walks::walks(server).await
 }

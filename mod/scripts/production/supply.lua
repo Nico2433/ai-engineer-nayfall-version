@@ -19,7 +19,6 @@ local working_stock = require("scripts.job.working_stock")
 local choice = require("scripts.production.supply_choice")
 local feeders = require("scripts.core.feeders")
 local marks = require("scripts.crew.marks")
-local sorted = require("scripts.core.sorted")
 local chest_spare = require("scripts.production.chest_spare")
 local may_name = require("scripts.job.jobs_chests").may_name
 local jobs = require("scripts.job.jobs_shared").facade
@@ -79,40 +78,29 @@ function P.plan(rec, item, quality, need, opts)
   local function add(tier, m, far)
     local n, inv = holding(m, id)
     if n <= 0 or goals.fuel_chest(m) or opts.own_work and put_away.holds(rec, m, item) then return end
+    if tier == 1 and jobs_supply.siblings(rec, m) then return end -- (marked for another engineer since the own list was made)
     if not base_supply.going(rec, m, item, need, n) then return end
     local p = m.position
     list[#list + 1] = {tier = tier, own = far, entity = m, unit = m.unit_number, inv = inv, avail = n, x = p.x, y = p.y,
       lag = choice.LAG[far and 1 or tier]}
   end
-  -- (Its own machine that an arm empties is delivering what it makes: held back unless nothing else brings `need`, or a point of the request
-  -- is on it. Asked only of those it would go to, LOOKS at most: with all of so many emptied by arms, so is the rest of the works. Who asks for
-  -- its own tiers alone, `max_tier` 1 or 2, doesn't get it at all.)
-  local delivering, asked, armed = {}, {}, 0
+  -- (Its own machine that an arm empties counts as farther off, unless a point of the request is on it. Asked only of those it would go to,
+  -- LOOKS at most: with all of so many emptied by arms, so is the rest of the works.)
+  local asked, armed = {}, 0
   local function choose()
     while true do
       local stops, covers, cost = base_supply.choose(list, need, at, item, quality)
-      local held = false
-      for _, c in ipairs(stops) do
-        if c.tier == 1 and not c.own and not asked[c.unit] then
-          asked[c.unit] = true
-          if feeders.emptied(c.entity) and not marks.names(rec, c.entity) then held, armed, delivering[c.unit] = true, armed + 1, c end
-        end
+      local before = armed
+      local function ask(c)
+        if c.tier ~= 1 or c.own or asked[c.unit] then return end
+        asked[c.unit] = true
+        if containers.is_chest(c.entity.type) or armed < LOOKS and not feeders.emptied(c.entity) or marks.names(rec, c.entity) then return end
+        armed, c.lag = armed + 1, choice.ARM_LAG
       end
-      if held and armed >= LOOKS then
-        for _, c in ipairs(list) do
-          if c.tier == 1 and not asked[c.unit] and not containers.is_chest(c.entity.type) then asked[c.unit], delivering[c.unit] = true, c end
-        end
-      end
-      if not held then return stops, covers, cost end
-      for i = #list, 1, -1 do if delivering[list[i].unit] then table.remove(list, i) end end
+      for _, c in ipairs(stops) do ask(c) end
+      if armed == before then return stops, covers, cost end
+      if armed >= LOOKS then for _, c in ipairs(list) do ask(c) end end
     end
-  end
-  -- Nothing else brings it: with them, then.
-  local function all_the_same(stops)
-    if max < 3 or not next(delivering) then return stops, false end
-    for _, unit in ipairs(sorted.keys(delivering)) do list[#list + 1] = delivering[unit] end
-    delivering = {}
-    return choose()
   end
 
   local own_list = jobs_own_stock.own_sources(rec)
@@ -136,10 +124,7 @@ function P.plan(rec, item, quality, need, opts)
   local stops, covers, cost = choose()
   if covers and (cost <= base_supply.RADIUS or not looking and (max < 4 or not normal)) then return stops, true end
   if looking and not (covers and opts.anyway) then return stops, false, true end
-  if max < 4 or not normal then
-    if not covers then stops, covers = all_the_same(stops) end
-    return stops, covers
-  end
+  if max < 4 or not normal then return stops, covers end
 
   local near, seen, why = #list, {}, nil
   for _, c in ipairs(list) do seen[c.unit] = true end
@@ -163,7 +148,6 @@ function P.plan(rec, item, quality, need, opts)
     if all then return farther, true end
     for i = #list, 1, -1 do if list[i].tier == 4 then table.remove(list, i) end end
   end
-  if not covers then stops, covers = all_the_same(stops) end
   return stops, covers, false, why
 end
 
@@ -240,7 +224,8 @@ end
 -- Appends to `steps` the takes that bring `left` more of `item`, planned from where the steps before them leave the engineer. Returns what no
 -- source has, how many the steps bring, whether the base is still being looked through (not a shortage yet), why the nearest chest holding it
 -- was refused, and from how many far chests together it comes (nil: not from several). `opts`: P.plan's.
--- Each is `more`: what it doesn't bring once it is there (the chest is gone, emptied, no longer allowed) is asked for again (kind_steps).
+-- Each has `more`: what it doesn't bring once it is there (the chest is gone, emptied, no longer allowed) is asked for again (kind_steps) with
+-- what stands there of this plan's `opts`: `exclude`, a set, and `max_tier`.
 function P.take_steps(rec, item, left, steps, opts)
   opts = opts or {}
   if left <= 0 then return left, 0 end
@@ -249,14 +234,14 @@ function P.take_steps(rec, item, left, steps, opts)
   local stops, covers, looking, why = P.plan(rec, item, "normal", left, {exclude = opts.exclude, max_tier = opts.max_tier, at = at, anyway = opts.anyway})
   if looking then return left, 0, true end
   if not covers then choice.route(stops, at or rec.entity.position) end
-  local fetched, far = 0, 0
+  local fetched, far, more = 0, 0, {exclude = skipped(opts.exclude), max_tier = opts.max_tier}
   for _, src in ipairs(stops) do
     local n = math.min(src.avail, left)
     if src.tier >= 3 and not src.own then
       -- (The force's: withdrawn by an errand, which reads it all again.)
-      steps[#steps + 1] = {action = "collect", item = item, count = n, more = true, from = {x = src.x, y = src.y, unit = src.unit}}
+      steps[#steps + 1] = {action = "collect", item = item, count = n, more = more, from = {x = src.x, y = src.y, unit = src.unit}}
     else
-      steps[#steps + 1] = {action = "take", item = item, count = n, more = true, x = src.x, y = src.y, expect_unit = src.unit,
+      steps[#steps + 1] = {action = "take", item = item, count = n, more = more, x = src.x, y = src.y, expect_unit = src.unit,
         upto = P.upto(rec, src.entity, item)}
     end
     if src.tier == 4 then far = far + 1 end

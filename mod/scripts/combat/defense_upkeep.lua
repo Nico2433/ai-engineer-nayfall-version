@@ -3,6 +3,7 @@
 local util = require("scripts.core.util")
 local crafts = require("scripts.job.crafts")
 local ammo_upgrade = require("scripts.combat.ammo_upgrade")
+local reload_safety = require("scripts.combat.reload_safety")
 local sorted = require("scripts.core.sorted")
 local locate = require("scripts.core.where")
 local ship = require("scripts.crew.ship")
@@ -74,11 +75,66 @@ local function topup(e, low, calm)
   end
   return given
 end
+-- The steps that put `insert` into the turret of `l`, from its safe side when it has to be one. With `first` (a step already
+-- there) it is one bundle with it.
+local function serve(steps, l, insert, first)
+  insert.bundle = first
+  if l.from then
+    insert.bundle = first or #steps + 1
+    steps[#steps + 1] = {action = "walk_to", x = l.from.x, y = l.from.y, bundle = insert.bundle}
+  end
+  insert.bundle = insert.bundle or #steps + 1
+  steps[#steps + 1] = insert
+end
+-- A reload under way whose answer has turned to no (reload_safety), or whose turrets have all fallen, is given up: it gets away
+-- from there, and what it had set aside goes on. Also a reload the escape has set aside: it leaves instead of fighting by them.
+local function turn_back(rec, e, turrets)
+  local escape = rec.job and rec.job.aside and rec.job.aside.reload and rec.job -- (only the escape cuts a reload)
+  local job = escape and escape.aside or rec.job
+  if not (job and job.reload) then return end
+  local left, no = false, false
+  for _, r in ipairs(job.reload) do
+    if r.t.valid then
+      left = true
+      no = no or ammo_count(r.t) < AMMO_LOW and util.distance(e.position, r.t.position) > e.reach_distance
+        and not reload_safety.ask(rec, e, r.t, r.ammo, turrets)
+    end
+  end
+  if left and not no then return end
+  if escape then
+    jobs.release(job)
+    escape.aside, escape.keep = job.aside_upkeep, "retreating"
+    return
+  end
+  jobs.abandon(rec)
+  jobs.go_on(rec, job.aside_upkeep)
+  M.withdraw(rec)
+end
+-- Of the low turrets, those a walk may be made to now; the others wait, said once with the reason.
+local function reachable(rec, e, low, turrets)
+  local d, ready, waits, why = rec.defense, {}, 0, nil
+  for _, l in ipairs(low) do
+    local ok, from = true, nil
+    l.ammo = reload_ammo(util.for_turrets(e), l.t, 1, l.fill)
+    if util.distance(e.position, l.t.position) > e.reach_distance then ok, from = reload_safety.ask(rec, e, l.t, l.ammo, turrets) end
+    if ok then
+      l.from = from
+      ready[#ready + 1] = l
+    else waits, why = waits + 1, from end
+  end
+  if waits > 0 and not d.reload_waits then
+    util.emit(rec.id, "defense_ammo_short", {turrets_low = waits, reason = why,
+      note = "I don't walk to those turrets while it is so: I load them by myself once I would come back."})
+  end
+  d.reload_waits = waits > 0 or nil
+  return ready
+end
 local function upkeep(rec, e)
   local turrets = owned(rec, TURRET_TYPES)
   local arty = owned(rec, ARTILLERY_TYPES)
   local d = rec.defense or {}
   rec.defense = d
+  if not e.vehicle then turn_back(rec, e, turrets) end -- (also when none is left)
   if #turrets == 0 and #arty == 0 then d.short, d.low, d.last_craft = nil, nil, nil; return end
   local low = {}
   for _, t in ipairs(turrets) do
@@ -99,11 +155,16 @@ local function upkeep(rec, e)
   end
   d.low = #low > 0 or nil -- (engineer.care leaves the plates for magazines while this is set)
   if #low == 0 then
-    d.short, d.last_craft = nil, nil
+    d.short, d.last_craft, d.reload_waits = nil, nil, nil
     if not e.vehicle then ammo_upgrade.upgrade(rec, e, turrets) end
     return
   end
   if rec.job then topup(e, low) end
+  -- (On foot; from a seat it gets out only as before.)
+  if not e.vehicle then
+    low = reachable(rec, e, low, turrets)
+    if #low == 0 then return end
+  end
   -- A turret that is under attack and nearly dry is topped up even in the middle of another job (as the evade reaction does): the job is
   -- set aside and goes on after. Not while it is fighting or clearing itself (those load their own).
   local job = rec.job
@@ -114,9 +175,10 @@ local function upkeep(rec, e)
         if name and have > 0 then
           local swap = holds_other(l.t, name)
           local give = math.min(l.fill - (swap and 0 or l.n), have)
-          local started = jobs.kinds.steps.start(rec, {steps = {{action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, swap = swap or nil, tag = "ammo"}},
-            tolerant = true, defense = "upkeep", describe = "reloading a turret under attack"})
-          started.kind = "steps"
+          local steps = {}
+          serve(steps, l, {action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, swap = swap or nil, tag = "ammo"})
+          local started = jobs.kinds.steps.start(rec, {steps = steps, tolerant = true, defense = "upkeep", describe = "reloading a turret under attack"})
+          started.kind, started.reload = "steps", {{t = l.t, ammo = name}}
           jobs.over(rec, "aside-for-reload", started, "aside_upkeep")
           d.next_upkeep = game.tick + 300
           return
@@ -150,7 +212,7 @@ local function upkeep(rec, e)
   if stays then chests = {} end -- (it goes to none of them from a seat it stays in)
   local reserved = {}
   local function reserve(name, n) reserved[name] = (reserved[name] or 0) + n end
-  local missing_kind, to_make
+  local missing_kind, to_make, lacking, lacks
   for _, l in ipairs(low) do
     local pack = util.for_turrets(e)
     local ctx = turret_ctx(pack, l.t, 1, l.fill) or {cats = arms.turret_categories(l.t), holder = pack, keep_held = true}
@@ -160,7 +222,7 @@ local function upkeep(rec, e)
     local give = math.min(l.fill - (swap and 0 or l.n), have)
     if give > 0 then
       reserve(name, give)
-      steps[#steps + 1] = {action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, swap = swap or nil, tag = "ammo", bundle = #steps + 1}
+      serve(steps, l, {action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, swap = swap or nil, tag = "ammo"})
     else
       -- A chest of ours with some (the same choice: by what it does against the enemies near the turret, what is loaded kept).
       local found, chest, n = arms.in_chests(chests, ctx)
@@ -168,11 +230,12 @@ local function upkeep(rec, e)
         local other = holds_other(l.t, found)
         local take = math.min(l.fill - (other and 0 or l.n), n)
         steps[#steps + 1] = {action = "take", item = found, count = take, x = chest.position.x, y = chest.position.y, tag = "ammo", bundle = #steps + 1}
-        steps[#steps + 1] = {action = "insert", item = found, count = take, x = l.t.position.x, y = l.t.position.y, swap = other or nil, tag = "ammo", bundle = #steps}
+        serve(steps, l, {action = "insert", item = found, count = take, x = l.t.position.x, y = l.t.position.y, swap = other or nil, tag = "ammo"}, #steps)
       else
         local make = arms.craftable(e, ctx, function(n) return crafts.available(rec, n, "upkeep") end)
         if make then need_craft[make] = (need_craft[make] or 0) + (l.fill - l.n)
         else
+          lacking, lacks = lacking or l.t, (lacks or 0) + l.fill - l.n
           local named = arms.makeable(e.force, ctx)
           to_make = to_make or named
           missing_kind = missing_kind or (named and why_not(e, named) or ("nothing makes ammo for " .. l.t.name))
@@ -185,6 +248,9 @@ local function upkeep(rec, e)
     -- (Past 20 steps the rest waits for the next round.)
     while #steps > 20 do table.remove(steps) end
     jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "upkeep", describe = "loading ammo into " .. #low .. " turret(s)"})
+    local reload = {}
+    for _, l in ipairs(low) do reload[#reload + 1] = {t = l.t, ammo = l.ammo} end
+    rec.job.reload = reload
     d.short = nil
     return
   end
@@ -204,6 +270,15 @@ local function upkeep(rec, e)
     end
   end
   if waiting then return end
+  -- What the rounds take, from where the supply engine gets it (its own chests and furnaces first).
+  if lacking then
+    local fetch, name = ammo_upgrade.fetch_rounds(rec, lacking, math.min(lacks, 20))
+    if fetch then
+      jobs.start(rec, "steps", {steps = fetch, tolerant = true, defense = "upkeep", describe = "fetching what it takes to make " .. name .. " for the turrets"})
+      d.short, d.next_upkeep = nil, game.tick + 300
+      return
+    end
+  end
   -- Nothing to load and nothing to make.
   d.short = {turrets_low = #low, make = to_make, why = missing_kind or "ammo for them can't be crafted from what I carry", since = (d.short and d.short.since) or game.tick}
   if game.tick - (d.short_told or -SHORT_TOLD) >= SHORT_TOLD then
@@ -236,8 +311,7 @@ autopilot.upkeep_turn = function(rec)
   return d.had_turn == true
 end
 function M.tick()
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
+  util.each_engineer("the guard and the kit", function(rec)
     local e = rec.entity
     -- (Done with a spidertron - no clear or drive under way and out of its seat -: its own aim again as its owner had it.)
     local aim = rec.defense and rec.defense.aim
@@ -253,7 +327,7 @@ function M.tick()
       M.kit.fill_ammo(rec, e, M.kit.targets(rec))
     end
     if e and e.valid and M.kit then M.kit.tick(rec, e) end
-  end
+  end)
 end
 M.UPKEEP_TICKS = UPKEEP_TICKS
 

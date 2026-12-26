@@ -18,6 +18,7 @@
   },
   "ammo_upgrade": {
     "better_ammo": "function",
+    "fetch_rounds": "function",
     "upgrade": "function"
   },
   "arm_better": {
@@ -1406,7 +1407,8 @@
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
     "wear_best": "function",
-    "why_unfitted": "function"
+    "why_unfitted": "function",
+    "withdraw": "function"
   },
   "defense_ammo": {
     "AMMO_FILL": "number",
@@ -1568,7 +1570,8 @@
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
     "wear_best": "function",
-    "why_unfitted": "function"
+    "why_unfitted": "function",
+    "withdraw": "function"
   },
   "defense_fortify": {
     "item_for": "function"
@@ -1671,7 +1674,8 @@
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
     "wear_best": "function",
-    "why_unfitted": "function"
+    "why_unfitted": "function",
+    "withdraw": "function"
   },
   "defense_status": {
     "UPKEEP_TICKS": "number",
@@ -1745,7 +1749,8 @@
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
     "wear_best": "function",
-    "why_unfitted": "function"
+    "why_unfitted": "function",
+    "withdraw": "function"
   },
   "defense_upkeep": {
     "fight_topup": "function",
@@ -2610,6 +2615,7 @@
     "contents": "function",
     "feed_turret": "function",
     "for_turrets": "function",
+    "gun_short": "function",
     "held": "function",
     "inventories": "function",
     "move_from": "function",
@@ -3558,6 +3564,10 @@
   "reach_salvage": {
     "<module>": "function"
   },
+  "reload_safety": {
+    "ask": "function",
+    "far_side": "function"
+  },
   "replace": {
     "busy": "function",
     "placed": "function",
@@ -3791,6 +3801,7 @@
     "upto": "function"
   },
   "supply_choice": {
+    "ARM_LAG": "number",
     "BELT_LAG": "number",
     "LAG": "table",
     "MOST": "number",
@@ -4013,6 +4024,7 @@
     "for_turrets": "function",
     "gives_fluid": "function",
     "guarded": "function",
+    "gun_short": "function",
     "held": "function",
     "inventories": "function",
     "lab_takes": "function",
@@ -4044,6 +4056,7 @@
     "stir": "function",
     "take": "function",
     "threat": "function",
+    "tile": "function",
     "tower_ok": "function",
     "turn": "function",
     "turret_spare": "function",
@@ -4112,6 +4125,7 @@
     "tick": "function"
   },
   "ways": {
+    "making": "function",
     "manufactured": "function",
     "once": "function",
     "recipe": "function",
