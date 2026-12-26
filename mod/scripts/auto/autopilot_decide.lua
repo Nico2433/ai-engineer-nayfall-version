@@ -357,7 +357,7 @@ P.ORDER_KINDS = {give = true, insert = true}
 function P.cut_for_fuel(rec, s)
   local e = rec.entity
   -- (Never a trip an order of the owner's waits on: cut, it would be dropped: held_order, starter.)
-  if rec.held_order or rec.starter or rec.job.held_order then return end
+  if rec.held_order or rec.starter then return end
   -- Only the trip that gathers the world's fuel itself: a goal's own mining (a vault for the research it unlocks) isn't cut.
   -- (A burnable item first: goals.fuel_item settles and remembers the world's fuel, which waits for what the world's own goals set up.)
   local mined = rec.job.item and prototypes.item[rec.job.item]
