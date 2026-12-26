@@ -9,7 +9,7 @@ use crate::suites::util::wait_ticks;
 const SET: &str = r#"local P = mod('parts')
     for _, x in pairs(s.find_entities_filtered{area = {{-45, -52}, {-5, -30}}}) do if x ~= e then x.destroy() end end
     local goal = {id = 'm1', kind = 'automate', item = 'iron-gear-wheel', recipe = 'iron-gear-wheel', rate = 30, surface = s.name, origin = 'PLAYER',
-      status = 'ACTIVE', made = 0, units = {}, samples = {}, trace = {}, tasks = {{id = 'v', kind = 'VERIFY', target = 'iron-gear-wheel', rate = 30, status = 'AVAILABLE'}}, block = {cells = {}, outputs = {{chest = {x = -35.5, y = -35.5}}}}}
+      status = 'ACTIVE', made = 0, units = {}, samples = {}, trace = {}, tasks = {{id = 'v', kind = 'VERIFY', target = 'iron-gear-wheel', rate = 30, status = 'AVAILABLE'}}, block = {placed = true, cells = {}, outputs = {{chest = {x = -35.5, y = -35.5}}}}}
     local power = put('electric-energy-interface', -34, -46) power.power_production = 1000000
     local pole = put('substation', -30, -44) P.bind(0, goal, pole)
     local made = {}
