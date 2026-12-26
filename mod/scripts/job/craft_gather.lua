@@ -101,10 +101,11 @@ end
 
 -- The same for things wanted (`list`: {{item, total}}, what the pack holds of each counting): the takes, then every craft it
 -- takes, the intermediates first (the game queues by itself only those whose own recipe it would pick); or nil and {item = short}.
-function P.plan_list(rec, list)
+-- `ordered`: as P.plan's.
+function P.plan_list(rec, list, ordered)
   local x = handcraft.expand(rec.entity, list)
   local steps = {}
-  local fetched, short, scanning = bring(rec, x.raw, steps)
+  local fetched, short, scanning = bring(rec, x.raw, steps, nil, ordered)
   if short then return nil, short, next(scanning) ~= nil end
   for _, c in ipairs(x.crafts) do steps[#steps + 1] = {action = "craft", recipe = c[1], count = c[2]} end
   crafts.reserve(rec, "request", fetched)

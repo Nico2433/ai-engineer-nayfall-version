@@ -75,6 +75,23 @@ pub(super) async fn siege_supplies(server: &Server) -> R<()> {
                 .map_or(String::new(), |e| e["data"].to_string())
         );
     }
+    // The plates are in the chest given for the kit, which only an order's craft may take from: a clear asked for is one.
+    stage(server, "{'copper-plate',100},{'iron-gear-wheel',100}", "").await?;
+    modl(server, "settings.global['ai-engineer-use-force-production']={value=false} local r=storage.engineers[0] local c=game.surfaces[1].create_entity{name='steel-chest',position={-10.5,0.5},force=r.entity.force,raise_built=true} c.insert{name='iron-plate',count=100} mod('memory').designate(r,c,'kit') rcon.print(1)").await?;
+    feed.poll().await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let asked = feed.game.tool("clear", json!({"x": 60, "y": 0})).await?;
+    check!(case, asked.ok, "kit chest: not refused: {}", asked.error);
+    server.lua("game.speed=10 rcon.print(1)").await?;
+    feed.until(server, "the clear job", 600.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    check!(
+        case,
+        feed.count("job_failed") == failed,
+        "kit chest: cleared"
+    );
     // What is only short says first which way would do with it.
     stage(server, "{'copper-plate',1}", "").await?;
     // (Nothing to look through: the answer is at once.)
@@ -151,5 +168,74 @@ pub(super) async fn siege_ground(server: &Server) -> R<()> {
         "no siege where no turret can stand: {asked:?}"
     );
     modl(server, DRY).await?;
+    Ok(())
+}
+
+pub(super) async fn siege_dry(server: &Server) -> R<()> {
+    let case = "defense/gundry";
+    let mut feed = kitnext::world(server).await?;
+    // The long gun has no rounds and the submachine gun doesn't reach: they are made and the siege is laid. With nothing to make
+    // them of, the refusal names the gun that would do.
+    for (items, makes) in [
+        (
+            "{'iron-plate',200},{'explosives',100},{'copper-plate',100}",
+            true,
+        ),
+        ("{'copper-plate',1}", false),
+    ] {
+        siege_guns::gear(server, 1, 100).await?;
+        modl(server, &format!(
+            "local e={E} local s=e.surface e.get_inventory(defines.inventory.character_ammo)[2].clear() e.get_inventory(defines.inventory.character_armor).clear() \
+             e.force.recipes['rocket-turret'].enabled=false e.force.recipes['railgun-turret'].enabled=false \
+             for _,i in ipairs({{{{'gun-turret',6}},{{'piercing-rounds-magazine',100}},{items}}}) do e.insert{{name=i[1],count=i[2]}} end \
+             for _,n in ipairs({{{{'small-worm-turret',80,0}},{{'biter-spawner',84,6}},{{'biter-spawner',84,-6}}}}) do \
+             s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end rcon.print(1)"
+        ))
+        .await?;
+        // (Too hurt for an assault's dash in, so that only the siege would do.)
+        if !makes {
+            modl(
+                server,
+                "storage.engineers[0].entity.health=30 rcon.print(1)",
+            )
+            .await?;
+        }
+        feed.poll().await?;
+        let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+        let asked = feed.game.tool("clear", json!({"x": 80, "y": 0})).await?;
+        if !makes {
+            check!(
+                case,
+                !asked.ok
+                    && asked.error.contains(
+                        "with the rocket-launcher in a siege I could, but I have no rounds"
+                    ),
+                "the gun that would do is named: {} {}",
+                asked.ok,
+                asked.error
+            );
+            continue;
+        }
+        check!(
+            case,
+            asked.ok && asked.result["first"]["method"] == "siege",
+            "a siege: {} {}",
+            asked.result,
+            asked.error
+        );
+        server.lua("game.speed=10 rcon.print(1)").await?;
+        feed.until(server, "the clear job", 600.0, |f| {
+            f.count("job_done") > done || f.count("job_failed") > failed
+        })
+        .await?;
+        check!(
+            case,
+            feed.count("job_failed") == failed,
+            "cleared with rounds made: {}",
+            feed.of("job_failed")
+                .last()
+                .map_or(String::new(), |e| e["data"].to_string())
+        );
+    }
     Ok(())
 }

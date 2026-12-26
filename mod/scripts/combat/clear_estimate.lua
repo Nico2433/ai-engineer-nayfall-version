@@ -7,6 +7,7 @@ local enemies = require("scripts.core.enemies")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
 local supply_given = require("scripts.production.supply_given")
+local supply = require("scripts.production.supply")
 local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")
 local arms = require("scripts.knowledge.arms")
@@ -494,20 +495,37 @@ local function siege_positions(e, group, proto, bad)
     if ok then return pos end
   end
 end
--- The loaded (or loadable) gun with the longest effective range: {gun slot, ammo, range, rate, mult, name}.
-local function long_gun(e)
+-- The gun with the longest effective range, of those loaded or loadable from the pack: {gun slot, ammo, range, rate, mult, name}.
+-- None of them reaching `need`: also a gun with no rounds, with those it could have (in the stores or researched: `dry`), which the
+-- plan then lacks and `clear` makes.
+local function long_gun(rec, need, enemies_expected)
+  local e = rec.entity
   local guns, slots, best = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo), nil
+  local function take(i, gun, ap, ammo, dry)
+    local range = arms.range_with(ap, ammo)
+    if best and range <= best.range or dry and range < need then return end
+    local stats = threat.shot_stats(e.force, ap, ammo)
+    best = {gun = i, ammo = ammo, range = range, rate = stats.rate, mult = stats.mult, name = gun.name, dry = dry}
+  end
+  local without = {}
   for i = 1, #guns do
     local gun = guns[i]
     if gun.valid_for_read then
       local ap = gunproto.attack(gun.prototype)
       local ammo = slots[i].valid_for_read and slots[i].name or arms.pick{holder = e, cats = arms.categories(ap), least = 10}
-      if ammo and threat.blast(ammo) == 0 then
-        local range = arms.range_with(ap, ammo)
-        local stats = threat.shot_stats(e.force, ap, ammo)
-        if not best or range > best.range then best = {gun = i, ammo = ammo, range = range, rate = stats.rate, mult = stats.mult, name = gun.name} end
-      end
+      if not ammo then without[#without + 1] = {i, gun, ap}
+      elseif threat.blast(ammo) == 0 then take(i, gun, ap, ammo) end
     end
+  end
+  if best and best.range >= need then return best end
+  local stock = {get_item_count = function(name)
+    local source = supply.find(rec, name, "normal", 1)
+    return e.get_item_count(name) + (source and source.avail or 0)
+  end}
+  for _, w in ipairs(without) do
+    local ammo = arms.supply{e = e, holder = stock, cats = arms.categories(w[3]), force = e.force, ap = w[3], enemies = enemies_expected,
+      full = 10, recipe = true, filter = function(name) return threat.blast(name) == 0 end}
+    if ammo then take(w[1], w[2], w[3], ammo, true) end
   end
   return best
 end
@@ -532,9 +550,9 @@ end
 -- The siege plan, or nil and why not. `waves`: the front turrets are sized for what the nests send over the whole siege.
 local function siege_plan(rec, group)
   local e = rec.entity
-  local gun = long_gun(e)
-  if not gun then return nil, "siege: no loaded gun" end
   local pos = siege_positions(e, group)
+  local gun = long_gun(rec, pos.depth + 1, expect_of(e, group).enemies)
+  if not gun then return nil, "siege: no loaded gun" end
   local worst = 0
   for _, t in ipairs(group) do worst = math.max(worst, reach_of(t)) end
   if gun.range < pos.depth + 1 then
@@ -580,7 +598,7 @@ local function siege_plan(rec, group)
     return nil, "siege: no turret can stand on the ground at " .. math.floor(pos.depth) .. " tiles from the nest, whichever side"
   end
   if own ~= "" then
-    short.way, short.said = "the " .. gun.name .. " in a siege", "short " .. own:sub(3)
+    short.way, short.said, short.dry = "the " .. gun.name .. " in a siege", "short " .. own:sub(3), gun.dry
     return nil, "siege with " .. gun.name .. ": " .. short.said, short
   end
   local support = support_plan(e, gun.range, front.turret)
@@ -741,7 +759,7 @@ local function choose(rec, job, group)
   if siege_lacks and (not nearest or siege_lacks.missing < nearest.missing) then nearest, said = siege_lacks, siege_no end
   if nearest then
     for i = #why, 1, -1 do if why[i] == said then table.remove(why, i) end end
-    table.insert(why, 1, "with " .. nearest.way .. " I can, " .. nearest.said)
+    table.insert(why, 1, "with " .. nearest.way .. (nearest.dry and " I could, but I have no rounds for it: " or " I can, ") .. nearest.said)
   end
   return nil, table.concat(why, "; "), nearest
 end
