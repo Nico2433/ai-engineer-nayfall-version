@@ -75,10 +75,10 @@ end
 function stages.pick(rec, job)
   if job.look_at and game.tick < job.look_at then return end
   settle(rec, job)
-  local group
+  local group, followed
   for _, g in ipairs(job.groups) do
     local left = alive(g)
-    if #left > 0 then group = left break end
+    if #left > 0 then group, followed = left, g.followed break end
   end
   if not group then
     job.stage = "hunt"
@@ -99,7 +99,12 @@ function stages.pick(rec, job)
       job.sweep_short = why
       return
     end
-    return finish(job, no and (why .. " - " .. no) or why)
+    why = no and (why .. " - " .. no) or why
+    if followed then
+      job.fled_to = {at = util.pos(group[1].position), nests = #group, why = why}
+      why = "a survivor ran to the nest at " .. serpent.line(util.pos(group[1].position)) .. " that I can't take on: " .. why
+    end
+    return finish(job, why)
   end
   -- (Still in the seat of the last group's vehicle: another way of taking this one gets out first.)
   local seat = rec.entity.vehicle

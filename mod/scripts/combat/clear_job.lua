@@ -307,8 +307,10 @@ function stages.hunt(rec, job)
       end
       if #fresh > 0 then
         local group = groups(fresh, u.position)[1]
-        local plan, why = choose(rec, job, group)
-        if plan then
+        local plan, why, lacks = choose(rec, job, group)
+        if plan or lacks then
+          -- (Short of something for it: `pick` goes for that first, as for any group, and says it if it can't.)
+          group.followed = true
           job.groups[#job.groups + 1] = group
           for _, t in ipairs(group) do job.all[#job.all + 1] = t end
           job.total = job.total + #group

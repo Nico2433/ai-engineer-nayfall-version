@@ -133,13 +133,13 @@ function stages.siege_approach(rec, job)
 end
 -- The target now, of those in the gun's reach: one no tree or rock is in the way of first, then a worm (they decide where the
 -- position can be), else the nest feeding the waves; the nearest.
-local function siege_target(job, e, plan)
-  local info = threat.ammo(plan.ammo)
+local function siege_target(rec, job, plan)
+  local e, info = rec.entity, threat.ammo(plan.ammo)
   local best, bd, bk
   for _, t in ipairs(alive(job.group)) do
     local d = util.distance(e.position, t.position)
     if d <= plan.range - 1 then
-      local k = (arms_line.blocked(e, t, info) and 0 or 2) + (t.type == "turret" and 1 or 0)
+      local k = (arms_line.blocked(rec, t, info) and 0 or 2) + (t.type == "turret" and 1 or 0)
       if not best or k > bk or (k == bk and d < bd) then best, bd, bk = t, d, k end
     end
   end
@@ -178,7 +178,7 @@ function stages.siege_fire(rec, job)
     job.siege.reloads = (job.siege.reloads or 0) + 1
     if not ammo_slot.valid_for_read then siege_end(rec, job) return finish(job, "I ran out of " .. plan.ammo, rec) end
   end
-  local target = siege_target(job, e, plan)
+  local target = siege_target(rec, job, plan)
   if not target then
     -- (The stand as reached can be short of the gun's reach - moved off an obstacle, the walk stops short: the last tiles first.)
     local near = (job.siege.closing or 0) < CLOSE_TICKS and close_on(e, left, plan.range)
@@ -190,6 +190,8 @@ function stages.siege_fire(rec, job)
       return
     end
     -- None in reach from here: the position moves up, outside the reaches of what is left.
+    -- (No options: only its depth and the nest or worm it is taken on are read here, and neither depends on the ground or the
+    -- line of fire that choose the side in siege_prepare.)
     local pos = siege_positions(e, left)
     if pos.depth + 1 > plan.range then siege_end(rec, job) return finish(job, "what is left of the nest can't be reached from outside its reach with " .. plan.gun_name, rec) end
     -- A position taken on the same nest or worm as one before is the same position: never set up twice.
