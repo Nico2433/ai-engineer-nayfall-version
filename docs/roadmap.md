@@ -104,6 +104,17 @@ Open work after 0.3.0. Items are open unless marked otherwise. Reports from earl
 - Stage the autopilot survey only if real bases need it. A 3,969-building pass fell from 24.2 to 1.9 ms on a realistic mix but from 55.7 to 20 ms with mostly drills and machines. Try 100 buildings a tick, inserters first, keeping the cursor in the save and rechecking live entities.
 - Offload expensive searches to the app only as a last resort, with a comparison first. Preserve the mod-only fallback, reject stale results and settle which app answers in multiplayer.
 
+## One decider in the app
+
+Places where the app and another part decide the same thing ([the rule](decisions.md)); read in the code, none reproduced.
+
+- **Default model.** The settings file can name a model the app couldn't prepare: window and game show it while engineers run another. The supervisor should be the only one to commit it, and show what runs.
+- **Settings file.** The window, the session and the terminal write `config.json` with no lock, so a choice or setting can go back by itself. `config/save` should lock it and apply a change to what is on disk.
+- **Local server queue.** OpenCode pointed at the local server skips its queue and counts as a capable model (`inference.rs`, `endpoint_of`).
+- **Retries.** Each engineer waits alone after a rate limit or a server that is down (`runner/pause.rs`). The queue of that endpoint or key should decide.
+- **Permission.** The runner refuses tools on its own, on top of the mod's gate (`runner/turn.rs`). Tell the mod what only the app knows and let it decide.
+- **Copied settings.** Two computers with one `config.json` both answer: the mod pairs by app id alone.
+
 ## Tests
 
 - **Local model alone.** Repeat first-pack milestones on Obsidiax (one of two runs) and Fulgora (not reached), then reach the second pack and a rocket. Trace the owner's Lignumis burner-drill failure on the original mod set: the `opening` fixture didn't reproduce it.
