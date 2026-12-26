@@ -6,6 +6,9 @@ local route = require("scripts.crew.vehicle_route")
 local smelter = require("scripts.core.smelter")
 local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
+local built = require("scripts.core.built")
+local arms = require("scripts.knowledge.arms")
+local turret_posts = require("scripts.knowledge.turret_posts")
 local hostility = require("scripts.core.enemies")
 require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
@@ -564,6 +567,16 @@ tools.find = function(rec, args)
   end
   for k, v in pairs(base or {}) do result[k] = v end
   result.held = held
+  -- A turret: which of mine guard what, and which were left out in the open.
+  local placed = prototypes.item[args.name] and prototypes.item[args.name].place_result or prototypes.entity[args.name]
+  if placed and arms.DEFENDER_SET[placed.type] then
+    local mine = {}
+    for _, t in pairs(built.of(rec, placed.type)) do
+      if t.valid and t.name == placed.name then mine[#mine + 1] = t end
+    end
+    table.sort(mine, function(a, b) return a.unit_number < b.unit_number end)
+    result.turrets = turret_posts.words(mine)
+  end
   return result
 end
 

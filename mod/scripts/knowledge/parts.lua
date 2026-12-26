@@ -28,7 +28,7 @@ local M = {}
 -- production/goals.lua, set by events_wiring.lua (goals' own files call this one).
 M.goals = nil
 
-local QUIET = 60 -- ticks after the last part taken before it is said: an area taken down is one message
+local QUIET = 600 -- ticks after the last part taken before it is said: somebody taking things down walks between them
 local WAIT = 2 * 3600 -- ticks a goal with a part out may give nothing before it is paused
 
 local CHECK = 36000 -- ticks between two looks for works that went without an event, as often as a finished goal is looked at
@@ -477,10 +477,15 @@ local function pause(owner, goal, why)
   return by_name
 end
 
+-- How the goal's event ends. What somebody took down is their choice: no invitation to resume.
+local function back(goal)
+  return goal.parts_theirs and ("It stays out: resume goal " .. goal.id .. " only if asked") or ("To have it back: resume goal " .. goal.id)
+end
+
 -- Too little comes of `goal` without what a player took out: paused, and said.
 function M.give_up(owner, goal, why)
   local by_name = pause(owner, goal, why)
-  M.goals.news(owner, goal, "PART_REMOVED: " .. why .. " (" .. M.counts_text(by_name) .. " taken out): paused. To have it back: resume goal " .. goal.id)
+  M.goals.news(owner, goal, "PART_REMOVED: " .. why .. " (" .. M.counts_text(by_name) .. " taken out): paused. " .. back(goal))
 end
 
 function M.counts_text(by_name)
@@ -493,7 +498,7 @@ end
 local counts_text = M.counts_text
 
 -- The part is out by a player's choice.
-local function take(ref, part, player_index)
+local function take(ref, part, player_index, marked, ordered)
   local P, goal = storage.parts, ref.goal
   part.unit, part.removed = nil, true
   if goal.fluid then M.fluid_taken(goal, part) end
@@ -502,22 +507,27 @@ local function take(ref, part, player_index)
   goal.parts_news = news
   news.tick = game.tick
   news.counts[part.name] = (news.counts[part.name] or 0) + 1
-  local player = player_index and game.get_player(player_index)
-  if player then
-    local own = false
-    for _, id in ipairs(util.engineer_ids(player_index)) do own = own or id == ref.owner end
-    if not own then news.by = player.name end
+  -- Who: `by` for the chat line, which the owner reads, names only another player; `who` for the goal's event names anyone.
+  local who = ordered and "you, as ordered" or nil
+  if not who and player_index then
+    local own = (storage.engineers[ref.owner] or {}).owner == player_index
+    local player = not own and game.get_player(player_index)
+    if player then news.by = player.name end
+    who = own and "your owner" or player and player.name
+    if who and marked then who = "robots, on " .. who .. "'s mark" end
   end
+  if who then news.who, goal.parts_theirs = who, true end
   -- (A block on the bus counts nothing as made: its own watch says when it gives too little.)
   if not (goal.works or goal.hung) then goal.parts_out = {tick = game.tick, at = progress(goal)} end
   if M.goals.running(goal) and vital(goal, part) then pause(ref.owner, goal, "the " .. part.name .. " at (" .. part.x .. "," .. part.y .. ") was taken out") end
 end
 
 -- A player's hand took `entity` (player_index: theirs, when known): it mined it, or robots did what it marked, or the
--- engineer did it on its order. `entity`: it, while it still stands.
-function M.taken(unit, player_index, entity)
+-- engineer did it on its order (`ordered`). `entity`: it, while it still stands.
+function M.taken(unit, player_index, entity, ordered)
   local P = storage.parts
   if not (unit and P) then return end
+  local marked = not player_index and P.marked[unit] ~= nil
   player_index = player_index or P.marked[unit]
   P.marked[unit] = nil
   for _, x in ipairs(live(P.units[unit])) do
@@ -525,7 +535,7 @@ function M.taken(unit, player_index, entity)
     if part.unit == unit then
       -- (What it made, for whether another beside it does that work: a goal's machine is bound before its recipe is set.)
       if entity and entity.type == "assembling-machine" then part.recipe = note_recipe(entity) or part.recipe end
-      take(x[1], part, player_index)
+      take(x[1], part, player_index, marked, ordered)
     end
   end
   P.units[unit] = nil
@@ -652,7 +662,7 @@ function M.restore(goal)
       if goal.farm and part.type == "agricultural-tower" then goal.farm.unit, goal.farm.at = nil, nil end
     end
   end
-  goal.parts_paused, goal.parts_news, goal.parts_out, goal.parts_checked = nil, nil, nil, nil -- (A column or line is looked at now.)
+  goal.parts_paused, goal.parts_news, goal.parts_out, goal.parts_checked, goal.parts_theirs = nil, nil, nil, nil, nil -- (A column or line is looked at now.)
   if M.fluid_restore then M.fluid_restore(goal) end
 end
 
@@ -713,11 +723,11 @@ function M.tick()
       if news and game.tick - news.tick >= QUIET then
         goal.parts_news = nil
         M.goals.news(owner, goal, "PART_REMOVED: " .. counts_text(news.counts) .. " of the " .. goal.item .. " goal taken out" ..
-          (news.by and (" by " .. news.by) or " by hand") .. "; not put back" ..
+          (news.who and (" by " .. news.who) or " by hand") .. "; not put back" ..
           (goal.status == "PAUSED_BY_OWNER" and ", and the goal is paused: nothing comes of it without" or
             goal.status == "BLOCKED" and "" or ", the rest goes on") ..
           (goal.status == "BLOCKED" and (". The goal is blocked, and resuming doesn't mend that: " .. (goal.reason or "?") ..
-            ". Once it is mended, resume goal " .. goal.id .. " puts them back") or (". To have it back: resume goal " .. goal.id)))
+            ". Once it is mended, resume goal " .. goal.id .. " puts them back") or (". " .. back(goal))))
       end
       local out = goal.parts_out
       -- (Time it stands blocked or paused isn't time it gives nothing.)
@@ -739,7 +749,7 @@ function M.tick()
           goal.parts_out = nil
           local by_name = pause(owner, goal, "it has given nothing since a part was taken out")
           M.goals.news(owner, goal, "PART_REMOVED: the " .. goal.item .. " goal gives nothing without " ..
-            counts_text(by_name) .. ": paused. To have it back: resume goal " .. goal.id)
+            counts_text(by_name) .. ": paused. " .. back(goal))
         end
       end
       if not (goal.parts_news or goal.parts_out) then table.remove(watch, i) end
