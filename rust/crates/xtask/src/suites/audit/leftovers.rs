@@ -78,6 +78,17 @@ const ASKED_WAIT: &str = r#"local G = mod('goals')
     storage.goals = {}
     assert(not asked and status == 'BLOCKED' and wait == 600, 'wait ' .. tostring(wait) .. ' ' .. status .. ' ' .. tostring(asked))"#;
 
+/// The everyday way to an item is the one said: not a barrel, not scrap, not the enrichment that takes what it makes.
+const EVERYDAY_WAY: &str = r#"local ways, G = mod('ways'), mod('goals')
+    local how = ways.recipe(e, 'uranium-235', mod('plan'))
+    assert(how and how.name == 'uranium-processing', 'u-235: ' .. serpent.line(how))
+    for _, item in ipairs({'uranium-235', 'sulfuric-acid', 'processing-unit'}) do
+      if prototypes.item[item] or prototypes.fluid[item] then
+        local said = G.how_to_get(rec, item)
+        assert(not said:find('barrel', 1, true) and not said:find('scrap', 1, true) and not said:find('uranium-235 +', 1, true), item .. ': ' .. said)
+      end
+    end"#;
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     for (name, code) in [
         ("unmade_tile", UNMADE_TILE),
@@ -86,6 +97,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         ("turned_belt", TURNED_BELT),
         ("stop_held", STOP_HELD),
         ("asked_wait", ASKED_WAIT),
+        ("everyday_way", EVERYDAY_WAY),
     ] {
         if wanted(name) {
             case(server, name, code).await?;
