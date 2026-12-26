@@ -32,6 +32,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ ${#TARGETS[@]} -gt 0 ] || TARGETS=(x86_64-unknown-linux-gnu x86_64-pc-windows-gnu)
+mkdir -p "$OUT"   # (a fresh tree has no rust/dist: the finished program had nowhere to go)
 MEMORY_MAX="${MEMORY_MAX:-2G}"
 JOBS="${JOBS:-2}"
 
