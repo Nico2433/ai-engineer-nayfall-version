@@ -129,14 +129,14 @@ flowchart TD
 | `smelt` | `job/jobs_making.lua` `furnace_steps` | `game/orders` |
 | `last` | `job/kind_steps.lua` `tick`; `job/kind_give.lua` `tick` | `game/orders` |
 
-How an order waits for its drills is on the [jobs page](jobs.md).
+How an order waits for its drills is on the [jobs page](jobs.md). What the engineer does by itself (autopilot's jobs, a block's, its kit's) is held neither to the ten nor to the three drills: it digs (`by_itself` in `job/jobs_policy.lua`).
 
 ## Smelting by hand
 
 ```mermaid
 flowchart TD
   plates([Plates or bricks to smelt]):::start --> free{A furnace of its own standing free within 32 tiles?}:::ask
-  free -->|yes| burns{Does something here burn in it?}:::ask
+  free -->|yes| burns{"Does something here burn in it? (not asked of an electric one)"}:::ask
   free -->|no| own{Does it hold one that burns fuel, or can it make one?}:::ask
   own -->|no| fail([Can't smelt, saying why]):::bad
   own -->|yes| room{Room near the engineer?}:::ask

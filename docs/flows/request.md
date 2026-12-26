@@ -59,10 +59,13 @@ flowchart TD
   what -->|stop or a cleared chat| halt([The running turn ends; what was queued before it goes]):::good
   what -->|a message| busy{Is a turn running?}:::ask
   what -->|"an event: job, goal, attack..."| wake{Does it wake the AI?}:::ask
-  wake -->|"no: research, corpse trips"| ride([It rides along with the next turn]):::good
-  wake -->|yes| left{"Turns left? (12 a message if paid, no limit with autopilot)"}:::ask
+  wake -->|"no: research, corpse trips, a queued task starting or done, a craft done during a job"| ride([It rides along with the next turn]):::good
+  wake -->|yes| free{Is a turn running?}:::ask
+  free -->|yes| after[It waits for that turn to end]:::act
+  after --> left
+  free -->|no| left{"Turns left? (12 a message for a paid model or a coding CLI; no limit with autopilot or a free model)"}:::ask
   left -->|no| paused([It says once that it paused]):::bad
-  left -->|yes| busy
+  left -->|yes| turn
   busy -->|yes| join[It joins at the turn's next step]:::act
   busy -->|no| turn[A turn starts: messages, events, the world's news, memory]:::act
   classDef start fill:#cfe2ff,stroke:#2f6fd0,color:#111
@@ -79,7 +82,7 @@ flowchart TD
 | `bind` | `core/access.lua` `bind_speaker`, `asking` | `game/cheats`, `roster/viewers` |
 | `what`, `halt` | `engineer-core/src/runner/tick.rs` `round`; `engineer-core/src/runner.rs` `stop`, `apply_reset` | `engineer-core/tests/runner/turns.rs` `stop_aborts_the_running_turn`, `clearing_the_chat_stops_the_turn_and_starts_a_new_conversation` |
 | `wake`, `ride` | `engineer-core/src/runner/tick.rs` `round`; `engineer-core/src/runner/turn.rs` `describe_event` | `engineer-core/tests/runner/turns.rs` `finished_research_waits_for_the_next_turn_the_owner_dying_wakes_the_engineer`; `engineer-core/tests/runner/busy.rs` `the_mods_own_corpse_trips_dont_wake_the_ai_they_ride_along_with_the_next_turn` |
-| `left`, `paused` | `engineer-core/src/runner/tick.rs` `round`; `engineer-core/src/agent.rs` `metered` | `engineer-core/tests/runner/turns.rs` `job_events_wake_the_ai_but_only_a_limited_number_of_times_per_owner_message`; `engineer-core/tests/runner/busy.rs` `keep_busy_mode_automatic_turns_arent_limited` |
+| `free`, `after`, `left`, `paused` | `engineer-core/src/runner/tick.rs` `round`; `engineer-core/src/agent.rs` `metered` | `engineer-core/tests/runner/turns.rs` `job_events_wake_the_ai_but_only_a_limited_number_of_times_per_owner_message`; `engineer-core/tests/runner/busy.rs` `keep_busy_mode_automatic_turns_arent_limited` |
 | `busy`, `join` | `engineer-core/src/runner/turn.rs` `take_messages` | `engineer-core/tests/guest_cheats.rs` `a_message_arriving_during_a_turn_counts` |
 | `turn` | `engineer-core/src/runner/turn.rs` `start_turn`, `run_turn_task` | `game-agent/world`, `game-agent/wake` |
 

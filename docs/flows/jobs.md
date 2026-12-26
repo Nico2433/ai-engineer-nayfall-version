@@ -57,13 +57,13 @@ A player's order never asks: it replaces the job, as above. Everything else asks
 
 ```mermaid
 flowchart TD
-  want([Something wants the engineer now]):::start --> seat{In a vehicle's seat?}:::ask
-  seat -->|"yes, and the vehicle wasn't hit"| not([Not now]):::bad
-  seat -->|no| next{Is it only the next queued task or a bus block?}:::ask
+  want([Something wants the engineer now]):::start --> next{Is it only the next queued task or a bus block?}:::ask
   next -->|yes| give{"Is the job autopilot's or a goal's? (or a block's, for a task)"}:::ask
-  give -->|"no, or an order waits for drills or fuel"| not
-  give -->|yes| drop([It starts, and the old job is decided again later]):::good
-  next -->|no| spared{"Does this job let that cut it? (table below)"}:::ask
+  give -->|"no, or an order waits for drills or fuel"| not([Not now]):::bad
+  give -->|"yes, or it is at nothing"| drop([It starts; a job it took the place of is decided again later]):::good
+  next -->|no| seat{"In a vehicle's seat, and it isn't the vehicle that was hit?"}:::ask
+  seat -->|yes| not
+  seat -->|no| spared{"Does this job let that cut it? (table below)"}:::ask
   spared -->|no| not
   spared -->|yes| over[The job is set aside, its vehicle stopped, its clocks held]:::act
   over --> errand[The errand runs]:::act
@@ -130,6 +130,8 @@ flowchart TD
 | `task`, `pause` | `job/tasks.lua` `on_task_interrupted`, `stopped_while_dead` | `tasks/stop-pauses`, `game/stop-dead` |
 | `how`, `more` | `net/bridge_chat.lua` `stop_all`; `production/goals_lifecycle.lua` `pause_all`; `crew/crafts.lua` `stop` | `game/stop-said`, `roster/guest`, `corpse/stopped` |
 
+The AI's `stop` with autopilot off counts as the player's word for the body too: the engineer goes back for no corpse by itself until a message, autopilot or `recover_corpse`.
+
 ## The queue
 
 ```mermaid
@@ -137,7 +139,7 @@ flowchart TD
   add([A job tool is queued by the AI]):::start --> ok{"A tool that ends, and room? (30 tasks)"}:::ask
   ok -->|no| no([Refused with the reason]):::bad
   ok -->|yes| list[It joins the list, with its planet and who asked]:::act
-  list --> turn{"Every half second: not paused, on that planet, and may_break says yes?"}:::ask
+  list --> turn{"Every half second: not paused, not aboard a ship, on that planet, and may_break says yes?"}:::ask
   turn -->|no| turn
   turn -->|yes| run[The tool runs as it was queued, with the rights of who asked]:::act
   run --> got{What came of it?}:::ask

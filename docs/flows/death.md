@@ -17,7 +17,7 @@ flowchart TD
   body -->|no| told
   list --> told{Has it died in this fight before?}:::ask
   told -->|no| say[The AI is told where and of what]:::act
-  told -->|yes| fold[Counted; told once, when the fight is over]:::act
+  told -->|yes| fold["Counted; told in one message after 90 seconds with no more deaths, or every 3 minutes while it goes on"]:::act
   say --> online{Is its owner online?}:::ask
   fold --> online
   online -->|no| wait([Waits for the owner]):::good

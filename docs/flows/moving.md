@@ -53,7 +53,7 @@ flowchart TD
 | `dig` | `job/shut_in.lua` `tick`, `finish` | `tasks/shut-out`, `tasks/shut-whole` |
 | `tele`, `jump`, `fail` | `job/jobs_walking.lua` `unstick` | `game/stuck` |
 
-A walk stopped halfway out still puts back what it took down (`tick` in `job/jobs.lua`). Clearing, fetching a corpse, driving and evading weigh enemies by their own rules: no way round is looked for, and no turret refuses the walk. The way is looked at again every 24 tiles, and gets four legs round something at most. A place refused for a turret is left out by autopilot while that turret stands. Armor that flies plans over water and cliffs while it has charge.
+A walk stopped halfway out still puts back what it took down (`tick` in `job/jobs.lua`). With enemies roaming within 30 tiles it counts as stuck after half a second, not two. An urgent job doesn't wait for its robots. Clearing, fetching a corpse, driving and evading weigh enemies by their own rules: no way round is looked for, and no turret refuses the walk. The way is looked at again every 24 tiles, and gets four legs round something at most. A place refused for a turret is left out by autopilot while that turret stands. Armor that flies plans over water and cliffs while it has charge.
 
 ## Coming to somebody, and following
 
@@ -142,4 +142,4 @@ flowchart TD
 | `drive` | `crew/vehicle_route.lua` `follow`, `steer`, `request_path` | `defense/car`, `defense/passable`, `defense/basedrive` |
 | `end1`, `done`, `fail` | `combat/vehicle.lua` `leave`; `combat/vehicle_remote.lua` `release` | `defense/car`, `defense/remote`, `defense/c79-drive` |
 
-`ride` is the same drive as one step of arming: to far chests and out again (`ride_vehicle` in `combat/vehicle.lua`). Several spidertrons at once go by remote, each to a spot of its own, and the job says which arrived (`start_group`, `tick_group` in `combat/vehicle_remote.lua`; suite `spider-group`).
+`ride` is the same drive as one step of arming: to far chests and out again (`ride_vehicle` in `combat/vehicle.lua`). A vehicle more than 20 tiles off is first called over by remote; one that can't be called is left out. Several spidertrons at once go by remote, each to a spot of its own, and the job says which arrived (`start_group`, `tick_group` in `combat/vehicle_remote.lua`; suite `spider-group`).
