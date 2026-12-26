@@ -204,21 +204,25 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     // No ground for turrets at one place: another guard is still a reason to guard first, and that place is one again after a while.
     bare(
         "turret_room",
-        r#"local D, pol = mod('autopilot_defend'), mod('pollution') local guards = {{x = 0, y = 0}}
+        r#"local D, pol, P = mod('autopilot_defend'), mod('pollution'), mod('guard_places')
+        storage.guard = nil storage.keep_busy = storage.keep_busy or {} local busy = storage.keep_busy[rec.id] storage.keep_busy[rec.id] = true
+        local function toward(x) P.cloud(s.index, f.index, rec.id, {{x = x, y = 0, near = true}}, function() return false end) end
+        local function place() return P.spots(s.index, f.index)[1].place end
+        toward(0)
         local tech = f.technologies["gun-turret"] local had = tech.researched tech.researched = true
         local w = {turrets = {}, count = {}} e.insert{name = "gun-turret", count = 4} e.insert{name = "firearm-magazine", count = 60}
         for x = -14, 14 do for y = -14, 14 do if s.can_place_entity{name = "stone-wall", position = {x + 0.5, y + 0.5}, force = f} then put("stone-wall", x + 0.5, y + 0.5) end end end
         local ok, err = pcall(function()
-          with(pol, "threatened", function() return true, {guards = guards} end, function() with(pol, "guarded", function() return false end, function()
+          with(pol, "threatened", function() return true end, function() with(pol, "guarded", function() return false end, function()
             assert(D.guard_first(rec, w), "it guards first")
             assert(not D.defend(rec, w) and a.news:find("no room", 1, true), tostring(a.news))
             assert(not D.guard_first(rec, w), "there is no room for them")
-            guards[1] = {x = 200, y = 0} assert(D.guard_first(rec, w), "one place without room ended guarding first for good")
-            guards[1] = {x = 0, y = 0} for k in pairs(a.no_turret_room or {}) do a.no_turret_room[k] = game.tick end
+            toward(200) assert(D.guard_first(rec, w), "one place without room ended guarding first for good")
+            toward(0) place().off_till = game.tick
             assert(D.guard_first(rec, w), "it isn't looked at again")
           end) end)
         end)
-        tech.researched = had assert(ok, err)"#,
+        tech.researched = had storage.guard, storage.keep_busy[rec.id] = nil, busy assert(ok, err)"#,
     )
     .await?;
     let plant = |name: &'static str, body: &'static str| {

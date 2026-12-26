@@ -19,6 +19,7 @@ local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_attack = require("scripts.combat.defense_attack")
 local defense_reaction = require("scripts.combat.defense_reaction")
 local defense_equipment = require("scripts.combat.defense_equipment")
+local places = require("scripts.knowledge.guard_places")
 local containers = require("scripts.core.containers")
 local gunproto = require("scripts.core.gun_proto")
 local categories_of = defense_ammo.categories_of
@@ -191,22 +192,13 @@ function M.vehicle_hit(entity, event)
     if rec.entity and rec.entity.valid and (driver == rec.entity or sent) and entity.force == rec.entity.force and entity.unit_number then
       local d = rec.defense or {}
       rec.defense = d
-      d.repairs = d.repairs or {}
-      d.repairs[entity.unit_number] = entity
+      places.damaged(entity)
       d.hit_by_vehicle = (d.hit_by_vehicle or 0) + 1
     end
   end
 end
--- The damaged buildings to see to (`d.repairs`, by unit number) are only ever struck off: what is repaired or stands no more leaves the
--- list, so whatever a repair job's end leaves undone (failed, called off, the engineer dead) is still on it.
-local function strike(d)
-  local n = 0
-  for unit, ent in pairs(d.repairs or {}) do
-    if ent.valid and ent.health < ent.max_health then n = n + 1 else d.repairs[unit] = nil end
-  end
-  d.repairs_n = n
-  if n == 0 then d.repairs, d.repairs_n, d.robots = nil, nil, nil end
-end
+-- The damaged buildings to see to are on their places' lists (combat/guard_places), struck off as they are mended or gone, so whatever a
+-- repair job's end leaves undone (failed, called off, the engineer dead) is still there, for whoever is free first.
 local function repair_pack(e)
   for _, name in ipairs(items_of_type("repair-tool")) do
     local stack = e.get_main_inventory().find_item_stack(name)
@@ -230,13 +222,8 @@ local function packs_to_be_had(rec)
   end
   return pack_in_chest(rec) ~= nil
 end
--- The remembered buildings that are the engineer's to mend: not those the base's robots see to.
-local function by_hand(rec)
-  local list = {}
-  for _, ent in pairs(rec.defense and rec.defense.repairs or {}) do
-    if ent.valid then list[#list + 1] = ent end
-  end
-  table.sort(list, function(a, b) return a.unit_number < b.unit_number end)
+-- Of `list` (damaged buildings), those that are the engineer's to mend: not those the base's robots see to.
+local function by_hand(rec, list)
   if not list[1] then return list end
   local robots, own = jobs.robots_mend(rec, list), {}
   for _, ent in ipairs(list) do
@@ -251,19 +238,15 @@ end
 -- or that moves is left alone, and the round lasts REPAIR_LONGEST at most.
 jobs.kinds.repair = {
   -- (Stopped by a player: these aren't taken up again until they are hit again.)
-  stopped = function(rec, job)
-    local d = rec.defense
-    if not (d and d.repairs) then return end
-    for _, ent in ipairs(job.queue) do
-      if ent.valid then d.repairs[ent.unit_number] = nil end
-    end
-    strike(d)
-  end,
+  stopped = function(rec, job) places.forget_damage(rec, job.queue) end,
   start = function(rec)
     local d = rec.defense or {}
-    strike(d)
-    local queue = by_hand(rec)
-    if #queue == 0 then util.fail(d.repairs and "The base's construction robots see to what is damaged" or "Nothing of yours is damaged that I know of") end
+    rec.defense = d
+    -- (Asked for by name, it takes over what another had set out to mend.)
+    local damaged = places.broken(rec, true)
+    local queue = by_hand(rec, damaged)
+    if #queue == 0 then util.fail(damaged[1] and "The base's construction robots see to what is damaged" or "Nothing of yours is damaged that I know of") end
+    places.mend(rec, queue)
     return {queue = queue, restored = 0, used = 0, packs = 0, defense = "repair", describe = "repairing " .. #queue .. " damaged building(s)"}
   end,
   tick = function(rec, job)
@@ -272,7 +255,6 @@ jobs.kinds.repair = {
     job.began = job.began or game.tick
     if not target or game.tick - job.began > REPAIR_LONGEST then
       local d = rec.defense or {}
-      strike(d)
       -- (One passed over is tried again, but not at once.)
       if job.passed then d.next_repair = game.tick + 1800 end
       -- (`repair_state` reads back false and restores nothing for a character without a player: probed on 2.1.28.)
@@ -287,9 +269,9 @@ jobs.kinds.repair = {
     if not target.valid or target.health >= target.max_health then
       table.remove(job.queue, 1)
       job.current, job.fixed = nil, (job.fixed or 0) + (target.valid and 1 or 0)
-      if rec.defense then strike(rec.defense) end
       return nil
     end
+    places.mend(rec, {target}) -- (still its: nobody else sets out for it)
     local pack, name = repair_pack(e)
     if not pack then
       local make
@@ -341,12 +323,18 @@ jobs.kinds.repair = {
 }
 -- Idle with damaged buildings of ours remembered: repairs them (ammo first: the upkeep goes before).
 local function repairs(rec)
+  local damaged = places.broken(rec)
   local d = rec.defense
-  if not (d and d.repairs and next(d.repairs)) then return end
+  if not damaged[1] then
+    if d then d.robots = nil end
+    return
+  end
   if not jobs.may_break(rec, "repairs") then return end
+  d = d or {}
+  rec.defense = d
   if d.low or game.tick < (d.next_repair or 0) then return end
-  strike(d)
-  if not d.repairs or not by_hand(rec)[1] then return end
+  local own = by_hand(rec, damaged)
+  if not own[1] then return end
   -- (Nothing to repair with and none to be had: the buildings stay on the list and no job starts. Said once, until packs are had again.
   -- The "no" is kept 10 s: asking costs about 1.6 ms, and this is reached every 2.5 s for as long as something is damaged.)
   if not repair_pack(rec.entity) then
@@ -355,7 +343,7 @@ local function repairs(rec)
       d.no_packs_till = game.tick + 600
       if not d.no_packs_told then
         d.no_packs_told = true
-        gui.log(rec.id, rec.name or "Engineer", (d.repairs_n == 1 and "1 building is" or (d.repairs_n .. " buildings are")) ..
+        gui.log(rec.id, rec.name or "Engineer", (#own == 1 and "1 building is" or (#own .. " buildings are")) ..
           " damaged and I have no repair packs: " .. why_not(rec.entity, items_of_type("repair-tool")[1] or "repair-pack"), true)
       end
       return

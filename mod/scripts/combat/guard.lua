@@ -1,0 +1,331 @@
+-- Guards: the engine of who sees to an attack, and with how many turrets (docs/architecture.md). What was attacked or is threatened is a
+-- place (guard_places keeps it), the raid to expect there and its turrets are guard_need's, and `M.decide` has the last word.
+--
+-- It works out, then does. The deciding part (`M.decide`, `M.before`, `M.picked`) takes facts and returns an answer, changing nothing: its
+-- cases hand it made-up facts. The doing part gathers the facts, tells what it has to and notes who is on it. Whoever wants a side guarded
+-- says who asks (`M.next`) and does what it answers. One of four:
+--   done       {done = true}: nothing to put up (as many as are wanted stand, or no place needs any)
+--   under way  {under_way = {by, n, cost, place}}: engineer `by` puts `n` turrets up at `place` (the asker, when `by` is its id), or a
+--              hunt is going there ({under_way = {hunt = true}})
+--   wait       {wait = code, what, till}: no_room, cant_pay, nobody_free: for what, until when at most
+--   no         {no = code, why, needs}: no_turret, too_big, fortified: why, and what would make it possible
+--
+-- Turrets go up two at once: those a place had and lost, and the first pair of a place with none. More than that are paid from a share of
+-- the iron plates made (a quarter, half where something was just lost), so the building of the base isn't starved. One engineer goes.
+local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
+local containers = require("scripts.core.containers")
+local route = require("scripts.crew.vehicle_route")
+local arms = require("scripts.knowledge.arms")
+local ledger = require("scripts.knowledge.parts")
+local raids = require("scripts.knowledge.raids")
+local news = require("scripts.crew.news")
+local jobs = require("scripts.job.jobs")
+local sally = require("scripts.combat.sally")
+local places = require("scripts.knowledge.guard_places")
+local need = require("scripts.combat.guard_need")
+local M = {}
+
+local WORK = 200                  -- places this far from home are its turrets' to see to (the cloud's spots: wherever)
+local AGAIN = 10 * 3600           -- a place nothing happened at is looked at again this often
+local LOOKS = 4                   -- places never looked at that one pass looks at, at most
+local NO_GO = 10 * 3600           -- a place with no room, or given up, is left this long
+local RING_GOING_UP = 5 * 3600    -- an ordered ring counts while its turrets are still being put up
+local AROUND = 35                 -- a place with nothing of ours this near, and nothing owed, is forgotten
+local PLATES = 90                 -- iron plates a turret with its ten magazines takes
+local SHARE, SHARE_LOST = 0.25, 0.5
+local LOST_LATELY = 10 * 3600
+local PAID_FOR = 2 * 3600         -- a pair paid for and not up yet isn't paid again this long
+local WINDOW = 10 * 3600          -- the plates made are counted over this long, and a payment waits this long at the most
+local UNMEASURED = 5 * 3600       -- with no plates to measure, a pair this often
+
+---------------------------------------------------------------------------
+-- The deciding part: facts in, an answer out.
+
+-- What is done about one place. `f`: now, at (the place, in words), stand (turrets that can fire there, or are on their way), want (what
+-- the raid asks, two at least), stood (what stood and was lost), asks and wave (the raid's turrets and size), ring (turrets of an ordered
+-- ring it stands in), off_till (no room, or given up, until then), held (turrets the asker holds), made (iron plates made in the last
+-- ten minutes; nil: there is no such thing), spent and last_paid (on pairs, in that time), paid (this place's pair is paid for), lost
+-- (the tick something was lost there), claimed (another engineer on it), hunt (one is going there), who (the engineer to go), asker.
+function M.decide(f)
+  local want = math.max(f.want, f.stood or 0)
+  local short = want - f.stand
+  if short <= 0 then return {done = true} end
+  if f.off_till and f.now < f.off_till then return {wait = "no_room", what = "open ground for turrets", till = f.off_till} end
+  if f.ring then
+    return {no = "fortified", why = "The ring at " .. f.at .. " was built by order with " .. f.ring .. " turrets; raids there now ask for " .. f.asks .. ".",
+      needs = "A bigger fortify there would hold them."}
+  end
+  local n = math.min(2, short)
+  -- (What stood there, and the first pair, go up whatever the share says.)
+  local free = (f.stood and f.stand < f.stood) or f.stand < 2
+  local cost = 0
+  if not free then
+    -- (The most half an hour of the share makes, and what it holds.)
+    local most = f.made and math.floor(SHARE * f.made * 3 / PLATES) + f.held or math.huge
+    if f.stand >= most and most > 2 then
+      return {no = "too_big", why = "Raids at " .. f.at .. " reach about " .. f.wave .. "; that takes " .. f.asks .. " turrets and I pay for " .. most .. ".",
+        needs = "Better ammo or a fortify there would hold more."}
+    end
+    cost = math.max(n - f.held, 0) * PLATES
+    local pays = cost <= 0 or f.paid
+    if not pays then
+      if not f.made then pays = not f.last_paid or f.now - f.last_paid >= UNMEASURED
+      else
+        local share = f.lost and f.now - f.lost < LOST_LATELY and SHARE_LOST or SHARE
+        pays = (f.spent or 0) + cost <= share * f.made
+      end
+    end
+    if f.stand >= most or not pays then
+      return {wait = "cant_pay", what = "iron plates", till = f.now + WINDOW,
+        why = f.stand .. " of " .. want .. " turrets stand at " .. f.at .. "; the next pair waits for plates."}
+    end
+  end
+  if f.hunt then return {under_way = {hunt = true}} end
+  if f.claimed then return {under_way = {by = f.claimed}} end
+  if not f.who then return {wait = "nobody_free", what = "an engineer free to go", till = f.now + NO_GO} end
+  return {under_way = {by = f.who, n = n, cost = cost}}
+end
+
+local function rank(p)
+  local stand = p.stand or 0
+  if p.stood and stand < p.stood then return 1, 0, 0 end
+  if stand < 2 then return 2, (p.lost_at or (p.cloud and p.cloud.near)) and 0 or 1, 0 end
+  return 3, 0, stand / math.max(p.want or 2, 1)
+end
+
+-- Which of two places comes first: what stood and was lost; then the first pair of a place with none, where something was lost or the
+-- cloud is at; then the one with the smallest share of what it wants, the nearest nest's first.
+function M.before(a, b)
+  local at_a, sub_a, share_a = rank(a)
+  local at_b, sub_b, share_b = rank(b)
+  if at_a ~= at_b then return at_a < at_b end
+  if sub_a ~= sub_b then return sub_a < sub_b end
+  if share_a ~= share_b then return share_a < share_b end
+  local d_a, d_b = a.nest_d or math.huge, b.nest_d or math.huge
+  if d_a ~= d_b then return d_a < d_b end
+  return a.key < b.key
+end
+
+-- Who of `candidates` ({id, owner, distance}, the free ones) goes: the owner's own first (`user`: whose was bitten), then the nearest.
+function M.picked(candidates, user)
+  local best, best_rank
+  for _, c in ipairs(candidates) do
+    local r = c.distance + ((user and c.owner ~= user) and 10000 or 0)
+    if not best_rank or r < best_rank then best, best_rank = c.id, r end
+  end
+  return best
+end
+
+---------------------------------------------------------------------------
+-- The doing part.
+
+-- What callers hand in. (Events come straight here; an ordered ring says who built it.)
+M.lost, M.bitten, M.gathered = places.lost, places.bitten, places.gathered
+M.robot_built, M.ghost_taken, M.taken = places.robot_built, places.ghost_taken, places.taken
+M.fortified = places.ring
+-- (A vehicle somebody drives is its driver's to look after.)
+function M.damaged(entity)
+  if not (containers.is_vehicle(entity.type) and route.occupant(entity)) then places.damaged(entity) end
+end
+
+local function at(p) return serpent.line(util.pos(p.position)) end
+-- Said once a place and a code, until the answer changes.
+local function tell(rec, p, answer)
+  local code = answer.no or answer.wait
+  if not (code and answer.why) or p.answer == code then return end
+  p.answer = code
+  news.tell(rec, answer.needs and (answer.why .. " " .. answer.needs) or answer.why)
+end
+
+-- How many of the turrets that died at `p` the base's robots see to: not back yet and left to them, or put back by them and not loaded
+-- yet (the upkeep's).
+function M.robots_turrets(rec, p)
+  local down = p.down
+  local surface = down and game.surfaces[down.surface]
+  if not surface then return 0 end
+  local lost, n, seen = {}, 0, {}
+  for key, part in pairs(down.parts) do
+    local turret = ledger.stands_at(surface, rec.entity.force, part.name, part) -- (or what a player or the robots made of it)
+    if not turret then
+      lost[#lost + 1] = {key, part}
+    elseif part.mine and part.unit == turret.unit_number and not arms.can_fire(turret)
+        and not jobs.under_attack(rec, turret.type, surface, turret.position, seen) then
+      n = n + 1
+    end
+  end
+  table.sort(lost, function(x, y) return x[1] < y[1] end)
+  return n + table_size(jobs.robots_rebuild(rec, down, lost))
+end
+
+-- Whether anything of ours but a character stands round `p`.
+local function something_there(surface, force, p)
+  local filter = {position = p.position, radius = AROUND, force = force, limit = 8}
+  local n = surface.count_entities_filtered(filter)
+  filter.type = "character"
+  return n > surface.count_entities_filtered(filter)
+end
+
+-- What stands at `p` now and what it would take: the searches of this engine are all here.
+local function look(rec, p, kit, threats)
+  local e = rec.entity
+  local surface, force = e.surface, e.force
+  p.looked, p.due = game.tick, nil
+  if p.stood and game.tick - (p.lost_at or 0) > places.MEMORY then p.stood, p.down = nil, nil end
+  if not (p.cloud or p.down or p.repairs) and game.tick - (p.seen or 0) > places.MEMORY and not something_there(surface, force, p) then
+    places.drop(p)
+    p.gone = true
+    return
+  end
+  local standing = #arms.defenders(surface, force, p.position, places.COVER)
+  if p.stood and standing >= p.stood then p.stood, p.down = nil, nil end -- (as many as stood there stand again)
+  local stand = standing + (p.down and M.robots_turrets(rec, p) or 0)
+  if p.stand and stand > p.stand then p.paid_till = nil end
+  p.stand = stand
+  local ring, i = places.ring_of(p)
+  p.ring = nil
+  if ring then
+    if game.tick - ring.tick < RING_GOING_UP
+        or surface.count_entities_filtered{position = ring, radius = ring.reach, force = force, type = arms.DEFENDER_TYPES, limit = 1} > 0 then
+      p.ring = ring.turrets
+    else
+      places.ring_gone(p, i) -- (nothing of it stands)
+    end
+  end
+  p.want, p.asks, p.wave = 0, 0, 0
+  if p.lost_at or p.raid or p.cloud then
+    local nests, unit, nest, nest_d = raids.nests(threats, p.position)
+    p.nests_seen, p.kind_seen, p.nest_d = nests, unit, nest_d
+    p.wave, unit = need.wave(p.raid, nests, unit, game.map_settings.unit_group.max_unit_group_size)
+    p.asks, p.each = need.turrets(e, p.wave, unit, kit.proto, kit.ammo)
+    p.nest = p.nest or (nest and {x = nest.x, y = nest.y})
+    p.want = math.max(2, p.asks)
+  end
+  -- (A player took a turret out: none goes back, and it is said once.)
+  if p.taken_till and game.tick < p.taken_till then
+    p.want = math.min(p.want, p.stand)
+    if p.taken_told ~= p.taken_till then
+      p.taken_told = p.taken_till
+      news.tell(rec, "A turret was taken out at " .. at(p) .. " by hand: I don't put it back, and put no more there for half an hour.")
+    end
+  end
+end
+
+local function near(rec, p) return p.cloud ~= nil or util.distance(p.position, locate.home(rec)) < WORK end
+local function on(p) return function(job) return job.auto ~= nil and job.auto.guard == p.key end end
+
+-- The engineers free to go to `p`, as `M.picked` takes them.
+local function free_for(p)
+  local out = {}
+  util.each_engineer("the guard's pick", function(rec)
+    local e = rec.entity
+    if e and e.valid and e.surface.index == p.surface and e.force.index == p.force and (storage.keep_busy or {})[rec.id]
+        and near(rec, p) and jobs.may_break(rec, "guard") then
+      out[#out + 1] = {id = rec.id, owner = rec.owner, distance = util.distance(e.position, p.position)}
+    end
+  end)
+  return out
+end
+
+-- The facts of `p` as `rec` asks about it, from what was last seen there: nothing is searched here.
+local function facts(rec, p, kit)
+  local e = rec.entity
+  local made = prototypes.item["iron-plate"] and e.force.get_item_production_statistics(e.surface).get_flow_count{name = "iron-plate",
+    category = "input", precision_index = defines.flow_precision_index.ten_minutes, count = true}
+  local spent, last_paid = places.spent(p.surface, p.force)
+  local claimed = places.held(rec, p.by and {id = p.by, tick = p.claimed}, on(p)) and p.by or nil
+  return {now = game.tick, at = at(p), stand = p.stand, want = p.want, stood = p.stood, asks = p.asks, wave = p.wave, ring = p.ring,
+    off_till = p.off_till, held = e.get_item_count(kit.turret), made = made or nil, spent = spent, last_paid = last_paid,
+    paid = p.paid_till ~= nil and game.tick < p.paid_till, lost = p.lost_at, claimed = claimed,
+    hunt = sally.holds(p.surface, p.force, p.position), who = M.picked(free_for(p), p.user), asker = rec.id}
+end
+
+local function answer_for(rec, p, kit) return M.decide(facts(rec, p, kit)) end
+local function goes(rec, answer) return answer.under_way ~= nil and answer.under_way.by == rec.id and answer.under_way.n ~= nil end
+
+-- What is done about its places as `rec` asks: `ask.by` ("autopilot"), `ask.kit` (the turret it would put up: {turret, proto, ammo};
+-- nil when none can be made, `ask.needs` saying what would), `ask.threatened` (the cloud is near enough to a nest for turrets there).
+-- One of the four answers above.
+function M.next(rec, ask)
+  local e = rec.entity
+  local surface, force = e.surface.index, e.force.index
+  local kit = ask.kit
+  if not kit then
+    for _, p in ipairs(places.list(surface, force)) do
+      if near(rec, p) then p.urgent_until = nil end -- (nothing is held back for what can't be done)
+    end
+    return {no = "no_turret", why = "I can't make a turret yet.", needs = ask.needs or "Research for gun turrets would."}
+  end
+  local reading = rec.pollution
+  local threats = reading and reading.surface == surface and reading.threats or nil
+  -- One place a pass: of those something happened at, the one looked at longest ago.
+  local due
+  for _, p in ipairs(places.list(surface, force)) do
+    if near(rec, p) and (p.due or (p.looked and game.tick - p.looked >= AGAIN)) and (not due or (p.looked or 0) < (due.looked or 0)) then due = p end
+  end
+  if due then look(rec, due, kit, threats) end
+  local clouds = ask.threatened and game.tick >= ((rec.auto or {}).guard_retry or 0)
+  local list = {}
+  for _, p in ipairs(places.list(surface, force)) do
+    local lacking = p.want == nil or p.stand == nil or p.stand < math.max(p.want, p.stood or 0)
+    if near(rec, p) and not (p.off_till and game.tick < p.off_till) and lacking and (p.lost_at or p.raid or (p.cloud and clouds)) then
+      list[#list + 1] = p
+    end
+  end
+  table.sort(list, M.before)
+  local looks, last = 0, {done = true}
+  for _, p in ipairs(list) do
+    if (p.want == nil or p.stand == nil) and p.looked ~= game.tick and looks < LOOKS then
+      looks = looks + 1
+      look(rec, p, kit, threats)
+    end
+    if p.want and p.stand and not p.gone then
+      local answer = answer_for(rec, p, kit)
+      -- (Before anything is sent: what stands there now.)
+      if goes(rec, answer) and p.looked ~= game.tick then
+        look(rec, p, kit, threats)
+        answer = p.gone and {done = true} or answer_for(rec, p, kit)
+      end
+      if goes(rec, answer) then
+        local cost = answer.under_way.cost
+        p.by, p.claimed, p.answer, p.urgent_until = rec.id, game.tick, nil, nil
+        if cost > 0 and not (p.paid_till and game.tick < p.paid_till) then
+          places.spend(surface, force, cost)
+          p.paid_till = game.tick + PAID_FOR
+        end
+        answer.under_way.place, answer.under_way.each = p, p.each
+        return answer
+      end
+      tell(rec, p, answer)
+      if not answer.under_way then p.urgent_until = nil end
+      last = answer
+    end
+  end
+  return last
+end
+
+-- No ground for turrets at `p`: said, and left a while.
+function M.no_room(rec, p)
+  p.off_till, p.urgent_until = game.tick + NO_GO, nil
+  tell(rec, p, {wait = "no_room", why = "There's no room for turrets near " .. at(p) .. ": the ground there is taken or built on."})
+end
+
+-- Whether no room, or giving up, leaves `p` alone now.
+function M.left_alone(p) return p.off_till ~= nil and game.tick < p.off_till end
+
+-- Turrets keep failing to go up: the places within reach are left a while.
+function M.give_up(rec)
+  for _, p in ipairs(places.list(rec.entity.surface.index, rec.entity.force.index)) do
+    if near(rec, p) then p.off_till, p.urgent_until = game.tick + NO_GO, nil end
+  end
+end
+
+-- The place the cloud's nearest nest is toward, or nil.
+function M.first(rec)
+  local spot = places.spots(rec.entity.surface.index, rec.entity.force.index)[1]
+  return spot and spot.place
+end
+
+M.any_lost = places.any_lost
+
+return M

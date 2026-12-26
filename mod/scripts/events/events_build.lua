@@ -5,14 +5,14 @@ local util = require("scripts.core.util")
 local base_supply = require("scripts.job.base_supply")
 local parts = require("scripts.knowledge.parts")
 local jobs = require("scripts.job.jobs")
-local autopilot = require("scripts.auto.autopilot")
+local guard = require("scripts.combat.guard")
 local built = require("scripts.core.built")
 
 -- A player removed a ghost: what of the engineer's would have stood there stays out.
 local function ghost_taken(ghost, player_index)
   if not (ghost and ghost.valid and ghost.type == "entity-ghost") then return end
   parts.ghost_taken(ghost, player_index)
-  autopilot.ghost_taken(ghost)
+  guard.ghost_taken(ghost)
 end
 
 -- A building mined by a player or robot: a compat pack's helpers for it go at once (Obsidiax's heater under one
@@ -42,7 +42,7 @@ script.on_event(defines.events.on_robot_built_entity, function(event)
   parts.robot_built(event.entity)
   parts.built(event.entity)
   jobs.network_worked(event.robot and event.robot.valid and event.robot.logistic_network)
-  autopilot.robot_built(event.entity)
+  guard.robot_built(event.entity)
   tower_built(event)
 end)
 script.on_event(defines.events.on_robot_built_tile, function(event)
@@ -75,6 +75,7 @@ script.on_event({defines.events.on_player_rotated_entity, defines.events.on_play
 script.on_event({defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity}, function(event)
   util.stir(event.entity)
   ghost_taken(event.entity, event.player_index)
+  guard.taken(event.entity, event.player_index)
   built.replacing(event.entity)
   compat.removed(event.entity.unit_number)
   goals.outlet_event(event.entity)

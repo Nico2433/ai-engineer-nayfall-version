@@ -1,9 +1,8 @@
 -- Defense, radar and scouting: gun turrets where biters destroyed something, the radar, and scouting toward the pollution cloud's edge.
 --
--- Defense: where biters destroy something of ours near the base (or kill the engineer), two turrets go up (the
--- turret and its ammo by the combat module's choice, arms.lua). Before that, while pollution spreads toward a nest
--- (pollution.lua), turrets go up on that side. Keeping turrets loaded is the combat upkeep's (defense_upkeep.lua);
--- this only fetches what it says it lacks.
+-- Defense: where turrets go up and how many is combat/guard's (what was attacked, the sides pollution is spreading to); the
+-- turret and its ammo are the combat module's choice (arms.lua), and this finds the spots and makes the trip. Keeping turrets
+-- loaded is the combat upkeep's (defense_upkeep.lua); this only fetches what it says it lacks.
 --
 -- A radar once one can be made: in the middle of the base, by the power pole nearest the middle (outside
 -- the power plant's growth and the goals' columns), so the map around the base keeps being revealed.
@@ -17,6 +16,8 @@ local pole_facts = require("scripts.knowledge.poles")
 local research_own = require("scripts.production.research_own")
 local util = require("scripts.core.util")
 local ledger = require("scripts.knowledge.parts")
+local by_type = require("scripts.core.built")
+local parts = require("scripts.knowledge.parts")
 local handcraft = require("scripts.core.handcraft")
 local cells = require("scripts.production.cells")
 local pollution = require("scripts.auto.pollution")
@@ -32,13 +33,10 @@ local ap_acquire = require("scripts.auto.autopilot_acquire")
 local ap_place = require("scripts.auto.autopilot_place")
 local ap_claims = require("scripts.auto.autopilot_claims")
 local ap_footprint = require("scripts.auto.autopilot_footprint")
-local by_type = require("scripts.core.built")
-local jobs = require("scripts.job.jobs")
 local claims = require("scripts.production.claims")
-local parts = require("scripts.knowledge.parts")
 local geometry = require("scripts.core.geometry")
 local pole_rules = require("scripts.knowledge.poles")
-local sally = require("scripts.combat.sally")
+local guard = require("scripts.combat.guard")
 local footprint = ap_footprint.footprint
 local POLE = ap_core.POLE
 local NORTH = ap_core.NORTH
@@ -53,7 +51,6 @@ local box_at = ap_claims.box_at
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
-local TURRET_COVER, ATTACK_MEMORY = pollution.COVER, 60 * 60 * 60
 -- New turrets go up as soon as they can, with this many magazines each; the upkeep fills them up afterwards.
 local AMMO_START, AMMO_BATCH = 2, 10
 -- The most magazines gathered for the engineer's own gun while pollution nears a nest.
@@ -61,108 +58,16 @@ local AMMO_RESERVE = 30
 -- Turret spots for pollution that failed: left alone this long.
 local GUARD_RETRY = 10 * 3600
 
--- control.lua calls this when biters destroy something of the player force.
+-- Buildings lost to enemies near home: what pollutes is held back for a while (pollution.hold). The places are combat/guard's.
 function P.attacked(entity)
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     local s = rec.auto
     if s and rec.entity and rec.entity.valid and entity.force == rec.entity.force and entity.surface == rec.entity.surface
-      and util.distance(entity.position, locate.home(rec)) < 200 then
-      s.attacks = s.attacks or {}
-      if entity.type ~= "character" then s.lost_at = game.tick end
-      -- (A turret lost is put back though another still covers the spot: as many as stood there are to stand again.)
-      local want, at
-      if entity.type == "ammo-turret" then
-        want, at = 1, {x = entity.position.x, y = entity.position.y}
-        for _, t in ipairs(arms.defenders(entity.surface, entity.force, at, TURRET_COVER)) do
-          if t ~= entity then want = want + 1 end
-        end
-      end
-      -- (Each engineer's own record: an attack already noted for one never skips the others.)
-      local known
-      for _, a in ipairs(s.attacks) do
-        if util.distance(a.position, entity.position) < TURRET_COVER then
-          a.tick, known = game.tick, a
-          if want and want > (a.want or 1) then a.want, a.position = want, at end
-          break
-        end
-      end
-      local down = known
-      if not known then
-        down = {position = {x = entity.position.x, y = entity.position.y}, tick = game.tick, want = want}
-        s.attacks[#s.attacks + 1] = down
-        -- (Full: one that has its turrets goes first, else the newest, noted again at its next bite - a spot that waits isn't forgotten.)
-        while #s.attacks > 10 do
-          local drop = #s.attacks
-          for i, a in ipairs(s.attacks) do
-            if pollution.guarded(rec, a.position, a.want) then drop = i break end
-          end
-          table.remove(s.attacks, drop)
-        end
-      end
-      -- (The turret itself, for the base's robots to put back: P.robots_turrets.)
-      if want then
-        local key = parts.tile_key(entity.position)
-        down.down = down.down or {surface = entity.surface.name, parts = {}}
-        down.down.parts[key] = {name = entity.name, type = entity.type, x = entity.position.x, y = entity.position.y, dir = entity.direction,
-          quality = entity.quality.name, mine = (rec.built or {})[entity.unit_number] ~= nil}
-        local robots = down.down.robots
-        if robots then robots.since[key], robots.gave_up[key] = nil, nil end
-      end
+      and entity.type ~= "character" and util.distance(entity.position, locate.home(rec)) < 200 then
+      s.lost_at = game.tick
     end
   end
-end
-
--- A construction robot built `entity` (events_build): a destroyed turret of the engineer's put back is its own again.
-function P.robot_built(entity)
-  if not (entity and entity.valid and entity.type == "ammo-turret") then return end
-  local key = parts.tile_key(entity.position)
-  for _, rec in pairs(storage.engineers or {}) do
-    for _, a in ipairs(rec.auto and rec.auto.attacks or {}) do
-      local part = a.down and a.down.surface == entity.surface.name and a.down.parts[key]
-      if part and part.name == entity.name then
-        part.unit = entity.unit_number
-        if part.mine then by_type.add(rec, entity) end
-      end
-    end
-  end
-end
-
--- A player removed `ghost`: a destroyed turret of theirs isn't wanted there any more.
-function P.ghost_taken(ghost)
-  if not (ghost and ghost.valid and ghost.type == "entity-ghost") then return end
-  local key = parts.tile_key(ghost.position)
-  for _, rec in pairs(storage.engineers or {}) do
-    local attacks = rec.auto and rec.auto.attacks or {}
-    for i = #attacks, 1, -1 do
-      local a = attacks[i]
-      local part = a.down and a.down.surface == ghost.surface.name and a.down.parts[key]
-      if part and part.name == ghost.ghost_name then
-        a.down.parts[key], a.want = nil, (a.want or 1) - 1
-        if a.want <= 0 then table.remove(attacks, i) end
-      end
-    end
-  end
-end
-
--- How many of the turrets that died at `a` (an attack) the base's robots see to: not back yet and left to them, or put back by them and
--- not loaded yet (the upkeep's).
-function P.robots_turrets(rec, a)
-  local down = a.down
-  local surface = down and game.surfaces[down.surface]
-  if not surface then return 0 end
-  local lost, n, seen = {}, 0, {}
-  for key, part in pairs(down.parts) do
-    local turret = ledger.stands_at(surface, rec.entity.force, part.name, part) -- (or what a player or the robots made of it)
-    if not turret then
-      lost[#lost + 1] = {key, part}
-    elseif part.mine and part.unit == turret.unit_number and not arms.can_fire(turret)
-        and not jobs.under_attack(rec, turret.type, surface, turret.position, seen) then
-      n = n + 1
-    end
-  end
-  table.sort(lost, function(x, y) return x[1] < y[1] end)
-  return n + table_size(jobs.robots_rebuild(rec, down, lost))
 end
 
 -- Two turret spots near `near` for the turret `proto`, off claimed ground and off the tiles in `planned` ("x,y": the ore lines'
@@ -190,18 +95,6 @@ local function turret_spot(e, proto, near, planned, rec)
   end
 end
 
--- A place that wants turrets has no ground for them: said once a place, which is left GUARD_RETRY before it is looked at again.
-local function place_key(at) return math.floor(at.x) .. "," .. math.floor(at.y) end
-local function no_room(rec, at)
-  local s = state(rec)
-  s.no_turret_room = s.no_turret_room or {}
-  for k, till in pairs(s.no_turret_room) do if game.tick >= till then s.no_turret_room[k] = nil end end
-  s.no_turret_room[place_key(at)] = game.tick + GUARD_RETRY
-  ap_core.tell_once(rec, "turret_room:" .. place_key(at),
-    "There's no room for turrets near " .. serpent.line(util.pos(at)) .. ": the ground there is taken or built on.")
-end
-local function no_room_at(s, at) return at ~= nil and game.tick < ((s.no_turret_room or {})[place_key(at)] or 0) end
-
 -- The tiles of the planned parts still to be built (claims.unbuilt) ("x,y"). (On M: this file is at Lua's
 -- limit of local names.)
 function P.planned_tiles(s)
@@ -227,12 +120,12 @@ end
 -- order's lab may not be up yet). A switch, not a job, so it's done while the engineer is busy too. 2.0
 -- keeps the progress of what was being researched.
 local function turrets_first(rec)
-  local s, e = state(rec), rec.entity
+  local e = rec.entity
   local force = e.force
   local _, tech = no_turret(force)
   if not tech or (force.current_research and force.current_research.name == tech.name) then return end
   local threatened = pollution.threatened(rec, locate.home(rec))
-  if not (threatened or (s.attacks and #s.attacks > 0)) then return end
+  if not (threatened or guard.any_lost(rec)) then return end
   for _, pre in pairs(tech.prerequisites) do
     if not pre.researched then return end
   end
@@ -248,77 +141,61 @@ end
 function P.guard_first(rec, w)
   local s = state(rec)
   if #w.turrets > 0 or s.skipped.steam or s.skipped.lab or game.tick < (s.guard_retry or 0) then return false end
-  local threatened, p = pollution.threatened(rec, locate.home(rec))
-  if not threatened or no_room_at(s, p.guards[1]) then return false end
+  local threatened = pollution.threatened(rec, locate.home(rec))
+  local first = guard.first(rec)
+  if not threatened or (first and guard.left_alone(first)) then return false end
   local none, tech = no_turret(rec.entity.force)
   if none then return tech ~= nil end
-  return p.guards[1] ~= nil and not pollution.guarded(rec, p.guards[1])
+  return first ~= nil and not pollution.guarded(rec, first.position)
 end
 
 local function defend(rec, w)
   local s, e = state(rec), rec.entity
   local force = e.force
-  local threatened, p = pollution.threatened(rec, locate.home(rec))
+  local threatened = pollution.threatened(rec, locate.home(rec))
   -- Turrets that keep failing to go up (biters still there, no room): give up on those spots for now.
   if (s.fails.turrets or 0) >= MAX_FAILS then
-    s.attacks, s.fails.turrets = nil, nil
+    guard.give_up(rec)
+    s.fails.turrets = nil
     if threatened then s.guard_retry = game.tick + GUARD_RETRY end
   end
-  -- The turret and its ammo: the combat module's choice among what is held or can be made.
-  local turret = arms.item_for(force, "ammo-turret", function(n) return e.get_item_count(n) end, e)
-  if not turret then return nil end
-  local proto = prototypes.item[turret].place_result
-  local ctx = arms.turret_ctx(force, proto, {enemies = function() return threat.enemies(e.surface, force, e.position, threat.AT_TURRET) end})
-  if not ctx then return nil end
-  ctx.e, ctx.holder, ctx.recipe = e, e, true
-  local ammo = arms.supply(ctx)
-  if not ammo then return nil end
+  -- The turret and its ammo: the combat module's choice among what is held or can be made (nil: none can be).
+  local function kit()
+    local turret = arms.item_for(force, "ammo-turret", function(n) return e.get_item_count(n) end, e)
+    if not turret then return nil end
+    local proto = prototypes.item[turret].place_result
+    local ctx = arms.turret_ctx(force, proto, {enemies = function() return threat.enemies(e.surface, force, e.position, threat.AT_TURRET) end})
+    if not ctx then return nil end
+    ctx.e, ctx.holder, ctx.recipe = e, e, true
+    local ammo = arms.supply(ctx)
+    return ammo and {turret = turret, proto = proto, ammo = ammo}
+  end
+  -- Where turrets go and how many is combat/guard's to say; the spots are found and the trip made here.
+  local with = kit()
+  local answer = guard.next(rec, {by = "autopilot", kit = with, threatened = threatened})
+  local task = answer.under_way
+  if not (task and task.by == rec.id and task.n) then return nil end
+  local place, turret, proto, ammo = task.place, with.turret, with.proto, with.ammo
   -- Two turrets (`b` nil: one) with a few magazines each.
-  local function turrets_at(a, b, describe, flag)
-    local spots, places = {a, b}, {}
-    for i, p in ipairs(spots) do places[i] = {turret, {position = p}} end
-    local action, waiting, steps = place_all(rec, w, places, {{ammo, #spots * AMMO_START}}, "turrets", nil, {urgent = true})
-    if not steps then return action, waiting end
+  local function turrets_at(a, b)
+    local spots, at = {a, b}, {}
+    for i, p in ipairs(spots) do at[i] = {turret, {position = p}} end
+    local action, waiting, steps = place_all(rec, w, at, {{ammo, #spots * AMMO_START}}, "turrets", nil, {urgent = true})
+    if not steps then
+      if action then action.guard = place.key end
+      return action, waiting
+    end
     for _, p in ipairs(spots) do steps[#steps + 1] = {action = "insert", item = ammo, count = AMMO_START, x = p.x, y = p.y} end
-    local out = {kind = "steps", args = {steps = steps}, describe = describe, fix = "turrets"}
-    out[flag] = #spots
+    local lost = place.lost_at ~= nil or place.raid ~= nil
+    local out = {kind = "steps", args = {steps = steps}, fix = "turrets", guard = place.key,
+      describe = lost and "putting up turrets where biters attacked" or "putting up turrets toward the nest pollution is spreading to"}
+    out[lost and "turrets" or "guard_turrets"] = #spots
     return out
   end
-  -- Turrets where we were attacked, the spot noted first before the others (newest first, one could wait for ever).
-  local i = 1
-  while i <= #(s.attacks or {}) do
-    local a = s.attacks[i]
-    -- (Turrets the base's robots see to count as on their way.)
-    local theirs = P.robots_turrets(rec, a)
-    local want = a.want and a.want - theirs
-    if pollution.guarded(rec, a.position, a.want) or game.tick - a.tick > ATTACK_MEMORY then
-      table.remove(s.attacks, i)
-      i = i - 1
-    elseif theirs > 0 and (want <= 0 or pollution.guarded(rec, a.position, want)) then -- (Waits for them.)
-    elseif not sally.holds(e.surface.index, force.index, a.position) then
-      -- (Not where somebody goes to kill what bites: turrets only if it bites on after that, or nobody can.)
-      local p, q = turret_spot(e, proto, a.position, M.planned_tiles(s), rec)
-      if not p then
-        no_room(rec, a.position)
-        table.remove(s.attacks, i)
-        i = i - 1
-      else
-        -- (One short of what stood here, some still standing: that one.)
-        if (theirs > 0 and want == 1) or (want and want > 1 and pollution.guarded(rec, a.position, want - 1)) then q = nil end
-        return turrets_at(p, q, "putting up turrets where biters attacked", "turrets")
-      end
-    end
-    i = i + 1
-  end
-  -- Pollution nearing a nest: turrets by our buildings on that side, before any attack.
-  for _, guard in ipairs(threatened and game.tick >= (s.guard_retry or 0) and p.guards or {}) do
-    local a, b
-    if not pollution.guarded(rec, guard) and not no_room_at(s, guard) then
-      a, b = turret_spot(e, proto, guard, M.planned_tiles(s), rec)
-      if not a then no_room(rec, guard) end
-    end
-    if a then return turrets_at(a, b, "putting up turrets toward the nest pollution is spreading to", "guard_turrets") end
-  end
+  local a, b = turret_spot(e, proto, place.position, M.planned_tiles(s), rec)
+  if not a then return guard.no_room(rec, place) end
+  if task.n == 1 then b = nil end
+  return turrets_at(a, b)
 end
 
 -- Gathered as for a build, or nil when it's all in the pack or being crafted.

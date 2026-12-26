@@ -25,7 +25,6 @@
 1 stop-hold auto/autopilot_keep: a Stop holds keep-fed back
 1 whose-built auto/autopilot_acquire: asks rec.built itself whether a building is its own
 1 whose-built auto/autopilot_actions: asks rec.built itself whether a building is its own
-1 whose-built auto/autopilot_defend: notes it in a report, gates nothing
 1 whose-built auto/autopilot_footprint: asks rec.built itself whether a building is its own
 3 whose-built auto/autopilot_hand: asks rec.built itself whether a building is its own
 2 whose-built auto/autopilot_rebuild: asks rec.built itself whether a building is its own

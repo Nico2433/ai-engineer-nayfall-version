@@ -15,6 +15,7 @@ local by_type = require("scripts.core.built")
 local parts = require("scripts.knowledge.parts")
 local jobs = require("scripts.job.jobs")
 local pollution = require("scripts.auto.pollution")
+local places = require("scripts.knowledge.guard_places")
 local REFUEL = ap_core.REFUEL
 local LOW = ap_core.LOW
 local FILL = ap_core.FILL
@@ -338,7 +339,8 @@ function P.ammo_waits(rec)
     if goal.lost and jobs.robots_owed(rec, goal, parts.lost(goal)) > 0 then return "something destroyed is to be put back" end
   end
   if s and s.opened and s.home and ap_core.on_nauvis(rec) then
-    for _, guard in ipairs(pollution.status(rec, s.home).guards or {}) do
+    pollution.status(rec, s.home)
+    for _, guard in ipairs(places.spots(e.surface_index, e.force.index)) do
       if guard.near and not pollution.guarded(rec, guard) then return "a guard turret is missing" end
     end
   end

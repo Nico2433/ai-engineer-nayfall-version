@@ -68,6 +68,8 @@ M.KEYS = {
   goal_plans = {"production/goals_planning", "engineer", mods = true, research = true}, -- a goal's plan being looked for
   goals = {"knowledge/goals_ledger", "engineer"},
   grants = {"crew/roster", "engineer", "player"},
+  guard = {"knowledge/guard_places", "surface:force:*"}, -- the places guarded, and their rings and spending
+  guard_gathered = {"knowledge/guard_places", "surface"}, -- where the last groups of the enemy's gathered, and where to
   ground = {"production/index", "surface"},
   had_budget = {"knowledge/reach"},
   had_here = {"knowledge/reach", "force|surface|*", mods = true},

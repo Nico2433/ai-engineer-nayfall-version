@@ -12,6 +12,7 @@ local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local enemies = require("scripts.core.enemies")
+local places = require("scripts.knowledge.guard_places")
 local by_type = require("scripts.core.built")
 local machine_off = require("scripts.production.machine_off")
 local index = require("scripts.production.index")
@@ -121,6 +122,7 @@ local function measure(rec, home, last)
   if not (game.map_settings.pollution.enabled and surface.pollutant_type) or surface.peaceful_mode
     or not settings.global["ai-engineer-respect-pollution"].value then
     p.off = true
+    places.cloud(e.surface_index, e.force.index, rec.id, {}, {})
     return p
   end
   if last and last.trees_at and game.tick - last.trees_at < TREE_RECOUNT then
@@ -135,10 +137,19 @@ local function measure(rec, home, last)
   -- Only nests on the revealed map (what a player could know of).
   local nests = {}
   local revealed = revealer(e.force, surface, home)
+  local evolution = game.forces.enemy.get_evolution_factor(surface)
   for _, nest in ipairs(enemies.near(surface, e.force, home, NEST_RADIUS, {"unit-spawner"})) do
     local cx, cy = chunk_of(nest.position)
     local k = cx .. "," .. cy
-    if revealed(cx, cy) then nests[k] = nests[k] or {cx = cx, cy = cy, position = nest.position, key = k} end
+    if revealed(cx, cy) then
+      local chunk = nests[k] or {cx = cx, cy = cy, position = nest.position, key = k, sends = 0}
+      nests[k] = chunk
+      -- (What the chunk's nests keep out between them, and the strongest of what they send: the raid to expect.)
+      chunk.sends = chunk.sends + enemies.sends(nest.prototype)
+      local unit = enemies.spawned(nest.prototype, evolution)
+      local health = unit and unit.get_max_health()
+      if health and (not chunk.health or health > chunk.health) then chunk.unit, chunk.health = unit.name, health end
+    end
   end
   -- In chunk-key order: ties (nearest nest, equal gaps) must not depend on pairs order.
   local ordered = {}
@@ -146,6 +157,7 @@ local function measure(rec, home, last)
   table.sort(ordered, function(a, b) if a.cx ~= b.cx then return a.cx < b.cx end return a.cy < b.cy end)
   if #ordered == 0 and nestless(surface, e.force) then
     p.off = true
+    places.cloud(e.surface_index, e.force.index, rec.id, {}, {})
     return p
   end
   local seen = {}
@@ -170,7 +182,7 @@ local function measure(rec, home, last)
         end
       end
       if hit then
-        p.threats[#p.threats + 1] = {position = nest.position, gap = d, cx = nest.cx, cy = nest.cy}
+        p.threats[#p.threats + 1] = {position = nest.position, gap = d, cx = nest.cx, cy = nest.cy, sends = nest.sends, unit = nest.unit}
         if not p.gap or d < p.gap then p.gap, p.nest = d, nest.position end
         break
       end
@@ -229,19 +241,20 @@ local function measure(rec, home, last)
   elseif gap <= p.reduce_at then p.level = "reduce"
   else p.level = "prepare" end
   -- Where turrets go: by the engineer's building nearest each threatened nest, toward it (one spot per building).
-  p.guards = {}
+  local toward = {}
   local used, spots = {}, p.threats[1] and built_spots(rec)
   for _, t in ipairs(p.threats) do
-    if #p.guards == 4 then break end
+    if #toward == 4 then break end
     local b, d = nearest_spot(spots, t.position)
     if b and d >= 1 and not used[b.unit] then
       used[b.unit] = true
       local ahead = math.max(0, math.min(GUARD_AHEAD, d - util.NEST_CLEARANCE - 4))
       local dx, dy = (t.position.x - b.x) / d, (t.position.y - b.y) / d
       -- (`near`: the cloud is at that nest, not just on its way.)
-      p.guards[#p.guards + 1] = {x = b.x + dx * ahead, y = b.y + dy * ahead, near = (p.closing and t.gap - 1 or t.gap) <= p.reduce_at}
+      toward[#toward + 1] = {x = b.x + dx * ahead, y = b.y + dy * ahead, near = (p.closing and t.gap - 1 or t.gap) <= p.reduce_at}
     end
   end
+  places.cloud(e.surface_index, e.force.index, rec.id, toward, p.threats)
   return p
 end
 
@@ -275,7 +288,7 @@ function M.hold(rec, home)
   if s.lost_at and game.tick - s.lost_at < LOST_FOR then return "enemies destroyed buildings here minutes ago" end
   if p.bare == nil then
     p.bare = false
-    for _, guard in ipairs(p.guards or {}) do
+    for _, guard in ipairs(places.spots(rec.entity.surface_index, rec.entity.force.index)) do
       if guard.near and not M.guarded(rec, guard) then
         p.bare = "no loaded turret stands at " .. where(guard) .. ", toward the nest the pollution is at"
         break

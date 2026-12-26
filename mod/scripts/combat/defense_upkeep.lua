@@ -10,6 +10,7 @@ local locate = require("scripts.core.where")
 local ship = require("scripts.crew.ship")
 local jobs = require("scripts.job.jobs")
 local engineer = require("scripts.crew.engineer")
+local places = require("scripts.knowledge.guard_places")
 local M = require("scripts.combat.defense_shared")
 local arms = require("scripts.knowledge.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
@@ -147,7 +148,8 @@ local function upkeep(rec, e)
       if stack.valid_for_read then util.move_stack(stack, e.get_main_inventory()) end
     end
     local n = ammo_count(t)
-    if n < AMMO_LOW then low[#low + 1] = {t = t, n = n, fill = AMMO_FILL} end
+    local fill, under = places.fill(t, AMMO_FILL, AMMO_LOW) -- (what the raid at its place calls for: combat/guard)
+    if n < under then low[#low + 1] = {t = t, n = n, fill = fill} end
   end
   for _, t in ipairs(arty) do
     local n = ammo_count(t)

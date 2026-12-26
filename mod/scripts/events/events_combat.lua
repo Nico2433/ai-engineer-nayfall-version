@@ -6,6 +6,7 @@ local util = require("scripts.core.util")
 local crafts = require("scripts.crew.crafts")
 local jobs = require("scripts.job.jobs")
 local autopilot = require("scripts.auto.autopilot")
+local guard = require("scripts.combat.guard")
 local corpse = require("scripts.crew.corpse")
 local deaths = require("scripts.crew.deaths")
 local compat = require("scripts.compat.loader")
@@ -46,7 +47,7 @@ script.on_event(defines.events.on_entity_died, function(event)
     memory.vehicle_died(entity) -- (only a destroyed one is replaced: auto/replace.lua)
     return
   end
-  if defense.real_attack(entity, event) then autopilot.attacked(entity); defense.note_attack(entity) end
+  if defense.real_attack(entity, event) then autopilot.attacked(entity); guard.lost(entity); defense.note_attack(entity, event.cause) end
   compat.removed(entity.unit_number) -- (a mod's helpers for it: Obsidiax's heater under our building)
   base_supply.pads_changed(entity)
   -- A chest the owner gave a role (kit, building items, ...) destroyed: told at once, in one line, with where it stood.
@@ -124,8 +125,8 @@ script.on_event(defines.events.on_entity_damaged, function(event)
         if rec.entity == entity then jobs.grab_corpse(rec) end
       end
       defense.engineer_hit(entity, event)
-    elseif containers.is_vehicle(entity.type) then defense.ride_hit(entity, event) defense.mark_damaged(entity)
-    else defense.note_attack(entity) defense.mark_damaged(entity) end
+    elseif containers.is_vehicle(entity.type) then defense.ride_hit(entity, event) guard.damaged(entity)
+    else defense.note_attack(entity, event.cause) guard.damaged(entity) end
   elseif entity.type == "character" and storm.stormy(entity.surface) then
     local source = (event.source and event.source.valid and event.source) or (event.cause and event.cause.valid and event.cause) or nil
     if (source and source.type == "lightning") or (not source and event.damage_type and event.damage_type.name == "electric") then storm.struck(entity) end
@@ -134,3 +135,5 @@ end, damaged_filters)
 script.on_event(defines.events.on_post_entity_died, function(event)
   if event.prototype.type == "character" then corpse.post_died(event) else parts.post_died(event) end
 end, died_filters)
+-- A group of the enemy's gathers at its nests and sets out: where its raid comes from.
+script.on_event(defines.events.on_unit_group_finished_gathering, function(event) guard.gathered(event.group) end)
