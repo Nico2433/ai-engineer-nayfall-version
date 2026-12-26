@@ -402,17 +402,17 @@ function base_supply.before_drills(rec, item, n, steps, exclude, what)
     at = left
     text = text .. left.n .. " " .. item .. " in " .. (left.who and (left.who .. "'s ") or "the ") .. left.name .. " at " .. geometry.short_text(left) ..
       (left.more and (", " .. left.all .. " with the others") or "") .. ": " .. (left.why or (left.off .. " tiles off, farther than I go by myself for this"))
-    yes = containers.is_chest(left.entity.type) and place(left, "") .. " (yours to take from for good; a radius takes in more chests)"
-      or "take {\"x\":" .. left.x .. ",\"y\":" .. left.y .. ",\"item\":\"" .. item .. "\",\"count\":" .. n .. "}"
+    yes = containers.is_chest(left.entity.type) and "call " .. place(left, "") .. " (yours to take from for good; a radius takes in more chests)"
+      or "call take {\"x\":" .. left.x .. ",\"y\":" .. left.y .. ",\"item\":\"" .. item .. "\",\"count\":" .. n .. "}"
   else
     at = near and near.position or rec.entity.position
     text = text .. "the base makes about " .. math.floor((had + other) * 60) .. " a minute of it (" .. (near and (near.name .. " at " .. geometry.short_text(at)) or "round here") ..
       "), but " .. (near and (base_supply.left_alone(rec, near) or util.distance(near.position, rec.entity.position) > jobs_supply.SUPPLY_RADIUS and
         "that is farther than I go by myself for this") or "it goes off on belts, and I take none from those")
-    yes = "the same memory call at a chest that gets it, or the map setting"
+    yes = "a memory place call like the next one, without take, at a chest that gets it, or the map setting turned on"
   end
   return "ask", text .. ". No drills are built for it. If they already said to take it from the base, that is the yes. Else ask in this same reply, saying " ..
-    "who has it, how much and what for. Yes: call " .. yes .. ", then the same order again. No: call " .. place(at, ",\"take\":false") .. ", and it isn't asked again"
+    "who has it, how much and what for. Yes: " .. yes .. ", then the same order again. No: call " .. place(at, ",\"take\":false") .. ", and it isn't asked again"
 end
 
 return P

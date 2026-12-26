@@ -163,6 +163,7 @@
     "lines_make": "function",
     "lines_plan": "function",
     "lines_step": "function",
+    "live_here": "function",
     "log": "function",
     "looking": "function",
     "machine_fuel": "function",

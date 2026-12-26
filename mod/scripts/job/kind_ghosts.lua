@@ -526,6 +526,11 @@ local kind_ghosts = {
       local patch = patch_raw(rec, {[g.item] = want - have}, stocked(rec, nil, true))
       local plates = {}
       for _, o in pairs(patch) do if o.plate then plates[o.plate] = true end end
+      -- (No drills wanted for it: nor is by hand, with a furnace put up, what drills would have made.)
+      for _, ore in ipairs(job.lacks and sorted.keys(patch) or {}) do
+        if too_much_by_hand(rec, ore, patch[ore].count) then job.cant[key] = "more " .. (patch[ore].plate or ore) .. " is missing than there is, and no drills are built for it" end
+      end
+      if job.cant[key] then return nil end
       if M.saving_plates and M.saving_plates(rec) then
         for _, o in pairs(patch_raw(rec, {[g.item] = want - have}, stock)) do
           if o.plate then

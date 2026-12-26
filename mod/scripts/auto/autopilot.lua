@@ -245,6 +245,15 @@ local function waits(rec, idle)
   return game.tick < (idle.looked or 0) + M.BUILT_WAIT or idle.built == util.built_rev(rec.entity.force, rec.entity.surface)
 end
 
+-- Where it lives on this planet, from its first decision or its first order's getting of parts on: its first building here (the ones it left
+-- elsewhere say nothing of it), else where it stands.
+function M.live_here(rec)
+  local s = state(rec)
+  if s.home then return end
+  local first = M.built.first(rec)
+  s.home = first and first.position or rec.entity.position
+end
+
 local function run(eid, rec, keep_busy)
   local s = state(rec)
   s.route = M.route(rec)
@@ -285,11 +294,7 @@ local function run(eid, rec, keep_busy)
     end
   end
   if not rec.adopted then adopt(rec) end
-  if not s.home then
-    -- (Its first building on this planet: the ones it left elsewhere say nothing of where it lives here.)
-    local first = M.built.first(rec)
-    s.home = first and first.position or rec.entity.position
-  end
+  M.live_here(rec)
   -- (Asked again now that the base is known: the first answer had nothing to look at.)
   s.route = M.route(rec)
   vanilla = s.route == "vanilla"
