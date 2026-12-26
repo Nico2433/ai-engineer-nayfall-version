@@ -258,7 +258,7 @@ local kind_collect = {
     -- (`from`: a source supply.lua chose, that one and no other: what it doesn't bring, kind_steps asks for again.)
     local list = args.from and {} or machines_with(rec, args.item, args.exclude, args.count)
     return {item = args.item, count = held + args.count, wanted = args.count, held = held, exclude = args.exclude,
-      collect = #list > 0 and list or nil, no_wait = not args.wait, comes = args.comes,
+      collect = #list > 0 and list or nil, no_wait = not args.wait, comes = args.comes, own_limit = args.comes and true or nil,
       supply = args.from and supply_errand(rec, args.item, held + args.count, {exclude = args.exclude, from = args.from, one = true}) or nil,
       describe = "collecting " .. args.count .. " " .. args.item .. " from the base"}
   end,

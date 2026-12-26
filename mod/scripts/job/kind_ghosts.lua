@@ -13,7 +13,7 @@ local approach = jobs_walking.approach
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
 local clear_nature, clear_spot, in_the_way = jobs_place_spot.clear_nature, jobs_place_spot.clear_spot, jobs_place_spot.in_the_way
 local jobs_policy = require("scripts.job.jobs_policy")
-local HAND_MAX, from_patch, too_much_by_hand = jobs_policy.HAND_MAX, jobs_policy.from_patch, jobs_policy.too_much_by_hand
+local HAND_MAX, by_itself, from_patch, too_much_by_hand = jobs_policy.HAND_MAX, jobs_policy.by_itself, jobs_policy.from_patch, jobs_policy.too_much_by_hand
 local build_site = require("scripts.job.build_site")
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
 local base_ready, stocked = jobs_own_stock.base_ready, jobs_own_stock.stocked
@@ -149,8 +149,9 @@ local function ghost_result(job, left)
     by_script = #built > 0 and "built at once by script (revive: no build time)" or nil}
 end
 
--- What it lacks with no drills built for it, said as it starts and in its result.
-local function lack_words(job, why)
+-- What the preflight found: what it lacks with no drills built for it, said as it starts and in its result; what is fetched first.
+local function lack_words(job, why, first)
+  job.first = first and first[1] and first or nil
   if why then job.lacks, job.describe = why, job.describe .. " with what there is, no drills: " .. why end
 end
 
@@ -160,6 +161,7 @@ end
 -- `keep` (a blueprint's job): {only = its ghosts, blueprint = its record, goal = the goal it builds for} copied into the order
 -- that starts again after the drills.
 -- `none`: a player wants no drills for it (jobs_making.no_drills): what it lacks is returned in words, and it builds what it can.
+-- Second, the steps that bring what the base has or makes of it, to be done before the first ghost.
 function M.ghost_preflight(rec, list, center, radius, name, keep, none)
   local e = rec.entity
   local need, by_player = {}, {}
@@ -178,7 +180,7 @@ function M.ghost_preflight(rec, list, center, radius, name, keep, none)
     need[item] = n - e.get_item_count(item)
     if need[item] <= 0 then need[item] = nil end
   end
-  local starter, asks, kinds_short = {}, {}, {}
+  local starter, asks, kinds_short, first = {}, {}, {}, {}
   for _, item in ipairs(sorted.keys(need)) do kinds_short[#kinds_short + 1] = need[item] .. " " .. item end
   local what = table.concat(kinds_short, ", ", 1, math.min(#kinds_short, 4)) .. (#kinds_short > 4 and ", ..." or "")
   -- (What the engineer's own buildings, the chests given to it and the force's production hold of the ghosts'
@@ -188,10 +190,12 @@ function M.ghost_preflight(rec, list, center, radius, name, keep, none)
     local o = patch[ore]
     local made = o.plate or ore
     if too_much_by_hand(rec, ore, o.count) and not supplied(rec, made) and drill_fed(rec, made, true) == 0 then
-      -- (What the base has or makes comes before drills: supply says. Fetched or waited for, the job gets it as it gets any part.)
-      local how, ask = base_supply.before_drills(rec, made, o.need, nil, nil, what)
+      -- (What the base has or makes comes before drills: supply says.)
+      local how, more = base_supply.before_drills(rec, made, o.need, first, nil, what)
       if how == "ask" then
-        asks[#asks + 1] = ask
+        asks[#asks + 1] = more
+      elseif how == "wait" then
+        first[#first + 1] = {action = "collect", item = made, count = o.need, wait = true, comes = more}
       elseif not how then
         starter[#starter + 1] = {ore = ore, kind = o.plate and "pair" or "chest", target = 1, count = o.count, item = made, need = o.need}
       end
@@ -202,9 +206,10 @@ function M.ghost_preflight(rec, list, center, radius, name, keep, none)
     local order = {x = center.x, y = center.y, radius = radius, name = name, item = "ghost buildings", count = buildable}
     if keep then order.only, order.blueprint, order.goal = keep.only, keep.blueprint, keep.goal end
     local why = "for " .. what .. " you lack " .. jobs_making.lacking(rec, starter) .. jobs_making.BY_HAND
-    if none then return why end
+    if none then return why, first end
     wait_for_drills(rec, why, starter, {kind = "ghosts", args = order})
   end
+  return nil, first
 end
 
 -- The ghosts a build_ghosts call is about: `only` (a blueprint's own ghosts, kept by blueprint_place) or those of the force round
@@ -329,8 +334,13 @@ local kind_ghosts = {
       local result = hand_over(rec, job)
       if result then return result end
     end
+    if job.first then
+      job.making, job.making_since, job.first, job.from_base = kinds.steps.start(rec, {steps = job.first}), game.tick, nil, true
+      job.making.kind = "steps"
+    end
     if job.making then
-      local g = job.todo[job.index]
+      -- (What the base brings first is no ghost's: short of it, each says so in its turn.)
+      local g = not job.from_base and job.todo[job.index]
       local key = g and (g.item .. "/" .. g.quality)
       local ok, done = pcall(kinds[job.making.kind].tick, rec, job.making)
       if not ok then util.unexpected("ghosts: " .. job.making.kind, done) end
@@ -339,7 +349,7 @@ local kind_ghosts = {
       if current and current.kind == "craft" and crafts.moving(rec) then job.making_since, job.since = game.tick, game.tick end
       if not ok then
         if key then job.cant[key] = "couldn't get " .. g.item .. ": " .. (type(done) == "table" and done.message or tostring(done)) end
-      elseif not done and game.tick - job.making_since > GHOST_MAKING then
+      elseif not done and not job.from_base and game.tick - job.making_since > GHOST_MAKING then
         if key then
           job.cant[key] = "getting " .. g.item .. " took over " .. math.floor(GHOST_MAKING / 3600) .. " minutes" ..
             (crafts.busy(rec) and not crafts.moving(rec) and (": " .. crafts.stands(rec)) or "")
@@ -358,7 +368,7 @@ local kind_ghosts = {
             end
           end
         end
-        job.making, job.walk, job.before = nil, nil, nil
+        job.making, job.walk, job.before, job.from_base = nil, nil, nil, nil
         engineer.halt(rec)
       end
       return nil
@@ -526,9 +536,16 @@ local kind_ghosts = {
       local patch = patch_raw(rec, {[g.item] = want - have}, stocked(rec, nil, true))
       local plates = {}
       for _, o in pairs(patch) do if o.plate then plates[o.plate] = true end end
-      -- (No drills wanted for it: nor is by hand, with a furnace put up, what drills would have made.)
-      for _, ore in ipairs(job.lacks and sorted.keys(patch) or {}) do
-        if too_much_by_hand(rec, ore, patch[ore].count) then job.cant[key] = "more " .. (patch[ore].plate or ore) .. " is missing than there is, and no drills are built for it" end
+      -- (More than is mined by hand, and by now no drill is on its way: what the base has or makes, or what is missing is said.)
+      for _, ore in ipairs(not by_itself(rec) and sorted.keys(patch) or {}) do
+        local o = patch[ore]
+        local made = o.plate or ore
+        if too_much_by_hand(rec, ore, o.count) and not supplied(rec, made) and drill_fed(rec, made) == 0 then
+          local how, ask = base_supply.before_drills(rec, made, o.need, nil, nil, (want - have) .. " " .. g.item)
+          if how == "ask" or not how then
+            job.cant[key] = ask or "it lacks " .. jobs_making.lacking(rec, {{item = made, need = o.need}}) .. jobs_making.BY_HAND
+          end
+        end
       end
       if job.cant[key] then return nil end
       if M.saving_plates and M.saving_plates(rec) then

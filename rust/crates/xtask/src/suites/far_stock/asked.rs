@@ -157,6 +157,18 @@ fn scenes() -> Vec<Scene> {
             &["T.drills==false", "at(4.5,4.5)==100"],
         ),
         scene(
+            "ghosts, and the base's furnaces make it in time: waited for",
+            true,
+            works!(),
+            order!(),
+            "",
+            &[
+                "T.drills==false",
+                ENGINES,
+                "s.count_entities_filtered{name='stone-furnace'}==8",
+            ],
+        ),
+        scene(
             "the same with production off: asked",
             false,
             works!(),
@@ -221,7 +233,7 @@ fn scenes() -> Vec<Scene> {
             "far from the base, whose furnaces make it: asked, no drills",
             true,
             works!(),
-            "rec.auto={fails={},skip={},skipped={},home={x=0,y=0}} e.teleport({110,40}) tool('build_ghosts',{x=6,y=-40,radius=20})",
+            "rec.auto={fails={},skip={},skipped={},home={x=0,y=0}} e.teleport({150,40}) tool('build_ghosts',{x=6,y=-40,radius=20})",
             "",
             &[
                 "rec.starter==nil",

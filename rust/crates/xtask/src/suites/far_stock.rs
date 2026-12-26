@@ -136,7 +136,7 @@ async fn body(server: &Server) -> R<()> {
     server.lua("game.speed=10").await?;
     server.lua(KIT).await?;
     // (CASE=asked: only what is asked before drills go up.)
-    if std::env::var("CASE").is_ok_and(|c| c == "asked") {
+    if crate::case::selector("CASE").is_some_and(|c| c == "asked") {
         game.test_engineer(5, 2, Some("Zed"), Some((3.0, 0.0)))
             .await?;
         asked::cases(server).await?;
