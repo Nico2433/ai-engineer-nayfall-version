@@ -272,6 +272,32 @@ fn scenes() -> Vec<Scene> {
                 "at(12.5,8.5,'iron-plate')<=44",
             ],
         ),
+        // (Arming: the gear chests, then wherever an order would look; what is over goes to a gear chest, and no other becomes one.)
+        scene(
+            "arming out of a chest of its own, the spare into the gear chest",
+            false,
+            "own(rec,chest(12.5,0.5,'firearm-magazine',20)) M.designate(rec,chest(16.5,0.5,nil,nil,'iron-chest'),'kit') e.get_inventory(defines.inventory.character_guns).insert{name='submachine-gun'} e.insert{name='shotgun-shell',count=10}",
+            "tool('defense',{action='arm'})",
+            "",
+            &[
+                "e.get_item_count('firearm-magazine')==20",
+                "at(12.5,0.5,'firearm-magazine')==0",
+                "at(16.5,0.5,'shotgun-shell')==10",
+                "M.role_of(rec,thing(12.5,0.5))==nil",
+            ],
+        ),
+        scene(
+            "arming leaves what feeds a turret, and what it was told to put away",
+            false,
+            "own(rec,chest(12.5,0.5,'firearm-magazine',20)) put('inserter',13.5,0.5,defines.direction.west) put('gun-turret',15,1) local c=own(rec,chest(12.5,8.5,'firearm-magazine',30)) mod('put_away').mark(rec,c,'firearm-magazine') e.get_inventory(defines.inventory.character_guns).insert{name='submachine-gun'}",
+            "tool('defense',{action='arm'})",
+            "",
+            &[
+                "at(12.5,0.5,'firearm-magazine')==20",
+                "at(12.5,8.5,'firearm-magazine')==30",
+                "e.get_item_count('firearm-magazine')==0",
+            ],
+        ),
         scene(
             "what goals reserve is read once for a look",
             true,

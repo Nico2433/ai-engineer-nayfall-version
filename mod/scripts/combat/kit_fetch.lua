@@ -1,9 +1,12 @@
--- Kit fetch: the chests arm may take from and the plan of what it takes (`fetch_plan`), which chests it visits (memory.take_order).
+-- Kit fetch: what arm may take, the gear chests first and then wherever production/supply.lua goes for a thing (`at_hand`), and the plan of what
+-- it takes (`fetch_plan`).
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
 local route = require("scripts.crew.vehicle_route")
 local enemies = require("scripts.core.enemies")
 local sorted = require("scripts.core.sorted")
 local jobs = require("scripts.job.jobs")
+local jobs_chests = require("scripts.job.jobs_chests")
+local supply = require("scripts.production.supply")
 local supply_given = require("scripts.production.supply_given")
 local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")
@@ -16,6 +19,7 @@ local gunproto = require("scripts.core.gun_proto")
 local storm = require("scripts.combat.storm")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local heal_names = kit_roles.heal_names
+local is_kit = kit_roles.is_kit
 local robot_items = kit_roles.robot_items
 local robot_limit = kit_roles.robot_limit
 local robot_score = kit_roles.robot_score
@@ -23,7 +27,7 @@ local roles = kit_roles.roles
 local thrown_score = kit_roles.thrown_score
 local usable_capsules = kit_roles.usable_capsules
 local ROBOTS_MAX = kit_roles.ROBOTS_MAX
--- The chests arm may take from: the remembered kit chests first (the gear is kept there, wherever they are), then jobs.allowed_chests (the
+-- The gear chests, which gear is taken from first and put back into: the remembered kit chests (the gear is kept there, wherever they are), then jobs.allowed_chests (the
 -- owner's role chests and every container within a few tiles of a spot pinged in this request: the several chests at one ping all count).
 local function chests_near(rec)
   local out, seen = {}, {}
@@ -35,21 +39,40 @@ local function chests_near(rec)
   return out
 end
 M.chests_near = chests_near
--- The chests remembered as the kit chest (the whole group), for the turret upkeep to take ammo from when the pack is short.
-function M.kit_chests(rec)
-  return memory.chests(rec, "kit")
+-- Where its gear is to be had, for one decision: the gear chests, then what supply would bring of it (nothing a chest keeps for what it feeds, nor
+-- what an order had it put away). `count(name)`: how many in all; `stock` and `names`: supply's (P.stock); `looking`: the base is still being
+-- looked through.
+function M.at_hand(rec)
+  local chests, opts = chests_near(rec), {spare = true, own_work = true, exclude = {}}
+  for _, c in ipairs(chests) do opts.exclude[c.unit_number] = true end
+  local stock, names, looking = supply.stock(rec, opts)
+  return {chests = chests, opts = opts, stock = stock, names = names, looking = looking,
+    count = function(name) return arms.count_in(chests, name) + stock(name) end}
 end
--- What `arm` takes from the chests for its loadout: {item, count, x, y, unit} per chest, in walking order. The best armor, the
+-- Appends to `steps` the takes (tagged `tag`) that bring `need` of `item` out of `hand` (M.at_hand).
+function M.take(rec, hand, item, need, steps, tag)
+  local from, got = jobs_chests.take_from(hand.chests, item, need, tag)
+  for _, s in ipairs(from) do steps[#steps + 1] = s end
+  local n = #steps
+  supply.take_steps(rec, item, need - got, steps, hand.opts)
+  for i = n + 1, #steps do steps[i].tag = tag end
+end
+-- What `arm` takes for its loadout: {item, count, x, y, unit, step (supply's own, past the gear chests)} per place, in walking order. The best armor, the
 -- equipment its grid plan wants, a gun and a couple of stacks of ammo per role, and the kit's stock (turrets, ammo, repairs...).
 -- `more`: {turrets, turret_ammo} a job wants beyond the standing stock (`clear`). `from`: these chests instead (crew/left_pack.lua), for the
 -- standing loadout only.
 function M.fetch_plan(rec, more, named, from)
   local e = rec.entity
   local main = e.get_main_inventory()
-  local chests = from or chests_near(rec)
+  local hand = not from and M.at_hand(rec) or nil
+  local chests = from or hand.chests
   local total = {}
   for _, s in ipairs((supply_given.holdings(chests))) do
     if s.quality == "normal" then total[s.name] = (total[s.name] or 0) + s.count end
+  end
+  for _, name in ipairs(hand and sorted.keys(hand.names) or {}) do
+    local n = (is_kit(name) or storm.is_rod(name) or prototypes.item[name].fuel_value > 0) and hand.stock(name) or 0
+    if n > 0 then total[name] = (total[name] or 0) + n end
   end
   if not next(total) then return {} end
   local function stock(name) return total[name] or 0 end
@@ -295,23 +318,38 @@ function M.fetch_plan(rec, more, named, from)
       end
     end
   end
+  -- (Then what no gear chest has, wherever supply goes for it.)
+  if hand then
+    local steps = {}
+    for _, name in ipairs(order) do supply.take_steps(rec, name, want[name], steps, hand.opts) end
+    for _, s in ipairs(steps) do
+      local at = s.from or s
+      s.tag = "arm"
+      out[#out + 1] = {item = s.item, count = s.count, x = at.x, y = at.y, unit = s.expect_unit or at.unit, step = s}
+    end
+    out.looking = hand.looking
+  end
   out.sized = #sized > 0 and sized or nil
   out.vehicle = vehicle_info
   out.guns_considered = r.considered
   return out
 end
--- The vehicles that are only ITEMS at hand - in the pack, or in a chest arm may take from (chests_near) - as lines saying where, and the way to
+-- The vehicles that are only ITEMS at hand - in the pack, or where arm may take it from (M.at_hand) - as lines saying where, and the way to
 -- use them: place it beside me, then arm fits its grid and guns, and drive/clear use it. Empty when there is none.
 function M.vehicle_items_at_hand(rec)
   local e = rec.entity
-  local chests = chests_near(rec)
+  local hand = M.at_hand(rec)
   local out = {}
   for _, v in ipairs(arms.vehicle_items()) do
     local held = e.get_item_count(v.item)
     local where = {}
-    for _, c in ipairs(chests) do
-      local n = c.get_item_count({name = v.item, quality = "normal"})
-      if n > 0 then where[#where + 1] = n .. " in the " .. c.name .. " at (" .. string.format("%g,%g", c.position.x, c.position.y) .. ")" end
+    local function there(m, n)
+      if n > 0 then where[#where + 1] = n .. " in the " .. m.name .. " at (" .. string.format("%g,%g", m.position.x, m.position.y) .. ")" end
+    end
+    for _, c in ipairs(hand.chests) do there(c, c.get_item_count({name = v.item, quality = "normal"})) end
+    if #where == 0 and hand.stock(v.item) > 0 then
+      local src = supply.find(rec, v.item, "normal", 1, hand.opts)
+      if type(src) == "table" then there(src.entity, src.avail) end
     end
     if held > 0 or #where > 0 then
       out[#out + 1] = v.item .. ": " .. (held > 0 and (held .. " in my pack") or table.concat(where, ", ")) ..

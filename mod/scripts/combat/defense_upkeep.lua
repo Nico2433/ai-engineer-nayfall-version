@@ -6,6 +6,7 @@ local crafts = require("scripts.crew.crafts")
 local ammo_upgrade = require("scripts.combat.ammo_upgrade")
 local reload_safety = require("scripts.combat.reload_safety")
 local sorted = require("scripts.core.sorted")
+local copies = require("scripts.core.copy")
 local locate = require("scripts.core.where")
 local ship = require("scripts.crew.ship")
 local jobs = require("scripts.job.jobs")
@@ -203,13 +204,9 @@ local function upkeep(rec, e)
     if #empty == 0 then return end
     low = empty
   end
-  -- Held ammo, then ammo in the engineer's own chests, then crafting.
+  -- Held ammo, then ammo out of the gear chests and wherever supply finds it (kit.at_hand), then crafting.
   local steps, need_craft = {}, {}
-  local chests = {}
-  for _, c in ipairs(owned(rec, {container = true})) do chests[#chests + 1] = c end
-  -- (The kit chest too: ammo for the turrets is kept there.)
-  for _, c in ipairs(M.kit and M.kit.kit_chests and M.kit.kit_chests(rec) or {}) do chests[#chests + 1] = c end
-  if stays then chests = {} end -- (it goes to none of them from a seat it stays in)
+  local hand, bring, fed = nil, {}, {} -- (`hand`: looked at once, for the first turret the pack has nothing for)
   local reserved = {}
   local function reserve(name, n) reserved[name] = (reserved[name] or 0) + n end
   local missing_kind, to_make, lacking, lacks
@@ -224,13 +221,20 @@ local function upkeep(rec, e)
       reserve(name, give)
       serve(steps, l, {action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, swap = swap or nil, tag = "ammo"})
     else
-      -- A chest of ours with some (the same choice: by what it does against the enemies near the turret, what is loaded kept).
-      local found, chest, n = arms.in_chests(chests, ctx)
+      -- Fetched (the same choice: by what it does against the enemies near the turret, what is loaded kept): one trip for all the turrets. (To
+      -- none from a seat it stays in.)
+      hand = hand or not stays and M.kit.at_hand(rec) or nil
+      local found, n
+      if hand then
+        local from = copies.shallow(ctx)
+        from.holder, from.count = false, function(item) return hand.count(item) - (bring[item] or 0) end
+        found, _, n = arms.pick(from)
+      end
       if found then
         local other = holds_other(l.t, found)
         local take = math.min(l.fill - (other and 0 or l.n), n)
-        steps[#steps + 1] = {action = "take", item = found, count = take, x = chest.position.x, y = chest.position.y, tag = "ammo", bundle = #steps + 1}
-        serve(steps, l, {action = "insert", item = found, count = take, x = l.t.position.x, y = l.t.position.y, swap = other or nil, tag = "ammo"}, #steps)
+        bring[found] = (bring[found] or 0) + take
+        fed[#fed + 1] = {l = l, insert = {action = "insert", item = found, count = take, x = l.t.position.x, y = l.t.position.y, swap = other or nil, tag = "ammo"}}
       else
         local make = arms.craftable(e, ctx, function(n) return crafts.available(rec, n, "upkeep") end)
         if make then need_craft[make] = (need_craft[make] or 0) + (l.fill - l.n)
@@ -243,6 +247,8 @@ local function upkeep(rec, e)
       end
     end
   end
+  for _, item in ipairs(sorted.keys(bring)) do M.kit.take(rec, hand, item, bring[item], steps, "ammo") end
+  for _, f in ipairs(fed) do serve(steps, f.l, f.insert) end
   if #steps > 0 then
     if stays then return end -- (it holds rounds for them and stays where it is)
     -- (Past 20 steps the rest waits for the next round.)
