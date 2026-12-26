@@ -9,6 +9,9 @@ use tokio::process::{ChildStdin, ChildStdout};
 const DRIVER: &str = include_str!("client_driver.py");
 /// The port the client connects to inside its box, where nothing else listens.
 const INSIDE_PORT: u16 = 34197;
+/// The two ends' records of the relay, in the client's folder (`client_driver.py` writes the second).
+const HARNESS_RELAY: &str = "relay-harness.log";
+const BOX_RELAY: &str = "relay-box.log";
 
 /// Why this PC can't run a game client: not Linux, a tool missing, or a headless Factorio.
 pub fn client_missing() -> Option<String> {
@@ -39,6 +42,20 @@ pub fn client_missing() -> Option<String> {
     }
 }
 
+/// The line in which a client's log says it gave up connecting, when it does.
+fn gave_up(log: &str) -> Option<String> {
+    let at = log.find("changing state from(Connecting) to(InitializationFailed)")?;
+    let said = log[..at]
+        .lines()
+        .rev()
+        .find(|l| l.contains("MultiplayerManager failed:"));
+    Some(
+        said.unwrap_or("Connecting -> InitializationFailed")
+            .trim()
+            .to_string(),
+    )
+}
+
 pub struct Client {
     pub name: String,
     /// `LuaPlayer.index` on the server.
@@ -52,8 +69,25 @@ pub struct Client {
 
 impl Server {
     /// Starts a client named `name` and waits until it is in the game. (A world that must stay a test world has had its first test
-    /// operation before: they are refused once a player has joined a world that never had one.)
+    /// operation before: they are refused once a player has joined a world that never had one.) A client that gives up connecting
+    /// is started once more, and that is said: on a loaded machine the handshake can miss the game's own few seconds.
     pub async fn join(&self, name: &str) -> R<Client> {
+        match self.join_once(name).await? {
+            Ok(client) => Ok(client),
+            Err(line) => {
+                println!(
+                    "  {name}'s client gave up connecting: {line}\n  starting it again, a second try"
+                );
+                let again = self.join_once(name).await?;
+                again.map_err(|line| {
+                    format!("{name}'s client gave up connecting on a second try too: {line}")
+                })
+            }
+        }
+    }
+
+    /// One start of the client: the client once it is in the game, or the line in which its log says it gave up connecting.
+    async fn join_once(&self, name: &str) -> R<Result<Client, String>> {
         if let Some(why) = client_missing() {
             return Err(format!("this suite needs a game client: {why}"));
         }
@@ -179,16 +213,28 @@ impl Server {
                 if client.owned.has_exited() {
                     return Err(format!("the client ended:\n{}", client.tail().await));
                 }
+                if let Some(line) = ["stdout.log", "write/factorio-current.log"]
+                    .iter()
+                    .filter_map(|f| std::fs::read_to_string(client.dir.join(f)).ok())
+                    .find_map(|log| gave_up(&log))
+                {
+                    return Ok(Some(Err(line)));
+                }
                 let n = self
                     .lua(&format!("local p = game.get_player('{name}') rcon.print(p and p.connected and p.index or 0)"))
                     .await?;
-                Ok(n.trim().parse::<i64>().ok().filter(|i| *i > 0))
+                Ok(n.trim().parse::<i64>().ok().filter(|i| *i > 0).map(Ok))
             })
             .await;
         match joined {
-            Ok(index) => {
+            Ok(Ok(index)) => {
                 client.index = index;
-                Ok(client)
+                Ok(Ok(client))
+            }
+            Ok(Err(line)) => {
+                println!("{}", client.relayed());
+                client.owned.terminate(Duration::from_secs(5)).await?;
+                Ok(Err(line))
             }
             Err(e) => Err(format!("{e}\n{}", client.tail().await)),
         }
@@ -211,14 +257,26 @@ impl Server {
             .and_then(|()| std.set_nonblocking(true))
             .map_err(|e| format!("relay port: {e}"))?;
         let server_side = UdpSocket::from_std(std).map_err(|e| e.to_string())?;
+        let mut record =
+            std::fs::File::create(dir.join(HARNESS_RELAY)).map_err(|e| e.to_string())?;
         self.cleanup.add_task(tokio::spawn(async move {
+            use std::io::Write;
+            // (The first datagrams each way: what a client that gave up connecting was sent, and said.)
+            let (began, mut seen) = (std::time::Instant::now(), [0u32; 2]);
+            let mut note = move |way: usize, bytes: usize| {
+                seen[way] += 1;
+                if seen[way] <= 12 {
+                    let at = began.elapsed().as_secs_f64();
+                    let _ = writeln!(record, "{at:.3} {} {bytes}", ["up", "down"][way]);
+                }
+            };
             let _folder = folder;
             let client = format!("{short}/c");
             let (mut up, mut down) = (vec![0u8; 65536], vec![0u8; 65536]);
             loop {
                 tokio::select! {
-                    Ok(n) = box_side.recv(&mut up) => { let _ = server_side.send(&up[..n]).await; }
-                    Ok(n) = server_side.recv(&mut down) => { let _ = box_side.send_to(&down[..n], &client).await; }
+                    Ok(n) = box_side.recv(&mut up) => { note(0, n); let _ = server_side.send(&up[..n]).await; }
+                    Ok(n) = server_side.recv(&mut down) => { note(1, n); let _ = box_side.send_to(&down[..n], &client).await; }
                 }
             }
         }));
@@ -256,7 +314,21 @@ impl Client {
         let game = std::fs::read_to_string(self.dir.join("stdout.log")).unwrap_or_default();
         let at = game.len().saturating_sub(2000);
         let end = game.get(at..).unwrap_or(&game);
-        format!("client box: {}\nclient game: {end}", self.log.tail(1000))
+        format!(
+            "{}client box: {}\nclient game: {end}",
+            self.relayed(),
+            self.log.tail(1000)
+        )
+    }
+
+    /// When the first datagrams crossed each end of the relay, and their sizes.
+    fn relayed(&self) -> String {
+        [HARNESS_RELAY, BOX_RELAY]
+            .map(|f| {
+                let lines = std::fs::read_to_string(self.dir.join(f)).unwrap_or_default();
+                format!("{f} (seconds, way, bytes):\n{lines}")
+            })
+            .concat()
     }
 
     async fn order(&mut self, cmd: Value) -> R<()> {
@@ -342,5 +414,23 @@ impl Client {
                 Ok((gone.trim() == "1").then_some(()))
             })
             .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gave_up;
+
+    #[test]
+    fn a_log_that_says_the_client_gave_up_connecting_gives_that_line() {
+        let joining = " 159.781 Info X.cpp:610: changing state from(Ready) to(Connecting)\n";
+        let failed = " 174.477 Error X.cpp:86: MultiplayerManager failed: \"Could not establish network communication with server.\"\n\
+                      \x20174.478 Info X.cpp:610: changing state from(Connecting) to(InitializationFailed)\n";
+        assert_eq!(gave_up(joining), None);
+        let line = gave_up(&format!("{joining}{failed}")).unwrap();
+        assert!(
+            line.starts_with("174.477 Error") && line.contains("Could not establish"),
+            "{line}"
+        );
     }
 }
