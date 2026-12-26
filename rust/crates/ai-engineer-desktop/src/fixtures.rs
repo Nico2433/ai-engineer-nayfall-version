@@ -8,7 +8,7 @@ use engineer_core::config::Backend;
 use engineer_core::credentials::Slot;
 use engineer_core::settings::UpdatePolicy;
 
-pub const SCENARIOS: [&str; 26] = [
+pub const SCENARIOS: [&str; 27] = [
     "stopped",
     "running",
     "unpaired",
@@ -35,6 +35,7 @@ pub const SCENARIOS: [&str; 26] = [
     "update-ready",
     "mod",
     "mod-current",
+    "mod-open",
 ];
 
 fn model(name: &str, model: &str, saved: bool) -> ModelView {
@@ -386,8 +387,9 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
                 }),
             };
         }
-        // The Factorio mod card: the installed mod is older than the app's (needs updating), or the same.
-        "mod" | "mod-current" => {
+        // The Factorio mod card: the installed mod is older than the app's (needs updating), or the same; or another build of
+        // this version with Factorio open.
+        "mod" | "mod-current" | "mod-open" => {
             ui.page = Page::Settings;
             let app = engineer_core::VERSION.to_string();
             v.mod_status = Some(engineer_core::modinstall::Status {
@@ -400,6 +402,18 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
                 }],
                 enabled: Some(true),
                 app,
+                other_build: name == "mod-open",
+                running: name == "mod-open",
+                leftover: (name == "mod-open")
+                    .then(|| {
+                        format!(
+                            ".aie-old-{}-ai-engineer-nayfall_{}.zip",
+                            "0a".repeat(16),
+                            engineer_core::VERSION
+                        )
+                    })
+                    .into_iter()
+                    .collect(),
             });
         }
         "wizard1" | "wizard2" | "wizard3" | "wizard4" | "wizard-openai" => {

@@ -141,13 +141,16 @@ pub(super) fn settings_page(
 pub(super) fn mod_card(ui: &mut Ui, view: &ViewState, actions: &mut Vec<Action>) {
     let status = view.mod_status.as_ref();
     let summary = match status {
+        Some(m) if !m.leftover.is_empty() => "needs attention",
         Some(m) if m.mismatch() => "needs updating",
         Some(m) if m.installed.is_empty() => "not installed",
         Some(_) => "up to date",
         None => "",
     };
     egui::CollapsingHeader::new(RichText::new(format!("Factorio mod   {summary}")).strong())
-        .default_open(status.is_some_and(|m| m.mismatch() || m.installed.is_empty()))
+        .default_open(
+            status.is_some_and(|m| m.mismatch() || m.installed.is_empty() || !m.leftover.is_empty()),
+        )
         .show(ui, |ui| {
             let Some(m) = status else {
                 label_small(ui, "Looking for Factorio's mods folder…");
@@ -166,11 +169,11 @@ pub(super) fn mod_card(ui: &mut Ui, view: &ViewState, actions: &mut Vec<Action>)
                     if m.dir_exists { "" } else { " (not found)" }
                 ),
             );
-            if m.mismatch() {
-                ui.label(
-                    RichText::new("The installed mod differs from this app's: protocol mismatch likely.")
-                        .color(WARN),
-                );
+            if let Some(blocker) = m.blocker() {
+                ui.label(RichText::new(blocker).color(WARN));
+            }
+            if let Some(warning) = m.warning() {
+                ui.label(RichText::new(warning).color(WARN));
             } else if !m.installed.is_empty() {
                 ui.label(RichText::new("The installed mod matches this app.").color(OK));
             }
@@ -187,6 +190,9 @@ pub(super) fn mod_card(ui: &mut Ui, view: &ViewState, actions: &mut Vec<Action>)
                     actions.push(Action::SaveModZip);
                 }
             });
+            if let Some(note) = m.running_note() {
+                ui.label(RichText::new(note).color(WARN));
+            }
             label_small(ui, "Restart Factorio after installing. Everyone in a multiplayer game needs the same zip; it is saved to your Downloads folder.");
         })
         .header_response
