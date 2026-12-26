@@ -13,11 +13,11 @@ const LIST: &str = "rust/crates/xtask/twice.txt";
 
 /// Two places holding the same block: (file, line) each, how many counted lines, their hash and the first of them.
 #[derive(Debug)]
-struct Hit {
-    a: (String, usize),
-    b: (String, usize),
-    lines: usize,
-    hash: u64,
+pub(crate) struct Hit {
+    pub(crate) a: (String, usize),
+    pub(crate) b: (String, usize),
+    pub(crate) lines: usize,
+    pub(crate) hash: u64,
     first: String,
 }
 
@@ -63,7 +63,7 @@ fn imports(line: &str) -> bool {
 }
 
 /// The lines of a file that count, without their indentation, each with its number.
-fn counted(path: &str, text: &str) -> Vec<(String, usize)> {
+pub(crate) fn counted(path: &str, text: &str) -> Vec<(String, usize)> {
     let lua = path.ends_with(".lua");
     let (comment, open, close) = if lua {
         ("--", "--[[", "]]")
@@ -107,7 +107,7 @@ fn counted(path: &str, text: &str) -> Vec<(String, usize)> {
 }
 
 /// FNV-1a: the same on every machine and toolchain.
-fn hash(lines: &[&str]) -> u64 {
+pub(crate) fn hash(lines: &[&str]) -> u64 {
     lines
         .iter()
         .flat_map(|l| l.bytes().chain(*b"\n"))
@@ -125,40 +125,47 @@ fn hits(files: &[(String, String)]) -> Vec<Hit> {
             .filter(|(p, _)| p.ends_with(ext))
             .map(|(p, text)| (p.as_str(), counted(p, text)))
             .collect();
-        let texts: Vec<Vec<&str>> = read
-            .iter()
-            .map(|(_, l)| l.iter().map(|x| x.0.as_str()).collect())
-            .collect();
-        let mut seen: HashMap<&[&str], Vec<(usize, usize)>> = HashMap::new();
-        for (f, lines) in texts.iter().enumerate() {
-            for (j, window) in lines.windows(least).enumerate() {
-                let before = seen.entry(window).or_default();
-                for &(e, i) in before.iter() {
-                    let (a, b) = (&texts[e], lines);
-                    // (A match that starts a line earlier holds this one.)
-                    if i > 0 && j > 0 && a[i - 1] == b[j - 1] {
-                        continue;
-                    }
-                    let mut n = 0;
-                    while i + n < a.len()
-                        && j + n < b.len()
-                        && a[i + n] == b[j + n]
-                        && (e != f || i + n < j)
-                    {
-                        n += 1;
-                    }
-                    if n >= least {
-                        out.push(Hit {
-                            a: (read[e].0.to_string(), read[e].1[i].1),
-                            b: (read[f].0.to_string(), read[f].1[j].1),
-                            lines: n,
-                            hash: hash(&a[i..i + n]),
-                            first: a[i].to_string(),
-                        });
-                    }
+        out.extend(blocks(&read, least));
+    }
+    out
+}
+
+/// Every pair of places holding the same `least` lines in `read`: (path, its counted lines).
+pub(crate) fn blocks(read: &[(&str, Vec<(String, usize)>)], least: usize) -> Vec<Hit> {
+    let mut out = vec![];
+    let texts: Vec<Vec<&str>> = read
+        .iter()
+        .map(|(_, l)| l.iter().map(|x| x.0.as_str()).collect())
+        .collect();
+    let mut seen: HashMap<&[&str], Vec<(usize, usize)>> = HashMap::new();
+    for (f, lines) in texts.iter().enumerate() {
+        for (j, window) in lines.windows(least).enumerate() {
+            let before = seen.entry(window).or_default();
+            for &(e, i) in before.iter() {
+                let (a, b) = (&texts[e], lines);
+                // (A match that starts a line earlier holds this one.)
+                if i > 0 && j > 0 && a[i - 1] == b[j - 1] {
+                    continue;
                 }
-                before.push((f, j));
+                let mut n = 0;
+                while i + n < a.len()
+                    && j + n < b.len()
+                    && a[i + n] == b[j + n]
+                    && (e != f || i + n < j)
+                {
+                    n += 1;
+                }
+                if n >= least {
+                    out.push(Hit {
+                        a: (read[e].0.to_string(), read[e].1[i].1),
+                        b: (read[f].0.to_string(), read[f].1[j].1),
+                        lines: n,
+                        hash: hash(&a[i..i + n]),
+                        first: a[i].to_string(),
+                    });
+                }
             }
+            before.push((f, j));
         }
     }
     out
