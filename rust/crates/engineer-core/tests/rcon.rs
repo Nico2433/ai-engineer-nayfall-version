@@ -307,6 +307,12 @@ async fn a_half_sent_packet_closes_the_connection() {
     });
     let mut r = rcon(port, "pw", 300);
     r.connect().await.unwrap();
-    assert!(r.command(&"x".repeat(32 * 1024 * 1024)).await.is_err());
+    let big = "x".repeat(32 * 1024 * 1024);
+    assert!(r.command(&big).await.is_err());
+    // Windows takes a first write whole, however big: that packet is all on its way and the connection stays. The next
+    // one finds no room and is given up on.
+    if cfg!(windows) && r.connected() {
+        assert!(r.command(&big).await.is_err());
+    }
     assert!(!r.connected());
 }
