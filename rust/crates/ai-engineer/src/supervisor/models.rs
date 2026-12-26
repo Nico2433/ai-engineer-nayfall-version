@@ -70,13 +70,11 @@ impl Supervisor {
         let hosts: Vec<Rc<Host>> = self.hosts.borrow().values().cloned().collect();
         let mut told = false;
         for h in hosts {
-            let name = h.model.borrow().clone();
+            // (One that waits for a model it couldn't make is woken by that model's settings: its key saved.)
+            let missing = h.missing.borrow().clone();
+            let name = missing.unwrap_or_else(|| h.model.borrow().clone());
             let waiting = h.switch.borrow().as_ref().is_some_and(|s| !s.refresh);
-            if !change.changed.contains(&name)
-                || h.missing.borrow().is_some()
-                || waiting
-                || (default_moves && h.follows.get())
-            {
+            if !change.changed.contains(&name) || waiting || (default_moves && h.follows.get()) {
                 continue;
             }
             if !told {
