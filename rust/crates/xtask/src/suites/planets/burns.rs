@@ -171,6 +171,19 @@ pub(super) async fn check_wood_base(w: &World<'_>) -> R<String> {
         got.contains("insert wood"),
         "the wood held is burnt where coal is the fuel: {got}"
     );
+    // (A drill refuses wood: the order to put it in would only fail.)
+    let got = w
+        .lua(&format!(
+            r#"{PRE}for _, x in pairs(rec.built) do x.destroy() end local p = s.find_non_colliding_position("burner-mining-drill", e.position, 20, 1, true) local m = s.create_entity{{name = "burner-mining-drill", position = p, force = f}}
+            rec.built = {{[m.unit_number] = m}} local a = mod('autopilot_upkeep').maintenance(rec, seen())
+            local o = {{}} for _, st in ipairs(a and a.args and a.args.steps or {{}}) do o[#o + 1] = st.action .. " " .. tostring(st.item) end rcon.print(a and (table.concat(o, ",") .. " | " .. tostring(a.describe)) or "nothing")"#
+        ))
+        .await?;
+    check!(
+        case,
+        !got.contains("insert wood"),
+        "no wood goes into a drill: {got}"
+    );
     let got = w
         .lua(&format!(
             r#"{PRE}storage.fuel_items[s.name] = "wood" e.clear_items_inside() e.insert{{name = "coal", count = 40}}
