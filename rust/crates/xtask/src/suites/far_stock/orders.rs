@@ -133,7 +133,8 @@ fn orders() -> Vec<Order> {
             Some,
             Some,
         ),
-        order("turret ammo", TURRET, Lua(UPKEEP), Nothing, Nothing),
+        // (With nothing in the pack the rounds are made of plates fetched as any other: the player's only with the setting on.)
+        order("turret ammo", TURRET, Lua(UPKEEP), Nothing, Some),
         order(
             "turret ammo, from the kit chest",
             KIT_TURRET,
