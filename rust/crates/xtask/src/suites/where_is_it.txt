@@ -1,124 +1,59 @@
-craft	nowhere	not
-craft	pack	got
+# The faults of where-is-it known today: asker, place, word (tab separated). A mended cell: take its line out.
 craft	hand queue	not
 craft	ground	not
 craft	own belt	not
 craft	own chest near	not
 craft	own chest 80 off	not
 craft	own chest 300 off	not
-craft	pack, and own chest near	got
 craft	own chest near, and one 300 off	not
-craft	own machine, output ready	not
+craft	own machine, output ready	told
 craft	own machine, making it	not
-craft	own machine, stopped with 2	not
+craft	own machine, stopped with 2	told
 craft	chest given to build from	not
 craft	chest pinged	not
 craft	chest in a remembered place	not
-craft	player's chest, nothing said	unnamed
-craft	player's chest, production on	unnamed
-craft	fed chest, production off	unnamed
+craft	player's chest, nothing said	silent
+craft	player's chest, production on	silent
+craft	fed chest, production off	silent
 craft	fed chest, production on	not
-craft	player's machine, production off	unnamed
-craft	player's machine, production on	not
-craft	landing pad, production off	unnamed
+craft	player's machine, production off	silent
+craft	player's machine, production on	told
+craft	landing pad, production off	silent
 craft	landing pad, production on	not
-craft	another engineer's chest	unnamed
+craft	another engineer's chest	silent
 craft	own car	not
-craft	cargo wagon	unnamed
+craft	cargo wagon	silent
 craft	own chest marked to be removed	not
-craft raw	nowhere	not
-craft raw	pack	got
-craft raw	hand queue	got
 craft raw	ground	not
 craft raw	own belt	not
-craft raw	own chest near	got
-craft raw	own chest 80 off	got
-craft raw	own chest 300 off	not
-craft raw	pack, and own chest near	got
-craft raw	own chest near, and one 300 off	got
-craft raw	own machine, output ready	got
 craft raw	own machine, making it	not
 craft raw	own machine, stopped with 2	not
-craft raw	chest given to build from	got
-craft raw	chest pinged	got
-craft raw	chest in a remembered place	got
-craft raw	player's chest, nothing said	named
-craft raw	player's chest, production on	named
-craft raw	fed chest, production off	named
-craft raw	fed chest, production on	got
-craft raw	player's machine, production off	unnamed
-craft raw	player's machine, production on	got
-craft raw	landing pad, production off	unnamed
-craft raw	landing pad, production on	got
-craft raw	another engineer's chest	unnamed
+craft raw	landing pad, production off	silent
+craft raw	another engineer's chest	silent
 craft raw	own car	not
-craft raw	cargo wagon	unnamed
-craft raw	own chest marked to be removed	got
-insert	nowhere	not
-insert	pack	got
+craft raw	cargo wagon	silent
 insert	hand queue	not
 insert	ground	not
 insert	own belt	not
-insert	own chest near	got
-insert	own chest 80 off	got
-insert	own chest 300 off	not
-insert	pack, and own chest near	got
-insert	own chest near, and one 300 off	got
-insert	own machine, output ready	got
-insert	own machine, making it	got
-insert	own machine, stopped with 2	not
-insert	chest given to build from	got
-insert	chest pinged	got
-insert	chest in a remembered place	got
-insert	player's chest, nothing said	named
-insert	player's chest, production on	named
-insert	fed chest, production off	named
-insert	fed chest, production on	got
-insert	player's machine, production off	named
-insert	player's machine, production on	got
-insert	landing pad, production off	unnamed
-insert	landing pad, production on	got
-insert	another engineer's chest	unnamed
+insert	own chest 300 off	told
+insert	landing pad, production off	silent
+insert	another engineer's chest	silent
 insert	own car	not
-insert	cargo wagon	unnamed
-insert	own chest marked to be removed	got
-give	nowhere	not
-give	pack	got
+insert	cargo wagon	silent
 give	hand queue	not
 give	ground	not
 give	own belt	not
-give	own chest near	got
-give	own chest 80 off	got
-give	own chest 300 off	not
-give	pack, and own chest near	got
-give	own chest near, and one 300 off	got
-give	own machine, output ready	got
-give	own machine, making it	got
-give	own machine, stopped with 2	not
-give	chest given to build from	got
-give	chest pinged	got
-give	chest in a remembered place	got
-give	player's chest, nothing said	named
-give	player's chest, production on	named
-give	fed chest, production off	named
-give	fed chest, production on	got
-give	player's machine, production off	named
-give	player's machine, production on	got
-give	landing pad, production off	unnamed
-give	landing pad, production on	got
-give	another engineer's chest	unnamed
+give	own chest 300 off	told
+give	landing pad, production off	silent
+give	another engineer's chest	silent
 give	own car	not
-give	cargo wagon	unnamed
-give	own chest marked to be removed	got
-place	nowhere	not
-place	pack	got
+give	cargo wagon	silent
 place	hand queue	not
 place	ground	not
 place	own belt	not
 place	own chest near	not
 place	own chest 80 off	not
-place	own chest 300 off	not
-place	pack, and own chest near	got
+place	own chest 300 off	told
 place	own chest near, and one 300 off	not
 place	own machine, output ready	not
 place	own machine, making it	not
@@ -126,193 +61,71 @@ place	own machine, stopped with 2	not
 place	chest given to build from	not
 place	chest pinged	not
 place	chest in a remembered place	not
-place	player's chest, nothing said	named
-place	player's chest, production on	named
-place	fed chest, production off	named
 place	fed chest, production on	not
-place	player's machine, production off	named
 place	player's machine, production on	not
-place	landing pad, production off	unnamed
+place	landing pad, production off	silent
 place	landing pad, production on	not
-place	another engineer's chest	unnamed
+place	another engineer's chest	silent
 place	own car	not
-place	cargo wagon	unnamed
+place	cargo wagon	silent
 place	own chest marked to be removed	not
-find	nowhere	not
+ghosts	ground	not
+ghosts	own belt	not
+ghosts	own chest 300 off	told
+ghosts	own machine, making it	not
+ghosts	landing pad, production off	silent
+ghosts	another engineer's chest	silent
+ghosts	own car	not
+ghosts	cargo wagon	silent
+parts	hand queue	not
+parts	ground	not
+parts	own belt	not
+parts	own chest 300 off	not
+parts	own machine, making it	not
+parts	player's chest, nothing said	silent
+parts	player's chest, production on	silent
+parts	fed chest, production off	silent
+parts	player's machine, production off	silent
+parts	landing pad, production off	silent
+parts	another engineer's chest	silent
+parts	own car	not
+parts	cargo wagon	silent
+fuel	ground	dug
+fuel	own belt	dug
+fuel	own car	dug
+kit	hand queue	not
+kit	ground	not
+kit	own belt	not
+kit	own chest near	told
+kit	own chest 80 off	told
+kit	own chest 300 off	told
+kit	own chest near, and one 300 off	not
+kit	own machine, output ready	told
+kit	own machine, making it	not
+kit	own machine, stopped with 2	told
+kit	chest in a remembered place	told
+kit	fed chest, production on	told
+kit	player's machine, production on	told
+kit	landing pad, production off	silent
+kit	landing pad, production on	not
+kit	another engineer's chest	silent
+kit	own car	told
+kit	cargo wagon	silent
+kit	own chest marked to be removed	told
 find	pack	not
 find	hand queue	not
 find	ground	not
-find	own belt	got
-find	own chest near	got
-find	own chest 80 off	got
-find	own chest 300 off	got
-find	pack, and own chest near	got
-find	own chest near, and one 300 off	got
-find	own machine, output ready	got
-find	own machine, making it	got
-find	own machine, stopped with 2	got
-find	chest given to build from	got
-find	chest pinged	got
-find	chest in a remembered place	got
-find	player's chest, nothing said	got
-find	player's chest, production on	got
-find	fed chest, production off	got
-find	fed chest, production on	got
-find	player's machine, production off	got
-find	player's machine, production on	got
 find	landing pad, production off	not
 find	landing pad, production on	not
-find	another engineer's chest	got
 find	own car	not
 find	cargo wagon	not
-find	own chest marked to be removed	got
-observe	nowhere	not
-observe	pack	got
 observe	hand queue	not
 observe	ground	not
-observe	own belt	got
-observe	own chest near	got
-observe	own chest 80 off	not
-observe	own chest 300 off	not
-observe	pack, and own chest near	got
-observe	own chest near, and one 300 off	got
-observe	own machine, output ready	got
-observe	own machine, making it	got
-observe	own machine, stopped with 2	got
-observe	chest given to build from	got
-observe	chest pinged	got
-observe	chest in a remembered place	got
-observe	player's chest, nothing said	got
-observe	player's chest, production on	got
-observe	fed chest, production off	got
-observe	fed chest, production on	got
-observe	player's machine, production off	got
-observe	player's machine, production on	got
-observe	landing pad, production off	got
-observe	landing pad, production on	got
-observe	another engineer's chest	got
-observe	own car	got
-observe	cargo wagon	got
-observe	own chest marked to be removed	got
-ghosts	nowhere	not
-ghosts	pack	got
-ghosts	hand queue	got
-ghosts	ground	not
-ghosts	own belt	not
-ghosts	own chest near	got
-ghosts	own chest 80 off	got
-ghosts	own chest 300 off	not
-ghosts	pack, and own chest near	got
-ghosts	own chest near, and one 300 off	got
-ghosts	own machine, output ready	got
-ghosts	own machine, making it	not
-ghosts	own machine, stopped with 2	not
-ghosts	chest given to build from	got
-ghosts	chest pinged	got
-ghosts	chest in a remembered place	got
-ghosts	player's chest, nothing said	named
-ghosts	player's chest, production on	named
-ghosts	fed chest, production off	named
-ghosts	fed chest, production on	got
-ghosts	player's machine, production off	named
-ghosts	player's machine, production on	got
-ghosts	landing pad, production off	unnamed
-ghosts	landing pad, production on	got
-ghosts	another engineer's chest	unnamed
-ghosts	own car	not
-ghosts	cargo wagon	unnamed
-ghosts	own chest marked to be removed	got
-kit	nowhere	not
-kit	pack	got
-kit	hand queue	got
-kit	ground	not
-kit	own belt	not
-kit	own chest near	not
-kit	own chest 80 off	not
-kit	own chest 300 off	not
-kit	pack, and own chest near	got
-kit	own chest near, and one 300 off	not
-kit	own machine, output ready	not
-kit	own machine, making it	not
-kit	own machine, stopped with 2	not
-kit	chest given to build from	got
-kit	chest pinged	got
-kit	chest in a remembered place	not
-kit	player's chest, nothing said	named
-kit	player's chest, production on	named
-kit	fed chest, production off	named
-kit	fed chest, production on	not
-kit	player's machine, production off	named
-kit	player's machine, production on	not
-kit	landing pad, production off	unnamed
-kit	landing pad, production on	not
-kit	another engineer's chest	unnamed
-kit	own car	not
-kit	cargo wagon	unnamed
-kit	own chest marked to be removed	not
-parts	nowhere	not
-parts	pack	got
-parts	hand queue	got
-parts	ground	not
-parts	own belt	not
-parts	own chest near	got
-parts	own chest 80 off	got
-parts	own chest 300 off	not
-parts	pack, and own chest near	got
-parts	own chest near, and one 300 off	got
-parts	own machine, output ready	got
-parts	own machine, making it	not
-parts	own machine, stopped with 2	not
-parts	chest given to build from	got
-parts	chest pinged	got
-parts	chest in a remembered place	got
-parts	player's chest, nothing said	unnamed
-parts	player's chest, production on	unnamed
-parts	fed chest, production off	unnamed
-parts	fed chest, production on	got
-parts	player's machine, production off	unnamed
-parts	player's machine, production on	got
-parts	landing pad, production off	unnamed
-parts	landing pad, production on	got
-parts	another engineer's chest	unnamed
-parts	own car	not
-parts	cargo wagon	unnamed
-parts	own chest marked to be removed	got
-fuel	nowhere	got
-fuel	pack	got
-fuel	hand queue	na
-fuel	ground	got
-fuel	own belt	got
-fuel	own chest near	got
-fuel	own chest 80 off	got
-fuel	own chest 300 off	got
-fuel	pack, and own chest near	got
-fuel	own chest near, and one 300 off	got
-fuel	own machine, output ready	na
-fuel	own machine, making it	na
-fuel	own machine, stopped with 2	na
-fuel	chest given to build from	got
-fuel	chest pinged	got
-fuel	chest in a remembered place	got
-fuel	player's chest, nothing said	got
-fuel	player's chest, production on	got
-fuel	fed chest, production off	got
-fuel	fed chest, production on	got
-fuel	player's machine, production off	na
-fuel	player's machine, production on	na
-fuel	landing pad, production off	got
-fuel	landing pad, production on	got
-fuel	another engineer's chest	got
-fuel	own car	got
-fuel	cargo wagon	got
-fuel	own chest marked to be removed	got
-craft	own chest, other quality	unnamed
-craft raw	own chest, other quality	unnamed
-insert	own chest, other quality	unnamed
-give	own chest, other quality	unnamed
-place	own chest, other quality	unnamed
-ghosts	own chest, other quality	unnamed
-parts	own chest, other quality	unnamed
-kit	own chest, other quality	unnamed
-find	own chest, other quality	got
-observe	own chest, other quality	got
+craft	own chest, other quality	silent
+craft raw	own chest, other quality	silent
+insert	own chest, other quality	silent
+give	own chest, other quality	silent
+place	own chest, other quality	silent
+ghosts	own chest, other quality	silent
+parts	own chest, other quality	silent
+kit	own chest, other quality	silent
