@@ -122,12 +122,13 @@ function P.report_stuck_drills(rec)
 end
 
 -- `refuel_only`: just the refueling (during an order of the owner's, whose plates aren't taken here).
-local function maintenance(rec, w, refuel_only)
+local function maintenance(rec, w, refuel_only, own_only)
   local e = rec.entity
-  if not refuel_only then M.report_stuck_drills(rec) end
+  if not (refuel_only or own_only) then M.report_stuck_drills(rec) end
   -- This world's fuel: coal where the map makes it, else its own (Lignumis: peat); this round coal all the same when there is none
   -- of that in hand and coal is, in the pack or its chests.
-  local fuel_item = goals.work_fuel(e, 1, function() return stocked(rec)("coal") end)
+  local world = goals.fuel_item(e.surface, e.force)
+  local fuel_item = own_only and world or goals.work_fuel(e, 1, function() return stocked(rec)("coal") end)
   local coal = e.get_item_count(fuel_item)
   local todo = {}
   local urgent = false
@@ -276,6 +277,8 @@ local function maintenance(rec, w, refuel_only)
       -- (Fuel is coming: when it is out of reach again, that is said again.)
       if action then state(rec).no_fuel_said = nil return action end
       local looking = state(rec).base_look_at == game.tick
+      -- (Coal counted that no trip takes, put into a chest by order for one: the round goes on with the world's own fuel, once.)
+      if not looking and fuel_item ~= world then return maintenance(rec, w, refuel_only, true) end
       -- Nothing that burns is coming (the loops' spare is waited for, and a loop that is paused never has any): dug.
       if not looking and not rec.fuel_loops and M.minable_near(rec, fuel_item) then
         state(rec).no_fuel_said = nil

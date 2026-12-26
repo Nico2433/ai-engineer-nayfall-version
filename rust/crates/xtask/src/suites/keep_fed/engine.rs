@@ -226,6 +226,14 @@ const COAL_HAD: &str = "local kept = {} for _, r in ipairs(s.find_entities_filte
     local c = own(s.create_entity{name = 'iron-chest', position = {12.5, 0.5}, force = f}) c.insert{name = 'coal', count = 50} local chest = round() \
     for _, k in ipairs(kept) do s.create_entity{name = 'coal', position = k[1], amount = k[2]} end forget() local said = held .. ' | ' .. chest ";
 
+/// Coal in its chest that no round takes (put there by order) is no coal to be had: it goes for wood, the chest keeps it.
+const COAL_PUT_BY: &str = "local back = bare() for _, r in ipairs(s.find_entities_filtered{name = 'coal'}) do r.destroy() end \
+    local t = s.create_entity{name = 'tree-01', position = {8.5, 12.5}} forget() \
+    local c = own(s.create_entity{name = 'iron-chest', position = {12.5, 0.5}, force = f}) c.insert{name = 'coal', count = 40} rec.put_away = {[c.unit_number] = {chest = c, items = {coal = true}}} \
+    own(s.create_entity{name = 'stone-furnace', position = {-12, -12}, force = f}) rec.own_view = nil \
+    local a = mod('autopilot_upkeep').maintenance(rec, mod('autopilot_survey').survey(rec), false) \
+    local said = tostring(a and a.describe) .. ' | ' .. c.get_item_count('coal') rec.put_away = nil if t.valid then t.destroy() end back() ";
+
 /// Plates in several furnaces of its own are swept in one trip, however few are wanted: the one way of emptying furnaces.
 const SWEEP: &str = "e.remove_item{name = 'iron-plate', count = 100000} storage.stock.remove_item{name = 'iron-plate', count = 100000} \
     for i = -4, 4 do for j = -4, 4 do made[#made + 1] = s.create_entity{name = 'iron-ore', position = {-20 + i + 0.5, -20 + j + 0.5}, amount = 1000} end end storage.sources_seen = nil \
@@ -277,6 +285,12 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         T,
         held == "insert coal,insert coal" && chest.contains("take coal") && !chest.contains("wood"),
         "coal held or in its chests goes before wood is gathered: {had}"
+    );
+    let put_by = ask(COAL_PUT_BY).await?;
+    check!(
+        T,
+        put_by.contains("wood") && put_by.trim().ends_with("| 40"),
+        "coal put into a chest by order leaves the fuel what grows: {put_by}"
     );
     let arm = ask(ARM_FED).await?;
     check!(
