@@ -222,7 +222,7 @@ function P.init(M, shared)
     local s = h.state(rec)
     local g = bus.geometry(s.ore_plan)
     if not (g and s.science_head) then return true end
-    for _, belt in ipairs(rec.entity.surface.find_entities_filtered{area = bus.science_row(g, s.science_head), type = "transport-belt"}) do
+    for _, belt in ipairs(bus.science_belts(g, rec.entity.surface, rec.entity.force, s.science_head)) do
       if belt.get_item_count(i.name) > 0 then return false end
     end
     return true

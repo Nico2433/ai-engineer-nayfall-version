@@ -103,11 +103,43 @@ function P.init(M, shared)
   -- while the inventory has no free slot (a take that can't fit would only fail).
   local STRAY_CHECK = 600
 
+  -- The goal's packs on the other pack's lane of the science belt (the belt behind their join was gone for a while: bus.labs), where
+  -- they lie at the end for good and that pack never reaches the first lab: off the belt and into a lab.
+  local function off_lane(rec, goal, h)
+    local s, e, own = h.state(rec), rec.entity, goal.block.science
+    local g = own and s.science_head and bus.geometry(s.ore_plan)
+    local other
+    for _, lane in pairs(g and s.science_lanes or {}) do if lane ~= own.lane then other = lane end end
+    if not other then return nil end
+    local line, takes = bus.science_line(g, other), {}
+    for _, belt in ipairs(bus.science_belts(g, e.surface, e.force, s.science_head)) do
+      if belt.get_transport_line(line).get_item_count(own.pack) > 0 then
+        local t = h.take(belt, own.pack, belt.get_item_count(own.pack))
+        t.step.belt_only, t.step.optional = true, true
+        takes[#takes + 1] = t
+      end
+    end
+    if #takes == 0 then return nil end
+    local job = h.route(rec, takes, "taking " .. own.pack .. " off the other lane of the science belt")
+    for _, at in ipairs(bus.lab_positions(g)) do
+      local lab = parts.stands_at(e.surface, e.force, "lab", at)
+      if lab then
+        local put = h.insert(lab, own.pack).step
+        put.optional = true
+        table.insert(job.args.steps, put)
+        break
+      end
+    end
+    return job
+  end
+
   local function stray_takes(rec, goal, h)
     local b = goal.block
     if not (b and b.placed) or game.tick < (goal.strays_at or 0) then return nil end
     goal.strays_at = game.tick + STRAY_CHECK
     if rec.entity.get_main_inventory().count_empty_stacks() == 0 then return nil end
+    local packs = off_lane(rec, goal, h)
+    if packs then return packs end
     local allowed = {[goal.item] = true}
     for _, r in ipairs(b.recipes or {}) do
       local proto = prototypes.recipe[r]

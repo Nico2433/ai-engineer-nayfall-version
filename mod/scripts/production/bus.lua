@@ -216,12 +216,22 @@ function M.labs(g, head)
     places[#places + 1] = {INSERTER, {position = M.tile(g, tx, 0), direction = toward(g, 0, -1)}}
     if i < M.LABS - 1 then places[#places + 1] = {POLE, {position = M.tile(g, tx + 2, -2)}} end
   end
-  for tx = g.X + 2, head do places[#places + 1] = belt(g, tx, 1, W) end
+  -- (From the head on: where a riser joins, the belt behind the join lies first. Without it the join is a curve, which keeps the
+  -- riser's lanes, and the south riser's packs come on its far one: they went onto the north lane, to the first lab's end for good.)
+  for tx = head, g.X + 2, -1 do places[#places + 1] = belt(g, tx, 1, W) end
   return places
 end
 
 -- The science belt's row along the labs, from the first lab to `head`, as a box.
 function M.science_row(g, head) return M.box(g, g.X + 2, 1, head + 1, 2) end
+-- The belts that stand on it.
+function M.science_belts(g, surface, force, head)
+  return surface.find_entities_filtered{area = M.science_row(g, head), type = "transport-belt", force = force}
+end
+-- The transport line of its belts that is `lane` ("south" or "north"): 1 is a belt's left (the frame may be mirrored).
+function M.science_line(g, lane)
+  return ((M.dir(g, S) == (M.dir(g, W) + 3) % 4) == (lane == "south")) and 1 or 2
+end
 
 M.ITEMS = {SPLITTER, UNDERGROUND}
 
