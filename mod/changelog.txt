@@ -2,8 +2,8 @@
 Version: 0.3.0
 Date: 26. 12. 2026
   Features:
-    - Ask it to automate an item from your main bus (ping it, or have one near home): it builds a block of machines and connects it.
-    - A bus block takes only what the lines can spare, says what is short, and cancelling it takes its connections out.
+    - Ask it to automate an item from your main bus (ping it): it builds a block of machines and connects it to the bus.
+    - A bus block takes only what the lines can spare, says what is short, and when cancelled takes out the connections it can.
     - On other planets and with mod packs it follows their own science, labs, power, fuels and recipes.
     - Far fewer freezes and stutters in big mod packs and late games.
     - Multiplayer: guests can stop it, send it on trips, change its memory (you are told) and use /ai supply.
@@ -25,10 +25,10 @@ Date: 26. 12. 2026
     - When nearby nests call for better turret ammo, it makes it in time, once power, fuel and repairs are seen to.
     - /ai color red or /ai color 0 128 255 changes your engineer's color in the world, on the map and in chat.
   Optimizations:
-    - Planning a goal with a big mod pack froze the game for up to 16 seconds; it now takes under one.
+    - Planning a goal with a big mod pack froze the game for up to 16 seconds; it now usually takes under one.
     - Autopilot no longer freezes the game in late games, at its first choice after a load, or on recipes that feed each other.
-    - Looking for room, planning lines and routes, finding resources, choosing a gun and aiming artillery no longer stall.
-    - With many mods the game no longer drops to about 45 UPS after a while.
+    - Looking for room, planning lines and routes, finding resources, choosing a gun and aiming artillery cost far less at once.
+    - With many mods the game no longer runs slower and slower after a while.
     - It costs the game less in fights, in big bases, while feeding machines and when idle.
     - Outposts and lines are planned far sooner: a small outpost takes a few seconds instead of a minute and a half.
   Changes:
@@ -42,8 +42,8 @@ Date: 26. 12. 2026
     - Goals pick the recipe that takes less of what is at hand. You can also name the recipe of any part.
     - A goal counts as done by the rate it holds over five minutes, not by one good minute.
     - You can suggest a site or retry a goal that ran out of room; if something takes the ground of one being built, it moves.
-    - Asking again for a goal that already delivers builds another beside it, with its own machines.
-    - A goal says when it will have to hand-feed its machines, and when a by-product will slow or stop it.
+    - Asking for more than a goal already delivers builds another beside it, with its own machines.
+    - A goal says when it will have to hand-feed its machines, and when something else its recipe makes will slow or stop it.
     - A goal whose drills run out of ore says so, and autopilot plans a new line once all its drills are dry.
     - Goals waiting on another planet go on when it arrives, and landing pads keep what they ask for.
     - What you take out of its work stays out: it says so once and goes on. Resume the goal to have it back.
@@ -154,7 +154,7 @@ Date: 26. 12. 2026
     - Ctrl+Shift+E no longer opens the game's prototype explorer too.
     - The app's window works on another player's engineer, and with a provider that has a single model.
     - The app's Stop button ends the turn in progress, so the engineer stops building and spending.
-    - ai-engineer stop closes the window, and a slow check or keyring no longer stalls Stop, Quit or Save.
+    - ai-engineer stop closes the window, and a slow check or password store no longer stalls Stop, Quit or Save.
     - A coding tool no longer keeps running and spending after the app is killed, and an app that fails inside says so.
     - Coding tools' login folders are closed to other users of the computer.
     - The window no longer sends an environment variable's key to an address it isn't for.
@@ -163,7 +163,7 @@ Date: 26. 12. 2026
     - A failing or silent model, a long autosave or a lost game connection no longer cuts, hangs or loses a reply.
     - A declined message, an empty or cut-off reply or a Stop no longer spoils the rest of the conversation.
     - The model list appears sooner, most of all on Windows.
-    - A spend limit no longer stops too early: Sonnet's cached reads were counted at twice their price.
+    - A spend limit no longer stops too early: input that Sonnet reuses was counted at twice its price.
     - Many smaller fixes in goals, autopilot, combat, vehicles and the app.
   Compatibility:
     - Goals you already have keep their machines; productivity is counted when new ones are planned.
