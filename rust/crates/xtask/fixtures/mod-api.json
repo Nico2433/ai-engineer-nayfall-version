@@ -2632,6 +2632,7 @@
   },
   "index_view": {
     "GROUPS": "number",
+    "held": "function",
     "made": "function",
     "report": "function"
   },
@@ -2744,6 +2745,7 @@
     "owe": "function",
     "patches": "function",
     "path_finished": "function",
+    "pingable": "function",
     "place_guard": "function",
     "plan_fetch": "function",
     "plan_gather": "function",
@@ -3845,8 +3847,8 @@
   },
   "supply": {
     "find": "function",
+    "left": "function",
     "plan": "function",
-    "stocked": "function",
     "take_steps": "function",
     "upto": "function"
   },
