@@ -11,7 +11,7 @@ const PRE: &str = concat!(
     "local s=game.surfaces[1] local rec=storage.engineers[0] local e=rec.entity ",
     "for _,g in ipairs(mod('goals').list(rec.id)) do g.status='CANCELLED' end ",
     "for _,x in pairs(s.find_entities_filtered{area={{-30,36},{40,60}}}) do if x.type~='character' then x.destroy() end end ",
-    "local function fresh(r) r.memory=nil r.job=nil r.crafts=nil r.given_view=nil r.own_view=nil if r.auto then r.production.stash=nil end r.entity.clear_items_inside() end ",
+    "local function fresh(r) r.memory=nil r.job=nil r.crafts=nil r.given_view=nil r.own_view=nil if r.production then r.production.stash=nil end r.entity.clear_items_inside() end ",
     "local function pack(r,items) for n,c in pairs(items) do r.entity.insert{name=n,count=c} end end ",
     "local AM2={['assembling-machine-1']=1,['electronic-circuit']=3,['iron-gear-wheel']=5} ",
     "local function chest(items,at) local c=s.create_entity{name='iron-chest',position=at or {20.5,40.5},force=e.force} for n,k in pairs(items) do c.insert{name=n,count=k} end return c end ",
