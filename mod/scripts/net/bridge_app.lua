@@ -67,9 +67,10 @@ end
 -- Drops an app's pairing and everything kept for it: its owner, generation and models (with any request).
 local function unbind(app)
   -- (What the app was asked and hadn't finished: each engineer's request and switch in progress go with the pairing; what it
-  -- confirmed, an engineer's own model, stays.)
+  -- confirmed, an engineer's own model, stays. The cheats setting its polls sent goes too.)
   local owner = storage.apps[app]
   for _, id in ipairs(owner and util.engineer_ids(owner) or {}) do
+    storage.engineers[id].app_cheats = nil
     local own = storage.engineers[id].model
     if own then own.request, own.pending = nil, nil end
   end

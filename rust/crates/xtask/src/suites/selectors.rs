@@ -70,7 +70,7 @@ pub fn selectors(suite: &str) -> Selectors {
             ("CASE", named(["gone"])),
             ("GONE", named(migration::gone::CASES.map(|c| c.0))),
         ],
-        "roster" => vec![("CASE", named(["gone"]))],
+        "roster" => vec![("CASE", named(roster::SCENES))],
         "join" => vec![("POINTS", named(join::POINTS))],
         "two-planets" => vec![("ONLY", named(two_planets::CASES))],
         "spider-clear" => vec![("CASE", named(spider_clear::SCENES))],
