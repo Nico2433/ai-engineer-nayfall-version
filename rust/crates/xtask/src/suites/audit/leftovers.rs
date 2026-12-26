@@ -41,11 +41,19 @@ const BLOCKED_TAKEN: &str = r#"local G, P = mod('goals'), mod('parts')
     assert(ok, err)
     assert(said and said:find("resuming doesn't mend", 1, true) and not said:find('the rest goes on', 1, true), tostring(said))"#;
 
+/// A belt somebody turned isn't a ghost taken away.
+const TURNED_BELT: &str = r#"for _, x in pairs(s.find_entities_filtered{area = {{-4, -4}, {4, 4}}}) do if x ~= e then x.destroy() end end
+    s.create_entity{name = 'transport-belt', position = {0.5, 0.5}, direction = defines.direction.south, force = f}
+    local b = {engineer = 0, goal = 'x', phase = 'build', ghosts = {}, todo = {{name = 'transport-belt', position = {x = 0.5, y = 0.5}, dir = 1}}}
+    mod('block_parts').build(b, rec)
+    assert(b.why and b.why:find('was turned', 1, true), tostring(b.why))"#;
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     for (name, code) in [
         ("unmade_tile", UNMADE_TILE),
         ("outpost_count", OUTPOST_COUNT),
         ("blocked_taken", BLOCKED_TAKEN),
+        ("turned_belt", TURNED_BELT),
     ] {
         if wanted(name) {
             case(server, name, code).await?;
