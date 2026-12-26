@@ -202,6 +202,49 @@ fn an_unpaired_app_asks_for_a_code_renews_it_and_plays_once_paired() {
     });
 }
 
+impl Rig {
+    async fn shows(&self, code: &str) {
+        let shown = Event::PairingCode(code.into());
+        self.game
+            .until("the code shown", |_| {
+                let said = self.said.lock().unwrap();
+                let last = said
+                    .iter()
+                    .rev()
+                    .find(|e| matches!(e, Event::PairingCode(_)));
+                last == Some(&shown)
+            })
+            .await;
+    }
+}
+
+#[test]
+fn the_code_shown_is_the_one_the_mod_says_stands() {
+    run(async {
+        let rig = rig(FakeGame::start(), PASSWORD);
+        rig.game.with(|g| {
+            g.paired = false;
+            g.keeps_code = true;
+            // (The terminal's `pair` asked first.)
+            g.standing = Some("999111".into());
+        });
+        let _run = rig.start();
+        rig.shows("999111").await;
+        rig.game.with(|g| g.standing = Some("222333".into()));
+        rig.shows("222333").await;
+        // It ended: a new one is offered and taken. None is asked for while one stands.
+        rig.game.with(|g| {
+            assert!(g.codes.is_empty(), "{:?}", g.codes);
+            g.standing = None;
+        });
+        rig.game.until("a new code", |g| g.codes.len() == 1).await;
+        let code = rig.game.with(|g| g.codes[0].clone());
+        rig.shows(&code).await;
+        rig.game.with(|g| g.paired = true);
+        rig.polled().await;
+    });
+}
+
 #[test]
 fn a_model_chosen_as_the_connection_drops_is_the_default_after_it_is_back() {
     run(async {

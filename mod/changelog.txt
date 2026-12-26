@@ -151,6 +151,8 @@ Date: 26. 12. 2026
     - Chest permissions also apply when playing through Claude Code, Codex or OpenCode.
     - Ctrl+Shift+E no longer opens the game's prototype explorer too.
     - The app's window works on another player's engineer, and with a provider that has a single model.
+    - With several engineers, one whose model has cheats off no longer turns them off for the others.
+    - The app's pairing code is no longer refused after running ai-engineer pair or with the game sped up.
     - The app's Stop button ends the turn in progress, so the engineer stops building and spending.
     - ai-engineer stop closes the window, and a slow check or password store no longer stalls Stop, Quit or Save.
     - A coding tool no longer keeps running and spending after the app is killed, and an app that fails inside says so.

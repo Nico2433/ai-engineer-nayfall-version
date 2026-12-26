@@ -5,8 +5,6 @@ use std::time::Duration;
 
 /// How long Quit may take before the process is ended regardless.
 pub const DEADLINE: Duration = Duration::from_secs(8);
-/// How long the core is given to stop its turns and kill its children before the window state is dropped.
-pub const STOP_WAIT: Duration = Duration::from_secs(3);
 
 static ARMED: AtomicBool = AtomicBool::new(false);
 
@@ -44,6 +42,19 @@ pub fn arm() {
 mod tests {
     use super::*;
     use std::sync::mpsc::channel;
+
+    /// Quit waits for a Stop as long as the core gives the turns to end: one that takes 5 s is still heard.
+    #[test]
+    fn quit_hears_a_stop_that_takes_as_long_as_the_core_gives_it() {
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(5));
+            let _ = tx.send(crate::worker::Update::Stopped);
+        });
+        assert!(crate::wait_stopped(&rx));
+        // (The watchdog ends the process only past that wait.)
+        assert!(DEADLINE > crate::worker::STOP_WAIT);
+    }
 
     #[test]
     fn the_watchdog_runs_its_action_after_the_deadline_and_only_once() {

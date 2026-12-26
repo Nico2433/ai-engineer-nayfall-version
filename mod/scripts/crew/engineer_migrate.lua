@@ -102,6 +102,12 @@ function M.migrate()
       c.owner = nil
     end
   end
+  -- (Until 0.2.79 the app's cheats setting was kept by owner: each of the owner's engineers starts with it.)
+  for _, rec in pairs(storage.engineers) do
+    local old = (storage.options or {})[rec.owner]
+    if old then rec.app_cheats = old.cheats end
+  end
+  storage.options = nil
   M.tag_plans()
   M.mend_homes()
   -- (`died_on` is for one without a body. A save from before still has an old death's on a living engineer.)

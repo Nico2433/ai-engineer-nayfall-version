@@ -213,18 +213,25 @@ fn quit_when_asked(guard: &InstanceGuard, shared: Arc<tray::Shared>) {
     });
 }
 
+/// Waits (bounded) for the core to say its turns are over. True when it did.
+fn wait_stopped(rx: &Receiver<Update>) -> bool {
+    let end = Instant::now() + worker::STOP_WAIT;
+    loop {
+        match rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+            Ok(Update::Stopped | Update::CoreGone) => return true,
+            Ok(_) => {}
+            Err(_) => return false,
+        }
+    }
+}
+
 /// The app is ending: the core is told to stop its turns and kill its children (bounded wait), then the state is dropped (the
 /// tray icon with it). Whatever still hangs is ended by the watchdog (`quit::arm`).
 fn shutdown(p: Persist) {
     if p.tx.is_some() {
         p.send(Action::Stop);
-        let end = Instant::now() + quit::STOP_WAIT;
-        while let Some(rx) = &p.rx {
-            let left = end.saturating_duration_since(Instant::now());
-            match rx.recv_timeout(left) {
-                Ok(Update::Stopped | Update::CoreGone) | Err(_) => break,
-                Ok(_) => {}
-            }
+        if let Some(rx) = &p.rx {
+            wait_stopped(rx);
         }
         // (What didn't end in that time goes with the process.)
         engineer_core::cli::proc::kill_all();

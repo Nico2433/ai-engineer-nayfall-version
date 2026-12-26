@@ -93,7 +93,7 @@ M.KEYS = {
   msg_tick = {"crew/marks", "engineer"},
   next_engineer = {"crew/engineer_body", always = 1}, -- (an id is never given again)
   offsets = {"production/fluid_line_sites"}, -- by kind of pump
-  options = {"net/bridge_ops", "player", always = true}, -- {cheats}, from the app's poll
+  options = {"crew/engineer_migrate", "player"}, -- (until 0.2.79: {cheats}; moved onto each engineer)
   outlet_epoch = {"production/goals_index", "surface_name"},
   outpost_turn = {"core/budget"},
   ["outpost_turn.q"] = {"core/budget", "#1=engineer:*"},

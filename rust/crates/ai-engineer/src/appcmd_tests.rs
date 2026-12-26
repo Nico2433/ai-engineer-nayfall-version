@@ -359,6 +359,8 @@ struct Game {
     polls: Cell<usize>,
     unpairs: Cell<usize>,
     unpair_answer: RefCell<Result<(), String>>,
+    /// The code the mod says stands (none: a mod of 0.2.79, which says nothing of it).
+    standing: RefCell<Option<String>>,
 }
 
 impl Game {
@@ -369,6 +371,7 @@ impl Game {
             polls: Cell::new(0),
             unpairs: Cell::new(0),
             unpair_answer: RefCell::new(Ok(())),
+            standing: RefCell::new(None),
         }
     }
 }
@@ -386,7 +389,10 @@ impl Pairing for Game {
     }
     async fn pair(&self, code: &str) -> Result<Value, String> {
         self.paired_codes.borrow_mut().push(code.to_string());
-        Ok(json!({}))
+        match self.standing.borrow().as_ref() {
+            Some(c) => Ok(json!({"waiting": true, "code": c})),
+            None => Ok(json!({})),
+        }
     }
     async fn unpair(&self) -> Result<(), String> {
         self.unpairs.set(self.unpairs.get() + 1);
@@ -450,6 +456,20 @@ async fn pairing_says_who_it_is_paired_with_or_the_code_to_type_and_can_wait_for
     let out = pair_flow(&Game::new(vec![]), Duration::ZERO, tick, &mut next).await;
     assert!(
         out.code == 1 && out.text.contains("didn't answer"),
+        "{}",
+        out.text
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_terminal_shows_the_code_that_stands() {
+    let tick = Duration::from_millis(5);
+    let mut next = || "123456".to_string();
+    let g = Game::new(vec![hello(false)]);
+    *g.standing.borrow_mut() = Some("654321".into());
+    let out = pair_flow(&g, Duration::ZERO, tick, &mut next).await;
+    assert!(
+        out.code == 0 && out.text.contains("/ai-pair 654321"),
         "{}",
         out.text
     );
