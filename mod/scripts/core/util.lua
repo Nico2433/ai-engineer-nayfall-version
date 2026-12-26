@@ -209,12 +209,45 @@ local function group_taken(surface, force, name, p, dir, removable)
   end
   return false
 end
+-- Why nothing of ours stands at `p`, or nil: a mod takes away what is built within a distance of hostile things (M.keep_out,
+-- set by compat/loader: that distance, 0 where no pack asks it, and the types). One search a 32-tile square a tick, however many
+-- tiles of it are asked; vehicles are let be.
+local CELL = 32
+local guarded = {}
+function M.kept_out(surface, force, name, p)
+  local range, types = 0, nil
+  if M.keep_out then range, types = M.keep_out() end
+  if range <= 0 then return nil end
+  local kind = prototypes.entity[name].type
+  if kind == "car" or kind == "spider-vehicle" then return nil end
+  if type(force) ~= "userdata" then force = game.forces[force] end
+  local x, y = p.x or p[1], p.y or p[2]
+  local cx, cy = math.floor(x / CELL), math.floor(y / CELL)
+  if guarded.tick ~= game.tick then guarded = {tick = game.tick} end
+  local key = surface.index .. " " .. force.index .. " " .. cx .. " " .. cy -- (no key of the save)
+  local found = guarded[key]
+  if not found then
+    found = {}
+    -- (The square's half diagonal and a tile more.)
+    local mid = {x = (cx + 0.5) * CELL, y = (cy + 0.5) * CELL}
+    for _, o in ipairs(enemies.near(surface, force, mid, range + CELL * 0.75, types)) do
+      found[#found + 1] = {position = o.position, reach = range + 1 + M.body_radius(o.prototype)}
+    end
+    guarded[key] = found
+  end
+  for _, o in ipairs(found) do
+    local dx, dy = o.position.x - x, o.position.y - y
+    if dx * dx + dy * dy <= o.reach * o.reach then
+      return "this map's mods remove what I build within " .. range .. " tiles of a nest"
+    end
+  end
+end
 -- `own_tower` (a unit number): a part of that tower's seed loop: its area allows it, and plants there are chopped too.
 -- `can_place_cold` is the spot check without warmth: a planner that tells "it freezes here" apart from "no room" (belt lines' NO_WARM_SITE,
 -- outposts, fluid lines, farms, the hand machines' fallback spot) asks it and checks warmth itself; `can_build` is it plus warmth, asked
 -- only once the spot is placeable (nearly nothing on a planet where nothing freezes).
 function M.can_place_cold(surface, force, name, p, dir, removable, adjacent, own_tower)
-  if not M.tower_ok(surface, name, p, dir, adjacent, own_tower) then return false end
+  if M.kept_out(surface, force, name, p) or not M.tower_ok(surface, name, p, dir, adjacent, own_tower) then return false end
   -- (The game would turn the same building standing there, a turret that swung round to shoot too: that spot is taken, unless it goes first.)
   if surface.can_place_entity{name = name, position = p, direction = M.direction_arg(dir), force = force,
     build_check_type = defines.build_check_type.manual} and surface.count_entities_filtered{position = p, name = name, limit = 1} == 0 then return not group_taken(surface, force, name, p, dir, removable) end

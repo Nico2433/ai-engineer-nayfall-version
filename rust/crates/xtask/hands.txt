@@ -21,6 +21,7 @@
 2 transfer_stack crew/roster
 1 clear crew/roster # of its own pack, what was just spilled
 1 remove_item job/build_site
+1 mine_entity job/build_site # an item lying on the ground under what was just built: into the pack, out of no building
 1 move_items crew/crafts
 1 remove_item job/kind_ghosts
 1 move_from job/kind_give

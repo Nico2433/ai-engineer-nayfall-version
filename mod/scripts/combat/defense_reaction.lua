@@ -119,7 +119,9 @@ local function stance(rec, hostile)
   if not armed(e) or e.health < e.max_health * hurt_at or crowd then return "retreating" end
   for _, en in ipairs(list) do
     if outruns(e, en) then
-      if loaded_turret(rec, 60) or carried_turret(e) then return "to turrets" end
+      local _, proto = carried_turret(e)
+      -- (A turret a mod would take away where it stands is none.)
+      if loaded_turret(rec, 60) or (proto and not util.kept_out(e.surface, e.force, proto.name, e.position)) then return "to turrets" end
       -- (One that leaves a cloud where it dies isn't met standing: it would die on the engineer, and the cloud open on it.)
       if not threat.death(en.prototype).cloud then return "standing" end
     end

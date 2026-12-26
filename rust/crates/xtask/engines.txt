@@ -37,6 +37,7 @@
 1 destroy crew/ship: the cargo pod it made, on giving up
 2 destroy crew/vehicle_route: the stand-in passenger it made
 1 destroy job/blueprint_place: ghosts it placed, on undo
+1 destroy job/build_site: the copy a mod dropped of what it took as it was built (the pack still holds the thing itself)
 1 destroy job/jobs_place_spot: the item entity it just moved into the pack
 1 destroy job/kind_place: the drill it placed this tick when its chest can't go in; the item was not taken
 4 destroy job/travel_ride: its own copy rocket, and the pod on arrival
