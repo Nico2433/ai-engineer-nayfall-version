@@ -91,7 +91,6 @@ Date: 26. 12. 2026
     - It no longer overfills a fight's turrets from the rounds it needs for its own gun.
     - After stepping out of its own poison cloud it stops instead of walking on.
     - Explosive rounds aimed past your things no longer land on them by hitting a nest beside them.
-    - When the rounds a fight planned with run out while it evades, it loads other rounds it carries.
     - It no longer spends long-gun rounds on trees and rocks in the way when another side or gun has a clear shot.
     - Pole lines laid before the main bus no longer take its labs' place, which left science without its belt.
     - If only one of two furnaces has an inserter, it can carry the other furnace's output by hand.
