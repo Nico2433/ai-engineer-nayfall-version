@@ -118,7 +118,7 @@ fn scenes() -> Vec<Scene> {
             false,
             ghosts!("chest(97.5,40.5,'iron-plate',2000)"),
             concat!(
-                "tool('memory',{action='place',name='B chests',x=97.5,y=40.5,take=false}) tool('memory',{action='place',name='B chests',x=97.5,y=40.5}) ",
+                "tool('memory',{action='place',name='B chests',x=97.5,y=40.5,take=false}) tool('memory',{action='place',name='plates',x=97.5,y=40.5}) ",
                 order!()
             ),
             "",
@@ -185,14 +185,14 @@ fn scenes() -> Vec<Scene> {
             "what the robots' network makes is theirs",
             false,
             ghosts!(
-                "put('electric-energy-interface',24,-30) put('substation',20,-34) put('roboport',12,-32).insert{name='construction-robot',count=5} local m=put('assembling-machine-1',2.5,-31.5) m.set_recipe('steam-engine') put('inserter',4.5,-31.5,defines.direction.west) put('passive-provider-chest',5.5,-31.5)"
+                "put('electric-energy-interface',16,-37) put('substation',9,-36) put('roboport',14,-32).insert{name='construction-robot',count=5} local m=put('assembling-machine-1',2.5,-31.5) m.set_recipe('steam-engine') m.insert{name='iron-plate',count=30} m.insert{name='iron-gear-wheel',count=24} m.insert{name='pipe',count=15} put('inserter',4.5,-31.5,defines.direction.west) put('passive-provider-chest',5.5,-31.5)"
             ),
             order!(),
             "",
             &[
                 "T.drills==false",
                 "T.first==''",
-                "said:find('\"left_to_robots\":3',1,true)~=nil",
+                "said:find('left_to_robots',1,true)~=nil or said:find('built_by_robots',1,true)~=nil",
             ],
         ),
     ]

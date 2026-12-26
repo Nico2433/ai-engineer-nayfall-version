@@ -62,7 +62,7 @@ function M.render(m, rec, hooks)
       if here and p.surface ~= here then
         elsewhere[#elsewhere + 1] = "- place " .. p.name .. " on " .. tostring(p.surface)
       else
-        names[#names + 1] = p.name .. (p.gone and " (gone: ask your owner)" or "")
+        names[#names + 1] = p.name .. (p.no and " (not to take from)" or "") .. (p.gone and " (gone: ask your owner)" or "")
       end
     end
     if #names > 0 then places[1] = "- places: " .. table.concat(names, ", ") end

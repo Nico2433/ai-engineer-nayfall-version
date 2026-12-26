@@ -628,9 +628,12 @@ tools.memory = function(rec, args)
   end
   if action == "place" then
     if type(args.name) ~= "string" then util.fail("place needs name") end
-    local p = memory.set_place(rec, args.name, spot() or rec.entity.position, rec.entity.surface.name, by, tonumber(args.radius))
-    memory.told(rec, by, "named a place \"" .. p.name .. "\" at " .. geometry.short_text(p))
-    return {remembered = p.name, id = p.id, position = util.pos(p), surface = p.surface}
+    local p = memory.set_place(rec, args.name, spot() or rec.entity.position, rec.entity.surface.name, by, tonumber(args.radius), args.take == false)
+    memory.told(rec, by, (p.no and "told me not to take from \"" or "named a place \"") .. p.name .. "\" at " .. geometry.short_text(p))
+    local n = #memory.place_chests(rec, p)
+    return {remembered = p.name, id = p.id, position = util.pos(p), surface = p.surface,
+      chests = p.no and "not to take from, nor to ask about again: until you forget this place, or give it without take false"
+        or n > 0 and n .. " of your force's stand there: you take from them from now on without asking" or nil}
   end
   if action == "order" or action == "note" then
     -- (An order and a note keep who asked: a guest's words stay theirs in later turns.)

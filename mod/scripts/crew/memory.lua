@@ -477,14 +477,26 @@ local function place_index(m, name)
   end
 end
 
-function M.set_place(rec, name, position, surface, by, radius)
+-- Whether place `p`, kept with `no`, speaks of building `m`: it stands there, or the player it was said of built it.
+local function speaks_of(p, m)
+  if not p.no or p.surface ~= m.surface.name then return false end
+  local user = p.who and m.last_user
+  return user and user.index == p.who or util.distance(p, m.position) <= p.radius
+end
+
+-- `no`: whoever asked said not to take from what stands there (M.told_no); its player's index is kept, for the rest of what they built.
+function M.set_place(rec, name, position, surface, by, radius, no)
   name = clip(name, MAX_NAME)
   if name == "" then util.fail("place needs a name") end
   local m = store(rec)
   local i = place_index(m, name)
   if not i and #m.places >= MAX.places then util.fail("You already remember " .. #m.places .. " places: forget one first") end
   local p = {id = i and m.places[i].id or new_id(m), name = name, x = position.x, y = position.y, surface = surface, by = by,
-    radius = radius or (i and m.places[i].radius) or marks.CHEST_RADIUS}
+    radius = radius or (i and m.places[i].radius) or marks.CHEST_RADIUS, no = no or nil}
+  for _, x in ipairs(no and game.surfaces[surface].find_entities_filtered{position = position, radius = p.radius, force = rec.entity.force} or {}) do
+    local user = x.last_user
+    if user and user.index ~= rec.owner then p.who = p.who or user.index end
+  end
   -- What it stands for: the goal working nearest, else the ore there.
   local near
   for _, goal in ipairs(ledger.list(rec.id)) do
@@ -499,8 +511,20 @@ function M.set_place(rec, name, position, surface, by, radius)
     if ore then p.link = {ore = ore.name} end
   end
   m.places[i or #m.places + 1] = p
+  -- (Given after all, under whatever name: the no said of those chests is over.)
+  for _, chest in ipairs(no and {} or M.place_chests(rec, p)) do
+    for k = #m.places, 1, -1 do if speaks_of(m.places[k], chest) then table.remove(m.places, k) end end
+  end
   changed(rec)
   return p
+end
+
+-- Whether the engineer was told not to take from building `m`. It neither takes from it as the base's nor asks about it again, until that place is forgotten or given after all.
+function M.told_no(rec, m)
+  for _, p in ipairs(rec.memory and rec.memory.places or {}) do
+    if speaks_of(p, m) then return true end
+  end
+  return false
 end
 
 local HOME_NAMES = {home = true, base = true, ["my base"] = true, ["main base"] = true, casa = true, inicio = true, base_principal = true}
@@ -671,7 +695,7 @@ function M.list(rec)
     out.vehicles[#out.vehicles + 1] = {id = v.id, name = v.label, by = v.by, vehicle = v.entity_name, position = util.pos(v.entity.position), surface = v.entity.surface.name}
   end
   for _, p in ipairs(m.places) do
-    out.places[#out.places + 1] = {id = p.id, name = p.name, by = p.by, position = util.pos(p), surface = p.surface, invalid = p.gone}
+    out.places[#out.places + 1] = {id = p.id, name = p.name, by = p.by, position = util.pos(p), surface = p.surface, invalid = p.gone, not_to_take_from = p.no}
   end
   for _, e in ipairs(m.entries) do
     local to = e.kind == "order" and out.orders or out.notes

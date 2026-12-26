@@ -306,7 +306,7 @@ function M.given_chests(rec, item, exclude, lasting)
   for _, c in ipairs(M.allowed_chests(rec, item, exclude, nil, lasting)) do add(c) end
   local res
   for _, p in ipairs(rec.memory and rec.memory.places or {}) do
-    if p.surface == e.surface.name then
+    if p.surface == e.surface.name and not p.no then
       res = res or base_supply.reservations(e.surface)
       for _, c in ipairs(memory.place_chests(rec, p)) do
         if c.unit_number and c.unit_number ~= exclude and c.valid and c.surface == e.surface and c.force == e.force and (not item or c.get_item_count(item) > 0)

@@ -282,7 +282,8 @@ local function furnace_steps(rec, smelts, steps, exclude)
   return true
 end
 
--- Returns the steps, or nil, why and (when the base needs drills for it first) the ores to build them for.
+-- Returns the steps, or nil, why and (when the base needs drills for it first) the ores to build them for; fourth, true when `why` is what to ask
+-- its owner first (base_supply.before_drills).
 -- `drills_ready`: the order's drills were just built for it (autopilot's M.starter), so it never asks for
 -- them again: it collects from them, or ends. `exclude`: a unit number never taken from or smelted in (an
 -- insert's destination). What's stocked (the engineer's own buildings, the chests given to it, the force's
@@ -292,7 +293,7 @@ local function plan_steps(rec, item, count, player, drills_ready, exclude, back)
   local e = rec.entity
   local stock = stocked(rec, exclude)
   local raw, times, used, crafts = raw_for(e, item, count, stock, back)
-  local steps, smelts, missing, starter = {}, {}, {}, {}
+  local steps, smelts, missing, starter, asks = {}, {}, {}, {}, {}
   local names = sorted.keys(used)
   for _, name in ipairs(names) do
     steps[#steps + 1] = {action = "collect", item = name, count = used[name], exclude = exclude}
@@ -308,8 +309,16 @@ local function plan_steps(rec, item, count, player, drills_ready, exclude, back)
     if supplied(rec, name, exclude) and not short_of_drills then
       steps[#steps + 1] = {action = "collect", item = name, count = n, exclude = exclude, wait = true}
     elseif (recipe or minable) and (short_of_drills or too_much_by_hand(rec, ore, from.dig)) then
-      -- Plates come from a drill feeding a furnace, raw ore (or coal, stone) from a drill filling a chest.
-      starter[#starter + 1] = {ore = ore, kind = recipe and "pair" or "chest", target = drills, count = from.dig > 0 and from.dig or from.ore_n}
+      -- (What the base has or makes comes before drills, and before the few of a big order: supply says.)
+      local how, more = base_supply.before_drills(rec, name, n, steps, exclude, name ~= item and (count .. " " .. item) or nil)
+      if how == "wait" then
+        steps[#steps + 1] = {action = "collect", item = name, count = n, exclude = exclude, wait = true, comes = more}
+      elseif how == "ask" then
+        asks[#asks + 1] = more
+      elseif not how then
+        -- Plates come from a drill feeding a furnace, raw ore (or coal, stone) from a drill filling a chest.
+        starter[#starter + 1] = {ore = ore, kind = recipe and "pair" or "chest", target = drills, count = from.dig > 0 and from.dig or from.ore_n, item = name, need = n}
+      end
     elseif recipe then
       smelts[#smelts + 1] = {recipe = recipe, plate = name, count = n, runs = from.runs}
     elseif minable then
@@ -321,6 +330,7 @@ local function plan_steps(rec, item, count, player, drills_ready, exclude, back)
   if #missing > 0 then
     return nil, "it needs " .. table.concat(missing, ", ") .. ", which can't be mined, smelted or hand-crafted here"
   end
+  if #asks > 0 then return nil, table.concat(asks, ". "), nil, true end
   if #starter > 0 then
     local names = {}
     for _, s in ipairs(starter) do names[#names + 1] = s.ore end
@@ -341,12 +351,13 @@ local function plan_steps(rec, item, count, player, drills_ready, exclude, back)
 end
 -- An order that can't be had while a craft of the kit or keep-busy holds what it lacks: that craft gives way, and it is planned again.
 local function make_steps(rec, item, count, player, drills_ready, exclude)
-  local steps, why, ores = plan_steps(rec, item, count, player, drills_ready, exclude)
+  local steps, why, ores, ask = plan_steps(rec, item, count, player, drills_ready, exclude)
   if not steps and not by_build_order(rec) and craft_queue.give_way(rec, function(back)
     return plan_steps(rec, item, count, player, drills_ready, exclude, back) ~= nil
   end) then
-    return plan_steps(rec, item, count, player, drills_ready, exclude)
+    steps, why, ores, ask = plan_steps(rec, item, count, player, drills_ready, exclude)
   end
+  if ask then util.fail("Not started: " .. why) end
   return steps, why, ores
 end
 M.make_steps = make_steps -- for test-game (give needs a player, which a headless test has none of)

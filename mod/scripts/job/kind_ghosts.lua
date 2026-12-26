@@ -30,7 +30,7 @@ local GHOST_HANDOVER_TICKS = 120 -- how often a by-hand job asks whether robots 
 local P = {}
 
 -- The raw materials `need` ({item = count}) takes from ore patches the starter's drills could mine
--- (jobs.from_patch), as ore: {ore = {count, plate = the item smelted from it or nil}}.
+-- (jobs.from_patch), as ore: {ore = {count, plate = the item smelted from it or nil, need = how many of that, or of the ore}}.
 -- `stock`: jobs' `stocked`: what's stocked of the items and their intermediates is used first; the ore in it (and in the
 -- pack) isn't counted as to be mined.
 local function patch_raw(rec, need, stock)
@@ -44,14 +44,14 @@ local function patch_raw(rec, need, stock)
       local from = raw_source(rec, name, raw[name], stock)
       local ore = from.ore
       if from_patch(ore, rec) then
-        local o = out[ore] or {count = 0, plate = from.recipe and name or nil}
+        local o = out[ore] or {count = 0, need = 0, plate = from.recipe and name or nil}
         local dig = from.ore_n
         if from.recipe then
           left[ore] = left[ore] or in_store(rec, ore, stock)
           dig = math.max(from.ore_n - left[ore], 0)
           left[ore] = math.max(left[ore] - from.ore_n, 0)
         end
-        o.count = o.count + dig
+        o.count, o.need = o.count + dig, o.need + raw[name]
         out[ore] = o
       end
     end
@@ -109,7 +109,10 @@ local function ghost_result(job, left)
   table.sort(built, function(a, b) return a.name < b.name end)
   local robots, others, removed = listed(job.by_robots), listed(job.by_others), listed(job.removed)
   local said = {}
-  if job.to_robots then said[#said + 1] = "Left " .. job.to_robots .. " ghosts to the construction robots now that they cover them (in range, powered and stocked with what they take)." end
+  if job.to_robots then
+    said[#said + 1] = "Left " .. job.to_robots .. " ghosts to the construction robots" ..
+      (job.robots_make and ": the base makes what those take into their network." or " now that they cover them (in range, powered and stocked with what they take).")
+  end
   if #robots > 0 then said[#said + 1] = "Construction robots built the ones under built_by_robots before the engineer got there." end
   if #others > 0 then said[#said + 1] = "Somebody else built the ones under built_by_others before the engineer got there." end
   if #removed > 0 then said[#said + 1] = "The ghosts of those under removed_before were taken away before the engineer got there: they aren't built." end
@@ -168,16 +171,26 @@ function M.ghost_preflight(rec, list, center, radius, name, keep)
     need[item] = n - e.get_item_count(item)
     if need[item] <= 0 then need[item] = nil end
   end
-  local starter = {}
+  local starter, asks, kinds_short = {}, {}, {}
+  for _, item in ipairs(sorted.keys(need)) do kinds_short[#kinds_short + 1] = need[item] .. " " .. item end
+  local what = table.concat(kinds_short, ", ", 1, math.min(#kinds_short, 4)) .. (#kinds_short > 4 and ", ..." or "")
   -- (What the engineer's own buildings, the chests given to it and the force's production hold of the ghosts'
   -- items and their intermediates is counted first: no drills for what's stocked.)
-  for ore, o in pairs(patch_raw(rec, need, stocked(rec))) do
+  local patch = patch_raw(rec, need, stocked(rec))
+  for _, ore in ipairs(sorted.keys(patch)) do
+    local o = patch[ore]
     local made = o.plate or ore
     if too_much_by_hand(rec, ore, o.count) and not supplied(rec, made) and drill_fed(rec, made, true) == 0 then
-      starter[#starter + 1] = {ore = ore, kind = o.plate and "pair" or "chest", target = 1, count = o.count}
+      -- (What the base has or makes comes before drills: supply says. Fetched or waited for, the job gets it as it gets any part.)
+      local how, ask = base_supply.before_drills(rec, made, o.need, nil, nil, what)
+      if how == "ask" then
+        asks[#asks + 1] = ask
+      elseif not how then
+        starter[#starter + 1] = {ore = ore, kind = o.plate and "pair" or "chest", target = 1, count = o.count, item = made, need = o.need}
+      end
     end
   end
-  table.sort(starter, function(a, b) return a.ore < b.ore end)
+  if #asks > 0 then util.fail("Not started: " .. table.concat(asks, ". ")) end
   if #starter > 0 then
     local order = {x = center.x, y = center.y, radius = radius, name = name, item = "ghost buildings", count = buildable}
     if keep then order.only, order.blueprint, order.goal = keep.only, keep.blueprint, keep.goal end
@@ -220,7 +233,7 @@ local function hand_over(rec, job)
     if not g.ghost.valid then count_gone(rec, job, g) end
   end
   job.making = nil
-  job.to_robots = #rest
+  job.to_robots = (job.to_robots or 0) + #rest
   engineer.halt(rec)
   return ghost_result(job, nil)
 end
@@ -255,7 +268,14 @@ local kind_ghosts = {
     if not args.by_hand then
       local ghosts = {}
       for i, g in ipairs(list) do ghosts[i] = g.ghost end
-      local share, n, lack = M.robots_share(rec, ghosts)
+      local share, n, lack, short = M.robots_share(rec, ghosts)
+      -- (What the base is making into their network they build as it comes: theirs too, before anything is said to be lacking.)
+      lack = {}
+      for i, g in ipairs(list) do
+        if short[i] and M.network_makes(short[i], g.item) then share[i], g.made, n = true, true, n + 1
+        elseif short[i] then lack[g.item] = true end
+      end
+      lack = sorted.keys(lack)
       lacking = lack[1] and lack or nil
       if n > 0 then
         local ordered = {}
@@ -381,6 +401,11 @@ local kind_ghosts = {
       job.asked_robots = true
       local result = hand_over(rec, job)
       if result then return result end
+    end
+    if g.made and e.get_item_count({name = g.item, quality = g.quality}) < g.per then
+      job.to_robots, job.robots_make = (job.to_robots or 0) + 1, true
+      job.index, job.walk, job.since = job.index + 1, nil, nil
+      return nil
     end
     local key = g.item .. "/" .. g.quality
     job.since = job.since or game.tick

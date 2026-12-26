@@ -679,7 +679,24 @@ function M.starter(rec, w)
   if big and burn == "coal" then wanted[#wanted + 1] = {kind = "loop", ore = "coal", target = 2, label = "coal loop"} end
   for _, goal in ipairs(later) do wanted[#wanted + 1] = goal end
   local function give_up(why)
+    -- (No drills: the next source, or what to ask for: supply says, as before they were ordered.)
+    local lacks, other = {}, true
+    for _, o in ipairs(st.ores) do
+      if o.item then
+        local how, ask = M.base.before_drills(rec, o.item, o.need)
+        other = other and (how == "fetch" or how == "wait")
+        local there = how ~= "ask" and jobs.not_taken(rec, o.item, o.need)
+        lacks[#lacks + 1] = "missing " .. o.need .. " " .. o.item .. (ask and how == "ask" and (": " .. ask) or there and (" (" .. there .. ")") or "")
+      else
+        other = false
+      end
+    end
     rec.starter = nil
+    if other then
+      M.start_order(rec, st)
+      return nil, "started the " .. st.order.kind .. " with what the base has"
+    end
+    if #lacks > 0 then why = why .. "; " .. table.concat(lacks, "; ") .. ". Say what is missing and ask your owner where to take it from" end
     tell(rec, "Couldn't build the drills for your " .. st.order.kind .. ": " .. why .. ".")
     M.order_failed(rec, st, "couldn't build the drills it needs first: " .. why)
     return nil, why

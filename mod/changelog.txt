@@ -39,6 +39,9 @@ Date: 26. 12. 2026
     - With that setting off, it takes only its own stock, what you gave or pinged and from where you send it, and says so.
     - It leaves what you asked it to store in a chest alone unless a drill, inserter or loader fills that chest.
     - Before mining or a long walk it checks what is stored and goes for the quicker way.
+    - Before building drills for an order it uses what the base has or makes. If that isn't its to take, it asks you.
+    - Your yes or no about a chest is kept in its memory, so it doesn't ask again.
+    - It leaves ghosts to construction robots when a mall makes the item for them.
     - It can pick up extra raw materials to save a trip. If only your ping gave it access, it takes just what you asked for.
     - Goals pick the recipe that takes less of what is at hand. You can also name the recipe of any part.
     - A row of assemblers or furnaces must average at least 80% of its target over five game minutes, longer for slow recipes.
