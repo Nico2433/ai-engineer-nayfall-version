@@ -10,23 +10,23 @@ Date: 26. 12. 2026
     - It goes and kills biters that are biting your things when it can win, then returns to what it was doing.
     - With autopilot on, belts, drills, poles and power machines that biters destroy are put back, power and fuel first.
     - Ask what limits a line (red science, a mine, a row of furnaces) and what would lift it.
-    - "Where is this made?" answers for the whole base, and a goal for something you already make says who makes it.
+    - "Where is this made?" answers for the whole planet, and a goal for something you already make says who makes it.
     - It can travel by rocket and landing pod. Only worn armor and unloaded guns go with it.
     - It can send its own ship to another planet, and keeps a separate home and building plans on each planet.
-    - Lignumis: it can ride a one-way wooden rocket, to Nauvis or one you ping, and says what stays behind.
+    - Lignumis: it can ride a one-way wooden rocket to Nauvis (ping the one it should take), and says what stays behind.
     - Blueprints: it builds them from its pack, chests, the shared library or the asker's library, including books.
     - Construction robots build blueprints and ghosts where they can, it does the rest by hand, and it can place single ghosts.
     - It can have things taken down, by robots or by hand, and leaves your chests and full ones unless you insist.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines it lacks, or says exactly what is short.
-    - Drive or fight with several spidertrons at once, and call any empty vehicle that supports remote driving.
-    - "Store all your things" puts everything it carries into the chest, vehicle or rocket you point at.
+    - Drive or fight with several spidertrons at once, and call an empty vehicle by remote if it has fuel and a safe way.
+    - "Store all your things" fills the chest, vehicle or rocket you point at, and it says what didn't fit.
     - You can name several chests for gear, ammo, building or storage, or give it a whole group with one ping.
     - Ask it to keep labs supplied or machines fueled around home or a ping, even with autopilot off.
     - When nearby nests call for better turret ammo, it makes it in time, once power, fuel and repairs are seen to.
     - /ai color red or /ai color 0 128 255 changes your engineer's color in the world, on the map and in chat.
   Optimizations:
     - Planning a goal with a big mod pack froze the game for up to 16 seconds; it now takes under one.
-    - Autopilot no longer freezes the game in late games, at its first choice after a load, or on recipe loops.
+    - Autopilot no longer freezes the game in late games, at its first choice after a load, or on recipes that feed each other.
     - Looking for room, planning lines and routes, finding resources, choosing a gun and aiming artillery no longer stall.
     - With many mods the game no longer drops to about 45 UPS after a while.
     - It costs the game less in fights, in big bases, while feeding machines and when idle.
@@ -38,21 +38,21 @@ Date: 26. 12. 2026
     - With that setting off, it takes only its own stock, what you gave or pinged and from where you send it, and says so.
     - What you had it put into a chest stays there until you ask for it.
     - Before mining or a long walk it checks what is stored and goes for the quicker way.
-    - At a chest or machine with a raw material it needs, it takes a stack along, so it walks back far less.
+    - At a chest or machine with a raw material it needs, it takes extra along when it has room, so it walks back far less.
     - Goals pick the recipe that takes less of what is at hand. You can also name the recipe of any part.
     - A goal counts as done by the rate it holds over five minutes, not by one good minute.
-    - You can suggest a site or retry a goal that ran out of room; if something takes a goal's ground, its machines move.
+    - You can suggest a site or retry a goal that ran out of room; if something takes the ground of one being built, it moves.
     - Asking again for a goal that already delivers builds another beside it, with its own machines.
     - A goal says when it will have to hand-feed its machines, and when a by-product will slow or stop it.
     - A goal whose drills run out of ore says so, and autopilot plans a new line once all its drills are dry.
-    - Goals waiting on another planet go on when it arrives, landing pads keep what they ask for, and it asks only once.
+    - Goals waiting on another planet go on when it arrives, and landing pads keep what they ask for.
     - What you take out of its work stays out: it says so once and goes on. Resume the goal to have it back.
     - A goal stopped by repeated failures is tried again, and a busy or unpowered furnace no longer blocks one.
     - Ping a chest or furnace and it takes from it; builds also use the chests of places it remembers.
     - Ask it to craft something and it fetches what is missing; your craft goes before autopilot's, and it says what was short.
     - Long hand-crafts are no longer cut after 3 minutes, and it says how far along it is.
     - Turret ammo, lightning rods and armor no longer wait behind a long hand-craft.
-    - What it gathers for a build is kept for it: feeding machines and its own crafts take only what is spare.
+    - What it gathers or is sent for is kept for that job, not spent on its own ammo, gear or other machines.
     - When a machine stops or something can't be placed, it says why and what is in the way.
     - Closed in by buildings, it takes one of its own down, walks out and puts it back.
     - Autopilot goes on with other work while one task waits, and tries what it gave up on again later.
@@ -115,9 +115,7 @@ Date: 26. 12. 2026
     - A power plant blocked by your things is planned beside them, or it uses your power and says when that is short.
     - It refuels from what it holds or has in its chests before digging, whatever the fuel or its quality.
     - It feeds machines in full loads and no longer stands for minutes over a few missing parts or plates.
-    - It goes where all it needs comes with the shortest walk, not across the map for one plate.
     - It counts what it holds and the ore in chests it may use, instead of giving up or mining more.
-    - What is gathered or brought for a job is no longer spent on its own ammo, gear or armor first.
     - An order that can't get what it needs says why, instead of waiting for good or reporting it done.
     - With "Take from the force's production" on, it leaves other engineers' chests and machines alone.
     - A chest you mark for one engineer is that one's, whoever built it.
@@ -134,7 +132,7 @@ Date: 26. 12. 2026
     - It judges danger right: spitter acid, its shields, laser and flame turrets, stompers and demolishers.
     - It no longer sets out against enemies it can't beat or its gun won't fire at, and says why.
     - It no longer swaps turret ammo back and forth, crafts ammo nothing uses or empties its own gun.
-    - It no longer walks to reload turrets that are being overrun; they wait, and it says so.
+    - Before walking to reload turrets under attack it weighs whether it would get there alive, and says so if not.
     - While it clears a nest elsewhere, an attack on the base is still told.
     - After a fight or a hit it goes back to its job, instead of giving it up or losing track of where it is.
     - Lightning: it shelters until healed, and after dying on Fulgora without a rod it waits for dawn to fetch its things.
@@ -148,9 +146,9 @@ Date: 26. 12. 2026
     - A new or returned engineer appears on dry ground, not outside your walls.
     - Stop halts a spidertron, remotes need the research, and no empty spidertron walks on after a clear.
     - A car you mine isn't rebuilt, a lost one isn't replaced twice, and vehicles that mods swap aren't forgotten.
-    - A car or tank low on fuel is filled from the pack or your chests, and vehicle guns fire at full range.
+    - A car or tank out of fuel is filled from the pack or your chests, and vehicle guns fire at full range.
     - Grid equipment is no longer duplicated or taken off, and repair packs are used up at their real rate.
-    - A guest's unfinished request can no longer run with your rights, and others' map tags are not read.
+    - A guest's unfinished request can no longer run with your rights, and the text of others' map tags is not read.
     - It can no longer empty a chest nobody asked it to, with Claude Code, Codex, OpenCode or chained steps.
     - Ctrl+Shift+E no longer opens the game's prototype explorer too.
     - The app's window works on another player's engineer, and with a provider that has a single model.
