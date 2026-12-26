@@ -199,6 +199,7 @@ To add a job kind:
 | `knowledge/danger.lua` | How dangerous a spot is |
 | `knowledge/threat.lua` | What weapons do and what enemies resist, from prototypes |
 | `knowledge/arms.lua` | The one owner of which ammo, gun or turret |
+| `knowledge/arms_line.lua` | What stands in a line of fire: what of ours it would hit, and the trees and rocks that take a flying round that doesn't pierce |
 | `knowledge/milestones.lua` | What comes next on other planets; expiring skips and outstanding import requests |
 | `knowledge/churn.lua` | A build that puts the same part down again and again: counted at every part placed, the job ends as failed |
 
@@ -380,6 +381,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/clear_shared.lua` | Its table |
 | `combat/clear_scan.lua` | The groups to take on |
 | `combat/clear_estimate.lua` | Whether and how a group can be beaten |
+| `combat/clear_siege_spot.lua` | Where a siege is laid from: the side of the nest whose ground takes turrets and has the fewest trees and rocks in the long gun's way, and the rounds to break them |
 | `combat/clear_vehicle.lua` | Which vehicle and which of its guns can take a group |
 | `combat/clear_stages.lua` | The fight's stages |
 | `combat/clear_walk.lua` | Walking under threat; moving turrets |

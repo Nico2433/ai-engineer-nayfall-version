@@ -5,6 +5,7 @@ local crafts = require("scripts.crew.crafts")
 local handcraft = require("scripts.core.handcraft")
 local enemies = require("scripts.core.enemies")
 local engineer = require("scripts.crew.engineer")
+local arms_line = require("scripts.knowledge.arms_line")
 local threat = require("scripts.knowledge.threat")
 local arms = require("scripts.knowledge.arms")
 local defense = require("scripts.combat.defense")
@@ -523,6 +524,12 @@ function M.engage(rec)
     for _, other in ipairs(guns) do waits = waits or (heavier(other, s) and spares(other)) end
     if not spares(s) and (s.range >= d or waits) then fit[#fit + 1] = s end
   end
+  -- A gun whose round a tree or rock takes waits while another's line is clear.
+  local clear = {}
+  for _, s in ipairs(fit) do
+    if s.value > 0 and not arms_line.blocked(e, target, s.info) then clear[#clear + 1] = s end
+  end
+  if #clear > 0 then fit = clear end
   local pick
   for _, s in ipairs(fit) do
     if s.value > 0 and (not pick or s.value > pick.value) then pick = s end

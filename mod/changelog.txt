@@ -84,6 +84,7 @@ Date: 26. 12. 2026
     - Fix: asked to clear a nest, it waits while it looks through the base and smelts plates from ore, instead of giving up.
     - Fix: a siege whose turrets won't fit (water, cliffs) is set up from another side of the nest.
     - Fix: with its long gun out of rounds, clearing a nest makes them instead of giving up with a shorter gun.
+    - Fix: it no longer spends long-gun rounds on trees and rocks in the way when another side or gun has a clear shot.
     - Pole lines laid before the main bus no longer take its labs' place, which left science without its belt.
     - If only one of two furnaces has an inserter, it can carry the other furnace's output by hand.
     - A save loads and goes on after a mod is removed whose items, vehicles, chests or planet the engineer used.

@@ -239,3 +239,94 @@ pub(super) async fn siege_dry(server: &Server) -> R<()> {
     }
     Ok(())
 }
+
+/// The vanilla rocket with a body, as a mod's sniper round has: the first tree in its way takes it.
+pub(super) fn stopped_fixture() -> (String, Vec<(String, String)>) {
+    let info = r#"{"name":"aie-stopped","version":"0.0.1","title":"rockets trees stop fixture","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
+    let data = r#"local r = data.raw.projectile["rocket"]
+r.collision_box, r.force_condition = {{-0.3, -0.5}, {0.3, 0.5}}, "not-same""#;
+    (
+        "aie-stopped".into(),
+        vec![
+            ("info.json".into(), info.into()),
+            ("data.lua".into(), data.into()),
+        ],
+    )
+}
+
+/// `trees` planted, kept in storage.
+async fn plant(server: &Server, trees: &str) -> R<()> {
+    modl(server, &format!(
+        "storage.trees={{}} for _,p in ipairs({{{trees}}}) do local t=game.surfaces[1].create_entity{{name='tree-01',position=p}} assert(t) storage.trees[#storage.trees+1]=t end rcon.print(1)"
+    ))
+    .await?;
+    Ok(())
+}
+
+/// Trees of storage.trees still standing whole.
+async fn whole(server: &Server) -> R<String> {
+    Ok(modl(
+        server,
+        "local n=0 for _,t in ipairs(storage.trees) do if t.valid and t.health>=t.max_health then n=n+1 end end rcon.print(n)",
+    )
+    .await?
+    .trim()
+    .to_string())
+}
+
+pub(super) async fn siege_trees(server: &Server) -> R<()> {
+    let case = "defense/guntrees";
+    let mut feed = kitnext::world(server).await?;
+    // A behemoth with a tree before it: the rocket would end in the tree, so the other gun fires.
+    siege_guns::gear(server, 20, 50).await?;
+    plant(server, "{8,0}").await?;
+    modl(server, "local u=game.surfaces[1].create_entity{name='behemoth-biter',position={16,0},force='enemy'} u.disabled_by_script=true rcon.print(1)").await?;
+    wait_ticks(server, 300).await?;
+    let left = num(
+        server,
+        &format!("local e={E} rcon.print(e.get_item_count('rocket'))"),
+    )
+    .await?;
+    check!(
+        case,
+        left == 20.0 && whole(server).await? == "1",
+        "no rocket into the tree: {left} rockets, {} trees whole",
+        whole(server).await?
+    );
+    // Trees in a siege's line from the engineer's side: it is laid where the line is clear, and no tree takes a rocket.
+    siege_guns::gear(server, 60, 100).await?;
+    modl(server, &format!(
+        "local e={E} local s=e.surface e.get_inventory(defines.inventory.character_armor).clear() e.insert{{name='gun-turret',count=6}} e.insert{{name='piercing-rounds-magazine',count=100}} \
+         for _,n in ipairs({{{{'small-worm-turret',80,0}},{{'biter-spawner',84,6}},{{'biter-spawner',84,-6}}}}) do s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end rcon.print(1)"
+    ))
+    .await?;
+    plant(
+        server,
+        "{64,0},{64,1},{64,-1},{66,3},{66,-3},{68,4},{68,-4},{70,5},{70,-5}",
+    )
+    .await?;
+    feed.poll().await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let started = tool(&feed, "clear", json!({"x": 80, "y": 0})).await?;
+    check_eq!(
+        case,
+        started["first"]["method"],
+        json!("siege"),
+        "a siege: {started}"
+    );
+    server.lua("game.speed=10 rcon.print(1)").await?;
+    feed.until(server, "the clear job", 600.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    check!(
+        case,
+        feed.count("job_failed") == failed && whole(server).await? == "9",
+        "cleared past the trees: {} whole of 9, {}",
+        whole(server).await?,
+        feed.of("job_failed")
+            .last()
+            .map_or(String::new(), |e| e["data"].to_string())
+    );
+    Ok(())
+}

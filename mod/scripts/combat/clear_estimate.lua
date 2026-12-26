@@ -29,7 +29,7 @@ local keeping_up = clear_scan.keeping_up
 local positions = clear_scan.positions
 local foot_cost, shield_of, walk_seconds = clear_scan.foot_cost, clear_scan.shield_of, clear_scan.walk_seconds
 local turret_need = require("scripts.combat.turret_need")
-local turret_spot = require("scripts.combat.clear_walk").turret_spot
+local siege_positions = require("scripts.combat.clear_siege_spot").positions
 local reach_of = clear_scan.reach_of
 local targets = clear_scan.targets
 local worm_range = clear_scan.worm_range
@@ -453,48 +453,12 @@ end
 -- A siege (the group is too strong, or out-ranges the turrets, to assault): a fortified position just outside every reach of the group
 -- (turrets and walls in front, support turrets behind with target filters), and the engineer shooting from it with the gun that out-ranges
 -- the worms - range times its ammo's range modifier - worms first, then the nests that feed the waves, the position moving up as they fall.
-local SIEGE_MARGIN = 5       -- tiles outside the farthest reach, for the engineer
-local SIEGE_FRONT = 2        -- the turrets stand this much nearer the nest than the engineer (still outside every reach)
 local function structures(list)
   local out = {}
   for _, f in ipairs(list) do if f.proto.type ~= "unit" then out[#out + 1] = f end end
   return out
 end
 -- Where the siege stands for `group`: {first (the nearest member), stand, at (turrets), safe, depth (stand's distance to first)}.
--- The position is on the engineer's side of the nest where the ground there takes turrets, else the next way round that does.
-local TURNS = {0, 45, -45, 90, -90, 135, -135, 180}
-local BAD_NEAR = 8 -- tiles from a spot no turret went down at: the same spot
--- Whether a turret of `proto` goes down about `at`, as placing it will ask. Ground not there yet counts: asked again once it is.
-local function takes(e, proto, at)
-  return not e.surface.is_chunk_generated({math.floor(at.x / 32), math.floor(at.y / 32)}) or turret_spot(e, proto, at) ~= nil
-end
--- `proto`: the turrets' (nil: the ground isn't asked). `bad`: spots that took none. Nil: no way round does.
-local function siege_positions(e, group, proto, bad)
-  local first
-  for _, t in ipairs(group) do
-    if not first or util.distance(e.position, t.position) < util.distance(e.position, first.position) then first = t end
-  end
-  local dist = 0
-  for _, t in ipairs(group) do dist = math.max(dist, reach_of(t) + util.distance(t.position, first.position)) end
-  dist = dist + SIEGE_MARGIN
-  local f = first.position
-  local ux, uy = e.position.x - f.x, e.position.y - f.y
-  for _, turn in ipairs(TURNS) do
-    local c, n = math.cos(math.rad(turn)), math.sin(math.rad(turn))
-    local side = {x = f.x + ux * c - uy * n, y = f.y + ux * n + uy * c}
-    local pos = {first = first, stand = geometry.toward(f, side, dist), at = geometry.toward(f, side, dist - SIEGE_FRONT),
-      safe = geometry.toward(f, side, dist + 14), depth = dist}
-    local ok = not proto or takes(e, proto, pos.at)
-    for _, p in ipairs(bad or {}) do ok = ok and util.distance(p, pos.at) > BAD_NEAR end
-    -- (Round to another side, another group's worm may reach there.)
-    if ok and proto and turn ~= 0 then
-      for _, w in ipairs(enemies.near(e.surface, e.force, pos.stand, 60)) do
-        if w.type == "turret" and util.distance(w.position, pos.stand) <= reach_of(w) then ok = false break end
-      end
-    end
-    if ok then return pos end
-  end
-end
 -- The gun with the longest effective range, of those loaded or loadable from the pack: {gun slot, ammo, range, rate, mult, name}.
 -- None of them reaching `need`: also a gun with no rounds, with those it could have (in the stores or researched: `dry`), which the
 -- plan then lacks and `clear` makes.
@@ -564,13 +528,9 @@ local function siege_plan(rec, group)
   local seconds, why = fight(mine, gun.ammo, gun.rate, gun.mult, {})
   if not seconds then return nil, "siege: " .. gun.name .. " can't hurt a " .. tostring(why) end
   seconds = seconds * 1.3
-  local rounds = seconds * gun.rate * 1.5
-  -- (The loaded magazines are in this count. What is short is said with the turrets' shortfall, all at once.)
-  local mags = math.ceil(rounds / math.max(prototypes.item[gun.ammo].magazine_size or 1, 1))
-  local short = {}
-  local own = lacking(e, short, gun.ammo, mags, e.get_item_count(gun.ammo) + craftable(e, gun.ammo))
   -- Front turrets for the waves: the units the nests send over the siege (the units present now, the ones a spawn cooldown a nest brings,
   -- each by its damage and health), the same arithmetic as the assault's.
+  local short, own = {}, ""
   local held = function(n) return util.turret_spare(e, n) end
   local expect = expect_of(e, group)
   local turret, turret_why = arms.item_for(e.force, "ammo-turret", held, e, nil, expect)
@@ -594,9 +554,16 @@ local function siege_plan(rec, group)
     end
   end
   if not front then return nil, "siege: no turret to hold the waves can be made yet" end
-  if not siege_positions(e, group, front.proto) then
+  -- (Asked from where it will be laid: what is in the gun's way there is broken with rounds and seconds of its own.)
+  local spot = siege_positions(e, group, {proto = front.proto, ammo = gun.ammo, gun = gun.name})
+  if not spot then
     return nil, "siege: no turret can stand on the ground at " .. math.floor(pos.depth) .. " tiles from the nest, whichever side"
   end
+  local rounds = seconds * gun.rate * 1.5 + spot.blocked
+  seconds = seconds + spot.blocked / gun.rate
+  -- (The loaded magazines are in this count. What is short is said with the turrets' shortfall, all at once.)
+  local mags = math.ceil(rounds / math.max(prototypes.item[gun.ammo].magazine_size or 1, 1))
+  own = lacking(e, short, gun.ammo, mags, e.get_item_count(gun.ammo) + craftable(e, gun.ammo)) .. own
   if own ~= "" then
     short.way, short.said, short.dry = "the " .. gun.name .. " in a siege", "short " .. own:sub(3), gun.dry
     return nil, "siege with " .. gun.name .. ": " .. short.said, short

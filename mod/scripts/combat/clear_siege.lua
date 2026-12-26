@@ -1,6 +1,7 @@
 -- Clear job stages of the siege (support turrets, target filters) and the atomic plan.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
+local arms_line = require("scripts.knowledge.arms_line")
 local enemies = require("scripts.core.enemies")
 local base_supply = require("scripts.job.base_supply")
 local claims = require("scripts.production.claims")
@@ -55,7 +56,7 @@ function stages.siege_prepare(rec, job)
   local left = alive(job.group)
   if #left == 0 then next_stage(job, "pick") return end -- (the last fell while it picked its turrets up)
   job.siege = job.siege or {moves = 0}
-  local pos = siege_positions(e, left, plan.proto, job.siege.bad)
+  local pos = siege_positions(e, left, {proto = plan.proto, bad = job.siege.bad, ammo = plan.ammo, gun = plan.gun_name})
   if not pos then return finish(job, "no turret could be placed at any spot round the nest", rec) end
   job.siege.placed, job.siege.closing = false, nil
   job.siege.anchors = job.siege.anchors or {}
@@ -129,14 +130,16 @@ function stages.siege_approach(rec, job)
   job.siege.target = nil
   next_stage(job, "siege_fire")
 end
--- The target now: a worm in the gun's reach first (they decide where the position can be), else the nest feeding the waves; the nearest.
-local function siege_target(job, from, range)
-  local best, bd, worm
+-- The target now, of those in the gun's reach: one no tree or rock is in the way of first, then a worm (they decide where the
+-- position can be), else the nest feeding the waves; the nearest.
+local function siege_target(job, e, plan)
+  local info = threat.ammo(plan.ammo)
+  local best, bd, bk
   for _, t in ipairs(alive(job.group)) do
-    local d = util.distance(from, t.position)
-    if d <= range - 1 then
-      local is_worm = t.type == "turret"
-      if not best or (is_worm and not worm) or (is_worm == worm and d < bd) then best, bd, worm = t, d, is_worm end
+    local d = util.distance(e.position, t.position)
+    if d <= plan.range - 1 then
+      local k = (arms_line.blocked(e, t, info) and 0 or 2) + (t.type == "turret" and 1 or 0)
+      if not best or k > bk or (k == bk and d < bd) then best, bd, bk = t, d, k end
     end
   end
   return best
@@ -174,7 +177,7 @@ function stages.siege_fire(rec, job)
     job.siege.reloads = (job.siege.reloads or 0) + 1
     if not ammo_slot.valid_for_read then siege_end(rec, job) return finish(job, "I ran out of " .. plan.ammo, rec) end
   end
-  local target = siege_target(job, e.position, plan.range)
+  local target = siege_target(job, e, plan)
   if not target then
     -- (The stand as reached can be short of the gun's reach - moved off an obstacle, the walk stops short: the last tiles first.)
     local near = (job.siege.closing or 0) < CLOSE_TICKS and close_on(e, left, plan.range)
