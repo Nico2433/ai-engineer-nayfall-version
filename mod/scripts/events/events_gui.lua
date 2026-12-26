@@ -1,4 +1,5 @@
 -- Window clicks, hover, selection, joining and leaving players (split out of control.lua; one registration per event, in one file only: a later one replaces the earlier).
+local guard = require("scripts.core.guard")
 local util = require("scripts.core.util")
 local gui = require("scripts.ui.gui")
 local bridge = require("scripts.net.bridge")
@@ -8,10 +9,10 @@ local tools = require("scripts.tool.tools")
 local marks = require("scripts.crew.marks")
 local roster = require("scripts.crew.roster")
 
-script.on_event(defines.events.on_pre_player_left_game, function(event)
+guard.on(defines.events.on_pre_player_left_game, function(event)
   director.player_left(game.get_player(event.player_index))
 end)
-script.on_event(defines.events.on_gui_click, function(event)
+guard.on(defines.events.on_gui_click, function(event)
   local element = event.element
   if not (element and element.valid) then return end
   local player = game.get_player(event.player_index)
@@ -97,19 +98,19 @@ script.on_event(defines.events.on_gui_click, function(event)
 end)
 
 -- Map pings ([gps=...] in plain chat): kept for the engineers whose owner or allowed players sent them (marks.lua).
-script.on_event(defines.events.on_console_chat, function(event)
+guard.on(defines.events.on_console_chat, function(event)
   local player = event.player_index and game.get_player(event.player_index)
   if player and event.message then marks.record(player, event.message) end
 end)
 
-script.on_event(defines.events.on_gui_hover, function(event)
+guard.on(defines.events.on_gui_hover, function(event)
   if event.element.valid then gui.hover(game.get_player(event.player_index), event.element, true) end
 end)
-script.on_event(defines.events.on_gui_leave, function(event)
+guard.on(defines.events.on_gui_leave, function(event)
   if event.element.valid then gui.hover(game.get_player(event.player_index), event.element, false) end
 end)
 
-script.on_event(defines.events.on_gui_checked_state_changed, function(event)
+guard.on(defines.events.on_gui_checked_state_changed, function(event)
   if event.element.valid and event.element.name == "aie_keep_busy" then
     local player = game.get_player(event.player_index)
     local shown = gui.displayed(player)
@@ -123,7 +124,7 @@ script.on_event(defines.events.on_gui_checked_state_changed, function(event)
 end)
 
 -- The owner's model list in the chat window: the same handler as /ai model <name>, by the chosen row's name.
-script.on_event(defines.events.on_gui_selection_state_changed, function(event)
+guard.on(defines.events.on_gui_selection_state_changed, function(event)
   local player = game.get_player(event.player_index)
   if not (player and event.element.valid) then return end
   -- The provider list only changes which models the second one shows; the model list chooses (by name).
@@ -148,7 +149,7 @@ script.on_event(defines.events.on_gui_selection_state_changed, function(event)
   end
 end)
 
-script.on_event(defines.events.on_gui_confirmed, function(event)
+guard.on(defines.events.on_gui_confirmed, function(event)
   if event.element.valid and event.element.name == "aie_message" then
     local player = game.get_player(event.player_index)
     local shown, open = gui.displayed(player)
@@ -164,13 +165,13 @@ script.on_event(defines.events.on_gui_confirmed, function(event)
   end
 end)
 
-script.on_event(defines.events.on_player_joined_game, function(event)
+guard.on(defines.events.on_player_joined_game, function(event)
   gui.refresh(game.get_player(event.player_index))
 end)
 
 -- The chat window fits the player's screen: fitted again when it or the GUI scale changes.
-script.on_event({defines.events.on_player_display_resolution_changed, defines.events.on_player_display_scale_changed},
+guard.on({defines.events.on_player_display_resolution_changed, defines.events.on_player_display_scale_changed},
   function(event) gui.refit(game.get_player(event.player_index)) end)
-script.on_event(defines.events.on_player_removed, function(event)
+guard.on(defines.events.on_player_removed, function(event)
   bridge.player_removed(event.player_index)
 end)

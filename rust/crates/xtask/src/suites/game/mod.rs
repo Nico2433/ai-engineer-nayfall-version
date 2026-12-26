@@ -20,6 +20,7 @@ mod builds;
 mod crafting;
 mod deconstruct;
 mod fluid;
+mod guard;
 mod planner;
 mod robots;
 mod tools;
@@ -159,7 +160,7 @@ pub fn timed(what: &str, p95: f64, median: f64, limit: f64, longest: Option<(f64
 #[rustfmt::skip]
 pub(super) const CASES: &[&str] = &[
     "planner", "tools", "blueprints", "deconstruct", "robots", "builds", "base", "nested-walk", "respawn", "stop-dead", "presence",
-    "corpse-grab", "chart", "ai-command", "stop-said", "hit-vehicle", "args", "older-ping", "position", "accents", "started", "crafting",
+    "corpse-grab", "chart", "ai-command", "stop-said", "hit-vehicle", "args", "older-ping", "position", "accents", "started", "crafting", "guard",
 ];
 
 async fn body(server: &Server, asked: &Selection) -> R<()> {
@@ -201,6 +202,7 @@ async fn body(server: &Server, asked: &Selection) -> R<()> {
     case!("accents", accents_stay_whole(&ctx));
     case!("started", tools::started_is_said(&ctx));
     case!("crafting", crafting::run(&ctx));
+    case!("guard", guard::a_broken_handler_goes_on(&ctx));
     if asked.all() {
         println!("ALL GAME TESTS PASSED");
     }
@@ -239,6 +241,25 @@ async fn nested_walk_gets_its_path(c: &Ctx<'_>) -> R<()> {
     )
     .await?;
     check_eq!("game/late-path", late["ok"], json!(true), "{late}");
+    // A waiting order's `item` is read as a prototype's name at every change of mods: a ghost order's own words for what it builds
+    // aren't one, and the order stays.
+    let kept = modj(
+        c.server,
+        concat!(
+            "local rec, out = storage.engineers[0], {} ",
+            "for _, item in ipairs({'ghost buildings', 'no-such-item'}) do ",
+            "rec.starter = {ores = {}, order = {kind = 'ghosts', args = {item = item, count = 3}}, since = game.tick} ",
+            "mod('jobs').forget_missing() out[#out + 1] = rec.starter ~= nil end ",
+            "rec.starter = nil rcon.print(helpers.table_to_json(out))"
+        ),
+    )
+    .await?;
+    check_eq!(
+        "game/ghost-order-kept",
+        kept,
+        json!([true, false]),
+        "{kept}"
+    );
     Ok(())
 }
 

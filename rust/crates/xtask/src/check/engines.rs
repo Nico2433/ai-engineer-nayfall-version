@@ -81,7 +81,7 @@ pub(super) const ROWS: &[Row] = &[
     ("enemy", r"\b(?:is_enemy|is_friend|get_friend|set_friend|get_cease_fire|set_cease_fire)\b", "f.is_enemy(g)", "core/enemies", "who is an enemy: ask core/enemies"),
     // Words, and the game around the mod.
     ("print", r#"[\w\]][.:]print\(""#, r#"p.print("x")"#, "events/* ui/*", "a player is told localised text, or by util.say"),
-    ("events", r"\bscript\.on_(?:event|nth_tick|init|load|configuration_changed)\b", "script.on_nth_tick(60,f)", "events/*", "the game's events are registered in events/"),
+    ("events", r"\bscript\.on_(?:event|nth_tick|init|load|configuration_changed)\b|\bcommands\.add_command\b|\bremote\.add_interface\b", "script.on_nth_tick(60,f)", "core/guard", "register through core/guard, which catches what a handler raises"),
     ("mods", r"\bscript\.active_mods\b", "if script.active_mods[n]then", "compat/*", "what another mod changes is its pack's (compat/)"),
 ];
 
