@@ -255,6 +255,9 @@ local function sweepable(spare, furnace, plate)
   return n > 0 and spare(furnace, plate, true) > 0 and n or 0
 end
 
+-- Fewer left in a line furnace aren't worth the walk: it would go round a line for a plate or two at each.
+local LEFT_WORTH = 5
+
 -- Whether nothing takes a line furnace's plates any more: no loader, and no arm with the power to (a raid took the plant or the
 -- arm). They lie there as stock, however many the arm would keep while it ran.
 local function left_in(furnace)
@@ -363,7 +366,7 @@ local function acquire(rec, w, raw)
       -- (Only as many as make up what's short: a line has a score of them, far apart.)
       for _, furnace in ipairs(w.line_furnaces) do
         local n = ready < wanted and furnace.get_output_inventory().get_item_count(plate) or 0
-        if n > 0 and left_in(furnace) then todo[#todo + 1] = take(furnace); ready = ready + n end
+        if n >= LEFT_WORTH and left_in(furnace) then todo[#todo + 1] = take(furnace); ready = ready + n end
       end
       -- (Fed by hand: whatever is done is taken at once, since maintenance only collects 40 at a time. So is
       -- what is left once nothing makes these plates any more.)
