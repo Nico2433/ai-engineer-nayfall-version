@@ -531,24 +531,26 @@ tools.find = function(rec, args)
     result.shore = shore and util.pos(shore)
     return {found = {result}}
   end
-  -- The base's own makers, stores and ghosts; an item the ground never gives may still be answered by them.
-  local base = index_view.report(rec, args.name)
+  -- What it has itself, then the base's own makers, stores and ghosts; an item the ground never gives may still be answered by them.
+  local held, base = index_view.held(rec, args.name), index_view.report(rec, args.name)
   local ok, result = pcall(natural, rec, args)
   if not ok then
     if not (base and type(result) == "table" and result.expected) then
       local failed = not base and type(result) == "table" and result.expected
       local how = failed and in_starter(rec, args.name)
-      if failed and not how then
-        local launch = sources.launch_text(args.name)
-        if launch then util.fail(args.name .. ": " .. launch) end
-        how = not off_world(rec, args.name) and how_made(rec, args.name)
-      end
-      if how then util.fail("No " .. args.name .. " around, and nothing of the base's makes or stores it: " .. how) end
+      local launch = failed and not how and sources.launch_text(args.name)
+      if failed and not how and not launch then how = not off_world(rec, args.name) and how_made(rec, args.name) end
+      local text = launch and (args.name .. ": " .. launch)
+        or how and ("No " .. args.name .. " around, and nothing of the base's makes or stores it: " .. how)
+      if held and failed then return {held = held, note = text or result.message} end
+      if text then util.fail(text) end
       error(result, 0)
     end
+    base.held = held
     return base
   end
   for k, v in pairs(base or {}) do result[k] = v end
+  result.held = held
   return result
 end
 

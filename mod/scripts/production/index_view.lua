@@ -4,6 +4,8 @@ local geometry = require("scripts.core.geometry")
 local group = require("scripts.core.group")
 local sorted = require("scripts.core.sorted")
 local index = require("scripts.production.index")
+local crafts = require("scripts.crew.crafts")
+local base_supply = require("scripts.job.base_supply")
 
 local M = {}
 
@@ -34,7 +36,12 @@ local function most(members)
   return (#members == 1 and "" or n == #members and "all " or "most ") .. best
 end
 
--- `groups` (core/group.lua's, with their boxes), nearest first, each written by `text(members, where)`; "and N more"
+-- Whether the engineer may take from `x` (the one named of its group), in the words of who decides it.
+local function may(rec, x)
+  return x.entity.valid and (base_supply.left_alone(rec, x.entity) or "you may take from it") or "gone since"
+end
+
+-- `groups` (core/group.lua's, with their boxes), nearest first, each written by `text(members, where, nearest)`; "and N more"
 -- past GROUPS.
 local function lines(rec, groups, text)
   local p = rec.entity.position
@@ -65,7 +72,7 @@ local function lines(rec, groups, text)
   for i, b in ipairs(best) do
     local g = b.members
     out[i] = text(g, geometry.tiles_text(geometry.box(g.l, g.t, g.r, g.b)) .. ", nearest at " .. geometry.short_text(b.near) ..
-      " (" .. math.floor(math.sqrt(b.nd)) .. " tiles)")
+      " (" .. math.floor(math.sqrt(b.nd)) .. " tiles)", b.near)
   end
   if #groups > M.GROUPS then out[#out + 1] = "and " .. (#groups - M.GROUPS) .. " more" end
   return #out > 0 and out or nil
@@ -85,10 +92,10 @@ end
 
 local function maker_lines(rec, data, name, beside)
   local tag = beside and "beside " or "made "
-  return grouped(rec, data, tag .. name, index.makers(data, name, beside), group.GAP, function(members, where)
+  return grouped(rec, data, tag .. name, index.makers(data, name, beside), group.GAP, function(members, where, near)
     local verb = prototypes.entity[members[1].name].type == "mining-drill" and " mining " or beside and " giving " or " making "
     return #members .. " " .. members[1].name .. verb .. name .. (beside and " among other things" or "") .. ", " .. where ..
-      ", " .. most(members) .. (members.rate > 0 and (string.format(", %.3g/s", members.rate)) or "") .. ", " .. whose(rec, members)
+      ", " .. most(members) .. (members.rate > 0 and (string.format(", %.3g/s", members.rate)) or "") .. ", " .. whose(rec, members) .. ": " .. may(rec, near)
   end)
 end
 
@@ -111,6 +118,15 @@ function M.made(rec, name)
   return data and (maker_lines(rec, data, name)) or nil
 end
 
+-- What the engineer has of `name` itself, looked at before anything else: in its pack, and what it is crafting; nil: nothing.
+function M.held(rec, name)
+  if not prototypes.item[name] then return nil end
+  local n, coming, out = rec.entity.get_item_count(name), math.ceil(crafts.queued(rec, name)), {}
+  if n > 0 then out[1] = n .. " " .. name .. " in your pack" end
+  if coming > 0 then out[#out + 1] = coming .. " " .. name .. " being crafted by you" end
+  return out[1] and table.concat(out, ", ") or nil
+end
+
 -- {made, stored, ghosts, scanning} for `name` (an item, fluid or building), or nil when the base has nothing to say.
 function M.report(rec, name)
   if not (prototypes.item[name] or prototypes.fluid[name]) then return nil end
@@ -121,8 +137,8 @@ function M.report(rec, name)
   end
   local out, making, storing, planned = {}, nil, nil, nil
   out.made, making = made_lines(rec, data, name)
-  out.stored, storing = grouped(rec, data, "stored " .. name, data.chests[name], 0, function(members, where)
-    return members.count .. " " .. name .. " in " .. #members .. " " .. members[1].name .. ", " .. where .. ", " .. whose(rec, members)
+  out.stored, storing = grouped(rec, data, "stored " .. name, data.chests[name], 0, function(members, where, near)
+    return members.count .. " " .. name .. " in " .. #members .. " " .. members[1].name .. ", " .. where .. ", " .. whose(rec, members) .. ": " .. may(rec, near)
   end)
   local item = prototypes.item[name]
   local built = item and item.place_result and item.place_result.name or name

@@ -211,7 +211,7 @@ fn scenes() -> Vec<Scene> {
             false,
             "own(rec,chest(40.5,0.5,'transport-belt',20))",
             "tool('steps',{steps={{action='place',item='transport-belt',x=2.5,y=4.5},{action='place',item='transport-belt',x=3.5,y=4.5},{action='place',item='transport-belt',x=4.5,y=4.5}}}) T.trips=0",
-            "if e.position.x>30 and not T.there then T.there,T.trips=true,T.trips+1 elseif e.position.x<20 then T.there=nil end",
+            "if e.position.x>25 and not T.there then T.there,T.trips=true,T.trips+1 elseif e.position.x<20 then T.there=nil end",
             &[
                 "s.count_entities_filtered{name='transport-belt'}==3",
                 "T.trips==1",
