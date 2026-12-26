@@ -28,6 +28,7 @@ local keeping_up = clear_scan.keeping_up
 local positions = clear_scan.positions
 local foot_cost, shield_of, walk_seconds = clear_scan.foot_cost, clear_scan.shield_of, clear_scan.walk_seconds
 local turret_need = require("scripts.combat.turret_need")
+local turret_spot = require("scripts.combat.clear_walk").turret_spot
 local reach_of = clear_scan.reach_of
 local targets = clear_scan.targets
 local worm_range = clear_scan.worm_range
@@ -459,7 +460,15 @@ local function structures(list)
   return out
 end
 -- Where the siege stands for `group`: {first (the nearest member), stand, at (turrets), safe, depth (stand's distance to first)}.
-local function siege_positions(e, group)
+-- The position is on the engineer's side of the nest where the ground there takes turrets, else the next way round that does.
+local TURNS = {0, 45, -45, 90, -90, 135, -135, 180}
+local BAD_NEAR = 8 -- tiles from a spot no turret went down at: the same spot
+-- Whether a turret of `proto` goes down about `at`, as placing it will ask. Ground not there yet counts: asked again once it is.
+local function takes(e, proto, at)
+  return not e.surface.is_chunk_generated({math.floor(at.x / 32), math.floor(at.y / 32)}) or turret_spot(e, proto, at) ~= nil
+end
+-- `proto`: the turrets' (nil: the ground isn't asked). `bad`: spots that took none. Nil: no way round does.
+local function siege_positions(e, group, proto, bad)
   local first
   for _, t in ipairs(group) do
     if not first or util.distance(e.position, t.position) < util.distance(e.position, first.position) then first = t end
@@ -467,8 +476,23 @@ local function siege_positions(e, group)
   local dist = 0
   for _, t in ipairs(group) do dist = math.max(dist, reach_of(t) + util.distance(t.position, first.position)) end
   dist = dist + SIEGE_MARGIN
-  return {first = first, stand = geometry.toward(first.position, e.position, dist), at = geometry.toward(first.position, e.position, dist - SIEGE_FRONT),
-    safe = geometry.toward(first.position, e.position, dist + 14), depth = dist}
+  local f = first.position
+  local ux, uy = e.position.x - f.x, e.position.y - f.y
+  for _, turn in ipairs(TURNS) do
+    local c, n = math.cos(math.rad(turn)), math.sin(math.rad(turn))
+    local side = {x = f.x + ux * c - uy * n, y = f.y + ux * n + uy * c}
+    local pos = {first = first, stand = geometry.toward(f, side, dist), at = geometry.toward(f, side, dist - SIEGE_FRONT),
+      safe = geometry.toward(f, side, dist + 14), depth = dist}
+    local ok = not proto or takes(e, proto, pos.at)
+    for _, p in ipairs(bad or {}) do ok = ok and util.distance(p, pos.at) > BAD_NEAR end
+    -- (Round to another side, another group's worm may reach there.)
+    if ok and proto and turn ~= 0 then
+      for _, w in ipairs(enemies.near(e.surface, e.force, pos.stand, 60)) do
+        if w.type == "turret" and util.distance(w.position, pos.stand) <= reach_of(w) then ok = false break end
+      end
+    end
+    if ok then return pos end
+  end
 end
 -- The loaded (or loadable) gun with the longest effective range: {gun slot, ammo, range, rate, mult, name}.
 local function long_gun(e)
@@ -552,6 +576,9 @@ local function siege_plan(rec, group)
     end
   end
   if not front then return nil, "siege: no turret to hold the waves can be made yet" end
+  if not siege_positions(e, group, front.proto) then
+    return nil, "siege: no turret can stand on the ground at " .. math.floor(pos.depth) .. " tiles from the nest, whichever side"
+  end
   if own ~= "" then
     short.way, short.said = "the " .. gun.name .. " in a siege", "short " .. own:sub(3)
     return nil, "siege with " .. gun.name .. ": " .. short.said, short

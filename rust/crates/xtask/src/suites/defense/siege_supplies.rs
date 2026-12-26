@@ -74,3 +74,60 @@ pub(super) async fn siege_supplies(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// The nest of a siege 80 tiles out, water laid over `wet` (a Lua test of a tile's `x`, `y`), and turrets to hold the waves.
+async fn flooded(server: &Server, wet: &str) -> R<()> {
+    siege_guns::gear(server, 60, 100).await?;
+    modl(server, &format!(
+        "local e={E} local s=e.surface e.insert{{name='gun-turret',count=6}} e.insert{{name='piercing-rounds-magazine',count=100}} \
+         local t={{}} for x=20,140 do for y=-60,60 do local dry=s.get_tile(x,y).name if dry~='water' then if {wet} then t[#t+1]={{name='water',position={{x,y}}}} end \
+         end end end storage.dry={{}} for i,w in ipairs(t) do storage.dry[i]={{name=s.get_tile(w.position[1],w.position[2]).name,position=w.position}} end s.set_tiles(t) \
+         for _,n in ipairs({{{{'small-worm-turret',80,0}},{{'biter-spawner',84,6}},{{'biter-spawner',84,-6}}}}) do \
+         s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end rcon.print(#t)"
+    ))
+    .await?;
+    Ok(())
+}
+
+pub(super) async fn siege_ground(server: &Server) -> R<()> {
+    let case = "defense/gunground";
+    let mut feed = kitnext::world(server).await?;
+    const DRY: &str = "game.surfaces[1].set_tiles(storage.dry) rcon.print(1)";
+    // Water where the turrets would stand on the engineer's side: the siege is set up from another side.
+    flooded(server, "x>=36 and x<=68 and y>=-16 and y<=16").await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let started = tool(&feed, "clear", json!({"x": 80, "y": 0})).await?;
+    check_eq!(
+        case,
+        started["first"]["method"],
+        json!("siege"),
+        "a siege: {started}"
+    );
+    server.lua("game.speed=10 rcon.print(1)").await?;
+    feed.until(server, "the clear job", 600.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    check!(
+        case,
+        feed.count("job_failed") == failed,
+        "cleared from another side: {}",
+        feed.of("job_failed")
+            .last()
+            .map_or(String::new(), |e| e["data"].to_string())
+    );
+    modl(server, DRY).await?;
+    // Water all round at that distance: known before setting out, so no siege is begun.
+    flooded(server, "(x-80)^2+y^2<=48^2 and not (math.abs(x-80)<=2 and math.abs(y)<=2) and not (math.abs(x-84)<=3 and (math.abs(y-6)<=3 or math.abs(y+6)<=3))").await?;
+    let asked = tool(&feed, "clear", json!({"x": 80, "y": 0})).await;
+    check!(
+        case,
+        match &asked {
+            Ok(v) => v["first"]["method"] != json!("siege"),
+            Err(e) => e.to_string().contains("no turret can stand"),
+        },
+        "no siege where no turret can stand: {asked:?}"
+    );
+    modl(server, DRY).await?;
+    Ok(())
+}

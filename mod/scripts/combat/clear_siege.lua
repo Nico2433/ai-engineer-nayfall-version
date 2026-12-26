@@ -54,8 +54,9 @@ function stages.siege_prepare(rec, job)
   end
   local left = alive(job.group)
   if #left == 0 then next_stage(job, "pick") return end -- (the last fell while it picked its turrets up)
-  local pos = siege_positions(e, left)
   job.siege = job.siege or {moves = 0}
+  local pos = siege_positions(e, left, plan.proto, job.siege.bad)
+  if not pos then return finish(job, "no turret could be placed at any spot round the nest", rec) end
   job.siege.placed, job.siege.closing = false, nil
   job.siege.anchors = job.siege.anchors or {}
   job.siege.anchors[pos.first.unit_number] = true
@@ -118,7 +119,12 @@ function stages.siege_approach(rec, job)
   local there, why = walk(rec, job, job.stand, true)
   if why then return finish(job, why, rec) end
   if not there then return end
-  if not fortify_siege(rec, job) then return finish(job, "no turret could be placed at the siege's position", rec) end
+  if not fortify_siege(rec, job) then
+    -- (The next spot round the nest; siege_prepare gives up when none is left.)
+    job.siege.bad = job.siege.bad or {}
+    job.siege.bad[#job.siege.bad + 1] = job.at
+    return next_stage(job, "siege_prepare")
+  end
   job.since, job.progress = game.tick, game.tick
   job.siege.target = nil
   next_stage(job, "siege_fire")

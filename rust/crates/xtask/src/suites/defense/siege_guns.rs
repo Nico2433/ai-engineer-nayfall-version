@@ -1,7 +1,7 @@
 use super::*;
 
 /// The vanilla stand-ins: a submachine gun for the bulk and a rocket launcher as the long, heavy gun.
-async fn gear(server: &Server, rockets: i32, smg_rounds: i32) -> R<()> {
+pub(super) async fn gear(server: &Server, rockets: i32, smg_rounds: i32) -> R<()> {
     modl(server, &format!(
         "local r=storage.engineers[0] local e={E} local s=e.surface mod('jobs').cancel(r) r.job=nil r.engage=nil r.defense={{kit_on=false}} \
          for _,x in pairs(s.find_entities_filtered{{}}) do if x~=e and x.valid then x.destroy() end end \
