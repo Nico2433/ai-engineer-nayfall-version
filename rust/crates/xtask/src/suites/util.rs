@@ -260,6 +260,30 @@ pub fn env_num(name: &str, default: f64) -> f64 {
         .unwrap_or(default)
 }
 
+/// From now on every job of keep-busy's and its goals' that fails is written down where it ends, for `failures_since`: the message in
+/// `observe` stands only until the next one, and a failure on a trip that held up an order never gets there. (Not over a load.)
+pub async fn watch_failures(server: &Server) -> R<()> {
+    modl(
+        server,
+        concat!(
+            "local A, J = mod('autopilot'), mod('jobs') local finished = A.finished storage.failures_seen = {} ",
+            "A.finished = function(rec, job, ok, result) local why = tostring(type(result) == 'table' and result.message or result) ",
+            // (Neither of the two is a failure to the mod: taken to another surface in the middle of it, plants that still grow.)
+            "if not ok and not job.moved and not why:find('still growing', 1, true) then local seen = storage.failures_seen ",
+            "seen[#seen + 1] = {minute = game.tick / 3600, kind = job.kind or 'not started', text = job.describe .. ' failed: ' .. why} end ",
+            "return finished(rec, job, ok, result) end J.on_auto_finished = A.finished rcon.print(1)",
+        ),
+    )
+    .await?;
+    Ok(())
+}
+
+/// The failures since the last call: {minute, kind (the job's), text ("<job> failed: <why>")} each.
+pub async fn failures_since(server: &Server) -> R<Vec<Value>> {
+    let seen = modj(server, "local seen = storage.failures_seen storage.failures_seen = {} rcon.print(helpers.table_to_json(seen))").await?;
+    Ok(list(&seen))
+}
+
 /// A tool call whose result is wanted: the result, or an error naming the tool when it failed.
 pub async fn tool(game: &Game, name: &str, args: Value) -> R<Value> {
     let r = game.tool(name, args).await?;
