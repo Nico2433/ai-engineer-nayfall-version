@@ -27,8 +27,9 @@ local roles = kit_roles.roles
 local thrown_score = kit_roles.thrown_score
 local usable_capsules = kit_roles.usable_capsules
 local ROBOTS_MAX = kit_roles.ROBOTS_MAX
--- The gear chests, which gear is taken from first and put back into: the remembered kit chests (the gear is kept there, wherever they are), then jobs.allowed_chests (the
--- owner's role chests and every container within a few tiles of a spot pinged in this request: the several chests at one ping all count).
+-- The gear chests, which gear is taken from first and put back into: the remembered kit chests (the gear is kept there, wherever they are), then
+-- jobs.allowed_chests (the owner's role chests and every container within a few tiles of a spot pinged in this request: the several chests at one
+-- ping all count).
 local function chests_near(rec)
   local out, seen = {}, {}
   local function add(c)

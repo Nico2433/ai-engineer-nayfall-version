@@ -231,12 +231,12 @@ local function other_quality(m, item)
   return 0
 end
 
--- What the choice above leaves alone of `item`, and why, for the words of who asked in vain: the nearest place of the force's with `need`
--- of it that it wouldn't go to by itself, the fullest when none has that many (own and given ones near, and with the force's production on what it may take within its radius, are the choice's; a kit chest,
--- a line's fuel, a rocket's hold and what a goal reserves are never named), {n, x, y, entity, name, quality (when not normal), more (there are
--- others), why (base_supply.left_alone: it may not take there), off (it may, but it is this many tiles off, past where it looks for one order)}, or nil.
--- `need`: so many are to be fetched now: landing pads and vehicles count too (planning asks for a pad by itself, outside.have). None (a supply
--- is planned): the fullest.
+-- What the choice above leaves alone of `item`, and why, for the words of who asked in vain: the nearest place of the force's with `need` of it
+-- that it wouldn't go to by itself, the fullest when none has that many (own and given ones near, and with the force's production on what it may
+-- take within its radius, are the choice's; a kit chest, a line's fuel, a rocket's hold and what a goal reserves are never named), {n, x, y,
+-- entity, name, quality (when not normal), more (there are others), why (base_supply.left_alone: it may not take there), off (it may, but it is
+-- this many tiles off, past where it looks for one order)}, or nil. `need`: so many are to be fetched now: landing pads and vehicles count too
+-- (planning asks for a pad by itself, outside.have). None (a supply is planned): the fullest.
 local PLACES, VEHICLES = {"furnace", "assembling-machine"}, {["cargo-wagon"] = true, car = true, ["spider-vehicle"] = true}
 local WITH_VEHICLES = {"furnace", "assembling-machine", "cargo-wagon", "car", "spider-vehicle"}
 function P.left(rec, item, need)
