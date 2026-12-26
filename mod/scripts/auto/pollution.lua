@@ -2,7 +2,7 @@
 -- map's pollution overlay shows) is to them. As it comes near one, gun turrets with ammo go up on that side first. While they stand
 -- loaded and nothing is being lost, building goes on, cloud over the nest or not. What pollutes is held back (M.hold, asked by both
 -- routes) only while a side it is at has no loaded turret, or for a few minutes after buildings were lost: no new drills, boilers or
--- machines, and some of the engineer's drills are paused (disabled_by_script: they stay built, just switched off) until it is over.
+-- machines, and some of keep-busy's drills are asked to be held off until it is over (production/machine_off.lua, which has the last word).
 -- The opening (ten iron furnaces, power, a lab) is never held back: without it there is nothing to guard with.
 --
 -- The cloud is measured, not predicted, so trees (and grass, water) soaking up pollution count by
@@ -13,7 +13,7 @@ local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local enemies = require("scripts.core.enemies")
 local by_type = require("scripts.core.built")
-local by_planet = require("scripts.crew.by_planet")
+local machine_off = require("scripts.production.machine_off")
 local index = require("scripts.production.index")
 local arms = require("scripts.knowledge.arms")
 local home_of = require("scripts.core.where").home
@@ -313,20 +313,7 @@ function M.scout(rec, home)
   return not p.off and p.scout or nil
 end
 
--- (By script: a drill has no switch of its own, and taking it down or cutting its power would stop its neighbours or lose its place. Its
--- status in the game says why it is off.)
-local function pause(entity, why)
-  entity.disabled_by_script = true
-  entity.custom_status = {diode = defines.entity_status_diode.yellow, label = why}
-end
-
-local function unpause(entity)
-  if not entity.valid then return end
-  entity.disabled_by_script = false
-  entity.custom_status = nil
-end
-
--- The engineer's drills that can be paused, best first: stone, coal mines with full chests, then iron
+-- The engineer's drills worth holding off, best first: stone, coal mines with full chests, then iron
 -- and copper nearest the nest, keeping KEEP of each running.
 local function candidates(rec, toward)
   local running, list = {}, {}
@@ -358,18 +345,21 @@ local function candidates(rec, toward)
   return out
 end
 
--- Each keep-busy decision: says how the cloud stands, pauses drills while what pollutes is held back and starts them again
--- once it isn't. `tell` reports to the owner.
+-- The reason to hold drills off is over here.
+local function release(rec, tell)
+  local n = machine_off.free_all(rec.id, "pollution")
+  if n > 0 and tell then tell("Restarted the " .. n .. " drill" .. (n == 1 and "" or "s") .. " paused for pollution.") end
+end
+
+-- Each keep-busy decision: says how the cloud stands, asks for drills to be held off while what pollutes is held back, and says when it
+-- no longer is. `tell` reports to the owner.
 function M.manage(rec, home, tell)
   local p = M.status(rec, home)
-  local c = rec.pollution_control or {paused = {}, changed = 0}
+  local c = rec.pollution_control or {changed = 0}
   rec.pollution_control = c
-  for unit, entity in pairs(c.paused) do
-    if not entity.valid then c.paused[unit] = nil end
-  end
   local why = M.hold(rec, home)
   if p.off or not why then
-    if next(c.paused) then M.release(rec, c.told and tell, true) end
+    release(rec, c.told and tell)
     c.since, c.told = nil, nil
   end
   if p.off then return end
@@ -389,12 +379,17 @@ function M.manage(rec, home, tell)
   if not why then return end
   c.since = c.since or game.tick
   if game.tick - math.max(c.since, c.changed) < PAUSE_WAIT then return end
-  local paused = {}
+  local paused, theirs, names = {}, 0, {}
   for _, cand in ipairs(candidates(rec, p.nest)) do
     if #paused >= PAUSED_AT_ONCE then break end
-    pause(cand.entity, "Paused by the AI engineer: pollution is at an enemy nest and that side isn't safe")
-    c.paused[cand.entity.unit_number] = cand.entity
-    paused[#paused + 1] = cand.ore
+    local held, asked = machine_off.hold(rec.id, cand.entity, "pollution")
+    if held then
+      paused[#paused + 1] = cand.ore
+    elseif asked then
+      theirs = theirs + 1
+      local name = asked == true and "without a goal" or asked.id .. " " .. asked.item
+      if not names[name] then names[name], names[#names + 1] = true, name end
+    end
   end
   c.changed = game.tick
   -- (Said the first time for this nest, and the restart then too: it may come and go for hours. `summary` always says it.)
@@ -404,24 +399,14 @@ function M.manage(rec, home, tell)
     tell("Pollution is at the enemy nest at " .. where(p.nest) .. " and " .. why .. ": paused " .. #paused .. " drill" .. (#paused == 1 and "" or "s")
       .. " (" .. table.concat(paused, ", ") .. "). They stay built and start again once that side is safe.")
   end
-end
-
--- Keep-busy turned off: every paused drill starts again, on the planets it left too (nothing would restart them otherwise). With `here`
--- only this planet's (nothing here threatens any more).
-function M.release(rec, tell, here)
-  local n = 0
-  for _, at in ipairs(here and {rec} or by_planet.everywhere(rec, "pollution_control")) do
-    local paused = at.pollution_control and at.pollution_control.paused or {}
-    if next(paused) then at.pollution_control.paused = {} end
-    for _, entity in pairs(paused) do
-      if entity.valid then unpause(entity); n = n + 1 end
-    end
+  -- (What a player asked for is theirs to stop.)
+  local left_news = "left on " .. where(p.nest)
+  if theirs > 0 and not c.said[left_news] then
+    c.said[left_news] = true
+    tell("Pollution is at the enemy nest at " .. where(p.nest) .. " and " .. why .. ". I left " .. theirs .. " drill" .. (theirs == 1 and "" or "s")
+      .. " you asked for running (" .. table.concat(names, ", ") .. "): loaded turrets on that side would keep them safe.")
   end
-  if n > 0 and tell then tell("Restarted the " .. n .. " drill" .. (n == 1 and "" or "s") .. " paused for pollution.") end
 end
-
--- An engineer removed: the drills it paused start again.
-function M.forget_engineer(rec) M.release(rec) end
 
 -- For observe: how close the cloud is to nests, in words; nil with no nests near or pollution off.
 function M.summary(rec, home)
@@ -449,8 +434,7 @@ function M.summary(rec, home)
     local why = M.hold(rec, home)
     words[p.level] = words[p.level] .. "; " .. (why and (M.HOLDING .. why) or "autopilot builds on")
   end
-  local c = rec.pollution_control
-  local paused = c and next(c.paused) and table_size(c.paused) or nil
+  local paused = machine_off.paused(rec.id)
   -- (Observe results are resent with every request: the details only when they matter.)
   if p.level == "clear" then return {status = words.clear, paused_drills = paused} end
   return {status = words[p.level], chunks_from_nest = p.gap, nest = p.nest and util.pos(p.nest),

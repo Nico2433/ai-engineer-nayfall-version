@@ -82,6 +82,7 @@ M.KEYS = {
   layout_revs = {"production/goals_index", "surface_name"},
   layout_work = {"production/goals_index"},
   lignumis_silos = {"compat/lignumis"},
+  machines = {"production/machine_off"}, -- those that are switched off, by unit number: let go by it as their hold ends
   mark_ticks = {"crew/marks", "engineer"},
   memory_turn = {"crew/memory"},
   milestones = {"knowledge/milestones", "engineer"},

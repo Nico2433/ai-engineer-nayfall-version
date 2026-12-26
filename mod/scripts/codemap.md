@@ -236,6 +236,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/goals_index.lua` | The ground goals have reserved, by chunk: boxes, fluid claims, pairs' lanes, outlets |
 | `production/claims.lua` | Whose ground is this: every plan on a surface, for every search that looks for room |
 | `production/mined_out.lua` | A goal's drills with no ore left: one rule, told once |
+| `production/machine_off.lua` | Whether a machine of ours is switched off: who may hold it off, for what, and what ends it (pollution's drills, a farm loop's arms) |
 | `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again, cancelled, paused: blocking, cancelling and pausing end the engineer's step for the goal |
 | `production/goals_measure.lua` | Measuring sustained output for a rate goal and checking that a mall made each product |
 | `production/goals_supply.lua` | What the base makes without the engineer's hands, shared between goals; what a goal is short of |

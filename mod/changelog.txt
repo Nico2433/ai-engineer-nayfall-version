@@ -82,6 +82,7 @@ Date: 26. 12. 2026
   Bugfixes:
     - Pole lines laid before the main bus no longer take its labs' place, which left science without its belt.
     - If only one of two furnaces has an inserter, it can carry the other furnace's output by hand.
+    - Drills autopilot paused for pollution start again if the engineer leaves the planet. Those you asked for are never paused.
     - A save loads and goes on after a mod is removed whose items, vehicles, chests or planet the engineer used.
     - Mod packs that remove base game items, such as raw fish or the steel chest, no longer stop the game.
     - A fault inside the mod in one engineer's turn, or in one goal, no longer stops the game or the rest.
