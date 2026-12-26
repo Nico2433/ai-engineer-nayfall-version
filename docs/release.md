@@ -31,7 +31,13 @@ The owner's rules (2026-12-19, the roadmap on 2026-12-20). In this order; the fi
 
 The owner's rule (2026-12-23): every engine (search, planning, routes, combat, building, crafting, transfers, production layouts, and the services under them: caches and budgets, claims, messages, permissions) has one owner, so that a change or an optimization is made in one place. Once a test build is handed over, before new features go on:
 
-1. Read-only audits of the code of that build, one per area, each naming the owner of every rule, where it is written again, and the real case in which the two answers differ. The list of areas is the one above; what an audit couldn't check is said.
+1. Read-only audits of the code of that build, one per area, each naming the owner of every rule, where it is written again, and the real case in which the two answers differ. The list of areas is the one above; what an audit couldn't check is said. `check` refuses what it can see (a game write with no engine, a row with several, an input read beside its engine, a copy or a sum written twice); the audit reads for what it can't:
+   - Do two engines, each going through its own row, contradict each other (upkeep filling a gun slot the kit empties)?
+   - Is something right today only because one writes last, or because a caller has an exception of its own?
+   - Who asks an engine and then adds a condition, a fallback or a number of its own?
+   - Who switches a thing off, and who puts it back, when the engineer leaves, dies or the goal is stopped?
+   - What do two engineers, or two owners, do on the same thing?
+   - Which lines of `check`'s lists could now be asked of their engine instead?
 2. Each finding checked in the code, then merged into its owner, a failing case first where a player could notice. What is a different question stays, with the reason.
 3. What is left goes to the roadmap, with file and line.
 

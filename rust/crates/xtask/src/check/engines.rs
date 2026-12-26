@@ -25,7 +25,7 @@ pub(super) type Row = (
 );
 
 #[rustfmt::skip]
-const ROWS: &[Row] = &[
+pub(super) const ROWS: &[Row] = &[
     // What the players and the map set.
     ("setting", r"\bsettings\.(?:global|startup|player|player_default)\b|\bget_player_settings\b", "local s=settings.global", "compat/* core/access auto/pollution crew/chart crew/roster job/jobs_walking job/base_supply net/bridge_ops tool/tools_cheat", "a map setting is read by the one file it is about: ask that"),
     ("set-access", r#"\["ai-engineer-(?:access|whitelist|blacklist)"\]"#, r#"s["ai-engineer-access"]"#, "core/access", "ask access.may_talk or access.may_use"),
@@ -50,7 +50,7 @@ const ROWS: &[Row] = &[
     ("path", r"\brequest_path\b", "s.request_path{}", "job/jobs_walking crew/vehicle_route", "a path is asked by the two that move: job/jobs_walking, crew/vehicle_route"),
     // Building and taking down.
     ("create", r"\bcreate_entity\b", "s.create_entity{}", "job/build_site", "a building is put down by job/build_site, with every hook a player's build has"),
-    ("can-place", r"\bcan_place_entity\b", "s.can_place_entity{}", "core/util", "ask util.can_place"),
+    ("can-place", r"\bcan_place_entity\b", "s.can_place_entity{}", "core/util", "ask util.can_build"),
     ("set-recipe", r"[.:]set_recipe\b", "m.set_recipe(r)", "core/proto core/smelter", "set a recipe through core/proto's set_recipe"),
     ("revive", r"[.:]revive\b", "g.revive{}", "job/kind_ghosts", "ghosts are built by job/kind_ghosts"),
     ("destroy", r"[.:]destroy\b", "e.destroy()", "ui/*", "destroying takes from the world what nobody gets back: say what it is"),
@@ -85,7 +85,7 @@ const ROWS: &[Row] = &[
 /// Cut before a line is read: a command's answer to the console, and the engine's own name for a recipe's setting.
 const NOT_ASKED: &str = r"\brcon\.print\(|\b(?:core_proto|proto)\.set_recipe\b";
 
-fn owns(owners: &str, file: &str) -> bool {
+pub(super) fn owns(owners: &str, file: &str) -> bool {
     owners
         .split_whitespace()
         .any(|o| match o.strip_suffix('*') {

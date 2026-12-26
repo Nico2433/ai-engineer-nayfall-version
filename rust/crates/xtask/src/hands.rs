@@ -14,16 +14,20 @@ fn supply(file: &str) -> bool {
     file == "production/supply" || file == "job/base_supply" || file.starts_with("job/base_supply_")
 }
 
+/// The moves and takes, seen in a line.
+pub(crate) fn moves() -> &'static regex::Regex {
+    crate::js_regex!(
+        r"\b(move_from|move_items|move_stack|move_off_line|transfer_stack|transfer_from_stack|swap_stack|remove_item|mine_entity|clear_items_inside)\b|\.(remove|mine) ?\(?\{|\b(mining_state) ?= ?\{ ?mining ?= ?true|\.(clear)\(\)|\.(take) ?\(?\{equipment|(?:ipairs\(|return |[=,] ?)[\w.]+\.(set_recipe)\("
+    )
+}
+
 /// What a line does that is on the list: moves (called, or only named: a move under another name is one too) of items, things mined whole, and reads of the setting. An
 /// inserted copy with the stack emptied after (`clear`), a piece out of a grid and what a machine hands back for another recipe are moves too.
 fn used(file: &str, line: &str) -> Vec<String> {
     let line = line.split("--").next().unwrap_or("");
     let mut out = vec![];
     if !HAND.contains(&file) && !file.starts_with(WINDOWS) {
-        let moves = crate::js_regex!(
-            r"\b(move_from|move_items|move_stack|move_off_line|transfer_stack|transfer_from_stack|swap_stack|remove_item|mine_entity|clear_items_inside)\b|\.(remove|mine) ?\(?\{|\b(mining_state) = \{mining = true|\.(clear)\(\)|\.(take) ?\(?\{equipment|(?:ipairs\(|return |[=,] ?)[\w.]+\.(set_recipe)\("
-        );
-        for c in moves.captures_iter(line) {
+        for c in moves().captures_iter(line) {
             let name = c.iter().skip(1).flatten().next();
             out.push(name.map_or("", |m| m.as_str()).to_string());
         }

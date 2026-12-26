@@ -24,7 +24,7 @@ This file holds only what you must know before changing something. What each mod
 
 ## What `check` refuses outside the owner
 
-These four lists in [rust/crates/xtask](rust/crates/xtask/) count exceptions by file and question. Each line needs a reason (`<count> [<question>] <file>: <why>`, not `?`). The lists only shrink: `check` refuses an unlisted use, a higher count or a stale entry. Lower the count or remove the line when you move the work home.
+These lists in [rust/crates/xtask](rust/crates/xtask/) hold the exceptions. Each line needs a reason (not `?`). The lists only shrink: `check` refuses an unlisted use, a higher count or a stale entry. Lower the count or remove the line when you move the work home. A game write, a row or a sum that `check` can't see is still the engine's: [the decision](docs/decisions.md) is the rule, `check` only what holds of it.
 
 | List | What to ask instead |
 |---|---|
@@ -32,6 +32,10 @@ These four lists in [rust/crates/xtask](rust/crates/xtask/) count exceptions by 
 | `goal_status.txt` | Outside `production/goals*`, don't set a goal's status or compare it with `ACTIVE` or `COMPLETE`. Ask `goals.building` or `goals.built_up`: an active goal may be under measurement already. |
 | `engines.txt` | No new direct mod calls or reads outside the owners in [engines.rs](rust/crates/xtask/src/check/engines.rs). For example, `crew/crafts.lua` owns the hand queue, `production/research_own.lua` the automatic research queue, `job/jobs_ghost_rules.lua` the robots' share. |
 | `app_engines.txt` | The same for shipped Rust, not tests: [app_engines.rs](rust/crates/xtask/src/check/app_engines.rs) names the owners, including `fsx.rs` for file writes, `http.rs` for clients, `game.rs` for game commands and `cli/proc.rs` for child processes. |
+| `changes.txt` | No write or call that changes the game outside the engine of its row in [changes.rs](rust/crates/xtask/src/check/changes.rs). One with no row anywhere is refused: give it an engine, and ask that. `game_writes.txt` is what the game's API lets a script change (`cargo xtask game-writes <runtime-api.json>` after a game update). |
+| `engines_several.txt` | A row names one engine, and [one_engine.rs](rust/crates/xtask/src/check/one_engine.rs) names its function with the last word. No file outside an engine requires its parts. Listed: rows with several engines or none, and the parts required from outside. |
+| `beside.txt` | What an engine decides by (a waiting order, who built it, a Stop, enemies near) isn't read beside it ([beside.rs](rust/crates/xtask/src/check/beside.rs)): ask the engine. |
+| `alike.txt` | No block copied with its names or numbers changed, no sum written in two files ([alike.rs](rust/crates/xtask/src/check/alike.rs)). |
 
 ## Mod
 
