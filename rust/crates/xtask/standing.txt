@@ -1,3 +1,9 @@
 # `util.standing` outside core/util and production/parts (standing.rs): <times> <file under mod/scripts>: <why>.
 # It asks by the planned name and misses an upgraded part; parts.stands_at and parts.served are the question. It may only
 # shrink: `cargo xtask standing --write` lowers the numbers; raising one is done by hand.
+1 auto/autopilot_ore_growth: fine, the drill fit that follows refuses a player's drill standing there
+1 auto/autopilot_rebuild: fine, the part's name is the tier now recorded
+1 production/block_parts: only chooses the words: on_spot found nothing, so one of that name there is turned
+1 production/cells_places: an upgraded one is passed over just below (same type at the spot)
+1 production/fluid_line_place: fine, falls back to the unit bound for the spot
+2 production/outpost_run: the place's item follows an upgrade, so the name asked is the one that stands there

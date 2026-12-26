@@ -1,3 +1,90 @@
 # What has an engine, done or asked outside it, counted by check/engines.rs, whose rows say which and what to ask:
 # <times> <what> <file under mod/scripts>: <why>. It may only shrink: `cargo xtask engines --write` lowers the numbers; raising
 # one, or a line for a new row, is done by hand.
+2 admin net/bridge_app: who pairs without a code and who unpairs another's is the pairing's own rule
+1 admin net/bridge_ops: tells the host alone that an app waits: the pairing's rule
+4 admin net/bridge_test_ops: a test case's fake player
+1 can-place core/walkable: asks whether a character fits, not a building
+1 can-place crew/engineer_body: where a character can stand
+2 can-place job/jobs_place_spot: where a character can stand, and the drill spot search (a manual-build check)
+4 can-place job/kind_place: the player's own build check, for the spot it then clears and builds
+1 can-place job/shut_in: putting back its own part: the player's build check
+1 can-place production/bus_read: reads whether a belt could stand there (the ground)
+1 can-place production/cells_places: only the gate before naming what stands in a planned place
+1 can-place production/fluid_line_search: a pump spot, then warmth checked
+1 can-place production/fluid_line_sites: a pump spot, then warmth checked
+1 can-place production/pipe_net: a pipe spot, then its neighbours
+1 coal job/jobs_making: a coal loop only where the starter fuel is coal
+1 coal job/kind_insert: coal stays allowed beside the world's fuel
+1 create combat/defense_artillery: the artillery remote's flare (a character needs the remote in the pack to throw it)
+4 create compat/lignumis: Lignumis's rocket ride: the copy silo and its fire
+1 create compat/obsidiax: that mod's heater, as its own script makes it
+1 create crew/engineer_body: a new character; no engine builds one
+1 create crew/roster: the rescue chest of a removed player's engineer
+1 create job/blueprint_place: a ghost, spot checked by util.can_build
+1 create job/jobs_ghost_rules: a ghost for the robots, not a building
+1 create job/shut_in: the ghost left for a part that couldn't go back
+1 create production/block_build: a block's ghosts, spot checked by util.can_build
+1 create production/block_parts: a block's ghosts, spot checked by util.can_build
+1 create ui/director: the parked body was removed: a new one
+1 damage compat/lignumis: the launched silo dies, as in that mod
+2 destroy combat/defense_volley: its own flares
+2 destroy combat/vehicle_route: the stand-in passenger it made
+3 destroy compat/lignumis: its copy silo, and the real one the launch replaces
+1 destroy compat/obsidiax: that mod's heater, with its machine
+1 destroy crew/engineer_body: its own label and map marker
+2 destroy crew/marks: its own map tags
+3 destroy crew/roster: an engineer removed (things rescued first) and temporary items
+1 destroy crew/ship: the cargo pod it made, on giving up
+1 destroy job/blueprint_place: ghosts it placed, on undo
+1 destroy job/jobs_place_spot: the item entity it just moved into the pack
+1 destroy job/kind_place: the drill it placed this tick when its chest can't go in; the item was not taken
+4 destroy job/travel_ride: its own copy rocket, and the pod on arrival
+2 destroy production/block_build: the block's own ghosts
+3 destroy production/block_parts: the block's own ghosts (others' are marked `theirs` and left)
+6 driving combat/clear_fleet: spidertron remote for a fight: occupant checked, targeting restored
+1 driving combat/clear_job: brakes its own car
+1 driving crew/engineer_body: gets out when the job ends
+1 driving crew/ship: the engineer as a cargo pod's passenger
+1 driving job/travel_ride: leaves the pod on arrival
+1 enemy combat/clear_estimate: is_enemy is the engine's answer, cease-fire and friends included
+2 first-product core/group: names a standing group by one product; who makes what is production/index's, by handcraft.gives
+2 first-product core/smelter: only a tie-break, the recipe named as its main product first
+1 first-product job/kind_mine: what an entity drops when mined, not a recipe's
+2 first-product knowledge/plan: only a score bonus on top of the named recipe's
+1 first-product knowledge/ways: `manufactured` wants a main maker or items brought in; uranium's qualifies by its items
+1 first-product production/block_facts: handcraft.product first; the first only for a recipe of fluids alone
+1 first-product production/goals_balance: every product is a fluid the plan holds; the first only labels the entry
+2 first-product production/goals_farms: a plant's mined products, not a recipe's
+1 first-product production/goals_rank: asks that there is one product only
+1 first-product production/index: main_product tells the recipe's own product from what comes beside it
+2 first-product production/outpost_search: a resource's mined products; several are refused by name
+1 first-product tool/tools_action: a hint about plates waiting in furnaces; none without a main product
+1 first-product tool/tools_recipes: a hint about imports after a failed craft; none without a main product
+1 flags compat/lignumis: the copy silo is not the player's to open
+4 flags production/farm_loop: its own loop's inserters held by stock, switched back on when the goal lets go
+2 flags ui/director: the watched body kept safe, restored after
+1 item-recipe tool/tools_recipes: the last fallback, for a recipe's own name typed as an item
+2 job-chain combat/defense_upkeep: the escape alone cuts a reload: that one slot is read
+1 job-chain job/tasks: mends a save from before 0.2.81, whose chain had that shape
+1 mods net/bridge_ops: its own version, told in the hello
+1 orders job/blueprint_place: takes back the marks this blueprint made, on undo
+1 platform compat/lignumis: that mod's ride
+1 powered auto/autopilot_science: groups its own poles by network
+1 powered core/smelter: by id on purpose: a network with nothing producing still counts
+1 powered knowledge/power: the power engine's own side
+3 powered production/cells_labs: its own column's labs and poles; unconnected means nothing powers it
+1 research production/cells_feed: reads the queue to stock packs
+2 research tool/tools_research: the one asked for, past research_own on purpose (research_own.theirs first); the force refuses a disabled tech
+1 robots combat/defense_equipment: the grid owner's network (note only: the robots set is jobs_ghost_rules')
+1 robots events/events_build: hands the job engine the network that built
+1 robots job/jobs_walking: walking's own view of the personal network (note only)
+1 set-access net/bridge_chat: /ai help shows the setting as it stands
+1 set-cheats net/bridge_chat: /ai help shows the setting as it stands
+1 set-pollution net/bridge_chat: /ai help shows the setting as it stands
+1 set-recipe production/block_build: a ghost's recipe from a block plan, which keeps to surface_ok
+2 set-recipe production/block_parts: a part's recipe from a block plan, which keeps to surface_ok
+1 setting net/bridge_chat: /ai help shows the settings as they stand
+2 teleport crew/ship: out of a platform hub: the game gives a character no way to walk out
+1 teleport job/travel_ride: set down on arrival, as the cargo pod does
+2 teleport ui/director: the watcher's camera, not the engineer

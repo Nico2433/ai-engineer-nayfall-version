@@ -1,3 +1,25 @@
 # A goal's status outside production/goals* (goal_status.rs): <times> <read or write> <file under mod/scripts>: <why>.
 # "Is it being built" and "do its machines run" are goals.building and goals.built_up. It may only shrink:
 # `cargo xtask goal-status --write` lowers the numbers; raising one is done by hand.
+3 read auto/autopilot: a site search and planning only while unfinished; the news says whether it is done
+4 read auto/autopilot_decide: an unfinished goal with nothing built or no block, and the words once it is planned
+7 read auto/autopilot_routes: only a goal without a block is planned again; said or counted only if planning went through
+1 read auto/autopilot_sources: a farm seed goal not placed yet
+4 read auto/milestones: the goal runs; goals.running would knot (goals_farms requires this file)
+3 read production/block_goal: what an unfinished goal is doing, and the words once it is planned
+1 read production/block_watch: only a finished block is watched
+1 read production/cells_feed: fed by hand once complete, or once goals.slow says no more comes
+1 read production/cells_plan: a site search runs only while the goal is unfinished
+1 read production/cells_search: a piped column not laid yet has its flow promised
+7 read production/cells_upkeep: what an unfinished goal does or waits for; what it gives asks goals.built_up first
+1 read production/claims: its site is in use until then
+1 read production/farm_loop: a complete one is taken up again
+1 read production/farm_run: becomes COMPLETE, once
+3 read production/mined_out: only an unfinished goal is blocked; a finished or blocked one is tried again
+9 read production/outpost_run: its own end, checking and blocking: each the exact state
+3 read production/outside: an unfinished goal's promised count and its giving way
+5 read production/salvage: recycling by hand is work until done; becomes COMPLETE once
+5 read production/supply_goals: what is still coming or let go: the exact state, with its block and goals.slow beside it
+2 read ui/gui_tasks: the pause button; the window draws the goals it is handed and doesn't ask the goals' engine
+2 write production/block_goal: born through goals.add_custom; the goal that replaces a hung one keeps its status
+1 write production/outpost_search: a new outpost goal is born ACTIVE
