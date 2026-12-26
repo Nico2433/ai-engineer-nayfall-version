@@ -37,6 +37,7 @@ pub const SUITES: &[Suite] = &[
     s("base-labs", ""),
     s("keep-fed", ""),
     s("far-stock", ""),
+    s("where-is-it", ""),
     s("imports", ""),
     s(
         "audit",
