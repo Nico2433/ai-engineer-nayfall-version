@@ -59,6 +59,25 @@ const STOP_HELD: &str = r#"local T, M = mod('tools'), mod('memory')
     assert(listed.held and listed.held:find('standing orders', 1, true), 'memory: ' .. tostring(listed.held))
     assert(seen.engineer.held and seen.engineer.held:find('standing orders', 1, true), 'observe: ' .. tostring(seen.engineer.held))"#;
 
+/// A resume of a blocked goal that finds nothing changed leaves the pause before its own next look as it was.
+const ASKED_WAIT: &str = r#"local G = mod('goals')
+    for _, x in pairs(s.find_entities_filtered{area = {{-60, -60}, {60, 60}}, type = 'resource'}) do x.destroy() end
+    mod('jobs').stop(rec) storage.goals = {}
+    local goal = G.add(rec, 'iron-plate', 60, 'PLAYER')
+    for _ = 1, 2000 do if not plan_out(rec) then break end end
+    goal.item = 'loader'
+    G.block(rec, goal, 'NO_SOURCE', 'nothing gives it')
+    assert(goal.status == 'BLOCKED', goal.status)
+    goal.wake = {code = 'NO_SITE', wait = 600, from = game.tick, stamp = ''}
+    G.resume_blocked(rec, goal)
+    for _ = 1, 2000 do
+      if not goal.asked_anew then break end
+      plan_out(rec) G.replan_tick(rec)
+    end
+    local wait, asked, status = goal.wake and goal.wake.wait, goal.asked_anew, goal.status
+    storage.goals = {}
+    assert(not asked and status == 'BLOCKED' and wait == 600, 'wait ' .. tostring(wait) .. ' ' .. status .. ' ' .. tostring(asked))"#;
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     for (name, code) in [
         ("unmade_tile", UNMADE_TILE),
@@ -66,6 +85,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         ("blocked_taken", BLOCKED_TAKEN),
         ("turned_belt", TURNED_BELT),
         ("stop_held", STOP_HELD),
+        ("asked_wait", ASKED_WAIT),
     ] {
         if wanted(name) {
             case(server, name, code).await?;
