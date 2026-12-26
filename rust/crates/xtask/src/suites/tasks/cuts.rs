@@ -5,10 +5,7 @@ use super::*;
 use crate::suites::util::{modj, modl};
 
 /// Rows that are wrong still: each goes with the change that puts it right.
-const KNOWN: &[&str] = &[
-    // combat/defense_upkeep.lua still asks by its own test (`rec.job or rec.starter or rec.held_order`): jobs.may_break(rec, "refill").
-    "a queued order starts before a round of reloads",
-];
+const KNOWN: &[&str] = &[];
 const CUT_PICKUP_ENDS: &str = "a pick-up cut by an attack is no failed one";
 
 const ROWS: &str = r#"

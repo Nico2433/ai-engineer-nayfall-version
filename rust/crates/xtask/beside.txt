@@ -19,21 +19,10 @@
 1 enemy-near job/jobs_walking: a walk held up with biters about
 1 enemy-near job/kind_recover: turns back from its corpse
 1 enemy-near job/working_stock: leaves with what it came for
-6 order-waits auto/autopilot: keep-busy weighs what waits before it takes over
-3 order-waits auto/autopilot_decide: keep-busy weighs what waits as it decides
-2 order-waits combat/ammo_upgrade: its own test of free (free-engineer moves it)
-2 order-waits combat/clear_job: a clear fetches nothing over a waiting order
-2 order-waits combat/clear_stages: a fight makes nothing over a waiting order
-10 order-waits combat/defense_status: a defense request adds no fetch over a waiting order
-2 order-waits combat/defense_upkeep: its own test of free for the turrets
-4 order-waits combat/kit_stock: its own test of free for the kit
-2 order-waits combat/sally: its own test of free or own
-2 order-waits crew/crafts: whether the hands are free, for the queue
+3 order-waits auto/autopilot: keep-busy weighs what waits before it takes over
+1 order-waits auto/autopilot_decide: keep-busy weighs what waits as it decides
 1 order-waits tool/tools: a tool refused while an order is held
-2 order-waits tool/tools_deconstruct: a player's tool refused over an order that runs
-2 stop-hold auto/autopilot_keep: a Stop holds keep-fed back
-1 stop-hold auto/replace: a Stop holds a replacement back
-1 stop-hold crew/corpse: a Stop holds the trip to its corpse
+1 stop-hold auto/autopilot_keep: a Stop holds keep-fed back
 1 whose-built auto/autopilot_acquire: asks rec.built itself whether a building is its own
 1 whose-built auto/autopilot_actions: asks rec.built itself whether a building is its own
 1 whose-built auto/autopilot_defend: notes it in a report, gates nothing
